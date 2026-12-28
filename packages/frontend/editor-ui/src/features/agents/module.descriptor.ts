@@ -16,10 +16,11 @@ import {
 	AGENT_SESSION_DETAIL_VIEW,
 	AGENT_MODEL_COMPARISON_LIST_VIEW,
 	AGENT_MODEL_COMPARISON_REPORT_VIEW,
-	COMPARISON_QUERY_PARAM,
 	PROJECT_AGENTS,
-	QUALITY_SECTION_KEY,
+	IMPROVE_SECTION_KEY,
+	COMPARISON_QUERY_PARAM,
 } from '@/features/agents/constants';
+import { isAgentsModelComparisonFlagEnabledOnceEvaluated } from '@/features/agents/composables/useAgentsModelComparisonFlag';
 import { isAgentsN8nChatFlagEnabledOnceEvaluated } from '@/features/agents/composables/useAgentsN8nChatFlag';
 import { isAgentsN8nChatVariantCOnceEvaluated } from '@/features/agents/composables/useAgentsN8nChatVariantC';
 import { AGENTS_MODALS } from '@/features/agents/modals';
@@ -34,6 +35,27 @@ const AgentSessionsListView = async (): Promise<unknown> =>
 	await import('@/features/agents/views/AgentSessionsListView.vue');
 const AgentSessionTimelineView = async (): Promise<unknown> =>
 	await import('@/features/agents/views/AgentSessionTimelineView.vue');
+const AgentModelComparisonListView = async (): Promise<unknown> =>
+	await import('@/features/agents/views/AgentModelComparisonListView.vue');
+// A flag-off user who opens a comparison link lands on the agent instead.
+const modelComparisonRouteGuard = async (to: { params: Record<string, string | string[]> }) =>
+	(await isAgentsModelComparisonFlagEnabledOnceEvaluated())
+		? true
+		: { name: AGENT_BUILDER_VIEW, params: to.params };
+// The report of a model comparison opens in the Improve tab of the agent. While the flag is off,
+// the tab is not there and the builder opens its default tab.
+const toImproveTab = (to: { params: Record<string, string | string[]> }) => {
+	const comparisonId = to.params.comparisonId;
+	return {
+		name: AGENT_BUILDER_VIEW,
+		params: { projectId: to.params.projectId, agentId: to.params.agentId },
+		query: {
+			section: IMPROVE_SECTION_KEY,
+			...(typeof comparisonId === 'string' ? { [COMPARISON_QUERY_PARAM]: comparisonId } : {}),
+		},
+	};
+};
+
 const AgentN8nChatView = async (): Promise<unknown> =>
 	await import('@/features/agents/n8nChatPage/AgentN8nChatView.vue');
 const N8nChatAgentLibraryView = async (): Promise<unknown> =>
@@ -120,27 +142,16 @@ export const AgentsModule = defineFrontendModule({
 					path: 'sessions/:threadId',
 					component: AgentSessionTimelineView,
 				},
-				// Comparisons live in the Quality tab now. The old routes redirect there.
 				{
 					name: AGENT_MODEL_COMPARISON_LIST_VIEW,
 					path: 'comparisons',
-					redirect: (to) => ({
-						name: AGENT_BUILDER_VIEW,
-						params: { projectId: to.params.projectId, agentId: to.params.agentId },
-						query: { section: QUALITY_SECTION_KEY },
-					}),
+					component: AgentModelComparisonListView,
+					beforeEnter: modelComparisonRouteGuard,
 				},
 				{
 					name: AGENT_MODEL_COMPARISON_REPORT_VIEW,
 					path: 'comparisons/:comparisonId',
-					redirect: (to) => ({
-						name: AGENT_BUILDER_VIEW,
-						params: { projectId: to.params.projectId, agentId: to.params.agentId },
-						query: {
-							section: QUALITY_SECTION_KEY,
-							[COMPARISON_QUERY_PARAM]: String(to.params.comparisonId),
-						},
-					}),
+					redirect: toImproveTab,
 				},
 			],
 		},

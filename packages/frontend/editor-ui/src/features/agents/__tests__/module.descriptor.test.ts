@@ -8,6 +8,8 @@ import { INSTANCE_AI_VIEW, INSTANCE_AI_THREAD_VIEW } from '@/features/ai/instanc
 import { AgentsModule } from '../module.descriptor';
 import {
 	AGENTS_LIST_VIEW,
+	AGENT_BUILDER_VIEW,
+	AGENT_VIEW,
 	AGENT_N8N_CHAT_VIEW,
 	AGENT_N8N_CHAT_LIBRARY_VIEW,
 	PROJECT_AGENTS,
@@ -180,5 +182,31 @@ describe('AgentsModule project tabs', () => {
 
 		expect(overviewTab?.hasPreviewBadge).toBe(true);
 		expect(projectTab?.hasPreviewBadge).toBe(true);
+	});
+});
+
+describe('AgentsModule model comparison links', () => {
+	function createAgentRouter() {
+		const agentRoute = (AgentsModule.routes ?? []).find((route) => route.name === AGENT_VIEW);
+		if (!agentRoute) throw new Error('Agent route not found');
+		return createRouter({
+			history: createMemoryHistory(),
+			routes: [
+				{
+					path: '/projects/:projectId',
+					component: stub,
+					children: [withStubbedComponents(agentRoute)],
+				},
+			],
+		});
+	}
+
+	it('opens the report in the Improve tab for an old report link', async () => {
+		const router = createAgentRouter();
+
+		await router.push('/projects/p-1/agents/a-1/comparisons/cmp-1');
+
+		expect(router.currentRoute.value.name).toBe(AGENT_BUILDER_VIEW);
+		expect(router.currentRoute.value.query).toEqual({ section: 'improve', comparison: 'cmp-1' });
 	});
 });

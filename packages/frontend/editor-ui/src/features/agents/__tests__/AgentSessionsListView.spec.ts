@@ -50,8 +50,8 @@ const agentPermissions = vi.hoisted(() => ({
 	canExecute: { value: true },
 	canUpdate: { value: true },
 }));
-const examples = vi.hoisted(() => ({
-	enabled: { value: true },
+const goldCases = vi.hoisted(() => ({
+	enabled: { value: false },
 	state: {} as Record<string, 'gold' | 'rejected' | 'empty'>,
 	load: vi.fn(),
 	setState: vi.fn(),
@@ -156,10 +156,11 @@ vi.mock('@n8n/design-system', () => ({
 		props: ['items', 'activatorIcon'],
 		emits: ['select'],
 	},
+	N8nCallout: { template: '<div><slot /><slot name="trailingContent" /></div>' },
 	N8nEmptyState: {
 		props: ['description'],
 		template:
-			'<div><slot name="heading" /><slot name="description" /><slot name="additionalContent" /></div>',
+			'<div><slot name="heading" />{{ description }}<slot name="description" /><slot name="additionalContent" /></div>',
 	},
 	N8nBadge: {
 		props: ['leadingIcon'],
@@ -181,13 +182,6 @@ vi.mock('@n8n/design-system', () => ({
 		emits: ['update:modelValue'],
 		template:
 			'<label><input type="checkbox" role="switch" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />{{ label }}</label>',
-	},
-	N8nSegmentControl: {
-		name: 'N8nSegmentControl',
-		props: ['modelValue', 'options'],
-		emits: ['update:modelValue'],
-		template:
-			'<div><button v-for="option in options" :key="option.value" :data-test-id="`view-${option.value}`" @click="$emit(\'update:modelValue\', option.value)"><slot name="option" v-bind="option" /></button></div>',
 	},
 	N8nText: {
 		props: ['color'],
@@ -238,8 +232,8 @@ vi.mock('../components/AgentSessionFlagCard.vue', () => ({
 vi.mock('../components/AgentSessionsFilter.vue', () => ({
 	default: {
 		name: 'AgentSessionsFilter',
-		props: ['showReplays', 'offerReplays'],
-		emits: ['filterChanged', 'update:showReplays'],
+		props: ['modelValue', 'showGoldFilter', 'goldOnly'],
+		emits: ['filterChanged', 'update:goldOnly'],
 		template:
 			"<button data-test-id=\"agent-sessions-filter\" @click=\"$emit('filterChanged', { status: 'error', origin: 'all', startDate: '', endDate: '' })\" />",
 	},
@@ -253,22 +247,32 @@ vi.mock('@n8n/composables/useClipboard', () => ({
 	useClipboard: () => ({ copy: clipboardCopy }),
 }));
 
-vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', async () => {
-	const { computed } = await import('vue');
-	return { useAgentsModelComparisonFlag: () => computed(() => examples.enabled.value) };
-});
+vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
+	useAgentsModelComparisonFlag: () => goldCases.enabled,
+}));
 
 vi.mock('@/features/agents/agentGoldCases.store', () => ({
 	useAgentGoldCasesStore: () => ({
-		stateFor: (threadId: string) => examples.state[threadId] ?? 'empty',
+		stateFor: (threadId: string) => goldCases.state[threadId] ?? 'empty',
+		isLoadedFor: () => true,
 		get goldCases() {
-			return Object.entries(examples.state)
+			return Object.entries(goldCases.state)
 				.filter(([, state]) => state === 'gold')
 				.map(([threadId]) => ({ threadId, state: 'gold' }));
 		},
-		load: examples.load,
-		setState: examples.setState,
+		load: goldCases.load,
+		setState: goldCases.setState,
 	}),
+}));
+
+vi.mock('@/features/agents/components/AgentGoldCaseToggle.vue', () => ({
+	default: {
+		name: 'AgentGoldCaseToggle',
+		props: ['state', 'variant'],
+		emits: ['toggle'],
+		template:
+			'<button data-test-id="gold-toggle-stub" :data-state="state" :data-variant="variant" @click="$emit(\'toggle\')" />',
+	},
 }));
 
 vi.mock('../utils/thread-title', () => ({
@@ -378,9 +382,6 @@ describe('AgentSessionsListView', () => {
 	beforeEach(() => {
 		storeState.autoRefresh = true;
 		agentPermissions.canExecute.value = true;
-		agentPermissions.canUpdate.value = true;
-		examples.enabled.value = true;
-		examples.state = {};
 		stopSession.mockReset().mockResolvedValue({ cancelRequested: true });
 		fetchThreads.mockReset();
 		fetchThreads.mockResolvedValue(undefined);
@@ -395,96 +396,6 @@ describe('AgentSessionsListView', () => {
 		unmountAll();
 		documentAddEventListenerSpy.mockRestore();
 		documentRemoveEventListenerSpy.mockRestore();
-	});
-
-	describe('examples', () => {
-		const titles = (wrapper: VueWrapper) =>
-			wrapper.findAll('[data-test-id="agent-session-title"]').map((title) => title.text());
-		const exampleItem = (wrapper: VueWrapper) =>
-			(
-				wrapper.getComponent({ name: 'N8nDropdownMenu' }).props('items') as Array<{
-					id: string;
-					label: string;
-				}>
-			).find(({ id }) => id === 'example');
-
-		it('offers "Use as example" in the row menu and marks the session', async () => {
-			const wrapper = await mountView({ threads: [makeThread()] });
-
-			expect(examples.load).toHaveBeenCalledWith('project-1', 'agent-1');
-			expect(exampleItem(wrapper)?.label).toBe('agentSessions.example.action.mark');
-
-			wrapper.getComponent({ name: 'N8nDropdownMenu' }).vm.$emit('select', 'example');
-			await flushPromises();
-
-			expect(examples.setState).toHaveBeenCalledWith('project-1', 'agent-1', 'thread-1', 'gold');
-		});
-
-		it('offers "Remove from examples" for an example', async () => {
-			examples.state = { 'thread-1': 'gold' };
-			const wrapper = await mountView({ threads: [makeThread()] });
-
-			expect(exampleItem(wrapper)?.label).toBe('agentSessions.example.action.remove');
-		});
-
-		it('offers no example item for a failed session or without the evals flag', async () => {
-			const failed = await mountView({ threads: [makeThread({ status: 'error' })] });
-			expect(exampleItem(failed)).toBeUndefined();
-			failed.unmount();
-
-			examples.enabled.value = false;
-			examples.load.mockClear();
-			const flagOff = await mountView({ threads: [makeThread()] });
-			expect(exampleItem(flagOff)).toBeUndefined();
-			expect(examples.load).not.toHaveBeenCalled();
-		});
-
-		it('asks the server for the replays when the filter shows them', async () => {
-			const wrapper = await mountView({ threads: [makeThread({ title: 'Refund question' })] });
-
-			wrapper.getComponent({ name: 'AgentSessionsFilter' }).vm.$emit('update:showReplays', true);
-			await flushPromises();
-
-			expect(setFilters).toHaveBeenCalledWith(
-				'project-1',
-				'agent-1',
-				expect.objectContaining({ showReplays: true }),
-			);
-		});
-
-		it('offers no replay switch without the comparison flag', async () => {
-			examples.enabled.value = false;
-			const wrapper = await mountView({ threads: [makeThread({ title: 'Refund question' })] });
-
-			expect(wrapper.getComponent({ name: 'AgentSessionsFilter' }).props('offerReplays')).toBe(
-				false,
-			);
-		});
-
-		it('toggles a session as an example from its thumbs up', async () => {
-			const wrapper = await mountView({ threads: [makeThread({ title: 'Refund question' })] });
-
-			await wrapper.get('[data-test-id="agent-session-example-toggle"]').trigger('click');
-
-			expect(examples.setState).toHaveBeenCalledWith('project-1', 'agent-1', 'thread-1', 'gold');
-		});
-
-		it('marks examples and shows only them in the Examples view', async () => {
-			examples.state = { 'example-1': 'gold' };
-			const wrapper = await mountView({
-				threads: [
-					makeThread({ id: 'example-1', title: 'Refund question' }),
-					makeThread({ id: 'chat-2', title: 'Billing question' }),
-				],
-			});
-			const toggles = wrapper.findAll('[data-test-id="agent-session-example-toggle"]');
-			expect(toggles.map((toggle) => toggle.attributes('aria-pressed'))).toEqual(['true', 'false']);
-			expect(wrapper.get('[data-test-id="view-examples"]').text()).toContain('1');
-
-			await wrapper.get('[data-test-id="view-examples"]').trigger('click');
-
-			expect(titles(wrapper)).toEqual(['Refund question']);
-		});
 	});
 
 	it('deletes a child through its own agent and refreshes the parent list', async () => {
@@ -927,7 +838,6 @@ describe('AgentSessionsListView', () => {
 				'goToParentRun',
 				'openSession',
 				'copyId',
-				'example',
 				'delete',
 			]);
 
@@ -1349,5 +1259,195 @@ describe('AgentSessionsListView', () => {
 				params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'root' },
 			});
 		});
+	});
+});
+
+describe('AgentSessionsListView gold case toggle', () => {
+	beforeEach(() => {
+		goldCases.enabled.value = true;
+		agentPermissions.canUpdate.value = true;
+		agentPermissions.canExecute.value = true;
+		goldCases.state = {};
+		goldCases.load.mockReset().mockResolvedValue(undefined);
+		goldCases.setState.mockReset().mockResolvedValue(undefined);
+		toastShowError.mockReset();
+		routerPush.mockReset();
+		fetchThreads.mockReset().mockResolvedValue(undefined);
+	});
+
+	afterEach(() => {
+		goldCases.enabled.value = false;
+	});
+
+	const rows = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
+		wrapper.findAll('[data-test-id="agent-session-list-item"]');
+
+	it('loads the gold cases of the agent and shows a medal in each finished row', async () => {
+		goldCases.state = { 'thread-1': 'gold' };
+		const wrapper = await mountView({
+			threads: [makeThread({ id: 'thread-1' }), makeThread({ id: 'thread-2' })],
+		});
+		await flushPromises();
+
+		expect(goldCases.load).toHaveBeenCalledWith('project-1', 'agent-1');
+		const toggles = wrapper.findAll('[data-test-id="gold-toggle-stub"]');
+		expect(toggles.map((toggle) => toggle.attributes('data-state'))).toEqual(['gold', 'empty']);
+		expect(toggles[0].attributes('data-variant')).toBe('icon');
+	});
+
+	it('shows no medal for a failed session', async () => {
+		const wrapper = await mountView({
+			threads: [makeThread({ id: 'thread-1', status: 'error' })],
+		});
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="gold-toggle-stub"]').exists()).toBe(false);
+		expect(rows(wrapper)).toHaveLength(1);
+	});
+
+	it('shows no medal when the evals flag is off, and loads nothing', async () => {
+		goldCases.enabled.value = false;
+		const wrapper = await mountView({ threads: [makeThread()] });
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="gold-toggle-stub"]').exists()).toBe(false);
+		expect(rows(wrapper)).toHaveLength(1);
+		expect(goldCases.load).not.toHaveBeenCalled();
+	});
+
+	it('shows no medal without the permission to update the agent', async () => {
+		agentPermissions.canUpdate.value = false;
+		const wrapper = await mountView({ threads: [makeThread()] });
+		await flushPromises();
+
+		expect(wrapper.find('[data-test-id="gold-toggle-stub"]').exists()).toBe(false);
+		expect(goldCases.load).not.toHaveBeenCalled();
+	});
+
+	it('marks an empty session as gold and removes a gold one, without opening the session', async () => {
+		goldCases.state = { 'thread-2': 'gold' };
+		const wrapper = await mountView({
+			threads: [makeThread({ id: 'thread-1' }), makeThread({ id: 'thread-2' })],
+		});
+		await flushPromises();
+		const toggles = wrapper.findAll('[data-test-id="gold-toggle-stub"]');
+
+		await toggles[0].trigger('click');
+		await toggles[1].trigger('click');
+		await flushPromises();
+
+		expect(goldCases.setState).toHaveBeenNthCalledWith(
+			1,
+			'project-1',
+			'agent-1',
+			'thread-1',
+			'gold',
+		);
+		expect(goldCases.setState).toHaveBeenNthCalledWith(
+			2,
+			'project-1',
+			'agent-1',
+			'thread-2',
+			'rejected',
+		);
+		expect(routerPush).not.toHaveBeenCalled();
+	});
+
+	it('shows the error when the server refuses the change', async () => {
+		const error = new Error('A failed session cannot be an example.');
+		goldCases.setState.mockRejectedValue(error);
+		const wrapper = await mountView({ threads: [makeThread()] });
+		await flushPromises();
+
+		await wrapper.get('[data-test-id="gold-toggle-stub"]').trigger('click');
+		await flushPromises();
+
+		expect(toastShowError).toHaveBeenCalledWith(error, expect.any(String));
+	});
+});
+
+describe('AgentSessionsListView gold case filter', () => {
+	beforeEach(() => {
+		goldCases.enabled.value = true;
+		agentPermissions.canUpdate.value = true;
+		goldCases.state = {};
+		goldCases.load.mockReset().mockResolvedValue(undefined);
+		loadMore.mockReset().mockResolvedValue(undefined);
+	});
+
+	afterEach(() => {
+		goldCases.enabled.value = false;
+	});
+
+	const filter = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
+		wrapper.getComponent({ name: 'AgentSessionsFilter' });
+	const setGoldOnly = async (wrapper: Awaited<ReturnType<typeof mountView>>, value: boolean) => {
+		filter(wrapper).vm.$emit('update:goldOnly', value);
+		await flushPromises();
+	};
+	const listedRows = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
+		wrapper.findAll('[data-test-id="agent-session-list-item"]').map((row) => row.attributes());
+
+	it('offers the gold case filter in the filter popover', async () => {
+		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
+		await flushPromises();
+
+		expect(filter(wrapper).props('showGoldFilter')).toBe(true);
+		expect(filter(wrapper).props('goldOnly')).toBe(false);
+	});
+
+	it('hides the gold case filter when the evals flag is off or the user cannot update the agent', async () => {
+		goldCases.enabled.value = false;
+		const off = await mountView();
+		await flushPromises();
+		expect(filter(off).props('showGoldFilter')).toBe(false);
+
+		goldCases.enabled.value = true;
+		agentPermissions.canUpdate.value = false;
+		const noScope = await mountView();
+		await flushPromises();
+		expect(filter(noScope).props('showGoldFilter')).toBe(false);
+	});
+
+	it('shows only the gold cases while the filter is on', async () => {
+		goldCases.state = { 'thread-2': 'gold' };
+		const wrapper = await mountView({
+			threads: [makeThread({ id: 'thread-1' }), makeThread({ id: 'thread-2' })],
+		});
+		await flushPromises();
+		expect(listedRows(wrapper)).toHaveLength(2);
+
+		await setGoldOnly(wrapper, true);
+
+		expect(listedRows(wrapper)).toHaveLength(1);
+		expect(filter(wrapper).props('goldOnly')).toBe(true);
+
+		await setGoldOnly(wrapper, false);
+		expect(listedRows(wrapper)).toHaveLength(2);
+	});
+
+	it('says that there is no gold case yet when the filter is on and none exists', async () => {
+		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
+		await flushPromises();
+
+		await setGoldOnly(wrapper, true);
+
+		expect(listedRows(wrapper)).toHaveLength(0);
+		expect(wrapper.get('[data-test-id="agent-sessions-empty"]').text()).toContain(
+			'agentSessions.goldCase.filter.empty',
+		);
+	});
+
+	it('shows the filtered empty state when gold cases exist but none matches', async () => {
+		goldCases.state = { 'thread-9': 'gold' };
+		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
+		await flushPromises();
+
+		await setGoldOnly(wrapper, true);
+
+		expect(listedRows(wrapper)).toHaveLength(0);
+		expect(wrapper.get('[data-test-id="agent-sessions-empty"]').text()).toContain(
+			'No sessions match these filters',
+		);
 	});
 });

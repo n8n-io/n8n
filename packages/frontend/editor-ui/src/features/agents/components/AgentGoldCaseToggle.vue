@@ -1,22 +1,20 @@
 <script setup lang="ts">
 /**
- * The toggle that marks a session as a gold case: a bare medal for a row of the Sessions list
- * (`icon`) and a gold pill with a label for the header of a session (`pill`). A click on a gold case
+ * The toggle that marks a session as a gold case: an icon button for a row of the Sessions list
+ * (`icon`) and a labelled button for the header of a session (`pill`). A click on a gold case
  * removes it. A click on any other state makes the session a gold case. The parent owns the state
  * and the request.
  */
-import { N8nButton, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nIconButton, N8nTooltip } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed } from 'vue';
 
 import type { GoldCaseUiState } from '@/features/agents/agentGoldCases.store';
-import AgentGoldMedalIcon from '@/features/agents/components/AgentGoldMedalIcon.vue';
 
 const props = withDefaults(
 	defineProps<{
 		state: GoldCaseUiState;
-		/** `thumb`: the Sessions list, where your own thumbs up keeps an example. */
-		variant: 'icon' | 'pill' | 'thumb';
+		variant: 'icon' | 'pill';
 		disabled?: boolean;
 	}>(),
 	{ disabled: false },
@@ -52,17 +50,27 @@ const TOOLTIP_BODY_KEYS = {
 } as const satisfies Record<GoldCaseUiState, BaseTextKey>;
 
 const isGold = computed(() => props.state === 'gold');
+// The filled star is the gold case. Favorites use the same on and off pair.
+const icon = computed(() => (isGold.value ? 'star-filled' : 'star'));
+// The pill names what a click does after its visible text, so voice control can use the text.
+const PILL_ARIA_KEYS = {
+	gold: 'agentSessions.goldCase.pillAria.gold',
+	rejected: 'agentSessions.goldCase.pillAria.rejected',
+	empty: 'agentSessions.goldCase.aria.empty',
+} as const satisfies Record<GoldCaseUiState, BaseTextKey>;
+
 const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
+const pillAriaLabel = computed(() => i18n.baseText(PILL_ARIA_KEYS[props.state]));
 </script>
 
 <template>
 	<N8nTooltip placement="bottom">
 		<N8nIconButton
-			v-if="props.variant === 'thumb'"
+			v-if="props.variant === 'icon'"
 			variant="ghost"
 			size="small"
-			icon="thumbs-up"
-			:class="[$style.thumb, { [$style.kept]: isGold }]"
+			:icon="icon"
+			:class="{ [$style.subtle]: !isGold }"
 			:disabled="props.disabled"
 			:aria-label="ariaLabel"
 			:aria-pressed="isGold"
@@ -70,40 +78,19 @@ const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
 			data-test-id="agent-gold-case-toggle"
 			@click.stop="emit('toggle')"
 		/>
-		<N8nIconButton
-			v-else-if="props.variant === 'icon'"
-			variant="ghost"
-			size="small"
-			:class="[$style.toggle, $style.icon, { [$style.gold]: isGold }]"
-			:disabled="props.disabled"
-			:aria-label="ariaLabel"
-			:aria-pressed="isGold"
-			:data-state="props.state"
-			data-test-id="agent-gold-case-toggle"
-			@click.stop="emit('toggle')"
-		>
-			<template #icon>
-				<AgentGoldMedalIcon :filled="isGold" />
-			</template>
-		</N8nIconButton>
 		<N8nButton
 			v-else
 			variant="outline"
 			size="medium"
-			:class="[$style.toggle, $style.pill, { [$style.gold]: isGold }]"
+			:icon="icon"
 			:disabled="props.disabled"
-			:aria-label="ariaLabel"
+			:aria-label="pillAriaLabel"
 			:aria-pressed="isGold"
 			:data-state="props.state"
 			data-test-id="agent-gold-case-toggle"
 			@click.stop="emit('toggle')"
 		>
-			<template #icon>
-				<AgentGoldMedalIcon :filled="isGold" />
-			</template>
-			<N8nText size="small" bold :color="isGold ? 'warning' : 'text-base'">
-				{{ i18n.baseText(PILL_KEYS[props.state]) }}
-			</N8nText>
+			{{ i18n.baseText(PILL_KEYS[props.state]) }}
 		</N8nButton>
 		<template #content>
 			<div :class="$style.tooltip">
@@ -117,47 +104,9 @@ const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
 </template>
 
 <style module lang="scss">
-.toggle {
-	--button--color: var(--color--text--tint-1);
-
-	&:hover:not(:disabled) {
-		--button--color: var(--color--warning);
-	}
-}
-
-.icon {
-	--button--font-size: var(--font-size--lg);
-}
-
-.toggle.gold {
-	--button--color: var(--color--warning);
-}
-
-// Your own thumbs up: quiet when off, a dark disc when it keeps the example.
-.thumb {
+// An unmarked star stays quiet in the row, as the other row metadata does.
+.subtle {
 	--button--color: var(--text-color--subtler);
-	--button--font-size: var(--font-size--lg);
-
-	&:hover:not(:disabled) {
-		--button--color: var(--text-color);
-	}
-}
-
-.thumb.kept {
-	--button--color: var(--text-color--inverse);
-	--button--color--background: var(--background--inverse);
-	border-radius: var(--radius--full);
-
-	&:hover:not(:disabled) {
-		--button--color: var(--text-color--inverse);
-		--button--color--background: var(--background--inverse);
-	}
-}
-
-// The Figma pill: a dark gold fill and a gold border around the medal and the label.
-.toggle.pill.gold {
-	--button--border-color: var(--callout--border-color--warning);
-	--button--color--background: var(--callout--color--background--warning);
 }
 
 .tooltip {

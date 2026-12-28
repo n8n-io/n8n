@@ -44,7 +44,7 @@ export class GoldCaseService {
 			// Removing the row deletes the recordings of the case. A running comparison still replays them.
 			if (await this.comparisons.hasUnfinished(agentId)) {
 				throw new ConflictError(
-					'A model comparison of this agent is running. Remove the gold case after it ends.',
+					'A model comparison of this agent is running. Remove the example after it ends.',
 				);
 			}
 			await this.repository.remove(agentId, threadId);
@@ -64,7 +64,7 @@ export class GoldCaseService {
 		}
 		const session = toAgentSessionDetail(detail);
 		if (session.executions.at(-1)?.status === 'error') {
-			throw new BadRequestError('A failed session cannot be a gold case.');
+			throw new BadRequestError('A failed session cannot be an example.');
 		}
 
 		const existing =

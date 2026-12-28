@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { n8nChatOriginLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import {
+	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
 	N8nPopover,
@@ -22,14 +23,15 @@ const DATE_TIME_MASK = 'YYYY-MM-DD HH:mm';
 
 const props = defineProps<{
 	modelValue: AgentSessionFilters;
-	showReplays?: boolean;
-	/** Offer the replay switch. Only model comparisons make replays. */
-	offerReplays?: boolean;
+	/** Shows the gold case filter. The list applies it, not the sessions request. */
+	showGoldFilter?: boolean;
+	goldOnly?: boolean;
 }>();
 
 const emit = defineEmits<{
-	filterChanged: [value: AgentSessionFilters];
-	'update:showReplays': [value: boolean];
+	/** `goldOnly` comes with the filters when one action changes both, so the list applies them once. */
+	filterChanged: [value: AgentSessionFilters, options?: { goldOnly?: boolean }];
+	'update:goldOnly': [value: boolean];
 }>();
 
 const i18n = useI18n();
@@ -87,6 +89,7 @@ const activeFilterCount = computed(
 			Boolean(props.modelValue.startDate),
 			Boolean(props.modelValue.endDate),
 			props.modelValue.sessionIds !== undefined,
+			props.showGoldFilter && props.goldOnly,
 		].filter(Boolean).length,
 );
 
@@ -112,6 +115,11 @@ function updateFilter(value: Partial<AgentSessionFilters>) {
 }
 
 function reset() {
+	// One event clears the gold case filter and the other filters, so the list loads once.
+	if (props.goldOnly) {
+		emit('filterChanged', defaultAgentSessionFilters(), { goldOnly: false });
+		return;
+	}
 	emit('filterChanged', defaultAgentSessionFilters());
 }
 </script>
@@ -135,11 +143,14 @@ function reset() {
 				:class="$style.filterButton"
 			>
 				<template v-if="activeFilterCount > 0" #default>
-					<span
-						:class="$style.filterDot"
+					<N8nBadge
+						:class="$style.filterBadge"
+						variant="primary"
 						aria-hidden="true"
-						data-test-id="agent-sessions-filter-dot"
-					/>
+						data-test-id="agent-sessions-filter-count"
+					>
+						{{ activeFilterCount }}
+					</N8nBadge>
 				</template>
 			</N8nButton>
 		</template>
@@ -171,6 +182,15 @@ function reset() {
 						:items="originItems"
 						size="large"
 						@update:model-value="onOriginChange"
+					/>
+				</div>
+
+				<div v-if="props.showGoldFilter" :class="$style.checkboxGroup">
+					<N8nCheckbox
+						:model-value="props.goldOnly"
+						:label="i18n.baseText('agentSessions.filters.goldOnly')"
+						data-test-id="agent-sessions-filter-gold-only"
+						@update:model-value="emit('update:goldOnly', $event === true)"
 					/>
 				</div>
 
@@ -216,15 +236,6 @@ function reset() {
 						/>
 					</div>
 				</div>
-
-				<!-- Comparisons replay chats. They are not chats of users, so they are hidden by default. -->
-				<N8nCheckbox
-					v-if="props.offerReplays"
-					:model-value="props.showReplays"
-					:label="i18n.baseText('agentSessions.filters.showReplays')"
-					data-test-id="agent-sessions-filter-show-replays"
-					@update:model-value="emit('update:showReplays', Boolean($event))"
-				/>
 			</div>
 			<div v-if="activeFilterCount > 0" :class="$style.resetContainer">
 				<N8nButton
@@ -250,6 +261,10 @@ function reset() {
 		color: var(--color--text--shade-1);
 		font-size: var(--font-size--2xs);
 	}
+}
+
+.checkboxGroup {
+	margin-top: var(--spacing--sm);
 }
 
 .dates {
@@ -278,16 +293,18 @@ function reset() {
 	position: relative;
 }
 
-.filterDot {
+.filterBadge {
 	position: absolute;
-	inset-block-start: var(--spacing--5xs);
-	inset-inline-end: var(--spacing--5xs);
-	width: var(--spacing--3xs);
-	height: var(--spacing--3xs);
-	border-radius: 50%;
-	background-color: var(--background--brand);
-	outline: 1px solid var(--background--surface);
+	inset-block-start: 0;
+	inset-inline-end: 0;
+	transform: translate(50%, -50%);
+	font-variant-numeric: tabular-nums;
 	pointer-events: none;
+
+	// `translate` has no logical form, so mirror it for right-to-left text.
+	[dir='rtl'] & {
+		transform: translate(-50%, -50%);
+	}
 }
 
 // The popover scroll area clips its content, so keep the padding inside it. This leaves room

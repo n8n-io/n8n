@@ -2,8 +2,6 @@ import type {
 	ModelComparisonEstimate,
 	ModelComparisonReport,
 	ModelComparisonSummary,
-	QualityCheckCadence,
-	QualityCheckSchedule,
 } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { defineStore } from 'pinia';
@@ -17,19 +15,40 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 	const rootStore = useRootStore();
 
 	const summaries = ref<ModelComparisonSummary[]>([]);
+	/** The agent that `summaries` belongs to. */
+	const summariesAgentId = ref<string | null>(null);
 	const reports = ref<Record<string, ModelComparisonReport>>({});
-	/** When the checks of the agent run. `null` when it has no schedule. */
-	const schedule = ref<QualityCheckSchedule | null>(null);
+	let listRequest = 0;
+	/** The newest report request for each comparison. */
+	const reportRequests = new Map<string, number>();
+	let reportRequest = 0;
 
-	/** The newest call of `list`, so that an older response that ends later does not win. */
-	let listToken = 0;
-	/** The newest load of a schedule. A response of an older load (another agent) is dropped. */
-	let scheduleToken = 0;
+	/** The comparisons of an agent. Empty until the list of that agent has loaded. */
+	function summariesFor(agentId: string): ModelComparisonSummary[] {
+		return summariesAgentId.value === agentId ? summaries.value : [];
+	}
+
+	/** The report of a comparison, when it is loaded and belongs to the agent. */
+	function reportFor(agentId: string, comparisonId: string): ModelComparisonReport | undefined {
+		const report = reports.value[comparisonId];
+		return report?.agentId === agentId ? report : undefined;
+	}
 
 	async function list(projectId: string, agentId: string): Promise<void> {
-		const token = ++listToken;
-		const next = await comparisonsApi.listComparisons(rootStore.restApiContext, projectId, agentId);
-		if (token === listToken) summaries.value = next;
+		// Never show the list of another agent, also when this request fails.
+		if (summariesAgentId.value !== agentId) {
+			summaries.value = [];
+			summariesAgentId.value = agentId;
+		}
+		const request = ++listRequest;
+		const result = await comparisonsApi.listComparisons(
+			rootStore.restApiContext,
+			projectId,
+			agentId,
+		);
+		// A later request, maybe for another agent, owns the list now.
+		if (request !== listRequest) return;
+		summaries.value = result;
 	}
 
 	async function load(
@@ -37,12 +56,21 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 		agentId: string,
 		comparisonId: string,
 	): Promise<ModelComparisonReport> {
+		const request = ++reportRequest;
+		reportRequests.set(comparisonId, request);
 		const report = await comparisonsApi.getComparison(
 			rootStore.restApiContext,
 			projectId,
 			agentId,
 			comparisonId,
 		);
+		const current = reports.value[comparisonId];
+		// A response older than the newest request for this comparison, or a running report after
+		// a completed one, is out of date. The newer report stays.
+		const outdated =
+			reportRequests.get(comparisonId) !== request ||
+			(current?.status === 'completed' && report.status !== 'completed');
+		if (outdated && current) return current;
 		reports.value = { ...reports.value, [comparisonId]: report };
 		return report;
 	}
@@ -70,22 +98,6 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 			projectId,
 			agentId,
 			input,
-		);
-	}
-
-	/** Runs the tried models again, on some examples or on all of them. */
-	async function replay(
-		projectId: string,
-		agentId: string,
-		comparisonId: string,
-		goldCaseIds?: string[],
-	): Promise<{ id: string }> {
-		return await comparisonsApi.replayComparison(
-			rootStore.restApiContext,
-			projectId,
-			agentId,
-			comparisonId,
-			goldCaseIds,
 		);
 	}
 
@@ -117,49 +129,16 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 		);
 	}
 
-	/**
-	 * Loads the schedule of the agent. The schedule of the agent before is cleared first, so a save
-	 * while the load runs or after it failed cannot send that schedule to this agent.
-	 */
-	async function loadSchedule(projectId: string, agentId: string): Promise<void> {
-		const token = ++scheduleToken;
-		schedule.value = null;
-		const next = await comparisonsApi.getQualityCheckSchedule(
-			rootStore.restApiContext,
-			projectId,
-			agentId,
-		);
-		if (token === scheduleToken) schedule.value = next;
-	}
-
-	async function saveSchedule(
-		projectId: string,
-		agentId: string,
-		body: { cadence: QualityCheckCadence; spendCapUsd: number },
-	): Promise<void> {
-		const token = scheduleToken;
-		const saved = await comparisonsApi.saveQualityCheckSchedule(
-			rootStore.restApiContext,
-			projectId,
-			agentId,
-			body,
-		);
-		// Another agent opened while the save ran: its schedule stays.
-		if (token === scheduleToken) schedule.value = saved;
-	}
-
 	return {
 		summaries,
 		reports,
-		schedule,
+		summariesFor,
+		reportFor,
 		list,
 		load,
 		estimate,
 		start,
-		replay,
 		cancel,
 		remove,
-		loadSchedule,
-		saveSchedule,
 	};
 });

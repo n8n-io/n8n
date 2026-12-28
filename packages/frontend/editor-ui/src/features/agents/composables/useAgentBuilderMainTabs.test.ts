@@ -27,9 +27,9 @@ vi.mock('@/features/ai/evaluation.ee/composables/useAgentEvalsFlag', () => ({
 	useAgentEvalsFlag: () => evalsFlag,
 }));
 
-const qualityFlag = ref(false);
-vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
-	useAgentsModelComparisonFlag: () => qualityFlag,
+const comparisonFlag = ref(false);
+vi.mock('./useAgentsModelComparisonFlag', () => ({
+	useAgentsModelComparisonFlag: () => comparisonFlag,
 }));
 
 const setup = () => useAgentBuilderMainTabs({ executionsCount: computed(() => 0) });
@@ -40,7 +40,7 @@ describe('useAgentBuilderMainTabs', () => {
 	beforeEach(() => {
 		route.query = {};
 		evalsFlag.value = false;
-		qualityFlag.value = false;
+		comparisonFlag.value = false;
 		replace.mockClear();
 	});
 
@@ -69,26 +69,6 @@ describe('useAgentBuilderMainTabs', () => {
 		});
 
 		it('appends the evals tab after settings when the flag is on', () => {
-			evalsFlag.value = true;
-
-			expect(tabValues()).toEqual(['agent', 'knowledge', 'sessions', 'settings', 'evals']);
-		});
-
-		it('puts the quality tab before settings, next to evals, when its flag is on', () => {
-			qualityFlag.value = true;
-			evalsFlag.value = true;
-
-			expect(tabValues()).toEqual([
-				'agent',
-				'knowledge',
-				'sessions',
-				'quality',
-				'settings',
-				'evals',
-			]);
-		});
-
-		it('keeps the evals tab when only the quality flag is off', () => {
 			evalsFlag.value = true;
 
 			expect(tabValues()).toEqual(['agent', 'knowledge', 'sessions', 'settings', 'evals']);
@@ -145,41 +125,72 @@ describe('useAgentBuilderMainTabs', () => {
 			expect(activeMainTab.value).toBe('evals');
 		});
 
-		it('selects the quality tab from a deep link when its flag is on', () => {
-			qualityFlag.value = true;
-			route.query = { section: 'quality', comparison: 'cmp-1' };
-
-			expect(setup().activeMainTab.value).toBe('quality');
-		});
-
-		it('falls back to the agent tab for a quality deep link while its flag is off', async () => {
-			route.query = { section: 'quality' };
-			const { activeMainTab } = setup();
-			expect(activeMainTab.value).toBe('agent');
-
-			qualityFlag.value = true;
-			await nextTick();
-
-			expect(activeMainTab.value).toBe('quality');
-		});
-
-		it('closes the open comparison when the tab changes', async () => {
-			qualityFlag.value = true;
-			route.query = { section: 'quality', comparison: 'cmp-1' };
-			const { activeMainTab } = setup();
-
-			activeMainTab.value = 'settings';
-			await nextTick();
-
-			expect(replace).toHaveBeenCalledWith({
-				query: { section: 'settings', comparison: undefined },
-			});
-		});
-
 		it('leaves the sibling tabs unaffected by the flag', () => {
 			route.query = { section: EXECUTIONS_SECTION_KEY };
 
 			expect(setup().activeMainTab.value).toBe('sessions');
+		});
+	});
+
+	describe('Improve tab', () => {
+		it('puts the Improve tab between Sessions and Settings when the flag is on', () => {
+			comparisonFlag.value = true;
+
+			expect(tabValues()).toEqual(['agent', 'knowledge', 'sessions', 'improve', 'settings']);
+		});
+
+		it('selects the Improve tab from a deep link and writes it back to the query', async () => {
+			comparisonFlag.value = true;
+			route.query = { section: 'improve' };
+			const { activeMainTab } = setup();
+
+			expect(activeMainTab.value).toBe('improve');
+
+			activeMainTab.value = 'settings';
+			await nextTick();
+			activeMainTab.value = 'improve';
+			await nextTick();
+
+			expect(replace).toHaveBeenLastCalledWith({ query: { section: 'improve' } });
+		});
+
+		it('leaves the Improve tab and its report when the flag turns off', async () => {
+			comparisonFlag.value = true;
+			route.query = { section: 'improve', comparison: 'cmp-1' };
+			const { activeMainTab } = setup();
+			expect(activeMainTab.value).toBe('improve');
+
+			comparisonFlag.value = false;
+			await nextTick();
+			await nextTick();
+
+			expect(activeMainTab.value).toBe('agent');
+			expect(replace).toHaveBeenLastCalledWith({
+				query: { section: undefined, comparison: undefined },
+			});
+		});
+
+		it('leaves the Improve tab of a builder that the route does not back when the flag turns off', async () => {
+			comparisonFlag.value = true;
+			const { activeMainTab } = useAgentBuilderMainTabs({
+				executionsCount: computed(() => 0),
+				routeBacked: computed(() => false),
+			});
+			activeMainTab.value = 'improve';
+			await nextTick();
+			expect(activeMainTab.value).toBe('improve');
+
+			comparisonFlag.value = false;
+			await nextTick();
+
+			expect(activeMainTab.value).toBe('agent');
+			expect(replace).not.toHaveBeenCalled();
+		});
+
+		it('falls back to the agent tab for an Improve deep link while the flag is off', () => {
+			route.query = { section: 'improve' };
+
+			expect(setup().activeMainTab.value).toBe('agent');
 		});
 	});
 });

@@ -37,7 +37,7 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { N8nButton, N8nEmptyState, N8nSegmentControl, N8nSwitch } from '@n8n/design-system';
+import { N8nButton, N8nCallout, N8nEmptyState, N8nSwitch } from '@n8n/design-system';
 import type { DropdownMenuItemProps } from '@n8n/design-system';
 
 const sessionFilterFields: Array<[keyof AgentSessionFilters, AgentSessionFilterName]> = [
@@ -81,33 +81,111 @@ let managesStoreLifecycle = false;
 const projectId = computed(() => props.projectId ?? (route.params.projectId as string));
 const agentId = computed(() => props.agentId ?? (route.params.agentId as string));
 const { canStop, stoppingSessionIds, stop: stopSession } = useAgentSessionStop(projectId, agentId);
-const {
-	flags: attentionFlags,
-	flaggedSessionIds,
-	count: flaggedSessionCount,
-	dismiss: dismissFlags,
-} = useAgentAttentionFlags(projectId, agentId);
 
-// The row menu adds a session to the examples, or removes it.
 const goldCasesStore = useAgentGoldCasesStore();
 const isComparisonFlagEnabled = useAgentsModelComparisonFlag();
 const { canUpdate } = useAgentPermissions(projectId);
-// Marking an example writes eval data, so it needs the update scope as well as the flag.
-const exampleEnabled = computed(() => isComparisonFlagEnabled.value && canUpdate.value);
-watch(
-	[projectId, agentId, exampleEnabled],
-	async ([targetProjectId, targetAgentId, enabled]) => {
-		if (!enabled || !targetProjectId || !targetAgentId) return;
-		try {
-			await goldCasesStore.load(targetProjectId, targetAgentId);
-		} catch (error) {
-			toast.showError(error, i18n.baseText('agentSessions.goldCase.loadError.title'));
+// Marking a gold case writes eval data, so it needs the update scope as well as the flag.
+const goldCaseEnabled = computed(() => isComparisonFlagEnabled.value && canUpdate.value);
+
+/** The gold records of this agent failed to load. The list shows the error with Retry. */
+const goldLoadFailed = ref(false);
+const goldRetrying = ref(false);
+const goldOnly = ref(false);
+
+async function loadGoldCases(targetProjectId: string, targetAgentId: string) {
+	goldLoadFailed.value = false;
+	try {
+		await goldCasesStore.load(targetProjectId, targetAgentId);
+	} catch (error) {
+		if (targetProjectId === projectId.value && targetAgentId === agentId.value) {
+			goldLoadFailed.value = true;
+			// Without the records the filter cannot tell which sessions are gold. Turn it off, so the
+			// list shows every session with its own cursor, not an empty result.
+			goldOnly.value = false;
 		}
+		toast.showError(error, i18n.baseText('agentSessions.goldCase.loadError.title'));
+	}
+}
+
+watch(
+	[projectId, agentId, goldCaseEnabled],
+	async ([targetProjectId, targetAgentId, enabled]) => {
+		// Without gold cases the filter control is hidden. A filter that stays on would hide sessions
+		// with no way to turn it off.
+		if (!enabled) goldOnly.value = false;
+		if (!enabled || !targetProjectId || !targetAgentId) return;
+		await loadGoldCases(targetProjectId, targetAgentId);
 	},
 	{ immediate: true },
 );
 
-async function toggleExample(thread: AgentExecutionThread) {
+async function retryGoldCases() {
+	goldRetrying.value = true;
+	try {
+		await loadGoldCases(projectId.value, agentId.value);
+	} finally {
+		goldRetrying.value = false;
+	}
+}
+
+// Shows only the gold cases, as the gold case view did. The list filters the loaded sessions. A
+// gold case can be on a page that is not loaded yet, so the filter loads pages until it has found
+// every gold case, up to a limit.
+const MAX_GOLD_FILTER_PAGES = 20;
+const goldCaseCount = computed(() => goldCasesStore.goldCases.length);
+const goldRecordsLoaded = computed(() =>
+	goldCasesStore.isLoadedFor(projectId.value, agentId.value),
+);
+/** The gold filter is on, but the gold records of this agent have not loaded yet. */
+const goldWaiting = computed(() => goldOnly.value && !goldRecordsLoaded.value);
+const visibleThreads = computed(() =>
+	goldOnly.value
+		? sessionsStore.threads.filter((thread) => goldCasesStore.stateFor(thread.id) === 'gold')
+		: sessionsStore.threads,
+);
+
+// A new search stops the one before it. Each search loads from the first page of the current list.
+let goldSearch = 0;
+
+async function loadRemainingGoldCases() {
+	const search = ++goldSearch;
+	for (let page = 0; page < MAX_GOLD_FILTER_PAGES; page++) {
+		if (
+			search !== goldSearch ||
+			!goldOnly.value ||
+			// The search starts when the gold records have loaded. Until then it cannot know what to find.
+			!goldRecordsLoaded.value ||
+			!sessionsStore.nextCursor ||
+			visibleThreads.value.length >= goldCaseCount.value
+		) {
+			return;
+		}
+		try {
+			await sessionsStore.loadMore(projectId.value, agentId.value);
+		} catch (error) {
+			toast.showError(error, i18n.baseText('agentSessions.showError.load'));
+			return;
+		}
+	}
+}
+
+// The gold records can load after the filter is turned on. Start the search then.
+watch(goldRecordsLoaded, (loaded) => {
+	if (loaded && goldOnly.value) void loadRemainingGoldCases();
+});
+
+function onGoldOnlyChange(value: boolean) {
+	goldOnly.value = value;
+	if (goldOnly.value) void loadRemainingGoldCases();
+}
+
+// A failed session cannot be a gold case.
+function canMarkGoldCase(thread: AgentExecutionThread): boolean {
+	return thread.status !== 'error';
+}
+
+async function onToggleGoldCase(thread: AgentExecutionThread) {
 	const next = goldCasesStore.stateFor(thread.id) === 'gold' ? 'rejected' : 'gold';
 	try {
 		await goldCasesStore.setState(projectId.value, agentId.value, thread.id, next);
@@ -115,58 +193,12 @@ async function toggleExample(thread: AgentExecutionThread) {
 		toast.showError(error, i18n.baseText('agentSessions.goldCase.error.title'));
 	}
 }
-
-// Comparisons replay chats. They are not chats of users, so the server leaves them out until the
-// builder asks for them in the filter.
-const showReplays = computed({
-	get: () => Boolean(sessionsStore.filters.showReplays),
-	set: (value: boolean) => {
-		void onFiltersChange({ ...sessionsStore.filters, showReplays: value });
-	},
-});
-const isExample = (thread: AgentExecutionThread) =>
-	exampleEnabled.value && goldCasesStore.stateFor(thread.id) === 'gold';
-
-type SessionsView = 'all' | 'examples';
-const view = ref<SessionsView>('all');
-const visibleThreads = computed(() =>
-	view.value === 'examples' ? sessionsStore.threads.filter(isExample) : sessionsStore.threads,
-);
-// A replay cannot be a gold case, so every example is a session that the list can show.
-const exampleCount = computed(() => goldCasesStore.goldCases.length);
-const viewOptions = computed(() => [
-	{ label: i18n.baseText('agentSessions.chips.all'), value: 'all' as const },
-	{ label: i18n.baseText('agentSessions.chips.examples'), value: 'examples' as const },
-]);
-const viewCount = (value: SessionsView) =>
-	value === 'examples' ? exampleCount.value : sessionsStore.threads.length;
-
-// The Examples view can leave few rows on the loaded pages. Load more pages until the list has
-// some rows, or every example is loaded, up to a limit.
-const MIN_VISIBLE_ROWS = 10;
-const MAX_FILL_PAGES = 20;
-let fillPages = 0;
-watch(
-	() =>
-		[
-			visibleThreads.value.length,
-			view.value,
-			sessionsStore.nextCursor,
-			sessionsStore.loading,
-		] as const,
-	async ([visible, currentView, cursor, loading]) => {
-		const target = currentView === 'examples' ? exampleCount.value : MIN_VISIBLE_ROWS;
-		if (loading || !cursor || visible >= target || fillPages >= MAX_FILL_PAGES) return;
-		fillPages++;
-		try {
-			await sessionsStore.loadMore(projectId.value, agentId.value);
-		} catch {
-			// The "Load more" button stays for a manual retry.
-		}
-	},
-	{ immediate: true },
-);
-
+const {
+	flags: attentionFlags,
+	flaggedSessionIds,
+	count: flaggedSessionCount,
+	dismiss: dismissFlags,
+} = useAgentAttentionFlags(projectId, agentId);
 const hasActiveFilters = computed(() => {
 	const { status, origin, startDate, endDate, sessionIds } = sessionsStore.filters;
 	return (
@@ -177,6 +209,14 @@ const hasActiveFilters = computed(() => {
 		sessionIds !== undefined
 	);
 });
+
+const isFiltered = computed(() => hasActiveFilters.value || goldOnly.value);
+
+const filteredEmptyMessageKey = computed<BaseTextKey>(() =>
+	goldOnly.value && goldCaseCount.value === 0
+		? 'agentSessions.goldCase.filter.empty'
+		: 'agentSessions.emptyWithFilters',
+);
 
 /** AgentBuilderView provides the Assistant. It is available when Instance AI is ready. */
 const hasAssistantEnabled = computed(() => sessionAssistant?.isAvailable.value ?? false);
@@ -422,13 +462,9 @@ async function copySessionId(thread: AgentExecutionThread) {
 	}
 }
 
-function isStoppableThread(thread: AgentExecutionThread): boolean {
-	return thread.status === 'running' || Boolean(thread.nextWakeAt);
-}
-
 function rowActions(thread: AgentExecutionThread): Array<DropdownMenuItemProps<string>> {
 	const actions: Array<DropdownMenuItemProps<string>> = [];
-	if (isStoppableThread(thread) && canStop.value) {
+	if (thread.status === 'running' && canStop.value) {
 		actions.push({
 			id: 'stop',
 			label: i18n.baseText('agentSessions.stop'),
@@ -476,21 +512,6 @@ function rowActions(thread: AgentExecutionThread): Array<DropdownMenuItemProps<s
 		});
 	}
 
-	// A failed session cannot be an example.
-	if (exampleEnabled.value && thread.status !== 'error') {
-		actions.push({
-			id: 'example',
-			label: i18n.baseText(
-				goldCasesStore.stateFor(thread.id) === 'gold'
-					? 'agentSessions.example.action.remove'
-					: 'agentSessions.example.action.mark',
-			),
-			icon: { type: 'icon', value: 'thumbs-up' },
-			iconSize: 'medium',
-			divided: true,
-		});
-	}
-
 	actions.push({
 		id: 'delete',
 		label: i18n.baseText('generic.delete'),
@@ -504,7 +525,7 @@ function rowActions(thread: AgentExecutionThread): Array<DropdownMenuItemProps<s
 
 async function onAction(actionId: string, thread: AgentExecutionThread) {
 	if (actionId === 'stop') {
-		if (!isStoppableThread(thread)) return;
+		if (thread.status !== 'running') return;
 		const targetProjectId = projectId.value;
 		const targetAgentId = agentId.value;
 		if (await stopSession(thread.id, thread.agentId)) {
@@ -538,11 +559,6 @@ async function onAction(actionId: string, thread: AgentExecutionThread) {
 
 	if (actionId === 'fixWithAssistant') {
 		await fixWithAssistant(thread);
-		return;
-	}
-
-	if (actionId === 'example') {
-		await toggleExample(thread);
 		return;
 	}
 
@@ -585,7 +601,9 @@ function onAutoRefreshChange(enabled: boolean) {
 	else sessionsStore.stopAutoRefresh();
 }
 
-async function onFiltersChange(value: AgentSessionFilters) {
+async function onFiltersChange(value: AgentSessionFilters, options: { goldOnly?: boolean } = {}) {
+	// One action can change the gold case filter too. Apply it first, so the list loads once.
+	if (options.goldOnly !== undefined) goldOnly.value = options.goldOnly;
 	const filterNames = sessionFilterFields
 		.filter(
 			([field]) => JSON.stringify(sessionsStore.filters[field]) !== JSON.stringify(value[field]),
@@ -598,39 +616,56 @@ async function onFiltersChange(value: AgentSessionFilters) {
 		await sessionsStore.setFilters(projectId.value, agentId.value, value);
 	} catch (error) {
 		toast.showError(error, i18n.baseText('agentSessions.showError.load'));
+		return;
 	}
+	// New filters load the list from the first page again. Find the gold cases in it again.
+	if (goldOnly.value) await loadRemainingGoldCases();
 }
 </script>
 
 <template>
-	<div :class="[$style.wrapper, { [$style.embedded]: props.embedded }]">
+	<div
+		:class="[
+			$style.wrapper,
+			{ [$style.embedded]: props.embedded, [$style.standalone]: !props.embedded },
+		]"
+	>
 		<div :class="$style.filters">
-			<div :class="$style.filtersStart">
-				<N8nSegmentControl
-					v-if="exampleEnabled"
-					v-model="view"
-					:options="viewOptions"
-					data-test-id="agent-sessions-view"
-				>
-					<template #option="option">
-						{{ option.label }}
-						<span :class="$style.viewCount">{{ viewCount(option.value) }}</span>
-					</template>
-				</N8nSegmentControl>
-				<N8nSwitch
-					v-model="sessionsStore.autoRefresh"
-					data-test-id="agent-sessions-auto-refresh-switch"
-					:label="i18n.baseText('executionsList.autoRefresh')"
-					@update:model-value="onAutoRefreshChange"
+			<N8nSwitch
+				v-model="sessionsStore.autoRefresh"
+				data-test-id="agent-sessions-auto-refresh-switch"
+				:label="i18n.baseText('executionsList.autoRefresh')"
+				@update:model-value="onAutoRefreshChange"
+			/>
+			<div :class="$style.toolbar">
+				<AgentSessionsFilter
+					:model-value="sessionsStore.filters"
+					:show-gold-filter="goldCaseEnabled && !goldLoadFailed"
+					:gold-only="goldOnly"
+					@filter-changed="onFiltersChange"
+					@update:gold-only="onGoldOnlyChange"
 				/>
 			</div>
-			<AgentSessionsFilter
-				v-model:show-replays="showReplays"
-				:offer-replays="isComparisonFlagEnabled"
-				:model-value="sessionsStore.filters"
-				@filter-changed="onFiltersChange"
-			/>
 		</div>
+		<N8nCallout
+			v-if="goldCaseEnabled && goldLoadFailed"
+			theme="danger"
+			data-test-id="agent-sessions-gold-error"
+		>
+			{{ i18n.baseText('agentSessions.goldCase.loadError.title') }}
+			<template #trailingContent>
+				<N8nButton
+					variant="outline"
+					size="small"
+					icon="refresh-cw"
+					:loading="goldRetrying"
+					data-test-id="agent-sessions-gold-retry"
+					@click="retryGoldCases"
+				>
+					{{ i18n.baseText('generic.retry') }}
+				</N8nButton>
+			</template>
+		</N8nCallout>
 		<AgentSessionFlagCard
 			:count="flaggedSessionCount"
 			:actions="flagCardActions"
@@ -640,30 +675,28 @@ async function onFiltersChange(value: AgentSessionFilters) {
 			@action="onFlagCardAction"
 		/>
 		<ul :class="$style.listContainer">
-			<AgentSessionListItemSkeleton v-if="sessionsStore.loading && !sessionsStore.threads.length" />
-			<li v-if="!visibleThreads.length && !sessionsStore.loading">
+			<AgentSessionListItemSkeleton
+				v-if="(sessionsStore.loading && !sessionsStore.threads.length) || goldWaiting"
+			/>
+			<li v-if="!visibleThreads.length && !sessionsStore.loading && !goldWaiting">
 				<N8nEmptyState
+					v-if="isFiltered"
+					size="small"
+					:description="i18n.baseText(filteredEmptyMessageKey)"
+					data-test-id="agent-sessions-empty"
+				/>
+				<N8nEmptyState
+					v-else
 					:class="$style.emptyState"
 					:icon="{ type: 'icon', value: 'bot' }"
 					:hide-border="true"
 				>
 					<template #heading>
 						<span data-test-id="agent-sessions-empty">
-							{{
-								i18n.baseText(
-									view === 'examples'
-										? 'agentSessions.goldCase.filter.empty'
-										: hasActiveFilters
-											? 'agentSessions.emptyWithFilters'
-											: 'agentSessions.empty',
-								)
-							}}
+							{{ i18n.baseText('agentSessions.empty') }}
 						</span>
 					</template>
-					<template
-						v-if="!hasActiveFilters && view === 'all' && openAgentPreview"
-						#additionalContent
-					>
+					<template v-if="openAgentPreview" #additionalContent>
 						<AgentTestButton
 							variant="solid"
 							:is-runnable="openAgentPreview.isRunnable.value"
@@ -671,7 +704,7 @@ async function onFiltersChange(value: AgentSessionFilters) {
 							@open-preview="openAgentPreview.open()"
 						/>
 					</template>
-					<template v-if="!hasActiveFilters && view === 'all'" #description>
+					<template #description>
 						<span data-test-id="agent-sessions-empty-description">
 							{{ i18n.baseText('agentSessions.emptyDescription') }}
 						</span>
@@ -687,12 +720,16 @@ async function onFiltersChange(value: AgentSessionFilters) {
 				:agent-id="row.thread.agentId"
 				:actions="rowActions(row.thread)"
 				:reasoning-label="reasoningLabels.get(row.thread.id)"
-				:is-example="isExample(row.thread)"
-				:can-toggle-example="exampleEnabled && row.thread.status !== 'error'"
+				:gold-case-state="
+					goldCaseEnabled && canMarkGoldCase(row.thread)
+						? goldCasesStore.stateFor(row.thread.id)
+						: undefined
+				"
+				:reserve-gold-slot="goldCaseEnabled"
 				@action="onAction($event, row.thread)"
-				@toggle-example="toggleExample(row.thread)"
+				@toggle-gold-case="onToggleGoldCase(row.thread)"
 			/>
-			<li v-if="sessionsStore.nextCursor" :class="$style.loadMore">
+			<li v-if="sessionsStore.nextCursor && !goldWaiting" :class="$style.loadMore">
 				<N8nButton
 					icon="refresh-cw"
 					variant="ghost"
@@ -729,6 +766,14 @@ async function onFiltersChange(value: AgentSessionFilters) {
 	overflow-y: visible;
 }
 
+// The standalone route has no builder around it, so it keeps the width of the other list pages.
+.standalone {
+	width: 100%;
+	max-width: var(--content-container--width);
+	margin-inline: auto;
+	box-sizing: border-box;
+}
+
 .listContainer {
 	display: flex;
 	flex-direction: column;
@@ -745,20 +790,17 @@ async function onFiltersChange(value: AgentSessionFilters) {
 
 .filters {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
+	gap: var(--spacing--2xs);
 }
 
-.filtersStart {
+.toolbar {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--spacing--sm);
-}
-
-.viewCount {
-	margin-inline-start: var(--spacing--4xs);
-	color: var(--text-color--subtler);
-	font-variant-numeric: tabular-nums;
+	gap: var(--spacing--2xs);
 }
 
 .emptyState {

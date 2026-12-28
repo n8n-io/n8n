@@ -60,6 +60,29 @@ describe('useComparisonPolling', () => {
 		stop();
 	});
 
+	it('stops on a permanent error, and keeps polling on a timeout or a rate limit', async () => {
+		for (const [httpStatusCode, polls] of [
+			[404, false],
+			[403, false],
+			[408, true],
+			[429, true],
+			[503, true],
+		] as const) {
+			const fetch = vi
+				.fn()
+				.mockRejectedValue(Object.assign(new Error('failed'), { httpStatusCode }));
+			const { start, stop, polling } = useComparisonPolling(fetch, 3000);
+
+			start();
+			await settle();
+			await vi.advanceTimersByTimeAsync(3000);
+
+			expect(polling.value).toBe(polls);
+			expect(fetch).toHaveBeenCalledTimes(polls ? 2 : 1);
+			stop();
+		}
+	});
+
 	it('does not start a second chain when start is called twice', async () => {
 		const fetch = vi.fn().mockResolvedValue({ status: 'running' });
 		const { start, stop } = useComparisonPolling(fetch, 3000);

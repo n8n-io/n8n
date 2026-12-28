@@ -17,15 +17,12 @@ import { n8nChatOriginLabelKey } from '@/features/agents/composables/useAgentsN8
 import { AGENT_SESSION_DETAIL_VIEW } from '../constants';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { formatTokenCount } from '../utils/token-count';
-import {
-	formatWakeTimestamp,
-	formatWakeupStatusLabel,
-	useRelativeTimestamp,
-} from '../utils/relative-time';
+import { useRelativeTimestamp } from '../utils/relative-time';
 import { useThreadTitle } from '../utils/thread-title';
 import { resolveToolNameForDisplay } from '../utils/toolDisplayName';
 import type { SessionTreeRow } from '../utils/session-tree';
 import { formatDuration } from '../session-timeline.utils';
+import AgentGoldCaseToggle from './AgentGoldCaseToggle.vue';
 
 type OriginPresentation = { icon: IconName; label: string };
 const props = defineProps<{
@@ -34,14 +31,14 @@ const props = defineProps<{
 	agentId: string;
 	actions: Array<DropdownMenuItemProps<string>>;
 	reasoningLabel?: BaseTextKey;
-	/** The session is one of the agent's examples. */
-	isExample?: boolean;
-	/** The row shows the example toggle: a thumbs up that marks the session as an example. */
-	canToggleExample?: boolean;
+	/** Set to show the gold case toggle. Left out when the session cannot be a gold case. */
+	goldCaseState?: 'gold' | 'rejected' | 'empty';
+	/** Keeps the space of the gold case toggle when this row has none, so the columns stay aligned. */
+	reserveGoldSlot?: boolean;
 }>();
 const emit = defineEmits<{
 	action: [actionId: string];
-	toggleExample: [];
+	'toggle-gold-case': [];
 }>();
 const i18n = useI18n();
 const threadTitleOf = useThreadTitle();
@@ -92,10 +89,6 @@ function getStatusIconColor(status: AgentSessionStatus): IconColor {
 		default:
 			return 'text-base';
 	}
-}
-
-function wakeBadgeLabel(iso: string): string {
-	return formatWakeupStatusLabel(iso, i18n, new Date(), { pending: true });
 }
 
 function failureMessage(thread: AgentExecutionThread): string {
@@ -243,10 +236,7 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 						<path d="M12 0 V10" />
 					</svg>
 					<N8nSpinner
-						v-if="
-							row.thread.status === 'running' ||
-							(row.thread.status === 'awaiting' && row.thread.nextWakeAt)
-						"
+						v-if="row.thread.status === 'running'"
 						:aria-label="statusLabel(row.thread.status)"
 						size="medium"
 						data-testid="agent-session-status-indicator"
@@ -310,61 +300,34 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 						</N8nText>
 					</N8nTooltip>
 				</RouterLink>
-				<template v-if="row.thread.nextWakeAt">
-					<N8nText step="sm" color="text-light" :class="$style.wakeSeparator" aria-hidden="true">
-						-
-					</N8nText>
-					<N8nTooltip :content="formatWakeTimestamp(row.thread.nextWakeAt)" placement="top">
-						<N8nText
-							step="sm"
-							color="text-light"
-							:class="$style.wakeLabel"
-							data-test-id="agent-session-wake-label"
-						>
-							{{ wakeBadgeLabel(row.thread.nextWakeAt) }}
-							<N8nVisuallyHidden
-								>({{ formatWakeTimestamp(row.thread.nextWakeAt) }})</N8nVisuallyHidden
-							>
-						</N8nText>
-					</N8nTooltip>
-				</template>
 			</div>
 			<div v-if="row.thread.status !== 'running'" :class="$style.listEnd">
-				<N8nTooltip
-					v-if="canToggleExample"
-					:content="
-						i18n.baseText(
-							isExample ? 'agentSessions.example.tooltip' : 'agentSessions.example.action.mark',
-						)
-					"
-					placement="top"
-				>
-					<button
-						type="button"
-						:class="[$style.exampleToggle, { [$style.exampleOn]: isExample }]"
-						:aria-pressed="isExample ? 'true' : 'false'"
-						:aria-label="i18n.baseText('agentSessions.example.action.mark')"
-						data-test-id="agent-session-example-toggle"
-						data-attr="agent-session-example-toggle"
-						@click="emit('toggleExample')"
+				<div :class="$style.originColumn">
+					<N8nBadge
+						:leading-icon="originPresentation(row.thread).icon"
+						data-test-id="agent-session-origin-pill"
 					>
-						<N8nIcon icon="thumbs-up" size="small" />
-					</button>
-				</N8nTooltip>
-				<N8nBadge
-					:leading-icon="originPresentation(row.thread).icon"
-					data-test-id="agent-session-origin-pill"
-				>
-					{{ originPresentation(row.thread).label }}
-				</N8nBadge>
+						{{ originPresentation(row.thread).label }}
+					</N8nBadge>
+				</div>
 				<N8nTooltip :content="formatDateTooltip(row.thread)" placement="top">
-					<N8nText step="sm" bold color="text-light" data-test-id="agent-session-updated-at">
+					<N8nText
+						step="sm"
+						color="text-light"
+						:class="$style.timeColumn"
+						data-test-id="agent-session-updated-at"
+					>
 						{{ formatRelativeDate(row.thread.updatedAt) }}
 						<N8nVisuallyHidden>({{ formatDateTooltip(row.thread) }})</N8nVisuallyHidden>
 					</N8nText>
 				</N8nTooltip>
 				<N8nTooltip :content="formatTokenTooltip(row.thread)" placement="top">
-					<N8nText step="sm" bold color="text-light" data-test-id="agent-session-token-usage">
+					<N8nText
+						step="sm"
+						color="text-light"
+						:class="$style.tokenColumn"
+						data-test-id="agent-session-token-usage"
+					>
 						{{ formatTokenCount(getTotalTokens(row.thread)) }}
 						<N8nVisuallyHidden>({{ formatTokenTooltip(row.thread) }})</N8nVisuallyHidden>
 					</N8nText>
@@ -372,6 +335,18 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 			</div>
 		</div>
 		<div :class="$style.actionGroup">
+			<AgentGoldCaseToggle
+				v-if="goldCaseState"
+				variant="icon"
+				:state="goldCaseState"
+				@toggle="emit('toggle-gold-case')"
+			/>
+			<span
+				v-else-if="reserveGoldSlot"
+				:class="$style.goldSlot"
+				aria-hidden="true"
+				data-test-id="agent-session-gold-slot"
+			/>
 			<N8nDropdownMenu placement="bottom-end" :items="actions" @select="emit('action', $event)">
 				<template #trigger>
 					<N8nIconButton
@@ -457,42 +432,6 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 	align-self: stretch;
 }
 
-// The example toggle: a quiet outlined circle. Once the session is an example, a light fill, a
-// stronger ring and a dark icon: lighter than a solid disc next to the outlined origin pills.
-.exampleToggle {
-	display: inline-flex;
-	flex-shrink: 0;
-	align-items: center;
-	justify-content: center;
-	width: var(--height--sm);
-	height: var(--height--sm);
-	padding: 0;
-	border: var(--border);
-	border-radius: 50%;
-	background: var(--background--surface);
-	color: var(--text-color--subtle);
-	cursor: pointer;
-	transition-property: background-color, border-color, color;
-	transition-duration: var(--duration--snappy);
-	transition-timing-function: var(--easing--ease-out);
-
-	&:hover {
-		border-color: var(--border-color--strong);
-		color: var(--text-color);
-	}
-
-	&:focus-visible {
-		@include focus.focus-ring-with-border;
-	}
-}
-
-.exampleOn,
-.exampleOn:hover {
-	border-color: var(--border-color--strong);
-	background: var(--background--active);
-	color: var(--text-color);
-}
-
 .sessionTitle {
 	/** Keep the tooltip trigger above the stretched row link. */
 	position: relative;
@@ -501,16 +440,25 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 	@include utils.utils-ellipsis;
 }
 
-.wakeSeparator,
-.wakeLabel {
-	position: relative;
-	z-index: 2;
-	flex-shrink: 0;
-	white-space: nowrap;
+.originColumn {
+	display: flex;
+	justify-content: flex-end;
+	min-width: var(--spacing--4xl);
 }
 
-.wakeLabel {
-	font-variant-numeric: tabular-nums;
+.timeColumn {
+	min-width: var(--spacing--3xl);
+	text-align: end;
+}
+
+.tokenColumn {
+	min-width: var(--spacing--2xl);
+	text-align: end;
+}
+
+.goldSlot {
+	width: var(--height--sm);
+	height: var(--height--sm);
 }
 
 .listEnd {
