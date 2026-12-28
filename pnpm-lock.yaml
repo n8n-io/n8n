@@ -2155,6 +2155,9 @@ importers:
       '@n8n/utils':
         specifier: workspace:*
         version: link:../utils
+      '@opentelemetry/api':
+        specifier: 1.9.1
+        version: 1.9.1
       '@types/express':
         specifier: 'catalog:'
         version: 5.0.1

@@ -145,11 +145,16 @@ function reparentChildSpans(
  * When `webhook` is set, successful production webhook transactions (the highest-volume
  * route) are randomly dropped down to `webhook.sampleRate`; errored ones are always kept.
  */
+/** Marks a transaction that another trace of n8n replaces. */
+export const REPLACED_TRANSACTION_ATTRIBUTE = 'n8n.replaced_by_internal_trace';
+
 export function buildBeforeSendTransaction(
 	slowSpanThresholdMs: number,
 	webhook?: { endpoint: string; sampleRate: number },
 ) {
 	return (event: TransactionEvent): TransactionEvent | null => {
+		if (event.contexts?.trace?.data?.[REPLACED_TRANSACTION_ATTRIBUTE]) return null;
+
 		// DB operations (queries, pool connects) get op `db`. A `db`-rooted transaction
 		// ran outside any request/job span — high volume, no signal. Child db spans under
 		// real transactions keep a non-`db` root op, so they are untouched.
