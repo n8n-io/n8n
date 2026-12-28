@@ -222,23 +222,33 @@ describe('WorkingCopyUpdater', () => {
 		});
 	});
 
-	describe('assertSelectionFitsBranch', () => {
-		it('rejects a workflow push when another project has a legacy flat Skill', async () => {
+	describe('selective workflow pushes', () => {
+		it('writes the selected workflow and preserves a legacy flat Skill in another project', async () => {
+			const skillPath = 'projects/beta/skills/skill_triage/skill.json';
+			const skillFile = JSON.stringify({
+				id: 'skill_triage',
+				skill: { name: 'Triage', description: 'Sort requests', instructions: 'Read requests.' },
+				frontmatter: null,
+			}) + '\n';
+			const workflowPath = 'projects/alpha/workflows/w1/workflow.json';
 			await writeTree(exportFolder, {
 				'projects/alpha/project.json': projectFile,
 				'projects/beta/project.json': JSON.stringify({ id: 'p2', name: 'Beta' }),
-				'projects/beta/skills/skill_triage/skill.json': JSON.stringify({
-					id: 'skill_triage',
-					skill: { name: 'Triage', description: 'Sort requests', instructions: 'Read requests.' },
-					frontmatter: null,
-				}),
+				[skillPath]: skillFile,
+			});
+			const staging = makeManifest({ projects: [alpha], workflows: [wf('w1')] });
+			await writeTree(stagingFolder, {
+				'manifest.json': manifestFile(staging),
+				'projects/alpha/project.json': projectFile,
+				[workflowPath]: workflowFile('w1'),
+				'projects/alpha/workflows/w1/workflow-metadata.json': metadataFile,
 			});
 
-			await expect(
-				updater.assertSelectionFitsBranch(exportFolder, selection({ workflowIds: ['w1'] })),
-			).rejects.toThrow(
-				'Missing file at projects/beta/skills/skill_triage/skill-metadata.json. Export the package again.',
-			);
+			await overlaySelection(staging, selection({ workflowIds: ['w1'] }));
+
+			expect(await readExported(workflowPath)).toBe(workflowFile('w1'));
+			expect(await readFile(path.join(exportFolder, skillPath))).toEqual(Buffer.from(skillFile));
+			await expectAbsent('projects/beta/skills/skill_triage/skill-metadata.json');
 		});
 	});
 
