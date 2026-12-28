@@ -513,7 +513,6 @@ export class JsTaskRunner extends TaskRunner {
 		).getDataProxy({
 			throwOnMissingExecutionData: false,
 			throwOnEvaluateExpression: true,
-			requireNodeName: true,
 		});
 	}
 
