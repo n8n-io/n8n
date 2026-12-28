@@ -1,0 +1,24 @@
+packages/nodes-base/nodes/N8n/test/v2/node/logStreaming.test.ts
+  s_3f031a4b8f98db::t_93816349a2b1eb 123-158
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_3f031a4b8f98db::t_b2a24eca9464d8 89,275-276,282-283
+  s_3f031a4b8f98db::t_93816349a2b1eb 259-274,277-281
+packages/nodes-base/nodes/N8n/v2/generated/logStreaming.generated.ts
+  ai_agent 906-908,1151-1297,1325-1364,1680-1685,1689-1690,1702,1708-1709,1712,1716,1729,1735-1748,1758,1761-1767,1770-1771,1774-1775,1778-1792,1794-1799,1801,1804-1818,1831-1843,1845-1848,1850-1855,1857,1860-1873,1876-1878,1886,1889-1901,1903-1914,1916
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "75b2bf62d80ca0129f9d17afa799e8e30890d64f",
+  "prompts": {},
+  "sessions": {
+    "s_3f031a4b8f98db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7efaa99f-9e18-4d6e-9569-03e596b75b2d",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

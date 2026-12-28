@@ -1,0 +1,21 @@
+packages/@n8n/oxlint-config/src/configs/frontend-module.ts
+  s_c83d0cfd39a9ee::t_37901ba11c11c9 1-31
+packages/quality/policy/code-health/src/rules/frontend-module-boundary.rule.ts
+  s_c83d0cfd39a9ee::t_1e1f9240a54cac 1-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e2bb28b02fbad62639b8937b122e06da04cc7c4d",
+  "prompts": {},
+  "sessions": {
+    "s_c83d0cfd39a9ee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5c4dc5ca-a6cf-41a9-aef8-732242b7a4b1",
+        "model": "unknown"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

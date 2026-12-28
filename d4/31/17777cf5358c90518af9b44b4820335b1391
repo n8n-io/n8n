@@ -1,0 +1,423 @@
+.github/WORKFLOWS.md
+  s_0f92447c691052::t_5f83588ce320e1 904,1082,1084-1089
+.github/scripts/docker/base-image-alerts.mjs
+  s_0f92447c691052::t_3e294e2f968a50 9-17,31,34,40,42-43,58,62-68,75,79-81,126-132,145-148,184-187,209-235,238,328,365-370,375-376,380-392,400-414,419-422,424
+.github/scripts/docker/base-image-alerts.test.mjs
+  s_0f92447c691052::t_bb4fc82b1b2c8c 9,140-141,324-386,432-446,547-552,554-573,576-585
+.github/scripts/docker/base-image-automerge.mjs
+  s_0f92447c691052::t_4cf20545bb57c0 1-180
+.github/scripts/docker/base-image-automerge.test.mjs
+  s_0f92447c691052::t_dbd90bf5c4ac34 1-168
+.github/scripts/docker/base-image-candidates.mjs
+  s_0f92447c691052::t_f03c0270b38094 10-11,17-19,28-29,189-193,199-209,211-212,243-308,310-329,333,339-341,387-418,430-462,467-468,470-475,480,485,487-488,490-494,496-501,504-505,507-508,510-513,553,555,560,567,570-571,580,587-592,595-596,616-633,733-740,742,746-747,752,755,757,763-778,780,806,825-826,835,839-840,848,862-863,866,870,887-890,923,940-983,999-1020,1022-1025,1029-1033,1040
+.github/scripts/docker/base-image-candidates.test.mjs
+  s_0f92447c691052::t_654bb664dfa132 9-13,15-16,18-20,25,27-28,32-34,36,38-39,171-190,478-601,636-640,654-683,709-747,784-800,904-913,930,937,971-978,981-986,1076-1099
+.github/scripts/docker/base-image-chain-pr.mjs
+  s_0f92447c691052::t_3962e19a6863b0 12-14,52-82,85,117-132,168-220,321-337,353-361,366,379-384,399
+.github/scripts/docker/base-image-chain-pr.test.mjs
+  s_0f92447c691052::t_0d80fafa084677 4,6,9-10,14,17,62-172,331-447
+.github/scripts/docker/base-image-pin-pr.mjs
+  s_0f92447c691052::t_7c5ce7aa27ea0d 8-10,13-14,16-18,27,33,40,43-45,54,56-57,63-64,66-67,92-107,130-134,137,150-174,194-204,221,224,226,230,244-245,247-248,263,271-277,292
+.github/scripts/docker/base-image-pin-pr.test.mjs
+  s_0f92447c691052::t_8b9e0cb0786e4a 7,15,134-205,274-303,330-358
+.github/scripts/docker/base-image-rebuild.mjs
+  s_0f92447c691052::t_90e6961508e882 10-11,21-23,45-47,52-53,57,64,69,74,78-79,83-87,186-189,273-274,284,290,299-300,344-346,350,364,367-369,470-471,500,538
+.github/scripts/docker/base-image-rebuild.test.mjs
+  s_0f92447c691052::t_148fb841d4359a 82-83,361-379,428-450,471-478
+.github/scripts/docker/base-image-report.mjs
+  s_0f92447c691052::t_a8e6da55e08e4c 35,39-49,60-61,109-111,118-119,124-129,131,145-148,157-158,163-204,357-360,400
+.github/scripts/docker/base-image-report.test.mjs
+  s_0f92447c691052::t_31cc37ec0f90ed 4-5,10,40,89-103,109-110,152-205,247-310
+.github/workflows/ci-python.yml
+  s_0f92447c691052::t_be0aad030ee096 34,36
+.github/workflows/sec-base-image-refresh-automerge.yml
+  s_0f92447c691052::t_8a95041387af77 1-86
+.github/workflows/sec-base-image-refresh.yml
+  s_0f92447c691052::t_894e5fbc92caac 31-36,39-44,46-52,114,222-251,262,440
+.github/workflows/test-e2e-coverage-nightly.yml
+  s_0f92447c691052::t_6cb6e8404ad076 163-164,166
+docker/AGENTS.md
+  s_0f92447c691052::t_2d5e47c28519c7 73-75,105-106,111-116,125
+packages/@n8n/api-types/src/dto/otel/otel-settings-public.openapi.ts
+  s_0f92447c691052::t_1f3adf77825395 11,38,52,64,84,89-90
+packages/@n8n/api-types/src/dto/otel/otel-test-trace-public.openapi.ts
+  s_0f92447c691052::t_2083b8d2ca3337 23,28
+packages/@n8n/api-types/src/dto/public-api-rate-limit-settings/rate-limit-settings-public.dto.ts
+  s_0f92447c691052::t_e18bcfaaa331b9 9,14,20,26,32
+packages/@n8n/api-types/src/dto/security-settings/security-policy-public.openapi.ts
+  s_0f92447c691052::t_7644c8e32c7adc 5,9,29,44
+packages/@n8n/backend-services/README.md
+  s_0f92447c691052::t_d8f0070178c071 51-53,109-111
+packages/@n8n/backend-services/package.json
+  s_0f92447c691052::t_0809681d28e39d 32-36,57
+packages/@n8n/backend-services/src/index.ts
+  s_0f92447c691052::t_9762024e723e26 154-158
+packages/@n8n/backend-services/src/observability.ts
+  s_0f92447c691052::t_13fba0cdd7b9ed 1-41
+packages/@n8n/backend-services/src/observability/__tests__/internal-metrics.service.test.ts
+  s_0f92447c691052::t_cb98425c35fd40 1-33
+packages/@n8n/backend-services/src/observability/__tests__/mcp-node-runs.test.ts
+  s_0f92447c691052::t_b5d6a7590621e9 1-42
+packages/@n8n/backend-services/src/observability/__tests__/mcp-observability-metrics.test.ts
+  s_0f92447c691052::t_43f05422a34940 1-188
+packages/@n8n/backend-services/src/observability/__tests__/mcp-tool-content.test.ts
+  s_0f92447c691052::t_56d74163d9ad29 1-225
+packages/@n8n/backend-services/src/observability/internal-metrics.service.ts
+  s_0f92447c691052::t_68d0d64c90e9c3 1-60
+packages/@n8n/backend-services/src/observability/mcp-attributes.ts
+  s_0f92447c691052::t_6944cbeb2d1f44 1-77
+packages/@n8n/backend-services/src/observability/mcp-client-info.ts
+  s_0f92447c691052::t_46ad262d1db728 1-93
+packages/@n8n/backend-services/src/observability/mcp-node-runs.ts
+  s_0f92447c691052::t_2f434922a57f18 1-39
+packages/@n8n/backend-services/src/observability/mcp-observability.service.ts
+  s_0f92447c691052::t_2a6e56d47053bc 1-549
+packages/@n8n/backend-services/src/observability/mcp-request.ts
+  s_0f92447c691052::t_29f2521a1e04c5 1-73
+packages/@n8n/backend-services/src/observability/mcp-steps.ts
+  s_0f92447c691052::t_8c3201b9068a99 1-89
+packages/@n8n/backend-services/src/observability/mcp-tool-content.ts
+  s_0f92447c691052::t_b7492ce94b9100 1-224
+packages/@n8n/backend-services/src/services/__tests__/telemetry-proxy.service.test.ts
+  s_0f92447c691052::t_0b9e3dfc9a97b8 5-9,76-99
+packages/@n8n/backend-services/src/services/telemetry-proxy.service.ts
+  s_0f92447c691052::t_1831e048fc716b 4-30,62-67
+packages/@n8n/config/src/configs/__tests__/tracing-sources.config.test.ts
+  s_0f92447c691052::t_04f09f67114ba5 11-22
+packages/@n8n/config/src/configs/tracing-sources.config.ts
+  s_0f92447c691052::t_12874622ce50e0 9-15
+packages/@n8n/config/src/index.ts
+  s_0f92447c691052::t_21e4b83ab1b333 69
+packages/@n8n/module-cli/frontend-module-guide.md
+  s_0f92447c691052::t_6696ec678c9def 911-912
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_0f92447c691052::t_bfca4401a77544 116-135,366-422
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_0f92447c691052::t_71efcffb856447 70-75,304-311,323-327
+packages/@n8n/n8n-node-codegen/src/types.ts
+  s_0f92447c691052::t_609f535bde4bc8 11
+packages/@n8n/telemetry/src/events/custom-mcp-servers.ts
+  s_0f92447c691052::t_a15c901fb2e55f 225-232,234,549-550,559
+packages/@n8n/utils/src/redaction/pii-patterns.ts
+  s_0f92447c691052::t_90fbdcdc078f68 227-228
+packages/@n8n/utils/src/redaction/redact-text.test.ts
+  s_0f92447c691052::t_15a4373cc39852 5-10
+packages/cli/src/constants.ts
+  s_0f92447c691052::t_528cb7aab8b97b 38
+packages/cli/src/error-reporting/error-reporting-boot.ts
+  s_0f92447c691052::t_ef741688f2a434 7,30
+packages/cli/src/modules/agents/__tests__/agent-run-tracing.service.otel.test.ts
+  s_0f92447c691052::t_53b3ca80360db7 11-12,59-79
+packages/cli/src/modules/agents/agent-run-tracing.service.ts
+  s_0f92447c691052::t_9d600b87a60828 7,95
+packages/cli/src/modules/mcp-servers/__tests__/agent-tool.adapter.test.ts
+  s_0f92447c691052::t_91539d354aa7f8 5-7,22,139-184
+packages/cli/src/modules/mcp-servers/__tests__/node-tool.adapter.test.ts
+  s_0f92447c691052::t_2ec9606e8d778b 486-509
+packages/cli/src/modules/mcp-servers/agent-tool.adapter.ts
+  s_0f92447c691052::t_f9e0bdc8c7e1e5 16,23,187,226-238,246-247
+packages/cli/src/modules/mcp-servers/file.adapter.ts
+  s_0f92447c691052::t_7d4f130c55c1a0 8,99-106,111-124
+packages/cli/src/modules/mcp-servers/node-tool.adapter.ts
+  s_0f92447c691052::t_4b4b464fd7c42f 269,326-327,447-458
+packages/cli/src/modules/mcp-servers/workflow-tool.adapter.ts
+  s_0f92447c691052::t_5c62bb76483d5c 25,29,280-297
+packages/cli/src/modules/mcp/__tests__/mcp-connection-telemetry.service.test.ts
+  s_0f92447c691052::t_5a6a0964a17927 1,32-38
+packages/cli/src/modules/mcp/__tests__/mcp-server-middleware.service.test.ts
+  s_0f92447c691052::t_d9c58fcb380645 1,113
+packages/cli/src/modules/mcp/__tests__/mcp-tool-error-reason.test.ts
+  s_0f92447c691052::t_2249646e844e13 1-59
+packages/cli/src/modules/mcp/__tests__/mcp.controller.test.ts
+  s_0f92447c691052::t_4606725c9a5177 43,457,497,531,566,612-614
+packages/cli/src/modules/mcp/__tests__/mcp.service.test.ts
+  s_0f92447c691052::t_1c91742c9b27b0 1620
+packages/cli/src/modules/mcp/__tests__/test-credential.tool.test.ts
+  s_0f92447c691052::t_d471df5623fac8 11,124
+packages/cli/src/modules/mcp/__tests__/test-workflow.tool.test.ts
+  s_0f92447c691052::t_2a7dae540b1c65 29,1268
+packages/cli/src/modules/mcp/__tests__/tool-error.utils.test.ts
+  s_0f92447c691052::t_b8608fca5d3fe7 4,49-57
+packages/cli/src/modules/mcp/__tests__/workflow-form.tool.test.ts
+  s_0f92447c691052::t_7031628651d85b 20,535-554
+packages/cli/src/modules/mcp/mcp-connection-telemetry.service.ts
+  s_0f92447c691052::t_f1ae296ad6290f 3-7,51,85,87,108-111
+packages/cli/src/modules/mcp/mcp-request-trace.ts
+  s_0f92447c691052::t_ab15da22bd7b07 1-90
+packages/cli/src/modules/mcp/mcp-server-middleware.service.ts
+  s_0f92447c691052::t_351ac4d408dad6 19,27,100,113,115,123,154,266
+packages/cli/src/modules/mcp/mcp-tool-error-reason.ts
+  s_0f92447c691052::t_2f5405a0dd0df4 1-94
+packages/cli/src/modules/mcp/mcp.controller.ts
+  s_0f92447c691052::t_b33dbab4852b8b 2-8,18-23,58,92,96-97,114,118-119,135,140-145,179-180,193-199,247-253,265-272,283,289,291-305,316,324-328
+packages/cli/src/modules/mcp/mcp.service.ts
+  s_0f92447c691052::t_c952b3b336d29c 21,24,45,74-75,264-295,447,529-535,538-544,549-614,651,717
+packages/cli/src/modules/mcp/tool-schema.util.ts
+  s_0f92447c691052::t_8da6ef11130f28 14,18,53
+packages/cli/src/modules/mcp/tools/agents/agent-tools.service.ts
+  s_0f92447c691052::t_ec65c295b16972 98,2397-2400,2405-2408
+packages/cli/src/modules/mcp/tools/create-folder.tool.ts
+  s_0f92447c691052::t_716c5f34d2d0a5 102
+packages/cli/src/modules/mcp/tools/execute-workflow.tool.ts
+  s_0f92447c691052::t_5f3da87144b3d6 23,185-191
+packages/cli/src/modules/mcp/tools/folder-error.utils.ts
+  s_0f92447c691052::t_b30db6a4e937ee 7,27,31,36
+packages/cli/src/modules/mcp/tools/get-dependencies.tool.ts
+  s_0f92447c691052::t_035fe70ab27135 26,318
+packages/cli/src/modules/mcp/tools/get-execution.tool.ts
+  s_0f92447c691052::t_a2fc803849ec68 8,222-228
+packages/cli/src/modules/mcp/tools/get-user-preferences.tool.ts
+  s_0f92447c691052::t_a47bfef531e83e 12,187-194
+packages/cli/src/modules/mcp/tools/get-workflow-history.tool.ts
+  s_0f92447c691052::t_bf2a61936e9993 9,128-135
+packages/cli/src/modules/mcp/tools/get-workflow-version.tool.ts
+  s_0f92447c691052::t_74e4b9c9b2863f 10,150-157
+packages/cli/src/modules/mcp/tools/get-workflow-versions-diff.tool.ts
+  s_0f92447c691052::t_7ff38c301f5ee0 13,265-272
+packages/cli/src/modules/mcp/tools/list-tags.tool.ts
+  s_0f92447c691052::t_e21a8d66db6c9a 3,89
+packages/cli/src/modules/mcp/tools/move-workflows-to-folder.tool.ts
+  s_0f92447c691052::t_4afe94f74a0792 153
+packages/cli/src/modules/mcp/tools/prepare-workflow-pin-data.tool.ts
+  s_0f92447c691052::t_070ead91ae9dd5 17,111-118
+packages/cli/src/modules/mcp/tools/publish-workflow.tool.ts
+  s_0f92447c691052::t_1e4048e58b1eb3 22,189-195
+packages/cli/src/modules/mcp/tools/save-user-preference.tool.ts
+  s_0f92447c691052::t_f242cca3de0592 15,161-166,178,183,246,253,334,346,376,385-387,394
+packages/cli/src/modules/mcp/tools/search-executions.tool.ts
+  s_0f92447c691052::t_8ba0cf3940854f 10,195-202
+packages/cli/src/modules/mcp/tools/search-workflows.tool.ts
+  s_0f92447c691052::t_94ffac2aeaa6c9 6,222-229
+packages/cli/src/modules/mcp/tools/test-credential.tool.ts
+  s_0f92447c691052::t_5ec7c8c900e987 12,116-122,132-138
+packages/cli/src/modules/mcp/tools/test-workflow.tool.ts
+  s_0f92447c691052::t_4150acb9e76193 33,208-214
+packages/cli/src/modules/mcp/tools/tool-error.utils.ts
+  s_0f92447c691052::t_d7147a5dbaf83d 5,22,27-29,31-34
+packages/cli/src/modules/mcp/tools/undo-user-preference.tool.ts
+  s_0f92447c691052::t_f5d13951ad20df 9,89-101
+packages/cli/src/modules/mcp/tools/unpublish-workflow.tool.ts
+  s_0f92447c691052::t_e0b0d772ad14f0 11,105-111
+packages/cli/src/modules/mcp/tools/update-folder.tool.ts
+  s_0f92447c691052::t_c5615f8cc39db9 101
+packages/cli/src/modules/mcp/tools/update-user-preference.tool.ts
+  s_0f92447c691052::t_6c41ce5d54bda9 11,139,177-189
+packages/cli/src/modules/mcp/tools/workflow-builder/create-workflow-from-code.tool.ts
+  s_0f92447c691052::t_e67d8d2dc113b0 20,57,484,512,657-664
+packages/cli/src/modules/mcp/tools/workflow-builder/delete-workflow.tool.ts
+  s_0f92447c691052::t_42733777912e43 3,10,65,96-102
+packages/cli/src/modules/mcp/tools/workflow-builder/explore-node-resources.tool.ts
+  s_0f92447c691052::t_8d9387fc028da3 8,186-193
+packages/cli/src/modules/mcp/tools/workflow-builder/install-community-node.tool.ts
+  s_0f92447c691052::t_b704ca34899120 11,225-230,272-277
+packages/cli/src/modules/mcp/tools/workflow-builder/restore-workflow-version.tool.ts
+  s_0f92447c691052::t_7de69379500f7a 11,162-169
+packages/cli/src/modules/mcp/tools/workflow-builder/update-workflow.tool.ts
+  s_0f92447c691052::t_ee4f09533e1eb0 51,308,448,472,476,480,484,488,511,643,1188,1322,1366,1394,1722-1729
+packages/cli/src/modules/mcp/tools/workflow-builder/validate-node.tool.ts
+  s_0f92447c691052::t_eeee600cc03f20 5,156-163
+packages/cli/src/modules/mcp/tools/workflow-builder/validate-workflow-code.tool.ts
+  s_0f92447c691052::t_497aec5b0996f1 9,186-193
+packages/cli/src/modules/mcp/tools/workflow-form.tool.ts
+  s_0f92447c691052::t_4e058755d83495 8,310,491-495,505-507,509-512
+packages/cli/src/modules/mcp/tools/workflow-history.utils.ts
+  s_0f92447c691052::t_a9d36304334bb8 2,26
+packages/cli/src/modules/otel/README.md
+  s_0f92447c691052::t_f3f33ce585fe8a 27,32-34,51-103
+packages/cli/src/modules/otel/__tests__/otel.service.provider.test.ts
+  s_0f92447c691052::t_45faf9991f1136 33,162
+packages/cli/src/modules/otel/otel-lifecycle-handler.ts
+  s_0f92447c691052::t_a30883651ab155 18,139-140
+packages/cli/src/observability/__tests__/internal-sentry-exporter.test.ts
+  s_0f92447c691052::t_3ef722a7c2e2c9 1-108
+packages/cli/src/observability/__tests__/internal-sentry-route.test.ts
+  s_0f92447c691052::t_c9c32a46f5faf5 1-301
+packages/cli/src/observability/__tests__/internal-sentry-sources.test.ts
+  s_0f92447c691052::t_b319bf65ea6838 1-88
+packages/cli/src/observability/__tests__/internal-sentry-traces.service.test.ts
+  s_0f92447c691052::t_fbe2cfbf82b234 1-290
+packages/cli/src/observability/__tests__/mcp-steps.test.ts
+  s_0f92447c691052::t_9a2ae2eafcf284 1-124
+packages/cli/src/observability/__tests__/otel-sdk.test.ts
+  s_0f92447c691052::t_48ecaff98cd7f3 3-5,15,29-32,36,38,42-45,50,56,62,65-85,87-91,93-95,256,558-716
+packages/cli/src/observability/__tests__/trace-export-queue.test.ts
+  s_0f92447c691052::t_8c2ca65c78f3a8 1-73
+packages/cli/src/observability/agent-trace-listener.ts
+  s_0f92447c691052::t_291fa6eba595a9 1-44
+packages/cli/src/observability/internal-sentry-exporter.ts
+  s_0f92447c691052::t_f7eafee23e0a63 1-59
+packages/cli/src/observability/internal-sentry-route.ts
+  s_0f92447c691052::t_3648cf0818031a 1-154
+packages/cli/src/observability/internal-sentry-sources.ts
+  s_0f92447c691052::t_a20502c4d7c888 1-45
+packages/cli/src/observability/internal-sentry-traces.service.ts
+  s_0f92447c691052::t_0b4de2a40db478 1-151
+packages/cli/src/observability/otel-sdk.ts
+  s_0f92447c691052::t_fdc4a30bb46ddd 31-32,83,91-92,95-96,104-105,163-174,190-194
+packages/cli/src/observability/sentry-metrics-sink.ts
+  s_0f92447c691052::t_b0f4a1d20b46d8 1-38
+packages/cli/src/observability/trace-export-queue.ts
+  s_0f92447c691052::t_03bd2eaab31d39 1-53
+packages/cli/src/observability/tracer-names.ts
+  s_0f92447c691052::t_1605ec4d0fa2f9 12-13
+packages/cli/src/observability/workflow-trace-listener.ts
+  s_0f92447c691052::t_f9aa1d3e3717b8 1-18
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/testOtelTrace.generated.yml
+  s_0f92447c691052::t_dac154b4bdc695 38,47
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/updateOtelSettings.generated.yml
+  s_0f92447c691052::t_8f96422cf63c14 19,42,52,61,75,79
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/updateRateLimitSettings.generated.yml
+  s_0f92447c691052::t_48782079b2b16e 19,28,37,46,55
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/updateSecurityPolicy.generated.yml
+  s_0f92447c691052::t_7f45f448c90271 19,23,34,41,45,49
+packages/cli/src/public-api/v1/shared/spec/schemas/otelSettingsPublicDto.generated.yml
+  s_0f92447c691052::t_50d49cb5f2245f 5,27,37,46,58,62
+packages/cli/src/public-api/v1/shared/spec/schemas/rateLimitSettingsPublicDto.generated.yml
+  s_0f92447c691052::t_30b79c808ee39a 5,14,23,32,41
+packages/cli/src/public-api/v1/shared/spec/schemas/securityPolicyPublicDto.generated.yml
+  s_0f92447c691052::t_e8250edcf1c309 5,9,35
+packages/cli/src/scaling/job-processor.ts
+  s_0f92447c691052::t_2e9d42ea9c78e7 10-16,141-150,157,477
+packages/cli/src/scaling/scaling.service.ts
+  s_0f92447c691052::t_844a8023ef0521 719
+packages/cli/src/scaling/scaling.types.ts
+  s_0f92447c691052::t_f037380c961cb0 44-46,110-111
+packages/cli/src/services/ai-preference-write.ts
+  s_0f92447c691052::t_09a6ef6f644d53 77-78,98,106
+packages/cli/src/workflow-runner.ts
+  s_0f92447c691052::t_0e45e600eb0026 20,971,992-994,1097
+packages/cli/src/workflows/callable/__tests__/callable-workflow-result.test.ts
+  s_0f92447c691052::t_693e3880ea6575 1-66
+packages/cli/src/workflows/callable/callable-workflow-result.ts
+  s_0f92447c691052::t_1b4d42ec738187 1-3,48-104
+packages/cli/src/workflows/callable/callable-workflow-runner.service.ts
+  s_0f92447c691052::t_4010c6e11a5ed8 3,34-38,117-118,134-135,312-324,339-345,347,351
+packages/cli/test/integration/mcp-servers/mcp-server-files.test.ts
+  s_0f92447c691052::t_e55c495a367b9b 3-7,9,23-25,401-503
+packages/cli/test/integration/mcp-servers/mcp-server-observability.test.ts
+  s_0f92447c691052::t_3116f879e03a7a 1-1699
+packages/cli/test/integration/mcp-servers/mcp-server-tool-run-trace.test.ts
+  s_0f92447c691052::t_e3bad77ca4a436 1-602
+packages/cli/test/integration/mcp/mcp-observability.test.ts
+  s_0f92447c691052::t_03e1383442b2ce 1-578
+packages/cli/test/integration/mcp/mcp-trusted-source-auth.test.ts
+  s_0f92447c691052::t_3a0e113c71680b 252-253
+packages/cli/test/integration/shared/mcp-metrics.ts
+  s_0f92447c691052::t_388fec4b055f43 1-84
+packages/cli/test/integration/shared/types.ts
+  s_0f92447c691052::t_7d1caf6043e120 77
+packages/core/src/errors/__tests__/error-reporter.sentry-sdk.test.ts
+  s_0f92447c691052::t_d9b04e5e6bcde7 12,133-154
+packages/core/src/errors/error-reporter.ts
+  s_0f92447c691052::t_8654306d9cc6f6 27,34-35,244-252,273-277,395,435,498-504,511,515-516,541-549
+packages/core/src/errors/error-trace.ts
+  s_0f92447c691052::t_6bfeadb3ec7957 1-22
+packages/core/src/errors/index.ts
+  s_0f92447c691052::t_e7c6deaeddfa53 13
+packages/core/src/observability/index.ts
+  s_0f92447c691052::t_a7a4a86ab8cdfd 15
+packages/core/src/observability/tracing/__tests__/span-sampling.test.ts
+  s_0f92447c691052::t_148474cb02ba91 8,72-79
+packages/core/src/observability/tracing/span-sampling.ts
+  s_0f92447c691052::t_3a0a3759be908a 148-150,156-157
+packages/frontend/editor-ui/src/features/feature-folders.txt
+  s_0f92447c691052::t_ab12bfaab03321 1-64
+packages/modules/data-table/backend/src/data-table-proxy.service.ts
+  s_0f92447c691052::t_0fd230d371114f 35,139-142,149-152,158-161,172-175,181-184,190-193,204-208,215-218,228-231,242-245,252-261,273-282,288-291,310-313,317-320,324-327,342-345,349-352,357-360,364-367,371-374,378-381,386-389,396-399,403-412,417-420,425-434,439-442
+packages/modules/data-table/backend/src/data-table-trace.ts
+  s_0f92447c691052::t_399e11f630aedd 1-56
+packages/modules/mcp-servers/backend/src/AGENTS.md
+  s_0f92447c691052::t_769dda4896e570 100
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-agent-tools.service.test.ts
+  s_0f92447c691052::t_ab88910017444f 1,66
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-builder-error.test.ts
+  s_0f92447c691052::t_c249c5546cefd7 8,31-36
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-node-tools.service.test.ts
+  s_0f92447c691052::t_5d854dd87303f5 1,83
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-publish.service.test.ts
+  s_0f92447c691052::t_6f9218daf7412a 1-56
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-request-metrics.service.test.ts
+  s_0f92447c691052::t_8e7de45fb9be3d 1-2,9,17,43
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-runtime.service.test.ts
+  s_0f92447c691052::t_a43c7bd0ed98d4 1,81,100,102-112,319,336
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-skills.test.ts
+  s_0f92447c691052::t_202a926686f8c3 1,87
+packages/modules/mcp-servers/backend/src/__tests__/mcp-server-tools.service.test.ts
+  s_0f92447c691052::t_1f20d41b21f496 1,71,218,273,355,570,980,1052,1140,1183,1238,1402,1468,1563,1665,1712,2009,2150
+packages/modules/mcp-servers/backend/src/__tests__/mcp-servers.service.test.ts
+  s_0f92447c691052::t_9eacc8533f4f7e 1,101
+packages/modules/mcp-servers/backend/src/controllers/mcp-server-runtime.controller.ts
+  s_0f92447c691052::t_4a6f1c00096ce3 3-12,35,64,80-130,136,154,187,196,207,277-289
+packages/modules/mcp-servers/backend/src/ports/agent-tool.port.ts
+  s_0f92447c691052::t_242c26206edaa7 2,48-49,52-57
+packages/modules/mcp-servers/backend/src/ports/node-tool.port.ts
+  s_0f92447c691052::t_30e84fb996102e 2,13-14,17-21
+packages/modules/mcp-servers/backend/src/ports/workflow-tool.port.ts
+  s_0f92447c691052::t_53e9ad9b4c7850 2,85-86,99-102
+packages/modules/mcp-servers/backend/src/services/mcp-server-publish.service.ts
+  s_0f92447c691052::t_723d24e26452ee 75-77,136
+packages/modules/mcp-servers/backend/src/services/mcp-server-request-metrics.service.ts
+  s_0f92447c691052::t_9f5087f5745a52 7,63,124
+packages/modules/mcp-servers/backend/src/services/mcp-server-runtime.service.ts
+  s_0f92447c691052::t_482e63ec231d30 16-24,193,199-200,276-278,341,386-389,395-406,485-528,530-536,624,628,635-639,643-649,653-657,660-663,724-754,756,761,766-770,774-780,783-787,790-793,810,876,879-884,887-896,898,917,928-929,931,941,952,963-971,973-981,996,1008,1014,1017-1019,1071,1092,1094,1105,1166,1198,1201,1346,1357-1358,1366-1374,1407
+packages/modules/mcp-servers/backend/src/services/mcp-server-tools.service.ts
+  s_0f92447c691052::t_59c1bf15a79170 25,62,259,470,752,878,933,974,1058,1177-1181,1208,1218-1219,1321-1325,1350-1353,1374-1378,1418-1421,1443-1472,1627,1692-1693,1700-1702,1705
+packages/modules/mcp-servers/backend/src/services/mcp-servers.service.ts
+  s_0f92447c691052::t_c024c2bbe2770d 11,78,86,161-168,176-194,196,262,323,374-375,382-384,387
+packages/modules/mcp-servers/backend/src/testing/index.ts
+  s_0f92447c691052::t_2949563e5e720e 250-265
+packages/modules/mcp-servers/backend/src/utils/mcp-server-builder-error.ts
+  s_0f92447c691052::t_8dbc5508316118 1-7,21-22
+packages/modules/mcp-servers/backend/src/utils/mcp-server-events.ts
+  s_0f92447c691052::t_8db1064bf90326 39-40,57
+packages/modules/mcp-servers/frontend/src/components/McpServerClientSetup.test.ts
+  s_0f92447c691052::t_78eee2f0418a6b 60,63,75,80,99,265,290,301
+packages/modules/mcp-servers/frontend/src/components/McpServerClientSetup.vue
+  s_0f92447c691052::t_06214e7b1c6772 82
+packages/modules/mcp-servers/frontend/src/views/McpServerShareView.test.ts
+  s_0f92447c691052::t_3454e4f7c68e1a 99,243,266
+packages/modules/mcp-servers/frontend/src/views/McpServerView.test.ts
+  s_0f92447c691052::t_5a6c391efb0d5b 849
+packages/modules/mcp/frontend/src/components/McpConnectClientDialog.test.ts
+  s_0f92447c691052::t_68ef4de11c24c3 86,88,98,100-102,209,412
+packages/modules/mcp/frontend/src/components/McpConnectClientDialog.vue
+  s_0f92447c691052::t_9fc4d6beee7a8f 55
+packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+  s_0f92447c691052::t_adf84832f561d4 75-86
+packages/nodes-base/nodes/N8n/v2/generated/securityPolicy.generated.ts
+  s_0f92447c691052::t_14c6f93ae125a8 3-128
+packages/nodes-base/nodes/N8n/v2/generated/settingsOtel.generated.ts
+  s_0f92447c691052::t_58de9e5f781ce7 1,4-532
+packages/nodes-base/nodes/N8n/v2/generated/settingsRateLimit.generated.ts
+  s_0f92447c691052::t_502b92ddcfabb3 3-282
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_0f92447c691052::t_dc5dfc7dd747cf 23-28,249-257,264-277,279-291
+packages/quality/policy/code-health/README.md
+  s_0f92447c691052::t_3e41e44b90dde9 20
+packages/quality/policy/code-health/src/index.ts
+  s_0f92447c691052::t_e9f48f34eb1214 9,35,187-191,270
+packages/quality/policy/code-health/src/rules/editor-feature-folders.rule.test.ts
+  s_0f92447c691052::t_37ba9d9b7cd57f 1-108
+packages/quality/policy/code-health/src/rules/editor-feature-folders.rule.ts
+  s_0f92447c691052::t_148ea0bd9667e5 1-102
+pnpm-lock.yaml
+  s_0f92447c691052::t_0ecafb396ac0d8 1177,2158-2160,5370,9440,13610,14596,21590-21591,29924,29926,30701,30854,30856,30859,30863,30873,38683
+pnpm-workspace.yaml
+  s_0f92447c691052::t_dc6b0489573a53 525
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d43117777cf5358c90518af9b44b4820335b1391",
+  "prompts": {},
+  "sessions": {
+    "s_0f92447c691052": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2d453f8b-2386-4bdc-8cec-eeb533d9804d",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

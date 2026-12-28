@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/settings/billing/billing.ts
+  h_425f570cc35a09 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "60d60a2372dbf5f4392ca7f2396c294cc469341c",
+  "prompts": {},
+  "humans": {
+    "h_425f570cc35a09": {
+      "author": "alex <alex@n8n.io>"
+    }
+  }
+}

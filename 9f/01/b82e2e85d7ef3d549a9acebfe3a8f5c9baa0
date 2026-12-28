@@ -1,0 +1,35 @@
+.github/workflows/test-visual-reusable.yml
+  s_777f9b30054cee::t_ed4024860c9d27 19-33,51,108
+.github/WORKFLOWS.md
+  s_777f9b30054cee::t_49de567dd3e9f5 584-585,596-598,614-631,1132
+packages/frontend/@n8n/design-system/README.md
+  s_777f9b30054cee::t_49de567dd3e9f5 250-255,257-258,262
+.github/scripts/visual/comment-visual.mjs
+  s_777f9b30054cee::t_ed4024860c9d27 1-111,115-192
+  s_777f9b30054cee::t_01be0313fdb80d 112-114
+.github/scripts/visual/compare-visual.mjs
+  s_777f9b30054cee::t_ed4024860c9d27 10-11,21-29,31,47-48,61-63,68,72-76,158-164,166-171,173-215,230-245,247,483,485,493,500-503,511
+.github/scripts/visual/comment-visual.test.mjs
+  s_777f9b30054cee::t_23e0c39b65df20 207-221
+  s_777f9b30054cee::t_384934f63d1807 1-206,222-228
+.github/workflows/ci-pull-requests.yml
+  s_777f9b30054cee::t_ed4024860c9d27 461-502
+.github/scripts/visual/compare-visual.test.mjs
+  s_777f9b30054cee::t_a8e175ff4e4271 10,328-411
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9f01b82e2e85d7ef3d549a9acebfe3a8f5c9baa0",
+  "prompts": {},
+  "sessions": {
+    "s_777f9b30054cee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f1656cc3-2090-412d-910b-140a2039fd83",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

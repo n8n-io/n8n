@@ -1,0 +1,19 @@
+.agents/skills/migrate-module/SKILL.md
+  s_0f92447c691052::t_8d3e8820915bf3 126-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aac40cd0255976de2cbce89a4202182c16f4030b",
+  "prompts": {},
+  "sessions": {
+    "s_0f92447c691052": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2d453f8b-2386-4bdc-8cec-eeb533d9804d",
+        "model": "unknown"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
