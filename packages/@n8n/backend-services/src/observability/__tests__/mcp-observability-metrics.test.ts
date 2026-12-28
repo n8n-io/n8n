@@ -1,4 +1,8 @@
-import { MCP_SERVER_OAUTH_STEPS, MCP_SERVER_REQUEST_OUTCOMES } from '@n8n/api-types';
+import {
+	MCP_SERVER_OAUTH_STEPS,
+	MCP_SERVER_REQUEST_OUTCOMES,
+	MCP_SERVER_TOOL_REFUSAL_REASONS,
+} from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import { mock } from 'vitest-mock-extended';
 
@@ -78,6 +82,40 @@ describe('McpObservability metrics', () => {
 		expect(sent).toContain('rejected_credential');
 		// The default data scrubbing of Sentry replaces a value that contains this text.
 		expect(sent.filter((outcome) => /auth/i.test(String(outcome)))).toEqual([]);
+	});
+
+	it('sends no refusal reason of a tool call that Sentry hides', () => {
+		const { observability, sink } = setup();
+		const request = observability.startRequest({
+			method: 'tools/call',
+			httpMethod: 'POST',
+			serverType: 'custom',
+			preview: false,
+		});
+
+		for (const refusalReason of MCP_SERVER_TOOL_REFUSAL_REASONS) {
+			request
+				.startToolCall({
+					toolName: 'lookup',
+					toolKind: 'workflow',
+					toolArguments: {},
+					startedAt: new Date(),
+				})
+				.end({
+					status: 'error',
+					errorReason: 'refused',
+					refusalReason,
+					clientName: 'unknown',
+					durationMs: 1,
+				});
+		}
+
+		const sent = sink.distribution.mock.calls.map(
+			([, , { attributes }]) => attributes['n8n.mcp.tool.refusal_reason'],
+		);
+		expect(sent).toHaveLength(MCP_SERVER_TOOL_REFUSAL_REASONS.length);
+		expect(sent).toContain('no_permission');
+		expect(sent.filter((reason) => /auth/i.test(String(reason)))).toEqual([]);
 	});
 
 	it('counts an agent run that n8n stopped, by server', () => {

@@ -41,16 +41,19 @@ import { toToolContent } from './mcp-tool-content';
 
 type McpServerType = 'custom' | 'instance';
 
+type SentryValue = McpServerOAuthStep | McpServerRequestOutcome | McpServerToolRefusalReason;
+
 /**
  * Sentry hides each value that contains `auth`, so these values go out under another name. The
  * product telemetry keeps the original names.
  */
-const SENTRY_SAFE_VALUES: Partial<Record<McpServerOAuthStep | McpServerRequestOutcome, string>> = {
+const SENTRY_SAFE_VALUES: Partial<Record<SentryValue, string>> = {
 	authorize: 'sign_in',
 	unauthorized: 'rejected_credential',
+	not_authorized: 'no_permission',
 };
 
-function toSentrySafeValue(value: McpServerOAuthStep | McpServerRequestOutcome): string {
+function toSentrySafeValue(value: SentryValue): string {
 	return SENTRY_SAFE_VALUES[value] ?? value;
 }
 
@@ -296,7 +299,9 @@ export class McpRequestTrace {
 					[MCP_ATTR.TOOL_KIND]: toolKind,
 					[MCP_ATTR.TOOL_STATUS]: status,
 					...(errorReason && { [MCP_ATTR.TOOL_ERROR_REASON]: errorReason }),
-					...(refusalReason && { [MCP_ATTR.TOOL_REFUSAL_REASON]: refusalReason }),
+					...(refusalReason && {
+						[MCP_ATTR.TOOL_REFUSAL_REASON]: toSentrySafeValue(refusalReason),
+					}),
 				};
 				this.span.setAttribute(MCP_ATTR.CLIENT_NAME, clientName);
 				span.setAttributes(attributes);

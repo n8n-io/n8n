@@ -251,7 +251,7 @@ describe('Instance MCP server spans, metrics and telemetry', () => {
 			'n8n.mcp.server.type': 'instance',
 			'n8n.mcp.tool.status': 'error',
 			'n8n.mcp.tool.error_reason': 'refused',
-			'n8n.mcp.tool.refusal_reason': 'not_authorized',
+			'n8n.mcp.tool.refusal_reason': 'no_permission',
 		};
 		expect(root.attributes).toMatchObject({ ...failure, 'n8n.mcp.outcome': 'ok' });
 		expect(children).toHaveLength(1);
@@ -284,7 +284,7 @@ describe('Instance MCP server spans, metrics and telemetry', () => {
 
 			const failure = {
 				'n8n.mcp.tool.error_reason': 'refused',
-				'n8n.mcp.tool.refusal_reason': 'not_authorized',
+				'n8n.mcp.tool.refusal_reason': 'no_permission',
 			};
 			const { children } = await toolCallTrace();
 			expect(children[0].attributes).toMatchObject(failure);
