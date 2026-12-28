@@ -10,7 +10,7 @@ Modules give these benefits:
 - **Independence:** You typecheck, lint and test one feature in seconds. You do not run all of
   editor-ui (~770K lines of `.ts` and `.vue`; `src/features/` holds ~600K of that).
 - **Decoupling:** A module cannot read the shell or another module. Features stay separate.
-- **Ownership:** One package has one `OWNERS` line.
+- **Ownership:** One module has one `OWNERS` line.
 - **Parity:** The frontend module id is the same as the backend module id. Both read
   `/rest/module-settings`.
 
@@ -33,12 +33,13 @@ design proposal (CAT-3680), the code is correct. This guide marks each disagreem
 Run these commands from the monorepo root:
 
 ```sh
-pnpm n8n-module-sdk create                      # prompts for name and stack
-pnpm n8n-module-sdk create my-feature --stack=frontend
+pnpm n8n-module-sdk create                      # prompts for name, stack and owner
+pnpm n8n-module-sdk create my-feature --stack=frontend --owner=@n8n-io/frontend
 ```
 
-`create` asks two questions. It asks for the module name. It then asks for the frontend half, the
-backend half, or both.
+`create` asks three questions. It asks for the module name. It then asks for the frontend half, the
+backend half, or both. It then asks for the team that owns the module. The team must be in `OWNERS`
+already.
 
 The name is the one spelling of your module. It becomes the package suffix, the directory name,
 the file infix and the descriptor `id`. It must also be the same as the backend module id. Write
@@ -53,6 +54,7 @@ The command prints this output:
   updated editor-ui/package.json (dependency)
   updated editor-ui/tsconfig.json (paths)
   updated editor-ui/src/app/modules.manifest.ts (registration)
+  updated OWNERS (packages/modules/my-feature/ @n8n-io/frontend)
 
  ╭───────────────────────────────────────────────────────────────────╮
  │                                                                   │
@@ -567,8 +569,8 @@ const isEnabled = computed(
 ## Register the module with the shell
 
 A module does nothing until the shell can see it. The shell needs **four file edits and one
-`OWNERS` line**. The CLI makes the four edits. Read this section when you register a module by
-hand, or when you debug a CI failure.
+`OWNERS` line**. The CLI makes the four edits and adds the line. Read this section when you
+register a module by hand, or when you debug a CI failure.
 
 | # | Where                                          | What                                      | Scaffolded? |
 | - | ---------------------------------------------- | ----------------------------------------- | ----------- |
@@ -576,10 +578,11 @@ hand, or when you debug a CI failure.
 | 2 | `editor-ui/package.json`                       | `"@n8n/frontend-module-x": "workspace:*"`  | ✅          |
 | 3 | `editor-ui/tsconfig.json`                      | two `paths` entries (bare + `/*`)          | ✅          |
 | 4 | `editor-ui/src/app/modules.manifest.ts`        | import (from the `/<name>.module` subpath) + array entry | ✅ |
-| 5 | `OWNERS`                                       | one line for the new package               | ❌ do this  |
+| 5 | `OWNERS`                                       | one line for the new module                | ✅          |
 
-Add the ownership line when you create the module. A package with no owner is the start of an
-incomplete migration.
+The ownership line is `packages/modules/<name>/ @n8n-io/<team>`. It covers the frontend half and
+the backend half. The `module-ownership` rule of `@n8n/code-health` fails in CI when a module has no
+line.
 
 **Put #1, #2 and #3 in the same PR.** They are not alternatives. Each one serves a different
 resolver:
@@ -851,7 +854,9 @@ The CLI refuses `.ee` in a module name. Do these steps instead:
    `modules/<id>.ee/frontend`.
 4. In `editor-ui/tsconfig.json`, change the two `paths` entries of the module to
    `../../modules/<id>.ee/frontend/src/...`.
-5. Run `pnpm install`, and commit the `pnpm-lock.yaml` change. The lockfile keys each package by
+5. In `OWNERS`, change the line of the module to `packages/modules/<id>.ee/`. The validation of
+   `OWNERS` fails on a directory that does not exist.
+6. Run `pnpm install`, and commit the `pnpm-lock.yaml` change. The lockfile keys each package by
    its path.
 
 Keep the package name, the descriptor `id` and the `license` field. Only the directory name
@@ -878,8 +883,7 @@ frontend half.
    can become a static map of dynamic imports. Vite then emits one chunk for each module. The
    decision point is the end of wave 2, with bundle data. The team decided against a module load
    at run time.
-5. **Updating `OWNERS` is a manual step.** An addition to the CLI is a small and clear follow-up.
-6. **`@n8n/module-cli` has no `lint` script.** Type-aware lint on a package with no types gives
+5. **`@n8n/module-cli` has no `lint` script.** Type-aware lint on a package with no types gives
    only `no-unsafe-*` noise. Ten other `@n8n/*` packages ship in the same way, and Biome still
    formats this one. Review this decision if the CLI grows past a few hundred lines.
 
