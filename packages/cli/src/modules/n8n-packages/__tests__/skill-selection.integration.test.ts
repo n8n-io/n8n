@@ -218,13 +218,14 @@ async function importSkills(
 }
 
 it.each(['project', 'instance'] as const)(
-	'round-trips a selected %s Skill into an empty destination',
+	'round-trips a selected %s Skill without trimming its saved name',
 	async (scope) => {
 		const source = await createTeamProject('Source', owner);
+		const saved = { ...content, name: '  Writing guide  ' };
 		const { id } = await createSkill({
 			projectId: scope === 'project' ? source.id : null,
 			createdById: owner.id,
-			content,
+			content: saved,
 		});
 		const exported = await service.exportPackage({ user: owner, skillIds: [id] });
 		const packageBuffer = await streamToBuffer(exported.stream);
@@ -239,6 +240,7 @@ it.each(['project', 'instance'] as const)(
 		expect(manifest).toMatchObject({
 			packageFormatVersion: '1',
 			selectedSkillIds: [id],
+			skills: [{ id, name: '  Writing guide  ' }],
 		});
 		await deleteAllSkills();
 		const result = await importSkills(packageBuffer);
@@ -247,7 +249,7 @@ it.each(['project', 'instance'] as const)(
 			projectId: scope === 'project' ? destination.id : null,
 			source: 'import',
 		});
-		expect(await findLatestSkillVersion(id)).toMatchObject({ ...content, version: 1 });
+		expect(await findLatestSkillVersion(id)).toMatchObject({ ...saved, version: 1 });
 		const repeated = await importSkills(packageBuffer);
 		expect(repeated.counts.skills).toMatchObject({ created: 0, unchanged: 1 });
 		expect(await findLatestSkillVersion(id)).toMatchObject({ version: 1 });
