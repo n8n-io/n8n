@@ -177,14 +177,24 @@ function replaceUnprotectedMarkdownText(
 	return result + replaceSegment(content.slice(segmentStart));
 }
 
-export function decorateResourceNames(content: string, resources: readonly ChatResource[]): string {
+/**
+ * Turns the names of the resources into resource links.
+ * Set `domainLinks` as the chat renderer does: a name in a link that the chat renders stays
+ * plain text. The agent chat does not link a bare domain, so there a resource name such as
+ * `refund-policy.md` keeps its resource link.
+ */
+export function decorateResourceNames(
+	content: string,
+	resources: readonly ChatResource[],
+	{ domainLinks = true }: { domainLinks?: boolean } = {},
+): string {
 	const registry = new Map(resources.map((entry) => [entry.name, entry]));
 	if (registry.size === 0) return content;
 
 	const entries = [...registry.values()]
 		.filter((entry) => entry.name.length >= 3)
 		.sort((a, b) => b.name.length - a.name.length);
-	const renderedRanges = renderedRangeReader(false);
+	const renderedRanges = renderedRangeReader(domainLinks);
 	let result = content;
 	for (const entry of entries) {
 		const linkName = (segment: string) => {

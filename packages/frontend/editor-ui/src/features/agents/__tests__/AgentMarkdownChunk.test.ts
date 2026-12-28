@@ -86,6 +86,26 @@ describe('AgentMarkdownChunk', () => {
 		expect(openWorkflowPreview).toHaveBeenCalledExactlyOnceWith('w1');
 	});
 
+	it('links a resource whose name looks like a domain, because the agent chat does not link domains', async () => {
+		const resource = { type: 'workflow', id: 'w1', name: 'refund-policy.md' };
+		const host: AgentChatMarkdownHost = {
+			resources: () => [resource],
+			linkableResources: () => [resource],
+			artifactLinks: {
+				artifactHref: (_type, id) => `/workflow/${id}`,
+				routerPathHref: (path) => path,
+				toRouterPath: (href) => ({ pathname: href, fullPath: href }),
+			},
+		};
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: { source: 'Open refund-policy.md now.' },
+			global: { provide: { [AGENT_CHAT_MARKDOWN_HOST_KEY as symbol]: host } },
+		});
+		await flushPromises();
+
+		expect(wrapper.get('a').text()).toBe('refund-policy.md');
+	});
+
 	it('marks a restricted type that the host reports, and only with a host', async () => {
 		const source = 'The **Gmail Trigger** node is restricted on this instance.';
 		const host: AgentChatMarkdownHost = {

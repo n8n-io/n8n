@@ -24,11 +24,20 @@ describe('decorateResourceNames', () => {
 		expect(decorateResourceNames(content, resources)).toBe(content);
 	});
 
-	it('decorates a name that looks like a web address without a scheme', () => {
+	it('does not decorate a name inside a www link, which the Assistant chat renders as a link', () => {
+		const content = 'See www.example.org/search?q=Orders.';
+		expect(decorateResourceNames(content, [{ type: 'workflow', id: 'w1', name: 'Orders' }])).toBe(
+			content,
+		);
+	});
+
+	it('decorates a name that looks like a domain where the chat does not link domains', () => {
 		expect(
-			decorateResourceNames('Open refund-policy.md', [
-				{ type: 'data-table', id: 'dt1', name: 'refund-policy.md' },
-			]),
+			decorateResourceNames(
+				'Open refund-policy.md',
+				[{ type: 'data-table', id: 'dt1', name: 'refund-policy.md' }],
+				{ domainLinks: false },
+			),
 		).toBe('Open [refund-policy.md](n8n-resource://data-table/dt1)');
 	});
 

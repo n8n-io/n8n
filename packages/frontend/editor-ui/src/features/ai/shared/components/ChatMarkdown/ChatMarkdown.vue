@@ -27,6 +27,8 @@ const props = withDefaults(
 		linkableResources?: readonly ChatResource[];
 		/** The types that a policy blocks. A mention of one gets the restriction marker. */
 		restrictedTypes?: readonly ChatRestrictedType[];
+		/** Set it to `false` where a plugin turns off the links of bare domains, such as `example.org`. */
+		domainLinks?: boolean;
 		agentPreviewTarget?: AgentTestTarget;
 		openWorkflowPreview?: (id: string) => boolean;
 		openDataTablePreview?: (id: string, projectId: string) => boolean;
@@ -40,7 +42,7 @@ const props = withDefaults(
 			'artifactHref' | 'routerPathHref' | 'toRouterPath'
 		>;
 	}>(),
-	{ options: () => ({}), singlePre: false },
+	{ options: () => ({}), singlePre: false, domainLinks: true },
 );
 const processedContent = computed(() => {
 	const content = props.filterInternalBlocks
@@ -53,7 +55,9 @@ const processedContent = computed(() => {
 		: props.content;
 	if (props.streaming) return content;
 	const marked = decorateRestrictedTypeMentions(content, props.restrictedTypes ?? []);
-	return decorateResourceNames(marked, props.linkableResources ?? []);
+	return decorateResourceNames(marked, props.linkableResources ?? [], {
+		domainLinks: props.domainLinks,
+	});
 });
 const markdown = useChatMarkdownOptions(() => props.options);
 </script>
