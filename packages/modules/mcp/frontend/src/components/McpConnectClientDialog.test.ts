@@ -83,14 +83,10 @@ describe('McpConnectClientDialog', () => {
 		mcpStore.connectPopoverOpen = true;
 	});
 
-	it('should default to Werk and show one-click deep link and ~/.n8n-werk/mcp.json config', async () => {
+	it('should show the deep link and ~/.n8n-werk/mcp.json config when picking Werk', async () => {
 		renderComponent({ pinia });
+		await pickClient('Werk');
 
-		// The dialog root is renderless; wait for its content instead.
-		await waitFor(() => {
-			expect(body().getByTestId('mcp-connect-client-picker-trigger')).toBeInTheDocument();
-		});
-		expect(body().getByTestId('mcp-connect-client-picker-trigger')).toHaveTextContent('Werk');
 		expect(body().getByTestId('mcp-connect-one-click')).toHaveAttribute(
 			'href',
 			'werk://mcp/install?name=n8n&url=https%3A%2F%2Facme.app.n8n.cloud%2Fmcp-server%2Fhttp',
@@ -99,9 +95,11 @@ describe('McpConnectClientDialog', () => {
 		expect(body().getByText(/~\/\.n8n-werk\/mcp\.json/)).toBeInTheDocument();
 	});
 
-	it('should show the web setup steps when picking Claude.ai', async () => {
+	it('should default to Claude.ai and show its web setup steps', async () => {
 		renderComponent({ pinia });
-		await pickClient('Claude.ai');
+
+		const picker = await body().findByTestId('mcp-connect-client-picker-trigger');
+		expect(picker).toHaveTextContent('Claude.ai');
 
 		// Web client: one-click connector + mandatory server URL, no CLI/auth steps.
 		expect(body().getByTestId('mcp-connect-one-click')).toHaveAttribute(
@@ -206,10 +204,9 @@ describe('McpConnectClientDialog', () => {
 
 		it('should track the server URL copy of a web client', async () => {
 			renderComponent({ pinia });
-			await pickClient('Claude.ai');
 
 			await userEvent.click(
-				within(body().getByTestId('connection-parameter-value')).getByRole('button'),
+				within(await body().findByTestId('connection-parameter-value')).getByRole('button'),
 			);
 
 			expect(copySpy).toHaveBeenCalledWith('https://acme.app.n8n.cloud/mcp-server/http');
@@ -412,6 +409,7 @@ describe('McpConnectClientDialog', () => {
 		it('shows the prompt for the selected client and tracks the copy', async () => {
 			const entryPoints = provideEntryPoints('connection_row');
 			renderComponent({ pinia });
+			await pickClient('Werk');
 
 			const prompt = await body().findByTestId('mcp-connect-preferences-prompt');
 			expect(prompt).toHaveTextContent('Teach Werk how you build');

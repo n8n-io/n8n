@@ -1,12 +1,12 @@
-import { ModuleRegistry } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { PrometheusMetricsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
+import type {
+	PrometheusMetricsCollector,
+	PrometheusMetricsCollectorOptions,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
-import promClient from 'prom-client';
-
-import type { PrometheusMetricsCollector } from './base';
 
 /** Metrics for the execution usage held in memory. */
 @Service()
@@ -14,24 +14,19 @@ export class PrometheusExecutionLimitsMetricsService implements PrometheusMetric
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
 		private readonly instanceSettings: InstanceSettings,
-		private readonly moduleRegistry: ModuleRegistry,
 		private readonly eventService: EventService,
 	) {}
 
-	/**
-	 * Mirrors where `ExecutionLimitsModule.init` starts the usage cache. It does not ask the
-	 * cache, because an import of the module package loads its pubsub handlers.
-	 */
+	/** Only main and webhook processes run the usage cache. */
 	get enabled(): boolean {
 		const { instanceType } = this.instanceSettings;
 		return (
 			this.config.includeExecutionLimitsMetrics &&
-			(instanceType === 'main' || instanceType === 'webhook') &&
-			this.moduleRegistry.isActive('execution-limits')
+			(instanceType === 'main' || instanceType === 'webhook')
 		);
 	}
 
-	init() {
+	init({ promClient }: PrometheusMetricsCollectorOptions) {
 		const prefix = this.config.prefix;
 
 		const refreshDuration = new promClient.Histogram({

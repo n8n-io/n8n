@@ -17,7 +17,6 @@ import type { DatabaseIndependentRoutes } from '@/services/database-independent-
 
 import type { PrometheusActiveWorkflowMetricsService } from '../prometheus/active-workflow-metrics.service';
 import type { PrometheusCacheMetricsService } from '../prometheus/cache-metrics.service';
-import type { PrometheusCodeSandboxMetricsService } from '../prometheus/code-sandbox-metrics.service';
 import type { PrometheusDbPoolMetricsService } from '../prometheus/db-pool-metrics.service';
 import type { PrometheusDefaultMetricsService } from '../prometheus/default-metrics.service';
 import type { PrometheusDnsCacheMetricsService } from '../prometheus/dns-cache-metrics.service';
@@ -34,7 +33,6 @@ import type { PrometheusQueueMetricsService } from '../prometheus/queue-metrics.
 import type { PrometheusRouteMetricsService } from '../prometheus/route-metrics.service';
 import type { PrometheusSchedulerMetricsService } from '../prometheus/scheduler-metrics.service';
 import type { PrometheusSsrfMetricsService } from '../prometheus/ssrf-metrics.service';
-import type { PrometheusExecutionLimitsMetricsService } from '../prometheus/execution-limits-metrics.service';
 import type { PrometheusLicenseMetricsService } from '../prometheus/license-metrics.service';
 import type { PrometheusSsoLoginMetricsService } from '../prometheus/sso-login-metrics.service';
 import type { PrometheusModelUsageMetricsService } from '../prometheus/model-usage-metrics.service';
@@ -89,11 +87,9 @@ describe('PrometheusMetricsService', () => {
 	let pollTrigger: Mocked<PrometheusPollTriggerMetricsService>;
 	let systemTask: Mocked<PrometheusSystemTaskMetricsService>;
 	let memoryGuard: Mocked<PrometheusMemoryGuardMetricsService>;
-	let executionLimits: Mocked<PrometheusExecutionLimitsMetricsService>;
 	let license: Mocked<PrometheusLicenseMetricsService>;
 	let ssoLogin: Mocked<PrometheusSsoLoginMetricsService>;
 	let modelUsage: Mocked<PrometheusModelUsageMetricsService>;
-	let codeSandbox: Mocked<PrometheusCodeSandboxMetricsService>;
 	let agentQueue: Mocked<PrometheusAgentQueueMetricsService>;
 	const databaseIndependentRoutes = mock<DatabaseIndependentRoutes>();
 
@@ -142,11 +138,9 @@ describe('PrometheusMetricsService', () => {
 			encryption,
 			systemTask,
 			memoryGuard,
-			executionLimits,
 			license,
 			ssoLogin,
 			modelUsage,
-			codeSandbox,
 			agentQueue,
 			databaseIndependentRoutes,
 			registry,
@@ -189,11 +183,9 @@ describe('PrometheusMetricsService', () => {
 		encryption = mock<PrometheusEncryptionMetricsService>({ enabled: true });
 		systemTask = mock<PrometheusSystemTaskMetricsService>({ enabled: true });
 		memoryGuard = mock<PrometheusMemoryGuardMetricsService>({ enabled: true });
-		executionLimits = mock<PrometheusExecutionLimitsMetricsService>({ enabled: true });
 		license = mock<PrometheusLicenseMetricsService>({ enabled: true });
 		ssoLogin = mock<PrometheusSsoLoginMetricsService>({ enabled: true });
 		modelUsage = mock<PrometheusModelUsageMetricsService>({ enabled: true });
-		codeSandbox = mock<PrometheusCodeSandboxMetricsService>({ enabled: true });
 		agentQueue = mock<PrometheusAgentQueueMetricsService>({ enabled: true });
 
 		metadata = new ModuleMetadata();
@@ -237,11 +229,9 @@ describe('PrometheusMetricsService', () => {
 			expect(encryption.init).toHaveBeenCalledWith(options);
 			expect(systemTask.init).toHaveBeenCalledWith(options);
 			expect(memoryGuard.init).toHaveBeenCalledWith(options);
-			expect(executionLimits.init).toHaveBeenCalledWith(options);
 			expect(license.init).toHaveBeenCalledWith(options);
 			expect(ssoLogin.init).toHaveBeenCalledWith(options);
 			expect(modelUsage.init).toHaveBeenCalledWith(options);
-			expect(codeSandbox.init).toHaveBeenCalledWith(options);
 		});
 
 		it('should NOT call init on disabled collectors', async () => {
