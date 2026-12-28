@@ -338,7 +338,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Traces Sample Rate",
 		name: "tracesSampleRate",
 		type: "number",
-		default: 0,
+		default: 1,
 		typeOptions: {
 			minValue: 0,
 			maxValue: 1
@@ -393,7 +393,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Include Node Spans",
 		name: "includeNodeSpans",
 		type: "boolean",
-		default: false,
+		default: true,
 		description: "Whether to emit a span for each node execution in addition to the workflow span",
 		routing: {
 			send: {
@@ -417,7 +417,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Inject Outbound",
 		name: "injectOutbound",
 		type: "boolean",
-		default: false,
+		default: true,
 		description: "Whether to inject trace context headers into outbound HTTP requests made by nodes",
 		routing: {
 			send: {
@@ -441,7 +441,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Production Executions Only",
 		name: "productionExecutionsOnly",
 		type: "boolean",
-		default: false,
+		default: true,
 		description: "Whether to trace only production executions of published (active) workflows, not manual/test runs",
 		routing: {
 			send: {

@@ -67,7 +67,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Global Read Limit",
 		name: "globalReadLimit",
 		type: "number",
-		default: 0,
+		default: 1200,
 		typeOptions: {
 			minValue: 0
 		},
@@ -94,7 +94,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Global Read Window Seconds",
 		name: "globalReadWindowSeconds",
 		type: "number",
-		default: 1,
+		default: 60,
 		typeOptions: {
 			minValue: 1
 		},
@@ -121,7 +121,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Global Write Limit",
 		name: "globalWriteLimit",
 		type: "number",
-		default: 0,
+		default: 600,
 		typeOptions: {
 			minValue: 0
 		},
@@ -148,7 +148,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Global Write Window Seconds",
 		name: "globalWriteWindowSeconds",
 		type: "number",
-		default: 1,
+		default: 60,
 		typeOptions: {
 			minValue: 1
 		},
@@ -175,7 +175,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Endpoint Read Limit",
 		name: "endpointReadLimit",
 		type: "number",
-		default: 0,
+		default: 1000,
 		typeOptions: {
 			minValue: 0
 		},
@@ -202,7 +202,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Endpoint Read Window Seconds",
 		name: "endpointReadWindowSeconds",
 		type: "number",
-		default: 1,
+		default: 60,
 		typeOptions: {
 			minValue: 1
 		},
@@ -229,7 +229,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Endpoint Write Limit",
 		name: "endpointWriteLimit",
 		type: "number",
-		default: 0,
+		default: 500,
 		typeOptions: {
 			minValue: 0
 		},
@@ -256,7 +256,7 @@ export const properties: INodeProperties[] = [
 		displayName: "Endpoint Write Window Seconds",
 		name: "endpointWriteWindowSeconds",
 		type: "number",
-		default: 1,
+		default: 60,
 		typeOptions: {
 			minValue: 1
 		},
