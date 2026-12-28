@@ -1,12 +1,6 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
-import {
-	useElementBounding,
-	useElementSize,
-	useMediaQuery,
-	useResizeObserver,
-	useStorage,
-} from '@vueuse/core';
+import { useElementSize, useMediaQuery, useResizeObserver, useStorage } from '@vueuse/core';
 import { useRouter } from 'vue-router';
 import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -391,7 +385,9 @@ const FIT_FILL_SHARE = 0.9;
 const canvasArea = useTemplateRef<HTMLElement>('canvasArea');
 const chatCard = useTemplateRef<HTMLElement>('chatCard');
 const { width: canvasWidth, height: canvasHeight } = useElementSize(canvasArea);
-const { right: chatRight } = useElementBounding(chatCard);
+const { width: chatWidth } = useElementSize(chatCard, undefined, { box: 'border-box' });
+// The place of the chat in the layout. Its bounding box would also count the slide from the centre.
+const chatRight = computed(() => (chatCard.value?.offsetLeft ?? 0) + chatWidth.value);
 // On a small screen the chat is a sheet below the canvas, and the canvas ends above it.
 const isChatBesideCanvas = useMediaQuery('(min-width: 48rem)');
 
@@ -976,7 +972,7 @@ async function onPublished() {
 			<main :class="$style.stage">
 				<section
 					ref="chatCard"
-					:class="[$style.chat, 'ignore-key-press-canvas']"
+					:class="[$style.chat, { [$style.chatCentered]: !hasStarted }, 'ignore-key-press-canvas']"
 					data-test-id="first-workflow-chat"
 				>
 					<!-- When the intro folds away, the name of the workflow stays at the top, over the chat. -->
@@ -1139,6 +1135,7 @@ async function onPublished() {
 
 .view {
 	--chat--width: 28rem;
+	--chat--height: 36rem;
 
 	position: relative;
 	width: 100%;
@@ -1186,15 +1183,22 @@ async function onPublished() {
 }
 
 .stage {
+	container-type: inline-size;
 	display: flex;
 	flex: 1;
-	align-items: flex-end;
+	align-items: center;
 	min-height: 0;
 	padding: 0 var(--spacing--md) var(--spacing--md);
+
+	// On a small screen the chat is a sheet at the bottom.
+	@media (max-width: 47.999rem) {
+		align-items: flex-end;
+	}
 }
 
-// The chat floats at the left. It has a height of its own, so it scrolls inside and the newest
-// message stays at the bottom.
+// The chat floats at the left. It has one height for every step, so it does not jump when a step
+// or the page of the live workflow comes in. It scrolls inside, and the newest step stays at the
+// bottom.
 .chat {
 	--chat--title-height: calc(var(--height--sm) + 2 * var(--spacing--sm));
 
@@ -1202,8 +1206,7 @@ async function onPublished() {
 	display: flex;
 	flex-direction: column;
 	width: min(100%, var(--chat--width));
-	max-height: 90%;
-	min-height: 60vh;
+	height: min(var(--chat--height), 100%);
 	pointer-events: auto;
 	background: var(--background--surface);
 	border: var(--border);
@@ -1214,6 +1217,18 @@ async function onPublished() {
 	@media (max-width: 47.999rem) {
 		width: 100%;
 		height: 60%;
+	}
+
+	@media (min-width: 48rem) and (prefers-reduced-motion: no-preference) {
+		transition: translate var(--duration--base) var(--easing--ease-in-out);
+	}
+}
+
+// Before the first answer the canvas is empty, so the chat starts in the centre. It moves to the
+// left when the first answer puts nodes on the canvas.
+@media (min-width: 48rem) {
+	.chatCentered {
+		translate: calc(50cqi - 50%) 0;
 	}
 }
 
