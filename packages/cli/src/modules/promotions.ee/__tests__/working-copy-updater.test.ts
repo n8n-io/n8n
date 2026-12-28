@@ -223,13 +223,32 @@ describe('WorkingCopyUpdater', () => {
 	});
 
 	describe('selective workflow pushes', () => {
-		it('writes the selected workflow and preserves a legacy flat Skill in another project', async () => {
-			const skillPath = 'projects/beta/skills/skill_triage/skill.json';
-			const skillFile = JSON.stringify({
-				id: 'skill_triage',
-				skill: { name: 'Triage', description: 'Sort requests', instructions: 'Read requests.' },
-				frontmatter: null,
-			}) + '\n';
+		const target = 'projects/beta/skills/skill_triage';
+		const skillPath = `${target}/skill.json`;
+		const flatSkill = {
+			id: 'skill_triage',
+			skill: { name: 'Triage', description: 'Sort requests', instructions: 'Read requests.' },
+			frontmatter: null,
+		};
+		const currentVersionId = '22222222-2222-4222-8222-222222222222';
+		const versionedSkill = {
+			id: 'skill_triage',
+			currentVersionId,
+			snapshots: [
+				{
+					versionId: '11111111-1111-4111-8111-111111111111',
+					skill: { ...flatSkill.skill, name: 'Support' },
+					frontmatter: null,
+				},
+				{ versionId: currentVersionId, skill: flatSkill.skill, frontmatter: null },
+			],
+		};
+
+		it.each([
+			['a legacy flat Skill', flatSkill],
+			['a versioned Skill with an inline ID', versionedSkill],
+		])('writes the selected workflow and preserves %s in another project', async (_, skill) => {
+			const skillFile = `${JSON.stringify(skill)}\n`;
 			const workflowPath = 'projects/alpha/workflows/w1/workflow.json';
 			await writeTree(exportFolder, {
 				'projects/alpha/project.json': projectFile,
@@ -244,11 +263,68 @@ describe('WorkingCopyUpdater', () => {
 				'projects/alpha/workflows/w1/workflow-metadata.json': metadataFile,
 			});
 
-			await overlaySelection(staging, selection({ workflowIds: ['w1'] }));
+			const selected = selection({ workflowIds: ['w1'] });
+			const branch = await updater.assertSelectionFitsBranch(exportFolder, selected);
+			await updater.applySelection(exportFolder, stagingFolder, staging, selected, branch);
 
+			expect(branch.state.skills).toEqual([{ id: 'skill_triage', name: 'Triage', target }]);
 			expect(await readExported(workflowPath)).toBe(workflowFile('w1'));
 			expect(await readFile(path.join(exportFolder, skillPath))).toEqual(Buffer.from(skillFile));
-			await expectAbsent('projects/beta/skills/skill_triage/skill-metadata.json');
+			await expectAbsent(`${target}/skill-metadata.json`);
+		});
+
+		it.each([
+			['an incomplete flat Skill', { ...flatSkill, skill: { name: 'Triage' } }],
+			[
+				'a missing current snapshot',
+				{ ...versionedSkill, snapshots: [versionedSkill.snapshots[0]] },
+			],
+		])('rejects %s in another project', async (_, skill) => {
+			await writeTree(exportFolder, { [skillPath]: JSON.stringify(skill) });
+
+			await expect(updater.readBranchLayout(exportFolder)).rejects.toThrow(
+				`Invalid Skill file at "${skillPath}"`,
+			);
+		});
+
+		it('requires metadata when the snapshots have no inline ID', async () => {
+			await writeTree(exportFolder, {
+				[skillPath]: JSON.stringify({ snapshots: versionedSkill.snapshots }),
+			});
+
+			await expect(updater.readBranchLayout(exportFolder)).rejects.toThrow(
+				`Missing file at ${target}/skill-metadata.json`,
+			);
+		});
+
+		it('does not use an inline ID when the metadata file is invalid', async () => {
+			await writeTree(exportFolder, {
+				[skillPath]: JSON.stringify(versionedSkill),
+				[`${target}/skill-metadata.json`]: '{}',
+			});
+
+			await expect(updater.readBranchLayout(exportFolder)).rejects.toThrow(
+				`${target}/skill-metadata.json failed schema validation`,
+			);
+		});
+
+		it('refuses a workflow deletion that would remove an older Skill', async () => {
+			const workflow = 'projects/alpha/workflows/w1';
+			const file = `${workflow}/skills/skill_triage/skill.json`;
+			const skill = JSON.stringify({ ...flatSkill, scope: 'project' });
+			await writeTree(exportFolder, {
+				'projects/alpha/project.json': projectFile,
+				[`${workflow}/workflow.json`]: workflowFile('w1'),
+				[file]: skill,
+			});
+
+			const staging = makeManifest({ projects: [alpha] });
+			await writeTree(stagingFolder, { 'manifest.json': manifestFile(staging) });
+
+			await expect(
+				overlaySelection(staging, selection({ deletedWorkflowIds: ['w1'] })),
+			).rejects.toThrow('would delete content the selection keeps');
+			expect(await readExported(file)).toBe(skill);
 		});
 	});
 

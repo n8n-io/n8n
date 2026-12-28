@@ -1,3 +1,4 @@
+import { skillScopeSchema } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
@@ -12,6 +13,7 @@ import {
 	packageSkillName,
 	readWorkflowMetadataFile,
 	readSkillFiles,
+	serializedVersionedSkillSchema,
 	SKILL_METADATA_FILE_NAME,
 	skillMetadataFilePath,
 } from '@/modules/n8n-packages';
@@ -38,6 +40,16 @@ const selectivePushOptionsSchema = z.object({
 });
 
 export type SelectivePushOptions = z.infer<typeof selectivePushOptionsSchema>;
+
+// Earlier exports kept the ID and, in some versions, the scope in skill.json.
+// Only the branch scan needs these layouts. It never rewrites a Skill.
+const inlineScope = skillScopeSchema.optional();
+const flatSkillSchema = serializedVersionedSkillSchema.shape.snapshots.element
+	.omit({ versionId: true })
+	.extend({ id: serializedVersionedSkillSchema.shape.id, scope: inlineScope });
+const inlineSkillSchema = serializedVersionedSkillSchema
+	.safeExtend({ scope: inlineScope })
+	.or(flatSkillSchema);
 
 const ENTITY_FILES = {
 	'project.json': 'projects',
@@ -231,12 +243,17 @@ export class WorkingCopyUpdater {
 
 				const kind = ENTITY_FILES[entry.name as keyof typeof ENTITY_FILES];
 				if (kind === 'skills') {
-					if (!entries.some((item) => item.name === SKILL_METADATA_FILE_NAME && item.isFile())) {
+					await this.assertWithinEntryLimit(resolvedBase, relativeFile);
+					const metadata = entries.find((item) => item.name === SKILL_METADATA_FILE_NAME);
+					if (!metadata) {
+						collected.skills.push(await this.readInlineSkill(fullPath, target, relativeFile));
+						continue;
+					}
+					if (!metadata.isFile()) {
 						throw new BadRequestError(
 							`Missing file at ${skillMetadataFilePath(target)}. Export the package again.`,
 						);
 					}
-					await this.assertWithinEntryLimit(resolvedBase, relativeFile);
 					await this.assertWithinEntryLimit(resolvedBase, skillMetadataFilePath(target));
 					const skill = await readSkillFiles(
 						{ readFile: async (relative) => await fs.readFile(path.join(resolvedBase, relative)) },
@@ -320,11 +337,7 @@ export class WorkingCopyUpdater {
 		}
 	}
 
-	private async readEntityFile(
-		file: string,
-		target: string,
-		relativeFile: string,
-	): Promise<{ entry: ManifestEntry; isArchived: boolean }> {
+	private async readBranchJson(file: string, relativeFile: string): Promise<unknown> {
 		let raw: string;
 		try {
 			raw = await fs.readFile(file, 'utf-8');
@@ -333,15 +346,40 @@ export class WorkingCopyUpdater {
 				`Cannot read "${relativeFile}" on the branch. Remove it and retry.`,
 			);
 		}
-		let parsed: unknown;
 		try {
-			parsed = jsonParse(raw);
+			return jsonParse<unknown>(raw);
 		} catch {
 			throw new BadRequestError(
 				`"${relativeFile}" on the branch is not valid JSON. Remove it and retry.`,
 			);
 		}
+	}
 
+	private async readInlineSkill(
+		file: string,
+		target: string,
+		relativeFile: string,
+	): Promise<ManifestEntry> {
+		const parsed = await this.readBranchJson(file, relativeFile);
+		if (isRecord(parsed) && 'snapshots' in parsed && !('id' in parsed)) {
+			throw new BadRequestError(
+				`Missing file at ${skillMetadataFilePath(target)}. Export the package again.`,
+			);
+		}
+		const skill = inlineSkillSchema.safeParse(parsed);
+		if (!skill.success) {
+			throw new BadRequestError(`Invalid Skill file at "${relativeFile}" on the branch.`);
+		}
+		const name = 'snapshots' in skill.data ? packageSkillName(skill.data) : skill.data.skill.name;
+		return { id: skill.data.id, name, target };
+	}
+
+	private async readEntityFile(
+		file: string,
+		target: string,
+		relativeFile: string,
+	): Promise<{ entry: ManifestEntry; isArchived: boolean }> {
+		const parsed = await this.readBranchJson(file, relativeFile);
 		const name = isRecord(parsed) ? parsed.name : undefined;
 
 		if (!isRecord(parsed) || typeof parsed.id !== 'string' || typeof name !== 'string') {
