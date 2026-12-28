@@ -1,10 +1,13 @@
-import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { createThreadComponentRenderer } from './createThreadComponentRenderer';
 import { createTestingPinia } from '@pinia/testing';
 import { AiActivityTrace } from '../../shared/components/AiActivityTrace';
 import { useInstanceAiActivityItems } from '../composables/useInstanceAiActivityItems';
-import { ThinkingWordKey } from '../../shared/composables/useThinkingWords';
+import {
+	ThinkingStreamsProgressKey,
+	ThinkingWordKey,
+} from '../../shared/composables/useThinkingWords';
 import { defineComponent, h, ref, type PropType } from 'vue';
 import type {
 	InstanceAiAgentNode,
@@ -13,9 +16,6 @@ import type {
 } from '@n8n/api-types';
 
 const draftPreviewEnabled = ref(true);
-vi.mock('@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewEnabled', () => ({
-	useDraftWorkflowPreviewEnabled: () => draftPreviewEnabled,
-}));
 
 /** Renders one block the same way `AgentTimeline` does. */
 const ActivityBlock = defineComponent({
@@ -40,6 +40,7 @@ const ActivityBlock = defineComponent({
 
 const renderComponent = createThreadComponentRenderer(ActivityBlock, {
 	global: {
+		provide: { [ThinkingStreamsProgressKey]: draftPreviewEnabled },
 		stubs: {
 			ToolResultJson: true,
 			ToolResultRenderer: true,
@@ -72,7 +73,6 @@ function makeAgentNode(overrides: Partial<InstanceAiAgentNode> = {}): InstanceAi
 }
 
 const reasoning = (content: string): InstanceAiTimelineEntry => ({ type: 'reasoning', content });
-const text = (content: string): InstanceAiTimelineEntry => ({ type: 'text', content });
 const toolEntry = (toolCallId: string): InstanceAiTimelineEntry => ({
 	type: 'tool-call',
 	toolCallId,
@@ -86,21 +86,6 @@ describe('useInstanceAiActivityItems', () => {
 	/** A failed assertion must not leave the control group on for later tests. */
 	afterEach(() => {
 		draftPreviewEnabled.value = true;
-	});
-
-	it('renders thinking as its own row, apart from the tool calls', () => {
-		const tc = makeToolCall();
-		const { getByTestId, getByText } = renderComponent({
-			props: {
-				agentNode: makeAgentNode({ toolCalls: [tc] }),
-				entries: [reasoning('Look up the nodes.'), toolEntry(tc.toolCallId)],
-				active: false,
-			},
-		});
-
-		expect(getByTestId('instance-ai-thinking-block')).toHaveTextContent('Finished thinking');
-		expect(getByTestId('instance-ai-thinking-block')).not.toHaveTextContent('Searching nodes');
-		expect(getByText('Searching nodes')).toBeVisible();
 	});
 
 	it('groups adjacent tool calls under a count', () => {
@@ -247,78 +232,6 @@ describe('useInstanceAiActivityItems', () => {
 		expect(queryByTestId('instance-ai-auto-approval')).not.toBeInTheDocument();
 	});
 
-	it('shows the duration from tool-call timestamps when settled', () => {
-		const tc = makeToolCall({
-			startedAt: '2026-01-01T00:00:00Z',
-			completedAt: '2026-01-01T00:00:12Z',
-		});
-		const { getByTestId } = renderComponent({
-			props: {
-				agentNode: makeAgentNode({ toolCalls: [tc] }),
-				entries: [reasoning('hmm'), toolEntry('tc-1')],
-				active: false,
-			},
-		});
-
-		expect(getByTestId('instance-ai-thinking-block')).toHaveTextContent('Thought for 12s');
-	});
-
-	it('formats durations over a minute', () => {
-		const tc = makeToolCall({
-			startedAt: '2026-01-01T00:00:00Z',
-			completedAt: '2026-01-01T00:01:05Z',
-		});
-		const { getByTestId } = renderComponent({
-			props: {
-				agentNode: makeAgentNode({ toolCalls: [tc] }),
-				entries: [reasoning('hmm'), toolEntry('tc-1')],
-				active: false,
-			},
-		});
-
-		expect(getByTestId('instance-ai-thinking-block')).toHaveTextContent('Thought for 1m 5s');
-	});
-
-	it('does not count the time until an interrupted tool call was swept', () => {
-		const tc = makeToolCall({
-			startedAt: '2026-01-01T00:00:00Z',
-			completedAt: '2026-01-02T22:06:23Z',
-			interrupted: true,
-		});
-		const { getByTestId } = renderComponent({
-			props: {
-				agentNode: makeAgentNode({ toolCalls: [tc] }),
-				entries: [reasoning('hmm'), toolEntry('tc-1')],
-				active: false,
-			},
-		});
-
-		expect(getByTestId('instance-ai-thinking-block')).toHaveTextContent('Finished thinking');
-	});
-
-	it('ends the duration at the last completed call when a later call was interrupted', () => {
-		const done = makeToolCall({
-			toolCallId: 'tc-1',
-			startedAt: '2026-01-01T00:00:00Z',
-			completedAt: '2026-01-01T00:00:12Z',
-		});
-		const swept = makeToolCall({
-			toolCallId: 'tc-2',
-			startedAt: '2026-01-01T00:00:13Z',
-			completedAt: '2026-01-02T22:06:23Z',
-			interrupted: true,
-		});
-		const { getByTestId } = renderComponent({
-			props: {
-				agentNode: makeAgentNode({ toolCalls: [done, swept] }),
-				entries: [reasoning('hmm'), toolEntry('tc-1'), toolEntry('tc-2')],
-				active: false,
-			},
-		});
-
-		expect(getByTestId('instance-ai-thinking-block')).toHaveTextContent('Thought for 12s');
-	});
-
 	it('shows a thinking word, not the reasoning text, while active', () => {
 		const { getByTestId } = renderComponent({
 			props: {
@@ -331,7 +244,7 @@ describe('useInstanceAiActivityItems', () => {
 		expect(getByTestId('instance-ai-thinking-block')).not.toHaveTextContent('Then mapping');
 	});
 
-	it('shows the first sentence of the latest segment for the experiment control group', () => {
+	it('shows only "Thinking…" for the experiment control group', () => {
 		draftPreviewEnabled.value = false;
 		const { getByTestId } = renderComponent({
 			props: {
@@ -341,8 +254,7 @@ describe('useInstanceAiActivityItems', () => {
 			},
 		});
 
-		const block = getByTestId('instance-ai-thinking-block');
-		expect(block).toHaveTextContent('Reading the workflow first.');
+		expect(getByTestId('instance-ai-thinking-block')).toHaveTextContent('Thinking…');
 	});
 
 	it('says that it waits for input while paused on a confirmation', () => {
@@ -358,21 +270,61 @@ describe('useInstanceAiActivityItems', () => {
 		expect(getByTestId('instance-ai-thinking-block')).toHaveTextContent('Waiting for your input');
 	});
 
-	it('shows narration and reasoning as markdown when expanded', async () => {
-		const { getByTestId } = renderComponent({
+	it('keeps reasoning and tool calls in the order they happened', () => {
+		const first = makeToolCall({ toolCallId: 'tc-1', toolName: 'search-nodes' });
+		const second = makeToolCall({ toolCallId: 'tc-2', toolName: 'get-node-types' });
+		const { container } = renderComponent({
 			props: {
-				agentNode: makeAgentNode(),
-				entries: [reasoning('**Deep** thoughts.'), text('Checking `credentials` now.')],
+				agentNode: makeAgentNode({ toolCalls: [first, second] }),
+				entries: [
+					reasoning('Find the nodes.'),
+					toolEntry('tc-1'),
+					reasoning('Now read their types.'),
+					toolEntry('tc-2'),
+				],
 				active: false,
 			},
 		});
 
-		const block = getByTestId('instance-ai-thinking-block');
-		await userEvent.click(block.querySelector('button')!);
+		const rows = [
+			...container.querySelectorAll(
+				'[data-test-id="ai-activity-text"], [data-test-id="ai-activity-tool"]',
+			),
+		].map((row) => row.textContent?.trim());
+		expect(rows).toEqual([
+			'Find the nodes.',
+			'Searching nodes',
+			'Now read their types.',
+			'Get node types',
+		]);
+	});
 
-		expect(block.querySelector('strong')).toHaveTextContent('Deep');
-		expect(block.querySelector('code')).toHaveTextContent('credentials');
-		expect(block).not.toHaveTextContent('**');
+	it('keeps only the last thinking row active while the block runs', () => {
+		const tc = makeToolCall();
+		const { getAllByTestId, getByTestId } = renderComponent({
+			props: {
+				agentNode: makeAgentNode({ status: 'active', toolCalls: [tc] }),
+				entries: [reasoning('Find the nodes.'), toolEntry('tc-1'), reasoning('Next step.')],
+				active: true,
+			},
+		});
+
+		expect(getAllByTestId('instance-ai-thinking-block')).toHaveLength(1);
+		expect(getByTestId('instance-ai-thinking-block')).toHaveAttribute('data-active', 'true');
+		expect(getByTestId('ai-activity-text')).toHaveTextContent('Find the nodes.');
+	});
+
+	it('shows finished reasoning as markdown, not as a thinking step', () => {
+		const { getByTestId, queryByTestId } = renderComponent({
+			props: {
+				agentNode: makeAgentNode(),
+				entries: [reasoning('**Find** the nodes.')],
+				active: false,
+			},
+		});
+
+		expect(queryByTestId('instance-ai-thinking-block')).not.toBeInTheDocument();
+		expect(getByTestId('ai-activity-text').querySelector('strong')).toHaveTextContent('Find');
 	});
 });
 

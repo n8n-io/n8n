@@ -26,7 +26,6 @@ export const SOURCE_CONTROL_MANAGED_PATHS = [
 	...SOURCE_CONTROL_MANAGED_DIRECTORIES,
 	...SOURCE_CONTROL_MANAGED_FILES,
 ] as const;
-export const SOURCE_CONTROL_OWNERS_EXPORT_FILE = 'workflow_owners.json';
 export const SOURCE_CONTROL_SSH_FOLDER = 'ssh';
 export const SOURCE_CONTROL_SSH_KEY_NAME = 'key';
 export const SOURCE_CONTROL_DEFAULT_BRANCH = 'main';

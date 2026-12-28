@@ -1,13 +1,12 @@
+import type { McpObservability } from '@n8n/backend-services/observability';
+import { normalizeMcpMethod } from '@n8n/backend-services/observability';
 import { EventService } from '@n8n/backend-services';
 import { mock } from 'vitest-mock-extended';
 
 import type { OAuthFlowStepSignal, OAuthFlowStepsPort } from '../ports/oauth-flow-steps.port';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 
-import {
-	McpServerRequestMetricsService,
-	normalizeMcpMethod,
-} from '../services/mcp-server-request-metrics.service';
+import { McpServerRequestMetricsService } from '../services/mcp-server-request-metrics.service';
 import { McpServerRequestsSummaryTask } from '../services/mcp-server-requests-summary.task';
 
 describe('normalizeMcpMethod', () => {
@@ -15,6 +14,7 @@ describe('normalizeMcpMethod', () => {
 		expect(normalizeMcpMethod({ method: 'tools/call' })).toBe('tools/call');
 		expect(normalizeMcpMethod({ method: 'initialize' })).toBe('initialize');
 		expect(normalizeMcpMethod([{ method: 'tools/list' }])).toBe('tools/list');
+		expect(normalizeMcpMethod({ method: 'subscriptions/listen' })).toBe('subscriptions/listen');
 		expect(normalizeMcpMethod({ method: 'arbitrary/attack' })).toBe('other');
 		expect(normalizeMcpMethod({})).toBe('unknown');
 		expect(normalizeMcpMethod(null)).toBe('unknown');
@@ -40,7 +40,7 @@ describe('McpServerRequestMetricsService', () => {
 			listener = next;
 			return unsubscribe;
 		});
-		const service = new McpServerRequestMetricsService(events, resources);
+		const service = new McpServerRequestMetricsService(events, resources, mock<McpObservability>());
 		const sendStep = (signal: OAuthFlowStepSignal) => listener?.(signal);
 		return { service, emitSpy, oauthSteps, sendStep, unsubscribe };
 	}

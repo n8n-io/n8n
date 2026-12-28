@@ -16,7 +16,7 @@ const props = withDefaults(defineProps<AgentTriggerListItemProps>(), {
 defineSlots<{
 	/** Replaces the `title` text, for example the count that opens the hover card */
 	title?: () => unknown;
-	/** After the title, for example the "Suggested" tag or the live dot */
+	/** After the title and source, for example the "Suggested" badge or the live dot */
 	status?: () => unknown;
 	/** At the end of the row, for example a switch or the open icon */
 	end?: () => unknown;
@@ -45,10 +45,10 @@ const elementAttrs = computed(() =>
 						{{ props.title }}
 					</N8nText>
 				</slot>
-				<slot name="status" />
 				<N8nText v-if="props.source" :class="$style.source" size="medium" bold color="text-light">
 					{{ props.source }}
 				</N8nText>
+				<slot name="status" />
 			</span>
 			<N8nTooltip v-if="props.alert" placement="top">
 				<N8nIcon

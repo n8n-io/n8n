@@ -69,7 +69,8 @@ RUN --mount=type=bind,source=compiled/node_modules/@napi-rs,target=/bindings set
     done
 
 # A linked copy makes BuildKit merge the full tree before the next layer.
-COPY --exclude=@napi-rs/*-linux-* --exclude=**/sqlite3/deps/*.tar.gz --exclude=**/sqlite3/build/Release/node_sqlite3.node \
+COPY --exclude=@napi-rs/*-linux-* --exclude=**/agent-browser/bin/agent-browser-linux-* \
+    --exclude=**/sqlite3/deps/*.tar.gz --exclude=**/sqlite3/build/Release/node_sqlite3.node \
     ./compiled/node_modules /usr/local/lib/node_modules/n8n/node_modules
 
 # Do not use --link here. These destinations are pnpm symlinks. A --link copy
@@ -86,8 +87,13 @@ COPY --from=kafka-builder /build/node_modules/@confluentinc/kafka-javascript/bui
 COPY --from=kafka-builder /build/node_modules/@confluentinc/kafka-javascript/build/deps/librdkafka.so.1 \
      /build/node_modules/@confluentinc/kafka-javascript/build/deps/librdkafka++.so.1 /tmp/kafka/deps/
 
-RUN set -e; \
+# The launcher can request either Linux name. Keep one binary for this CPU.
+RUN --mount=type=bind,source=compiled/node_modules/.pnpm,target=/store set -e; \
     N8N=/usr/local/lib/node_modules/n8n; \
+    arch="$(node -p process.arch)"; \
+    bin=$(echo "$N8N"/node_modules/.pnpm/agent-browser@*/node_modules/agent-browser/bin); \
+    cp /store/agent-browser@*/node_modules/agent-browser/bin/agent-browser-linux-musl-"$arch" "$bin/"; \
+    ln "$bin/agent-browser-linux-musl-$arch" "$bin/agent-browser-linux-$arch"; \
     kafka=$(echo "$N8N"/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript); \
     mkdir -p "$kafka/build"; \
     cp -r /tmp/kafka/Release /tmp/kafka/deps "$kafka/build/"; \

@@ -32,7 +32,6 @@ import PromotionEnvironmentCard from '../components/PromotionEnvironmentCard.vue
 import PromotionEnvironmentRemoveDialog from '../components/PromotionEnvironmentRemoveDialog.vue';
 import PromotionProjectEnvironmentsRow from '../components/PromotionProjectEnvironmentsRow.vue';
 import PromotionReviewsSection from '../components/PromotionReviewsSection.vue';
-import PromotionSettingsRows from '../components/PromotionSettingsRows.vue';
 import { useInstanceProtection } from '../composables/useInstanceProtection';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
 import { isProjectEnvironmentsAvailable } from '../promotionProjectEnvironments';
@@ -41,7 +40,6 @@ import {
 	PROMOTIONS_ENVIRONMENT_ADD_VIEW,
 	PROMOTIONS_ENVIRONMENT_EDIT_VIEW,
 	PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW,
-	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE,
 } from '../promotions.constants';
 import {
 	fetchPromotionEnvironment,
@@ -57,8 +55,6 @@ const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 const rbacStore = useRBACStore();
 const canManageSettings = rbacStore.hasScope('promotions:manageEnvironments');
-const showProjectAccess =
-	PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE.length > 0 && canManageSettings;
 const showProjectEnvironments = computed(isProjectEnvironmentsAvailable);
 const projectEnvironmentsEnabled = ref(false);
 const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
@@ -304,14 +300,6 @@ async function onRemoved() {
 			data-test-id="promotion-reviews-section"
 		>
 			<PromotionReviewsSection />
-		</N8nSettingsSection>
-		<N8nSettingsSection
-			v-if="showProjectAccess"
-			:title="i18n.baseText('settings.promotions.projectAccess.title')"
-			:description="i18n.baseText('settings.promotions.projectAccess.description')"
-			data-test-id="promotion-project-access-section"
-		>
-			<PromotionSettingsRows :settings="PROJECT_ACCESS_SETTINGS_ON_ENVIRONMENTS_PAGE" />
 		</N8nSettingsSection>
 		<N8nText
 			v-if="canSwitchBack"

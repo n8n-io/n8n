@@ -59,6 +59,8 @@ describe('the providers of a test chat on the TypeScript AI Gym', () => {
 		const GMAIL_TOOL = 'n8n-nodes-base.gmailTool';
 		const SHEETS_NODE = 'n8n-nodes-base.googleSheetsTool';
 		const CALENDAR_NODE = 'n8n-nodes-base.googleCalendarTool';
+		// No built-in provider serves Google Drive.
+		const DRIVE_NODE = 'n8n-nodes-base.googleDriveTool';
 
 		it.each(['www.googleapis.com', 'gmail.googleapis.com', 'oauth2.googleapis.com'])(
 			'routes a Gmail tool on %s to Gmail when every built-in provider is in scope',
@@ -78,8 +80,18 @@ describe('the providers of a test chat on the TypeScript AI Gym', () => {
 			);
 		});
 
+		it.each(['www.googleapis.com', 'oauth2.googleapis.com', 'accounts.google.com'])(
+			'routes a Google Calendar tool on %s to Google Calendar when every built-in provider is in scope',
+			async (host) => {
+				await expect(gym.vendorForNodeType(CALENDAR_NODE)).resolves.toBe('google-calendar');
+				await expect(gym.vendorForHost(host, CALENDAR_NODE)).resolves.toBe('google-calendar');
+				await expect(gym.vendorForHost(host, SHEETS_NODE)).resolves.toBe('google-sheets');
+				await expect(gym.vendorForHost(host, GMAIL_TOOL)).resolves.toBe('gmail');
+			},
+		);
+
 		it('uses the shared default for a node that no provider serves, or for no node', async () => {
-			await expect(gym.vendorForHost('www.googleapis.com', CALENDAR_NODE)).resolves.toBe('google');
+			await expect(gym.vendorForHost('www.googleapis.com', DRIVE_NODE)).resolves.toBe('google');
 			await expect(gym.vendorForHost('www.googleapis.com')).resolves.toBe('google');
 		});
 
@@ -90,6 +102,9 @@ describe('the providers of a test chat on the TypeScript AI Gym', () => {
 			await expect(gym.vendorForHost('www.googleapis.com', GMAIL_TOOL, ['gmail'])).resolves.toBe(
 				'gmail',
 			);
+			await expect(
+				gym.vendorForHost('www.googleapis.com', CALENDAR_NODE, ['google-sheets']),
+			).resolves.toBe('google');
 		});
 	});
 });

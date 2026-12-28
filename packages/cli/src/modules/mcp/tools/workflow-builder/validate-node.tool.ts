@@ -2,6 +2,7 @@ import type { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import z from 'zod';
 
+import { rememberToolError } from '../../mcp-tool-error-reason';
 import { CODE_BUILDER_VALIDATE_NODE_TOOL } from './constants';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
@@ -152,11 +153,14 @@ export const createValidateNodeTool = (
 				error: errorMessage,
 			};
 
-			return {
-				content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
-				structuredContent: output,
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+					structuredContent: output,
+					isError: true,
+				},
+				error,
+			);
 		}
 	},
 });

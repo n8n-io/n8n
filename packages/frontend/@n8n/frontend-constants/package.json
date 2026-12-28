@@ -1,7 +1,7 @@
 {
   "name": "@n8n/frontend-constants",
   "type": "module",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "files": [
     "dist"
   ],
@@ -18,7 +18,7 @@
     "build": "tsdown",
     "build:unchecked": "pnpm run build",
     "preview": "vite preview",
-    "typecheck": "vize check -c vize-check.config.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:dev": "vitest --silent=false",
     "lint": "oxlint src --quiet",
@@ -33,10 +33,9 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "tsdown": "catalog:",
-    "typescript": "catalog:",
+    "typescript": "catalog:typescript",
     "vite": "catalog:",
-    "vitest": "catalog:",
-    "vize": "catalog:"
+    "vitest": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

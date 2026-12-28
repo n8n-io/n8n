@@ -40,10 +40,7 @@ import { ServiceUnavailableError } from '@n8n/errors';
 import type { Response } from 'express';
 
 import type { PublicApiRequest } from '@/public-api/public-api-client';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 
 import { publicApiActor } from './execution-limit-write-actor';
 
@@ -190,7 +187,7 @@ export class ExecutionLimitPoliciesPublicController {
 	@GlobalScope('executionLimit:update')
 	@ApiSummary('Preview: Duplicate an execution limit policy')
 	@ApiDescription(
-		`${PREVIEW}Creates a policy with the period and maximum of this policy and a new name. The copy has no projects and no scopes, so \`projectCount\` is 0 and \`scopes\` is empty.`,
+		`${PREVIEW}Creates a policy with the description, the period, and the maximum of this policy and a new name. The copy has no projects and no scopes, so \`projectCount\` is 0 and \`scopes\` is empty.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(201, ExecutionLimitPolicyDto)

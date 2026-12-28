@@ -61,6 +61,10 @@ import { isOlderChatHistoryPage, parseChatHistoryPage } from '../utils/chat-hist
 import { ownCheckpoint, threadMessagesResponse } from '../utils/messages-envelope';
 import { parseThreadListLimit } from '../utils/parse-thread-list-limit';
 import { toThreadDetailResponse } from '../utils/thread-detail-response';
+import {
+	AgentWakeupTimerService,
+	toAgentWakeupTimerDto,
+} from '../scheduling/agent-wakeup-timer.service';
 import { SystemAgentExecutionService } from './system-agent-execution.service';
 
 const ACTIVE_JOB_STATUSES: ReadonlySet<AgentBackgroundJob['status']> = new Set([
@@ -97,6 +101,7 @@ export class SystemAgentChatController {
 		private readonly memoryTrace: AgentMemoryTraceService,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly cloudBrowserSessions: CloudBrowserSessionManager,
+		private readonly wakeupTimerService?: AgentWakeupTimerService,
 	) {}
 
 	/** Stop and delete check only ownership, so check visibility before every chat route. */
@@ -112,6 +117,16 @@ export class SystemAgentChatController {
 			return;
 		}
 		next();
+	}
+
+	private async listPendingWakeupDtos(threadId: string) {
+		if (!this.wakeupTimerService) return undefined;
+		try {
+			const timers = await this.wakeupTimerService.listPendingForThread(threadId);
+			return timers.length > 0 ? timers.map(toAgentWakeupTimerDto) : undefined;
+		} catch {
+			return undefined;
+		}
 	}
 
 	/**
@@ -413,8 +428,29 @@ export class SystemAgentChatController {
 		const { agentId, threadId } = req.params;
 		const thread = await this.systemAgents.findUsableThread(agentId, req.user, threadId);
 		if (!thread) return { tasks: [] };
-		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id);
-		return toBackgroundJobsResponse(jobs);
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
+			this.listPendingWakeupDtos(thread.id),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
+	}
+
+	/** Cancel all pending wakeup timers for a system agent session. */
+	@Post('/:agentId/chat/:threadId/wakeups/cancel')
+	async cancelWakeups(
+		req: AuthenticatedRequest<{ agentId: string; threadId: string }>,
+	): Promise<AgentBackgroundJobsResponse> {
+		const { agentId, threadId } = req.params;
+		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
+		await this.wakeupTimerService?.cancelAllForThread(thread.id, {
+			projectId: thread.projectId,
+			agentId,
+		});
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
+			this.listPendingWakeupDtos(thread.id),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
 	}
 
 	/**
@@ -429,8 +465,11 @@ export class SystemAgentChatController {
 		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
 		const outcome = await this.backgroundJobService.cancelForUser(agentId, thread.id, jobId);
 		if (outcome === 'not-found') throw new NotFoundError('Background job not found');
-		const jobs = await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id);
-		return toBackgroundJobsResponse(jobs);
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
+			this.listPendingWakeupDtos(thread.id),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
 	}
 
 	/**
@@ -444,9 +483,11 @@ export class SystemAgentChatController {
 		const { agentId, threadId } = req.params;
 		const thread = await this.systemAgents.getThread(agentId, req.user, threadId);
 		await this.backgroundJobService.cancelForSession(agentId, thread.id, { wakeParent: true });
-		return toBackgroundJobsResponse(
-			await this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
-		);
+		const [jobs, pendingWakeups] = await Promise.all([
+			this.backgroundJobService.listCurrentGroupForThread(agentId, thread.id),
+			this.listPendingWakeupDtos(thread.id),
+		]);
+		return toBackgroundJobsResponse(jobs, pendingWakeups);
 	}
 
 	/** Answer the approval or the user action that a background job of the session waits for. */

@@ -8,6 +8,7 @@ const minutesFromNow = (minutes: number) =>
 const meta = {
 	title: 'Core/TimeAgo',
 	component: N8nTimeAgo,
+	tags: ['visual'],
 	argTypes: {
 		date: { control: 'text' },
 		capitalize: { control: 'boolean' },

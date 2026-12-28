@@ -7,9 +7,11 @@ import { describe, it } from 'node:test';
 import {
 	buildDiffArtifact,
 	classify,
+	isCompleteRender,
 	readReport,
 	renderSummary,
 	runVisualTests,
+	storedBaselineProblem,
 } from './compare-visual.mjs';
 
 const BUTTON = 'components/N8nButton/Button.stories.ts';
@@ -27,6 +29,7 @@ const failed = (fullName, ...failureMessages) => ({ status: 'failed', fullName, 
 const summaryOf = (result, overrides = {}) =>
 	renderSummary({
 		result,
+		baseline: null,
 		baseRef: 'abc1234',
 		baseReportFound: true,
 		toolingChanges: [],
@@ -204,6 +207,70 @@ describe('readReport', () => {
 	});
 });
 
+describe('isCompleteRender', () => {
+	const passed = (fullName) => ({ status: 'passed', fullName, failureMessages: [] });
+	const fileReport = (status, ...tests) => ({
+		numFailedTests: tests.filter((test) => test.status === 'failed').length,
+		testResults: [{ name: BUTTON, status, assertionResults: tests }],
+	});
+
+	it('accepts a report in which every story rendered', () => {
+		assert.equal(isCompleteRender(fileReport('passed', passed('Core/Button Default'))), true);
+	});
+
+	it('rejects no report, an empty report, a failed story and a failed file', () => {
+		assert.equal(isCompleteRender(null), false);
+		assert.equal(isCompleteRender({ numFailedTests: 0, testResults: [] }), false);
+		assert.equal(isCompleteRender(report(failed('Core/Button Default', 'boom'))), false);
+		assert.equal(isCompleteRender(fileReport('failed')), false);
+	});
+
+	it('rejects a report with another shape instead of throwing', () => {
+		assert.equal(isCompleteRender({}), false);
+		assert.equal(isCompleteRender({ numFailedTests: 0, testResults: [{ name: BUTTON }] }), false);
+	});
+
+	it('rejects a report with an empty entry instead of throwing', () => {
+		assert.equal(isCompleteRender({ numFailedTests: 0, testResults: [null] }), false);
+		assert.equal(
+			isCompleteRender({
+				numFailedTests: 0,
+				testResults: [{ name: BUTTON, status: 'passed', assertionResults: [null] }],
+			}),
+			false,
+		);
+	});
+});
+
+describe('storedBaselineProblem', () => {
+	const complete = {
+		numFailedTests: 0,
+		testResults: [{ name: BUTTON, status: 'passed', assertionResults: [] }],
+	};
+
+	it('uses a downloaded and complete baseline', () => {
+		assert.equal(storedBaselineProblem({ downloaded: true, report: complete }), null);
+	});
+
+	it('names why a baseline cannot be used', () => {
+		assert.equal(
+			storedBaselineProblem({ downloaded: false, report: complete }),
+			'the download failed',
+		);
+		assert.equal(
+			storedBaselineProblem({ downloaded: true, report: null }),
+			'it has no readable base-report.json',
+		);
+		assert.equal(
+			storedBaselineProblem({
+				downloaded: true,
+				report: report(failed('Core/Button Default', 'x')),
+			}),
+			'some stories did not render on `master`',
+		);
+	});
+});
+
 describe('renderSummary', () => {
 	const allNew = classify({
 		headReport: report(failed('Core/Button Default', MISSING)),
@@ -216,6 +283,18 @@ describe('renderSummary', () => {
 		assert.match(summary, /Baseline: rendered in this run from `abc1234`/);
 		assert.match(summary, /\| 0 \| 0 \| 0 \|/);
 		assert.doesNotMatch(summary, /artifact/);
+	});
+
+	it('links the stored master baseline when the job used it', () => {
+		const summary = summaryOf(
+			{ changed: [], new: [], errors: [] },
+			{ baseline: { runId: '42', url: 'https://github.com/n8n-io/n8n/actions/runs/42' } },
+		);
+		assert.match(
+			summary,
+			/Baseline: `master` run \[42\]\(https:\/\/github\.com\/n8n-io\/n8n\/actions\/runs\/42\)\./,
+		);
+		assert.doesNotMatch(summary, /rendered in this run/);
 	});
 
 	it('warns when there is no base report, so every screenshot is new', () => {

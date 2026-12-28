@@ -1,4 +1,5 @@
 import type { User } from '@n8n/db';
+import { onTestFinished } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { SkillAccessService, SkillService } from '@/modules/skills';
@@ -55,6 +56,57 @@ it.each(['missing', 'another Skill', 'another project', 'unreadable'] as const)(
 	},
 );
 
+it('explains how to fix a Skill name with outer spaces before export', async () => {
+	const skills = mock<SkillService>();
+	const access = mock<SkillAccessService>();
+	access.accessCheck.mockResolvedValue(() => true);
+	const invalid = { ...saved, skill: { ...saved.skill, name: ' Guide ' } };
+	skills.findForExport.mockResolvedValue({
+		latest: new Map([['guide', invalid]]),
+		pinned: new Map(),
+	});
+	const writer = new CapturingWriter();
+	await expect(
+		new SkillExporter(skills, access).export({
+			user: mock<User>(),
+			writer,
+			agents: [],
+			skillIds: ['guide'],
+		}),
+	).rejects.toThrow('Skill "guide" has a name with leading or trailing whitespace.');
+	expect(writer.files).toEqual([]);
+});
+
+it('keeps the pinned snapshot when the current Skill is also selected', async () => {
+	const skills = mock<SkillService>();
+	const access = mock<SkillAccessService>();
+	access.accessCheck.mockResolvedValue(() => true);
+	const current = {
+		...saved,
+		versionId: currentVersionId,
+		snapshotId: currentVersionId,
+		skill: { ...saved.skill, instructions: 'Current instructions.' },
+	};
+	skills.findForExport.mockResolvedValue({
+		latest: new Map([['guide', current]]),
+		pinned: new Map([[versionId, saved]]),
+	});
+	const writer = new CapturingWriter();
+	await new SkillExporter(skills, access).export({
+		user: mock<User>(),
+		writer,
+		agents: [{ projectId: 'project', skills: [{ id: 'guide', versionId }] }],
+		skillIds: ['guide'],
+	});
+	expect(JSON.parse(writer.files[1].content)).toMatchObject({ currentVersionId });
+	expect(JSON.parse(writer.files[0].content)).toMatchObject({
+		snapshots: expect.arrayContaining([
+			{ versionId, skill: saved.skill, frontmatter: null },
+			{ versionId: currentVersionId, skill: current.skill, frontmatter: null },
+		]),
+	});
+});
+
 it('refuses an explicitly selected Skill outside the exported projects', async () => {
 	const skills = mock<SkillService>();
 	const access = mock<SkillAccessService>();
@@ -77,8 +129,12 @@ it('refuses an explicitly selected Skill outside the exported projects', async (
 });
 
 it.each([true, false])(
-	'writes the availability of a selected Skill only when asked (%s)',
-	async (includeAvailability) => {
+	'writes the availability of a selected Skill only during preview (%s)',
+	async (preview) => {
+		vi.stubEnv('N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS', String(preview));
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
 		const skills = mock<SkillService>();
 		const access = mock<SkillAccessService>();
 		access.accessCheck.mockResolvedValue(() => true);
@@ -92,35 +148,23 @@ it.each([true, false])(
 			writer,
 			agents: [],
 			skillIds: ['guide'],
-			includeAvailability,
 		});
-		expect(result.withSnapshots).toBe(includeAvailability);
 		const written = JSON.parse(writer.files[0].content) as Record<string, unknown>;
-		if (includeAvailability) {
-			expect(written).toMatchObject({
-				id: 'guide',
-				currentVersionId: versionId,
-				snapshots: [{ versionId, skill: saved.skill, frontmatter: null }],
-				availableToAssistant: true,
-				availableToMCP: false,
-			});
-		} else {
-			expect(written).toEqual({
-				id: 'guide',
-				scope: 'project',
-				skill: saved.skill,
-				frontmatter: null,
-			});
-		}
+		expect(written).toEqual({ snapshots: [{ versionId, skill: saved.skill, frontmatter: null }] });
+		expect(writer.files[1].path).toBe(`${result.entries[0].target}/skill-metadata.json`);
+		expect(JSON.parse(writer.files[1].content)).toEqual({
+			id: 'guide',
+			currentVersionId: versionId,
+			...(preview ? { availableToAssistant: true, availableToMCP: false } : {}),
+		});
 	},
 );
 
-it('keeps the plain shape when asked for availability without Skills', async () => {
+it('exports no entries without Skills', async () => {
 	const result = await new SkillExporter(mock<SkillService>(), mock<SkillAccessService>()).export({
 		user: mock<User>(),
 		writer: new CapturingWriter(),
 		agents: [],
-		includeAvailability: true,
 	});
-	expect(result.withSnapshots).toBe(false);
+	expect(result.entries).toEqual([]);
 });

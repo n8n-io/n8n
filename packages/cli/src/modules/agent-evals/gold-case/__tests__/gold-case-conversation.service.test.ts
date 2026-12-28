@@ -98,6 +98,23 @@ describe('GoldCaseConversationRunner', () => {
 		expect(order).toEqual(['hook:session-fixed', 'turn']);
 	});
 
+	it('runs the afterFirstTurn hook once, after the first turn ends', async () => {
+		const order: string[] = [];
+		userReplies = [{ kind: 'message', message: 'And now?' }, { kind: 'done' }];
+		executeTurn.mockImplementation(async () => {
+			order.push('turn');
+			return { kind: 'reply', response: 'Hi there', executionId: 'exec-1' };
+		});
+
+		await runner().run(goldCase, ctx, {
+			afterFirstTurn: async (sessionId) => {
+				order.push(`after:${sessionId}`);
+			},
+		});
+
+		expect(order).toEqual(['turn', 'after:session-fixed', 'turn']);
+	});
+
 	it('lets an error of the hook propagate and runs no turn', async () => {
 		await expect(
 			runner().run(goldCase, ctx, {

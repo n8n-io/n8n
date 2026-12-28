@@ -1,9 +1,11 @@
 import { Service } from '@n8n/di';
-import { DataSource, In, Repository } from '@n8n/typeorm';
+import { DataSource, In } from '@n8n/typeorm';
 import type { JsonObject } from 'n8n-workflow';
 
+import { BaseRepository } from './base-repository';
 import { AgentEvalRating, AgentEvalResult } from '../entities';
 import type { AgentEvalVote } from '../entities/agent-eval-rating.ee';
+import { type OperationContext, TransactionRunner } from '../services/transaction';
 
 // Mirrors the seeding chunk size, for the driver's bound parameter limit.
 const ID_LOOKUP_CHUNK_SIZE = 100;
@@ -16,14 +18,26 @@ type CreateAgentEvalRatingAttrs = {
 	ratedById?: string | null;
 };
 
+class AgentEvalRatingTable extends BaseRepository<AgentEvalRating> {
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		super(AgentEvalRating, dataSource.manager, transactionRunner);
+	}
+}
+
 @Service()
-export class AgentEvalRatingRepository extends Repository<AgentEvalRating> {
-	constructor(dataSource: DataSource) {
-		super(AgentEvalRating, dataSource.manager);
+export class AgentEvalRatingRepository {
+	private readonly table: AgentEvalRatingTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new AgentEvalRatingTable(dataSource, transactionRunner);
 	}
 
-	async createRating(attrs: CreateAgentEvalRatingAttrs): Promise<AgentEvalRating> {
-		const rating = this.create({
+	async createRating(
+		attrs: CreateAgentEvalRatingAttrs,
+		ctx: OperationContext,
+	): Promise<AgentEvalRating> {
+		const manager = this.table.managerFor(ctx);
+		const rating = manager.create(AgentEvalRating, {
 			resultId: attrs.resultId,
 			vote: attrs.vote,
 			comment: attrs.comment ?? null,
@@ -31,11 +45,13 @@ export class AgentEvalRatingRepository extends Repository<AgentEvalRating> {
 			ratedById: attrs.ratedById ?? null,
 		});
 
-		return await this.save(rating);
+		return await manager.save(AgentEvalRating, rating);
 	}
 
-	async findByResultId(resultId: string): Promise<AgentEvalRating[]> {
-		return await this.find({ where: { resultId }, order: { createdAt: 'DESC' } });
+	async findByResultId(resultId: string, ctx: OperationContext): Promise<AgentEvalRating[]> {
+		return await this.table
+			.managerFor(ctx)
+			.find(AgentEvalRating, { where: { resultId }, order: { createdAt: 'DESC' } });
 	}
 
 	/**
@@ -46,9 +62,11 @@ export class AgentEvalRatingRepository extends Repository<AgentEvalRating> {
 	 * random nanoids, so on a same-millisecond tie the winner is arbitrary but at
 	 * least stable across calls. Picking the later one needs a monotonic column.
 	 */
-	async findLatestByRunId(runId: string): Promise<AgentEvalRating[]> {
+	async findLatestByRunId(runId: string, ctx: OperationContext): Promise<AgentEvalRating[]> {
+		const manager = this.table.managerFor(ctx);
 		// Ids only — whole rows would load every superseded `correction` just to drop it.
-		const rows = await this.createQueryBuilder('rating')
+		const rows = await manager
+			.createQueryBuilder(AgentEvalRating, 'rating')
 			.select('rating.id', 'id')
 			.addSelect('rating.resultId', 'resultId')
 			.innerJoin(AgentEvalResult, 'result', 'result.id = rating.resultId')
@@ -72,7 +90,7 @@ export class AgentEvalRatingRepository extends Repository<AgentEvalRating> {
 		const found: AgentEvalRating[] = [];
 		for (let i = 0; i < latestIds.length; i += ID_LOOKUP_CHUNK_SIZE) {
 			const chunk = latestIds.slice(i, i + ID_LOOKUP_CHUNK_SIZE);
-			found.push(...(await this.find({ where: { id: In(chunk) } })));
+			found.push(...(await manager.find(AgentEvalRating, { where: { id: In(chunk) } })));
 		}
 
 		const byId = new Map(found.map((rating) => [rating.id, rating]));

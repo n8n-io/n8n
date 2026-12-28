@@ -8,6 +8,7 @@ import type { CredentialTypes } from '@/credential-types';
 import type { NodeTypes } from '@/node-types';
 
 import {
+	fixtureFiles,
 	looseAgentsFixture,
 	projectAgentsFixture,
 	writeAgentPackageFixture,
@@ -22,7 +23,7 @@ import { TarPackageReader } from '../../io/tar/tar-package-reader';
 import { TarPackageWriter } from '../../io/tar/tar-package-writer';
 import { PackageImportConfig } from '../../n8n-packages.config';
 import type { SerializedAgent } from '../../spec/serialized/agent.schema';
-import type { SerializedSkill } from '../../spec/serialized/skill.schema';
+import type { SerializedVersionedSkill } from '../../spec/serialized/skill-snapshot.schema';
 import { N8nPackageParser } from '../n8n-package-parser';
 
 const parser = new N8nPackageParser(
@@ -36,14 +37,15 @@ const agentTarget = 'agents/support';
 const agentPath = `${agentTarget}/agent.json`;
 
 function memoryReader(fixture: AgentPackageFixture): PackageReader {
+	const files = fixtureFiles(fixture);
 	return {
 		readManifest: async () => fixture.manifest,
 		readFile: async (filePath) => {
-			if (!(filePath in fixture.files)) throw new Error(`Missing ${filePath}`);
-			const content = fixture.files[filePath];
+			if (!(filePath in files)) throw new Error(`Missing ${filePath}`);
+			const content = files[filePath];
 			return Buffer.from(typeof content === 'string' ? content : JSON.stringify(content));
 		},
-		listEntries: async () => Object.keys(fixture.files),
+		listEntries: async () => Object.keys(files),
 	};
 }
 
@@ -75,24 +77,18 @@ describe('N8nPackageParser.getAgents', () => {
 		];
 	}
 
-	it.each(['2', '3'] as const)(
-		'validates unknown Skill reference fields for package format %s',
-		async (format) => {
-			fixture.manifest.packageFormatVersion = format;
-			agent.config!.skills = [{ type: 'skill', id: 'shared' }];
-			Object.assign(agent.config!.skills[0], { futureField: true });
-			const parsed = parser.getAgents(memoryReader(fixture));
-			if (format === '3')
-				await expect(parsed).rejects.toThrow(
-					`Package Agent file at ${agentPath} failed schema validation.`,
-				);
-			else expect((await parsed)[0].config?.skills).toEqual([{ type: 'skill', id: 'shared' }]);
-		},
-	);
+	it('rejects unknown Skill reference fields', async () => {
+		agent.config!.skills = [{ type: 'skill', id: 'shared' }];
+		Object.assign(agent.config!.skills[0], { futureField: true });
+		const parsed = parser.getAgents(memoryReader(fixture));
 
-	it('rejects format-3 Agents outside the declared package projects', async () => {
+		await expect(parsed).rejects.toThrow(
+			`Package Agent file at ${agentPath} failed schema validation.`,
+		);
+	});
+
+	it('rejects format-1 Agents outside the declared package projects', async () => {
 		const input = projectAgentsFixture();
-		input.manifest.packageFormatVersion = '3';
 		input.manifest.skills = [];
 		delete input.manifest.projects;
 		await expect(parser.getAgentsAndSkills(memoryReader(input), input.manifest)).rejects.toThrow(
@@ -376,7 +372,7 @@ describe('N8nPackageParser.getAgents', () => {
 });
 
 describe('N8nPackageParser.getSkills', () => {
-	const skillPath = 'skills/support_source_skill/skill.json';
+	const skillPath = 'project/skills/support_source_skill/skill.json';
 	let fixture: AgentPackageFixture;
 
 	beforeEach(() => {
@@ -388,16 +384,19 @@ describe('N8nPackageParser.getSkills', () => {
 		expect(skills.map(({ id }) => id)).toEqual(['support_source_skill', 'research_source_skill']);
 		expect(skills[0]).toMatchObject({
 			scope: 'project',
-			skill: { name: 'Support reference' },
-			frontmatter: { license: 'MIT' },
+			snapshots: [{ skill: { name: 'Support reference' }, frontmatter: { license: 'MIT' } }],
 		});
 	});
 
 	it.each([
-		['an ID that differs from the manifest', { id: 'other_skill' }, 'declares id'],
+		['an ID that differs from the manifest', { id: 'other_skill' }, 'does not match the manifest'],
 		['the scope of one Agent', { scope: 'agent' }, 'failed schema validation'],
 		['a skill that names an Agent', { agentId: 'support_source' }, 'failed schema validation'],
-		['n8n Assistant availability', { availableToAssistant: true }, 'failed schema validation'],
+		[
+			'invalid n8n Assistant availability',
+			{ availableToAssistant: 'true' },
+			'failed schema validation',
+		],
 	])('rejects %s', async (_case, fields, message) => {
 		fixture.files[skillPath] = { ...(fixture.files[skillPath] as object), ...fields };
 		await expect(parser.getSkills(memoryReader(fixture))).rejects.toThrow(message);
@@ -410,8 +409,12 @@ describe('N8nPackageParser.getSkills', () => {
 		['allowed tools', { allowedTools: ['lookup'] }],
 		['a runtime field', { createdAt: '2026-10-01' }],
 	])('rejects a skill body with %s', async (_case, fields) => {
-		const file = fixture.files[skillPath] as SerializedSkill;
-		fixture.files[skillPath] = { ...file, skill: { ...file.skill, ...fields } };
+		const file = fixture.files[skillPath] as SerializedVersionedSkill;
+		const [snapshot] = file.snapshots;
+		fixture.files[skillPath] = {
+			...file,
+			snapshots: [{ ...snapshot, skill: { ...snapshot.skill, ...fields } }],
+		};
 		await expect(parser.getSkills(memoryReader(fixture))).rejects.toThrow(
 			`${skillPath} failed schema validation`,
 		);
@@ -421,7 +424,7 @@ describe('N8nPackageParser.getSkills', () => {
 		fixture.manifest.skills[0].id = 'invalid id';
 		fixture.files[skillPath] = { ...(fixture.files[skillPath] as object), id: 'invalid id' };
 		await expect(parser.getSkills(memoryReader(fixture))).rejects.toThrow(
-			`${skillPath} failed schema validation`,
+			'project/skills/support_source_skill/skill-metadata.json failed schema validation',
 		);
 	});
 });

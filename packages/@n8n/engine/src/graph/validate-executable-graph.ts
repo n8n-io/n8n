@@ -63,4 +63,54 @@ export function validateExecutableGraph(graph: WorkflowGraph): void {
 			}
 		}
 	}
+
+	validateRetryPolicies(graph, name);
+}
+
+/**
+ * One day. A sanity bound, far below where a deadline stops being a valid
+ * date. A host that needs a longer wait between runs raises it here.
+ */
+export const MAX_RETRY_DELAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A sanity bound on the runs of one step. v1 allows 5. A host that needs more
+ * runs raises it here.
+ */
+export const MAX_RETRY_ATTEMPTS = 100;
+
+/**
+ * The orchestrator reads the policy of a node each time one of its steps
+ * fails, so a bad policy is refused here and not found by a step that just
+ * failed.
+ */
+function validateRetryPolicies(graph: WorkflowGraph, name: (nodeId: string) => string): void {
+	for (const node of graph.nodes) {
+		const policy = node.retryPolicy;
+		if (policy === undefined) continue;
+		// Only a v1 node runs code that can fail and run again. The engine runs
+		// the other step types itself.
+		if (node.type !== 'v1-node') {
+			throw new GraphValidationError(
+				`Node ${name(node.id)} is a ${node.type} step with a retry policy; only a v1-node step can retry`,
+			);
+		}
+		const { attempts } = policy.stopAfter;
+		if (!Number.isInteger(attempts) || attempts < 1 || attempts > MAX_RETRY_ATTEMPTS) {
+			throw new GraphValidationError(
+				`Node ${name(node.id)} has a retry policy that stops after ${attempts} attempts; the number of attempts is a whole number from 1 to ${MAX_RETRY_ATTEMPTS}`,
+			);
+		}
+		const { initialDelayMs } = policy;
+		if (
+			initialDelayMs !== undefined &&
+			(!Number.isFinite(initialDelayMs) ||
+				initialDelayMs < 0 ||
+				initialDelayMs > MAX_RETRY_DELAY_MS)
+		) {
+			throw new GraphValidationError(
+				`Node ${name(node.id)} has a retry policy with initialDelayMs ${initialDelayMs}; the delay is a number of milliseconds from 0 to ${MAX_RETRY_DELAY_MS}`,
+			);
+		}
+	}
 }

@@ -8,6 +8,9 @@ export const AI_AGENT_NODE_TYPE = '@n8n/n8n-nodes-langchain.agent';
 /** Versions before 3 run the agent loop inside the node, so engine v2 cannot spawn its tools. */
 export const MIN_AI_AGENT_VERSION = 3;
 
+/** An AI Agent as a tool. It declares its own tool calls like the AI Agent, from the same version. */
+export const AGENT_TOOL_NODE_TYPE = '@n8n/n8n-nodes-langchain.agentTool';
+
 export interface AiSubNodeDenylistEntry {
 	/** A node type. `*` matches any text. */
 	type: string;
@@ -21,16 +24,6 @@ export interface AiSubNodeDenylistEntry {
 }
 
 const AI = '@n8n/n8n-nodes-langchain.';
-
-/** Connection types that only the sub-nodes of vector stores and retrievers use. */
-const VECTOR_STORE_CONNECTION_TYPES = [
-	NodeConnectionTypes.AiDocument,
-	NodeConnectionTypes.AiEmbedding,
-	NodeConnectionTypes.AiReranker,
-	NodeConnectionTypes.AiRetriever,
-	NodeConnectionTypes.AiTextSplitter,
-	NodeConnectionTypes.AiVectorStore,
-];
 
 /**
  * The sub-nodes that engine v2 does not run yet. Engine v2 runs every other sub-node of
@@ -49,18 +42,6 @@ export const AI_SUB_NODE_DENYLIST: readonly AiSubNodeDenylistEntry[] = [
 		ticket: 'CET-780',
 	},
 	{
-		type: `${AI}agentTool`,
-		code: 'AI_TOOL_NOT_SUPPORTED',
-		cause: 'it is an AI Agent as a tool',
-		ticket: 'CET-1304',
-	},
-	{
-		type: 'n8n-nodes-base.*HitlTool',
-		code: 'AI_TOOL_NOT_SUPPORTED',
-		cause: 'it is a human review tool, which waits for an approval',
-		ticket: 'CET-1304',
-	},
-	{
 		type: `${AI}chatHitlTool`,
 		code: 'AI_TOOL_NOT_SUPPORTED',
 		cause: 'it is the Chat approval tool, which sends a chat reply',
@@ -72,15 +53,6 @@ export const AI_SUB_NODE_DENYLIST: readonly AiSubNodeDenylistEntry[] = [
 		cause: 'it is the Chat node as a tool, which sends a chat message',
 		ticket: 'CET-1187',
 	},
-	// The AI vendor nodes as tools.
-	...['alibabaCloud', 'anthropic', 'googleGemini', 'minimax', 'moonshot', 'ollama'].map(
-		(name): AiSubNodeDenylistEntry => ({
-			type: `${AI}${name}Tool`,
-			code: 'AI_TOOL_NOT_SUPPORTED',
-			cause: 'it is an AI vendor node as a tool, and no test covers it on engine v2 yet',
-			ticket: 'CET-1305',
-		}),
-	),
 	{
 		type: `${AI}toolHttpRequest`,
 		code: 'AI_TOOL_NOT_SUPPORTED',
@@ -88,39 +60,30 @@ export const AI_SUB_NODE_DENYLIST: readonly AiSubNodeDenylistEntry[] = [
 		ticket: 'CET-780',
 	},
 	{
-		type: `${AI}toolVectorStore`,
-		code: 'AI_TOOL_NOT_SUPPORTED',
-		cause: 'it is a vector store tool',
-		ticket: 'CET-1305',
-	},
-	{
-		type: `${AI}vectorStore*`,
+		type: `${AI}vectorStoreInMemory`,
 		connectionType: NodeConnectionTypes.AiTool,
 		code: 'AI_TOOL_NOT_SUPPORTED',
-		cause: 'it is a vector store as a tool',
-		ticket: 'CET-1305',
+		cause: 'it is the Simple Vector Store, which keeps the documents in the process',
+		ticket: 'CET-780',
 	},
 	{
-		type: '*',
-		connectionType: NodeConnectionTypes.AiMemory,
+		type: `${AI}vectorStoreInMemory`,
+		code: 'AI_NODE',
+		cause: 'it is the Simple Vector Store, which keeps the documents in the process',
+		ticket: 'CET-780',
+	},
+	{
+		type: `${AI}memoryBufferWindow`,
 		code: 'AI_MEMORY_NODE',
-		cause: 'it is a memory sub-node',
-		ticket: 'CET-1305',
+		cause: 'it is Simple Memory, which keeps the chat history in the process',
+		ticket: 'CET-780',
 	},
-	{
-		type: '*',
-		connectionType: NodeConnectionTypes.AiOutputParser,
-		code: 'AI_OUTPUT_PARSER',
-		cause: 'it is an output parser sub-node',
-		ticket: 'CET-1305',
-	},
-	...VECTOR_STORE_CONNECTION_TYPES.map(
-		(connectionType): AiSubNodeDenylistEntry => ({
-			type: '*',
-			connectionType,
-			code: 'AI_NODE',
-			cause: 'it is a sub-node of a vector store or a retriever',
-			ticket: 'CET-1305',
+	...['memoryLakebaseChat', 'memoryXata'].map(
+		(name): AiSubNodeDenylistEntry => ({
+			type: `${AI}${name}`,
+			code: 'AI_MEMORY_NODE',
+			cause: 'it is a memory sub-node that no test covers on engine v2 yet',
+			ticket: 'CET-780',
 		}),
 	),
 	// The text completion models. The chat models are `lmChat*`.

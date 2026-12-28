@@ -26,7 +26,7 @@ import {
 } from '@n8n/decorators';
 import type { Response } from 'express';
 
-import { BadRequestError, ConflictError } from '@n8n/errors';
+import { BadRequestError, ConflictError, ForbiddenError } from '@n8n/errors';
 import { getTrackingInformationFromPullResult } from '@/modules/source-control.ee/source-control-helper.ee';
 import { SourceControlPreferencesService } from '@/modules/source-control.ee/source-control-preferences.service.ee';
 import { SourceControlScopedService } from '@/modules/source-control.ee/source-control-scoped.service';
@@ -69,6 +69,7 @@ export class SourceControlPublicController {
 			preferLocalVersion: query.direction === 'push',
 			verbose: false,
 			publicApi: req.publicApiClient,
+			apiKeyScopes: req.tokenGrant?.apiKeyScopes,
 		});
 
 		// `verbose: false` above guarantees a flat file list at runtime, narrow explicitly rather than casting.
@@ -137,6 +138,7 @@ export class SourceControlPublicController {
 	@ApiDescription('Fetches changes from the connected Git branch into the instance.')
 	@ApiTags(tags)
 	@ApiResponse(200, SourceControlPullResponsePublicDto)
+	@ApiErrorResponse(403)
 	@ApiErrorResponse(400)
 	@ApiErrorResponse(409, {
 		dto: SourceControlPullResponsePublicDto,
@@ -162,6 +164,7 @@ export class SourceControlPublicController {
 				req.user,
 				body,
 				req.publicApiClient,
+				req.tokenGrant?.apiKeyScopes,
 			);
 
 			if (result.statusCode === 200) {
@@ -175,6 +178,7 @@ export class SourceControlPublicController {
 			res.status(409).json(result.statusResult);
 			return;
 		} catch (error) {
+			if (error instanceof ForbiddenError) throw error;
 			res.status(400).send((error as { message: string }).message);
 			return;
 		}

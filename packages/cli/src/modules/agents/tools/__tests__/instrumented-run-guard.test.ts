@@ -36,6 +36,7 @@ describe('instrumented run routing', () => {
 
 		expect(runsOnQueueWorker({ mode }, plain)).toBe(onWorker);
 		expect(runsOnQueueWorker({ mode }, instrumented)).toBe(false);
+		expect(runsOnQueueWorker({ mode }, { ...plain, runInCurrentProcess: true })).toBe(false);
 		expect(instrumentedRunGap({ settings: {} })).toBeUndefined();
 	});
 

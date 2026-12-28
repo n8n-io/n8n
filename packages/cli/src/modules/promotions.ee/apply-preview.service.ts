@@ -10,7 +10,6 @@ import { Service } from '@n8n/di';
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import { VariableRequirementsExtractor } from '@/modules/n8n-packages/entities/variable/variable-requirements.extractor';
 import type { PackageDirectoryInventory } from '@/modules/n8n-packages';
-import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
@@ -49,7 +48,11 @@ import {
 import { DerivedPackageReader, type CommitPackageFiles } from './derived-package';
 import { LocalPackageEntities } from './local-package-entities.service';
 import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
-import { exportInstancePackage, type InstancePackage } from './instance-package';
+import {
+	applyComparisonShas,
+	exportInstancePackage,
+	type InstancePackage,
+} from './instance-package';
 import {
 	collectCredentialReferences,
 	collectVariableReferences,
@@ -57,6 +60,7 @@ import {
 	compare,
 } from './package-references';
 import { buildPreview, previewRevision, resourceKey, type PreviewSide } from './promotion-preview';
+import { applyComparisonSha } from './workflow-blob-without-credential-names';
 
 export type ApplyPreview = {
 	resources: PromotionResource[];
@@ -91,6 +95,7 @@ export function applySelectionRequest(
 		layoutConflictPolicy: LayoutConflictPolicy.FollowPackage,
 		// A credential must be usable by the project, not only by the user who applies.
 		credentialPersonalRoute: CredentialPersonalRoute.Exclude,
+		allowCredentialValueTransfer: true,
 		// Project editors may apply without `project:update`. The project details come from the branch.
 		projectWriteScope: 'promotions:apply',
 		// No `apiKeyScopes`: an Apply key needs only `promotions:apply`, and the role of the user
@@ -98,11 +103,8 @@ export function applySelectionRequest(
 	};
 }
 
-/**
- * Leaves out the expressions of a missing credential unless the user can create it in its owner
- * project. They fill the editor of that create action, and nobody else should read them.
- */
-export async function withCreatableExpressions(
+/** Check the owner project because a missing credential has no local sharing record. */
+async function filterCredentialExpressions(
 	user: User,
 	check: PromotionPreviewCheck,
 ): Promise<PromotionPreviewCheck> {
@@ -110,7 +112,13 @@ export async function withCreatableExpressions(
 		check.missingBindings.map(async (binding) => {
 			if (binding.kind !== 'credential' || binding.expressionData === undefined) return binding;
 			const projectId = binding.ownerProject.id;
-			if (await userHasScopes(user, ['credential:create'], false, { projectId })) return binding;
+			const canShow = await userHasScopes(
+				user,
+				['credential:create', 'credential:read', 'credential:update'],
+				false,
+				{ projectId },
+			);
+			if (canShow) return binding;
 			const { expressionData: _, ...rest } = binding;
 			return rest;
 		}),
@@ -239,13 +247,7 @@ export class ApplyPreviewService {
 			manifest: plan?.manifest ?? manifest,
 			visibleCredentialIds: new Set(selection.selectedCredentialIds),
 		});
-		return await this.finish(
-			user,
-			resources,
-			dependencies,
-			await withCreatableExpressions(user, check),
-			projectId,
-		);
+		return await this.finish(user, resources, dependencies, check, projectId);
 	}
 
 	/**
@@ -443,7 +445,7 @@ export class ApplyPreviewService {
 		};
 		const workflows = collectWorkflowReferences(scoped);
 		const credentials = collectCredentialReferences(scoped);
-		return toPreviewCheck({
+		const check = toPreviewCheck({
 			plan,
 			inventory,
 			credentials,
@@ -460,6 +462,7 @@ export class ApplyPreviewService {
 				selectionOpen,
 			}),
 		});
+		return await filterCredentialExpressions(plan.request.user, check);
 	}
 
 	/**
@@ -490,7 +493,11 @@ export class ApplyPreviewService {
 	}
 }
 
-/** Compares this instance with the package files at the branch commit, by the rules of the operation. */
+/**
+ * Compares this instance with the package files at the branch commit, by the rules of the operation.
+ * Workflows compare without credential names: Apply writes the name on this instance into each
+ * node, so a name from the branch never stays.
+ */
 function compareWithBranch({
 	operation,
 	projectIds,
@@ -510,14 +517,17 @@ function compareWithBranch({
 		projectIds,
 		base: {
 			manifest: instance.manifest,
-			blobByPath: new Map(instance.files.map(({ path, blobSha }) => [path, blobSha])),
+			blobByPath: applyComparisonShas(instance),
 		},
 		desired: {
 			ownedCredentials: visibleCredentialIds !== undefined,
 			visibleCredentialIds,
 			manifest,
 			blobByPath: new Map(
-				[...files].map(([path, content]) => [`${PACKAGE_SUBFOLDER}/${path}`, gitBlobSha(content)]),
+				[...files].map(([path, content]) => [
+					`${PACKAGE_SUBFOLDER}/${path}`,
+					applyComparisonSha(path, content),
+				]),
 			),
 		},
 	});

@@ -322,6 +322,9 @@ export interface BuildResult {
 	 *  cascades to its subfolders). Deleted in `cleanupBuild` after the workflows,
 	 *  because a folder delete archives what it holds. */
 	createdFolderIds?: string[];
+	/** Knowledge collections a seed created in the thread's project. Deleted in
+	 *  `cleanupBuild`: an agent delete does not delete a shared collection. */
+	createdKnowledgeCollectionIds?: string[];
 	/** Maps each scenario seed table's declared NAME to the real id it was created
 	 *  under (empty) before the build turn, so each scenario can reset+seed its
 	 *  rows into the table the built workflow actually bound.

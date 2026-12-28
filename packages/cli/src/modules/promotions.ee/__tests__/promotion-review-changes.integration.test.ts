@@ -59,7 +59,7 @@ import { PromotionsService } from '../promotions.service';
 import { createFixtureGit, createGitRemoteSeed, type TestRemote } from './utils/git-remote-fixture';
 import {
 	createProjectEnvironment,
-	createPromotingProjectAdmin,
+	createProjectAdmin,
 	expectPushed,
 	insertTokenProvider,
 } from './utils/promotion-fixtures';
@@ -342,9 +342,9 @@ it('lists the workflows and dependencies that an open review changes in several 
 	]);
 
 	// A review of one project shows only that project, also in a repository that projects share.
-	// A project admin reads it: "Who can promote" gives them the reviews of their project.
+	// A project admin reads it: the role gives them the reviews of their project.
 	await Container.get(PromotionReviewRepository).update(second.reviewId, { projectId: sales.id });
-	const salesAdmin = await createPromotingProjectAdmin(owner, sales);
+	const salesAdmin = await createProjectAdmin(sales);
 	const salesChanges = await changesOf(second.reviewId, salesAdmin);
 	expect(changed(salesChanges.resources)).toEqual([[`workflow:${quote.id}`, 'modified']]);
 	expect(salesChanges.resources).not.toContainEqual(
@@ -379,7 +379,7 @@ it('lists workflow credentials that the review viewer can read', async () => {
 	});
 	const review = await promote('Changes');
 	await Container.get(PromotionReviewRepository).update(review.reviewId, { projectId: sales.id });
-	const salesAdmin = await createPromotingProjectAdmin(owner, sales);
+	const salesAdmin = await createProjectAdmin(sales);
 
 	const ownerChanges = await changesOf(review.reviewId);
 	expect(ownerChanges.resources).toContainEqual(
@@ -404,7 +404,7 @@ it('lists context for credential changes the review viewer can read', async () =
 	const sales = await createTeamProject('Sales', owner);
 	const support = await createTeamProject('Support', owner);
 	const credential = await saveCredential(
-		{ name: 'Helpdesk API', type: 'httpHeaderAuth', data: {} },
+		{ name: 'Helpdesk API', type: 'httpHeaderAuth', data: { name: '={{ "X-Test" }}' } },
 		{ project: support, role: 'credential:owner' },
 	);
 	const workflow = await buildWorkflowReferencingCredential({
@@ -420,7 +420,7 @@ it('lists context for credential changes the review viewer can read', async () =
 	});
 	const review = await promote('Changes');
 	await Container.get(PromotionReviewRepository).update(review.reviewId, { projectId: sales.id });
-	const salesAdmin = await createPromotingProjectAdmin(owner, sales);
+	const salesAdmin = await createProjectAdmin(sales);
 
 	const ownerChanges = await changesOf(review.reviewId);
 	expect(ownerChanges.resources.map(({ key, change }) => [key, change])).toEqual([
@@ -440,6 +440,25 @@ it('lists context for credential changes the review viewer can read', async () =
 		resources: [],
 		dependencies: [],
 	});
+
+	await linkUserToProject(salesAdmin, support, 'project:viewer');
+	const { body } = await server
+		.authAgentFor(salesAdmin)
+		.post(`/promotions/reviews/${review.reviewId}/changes/details`)
+		.send({
+			baselineCommitSha: ownerChanges.baselineCommitSha,
+			headCommitSha: ownerChanges.headCommitSha,
+			keys: [`credential:${credential.id}`],
+		})
+		.expect(200);
+	const metadata = { id: credential.id, name: credential.name, type: credential.type };
+	expect(body.data.details).toEqual([
+		expect.objectContaining({
+			key: `credential:${credential.id}`,
+			before: { ...metadata, description: null },
+			after: { ...metadata, description: 'Opens helpdesk tickets' },
+		}),
+	]);
 }, 60_000);
 
 it('lists the missing dependencies that the head uses, as each reviewer sees them now', async () => {
@@ -548,7 +567,7 @@ it('lists the missing dependencies that the head uses, as each reviewer sees the
 	);
 
 	// A reviewer without access to Support or to the personal project of the author.
-	const reviewer = await createPromotingProjectAdmin(owner, sales);
+	const reviewer = await createProjectAdmin(sales);
 	const forReviewer = await changesOf(review.reviewId, reviewer);
 	expect(forReviewer.missingDependencies).toMatchObject([
 		{ id: credential.id, group: 'outside-access', reason: 'not-on-branch', accessible: false },

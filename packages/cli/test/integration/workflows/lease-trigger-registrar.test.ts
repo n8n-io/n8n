@@ -1,13 +1,22 @@
-import { DurableLeaseService } from '@n8n/backend-module-durable-leases';
+import { DurableLeaseService, type LeaseTransaction } from '@n8n/backend-module-durable-leases';
 import { createWorkflowWithHistory, setActiveVersion, testDb } from '@n8n/backend-test-utils';
-import { WorkflowTriggerRegistrationRepository } from '@n8n/db';
+import {
+	TransactionRunner,
+	WorkflowRepository,
+	WorkflowTriggerRegistrationRepository,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
+import { LeaseService, type LeaseProvider } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
-import { node } from '@/workflows/triggers/__tests__/trigger-test-utils';
+import { logger, node } from '@/workflows/triggers/__tests__/trigger-test-utils';
 import { LeaseTriggerRegistrar } from '@/workflows/triggers/lease-trigger-registrar';
 import { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
-import type { WorkflowTriggerLeaseKey } from '@/workflows/triggers/workflow-trigger-lease-kind';
+import {
+	workflowTriggerLeaseKindDefinition,
+	type WorkflowTriggerLeaseKey,
+} from '@/workflows/triggers/workflow-trigger-lease-kind';
+import type { WorkflowTriggerLeaseHolder } from '@/workflows/triggers/workflow-trigger-lease-holder';
 import { WorkflowTriggerLeaseSource } from '@/workflows/triggers/workflow-trigger-lease-source';
 
 const key = (workflowId: string, nodeId: string): WorkflowTriggerLeaseKey => ({
@@ -67,6 +76,38 @@ describe('LeaseTriggerRegistrar and WorkflowTriggerLeaseSource', () => {
 		expect(refreshed?.data.registrationId).not.toBe(before.data.registrationId);
 		const rows = await repository.findByWorkflowIds([workflow.id]);
 		expect(rows.map((row) => row.versionId)).toEqual([workflow.versionId, workflow.versionId]);
+	});
+
+	it('keeps a registration made while the lease kind is still registering', async () => {
+		const leaseService = new LeaseService<LeaseTransaction>(
+			mock<LeaseProvider<LeaseTransaction>>({
+				registerHolder: async () => await new Promise<void>(() => {}),
+			}),
+		);
+		void leaseService.registerKind({
+			...workflowTriggerLeaseKindDefinition,
+			handler: mock<WorkflowTriggerLeaseHolder>(),
+			source,
+		});
+		const durableLeaseService = mock<DurableLeaseService>();
+		durableLeaseService.changed.mockImplementation(
+			async (kind, keys) => await leaseService.changed(kind, keys),
+		);
+		const registeringRegistrar = new LeaseTriggerRegistrar(
+			Container.get(LeasedTriggerPolicy),
+			Container.get(TransactionRunner),
+			Container.get(WorkflowRepository),
+			repository,
+			durableLeaseService,
+			logger,
+		);
+		const workflow = await publishedWorkflow(['a']);
+
+		await expect(
+			registeringRegistrar.register(workflow.id, [node('a', 't')]),
+		).resolves.toBeUndefined();
+
+		expect(await registrar.registeredNodeIds(workflow.id)).toEqual(new Set(['a']));
 	});
 
 	it('registers only the nodes that the published version has', async () => {

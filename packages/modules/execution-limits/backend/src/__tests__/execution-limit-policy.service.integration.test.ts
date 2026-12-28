@@ -49,12 +49,40 @@ describe('ExecutionLimitPolicyService', () => {
 				expect(stored).toEqual({
 					id: expect.any(String),
 					name: 'Free tier',
+					description: null,
 					periodUnit: 'month',
 					maxExecutions: 50,
 				});
 				expect(projectCount).toBe(0);
 				expect(scopes).toEqual([]);
 				expect(await findPolicyRow(policy.id)).toEqual(stored);
+			});
+
+			it('stores a trimmed description and null for a blank one', async () => {
+				const withText = await policyService.createPolicy(
+					{ name: 'With', description: '  Plan A  ', periodUnit: 'month', maxExecutions: 5 },
+					ACTOR,
+				);
+				const blank = await policyService.createPolicy(
+					{ name: 'Blank', description: '   ', periodUnit: 'month', maxExecutions: 5 },
+					ACTOR,
+				);
+
+				expect(withText.description).toBe('Plan A');
+				expect((await findPolicyRow(withText.id))?.description).toBe('Plan A');
+				expect(blank.description).toBeNull();
+				expect((await findPolicyRow(blank.id))?.description).toBeNull();
+			});
+
+			it('rejects a description with 256 characters and stores nothing', async () => {
+				await expect(
+					policyService.createPolicy(
+						{ name: 'Long', description: 'x'.repeat(256), periodUnit: 'month', maxExecutions: 5 },
+						ACTOR,
+					),
+				).rejects.toThrow(BadRequestError);
+
+				expect(await policyRows()).toEqual([]);
 			});
 
 			it('rejects a name that another policy has, also after the trim', async () => {
@@ -118,6 +146,7 @@ describe('ExecutionLimitPolicyService', () => {
 				expect(await findPolicyRow(policy.id)).toEqual({
 					id: policy.id,
 					name: 'Unlimited',
+					description: null,
 					periodUnit: 'week',
 					maxExecutions: null,
 				});
@@ -196,12 +225,55 @@ describe('ExecutionLimitPolicyService', () => {
 				expect(stored).toEqual({
 					id: policyId,
 					name: 'New',
+					description: null,
 					periodUnit: 'month',
 					maxExecutions: 10,
 				});
 				expect(projectCount).toBe(1);
 				expect(scopes).toEqual([]);
 				expect(await findPolicyRow(policyId)).toEqual(stored);
+			});
+
+			it('writes a change of the description only', async () => {
+				const policyId = await insertPolicy({ name: 'Same', description: 'Old text' });
+				const updateSpy = vi.spyOn(
+					Container.get(ExecutionLimitPolicyRepository),
+					'updateSharedPolicy',
+				);
+
+				try {
+					const policy = await policyService.updatePolicy(
+						policyId,
+						{ description: ' New text ' },
+						ACTOR,
+					);
+
+					expect(updateSpy).toHaveBeenCalledTimes(1);
+					expect(policy.description).toBe('New text');
+					expect((await findPolicyRow(policyId))?.description).toBe('New text');
+				} finally {
+					updateSpy.mockRestore();
+				}
+			});
+
+			it('removes the description with null and keeps it when a change does not name it', async () => {
+				const policyId = await insertPolicy({ name: 'Same', description: 'Text' });
+
+				await policyService.updatePolicy(policyId, { maxExecutions: 7 }, ACTOR);
+				expect((await findPolicyRow(policyId))?.description).toBe('Text');
+
+				await policyService.updatePolicy(policyId, { description: null }, ACTOR);
+				expect((await findPolicyRow(policyId))?.description).toBeNull();
+			});
+
+			it('rejects a description with 256 characters and keeps the stored one', async () => {
+				const policyId = await insertPolicy({ name: 'Same', description: 'Text' });
+
+				await expect(
+					policyService.updatePolicy(policyId, { description: 'x'.repeat(256) }, ACTOR),
+				).rejects.toThrow(BadRequestError);
+
+				expect((await findPolicyRow(policyId))?.description).toBe('Text');
 			});
 
 			it('returns the current scopes of the policy', async () => {
@@ -340,9 +412,13 @@ describe('ExecutionLimitPolicyService', () => {
 		});
 
 		describe('duplicatePolicy', () => {
-			it('makes a policy with the same maximum, a new name and no assignment', async () => {
+			it('makes a policy with the same description and maximum, a new name and no assignment', async () => {
 				const project = await createTeamProject();
-				const source = await insertPolicy({ name: 'Source', maxExecutions: 40 });
+				const source = await insertPolicy({
+					name: 'Source',
+					description: 'Source text',
+					maxExecutions: 40,
+				});
 				await assignPolicyToProject(source, project.id);
 				await assignPolicyToScope(source, 'newProjects');
 
@@ -351,6 +427,7 @@ describe('ExecutionLimitPolicyService', () => {
 				expect(copy).toEqual({
 					id: expect.any(String),
 					name: 'Copy',
+					description: 'Source text',
 					periodUnit: 'month',
 					maxExecutions: 40,
 					projectCount: 0,
@@ -462,6 +539,7 @@ describe('ExecutionLimitPolicyService', () => {
 			expect(await policyService.getPolicy(id)).toEqual({
 				id,
 				name: 'Alpha',
+				description: null,
 				periodUnit: 'month',
 				maxExecutions: 100,
 				projectCount: 1,

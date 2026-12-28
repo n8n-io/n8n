@@ -642,13 +642,13 @@ describe('BinaryDataViewModal.vue', async () => {
 
 			await waitFor(() => {
 				expect(workflowsStore.getBinaryUrl).toHaveBeenCalledTimes(2);
-				expect(workflowsStore.getBinaryUrl).toHaveBeenLastCalledWith(
-					'binary-2',
-					'download',
-					'test.txt',
-					'text/plain',
-				);
 			});
+			expect(workflowsStore.getBinaryUrl).toHaveBeenLastCalledWith(
+				'binary-2',
+				'download',
+				'test.txt',
+				'text/plain',
+			);
 		});
 	});
 

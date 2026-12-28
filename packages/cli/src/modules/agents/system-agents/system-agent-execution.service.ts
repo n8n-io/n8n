@@ -1118,16 +1118,23 @@ export class SystemAgentExecutionService {
 	}): Promise<void> {
 		if (!job.subAgentId) throw new UserError('This background approval is no longer available');
 		const provider = this.getProvider(thread.agentId);
-		await this.backgroundRunner.resume(
+		const answer = provider.normalizeResumeData
+			? provider.normalizeResumeData(resumeData)
+			: resumeData;
+		const card = await this.backgroundRunner.resume(
 			job,
-			{
-				token: toolCallId,
-				resumeData: provider.normalizeResumeData
-					? provider.normalizeResumeData(resumeData)
-					: resumeData,
-			},
+			{ token: toolCallId, resumeData: answer },
 			this.backgroundRunContextOf(thread, user, job.subAgentId),
 		);
+		// Only an answer that the job accepted is recorded, as an answer in the chat is.
+		try {
+			provider.onBackgroundJobCardAnswered?.({ user, thread, card, resumeData: answer });
+		} catch (error) {
+			this.logger.warn('Failed to record the answer to a background job card', {
+				jobId: job.id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 
 	/** The Agents state of the thread that the provider builds the turn with. */
@@ -1138,9 +1145,9 @@ export class SystemAgentExecutionService {
 			memory: this.n8nMemory.getImplementation(thread.agentId),
 			checkpointStore: this.checkpointStorage.getStorage(thread.agentId),
 			sessionGrants: {
-				load: async () => await this.threadGrants.findKeys(thread.id),
-				grant: async (key) => await this.threadGrants.grant(thread.id, key),
-				revoke: async (key) => await this.threadGrants.revoke(thread.id, key),
+				load: async () => await this.threadGrants.findKeys(thread.id, {}),
+				grant: async (key) => await this.threadGrants.grant(thread.id, key, {}),
+				revoke: async (key) => await this.threadGrants.revoke(thread.id, key, {}),
 			},
 		};
 	}

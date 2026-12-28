@@ -1,3 +1,4 @@
+import { withOwnViewBytes } from '@n8n/utils/view-bytes';
 import type ivm from 'isolated-vm';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
@@ -34,6 +35,23 @@ function getIvm(): IsolatedVm {
 		_ivm = require('isolated-vm') as IsolatedVm;
 	}
 	return _ivm;
+}
+
+/**
+ * Build the callback that gives the isolate the result of a host read.
+ *
+ * A thrown error goes across as a sentinel. A binary view goes across with
+ * only the bytes that it shows, because the isolate copies the whole buffer
+ * of a view.
+ */
+function hostCallback<Args extends unknown[]>(read: (...args: Args) => unknown): ivm.Callback {
+	return new (getIvm().Callback)((...args: Args) => {
+		try {
+			return withOwnViewBytes(read(...args));
+		} catch (error) {
+			return withOwnViewBytes(serializeError(error));
+		}
+	});
 }
 
 const BUNDLE_RELATIVE_PATH = path.join('dist', 'bundle', 'runtime.iife.js');
@@ -316,13 +334,7 @@ export class IsolatedVmBridge implements RuntimeBridge {
 	 * @private
 	 */
 	private createGetValueAtPathRef(resolver: HostDataResolver): ivm.Callback {
-		return new (getIvm().Callback)((pathArr: string[]) => {
-			try {
-				return getValueAtPath(resolver, pathArr);
-			} catch (err) {
-				return serializeError(err);
-			}
-		});
+		return hostCallback((pathArr: string[]) => getValueAtPath(resolver, pathArr));
 	}
 
 	/**
@@ -335,13 +347,9 @@ export class IsolatedVmBridge implements RuntimeBridge {
 	 * @private
 	 */
 	private createGetArrayElementRef(resolver: HostDataResolver): ivm.Callback {
-		return new (getIvm().Callback)((pathArr: string[], index: number) => {
-			try {
-				return getArrayElement(resolver, pathArr, index);
-			} catch (err) {
-				return serializeError(err);
-			}
-		});
+		return hostCallback((pathArr: string[], index: number) =>
+			getArrayElement(resolver, pathArr, index),
+		);
 	}
 
 	/**
@@ -354,22 +362,8 @@ export class IsolatedVmBridge implements RuntimeBridge {
 	 * @private
 	 */
 	private createReadBatchRef(resolver: HostDataResolver, budget: BatchReadBudget): ivm.Callback {
-		return new (getIvm().Callback)(
-			(pathArr: string[], start: number, step: number, request: BatchRequest) => {
-				try {
-					return readBatchAtPath(
-						resolver,
-						pathArr,
-						start,
-						step,
-						request,
-						BATCH_READ_LIMITS,
-						budget,
-					);
-				} catch (err) {
-					return serializeError(err);
-				}
-			},
+		return hostCallback((pathArr: string[], start: number, step: number, request: BatchRequest) =>
+			readBatchAtPath(resolver, pathArr, start, step, request, BATCH_READ_LIMITS, budget),
 		);
 	}
 
@@ -390,13 +384,7 @@ export class IsolatedVmBridge implements RuntimeBridge {
 	 * @private
 	 */
 	private createCallHostRef(resolver: HostDataResolver): ivm.Callback {
-		return new (getIvm().Callback)((rawMsg: unknown) => {
-			try {
-				return escapeHostResult(dispatchHostCall(rawMsg, resolver));
-			} catch (err) {
-				return serializeError(err);
-			}
-		});
+		return hostCallback((rawMsg: unknown) => escapeHostResult(dispatchHostCall(rawMsg, resolver)));
 	}
 
 	/**

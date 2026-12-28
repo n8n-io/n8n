@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { effectScope, type EffectScope } from 'vue';
-import { fireEvent } from '@testing-library/vue';
+import { fireEvent } from '@testing-library/dom';
 import { TAB_DRAG_IGNORE_ATTRIBUTE, useTabDragReorder } from '../composables/useTabDragReorder';
 
 const GAP = 4;

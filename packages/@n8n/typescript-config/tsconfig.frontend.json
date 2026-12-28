@@ -5,8 +5,7 @@
 		"module": "esnext",
 		"importHelpers": true,
 		"allowJs": true,
-		// Incremental makes a `tsc` re-run faster in the packages that type-check with `tsc`.
-		// `vize check` does not read or write the build info.
+		// Incremental makes a `tsc` re-run faster.
 		// The build info goes to `.turbo`, not `dist`: editor-ui ships its `dist` verbatim,
 		// and the declaration-emit build configs must not share a build info file with the
 		// `noEmit` typecheck program (they pin `incremental: false`).

@@ -41,11 +41,11 @@ const setupSnapshotProps = {
 	sandbox_source: z.enum(['ui', 'env', 'none']),
 	sandbox_type: z.enum(['n8n-sandbox', 'daytona']).nullable(),
 	web_search_source: z
-		.enum(['ui', 'env', 'disabled', 'none'])
+		.enum(['ui', 'env', 'disabled', 'none', 'native'])
 		.describe(
-			"'disabled' means the admin explicitly turned web search off, which counts as decided",
+			"'native' uses the model provider. 'disabled' means the admin turned web search off, which counts as decided",
 		),
-	web_search_provider: z.enum(['brave', 'searxng']).nullable(),
+	web_search_provider: z.enum(['brave', 'searxng', 'native']).nullable(),
 };
 
 /** Shared by the events that fire when the user leaves with an active run. */
@@ -85,7 +85,16 @@ const draftWorkflowPreviewProps = {
 	runtime: assistantRuntime.optional(),
 };
 const taxonomyInspirationVariant = z.enum(['control', 'variant']);
-const assistantMentionKind = z.enum(['workflow', 'node', 'group', 'agent']);
+const forceFirstWorkflowVariant = z.enum(['control', 'variant']);
+const forceFirstWorkflowStep = z.enum([
+	'summary',
+	'schedule',
+	'email',
+	'connect',
+	'test',
+	'publish',
+]);
+const assistantMentionKind = z.enum(['workflow', 'node', 'group', 'agent', 'gateway_action']);
 const assistantMentionTriggerSource = z.enum(['typed', 'button']);
 /** Cap on the query text the empty-search event carries; the emitter cuts to it after redaction. */
 export const ASSISTANT_MENTION_QUERY_TEXT_MAX_LENGTH = 100;
@@ -106,6 +115,7 @@ const assistantMentionCounts = z
 		node: mentionCount,
 		group: mentionCount,
 		agent: mentionCount,
+		gateway_action: mentionCount,
 	})
 	.describe('Picker mentions attached to the message, by kind');
 // Shared by the send and response events so context cuts use the same columns.
@@ -430,6 +440,56 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			),
 			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
 			'$feature/142_aia_inspiration_from_taxonomy_v3': taxonomyInspirationVariant,
+		}),
+	},
+	// EOF Experiment cleanup
+	// Experiment cleanup (151_force_first_workflow)
+	FORCE_FIRST_WORKFLOW_EXPOSED: {
+		name: 'Force first workflow exposed',
+		description:
+			'An eligible new cloud user was assigned to 151_force_first_workflow, including the control variant. Fires once per user when the post-signup landing decides between the guided first-workflow flow and the existing onboarding.',
+		properties: z.object({
+			variant: forceFirstWorkflowVariant.describe('Variant of the feature flag the user saw'),
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/151_force_first_workflow': forceFirstWorkflowVariant,
+		}),
+	},
+	FORCE_FIRST_WORKFLOW_STEP_COMPLETED: {
+		name: 'Force first workflow step completed',
+		description:
+			'The user finished a step of the guided first-workflow flow. The connect step reports whether the mailbox got connected, and the test step whether the test run succeeded.',
+		properties: z.object({
+			variant: forceFirstWorkflowVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/151_force_first_workflow': forceFirstWorkflowVariant,
+			step: forceFirstWorkflowStep,
+			succeeded: z
+				.boolean()
+				.optional()
+				.describe(
+					'Only on the connect and test steps: whether the mailbox got connected, or the test run succeeded',
+				),
+		}),
+	},
+	FORCE_FIRST_WORKFLOW_SKIPPED: {
+		name: 'Force first workflow skipped',
+		description:
+			'The user left the guided first-workflow flow with the Skip button before publishing.',
+		properties: z.object({
+			variant: forceFirstWorkflowVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/151_force_first_workflow': forceFirstWorkflowVariant,
+			step: forceFirstWorkflowStep.describe('The step the user was on when they skipped'),
+		}),
+	},
+	FORCE_FIRST_WORKFLOW_PUBLISHED: {
+		name: 'Force first workflow published',
+		description: 'The user published the workflow that the guided first-workflow flow built.',
+		properties: z.object({
+			variant: forceFirstWorkflowVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/151_force_first_workflow': forceFirstWorkflowVariant,
+			workflow_id: z.string(),
 		}),
 	},
 	// EOF Experiment cleanup
@@ -1023,9 +1083,9 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 		description:
 			'An admin saved an n8n Assistant web search connection (PUT /assistant/settings), covering the first connect, later changes, and same-provider key rotations: first connects are rows where previous_provider is absent. Explicitly disabling web search does not emit this; that decision is visible as web_search_source "disabled" on the snapshot events.',
 		properties: z.object({
-			provider: z.enum(['brave', 'searxng']),
+			provider: z.enum(['brave', 'searxng', 'native']),
 			previous_provider: z
-				.enum(['brave', 'searxng'])
+				.enum(['brave', 'searxng', 'native'])
 				.optional()
 				.describe(
 					'Absent when nothing was configured before — an absent value marks a first connect',
@@ -1162,18 +1222,18 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	USER_SELECTED_AI_ASSISTANT_MENTION: {
 		name: 'User selected AI Assistant mention',
 		description:
-			'The user selected a workflow, node, canvas group, or agent from the n8n Assistant mention picker. A pick of a mention that is already staged also counts, so every open ends in this event or in "User dismissed AI Assistant mention picker". The event contains interaction metadata but no resource names or IDs.',
+			'The user selected a workflow, node, canvas group, agent, or Gateway credits action from the n8n Assistant mention picker. A pick of a mention that is already staged also counts, so every open ends in this event or in "User dismissed AI Assistant mention picker". The event contains interaction metadata but no resource names or IDs.',
 		properties: z.object({
 			thread_id: assistantMentionThreadId,
 			kind: assistantMentionKind,
 			mode: z.enum(['browse', 'search']),
-			source: z.enum(['artifacts', 'workflows', 'agents']),
+			source: z.enum(['artifacts', 'workflows', 'agents', 'gateway_actions']),
 			result_position: z
 				.number()
 				.int()
 				.positive()
 				.describe(
-					'One-based position in the list the user picked from: search results, the browse list (open workflow tabs first, then recent workflows, then agents), or a submenu',
+					'One-based position in the list the user picked from: search results, the browse list (open workflow tabs first, then recent workflows, then agents), or a submenu, such as the Gateway credits actions',
 				),
 			query_length: z.number().int().nonnegative(),
 			already_artifact: z.boolean(),
@@ -1188,7 +1248,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	USER_REMOVED_AI_ASSISTANT_MENTION: {
 		name: 'User removed AI Assistant mention',
 		description:
-			'The user removed workflow, node, canvas group, or agent context that they added through the n8n Assistant mention picker.',
+			'The user removed workflow, node, canvas group, agent, or Gateway credits action context that they added through the n8n Assistant mention picker.',
 		properties: z.object({
 			thread_id: assistantMentionThreadId,
 			kind: assistantMentionKind,

@@ -767,6 +767,18 @@ describe('SettingsInstanceAiView', () => {
 			expect(await findByTestId('n8n-agent-search-provider-select')).toBeVisible();
 		});
 
+		it('shows when the saved model no longer supports web search', async () => {
+			store.$patch({ settings: { searchNative: true, searchNativeAvailable: false } });
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+			const { getByText, getByTestId, findByTestId, queryByTestId } = renderComponent();
+
+			await flushPromises();
+			expect(getByText('instanceAi.onboarding.search.unavailable')).toBeVisible();
+			await userEvent.click(getByTestId('n8n-agent-search-row'));
+			expect(await findByTestId('assistant-search-brave')).toBeVisible();
+			expect(queryByTestId('assistant-search-native')).not.toBeInTheDocument();
+		});
+
 		it('shows an explicit disabled search decision as configured', () => {
 			store.$patch({ settings: { ...store.settings!, searchDisabled: true } });
 
@@ -1174,16 +1186,51 @@ describe('SettingsInstanceAiView', () => {
 			expect(queryByTestId('n8n-agent-sandbox-dialog')).toBeNull();
 		});
 
-		it('shows environment-managed search without an edit affordance', async () => {
-			store.$patch({ settings: { ...store.settings!, searchEnvConfigured: true } });
+		it.each([
+			{ searchDisabled: false, searchNative: false, label: 'instanceAi.onboarding.foundOnServer' },
+			{ searchDisabled: true, searchNative: false, label: 'instanceAi.onboarding.disabled' },
+			{
+				searchDisabled: false,
+				searchNative: true,
+				label: 'instanceAi.onboarding.search.nativeValue',
+			},
+		])(
+			'shows $label without an edit affordance for environment search',
+			async ({ searchDisabled, searchNative, label }) => {
+				store.$patch({ settings: { searchEnvConfigured: true, searchDisabled, searchNative } });
+				vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+				const { getByTestId, queryByTestId } = renderComponent();
+				expect(queryByTestId('n8n-agent-search-setup')).toBeNull();
+				expect(getByTestId('n8n-agent-search-env-value')).toHaveTextContent(label);
 
-			const { getByText, getByTestId, queryByTestId } = renderComponent();
-			expect(queryByTestId('n8n-agent-search-setup')).toBeNull();
-			expect(getByText('instanceAi.onboarding.foundOnServer')).toBeVisible();
-			expect(getByTestId('n8n-agent-search-env-value')).toBeVisible();
+				await userEvent.click(getByTestId('n8n-agent-search-row'));
+				expect(queryByTestId('n8n-agent-search-provider-select')).toBeNull();
+			},
+		);
 
-			await fireEvent.click(getByTestId('n8n-agent-search-row'));
-			expect(queryByTestId('n8n-agent-search-provider-select')).toBeNull();
+		it.each([
+			[false, 'permissionRequired'],
+			[true, 'permissionEnv'],
+		] as const)('explains why native search is off (permission managed: %s)', (managed, key) => {
+			store.$patch({
+				settings: {
+					searchEnvConfigured: true,
+					searchNative: true,
+					searchNativeAvailable: true,
+					permissions: { webSearch: 'require_approval' },
+					envManaged: {
+						model: { provider: false, apiKey: false, baseUrl: false, model: false },
+						sandbox: { provider: false, serviceUrl: false, apiKey: false },
+						search: { provider: true, apiKey: false, url: false },
+						permissions: managed ? ['webSearch'] : [],
+					},
+				},
+			});
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+			const { getByTestId } = renderComponent();
+			expect(getByTestId('n8n-agent-search-row')).toHaveTextContent(
+				`instanceAi.onboarding.search.${key}`,
+			);
 		});
 
 		it('fetches credential types on mount so deep links can render connection fields', () => {
@@ -1647,6 +1694,25 @@ describe('SettingsInstanceAiView', () => {
 			expect(getByTestId('n8n-agent-cloud-browser-toggle')).toBeVisible();
 		});
 
+		it('names the browser use row "Local browser" next to the cloud browser row', () => {
+			enableGatewayCredits();
+
+			const { getByText, queryByText } = renderComponent();
+
+			expect(getByText('settings.n8nAgent.localBrowser.label')).toBeVisible();
+			expect(queryByText('settings.n8nAgent.browserUse.label')).toBeNull();
+		});
+
+		it('keeps the browser use row name when the cloud browser row is hidden', () => {
+			enableGatewayCredits();
+			cloudBrowserExperimentMock.mockReturnValue({ isEnabled: ref(false) });
+
+			const { getByText, queryByText } = renderComponent();
+
+			expect(getByText('settings.n8nAgent.browserUse.label')).toBeVisible();
+			expect(queryByText('settings.n8nAgent.localBrowser.label')).toBeNull();
+		});
+
 		it('hides the cloud browser toggle when the flag is off', () => {
 			enableGatewayCredits();
 			cloudBrowserExperimentMock.mockReturnValue({ isEnabled: ref(false) });
@@ -1677,6 +1743,33 @@ describe('SettingsInstanceAiView', () => {
 			const { queryByTestId } = renderComponent();
 
 			expect(queryByTestId('n8n-agent-cloud-browser-toggle')).toBeNull();
+		});
+
+		it('links the cloud browser and saved logins rows to the virtual browser docs', () => {
+			enableGatewayCredits();
+
+			const { getAllByRole } = renderComponent();
+
+			expect(
+				getAllByRole('link', { name: /generic.learnMore/ }).map((link) =>
+					link.getAttribute('href'),
+				),
+			).toEqual([
+				'https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant/virtual-browser',
+				'https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant/virtual-browser#save-logins-for-later-tasks',
+			]);
+		});
+
+		it('keeps the saved logins docs link clickable when the cloud browser is off', () => {
+			enableGatewayCredits();
+			store.settings = { ...store.settings!, cloudBrowserEnabled: false };
+
+			const { getAllByRole } = renderComponent();
+
+			const savedLoginsLink = getAllByRole('link', { name: /generic.learnMore/ }).find((link) =>
+				link.getAttribute('href')?.endsWith('#save-logins-for-later-tasks'),
+			);
+			expect(savedLoginsLink?.className).toMatch(/docsLink/);
 		});
 
 		it('persists turning off the cloud browser, which is on by default', async () => {
@@ -2172,6 +2265,50 @@ describe('SettingsInstanceAiView', () => {
 
 			expect(setPermission).toHaveBeenCalledWith('mcpWrite', 'blocked');
 			expect(save).toHaveBeenCalled();
+		});
+
+		it('shows approval as blocked for native environment search without changing permissions', async () => {
+			store.$patch({
+				settings: {
+					searchEnvConfigured: true,
+					searchNative: true,
+					searchNativeAvailable: true,
+					permissions: { webSearch: 'require_approval' },
+				},
+			});
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+			const { getByLabelText, findByTestId, queryByRole } = renderComponent();
+			await flushPromises();
+			await userEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.web'));
+			const select = await findByTestId('n8n-agent-permission-webSearch');
+			expect(select).toHaveTextContent('settings.n8nAgent.permissions.blocked');
+			await userEvent.click(select);
+			expect(
+				queryByRole('option', { name: 'settings.n8nAgent.permissions.needsApproval' }),
+			).not.toBeInTheDocument();
+			expect(store.getPermission('webSearch')).toBe('require_approval');
+		});
+
+		it('offers only allow and block for model provider search', async () => {
+			store.$patch({
+				settings: {
+					searchNative: true,
+					searchNativeAvailable: true,
+					permissions: { webSearch: 'always_allow' },
+				},
+			});
+			vi.mocked(fetchSettings).mockResolvedValue(store.settings!);
+			const { getByLabelText, findByTestId, findByRole, queryByRole } = renderComponent();
+			await flushPromises();
+			await userEvent.click(getByLabelText('Toggle settings.n8nAgent.permissions.group.web'));
+			await userEvent.click(await findByTestId('n8n-agent-permission-webSearch'));
+
+			expect(
+				await findByRole('option', { name: 'settings.n8nAgent.permissions.blocked' }),
+			).toBeVisible();
+			expect(
+				queryByRole('option', { name: 'settings.n8nAgent.permissions.needsApproval' }),
+			).not.toBeInTheDocument();
 		});
 
 		it('offers only always_allow and blocked for createPreference', async () => {

@@ -102,6 +102,19 @@ export interface StoredLeaseDigest {
 	revoked: boolean;
 }
 
+export interface LeaseStatusRow {
+	key: StoredLeaseKey;
+	fencingToken: number;
+	failedStartAttempts: number;
+	lastError: string | null;
+	ready: boolean;
+	revoked: boolean;
+	/** The `hostId` of the row's session, or null when the row has no session row. */
+	holderHostId: string | null;
+	/** True when the row's session has not expired by the database clock. */
+	holderLive: boolean;
+}
+
 export interface LeaseRemovalResult {
 	deleted: StoredLeaseKey[];
 	marked: StoredLeaseKey[];
@@ -354,6 +367,74 @@ export class LeaseRepository {
 		});
 	}
 
+	/** Deletes the rows of the session that sync marked removed, writes the start failure on the rows of `startFailed`, and gives back the other rows. */
+	async releaseAllOfSession(
+		leaseKind: string,
+		leaseSessionId: string,
+		startFailed: {
+			fencingTokens: readonly number[];
+			error: string;
+		} | null,
+		ctx: OperationContext,
+	): Promise<void> {
+		await this.table.runInTransaction(ctx, async (manager) => {
+			// A row under a holder's FOR KEY SHARE fence is skipped here and given back by the last update, which keeps its removal mark.
+			const removed = this.sessionRowIds(manager, leaseKind, leaseSessionId, 'pessimistic_write');
+			removed.andWhere('l.removedAt IS NOT NULL');
+			await manager
+				.createQueryBuilder()
+				.delete()
+				.from(Lease)
+				.where(`"id" IN (${removed.getQuery()})`, removed.getParameters())
+				.execute();
+			if (startFailed !== null && startFailed.fencingTokens.length > 0) {
+				const failed = this.sessionRowIds(manager, leaseKind, leaseSessionId, 'for_no_key_update');
+				// Fencing tokens never repeat within a kind, so a token names one claim of one row.
+				failed.andWhere('l.fencingToken IN (:...failedTokens)', {
+					failedTokens: startFailed.fencingTokens,
+				});
+				// Sync reset a revoked row for new data, so the old holder's failure does not apply to it.
+				failed.andWhere('l.revokedAt IS NULL');
+				await manager
+					.createQueryBuilder()
+					.update(Lease)
+					.set(
+						this.getColumnValuesToReleaseWithEnding({
+							type: 'start-failed',
+							error: startFailed.error,
+						}),
+					)
+					.where(`"id" IN (${failed.getQuery()})`, failed.getParameters())
+					.execute();
+			}
+			const rest = this.sessionRowIds(manager, leaseKind, leaseSessionId, 'for_no_key_update');
+			await manager
+				.createQueryBuilder()
+				.update(Lease)
+				.set(this.getColumnValuesToReleaseWithEnding({ type: 'start-given-back' }))
+				.where(`"id" IN (${rest.getQuery()})`, rest.getParameters())
+				.execute();
+		});
+	}
+
+	/** Selects the IDs of the rows of the session; on Postgres it locks them and skips rows that another transaction locks. */
+	private sessionRowIds(
+		manager: EntityManager,
+		leaseKind: string,
+		leaseSessionId: string,
+		lock: 'pessimistic_write' | 'for_no_key_update',
+	): SelectQueryBuilder<Lease> {
+		const query = manager
+			.createQueryBuilder(Lease, 'l')
+			.select('l.id')
+			.where('l.leaseKind = :leaseKind AND l.leaseSessionId = :leaseSessionId', {
+				leaseKind,
+				leaseSessionId,
+			});
+		if (this.isPostgres) query.setLock(lock).setOnLocked('skip_locked');
+		return query;
+	}
+
 	private getColumnValuesToReleaseWithEnding(
 		ending: LeaseHoldEnding,
 	): QueryDeepPartialEntity<Lease> {
@@ -552,6 +633,53 @@ export class LeaseRepository {
 			}
 		}
 		return digests;
+	}
+
+	/** Returns the status facts of each key that has a lease row that is not removed. */
+	async fetchStatusRows(
+		leaseKind: string,
+		keys: readonly StoredLeaseKey[],
+		ctx: OperationContext,
+	): Promise<LeaseStatusRow[]> {
+		const manager = this.table.managerFor(ctx);
+		const statusRows: LeaseStatusRow[] = [];
+		for (const batch of chunk(keys, KEY_QUERY_CHUNK_SIZE)) {
+			const { condition, parameters } = keysMatch(batch, aliasedKeyColumn);
+			const { entities, raw } = await manager
+				.createQueryBuilder(Lease, 'l')
+				.select([
+					...LEASE_KEY_COLUMNS.map(aliasedKeyColumn),
+					'l.fencingToken',
+					'l.failedStartAttempts',
+					'l.lastError',
+					'l.readyAt',
+					'l.revokedAt',
+				])
+				.addSelect('s.hostId', 'holderHostId')
+				.addSelect(
+					`CASE WHEN s.expiresAt > ${dbClockNowLiteral(this.isPostgres)} THEN 1 ELSE 0 END`,
+					'holderLive',
+				)
+				.leftJoin(LeaseSession, 's', 's.id = l.leaseSessionId')
+				.where('l.leaseKind = :leaseKind', { leaseKind })
+				.andWhere('l.removedAt IS NULL')
+				.andWhere(condition, parameters)
+				.getRawAndEntities<{ holderHostId: string | null; holderLive: number }>();
+			// The join adds no rows, so `raw` and `entities` have the same order.
+			entities.forEach((row, index) => {
+				statusRows.push({
+					key: keyOf(row),
+					fencingToken: row.fencingToken,
+					failedStartAttempts: row.failedStartAttempts,
+					lastError: row.lastError,
+					ready: row.readyAt !== null,
+					revoked: row.revokedAt !== null,
+					holderHostId: raw[index].holderHostId,
+					holderLive: raw[index].holderLive === 1,
+				});
+			});
+		}
+		return statusRows;
 	}
 
 	/** Inserts the leases and skips keys that already have a row. */

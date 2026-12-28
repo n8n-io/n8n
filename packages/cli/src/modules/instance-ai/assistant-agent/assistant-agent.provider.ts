@@ -27,7 +27,7 @@ import {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig, type AgentsConfig, type AiConfig } from '@n8n/config';
-import { UserRepository, type User } from '@n8n/db';
+import { ProjectRepository, UserRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import {
@@ -275,6 +275,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly eventService: EventService,
 		private readonly postHogClient: PostHogClient,
 		private readonly cloudBrowserTelemetry: AssistantCloudBrowserTelemetryService,
+		private readonly projectRepository: ProjectRepository,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
@@ -392,6 +393,34 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		for (const { childThreadId } of jobs) {
 			if (childThreadId) this.cloudBrowserLoginsByJobThread.delete(childThreadId);
 		}
+	}
+
+	/** An answer to a card of a background job is recorded as an answer in the chat is. */
+	onBackgroundJobCardAnswered({
+		user,
+		thread,
+		card,
+		resumeData,
+	}: {
+		user: User;
+		thread: SystemAgentThread;
+		card: { toolName: string; suspendPayload: unknown };
+		resumeData: unknown;
+	}): void {
+		const approval = approvalDecisionOf(resumeData, card);
+		if (!approval) return;
+		this.eventService.emit('assistant-approval-decided', {
+			user: toUserLike(user),
+			threadId: thread.id,
+			projectId: thread.projectId,
+			toolName: card.toolName,
+			...approval,
+			decidedBy: 'user',
+		});
+		void this.usageService.recordAction(toThreadUsageScope(user, thread), {
+			type: 'card-answered',
+			data: { toolName: card.toolName, approved: approval.approved },
+		});
 	}
 
 	/** A sub-agent runs on the main model of the thread's owner, as a turn does. */
@@ -800,6 +829,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		let usage: { model: string; usage: TokenUsage } | undefined;
 		let inputAccepted: Promise<void> | undefined;
 		let replyText = '';
+		const webSources = new Map<string, { url: string; title?: string }>();
 		// A resume sends the still-open cards again, so only the cards that are new count as asks.
 		const askedRequestIds = openRequestIdsOf(turn);
 		// The model stream reports these errors. Other errors of the turn were thrown.
@@ -834,6 +864,17 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				maxIterations: MAX_STEPS.ORCHESTRATOR,
 				// Recover token usage from raw provider events, so a stopped run is still billed.
 				recoverUsageOnAbort: true,
+				onWebSources: environment.context.nativeWebSearch
+					? (sources) => {
+							// Bound the event across all model calls in this turn.
+							for (const { url, title } of sources) {
+								if (webSources.size >= 16 && !webSources.has(url)) continue;
+								if (title || !webSources.has(url)) {
+									webSources.set(url, { url, ...(title && { title }) });
+								}
+							}
+						}
+					: undefined,
 				...modelStreamStallOptions(this.aiConfig),
 				...runDebugHooks,
 				providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
@@ -894,6 +935,9 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				try {
 					// Finish before the host events close and the next queued turn reads the cursor.
 					await inputAccepted;
+					if (webSources.size) {
+						turn.emitHostEvent('web-sources', { sources: Array.from(webSources.values()) });
+					}
 					this.trackSettledTurn(turn, runId, outcome, {
 						modelId: environment.modelId,
 						promptVersion: environment.orchestrationContext.promptConfiguration?.version,
@@ -1251,7 +1295,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			getCredentialFields,
 		);
 		if (credentialCheckResult.status === 'rejected') return credentialCheckResult;
-		const { lines: credentialLines, credentials: allowedCredentials } = credentialCheckResult;
+		const { lines: credentialLines, allowedConfig } = credentialCheckResult;
 		const context = [
 			input.userRequest &&
 				`The user's request, in their own words: ${scrubSecretsInText(input.userRequest)}`,
@@ -1266,12 +1310,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			title: scrubSecretsInText(input.title),
 			goal: scrubSecretsInText(input.goal),
 			...(context ? { context } : {}),
-			...(allowedCredentials.length > 0 && {
-				cloudBrowserAllowedCredentials: {
-					projectId: turn.thread.projectId,
-					credentials: allowedCredentials,
-				},
-			}),
+			...(allowedConfig && { cloudBrowserAllowedCredentials: allowedConfig }),
 		});
 		if (receipt.status === 'limit-reached') {
 			return {
@@ -1287,6 +1326,20 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		return { status: 'started', taskId: receipt.jobId };
 	}
 
+	/**
+	 * How the credential card names the project of the thread. The stored name of a personal
+	 * project holds the email of its owner, so the user's own personal project gets a fixed name.
+	 */
+	private async projectLabelOf(turn: SystemAgentTurn<AssistantSandboxLease>) {
+		const project = await this.projectRepository.findOneBy({ id: turn.thread.projectId });
+		if (!project) return undefined;
+		if (project.type === 'personal') {
+			const own = await this.projectRepository.getPersonalProjectForUser(turn.user.id);
+			if (own?.id === project.id) return 'your personal project';
+		}
+		return `the "${project.name}" project`;
+	}
+
 	/** Checks the credentials of a browser task before the job starts. */
 	private async checkCredentialsToCreate(
 		turn: SystemAgentTurn<AssistantSandboxLease>,
@@ -1294,9 +1347,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		getCredentialFields?: (type: string) => CredentialFields | Promise<CredentialFields>,
 	): Promise<
 		| { status: 'rejected'; message: string }
-		| { status: 'accepted'; lines: string[]; credentials: AllowedCredential[] }
+		| {
+				status: 'accepted';
+				lines: string[];
+				allowedConfig?: SystemAgentCloudBrowserAllowedCredentials;
+		  }
 	> {
-		if (credentials.length === 0) return { status: 'accepted', lines: [], credentials: [] };
+		if (credentials.length === 0) return { status: 'accepted', lines: [] };
 		// The task would capture the secrets for nothing.
 		if (this.cloudBrowserCredentialPolicy() === 'blocked') {
 			return { status: 'rejected', message: 'Credential creation blocked by admin.' };
@@ -1314,6 +1371,10 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				status: 'rejected',
 				message: 'The user cannot create credentials in the project of this conversation.',
 			};
+		}
+		const projectLabel = await this.projectLabelOf(turn);
+		if (!projectLabel) {
+			return { status: 'rejected', message: 'The project of this conversation does not exist.' };
 		}
 		const credentialLines: string[] = [];
 		const allowedCredentials: AllowedCredential[] = [];
@@ -1372,7 +1433,11 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				);
 			}
 		}
-		return { status: 'accepted', lines: credentialLines, credentials: allowedCredentials };
+		return {
+			status: 'accepted',
+			lines: credentialLines,
+			allowedConfig: { projectId, projectLabel, credentials: allowedCredentials },
+		};
 	}
 
 	/** The turn overrides supply the prompt version. The client request supplies only the Browser Use report. */

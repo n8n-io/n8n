@@ -67,6 +67,7 @@ watch(
 				<RunDataAiContent v-if="selectedNodeEntry" :input-data="selectedNodeEntry" />
 				<div v-else :class="$style.empty">
 					<N8nText size="large">
+						<span aria-hidden="true">👈</span>
 						{{ i18n.baseText('ndv.output.ai.empty', { interpolate: { node: node.name } }) }}
 					</N8nText>
 				</div>

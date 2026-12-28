@@ -66,7 +66,7 @@ const onExpand = () => {
 			size="small"
 			@click.stop.prevent="onExpand"
 		>
-			{{ t('tags.showMore', [`${hiddenTagsLength}`]) }}
+			{{ t('tags.showMore', { count: hiddenTagsLength }) }}
 		</N8nLink>
 	</div>
 </template>

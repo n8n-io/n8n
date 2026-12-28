@@ -57,8 +57,27 @@ afterEach(() => {
 });
 
 describe('McpServerClientSetup', () => {
-	it('starts with Claude.ai: the link with the name and URL filled in, the steps, and the plan note', async () => {
+	it('starts with Werk: the one-click deep link and ~/.n8n-werk/mcp.json config', async () => {
+		const user = userEvent.setup();
 		render();
+
+		expect(screen.getByTestId('mcp-client-setup-picker-trigger')).toHaveTextContent('Werk');
+		const link = screen.getByTestId('mcp-client-setup-one-click');
+		expect(link).toHaveAttribute(
+			'href',
+			'werk://mcp/install?name=sales-tools&url=https%3A%2F%2Facme.n8n.cloud%2Fmcp-servers%2Fsales-tools',
+		);
+		expect(link).not.toHaveAttribute('target');
+		expect(screen.getByText(/~\/\.n8n-werk\/mcp\.json/)).toBeInTheDocument();
+		expect(screen.getByTestId('mcp-client-setup-config')).toHaveTextContent(SERVER_URL);
+
+		await user.click(link);
+		expectTracked('n8n-werk', 'deep_link');
+	});
+
+	it('gives Claude.ai the link with the name and URL filled in, the steps, and the plan note', async () => {
+		render();
+		await selectClient('Claude.ai');
 
 		expect(screen.getByTestId('mcp-client-setup-picker-trigger')).toHaveTextContent('Claude.ai');
 		const link = screen.getByTestId('mcp-client-setup-one-click');
@@ -76,20 +95,24 @@ describe('McpServerClientSetup', () => {
 		).toBeInTheDocument();
 	});
 
-	it('hides the Claude link when the server URL is not https', () => {
+	it('hides the Claude link when the server URL is not https', async () => {
 		render('http://localhost:5678/mcp-servers/sales-tools');
+		await selectClient('Claude.ai');
 
 		expect(screen.queryByTestId('mcp-client-setup-one-click')).not.toBeInTheDocument();
 		expect(screen.getByTestId('mcp-client-setup-steps')).toHaveTextContent('Add custom connector');
 	});
 
-	it('groups all clients by CLI, Web and IDE', async () => {
+	it('groups all clients by n8n, CLI, Web and IDE', async () => {
 		render();
 
 		await userEvent.click(screen.getByTestId('mcp-client-setup-picker-trigger'));
 
 		const menu = await screen.findByRole('menu');
 		for (const label of [
+			'n8n',
+			'Werk',
+			'Nod',
 			'CLI',
 			'Web',
 			'IDE',
@@ -223,6 +246,26 @@ describe('McpServerClientSetup', () => {
 		).toBeInTheDocument();
 	});
 
+	it('gives Nod a one-click deep link and Apps steps without a config block', async () => {
+		const user = userEvent.setup();
+		render();
+		await selectClient('Nod');
+
+		const link = screen.getByTestId('mcp-client-setup-one-click');
+		expect(link).toHaveAttribute(
+			'href',
+			'nod://mcp/install?name=sales-tools&url=https%3A%2F%2Facme.n8n.cloud%2Fmcp-servers%2Fsales-tools',
+		);
+		expect(link).not.toHaveAttribute('target');
+		expect(screen.getByTestId('mcp-client-setup-steps')).toHaveTextContent(
+			'In Nod, go to Apps, click Connect an MCP server, and paste this URL.',
+		);
+		expect(screen.queryByTestId('mcp-client-setup-config')).not.toBeInTheDocument();
+
+		await user.click(link);
+		expectTracked('nod', 'deep_link');
+	});
+
 	it('tells Antigravity users which config file to change', async () => {
 		render();
 		await selectClient('Antigravity');
@@ -243,7 +286,7 @@ describe('McpServerClientSetup', () => {
 
 		expect(track).toHaveBeenCalledWith(SHARE_PAGE_CLICKED, {
 			server_id: server.id,
-			client: 'claude-ai',
+			client: 'n8n-werk',
 			method: 'copy_url',
 			signed_in: true,
 		});
@@ -254,6 +297,6 @@ describe('McpServerClientSetup', () => {
 		await user.click(buttons[buttons.length - 1]);
 
 		expect(track).not.toHaveBeenCalled();
-		expect(emitted('publicClick')).toEqual([[{ client: 'claude-ai', method: 'copy_url' }]]);
+		expect(emitted('publicClick')).toEqual([[{ client: 'n8n-werk', method: 'copy_url' }]]);
 	});
 });

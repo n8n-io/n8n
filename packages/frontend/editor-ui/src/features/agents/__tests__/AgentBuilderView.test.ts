@@ -55,6 +55,7 @@ import {
 	AGENT_TOOL_CONFIG_MODAL_KEY,
 	AGENT_UNPUBLISHED_WORKFLOWS_MODAL_KEY,
 	PENDING_ASSISTANT_HANDOFF_STATE,
+	PENDING_BUDGET_FOCUS_STATE,
 } from '../constants';
 
 const fullWidthAiPanelEnabled = ref(false);
@@ -593,6 +594,11 @@ const { baseTextMock } = vi.hoisted(() => ({
 
 baseTextMock.mockImplementation(baseTextFn);
 
+const { useShownTestChatMock } = vi.hoisted(() => ({ useShownTestChatMock: vi.fn() }));
+vi.mock('@/features/agents/composables/useTestWorldNodeParameterLists', () => ({
+	useShownTestChat: useShownTestChatMock,
+}));
+
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({ baseText: baseTextMock }),
 	i18n: { baseText: baseTextMock },
@@ -746,6 +752,7 @@ const commonStubs = {
 			'configValidationStatus',
 			'saveStatus',
 			'beforePublish',
+			'isOverStorageLimit',
 			'tasks',
 		],
 		emits: [
@@ -811,7 +818,7 @@ const commonStubs = {
 	AgentVersionHistoryPanel: {
 		name: 'AgentVersionHistoryPanel',
 		template: '<aside />',
-		props: ['activeTab', 'beforePublish'],
+		props: ['activeTab', 'beforePublish', 'isOverStorageLimit'],
 		emits: ['update:activeTab', 'close'],
 	},
 	InstanceAiChatPanel: {
@@ -2161,6 +2168,64 @@ describe('AgentBuilderView — preview routing', () => {
 		);
 	});
 
+	it('passes the budget focus marker to the editor column and clears it from history', async ({
+		onTestFinished,
+	}) => {
+		const webHistory = createWebHistory();
+		routerHistory = webHistory;
+		onTestFinished(() => {
+			webHistory.destroy();
+			routerHistory = undefined;
+		});
+		webHistory.replace(webHistory.location, {
+			[PENDING_BUDGET_FOCUS_STATE]: true,
+			existingState: 'keep',
+		});
+
+		const wrapper = await renderView();
+		await flushPromises();
+
+		expect(
+			wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('focusBudget'),
+		).toBeGreaterThan(0);
+		expect(history.state).toMatchObject({
+			[PENDING_BUDGET_FOCUS_STATE]: null,
+			existingState: 'keep',
+		});
+	});
+
+	it('leaves the budget focus off without the history marker', async () => {
+		const wrapper = await renderView();
+		await flushPromises();
+
+		expect(wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('focusBudget')).toBe(
+			0,
+		);
+	});
+
+	it('focuses the budget section when a notice on the mounted builder asks for it', async () => {
+		const wrapper = await renderView();
+		await flushPromises();
+
+		const focusBudget = () =>
+			wrapper.findComponent({ name: 'AgentBuilderEditorColumn' }).props('focusBudget') as number;
+		expect(focusBudget()).toBe(0);
+
+		agentsEventBus.emit('budgetFocusRequested', { agentId: 'other-agent' });
+		await flushPromises();
+		expect(focusBudget()).toBe(0);
+
+		agentsEventBus.emit('budgetFocusRequested', { agentId: 'a1' });
+		await flushPromises();
+		const first = focusBudget();
+		expect(first).toBeGreaterThan(0);
+
+		// A repeat request re-focuses with a fresh nonce.
+		agentsEventBus.emit('budgetFocusRequested', { agentId: 'a1' });
+		await flushPromises();
+		expect(focusBudget()).toBeGreaterThan(first);
+	});
+
 	it('keeps the user in the Agent UI when Assistant setup is incomplete', async () => {
 		instanceAiReadyRef.value = false;
 		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
@@ -2725,10 +2790,46 @@ describe('AgentBuilderView — preview routing', () => {
 		expect(uploadAgentFilesMock).not.toHaveBeenCalled();
 		expect(showErrorMock).toHaveBeenCalledWith(
 			expect.any(Error),
-			'agents.builder.files.uploadTotalTooLarge.title',
+			'agents.builder.storage.refusal.title',
 		);
 		expect(builderTelemetryMock.trackStartedFileUpload).toHaveBeenCalledWith(1);
 		expect(builderTelemetryMock.trackRejectedFileUpload).toHaveBeenCalledWith('total_limit', 1);
+	});
+
+	describe('knowledge storage when the user returns to the tab', () => {
+		const overLimitFile = {
+			id: 'file-1',
+			agentId: 'a1',
+			fileName: 'existing.txt',
+			mimeType: 'text/plain',
+			fileSizeBytes: MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES + 1,
+			createdAt: '2026-06-01T10:00:00.000Z',
+		};
+
+		it('allows publishing and adding again after space was freed in another tab', async () => {
+			getAgentMock.mockResolvedValue(makeAgentResponse({ activeVersionId: 'v1' }));
+			listAgentFilesMock.mockResolvedValue([overLimitFile]);
+			const wrapper = await renderView({ knowledgeBaseEnabled: true });
+			const header = () => wrapper.getComponent({ name: 'AgentBuilderHeader' });
+			const column = () => wrapper.getComponent({ name: 'AgentBuilderEditorColumn' });
+			header().vm.$emit('open-publish-timeline');
+			await flushPromises();
+			const panel = () => wrapper.getComponent({ name: 'AgentVersionHistoryPanel' });
+			expect(header().props('isOverStorageLimit')).toBe(true);
+			expect(panel().props('isOverStorageLimit')).toBe(true);
+			expect(column().props('knowledgeStorage')).toMatchObject({
+				state: 'over',
+				availableBytes: 0,
+			});
+
+			listAgentFilesMock.mockResolvedValue([]);
+			document.dispatchEvent(new Event('visibilitychange'));
+			await flushPromises();
+
+			expect(header().props('isOverStorageLimit')).toBe(false);
+			expect(panel().props('isOverStorageLimit')).toBe(false);
+			expect(column().props('knowledgeStorage').availableBytes).toBeGreaterThan(0);
+		});
 	});
 
 	describe('knowledge funnel telemetry', () => {
@@ -8496,6 +8597,34 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		agentPermissionsMock.canExecute.value = true;
 	});
 
+	it.each([
+		['the preview is open', true, { projectId: 'p1', agentId: 'a1' }],
+		['the preview is closed', false, null],
+	])(
+		'shows the test chat to the node tool lists only while %s',
+		async (_case, previewOpen, shown) => {
+			if (previewOpen) routeQuery[OPEN_PREVIEW_PARAM] = 'true';
+			const wrapper = await renderView({
+				seedStores: () => {
+					usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: 'test' } };
+				},
+			});
+
+			const shownChat = useShownTestChatMock.mock.lastCall?.[0] as () => unknown;
+			expect(shownChat()).toEqual(shown === null ? null : expect.objectContaining(shown));
+			wrapper.unmount();
+		},
+	);
+
+	it('shows no test chat to the node tool lists when the safe-testing flag is off', async () => {
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
+		const wrapper = await renderView();
+
+		const shownChat = useShownTestChatMock.mock.lastCall?.[0] as () => unknown;
+		expect(shownChat()).toBeNull();
+		wrapper.unmount();
+	});
+
 	it('is a complete no-op when the safe-testing flag is off', async () => {
 		const wrapper = await renderView();
 		const dock = wrapper.getComponent({ name: 'AgentTestDock' });
@@ -8655,7 +8784,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 
 		const runButton = () => wrapper.get('[data-testid="agent-held-actions-run-btn"]');
 		const modal = wrapper.getComponent({ name: 'AgentRunHeldActionsModal' });
-		expect(runButton().attributes('disabled')).toBeDefined();
+		expect(runButton().attributes('disabled')).toBe('');
 		await runButton().trigger('click');
 		await nextTick();
 		expect(modal.props('open')).toBe(false);
@@ -8668,6 +8797,68 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		expect(modal.props('open')).toBe(true);
 		wrapper.unmount();
 	});
+
+	it.each([
+		{ host: 'dock', standalone: false },
+		{ host: 'standalone test chat page', standalone: true },
+	])(
+		'disables Run on an earlier reply while a later reply streams, in the $host',
+		async ({ standalone }) => {
+			if (standalone) routeState.name = AGENT_PREVIEW_VIEW;
+			const heldToolCalls = [
+				{
+					tool: 'slack__post_message',
+					toolCallId: 'call-1',
+					state: 'done',
+					simulation: {
+						route: 'simulated',
+						reason: 'served_from_world',
+						evidence: ['world_write'],
+					},
+				},
+			];
+			// Shows one complete reply. The streaming flag stands for a later reply of the same chat.
+			const host = {
+				data: () => ({ heldToolCalls, streaming: false }),
+				template:
+					'<aside><button data-testid="toggle-streaming" @click="streaming = !streaming" /><slot name="after-reply" group-id="reply-1" :tool-calls="heldToolCalls" :complete="true" :streaming="streaming" /></aside>',
+			};
+
+			const wrapper = await renderView({
+				seedStores: () => {
+					usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: 'test' } };
+				},
+				stubs: standalone
+					? {
+							AgentChatPanel: { name: 'AgentChatPanel', ...host, methods: { focusInput: vi.fn() } },
+						}
+					: { AgentTestDock: { ...commonStubs.AgentTestDock, ...host } },
+			});
+
+			await wrapper
+				.getComponent({ name: standalone ? 'AgentTestChatPage' : 'AgentTestDock' })
+				.vm.$emit('new-session');
+			await nextTick();
+			await wrapper.get('[data-testid="agent-held-actions-toggle"]').trigger('click');
+			await nextTick();
+			const runButton = () => wrapper.get('[data-testid="agent-held-actions-run-btn"]');
+			const modal = wrapper.getComponent({ name: 'AgentRunHeldActionsModal' });
+			expect(runButton().attributes('disabled')).toBeUndefined();
+
+			await wrapper.get('[data-testid="toggle-streaming"]').trigger('click');
+			expect(runButton().attributes('disabled')).toBe('');
+			await runButton().trigger('click');
+			await nextTick();
+			expect(modal.props('open')).toBe(false);
+
+			await wrapper.get('[data-testid="toggle-streaming"]').trigger('click');
+			expect(runButton().attributes('disabled')).toBeUndefined();
+			await runButton().trigger('click');
+			await nextTick();
+			expect(modal.props('open')).toBe(true);
+			wrapper.unmount();
+		},
+	);
 
 	it('disables Run until the test chat has a session', async () => {
 		const heldToolCalls = [
@@ -8700,7 +8891,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		await wrapper.get('[data-testid="agent-held-actions-toggle"]').trigger('click');
 		await nextTick();
 		const runButton = () => wrapper.get('[data-testid="agent-held-actions-run-btn"]');
-		expect(runButton().attributes('disabled')).toBeDefined();
+		expect(runButton().attributes('disabled')).toBe('');
 		await runButton().trigger('click');
 		await nextTick();
 		const modal = wrapper.getComponent({ name: 'AgentRunHeldActionsModal' });

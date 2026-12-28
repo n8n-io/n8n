@@ -50,6 +50,7 @@ it('shows saved MCP approvers and lets users attach an existing approval', () =>
 	expect(wrapper.text()).toContain('Send approval to');
 	expect(wrapper.text()).toContain('Finance data check');
 	const menu = wrapper.getComponent(AgentApprovalDestinationMenu);
+	expect(menu.props('label')).toBe('Add approver');
 	expect(menu.props('excludeIds')).toEqual(['workflow']);
 	menu.vm.$emit('attach', 'slack');
 	expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([

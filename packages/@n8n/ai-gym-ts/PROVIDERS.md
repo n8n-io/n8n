@@ -30,6 +30,15 @@ Then add the provider to `BUILT_IN_PROVIDERS` in `src/providers/registry.ts` and
 | `slack` | `slack` | Web API calls of the Slack node: messages, channels, users. |
 | `linear` | `linear` | The Linear MCP server (7 tools) and the GraphQL queries of the Linear node. |
 | `google-sheets` | `google-sheets`, `google` | Sheets v4 and the Drive file calls of the Google Sheets node. |
+| `google-calendar` | `google-calendar` | Calendar v3 of the Google Calendar node: the calendar list, calendars and events. Repeating events, free/busy and the token refresh answer 501 (part 2). |
+
+Differences of `google-calendar` from Google that an agent can see:
+
+- A `dateTime` is saved in UTC. The reply keeps the `timeZone` name, but gives the time in UTC
+  (`Z`), not in that zone. An all-day event starts and ends at midnight UTC for `timeMin` and
+  `timeMax`.
+- `nextSyncToken` holds the time of the last page only, not the query. A change to an earlier
+  page while the client reads the next pages is not in the next list with that token.
 
 ## The contract (`src/core/provider.ts`)
 
@@ -67,6 +76,10 @@ export const jiraProvider: ProviderDefinition = {
   `signingSecretField` when the trigger node checks a signature (for example `signatureSecret`
   of `slackApi`): the test chat fills that field with the secret of the tenant. Set `urlFields`
   when the node builds its URL from a credential field, for example the Jira site.
+- `n8n.mcpServers` maps the URL of each MCP server of the product to the service that answers
+  it, for example `{ 'https://mcp.linear.app/mcp': 'linear' }`. The host must be an exact host of
+  that service. A test chat sends an agent MCP server on that host to the service, and blocks an
+  MCP server on any other host.
 - `auth` is the sign-in type of the service: a header with a prefix (bearer or header key),
   `basic` with a user name, or `query` with a parameter name. n8n signs each request in this way,
   and `context.ownsRequest(slug, request)` reads the token from the same place. The Gym checks

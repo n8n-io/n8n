@@ -31,6 +31,8 @@ import { loadStepAndExecution } from './load-step-and-execution';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { resumeAfterSettledRound } from './round-resume';
 import { decideSuccessors, decisionKeys } from './settlement';
+import type { RetryDecision } from './retry-decision';
+import { retryByNodePolicy } from './retry-policy';
 import { refreshLiveStatusAndAnnounceWait, stepEventFields } from './step-events';
 import type { StepRecord, StepStore } from './step-store';
 import {
@@ -65,6 +67,8 @@ export class StepSettledHandler {
 		private readonly cancelExecution: CancelExecutionService,
 		private readonly logger: EngineLogger,
 		private readonly errorWorkflowStarter: ErrorWorkflowStarter,
+		private readonly decideRetry: RetryDecision = retryByNodePolicy,
+		private readonly onRetryScheduled: () => void = () => {},
 	) {}
 
 	async handle(event: StepSettledEvent): Promise<void> {
@@ -88,19 +92,67 @@ export class StepSettledHandler {
 
 	/**
 	 * Applies the failure of a step, and returns whether the orchestration goes
-	 * on to plan the next steps. A failed spawned step goes to its declaring
-	 * step. A failed graph step ends the whole execution, not just its branch
-	 * (v1 parity).
+	 * on to plan the next steps. A failed graph step that runs again waits for
+	 * its next run. Otherwise the failure is announced: a failed spawned step
+	 * goes to its declaring step, and a failed graph step ends the whole
+	 * execution, not just its branch (v1 parity).
 	 */
 	private async handleFailedStep(
 		execution: ExecutionRecord,
 		step: StepRecord,
 		node: GraphNode,
 	): Promise<boolean> {
+		if (step.kind === 'graph' && (await this.runsAgain(execution, step, node))) return false;
+		this.announceFailure(execution, step, node);
 		// TODO(CET-1298): let a failed spawned step end the execution when it is fatal.
 		if (step.kind === 'spawned') return true;
 		await this.failExecution(execution, step, node);
 		return false;
+	}
+
+	/**
+	 * Gives a failed step another run when `decideRetry` says so, and returns
+	 * whether the step runs again.
+	 */
+	private async runsAgain(
+		execution: ExecutionRecord,
+		step: StepRecord,
+		node: GraphNode,
+	): Promise<boolean> {
+		if (!isLiveExecutionStatus(execution.status)) return false;
+		// The engine's own error repeats on the next run.
+		if (step.error?.origin === 'engine') return false;
+		// A new run would restart work that was stopped on purpose.
+		const { resumeCause } = step;
+		if (resumeCause?.kind === 'subExecution' && resumeCause.status === 'cancelled') return false;
+
+		const resumeAt = this.decideRetry(node, step);
+		if (resumeAt === undefined) return false;
+
+		// TODO(CET-1494): retry a step that declared actions. A new run starts the
+		// node from the beginning, but the rounds of the failed run stay on the
+		// step, so engine v2 does not support it yet.
+		if (await this.stepStore.hasRounds(step.id)) return false;
+
+		const scheduled = await this.stepStore.scheduleRetry(step.id, step.attempt, {
+			resumeAt,
+			retry: true,
+		});
+		if (scheduled) {
+			this.onRetryScheduled();
+			// The step now waits, so the execution can be waiting too.
+			await refreshLiveStatusAndAnnounceWait(
+				this.executionStore,
+				this.lifecycleEventPublisherFactory,
+				execution,
+			);
+			return true;
+		}
+		// Another handler of this failure scheduled the retry first, which
+		// happens when reconciliation publishes the settled event again.
+		// Otherwise the execution ended in the meantime, and the step stays failed.
+		const current = await this.stepStore.loadStep(step.id);
+		return current.status !== 'failed' || current.attempt !== step.attempt;
 	}
 
 	/** Applies the consequences of the settled step to its execution. */
@@ -109,8 +161,6 @@ export class StepSettledHandler {
 		step: StepRecord,
 		node: GraphNode,
 	): Promise<void> {
-		if (step.status === 'failed') this.announceFailure(execution, step, node);
-
 		// The timeout sweep cancels the execution at its deadline, but a sweep can
 		// be late. So a step that settles after the deadline cancels the execution
 		// here, and no next step is planned. A failed step cancels it too: when the
@@ -119,6 +169,7 @@ export class StepSettledHandler {
 		// a parent step that fails because its sub-execution was cancelled at the
 		// same deadline.
 		if (isLiveExecutionStatus(execution.status) && isPastDeadline(execution)) {
+			if (step.status === 'failed') this.announceFailure(execution, step, node);
 			await this.cancelExecution.cancel(execution.id);
 			return;
 		}
@@ -167,6 +218,7 @@ export class StepSettledHandler {
 			type: 'step:failed',
 			...stepEventFields(step, node),
 			error: step.error ?? { name: 'Error', message: `The node "${node.name}" failed` },
+			journalRef: { attempt: step.attempt },
 		});
 	}
 

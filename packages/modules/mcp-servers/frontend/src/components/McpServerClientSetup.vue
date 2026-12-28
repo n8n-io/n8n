@@ -19,7 +19,7 @@ import {
 } from '@n8n/frontend-utils/mcpClients';
 import { useI18n } from '@n8n/i18n';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
-import { computed, ref, type Component } from 'vue';
+import { computed, h, ref, type Component } from 'vue';
 
 import McpServerCopyField from './McpServerCopyField.vue';
 import AntigravityIcon from '../assets/client-icons/antigravity.svg?component';
@@ -29,8 +29,12 @@ import CursorIcon from '../assets/client-icons/cursor.svg?component';
 import DevinIcon from '../assets/client-icons/devin.svg?component';
 import GeminiIcon from '../assets/client-icons/gemini.svg?component';
 import MistralIcon from '../assets/client-icons/mistral.svg?component';
+import nodIcon from '../assets/client-icons/nod.png';
 import OpenAiIcon from '../assets/client-icons/openai.svg?component';
 import VsCodeIcon from '../assets/client-icons/vscode.svg?component';
+import WerkIcon from '../assets/client-icons/werk.svg?component';
+
+const NodIcon: Component = () => h('img', { src: nodIcon, alt: '' });
 
 const SHARE_PAGE_CLICKED =
 	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;
@@ -39,6 +43,8 @@ const CONNECT_MODAL_CLICKED =
 type ClientClickMethod = InferTelemetryProps<typeof CONNECT_MODAL_CLICKED>['method'];
 
 const ICONS: Record<McpClientId, Component> = {
+	'n8n-werk': WerkIcon,
+	nod: NodIcon,
 	'claude-code': ClaudeIcon,
 	codex: CodexIcon,
 	'gemini-cli': GeminiIcon,
@@ -73,13 +79,14 @@ const catalog = computed(() =>
 	getMcpClientCatalog(props.server.serverUrl, { serverName: props.server.slug }),
 );
 
-const activeClientId = ref<McpClientId>('claude-ai');
+const activeClientId = ref<McpClientId>('n8n-werk');
 const clients = computed(() => catalog.value.flatMap((group) => group.clients));
 const activeClient = computed(() =>
 	clients.value.find((client) => client.id === activeClientId.value),
 );
 
 const categoryLabels = computed<Record<McpSetupCategory, string>>(() => ({
+	n8n: i18n.baseText('mcpServers.share.category.n8n'),
 	cli: i18n.baseText('mcpServers.share.category.cli'),
 	web: i18n.baseText('mcpServers.share.category.web'),
 	ide: i18n.baseText('mcpServers.share.category.ide'),
@@ -136,6 +143,7 @@ const serverUrlDescription = computed(() => {
 	if (client?.id === 'claude-ai') return i18n.baseText('mcpServers.share.claude.steps');
 	if (client?.id === 'chatgpt') return i18n.baseText('mcpServers.share.chatgpt.steps');
 	if (client?.id === 'mistral-vibe') return i18n.baseText('mcpServers.share.mistral.steps');
+	if (client?.id === 'nod') return i18n.baseText('mcpServers.share.nod.steps');
 	return i18n.baseText('mcpServers.share.serverUrl.ide', {
 		interpolate: { client: client?.name ?? '' },
 	});
@@ -160,6 +168,7 @@ const authDescription = computed(() => {
 
 const configDescription = computed(() => {
 	const client = activeClient.value;
+	if (client?.id === 'n8n-werk') return i18n.baseText('mcpServers.share.configure.n8nWerk');
 	if (client?.id === 'antigravity') return i18n.baseText('mcpServers.share.configure.antigravity');
 	if (client?.id === 'devin') return i18n.baseText('mcpServers.share.configure.devin');
 	return i18n.baseText('mcpServers.share.configure.description', {
@@ -334,7 +343,7 @@ function track(client: McpClientId, method: ClientClickMethod) {
 				</template>
 			</N8nItem>
 			<N8nItem
-				v-if="activeClient.category === 'ide'"
+				v-if="activeClient.configSnippet"
 				orientation="vertical"
 				data-divider="none"
 				:title="i18n.baseText('mcpServers.share.configure.title')"

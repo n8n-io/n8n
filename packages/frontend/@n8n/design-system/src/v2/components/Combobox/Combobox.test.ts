@@ -64,6 +64,95 @@ async function getPopoverContainer() {
 }
 
 describe('v2/components/Combobox', () => {
+	describe('item overflow', () => {
+		it('should truncate item labels by default', async () => {
+			render(Combobox, {
+				props: {
+					items: options('A long option label'),
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer();
+			const label = within(popover).getByText('A long option label');
+
+			expect(label).toHaveAttribute('data-overflow', 'truncate');
+			expect(label.className).toContain('itemTextTruncate');
+		});
+
+		it('should wrap item labels when itemOverflow is wrap', async () => {
+			render(Combobox, {
+				props: {
+					items: options('A long option label'),
+					itemOverflow: 'wrap',
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer();
+			const label = within(popover).getByText('A long option label');
+
+			expect(label).toHaveAttribute('data-overflow', 'wrap');
+			expect(label.className).not.toContain('itemTextTruncate');
+		});
+	});
+
+	describe('menu width', () => {
+		it('should match the input width by default', async () => {
+			render(Combobox, {
+				props: {
+					items: options('Option 1'),
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer();
+
+			expect(popover).toHaveAttribute('data-menu-width', 'trigger');
+			expect(popover.className).not.toContain('menuWidthContent');
+		});
+
+		it('should size the menu to its items when menuWidth is content', async () => {
+			render(Combobox, {
+				props: {
+					items: options('Option 1'),
+					menuWidth: 'content',
+					defaultOpen: true,
+				},
+			});
+
+			const { popover } = await getPopoverContainer();
+
+			expect(popover).toHaveAttribute('data-menu-width', 'content');
+			expect(popover.className).toContain('menuWidthContent');
+		});
+	});
+
+	describe('maxlength', () => {
+		it('should apply maxlength to a single combobox input', () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Apple'),
+					maxlength: 24,
+				},
+			});
+
+			expect(getComboboxInput(wrapper)).toHaveAttribute('maxlength', '24');
+		});
+
+		it('should apply maxlength to a multiple combobox input', () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Apple'),
+					multiple: true,
+					maxlength: 24,
+				},
+			});
+
+			expect(getComboboxInput(wrapper)).toHaveAttribute('maxlength', '24');
+		});
+	});
+
 	describe('rendering', () => {
 		it('should render with placeholder text', () => {
 			const wrapper = render(Combobox, {
@@ -740,6 +829,27 @@ describe('v2/components/Combobox', () => {
 				expect(wrapper.getByText('Banana')).toBeVisible();
 			});
 		});
+
+		it('should keep an alwaysVisible item in the menu when the search matches nothing else', async () => {
+			const items: ComboboxItem[] = [
+				{ value: 'apple', label: 'Apple' },
+				{ value: 'banana', label: 'Banana' },
+				{ value: '__manage__', label: 'Manage tags', alwaysVisible: true },
+			];
+
+			const wrapper = render(Combobox, {
+				props: { items, defaultOpen: true },
+			});
+
+			const input = getComboboxInput(wrapper);
+			await userEvent.type(input, 'zzz');
+
+			await waitFor(() => {
+				expect(wrapper.queryByText('Apple')).not.toBeInTheDocument();
+				expect(wrapper.queryByText('Banana')).not.toBeInTheDocument();
+				expect(wrapper.getByText('Manage tags')).toBeVisible();
+			});
+		});
 	});
 
 	describe('onSelect', () => {
@@ -959,10 +1069,8 @@ describe('v2/components/Combobox', () => {
 
 			await userEvent.keyboard('{Enter}');
 
-			await waitFor(() => {
-				expect(input).toHaveValue('');
-				expect(input).toHaveFocus();
-			});
+			await waitFor(() => expect(input).toHaveFocus());
+			expect(input).toHaveValue('');
 		});
 	});
 
@@ -1185,6 +1293,70 @@ describe('v2/components/Combobox', () => {
 			expect(within(popover).getByRole('option', { name: 'Banana' })).toBeVisible();
 		});
 
+		it('should keep typed text out of the selection when multiple is enabled', async () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Apple', 'Banana'),
+					multiple: true,
+					modelValue: ['Apple'],
+				},
+			});
+
+			const input = getComboboxInput(wrapper);
+			await userEvent.type(input, 'food,');
+
+			expect(wrapper.getAllByTestId('tags-input-tag')).toHaveLength(1);
+			expect(wrapper.queryByRole('button', { name: 'Remove food' })).not.toBeInTheDocument();
+			expect(wrapper.emitted('update:modelValue')).toBeFalsy();
+			expect(input).toHaveValue('food,');
+		});
+
+		it('should keep unknown typed text out of the selection when Enter is pressed and multiple is enabled', async () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Apple', 'Banana'),
+					multiple: true,
+					modelValue: ['Apple'],
+				},
+			});
+
+			const input = getComboboxInput(wrapper);
+			await userEvent.type(input, 'food{Enter}');
+
+			expect(wrapper.getAllByTestId('tags-input-tag')).toHaveLength(1);
+			expect(wrapper.queryByRole('button', { name: 'Remove food' })).not.toBeInTheDocument();
+			expect(wrapper.emitted('update:modelValue')).toBeFalsy();
+			expect(input).toHaveValue('food');
+		});
+
+		it('should keep an already selected value that is missing from the current options when another tag is removed', async () => {
+			const value = ref(['Apple', 'saved-tool']);
+			const items = options('Apple', 'Banana');
+			const wrapper = render({
+				components: { Combobox },
+				setup() {
+					return { value, items };
+				},
+				template: `
+					<Combobox
+						v-model="value"
+						:items="items"
+						multiple
+					/>
+				`,
+			});
+
+			expect(wrapper.getByText('saved-tool')).toBeVisible();
+
+			await userEvent.click(wrapper.getByRole('button', { name: 'Remove Apple' }));
+
+			await waitFor(() => {
+				expect(value.value).toEqual(['saved-tool']);
+				expect(wrapper.getByText('saved-tool')).toBeVisible();
+			});
+			expect(wrapper.queryByRole('button', { name: 'Remove Apple' })).not.toBeInTheDocument();
+		});
+
 		it('should clear the search input after selecting with Enter', async () => {
 			const wrapper = render(Combobox, {
 				props: {
@@ -1305,6 +1477,20 @@ describe('v2/components/Combobox', () => {
 
 			await user.keyboard('o');
 			expect(input).toHaveValue('lo');
+		});
+
+		it('should emit escape when Escape is pressed in the input', async () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Apple', 'Banana'),
+					defaultOpen: true,
+				},
+			});
+
+			getComboboxInput(wrapper).focus();
+			await userEvent.keyboard('{Escape}');
+
+			expect(wrapper.emitted('escape')).toHaveLength(1);
 		});
 
 		it('should open on focus, close after selection, and emit update:open', async () => {

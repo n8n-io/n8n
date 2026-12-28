@@ -45,6 +45,7 @@ export type BackgroundSubAgentRunContext = Pick<
 	| 'instrumentation'
 	| 'parentWorkspaceHandle'
 	| 'rootSessionCapUsd'
+	| 'approvalArgumentsRedacted'
 >;
 
 export interface BackgroundSpawnRequest {
@@ -142,7 +143,7 @@ export class SubAgentBackgroundRunner {
 		// turn — neither is forwarded.
 		const abortController = new AbortController();
 		const expected: ExpectedBackgroundJobState = { status: 'running' };
-		this.jobService.registerAbortController(jobId, abortController);
+		this.jobService.registerAbortController(jobId, abortController, expected);
 		void this.dispatch(jobId, abortController, expected, async () => {
 			const job = await this.jobRepository.findById(jobId, {});
 			if (job?.status !== 'running') {
@@ -197,6 +198,9 @@ export class SubAgentBackgroundRunner {
 					...(context.parentWorkspaceHandle !== undefined
 						? { parentWorkspaceHandle: context.parentWorkspaceHandle }
 						: {}),
+					...(context.approvalArgumentsRedacted === true
+						? { approvalArgumentsRedacted: true }
+						: {}),
 				},
 			);
 		}).catch((error: unknown) => {
@@ -206,11 +210,12 @@ export class SubAgentBackgroundRunner {
 		return { ...receipt, childThreadId };
 	}
 
+	/** Runs the job on with the answer to its open card. Returns the card that the answer resumed. */
 	async resume(
 		job: AgentBackgroundJob,
 		response: { token: string; resumeData: unknown },
 		context: { projectId: string; parentAgentId: string } & BackgroundSubAgentRunContext,
-	): Promise<void> {
+	): Promise<{ toolName: string; suspendPayload: unknown }> {
 		const openSuspension =
 			job.status === 'suspended' &&
 			!job.pauseRequestId &&
@@ -300,8 +305,11 @@ export class SubAgentBackgroundRunner {
 							}
 						},
 						onResumeClaimed: async () => {
-							this.jobService.registerAbortController(job.id, controller);
 							const timeoutAt = new Date(Date.now() + SUB_AGENT_BACKGROUND_TIMEOUT_MS);
+							this.jobService.registerAbortController(job.id, controller, {
+								status: 'running',
+								timeoutAt,
+							});
 							if (!(await this.jobService.resume(job.id, timeoutAt))) {
 								throw new UserError('This background task has already ended');
 							}
@@ -328,6 +336,8 @@ export class SubAgentBackgroundRunner {
 				this.logger.warn('Failed to resume background sub-agent', { jobId: job.id, error });
 			});
 		await started.promise;
+		const { toolName, suspendPayload } = openSuspension.pending;
+		return { toolName, suspendPayload };
 	}
 
 	async resumePaused(
@@ -421,8 +431,11 @@ export class SubAgentBackgroundRunner {
 							}
 						},
 						onResumeClaimed: async () => {
-							this.jobService.registerAbortController(job.id, controller);
 							const timeoutAt = new Date(Date.now() + SUB_AGENT_BACKGROUND_TIMEOUT_MS);
+							this.jobService.registerAbortController(job.id, controller, {
+								status: 'running',
+								timeoutAt,
+							});
 							if (
 								!(await this.jobRepository.resumeIfPaused(
 									job.id,
