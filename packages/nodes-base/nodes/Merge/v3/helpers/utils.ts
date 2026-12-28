@@ -42,66 +42,112 @@ export function addSuffixToEntriesKeys(data: INodeExecutionData[], suffix: strin
 	});
 }
 
-function findAllMatches(
-	data: INodeExecutionData[],
-	lookup: IDataObject,
-	disableDotNotation: boolean,
-	isEntriesEqual: CompareFunction,
-) {
-	return data.reduce((acc, entry2, i) => {
-		if (entry2 === undefined) return acc;
+type IndexedEntry = {
+	entry: INodeExecutionData;
+	index: number;
+	values: unknown[];
+};
 
-		for (const key of Object.keys(lookup)) {
-			const expectedValue = lookup[key];
-			let entry2FieldValue;
-
-			if (disableDotNotation) {
-				entry2FieldValue = entry2.json[key];
-			} else {
-				entry2FieldValue = get(entry2.json, key);
-			}
-
-			if (!isEntriesEqual(expectedValue, entry2FieldValue)) {
-				return acc;
-			}
-		}
-
-		return acc.concat({
-			entry: entry2,
-			index: i,
-		});
-	}, [] as IDataObject[]);
+// The token only groups values. Two values that compare as equal must get the
+// same token, but one token can hold values that do not compare as equal.
+// `isEntriesEqual` makes the final decision for each candidate. The groups
+// cover the cross-type cases in `fuzzyCompare`: 1, '1', true and 'true' in any
+// case; 0, '0', false and 'false' in any case; and null, undefined and ''.
+// A number and the string form of that number also share a token. Objects and
+// arrays get no token: an object can compare as equal to its JSON string form,
+// so such entries stay in a residual list that each lookup also checks.
+function matchValueToken(value: unknown): string | null {
+	if (value === undefined || value === null || value === '') return 'empty';
+	if (value === true || value === 1) return 'true';
+	if (value === false || value === 0) return 'false';
+	if (typeof value === 'number') return `value:${value.toString()}`;
+	if (typeof value === 'string') {
+		const lowerCaseValue = value.toLocaleLowerCase();
+		if (lowerCaseValue === 'true' || value === '1') return 'true';
+		if (lowerCaseValue === 'false' || value === '0') return 'false';
+		return `value:${value}`;
+	}
+	return null;
 }
 
-function findFirstMatch(
+function buildMatchIndex(
 	data: INodeExecutionData[],
-	lookup: IDataObject,
+	fields: string[],
 	disableDotNotation: boolean,
-	isEntriesEqual: CompareFunction,
 ) {
-	const index = data.findIndex((entry2) => {
-		if (entry2 === undefined) return false;
+	const buckets = new Map<string, IndexedEntry[]>();
+	const residual: IndexedEntry[] = [];
+	const all: IndexedEntry[] = [];
 
-		for (const key of Object.keys(lookup)) {
-			const expectedValue = lookup[key];
-			let entry2FieldValue;
+	data.forEach((entry, index) => {
+		if (entry === undefined) return;
 
-			if (disableDotNotation) {
-				entry2FieldValue = entry2.json[key];
-			} else {
-				entry2FieldValue = get(entry2.json, key);
-			}
+		const values = fields.map((field) =>
+			disableDotNotation ? entry.json[field] : get(entry.json, field),
+		);
+		const indexedEntry: IndexedEntry = { entry, index, values };
+		all.push(indexedEntry);
 
-			if (!isEntriesEqual(expectedValue, entry2FieldValue)) {
-				return false;
-			}
+		const tokens = values.map(matchValueToken);
+		if (tokens.some((token) => token === null)) {
+			residual.push(indexedEntry);
+			return;
 		}
 
-		return true;
+		const key = JSON.stringify(tokens);
+		const bucket = buckets.get(key);
+		if (bucket) {
+			bucket.push(indexedEntry);
+		} else {
+			buckets.set(key, [indexedEntry]);
+		}
 	});
-	if (index === -1) return [];
 
-	return [{ entry: data[index], index }];
+	return { buckets, residual, all };
+}
+
+type MatchIndex = ReturnType<typeof buildMatchIndex>;
+
+function findIndexedMatches(
+	matchIndex: MatchIndex,
+	lookupValues: unknown[],
+	multipleMatches: string,
+	isEntriesEqual: CompareFunction,
+) {
+	const tokens = lookupValues.map(matchValueToken);
+	let candidates: IndexedEntry[];
+
+	if (tokens.some((token) => token === null)) {
+		// An object or array lookup value can match a JSON string, so check all entries.
+		candidates = matchIndex.all;
+	} else {
+		const bucket = matchIndex.buckets.get(JSON.stringify(tokens)) ?? [];
+		const { residual } = matchIndex;
+		candidates = [];
+		let bucketIndex = 0;
+		let residualIndex = 0;
+		while (bucketIndex < bucket.length || residualIndex < residual.length) {
+			if (
+				residualIndex >= residual.length ||
+				(bucketIndex < bucket.length && bucket[bucketIndex].index < residual[residualIndex].index)
+			) {
+				candidates.push(bucket[bucketIndex]);
+				bucketIndex++;
+			} else {
+				candidates.push(residual[residualIndex]);
+				residualIndex++;
+			}
+		}
+	}
+
+	const matches: IndexedEntry[] = [];
+	for (const candidate of candidates) {
+		if (lookupValues.every((value, i) => isEntriesEqual(value, candidate.values[i]))) {
+			matches.push(candidate);
+			if (multipleMatches !== 'all') break;
+		}
+	}
+	return matches;
 }
 
 export function findMatches(
@@ -126,6 +172,11 @@ export function findMatches(
 
 	const matchedInInput2 = new Set<number>();
 
+	// Index input2 one time. Each lookup then checks only its bucket and the
+	// residual entries, not each entry in input2.
+	const matchFields = [...new Set(fieldsToMatch.map((matchCase) => matchCase.field2))];
+	const matchIndex = buildMatchIndex(data2, matchFields, disableDotNotation);
+
 	matchesLoop: for (const entry1 of data1) {
 		const lookup: IDataObject = {};
 
@@ -146,13 +197,16 @@ export function findMatches(
 			}
 		}
 
-		const foundedMatches =
-			multipleMatches === 'all'
-				? findAllMatches(data2, lookup, disableDotNotation, isEntriesEqual)
-				: findFirstMatch(data2, lookup, disableDotNotation, isEntriesEqual);
+		const lookupValues = matchFields.map((field) => lookup[field]);
+		const foundedMatches = findIndexedMatches(
+			matchIndex,
+			lookupValues,
+			multipleMatches,
+			isEntriesEqual,
+		);
 
-		const matches = foundedMatches.map((match) => match.entry) as INodeExecutionData[];
-		foundedMatches.map((match) => matchedInInput2.add(match.index as number));
+		const matches = foundedMatches.map((match) => match.entry);
+		foundedMatches.forEach((match) => matchedInInput2.add(match.index));
 
 		if (matches.length) {
 			if (
