@@ -386,6 +386,55 @@ describe('WorkflowPublicationReconciler', () => {
 			expect(uncoveredTriggerRegistrations.findWorkflowIds).toHaveBeenCalledTimes(1);
 		});
 
+		it('republishes with the reason of the pass that made the check due', async () => {
+			let releaseStartupPass = () => {};
+			outboxRepository.findVersionSkewedWorkflowIds.mockReturnValueOnce(
+				new Promise((resolve) => {
+					releaseStartupPass = () => resolve([]);
+				}),
+			);
+			uncoveredTriggerRegistrations.findWorkflowIds.mockResolvedValue(['wf-1']);
+
+			const startupPass = service.reconcile('startup');
+			await service.reconcile('reconcile');
+			releaseStartupPass();
+			await startupPass;
+
+			expect(outboxRepository.enqueueByWorkflowIds).toHaveBeenCalledWith(['wf-1'], 'startup');
+		});
+
+		it('keeps a takeover reason that arrives while a failed check runs', async () => {
+			let failStartupCheck = () => {};
+			let releaseTakeoverPass = () => {};
+			uncoveredTriggerRegistrations.findWorkflowIds
+				.mockReturnValueOnce(
+					new Promise((_resolve, reject) => {
+						failStartupCheck = () => reject(new Error('DB error'));
+					}),
+				)
+				.mockResolvedValue(['wf-1']);
+			const startupPass = service.reconcile('startup');
+			await vi.waitFor(() =>
+				expect(uncoveredTriggerRegistrations.findWorkflowIds).toHaveBeenCalled(),
+			);
+			outboxRepository.findVersionSkewedWorkflowIds.mockReturnValueOnce(
+				new Promise((resolve) => {
+					releaseTakeoverPass = () => resolve([]);
+				}),
+			);
+
+			const takeoverPass = service.reconcile('leadership-takeover');
+			failStartupCheck();
+			await startupPass;
+			releaseTakeoverPass();
+			await takeoverPass;
+
+			expect(outboxRepository.enqueueByWorkflowIds).toHaveBeenCalledWith(
+				['wf-1'],
+				'leadership-takeover',
+			);
+		});
+
 		it('reads the registrations on a leader takeover', async () => {
 			service.startReconciler();
 

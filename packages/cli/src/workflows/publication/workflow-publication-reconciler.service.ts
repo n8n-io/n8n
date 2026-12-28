@@ -65,7 +65,7 @@ export class WorkflowPublicationReconciler {
 
 	private isShuttingDown = false;
 
-	private registrationCheckDue = false;
+	private registrationCheckReason: WorkflowPublicationReason | undefined;
 
 	private readonly logger: Logger;
 
@@ -146,7 +146,7 @@ export class WorkflowPublicationReconciler {
 			return;
 		}
 
-		if (reason !== WorkflowPublicationReason.Reconcile) this.registrationCheckDue = true;
+		if (reason !== WorkflowPublicationReason.Reconcile) this.registrationCheckReason = reason;
 
 		await this.tracing.startSpan(
 			{ name: 'Publication trigger reconciliation', op: 'publication.reconcile' },
@@ -189,24 +189,7 @@ export class WorkflowPublicationReconciler {
 						(await this.findRetryWorkflowIds(reason)).filter((id) => !enqueuedThisPass.has(id)),
 						'Retrying failed publications on their backoff schedule',
 					);
-					if (this.registrationCheckDue) {
-						// Cleared before the first await, so that an overlapping pass skips the check.
-						this.registrationCheckDue = false;
-						try {
-							const uncovered = await this.uncoveredTriggerRegistrations.findWorkflowIds();
-							await republish(
-								uncovered.filter((id) => !enqueuedThisPass.has(id)),
-								'Re-publishing workflows with uncovered trigger registrations',
-							);
-							// Removal comes after the enqueue, so a failed enqueue keeps the rows.
-							await this.uncoveredTriggerRegistrations.remove(uncovered);
-						} catch (error) {
-							this.registrationCheckDue = true;
-							this.errorReporter.error(error, { shouldBeLogged: true });
-						}
-					} else {
-						await this.uncoveredTriggerRegistrations.removePending();
-					}
+					await this.moveUncoveredTriggersToLeader(enqueuedThisPass);
 
 					span.setAttribute('n8n.publication.deficient_workflows', missing);
 					span.setAttribute('n8n.publication.surplus_workflows', surplus);
@@ -254,6 +237,32 @@ export class WorkflowPublicationReconciler {
 		if (!this.reconcileInterval) return;
 
 		await this.reconcile(WorkflowPublicationReason.LeadershipTakeover);
+	}
+
+	/** Moves the triggers of uncovered lease rows to the leader, or retries pending removals if no check is due. */
+	private async moveUncoveredTriggersToLeader(
+		enqueuedThisPass: ReadonlySet<WorkflowId>,
+	): Promise<void> {
+		const checkReason = this.registrationCheckReason;
+		if (checkReason) {
+			// Cleared before the first await, so that an overlapping pass skips the check.
+			this.registrationCheckReason = undefined;
+			try {
+				const uncovered = await this.uncoveredTriggerRegistrations.findWorkflowIds();
+				await this.republishWorkflows(
+					uncovered.filter((id) => !enqueuedThisPass.has(id)),
+					'Re-publishing workflows with uncovered trigger registrations',
+					checkReason,
+				);
+				// Removal comes after the enqueue, so a failed enqueue keeps the rows.
+				await this.uncoveredTriggerRegistrations.remove(uncovered);
+			} catch (error) {
+				this.registrationCheckReason ??= checkReason;
+				this.errorReporter.error(error, { shouldBeLogged: true });
+			}
+		} else {
+			await this.uncoveredTriggerRegistrations.removePending();
+		}
 	}
 
 	private async findSurplusWorkflowIds(): Promise<WorkflowId[]> {
