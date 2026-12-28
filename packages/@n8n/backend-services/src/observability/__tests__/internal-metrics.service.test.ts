@@ -21,6 +21,7 @@ describe('InternalMetrics', () => {
 			distribution: () => {
 				throw new Error('no connection');
 			},
+			count: () => {},
 		});
 
 		expect(() => metrics.distribution('mcp.tool.duration', 12, options)).not.toThrow();

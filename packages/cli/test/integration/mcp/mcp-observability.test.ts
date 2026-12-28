@@ -2,6 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {
 	CacheService,
+	EventService,
 	PostHogClient,
 	TelemetryProxy,
 	UrlService,
@@ -33,6 +34,7 @@ import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { createDataTable } from '@test-integration/db/data-tables';
 import { createMember } from '@test-integration/db/users';
+import { createMetricsRecorder } from '@test-integration/mcp-metrics';
 import { setupTestServer } from '@test-integration/utils';
 
 /**
@@ -50,7 +52,7 @@ const FAILING_TOOL = 'get_workflow_details';
 
 const exporter = new InMemorySpanExporter();
 const telemetry = mock<TelemetryTracker>();
-const sink = { distribution: vi.fn() };
+const metrics = createMetricsRecorder();
 let member: User;
 let apiKey: string;
 
@@ -94,11 +96,11 @@ beforeAll(async () => {
 
 beforeEach(() => {
 	exporter.reset();
-	sink.distribution.mockReset();
+	metrics.reset();
 	telemetry.track.mockReset();
 	Container.get(TelemetryProxy).registerProvider(telemetry);
 	new NodeTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }).register();
-	Container.get(InternalMetrics).setSink(sink);
+	Container.get(InternalMetrics).setSink(metrics.sink);
 });
 
 afterEach(() => {
@@ -110,6 +112,149 @@ afterEach(() => {
 });
 
 describe('Instance MCP server spans, metrics and telemetry', () => {
+	afterEach(() => {
+		expect(metrics.outsideSpec()).toEqual([]);
+		expect(metrics.text()).not.toContain(WORKING_TOOL);
+		expect(metrics.text()).not.toContain(FAILING_TOOL);
+		expect(metrics.text()).not.toContain(apiKey);
+	});
+
+	it('records the requests, the result size and the client of a connection', async () => {
+		await callTool(WORKING_TOOL, { query: 'pipeline' });
+		await toolCallTrace();
+
+		const version = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/);
+		for (const method of ['initialize', 'tools/call']) {
+			expect(metrics.named('mcp.request.duration')).toContainEqual({
+				name: 'mcp.request.duration',
+				value: expect.any(Number),
+				unit: 'millisecond',
+				attributes: {
+					'n8n.mcp.server.type': 'instance',
+					'mcp.method.name': method,
+					'n8n.mcp.outcome': 'ok',
+					'mcp.protocol.version': version,
+				},
+			});
+		}
+		const [size] = metrics.named('mcp.tool.result_size');
+		expect(size).toMatchObject({
+			unit: 'byte',
+			attributes: { 'n8n.mcp.server.type': 'instance', 'n8n.mcp.tool.kind': 'built_in' },
+		});
+		expect(size.value).toBeGreaterThan(0);
+		expect(metrics.named('mcp.client.initialized')).toEqual([
+			{
+				name: 'mcp.client.initialized',
+				attributes: {
+					'n8n.mcp.server.type': 'instance',
+					'n8n.mcp.client.name': 'unknown',
+					'n8n.mcp.client.version': '1.0',
+					'mcp.protocol.version': version,
+					'n8n.mcp.client.capabilities': 'none',
+					'n8n.mcp.client.extensions': 'none',
+				},
+			},
+		]);
+	});
+
+	it('records a client that connects with server/discover', async () => {
+		const version = '2026-07-28';
+		const { port } = testServer.httpServer.address() as AddressInfo;
+		const response = await fetch(`http://127.0.0.1:${port}/mcp-server/http`, {
+			method: 'POST',
+			headers: {
+				Authorization: `Bearer ${apiKey}`,
+				Accept: 'application/json, text/event-stream',
+				'Content-Type': 'application/json',
+				'MCP-Protocol-Version': version,
+				'Mcp-Method': 'server/discover',
+			},
+			body: JSON.stringify({
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'server/discover',
+				params: {
+					_meta: {
+						'io.modelcontextprotocol/protocolVersion': version,
+						'io.modelcontextprotocol/clientInfo': { name: 'discover-test', version: '2.3.4' },
+						'io.modelcontextprotocol/clientCapabilities': {
+							sampling: {},
+							extensions: { 'io.modelcontextprotocol/ui': {} },
+						},
+					},
+				},
+			}),
+		});
+		expect(response.status).toBe(200);
+		await response.text();
+
+		await vi.waitFor(() =>
+			expect(metrics.named('mcp.client.initialized')).toEqual([
+				{
+					name: 'mcp.client.initialized',
+					attributes: {
+						'n8n.mcp.server.type': 'instance',
+						'n8n.mcp.client.name': 'unknown',
+						'n8n.mcp.client.version': '2.3',
+						'mcp.protocol.version': version,
+						'n8n.mcp.client.capabilities': 'extensions,sampling',
+						'n8n.mcp.client.extensions': 'io.modelcontextprotocol/ui',
+					},
+				},
+			]),
+		);
+		await vi.waitFor(() =>
+			expect(metrics.named('mcp.request.duration').map(({ attributes }) => attributes)).toEqual([
+				{
+					'n8n.mcp.server.type': 'instance',
+					'mcp.method.name': 'server/discover',
+					'n8n.mcp.outcome': 'ok',
+					'mcp.protocol.version': version,
+				},
+			]),
+		);
+	});
+
+	it('does not count a client whose handshake fails', async () => {
+		await testServer.restlessAgent
+			.post('/mcp-server/http')
+			.set('Accept', 'application/json, text/event-stream')
+			.set('Authorization', `Bearer ${apiKey}`)
+			.send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+
+		await vi.waitFor(() => expect(metrics.named('mcp.request.duration')).toHaveLength(1));
+		expect(metrics.named('mcp.client.initialized')).toEqual([]);
+	});
+
+	it('records the sign-in steps of this server only, also while the telemetry is off', () => {
+		vi.spyOn(Container.get(TelemetryProxy), 'isEnabled').mockReturnValue(false);
+		const baseUrl = Container.get(UrlService).getInstanceBaseUrl();
+		const events = Container.get(EventService);
+
+		events.emit('oauth-flow-step', {
+			step: 'register',
+			outcome: 'ok',
+			resourceUrl: `${baseUrl}/mcp-server/http`,
+		});
+		events.emit('oauth-flow-step', {
+			step: 'register',
+			outcome: 'ok',
+			resourceUrl: `${baseUrl}/mcp-servers/sales-tools`,
+		});
+
+		expect(metrics.named('mcp.oauth.steps')).toEqual([
+			{
+				name: 'mcp.oauth.steps',
+				attributes: {
+					'n8n.mcp.server.type': 'instance',
+					'n8n.mcp.signin.step': 'register',
+					'n8n.mcp.outcome': 'ok',
+				},
+			},
+		]);
+	});
+
 	const toolEvents = () =>
 		telemetry.track.mock.calls.filter(([name]) => name === USER_CALLED_MCP_TOOL_EVENT);
 
@@ -147,14 +292,14 @@ describe('Instance MCP server spans, metrics and telemetry', () => {
 			'gen_ai.tool.call.arguments': expect.stringContaining('pipeline'),
 			'gen_ai.tool.call.result': expect.stringContaining('content'),
 		});
-		expect(sink.distribution.mock.calls).toEqual([
+		expect(metrics.distributions('mcp.tool.duration')).toEqual([
 			[
 				'mcp.tool.duration',
 				expect.any(Number),
 				{ unit: 'millisecond', attributes: shared, spanContext: children[0].spanContext() },
 			],
 		]);
-		const [, durationMs] = sink.distribution.mock.calls[0];
+		const [, durationMs] = metrics.distributions('mcp.tool.duration')[0];
 		expect(toolEvents()).toEqual([
 			[
 				USER_CALLED_MCP_TOOL_EVENT,
@@ -176,13 +321,13 @@ describe('Instance MCP server spans, metrics and telemetry', () => {
 			'n8n.mcp.server.type': 'instance',
 			'n8n.mcp.tool.status': 'error',
 			'n8n.mcp.tool.error_reason': 'refused',
-			'n8n.mcp.tool.refusal_reason': 'not_authorized',
+			'n8n.mcp.tool.refusal_reason': 'no_permission',
 		};
 		expect(root.attributes).toMatchObject({ ...failure, 'n8n.mcp.outcome': 'ok' });
 		expect(children).toHaveLength(1);
 		expect(children[0].status).toEqual({ code: SpanStatusCode.ERROR });
 		expect(children[0].attributes).toMatchObject({ ...failure, 'error.type': 'refused' });
-		expect(sink.distribution.mock.calls).toEqual([
+		expect(metrics.distributions('mcp.tool.duration')).toEqual([
 			[
 				'mcp.tool.duration',
 				expect.any(Number),
@@ -209,11 +354,11 @@ describe('Instance MCP server spans, metrics and telemetry', () => {
 
 			const failure = {
 				'n8n.mcp.tool.error_reason': 'refused',
-				'n8n.mcp.tool.refusal_reason': 'not_authorized',
+				'n8n.mcp.tool.refusal_reason': 'no_permission',
 			};
 			const { children } = await toolCallTrace();
 			expect(children[0].attributes).toMatchObject(failure);
-			expect(sink.distribution).toHaveBeenCalledWith(
+			expect(metrics.sink.distribution).toHaveBeenCalledWith(
 				'mcp.tool.duration',
 				expect.any(Number),
 				expect.objectContaining({ attributes: expect.objectContaining(failure) }),
@@ -334,7 +479,7 @@ describe('Instance MCP server spans, metrics and telemetry', () => {
 			'gen_ai.tool.call.arguments': expect.stringContaining('workflowId'),
 		});
 		expect(JSON.stringify(children[0].attributes)).not.toContain(secret);
-		expect(sink.distribution).toHaveBeenCalledTimes(1);
+		expect(metrics.distributions('mcp.tool.duration')).toHaveLength(1);
 	});
 
 	it('names the AI client by its OAuth registration', async () => {
@@ -376,20 +521,31 @@ describe('Instance MCP server spans, metrics and telemetry', () => {
 			'rpc.status_code': '-32602',
 		});
 		expect(children).toEqual([]);
-		expect(sink.distribution).not.toHaveBeenCalled();
+		expect(metrics.distributions('mcp.tool.duration')).toEqual([]);
 	});
 
-	it('records a request without a token as a root span only, and not as an error', async () => {
+	it.each([
+		{ token: 'no token', headers: {}, outcome: 'no_credential' },
+		{
+			token: 'a wrong token',
+			headers: { Authorization: 'Bearer wrong-token' },
+			outcome: 'rejected_credential',
+		},
+	])('records a request with $token as a root span only, and not as an error', async (request) => {
 		await testServer.restlessAgent
 			.post('/mcp-server/http')
+			.set(request.headers)
 			.send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: WORKING_TOOL } });
 
 		const { root, children } = await toolCallTrace();
 		expect(root.status.code).toBe(SpanStatusCode.UNSET);
 		expect(root.attributes).toMatchObject({
 			'http.response.status_code': 401,
-			'n8n.mcp.outcome': 'no_credential',
+			'n8n.mcp.outcome': request.outcome,
 		});
+		expect(metrics.named('mcp.request.duration').map(({ attributes }) => attributes)).toEqual([
+			expect.objectContaining({ 'n8n.mcp.outcome': request.outcome }),
+		]);
 		expect(children).toEqual([]);
 	});
 

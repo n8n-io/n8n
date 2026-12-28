@@ -14,7 +14,10 @@ import {
 	ProjectScopeService,
 } from '@n8n/backend-services';
 import {
+	clientDeclarationOf,
 	MCP_UNKNOWN_CLIENT_NAME,
+	McpObservability,
+	textBytesOf,
 	type McpRequestTrace,
 	type McpToolCallEnd,
 	type McpToolCallTrace,
@@ -197,14 +200,6 @@ export interface RuntimeSignals {
 	requestTrace?: McpRequestTrace;
 }
 
-/** The byte size of the text that goes back to the client. The text is already serialized. */
-function resultBytes(result: CallToolResult): number {
-	let bytes = 0;
-	for (const item of result.content ?? []) {
-		if (item.type === 'text') bytes += Buffer.byteLength(item.text, 'utf8');
-	}
-	return bytes;
-}
 const ERROR_MESSAGE_MAX_LENGTH = 2000;
 const UNKNOWN_CLIENT_NAME = 'Unknown client';
 
@@ -343,6 +338,7 @@ export class McpServerRuntimeService {
 		private readonly files: McpServerFilePort,
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
 		private readonly projectScope: ProjectScopeService,
+		private readonly observability: McpObservability,
 	) {}
 
 	/** Checks the token and the scopes of the person for this URL of this server. */
@@ -387,12 +383,27 @@ export class McpServerRuntimeService {
 		return { userId: context.subject.id, subject: context.subject, clientId: context.clientId };
 	}
 
-	/** Tracks an authorized MCP `initialize` request. A failed lookup never fails the request. */
+	/**
+	 * Tracks an authorized handshake. A client before 2026 connects with `initialize`, and a later one
+	 * with `server/discover`. The metric counts both, and the telemetry event only `initialize`.
+	 */
 	async trackInitialize(
 		server: McpServerRecord,
 		caller: McpServerCaller,
 		body: unknown,
 	): Promise<void> {
+		const items: unknown[] = Array.isArray(body) ? body : [body];
+		const handshake = items.find(
+			(item) =>
+				isRecord(item) && (item.method === 'initialize' || item.method === 'server/discover'),
+		);
+		if (handshake && this.observability.hasMetrics) {
+			this.observability.recordClientInitialized({
+				...clientDeclarationOf(handshake),
+				serverType: 'custom',
+				clientName: truncateCodePoints(await this.clientName(caller), CLIENT_NAME_MAX_LENGTH),
+			});
+		}
 		const parsed = parseInitializeParams(body);
 		if (!parsed) return;
 		const clientName = parsed.clientName ?? (await this.clientName(caller));
@@ -914,7 +925,7 @@ export class McpServerRuntimeService {
 						errorReason: outcome.errorReason,
 						refusalReason: outcome.refusalReason,
 						workflowTrigger: outcome.workflowTrigger,
-						resultBytes: resultBytes(outcome.result),
+						resultBytes: textBytesOf(outcome.result),
 						result: outcome.result,
 					};
 		await this.recordAndTrackCall(server, tool, caller, preview, toolTrace, details);
@@ -1080,6 +1091,7 @@ export class McpServerRuntimeService {
 						...(preview && { draft: true }),
 						...(toolTrace && { collectTrace: true }),
 						onHardStop: (durationMs) => {
+							this.observability.recordAgentStopped(server.id);
 							this.events.emit('mcp-server-agent-run-stopped', {
 								serverId: server.id,
 								userId: caller.userId,

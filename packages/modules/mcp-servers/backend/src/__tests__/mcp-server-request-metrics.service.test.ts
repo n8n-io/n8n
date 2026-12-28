@@ -1,3 +1,4 @@
+import type { McpObservability } from '@n8n/backend-services/observability';
 import { normalizeMcpMethod } from '@n8n/backend-services/observability';
 import { EventService } from '@n8n/backend-services';
 import { mock } from 'vitest-mock-extended';
@@ -39,7 +40,7 @@ describe('McpServerRequestMetricsService', () => {
 			listener = next;
 			return unsubscribe;
 		});
-		const service = new McpServerRequestMetricsService(events, resources);
+		const service = new McpServerRequestMetricsService(events, resources, mock<McpObservability>());
 		const sendStep = (signal: OAuthFlowStepSignal) => listener?.(signal);
 		return { service, emitSpy, oauthSteps, sendStep, unsubscribe };
 	}
