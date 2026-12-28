@@ -32,8 +32,9 @@ enforced by Oxlint, Vize, and Stylelint; `@n8n/code-health` enforces `@/` over
 - **Dialogs & tests:** inside `N8nDialog`, prefer `:teleported="false"` on
   Element Plus popovers/selects. Render components in tests with
   `createComponentRenderer`.
-- **Where new code goes:** load `n8n:frontend-architecture` before you add a
-  component, view, composable, store, API or utils file, or add state, a
-  request or a feature that a user can see to an existing file, also when the
-  request does not mention structure. Do not load it for a local fix, a styling
-  change, a copy change or a rename.
+- **Large files:** a `.vue` file is large when its script has more than about 250
+  lines or its template has more than about 150 lines. When a task adds
+  something that a user can see or do to a large file, put the new UI in a new
+  component, and the new logic in that component or in a composable. In the
+  large file, add only the wiring: an import, a tag, a call. Make a fix or a
+  small change to existing behavior in place, and do not move old code.
