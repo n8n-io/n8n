@@ -1,6 +1,7 @@
 import {
 	DEFAULT_WORKFLOW_LIST_SORT_FIELD,
 	DEFAULT_WORKFLOW_LIST_SORT_ORDER,
+	type CustomFieldsFilter,
 	type WorkflowListSortField,
 	type WorkflowListSortOrder,
 } from '@n8n/api-types';
@@ -35,7 +36,7 @@ export type FindWorkflowsForUserOptions = {
 		tagNames?: string[];
 		folderId?: string;
 		projectId?: string;
-		customFields?: Record<string, string>;
+		customFields?: CustomFieldsFilter;
 	};
 	offset?: number;
 	limit?: number;
