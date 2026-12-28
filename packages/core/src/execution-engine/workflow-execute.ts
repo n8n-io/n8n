@@ -563,9 +563,12 @@ export class WorkflowExecute {
 			}
 
 			if (waitingNodeIndex === undefined) {
-				waitingNodeIndex = Object.values(
+				// Use the next index after the highest one. The entries are deleted when the node
+				// starts, so the number of entries can be equal to an index that is still in use.
+				const waitingIndexes = Object.keys(
 					this.runExecutionData.executionData!.waitingExecution[connectionData.node],
-				).length;
+				).map((index) => parseInt(index, 10));
+				waitingNodeIndex = waitingIndexes.length === 0 ? 0 : Math.max(...waitingIndexes) + 1;
 			}
 
 			if (createNewWaitingEntry) {

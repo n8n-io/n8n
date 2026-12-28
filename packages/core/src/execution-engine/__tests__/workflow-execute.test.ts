@@ -2949,6 +2949,63 @@ describe('WorkflowExecute', () => {
 		});
 	});
 
+	describe('addNodeToBeExecuted', () => {
+		// ┌──┐ ┌──┐ ┌──┐
+		// │a1│ │a2│ │a3├──┐ input 0
+		// └┬─┘ └┬─┘ └──┘  │ ┌─────┐
+		//  └────┴─────────┴►│merge│
+		//  ┌────┬─────────┬►│     │
+		// ┌┴─┐ ┌┴─┐ ┌──┐  │ └─────┘
+		// │b1│ │b2│ │b3├──┘ input 1
+		// └──┘ └──┘ └──┘
+		// https://github.com/n8n-io/n8n/issues/48848
+		test('does not overwrite a waiting entry when an earlier one was already executed', () => {
+			const merge = createNodeData({ name: 'merge', type: 'n8n-nodes-base.merge' });
+			const parents = ['a1', 'a2', 'a3', 'b1', 'b2', 'b3'].map((name) => createNodeData({ name }));
+			const workflow = new DirectedGraph()
+				.addNodes(merge, ...parents)
+				.addConnections(
+					...parents.map((parent) => ({
+						from: parent,
+						to: merge,
+						inputIndex: parent.name.startsWith('a') ? 0 : 1,
+					})),
+				)
+				.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder: 'v1' } });
+
+			const runExecutionData = createRunExecutionData();
+			const workflowExecute = new WorkflowExecute(
+				mock<IWorkflowExecuteAdditionalData>(),
+				'manual',
+				runExecutionData,
+			);
+
+			// Order from the issue: a1, a2, b1, a3, b2, b3
+			for (const name of ['a1', 'a2', 'b1', 'a3', 'b2', 'b3']) {
+				workflowExecute.addNodeToBeExecuted(
+					workflow,
+					{ node: merge.name, type: NodeConnectionTypes.Main, index: name.startsWith('a') ? 0 : 1 },
+					0,
+					name,
+					[[{ json: { name } }]],
+					0,
+				);
+			}
+
+			const stack = runExecutionData.executionData!.nodeExecutionStack;
+			// v1 order unshifts, so the first ready entry ends up last
+			const inputs = stack
+				.map((item) => item.data.main.map((items) => items?.map((i) => i.json.name)))
+				.reverse();
+			expect(inputs).toEqual([
+				[['a1'], ['b1']],
+				[['a2'], ['b2']],
+				[['a3'], ['b3']],
+			]);
+			expect(runExecutionData.executionData!.waitingExecution[merge.name]).toBeUndefined();
+		});
+	});
+
 	describe('prepareConnectionInputData', () => {
 		// Legacy (v0) order with the first input dead-padded: data delivered
 		// through a loop-back edge is used, data from upstream keeps the drop.
