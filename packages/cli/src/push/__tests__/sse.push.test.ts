@@ -78,6 +78,23 @@ describe('SSEPush', () => {
 		expect(ssePush.getDiagnosticCounts()).toEqual({ connections: 1 });
 	});
 
+	it('closes only the connections of ended sessions', async () => {
+		const freshPush = new SSEPush(mock(), mock());
+		const ended = createMockConnection();
+		const active = createMockConnection();
+		freshPush.add(pushRef, userId, ended, undefined, async () =>
+			freshPush.closeConnection(pushRef, userId, ended),
+		);
+		freshPush.add(pushRef2, userId, active, undefined, async () => {});
+
+		await freshPush.closeConnectionsOfEndedSessions();
+
+		expect(ended.res.end).toHaveBeenCalledTimes(1);
+		expect(freshPush.hasPushRef(pushRef)).toBe(false);
+		expect(active.res.end).not.toHaveBeenCalled();
+		expect(freshPush.hasPushRef(pushRef2)).toBe(true);
+	});
+
 	describe('does not remove replaced connection when old connection closes', () => {
 		test.each([
 			['end', 'req'],

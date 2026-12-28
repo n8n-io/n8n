@@ -213,7 +213,13 @@ describe('Push', () => {
 				push.handleRequest(req, res);
 
 				if (backendName === 'sse') {
-					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, { req, res }, expiresAt);
+					expect(backend.add).toHaveBeenCalledWith(
+						pushRef,
+						user.id,
+						{ req, res },
+						expiresAt,
+						expect.any(Function),
+					);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				} else {
 					expect(ws.send).toHaveBeenCalledWith('Invalid origin!');
@@ -256,7 +262,13 @@ describe('Push', () => {
 					push.handleRequest(req, res);
 
 					// ASSERT
-					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
+					expect(backend.add).toHaveBeenCalledWith(
+						pushRef,
+						user.id,
+						connection,
+						expiresAt,
+						expect.any(Function),
+					);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 			});
@@ -301,7 +313,13 @@ describe('Push', () => {
 						push.handleRequest(req, res);
 
 						// ASSERT
-						expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
+						expect(backend.add).toHaveBeenCalledWith(
+							pushRef,
+							user.id,
+							connection,
+							expiresAt,
+							expect.any(Function),
+						);
 						expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 					} else {
 						// Expected behavior: connection should be rejected
@@ -340,7 +358,13 @@ describe('Push', () => {
 				push.handleRequest(req, res);
 
 				const connection = backendName === 'sse' ? { req, res } : ws;
-				expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
+				expect(backend.add).toHaveBeenCalledWith(
+					pushRef,
+					user.id,
+					connection,
+					expiresAt,
+					expect.any(Function),
+				);
 				expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 			});
 
@@ -366,7 +390,13 @@ describe('Push', () => {
 
 					push.handleRequest(req, res);
 
-					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
+					expect(backend.add).toHaveBeenCalledWith(
+						pushRef,
+						user.id,
+						connection,
+						expiresAt,
+						expect.any(Function),
+					);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 
@@ -380,7 +410,13 @@ describe('Push', () => {
 
 					push.handleRequest(req, res);
 
-					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
+					expect(backend.add).toHaveBeenCalledWith(
+						pushRef,
+						user.id,
+						connection,
+						expiresAt,
+						expect.any(Function),
+					);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 
@@ -393,7 +429,13 @@ describe('Push', () => {
 
 					push.handleRequest(req, res);
 
-					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
+					expect(backend.add).toHaveBeenCalledWith(
+						pushRef,
+						user.id,
+						connection,
+						expiresAt,
+						expect.any(Function),
+					);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 
@@ -406,7 +448,13 @@ describe('Push', () => {
 
 					push.handleRequest(req, res);
 
-					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, expiresAt);
+					expect(backend.add).toHaveBeenCalledWith(
+						pushRef,
+						user.id,
+						connection,
+						expiresAt,
+						expect.any(Function),
+					);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 			});

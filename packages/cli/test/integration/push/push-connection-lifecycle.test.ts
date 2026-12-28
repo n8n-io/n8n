@@ -3,7 +3,7 @@ import * as utils from '@test-integration/utils';
 import { Logger } from '@n8n/backend-common';
 import { EventService, type Publisher } from '@n8n/backend-services';
 import { testDb } from '@n8n/backend-test-utils';
-import type { User } from '@n8n/db';
+import type { AuthenticatedRequest, User } from '@n8n/db';
 import { PersonRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
@@ -23,7 +23,7 @@ vi.unmock('@/push');
 const BROWSER_ID = 'test-browser-id';
 
 describe('Push connection lifecycle', () => {
-	const testServer = utils.setupTestServer({ endpointGroups: ['auth'] });
+	const testServer = utils.setupTestServer({ endpointGroups: ['auth'], reuseServer: true });
 	const clients: WebSocket[] = [];
 	let owner: User;
 	let push: Push;
@@ -102,6 +102,26 @@ describe('Push connection lifecycle', () => {
 		const newClient = await connect('other-browser', token);
 
 		expect(newClient.readyState).toBe(WebSocket.OPEN);
+	});
+
+	it('closes only the connections of ended sessions when the pubsub subscription is back', async () => {
+		const token = await issueToken(owner, BROWSER_ID);
+		const tab = await connect('tab', token);
+		const otherBrowser = await connect(
+			'other-browser',
+			await issueToken(owner, 'other-browser-id'),
+		);
+		await Container.get(AuthService).invalidateToken(
+			mock<AuthenticatedRequest>({ cookies: { [AUTH_COOKIE_NAME]: token } }),
+		);
+		expect(tab.readyState).toBe(WebSocket.OPEN);
+
+		await push.closeConnectionsOfSessionsEndedWhileDisconnected();
+
+		await vi.waitFor(() => expect(tab.readyState).toBe(WebSocket.CLOSED));
+		expect(push.hasPushRef('tab')).toBe(false);
+		expect(otherBrowser.readyState).toBe(WebSocket.OPEN);
+		expect(push.hasPushRef('other-browser')).toBe(true);
 	});
 
 	it('closes a new connection when the check for an ended session fails', async () => {

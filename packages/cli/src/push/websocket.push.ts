@@ -12,11 +12,17 @@ function heartbeat(this: WebSocket) {
 
 @Service()
 export class WebSocketPush extends AbstractPush<WebSocket> {
-	add(pushRef: string, userId: User['id'], connection: WebSocket, expiresAt?: Date) {
+	add(
+		pushRef: string,
+		userId: User['id'],
+		connection: WebSocket,
+		expiresAt?: Date,
+		closeIfSessionEnded?: () => Promise<void>,
+	) {
 		connection.isAlive = true;
 		connection.on('pong', heartbeat);
 
-		super.add(pushRef, userId, connection, expiresAt);
+		super.add(pushRef, userId, connection, expiresAt, closeIfSessionEnded);
 
 		const onMessage = async (data: WebSocket.RawData) => {
 			try {

@@ -172,14 +172,18 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 				res.status(401).send('Unauthorized');
 				return;
 			}
-			backend.add(pushRef, user.id, ws, expiresAt);
-			void this.closeIfSessionEnded(req, () => backend.closeConnection(pushRef, user.id, ws));
+			const closeIfSessionEnded = async () =>
+				await this.closeIfSessionEnded(req, () => backend.closeConnection(pushRef, user.id, ws));
+			backend.add(pushRef, user.id, ws, expiresAt, closeIfSessionEnded);
+			void closeIfSessionEnded();
 		} else {
 			const connection = { req, res };
-			backend.add(pushRef, user.id, connection, expiresAt);
-			void this.closeIfSessionEnded(req, () =>
-				backend.closeConnection(pushRef, user.id, connection),
-			);
+			const closeIfSessionEnded = async () =>
+				await this.closeIfSessionEnded(req, () =>
+					backend.closeConnection(pushRef, user.id, connection),
+				);
+			backend.add(pushRef, user.id, connection, expiresAt, closeIfSessionEnded);
+			void closeIfSessionEnded();
 		}
 
 		this.emit('editorUiConnected', pushRef);
@@ -266,6 +270,11 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 	@OnPubSubEvent('close-push-connections', { instanceType: 'main' })
 	handleClosePushConnections({ userId }: { userId: User['id'] }) {
 		this.backend.closeConnectionsOfUser(userId);
+	}
+
+	@OnPubSubEvent('pubsub-reconnected', { instanceType: 'main' })
+	async closeConnectionsOfSessionsEndedWhileDisconnected() {
+		await this.backend.closeConnectionsOfEndedSessions();
 	}
 
 	/**
