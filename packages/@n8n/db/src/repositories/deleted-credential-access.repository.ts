@@ -37,22 +37,32 @@ export class DeletedCredentialAccessRepository {
 	/**
 	 * Copies the access of project credentials that are about to be deleted. Call it in
 	 * the transaction that deletes them, before the delete removes the sharing rows.
+	 * The record of an earlier deletion of the same id is replaced.
 	 */
 	async recordDeletion(credentialIds: string[], ctx: OperationContext = {}): Promise<void> {
 		if (credentialIds.length === 0) return;
 		const manager = this.table.managerFor(ctx);
+		// The rows stay locked until the deletion commits, so that the record has the access
+		// at the deletion. SQLite has no row locks and runs one write transaction at a time.
+		const lock =
+			manager.connection.options.type === 'postgres'
+				? { lock: { mode: 'pessimistic_write' as const } }
+				: {};
 
 		for (const chunk of chunkIds([...new Set(credentialIds)])) {
 			// Instance-scoped credentials never reach a workflow, so no execution needs them.
 			const credentials = await manager.find(CredentialsEntity, {
 				select: { id: true, isGlobal: true },
 				where: { id: In(chunk), usageScope: 'project' },
+				...lock,
 			});
 			if (credentials.length === 0) continue;
+			const recordedIds = credentials.map((c) => c.id);
 
 			const sharings = await manager.find(SharedCredentials, {
 				select: { credentialsId: true, projectId: true, role: true },
-				where: { credentialsId: In(credentials.map((c) => c.id)) },
+				where: { credentialsId: In(recordedIds) },
+				...lock,
 			});
 
 			const deletedAt = new Date();
@@ -61,15 +71,15 @@ export class DeletedCredentialAccessRepository {
 				credentials.map((c) => ({ credentialId: c.id, isGlobal: c.isGlobal, deletedAt })),
 				['credentialId'],
 			);
+			await manager.delete(DeletedCredentialSharing, { credentialId: In(recordedIds) });
 			if (sharings.length > 0) {
-				await manager.upsert(
+				await manager.insert(
 					DeletedCredentialSharing,
 					sharings.map((s) => ({
 						credentialId: s.credentialsId,
 						projectId: s.projectId,
 						role: s.role,
 					})),
-					['credentialId', 'projectId'],
 				);
 			}
 		}
