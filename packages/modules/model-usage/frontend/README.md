@@ -55,10 +55,9 @@ yet. Turbo builds them first; the bare pnpm form does not.
   `@n8n/frontend-module-*`, and never import `@/…` from the shell.
 - `@n8n/stores` and `@n8n/composables` are **subpath-only** — import
   `@n8n/stores/settings.store`, not `@n8n/stores`.
-- The no-cross-module rule is currently a convention: the shared tsconfig base
-  omits sibling modules from `paths`, which blocks an accidental import but not
-  a deliberate one (declaring the dependency makes it typecheck clean). No
-  rule enforces it yet.
+- Two checks enforce the no-cross-module and no-shell rules in CI. The Oxlint layer
+  `@n8n/oxlint-config/frontend-module` rejects the import, and the code-health
+  rule `frontend-module-boundary` rejects the dependency in `package.json`.
 
 ## Adding UI
 
