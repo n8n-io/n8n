@@ -241,6 +241,34 @@ describe('runAgent - chat memory across tool-calling rounds', () => {
 		]);
 	});
 
+	it.each([
+		{ mode: 'regular', streaming: false, kind: 'an empty', answer: '' },
+		{ mode: 'regular', streaming: false, kind: 'a blank', answer: '\n' },
+		{ mode: 'streamed', streaming: true, kind: 'an empty', answer: '' },
+		{ mode: 'streamed', streaming: true, kind: 'a blank', answer: '\n' },
+	])(
+		'should keep the tool calls of a $mode turn that ends with $kind answer',
+		async ({ streaming, answer }) => {
+			await runTurn(
+				'Create the contact',
+				[toolRound(['tool_a', 'call_a']), finalAnswer(answer)],
+				undefined,
+				{ streaming },
+			);
+			const { invoke } = await runTurn('What is its ID?', [finalAnswer('42')]);
+
+			const firstTurn = ['human:Create the contact', 'ai:call_a', 'tool:call_a'];
+			expect(describeMessages(invoke.mock.calls[0][0].chat_history)).toEqual(firstTurn);
+			expect(await storedMessages()).toEqual([...firstTurn, 'human:What is its ID?', 'ai:42']);
+		},
+	);
+
+	it('should not store a turn without tool calls that ends without an answer', async () => {
+		await runTurn('Hello', [finalAnswer('')]);
+
+		expect(await storedMessages()).toEqual([]);
+	});
+
 	it('should store the rounds before and after an approval exactly once', async () => {
 		await runTurn(
 			'Delete the record',
