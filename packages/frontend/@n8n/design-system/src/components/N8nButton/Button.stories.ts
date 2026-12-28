@@ -392,3 +392,22 @@ export const TemporaryNewStory: Story = {
 	}),
 	args: {},
 };
+
+export const TemporaryBrokenState: Story = {
+	...TemporaryNewStory,
+	parameters: {
+		visual: { states: [{ name: 'hover', action: 'hover', selector: '.does-not-exist' }] },
+	},
+};
+
+export const TemporaryUnstable: Story = {
+	render: () => ({
+		setup() {
+			const count = ref(0);
+			setInterval(() => count.value++, 20);
+			return { count };
+		},
+		template: '<p>{{ count }}</p>',
+	}),
+	args: {},
+};
