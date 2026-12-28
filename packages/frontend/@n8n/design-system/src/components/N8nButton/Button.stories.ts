@@ -374,21 +374,13 @@ export const IconTextPatterns: Story = {
 	render: () => ({
 		components: { IconTextButton },
 		template: `
-		<div style="display: flex; flex-direction: column; gap: 20px;">
+		<div style="display: flex; flex-direction: column; gap: 16px;">
 			<IconTextButton icon="undo-2">Restore version</IconTextButton>
 			<IconTextButton icon="arrow-up-right" icon-position="right">Show version</IconTextButton>
 			<IconTextButton icon="undo-2" :active="true">Restore version</IconTextButton>
 			<IconTextButton icon="undo-2" :disabled="true">Restore version</IconTextButton>
 		</div>
 		`,
-	}),
-	args: {},
-};
-
-export const TemporaryNewStory: Story = {
-	render: () => ({
-		components: { N8nButton },
-		template: '<N8nButton>Temporary</N8nButton>',
 	}),
 	args: {},
 };
