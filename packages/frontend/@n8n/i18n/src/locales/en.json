@@ -1839,6 +1839,7 @@
 	"experiments.forceFirstWorkflow.connect.buttonSlack": "Connect with Slack",
 	"experiments.forceFirstWorkflow.connect.promptSlack": "Connect Slack so the workflow can post your digest there",
 	"experiments.forceFirstWorkflow.test.button": "Test workflow",
+	"experiments.forceFirstWorkflow.test.done": "Tested",
 	"experiments.forceFirstWorkflow.test.title": "Everything is ready. Run a test to get your first digest",
 	"experiments.forceFirstWorkflow.test.titleSlack": "Everything is ready. Run a test to see the digest in Slack",
 	"experiments.forceFirstWorkflow.publish.button": "Publish",

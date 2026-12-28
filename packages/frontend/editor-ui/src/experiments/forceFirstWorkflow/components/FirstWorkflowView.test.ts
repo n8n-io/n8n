@@ -467,7 +467,7 @@ describe('FirstWorkflowView', () => {
 			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
 		});
 
-		it('offers Publish after a passed test, and no second test', async () => {
+		it('offers Publish as a step of its own after a passed test, and no second test', async () => {
 			const view = renderView();
 			await reachTheTest(view);
 
@@ -475,7 +475,13 @@ describe('FirstWorkflowView', () => {
 
 			await waitFor(() => expect(view.getByTestId('first-workflow-publish')).toBeInTheDocument());
 			expect(view.getByTestId('first-workflow-publish')).toHaveTextContent('Publish');
+			expect(view.getByTestId('first-workflow-publish-step')).toContainElement(
+				view.getByTestId('first-workflow-publish'),
+			);
 			expect(view.queryByTestId('first-workflow-test-button')).not.toBeInTheDocument();
+			// The Test step stays, with its button as the status.
+			expect(view.getByTestId('first-workflow-tested')).toHaveTextContent('Tested');
+			expect(view.getByTestId('first-workflow-tested')).toBeDisabled();
 		});
 
 		it('offers no action after a failed test, and tests again when the user changes an answer', async () => {

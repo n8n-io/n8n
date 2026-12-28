@@ -8,7 +8,7 @@ import {
 	useStorage,
 } from '@vueuse/core';
 import { useRouter } from 'vue-router';
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -671,23 +671,21 @@ function askToConnectMailbox() {
 	stage.value = 'connect';
 }
 
-/** The title of the Test step, then of the Publish step. A failed test shows its error instead. */
-const testStepTitle = computed(() => {
-	const isSlack = phase.value === 'slack';
-	if (!hasTested.value) {
-		return i18n.baseText(
-			isSlack
-				? 'experiments.forceFirstWorkflow.test.titleSlack'
-				: 'experiments.forceFirstWorkflow.test.title',
-		);
-	}
-	if (!isTestSuccessful.value) return undefined;
-	return i18n.baseText(
-		isSlack
+const testStepTitle = computed(() =>
+	i18n.baseText(
+		phase.value === 'slack'
+			? 'experiments.forceFirstWorkflow.test.titleSlack'
+			: 'experiments.forceFirstWorkflow.test.title',
+	),
+);
+
+const publishStepTitle = computed(() =>
+	i18n.baseText(
+		phase.value === 'slack'
 			? 'experiments.forceFirstWorkflow.chat.testSuccessUpdate'
 			: 'experiments.forceFirstWorkflow.chat.testSuccess',
-	);
-});
+	),
+);
 
 /** The connection shows as done in place, so the Test step follows it with no message. */
 function startTesting() {
@@ -1056,43 +1054,66 @@ async function onPublished() {
 								/>
 							</template>
 
-							<!-- Test, and after a passed test Publish, are steps of their own, like the others. -->
-							<div
-								v-if="isChatSettled && stage === 'test'"
-								:key="isTestSuccessful ? 'publish' : 'test'"
-								:class="[$style.actions, $style.step]"
-							>
-								<p v-if="testStepTitle" :class="$style.stepTitle">{{ testStepTitle }}</p>
-								<N8nButton
-									v-if="!hasTested"
-									:label="i18n.baseText('experiments.forceFirstWorkflow.test.button')"
-									:loading="isTesting"
-									data-test-id="first-workflow-test-button"
-									data-attr="first-workflow-test-button"
-									@click="runTest"
-								/>
-								<N8nButton
-									v-else-if="isTestSuccessful"
-									:label="
-										i18n.baseText(
-											phase === 'slack'
-												? 'experiments.forceFirstWorkflow.publish.update'
-												: 'experiments.forceFirstWorkflow.publish.button',
-										)
-									"
-									data-test-id="first-workflow-publish"
-									data-attr="first-workflow-publish"
-									@click="publish"
-								/>
-								<N8nText
-									v-if="testError"
-									size="small"
-									color="danger"
-									data-test-id="first-workflow-test-error"
+							<template v-if="isChatSettled && stage === 'test'">
+								<!-- Test and Publish are two steps. After a passed test, the Test button stays as its status. -->
+								<section :class="$style.step" data-test-id="first-workflow-test-step">
+									<h2 v-if="!testError" :class="$style.stepTitle">{{ testStepTitle }}</h2>
+									<N8nButton
+										v-if="isTestSuccessful"
+										variant="outline"
+										size="large"
+										disabled
+										:class="$style.stepAction"
+										:label="i18n.baseText('experiments.forceFirstWorkflow.test.done')"
+										data-test-id="first-workflow-tested"
+									>
+										<template #icon>
+											<N8nIcon icon="check" size="small" />
+										</template>
+									</N8nButton>
+									<N8nButton
+										v-else-if="!hasTested"
+										variant="outline"
+										size="large"
+										:class="$style.stepAction"
+										:label="i18n.baseText('experiments.forceFirstWorkflow.test.button')"
+										:loading="isTesting"
+										data-test-id="first-workflow-test-button"
+										data-attr="first-workflow-test-button"
+										@click="runTest"
+									/>
+									<N8nText
+										v-if="testError"
+										size="small"
+										color="danger"
+										data-test-id="first-workflow-test-error"
+									>
+										{{ testError }}
+									</N8nText>
+								</section>
+
+								<section
+									v-if="isTestSuccessful"
+									:class="$style.step"
+									data-test-id="first-workflow-publish-step"
 								>
-									{{ testError }}
-								</N8nText>
-							</div>
+									<h2 :class="$style.stepTitle">{{ publishStepTitle }}</h2>
+									<N8nButton
+										size="large"
+										:class="$style.stepAction"
+										:label="
+											i18n.baseText(
+												phase === 'slack'
+													? 'experiments.forceFirstWorkflow.publish.update'
+													: 'experiments.forceFirstWorkflow.publish.button',
+											)
+										"
+										data-test-id="first-workflow-publish"
+										data-attr="first-workflow-publish"
+										@click="publish"
+									/>
+								</section>
+							</template>
 
 							<N8nButton
 								v-if="isChatSettled && isBackAvailable && phase === 'slack'"
@@ -1299,13 +1320,6 @@ async function onPublished() {
 	padding-top: 0;
 }
 
-.actions {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: flex-end;
-	gap: var(--spacing--xs);
-}
-
 .action {
 	align-self: flex-start;
 }
@@ -1317,6 +1331,9 @@ async function onPublished() {
 
 .stepTitle {
 	@include step.title;
-	flex-basis: 100%;
+}
+
+.stepAction {
+	@include step.action;
 }
 </style>
