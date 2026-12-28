@@ -3,6 +3,7 @@ import { Service } from '@n8n/di';
 import { Brackets, DataSource, In, MoreThan } from '@n8n/typeorm';
 import type { EntityManager } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
+import lodashChunk from 'lodash/chunk';
 
 import { BaseRepository } from './base-repository';
 import {
@@ -12,7 +13,11 @@ import {
 	WorkflowPublicationReason,
 } from '../entities/workflow-publication-outbox';
 import { WorkflowPublicationRetryState } from '../entities/workflow-publication-retry-state';
-import { databaseNow, retryDueAt } from './workflow-publication-retry-state.repository';
+import {
+	databaseNow,
+	retryDueAt,
+	WorkflowPublicationRetryStateRepository,
+} from './workflow-publication-retry-state.repository';
 import type { OperationContext } from '../services/transaction';
 import { TransactionRunner } from '../services/transaction';
 import { chunkIds } from '../utils/chunk-ids';
@@ -22,12 +27,19 @@ import { isUniqueConstraintError } from '../utils/is-unique-constraint-error';
 /** Sqlite bound-variable budget per statement (ids + the reason); safely under every build's cap. */
 const SQLITE_ENQUEUE_CHUNK_SIZE = 998;
 
+/** Fits four SQLite binds per id in the move enqueue: the id, the unpublished id, and its version pair. */
+const MOVED_WORKFLOWS_CHUNK_SIZE = 8_000;
+
+/** The row order of every bulk enqueue on Postgres; `COLLATE "C"` matches the JS sort of the chunked ids. */
+const POSTGRES_ID_LOCK_ORDER_SQL = 'ORDER BY w."id" COLLATE "C"';
+
 @Service()
 export class WorkflowPublicationOutboxRepository extends BaseRepository<WorkflowPublicationOutbox> {
 	constructor(
 		dataSource: DataSource,
 		private readonly globalConfig: GlobalConfig,
 		transactionRunner: TransactionRunner,
+		private readonly retryStateRepository: WorkflowPublicationRetryStateRepository,
 	) {
 		super(WorkflowPublicationOutbox, dataSource.manager, transactionRunner);
 	}
@@ -219,6 +231,7 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 			 SELECT w."id", COALESCE(w."activeVersionId", '${UNPUBLISH_VERSION_SENTINEL}'), '${Status.Pending}', $2
 			 FROM ${workflowTableName} w
 			 WHERE w."id" = ANY($1)
+			 ${POSTGRES_ID_LOCK_ORDER_SQL}
 			 ON CONFLICT ("workflowId", "status") WHERE "status" IN ('${Status.Pending}', '${Status.InProgress}')
 			 DO NOTHING`,
 			[workflowIds, reason],
@@ -250,6 +263,81 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 				[reason, ...chunk],
 			);
 		}
+	}
+
+	/**
+	 * Queues a `transfer` record for each published workflow among `workflowIds` and a `publish`
+	 * record with the unpublished version for each of `unpublished`, in id order, and carries its
+	 * retry note over to the new owner. A pending record keeps a `publish` reason, keeps its version
+	 * unless the move unpublished the workflow, and stays locked until `ctx` commits.
+	 */
+	async enqueueMovedWorkflows(
+		workflowIds: string[],
+		unpublished: Array<{ workflowId: string; versionId: string }>,
+		ctx: OperationContext,
+	): Promise<void> {
+		const outboxTableName = this.getTableName('workflow_publication_outbox');
+		const workflowTableName = this.getTableName('workflow_entity');
+		const isPostgres = this.globalConfig.database.type === 'postgresdb';
+		const unpublishedVersions = new Map(
+			unpublished.map(({ workflowId, versionId }) => [workflowId, versionId]),
+		);
+		const ids = [...new Set([...workflowIds, ...unpublishedVersions.keys()])].sort();
+
+		await this.runInTransaction(ctx, async (manager, txCtx) => {
+			for (const chunk of lodashChunk(ids, MOVED_WORKFLOWS_CHUNK_SIZE)) {
+				const unpublishedInChunk = chunk.filter((id) => unpublishedVersions.has(id));
+				const versionsInChunk = unpublishedInChunk.map((id) => unpublishedVersions.get(id));
+				const idsMatch = isPostgres
+					? 'w."id" = ANY($1)'
+					: `w."id" IN (${chunk.map(() => '?').join(', ')})`;
+				let unpublishedMatch = 'w."id" = ANY($2)';
+				let unpublishedVersion = '($3::varchar[])[array_position($2::varchar[], w."id")]';
+				if (!isPostgres) {
+					unpublishedMatch =
+						unpublishedInChunk.length > 0
+							? `w."id" IN (${unpublishedInChunk.map(() => '?').join(', ')})`
+							: '1 = 0';
+					unpublishedVersion =
+						unpublishedInChunk.length > 0
+							? `CASE w."id" ${unpublishedInChunk.map(() => 'WHEN ? THEN ?').join(' ')} END`
+							: 'NULL';
+				}
+				const parameters = isPostgres
+					? [chunk, unpublishedInChunk]
+					: [...chunk, ...unpublishedInChunk];
+				const insertParameters = isPostgres
+					? [...parameters, versionsInChunk]
+					: [
+							...unpublishedInChunk.flatMap((id, index) => [id, versionsInChunk[index]]),
+							...parameters,
+						];
+				const queued = `${idsMatch} AND (w."activeVersionId" IS NOT NULL OR ${unpublishedMatch})`;
+
+				const queuedRows: Array<{ id: string }> = await manager.query(
+					`SELECT w."id" FROM ${workflowTableName} w WHERE ${queued}`,
+					parameters,
+				);
+				await this.retryStateRepository.carryOverToNewOwner(
+					queuedRows.map(({ id }) => id),
+					txCtx,
+				);
+				await manager.query(
+					`INSERT INTO ${outboxTableName} ("workflowId", "publishedVersionId", "status", "reason")
+					 SELECT w."id", COALESCE(w."activeVersionId", ${unpublishedVersion}), '${Status.Pending}',
+					   CASE WHEN w."activeVersionId" IS NULL THEN '${WorkflowPublicationReason.Publish}' ELSE '${WorkflowPublicationReason.Transfer}' END
+					 FROM ${workflowTableName} w
+					 WHERE ${queued}
+					 ${isPostgres ? POSTGRES_ID_LOCK_ORDER_SQL : ''}
+					 ON CONFLICT ("workflowId", "status") WHERE "status" IN ('${Status.Pending}', '${Status.InProgress}')
+					 DO UPDATE SET
+					   "publishedVersionId" = CASE WHEN EXCLUDED."reason" = '${WorkflowPublicationReason.Publish}' THEN EXCLUDED."publishedVersionId" ELSE ${outboxTableName}."publishedVersionId" END,
+					   "reason" = CASE WHEN ${outboxTableName}."reason" = '${WorkflowPublicationReason.Publish}' THEN ${outboxTableName}."reason" ELSE EXCLUDED."reason" END,
+					   "updatedAt" = ${dbTxNowLiteral(isPostgres)}`,
+					insertParameters,
+				);
+			}
+		});
 	}
 
 	/**

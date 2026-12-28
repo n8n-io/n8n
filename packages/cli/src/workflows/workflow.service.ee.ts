@@ -7,7 +7,7 @@ import type {
 	WorkflowTransferResult,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { GlobalConfig } from '@n8n/config';
+import { WorkflowsConfig } from '@n8n/config';
 import type {
 	CredentialUsedByWorkflow,
 	ListQueryDb,
@@ -17,7 +17,6 @@ import type {
 	WorkflowWithSharingsMetaDataAndCredentials,
 } from '@n8n/db';
 import {
-	Folder,
 	Project,
 	SharedWorkflow,
 	CredentialsRepository,
@@ -26,8 +25,6 @@ import {
 	WorkflowRepository,
 	WorkflowHistoryRepository,
 	WorkflowEntity,
-	WorkflowPublicationOutboxRepository,
-	WorkflowPublicationReason,
 	WorkflowPublishHistoryRepository,
 } from '@n8n/db';
 import type { PolicyDecision } from '@n8n/decorators';
@@ -75,13 +72,13 @@ import {
 	PolicyEnforcementService,
 } from '@/policy/policy-enforcement.service';
 import { findPolicyViolations } from '@/policy/policy-violation.error';
-import { OwnershipService } from '@/services/ownership.service';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
+import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 import { stripToolSuffix } from '@/utils';
 
-import { WorkflowPublicationNotifier } from './publication/workflow-publication-notifier';
 import { WorkflowFinderService } from './workflow-finder.service';
+import { WorkflowTransferService } from './workflow-transfer.service';
 
 /**
  * Database workflows use their own project permissions at runtime.
@@ -181,11 +178,10 @@ export class EnterpriseWorkflowService {
 		private readonly nodeTypes: NodeTypes,
 		private readonly credentialsPermissionChecker: CredentialsPermissionChecker,
 		private readonly workflowHistoryRepository: WorkflowHistoryRepository,
+		private readonly workflowsConfig: WorkflowsConfig,
+		private readonly workflowTransferService: WorkflowTransferService,
 		private readonly workflowPublishGuard: WorkflowPublishGuardProxy,
 		private readonly eventService: EventService,
-		private readonly globalConfig: GlobalConfig,
-		private readonly outboxRepository: WorkflowPublicationOutboxRepository,
-		private readonly workflowPublicationNotifier: WorkflowPublicationNotifier,
 	) {}
 
 	async shareWithProjects(
@@ -875,7 +871,7 @@ export class EnterpriseWorkflowService {
 		destinationProjectId: string,
 		shareCredentials: string[] = [],
 		destinationParentFolderId?: string,
-		options?: { publicApi?: PublicApiCaller; source?: WorkflowActionSource },
+		options: { publicApi?: PublicApiCaller; source?: WorkflowActionSource } = {},
 		ctx: OperationContext = {},
 	): Promise<WorkflowTransferResult | undefined> {
 		// 1. get workflow
@@ -937,6 +933,31 @@ export class EnterpriseWorkflowService {
 					`The destination folder with id "${destinationParentFolderId}" does not exist in the project "${destinationProject.name}".`,
 				);
 			}
+		}
+
+		if (this.workflowsConfig.useWorkflowPublicationService) {
+			const results = await this.workflowTransferService.transfer(
+				user,
+				[workflow.id],
+				destinationProject,
+				async (ctx) => {
+					const transferredIds = await this.writeOwnerSharings([workflow], destinationProject, ctx);
+					await this.shareCredentialsWithProject(
+						user,
+						shareCredentials,
+						destinationProject.id,
+						ctx,
+					);
+					await this.workflowRepository.moveToFolder(workflow.id, parentFolder?.id ?? null, ctx);
+					return transferredIds;
+				},
+				{
+					publicApi: options.publicApi ?? false,
+					source: options.source ?? (options.publicApi ? 'api' : 'ui'),
+					...loginOf(ctx),
+				},
+			);
+			return results.get(workflow.id);
 		}
 
 		const wasActive = this.isActiveWorkflow(workflow);
@@ -1242,6 +1263,38 @@ export class EnterpriseWorkflowService {
 		await this.assertCanMoveAll(user, workflows);
 		assertNoneOwnedBy(workflows, destinationProject);
 
+		if (this.workflowsConfig.useWorkflowPublicationService) {
+			const results = await this.workflowTransferService.transfer(
+				user,
+				workflows.map(({ id }) => id),
+				destinationProject,
+				async (ctx) => {
+					const transferredIds = await this.writeOwnerSharings(workflows, destinationProject, ctx);
+					await this.shareCredentialsWithProject(
+						user,
+						shareCredentials,
+						destinationProject.id,
+						ctx,
+					);
+					await this.folderRepository.transferTreeToProject(
+						sourceFolderId,
+						childrenFolderIds,
+						destinationProjectId,
+						destinationParentFolderId,
+						ctx,
+					);
+					return transferredIds;
+				},
+				{ publicApi: false, source: 'ui' },
+			);
+			return {
+				unpublishedWorkflows: workflows.flatMap((workflow) => {
+					const result = results.get(workflow.id);
+					return result ? [{ id: workflow.id, name: workflow.name, ...result }] : [];
+				}),
+			};
+		}
+
 		// 5. deactivate all workflows if necessary
 		const deactivateWorkflowsPromises = activeWorkflows.map(
 			async (workflow) => await this.activeWorkflowManager.remove(workflow.id),
@@ -1482,17 +1535,8 @@ export class EnterpriseWorkflowService {
 					},
 					trx,
 				);
-				if (this.globalConfig.workflows.useWorkflowPublicationService) {
-					await this.outboxRepository.enqueue(
-						workflow.id,
-						workflow.activeVersionId,
-						WorkflowPublicationReason.Publish,
-						trx,
-					);
-				}
 			}
 		});
-		if (toUnpublish.size > 0) this.workflowPublicationNotifier.requestDrain();
 
 		// Update workflow project cache entries
 		for (const workflow of workflows) {
@@ -1504,12 +1548,42 @@ export class EnterpriseWorkflowService {
 		}
 	}
 
+	/** Makes `destinationProject` the only sharing of each workflow and returns the ids whose owner changes. */
+	private async writeOwnerSharings(
+		workflows: WorkflowEntity[],
+		destinationProject: Project,
+		ctx: OperationContext,
+	): Promise<string[]> {
+		const movedWorkflowIds = workflows
+			.filter((workflow) => !isOwnedBy(workflow, destinationProject))
+			.map((workflow) => workflow.id);
+
+		await this.workflowRepository.runInTransaction(ctx, async (trx) => {
+			for (const workflow of workflows) {
+				// Remove all sharings
+				await trx.remove(workflow.shared);
+
+				// Create new owner-sharing
+				await trx.save(
+					trx.create(SharedWorkflow, {
+						workflowId: workflow.id,
+						projectId: destinationProject.id,
+						role: 'workflow:owner',
+					}),
+				);
+			}
+		});
+
+		return movedWorkflowIds;
+	}
+
 	private async shareCredentialsWithProject(
 		user: User,
 		credentialIds: string[],
 		projectId: string,
+		operationCtx: OperationContext = {},
 	) {
-		await this.workflowRepository.runInTransaction({}, async (trx, ctx) => {
+		await this.workflowRepository.runInTransaction(operationCtx, async (trx, ctx) => {
 			let credentialIdsToShare: string[];
 
 			if (hasGlobalScope(user, ['credential:share'], { mode: 'allOf' })) {
@@ -1542,25 +1616,13 @@ export class EnterpriseWorkflowService {
 		destinationProjectId: string,
 		destinationParentFolderId: string,
 	) {
-		await this.folderRepository.manager.transaction(async (trx) => {
-			// Move all children folders to the destination project
-			await trx.update(
-				Folder,
-				{ id: In(childrenFolderIds) },
-				{ homeProject: { id: destinationProjectId } },
-			);
-
-			// Move source folder to destination project and under destination folder if specified
-			await trx.update(
-				Folder,
-				{ id: sourceFolderId },
-				{
-					homeProject: { id: destinationProjectId },
-					parentFolder:
-						destinationParentFolderId === PROJECT_ROOT ? null : { id: destinationParentFolderId },
-				},
-			);
-		});
+		await this.folderRepository.transferTreeToProject(
+			sourceFolderId,
+			childrenFolderIds,
+			destinationProjectId,
+			destinationParentFolderId,
+			{},
+		);
 	}
 
 	private isActiveWorkflow(

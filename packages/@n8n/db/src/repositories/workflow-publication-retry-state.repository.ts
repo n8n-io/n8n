@@ -1,7 +1,7 @@
 import { GlobalConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
-import { DataSource, Not } from '@n8n/typeorm';
+import { DataSource, In, Not } from '@n8n/typeorm';
 
 import { BaseRepository } from './base-repository';
 import { UNPUBLISH_VERSION_SENTINEL, WorkflowPublicationRetryState } from '../entities';
@@ -148,6 +148,23 @@ export class WorkflowPublicationRetryStateRepository extends BaseRepository<Work
 				 OR ${retryDueAt(type, 'retry')} <= ${databaseNow(type)}`,
 			[workflowId, targetVersionId],
 		);
+	}
+
+	/** Keeps the note of a failed user request with its retries started over, and deletes any other note. */
+	async carryOverToNewOwner(workflowIds: string[], ctx: OperationContext = {}): Promise<void> {
+		if (workflowIds.length > 0) {
+			const manager = this.managerFor(ctx);
+			const now = () => databaseNow(this.globalConfig.database.type);
+			await manager.delete(WorkflowPublicationRetryState, {
+				workflowId: In(workflowIds),
+				fromUserRequest: false,
+			});
+			await manager.update(
+				WorkflowPublicationRetryState,
+				{ workflowId: In(workflowIds), fromUserRequest: true },
+				{ retryDelaySeconds: FIRST_RETRY_DELAY_SECONDS, createdAt: now, updatedAt: now },
+			);
+		}
 	}
 
 	async clearRetrySuppression(workflowId: string, ctx: OperationContext = {}): Promise<void> {
