@@ -64,8 +64,15 @@ describe('lease claim recovery', () => {
 		);
 	};
 
+	const readyUntilAborted = async (lease: TriggerLease): Promise<void> => {
+		await lease.ready();
+		await new Promise<void>((resolve) =>
+			lease.signal.addEventListener('abort', () => resolve(), { once: true }),
+		);
+	};
+
 	/** Registers the kind and records each holder with the row as it was at its start. */
-	const holdLeases = async () => {
+	const holdLeases = async (afterStart = readyUntilAborted) => {
 		const holds: { signal: AbortSignal; row: LeaseEntity }[] = [];
 		await service.registerKind({
 			name: 'workflow-trigger',
@@ -80,10 +87,7 @@ describe('lease claim recovery', () => {
 						.getRepository(LeaseEntity)
 						.findOneByOrFail({ workflowId: lease.key.workflowId });
 					holds.push({ signal: lease.signal, row });
-					await lease.ready();
-					await new Promise<void>((resolve) =>
-						lease.signal.addEventListener('abort', () => resolve(), { once: true }),
-					);
+					await afterStart(lease);
 				},
 			},
 		});
@@ -136,20 +140,8 @@ describe('lease claim recovery', () => {
 
 	it('writes the last allowed start failure once its release reaches the database, and starts the lease no more', async () => {
 		vi.spyOn(leases, 'releaseIfStillHeld').mockRejectedValueOnce(new Error('database unavailable'));
-		let startCount = 0;
-		await service.registerKind({
-			name: 'workflow-trigger',
-			options: { maxFailedStarts: 1, startTimeoutSeconds: 60 },
-			source: {
-				listDesired: async () => [SPEC],
-				pageDesired: async () => ({ specs: [SPEC], nextCursor: undefined }),
-			},
-			handler: {
-				hold: async () => {
-					startCount++;
-					throw new Error('arming failed');
-				},
-			},
+		const holds = await holdLeases(async () => {
+			throw new Error('arming failed');
 		});
 
 		await vi.waitFor(async () => {
@@ -160,7 +152,7 @@ describe('lease claim recovery', () => {
 		}, WAIT);
 		await sleep(1000);
 
-		expect(startCount).toBe(1);
+		expect(holds).toHaveLength(1);
 	});
 
 	it('runs a lease again after its claim committed but returned an error', async () => {

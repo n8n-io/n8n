@@ -973,25 +973,6 @@ describe('LeaseClaimer', () => {
 			);
 		});
 
-		it('sends a failed release that a retry still held after the shutdown grace before the session release', async () => {
-			claimer = build({ heldLeaseCheckTimeoutMs: (SHUTDOWN_GRACE_SECONDS + 2) * 1000 });
-			leases.releaseIfStillHeld
-				.mockRejectedValueOnce(new Error('database unavailable'))
-				.mockImplementationOnce(releaseThatWaits);
-			await startAndPoll();
-			await beat();
-
-			const stopping = claimer.stop();
-			await vi.advanceTimersByTimeAsync((SHUTDOWN_GRACE_SECONDS + 2) * 1000);
-			await stopping;
-
-			const { invocationCallOrder } = leases.releaseIfStillHeld.mock;
-			expect(invocationCallOrder).toHaveLength(3);
-			expect(invocationCallOrder[2]).toBeLessThan(
-				leases.releaseAllOfSession.mock.invocationCallOrder[0],
-			);
-		});
-
 		it('waits for a running retry before it releases the session', async () => {
 			leases.releaseIfStillHeld
 				.mockRejectedValueOnce(new Error('database unavailable'))

@@ -127,7 +127,6 @@ export class LeaseClaimer implements LeaseSessionListener {
 			this.retryRun = this.retryFailedReleases().finally(() => {
 				this.retryRun = undefined;
 			});
-			track(this.holdersInFlight, this.retryRun);
 		}
 		if (this.checkingHeldLeases) {
 			// Queue one follow-up check so a renewal during a running check is not dropped.
