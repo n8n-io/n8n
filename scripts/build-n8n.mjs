@@ -289,8 +289,11 @@ async function prepareNativePackages() {
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'n8n-napi-bindings-'));
 		try {
 			const specs = bindings.map(({ spec }) => spec);
-			const { stdout } =
-				await $`npm pack ${specs} --ignore-scripts --pack-destination ${dir} --json`;
+			// In CI, SafeChain wraps npm and can write notices to stdout, which breaks the JSON.
+			// `silent` stops the notices. SafeChain still blocks malware.
+			const { stdout } = await $({
+				env: { ...process.env, SAFE_CHAIN_LOGGING: 'silent' },
+			})`npm pack ${specs} --ignore-scripts --pack-destination ${dir} --json`;
 			const tarballs = Object.values(JSON.parse(stdout));
 			for (const { binding, spec, expected } of bindings) {
 				const tarball = tarballs.find(({ id }) => id === spec);
