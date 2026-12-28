@@ -364,7 +364,9 @@ it('rejects a stale draft through the definition service', async () => {
 it.each([
 	{ versionPolicy: ExportVersionPolicy.Latest, preview: true, pinned: false },
 	{ versionPolicy: ExportVersionPolicy.PublishedStrict, preview: true, pinned: true },
-	{ versionPolicy: ExportVersionPolicy.PublishedStrict, preview: false, pinned: false },
+	{ versionPolicy: ExportVersionPolicy.PublishedStrict, preview: false, pinned: true },
+	{ versionPolicy: ExportVersionPolicy.PreferPublished, preview: false, pinned: true },
+	{ versionPolicy: ExportVersionPolicy.IgnoreUnpublished, preview: false, pinned: true },
 ])(
 	'writes format 1 for $versionPolicy with preview $preview (pinned: $pinned)',
 	async ({ versionPolicy, preview, pinned }) => {
@@ -376,7 +378,6 @@ it.each([
 			writer,
 		);
 
-		// Without the preview flag, the published version follows the latest Skill version.
 		expect(manifest.packageFormatVersion).toBe('1');
 		expect(manifest.skills).toEqual([expect.objectContaining({ id: `${agent.id}_skill` })]);
 		const skillFile = writer.files.find(({ path }) => path.endsWith('/skill.json'));

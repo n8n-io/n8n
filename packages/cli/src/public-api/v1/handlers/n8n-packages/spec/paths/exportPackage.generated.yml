@@ -30,7 +30,11 @@ description: |-
 
   Preferences are saved AI instructions. Use `includePreferences` for the selected projects or `preferenceIds` for individual project, instance, or personal Preferences. You can export only your own personal Preferences. Both options require `aiPreference:export`.
 
-  Use `skillIds` for project or instance Skills, or set `includeSkills=true` to include all Skills in the selected projects. Both options require `skill:export` and read access. Skills use the latest saved version by default. The Agent and Skill Promotions preview preserves Agent pins and includes the exact pinned versions and availability settings for the Assistant and MCP. Synced Skills include saved content, frontmatter, and supporting files, but no source connections, credentials, or pending updates.
+  Skills you select with `skillIds` or `includeSkills` use the latest saved version. Use `skillIds` for project or instance Skills, or set `includeSkills=true` to include all Skills in the selected projects. Both options require `skill:export` and read access.
+
+  When the export uses the published version of an Agent, it includes the exact Skill versions recorded at publication. Agent drafts follow the latest saved Skill versions by default. Enable the Agent and Skill Promotions preview to keep draft pins. The preview also includes Skill availability settings for the Assistant and MCP.
+
+  Synced Skills include saved content, frontmatter, and supporting files, but no source connections, credentials, or pending updates.
 
   Requires one of these API key scopes: `project:export`, `workflow:export`, `agent:export`, `aiPreference:export`, `skill:export`.
 x-required-scope: project:export,workflow:export,agent:export,aiPreference:export,skill:export
@@ -130,7 +134,7 @@ requestBody:
               - ignore-unpublished
               - latest
             default: latest
-            description: Which version of each workflow and agent travels in the package. `latest` exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Dependencies that cannot be included cause the export to fail only when `dependencyPolicy` is `fail` or `include-in-package`. With `reference-only`, the export records them as external requirements. The selected version supplies the definition and its references. Workflow names, settings, and tags always use their current values. Agent IDs, names, and MCP availability always use their current values. Skills have no published versions. Exports use the latest saved version by default. With the Agent and Skill Promotions preview enabled, exported Agents keep their pinned Skill versions.
+            description: Which version of each workflow and agent to export. `latest` (default) exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Dependencies that cannot be included cause the export to fail only when `dependencyPolicy` is `fail` or `include-in-package`. With `reference-only`, the export records them as external requirements. The selected version supplies the definition and its references. Workflow names, settings, and tags always use their current values. Agent IDs, names, and MCP availability always use their current values. Skills you select with `skillIds` or `includeSkills` use the latest saved version. When the export uses the published version of an Agent, it includes the exact Skill versions recorded at publication. Agent drafts follow the latest saved Skill versions by default. Enable the Agent and Skill Promotions preview to keep draft pins.
             example: latest
           credentialExportPolicy:
             type: string

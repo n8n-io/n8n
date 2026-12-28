@@ -126,6 +126,8 @@ the CLI. Grep `idPolicy` to see every site a new import knob must touch.
 - Use `PackageSkillSnapshots` to apply the plan. Resolve pins to local version IDs and
   pass the resulting references to the Agent importer. Refresh consumers only after commit.
 - Report committed Skill changes if a later Agent import fails.
-- Gate pins and availability settings with `N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS`.
-  Without the preview, export Agents that follow the latest Skill version, omit the
+- Keep the recorded Skill pins when the export uses the published version of an Agent.
+  `latest` uses the draft, even if the Agent has a published version.
+- Gate draft pins and availability settings with `N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS`.
+  Without the preview, export drafts that follow the latest Skill versions, omit
   availability settings, and reject imports that include those settings.

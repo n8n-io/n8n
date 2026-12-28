@@ -27,12 +27,15 @@ export const EXPORT_DESCRIPTION =
 	'Preferences are saved AI instructions. Use `includePreferences` for the selected projects ' +
 	'or `preferenceIds` for individual project, instance, or personal Preferences. You can export ' +
 	'only your own personal Preferences. Both options require `aiPreference:export`.\n\n' +
+	'Skills you select with `skillIds` or `includeSkills` use the latest saved version. ' +
 	'Use `skillIds` for project or instance Skills, or set `includeSkills=true` to include all ' +
-	'Skills in the selected projects. Both options require `skill:export` and read access. ' +
-	'Skills use the latest saved version by default. The Agent and Skill Promotions preview ' +
-	'preserves Agent pins and includes the exact pinned versions and availability settings for ' +
-	'the Assistant and MCP. Synced Skills include saved content, frontmatter, and supporting ' +
-	'files, but no source connections, credentials, or pending updates.\n';
+	'Skills in the selected projects. Both options require `skill:export` and read access.\n\n' +
+	'When the export uses the published version of an Agent, it includes the exact Skill ' +
+	'versions recorded at publication. Agent drafts follow the latest saved Skill versions ' +
+	'by default. Enable the Agent and Skill Promotions preview to keep draft pins. The preview ' +
+	'also includes Skill availability settings for the Assistant and MCP.\n\n' +
+	'Synced Skills include saved content, frontmatter, and supporting files, but no source ' +
+	'connections, credentials, or pending updates.\n';
 
 export const EXPORT_422_DESCRIPTION =
 	'A requested workflow cannot be exported because its stored data is invalid. ' +
