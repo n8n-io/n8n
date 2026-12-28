@@ -1,0 +1,49 @@
+.github/workflows/test-fault-harness-nightly.yml
+  s_5444d30367b8ed::t_a2634d6b70a4f5 35,57-59
+packages/quality/testing/fault-harness/README.md
+  s_baf2d855cec42c::t_dc2dadc907259d 58,60
+packages/quality/testing/fault-harness/src/cli/run.test.ts
+  s_5444d30367b8ed::t_d7fc4f8067cd57 61-68,70,72,75-81
+packages/quality/testing/fault-harness/src/cli/run.ts
+  s_5444d30367b8ed::t_18552c17afeefc 101,111,113-114
+packages/quality/testing/fault-harness/src/fixture.ts
+  s_baf2d855cec42c::t_c987777b0b3f41 9-13
+packages/quality/testing/fault-harness/src/index.ts
+  s_baf2d855cec42c::t_1baca8a4cd302a 3
+packages/quality/testing/fault-harness/src/stack.test.ts
+  s_5444d30367b8ed::t_d9dbb0d1d67fe4 71-81
+packages/quality/testing/fault-harness/src/stack.ts
+  s_5444d30367b8ed::t_0aa18ac5882cde 40-43,104
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/stalled-success-leak.spec.ts
+  s_baf2d855cec42c::t_29ff71cc2ca914 1,11-12,19,24-25,49-57,59-65,67-74,76-85,87-90,92-97,99-113,115-127
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/worker-drain-detached-subworkflow.spec.ts
+  s_baf2d855cec42c::t_e1b485002ee290 1,10-11,21,26-27,42-56,58-60,62-66,68-72,74-87,89-96,98-108,110-122
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/worker-drain-long-task.spec.ts
+  s_baf2d855cec42c::t_271c578d5a9181 1,11-12,24,29,32,50-57,59-66,68-78,80-89,91-104
+packages/quality/testing/playwright/tests/infrastructure/fault-harness/worker-drain-rejected-run.spec.ts
+  s_baf2d855cec42c::t_ff584c4ecf2cfa 1,10-11,19,24-25,43-47,49-60,62-66,68-74,76-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1f80d11f86d1c67adcc1bab27c4b18b4070a4515",
+  "prompts": {},
+  "sessions": {
+    "s_5444d30367b8ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "398b02e3-623e-41c2-a839-01f03907645e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    },
+    "s_baf2d855cec42c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "65edbdd1-5d08-4596-bd67-f42694c13b44",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

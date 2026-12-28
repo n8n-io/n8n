@@ -1,0 +1,967 @@
+packages/frontend/@n8n/design-system/src/components/N8nSuggestedActions/SuggestedActions.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-2,11,118-132,325-326
+packages/cli/src/modules/agents/agent-task.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 51-53,95-102,421,508,537-557,561-605,874
+packages/quality/testing/fault-harness/src/cli/chaos-args.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-136
+packages/cli/src/modules/agents/integrations/agent-chat-bridge.ts
+  s_317c9570f4acdf::t_a084340fee2308 961,981
+packages/frontend/@n8n/design-system/src/components/N8nSettingsLayout/Examples.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 45
+scripts/experimental/rig/test/wizard.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 2-3,6-7,9,11-13,16-18,32-33,35,45-60,63-66,107,134-142,144-152,155-178,180-192,194-204
+packages/cli/src/modules/n8n-packages/__tests__/export-workflow-with-credentials.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 115,133-135,141-145,149,189-191,193-196
+packages/@n8n/mcp-apps/README.md
+  s_317c9570f4acdf::t_a084340fee2308 20-21,94-114
+packages/frontend/@n8n/design-system/src/v2/components/Select/Select.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 4,39,163-178,567-569,572-581
+packages/quality/testing/fault-harness/src/workload.docker.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-42
+packages/cli/src/modules/agents/queue/agent-queue-lifecycle.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 8,12-15,51-52,54-58
+packages/cli/src/modules/agents/__tests__/agent-turn-execution.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 26,546-595
+packages/frontend/@n8n/design-system/src/components/N8nIcon/Icon.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 62
+packages/@n8n/mcp-apps/src/components/workflow-preview/workflow-preview-card.vue
+  s_317c9570f4acdf::t_a084340fee2308 3,23,43-44,56-57,79-80,86,88,100-110,112,117
+packages/frontend/@n8n/design-system/src/components/N8nAttachments/Attachment/Attachment.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 3,8,17,45
+packages/quality/testing/fault-harness/src/chaos/shrink.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-102
+packages/nodes-base/nodes/ExecuteWorkflow/ExecuteWorkflow/ExecuteWorkflow.node.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-6,324-325,398-401
+packages/cli/src/modules/n8n-packages/entities/skill/__tests__/skill-import.types.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1
+packages/cli/src/modules/agents/agent-workflow-execution.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 47,399-402,675-678,772-790,808-814
+packages/frontend/@n8n/design-system/src/components/N8nSettingsSaveBar/SettingsSaveBar.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 28
+packages/frontend/@n8n/design-system/src/components/InlineAskAssistantButton/InlineAskAssistantButton.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8,28-35
+packages/cli/src/modules/n8n-packages/engine/__tests__/skill-snapshot-package-parser.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 4,18,36-37,56-74,86,98-100,109,178
+packages/cli/src/modules/promotions.ee/__tests__/working-copy-updater.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 30,225-244,246-276,675-676,678-689
+packages/frontend/@n8n/design-system/src/components/N8nSelectedItemsInfo/SelectedItemsInfo.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 10
+packages/cli/src/modules/agents/tools/__tests__/instrumented-run-guard.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 39
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/BlockMessage.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/frontend/@n8n/design-system/src/v2/components/Loading/Loading.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/cli/src/modules/agents/integrations/n8n-memory.ts
+  s_317c9570f4acdf::t_a084340fee2308 218,676,724,787
+packages/@n8n/instance-ai/evaluations/__tests__/agent-run-schema.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 316-346
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 765,771-773
+packages/quality/testing/fault-harness/src/timeouts.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-7,10,20-54
+packages/quality/testing/fault-harness/src/chaos/schedule.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-154
+packages/cli/src/modules/agents/background/__tests__/agent-wake.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 41-43,79-83,122-134,151-154,480-528,548-585
+packages/modules/durable-leases/backend/src/lease-metrics.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 1,3-6,9,12,15,19,22,25,31,37,43,49,55,61,67,73,79,85,92,99,105,112,118,124-146
+packages/cli/src/modules/agent-evals/__tests__/agent-eval-run.repository.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-113
+packages/frontend/@n8n/design-system/src/components/N8nCallout/Callout.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 10
+packages/frontend/@n8n/design-system/src/components/N8nSettingsEnableRow/SettingsEnableRow.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 9,27-29
+packages/quality/testing/fault-harness/src/invariants.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-242
+packages/@n8n/db/src/repositories/__tests__/agent-eval-rating.repository.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 24,42-51,67,103,116
+packages/cli/src/middlewares/__tests__/body-parser.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 7,47-57
+packages/quality/testing/fault-harness/src/workflows.ts
+  s_317c9570f4acdf::t_a084340fee2308 33-45,48-49
+packages/frontend/@n8n/design-system/src/components/N8nHtmlPreview/HtmlPreview.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/@n8n/db/src/migrations/REVIEW.md
+  s_317c9570f4acdf::t_a084340fee2308 1-78
+packages/frontend/@n8n/design-system/src/components/N8nInputNumber/InputNumber.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 12,76-83
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRow/SettingsRow.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 16,420-422,481-483
+packages/cli/src/modules/agents/queue/agent-turn-placement.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 23-26,30-36,106-108,130-133,145-149,151,153
+packages/cli/src/modules/n8n-packages/io/manifest-entry.ts
+  s_317c9570f4acdf::t_a084340fee2308 3-4,14,87-100
+packages/frontend/@n8n/design-system/src/components/N8nAlertDialog/AlertDialog.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,10,209-228
+packages/cli/src/modules/agents/integrations/__tests__/n8n-memory.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 26,268,1300
+packages/cli/src/modules/agents/integrations/platforms/webhook/webhook-channel.controller.ts
+  s_317c9570f4acdf::t_a084340fee2308 6,33,52,56-61
+packages/quality/testing/fault-harness/src/chaos/shrink.ts
+  s_317c9570f4acdf::t_a084340fee2308 1,3-13,15-20,22-36,38,40-53,55-70
+packages/cli/src/modules/instance-ai/eval/eval.controller.ts
+  s_317c9570f4acdf::t_a084340fee2308 329,339
+packages/frontend/@n8n/design-system/src/components/PreviewBadge/PreviewBadge.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 9
+packages/modules/durable-leases/backend/src/__tests__/durable-leases.module.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1,3-4,7-8,14-21,32-53
+packages/cli/src/modules/n8n-packages/entities/skill/skill.exporter.ts
+  s_317c9570f4acdf::t_a084340fee2308 12-16,20,33,35,46,62,92-96,115,126-129,137,143,147-148,150-152
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackageSelection.generated.yml
+  ai_agent 8,38,65
+packages/cli/src/modules/n8n-packages/__tests__/export-agent-selection.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 181
+packages/frontend/@n8n/design-system/src/components/N8nIconPicker/IconPicker.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 3,10,102-128
+packages/frontend/@n8n/design-system/src/components/N8nCard/Card.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 10,50-53
+packages/cli/src/modules/promotions.ee/derived-package.ts
+  s_317c9570f4acdf::t_a084340fee2308 48,227-229,231-233,241
+packages/cli/src/modules/agent-evals/agent-eval-interrupted-run-sweep.task.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-68
+packages/@n8n/api-types/src/schemas/__tests__/agent-run-reducer.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 2548,2614,2623,2634,2641,2655,2661,2669,2675
+packages/frontend/@n8n/design-system/src/components/N8nChatMessage/ChatMessage.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 10,12-14
+packages/frontend/@n8n/design-system/src/components/N8nPopover/Popover.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 1,4,24,100-111
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRowGroup/SettingsRowGroup.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 12
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  ai_agent 1302
+packages/@n8n/instance-ai/evaluations/harness/conversation-seed.ts
+  s_317c9570f4acdf::t_a084340fee2308 12-13,204-210,441
+packages/quality/testing/fault-harness/src/workload.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-176
+packages/@n8n/config/src/configs/__tests__/agents.config.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 50-72
+packages/@n8n/api-types/src/dto/packages/export-package-request.openapi.ts
+  s_317c9570f4acdf::t_a084340fee2308 10,22,58
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 4,83-85,93,399-464,711,732,746,766-784,839
+packages/cli/src/modules/agents/agent-workflow-tool-resume.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 14,30-33,36-38,61-64,67-70,77-79,96-103,108,113,124-156,267,269,273,285-295,436-438
+packages/cli/src/modules/agents/__tests__/agent-execution-orchestrator.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 284-290
+packages/cli/src/modules/n8n-packages/spec/__tests__/skill-snapshot.schema.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1,25,36,142,153
+packages/cli/test/integration/database/repositories/agent-execution.repository.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 259,268
+packages/frontend/@n8n/design-system/src/components/AskAssistantButton/AskAssistantButton.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8,28-35
+packages/frontend/@n8n/design-system/src/components/N8nHeaderAction/HeaderAction.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 3,9,32-39,103-118
+packages/frontend/@n8n/design-system/src/components/N8nContextMenu/ContextMenu.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,447,750-753,1028-1052
+packages/frontend/@n8n/design-system/src/components/N8nSetupConnection/SetupConnection.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/@n8n/engine/GLOSSARY.md
+  s_317c9570f4acdf::t_a084340fee2308 34,61-62,64,76-77
+packages/frontend/@n8n/design-system/src/components/N8nInfoAccordion/InfoAccordion.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8,39-43
+packages/cli/src/executions/execution.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 941-944,949-952,1087-1090,1110,1112-1115,1126-1127
+packages/frontend/@n8n/design-system/src/components/N8nLoading/Loading.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 9
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionsListView.spec.ts
+  s_317c9570f4acdf::t_a084340fee2308 464,467,478-487
+packages/@n8n/api-types/src/dto/packages/workflow.schema.ts
+  s_317c9570f4acdf::t_a084340fee2308 5
+packages/cli/src/modules/mcp/mcp.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 84,520,1130-1138,1216-1226,1242,1249
+packages/modules/apps/backend/src/runtime/__tests__/app-runtime.controller.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 877-900
+packages/frontend/@n8n/design-system/src/components/N8nStatusDot/StatusDot.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/cli/src/modules/agents/agent-app-turn.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-231
+packages/cli/src/modules/knowledge/files/knowledge-file.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 55,69,186-188
+packages/frontend/@n8n/design-system/src/components/N8nFloatingWindow/FloatingWindow.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 9
+packages/core/src/execution-engine/index.ts
+  s_317c9570f4acdf::t_a084340fee2308 127-135
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionTimelineHeader.vue
+  s_317c9570f4acdf::t_a084340fee2308 42,76-89,110
+packages/cli/test/integration/execution.service.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 9,11,506-507
+packages/frontend/@n8n/design-system/src/components/N8nDatatable/Datatable.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 9
+packages/frontend/@n8n/design-system/src/components/N8nInfoTip/InfoTip.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7,28-30
+packages/@n8n/mcp-apps/src/apps/workflow-preview/App.vue
+  s_317c9570f4acdf::t_a084340fee2308 55,68,82,97
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/AskAssistantChat.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/@n8n/engine/src/graph/__tests__/validate-executable-graph.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 3,5-10,220-300
+packages/@n8n/engine/src/graph/workflow-graph.ts
+  s_317c9570f4acdf::t_a084340fee2308 33-54,70-74
+packages/cli/test/integration/shared/db/executions.ts
+  s_317c9570f4acdf::t_a084340fee2308 5,81
+packages/frontend/@n8n/design-system/src/components/N8nTree/Tree.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution-threads.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 5,63,68,143-154
+packages/frontend/@n8n/design-system/src/components/N8nBadge/Badge.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 28,155-162
+packages/frontend/@n8n/design-system/src/components/N8nSlider/Slider.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 10,28-37
+packages/frontend/editor-ui/src/features/agents/components/AgentTelegramAccessSettingsForm.vue
+  s_317c9570f4acdf::t_a084340fee2308 182-186
+packages/@n8n/cli/docs/commands/package.md
+  s_317c9570f4acdf::t_a084340fee2308 5-7,10-41,75-76,103-106,272-275,277-278,287-288,293,302,311,488-489
+packages/@n8n/engine/src/database/__tests__/workflow-step-execution.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 2211-2279
+packages/cli/src/modules/agents/__tests__/agent-turn-gate.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 230-232,236
+packages/@n8n/engine/src/execution/__tests__/round-recorded-handler.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 144
+packages/cli/test/integration/public-api/n8n-packages-preferences.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 41
+packages/cli/test/migration/REVIEW.md
+  s_317c9570f4acdf::t_a084340fee2308 1-19
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.parity.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 81-83,95-96,234,257
+packages/@n8n/engine/src/server/start-execution.schema.ts
+  s_317c9570f4acdf::t_a084340fee2308 10-16,24
+packages/quality/testing/playwright/tests/infrastructure/agents/queue-mode-combinations.spec.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-539
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentHeaders.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 491-499,501-502,505-515,519-523,525
+packages/@n8n/engine/src/execution/__tests__/wait-sweeper.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 43
+packages/cli/src/modules/agents/tools/workflow-tool-factory.ts
+  s_317c9570f4acdf::t_a084340fee2308 19,99-104,433-439,453-458,494,499-505,507-510,517,519-534,536-537,549-551,608-617
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 12,150
+packages/frontend/@n8n/design-system/src/components/N8nActionDropdown/ActionDropdown.vue
+  s_317c9570f4acdf::t_a084340fee2308 146-164,250-255
+packages/@n8n/engine/src/execution/round-resume.ts
+  s_317c9570f4acdf::t_a084340fee2308 56
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 82,466,482
+packages/frontend/@n8n/design-system/src/components/N8nAiActivityStepGroup/AiActivityStepGroup.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 17
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  s_317c9570f4acdf::t_a084340fee2308 36-39,4203,4309-4337,4421-4429
+packages/quality/testing/fault-harness/src/chaos/run.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-362
+packages/frontend/@n8n/design-system/src/components/CodeDiff/CodeDiff.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/cli/src/modules/agents/__tests__/agent-workflow-execution.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 76,616-689,865-887
+packages/frontend/@n8n/design-system/src/components/BlinkingCursor/BlinkingCursor.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/@n8n/engine/src/execution/index.ts
+  s_317c9570f4acdf::t_a084340fee2308 11-16,31,101-102
+packages/@n8n/engine/src/execution/__tests__/step-execution.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 20,113,134,148,2060-2194
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution-background-wakes.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 5,95
+packages/frontend/@n8n/design-system/src/components/N8nInlineTextEdit/InlineTextEdit.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7,32-38
+packages/@n8n/engine/src/execution/__tests__/settlement.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 118-138
+packages/frontend/@n8n/design-system/src/components/N8nVisuallyHidden/VisuallyHidden.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/cli/src/modules/agents/queue/agent-queue-metrics.ts
+  s_317c9570f4acdf::t_a084340fee2308 45-46
+packages/cli/src/modules/mcp/__tests__/mcp.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 91,2137-2202,2234-2236,2242-2243,2246,2267,2304-2311,2314,2316,2319-2322,2324-2326,2328,2330
+packages/cli/src/modules/n8n-packages/engine/package-skill-snapshots.ts
+  s_317c9570f4acdf::t_a084340fee2308 1,11,24,42-43,49,55-59,79-80,82,139,163-171,205-211,233,235-237,244
+packages/@n8n/engine/src/execution/retry-policy.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-31
+packages/cli/src/modules/agents/__tests__/agent-execution.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 4,128,210,1087-1155,1620,1736,2536,3861
+packages/modules/durable-leases/backend/src/__tests__/lease-metrics.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,6,10-12,41-46,53-59,63,68-81,90,92,96,98,107-122,133,149,153-155,162-164,171-172,178-180,187-189,196-197,203-206,222-225,241-243,255-256,274-275,281-282,295-298
+packages/@n8n/engine/src/graph/validate-executable-graph.ts
+  s_317c9570f4acdf::t_a084340fee2308 66-115
+packages/nodes-base/credentials/LinearApi.credentials.ts
+  s_317c9570f4acdf::t_a084340fee2308 16
+packages/cli/src/modules/agents/integrations/platform-webhook-body-limit.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-38
+packages/@n8n/scan-community-package/package.json
+  s_317c9570f4acdf::t_a084340fee2308 3
+packages/@n8n/engine/src/graph/index.ts
+  s_317c9570f4acdf::t_a084340fee2308 6
+packages/@n8n/engine/src/execution/step-store.ts
+  s_317c9570f4acdf::t_a084340fee2308 8,20,472-484
+packages/frontend/@n8n/design-system/src/components/N8nSetupPanel/SetupPanel.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 17
+packages/quality/testing/fault-harness/package.json
+  s_317c9570f4acdf::t_a084340fee2308 13
+packages/cli/src/modules/agents/integrations/__tests__/integration-message-context.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 4-5,33-74
+packages/quality/testing/fault-harness/src/chaos/run.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-81
+packages/cli/test/integration/public-api/n8n-packages-export-agents.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 35,150-154,191-196,456
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-importer.ts
+  s_317c9570f4acdf::t_a084340fee2308 484-486
+packages/modules/durable-leases/backend/src/lease-metrics-sink.ts
+  s_317c9570f4acdf::t_a084340fee2308 6-23,25-30
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 3920-3925
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.service.test.ts
+  ai_agent 1193
+packages/frontend/@n8n/design-system/src/components/N8nBreadcrumbs/Breadcrumbs.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 3,16,64-71,375-386
+packages/quality/testing/fault-harness/src/stack.ts
+  s_317c9570f4acdf::t_a084340fee2308 16,30-31,34-36,63-65,75,77-88,105,166-176,183,196-198
+packages/@n8n/api-types/src/schemas/__tests__/instance-ai.schema.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 46,1367-1384
+packages/cli/src/modules/n8n-packages/entities/agent/agent-importer.ts
+  s_317c9570f4acdf::t_a084340fee2308 168-169,172,201,220
+packages/cli/test/integration/database/repositories/agent-memory-entry.repository.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 4,12,21,30
+packages/frontend/@n8n/design-system/src/components/N8nUserStack/UserStack.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 2-3,10,99-113
+packages/cli/src/modules/n8n-packages/spec/__tests__/manifest.schema.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 225,236,239-240,253,287
+packages/cli/src/modules/agents/scheduling/agent-task-job-registrar.ts
+  s_317c9570f4acdf::t_a084340fee2308 82
+packages/frontend/@n8n/design-system/src/components/N8nChatActions/ChatActions.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 10
+packages/cli/src/modules/agent-evals/__tests__/agent-eval-runner.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 161,253,255-263,367-368,373,1434-1440,1442,1445
+packages/cli/src/modules/agents/repositories/agent-resource.repository.ts
+  s_317c9570f4acdf::t_a084340fee2308 1,3,10,18-23,25-29,32,34-36,48-54,63,65-66,71-75
+packages/@n8n/instance-ai/evaluations/clients/__tests__/n8n-client.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 454-511
+packages/cli/src/modules/agents/agent-execution.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 14,77,318,324-326,564,647,650-653,955-975,981-983,2162-2171
+docs/backend/how-to/run-agent-turns-on-workers.md
+  s_317c9570f4acdf::t_a084340fee2308 16-19,21,30,47
+packages/@n8n/api-types/src/schemas/__tests__/instance-ai-eval-seed-knowledge-collection-issues.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-51
+packages/frontend/@n8n/design-system/src/components/N8nNodeCreatorNode/NodeCreatorNode.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 6-12,16,28,37,55,68
+packages/modules/code-sandbox/backend/src/__tests__/scope-client.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 28,60,174,247,249,260
+packages/core/src/observability/tracing/__tests__/span-sampling.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 206-282
+packages/frontend/@n8n/design-system/src/components/N8nEmptyState/EmptyState.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 13,76-78
+packages/cli/src/modules/n8n-packages/engine/workflow-package-importer.ts
+  s_317c9570f4acdf::t_a084340fee2308 67,204-206,314
+packages/@n8n/engine/src/execution/__tests__/retry-policy.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-56
+packages/cli/src/modules/n8n-packages/__tests__/skill-transfer-rules.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 197-198,219-220,222-224,274
+packages/cli/src/modules/n8n-packages/spec/serialized/skill.schema.ts
+  s_317c9570f4acdf::t_a084340fee2308 1,5-6
+packages/frontend/@n8n/design-system/src/components/N8nCount/Count.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/frontend/@n8n/design-system/src/components/N8nInputLabel/InputLabel.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/frontend/@n8n/design-system/src/charts/Charts.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7-10,14,33,53,56
+packages/nodes-base/credentials/test/LinearApi.credentials.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-13
+packages/frontend/@n8n/design-system/src/components/N8nApprovalCard/ApprovalCard.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/quality/testing/fault-harness/src/invariants.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-175
+packages/cli/src/modules/apps/bindings/app-agent.adapter.ts
+  s_317c9570f4acdf::t_a084340fee2308 11,20,23,49,56,65,199,278-281,283-289,304-317,378,380-392,394-395
+scripts/experimental/rig/src/ui/prompt.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-3,24-84
+packages/@n8n/instance-ai/evaluations/run/direct-agent-run.ts
+  s_317c9570f4acdf::t_a084340fee2308 74,91,229-234,241,257,259,262-264,293
+packages/cli/src/modules/agent-evals/__tests__/agent-eval-interrupted-run-sweep.task.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-89
+packages/cli/test/integration/database/repositories/agent-memory-entry-candidate.repository.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 11,20,32
+packages/@n8n/mcp-apps/src/apps/workflow-preview/composables/use-workflow-preview.ts
+  s_317c9570f4acdf::t_a084340fee2308 35-46,102-119,133-136,241-247,249,421,434
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 95,990,994-1011,1570,1603,1641,1644-1646,1650,1652,1654,1656-1657
+packages/cli/src/public-api/v1/controllers/openapi/n8n-packages.openapi.ts
+  s_317c9570f4acdf::t_a084340fee2308 30,33-36,103,106-109,114,139,145,159-161
+packages/cli/src/modules/agents/tools/__tests__/workflow-tool-factory.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 14,205-313,1051-1055,1073-1077
+packages/cli/src/modules/engine-v2/lifecycle-events/engine-v2-run-messages.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-82
+packages/cli/src/modules/agent-evals/__tests__/agent-eval-rating.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 160-169,179-188,231,243,307,319,330
+packages/frontend/@n8n/design-system/src/components/N8nListbox/Listbox.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 16,31-36
+packages/frontend/@n8n/design-system/src/components/N8nAlert/Alert.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/cli/src/modules/agents/agent-message-queue-consumer.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-5,159-161,198-201,209,211-215,217-218,221-225,229-231,249-250,278-285
+packages/cli/src/modules/agent-evals/__tests__/agent-eval-rating.repository.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 78-86,88-98,103,109-110,112,123-131,133,144-145,147,156
+packages/frontend/@n8n/design-system/src/components/N8nKeyboardShortcut/KeyboardShortcut.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/cli/src/modules/instance-ai/eval/__tests__/agent-execution-memory.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 5,76
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenu.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 3,23,37-44,1557-1579
+packages/cli/src/modules/n8n-packages/__tests__/agent-import-planning.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 24,64-65,72,659,678-683,687-719,731-734,738-742,747-748,750,759,761-762,764-765,768,782,784-789,797,808,810-817,819-820,831,833,836-837,839-841,843,849-850,859,861-862,864-865,868,881,883-886,890-891,918,922-936,946,950-951,953-955,957,986-988,990-993,995,1008,1010-1015,1026,1076,1080-1081,1083-1085,1087
+packages/quality/testing/fault-harness/src/workload.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-53
+packages/frontend/@n8n/design-system/src/components/N8nRadioGroup/Radio.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 17,46-53
+packages/cli/src/__tests__/workflow-runner.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1549-1563
+packages/cli/src/services/execution-metadata.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 19
+packages/frontend/@n8n/storybook/.storybook/visual-setup.ts
+  s_317c9570f4acdf::t_a084340fee2308 8,136-140,150-152,164-182
+packages/quality/testing/fault-harness/src/n8n-client.ts
+  s_317c9570f4acdf::t_a084340fee2308 5-6,74-80,97-130
+packages/cli/src/modules/instance-ai/eval/__tests__/assistant-agent-eval.controller.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 425
+packages/cli/src/modules/agents/background/agent-wake.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 36-39,65-67,89-92,95-98,116-117,123-124,210-230,234-235,241-306,422,555
+packages/cli/src/metrics/prometheus/agent-queue-metrics.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 11,64-69,90-91
+packages/cli/src/modules/agents/integrations/__tests__/webhook-channel.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 20,81-83,95-96,123-124,388-406,852-937
+packages/cli/src/public-api/v1/__tests__/scope-parity.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 37-42,44
+packages/frontend/@n8n/design-system/src/components/N8nSticky/Sticky.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 11,112-114
+packages/cli/src/modules/agents/__tests__/agent-queue-lifecycle.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 7,11-12,41-45
+packages/cli/src/modules/n8n-packages/engine/__tests__/import-gates.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 35,49,62,82
+packages/frontend/@n8n/design-system/src/components/N8nAiModelSelectorDropdown/AiModelSelectorDropdown.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,43-50,70,85,123,145,176-183
+packages/frontend/@n8n/design-system/src/components/N8nTag/Tag.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 9
+packages/cli/src/modules/agents/scheduling/__tests__/agent-task-job-registrar.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 90
+packages/@n8n/engine/src/execution/execution.types.ts
+  s_317c9570f4acdf::t_a084340fee2308 113,116-117,127-141,238-242,252,259,270,282-284,287-311,315,392-402,438-445
+packages/@n8n/mcp-apps/src/apps/workflow-preview/composables/use-workflow-preview.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 46-53,130,184,227,284,291,314,324,368,407,411,444
+packages/frontend/@n8n/design-system/src/components/N8nAttachments/AttachmentGroup/AttachmentGroup.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 6,13,33-34,67-68
+packages/cli/src/modules/n8n-packages/spec/manifest.schema.ts
+  s_317c9570f4acdf::t_a084340fee2308 5,51,72,75,100
+packages/cli/src/modules/agents/repositories/agent-task-snapshot.repository.ts
+  s_317c9570f4acdf::t_a084340fee2308 12,16-24,26,28,31-35,38-42,51,53-55
+packages/cli/src/modules/agents/sub-agents/sub-agent-runner.ts
+  s_317c9570f4acdf::t_a084340fee2308 60,473-479,500,545,589,628,711-720,759,784-788
+packages/quality/testing/fault-harness/README.md
+  s_317c9570f4acdf::t_a084340fee2308 104-118,124,147,166,180
+packages/frontend/@n8n/design-system/src/components/N8nAvatar/Avatar.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/frontend/@n8n/design-system/src/v2/components/Form/FormField.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 17
+packages/@n8n/engine/src/index.ts
+  s_317c9570f4acdf::t_a084340fee2308 111,213
+packages/@n8n/mcp-apps/src/apps/workflow-preview/constants.ts
+  s_317c9570f4acdf::t_a084340fee2308 45,50
+packages/cli/src/modules/n8n-packages/__tests__/skill-availability.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 115-116,122,228
+packages/@n8n/config/src/configs/agents.config.ts
+  s_317c9570f4acdf::t_a084340fee2308 8-10,263-265,279-287
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuSearch.vue
+  s_317c9570f4acdf::t_a084340fee2308 4-5,20-21,63
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 357,390
+packages/frontend/@n8n/design-system/src/components/N8nRecycleScroller/RecycleScroller.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 9
+packages/frontend/@n8n/design-system/src/components/VersionHistory/VersionHistory.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 3,290,483-494,703-709,877-878,1116-1130,1224-1225,1333-1350
+packages/cli/test/integration/instance-ai/assistant-agent-eval.api.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 132,189,253
+packages/cli/src/modules/skills/__tests__/integration/skill-source-move.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 16,556-583,604
+packages/frontend/@n8n/design-system/src/components/EnterpriseReadinessBadge/EnterpriseReadinessBadge.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 9
+packages/cli/src/modules/agent-evals/agent-eval-runner.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 69-72,157-159,570-572,574-576
+packages/frontend/@n8n/design-system/src/components/N8nLink/Link.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8,44-50
+packages/cli/src/modules/n8n-packages/entities/skill/skill-importer.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-2,17,29,32,34-35,48,86,89,92,94,97-98,101,104
+packages/cli/test/integration/services/execution-metadata.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,4,46-50
+packages/frontend/@n8n/design-system/src/components/N8nItem/Item.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 17,121-126,165-167
+packages/@n8n/agents/src/workspace/sandbox/n8n-sandbox-sandbox.ts
+  s_317c9570f4acdf::t_a084340fee2308 133
+packages/cli/src/modules/instance-ai/eval/thread-restore.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 5,14,42-44,100-127,132-138,153-154,199-202,208,213,218-219,223,235,242,252,264,267-274,290,299,309-365,624-701
+packages/cli/src/modules/n8n-packages/__tests__/export-agent-package.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 20,52,64-69,87-89,117-119,138-141,190,197-202,304-306,309-324,345-349,362-364,366-367,377,379-385,387-390,392
+packages/frontend/@n8n/design-system/src/components/N8nTooltip/TooltipProvider.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 10
+packages/frontend/@n8n/design-system/src/components/N8nFormInputs/FormInputs.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/frontend/@n8n/design-system/src/components/N8nLogo/Logo.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/core/src/observability/tracing/span-sampling.ts
+  s_317c9570f4acdf::t_a084340fee2308 38-46,108-118,138-140,158-163
+packages/quality/testing/fault-harness/src/chaos/execute.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-98
+packages/quality/testing/fault-harness/src/hooks/control.ts
+  s_317c9570f4acdf::t_a084340fee2308 40-45
+packages/cli/src/modules/n8n-packages/engine/n8n-package-parser.ts
+  s_317c9570f4acdf::t_a084340fee2308 46,53,78,81,134,148-149,151-155,194-197,199,278,280
+packages/cli/src/executions/__tests__/execution.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 2174,2207-2219,2236,2254
+packages/frontend/@n8n/design-system/src/components/N8nCommandBar/CommandBar.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 81,84-85
+packages/cli/src/modules/n8n-packages/engine/package-skill-plan.ts
+  s_317c9570f4acdf::t_a084340fee2308 1,5,13,20,25,28-30,37,40-41,44-50,61-65,67,81,83,106-109
+packages/cli/test/integration/database/repositories/knowledge-project-deletion.repository.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 115-117,126
+packages/cli/src/modules/agents/integrations/platforms/webhook/responses-api.ts
+  s_317c9570f4acdf::t_a084340fee2308 21
+packages/cli/src/modules/n8n-packages/__tests__/fixtures/agent-package-fixtures.ts
+  s_317c9570f4acdf::t_a084340fee2308 9,16,23-29,31-48
+packages/cli/src/modules/n8n-packages/engine/__tests__/n8n-package-parser.agent.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 25,78-86,88,373,385,390,393-397,410-415
+packages/frontend/@n8n/design-system/src/components/N8nNodeIcon/NodeIcon.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 14,42,45
+packages/@n8n/api-types/src/dto/packages/import-package-request.openapi.ts
+  s_317c9570f4acdf::t_a084340fee2308 3-9,27,94-97,101,325-326
+packages/frontend/@n8n/design-system/src/components/N8nSettingsSection/SettingsSection.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 12
+packages/cli/src/modules/instance-ai/eval/__tests__/execution.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 5
+packages/frontend/@n8n/design-system/src/components/N8nText/Text.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/cli/src/modules/agents/integrations/integration-message-context.ts
+  s_317c9570f4acdf::t_a084340fee2308 55-79
+packages/frontend/@n8n/design-system/src/components/N8nMarkdown/Markdown.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7-13,65,112,115-116,162,231
+packages/frontend/@n8n/design-system/src/components/N8nDataTableServer/N8nDataTableServer.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 49
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRowConfigure/SettingsRowConfigure.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/quality/testing/fault-harness/src/hooks/catalogue.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,10-13
+packages/@n8n/engine/src/execution/__tests__/execution-start-handler.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 91
+packages/frontend/@n8n/design-system/src/components/N8nCollapsiblePanel/CollapsiblePanel.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 13,96-102
+packages/@n8n/instance-ai/evaluations/harness/agent-run-schema.ts
+  s_317c9570f4acdf::t_a084340fee2308 305-319,492-495
+packages/frontend/@n8n/design-system/src/components/N8nSettingsPageHeader/SettingsPageHeader.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 11
+packages/@n8n/engine/src/execution/retry-decision.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-15
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_317c9570f4acdf::t_a084340fee2308 5105,6485-6486,13845
+packages/quality/testing/playwright/services/agent-api-helper.ts
+  s_317c9570f4acdf::t_a084340fee2308 225-262,270-289,294-299,301
+packages/frontend/@n8n/design-system/src/components/N8nFormBox/FormBox.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8,37-44
+packages/frontend/@n8n/design-system/src/components/N8nNotice/Notice.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/frontend/@n8n/design-system/src/components/N8nExternalLink/ExternalLink.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8,49-55
+packages/frontend/@n8n/design-system/src/components/N8nToggle/Toggle.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 9,38-45
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackage.generated.yml
+  ai_agent 18,20,52,99,230,339
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/TextMessage.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/cli/src/modules/agents/sub-agents/__tests__/sub-agent-runner.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 39,241-284
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_317c9570f4acdf::t_a084340fee2308 285
+packages/cli/src/modules/n8n-packages/CLAUDE.md
+  s_317c9570f4acdf::t_a084340fee2308 119,132,135-137,147
+packages/quality/testing/fault-harness/src/hooks/control.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 5,49-58
+packages/cli/src/modules/agents/integrations/platforms/webhook/webhook-channel.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 16,28-34,55-67,71-72,86-103,117-120,135-148,156-157,161-181,202,233-234,237-262,284,302-333,337,347-352,363,367-375,468,486,504-507
+pnpm-workspace.yaml
+  s_317c9570f4acdf::t_a084340fee2308 327
+packages/cli/test/integration/scheduling/agent-task-multi-main.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 16,90-103,139
+packages/frontend/@n8n/design-system/src/components/TableHeaderControlsButton/TableHeaderControlsButton.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 1,3,20,71-83
+packages/cli/src/modules/n8n-packages/__tests__/import-package.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 217,225-228,1075,1088
+scripts/experimental/rig/src/commands/wizard.ts
+  s_317c9570f4acdf::t_a084340fee2308 28-39,141,143-144,196,208-227,230-235,242,250-262,274,276-326
+packages/@n8n/engine/src/database/__tests__/workflow-execution.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 8-13,482-485
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/Combobox.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,306,348,358-371,589-591,594-603,666-673
+packages/cli/src/modules/n8n-packages/index.ts
+  s_317c9570f4acdf::t_a084340fee2308 4-7
+packages/frontend/@n8n/design-system/src/components/N8nActionDropdown/ActionDropdown.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 3,14,60-67,171-189
+packages/modules/apps/backend/src/bindings/app-binding-ports.ts
+  s_317c9570f4acdf::t_a084340fee2308 132-137
+packages/frontend/@n8n/design-system/src/components/N8nSegmentControl/SegmentControl.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 16,66-72
+packages/frontend/@n8n/design-system/src/components/N8nCopyInput/CopyInput.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 13,60-66
+packages/cli/src/modules/agents/integrations/__tests__/platform-webhook-body-limit.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-25
+packages/cli/src/modules/agents/integrations/agent-interrupted-reply-notifier.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 5,43-44,48-52,61
+packages/@n8n/engine/src/reconciliation/__tests__/running-step.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 101,167,195
+packages/frontend/@n8n/design-system/src/components/N8nMarkdownEditor/MarkdownEditor.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 41,121-125
+packages/cli/src/modules/n8n-packages/entities/skill/__tests__/skill.exporter.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 58-108,141,149-154,158,165
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 52-55,63,496-500,520,527-530
+packages/frontend/@n8n/design-system/src/components/N8nHoverCard/HoverCard.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,14,371-390
+packages/@n8n/engine/src/execution/__tests__/step-ready-handler.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 207,1450,1453,1726,1884,2050-2055,3185-3243
+packages/@n8n/engine/src/reconciliation/running-step-repair.ts
+  s_317c9570f4acdf::t_a084340fee2308 41-42,99
+packages/cli/src/modules/agents/integrations/chat-integration.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 54,90-91,108-112,198-200,214,696-698,721-867,930-931,951-954,1081-1093,1234-1238,1248-1250,1438-1447,1459
+packages/@n8n/instance-ai/evaluations/README.md
+  s_317c9570f4acdf::t_a084340fee2308 1268-1301
+packages/cli/src/modules/agents/repositories/agent-message-queue.repository.ts
+  s_317c9570f4acdf::t_a084340fee2308 144-147,149,152,155,159-161,306,314,318
+packages/@n8n/api-types/src/schemas/instance-ai-eval-seed-knowledge-collection-issues.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-60
+packages/cli/src/services/__tests__/engine-v2-push-session.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-76
+packages/cli/src/workflow-runner.ts
+  s_317c9570f4acdf::t_a084340fee2308 108-110,114,116-120
+packages/frontend/@n8n/design-system/src/locale/lang/en.ts
+  s_317c9570f4acdf::t_a084340fee2308 90
+packages/cli/src/modules/instance-ai/eval/__tests__/thread-restore-seed-artifacts.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1,21-24,82-84,87-89,217-301,452-531
+packages/cli/src/modules/instance-ai/eval/agent-execution.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 39,376,391-392,396-404,406
+packages/@n8n/db/src/repositories/execution-annotation.repository.ts
+  s_317c9570f4acdf::t_a084340fee2308 2-3,5,7-13,16-65
+packages/frontend/@n8n/design-system/src/components/N8nSendStopButton/N8nSendStopButton.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8,32-39
+packages/cli/src/modules/mcp/__tests__/mcp-scopes.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1084,1086
+packages/frontend/@n8n/design-system/src/components/AskAssistantAvatar/AssistantAvatar.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/cli/src/metrics/prometheus/__tests__/agent-queue-metrics.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 29,38
+packages/frontend/@n8n/design-system/src/components/N8nChatInput/ChatInput.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 21,119-120
+packages/frontend/@n8n/storybook/scripts/run-visual-tests.ts
+  s_317c9570f4acdf::t_a084340fee2308 27-41,173-177
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow.serializer.ts
+  s_317c9570f4acdf::t_a084340fee2308 85
+packages/cli/src/modules/agents/integrations/__tests__/chat-integration.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 20,156-157,187,193,212-315,444,1061-1165
+packages/@n8n/engine/src/execution/settlement.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,15-19,21-23,148
+packages/cli/src/modules/agents/agent-config.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 117-118,195
+packages/frontend/@n8n/design-system/src/components/N8nUserSelect/UserSelect.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 1,3,10,65-82
+packages/quality/testing/fault-harness/src/hooks/spec.ts
+  s_317c9570f4acdf::t_a084340fee2308 8-16,19
+packages/@n8n/mcp-apps/src/apps/workflow-preview/app.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-137
+packages/quality/testing/fault-harness/src/chaos/execute.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-47
+packages/frontend/@n8n/design-system/src/components/NewBadge/NewBadge.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 9
+packages/cli/src/modules/n8n-packages/__tests__/preferences.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 91,171,219,445,447,524
+packages/cli/src/modules/n8n-packages/entities/agent/agent-import.types.ts
+  s_317c9570f4acdf::t_a084340fee2308 98-99
+packages/cli/src/modules/n8n-packages/entities/skill/skill-snapshot-plan.ts
+  s_317c9570f4acdf::t_a084340fee2308 50,226
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 475-478,480-489,492,494
+packages/frontend/@n8n/design-system/src/components/N8nFormInput/FormInput.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8,57-70
+packages/frontend/@n8n/design-system/src/components/N8nCodeBlock/CodeBlock.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/frontend/@n8n/design-system/src/components/N8nSettingsLayout/SettingsLayout.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 16
+packages/@n8n/node-engine-compatibility/src/index.ts
+  s_317c9570f4acdf::t_a084340fee2308 7-15,38
+packages/modules/durable-leases/backend/src/__tests__/durable-lease.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 3,13,16,21,279-280,283-299
+packages/cli/src/modules/mcp/tools/workflow-builder/create-workflow-from-code.tool.ts
+  s_317c9570f4acdf::t_a084340fee2308 52,66,384-387
+packages/cli/src/modules/n8n-packages/spec/serialized/skill-snapshot.schema.ts
+  s_317c9570f4acdf::t_a084340fee2308 4,17,21-23,56-66
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 724-751,3410-3444,4063,4073,4080-4090,4093,4103-4110,4126-4127,4138,4140,4405-4406,4457-4458,4527-4528,4575,5207-5270
+packages/@n8n/api-types/src/index.ts
+  s_317c9570f4acdf::t_a084340fee2308 643-644,681-682,890
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow.exporter.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 237
+packages/frontend/@n8n/design-system/src/components/N8nToggleGroup/ToggleGroup.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 15,50-57
+packages/@n8n/engine/src/execution/loop-ledger.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,12,14,19
+packages/@n8n/db/src/repositories/execution-metadata.repository.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,4,6-12,15-28
+packages/@n8n/engine/src/execution/__tests__/step-settled-handler.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 20,163,237-238,255-256,266,396-398,404,408,1713-1844
+packages/cli/src/modules/n8n-packages/testing/index.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-3
+packages/frontend/@n8n/design-system/src/components/N8nUsersList/UsersList.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 10
+packages/frontend/@n8n/design-system/src/components/N8nRadioGroup/RadioGroup.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 15,370-377
+packages/cli/src/modules/instance-ai/eval/execution.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 14,239-241
+packages/frontend/@n8n/design-system/src/components/N8nPulse/Pulse.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/cli/src/modules/agents/__tests__/agent-workflow-tool-resume.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 26-28,45-52,57-63,83-99,113-116,118-124,126-129,187,192,203-212,310-406
+packages/frontend/@n8n/design-system/src/v2/components/Form/Form.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 15
+packages/cli/src/middlewares/body-parser.ts
+  s_317c9570f4acdf::t_a084340fee2308 28-41,123
+packages/frontend/@n8n/design-system/src/components/N8nSpinner/Spinner.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/@n8n/instance-ai/evaluations/harness/build-workflow.ts
+  s_317c9570f4acdf::t_a084340fee2308 325-327
+packages/cli/src/modules/agent-evals/agent-evals.module.ts
+  s_317c9570f4acdf::t_a084340fee2308 12-13,17-23,60-61
+packages/cli/src/modules/agents/agent-draft.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 137-147
+packages/modules/apps/backend/src/runtime/app-runtime.controller.ts
+  s_317c9570f4acdf::t_a084340fee2308 497,518-519
+packages/nodes-base/nodes/ExecuteWorkflow/ExecuteWorkflow/ExecuteWorkflow.node.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 15,107-164
+packages/cli/src/modules/agent-evals/agent-eval-rating.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 65-74,94,108
+packages/@n8n/engine/src/runtime/create-engine-runtime.ts
+  s_317c9570f4acdf::t_a084340fee2308 19,29,120-121,177,363-365,408-411
+packages/modules/durable-leases/backend/src/durable-leases.module.ts
+  s_317c9570f4acdf::t_a084340fee2308 17-21
+packages/cli/src/modules/agents/__tests__/agent-message-queue-consumer.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 226,229-230,239-243,245,265-268,294-299,301,303,308,312-331,333,369-462,997,999-1002,1030,1036
+packages/cli/src/modules/agents/agent-turn-timeout.error.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-16
+packages/cli/src/modules/n8n-packages/__tests__/agent-import-application.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 63,71,204,209-218,311-312,319,345-358,447,458,543,570-575,607,620-624,627,629-631,641-642,644,646,663,680-681,692,836,871,1210,1243,1276,1338,1362,1379,1409,1445,1470,1492,1718-1720,1742-1743,1766,1789,2026-2045,2089-2091,2093,2201-2203,2206,2243,2253,2375-2415,2481,2539-2541,2545,2581-2583,2586,2634,2711-2726,2731-2733,2735,2786-2807,2811-2813,2815
+packages/frontend/@n8n/design-system/src/components/N8nAttachments/Attachment/Attachment.stories.utils.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-8,10-11,13-16
+packages/cli/src/modules/knowledge/collections/knowledge-collection-file.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 20-25,50,108,110-117,123-200,251-257,300,314,326,347,379,383
+packages/@n8n/engine/src/execution/step-settled-handler.ts
+  s_317c9570f4acdf::t_a084340fee2308 34-35,70-71,95-98,105-106,113-157,172
+packages/cli/src/modules/agents/integrations/__tests__/agent-chat-bridge.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 18,214
+packages/@n8n/db/src/repositories/agent-eval-run.repository.ee.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,11-12,15-20,34,49-57,70-80,89-97,148-181
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox-backend.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 197-198
+packages/cli/src/modules/n8n-packages/engine/project-package-importer.ts
+  s_317c9570f4acdf::t_a084340fee2308 178-179,218,434,452
+packages/cli/test/integration/public-api/n8n-packages-import-agents.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 81,164-169,171,175,177,351,1009,1014-1025,1031,1087,1164,1219,1236,1243-1250
+packages/frontend/@n8n/design-system/src/components/N8nPagination/Pagination.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 10,100-111
+packages/@n8n/engine/src/runtime/__tests__/create-engine-runtime.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 226-227
+packages/cli/src/workflow-execute-additional-data.ts
+  s_317c9570f4acdf::t_a084340fee2308 360,418,745,870,878-883,912,938,995
+packages/cli/src/services/__tests__/execution-metadata.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 19-20,33
+packages/quality/testing/fault-harness/src/n8n-client.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-24
+scripts/experimental/rig/package.json
+  s_317c9570f4acdf::t_a084340fee2308 20
+packages/cli/src/modules/n8n-packages/engine/skill-snapshot-package-parser.ts
+  s_317c9570f4acdf::t_a084340fee2308 5,8,23,31,43,48-54
+packages/cli/test/integration/agents/agent-workflow-tool-resume.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 52-55
+packages/frontend/@n8n/design-system/src/v2/components/Form/FormSection.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 11
+packages/frontend/editor-ui/src/features/ndv/parameters/components/WorkflowSelectorParameterInput/WorkflowSelectorParameterInput.vue
+  s_317c9570f4acdf::t_a084340fee2308 464-467
+packages/cli/src/modules/promotions.ee/instance-package.ts
+  s_317c9570f4acdf::t_a084340fee2308 15-18,26-27,87,104-109,120-130
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionCapabilityItem.vue
+  s_317c9570f4acdf::t_a084340fee2308 394
+packages/quality/testing/fault-harness/src/cli/chaos.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-100
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/exportPackage.generated.yml
+  ai_agent 31-32,55,69,136
+packages/frontend/@n8n/design-system/src/components/N8nSidebar/Sidebar.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,46,1261-1272
+packages/cli/src/modules/promotions.ee/__tests__/workflow-blob-without-credential-names.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-62
+packages/cli/src/modules/instance-ai/eval/__tests__/eval.controller.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 353-357,396
+packages/frontend/@n8n/design-system/src/components/N8nSelectableList/SelectableList.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 10
+packages/frontend/@n8n/design-system/src/components/N8nAnimatedHeight/AnimatedHeight.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/frontend/@n8n/design-system/src/components/N8nDropdownMenu/DropdownMenuSearch.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 5,17,24-33
+packages/@n8n/node-engine-compatibility/src/v1-agent-runs.ts
+  s_317c9570f4acdf::t_a084340fee2308 4,9-11,159,209,216-231,264,282,289-290
+packages/frontend/@n8n/design-system/src/components/N8nIconButton/IconButton.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7,43-50
+packages/cli/src/modules/n8n-packages/__tests__/skill-selection.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 17,49-50,57-60,109-144,146-150,179,183,189,231-238,389-390,423,476-485,560,610-618,731,838,853-854,856,871-872,874,883,888,890,895,935,952-953,968,1014,1019,1023-1050,1056,1058,1071,1074,1086,1088,1113-1114,1118-1120,1125,1138,1221,1227,1252,1260,1382-1386,1420,1426-1460
+packages/cli/src/modules/n8n-packages/engine/__tests__/n8n-package-parser.preference.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 26
+packages/cli/src/modules/engine-v2/lifecycle-events/__tests__/engine-lifecycle-event-push-relay.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,4,8,13-14,77,98,101-102,106-108,552-922
+packages/cli/src/modules/modules.manifest.ts
+  s_317c9570f4acdf::t_a084340fee2308 59
+packages/cli/src/modules/agents/integrations/integration-message-context.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 459
+packages/cli/src/services/engine-v2-push-session.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-3,6,20-28,50,52,55-56,74-138
+packages/modules/durable-leases/backend/package.json
+  s_317c9570f4acdf::t_a084340fee2308 59
+packages/quality/testing/fault-harness/src/timeouts.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-2,40-60
+packages/cli/test/integration/database/repositories/agent.repository.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 495-496
+packages/cli/src/modules/agents/agents.module.ts
+  s_317c9570f4acdf::t_a084340fee2308 59-63
+pnpm-lock.yaml
+  ai_agent 376-377,1393,5504,8192,8455-8457,11865-11867,14646-14647,30911
+packages/cli/src/modules/agents/__tests__/agent-task.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 30,156,179-180,1129-1142
+packages/@n8n/instance-ai/evaluations/clients/n8n-client.ts
+  s_317c9570f4acdf::t_a084340fee2308 33,116,130-144,1153-1157,1165,1176-1186,1192,1202,1210,1212-1213,1648-1677
+packages/frontend/@n8n/design-system/src/components/N8nChatToken/ChatToken.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/frontend/@n8n/design-system/src/components/N8nUserInfo/UserInfo.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/cli/src/modules/engine-v2/lifecycle-events/step-journal-reporter.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-112
+packages/frontend/@n8n/design-system/src/components/N8nChatScrollArea/ChatScrollArea.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 12
+packages/quality/testing/fault-harness/src/cli/chaos-args.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-87
+packages/frontend/@n8n/design-system/src/components/AskAssistantText/AssistantText.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/cli/src/modules/engine-v2/lifecycle-events/engine-lifecycle-event-push-relay.ts
+  s_317c9570f4acdf::t_a084340fee2308 4,9-12,19-20,36-38,45-46,52-56,63-77,98,153,155-156,160,163-167,173,179-181,184-188,198,202,216,220,227,251-252,255,259,262,265-268
+packages/cli/src/modules/agents/__tests__/agent-turn-placement.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 66-72,225,266,269-276,289-296
+packages/quality/testing/fault-harness/src/hooks/spec.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 104,110,143
+packages/@n8n/engine/src/database/typeorm-step-store.ts
+  s_317c9570f4acdf::t_a084340fee2308 23,754-786
+packages/cli/test/integration/agents/agent-resource.repository.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 3,5,10,16,20,28-29,32-48,50,54,58
+packages/frontend/@n8n/design-system/src/v2/components/Tree/TreeNodeDefault.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 110
+packages/cli/src/modules/agents/evaluation/__tests__/agent-evaluation.service.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 45,47-56,58,61,470,473
+packages/cli/src/modules/promotions.ee/working-copy-updater.ts
+  s_317c9570f4acdf::t_a084340fee2308 12-15,334-343
+packages/frontend/@n8n/design-system/src/components/N8nSettingsRowButton/SettingsRowButton.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8,16-23
+packages/@n8n/db/src/repositories/__tests__/agent-eval-run.repository.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 147
+packages/frontend/@n8n/design-system/src/components/N8nTabs/Tabs.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 13,96-99
+packages/frontend/@n8n/design-system/src/v2/components/TagsInput/TagsInput.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 15,45-46
+packages/cli/src/modules/n8n-packages/__tests__/import-agent-package.integration.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 191,200,203-204
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/RestoreVersionConfirm.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/frontend/@n8n/design-system/src/components/N8nMenuItem/MenuItem.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 10,41-45
+packages/frontend/@n8n/design-system/src/components/N8nSwitch/Switch.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 10,31-38
+packages/cli/src/__tests__/workflow-execute-additional-data.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1983-1986,1989,1991,1994-1998,2019-2033,2035-2038,2040-2062
+packages/cli/test/integration/agents/agent-thread-repository-queries.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 18,436-467
+packages/cli/src/modules/apps/bindings/__tests__/app-agent.adapter.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 8,11-15,20-21,54,65-86,89,98,477-485,790-891
+packages/quality/testing/fault-harness/src/chaos/schedule.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-9,12,14-20,22,24-29,32-47,49-58,60-66,68-75,77-78,81-83,85,88-94,97,99-102,105-108,111-114,116-124
+packages/cli/src/modules/agents/agent-turn-execution.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 26,533-541,629-631
+packages/@n8n/agents/src/__tests__/workspace/sandbox/n8n-sandbox-sandbox.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 351-361
+.github/test-metrics/e2e-impact-map.json
+  s_317c9570f4acdf::t_a084340fee2308 1
+packages/@n8n/instance-ai/evaluations/__tests__/direct-agent-run.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 84
+packages/cli/src/modules/mcp/mcp.constants.ts
+  s_317c9570f4acdf::t_a084340fee2308 39
+packages/frontend/@n8n/design-system/README.md
+  s_317c9570f4acdf::t_a084340fee2308 312-314
+packages/frontend/@n8n/design-system/src/v2/components/Tree/Tree.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 124,154-161
+packages/cli/src/modules/promotions.ee/package-references.ts
+  s_317c9570f4acdf::t_a084340fee2308 19-20,61,66
+packages/quality/testing/fault-harness/src/hooks/catalogue.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-12
+packages/cli/src/modules/promotions.ee/__tests__/git-commit-package-reader.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/cli/test/integration/database/repositories/agent-background-job.repository.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 47,1310,1327-1330,1403,1420-1423
+packages/@n8n/instance-ai/evaluations/harness/cleanup.ts
+  s_317c9570f4acdf::t_a084340fee2308 187-203
+packages/cli/src/modules/n8n-packages/entities/skill/skill-import.types.ts
+  s_317c9570f4acdf::t_a084340fee2308 1,4,8
+packages/frontend/@n8n/design-system/src/components/N8nButtonList/ButtonList.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 9,39-46
+packages/frontend/@n8n/design-system/src/v2/components/Form/FormFieldGroup.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 10
+packages/frontend/@n8n/design-system/src/components/DateRangePicker/DateRangePicker.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,9,16-27
+packages/@n8n/engine/src/execution/step-ready-handler.ts
+  s_317c9570f4acdf::t_a084340fee2308 29,245,279,372,431-433,813-816,818-826,849-856,862-869,871,879,888
+packages/@n8n/db/src/repositories/agent-eval-rating.repository.ee.ts
+  s_317c9570f4acdf::t_a084340fee2308 2,5,8,21-26,28-32,35-40,48,51-54,65-66,68-69,93
+packages/frontend/@n8n/design-system/src/components/N8nBlockUi/BlockUi.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 7
+packages/frontend/@n8n/design-system/src/components/N8nTimeAgo/TimeAgo.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 11
+packages/quality/testing/fault-harness/src/probes.ts
+  s_317c9570f4acdf::t_a084340fee2308 6-7,89-94
+packages/frontend/@n8n/design-system/src/components/AskAssistantChat/messages/ToolMessage.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/frontend/@n8n/design-system/src/components/N8nColorPicker/ColorPicker.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/cli/src/modules/promotions.ee/workflow-blob-without-credential-names.ts
+  s_317c9570f4acdf::t_a084340fee2308 1-40
+packages/@n8n/config/test/config.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 857
+packages/cli/src/modules/n8n-packages/engine/__tests__/n8n-package-parser.format.test.ts
+  s_317c9570f4acdf::t_a084340fee2308 19-20,26,39,55
+packages/cli/src/modules/promotions.ee/promotion-change.service.ts
+  s_317c9570f4acdf::t_a084340fee2308 48-52,60,197-199,264,374-376,452-453,458,463
+packages/frontend/@n8n/design-system/src/components/N8nResizeWrapper/ResizeWrapper.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 11
+packages/frontend/@n8n/design-system/src/components/N8nScrollArea/N8nScrollArea.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 8
+packages/frontend/@n8n/design-system/src/components/N8nStepper/Stepper.stories.ts
+  s_317c9570f4acdf::t_a084340fee2308 22
+scripts/experimental/rig/README.md
+  s_317c9570f4acdf::t_a084340fee2308 137-138
+packages/cli/src/modules/promotions.ee/apply-preview.ts
+  s_317c9570f4acdf::t_a084340fee2308 469-472
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "959123da88177c82850b6883f25a245a28089107",
+  "prompts": {},
+  "sessions": {
+    "s_317c9570f4acdf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dab733cf-69d2-40b6-833c-3baed2e99150",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

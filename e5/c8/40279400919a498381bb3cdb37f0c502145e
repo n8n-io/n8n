@@ -1,0 +1,14 @@
+packages/modules/code-sandbox/backend/src/task-builder.ts
+  h_8fb27e0cdf6d1e 85,95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e5c840279400919a498381bb3cdb37f0c502145e",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

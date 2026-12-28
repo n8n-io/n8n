@@ -1,0 +1,19 @@
+packages/cli/test/integration/scheduling/lease-reclaim.test.ts
+  s_3c2e4c26c03754::t_99a8976ecdc4bb 2,15,18-20,107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cbd6ff6574728541af33cf539f401bd74f747c47",
+  "prompts": {},
+  "sessions": {
+    "s_3c2e4c26c03754": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "261709e5-8d8c-4eed-a18f-79f998aec56c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
