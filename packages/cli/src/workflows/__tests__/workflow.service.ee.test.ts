@@ -1282,6 +1282,20 @@ describe('EnterpriseWorkflowService', () => {
 			]);
 		});
 
+		// IAM-2222
+		it('keeps parameter and note edits after the node credential is deleted', async () => {
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			credentialsRepository.findExistingIds.mockResolvedValue([]);
+			const edited = { ...httpNode('own-cred', 'https://v2.test'), notes: 'Updated endpoint' };
+
+			const result = await service.preventTampering({ nodes: [edited] }, 'w1', user);
+
+			expect(result.nodes[0]).toMatchObject({
+				parameters: { url: 'https://v2.test' },
+				notes: 'Updated endpoint',
+			});
+		});
+
 		describe('with credentials that a package import leaves unresolved', () => {
 			beforeEach(() => {
 				workflowHistoryRepository.findNewestVersionNodes.mockResolvedValue([]);
