@@ -374,7 +374,6 @@ describe('router', () => {
 		let waitForFeatureFlagsSpy: MockInstance | undefined;
 		let releaseFlags = () => {};
 
-		/** Holds the flag wait open until the test calls `releaseFlags`. */
 		function holdPendingFlags() {
 			waitForFeatureFlagsSpy = vi.spyOn(usePostHog(), 'waitForFeatureFlags').mockImplementation(
 				async () =>

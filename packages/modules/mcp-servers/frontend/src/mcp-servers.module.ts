@@ -27,10 +27,6 @@ const McpServerView = async () => await import('./views/McpServerView.vue');
 const McpServerShareView = async () => await import('./views/McpServerShareView.vue');
 const SettingsMcpServersView = async () => await import('./views/SettingsMcpServersView.vue');
 
-// The guards read the PostHog flag. Each guarded route sets `waitForFeatureFlags`, so the shell
-// waits for flags that are still loading before the guards run. A guard must not wait itself:
-// Vue Router does not cancel the redirect of a guard when a newer navigation starts during the
-// wait, so a late redirect can replace the page that the person opened since.
 const guardSettingsRoute: NavigationGuard = () =>
 	isCustomMcpServersFlagEnabled() || { name: VIEWS.SETTINGS };
 

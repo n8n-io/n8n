@@ -98,9 +98,8 @@ const serverId = computed(() =>
 const permissions = computed(() => getMcpServerPermissions(projectId.value));
 const connections = useMcpServerConnections(projectId, serverId);
 
-// A move to a server in another project changes only the params, so `beforeEnter` does not run.
-// In artifact mode the route is the route of the Assistant, not of this page.
 onBeforeRouteUpdate((to) => props.artifactMode || canOpenProjectRoute(to, 'canRead'));
+
 const canUseTestUrl = computed(
 	() =>
 		permissions.value.canUpdate ||

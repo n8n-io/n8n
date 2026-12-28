@@ -1247,12 +1247,6 @@ router.beforeEach(async (to: RouteLocationNormalized, from, next) => {
 			}
 		}
 
-		/**
-		 * A route whose `beforeEnter` reads a feature flag sets `waitForFeatureFlags`. The wait
-		 * is here and not in `beforeEnter`: after this guard, Vue Router cancels the navigation
-		 * when a newer one started during the wait. A redirect from `beforeEnter` skips that
-		 * check, so a late redirect would replace the page that the user opened since.
-		 */
 		if (to.meta?.waitForFeatureFlags) {
 			await waitForFeatureFlagsWithTimeout(usePostHog(), ROUTE_FLAG_WAIT_TIMEOUT);
 		}

@@ -29,7 +29,6 @@ const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 /** The same route, reactive, so a test can move it to another project. */
 const liveRoute = vi.hoisted(() => ({ current: undefined as typeof route | undefined }));
 const push = vi.hoisted(() => vi.fn());
-/** The guards that the view gives to `onBeforeRouteUpdate`. The view has no real router here. */
 const routeUpdateGuards = vi.hoisted(() => [] as Array<NavigationGuardWithThis<undefined>>);
 vi.mock('vue-router', async (importOriginal) => {
 	const { reactive } = await import('vue');
@@ -44,7 +43,6 @@ vi.mock('vue-router', async (importOriginal) => {
 	};
 });
 
-/** Runs the update guard of the view for a move to `params`, as Vue Router does. */
 function updateRoute(name: string, params: Record<string, string>) {
 	const to = { name, params } as unknown as RouteLocationNormalized;
 	const guard = routeUpdateGuards.at(-1);
@@ -155,7 +153,6 @@ describe('McpServersListView', () => {
 			capabilityRegistry.provide(capabilities.customMcpServersEnabled, () => true);
 		});
 
-		/** `otherScopes` apply in `project-2`. */
 		function renderInProject1(otherScopes: Scope[]) {
 			componentRegistry.register('resources-list-layout', LayoutStub);
 			componentRegistry.register('project-header', ProjectHeaderStub);

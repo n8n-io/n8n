@@ -17,11 +17,6 @@ export function isCustomMcpServersEnabled() {
 	);
 }
 
-/**
- * The check of a project route: `true`, or the Workflows page of the project. Both the
- * `beforeEnter` of the route and the page itself run it, because Vue Router does not run
- * `beforeEnter` again when only the params change, for example the project.
- */
 export function canOpenProjectRoute(
 	to: RouteLocationNormalized,
 	permission: 'canList' | 'canRead',

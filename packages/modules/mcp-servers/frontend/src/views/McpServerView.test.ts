@@ -55,7 +55,6 @@ const route = vi.hoisted(() => ({
 /** The same route, reactive, so a test can move it to another server. */
 const liveRoute = vi.hoisted(() => ({ current: undefined as typeof route | undefined }));
 const push = vi.hoisted(() => vi.fn());
-/** The guards that the page gives to `onBeforeRouteUpdate`. The page has no real router here. */
 const routeUpdateGuards = vi.hoisted(() => [] as Array<NavigationGuardWithThis<undefined>>);
 vi.mock('vue-router', async (importOriginal) => {
 	const { reactive } = await import('vue');
@@ -70,7 +69,6 @@ vi.mock('vue-router', async (importOriginal) => {
 	};
 });
 
-/** Runs the update guard of the page for a move to `params`, as Vue Router does. */
 function updateRoute(name: string, params: Record<string, string>) {
 	const to = { name, params } as unknown as RouteLocationNormalized;
 	const guard = routeUpdateGuards.at(-1);
@@ -244,7 +242,6 @@ describe('McpServerView', () => {
 			capabilityRegistry.provide(capabilities.customMcpServersEnabled, () => true);
 		});
 
-		/** The page opens in `project-1`. `otherScopes` apply in `project-2`. */
 		async function renderInProject1(otherScopes: Scope[]) {
 			capabilityRegistry.provide(capabilities.projectPermissions, {
 				scopesFor: (projectId: string) => (projectId === OTHER_PROJECT ? otherScopes : BUILDER),

@@ -46,7 +46,6 @@ const projectId = computed(() =>
 	typeof route.params.projectId === 'string' ? route.params.projectId : undefined,
 );
 
-// A move to the list of another project changes only the params, so `beforeEnter` does not run.
 onBeforeRouteUpdate((to) => to.name !== PROJECT_MCP_SERVERS || canOpenProjectRoute(to, 'canList'));
 
 /** On Overview, the dialog lets the builder pick a project, so a create right in any project is enough. */
