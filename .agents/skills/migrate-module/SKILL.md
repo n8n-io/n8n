@@ -123,8 +123,8 @@ READMEs.
 ## 5. Extraction PR checklist
 
 - [ ] Create the package with
-      `pnpm n8n-module-sdk create <name> --stack=backend`, then `git mv` the
-      module files into it.
+      `pnpm n8n-module-sdk create <name> --stack=backend --owner=@n8n-io/<team>`,
+      then `git mv` the module files into it.
 - [ ] Production files import no `@/` path and no `n8n` (cli) symbol.
 - [ ] `package.json` exports `.`, `./module` and `./testing`. Each target is
       in `dist`, and `files` publishes `dist`. Copy the shape of
