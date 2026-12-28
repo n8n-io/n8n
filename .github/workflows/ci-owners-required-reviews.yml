@@ -72,7 +72,7 @@ jobs:
 
   required-reviews:
     if: github.event_name != 'workflow_run'
-    uses: n8n-io/github-actions/.github/workflows/ownership-checks.yml@18666bfb7b8294934737d8b85f8a983f89d4c1d7 # v1.5.1
+    uses: n8n-io/github-actions/.github/workflows/ownership-checks.yml@a37d1fbed454dd430465e0563cf3f364e54170dd # v1.6.0
     permissions:
       id-token: write
       pull-requests: read
