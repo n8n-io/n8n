@@ -97,7 +97,8 @@ export const customFieldValuesInputPublicSchema = customFieldValuesInputSchema.m
 	description:
 		'Custom field values to set, keyed by custom field key. Keys that are not in the map stay unchanged. ' +
 		'A value is an option or user ID, or an object with an option or user ID or an option label. ' +
-		'A multi-select takes an array. `null` clears the value. Ignored when custom fields are disabled.',
+		'A multi-select takes an array. `null` clears the value. ' +
+		'The API validates this field even when custom fields are disabled. If disabled, it does not apply the values.',
 	example: { department: { label: 'Finance' }, region: [{ label: 'EU' }] },
 });
 
@@ -123,6 +124,7 @@ export const customFieldsFilterQueryPublicSchema = z
 		description:
 			'Filter by custom field values. A JSON object from custom field key to the value to match, ' +
 			'for example `{"department":"Finance"}`. A value matches an option label (case-insensitive), ' +
-			'an option ID in an object, or a user ID. All keys must match. Ignored when custom fields are disabled.',
+			'an option ID in an object, or a user ID. All keys must match. ' +
+			'The API validates this parameter even when custom fields are disabled. If disabled, it does not apply the filter.',
 		example: '{"department":"Finance"}',
 	});

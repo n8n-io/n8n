@@ -374,9 +374,14 @@ export class AgentsPublicController {
 					'Provide the configuration document: the update endpoint cannot remove it.',
 				);
 			}
-			if (body.customFields) {
+			const { customFields } = body;
+			if (
+				customFields &&
+				Object.keys(customFields).length > 0 &&
+				this.customFieldValues.isEnabled()
+			) {
 				assertAgentNotArchived(agent);
-				await this.customFieldValues.write('agent', agentId, body.customFields, {});
+				await this.customFieldValues.write('agent', agentId, customFields, {});
 			}
 			return await this.customFieldValues.addToOne(
 				'agent',

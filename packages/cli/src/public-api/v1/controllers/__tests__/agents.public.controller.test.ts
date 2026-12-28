@@ -584,6 +584,7 @@ describe('AgentsPublicController updateAgent', () => {
 	const agentsService = mock<AgentsService>();
 	const agentResponseMapper = mock<AgentResponseMapper>();
 	const agentConfigService = mock<AgentConfigService>();
+	const customFieldValues = noCustomFields();
 	const controller = new AgentsPublicController(
 		agentsService,
 		agentResponseMapper,
@@ -592,7 +593,7 @@ describe('AgentsPublicController updateAgent', () => {
 		mock<AgentPublicRunService>(),
 		agentConfigService,
 		mock<AgentPublishService>(),
-		noCustomFields(),
+		customFieldValues,
 	);
 	const req = mock<AuthenticatedRequest>();
 	const res = mock<Response>();
@@ -709,6 +710,32 @@ describe('AgentsPublicController updateAgent', () => {
 			tools: {},
 			activeVersion: null,
 		});
+	});
+
+	it('accepts an empty custom field map for an archived agent without a configuration', async () => {
+		agentsService.findById.mockResolvedValueOnce(
+			mock<NonNullable<Awaited<ReturnType<AgentsService['findById']>>>>({
+				id: 'agent-1',
+				projectId: 'project-1',
+				schema: null,
+				isArchived: true,
+			}),
+		);
+		const archived = toAgentPublicDto({ ...fullAgentDto, isArchived: true });
+		agentResponseMapper.toPublicDto.mockResolvedValueOnce(archived);
+		vi.spyOn(customFieldValues, 'isEnabled').mockReturnValueOnce(true);
+		vi.spyOn(customFieldValues, 'addToOne').mockImplementationOnce(async (_resource, item) => ({
+			...item,
+			customFields: {},
+		}));
+
+		const result = await controller.updateAgent(req, res, 'agent-1', {
+			config: null,
+			baseConfigHash: null,
+			customFields: {},
+		});
+
+		expect(result).toEqual({ ...archived, customFields: {} });
 	});
 
 	it('rejects a null config when the agent has a configuration', async () => {
