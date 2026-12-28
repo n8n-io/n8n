@@ -10,6 +10,8 @@ import {
 	type IWorkflowDataProxyAdditionalKeys,
 } from 'n8n-workflow';
 
+import { rejectAiHelpers } from './unsupported-helpers';
+
 // The data proxy evaluates a node parameter that holds an expression.
 Expression.registerLegacyEvaluator(Tournament);
 
@@ -86,22 +88,24 @@ export function createTaskData({ data, chunk }: Pick<CodeTaskInput, 'data' | 'ch
 	return {
 		items,
 		getBuiltIns: (itemIndex) => ({
-			...new WorkflowDataProxy(
-				workflow,
-				data.runExecutionData,
-				data.runIndex,
-				itemIndex,
-				data.activeNodeName,
-				items,
-				data.siblingParameters,
-				data.mode,
-				getAdditionalKeys(data),
-				executeData,
-				data.defaultReturnRunIndex,
-				data.selfData,
-				data.contextNodeName,
-				data.envProviderState,
-			).getDataProxy({ throwOnMissingExecutionData: false }),
+			...rejectAiHelpers(
+				new WorkflowDataProxy(
+					workflow,
+					data.runExecutionData,
+					data.runIndex,
+					itemIndex,
+					data.activeNodeName,
+					items,
+					data.siblingParameters,
+					data.mode,
+					getAdditionalKeys(data),
+					executeData,
+					data.defaultReturnRunIndex,
+					data.selfData,
+					data.contextNodeName,
+					data.envProviderState,
+				).getDataProxy({ throwOnMissingExecutionData: false }),
+			),
 			$getWorkflowStaticData: (type: 'global' | 'node') => workflow.getStaticData(type, data.node),
 		}),
 	};

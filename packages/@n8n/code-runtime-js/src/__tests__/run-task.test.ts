@@ -1,6 +1,7 @@
 import {
 	CODE_TASK_CONTRACT_VERSION,
 	type CodeTaskChunk,
+	type CodeTaskData,
 	type CodeTaskInput,
 } from '@n8n/code-task-contract';
 
@@ -13,7 +14,7 @@ const items = [{ json: { a: 1 } }, { json: { a: 2 } }, { json: { a: 3 } }];
 async function run(
 	nodeMode: CodeTaskInput['nodeMode'],
 	code: string,
-	options: { continueOnFail?: boolean; chunk?: CodeTaskChunk } = {},
+	options: { continueOnFail?: boolean; chunk?: CodeTaskChunk; data?: CodeTaskData } = {},
 ) {
 	const { chunk } = options;
 	// n8n sends only the items of the chunk
@@ -26,7 +27,7 @@ async function run(
 		nodeMode,
 		continueOnFail: options.continueOnFail ?? false,
 		chunk,
-		data: newTaskData(inputItems),
+		data: options.data ?? newTaskData(inputItems),
 	};
 
 	return await runTask(input, createTaskConsole().console);
@@ -75,6 +76,79 @@ describe('runTask', () => {
 				{ json: { error: 'Bad item [line 1]' }, pairedItem: { item: 1 } },
 				{ json: { a: 3 }, pairedItem: { item: 2 } },
 			],
+		});
+	});
+
+	describe('AI tool helpers', () => {
+		const fullData = newTaskData(items);
+		const { runExecutionData } = fullData;
+		// n8n removes the node results that the code does not need
+		const withoutRunData: CodeTaskData = {
+			...fullData,
+			runExecutionData: {
+				...runExecutionData,
+				resultData: { ...runExecutionData.resultData, runData: {} },
+			},
+		};
+
+		describe.each([
+			{ nodeMode: 'runOnceForAllItems', dataName: 'full', data: fullData },
+			{
+				nodeMode: 'runOnceForAllItems',
+				dataName: 'filtered',
+				data: { ...withoutRunData, inputData: {} },
+			},
+			{ nodeMode: 'runOnceForEachItem', dataName: 'full', data: fullData },
+			// A task that runs for each item always gets its input
+			{ nodeMode: 'runOnceForEachItem', dataName: 'filtered', data: withoutRunData },
+		] as const)('in $nodeMode with $dataName data', ({ nodeMode, data }) => {
+			it.each([
+				['$fromAI', "return { value: $fromAI('a') }"],
+				['$fromAi', "return { value: $fromAi('a') }"],
+				['$fromai', "return { value: $fromai('a') }"],
+				['$fromAI', "return { value: $item(0).$fromAI('a') }"],
+				['$tool', 'return { value: $tool }'],
+				['$tool', 'return { value: $tool.name }'],
+				['$tool', 'return { value: globalThis.$tool }'],
+				['$tool', 'return { value: $item(0).$tool }'],
+			])('rejects %s in `%s`', async (helper, code) => {
+				const result = await run(nodeMode, code, { data });
+
+				expect(result).toMatchObject({
+					ok: false,
+					error: { message: `"${helper}" is not supported in the Code node` },
+				});
+			});
+		});
+
+		it('keeps the other data of $item', async () => {
+			const result = await run(
+				'runOnceForAllItems',
+				'return [$item(1).$json.a, $item(0).$item(2).$json.a]',
+			);
+
+			expect(result).toEqual({ ok: true, result: [2, 3] });
+		});
+
+		it('does not reject code that lists the globals', async () => {
+			const result = await run('runOnceForAllItems', 'return { ...globalThis }.$json.a');
+
+			expect(result).toEqual({ ok: true, result: 1 });
+		});
+
+		it('still resolves $fromAI in the expression of a node parameter', async () => {
+			const node = { ...fullData.node, parameters: { value: "={{ $fromAI('a') }}" } };
+			const [trigger] = fullData.workflow.nodes;
+
+			const result = await run('runOnceForAllItems', 'return $parameter.value', {
+				data: {
+					...fullData,
+					node,
+					workflow: { ...fullData.workflow, nodes: [trigger, node] },
+				},
+			});
+
+			expect(result).toEqual({ ok: true, result: 1 });
 		});
 	});
 });
