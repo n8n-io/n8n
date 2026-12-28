@@ -1178,7 +1178,7 @@ export const properties: INodeProperties[] = [
 				name: "customFields",
 				type: "string",
 				default: "",
-				description: "Filter by custom field values. A JSON object from custom field key to the value to match, for example `{\"department\":\"Finance\"}`. A value matches an option label (case-insensitive), an option ID or a user ID. All keys must match. Ignored when custom fields are disabled.",
+				description: "Filter by custom field values. A JSON object from custom field key to the value to match, for example `{\"department\":\"Finance\"}`. A value matches an option label (case-insensitive), an option ID in an `{ id }` object, or a user ID. All keys must match. Ignored when custom fields are disabled.",
 				routing: {
 					send: {
 						type: "query",

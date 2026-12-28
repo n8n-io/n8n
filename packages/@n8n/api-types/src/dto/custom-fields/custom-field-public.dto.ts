@@ -8,9 +8,9 @@ import { CreateCustomFieldDefinitionDto } from './create-custom-field-definition
 import {
 	customFieldResourceTypeSchema,
 	customFieldTypeSchema,
-	MAX_CUSTOM_FIELD_DEFINITIONS,
 } from './custom-field-definition.schema';
 import { customFieldValuesInputSchema } from './custom-field-values.schema';
+import { customFieldsFilterSchema } from './custom-fields-filter.schema';
 import { UpdateCustomFieldDefinitionDto } from './update-custom-field-definition.dto';
 
 const customFieldOptionPublicSchema = z.object({
@@ -101,14 +101,10 @@ export const customFieldValuesInputPublicSchema = customFieldValuesInputSchema.m
 	example: { department: { label: 'Finance' }, region: [{ label: 'EU' }] },
 });
 
-const customFieldsFilterSchema = z
-	.record(z.string().min(1).max(64), z.string().min(1))
-	.refine((filter) => Object.keys(filter).length <= MAX_CUSTOM_FIELD_DEFINITIONS);
-
 /** JSON-encoded map from custom field key to the value to match. All keys must match. */
 export const customFieldsFilterQueryPublicSchema = z
 	.string()
-	.transform((value, ctx): Record<string, string> | undefined => {
+	.transform((value, ctx) => {
 		if (!value) return undefined;
 		const result = customFieldsFilterSchema.safeParse(
 			jsonParse<unknown>(value, { fallbackValue: null }),
@@ -116,7 +112,8 @@ export const customFieldsFilterQueryPublicSchema = z
 		if (result.success) return result.data;
 		ctx.addIssue({
 			code: 'custom',
-			message: 'customFields must be a JSON object of custom field keys to string values',
+			message:
+				'customFields must be a JSON object mapping field keys to strings or option ID objects',
 			path: ['customFields'],
 		});
 		return z.NEVER;
@@ -126,6 +123,6 @@ export const customFieldsFilterQueryPublicSchema = z
 		description:
 			'Filter by custom field values. A JSON object from custom field key to the value to match, ' +
 			'for example `{"department":"Finance"}`. A value matches an option label (case-insensitive), ' +
-			'an option ID or a user ID. All keys must match. Ignored when custom fields are disabled.',
+			'an option ID in an `{ id }` object, or a user ID. All keys must match. Ignored when custom fields are disabled.',
 		example: '{"department":"Finance"}',
 	});

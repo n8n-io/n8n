@@ -228,6 +228,11 @@ describe('workflow custom field values', () => {
 		expect(response.body.data.map((w: { name: string }) => w.name)).toEqual(['Finance flow']);
 		expect(response.body.data[0].customFields.department.value.label).toBe('Finance');
 
+		const id = response.body.data[0].customFields.department.value.id;
+		const idFilter = encodeURIComponent(JSON.stringify({ department: { id } }));
+		const byId = await ownerAgent.get(`/workflows?customFields=${idFilter}`).expect(200);
+		expect(byId.body.data.map((w: { name: string }) => w.name)).toEqual(['Finance flow']);
+
 		await ownerAgent.get('/workflows?customFields=not-json').expect(400);
 	});
 
