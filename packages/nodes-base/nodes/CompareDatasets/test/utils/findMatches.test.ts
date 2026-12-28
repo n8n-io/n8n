@@ -11,30 +11,45 @@ const options: IDataObject = { nodeVersion: 2.3, multipleMatches: 'first', resol
 const matchOnId = [{ field1: 'id', field2: 'id' }];
 
 describe('Compare Datasets Node, findMatches', () => {
-	it('should not scan all items of input B for each item of input A', () => {
-		const itemCount = 500;
-		let reads = 0;
+	it.each([
+		{ fields: ['id'], fuzzyCompare: false },
+		{ fields: ['status', 'id'], fuzzyCompare: false },
+		{ fields: ['id'], fuzzyCompare: true },
+		{ fields: ['status', 'id'], fuzzyCompare: true },
+	])(
+		'should not scan all items of input B for each item of input A ($fields, fuzzyCompare: $fuzzyCompare)',
+		({ fields, fuzzyCompare }) => {
+			const itemCount = 500;
+			let reads = 0;
 
-		const inputA = toItems(Array.from({ length: itemCount }, (_, i) => ({ id: `id-${i}` })));
-		const inputB = toItems(
-			Array.from({ length: itemCount }, (_, i) =>
-				Object.defineProperty({}, 'id', {
-					enumerable: true,
-					get: () => {
-						reads++;
-						return `id-${itemCount - 1 - i}`;
-					},
-				}),
-			),
-		);
+			const inputA = toItems(
+				Array.from({ length: itemCount }, (_, i) => ({ status: 'active', id: `id-${i}` })),
+			);
+			const inputB = toItems(
+				Array.from({ length: itemCount }, (_, i) =>
+					Object.defineProperty({ status: 'active' }, 'id', {
+						enumerable: true,
+						get: () => {
+							reads++;
+							return `id-${itemCount - 1 - i}`;
+						},
+					}),
+				),
+			);
 
-		const [onlyInA, same, different, onlyInB] = findMatches(inputA, inputB, matchOnId, options);
+			const [onlyInA, same, different, onlyInB] = findMatches(
+				inputA,
+				inputB,
+				fields.map((field) => ({ field1: field, field2: field })),
+				{ ...options, fuzzyCompare },
+			);
 
-		expect(same).toHaveLength(itemCount);
-		expect([onlyInA, different, onlyInB]).toEqual([[], [], []]);
-		// a full scan needs about itemCount * itemCount / 2 = 125,000 reads
-		expect(reads).toBeLessThan(itemCount * 20);
-	});
+			expect(same).toHaveLength(itemCount);
+			expect([onlyInA, different, onlyInB]).toEqual([[], [], []]);
+			// a full scan needs about itemCount * itemCount / 2 = 125,000 reads
+			expect(reads).toBeLessThan(itemCount * 20);
+		},
+	);
 
 	it('should match each value only with an equal value of the same type', () => {
 		const values = [1, '1', 0, '', false, true, null, 'a', { x: 1 }, [1]];
@@ -95,5 +110,45 @@ describe('Compare Datasets Node, findMatches', () => {
 
 		expect(same).toHaveLength(2);
 		expect([onlyInA, different, onlyInB]).toEqual([[], [], []]);
+	});
+
+	it.each([
+		{ nodeVersion: 1, matching: [null, ''] },
+		{ nodeVersion: 2, matching: [null, '', 0, '0'] },
+	])(
+		'should match null with $matching with fuzzy compare in version $nodeVersion',
+		({ nodeVersion, matching }) => {
+			const values = [null, '', 0, '0', false, 'false', 'null', 1];
+			const [, , , onlyInB] = findMatches(
+				toItems([{ id: null }]),
+				toItems(values.map((id) => ({ id }))),
+				matchOnId,
+				{ ...options, nodeVersion, fuzzyCompare: true, multipleMatches: 'all' },
+			);
+
+			expect(toJson(onlyInB).map(({ id }) => id)).toEqual(
+				values.filter((value) => !matching.includes(value as string)),
+			);
+		},
+	);
+
+	it('should keep the order of input B when fuzzy compare matches objects and their JSON strings', () => {
+		const inputB = toItems([
+			{ id: [1], b: 1 },
+			{ id: '[1]', b: 2 },
+			{ id: [1], b: 3 },
+		]);
+		const match = (multipleMatches: string) => {
+			const [, , different] = findMatches(toItems([{ id: '[1]', b: 0 }]), inputB, matchOnId, {
+				...options,
+				fuzzyCompare: true,
+				multipleMatches,
+				resolve: 'preferInput2',
+			});
+			return toJson(different).map(({ b }) => b);
+		};
+
+		expect(match('all')).toEqual([1, 2, 3]);
+		expect(match('first')).toEqual([1]);
 	});
 });

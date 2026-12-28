@@ -6,6 +6,7 @@ import isEmpty from 'lodash/isEmpty';
 import omit from 'lodash/omit';
 import set from 'lodash/set';
 import union from 'lodash/union';
+import uniq from 'lodash/uniq';
 import unset from 'lodash/unset';
 import type { IDataObject, INodeExecutionData } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
@@ -199,37 +200,62 @@ function isMatch(
 }
 
 /**
- * Groups the candidates by their value of `field`, so that a lookup does not have to scan all of them.
+ * Returns a token for grouping: values that compare as equal always get the same token. Different
+ * values may share one too, because the candidates in a group are still compared with `isEntriesEqual`.
  *
- * Only valid for strict comparison: a `Map` treats primitives as equal in the same cases as `isEqual`.
- * Objects are compared by content, so they are kept together and still have to be compared one by one.
+ * Returns `undefined` for a value that can be equal to values with another token.
  */
-function groupCandidatesByField(
+function getValueToken(value: unknown, useFuzzyCompare: boolean) {
+	const isObject = typeof value === 'object' && value !== null;
+
+	if (!useFuzzyCompare) return isObject ? 'object' : `${typeof value}:${String(value)}`;
+
+	// An object can be equal to its JSON string, and an empty array to an empty value
+	if (isObject) return undefined;
+
+	// The version decides which of these are equal, e.g. `null` and `0` are from version 2 on
+	const text = String(value ?? '');
+	const lowerCaseText = text.toLocaleLowerCase();
+	if (['', '0', 'false'].includes(lowerCaseText)) return 'falsy';
+	if (['1', 'true'].includes(lowerCaseText)) return 'true';
+
+	return `value:${text}`;
+}
+
+/**
+ * Groups the candidates by their values of all `fields`, so that a lookup does not have to scan all of them.
+ */
+function indexCandidates(
 	candidates: Candidate[],
-	field: string,
+	fields: string[],
 	disableDotNotation: boolean,
+	useFuzzyCompare: boolean,
 ) {
-	const isObject = (value: unknown) => typeof value === 'object' && value !== null;
-	const byPrimitive = new Map<unknown, Candidate[]>();
-	const withObject: Candidate[] = [];
+	const getKey = (values: unknown[]) => {
+		const tokens = values.map((value) => getValueToken(value, useFuzzyCompare));
+		return tokens.includes(undefined) ? undefined : JSON.stringify(tokens);
+	};
+
+	const groups = new Map<string, Candidate[]>();
+	const ungrouped: Candidate[] = [];
 
 	for (const candidate of candidates) {
-		const value = getFieldValue(candidate.entry, field, disableDotNotation);
+		const key = getKey(
+			fields.map((field) => getFieldValue(candidate.entry, field, disableDotNotation)),
+		);
+		const group = key === undefined ? ungrouped : groups.get(key);
 
-		if (isObject(value)) {
-			withObject.push(candidate);
-			continue;
-		}
-
-		const group = byPrimitive.get(value);
 		if (group) {
 			group.push(candidate);
 		} else {
-			byPrimitive.set(value, [candidate]);
+			groups.set(key!, [candidate]);
 		}
 	}
 
-	return (value: unknown) => (isObject(value) ? withObject : (byPrimitive.get(value) ?? []));
+	return (lookup: IDataObject) => {
+		const key = getKey(fields.map((field) => lookup[field]));
+		return key === undefined ? [candidates] : [groups.get(key) ?? [], ungrouped];
+	};
 }
 
 export function findMatches(
@@ -267,11 +293,12 @@ export function findMatches(
 		.map((entry, index) => ({ entry, index }))
 		.filter(({ entry }) => entry !== undefined);
 
-	// Fuzzy comparison treats different values as equal (e.g. 1 and '1'), so it has to check every item
-	const getCandidates =
-		options.fuzzyCompare || fieldsToMatch.length === 0
-			? () => allCandidates
-			: groupCandidatesByField(allCandidates, fieldsToMatch[0].field2, disableDotNotation);
+	const getCandidateGroups = indexCandidates(
+		allCandidates,
+		uniq(fieldsToMatch.map(({ field2 }) => field2)),
+		disableDotNotation,
+		options.fuzzyCompare as boolean,
+	);
 
 	matchesLoop: for (const entry of data1) {
 		const lookup: IDataObject = {};
@@ -293,17 +320,19 @@ export function findMatches(
 			}
 		}
 
-		const candidates = getCandidates(lookup[fieldsToMatch[0]?.field2]);
 		const isCandidateMatch = ({ entry: entry2 }: Candidate) =>
 			isMatch(entry2, lookup, disableDotNotation, isEntriesEqual);
 
-		let foundMatches: Candidate[];
-		if (multipleMatches === 'all') {
-			foundMatches = candidates.filter(isCandidateMatch);
-		} else {
-			const firstMatch = candidates.find(isCandidateMatch);
-			foundMatches = firstMatch ? [firstMatch] : [];
-		}
+		// Each group is in the order of input 2, but the groups have to be merged
+		const foundMatches = getCandidateGroups(lookup)
+			.flatMap((group) =>
+				multipleMatches === 'all'
+					? group.filter(isCandidateMatch)
+					: (group.find(isCandidateMatch) ?? []),
+			)
+			.sort((a, b) => a.index - b.index);
+
+		if (multipleMatches !== 'all') foundMatches.splice(1);
 
 		const matches = foundMatches.map((match) => match.entry);
 		foundMatches.forEach((match) => matchedInInput2.add(match.index));
