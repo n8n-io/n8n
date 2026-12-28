@@ -113,9 +113,9 @@ export class UncoveredTriggerRegistrations {
 
 	private async findUncovered(
 		rows: readonly WorkflowTriggerRegistrationRow[],
-	): Promise<WorkflowTriggerRegistrationRow[]> {
+	): Promise<readonly WorkflowTriggerRegistrationRow[]> {
 		const registrar = this.activator.getAsyncTriggerRegistrar();
-		if (!registrar) return [...rows];
+		if (!registrar) return rows;
 
 		const workflowIds = [...new Set(rows.map(({ workflowId }) => workflowId))];
 		const published =
