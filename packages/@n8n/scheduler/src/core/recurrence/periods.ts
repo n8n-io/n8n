@@ -27,10 +27,19 @@ export function periodsBetween(
 	const end = DateTime.fromJSDate(to, { zone: timezone });
 
 	switch (unit) {
-		case RecurringCronUnit.Hours:
-			return (
-				calendarDaysBetween(start.startOf('day'), end.startOf('day')) * 24 + end.hour - start.hour
+		case RecurringCronUnit.Hours: {
+			// On a spring-forward transition, cron shifts the skipped hour's
+			// fire (e.g. 02:00) to the first existing hour (03:00). That fire
+			// represents the skipped slot, so count calendar hours from the
+			// skipped wall-clock hour when `from` is the shifted fire:
+			// 03:00 -> 04:00 is then 2 nominal hours (02:00 -> 04:00), and the
+			// every-2-hours run at 04:00 is kept.
+			const skippedMinutes = start.offset - start.minus({ hours: 1 }).offset;
+			const fromHour = start.hour - (skippedMinutes > 0 ? skippedMinutes / 60 : 0);
+			return Math.round(
+				calendarDaysBetween(start.startOf('day'), end.startOf('day')) * 24 + end.hour - fromHour,
 			);
+		}
 		case RecurringCronUnit.Days:
 			return calendarDaysBetween(start.startOf('day'), end.startOf('day'));
 		case RecurringCronUnit.Weeks:

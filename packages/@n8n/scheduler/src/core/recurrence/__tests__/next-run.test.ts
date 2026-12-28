@@ -241,6 +241,24 @@ describe('computeNextRunAt', () => {
 			expect(localOf(next, 'America/New_York')).toBe('2026-03-08T06:30:00-04:00');
 		});
 
+		it('keeps the 04:00 run of an every-2-hours schedule when the clocks go forward', () => {
+			const schedule: RecurringCronSchedule = {
+				kind: 'recurring_cron',
+				cronExpression: '0 0 */2 * * *' as RecurringCronSchedule['cronExpression'],
+				timezone: 'America/New_York',
+				recurrenceUnit: 'hours',
+				recurrenceSize: 2,
+			};
+			// On 2027-03-14, 02:00 does not exist: cron shifts that fire to
+			// 03:00 EDT, whose nominal slot is 02:00. 04:00 is two nominal
+			// hours later and must not be skipped.
+			const runs = occurrencesFrom(schedule, new Date('2027-03-14T05:00:00Z'));
+			const firstFour = Array.from({ length: 4 }, () =>
+				localOf(runs.next().value as Date, 'America/New_York')?.slice(11, 16),
+			);
+			expect(firstFour).toEqual(['00:00', '03:00', '04:00', '06:00']);
+		});
+
 		it('redundant divisible hours: a six-hourly anchor with a size-6 gate keeps firing across fall-back', () => {
 			const schedule: RecurringCronSchedule = {
 				kind: 'recurring_cron',
