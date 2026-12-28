@@ -4,6 +4,7 @@ import {
 	MCP_SERVER_TOOL_REFUSAL_REASONS,
 } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 
 import { InternalMetrics, type InternalMetricsSink } from '../internal-metrics.service';
@@ -168,14 +169,14 @@ describe('McpObservability metrics', () => {
 			serverType: 'custom',
 			preview: false,
 		});
-		const work = request.holdOpen(
-			async () => await new Promise<void>((resolve) => setTimeout(resolve, 5000)),
-		);
+		const toolWork = createDeferredPromise();
+		const work = request.holdOpen(async () => await toolWork.promise);
 
 		await vi.advanceTimersByTimeAsync(100);
 		request.end({ httpStatus: 200, clientDisconnected: true });
 		expect(sink.distribution).not.toHaveBeenCalled();
 		await vi.advanceTimersByTimeAsync(4900);
+		toolWork.resolve();
 		await work;
 
 		expect(sink.distribution).toHaveBeenCalledExactlyOnceWith(
