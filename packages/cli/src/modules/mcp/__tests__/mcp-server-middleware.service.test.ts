@@ -1,3 +1,4 @@
+import type { McpObservability } from '@n8n/backend-services/observability';
 import type { Mocked } from 'vitest';
 import type { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
@@ -109,6 +110,7 @@ describe('McpServerMiddlewareService', () => {
 				telemetry,
 				mcpProtectedResource,
 				instanceSettings,
+				mock<McpObservability>(),
 			),
 			logger,
 			clientUsage,

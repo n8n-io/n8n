@@ -908,6 +908,8 @@ frontend half.
 - **Must every new feature be a module?** Yes, after the wave-1 pilots prove the pattern. Each new
   feature then starts as a package. The editor core — canvas, NDV and the node creator — stays in
   the shell for now. See the modularization roadmap on CAT-3680.
+  The code-health rule `editor-feature-folders` fails a PR that adds a feature folder that is not in
+  `editor-ui/src/features/feature-folders.txt`.
 - **Does a module PR need a special PR-title scope?** No. A module PR keeps the `editor` scope.
 - **How do I remove a module?** Do these five steps:
   1. Find the files that import the module.

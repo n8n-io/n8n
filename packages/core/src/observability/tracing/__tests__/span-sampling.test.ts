@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	buildBeforeSendTransaction,
+	REPLACED_TRANSACTION_ATTRIBUTE,
 	buildTracesSampler,
 	shouldIgnoreIncomingRequest,
 	shouldIgnoreOutgoingRequest,
@@ -65,6 +66,14 @@ describe('buildBeforeSendTransaction', () => {
 			name: 'set n8n:cache:webhook:POST-path',
 			spans: [],
 		});
+		expect(buildBeforeSendTransaction(THRESHOLD_MS)(event)).toBeNull();
+	});
+
+	it('drops a transaction that another trace of n8n replaces', () => {
+		const event = transaction({ op: 'http.server', name: 'POST /mcp-servers/:slug', spans: [] });
+		event.contexts = {
+			trace: { ...event.contexts!.trace!, data: { [REPLACED_TRANSACTION_ATTRIBUTE]: true } },
+		};
 		expect(buildBeforeSendTransaction(THRESHOLD_MS)(event)).toBeNull();
 	});
 
