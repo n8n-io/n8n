@@ -161,7 +161,7 @@ export function buildTaskInput(
 		json = JSON.stringify(input);
 	} catch (error) {
 		// JSON.stringify cannot create a string above the engine limit.
-		if (error instanceof RangeError) throw tooLarge();
+		if (error instanceof RangeError && error.message === 'Invalid string length') throw tooLarge();
 		throw error;
 	}
 	// Do not allocate a second copy of an oversized payload.

@@ -239,6 +239,23 @@ describe('buildTaskInput', () => {
 		});
 	});
 
+	it('does not count a serialization stack overflow as a size rejection', () => {
+		const metrics = new TaskMetrics();
+		const error = new RangeError('Maximum call stack size exceeded');
+		const request = newRequest({ code: 'return items', nodeMode: 'runOnceForAllItems' }, [
+			{
+				json: {
+					toJSON() {
+						throw error;
+					},
+				},
+			},
+		]);
+
+		expect(() => buildTaskInput('task', request, metrics)).toThrow(error);
+		expect(metrics.finish({ outcome: 'system_error', errorCode: 'other' }).input).toBeUndefined();
+	});
+
 	it('records a fallback even if serialization cannot produce a byte count', () => {
 		const metrics = new TaskMetrics();
 		const request = newRequest({ code: 'return (', nodeMode: 'runOnceForAllItems' }, [
