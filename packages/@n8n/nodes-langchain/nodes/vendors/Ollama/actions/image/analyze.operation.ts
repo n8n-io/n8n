@@ -1,3 +1,5 @@
+import { AiConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import type { IExecuteFunctions, INodeExecutionData, INodeProperties } from 'n8n-workflow';
 import { requestPath, updateDisplayOptions } from 'n8n-workflow';
 
@@ -446,6 +448,7 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 
 	const response: OllamaChatResponse = await apiRequest.call(this, 'POST', requestPath`/api/chat`, {
 		body,
+		timeout: Container.get(AiConfig).timeout,
 	});
 
 	if (simplify) {
