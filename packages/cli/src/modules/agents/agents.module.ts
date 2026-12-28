@@ -344,6 +344,11 @@ export class AgentsModule implements ModuleInterface {
 		}
 	}
 
+	async prometheusMetrics() {
+		const { PrometheusLiveAgentMetricsService } = await import('./live-agent-metrics.service.js');
+		return [PrometheusLiveAgentMetricsService];
+	}
+
 	async systemTasks() {
 		const { AgentCheckpointPruningTask } = await import('./agent-checkpoint-pruning.task.js');
 		const { AgentInterruptedExecutionSweepTask } = await import(
