@@ -277,22 +277,15 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 </template>
 
 <style lang="scss" module>
-// Space above each question separates the steps. The question has no panel or line of its own.
+@use '@/experiments/forceFirstWorkflow/styles/step';
+
 .card {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
-	padding-top: var(--spacing--md);
-	color: var(--text-color--subtle);
+	@include step.step;
 }
 
 // The question reads like a chat message, a little heavier.
 .title {
-	margin: 0;
-	font-size: var(--font-size--sm);
-	font-weight: var(--font-weight--medium);
-	line-height: var(--line-height--lg);
-	color: var(--text-color);
+	@include step.title;
 }
 
 // The heading takes the focus to announce the question. It needs no ring for that.
@@ -310,41 +303,9 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 	gap: var(--spacing--4xs);
 }
 
-// One style for every choice: a border shows that it is clickable.
 .option,
 .pill {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--xs);
-	min-width: 0;
-	padding: var(--spacing--2xs) var(--spacing--xs);
-	font: inherit;
-	font-size: var(--font-size--sm);
-	line-height: var(--line-height--md);
-	color: var(--text-color--subtle);
-	text-align: start;
-	cursor: pointer;
-	background: var(--background--surface);
-	border: var(--border);
-	border-radius: var(--radius);
-	transition:
-		border-color var(--duration--snappy) var(--easing--ease-out),
-		opacity var(--duration--snappy) var(--easing--ease-out);
-
-	@media (hover: hover) {
-		&:hover {
-			border-color: var(--border-color--strong);
-		}
-	}
-
-	&:focus-visible {
-		outline: var(--focus--border-width) solid var(--focus--outline-color);
-		border-color: var(--focus--border-color);
-	}
-
-	&:disabled {
-		cursor: default;
-	}
+	@include step.option;
 }
 
 .pill {
@@ -355,12 +316,9 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 	font-size: var(--font-size--xs);
 }
 
-// The chosen answer gets a dark border, so it reads as the answer and not as hover.
 .optionSelected,
-.optionSelected:hover,
-.pillSelected,
-.pillSelected:hover {
-	border-color: var(--color--primary);
+.pillSelected {
+	@include step.option-selected;
 }
 
 // After an answer, the other choices step back. They come back on hover or keyboard focus. The
@@ -414,19 +372,6 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 		padding: var(--spacing--4xs) var(--spacing--xs);
 		font-size: var(--font-size--xs);
 		font-variant-numeric: tabular-nums;
-	}
-}
-
-@media (prefers-reduced-motion: no-preference) {
-	.card {
-		animation: rise var(--duration--base) var(--easing--ease-out) both;
-	}
-}
-
-@keyframes rise {
-	from {
-		opacity: 0;
-		transform: translateY(var(--spacing--2xs));
 	}
 }
 </style>
