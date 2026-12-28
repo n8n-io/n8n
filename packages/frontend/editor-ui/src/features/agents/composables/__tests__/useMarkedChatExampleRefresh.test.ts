@@ -14,6 +14,8 @@ type MessagingState =
 const flag = ref(true);
 const canUpdate = ref(true);
 const refreshMessages = vi.fn();
+const loaded = ref(true);
+const states = ref<Record<string, string>>({});
 
 vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
 	useAgentsModelComparisonFlag: () => flag,
@@ -22,11 +24,16 @@ vi.mock('@/features/agents/composables/useAgentPermissions', () => ({
 	useAgentPermissions: () => ({ canUpdate }),
 }));
 vi.mock('@/features/agents/agentGoldCases.store', () => ({
-	useAgentGoldCasesStore: () => ({ refreshMessages }),
+	useAgentGoldCasesStore: () => ({
+		refreshMessages,
+		isLoadedFor: () => loaded.value,
+		stateFor: (threadId: string) => states.value[threadId] ?? 'empty',
+	}),
 }));
 
 const messagingState = ref<MessagingState>('idle');
 const testRun = ref(true);
+const sessionId = ref('t1');
 
 let host: ReturnType<typeof mount> | undefined;
 
@@ -39,7 +46,7 @@ function mountHost() {
 					testRun: testRun.value,
 					projectId: 'p1',
 					agentId: 'a1',
-					sessionId: 't1',
+					sessionId: sessionId.value,
 				}));
 				return () => null;
 			},
@@ -60,6 +67,9 @@ describe('useMarkedChatExampleRefresh', () => {
 		canUpdate.value = true;
 		testRun.value = true;
 		messagingState.value = 'idle';
+		sessionId.value = 't1';
+		loaded.value = true;
+		states.value = {};
 		refreshMessages.mockReset().mockResolvedValue(undefined);
 	});
 
@@ -119,5 +129,91 @@ describe('useMarkedChatExampleRefresh', () => {
 		process.off('unhandledRejection', unhandled);
 		expect(refreshMessages).toHaveBeenCalledTimes(1);
 		expect(unhandled).not.toHaveBeenCalled();
+	});
+
+	describe('when a marked chat opens', () => {
+		it('refreshes an idle marked chat once', async () => {
+			states.value = { t1: 'gold' };
+			mountHost();
+			await nextTick();
+			host?.vm.$forceUpdate();
+			await nextTick();
+
+			expect(refreshMessages).toHaveBeenCalledTimes(1);
+			expect(refreshMessages).toHaveBeenCalledWith('p1', 'a1', 't1');
+		});
+
+		it('does not refresh an unmarked or a rejected chat', async () => {
+			states.value = { t2: 'rejected' };
+			mountHost();
+			await nextTick();
+			sessionId.value = 't2';
+			await nextTick();
+
+			expect(refreshMessages).not.toHaveBeenCalled();
+		});
+
+		it('refreshes when the examples load after the chat opened', async () => {
+			loaded.value = false;
+			mountHost();
+			await nextTick();
+			expect(refreshMessages).not.toHaveBeenCalled();
+
+			states.value = { t1: 'gold' };
+			loaded.value = true;
+			await nextTick();
+			loaded.value = false;
+			await nextTick();
+			loaded.value = true;
+			await nextTick();
+
+			expect(refreshMessages).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not refresh on open while a reply streams, only when the turn ends', async () => {
+			states.value = { t1: 'gold' };
+			messagingState.value = 'receiving';
+			mountHost();
+			await nextTick();
+			expect(refreshMessages).not.toHaveBeenCalled();
+
+			messagingState.value = 'idle';
+			await nextTick();
+
+			expect(refreshMessages).toHaveBeenCalledTimes(1);
+		});
+
+		it('refreshes the new session when the user opens another marked chat', async () => {
+			states.value = { t1: 'gold', t2: 'gold', t3: 'rejected' };
+			mountHost();
+			await nextTick();
+			sessionId.value = 't3';
+			await nextTick();
+			sessionId.value = 't2';
+			await nextTick();
+
+			expect(refreshMessages).toHaveBeenCalledTimes(2);
+			expect(refreshMessages).toHaveBeenNthCalledWith(1, 'p1', 'a1', 't1');
+			expect(refreshMessages).toHaveBeenNthCalledWith(2, 'p1', 'a1', 't2');
+		});
+
+		it('does nothing outside a test chat, without the flag or without canUpdate', async () => {
+			states.value = { t1: 'gold' };
+			testRun.value = false;
+			mountHost();
+			await nextTick();
+			host?.unmount();
+			testRun.value = true;
+			flag.value = false;
+			mountHost();
+			await nextTick();
+			host?.unmount();
+			flag.value = true;
+			canUpdate.value = false;
+			mountHost();
+			await nextTick();
+
+			expect(refreshMessages).not.toHaveBeenCalled();
+		});
 	});
 });
