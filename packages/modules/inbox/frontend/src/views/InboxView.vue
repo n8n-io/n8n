@@ -11,7 +11,7 @@ import { useRoute, useRouter } from 'vue-router';
 
 import InboxEmptyState from '../components/InboxEmptyState.vue';
 import InboxList from '../components/InboxList.vue';
-import { INBOX_VIEW, type InboxItemChange } from '../inbox.constants';
+import { INBOX_VIEW, type InboxItemChange, type InboxSectionKey } from '../inbox.constants';
 import { inboxItemLocation, isInboxRoute, selectionFromRoute } from '../inbox.routes';
 import { useInboxStore } from '../inbox.store';
 import WorkflowReviewDetail from '../reviews/WorkflowReviewDetail.vue';
@@ -47,8 +47,9 @@ const selection = computed(() => selectionFromRoute(route));
 const selectedKey = computed(() =>
 	selection.value ? `${selection.value.type}:${selection.value.id}` : null,
 );
+// A closed item never opens again, so its Closed row is newer than a row left in an Open list.
 const selectedListItem = computed(() =>
-	Object.values(store.lists)
+	[store.lists.closed, store.lists.waiting, store.lists.authored]
 		.flatMap((list) => list.items)
 		.find((item) => `${item.type}:${item.id}` === selectedKey.value),
 );
@@ -115,6 +116,12 @@ watch(
 	},
 	{ flush: 'post' },
 );
+
+function onRetrySection(section: InboxSectionKey) {
+	const list = store.lists[section];
+	// A first page reloads the whole tab, so that every group matches the new counts.
+	void (list.failedRequest === 'loadMore' ? list.loadMore() : store.fetchActiveTab());
+}
 
 function onSelect(item: InboxItem) {
 	void router.replace(inboxItemLocation(item, route));
@@ -235,8 +242,8 @@ onBeforeUnmount(() => {
 					@clear="onUserClearSelection"
 					@update:active-tab="onActiveTabChange"
 					@load-more="(section) => store.lists[section].loadMore()"
-					@retry="(section) => store.lists[section].retry()"
-					@refresh-section="(section) => store.lists[section].fetchList()"
+					@retry="onRetrySection"
+					@refresh-section="store.fetchActiveTab()"
 					@retry-active-tab="store.fetchActiveTab()"
 				/>
 			</N8nResizeWrapper>
@@ -269,6 +276,7 @@ onBeforeUnmount(() => {
 					:tab="detailTab"
 					:on-item-change="onItemChange"
 					:is-selected="isSelectedResult"
+					:list-state="selectedListItem?.state"
 					@update:tab="onDetailTabChange"
 				/>
 				<template v-else>

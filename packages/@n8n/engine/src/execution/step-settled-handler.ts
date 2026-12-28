@@ -31,7 +31,8 @@ import { loadStepAndExecution } from './load-step-and-execution';
 import { exitSourcesInto, loadTerminalIterations } from './loop-ledger';
 import { resumeAfterSettledRound } from './round-resume';
 import { decideSuccessors, decisionKeys } from './settlement';
-import { neverRetry, type RetryDecision } from './retry-decision';
+import type { RetryDecision } from './retry-decision';
+import { retryByNodePolicy } from './retry-policy';
 import { refreshLiveStatusAndAnnounceWait, stepEventFields } from './step-events';
 import type { StepRecord, StepStore } from './step-store';
 import {
@@ -66,7 +67,7 @@ export class StepSettledHandler {
 		private readonly cancelExecution: CancelExecutionService,
 		private readonly logger: EngineLogger,
 		private readonly errorWorkflowStarter: ErrorWorkflowStarter,
-		private readonly decideRetry: RetryDecision = neverRetry,
+		private readonly decideRetry: RetryDecision = retryByNodePolicy,
 		private readonly onRetryScheduled: () => void = () => {},
 	) {}
 

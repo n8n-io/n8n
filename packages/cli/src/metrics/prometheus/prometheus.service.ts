@@ -17,10 +17,8 @@ import { PrometheusDnsCacheMetricsService } from './dns-cache-metrics.service';
 import { PrometheusEncryptionMetricsService } from './encryption-metrics.service';
 import { PrometheusEventBusMetricsService } from './event-bus-metrics.service';
 import { PrometheusExecutionDataMetricsService } from './execution-data-metrics.service';
-import { PrometheusExecutionLedgerMetricsService } from './execution-ledger-metrics.service';
 import { PrometheusExecutionLimitsMetricsService } from './execution-limits-metrics.service';
 import { PrometheusInstanceRoleMetricsService } from './instance-role-metrics.service';
-import { PrometheusLeaseMetricsService } from './lease-metrics.service';
 import { PrometheusLicenseMetricsService } from './license-metrics.service';
 import { PrometheusMcpPostSaveMetricsService } from './mcp-post-save-metrics.service';
 import { PrometheusMemoryGuardMetricsService } from './memory-guard-metrics.service';
@@ -33,7 +31,6 @@ import { PrometheusSchedulerMetricsService } from './scheduler-metrics.service';
 import { PrometheusSsoLoginMetricsService } from './sso-login-metrics.service';
 import { PrometheusSsrfMetricsService } from './ssrf-metrics.service';
 import { PrometheusSystemTaskMetricsService } from './system-task-metrics.service';
-import { PrometheusTokenExchangeMetricsService } from './token-exchange-metrics.service';
 import { PrometheusVersionMetricsService } from './version-metrics.service';
 import { PrometheusWebhookAndFormMetricsService } from './webhook-and-form-metrics.service';
 import { PrometheusWorkflowEngineMetricsService } from './workflow-engine-metrics.service';
@@ -63,7 +60,6 @@ export class PrometheusMetricsService {
 		pss: PrometheusPssMetricsService,
 		version: PrometheusVersionMetricsService,
 		defaultMetrics: PrometheusDefaultMetricsService,
-		tokenExchange: PrometheusTokenExchangeMetricsService,
 		ssrf: PrometheusSsrfMetricsService,
 		dnsCache: PrometheusDnsCacheMetricsService,
 		webhook: PrometheusWebhookAndFormMetricsService,
@@ -77,9 +73,7 @@ export class PrometheusMetricsService {
 		encryption: PrometheusEncryptionMetricsService,
 		systemTask: PrometheusSystemTaskMetricsService,
 		memoryGuard: PrometheusMemoryGuardMetricsService,
-		executionLedger: PrometheusExecutionLedgerMetricsService,
 		executionLimits: PrometheusExecutionLimitsMetricsService,
-		lease: PrometheusLeaseMetricsService,
 		license: PrometheusLicenseMetricsService,
 		ssoLogin: PrometheusSsoLoginMetricsService,
 		modelUsage: PrometheusModelUsageMetricsService,
@@ -102,7 +96,6 @@ export class PrometheusMetricsService {
 			pss,
 			version,
 			defaultMetrics,
-			tokenExchange,
 			ssrf,
 			dnsCache,
 			webhook,
@@ -116,9 +109,7 @@ export class PrometheusMetricsService {
 			encryption,
 			systemTask,
 			memoryGuard,
-			executionLedger,
 			executionLimits,
-			lease,
 			license,
 			ssoLogin,
 			modelUsage,

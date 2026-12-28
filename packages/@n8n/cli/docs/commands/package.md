@@ -105,6 +105,11 @@ version include a snapshot of the current saved content. By default, exported Ag
 follow the latest version. When the source exports a pin, the package includes the exact
 snapshot that the Agent uses.
 
+With the Agent and Skill Promotions preview enabled, each exported Skill includes
+its n8n Assistant and MCP client availability in `skill-metadata.json`. If the preview
+is off on the destination, n8n rejects the entire package when it contains these
+settings. A change to these settings alone does not create a Skill version.
+
 Synced and stopped-sync Skills export saved content without contacting the source.
 The destination gets an editable copy. Source connections, credentials, pending
 updates, and check results stay on the source instance. Workflow references inside

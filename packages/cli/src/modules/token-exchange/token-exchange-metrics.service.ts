@@ -1,12 +1,13 @@
 import { EventService } from '@n8n/backend-services';
 import { PrometheusMetricsConfig } from '@n8n/config';
+import type {
+	PrometheusMetricsCollector,
+	PrometheusMetricsCollectorOptions,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import promClient from 'prom-client';
-
-import type { PrometheusMetricsCollector } from './base';
 
 /**
- * Tracks token exchange (RFC 8693) and embed login flow metrics. Always enabled.
+ * Tracks token exchange (RFC 8693) and embed login metrics.
  *
  * Registers:
  * - `n8n_token_exchange_requests_total{result}` — success/failure rate
@@ -27,7 +28,7 @@ export class PrometheusTokenExchangeMetricsService implements PrometheusMetricsC
 		return true;
 	}
 
-	init() {
+	init({ promClient }: PrometheusMetricsCollectorOptions) {
 		const tokenExchangeRequestsTotal = new promClient.Counter({
 			name: `${this.config.prefix}token_exchange_requests_total`,
 			help: 'Total number of token exchange requests.',

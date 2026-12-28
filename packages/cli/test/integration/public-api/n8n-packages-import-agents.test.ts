@@ -164,7 +164,9 @@ beforeEach(async () => {
 		const {
 			id: skillId,
 			snapshots: [{ skill, frontmatter }],
-		} = serializedVersionedSkillSchema.parse(fixture.files[`skills/${entry.id}_skill/skill.json`]);
+		} = serializedVersionedSkillSchema.parse(
+			fixture.files[`project/skills/${entry.id}_skill/skill.json`],
+		);
 		await createSkill({
 			id: skillId,
 			projectId: sourceProject.id,
@@ -1006,11 +1008,12 @@ it.each([false, true])(
 		const writer = new TarPackageWriter();
 		const versionId = '44444444-4444-4444-8444-444444444444';
 		writer.writeFile(
+			'skills/selected/skill-metadata.json',
+			JSON.stringify({ id: 'selected', currentVersionId: versionId }),
+		);
+		writer.writeFile(
 			'skills/selected/skill.json',
 			JSON.stringify({
-				id: 'selected',
-				scope: 'instance',
-				currentVersionId: versionId,
 				snapshots: [
 					{
 						versionId,
@@ -1165,6 +1168,8 @@ it.each([
 				{
 					id,
 					scope: 'project',
+					availableToAssistant: false,
+					availableToMCP: false,
 					snapshots: [
 						{
 							versionId,
