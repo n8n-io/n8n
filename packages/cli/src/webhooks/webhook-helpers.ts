@@ -18,6 +18,7 @@ import {
 	ErrorReporter,
 	establishExecutionContext,
 	ExecutionContextService,
+	getAdditionalKeys,
 	WAITING_TOKEN_QUERY_PARAM,
 } from 'n8n-core';
 import type {
@@ -1525,14 +1526,11 @@ export async function executeWebhook(
 		}
 
 		if (shouldDeferOnReceivedResponse) {
-			// oxlint-disable-next-line typescript/no-deprecated
-			additionalKeys.$executionId = executionId;
-			additionalKeys.$execution = {
-				id: executionId,
-				mode: executionMode === 'manual' ? 'test' : 'production',
-				resumeUrl: `${additionalData.webhookWaitingBaseUrl}/${executionId}`,
-				resumeFormUrl: `${additionalData.formWaitingBaseUrl}/${executionId}`,
-			};
+			// Use the same keys as the node context (for example `$vars`), with the id of the new execution.
+			Object.assign(
+				additionalKeys,
+				getAdditionalKeys({ ...additionalData, executionId }, executionMode, null),
+			);
 			const evaluatedResponseData =
 				context.evaluateComplexWebhookDescriptionExpression<string>('responseData');
 

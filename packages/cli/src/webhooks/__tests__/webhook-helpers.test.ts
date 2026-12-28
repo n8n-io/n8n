@@ -44,6 +44,7 @@ import {
 	ExecutionContextService,
 	getHtmlSandboxCSP,
 	isWebhookHtmlSandboxingDisabled,
+	PLACEHOLDER_EMPTY_EXECUTION_ID,
 	type StorageConfig,
 } from 'n8n-core';
 
@@ -56,9 +57,9 @@ vi.mock('n8n-core', async () => ({
 }));
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type {
-	Workflow,
 	INode,
 	INodeType,
+	INodeTypes,
 	IDataObject,
 	IWebhookResponseData,
 	WebhookResponseMode,
@@ -87,6 +88,7 @@ import {
 	SEND_AND_WAIT_OPERATION,
 	createRunExecutionData,
 	ExpressionError,
+	Workflow,
 	WorkflowExpression,
 } from 'n8n-workflow';
 import { Readable } from 'stream';
@@ -3902,6 +3904,95 @@ describe('executeWebhook onReceived response body', () => {
 
 		expect(responseCallback).toHaveBeenCalledTimes(1);
 		expect(responseCallback).toHaveBeenCalledWith(null, expect.objectContaining({ body }));
+	});
+
+	it('answers with the execution id and the variables that the response data references', async () => {
+		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+			mock<IWorkflowExecuteAdditionalData>({
+				otel: undefined,
+				variables: { project_id: 'abc' },
+				webhookWaitingBaseUrl: 'http://localhost/webhook-waiting',
+				formWaitingBaseUrl: 'http://localhost/form-waiting',
+			}),
+		);
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'project-1', name: 'Project 1' }),
+		);
+		// The node evaluates the response data before the execution exists.
+		webhookService.runWebhook.mockResolvedValue({
+			workflowData: [[{ json: {} }]],
+			webhookResponse: { projectId: 'abc', executionId: PLACEHOLDER_EMPTY_EXECUTION_ID },
+		});
+		workflowRunner.run.mockResolvedValue(EXECUTION_ID);
+
+		const startNode: INode = {
+			id: 'webhook-node',
+			name: 'Webhook',
+			type: WEBHOOK_NODE_TYPE,
+			typeVersion: 2,
+			position: [0, 0],
+			parameters: {
+				options: {
+					responseData: '={{ { projectId: $vars.project_id, executionId: $execution.id } }}',
+				},
+			},
+		};
+		const webhookNodeType = {
+			description: {
+				name: 'webhook',
+				properties: [
+					{
+						displayName: 'Options',
+						name: 'options',
+						type: 'collection',
+						default: {},
+						options: [
+							{ displayName: 'Response Data', name: 'responseData', type: 'string', default: '' },
+						],
+					},
+				],
+			},
+		} as unknown as INodeType;
+		const workflow = new Workflow({
+			id: WORKFLOW_ID,
+			name: 'Test Workflow',
+			nodes: [startNode],
+			connections: {},
+			active: true,
+			// A plain object: a deep mock returns truthy values for unset property flags,
+			// and the Workflow constructor then removes the `=` from the expression.
+			nodeTypes: mock<INodeTypes>({ getByNameAndVersion: () => webhookNodeType }),
+		});
+		const responseCallback = vi.fn();
+
+		await executeWebhook(
+			workflow,
+			{
+				webhookDescription: {
+					name: 'default',
+					httpMethod: 'POST',
+					responseMode: 'onReceived',
+					path: 'webhook',
+					responseData: '={{ $parameter.options.responseData }}',
+				},
+				workflowId: WORKFLOW_ID,
+			} as unknown as IWebhookData,
+			mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
+			startNode,
+			'webhook',
+			undefined,
+			undefined,
+			undefined,
+			mock<WebhookRequest>({ method: 'POST', contentType: undefined, headers: {} }),
+			mock<express.Response>({ headersSent: false }),
+			responseCallback,
+		);
+		await new Promise(process.nextTick);
+
+		expect(responseCallback).toHaveBeenCalledWith(
+			null,
+			expect.objectContaining({ body: { projectId: 'abc', executionId: EXECUTION_ID } }),
+		);
 	});
 });
 
