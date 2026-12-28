@@ -123,6 +123,6 @@ export const customFieldsFilterQueryPublicSchema = z
 		description:
 			'Filter by custom field values. A JSON object from custom field key to the value to match, ' +
 			'for example `{"department":"Finance"}`. A value matches an option label (case-insensitive), ' +
-			'an option ID in an `{ id }` object, or a user ID. All keys must match. Ignored when custom fields are disabled.',
+			'an option ID in an object, or a user ID. All keys must match. Ignored when custom fields are disabled.',
 		example: '{"department":"Finance"}',
 	});
