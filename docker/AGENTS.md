@@ -108,6 +108,12 @@ This hold applies to upstream images, not to packages from live OS repositories.
 
 Update Python and distroless pins in one PR. The refresh checks the distroless
 signature and the SLSA provenance of Docker Official Images on both platforms.
+For a newer Python patch or minor of the same major,
+`sec-base-image-refresh.yml` opens a PR (`build: Update Python to <version>`)
+that changes `PYTHON_IMAGE` and `DEBIAN_PYTHON_IMAGE` together, when both
+images publish the version. A newer minor comes first, at its newest patch,
+and also changes `.python-version` of `@n8n/task-runner-python`. A person
+reviews a newer minor. A new major stays a manual change.
 
 Docker imports `debian:<codename>-slim` from OCI artifacts. If there is no
 provenance, the refresh checks the index digest and compares both platform

@@ -14,7 +14,9 @@
  *
  * A newer Node version of the pinned major (see findNodePatch) updates all
  * Node pins and NODE_VERSION in one PR, so the Alpine and the Debian images
- * stay aligned. A newer minor comes first, then a newer patch.
+ * stay aligned. A newer minor comes first, then a newer patch. A newer Python
+ * version of the pinned major (see findPythonPatch) updates both Python pins
+ * in one PR in the same way, so the Alpine and the Debian runners stay aligned.
  *
  * A publisher can push a new digest of a tag more often than once a day, or
  * push a digest that fails the publisher check. When the newest digest is not
@@ -184,29 +186,33 @@ export function newerVersions(releases, current) {
 		.sort((a, b) => compareVersions(b.version, a.version));
 }
 
-/** The tag of a Node pin for another version: 26.13.0-alpine3.24 -> 26.13.1-alpine3.24. */
+/**
+ * The tag of a version pin for another version: 26.13.0-alpine3.24 ->
+ * 26.13.1-alpine3.24, or 3.13.18-slim-trixie -> 3.15.3-slim-trixie. The suffix
+ * stays, so the distro never changes.
+ */
 export function retag(tag, from, to) {
 	return tag.startsWith(`${from}-`) ? `${to}${tag.slice(from.length)}` : null;
 }
 
 /**
- * The newest Node version of the pinned major that every Node pin publishes:
- * the newest patch of a newer minor (26.13.1 -> 26.14.2), or else a newer patch
- * of the pinned minor (26.13.1 -> 26.13.2). A new major stays a manual change.
- * `resolve(repository, tag)` returns the digest of a tag, or null. Returns null
- * when nodejs.org has no newer version. Otherwise `pins` holds the new tag and
- * digest of each pin (empty when no newer version is complete), `kind` is
- * `minor` or `patch`, and `waiting` holds the newest version and the tags that
- * it waits for. `security` tells whether nodejs.org marks a release up to `to`
- * (or up to the waiting version) as a security release.
+ * The newest version of a version line that every pin of the line publishes.
+ * `names` are the pins, `from` the pinned version, and `versions` the newer
+ * versions of the pinned major, newest first (see newerVersions). The newest
+ * patch of a newer minor comes first (26.13.1 -> 26.14.2), or else a newer
+ * patch of the pinned minor (26.13.1 -> 26.13.2). A new major stays a manual
+ * change. `resolve(repository, tag)` returns the digest of a tag, or null.
+ * Returns null when there is no newer version. Otherwise `pins` holds the new
+ * tag and digest of each pin (empty when no newer version is complete), `kind`
+ * is `minor` or `patch`, and `waiting` holds the newest version and the tags
+ * that it waits for. `security` tells whether a release up to `to` (or up to
+ * the waiting version) is a security release.
  */
-export function findNodePatch(hcl, releases, resolve) {
-	const from = readNodeVersion(hcl);
-	const pins = NODE_PINS.map((name) => readPin(hcl, name));
+export function findVersionUpdate(names, from, hcl, versions, resolve) {
+	const pins = names.map((name) => readPin(hcl, name));
 	const misaligned = pins.filter((pin) => !retag(pin.tag, from, from)).map((pin) => pin.name);
 	if (misaligned.length > 0) return { from, to: null, pins: [], waiting: null, misaligned };
 
-	const versions = newerVersions(releases, from);
 	if (versions.length === 0) return null;
 	let waiting = null;
 	for (const { version } of versions) {
@@ -234,19 +240,104 @@ export function findNodePatch(hcl, releases, resolve) {
 }
 
 /**
- * Holds the Node patch back until every Node pin is ready: one PR changes them
- * all. A ready pin takes the status of the first pin that is not ready.
+ * The newest Node version of the pinned major that every Node pin publishes
+ * (see findVersionUpdate). `releases` is the release list of nodejs.org, which
+ * marks the security releases.
  */
-export function holdNodePatch(results) {
-	const members = results.filter((result) => result.nodePatch);
+export function findNodePatch(hcl, releases, resolve) {
+	const from = readNodeVersion(hcl);
+	return findVersionUpdate(NODE_PINS, from, hcl, newerVersions(releases, from), resolve);
+}
+
+/**
+ * The pins of the Python version. One PR changes them together, so the Alpine
+ * and the Debian runners use the same Python. The bake file takes
+ * PYTHON_VERSION from DEBIAN_PYTHON_IMAGE.
+ */
+export const PYTHON_PINS = ['PYTHON_IMAGE', 'DEBIAN_PYTHON_IMAGE'];
+
+/** The Python version in the tag of PYTHON_IMAGE (3.13.18-alpine3.25 -> 3.13.18), or null. */
+export function readPythonVersion(hcl) {
+	return /^(\d+\.\d+\.\d+)-/.exec(readPin(hcl, 'PYTHON_IMAGE').tag)?.[1] ?? null;
+}
+
+/**
+ * The moving tags that tell the newest Python versions of a pin: the newest
+ * minor of the pinned major (3-alpine3.25), and the newest patch of the pinned
+ * minor (3.13-alpine3.25). Their images set ENV PYTHON_VERSION.
+ */
+export function pythonMovingTags(tag, from) {
+	const suffix = retag(tag, from, '');
+	if (suffix === null) return [];
+	const [major, minor] = from.split('.');
+	return [`${major}${suffix}`, `${major}.${minor}${suffix}`];
+}
+
+/**
+ * The value of an ENV variable in the images of
+ * `docker buildx imagetools inspect --format '{{json .Image}}'`: one image, or
+ * a map of platforms to images. Null when no image sets it.
+ */
+export function envOf(image, name) {
+	const images = image?.config ? [image] : Object.values(image ?? {});
+	for (const entry of images) {
+		const line = entry?.config?.Env?.find((env) => env.startsWith(`${name}=`));
+		if (line) return line.slice(name.length + 1);
+	}
+	return null;
+}
+
+/**
+ * The platforms of an update candidate: the scan of each platform compared
+ * with the scan of the pin. Without a verified publisher, no scan runs: a tag
+ * that has no image for a platform yet makes the scan fail and stops the run.
+ * `scanPlatform` scans the candidate for one platform.
+ */
+export const updatePlatforms = (scans, verified, scanPlatform) =>
+	scans && verified
+		? scans.map(({ platform, pinned }) => ({
+				platform,
+				...compareScans(pinned, scanPlatform(platform)),
+			}))
+		: [];
+
+/**
+ * The newest Python version of the pinned major that both Python pins publish
+ * (see findVersionUpdate). `found` holds the versions that the moving tags of
+ * the pins name (see pythonMovingTags). A new minor goes to its newest patch
+ * (3.13.18 -> 3.15.3), not to the next minor.
+ */
+export function findPythonPatch(hcl, found, resolve) {
+	const from = readPythonVersion(hcl);
+	if (!from) return { from, to: null, pins: [], waiting: null, misaligned: ['PYTHON_IMAGE'] };
+	// The moving tag of the pinned minor always exists, so no version means a broken check.
+	if (found.length === 0) throw new Error('no moving Python tag names a PYTHON_VERSION');
+	const versions = newerVersions(
+		[...new Set(found)].map((version) => ({ version })),
+		from,
+	);
+	return findVersionUpdate(PYTHON_PINS, from, hcl, versions, resolve);
+}
+
+/**
+ * Holds the update of a version line back until every pin of the line is
+ * ready: one PR changes them all. `field` marks the pins of the line
+ * (`nodePatch` or `pythonPatch`). A ready pin takes the status of the first
+ * pin that is not ready.
+ */
+export function holdUpdate(results, field) {
+	const members = results.filter((result) => result[field]);
 	const blockers = members.filter((result) => result.status !== 'ready');
 	if (blockers.length === 0) return results;
 	return results.map((result) =>
-		result.nodePatch && result.status === 'ready'
+		result[field] && result.status === 'ready'
 			? { ...result, status: blockers[0].status, heldBy: blockers.map((blocker) => blocker.source) }
 			: result,
 	);
 }
+
+/** Holds the Node patch back until every Node pin is ready (see holdUpdate). */
+export const holdNodePatch = (results) => holdUpdate(results, 'nodePatch');
 
 /** The Node release list of nodejs.org, or the error of the request. */
 async function nodeReleases() {
@@ -294,6 +385,38 @@ export function nodeCheckFailed(hcl, error) {
 }
 
 /**
+ * The result that tells the alerts that a newer Python version waits, because
+ * a Python pin does not publish its tag. It has no platforms, so the PRs and
+ * the report skip it.
+ */
+export function pythonWaiting(from, waiting) {
+	return {
+		source: 'PYTHON_VERSION',
+		status: 'python-waiting',
+		pinned: from,
+		newest: waiting.version,
+		platforms: [],
+		waiting,
+	};
+}
+
+/**
+ * The result that tells the alerts that the run could not check for a Python
+ * update: a registry failed. It has no platforms, so the PRs and the report
+ * skip it.
+ */
+export function pythonCheckFailed(from, error) {
+	return {
+		source: 'PYTHON_VERSION',
+		status: 'python-check-failed',
+		pinned: from,
+		newest: from,
+		platforms: [],
+		error,
+	};
+}
+
+/**
  * Classifies a source whose newest digest leaves fixable findings. When the
  * moving tag points to a newer patch that removes a finding, a person must
  * update the version. Otherwise the upstream has no fix yet.
@@ -303,6 +426,13 @@ export function classifyNoFix(result, moving) {
 		return { ...result, status: 'no-upstream-fix' };
 	return { ...result, status: 'version-update', versionUpdate: moving };
 }
+
+/**
+ * The review reason of a new Python minor. A new minor can add syntax,
+ * builtins and attributes, and the tests check only the known cases. So a
+ * person checks the Python sandbox before the merge.
+ */
+export const PYTHON_MINOR_REASON = 'a new Python minor: check the Python sandbox';
 
 /** The hours of the upstream gate when the workflow does not set UPSTREAM_GATE_HOURS. */
 export const DEFAULT_UPSTREAM_GATE_HOURS = 72;
@@ -341,11 +471,13 @@ export function reviewReasons({
 	platforms = [],
 	gateSkipped = false,
 	gateHours = DEFAULT_UPSTREAM_GATE_HOURS,
+	pythonPatch,
 }) {
 	const reasons = [];
 	if (platforms.some((platform) => (platform.addedPackages ?? []).length > 0))
 		reasons.push('a pin adds packages to the image');
 	if (gateSkipped) reasons.push(`a manual run skipped the ${gateHours}-hour gate`);
+	if (pythonPatch?.kind === 'minor') reasons.push(PYTHON_MINOR_REASON);
 	return reasons;
 }
 
@@ -355,7 +487,8 @@ export function reviewReasons({
  * least `gateHours` old. A manual run skips the gate. A gate of 0 hours is off,
  * so a digest without a publish time also passes it. A digest with a reason in
  * reviewReasons is ready without auto-merge, so that a person reviews it.
- * `group` names its PR: `daily`, `review`, or `node` for a Node patch. A PR can
+ * `group` names its PR: `daily`, `review`, `node` for a Node update, or
+ * `python` for a Python update. A PR can
  * auto-merge when none of its pins has a reason: each pin passed the upstream
  * gate (with a publish time from Rekor or Docker Hub) and adds no package. The
  * result keeps `gateHours` for the texts of the PRs and the alerts.
@@ -374,9 +507,10 @@ export function applyGate(
 		const status = publisher.publishedAt ? upstreamGateStatus(gateHours) : 'no-publish-time';
 		return { ...checked, status };
 	}
-	const autoMerge =
-		reviewReasons({ platforms: candidate.platforms, gateSkipped: gated, gateHours }).length === 0;
-	const group = candidate.nodePatch ? 'node' : autoMerge ? 'daily' : 'review';
+	const autoMerge = reviewReasons({ ...candidate, gateSkipped: gated, gateHours }).length === 0;
+	let group = autoMerge ? 'daily' : 'review';
+	if (candidate.nodePatch) group = 'node';
+	if (candidate.pythonPatch) group = 'python';
 	return { ...checked, status: 'ready', autoMerge, group, gateSkipped: gated };
 }
 
@@ -473,6 +607,24 @@ export function notPinnedReason(notPinned) {
 function findDigest(repository, tag) {
 	try {
 		return resolveDigest(repository, tag);
+	} catch (error) {
+		if (/: not found\b/.test(String(error.stderr ?? ''))) return null;
+		throw error;
+	}
+}
+
+/**
+ * The value of an ENV variable of the image of a tag (see envOf), or null when
+ * the registry does not have the tag. Any other error stops the check.
+ */
+function imageEnv(repository, tag, name) {
+	try {
+		const out = execFileSync(
+			'docker',
+			['buildx', 'imagetools', 'inspect', `${repository}:${tag}`, '--format', '{{json .Image}}'],
+			{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+		);
+		return envOf(JSON.parse(out), name);
 	} catch (error) {
 		if (/: not found\b/.test(String(error.stderr ?? ''))) return null;
 		throw error;
@@ -578,34 +730,54 @@ const count = (findings) => {
 	return `${by('CRITICAL')} C / ${by('HIGH')} H / ${by('MEDIUM')} M / ${by('LOW')} L / ${by('UNKNOWN')} U`;
 };
 
-/** The Node patch lines of the job summary. `nodePatch` is the result of findNodePatch. */
-export function renderNodePatch(results, nodePatch) {
-	if (!nodePatch) return [];
-	if (nodePatch.misaligned) {
+/**
+ * The update lines of a version line for the job summary. `update` is the
+ * result of findVersionUpdate. `field` marks the pins of the line, and
+ * `current` names the pinned version.
+ */
+function renderLineUpdate(results, update, { name, field, current }) {
+	if (!update) return [];
+	if (update.misaligned) {
 		return [
-			`- The Node pins do not all use \`NODE_VERSION\` \`${nodePatch.from}\`: ${nodePatch.misaligned.map((name) => `\`${name}\``).join(', ')}. A person aligns them.`,
+			`- The ${name} pins do not all use ${current(update.from)}: ${update.misaligned.map((pin) => `\`${pin}\``).join(', ')}. A person aligns them.`,
 		];
 	}
 	const lines = [];
-	if (nodePatch.to) {
-		const members = results.filter((result) => result.nodePatch);
+	if (update.to) {
+		const members = results.filter((result) => result[field]);
 		const status = members.every((result) => result.status === 'ready')
 			? 'ready'
 			: members.map((result) => `\`${result.source}\` ${result.status}`).join(', ');
 		lines.push(
-			`- Node \`${nodePatch.from}\` → \`${nodePatch.to}\` (${nodePatch.kind} update${nodePatch.security ? ', security release' : ''}): ${status}.`,
+			`- ${name} \`${update.from}\` → \`${update.to}\` (${update.kind} update${update.security ? ', security release' : ''}): ${status}.`,
 		);
 	}
-	if (nodePatch.waiting) {
+	if (update.waiting) {
 		lines.push(
-			`- Node \`${nodePatch.waiting.version}\` waits for: ${nodePatch.waiting.tags.map((tag) => `\`${tag}\``).join(', ')}.`,
+			`- ${name} \`${update.waiting.version}\` waits for: ${update.waiting.tags.map((tag) => `\`${tag}\``).join(', ')}.`,
 		);
 	}
 	return lines;
 }
 
+/** The Node patch lines of the job summary. `nodePatch` is the result of findNodePatch. */
+export const renderNodePatch = (results, nodePatch) =>
+	renderLineUpdate(results, nodePatch, {
+		name: 'Node',
+		field: 'nodePatch',
+		current: (version) => `\`NODE_VERSION\` \`${version}\``,
+	});
+
+/** The Python update lines of the job summary. `pythonPatch` is the result of findPythonPatch. */
+export const renderPythonPatch = (results, pythonPatch) =>
+	renderLineUpdate(results, pythonPatch, {
+		name: 'Python',
+		field: 'pythonPatch',
+		current: (version) => `Python \`${version}\``,
+	});
+
 /** A Markdown table of the results for the job summary. */
-export function renderSummary(results, nodePatch = null) {
+export function renderSummary(results, nodePatch = null, pythonPatch = null) {
 	const lines = [
 		'## Base image candidates',
 		'',
@@ -650,6 +822,8 @@ export function renderSummary(results, nodePatch = null) {
 	}
 	const node = renderNodePatch(results, nodePatch);
 	if (node.length > 0) lines.push('', '### Node update', '', ...node);
+	const python = renderPythonPatch(results, pythonPatch);
+	if (python.length > 0) lines.push('', '### Python update', '', ...python);
 	if (fallbacks.length > 0) lines.push('', '### Earlier digests', '', ...fallbacks);
 	if (notes.length > 0) lines.push('', '### Needs a person', '', ...notes);
 	if (errors.length > 0) lines.push('', '### Publisher errors', '', ...errors);
@@ -693,6 +867,7 @@ async function main() {
 	const workDir = mkdtempSync(path.join(tmpdir(), 'base-image-candidates-'));
 	let results = [];
 	let nodePatch = null;
+	let pythonPatch = null;
 	try {
 		const scansOf = new Map();
 		for (const name of SOURCES) {
@@ -709,7 +884,10 @@ async function main() {
 			});
 			scansOf.set(name, scans);
 			let result = evaluateSource(pin, newestDigest, scans);
-			if (result.status === 'no-fix') {
+			// The Python PR replaces the version-update alert of the Python pins.
+			if (result.status === 'no-fix' && PYTHON_PINS.includes(name)) {
+				result = { ...result, status: 'no-upstream-fix' };
+			} else if (result.status === 'no-fix') {
 				// A pinned tag can freeze on its patch. The moving tag of the line shows a newer patch.
 				const movingTag = movingTagOf(pin.tag);
 				let movingDigest = null;
@@ -759,6 +937,50 @@ async function main() {
 			results.push(result);
 		}
 
+		/**
+		 * Replaces the results of the pins of a version line with the candidates
+		 * of its update. `field` marks them (`nodePatch` or `pythonPatch`): one PR
+		 * changes them all. The update needs the publisher check and the gate, not
+		 * a removed finding.
+		 */
+		const replaceWithUpdate = async (update, field) => {
+			for (const { pin, tag, digest } of update?.pins ?? []) {
+				const scans = scansOf.get(pin.name);
+				const candidateOf = (candidateDigest, verified = true) => ({
+					source: pin.name,
+					pinned: pin.ref,
+					newest: `${pin.repository}:${tag}@${candidateDigest}`,
+					status: 'candidate',
+					// Of the Node pins, only the Debian builder supplies an OS library to the release images.
+					platforms: updatePlatforms(scans, verified, (platform) =>
+						scan(
+							`${pin.repository}@${candidateDigest}`,
+							platform,
+							workDir,
+							distroOf(`${pin.repository}:${tag}`),
+						),
+					),
+					[field]: {
+						from: update.from,
+						to: update.to,
+						kind: update.kind,
+						security: update.security,
+					},
+				});
+				const publisher = await verifyPublisher({ ...pin, tag }, digest, PLATFORMS);
+				let result = applyGate(candidateOf(digest, publisher.verified), publisher, gate());
+				const fallback = await findFallback(result, seen, pin.digest, gateHours);
+				if (fallback)
+					result = withNotPinned(
+						applyGate(candidateOf(fallback.digest), fallback.publisher, gate()),
+						result,
+					);
+				const index = results.findIndex((entry) => entry.source === pin.name);
+				if (index === -1) results.push(result);
+				else results[index] = result;
+			}
+		};
+
 		// The Node patch replaces the results of its pins: one PR changes them all.
 		const { releases, error: releasesError } = await nodeReleases();
 		let error = releasesError;
@@ -774,50 +996,40 @@ async function main() {
 		}
 		if (error) results.push(nodeCheckFailed(hcl, error));
 		if (nodePatch?.waiting) results.push(nodeWaiting(hcl, nodePatch.waiting));
-		for (const { pin, tag, digest } of nodePatch?.pins ?? []) {
-			const scans = scansOf.get(pin.name);
-			const candidateOf = (candidateDigest) => ({
-				source: pin.name,
-				pinned: pin.ref,
-				newest: `${pin.repository}:${tag}@${candidateDigest}`,
-				status: 'candidate',
-				// Only the Debian builder supplies an OS library to the release images.
-				platforms: scans
-					? scans.map(({ platform, pinned }) => ({
-							platform,
-							...compareScans(
-								pinned,
-								scan(
-									`${pin.repository}@${candidateDigest}`,
-									platform,
-									workDir,
-									distroOf(`${pin.repository}:${tag}`),
-								),
-							),
-						}))
-					: [],
-				nodePatch: {
-					from: nodePatch.from,
-					to: nodePatch.to,
-					kind: nodePatch.kind,
-					security: nodePatch.security,
-				},
-			});
-			const publisher = await verifyPublisher({ ...pin, tag }, digest, PLATFORMS);
-			let result = applyGate(candidateOf(digest), publisher, gate());
-			const fallback = await findFallback(result, seen, pin.digest, gateHours);
-			if (fallback)
-				result = withNotPinned(
-					applyGate(candidateOf(fallback.digest), fallback.publisher, gate()),
-					result,
-				);
-			const index = results.findIndex((entry) => entry.source === pin.name);
-			if (index === -1) results.push(result);
-			else results[index] = result;
+		await replaceWithUpdate(nodePatch, 'nodePatch');
+
+		// The Python update replaces the results of its pins in the same way.
+		const pythonFrom = readPythonVersion(hcl);
+		try {
+			const found = [];
+			for (const name of PYTHON_PINS) {
+				const pin = readPin(hcl, name);
+				for (const tag of pythonFrom ? pythonMovingTags(pin.tag, pythonFrom) : []) {
+					const version = imageEnv(pin.repository, tag, 'PYTHON_VERSION');
+					if (version) found.push(version);
+				}
+			}
+			pythonPatch = findPythonPatch(hcl, found, findDigest);
+		} catch (registryError) {
+			const pythonError =
+				String(registryError.stderr ?? '')
+					.trim()
+					.split('\n')
+					.at(-1) || registryError.message;
+			console.log(`No Python update check: ${pythonError}`);
+			results.push(pythonCheckFailed(pythonFrom, pythonError));
 		}
-		results = holdNodePatch(results);
+		if (pythonPatch?.waiting) results.push(pythonWaiting(pythonFrom, pythonPatch.waiting));
+		await replaceWithUpdate(pythonPatch, 'pythonPatch');
+
+		results = holdUpdate(holdNodePatch(results), 'pythonPatch');
 		for (const result of results.filter((entry) => entry.nodePatch)) {
 			console.log(`${result.source}: Node ${nodePatch.to}, ${result.status} (${result.newest})`);
+		}
+		for (const result of results.filter((entry) => entry.pythonPatch)) {
+			console.log(
+				`${result.source}: Python ${pythonPatch.to}, ${result.status} (${result.newest})`,
+			);
 		}
 	} finally {
 		rmSync(workDir, { recursive: true, force: true });
@@ -825,7 +1037,7 @@ async function main() {
 
 	if (values.out) writeFileSync(values.out, `${JSON.stringify(results, null, 2)}\n`);
 	if (process.env.GITHUB_STEP_SUMMARY)
-		appendFileSync(process.env.GITHUB_STEP_SUMMARY, renderSummary(results, nodePatch));
+		appendFileSync(process.env.GITHUB_STEP_SUMMARY, renderSummary(results, nodePatch, pythonPatch));
 	if (process.env.GITHUB_OUTPUT) {
 		const ready = results.filter((result) => result.status === 'ready').length;
 		appendFileSync(process.env.GITHUB_OUTPUT, `ready=${ready}\n`);
