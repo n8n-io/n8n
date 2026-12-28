@@ -1,9 +1,16 @@
 <script setup lang="ts">
+import { useI18n } from '@n8n/i18n';
 import { N8nButton } from '@n8n/design-system';
+
+const i18n = useI18n();
 </script>
 
 <template>
-	<N8nButton variant="ghost" :class="$style.googleAuthBtn" aria-label="Sign in with Google">
+	<N8nButton
+		variant="ghost"
+		:class="$style.googleAuthBtn"
+		:aria-label="i18n.baseText('credentialEdit.oAuthButton.signInWithGoogle')"
+	>
 		<svg
 			xmlns="http://www.w3.org/2000/svg"
 			width="175"
