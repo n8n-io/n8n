@@ -460,6 +460,20 @@ describe('McpServerContentsTab', () => {
 		const urlValue = async (findByTestId: (id: string) => Promise<HTMLElement>) =>
 			within(await findByTestId('mcp-server-url-value')).getByRole('textbox');
 
+		// SURF-774
+		it('shows the full server URL on hover when the URL is long', async () => {
+			const slug = 'marketing-campaign-performance-and-regional-reporting-tools';
+			const url = `http://localhost:5678/mcp-servers/${slug}`;
+			api.getMcpServer.mockResolvedValue({ ...server([]), slug, publishedSlug: slug });
+			const { findByTestId } = await render();
+			const field = await urlValue(findByTestId);
+			expect(field).toHaveValue(url);
+
+			await userEvent.hover(field);
+
+			expect(await screen.findByText(url)).toBeVisible();
+		});
+
 		it('shows the test URL of a server that was never published, with Production URL off', async () => {
 			api.getMcpServer.mockResolvedValue(
 				server([], true, '', {
