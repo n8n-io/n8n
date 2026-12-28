@@ -52,7 +52,6 @@ async function loadMore() {
 	>
 		<N8nEmptyState
 			v-if="store.policies?.length === 0"
-			size="small"
 			:icon="{ type: 'icon', value: 'folder' }"
 			:heading="i18n.baseText('executionLimits.policies.empty.heading')"
 			:description="i18n.baseText('executionLimits.policies.empty.description')"
