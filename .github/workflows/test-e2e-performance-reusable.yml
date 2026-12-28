@@ -38,7 +38,7 @@ jobs:
     uses: ./.github/workflows/test-e2e-reusable.yml
     with:
       test-mode: docker-artifact
-      test-command: pnpm --filter=@n8n/efficiency test:memory
+      test-command: pnpm --filter=@n8n/efficiency exec playwright test --project=memory-baselines --project=disk-baselines
       workers: '1'
       currents-project-id: 'O9BJaN'
       artifact-prefix: memory-performance

@@ -891,7 +891,7 @@ Push to master
 | After the nightly Docker build | `test-deployment-cells.yml` (`workflow_run`) | Deployment compatibility cells against the published `master` images (Currents project `tlfUav`) |
 | After the nightly Docker build | `test-release-smoke.yml` (`workflow_run`) | Docker Compose smoke tests against the published `master` images (Currents project `tlfUav`) |
 | Daily 00:00               | `test-db.yml`                     | Database compatibility   |
-| Daily 00:00               | `test-e2e-performance-reusable.yml`| Browser performance and idle memory baselines |
+| Daily 00:00               | `test-e2e-performance-reusable.yml`| Browser performance, idle memory and idle disk-write baselines |
 | Daily 00:00               | `release-storybook.yml`       | Storybook deploy         |
 | Daily 01:30, 02:30, 03:30 | `test-benchmark-nightly.yml`      | Performance benchmarks   |
 | Daily 02:00               | `test-get-n8n.yml`                | get.n8n.io installer health |

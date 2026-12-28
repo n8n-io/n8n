@@ -307,6 +307,7 @@ filters:
     force_label: run-perf-tests
     paths:
       - packages/quality/efficiency/memory/idle/**
+      - packages/quality/efficiency/disk/idle/**
       - packages/quality/efficiency/playwright.config.ts
       - packages/quality/efficiency/package.json
       - packages/quality/testing/playwright/package.json
