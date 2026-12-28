@@ -175,7 +175,7 @@ describe('WorkflowShareModal.ee.vue', () => {
 		const projectSelectDropdownItems = await getDropdownItems(projectSelect);
 		await userEvent.click(projectSelectDropdownItems[0]);
 
-		expect(getByText('Not shared yet')).toBeVisible();
+		expect(getByText('Will get access')).toBeVisible();
 		expect(getByRole('button', { name: 'Save changes' })).toBeEnabled();
 
 		await userEvent.click(getByRole('button', { name: 'Save changes' }));
@@ -236,7 +236,7 @@ describe('WorkflowShareModal.ee.vue', () => {
 			getByTestId('project-sharing-select'),
 		);
 		await userEvent.click(projectSelectDropdownItems[0]);
-		expect(getByText('Not shared yet')).toBeVisible();
+		expect(getByText('Will get access')).toBeVisible();
 		await userEvent.click(getByTestId('attempt-close'));
 
 		await waitFor(() => expect(confirmMock).toHaveBeenCalledOnce());
@@ -341,14 +341,15 @@ describe('WorkflowShareModal.ee.vue', () => {
 				getByRole('button', { name: 'Remove access for Hans Ost (hans@test.com)' }),
 			);
 
-			expect(getByText('Loses access when you save')).toBeVisible();
+			expect(getByText('Will lose access')).toBeVisible();
+			expect(queryByText('Can edit')).not.toBeInTheDocument();
 			await waitFor(() => expect(save).toBeEnabled());
 			const undo = getByRole('button', { name: 'Undo removing Hans Ost (hans@test.com)' });
 			await waitFor(() => expect(undo).toHaveFocus());
 
 			await userEvent.click(undo);
 
-			expect(queryByText('Loses access when you save')).not.toBeInTheDocument();
+			expect(queryByText('Will lose access')).not.toBeInTheDocument();
 			expect(save).toBeDisabled();
 		});
 
@@ -406,8 +407,20 @@ describe('WorkflowShareModal.ee.vue', () => {
 			await userEvent.click((await getDropdownItems(getByTestId('project-sharing-select')))[0]);
 
 			expect(getAllByTestId('workflow-sharing-user')[1]).toHaveTextContent(
-				/Lena Lind\s*lena@test\.com\s*·\s*Not shared yet/,
+				/Lena Lind\s*lena@test\.com\s*Will get access/,
 			);
+		});
+
+		it('says "Can edit" only for people who have access now', async () => {
+			const { getByTestId, getAllByTestId } = renderComponent({
+				props: { data: { id: 'workflow-1' } },
+			});
+
+			await userEvent.click((await getDropdownItems(getByTestId('project-sharing-select')))[0]);
+
+			const [saved, unsaved] = getAllByTestId('workflow-sharing-user');
+			expect(saved).toHaveTextContent('Can edit');
+			expect(unsaved).not.toHaveTextContent('Can edit');
 		});
 
 		it('moves focus to the next row when an unsaved person leaves the list', async () => {
