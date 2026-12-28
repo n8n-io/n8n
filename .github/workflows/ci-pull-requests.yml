@@ -69,7 +69,6 @@ jobs:
       instance_ai_workflow_eval: ${{ fromJSON(steps.ci-filter.outputs.results)['instance-ai-workflow-eval'] == true }}
       visual: ${{ fromJSON(steps.ci-filter.outputs.results).visual == true }}
       visual_comment_outdated: ${{ steps.visual-comment.outputs.result == 'true' }}
-      last_green_commit: ${{ steps.ci-filter.outputs.incremental == 'true' && steps.ci-filter.outputs.diff-base || '' }}
       commit_sha: ${{ steps.commit-sha.outputs.sha }}
       affected_base: ${{ steps.affected-base.outputs.sha }}
       affected_head: ${{ steps.affected-base.outputs.head }}
@@ -132,7 +131,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # A push that reverts a visual change skips `Visual tests`. This finds the
-      # comment that still lists the change, for `visual-tests-comment` to update.
+      # comment that still lists the change, for `visual-tests-comment` to delete.
       - name: Find an outdated visual comment
         id: visual-comment
         if: github.event_name == 'pull_request' && github.event.action == 'synchronize' && !fromJSON(steps.ci-filter.outputs.results).visual
@@ -512,7 +511,6 @@ jobs:
           VISUAL_NEW: ${{ needs.visual-tests.outputs.new }}
           VISUAL_ERRORS: ${{ needs.visual-tests.outputs.errors }}
           COMMENT_OUTDATED: ${{ needs.install-and-build.outputs.visual_comment_outdated }}
-          LAST_GREEN_COMMIT: ${{ needs.install-and-build.outputs.last_green_commit }}
         with:
           script: .github/scripts/visual/comment-visual.mjs
           github-token: ${{ secrets.GITHUB_TOKEN }}

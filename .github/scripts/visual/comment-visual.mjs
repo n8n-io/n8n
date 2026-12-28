@@ -2,13 +2,13 @@
  * Writes the result of `Visual tests` in one PR comment, which each run updates.
  *
  * The result comes from a job that runs PR code, so each text in it is untrusted
- * and goes into a code span. A PR that never had a difference or an error gets no
- * comment. A fork PR's token is read-only, so a fork PR gets no comment.
+ * and goes into a code span. A PR with no difference and no error has no comment:
+ * this deletes the one of an earlier run. A fork PR's token is read-only, so a
+ * fork PR gets no comment.
  *
  * Env: VISUAL_CHANGED, VISUAL_NEW and VISUAL_ERRORS, as counts. When one of them
  * is not 0, also RESULT_DIR, the downloaded artifact, and ARTIFACT_ID. When CI
- * skipped the visual tests, COMMENT_OUTDATED is `true` instead, and
- * LAST_GREEN_COMMIT is the commit that CI compared with, if any.
+ * skipped the visual tests, COMMENT_OUTDATED is `true` instead.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -20,13 +20,15 @@ import {
 	findCommentByMarker,
 	getEventFromGithubEventPath,
 	getPullRequestById,
+	initGithub,
 	postOrUpdateComment,
-	updateCommentById,
 } from '../github-helpers.mjs';
 import { APPROVAL_LABEL } from './check-visual-approval.mjs';
 import { ARTIFACT_NAME, RESULT_FILE, TOOLING_FILES, renderWarnings } from './compare-visual.mjs';
 
 export const COMMENT_MARKER = '<!-- visual-tests-result -->';
+/** The user that a workflow's GITHUB_TOKEN writes as. */
+const COMMENT_AUTHOR = 'github-actions[bot]';
 /** The room for all lists. GitHub refuses a comment above 65,536 characters, and the rest needs some. */
 const MAX_LISTS_LENGTH = 60_000;
 /** A longer list starts collapsed. */
@@ -182,32 +184,27 @@ function renderResult({ result, headSha, runUrl, artifactId }) {
 	return lines.join('\n');
 }
 
+/** Whether the PR has no visual difference and no error. */
+function hasNothingToShow() {
+	if (process.env.COMMENT_OUTDATED === 'true') return true;
+	return ['VISUAL_CHANGED', 'VISUAL_NEW', 'VISUAL_ERRORS']
+		.map(ensureEnvVar)
+		.every((count) => count === '0');
+}
+
 /**
- * Why there is nothing to approve, as a title and a text that starts with the
- * commit, or null when there are differences or errors.
+ * Deletes the comment of an earlier run. A person can copy the marker, so this
+ * checks the author first.
  *
- * @param {string} headSha
- * @param {string} runUrl
+ * @param {number} prNumber
  */
-function nothingToApprove(headSha, runUrl) {
-	const lastGreen = process.env.LAST_GREEN_COMMIT;
-	if (process.env.COMMENT_OUTDATED === 'true') {
-		return lastGreen
-			? {
-					title: 'nothing new to approve',
-					text: `Commit ${headSha} has the same screenshots as commit ${lastGreen}, which passed.`,
-				}
-			: {
-					title: 'no visual differences',
-					text: `Commit ${headSha}: this PR no longer changes a file that the screenshots depend on.`,
-				};
-	}
-	const counts = ['VISUAL_CHANGED', 'VISUAL_NEW', 'VISUAL_ERRORS'].map(ensureEnvVar);
-	if (counts.some((count) => count !== '0')) return null;
-	return {
-		title: 'no visual differences',
-		text: `Commit ${headSha} looks the same as the base branch in [this run](${runUrl}). There is nothing to approve.`,
-	};
+async function deleteComment(prNumber) {
+	const comment = await findCommentByMarker(prNumber, COMMENT_MARKER);
+	if (!comment) return;
+	const { octokit, owner, repo } = initGithub();
+	const target = { owner, repo, comment_id: comment.id };
+	const { data } = await octokit.rest.issues.getComment(target);
+	if (data.user?.login === COMMENT_AUTHOR) await octokit.rest.issues.deleteComment(target);
 }
 
 export async function main() {
@@ -229,14 +226,8 @@ export async function main() {
 		return;
 	}
 
-	const nothing = nothingToApprove(headSha, runUrl);
-	if (nothing) {
-		const comment = await findCommentByMarker(pr.number, COMMENT_MARKER);
-		if (!comment) return;
-		await updateCommentById(
-			comment.id,
-			[COMMENT_MARKER, `## Visual tests: ${nothing.title}`, '', nothing.text].join('\n'),
-		);
+	if (hasNothingToShow()) {
+		await deleteComment(pr.number);
 		return;
 	}
 

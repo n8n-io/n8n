@@ -249,9 +249,10 @@ To read the result:
 
 1. Read the "Visual tests" comment on the PR. It counts the changed and new screenshots and the
    errors. It lists each screenshot by component, with its story, state and theme, and tells how
-   much each one differs. Each run updates the same comment. A PR with no difference gets no
-   comment. A PR from a fork gets none either: read the summary of the
-   `Visual tests / Render screenshots` job, which always has the full list.
+   much each one differs. Each run updates the same comment. A PR with no difference has no
+   comment: when the differences are gone, the comment is deleted. A PR from a fork gets none
+   either: read the summary of the `Visual tests / Render screenshots` job, which always has the
+   full list.
 2. Download the `visual-test-diffs` artifact with the link in the comment. Each changed
    screenshot has a folder with `base.png` (the base branch), `head.png` (your PR) and
    `diff.png` (the changed pixels). A new screenshot has only `head.png`. A screenshot with
@@ -259,8 +260,8 @@ To read the result:
 3. An error, for example a story that does not render or does not become stable, fails the
    check. Fix it in your PR. The label does not approve errors.
 
-If the comment or the summary says "Base render failed", run the job again before you approve. If it warns
-that the PR changes the visual test tooling, review those files with care.
+If the comment or the summary says "Base render failed", run the job again before you approve.
+If it warns that the PR changes the visual test tooling, review those files with care.
 
 To approve the changed and new screenshots, a person with write access adds the
 `visual:approved` label. This can be the PR author. The `Visual tests / Visual tests` job then

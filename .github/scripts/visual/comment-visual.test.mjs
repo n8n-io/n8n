@@ -47,8 +47,17 @@ function fakeOctokit(comments, { failWrites = false, headSha = HEAD_SHA } = {}) 
 				listComments: () => {},
 				createComment: write(({ issue_number, body }) => {
 					assert.equal(issue_number, PR_NUMBER);
-					comments.push({ id: comments.length + 1, body });
+					comments.push({ id: comments.length + 1, body, user: { login: 'github-actions[bot]' } });
 					return comments.at(-1);
+				}),
+				getComment: async ({ comment_id }) => ({
+					data: comments.find((comment) => comment.id === comment_id),
+				}),
+				deleteComment: write(({ comment_id }) => {
+					comments.splice(
+						comments.findIndex((comment) => comment.id === comment_id),
+						1,
+					);
 				}),
 				updateComment: write(({ comment_id, body }) => {
 					comments.find((comment) => comment.id === comment_id).body = body;
@@ -90,7 +99,6 @@ describe('comment-visual', () => {
 			VISUAL_NEW: String(result.new.length),
 			VISUAL_ERRORS: String(result.errors.length),
 			COMMENT_OUTDATED: 'false',
-			LAST_GREEN_COMMIT: '',
 			...env,
 		});
 		setOctokit(octokit);
@@ -165,39 +173,28 @@ describe('comment-visual', () => {
 		assert.match(comments[1].body, /2 changed/);
 	});
 
-	it('says so when the differences are gone', async () => {
+	it('deletes its comment when the differences are gone', async () => {
 		await commentOn(resultOf({ changed: [shot()] }));
+		await commentOn(resultOf());
+		assert.deepEqual(comments, []);
+	});
+
+	it('deletes its comment when CI skips the visual check of a revert', async () => {
+		await commentOn(resultOf({ changed: [shot()] }));
+		await commentOn(resultOf(), {
+			env: { VISUAL_CHANGED: '', VISUAL_NEW: '', VISUAL_ERRORS: '', COMMENT_OUTDATED: 'true' },
+		});
+		assert.deepEqual(comments, []);
+	});
+
+	it('never deletes a comment of a person who copied the marker', async () => {
+		comments.push({ id: 1, body: COMMENT_MARKER, user: { login: 'someone' } });
 		await commentOn(resultOf());
 		assert.equal(comments.length, 1);
-		assert.match(comments[0].body, /no visual differences/);
-		assert.doesNotMatch(comments[0].body, /Button/);
 	});
 
-	it('clears the comment when CI skips the visual check of a revert', async () => {
-		const skipped = {
-			VISUAL_CHANGED: '',
-			VISUAL_NEW: '',
-			VISUAL_ERRORS: '',
-			COMMENT_OUTDATED: 'true',
-		};
-		const green = 'f'.repeat(40);
-		for (const [lastGreen, text] of [
-			[green, new RegExp(`has the same screenshots as commit ${green}, which passed`)],
-			['', /no longer changes a file that the screenshots depend on/],
-		]) {
-			comments = [];
-			await commentOn(resultOf({ changed: [shot()] }));
-			await commentOn(resultOf(), { env: { ...skipped, LAST_GREEN_COMMIT: lastGreen } });
-			assert.equal(comments.length, 1);
-			assert.match(comments[0].body, text);
-			assert.doesNotMatch(comments[0].body, /Button/);
-		}
-	});
-
-	it('names the commit in each comment, for the next run to find', async () => {
+	it('names the commit in the comment, for the next run to find', async () => {
 		await commentOn(resultOf({ changed: [shot()] }));
-		assert.equal(commentedCommit(comments[0].body), HEAD_SHA);
-		await commentOn(resultOf());
 		assert.equal(commentedCommit(comments[0].body), HEAD_SHA);
 	});
 
@@ -212,7 +209,10 @@ describe('comment-visual', () => {
 		for (const result of [resultOf(), resultOf({ new: [shot()] })]) {
 			await commentOn(result, { octokit: fakeOctokit(comments, { headSha: 'def5678' }) });
 		}
-		assert.deepEqual(comments, [{ id: 1, body: newest }]);
+		assert.deepEqual(
+			comments.map(({ body }) => body),
+			[newest],
+		);
 	});
 
 	it('writes no comment for a fork PR, and says where the result is', async () => {
