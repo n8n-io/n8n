@@ -29,4 +29,9 @@ describe('visual filter', () => {
 		assert.equal(runsVisual(file), true);
 		assert.equal(runsVisual(file, { isFork: true }), true);
 	});
+
+	it('skips the merge queue, where nobody can approve a visual change', () => {
+		const file = 'packages/frontend/@n8n/design-system/src/components/N8nButton/Button.vue';
+		assert.equal(runsVisual(file, { eventName: 'merge_group' }), false);
+	});
 });

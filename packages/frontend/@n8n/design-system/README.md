@@ -233,7 +233,8 @@ to an absolute path.
 
 The `Visual tests` check runs on a PR that changes the design system, the storybook package,
 the shared frontend sources they use, or the lockfile. It compares the screenshots of your branch
-with the base branch. It is not a required check yet.
+with the base branch. It is a required check: a PR with changed or new screenshots cannot merge
+until someone approves them.
 
 The first line of the job summary tells where the base screenshots come from:
 

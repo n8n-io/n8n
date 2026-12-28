@@ -565,7 +565,8 @@ Run-workflow dropdown, which only a user with write access can pick.
 `Visual tests` (`test-visual-reusable.yml`, called by `ci-pull-requests.yml`)
 compares the screenshots of the design-system stories with the base branch tip.
 The `visual` filter in `.github/ci-filters/pull-requests.yml` decides when it
-runs. It is not in `Required Checks` yet.
+runs. It is in `Required Checks`, so a PR with an unapproved visual change
+cannot merge.
 
 1. The `Render screenshots` job gets the base screenshots, then renders the
    head (`compare-visual.mjs`). It downloads the stored `master` baseline for
@@ -594,10 +595,10 @@ The label approves the head commit when both of these are true:
 
 - When a valid person adds the label, it re-runs only the `Visual tests` job
   of the newest CI run of the head commit, and GitHub re-runs the jobs that
-  need it (the comment job). That job keeps the render job's outputs, so the
-  re-run takes seconds. GitHub re-runs a job only after its
-  whole CI run has ended, so the handler waits for that run to end (up to 40
-  minutes). It never re-runs an older run of the same commit, because the
+  need it (`Required Checks` and the comment job). `Visual tests` keeps the
+  render job's outputs, so the re-run takes seconds. GitHub re-runs a job only
+  after its whole CI run has ended, so the handler waits for that run to end
+  (up to 40 minutes). It never re-runs an older run of the same commit, because the
   re-run would cancel the newer run. If the PR gets a newer commit meanwhile,
   it does nothing.
 - When someone without write access adds the label, it removes the label and
@@ -609,7 +610,9 @@ The label approves the head commit when both of these are true:
 
 These writes happen on same-repo PRs only. A push that changes no visual input
 after a green run skips `Visual tests` (incremental CI), so the check stays
-green: its screenshots are the ones already checked or approved.
+green: its screenshots are the ones already checked or approved. A run with an
+unapproved visual change is not a green run, because its `Visual tests` job
+failed. The next push then tests the visual change again.
 
 **PR comment:** `visual/comment-visual.mjs` lists the errors and the changed and
 new screenshots in one comment, with the story, the state, the theme and the
@@ -649,8 +652,11 @@ PR, and the check rejects it. A push does not remove the label either. The
 check rejects a label added before the last push, so after a push, a valid
 person removes the label and adds it again.
 
-**Merge queue:** the `visual` filter runs on `pull_request` only, so the check
-does not run in the merge queue.
+**Merge queue:** the `visual` filter runs on `pull_request` only, which is the
+default in `pull-requests.yml`. The merge queue skips the check, also when a
+visual input changed, and `Required Checks` accepts the skip. Do not add
+`merge_group` to the filter: the approval is a PR label, so nobody can approve a
+change in a queue run.
 
 **Inputs:** the filter leaves out `i18n/src`, `stores/src` and `chat/src`,
 because no screenshot depends on them: only `.storybook/preview.ts` installs the
