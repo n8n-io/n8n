@@ -54,6 +54,7 @@
     "@n8n/vitest-config": "workspace:*",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
+    "prom-client": "catalog:",
     "typescript": "catalog:typescript",
     "vitest": "catalog:",
     "vitest-mock-extended": "catalog:",

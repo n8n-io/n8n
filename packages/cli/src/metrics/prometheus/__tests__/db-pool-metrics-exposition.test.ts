@@ -35,7 +35,6 @@ import type { PrometheusSsrfMetricsService } from '../ssrf-metrics.service';
 import type { PrometheusExecutionLimitsMetricsService } from '../execution-limits-metrics.service';
 import type { PrometheusLicenseMetricsService } from '../license-metrics.service';
 import type { PrometheusSsoLoginMetricsService } from '../sso-login-metrics.service';
-import type { PrometheusCodeSandboxMetricsService } from '../code-sandbox-metrics.service';
 import type { PrometheusModelUsageMetricsService } from '../model-usage-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../system-task-metrics.service';
@@ -86,7 +85,6 @@ describe('database pool metrics exposition', () => {
 		license: mock<PrometheusLicenseMetricsService>({ enabled: false }),
 		ssoLogin: mock<PrometheusSsoLoginMetricsService>({ enabled: false }),
 		modelUsage: mock<PrometheusModelUsageMetricsService>({ enabled: false }),
-		codeSandbox: mock<PrometheusCodeSandboxMetricsService>({ enabled: false }),
 		agentQueue: mock<PrometheusAgentQueueMetricsService>({ enabled: false }),
 	};
 	let config: GlobalConfig;
@@ -165,7 +163,6 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.license,
 			disabledCollectors.ssoLogin,
 			disabledCollectors.modelUsage,
-			disabledCollectors.codeSandbox,
 			disabledCollectors.agentQueue,
 			Container.get(DatabaseIndependentRoutes),
 			Container.get(ModuleRegistry),
