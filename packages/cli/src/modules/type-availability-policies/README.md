@@ -517,12 +517,15 @@ server decision. `policy-access-changes.ts` places the rules:
   access. A later change to that broader rule then moves the type too.
   A write for a type puts each tool node in `TOOL_NODE_BASE_TYPES` of the type in one of three
   kinds:
-  - **Set apart:** a `name` rule of its own decides the tool node, in this scope or, for a
-    project write, in the instance. The tool node keeps its access. When the new rules would
+  - **Set apart:** a `name` rule of its own decides the tool node in this scope, or, for a
+    project write, the instance delegates the tool node with another rule than its base node
+    (a `name` rule of its own, a `package` rule or the default action). The tool node keeps its
+    access. When the new rules would
     change that access, or would make its own rule dead, the write moves its own rule just
     before the rule that now decides it. When it has no rule of its own in this scope, the
     write places a `name` rule for it with its current access there. Thus a project cannot
-    satisfy the instance delegation of Code Tool through a rule for Code.
+    satisfy the instance delegation of Code Tool through a rule for Code. An instance `allow`
+    does not set a tool node apart: the project rules for the base node then decide it too.
   - **Following:** the same rule or the same default action decides the tool node and the type,
     or a `name` rule for the type decides the tool node. At project scope this is the rule or
     default action of the composed verdict. The tool node gets the new access of the type: the

@@ -82,12 +82,12 @@ export function applyProjectAccessChanges(
 			.map(({ type }) => type)
 			.filter((typeName) => instanceVerdictOf(typeName).action === 'deny'),
 	);
-	// An instance `name` rule of its own sets a tool node apart from its base node.
+	// The instance delegates the tool node with another rule than its base node, so a project rule
+	// for the base node must not satisfy that delegation.
 	const instanceSetsApart = (tool: string) => {
-		const { matchedRuleId } = instanceVerdictOf(tool);
-		return instance.attachments.some(({ rules }) =>
-			rules.some((rule) => rule.id === matchedRuleId && namesType(rule, tool)),
-		);
+		const verdict = instanceVerdictOf(tool);
+		const baseVerdict = instanceVerdictOf(resolvers.policedType(tool).baseName);
+		return verdict.action === 'delegate' && verdict.matchedRuleId !== baseVerdict.matchedRuleId;
 	};
 
 	return placeFewestRules(
@@ -107,8 +107,8 @@ export function applyProjectAccessChanges(
  * `inherit` requests the access that the type gets without its `name` rules.
  *
  * Each tool node in `TOOL_NODE_BASE_TYPES` of a type is one of three kinds (see README):
- * - set apart: a `name` rule of its own decides it, here or (`instanceSetsApart`) in the
- *   instance. It keeps its access.
+ * - set apart: a `name` rule of its own decides it here, or the instance delegates it apart
+ *   from the type (`instanceSetsApart`). It keeps its access.
  * - following: the rule that decides the type, or a `name` rule for the type, decides it. It gets
  *   the new access of the type.
  * - other: it gets the access that the new rules give it.

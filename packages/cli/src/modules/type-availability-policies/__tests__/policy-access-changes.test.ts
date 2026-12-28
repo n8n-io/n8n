@@ -955,6 +955,63 @@ describe('applyProjectAccessChanges', () => {
 			});
 		});
 
+		describe('a Code Tool that the instance delegates with a LangChain package rule', () => {
+			const instance = scopeOf([
+				rule('delegate-langchain', 'delegate', {
+					kind: 'package',
+					value: '@n8n/n8n-nodes-langchain',
+				}),
+				rule('allow-code', 'allow', { kind: 'name', value: CODE }),
+			]);
+			// The package rule decides Code. The Code rule decides only Code Tool.
+			const before = [
+				rule('allow-base', 'allow', { kind: 'package', value: 'n8n-nodes-base' }),
+				rule('deny-code', 'deny', { kind: 'name', value: CODE }),
+			];
+
+			it.each<TypeAccessChange['access']>(['allow', 'inherit'])(
+				'%s of Code keeps Code Tool restricted',
+				(access) => {
+					const changes: TypeAccessChange[] = [{ type: CODE, access }];
+
+					const once = applyProjectAccessChanges(
+						projectOf(before),
+						instance,
+						changes,
+						nodeResolvers(),
+					);
+					const twice = applyProjectAccessChanges(
+						projectOf(once),
+						instance,
+						changes,
+						nodeResolvers(),
+					);
+
+					expect(composedOf(instance, once, CODE)).toBe('allow');
+					expect(composedOf(instance, once, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('deny');
+					expect(twice).toEqual(once);
+				},
+			);
+		});
+
+		it('allow of Code also allows a Code Tool that the instance allows with its own rule', () => {
+			// Only a delegation sets a tool node apart: an instance allow leaves the project to decide.
+			const instance = scopeOf([
+				rule('allow-code-tool', 'allow', { kind: 'name', value: CODE_TOOL_LANGCHAIN_NODE_TYPE }),
+				rule('allow-code', 'allow', { kind: 'name', value: CODE }),
+			]);
+
+			const after = applyProjectAccessChanges(
+				projectOf([rule('deny-code', 'deny', { kind: 'name', value: CODE })]),
+				instance,
+				[{ type: CODE, access: 'allow' }],
+				nodeResolvers(),
+			);
+
+			expect(after).toEqual([]);
+			expect(composedOf(instance, after, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('allow');
+		});
+
 		it('inherit of Code keeps the project Code rule that decides only Code Tool', () => {
 			const instance = scopeOf([]);
 			const before = [
