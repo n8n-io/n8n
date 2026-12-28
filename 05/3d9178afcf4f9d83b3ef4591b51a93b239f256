@@ -1,0 +1,28 @@
+.github/scripts/visual/visual-filter.test.mjs
+  s_67d59d1517615b::t_df0bb3372c4757 32-36
+.github/workflows/ci-pull-requests.yml
+  s_67d59d1517615b::t_b16785d3e6791a 462-463,638
+.github/WORKFLOWS.md
+  s_67d59d1517615b::t_df0bb3372c4757 568-569,613-615,655-659
+  s_67d59d1517615b::t_7150526218f774 598-601
+.github/scripts/workflow-validation.test.mjs
+  s_67d59d1517615b::t_df0bb3372c4757 346,377
+packages/frontend/@n8n/design-system/README.md
+  s_67d59d1517615b::t_df0bb3372c4757 236-237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "053d9178afcf4f9d83b3ef4591b51a93b239f256",
+  "prompts": {},
+  "sessions": {
+    "s_67d59d1517615b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "90e28d3b-b68a-4f8d-8c33-58f82e0dfccf",
+        "model": "unknown"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
