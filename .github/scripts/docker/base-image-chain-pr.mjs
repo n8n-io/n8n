@@ -9,7 +9,9 @@
  * tags of both bases and all builders. The script reads the images that master
  * tagged, and updates their pins in docker/docker-bake.hcl. For the Node PR, one
  * PR pins the images of both workflows when both published, so the Alpine and
- * the Debian images move to the new Node together.
+ * the Debian images move to the new Node together. For the bases, the pin
+ * state starts the PR: a base pin that lags its OS pin (see baseLag). For the
+ * Node builders and the Node PR, the subject of the commit starts it.
  *
  * Usage: node base-image-chain-pr.mjs --workflow <file> --sha <commit>
  *   --subject <commit subject> --run-url <url> --body <file> [--any-commit]
@@ -47,9 +49,40 @@ export function baseDistro(hcl, source) {
 	return pin ? distroOf(`${pin.repository}:${pin.tag.replace(/-dev$/, '')}`) : null;
 }
 
+/** The `n8nio/base` pins, and the OS pin that each one builds from. */
+export const BASE_PINS = [
+	{ pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE' },
+	{ pin: 'DEBIAN_RUNTIME_IMAGE', source: 'DEBIAN_IMAGE' },
+];
+
+/**
+ * Whether a base pin lags its OS pin: the OS pin in the bake file at the
+ * commit in the tag of the base is not the current OS pin. A base pin without
+ * a commit in its tag lags. `bakeAt(sha)` returns the bake file at a commit.
+ * `built` is that bake file, or null. The chain, the alerts and the rebuild
+ * use this one check.
+ */
+export async function baseLag(hcl, { pin, source }, bakeAt) {
+	const commit = commitOf(readPin(hcl, pin).ref);
+	const built = commit ? await bakeAt(commit) : null;
+	const lags = !built || baseSourcePin(built, source)?.ref !== readPin(hcl, source).ref;
+	return { lags, built };
+}
+
+/** The base pins that lag their OS pin (see baseLag). */
+export async function laggingBases(hcl, bakeAt) {
+	const lagging = [];
+	for (const spec of BASE_PINS) {
+		if ((await baseLag(hcl, spec, bakeAt)).lags) lagging.push(spec.pin);
+	}
+	return lagging;
+}
+
+export const BASE_WORKFLOW = 'build-base-image.yml';
+
 /** For each publishing workflow, the PR title and the pins of the images it tagged. */
 export const CHAIN = {
-	'build-base-image.yml': {
+	[BASE_WORKFLOW]: {
 		title: 'build: Pin the base images that master published',
 		pins: (hcl, sha) => [
 			{ name: 'RUNTIME_IMAGE', tag: `n8nio/base:${readNodeVersion(hcl)}-${sha}` },
@@ -80,6 +113,22 @@ export const isRefreshCommit = (subject) =>
 
 /** The merge of the Node PR, which changes the inputs of every chain workflow. */
 export const isNodeCommit = (subject) => subject.startsWith(`${GROUPS.node} `);
+
+/**
+ * What a publish run of `workflow` asks the chain to do: `node` for the merge
+ * of the Node PR, `pin` to plan the pins of the workflow, or null. For the
+ * bases, the pin state decides: the chain continues while a base pin lags its
+ * OS pin (see baseLag). An edited PR title or a merge group then does not stop
+ * the chain. The Node PR and the Node builders have no OS pin to compare, so
+ * the commit subject decides for them.
+ */
+export async function chainAction({ workflow, subject, anyCommit = false, hcl, bakeAt }) {
+	if (anyCommit) return 'pin';
+	if (isNodeCommit(subject)) return 'node';
+	if (workflow === BASE_WORKFLOW)
+		return (await laggingBases(hcl, bakeAt)).length > 0 ? 'pin' : null;
+	return isRefreshCommit(subject) ? 'pin' : null;
+}
 
 /** The branch of the chain PR of one workflow. */
 export const chainBranchOf = (workflow) =>
@@ -112,6 +161,59 @@ export async function planPins(hcl, workflow, sha, { publishedHcl = hcl, resolve
 		const pinnedCommit = commitOf(pinned);
 		if (pinnedCommit && !(await contains(pinnedCommit, sha))) continue;
 		changes.push({ source: name, pinned, newest });
+	}
+	return changes;
+}
+
+/**
+ * The newest run that published at least one image of the chain, with the bake
+ * file at its commit. Only the merge of a refresh PR counts, unless `anyCommit`.
+ * A run publishes nothing when the inputs of its images did not change, and
+ * must not hide an older run whose chain stopped. `names` limits the check to
+ * these pins. `runs` are the publish runs on master, the newest first.
+ */
+export async function findPublishedRun(
+	runs,
+	workflow,
+	{ bakeFileAt: bakeAt, resolve, anyCommit = false, names },
+) {
+	for (const run of runs) {
+		if (!anyCommit && !isRefreshCommit(run.head_commit?.message.split('\n')[0] ?? '')) continue;
+		const publishedHcl = await bakeAt(run.head_sha);
+		const tags = CHAIN[workflow]
+			.pins(publishedHcl, run.head_sha)
+			.filter(({ name }) => !names || names.includes(name))
+			.map(({ tag }) => tag);
+		if (tags.some((tag) => resolve(tag))) return { run, publishedHcl };
+	}
+	return null;
+}
+
+/**
+ * The base pins to change: for each base pin, the image of the newest run that
+ * published it. A run can publish only one base, so the run that starts the
+ * chain does not decide alone: the chain PR keeps the newest image of each
+ * base, and a late run does not replace a newer one. Each change names its `run`.
+ */
+export async function planBasePins(hcl, runs, { bakeFileAt: bakeAt, resolve, contains }) {
+	const changes = [];
+	for (const { pin } of BASE_PINS) {
+		const found = await findPublishedRun(runs, BASE_WORKFLOW, {
+			bakeFileAt: bakeAt,
+			resolve,
+			anyCommit: true,
+			names: [pin],
+		});
+		if (!found) continue;
+		const { run, publishedHcl } = found;
+		const planned = await planPins(hcl, BASE_WORKFLOW, run.head_sha, {
+			publishedHcl,
+			resolve,
+			contains,
+		});
+		changes.push(
+			...planned.filter(({ source }) => source === pin).map((change) => ({ ...change, run })),
+		);
 	}
 	return changes;
 }
@@ -216,6 +318,23 @@ export async function bakeFileAt(sha) {
 	return await response.text();
 }
 
+/**
+ * The successful publish runs of the bases on master, the newest first. The
+ * list can miss the run of `sha` that just ended. That run is not always the
+ * newest, because an older build can end last, so its commit gives its place.
+ */
+export async function baseRuns(sha, { contains: isBefore = contains } = {}) {
+	const response = await github(
+		`actions/workflows/${BASE_WORKFLOW}/runs?branch=master&event=push&status=success&per_page=20`,
+		'application/vnd.github+json',
+	);
+	const { workflow_runs: runs } = await response.json();
+	if (runs.some((run) => run.head_sha === sha)) return runs;
+	let index = 0;
+	while (index < runs.length && !(await isBefore(runs[index].head_sha, sha))) index++;
+	return runs.toSpliced(index, 0, { head_sha: sha });
+}
+
 async function main() {
 	const { values } = parseArgs({
 		options: {
@@ -231,13 +350,20 @@ async function main() {
 		throw new Error('--workflow, --sha <full commit SHA> and --body are required');
 	}
 
-	const node = !values['any-commit'] && isNodeCommit(values.subject);
+	const hcl = readFileSync(BAKE_FILE, 'utf8');
+	const action = await chainAction({
+		workflow: values.workflow,
+		subject: values.subject,
+		anyCommit: values['any-commit'],
+		hcl,
+		bakeAt: bakeFileAt,
+	});
+	const node = action === 'node';
 	const { title, branch } = node
 		? NODE_CHAIN
 		: { title: CHAIN[values.workflow].title, branch: chainBranchOf(values.workflow) };
 	let changes = [];
-	if (node || values['any-commit'] || isRefreshCommit(values.subject)) {
-		const hcl = readFileSync(BAKE_FILE, 'utf8');
+	if (action) {
 		// Each workflow run of the Node PR checks the same tags, so resolve each tag once.
 		const digests = new Map();
 		const resolve = (tag) => {
@@ -250,6 +376,12 @@ async function main() {
 			changes = plan.changes;
 			if (plan.missing.length > 0)
 				console.log(`The Node update waits for: ${plan.missing.join(', ')}`);
+		} else if (values.workflow === BASE_WORKFLOW) {
+			changes = await planBasePins(hcl, await baseRuns(values.sha), {
+				bakeFileAt,
+				resolve,
+				contains,
+			});
 		} else {
 			changes = await planPins(hcl, values.workflow, values.sha, deps);
 		}
@@ -264,7 +396,7 @@ async function main() {
 			`${node ? 'Node update' : values.workflow}: ${changes.map((change) => change.source).join(', ') || 'no pin to change'}`,
 		);
 	} else {
-		console.log(`Skip: ${values.sha} is not the merge of a refresh PR.`);
+		console.log(`Skip: ${values.sha} continues no chain.`);
 	}
 
 	if (process.env.GITHUB_OUTPUT) {
