@@ -2,6 +2,7 @@ import {
 	type CredentialAccessRoles,
 	CredentialAccessRepository,
 	CredentialsEntity,
+	DeletedCredentialAccessRepository,
 	type OperationContext,
 	type Project,
 	type User,
@@ -52,7 +53,9 @@ export type CredentialUsabilityOptions = {
 
 /**
  * The lookups that {@link CredentialsFinderService} needs to tell who can use a
- * credential, so that one rule can work on more than one store of access.
+ * credential. Live credentials read them from `shared_credentials`. Deleted credentials
+ * read them from the access that n8n recorded at deletion. Both use the same rule, so
+ * the two cannot diverge.
  */
 type CredentialUsabilitySource = {
 	/** The ids that an instance-wide `credential:use` makes usable. */
@@ -76,9 +79,13 @@ export class CredentialsFinderService {
 	/** The access of existing credentials, from `shared_credentials`. */
 	private readonly liveCredentials: CredentialUsabilitySource;
 
+	/** The access of deleted credentials, as n8n recorded it at deletion. */
+	private readonly deletedCredentials: CredentialUsabilitySource;
+
 	constructor(
 		private readonly credentialAccessRepository: CredentialAccessRepository,
 		private readonly roleService: RoleService,
+		private readonly deletedCredentialAccessRepository: DeletedCredentialAccessRepository,
 	) {
 		this.liveCredentials = {
 			findAllIds: async (ids) => await credentialAccessRepository.findExistingCredentialIds(ids),
@@ -88,6 +95,14 @@ export class CredentialsFinderService {
 				await credentialAccessRepository.findTeamProjectCredentialIds(ids, roles),
 			findGlobalIds: async (ids) =>
 				await credentialAccessRepository.findGlobalProjectCredentialIds(ids, false),
+		};
+		this.deletedCredentials = {
+			findAllIds: async (ids) => ids,
+			findIdsSharedWithUser: async (ids, access) =>
+				await deletedCredentialAccessRepository.findIdsSharedWithUser(ids, access),
+			findIdsSharedWithTeamProject: async (ids, roles) =>
+				await deletedCredentialAccessRepository.findIdsSharedWithTeamProject(ids, roles),
+			findGlobalIds: async (ids) => await deletedCredentialAccessRepository.findGlobalIds(ids),
 		};
 	}
 
@@ -358,7 +373,29 @@ export class CredentialsFinderService {
 	}
 
 	/**
-	 * Which of `credentialIds` `user` can use, by the access that `source` holds:
+	 * For credentials that no longer exist: which ones n8n recorded when they were
+	 * deleted, and which of those `user` could use at the time. The rule and the options
+	 * are the same as for {@link findUnusableCredentialsForUser}, with the user's current
+	 * project memberships. Only execution redaction asks: a deleted credential stays
+	 * unusable for a run.
+	 */
+	async findDeletedCredentialAccessForUser(
+		user: User,
+		credentialIds: string[],
+		options: CredentialUsabilityOptions = {},
+	): Promise<{ recorded: Set<string>; usable: Set<string> }> {
+		if (credentialIds.length === 0) return { recorded: new Set(), usable: new Set() };
+
+		const recorded = await this.deletedCredentialAccessRepository.findRecordedIds(credentialIds);
+		if (recorded.size === 0) return { recorded, usable: new Set() };
+
+		const usable = await this.findUsableIds(this.deletedCredentials, user, [...recorded], options);
+		return { recorded, usable };
+	}
+
+	/**
+	 * Which of `credentialIds` `user` can use, by the access that `source` holds. The one
+	 * rule for live and for deleted credentials:
 	 * - An instance-wide `credential:use` makes every credential usable, unless
 	 *   `ignoreGlobalUseScope` is set. Then only the user's own access counts, as a
 	 *   colleague with no elevated scopes would get.
@@ -403,13 +440,27 @@ export class CredentialsFinderService {
 		return usable;
 	}
 
-	/** The ids among `credentialIds` that a team project owns. A share does not count. */
+	/**
+	 * The ids among `credentialIds` that a team project owns. A share does not count. For
+	 * a deleted credential, the owner that n8n recorded at deletion counts.
+	 */
 	async findTeamOwnedCredentialIds(credentialIds: string[]): Promise<Set<string>> {
 		if (credentialIds.length === 0) return new Set();
-		return await this.credentialAccessRepository.findTeamProjectCredentialIds(
-			credentialIds,
-			TEAM_OWNER_CREDENTIAL_ROLES,
+		const owned = new Set(
+			await this.liveCredentials.findIdsSharedWithTeamProject(
+				credentialIds,
+				TEAM_OWNER_CREDENTIAL_ROLES,
+			),
 		);
+		const remainingIds = credentialIds.filter((id) => !owned.has(id));
+		if (remainingIds.length > 0) {
+			const deletedOwned = await this.deletedCredentials.findIdsSharedWithTeamProject(
+				remainingIds,
+				TEAM_OWNER_CREDENTIAL_ROLES,
+			);
+			for (const id of deletedOwned) owned.add(id);
+		}
+		return owned;
 	}
 
 	/**

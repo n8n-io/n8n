@@ -155,6 +155,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 		]);
 		const deletedCredentialAccess = await this.resolveDeletedCredentialAccess(
 			credentialCheck.deleted,
+			credentialCheck.deletedWithRecord,
 			options.user,
 		);
 
@@ -194,11 +195,12 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 					});
 					throw new ForbiddenError();
 				}
-				// The user an end-user credential execution ran as can always reveal it.
+				// Without a record, the user an end-user credential execution ran as can reveal it.
 				if (
 					credentialCheck.deleted.has(execution) &&
 					!deletedCredentialAccess.canReveal(execution) &&
 					!(
+						!credentialCheck.deletedWithRecord.has(execution) &&
 						this.hasDynamicCredentials(execution) &&
 						this.isOwnDynamicCredentialsExecution(execution, options.user.id)
 					)
@@ -260,20 +262,22 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			const policyAllowsReveal = this.policyAllowsReveal(execution);
 			const inaccessibleCredentialIds = credentialCheck.inaccessible.get(execution) ?? [];
 			const enforceCredentialUsabilityRedaction = inaccessibleCredentialIds.length > 0;
-			// The user an end-user credential execution ran as, and the owner of a
-			// personal workflow, saw this data before the deletion: it stays visible.
-			// A user who can reveal it sees it directly when no redaction policy applies.
+			// Without a record, the user an end-user credential execution ran as and the
+			// owner of a personal workflow saw this data before the deletion: it stays
+			// visible. With a record, the recorded access already decided. A user who
+			// can reveal it sees it directly when no redaction policy applies.
 			const enforceDeletedCredentialRedaction =
 				!enforceCredentialUsabilityRedaction &&
 				credentialCheck.deleted.has(execution) &&
-				!isOwnDynCreds &&
-				!deletedCredentialAccess.ownsData(execution) &&
+				(credentialCheck.deletedWithRecord.has(execution) ||
+					(!isOwnDynCreds && !deletedCredentialAccess.ownsData(execution))) &&
 				!(policyAllowsReveal && deletedCredentialAccess.canReveal(execution));
 			const policyGrantsReveal = policyAllowsReveal || revealableIds.has(execution.workflowId);
 			const userCanReveal = enforceCredentialUsabilityRedaction
 				? false
 				: hasDynCreds
-					? isOwnDynCreds
+					? isOwnDynCreds &&
+						(!enforceDeletedCredentialRedaction || deletedCredentialAccess.canReveal(execution))
 					: enforceDeletedCredentialRedaction
 						? deletedCredentialAccess.canReveal(execution) && policyGrantsReveal
 						: policyGrantsReveal;
@@ -399,8 +403,10 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 * unless a team project owns them and only a call of a stored sub-workflow
 	 * reported them: the sub-workflow decides what data it returns.
 	 *
-	 * Deleted credentials are returned apart, in `deleted`: nobody can use them,
-	 * so the viewer's access cannot decide who sees the data.
+	 * Deleted credentials are returned apart, in `deleted`: nobody can use them.
+	 * A deleted credential that the viewer could use, by the access recorded at its
+	 * deletion, is not in either set. `deletedWithRecord` holds the executions with a
+	 * recorded deleted credential that the viewer could not use.
 	 */
 	private async resolveCredentialInaccessibleExecutions(
 		executions: RedactableExecution[],
@@ -408,9 +414,11 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	): Promise<{
 		inaccessible: Map<RedactableExecution, string[]>;
 		deleted: Set<RedactableExecution>;
+		deletedWithRecord: Set<RedactableExecution>;
 	}> {
 		const inaccessible = new Map<RedactableExecution, string[]>();
 		const deleted = new Set<RedactableExecution>();
+		const deletedWithRecord = new Set<RedactableExecution>();
 		const credentialIdsByExecution = new Map<
 			RedactableExecution,
 			{ own: string[]; reported: string[]; fromStoredSubWorkflows: Set<string> }
@@ -435,7 +443,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 					: new Set<string>();
 			credentialIdsByExecution.set(execution, { own, reported, fromStoredSubWorkflows });
 		}
-		if (credentialIdsByExecution.size === 0) return { inaccessible, deleted };
+		if (credentialIdsByExecution.size === 0) return { inaccessible, deleted, deletedWithRecord };
 
 		const candidateIds = [
 			...new Set(
@@ -482,21 +490,29 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 			) {
 				deleted.add(execution);
 			}
+			if (
+				own.some((id) => ownCheck.recorded.has(id)) ||
+				reported.some((id) => inaccessibleToOwnAccess.recorded.has(id))
+			) {
+				deletedWithRecord.add(execution);
+			}
 		}
-		return { inaccessible, deleted };
+		return { inaccessible, deleted, deletedWithRecord };
 	}
 
 	/**
 	 * Access to the executions that used a deleted credential:
-	 * - `ownsData`: the workflow lives in the viewer's personal project. They were
-	 *   the only user who could see that data, so it is not redacted for them.
-	 * - `canReveal`: the viewer owns the data or holds
-	 *   {@link DELETED_CREDENTIAL_REVEAL_SCOPE}. When no redaction policy applies,
-	 *   such a viewer sees the data without a reveal.
+	 * - `ownsData`: the workflow lives in the viewer's personal project. For a
+	 *   credential deleted without a record, they were the only user who could see
+	 *   that data, so it is not redacted for them.
+	 * - `canReveal`: the viewer holds {@link DELETED_CREDENTIAL_REVEAL_SCOPE}, or owns
+	 *   the data and no recorded credential says otherwise. When no redaction policy
+	 *   applies, such a viewer sees the data without a reveal.
 	 * Looks nothing up when no execution used a deleted credential.
 	 */
 	private async resolveDeletedCredentialAccess(
 		deleted: Set<RedactableExecution>,
+		deletedWithRecord: Set<RedactableExecution>,
 		user: User,
 	): Promise<{
 		ownsData: (execution: RedactableExecution) => boolean;
@@ -515,7 +531,11 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 		const hasRevealScope = hasGlobalScope(user, DELETED_CREDENTIAL_REVEAL_SCOPE);
 
 		const ownsData = (execution: RedactableExecution) => ownWorkflowIds.has(execution.workflowId);
-		return { ownsData, canReveal: (execution) => hasRevealScope || ownsData(execution) };
+		return {
+			ownsData,
+			canReveal: (execution) =>
+				hasRevealScope || (!deletedWithRecord.has(execution) && ownsData(execution)),
+		};
 	}
 
 	/** True when the workflow lives in a personal project that `user` owns. */
@@ -558,15 +578,37 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 		user: User,
 		credentialIds: Set<string>,
 		options: { ignoreGlobalUseScope: boolean },
-	): Promise<{ inaccessible: Set<string>; deleted: Set<string> }> {
-		if (credentialIds.size === 0) return { inaccessible: new Set(), deleted: new Set() };
+	): Promise<{ inaccessible: Set<string>; deleted: Set<string>; recorded: Set<string> }> {
+		if (credentialIds.size === 0) {
+			return { inaccessible: new Set(), deleted: new Set(), recorded: new Set() };
+		}
+		// Seeing the output of a run is not using the credential, so a see-only role counts.
+		// Live and deleted credentials get the same options.
+		const usability = { ...options, excludeSeeOnlyRoles: false };
 		const { inaccessible, deleted } =
 			await this.credentialsPermissionChecker.partitionInaccessibleCredentialIdsForUser(
 				user,
 				[...credentialIds],
-				{ ...options, excludeSeeOnlyRoles: false },
+				usability,
 			);
-		return { inaccessible: new Set(inaccessible), deleted: new Set(deleted) };
+		if (deleted.length === 0) {
+			return { inaccessible: new Set(inaccessible), deleted: new Set(), recorded: new Set() };
+		}
+
+		// A deleted credential with a record keeps the access it had: one the user could
+		// use does not hide the data.
+		const { recorded, usable } =
+			await this.credentialsPermissionChecker.findDeletedCredentialAccessForUser(
+				user,
+				deleted,
+				usability,
+			);
+		const unusableDeleted = deleted.filter((id) => !usable.has(id));
+		return {
+			inaccessible: new Set(inaccessible),
+			deleted: new Set(unusableDeleted),
+			recorded: new Set(unusableDeleted.filter((id) => recorded.has(id))),
+		};
 	}
 
 	/**
