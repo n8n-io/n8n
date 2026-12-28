@@ -30,8 +30,10 @@
  * chain PR pins it. When a new digest of the OS image has the fix, the
  * package leaves the list.
  *
- * Usage: node base-image-upgrades.mjs --candidates <json> --body <file>
- * Needs docker and trivy. Reads the hours of the package gate from
+ * Usage: node base-image-upgrades.mjs --candidates <json> --body <file> [--plan <json>]
+ * --plan writes, for each OS image, the findings that the upgrades PR fixes,
+ * the findings in the package gate, and the packages in the list, for the
+ * report (see base-image-report.mjs). Needs docker and trivy. Reads the hours of the package gate from
  * UPSTREAM_GATE_HOURS. Writes changed=true|false, auto-merge=true|false and
  * auto-merge-reason=<reasons> to $GITHUB_OUTPUT, and the plan to
  * $GITHUB_STEP_SUMMARY. An upgrade that adds a package to the image makes the
@@ -63,7 +65,6 @@ import { BASE_PINS, baseDistro, baseLag, commitOf, bakeFileAt } from './base-ima
 import { autoMergeOutput, renderAutoMerge } from './base-image-pin-pr.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
-export const UPGRADES_BRANCH = 'base-image-refresh/upgrades';
 
 /**
  * The bases whose inherited packages get upgrades, with the bake variable of
@@ -220,21 +221,59 @@ export function planUpgrades({ current, findings, available, now, gateHours }) {
 		const fixes = [...new Set(pkgFindings.map(fixedOf))];
 		const found = PLATFORMS.map((platform) => available.get(platform)?.get(pkg));
 		let reason = null;
+		let gate = false;
 		if (found.some((entry) => !entry || !fixes.every((fixed) => entry.fixed.includes(fixed)))) {
 			reason = 'the repository has no version with the fix';
 		} else if (new Set(found.map((entry) => entry.version)).size > 1) {
 			reason = `the platforms have different versions (${found.map((entry) => entry.version).join(', ')})`;
 		} else if (found.some((entry) => now - entry.builtAt < gateMs(gateHours))) {
 			reason = `\`${found[0].version}\` is in the ${gateHours}-hour package gate`;
+			gate = true;
 		}
 		if (!reason) {
 			upgrades.set(pkg, found[0].version);
 			continue;
 		}
 		if (current.has(pkg)) upgrades.set(pkg, current.get(pkg));
-		waiting.push({ pkg, reason });
+		waiting.push({ pkg, reason, gate });
 	}
 	return { upgrades, waiting };
+}
+
+/** Whether the candidates of each platform of a finding have a version with its fix. */
+export const fixedIn = (finding, available) =>
+	finding.platforms.every((platform) =>
+		available.get(platform)?.get(finding.pkg)?.fixed.includes(fixedOf(finding)),
+	);
+
+/**
+ * The state of the upgrades of one OS image for the report: the findings that
+ * the upgrades PR fixes, the findings in the package gate, and the packages in
+ * the list on master. A finding is a "<CVE> <package>" key. With `exact`
+ * (Debian), `fixes` are all the findings that the PR fixes: a snapshot version
+ * can fix only some findings of its package. Without it (Alpine), each
+ * finding of an upgraded package is fixed, because the plan needs all of them.
+ */
+export function upgradeState({
+	source,
+	current,
+	next,
+	changed,
+	findings,
+	fixes = [],
+	gate = [],
+	exact = false,
+}) {
+	const { added, changed: moved } = diffUpgrades(current, next);
+	const upgraded = new Set([...added, ...moved].map(([pkg]) => pkg));
+	const listFixes = exact ? [] : findings.filter((finding) => upgraded.has(finding.pkg));
+	const pr = changed ? [...fixes, ...listFixes].map(keyOf) : [];
+	return {
+		source,
+		pr: [...new Set(pr)].sort(),
+		gate: [...new Set(gate.map(keyOf))].filter((key) => !pr.includes(key)).sort(),
+		listed: [...current.keys()].sort(),
+	};
 }
 
 /** The findings of a base, once for each CVE and package, with their platforms. `scans` maps platforms to scans. */
@@ -270,10 +309,6 @@ export function planDebian({
 	candidate,
 	imageCreated: created,
 }) {
-	const fixedAt = (finding) =>
-		finding.platforms.every((platform) =>
-			available.get(platform)?.get(finding.pkg)?.fixed.includes(fixedOf(finding)),
-		);
 	// The list pins one version, so it must be the same on each platform.
 	const versionOf = (pkg) => {
 		const found = PLATFORMS.map((platform) => available.get(platform)?.get(pkg));
@@ -283,7 +318,8 @@ export function planDebian({
 	const inScope = new Set(findings.map((finding) => finding.pkg));
 	// An inherited package without a version to pin keeps its finding after the move.
 	const fixes = baseFindings.filter(
-		(finding) => fixedAt(finding) && (!inScope.has(finding.pkg) || versionOf(finding.pkg)),
+		(finding) =>
+			fixedIn(finding, available) && (!inScope.has(finding.pkg) || versionOf(finding.pkg)),
 	);
 	// A missing or broken snapshot counts as the oldest one, so the next plan sets it.
 	const currentTime = snapshotTime(currentSnapshot);
@@ -404,7 +440,11 @@ function runIn(ref, platform, script, { input, args = [] } = {}) {
 
 async function main() {
 	const { values } = parseArgs({
-		options: { candidates: { type: 'string' }, body: { type: 'string' } },
+		options: {
+			candidates: { type: 'string' },
+			body: { type: 'string' },
+			plan: { type: 'string' },
+		},
 	});
 	if (!values.candidates || !values.body) throw new Error('--candidates and --body are required');
 
@@ -416,6 +456,7 @@ async function main() {
 	const workDir = mkdtempSync(path.join(tmpdir(), 'base-image-upgrades-'));
 	const sections = [];
 	const newPackagesAll = [];
+	const states = [];
 	const summary = ['## Package upgrades of n8nio/base', ''];
 	try {
 		for (const target of UPGRADE_TARGETS) {
@@ -445,6 +486,7 @@ async function main() {
 					]),
 				);
 			let plan;
+			let baseOnly = [];
 			const currentSnapshot = target.snapshot ? readVariable(hcl, target.snapshot) : null;
 			if (target.snapshot) {
 				// The findings of the base must come from a build of the current pins and snapshot.
@@ -453,10 +495,12 @@ async function main() {
 					summary.push(
 						`- \`${target.variable}\`: the base is not built from the current pins yet, so a chain PR is due.`,
 					);
+					states.push(upgradeState({ source: target.source, current, next: current, findings }));
 					continue;
 				}
 				const candidate = toSnapshot(Date.now() - gateMs(gateHours));
 				const baseFindings = baseFindingsOf(scans);
+				baseOnly = baseFindings;
 				plan = planDebian({
 					currentSnapshot,
 					current,
@@ -478,10 +522,32 @@ async function main() {
 				});
 			}
 			const { upgrades, waiting } = plan;
+			// On Debian, a finding is in the package gate when the snapshot of now fixes it.
+			let gate = findings.filter((finding) =>
+				waiting.some((entry) => entry.gate && entry.pkg === finding.pkg),
+			);
+			if (target.snapshot) {
+				const open = baseOnly.filter((finding) => !plan.fixes.includes(finding));
+				const now = candidatesIn(DEBIAN_CANDIDATES, lines(open), [toSnapshot(Date.now())]);
+				gate = open.filter((finding) => fixedIn(finding, now));
+			}
 			for (const { pkg, reason } of waiting) summary.push(`- \`${pkg}\` waits: ${reason}.`);
 			const snapshotMoved = target.snapshot && plan.snapshot !== currentSnapshot;
 			const list = renderUpgrades(upgrades, target.op);
-			if (!snapshotMoved && list === renderUpgrades(current, target.op)) {
+			const changedList = list !== renderUpgrades(current, target.op);
+			states.push(
+				upgradeState({
+					source: target.source,
+					current,
+					next: upgrades,
+					changed: snapshotMoved || changedList,
+					findings,
+					fixes: snapshotMoved ? plan.fixes : [],
+					gate,
+					exact: Boolean(target.snapshot),
+				}),
+			);
+			if (!snapshotMoved && !changedList) {
 				summary.push(`- \`${target.variable}\`: no change.`);
 				continue;
 			}
@@ -531,6 +597,7 @@ async function main() {
 		rmSync(workDir, { recursive: true, force: true });
 	}
 
+	if (values.plan) writeFileSync(values.plan, `${JSON.stringify(states, null, 2)}\n`);
 	const changed = sections.length > 0;
 	const newPackages = [...new Set(newPackagesAll)];
 	const reasons =
