@@ -22,6 +22,11 @@ type EntryMatches = {
 	matches: INodeExecutionData[];
 };
 
+type Candidate = {
+	entry: INodeExecutionData;
+	index: number;
+};
+
 type CompareFunction = <T, U>(a: T, b: U) => boolean;
 
 const processNullishValueFunction = (version: number) => {
@@ -178,66 +183,53 @@ function combineItems(
 	return entry;
 }
 
-function findAllMatches(
-	data: INodeExecutionData[],
-	lookup: IDataObject,
-	disableDotNotation: boolean,
-	isEntriesEqual: CompareFunction,
-) {
-	return data.reduce((acc, entry2, i) => {
-		if (entry2 === undefined) return acc;
-
-		for (const key of Object.keys(lookup)) {
-			const excpectedValue = lookup[key];
-			let entry2FieldValue;
-
-			if (disableDotNotation) {
-				entry2FieldValue = entry2.json[key];
-			} else {
-				entry2FieldValue = get(entry2.json, key);
-			}
-
-			if (!isEntriesEqual(excpectedValue, entry2FieldValue)) {
-				return acc;
-			}
-		}
-
-		return acc.concat({
-			entry: entry2,
-			index: i,
-		});
-	}, [] as IDataObject[]);
+function getFieldValue(entry: INodeExecutionData, field: string, disableDotNotation: boolean) {
+	return disableDotNotation ? entry.json[field] : get(entry.json, field);
 }
 
-function findFirstMatch(
-	data: INodeExecutionData[],
+function isMatch(
+	entry: INodeExecutionData,
 	lookup: IDataObject,
 	disableDotNotation: boolean,
 	isEntriesEqual: CompareFunction,
 ) {
-	const index = data.findIndex((entry2) => {
-		if (entry2 === undefined) return false;
+	return Object.keys(lookup).every((key) =>
+		isEntriesEqual(lookup[key], getFieldValue(entry, key, disableDotNotation)),
+	);
+}
 
-		for (const key of Object.keys(lookup)) {
-			const excpectedValue = lookup[key];
-			let entry2FieldValue;
+/**
+ * Groups the candidates by their value of `field`, so that a lookup does not have to scan all of them.
+ *
+ * Only valid for strict comparison: a `Map` treats primitives as equal in the same cases as `isEqual`.
+ * Objects are compared by content, so they are kept together and still have to be compared one by one.
+ */
+function groupCandidatesByField(
+	candidates: Candidate[],
+	field: string,
+	disableDotNotation: boolean,
+) {
+	const isObject = (value: unknown) => typeof value === 'object' && value !== null;
+	const byPrimitive = new Map<unknown, Candidate[]>();
+	const withObject: Candidate[] = [];
 
-			if (disableDotNotation) {
-				entry2FieldValue = entry2.json[key];
-			} else {
-				entry2FieldValue = get(entry2.json, key);
-			}
+	for (const candidate of candidates) {
+		const value = getFieldValue(candidate.entry, field, disableDotNotation);
 
-			if (!isEntriesEqual(excpectedValue, entry2FieldValue)) {
-				return false;
-			}
+		if (isObject(value)) {
+			withObject.push(candidate);
+			continue;
 		}
 
-		return true;
-	});
-	if (index === -1) return [];
+		const group = byPrimitive.get(value);
+		if (group) {
+			group.push(candidate);
+		} else {
+			byPrimitive.set(value, [candidate]);
+		}
+	}
 
-	return [{ entry: data[index], index }];
+	return (value: unknown) => (isObject(value) ? withObject : (byPrimitive.get(value) ?? []));
 }
 
 export function findMatches(
@@ -271,6 +263,16 @@ export function findMatches(
 
 	const matchedInInput2 = new Set<number>();
 
+	const allCandidates = data2
+		.map((entry, index) => ({ entry, index }))
+		.filter(({ entry }) => entry !== undefined);
+
+	// Fuzzy comparison treats different values as equal (e.g. 1 and '1'), so it has to check every item
+	const getCandidates =
+		options.fuzzyCompare || fieldsToMatch.length === 0
+			? () => allCandidates
+			: groupCandidatesByField(allCandidates, fieldsToMatch[0].field2, disableDotNotation);
+
 	matchesLoop: for (const entry of data1) {
 		const lookup: IDataObject = {};
 
@@ -291,13 +293,20 @@ export function findMatches(
 			}
 		}
 
-		const foundedMatches =
-			multipleMatches === 'all'
-				? findAllMatches(data2, lookup, disableDotNotation, isEntriesEqual)
-				: findFirstMatch(data2, lookup, disableDotNotation, isEntriesEqual);
+		const candidates = getCandidates(lookup[fieldsToMatch[0]?.field2]);
+		const isCandidateMatch = ({ entry: entry2 }: Candidate) =>
+			isMatch(entry2, lookup, disableDotNotation, isEntriesEqual);
 
-		const matches = foundedMatches.map((match) => match.entry) as INodeExecutionData[];
-		foundedMatches.map((match) => matchedInInput2.add(match.index as number));
+		let foundMatches: Candidate[];
+		if (multipleMatches === 'all') {
+			foundMatches = candidates.filter(isCandidateMatch);
+		} else {
+			const firstMatch = candidates.find(isCandidateMatch);
+			foundMatches = firstMatch ? [firstMatch] : [];
+		}
+
+		const matches = foundMatches.map((match) => match.entry);
+		foundMatches.forEach((match) => matchedInInput2.add(match.index));
 
 		if (matches.length) {
 			filteredData.matched.push({ entry, matches });
