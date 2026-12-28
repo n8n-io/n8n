@@ -4,6 +4,7 @@ import { type MockedStore, mockedStore } from '@/__tests__/utils';
 import { createTestWorkflow } from '@/__tests__/mocks';
 import { EnterpriseEditionFeature, MODAL_CONFIRM, WORKFLOW_SHARE_MODAL_KEY } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { i18nInstance, setLanguage } from '@n8n/i18n';
 import { STORES } from '@n8n/stores';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
@@ -251,6 +252,7 @@ describe('WorkflowDetails', () => {
 
 	afterEach(() => {
 		vi.clearAllMocks();
+		setLanguage('en');
 	});
 
 	it('renders workflow name', async () => {
@@ -266,6 +268,23 @@ describe('WorkflowDetails', () => {
 		const workflowNameInput = getByTestId('inline-edit-input');
 
 		expect(workflowNameInput).toHaveValue('Test Workflow');
+	});
+
+	it('localizes the workflow name placeholder', () => {
+		i18nInstance.global.setLocaleMessage('de', {
+			...i18nInstance.global.getLocaleMessage('en'),
+			'workflowSettings.name': 'Workflow-Name',
+		});
+		setLanguage('de');
+
+		const { getByTestId } = renderComponent({
+			props: {
+				...defaultProps,
+				name: '',
+			},
+		});
+
+		expect(getByTestId('inline-edit-input')).toHaveAttribute('placeholder', 'Workflow-Name');
 	});
 
 	describe('executions menu', () => {
