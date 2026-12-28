@@ -35,7 +35,7 @@ import { mock } from 'vitest-mock-extended';
 import { ExecuteWorkflowTrigger } from 'n8n-nodes-base/nodes/ExecuteWorkflow/ExecuteWorkflowTrigger/ExecuteWorkflowTrigger.node';
 import { ScheduleTrigger } from 'n8n-nodes-base/nodes/Schedule/ScheduleTrigger.node';
 
-import { SkillService, getSkillHash } from '@/modules/skills';
+import { SkillService } from '@/modules/skills';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { CredentialTypes } from '@/credential-types';
@@ -513,7 +513,7 @@ it('applies selected Agents with complete bodies, cycles, workflow bindings and 
 });
 
 it.each(['project', 'instance'] as const)(
-	'imports a copy of a skill whose ID belongs to another %s',
+	'rejects an Agent dependency whose ID belongs to another scope (%s)',
 	async (scope) => {
 		const input = fixture();
 		input.manifest.agents.splice(1);
@@ -528,39 +528,21 @@ it.each(['project', 'instance'] as const)(
 				instructions: 'Keep these instructions.',
 			},
 		});
-		const before = await findLatestSkillVersion('support_source_skill');
-		await importSelected(input);
-		expect(await findLatestSkillVersion('support_source_skill')).toEqual(before);
-		const refs = await Container.get(AgentSkillRefsService).refsForDraft(
-			{ id: 'support_source' },
-			{},
-		);
-		expect(refs).toEqual([
-			{ type: 'skill', id: expect.not.stringMatching('support_source_skill') },
-		]);
-		const copyId = refs[0].id;
-		expect(await findSkill(copyId)).toMatchObject({ projectId: project.id, source: 'import' });
-		const { name, description, instructions } = packageSkill(input).snapshots[0].skill;
-		expect(await findLatestSkillVersion(copyId)).toMatchObject({
-			version: 1,
-			name,
-			description,
-			instructions,
+		const before = await readSkillTables();
+		await expect(importSelected(input)).rejects.toMatchObject({
+			httpStatusCode: 409,
+			meta: {
+				issues: expect.arrayContaining([
+					expect.objectContaining({
+						type: 'skill-conflict',
+						skillId: 'support_source_skill',
+						message: 'The Skill identity belongs to another scope.',
+					}),
+				]),
+			},
 		});
-		const skillIds = await findSkillIds();
-		await importSelected(input);
-		expect(await findSkillIds()).toEqual(skillIds);
-		expect(await findLatestSkillVersion(copyId)).toMatchObject({ version: 1 });
-		// The import must find the copy again after the deletion of the original skill.
-		await deleteSkill('support_source_skill');
-		await importSelected(input);
-		expect(await findSkillIds()).toEqual(skillIds.filter((id) => id !== 'support_source_skill'));
-		expect(
-			await Container.get(AgentSkillRefsService).refsForDraft({ id: 'support_source' }, {}),
-		).toEqual([{ type: 'skill', id: copyId }]);
-		expect(await findLatestSkillVersion(copyId)).toMatchObject({ version: 1 });
-		await agents.delete({});
-		await deleteSkill(copyId);
+		expect(await readSkillTables()).toEqual(before);
+		expect(await agents.count()).toBe(0);
 	},
 );
 
@@ -1958,7 +1940,7 @@ describe('Skill snapshot packages', () => {
 		);
 	});
 
-	it('matches multiple dependency identities in one batch before snapshot planning', async () => {
+	it('looks up multiple Skill dependencies in one batch during snapshot planning', async () => {
 		const input = twoSkillsFixture();
 		const scope = await planFor(input);
 		const parser = Container.get(N8nPackageParser);
@@ -1982,13 +1964,13 @@ describe('Skill snapshot packages', () => {
 		const identityLookups = lookups.mock.calls.filter(
 			([ids]) => ids.includes('shared') || ids.includes('extra'),
 		);
-		expect(identityLookups).toHaveLength(2);
+		expect(identityLookups).toHaveLength(1);
 		for (const [ids] of identityLookups)
 			expect(ids).toEqual(expect.arrayContaining(['shared', 'extra']));
 		expect(await readSkillTables()).toEqual([[], [], []]);
 	});
 
-	it('does not replace a direct selection with an Agent dependency copy', async () => {
+	it('rejects a cross-scope Skill selected directly and by an Agent', async () => {
 		const other = await createTeamProject('Other Skill owner', owner);
 		await createSkill({ id: 'shared', projectId: other.id, content: { name: 'Reference' } });
 		const before = await readSkillTables();
@@ -2262,7 +2244,7 @@ describe('Skill snapshot packages', () => {
 		},
 	);
 
-	it('copies a synced source into an editable independent Skill and reuses its identity', async () => {
+	it('rejects a synced Skill owned by another project without creating a copy', async () => {
 		const sourceProject = await createTeamProject('Source', owner);
 		await createSkill({
 			id: 'shared',
@@ -2271,46 +2253,72 @@ describe('Skill snapshot packages', () => {
 			content: { name: 'Reference' },
 		});
 		await linkSkill('shared', { projectId: sourceProject.id, createdById: owner.id });
-		const service = Container.get(SkillService);
-		const { result } = await importSelected(snapshotsFixture());
-		const copyId = result.skills![0].localId;
-		expect(copyId).not.toBe('shared');
-		expect(await service.isSourceManaged('shared')).toBe(true);
-		expect(await service.isSourceManaged(copyId)).toBe(false);
-		const latest = (await service.findLatest([copyId])).get(copyId)!;
-		await service.update(owner, copyId, {
-			instructions: 'Local edit.',
-			baseSkillHash: getSkillHash(latest.skill),
-		});
-		expect(await findLatestSkillVersion(copyId)).toMatchObject({
-			version: 3,
-			instructions: 'Local edit.',
-		});
-		const again = await importSelected(snapshotsFixture(), {
-			apiKeyScopes: ['agent:import', 'agent:read', 'agent:update', 'skill:update'],
-		});
-		expect(again.result.skills![0].localId).toBe(copyId);
-		expect(await findLatestSkillVersion(copyId)).toMatchObject({
-			version: 4,
-			instructions: 'Current instructions.',
-		});
-		expect(again.result.agents[0].skillRefs).toEqual(result.agents[0].skillRefs);
-		expect(await service.isSourceManaged('shared')).toBe(true);
-		await moveSkill(copyId, (await createTeamProject('Other copy owner', owner)).id);
-		const beforeCollision = await readSkillTables();
+		const before = await readSkillTables();
 		await expect(importSelected(snapshotsFixture())).rejects.toMatchObject({
 			meta: {
-				issues: [
-					{
+				issues: expect.arrayContaining([
+					expect.objectContaining({
 						type: 'skill-conflict',
 						skillId: 'shared',
-						message: 'The destination Skill identity belongs to another scope.',
-					},
-				],
+						message: 'The Skill identity belongs to another scope.',
+					}),
+				]),
 			},
 		});
-		expect(await readSkillTables()).toEqual(beforeCollision);
+		expect(await readSkillTables()).toEqual(before);
+		expect(await Container.get(SkillService).isSourceManaged('shared')).toBe(true);
+		expect(await agents.count()).toBe(0);
 	});
+
+	it.each(['project', 'global'] as const)(
+		'keeps Agent and Skill IDs when a project import follows a loose import (first scope: %s)',
+		async (firstScope) => {
+			const loose = snapshotsFixture();
+			await importSelected(loose, firstScope === 'global' ? { skillParentPolicy: 'global' } : {});
+			const refs = Container.get(AgentSkillRefsService);
+			const follower = { id: 'research_source' };
+			const originalRefs = [{ type: 'skill', id: 'shared' }];
+			expect(await refs.refsForDraft(follower, {})).toEqual(originalRefs);
+			expect(await findSkill('shared')).toMatchObject({
+				projectId: firstScope === 'global' ? null : project.id,
+			});
+			const input = snapshotsFixture(fixture(true), 'instance');
+			const entry = input.manifest.projects![0];
+			entry.id = project.id;
+			input.files[entry.target + '/project.json'] = { id: project.id, name: entry.name };
+			input.manifest.agents[1].name = 'Updated';
+			source(input, 1).config!.name = 'Updated';
+			reviseSkill(packageSkill(input), 'Updated instructions.');
+			const before = await readSkillTables();
+			const importing = Container.get(ProjectPackageImporter).import(
+				request({ projectId: undefined }),
+				await readerFor(input),
+				input.manifest,
+				'package-import',
+			);
+			if (firstScope === 'project') {
+				await expect(importing).rejects.toMatchObject({
+					httpStatusCode: 409,
+					meta: {
+						issues: expect.arrayContaining([
+							expect.objectContaining({ type: 'skill-conflict', skillId: 'shared' }),
+						]),
+					},
+				});
+				expect(await readSkillTables()).toEqual(before);
+				expect(await agents.findById(follower.id)).toMatchObject({ name: 'Research' });
+			} else {
+				await importing;
+				expect(await agents.findById(follower.id)).toMatchObject({ name: 'Updated' });
+				expect(await findLatestSkillVersion('shared')).toMatchObject({
+					instructions: 'Updated instructions.',
+				});
+			}
+			expect(await findSkillIds()).toEqual(['shared']);
+			expect(await agents.count()).toBe(2);
+			expect(await refs.refsForDraft(follower, {})).toEqual(originalRefs);
+		},
+	);
 
 	it.each(['permissions', 'update permission', 'synced destination', 'name collision'] as const)(
 		'blocks %s before any snapshot write',

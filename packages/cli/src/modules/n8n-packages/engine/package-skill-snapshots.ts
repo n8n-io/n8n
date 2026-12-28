@@ -61,7 +61,7 @@ export class PackageSkillSnapshots {
 				throw new BadRequestError('A selected Skill requires a current snapshot.');
 			const target = { projectId: skill.scope === 'instance' ? null : projectId };
 			const key = JSON.stringify([skill.id, target.projectId]);
-			// A direct selection keeps its identity when an Agent also uses it.
+			// Keep the direct selection if an Agent also uses the Skill.
 			if (!selections.has(key)) selections.set(key, { skill, target, dependency });
 		};
 		for (const { skill, projectId } of selected) add(skill, projectId, false);
@@ -84,24 +84,9 @@ export class PackageSkillSnapshots {
 				}
 			}
 		}
-		const dependencies = [...selections.values()].filter(({ dependency }) => dependency);
-		const destinations = await this.importer.destinationSkills(dependencies);
-		const matches = new Map(
-			dependencies.map((selection, index) => [selection, destinations[index]]),
-		);
 		const resolved: SnapshotSkillSelection[] = [];
-		for (const selection of selections.values()) {
-			const { skill, target, dependency } = selection;
-			const destination = dependency ? matches.get(selection) : { skill };
-			if (!destination) {
-				plan.issues.push({
-					type: 'skill-conflict',
-					skillId: skill.id,
-					message: 'The destination Skill identity belongs to another scope.',
-				});
-				continue;
-			}
-			if (deletedIds.includes(destination.skill.id)) {
+		for (const { skill, target, dependency } of selections.values()) {
+			if (deletedIds.includes(skill.id)) {
 				plan.issues.push({
 					type: 'skill-conflict',
 					skillId: skill.id,
@@ -111,9 +96,8 @@ export class PackageSkillSnapshots {
 				});
 				continue;
 			}
-			resolved.push({ skill, target, localId: destination.skill.id });
+			resolved.push({ skill, target, localId: skill.id });
 		}
-		// Resolve identity conflicts before checking content and Agent bindings.
 		if (plan.issues.length) return plan;
 		plan.snapshots = await this.planner.plan(request.user, {
 			skills: resolved,

@@ -199,6 +199,11 @@ afterEach(async () => {
 	await Container.get(VariablesService).updateCache();
 });
 
+async function removeSourceAgentsAndSkills() {
+	await agents.delete({ projectId: sourceProject.id });
+	for (const { id } of looseAgentsFixture().manifest.skills) await deleteSkill(id);
+}
+
 async function download(
 	selection: Partial<ExportPackageRequestDto> = { agentIds: [sourceAgents[0].id] },
 ) {
@@ -320,7 +325,7 @@ it.each(['loose', 'project'] as const)(
 		const sourceSkills = await Promise.all(
 			sourceAgents.map(async (agent) => await skillRefs.readDraft(agent, {})),
 		);
-		await agents.delete({ projectId: sourceProject.id });
+		await removeSourceAgentsAndSkills();
 		await Container.get(WorkflowRepository).delete(workflow.id);
 		if (shape === 'project') {
 			await Container.get(ProjectRepository).delete(sourceProject.id);
@@ -382,10 +387,7 @@ it.each(['loose', 'project'] as const)(
 				'slackApi',
 			);
 			expect(Object.values(savedSkills.skills)).toEqual(Object.values(sourceSkills[index].skills));
-			// The source skills stay in the source project, so another project gets copies.
-			const sourceSkillIds = Object.keys(sourceSkills[index].skills);
-			if (shape === 'project') expect(Object.keys(savedSkills.skills)).toEqual(sourceSkillIds);
-			else expect(Object.keys(savedSkills.skills)).not.toEqual(sourceSkillIds);
+			expect(Object.keys(savedSkills.skills)).toEqual(Object.keys(sourceSkills[index].skills));
 			const [task] = await tasks.findByAgentId(localId);
 			expect(task).toMatchObject({
 				id: `${source.id}_task`,
@@ -466,7 +468,7 @@ it.each([
 		agentIds: sourceAgents.map(({ id }) => id),
 		dependencyPolicy: 'reference-only',
 	});
-	await agents.delete({ projectId: sourceProject.id });
+	await removeSourceAgentsAndSkills();
 	if (state === 'missing-agent') await agents.delete(existingChild.id);
 	if (state === 'inaccessible-agent')
 		await agents.update(existingChild.id, { projectId: sourceProject.id });
@@ -569,7 +571,7 @@ it('imports an Agent dependency chain through a child Agent and nested workflows
 	child.schema!.tools = [{ type: 'workflow', workflowId: workflow.id, workflow: workflow.name }];
 	await agents.save(child);
 	const archive = await download();
-	await agents.delete({ projectId: sourceProject.id });
+	await removeSourceAgentsAndSkills();
 	await Container.get(WorkflowRepository).delete([workflow.id, nested.id]);
 	await Container.get(CredentialsRepository).delete(credential.id);
 	const response = await upload(archive, { credentialMissingMode: 'create-stub' });
@@ -669,7 +671,7 @@ it.each(['create', 'missing-credential', 'missing-table', 'missing-variable'] as
 		];
 		await agents.save(agent);
 		const archive = await download();
-		await agents.delete({ projectId: sourceProject.id });
+		await removeSourceAgentsAndSkills();
 		await Container.get(CredentialsRepository).delete(credential.id);
 		await tables.deleteDataTable(table.id, sourceProject.id);
 		await Container.get(VariablesRepository).delete(variable.id);
@@ -735,7 +737,7 @@ it.each(['create', 'missing-credential', 'missing-table', 'missing-variable'] as
 it('shares conflict, ID, and publication policies across mixed content', async () => {
 	const workflow = await addWorkflowDependency();
 	const archive = await download();
-	await agents.delete({ projectId: sourceProject.id });
+	await removeSourceAgentsAndSkills();
 	await Container.get(WorkflowRepository).delete(workflow.id);
 	const created = await upload(archive, {
 		publishingPolicy: 'publish-all',
@@ -792,7 +794,7 @@ it('shares conflict, ID, and publication policies across mixed content', async (
 
 it('imports with Agent and skill grants and skips with no write grants', async () => {
 	const archive = await download();
-	await agents.delete({ projectId: sourceProject.id });
+	await removeSourceAgentsAndSkills();
 	// The package skills belong to the project, so their writes need the skill grant.
 	const member = await createMemberWithApiKey({
 		scopes: ['agent:import', 'agent:read', 'agent:create', 'skill:create'],
@@ -820,7 +822,7 @@ it.each(['read', 'create', 'update', 'publish', 'unpublish'] as const)(
 	'requires the planned agent:%s API-key grant',
 	async (action) => {
 		const archive = await download();
-		await agents.delete({ projectId: sourceProject.id });
+		await removeSourceAgentsAndSkills();
 		if (action === 'update' || action === 'unpublish') {
 			expect((await upload(archive, { publishingPolicy: 'publish-all' })).statusCode).toBe(200);
 		}
@@ -850,7 +852,7 @@ it('archives a matched Agent only with the agent:delete API-key grant', async ()
 	const live = await download();
 	await agents.update({ projectId: sourceProject.id }, { isArchived: true });
 	const archived = await download();
-	await agents.delete({ projectId: sourceProject.id });
+	await removeSourceAgentsAndSkills();
 	expect((await upload(live)).statusCode).toBe(200);
 	const scopes: ApiKeyScope[] = [
 		'agent:import',
@@ -877,7 +879,7 @@ it.each(['project:viewer', 'project:chatUser'] as const)(
 	'rejects an import for %s despite API-key grants',
 	async (role) => {
 		const archive = await download();
-		await agents.delete({ projectId: sourceProject.id });
+		await removeSourceAgentsAndSkills();
 		// With every grant, only the project role can refuse the import.
 		const member = await createMemberWithApiKey({
 			scopes: ['agent:import', 'agent:read', 'agent:create', 'skill:create'],
@@ -910,8 +912,21 @@ it.each(['agent:import', 'workflow:import'] as const)(
 	},
 );
 
-it('reports a blocked plan without creating the destination project', async () => {
+it('rejects Agent dependencies when the source project still owns their Skill IDs', async () => {
+	const archive = await download();
 	await agents.delete({ projectId: sourceProject.id });
+	const before = await readSkillTables();
+	const response = await upload(archive);
+	expect(response.statusCode).toBe(409);
+	expect(response.body.issues).toContainEqual(
+		expect.objectContaining({ type: 'skill-conflict', skillId: 'support_source_skill' }),
+	);
+	expect(await readSkillTables()).toEqual(before);
+	expect(await agents.count()).toBe(0);
+});
+
+it('reports a blocked plan without creating the destination project', async () => {
+	await removeSourceAgentsAndSkills();
 	const fixture = projectAgentsFixture();
 	delete fixture.manifest.requirements;
 	const entry = fixture.manifest.agents[0];
@@ -937,7 +952,7 @@ it('returns saved definitions and continues when one publication fails', async (
 	sourceAgents[0].schema!.credential = '';
 	await agents.save(sourceAgents[0]);
 	const archive = await download();
-	await agents.delete({ projectId: sourceProject.id });
+	await removeSourceAgentsAndSkills();
 	const response = await upload(archive, { publishingPolicy: 'publish-all' });
 	expect(response.statusCode).toBe(200);
 	const result = ImportResultDto.parse(response.body);
