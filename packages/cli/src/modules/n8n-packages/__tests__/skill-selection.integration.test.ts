@@ -145,7 +145,9 @@ async function archive(skills: SkillFixture[], version = '1', agentSkillIds?: st
 	const writer = new TarPackageWriter();
 	const entries = skills.map((skill) => {
 		const entry = skillEntry(skill);
-		writer.writeFile(`${entry.target}/skill.json`, JSON.stringify(versioned(skill)));
+		const { snapshots, ...metadata } = versioned(skill);
+		writer.writeFile(`${entry.target}/skill.json`, JSON.stringify({ snapshots }));
+		writer.writeFile(`${entry.target}/skill-metadata.json`, JSON.stringify(metadata));
 		return entry;
 	});
 	if (agentSkillIds) {
@@ -232,7 +234,7 @@ it.each(['project', 'instance'] as const)(
 		const target = manifest.skills![0].target;
 		expect(target).toMatch(scope === 'project' ? /^project\/skills\/[^/]+$/ : /^skills\/[^/]+$/);
 		expect(
-			JSON.parse((await reader.readFile(`${target}/skill.json`)).toString()),
+			JSON.parse((await reader.readFile(`${target}/skill-metadata.json`)).toString()),
 		).not.toHaveProperty('scope');
 		expect(manifest).toMatchObject({
 			packageFormatVersion: '1',
@@ -478,6 +480,7 @@ it.each([
 			{ versionId: expect.any(String), skill: saved, frontmatter: content.frontmatter },
 		]);
 		expect(Object.keys(parsed.skills[0]).sort()).toEqual([
+			...(pinned ? ['availableToAssistant', 'availableToMCP'] : []),
 			'currentVersionId',
 			'id',
 			'scope',
@@ -1424,9 +1427,9 @@ it('exports project Skills without Agents and retains an explicit empty collecti
 });
 
 it.each([false, true])(
-	'previews and applies same-name project and instance Skills (include availability: %s)',
-	async (includeSkillAvailability) => {
-		process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
+	'previews and applies same-name project and instance Skills (preview: %s)',
+	async (preview) => {
+		if (preview) process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
 		const project = await createTeamProject('Skills', owner);
 		const local = await createSkill({ projectId: project.id, content });
 		const global = await createSkill({ projectId: null, content });
@@ -1435,7 +1438,6 @@ it.each([false, true])(
 			user: owner,
 			projectIds: [project.id],
 			skillIds,
-			includeSkillAvailability,
 		});
 		const packageBuffer = await streamToBuffer(exported.stream);
 		await deleteAllSkills();

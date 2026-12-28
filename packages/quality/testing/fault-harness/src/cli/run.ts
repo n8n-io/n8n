@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { loadManifest, MANIFEST_PATH, PLAYWRIGHT_DIR, runnersImage, SPEC_DIR } from './manifest';
 import { readReport } from './report';
 import type { Variant } from '../scenario';
+import { hasLicence } from '../timeouts';
 
 const USAGE = `Usage: pnpm scenarios [scenario ...] [--runs N] [--variant before|after]
        [--out DIR] [--manifest FILE] [--playwright-dir DIR]`;
@@ -57,7 +58,7 @@ interface Row {
 	image: string;
 	passed: number;
 	total: number;
-	note?: 'no image' | 'image missing';
+	note?: 'no image' | 'image missing' | 'needs licence';
 	exitCode?: number | null;
 	failures?: string[];
 }
@@ -123,6 +124,10 @@ function main() {
 			const total = options.runs;
 			if (!image) {
 				rows.push({ name, variant, image: '-', passed: 0, total: 0, note: 'no image' });
+				continue;
+			}
+			if (scenario.needsLicence && !hasLicence()) {
+				rows.push({ name, variant, image, passed: 0, total: 0, note: 'needs licence' });
 				continue;
 			}
 			if (!ensureImage(image) || !ensureImage(runnersImage(image))) {
