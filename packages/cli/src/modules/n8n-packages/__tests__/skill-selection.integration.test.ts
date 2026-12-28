@@ -612,15 +612,14 @@ it('updates content and names through a new local version', async () => {
 	});
 });
 
-it.each(['  Writing guide  ', '   '])(
-	'rejects an invalid snapshot name %j before writes',
-	async (name) => {
-		const skill = packaged();
-		skill.skill.name = name;
-		await expect(importSkills(await archive([packaged('new'), skill]))).rejects.toThrow();
-		expect(await findSkillIds()).toEqual([]);
-	},
-);
+it('rejects a blank snapshot name before writing any Skill', async () => {
+	const skill = packaged();
+	skill.skill.name = '   ';
+	await expect(importSkills(await archive([packaged('new'), skill]))).rejects.toThrow(
+		'Package file at project/skills/skill_one/skill.json failed schema validation.',
+	);
+	expect(await findSkillIds()).toEqual([]);
+});
 
 it('reports batch rename conflicts across scopes before applying the plan', async () => {
 	const projectSkill = packaged('project-skill');
@@ -704,8 +703,10 @@ it.each([
 	},
 );
 
-it('reports name conflicts before creating any Skill', async () => {
-	await expect(importSkills(await archive([packaged('a'), packaged('b')]))).rejects.toMatchObject({
+it('reports name conflicts before creating any Skill, ignoring outer spaces', async () => {
+	const padded = packaged('b');
+	padded.skill.name = '  Writing guide  ';
+	await expect(importSkills(await archive([packaged('a'), padded]))).rejects.toMatchObject({
 		meta: { issues: [expect.objectContaining({ type: 'skill-conflict' })] },
 	});
 	expect(await findSkillIds()).toEqual([]);
