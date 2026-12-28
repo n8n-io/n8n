@@ -1118,7 +1118,7 @@ overrides:
   '@daytona/sdk@0.205.1>@aws-sdk/lib-storage': 3.808.0
   '@daytona/sdk@0.205.1>@opentelemetry/sdk-trace-base': 2.10.0
   langsmith: 0.6.0
-  hono: 4.13.24
+  hono: 4.13.28
   css-what: 8.1.0
   '@opentelemetry/instrumentation-http': 0.223.2
   moment: 2.31.0
@@ -5203,7 +5203,7 @@ importers:
         version: 1.5.0(supports-color@8.1.1)
       '@modelcontextprotocol/node':
         specifier: 'catalog:'
-        version: 2.1.0(@modelcontextprotocol/server@2.3.0)(hono@4.13.24)
+        version: 2.1.0(@modelcontextprotocol/server@2.3.0)(hono@4.13.28)
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
         version: 1.32.0(supports-color@8.1.1)(zod@4.6.7)
@@ -12486,7 +12486,7 @@ packages:
     resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
     engines: {node: '>=20'}
     peerDependencies:
-      hono: 4.13.24
+      hono: 4.13.28
 
   '@huggingface/inference@4.0.5':
     resolution: {integrity: sha512-/Qc45BGrN+FBA3JfdeoHfafxfNShH/dxvOsXbBdcxyxIRIYOyefeiXSlShZGVCaiqYpm+10na28D0YtvjKPTlw==}
@@ -13554,7 +13554,7 @@ packages:
     engines: {node: '>=20'}
     peerDependencies:
       '@modelcontextprotocol/server': ^2.1.0
-      hono: 4.13.24
+      hono: 4.13.28
     peerDependenciesMeta:
       hono:
         optional: true
@@ -21420,8 +21420,8 @@ packages:
     resolution: {integrity: sha512-eSmmWE5bZTK2Nou4g0AI3zZ9rswp7GRKoKXS1BLUkvPviOqs4YTN1djQIqrXy9k5gEtdLPy86JjRwsNM9tnDcA==}
     engines: {node: '>=0.10.0'}
 
-  hono@4.13.24:
-    resolution: {integrity: sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   hookable@5.5.3:
@@ -30969,9 +30969,9 @@ snapshots:
       protobufjs: 7.6.6
       yargs: 17.7.2
 
-  '@hono/node-server@2.1.11(hono@4.13.24)':
+  '@hono/node-server@2.1.11(hono@4.13.28)':
     dependencies:
-      hono: 4.13.24
+      hono: 4.13.28
 
   '@huggingface/inference@4.0.5':
     dependencies:
@@ -31901,7 +31901,7 @@ snapshots:
       '@microsoft/agents-hosting': 1.6.1(@opentelemetry/api-logs@0.221.0)(@opentelemetry/api@1.9.1)(supports-color@8.1.1)
       '@modelcontextprotocol/sdk': 1.32.0(supports-color@8.1.1)(zod@4.6.7)
       express: 5.2.1(supports-color@8.1.1)
-      hono: 4.13.24
+      hono: 4.13.28
     transitivePeerDependencies:
       - '@cfworker/json-schema'
       - '@opentelemetry/api'
@@ -32093,16 +32093,16 @@ snapshots:
       react: 18.2.0
       react-dom: 18.2.0(react@18.2.0)
 
-  '@modelcontextprotocol/node@2.1.0(@modelcontextprotocol/server@2.3.0)(hono@4.13.24)':
+  '@modelcontextprotocol/node@2.1.0(@modelcontextprotocol/server@2.3.0)(hono@4.13.28)':
     dependencies:
-      '@hono/node-server': 2.1.11(hono@4.13.24)
+      '@hono/node-server': 2.1.11(hono@4.13.28)
       '@modelcontextprotocol/server': 2.3.0
     optionalDependencies:
-      hono: 4.13.24
+      hono: 4.13.28
 
   '@modelcontextprotocol/sdk@1.32.0(supports-color@8.1.1)(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 2.1.11(hono@4.13.24)
+      '@hono/node-server': 2.1.11(hono@4.13.28)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
@@ -32112,7 +32112,7 @@ snapshots:
       eventsource-parser: 3.0.8
       express: 5.2.1(supports-color@8.1.1)
       express-rate-limit: 8.2.2(express@5.2.1(supports-color@8.1.1))
-      hono: 4.13.24
+      hono: 4.13.28
       jose: 6.2.9
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.0(patch_hash=651e785d0b7bbf5be9210e1e895c39a16dc3ce8a5a3843b4819565fb6e175b90)
@@ -40679,7 +40679,7 @@ snapshots:
     dependencies:
       parse-passwd: 1.0.0
 
-  hono@4.13.24: {}
+  hono@4.13.28: {}
 
   hookable@5.5.3: {}
 
