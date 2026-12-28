@@ -6,7 +6,9 @@
  * comment. A fork PR's token is read-only, so a fork PR gets no comment.
  *
  * Env: VISUAL_CHANGED, VISUAL_NEW and VISUAL_ERRORS, as counts. When one of them
- * is not 0, also RESULT_DIR, the downloaded artifact, and ARTIFACT_ID.
+ * is not 0, also RESULT_DIR, the downloaded artifact, and ARTIFACT_ID. When CI
+ * skipped the visual tests, COMMENT_OUTDATED is `true` instead, and
+ * LAST_GREEN_COMMIT is the commit that CI compared with, if any.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -30,6 +32,13 @@ const MAX_LISTS_LENGTH = 60_000;
 /** A longer list starts collapsed. */
 const MAX_OPEN_ITEMS = 20;
 const MAX_TEXT_LENGTH = 200;
+
+/**
+ * The commit that a comment of this script describes.
+ *
+ * @param {string} body
+ */
+export const commentedCommit = (body) => /^Commit ([0-9a-f]{40})\b/m.exec(body)?.[1];
 
 /** @typedef {import('./compare-visual.mjs').ShotDescription} ShotDescription */
 /** @typedef {import('./compare-visual.mjs').VisualResult} VisualResult */
@@ -173,6 +182,34 @@ function renderResult({ result, headSha, runUrl, artifactId }) {
 	return lines.join('\n');
 }
 
+/**
+ * Why there is nothing to approve, as a title and a text that starts with the
+ * commit, or null when there are differences or errors.
+ *
+ * @param {string} headSha
+ * @param {string} runUrl
+ */
+function nothingToApprove(headSha, runUrl) {
+	const lastGreen = process.env.LAST_GREEN_COMMIT;
+	if (process.env.COMMENT_OUTDATED === 'true') {
+		return lastGreen
+			? {
+					title: 'nothing new to approve',
+					text: `Commit ${headSha} has the same screenshots as commit ${lastGreen}, which passed.`,
+				}
+			: {
+					title: 'no visual differences',
+					text: `Commit ${headSha}: this PR no longer changes a file that the screenshots depend on.`,
+				};
+	}
+	const counts = ['VISUAL_CHANGED', 'VISUAL_NEW', 'VISUAL_ERRORS'].map(ensureEnvVar);
+	if (counts.some((count) => count !== '0')) return null;
+	return {
+		title: 'no visual differences',
+		text: `Commit ${headSha} looks the same as the base branch in [this run](${runUrl}). There is nothing to approve.`,
+	};
+}
+
 export async function main() {
 	const repository = ensureEnvVar('GITHUB_REPOSITORY');
 	const { pull_request: pr } = getEventFromGithubEventPath();
@@ -192,18 +229,13 @@ export async function main() {
 		return;
 	}
 
-	const counts = ['VISUAL_CHANGED', 'VISUAL_NEW', 'VISUAL_ERRORS'].map(ensureEnvVar);
-	if (counts.every((count) => count === '0')) {
+	const nothing = nothingToApprove(headSha, runUrl);
+	if (nothing) {
 		const comment = await findCommentByMarker(pr.number, COMMENT_MARKER);
 		if (!comment) return;
 		await updateCommentById(
 			comment.id,
-			[
-				COMMENT_MARKER,
-				'## Visual tests: no visual differences',
-				'',
-				`Commit ${headSha} looks the same as the base branch in [this run](${runUrl}). There is nothing to approve.`,
-			].join('\n'),
+			[COMMENT_MARKER, `## Visual tests: ${nothing.title}`, '', nothing.text].join('\n'),
 		);
 		return;
 	}

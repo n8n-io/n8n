@@ -626,8 +626,12 @@ size of each difference. Each run edits the same comment.
 - A long list starts collapsed. The lists share 60,000 characters, because GitHub
   limits a comment to 65,536. A list that is cut says how many screenshots it
   leaves out. The job summary lists them all.
-- When the render stops before the comparison, or a push skips the check, the
-  comment stays as it is. It names the commit that it describes.
+- A push that reverts a visual change can skip the check. `Install & Build` then
+  finds the outdated comment (`visual/find-outdated-comment.mjs`), and the comment
+  job says that there is nothing to approve. A comment that the last green commit
+  already includes stays, so an approved list stays readable.
+- When the render stops before the comparison, the comment stays as it is. It
+  names the commit that it describes.
 - A re-run for an older commit does not change the comment.
 - A fork PR gets no comment, because its token is read-only.
 
@@ -1132,6 +1136,7 @@ Scripts in `.github/scripts/`:
 | `probe-registry.mjs`    | Registry path throughput probe (temporary) | `util-probe-registry.yml` |
 | `visual/compare-visual.mjs` | Use the stored baseline or render the base, render the head, sort the screenshots, build the diff artifact and summary | `test-visual-reusable.yml` |
 | `visual/comment-visual.mjs` | Write the result of `Visual tests` in one PR comment | `ci-pull-requests.yml` |
+| `visual/find-outdated-comment.mjs` | Find a visual comment on a change that the PR no longer has | `ci-pull-requests.yml` |
 | `visual/visual-inputs-hash.mjs` | Key of the stored visual baseline: a hash of the visual inputs of a commit | `visual/find-visual-baseline.mjs` |
 | `visual/find-visual-baseline.mjs` | Find the newest valid stored `master` visual baseline for a commit | `test-visual-reusable.yml`, `test-visual-baseline.yml` |
 | `visual/render-visual-baseline.mjs` | Render the `master` visual baseline, and say whether every story rendered | `test-visual-baseline.yml` |

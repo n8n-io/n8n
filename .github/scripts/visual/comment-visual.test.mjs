@@ -5,12 +5,12 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { setOctokit } from '../github-helpers.mjs';
-import { COMMENT_MARKER, main } from './comment-visual.mjs';
+import { COMMENT_MARKER, commentedCommit, main } from './comment-visual.mjs';
 import { RESULT_FILE } from './compare-visual.mjs';
 
 const REPO = 'n8n-io/n8n';
 const PR_NUMBER = 7;
-const HEAD_SHA = 'abc1234';
+const HEAD_SHA = 'abc1234'.padEnd(40, '0');
 const GITHUB_COMMENT_LIMIT = 65_536;
 const BUTTON = 'components/N8nButton/Button.stories.ts';
 const TOOLING_FILE = 'packages/frontend/@n8n/storybook/vitest.visual.config.ts';
@@ -64,7 +64,10 @@ describe('comment-visual', () => {
 	let comments;
 
 	/** Runs the script as the job does, with the files and the environment it reads. */
-	async function commentOn(result, { headRepo = REPO, octokit = fakeOctokit(comments) } = {}) {
+	async function commentOn(
+		result,
+		{ headRepo = REPO, octokit = fakeOctokit(comments), env = {} } = {},
+	) {
 		writeFileSync(
 			path.join(dir, 'event.json'),
 			JSON.stringify({
@@ -86,6 +89,9 @@ describe('comment-visual', () => {
 			VISUAL_CHANGED: String(result.changed.length),
 			VISUAL_NEW: String(result.new.length),
 			VISUAL_ERRORS: String(result.errors.length),
+			COMMENT_OUTDATED: 'false',
+			LAST_GREEN_COMMIT: '',
+			...env,
 		});
 		setOctokit(octokit);
 		await main();
@@ -165,6 +171,34 @@ describe('comment-visual', () => {
 		assert.equal(comments.length, 1);
 		assert.match(comments[0].body, /no visual differences/);
 		assert.doesNotMatch(comments[0].body, /Button/);
+	});
+
+	it('clears the comment when CI skips the visual check of a revert', async () => {
+		const skipped = {
+			VISUAL_CHANGED: '',
+			VISUAL_NEW: '',
+			VISUAL_ERRORS: '',
+			COMMENT_OUTDATED: 'true',
+		};
+		const green = 'f'.repeat(40);
+		for (const [lastGreen, text] of [
+			[green, new RegExp(`has the same screenshots as commit ${green}, which passed`)],
+			['', /no longer changes a file that the screenshots depend on/],
+		]) {
+			comments = [];
+			await commentOn(resultOf({ changed: [shot()] }));
+			await commentOn(resultOf(), { env: { ...skipped, LAST_GREEN_COMMIT: lastGreen } });
+			assert.equal(comments.length, 1);
+			assert.match(comments[0].body, text);
+			assert.doesNotMatch(comments[0].body, /Button/);
+		}
+	});
+
+	it('names the commit in each comment, for the next run to find', async () => {
+		await commentOn(resultOf({ changed: [shot()] }));
+		assert.equal(commentedCommit(comments[0].body), HEAD_SHA);
+		await commentOn(resultOf());
+		assert.equal(commentedCommit(comments[0].body), HEAD_SHA);
 	});
 
 	it('posts nothing on a PR that never had a difference', async () => {
