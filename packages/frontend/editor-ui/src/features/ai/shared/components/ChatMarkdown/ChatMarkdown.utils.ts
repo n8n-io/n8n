@@ -103,7 +103,12 @@ markdownWithSchemeLinks.linkify.set({ fuzzyLink: false });
 
 const LINE_BREAK = /\r\n?|\n/g;
 
-function findRenderedRanges(content: string, domainLinks: boolean): TextRange[] {
+interface RenderedRanges {
+	codeBlocks: TextRange[];
+	links: TextRange[];
+}
+
+function findRenderedRanges(content: string, domainLinks: boolean): RenderedRanges {
 	const parser = domainLinks ? markdownWithDomainLinks : markdownWithSchemeLinks;
 	const lineStarts = [
 		0,
@@ -122,11 +127,11 @@ function findRenderedRanges(content: string, domainLinks: boolean): TextRange[] 
 		start: link.index,
 		end: link.lastIndex,
 	}));
-	return [...codeBlocks, ...links];
+	return { codeBlocks, links };
 }
 
 function renderedRangeReader(domainLinks: boolean) {
-	let cached: { content: string; ranges: TextRange[] } | undefined;
+	let cached: { content: string; ranges: RenderedRanges } | undefined;
 	return (content: string) => {
 		if (cached?.content !== content) {
 			cached = { content, ranges: findRenderedRanges(content, domainLinks) };
@@ -149,11 +154,12 @@ function findProtectedEnd(
 }
 
 /**
- * Calls `replaceSegment` on the text outside code spans, links and `renderedRanges`.
+ * Calls `replaceSegment` on the text outside code spans, links and `renderedRanges`, with the
+ * offset of the segment in `content`.
  */
 function replaceUnprotectedMarkdownText(
 	content: string,
-	replaceSegment: (segment: string) => string,
+	replaceSegment: (segment: string, offset: number) => string,
 	renderedRanges: readonly TextRange[],
 ): string {
 	let result = '';
@@ -164,7 +170,7 @@ function replaceUnprotectedMarkdownText(
 		const protectedEnd = findProtectedEnd(content, index, renderedRanges);
 
 		if (protectedEnd !== undefined) {
-			result += replaceSegment(content.slice(segmentStart, index));
+			result += replaceSegment(content.slice(segmentStart, index), segmentStart);
 			result += content.slice(index, protectedEnd);
 			segmentStart = protectedEnd;
 			index = protectedEnd;
@@ -174,14 +180,14 @@ function replaceUnprotectedMarkdownText(
 		index++;
 	}
 
-	return result + replaceSegment(content.slice(segmentStart));
+	return result + replaceSegment(content.slice(segmentStart), segmentStart);
 }
 
 /**
  * Turns the names of the resources into resource links.
- * Set `domainLinks` as the chat renderer does: a name in a link that the chat renders stays
- * plain text. The agent chat does not link a bare domain, so there a resource name such as
- * `refund-policy.md` keeps its resource link.
+ * Set `domainLinks` as the chat renderer does. A name inside a longer link that the chat renders
+ * stays plain text, as "Orders" in `www.example.org/search?q=Orders`. A name that contains the
+ * whole link becomes a resource link, as `example.org Sync`.
  */
 export function decorateResourceNames(
 	content: string,
@@ -197,7 +203,8 @@ export function decorateResourceNames(
 	const renderedRanges = renderedRangeReader(domainLinks);
 	let result = content;
 	for (const entry of entries) {
-		const linkName = (segment: string) => {
+		const links = renderedRanges(result).links;
+		const linkName = (segment: string, offset: number) => {
 			const escaped = entry.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 			const startBoundary = /\w/.test(entry.name[0]) ? '\\b' : '(?<=^|[\\s,;:!?])';
@@ -210,12 +217,18 @@ export function decorateResourceNames(
 				'g',
 			);
 
-			return segment.replace(pattern, (_match, name: string) => {
+			return segment.replace(pattern, (match, name: string, index: number) => {
+				const start = offset + index;
+				const end = start + name.length;
+				const isInsideLink = links.some(
+					(link) => link.start < end && start < link.end && (link.start < start || end < link.end),
+				);
+				if (isInsideLink) return match;
 				const url = `n8n-resource://${entry.type}/${encodeURIComponent(entry.id)}`;
 				return `[${escapeMarkdownLinkText(name)}](${url})`;
 			});
 		};
-		result = replaceUnprotectedMarkdownText(result, linkName, renderedRanges(result));
+		result = replaceUnprotectedMarkdownText(result, linkName, renderedRanges(result).codeBlocks);
 	}
 
 	return result;
@@ -278,6 +291,10 @@ export function decorateRestrictedTypeMentions(
 		.sort((a, b) => b.name.length - a.name.length);
 
 	const renderedRanges = renderedRangeReader(true);
+	const protectedRanges = (text: string) => {
+		const { codeBlocks, links } = renderedRanges(text);
+		return [...codeBlocks, ...links];
+	};
 	let result = content;
 	for (const [position, entry] of entries.entries()) {
 		const url = `${RESTRICTED_TYPE_HREF_PREFIX}${encodeURIComponent(restrictedTypeId(entry.violation))}`;
@@ -304,9 +321,9 @@ export function decorateRestrictedTypeMentions(
 			);
 		};
 
-		result = replaceUnprotectedMarkdownText(result, mark(inSentence, 2), renderedRanges(result));
+		result = replaceUnprotectedMarkdownText(result, mark(inSentence, 2), protectedRanges(result));
 		if (!marked) {
-			result = replaceUnprotectedMarkdownText(result, mark(alone, 1), renderedRanges(result));
+			result = replaceUnprotectedMarkdownText(result, mark(alone, 1), protectedRanges(result));
 		}
 	}
 

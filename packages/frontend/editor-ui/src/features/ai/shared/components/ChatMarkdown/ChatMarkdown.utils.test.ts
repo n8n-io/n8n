@@ -31,6 +31,21 @@ describe('decorateResourceNames', () => {
 		);
 	});
 
+	it('decorates a name that contains a whole domain, which the chat would link', () => {
+		expect(
+			decorateResourceNames('Open example.org Sync now.', [
+				{ type: 'workflow', id: 'w1', name: 'example.org Sync' },
+			]),
+		).toBe('Open [example.org Sync](n8n-resource://workflow/w1) now.');
+	});
+
+	it('does not decorate a name that a longer domain link continues', () => {
+		const content = 'See example.org/Sync for details.';
+		expect(
+			decorateResourceNames(content, [{ type: 'workflow', id: 'w1', name: 'example.org' }]),
+		).toBe(content);
+	});
+
 	it('decorates a name that looks like a domain where the chat does not link domains', () => {
 		expect(
 			decorateResourceNames(
