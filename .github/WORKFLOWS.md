@@ -623,8 +623,9 @@ size of each difference. Each run edits the same comment.
   not change the result of `Visual tests`. Do not add it to `Required Checks`.
 - A PR that never had a difference or an error gets no comment. When the
   differences are gone, the comment says so.
-- A long list starts collapsed. Above 20,000 characters it is cut, and it says
-  how many screenshots it leaves out. The job summary lists them all.
+- A long list starts collapsed. The lists share 60,000 characters, because GitHub
+  limits a comment to 65,536. A list that is cut says how many screenshots it
+  leaves out. The job summary lists them all.
 - When the render stops before the comparison, or a push skips the check, the
   comment stays as it is. It names the commit that it describes.
 - A re-run for an older commit does not change the comment.

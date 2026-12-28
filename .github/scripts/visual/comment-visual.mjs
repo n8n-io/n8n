@@ -25,8 +25,8 @@ import { APPROVAL_LABEL } from './check-visual-approval.mjs';
 import { ARTIFACT_NAME, RESULT_FILE, TOOLING_FILES, renderWarnings } from './compare-visual.mjs';
 
 export const COMMENT_MARKER = '<!-- visual-tests-result -->';
-/** GitHub refuses a comment above 65,536 characters. The three lists share it, with room for the rest. */
-const MAX_LIST_LENGTH = 20_000;
+/** The room for all lists. GitHub refuses a comment above 65,536 characters, and the rest needs some. */
+const MAX_LISTS_LENGTH = 60_000;
 /** A longer list starts collapsed. */
 const MAX_OPEN_ITEMS = 20;
 const MAX_TEXT_LENGTH = 200;
@@ -53,20 +53,20 @@ function code(value) {
 }
 
 /**
- * One list of the comment. It stops at MAX_LIST_LENGTH and counts the rest.
+ * One list of the comment. It stops at `maxLength` and counts the rest.
  *
  * @template T
- * @param {string} title
- * @param {T[]} items
- * @param {(item: T, previous: T | undefined) => string} render `previous` is the item above, for a group heading.
+ * @param {{ title: string, items: T[], render: (item: T, previous: T | undefined) => string }} list
+ *   `previous` is the item above, for a group heading.
+ * @param {number} maxLength
  */
-function renderList(title, items, render) {
-	if (items.length === 0) return [];
+function renderList({ title, items, render }, maxLength) {
+	if (items.length === 0) return '';
 	let list = '';
 	let shown = 0;
 	for (const item of items) {
 		const next = `${render(item, items[shown - 1])}\n`;
-		if (list.length + next.length > MAX_LIST_LENGTH) break;
+		if (list.length + next.length > maxLength) break;
 		list += next;
 		shown++;
 	}
@@ -78,7 +78,25 @@ function renderList(title, items, render) {
 		lines.splice(2, 0, `<details><summary>Show the list (${items.length})</summary>`, '');
 		lines.push('</details>', '');
 	}
-	return lines;
+	return lines.join('\n');
+}
+
+/**
+ * Renders the lists in their order. The shortest list takes its room first, so
+ * a long list gets what the others leave.
+ *
+ * @param {Array<Parameters<typeof renderList>[0]>} lists
+ */
+function renderLists(lists) {
+	let room = MAX_LISTS_LENGTH;
+	const rendered = new Map();
+	const shortestFirst = lists.toSorted((a, b) => a.items.length - b.items.length);
+	for (const [index, list] of shortestFirst.entries()) {
+		const text = renderList(list, room / (lists.length - index));
+		rendered.set(list, text);
+		room -= text.length;
+	}
+	return lists.map((list) => rendered.get(list)).filter(Boolean);
 }
 
 /** @param {string[]} cells */
@@ -145,9 +163,11 @@ function renderResult({ result, headSha, runUrl, artifactId }) {
 		lines.push(`The \`${APPROVAL_LABEL}\` label cannot approve errors. Fix them in this PR.`, '');
 	}
 	lines.push(
-		...renderList('Errors', errors, (error) => `- ${code(error)}`),
-		...renderList('Changed', changed, renderChanged),
-		...renderList('New', added, renderNew),
+		...renderLists([
+			{ title: 'Errors', items: errors, render: (error) => `- ${code(error)}` },
+			{ title: 'Changed', items: changed, render: renderChanged },
+			{ title: 'New', items: added, render: renderNew },
+		]),
 	);
 	return lines.join('\n');
 }

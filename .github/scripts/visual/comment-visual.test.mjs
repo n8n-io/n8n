@@ -213,6 +213,12 @@ describe('comment-visual', () => {
 		assert.equal(listed + left, changed.length);
 	});
 
+	it('gives a long list the room that the short lists leave', async () => {
+		const changed = Array.from({ length: 400 }, (_, index) => shot({ name: `shot-${index}` }));
+		await commentOn(resultOf({ changed, new: [shot()], errors: ['Default: boom'] }));
+		assert.doesNotMatch(comments[0].body, /more\. The job summary/);
+	});
+
 	it('keeps text from the PR inside code spans', async () => {
 		const hostile =
 			'a` | <img src=x> @n8n-io/qa-dx [x](http://evil.test) \n\n# Title </details> \u001b[31mcrimson \u202e#1';
