@@ -1,4 +1,4 @@
-import { Ollama, type OllamaInput } from '@langchain/ollama';
+import type { OllamaInput } from '@langchain/ollama';
 import {
 	assertCredentialAllowsUrl,
 	NodeConnectionTypes,
@@ -9,6 +9,7 @@ import {
 } from 'n8n-workflow';
 
 import { ollamaDescription, ollamaModel, ollamaOptions } from './description';
+import { N8nOllama } from './N8nOllama';
 import {
 	makeN8nLlmFailedAttemptHandler,
 	N8nLlmTracing,
@@ -76,7 +77,7 @@ export class LmOllama implements INodeType {
 
 		const egressFilter = this.helpers.getSecureEgressFilter();
 
-		const model = new Ollama({
+		const model = new N8nOllama({
 			baseUrl,
 			model: modelName,
 			...options,
