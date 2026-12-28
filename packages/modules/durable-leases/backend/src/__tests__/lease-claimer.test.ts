@@ -517,6 +517,20 @@ describe('LeaseClaimer', () => {
 			expect(calls.map(([, limit]) => limit)).toEqual(expectedLimits);
 		});
 
+		it('keeps the halved batch across polls that find nothing to claim', async () => {
+			claimer = build({ claimBatch: 8 });
+			hold.mockResolvedValue();
+			const { calls } = leases.lockAndFetchClaimable.mock;
+			leases.lockAndFetchClaimable.mockReturnValueOnce(new Promise(() => {}));
+			await startAndPoll('session-1', POLL_MS * 6);
+
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a')]);
+			await vi.advanceTimersByTimeAsync(POLL_MS * 1.5);
+
+			expect(calls.map(([, limit]) => limit)).toEqual([8, 4]);
+		});
+
 		it('takes no lock for a claim whose search passed the time limit', async () => {
 			let finishSearch: (found: boolean) => void = () => {};
 			leases.hasClaimableWithoutLocking.mockReset();
@@ -2231,6 +2245,72 @@ describe('LeaseClaimer', () => {
 			await claim(4);
 
 			expect(metrics.recordParked).toHaveBeenCalledExactlyOnceWith('test-kind');
+		});
+
+		it('counts a start failure of a stranded lease claimed again past the last start attempt', async () => {
+			hold.mockRejectedValue(new Error('arming failed'));
+
+			await claim(5);
+
+			expect(metrics.recordParked).toHaveBeenCalledExactlyOnceWith('test-kind');
+		});
+
+		it('excludes the key of a parked lease from the claim while its release keeps failing', async () => {
+			hold.mockRejectedValue(new Error('arming failed'));
+			leases.releaseIfStillHeld.mockRejectedValue(new Error('database unavailable'));
+			await claim(4);
+
+			await vi.advanceTimersByTimeAsync(POLL_MS * 1.5);
+
+			expect(leases.hasClaimableWithoutLocking.mock.lastCall?.[0].excludedKeys).toEqual([
+				{ workflowId: 'a' },
+			]);
+		});
+
+		it('sends the release of a parked lease again at the next poll and drops its key once the database answers', async () => {
+			hold.mockRejectedValue(new Error('arming failed'));
+			leases.releaseIfStillHeld.mockRejectedValueOnce(new Error('database unavailable'));
+			await claim(4);
+
+			await vi.advanceTimersByTimeAsync(POLL_MS * 1.5);
+
+			const [failed, retried] = leases.releaseIfStillHeld.mock.calls;
+			expect(retried.slice(0, 2)).toEqual(failed.slice(0, 2));
+			expect(leases.hasClaimableWithoutLocking.mock.lastCall?.[0].excludedKeys).toEqual([]);
+		});
+
+		it('does not send the release of a parked lease again once it committed', async () => {
+			hold.mockRejectedValue(new Error('arming failed'));
+			await claim(4);
+
+			await vi.advanceTimersByTimeAsync(POLL_MS * 1.5);
+
+			expect(leases.releaseIfStillHeld).toHaveBeenCalledOnce();
+		});
+
+		it('sends the release of a parked lease again before it releases the session at stop', async () => {
+			hold.mockRejectedValue(new Error('arming failed'));
+			leases.releaseIfStillHeld.mockRejectedValueOnce(new Error('database unavailable'));
+			await claim(4);
+
+			await claimer.stop();
+
+			expect(leases.releaseIfStillHeld.mock.invocationCallOrder[1]).toBeLessThan(
+				leases.releaseAllOfSession.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('stops a pass of parked releases at the first release that fails', async () => {
+			hold.mockRejectedValue(new Error('arming failed'));
+			leases.releaseIfStillHeld.mockRejectedValue(new Error('database unavailable'));
+			leases.hasClaimableWithoutLocking.mockResolvedValueOnce(true);
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a', 4), row('b', 4)]);
+			await startAndPoll();
+			const releasesBeforePoll = leases.releaseIfStillHeld.mock.calls.length;
+
+			await vi.advanceTimersByTimeAsync(POLL_MS * 1.5);
+
+			expect(leases.releaseIfStillHeld.mock.calls.length - releasesBeforePoll).toBe(1);
 		});
 
 		it('counts nothing for a start failure below the limit', async () => {

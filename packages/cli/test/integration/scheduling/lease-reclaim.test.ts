@@ -131,6 +131,33 @@ describe('lease reclaim by the same instance', () => {
 		expect(starts[1].leaseSessionId).toBe(starts[0].leaseSessionId);
 	});
 
+	it('writes the last allowed start failure once its release reaches the database, and starts the lease no more', async () => {
+		vi.spyOn(leases, 'releaseIfStillHeld').mockRejectedValueOnce(new Error('database unavailable'));
+		let startCount = 0;
+		await service.registerKind({
+			name: 'workflow-trigger',
+			options: { maxFailedStarts: 1, startTimeoutSeconds: 60 },
+			source: {
+				listDesired: async () => [SPEC],
+				pageDesired: async () => ({ specs: [SPEC], nextCursor: undefined }),
+			},
+			handler: {
+				hold: async () => {
+					startCount++;
+					throw new Error('arming failed');
+				},
+			},
+		});
+
+		await vi.waitFor(async () => {
+			const row = await rows().findOneByOrFail({ workflowId: SPEC.key.workflowId });
+			expect(row).toMatchObject({ leaseSessionId: null, lastError: 'arming failed' });
+		}, WAIT);
+		await waitForClaimRounds(CLAIM_ROUNDS);
+
+		expect(startCount).toBe(1);
+	});
+
 	it('does not start a lease again while its holder runs or stops', async () => {
 		let finishStop: () => void = () => {};
 		const stopped = new Promise<void>((resolve) => (finishStop = resolve));
