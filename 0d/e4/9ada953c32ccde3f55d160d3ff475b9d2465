@@ -1,0 +1,40 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionTimelineView.spec.ts
+  s_20d23a2daecd40::t_5487cd8998b1f5 11,341,366
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantAgentSessionView.vue
+  s_20d23a2daecd40::t_0e214cc97ce9b4 17
+  s_20d23a2daecd40::t_9def31fe12ec5f 255
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionDetails.test.ts
+  s_20d23a2daecd40::t_5add21f1ed744c 1-43,45-61,63-99,101-104
+  s_20d23a2daecd40::t_e806c0f70cb07a 44,62,100
+packages/frontend/editor-ui/src/features/agents/components/session-details/AgentSessionDetailsSection.vue
+  s_20d23a2daecd40::t_d3993c49d7fe00 1-49
+packages/frontend/editor-ui/src/features/agents/components/session-details/AgentSessionDetailsList.vue
+  s_20d23a2daecd40::t_d3993c49d7fe00 1-15
+packages/frontend/editor-ui/src/features/agents/components/session-details/AgentSessionDetailsListItem.vue
+  s_20d23a2daecd40::t_d3993c49d7fe00 1-59
+packages/frontend/editor-ui/src/features/agents/components/session-details/AgentSessionDetails.vue
+  s_20d23a2daecd40::t_f780e055cfcb94 86
+  s_20d23a2daecd40::t_d3993c49d7fe00 1-85,87-90
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionTimelineHeader.vue
+  s_20d23a2daecd40::t_17791ab075781c 14
+packages/frontend/editor-ui/src/features/agents/views/AgentSessionTimelineView.vue
+  s_20d23a2daecd40::t_77c12612c667e0 39,504
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/AssistantAgentSessionView.test.ts
+  s_20d23a2daecd40::t_961f65882cc3b2 16,18-19,43,51-61,113,121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0de49ada953c32ccde3f55d160d3ff475b9d2465",
+  "prompts": {},
+  "sessions": {
+    "s_20d23a2daecd40": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2a267-d907-757f-9ae2-250c589ddd04",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

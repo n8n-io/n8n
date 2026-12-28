@@ -1,0 +1,24 @@
+packages/cli/src/services/__tests__/project.service.ee.test.ts
+  s_e6bf957dae2e40::t_0aeaab58ab2fc8 21,64,94,1540-1543,1590,1682
+packages/@n8n/db/src/repositories/deleted-credential-access.repository.ts
+  s_e6bf957dae2e40::t_0aeaab58ab2fc8 105-127
+  s_e6bf957dae2e40::t_c1513f991a930a 128-130
+packages/cli/src/services/project.service.ee.ts
+  s_e6bf957dae2e40::t_0aeaab58ab2fc8 14,111,281-282
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6a0431f6a7da9ad8d91c6ec3f21989a36ec99749",
+  "prompts": {},
+  "sessions": {
+    "s_e6bf957dae2e40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "582d9301-0fb2-4216-a030-68d91c0ce9df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

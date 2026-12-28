@@ -1,0 +1,18 @@
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-agent-model.test.ts
+  h_8a472ace01776f 15
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-simulation-backend.test.ts
+  h_8a472ace01776f 15
+packages/cli/src/modules/instance-ai/eval/__tests__/simulator-model.fixture.ts
+  h_8a472ace01776f 1-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0ea7532b0e3868bf2afac82b31fe12ee09411a76",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

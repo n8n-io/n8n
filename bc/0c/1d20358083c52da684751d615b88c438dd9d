@@ -1,0 +1,21 @@
+packages/cli/src/modules/workflow-reviews.ee/workflow-review-project-settings.service.ts
+  s_0b078a09fcd459::t_8772c1a228c1f4 41,46-47,51,55,88,93-94,98
+packages/@n8n/db/src/repositories/project-workflow-review-settings.repository.ee.ts
+  s_0b078a09fcd459::t_8772c1a228c1f4 36-43,54-55,62,71-74,83,91-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "bc0c1d20358083c52da684751d615b88c438dd9d",
+  "prompts": {},
+  "sessions": {
+    "s_0b078a09fcd459": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fb387de-a085-4f0c-9d83-1b6cf309a7d0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

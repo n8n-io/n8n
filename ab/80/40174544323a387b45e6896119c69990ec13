@@ -1,0 +1,18 @@
+packages/cli/src/modules/promotions.ee/database/repositories/promotion-provider.repository.ts
+  h_9c8f56e3400786 37-47
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  h_9c8f56e3400786 246-248,615,619,621
+packages/cli/src/modules/promotions.ee/promotion-providers.service.ts
+  h_9c8f56e3400786 247-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ab8040174544323a387b45e6896119c69990ec13",
+  "prompts": {},
+  "humans": {
+    "h_9c8f56e3400786": {
+      "author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

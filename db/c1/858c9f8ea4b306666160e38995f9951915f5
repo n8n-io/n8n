@@ -1,0 +1,19 @@
+packages/frontend/@n8n/design-system/src/components/N8nActionDropdown/ActionDropdown.vue
+  s_083f010a6d6c62::t_a90072384f6855 146-164,250-255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dbc1858c9f8ea4b306666160e38995f9951915f5",
+  "prompts": {},
+  "sessions": {
+    "s_083f010a6d6c62": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c75fd2d9-d005-4f93-b1d0-18e974151286",
+        "model": "unknown"
+      },
+      "human_author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

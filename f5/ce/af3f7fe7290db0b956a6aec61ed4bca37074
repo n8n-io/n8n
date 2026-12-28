@@ -1,0 +1,19 @@
+packages/quality/testing/fault-harness/src/network.docker.test.ts
+  s_d9a8bec621767c::t_d05878b01ec6b7 6,8,13-14,21,24,37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f5ceaf3f7fe7290db0b956a6aec61ed4bca37074",
+  "prompts": {},
+  "sessions": {
+    "s_d9a8bec621767c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "804c35de-e51e-4541-b8f2-d8d774bb7f47",
+        "model": "unknown"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,53 @@
+packages/cli/test/integration/database/repositories/lease.repository.test.ts
+  s_4543797a4be312::t_3eecbb3dcd77ee 705,707-709,737,785,787-789,809,832,854,941,943-945,959-1010,1181-1183,1189-1190,1193
+  s_4543797a4be312::t_f9ea959ec24508 1011-1016,1020-1026
+  s_4543797a4be312::t_baf6ed30f408c5 1017-1019
+  s_4543797a4be312::t_5a12c0e853ae23 40,704,706,764-769,784,786,887,893,913-918,940,942,1045-1050,1178-1180,1184-1188,1191-1192,1194,1479,2195,2211
+packages/modules/durable-leases/backend/src/__tests__/lease-claimer.test.ts
+  s_4543797a4be312::t_c0e7fe1d1874f1 938
+  s_4543797a4be312::t_511727d2693ef1 489,757,914,2283,2298
+  s_4543797a4be312::t_61b826125e760d 788-805
+  s_4543797a4be312::t_fa0b75499794a5 735,738,740,749,752,762,765,768-769,779,781-782,786,806,828,831,833-861,864-868,870,876-877,880,959
+  s_4543797a4be312::t_731ba3e57e5c88 69,75,85,114-118,715-734,736-737,739,741-748,750-751,753-756,758-761,763-764,766-767,770-778,780,783-785,787,807-827,829-830,832,862-863,869,871-875,878-879,881-882,919-937,939-958,960,1127
+packages/@n8n/config/src/configs/leases.config.ts
+  s_4543797a4be312::t_89c4e824211d7f 52
+packages/@n8n/db/src/repositories/lease.repository.ts
+  s_4543797a4be312::t_89c4e824211d7f 309,313,324-330,333,352-354
+  s_4543797a4be312::t_f8dfce0f0b4d5d 391,393
+packages/modules/durable-leases/backend/src/held-lease.ts
+  s_4543797a4be312::t_89c4e824211d7f 5,126
+  s_4543797a4be312::t_f8dfce0f0b4d5d 137-141,150-158
+  s_4543797a4be312::t_40ae9795212fd0 159-160
+packages/modules/durable-leases/backend/src/lease-claimer.ts
+  s_4543797a4be312::t_89c4e824211d7f 14,72-76,84-85,204-215,483,514,520,525
+  s_4543797a4be312::t_f8dfce0f0b4d5d 97-98,122-128,216-220,222-225
+  s_4543797a4be312::t_856baf04975e13 129
+  s_4543797a4be312::t_fa0b75499794a5 221
+  s_4543797a4be312::t_4aca04e467ca83 226
+packages/modules/durable-leases/backend/src/__tests__/held-lease.test.ts
+  s_90c8c6f5256452::t_409e83491602cf 97-110,112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "507f4a7968ef415fced47a6e05f7e3dc4373dc2d",
+  "prompts": {},
+  "sessions": {
+    "s_4543797a4be312": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a27d4557-6634-4c85-9f12-52bd1d503d7e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    },
+    "s_90c8c6f5256452": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b5262183-5fc6-46b7-9b99-d503581a86a6",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

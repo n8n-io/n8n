@@ -1,0 +1,46 @@
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_fb4b072ad92669::t_fecc7c5df43fb4 390
+  s_fb4b072ad92669::t_cc1e32ba2374ca 386-389,406-410
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_fb4b072ad92669::t_a4582cbbf35099 375-379
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_fb4b072ad92669::t_bf3cc9fb77297f 23,149-157,455,480-482,486,528,534,546,554,566,568,576
+  s_fb4b072ad92669::t_fecc7c5df43fb4 569-575
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_fb4b072ad92669::t_fa34d9d6b9f195 579
+packages/@n8n/api-types/src/dto/promotions/promotion-operations.dto.ts
+  s_fb4b072ad92669::t_cc1e32ba2374ca 56
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  s_fb4b072ad92669::t_0fed705775eb84 648-649
+  s_fb4b072ad92669::t_b46d4f56325fec 607-638,640-647,650-658
+  s_fb4b072ad92669::t_7095450936a473 639
+packages/@n8n/cli/src/client.ts
+  s_fb4b072ad92669::t_fecc7c5df43fb4 537
+  s_fb4b072ad92669::t_a4582cbbf35099 533-536
+packages/@n8n/cli/src/__tests__/promotion-environment-add-project.test.ts
+  s_fb4b072ad92669::t_23efc57d286fb6 1-75
+packages/@n8n/api-types/src/dto/promotions/promotion-environment.dto.ts
+  s_fb4b072ad92669::t_fecc7c5df43fb4 6-9
+  s_fb4b072ad92669::t_cc1e32ba2374ca 255
+packages/@n8n/cli/src/commands/promotion-environment/add-project.ts
+  s_fb4b072ad92669::t_fa34d9d6b9f195 7
+  s_fb4b072ad92669::t_eef5b41f646eb3 21,25-29
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/addProjectToPromotionEnvironment.generated.yml
+  ai_agent 8,43-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "1d1449497303430a85adb885d6c65785f80cf9bc",
+  "prompts": {},
+  "sessions": {
+    "s_fb4b072ad92669": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6871c089-6808-4499-a0f4-c63e89254686",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

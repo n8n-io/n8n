@@ -1,0 +1,31 @@
+scripts/spike-sso-provider-tokens/README.md
+  s_84497f77e183ad::t_44d1810d8487db 1-47
+scripts/spike-sso-provider-tokens/mock-idp.mjs
+  s_84497f77e183ad::t_4e7bd03165ac83 1-70
+scripts/spike-sso-provider-tokens/run-e2e.mjs
+  s_84497f77e183ad::t_1addc2ef4f7d9d 46-55
+  s_84497f77e183ad::t_4e16669a0ceb27 1-45,56-147
+  s_84497f77e183ad::t_7f27dddbd8df96 148-164
+packages/@n8n/inbound-auth/src/trusted-source.ts
+  s_84497f77e183ad::t_5fd3b820a82d58 195-202
+packages/cli/src/modules/inbound-auth-core/__tests__/authentication.service.test.ts
+  s_84497f77e183ad::t_116cc26c0e79d6 187-270
+packages/cli/src/modules/inbound-auth-core/authentication.service.ts
+  s_84497f77e183ad::t_cdee82fb9be0ed 1,5-6,68-70,73-77,113-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "89f855ec6fc9ad911389b7eb6eca5f72b5c48786",
+  "prompts": {},
+  "sessions": {
+    "s_84497f77e183ad": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b11953a2-31e0-4283-9f3b-47b95051690c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Phyllis Noester <phyllis.noester@n8n.io>"
+    }
+  }
+}

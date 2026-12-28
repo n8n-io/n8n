@@ -1,0 +1,29 @@
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_317c9570f4acdf::t_b7f796b062f552 385
+  s_317c9570f4acdf::t_65debe5e9a2a4a 386-387
+packages/@n8n/cli/docs/commands/promotions.md
+  s_317c9570f4acdf::t_65debe5e9a2a4a 301-302
+  s_317c9570f4acdf::t_b7f796b062f552 299-300,1259-1260
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_317c9570f4acdf::t_123627a83329c6 530-533,727
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  s_317c9570f4acdf::t_1a52244318b7e5 832-834,852-853,1128-1129,1152-1153
+packages/@n8n/cli/src/base-command.ts
+  s_317c9570f4acdf::t_7de6ad121a64f7 159-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9467c42c9b077682bbebb3dfb56b7f0c134c82c5",
+  "prompts": {},
+  "sessions": {
+    "s_317c9570f4acdf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dab733cf-69d2-40b6-833c-3baed2e99150",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

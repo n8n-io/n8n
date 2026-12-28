@@ -1,0 +1,31 @@
+packages/cli/test/integration/scheduling/lease-claim-recovery.test.ts
+  s_90c8c6f5256452::t_e11d05669e265c 32-39,57
+  s_90c8c6f5256452::t_23ba35b81194c9 95-96
+  s_90c8c6f5256452::t_a21e9ab0ce9324 8
+  s_90c8c6f5256452::t_ff0241e14358a6 1-7,9-31,40-56,58-69,71-94,97-219
+  s_90c8c6f5256452::t_3c0a65876d35f4 70
+packages/modules/durable-leases/backend/src/__tests__/lease-claimer.test.ts
+  s_90c8c6f5256452::t_72908727b2d202 487,496-509
+  s_90c8c6f5256452::t_ff0241e14358a6 422-486,488-495,510-511
+packages/modules/durable-leases/backend/src/lease-claimer.ts
+  s_90c8c6f5256452::t_8d9ba44807332f 315
+  s_90c8c6f5256452::t_271e739b6c0613 8,100-101,314,316,349-354,362,379-381,383-385,387
+  s_90c8c6f5256452::t_49dd128d63c41b 376-378,382,386
+  s_90c8c6f5256452::t_ad2c732e34a9e0 388-389
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "13cf8df1ee22438bb51bba84de6d2d135aa55785",
+  "prompts": {},
+  "sessions": {
+    "s_90c8c6f5256452": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b5262183-5fc6-46b7-9b99-d503581a86a6",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

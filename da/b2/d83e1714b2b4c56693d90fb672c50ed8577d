@@ -1,0 +1,16 @@
+packages/@n8n/agents/src/__tests__/workspace/sandbox/n8n-sandbox-sandbox.test.ts
+  h_8fb27e0cdf6d1e 351-361
+packages/@n8n/agents/src/workspace/sandbox/n8n-sandbox-sandbox.ts
+  h_8fb27e0cdf6d1e 133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dab2d83e1714b2b4c56693d90fb672c50ed8577d",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

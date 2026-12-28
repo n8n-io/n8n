@@ -1,0 +1,49 @@
+packages/@n8n/config/src/configs/credentials.config.ts
+  s_55ae21fc630a18::t_df3bbc18ae510f 49-57
+packages/@n8n/config/test/config.test.ts
+  s_55ae21fc630a18::t_96106d7f2c3887 149
+packages/cli/src/__tests__/managed-credential-types.test.ts
+  s_55ae21fc630a18::t_61cd70e28be62d 1-192
+packages/cli/src/load-nodes-and-credentials.ts
+  s_55ae21fc630a18::t_3ff49d28bd7237 53,793-794
+packages/cli/src/managed-credential-types.ts
+  s_55ae21fc630a18::t_4a428d2f704967 1-58
+packages/cli/src/node-types.ts
+  s_55ae21fc630a18::t_f48b7bb951d18e 15,95
+packages/cli/src/workflows/__tests__/workflow-validation.service.test.ts
+  s_55ae21fc630a18::t_79e110eaed19b1 1-2,681-745
+packages/cli/src/workflows/workflow-validation.service.ts
+  s_55ae21fc630a18::t_faf714bb0fbbfc 36,130-133
+packages/core/src/execution-engine/node-execution-context/__tests__/node-execution-context.test.ts
+  s_55ae21fc630a18::t_f4778188759377 1,8,368-499
+packages/core/src/execution-engine/node-execution-context/node-execution-context.ts
+  s_55ae21fc630a18::t_1c6b1f480c72b8 15,54-58,338-383,386,393-394,431-433,435-438,444,517-519
+packages/core/src/execution-engine/node-execution-context/utils/__tests__/managed-credential.test.ts
+  s_55ae21fc630a18::t_674df5c733fb9e 1-34
+packages/core/src/execution-engine/node-execution-context/utils/managed-credential.ts
+  s_55ae21fc630a18::t_66c5e1e87ef984 1-46
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/__tests__/factory-managed-credential.test.ts
+  s_55ae21fc630a18::t_a2236ecc42769b 1-116
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/factory.ts
+  s_55ae21fc630a18::t_fd4c64a3f3d1c2 25,125,181,199-211,235-247
+packages/workflow/src/workflow-data-proxy.ts
+  s_55ae21fc630a18::t_8d7b5811de242c 1872
+packages/workflow/test/workflow-data-proxy.test.ts
+  s_55ae21fc630a18::t_dc721ac7bee87a 1484-1487
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9d3bf9e8d7c8e8a8e52880bcc9e4a7d5bd51034e",
+  "prompts": {},
+  "sessions": {
+    "s_55ae21fc630a18": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4d679524-0b6a-4261-b536-61d715bef3c6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Phyllis Noester <phyllis.noester@n8n.io>"
+    }
+  }
+}

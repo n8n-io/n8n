@@ -1,0 +1,54 @@
+packages/@n8n/config/src/configs/credentials.config.ts
+  s_55ae21fc630a18::t_df3bbc18ae510f 49-50,52-54,57
+packages/cli/src/__tests__/credential-type-override.test.ts
+  s_55ae21fc630a18::t_61cd70e28be62d 1-6,10-72,74-76,78,80-82,84-85,88-89,91-93,95-96,98,100-102,104-105,107-109,111-114,116-121,123-129,132-145,147-148,150-159,163-172,176-178,180,182-184,186-187,190-193
+packages/cli/src/load-nodes-and-credentials.ts
+  s_55ae21fc630a18::t_3ff49d28bd7237 794
+packages/cli/src/credential-type-override.ts
+  s_55ae21fc630a18::t_4a428d2f704967 1-7,9,15,17-19,23-24,26-28,33-36,38,40-45,47-50,52-56,58-62
+packages/cli/src/workflows/__tests__/workflow-validation.service.test.ts
+  s_55ae21fc630a18::t_79e110eaed19b1 1-2,681,683,685-687,689-710,712-714,716-728,730-742,744-745
+packages/cli/src/workflows/workflow-validation.service.ts
+  s_55ae21fc630a18::t_faf714bb0fbbfc 130-131,133
+packages/core/src/execution-engine/node-execution-context/__tests__/node-execution-context.test.ts
+  s_55ae21fc630a18::t_f4778188759377 1,8,369-378,380,382-429,431-433,435-436,439-443,446-453,456,458-461,464-465,467-471,473-480,482-487,489-499
+packages/core/src/execution-engine/node-execution-context/node-execution-context.ts
+  s_55ae21fc630a18::t_1c6b1f480c72b8 15,54,338,340-383,386,394,432,435,437-438,517-519
+packages/core/src/execution-engine/node-execution-context/utils/__tests__/credential-type-override.test.ts
+  s_55ae21fc630a18::t_674df5c733fb9e 1-2,4,7-10,12-27,29-34
+packages/core/src/execution-engine/node-execution-context/utils/credential-type-override.ts
+  s_55ae21fc630a18::t_66c5e1e87ef984 1-4,7-8,11-21,23-46
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/__tests__/factory-credential-type-override.test.ts
+  s_55ae21fc630a18::t_a2236ecc42769b 1-14,16-23,25-53,55-57,59-61,63-68,71-72,74-80,82-83,85-105,108-116
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/factory.ts
+  s_55ae21fc630a18::t_fd4c64a3f3d1c2 199,201-211,235,237-247
+packages/workflow/src/workflow-data-proxy.ts
+  s_55ae21fc630a18::t_8d7b5811de242c 1872
+packages/workflow/test/workflow-data-proxy.test.ts
+  s_55ae21fc630a18::t_dc721ac7bee87a 1484-1487
+packages/cli/src/__tests__/credentials-helper.test.ts
+  s_55ae21fc630a18::t_4399d1afcb1d71 1362-1425
+  s_55ae21fc630a18::t_dff8ec71621be4 7,16
+packages/workflow/src/interfaces.ts
+  s_55ae21fc630a18::t_c83bf9d51c86b4 375-384,389
+packages/cli/src/credentials-helper.ts
+  s_55ae21fc630a18::t_50ddde915de14e 140-153
+  s_55ae21fc630a18::t_bdd6516f7fee5f 174
+  s_55ae21fc630a18::t_efe48a05455373 9-10,15,139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a85ec6541fd2c1a7302d2fb3cf8db5f164cb8971",
+  "prompts": {},
+  "sessions": {
+    "s_55ae21fc630a18": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4d679524-0b6a-4261-b536-61d715bef3c6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Phyllis Noester <phyllis.noester@n8n.io>"
+    }
+  }
+}

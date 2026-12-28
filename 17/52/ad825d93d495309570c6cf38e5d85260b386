@@ -1,0 +1,23 @@
+packages/@n8n/cli/src/__tests__/promotion-environment-add-project.test.ts
+  s_fb4b072ad92669::t_984e05260e5d03 69
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_fb4b072ad92669::t_984e05260e5d03 376-379
+packages/@n8n/api-types/src/dto/promotions/promotion-operations.dto.ts
+  s_fb4b072ad92669::t_984e05260e5d03 56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "1752ad825d93d495309570c6cf38e5d85260b386",
+  "prompts": {},
+  "sessions": {
+    "s_fb4b072ad92669": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6871c089-6808-4499-a0f4-c63e89254686",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

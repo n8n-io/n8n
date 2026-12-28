@@ -1,0 +1,16 @@
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox-backend.test.ts
+  h_8fb27e0cdf6d1e 197-198
+packages/modules/code-sandbox/backend/src/__tests__/scope-client.test.ts
+  h_8fb27e0cdf6d1e 28,60,174,247,249,260
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fe3e3ace5a8ec9957d85e74e893dcc81c1b8eda2",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

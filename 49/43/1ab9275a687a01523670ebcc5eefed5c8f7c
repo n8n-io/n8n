@@ -1,0 +1,46 @@
+packages/cli/src/modules/promotions.ee/promotion-checkout-cleanup.service.ts
+  ai_agent 56-64,218,223
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  ai_agent 81-84,103-106,782,785,790-796,807,898-899,916,923-924,962,968,1052-1055,1057,1059-1111,1122,1153-1306
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  ai_agent 5494
+packages/cli/src/events/maps/relay.event-map.ts
+  ai_agent 2209-2210
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/deletePromotionEnvironment.generated.yml
+  ai_agent 8,21,23-26
+packages/@n8n/api-types/src/dto/index.ts
+  ai_agent 961
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  ai_agent 2714,2726
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  ai_agent 23,79,150-157,536-602,624-632
+packages/@n8n/api-types/src/dto/promotions/promotion-environment.dto.ts
+  ai_agent 6-9,261-264
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_317c9570f4acdf::t_e4920b83ae2f62 12,28-35,62,71,79-93,321-325,334,336-337,346-353,356-358,360-380,403,408,498,507,511,519-527,529-532,534-537,546,549,556,716-719,721-729,731-737
+  s_317c9570f4acdf::t_0197f00c9428d5 359,528,720,730
+packages/cli/src/modules/promotions.ee/promotion-commit-message.ts
+  ai_agent 97-101
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/removeProjectFromPromotionEnvironment.generated.yml
+  ai_agent 8,27,29-32
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionEnvironmentWarningsPublicDto.generated.yml
+  ai_agent 1-13
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  ai_agent 23,437,440,450-455,615,618,630-631
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "49431ab9275a687a01523670ebcc5eefed5c8f7c",
+  "prompts": {},
+  "sessions": {
+    "s_317c9570f4acdf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dab733cf-69d2-40b6-833c-3baed2e99150",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

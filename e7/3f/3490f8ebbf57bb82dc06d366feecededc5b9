@@ -1,0 +1,20 @@
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/__tests__/google-calendar.test.ts
+  h_8a472ace01776f 596-622
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/__tests__/model.test.ts
+  h_8a472ace01776f 71-77
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/events.ts
+  h_8a472ace01776f 224-226,228
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/model.ts
+  h_8a472ace01776f 184-187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e73f3490f8ebbf57bb82dc06d366feecededc5b9",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

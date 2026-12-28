@@ -1,0 +1,35 @@
+packages/quality/testing/fault-harness/README.md
+  s_e42333a6425c26::t_f928e3ecc7eac4 108,116
+packages/quality/testing/fault-harness/src/chaos/run.ts
+  s_e42333a6425c26::t_ecae5617a899b3 8,56,70,72-82,169
+packages/quality/testing/fault-harness/src/chaos/schedule.test.ts
+  s_e42333a6425c26::t_29217fea6e3fd3 89,94,97-111
+packages/quality/testing/fault-harness/src/chaos/schedule.ts
+  s_e42333a6425c26::t_837a0bdfccb497 21-23,68-78,82,133-142
+packages/quality/testing/fault-harness/src/cli/chaos-args.test.ts
+  s_e42333a6425c26::t_d49425372aad03 53-61
+packages/quality/testing/fault-harness/src/cli/chaos-args.ts
+  s_e42333a6425c26::t_b8d0ef392039bd 7,101-103,114,116
+packages/quality/testing/fault-harness/src/cli/chaos.ts
+  s_e42333a6425c26::t_ee9c10ee4888f5 4,20
+packages/quality/testing/fault-harness/src/workload.test.ts
+  s_e42333a6425c26::t_0017927c979fd2 1-2,27-53
+packages/quality/testing/fault-harness/src/workload.ts
+  s_e42333a6425c26::t_6eea6e6d695726 25,48,86,102,104-107,111-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "535b39d5528e2be4d148f46d0e71b787ccf67cee",
+  "prompts": {},
+  "sessions": {
+    "s_e42333a6425c26": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2203c903-1a21-4a4e-8585-5067d7e1bddf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

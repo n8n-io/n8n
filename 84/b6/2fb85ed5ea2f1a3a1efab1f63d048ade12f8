@@ -1,0 +1,34 @@
+packages/cli/src/modules/agents/__tests__/agent-test-run.service.test.ts
+  h_8a472ace01776f 801-846
+packages/cli/src/modules/agents/agent-test-run.service.ts
+  h_8a472ace01776f 321,353,523,527-533,548,561,566-567,591
+packages/cli/src/modules/agents/simulation/__tests__/held-action-commit.service.test.ts
+  h_8a472ace01776f 30,1037-1067
+packages/cli/src/modules/agents/simulation/__tests__/redis-simulation-world-store.integration.test.ts
+  h_8a472ace01776f 2,4,30,66,79,154,192,204
+packages/cli/src/modules/agents/simulation/__tests__/redis-simulation-world-store.test.ts
+  h_8a472ace01776f 1,21,31
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.integration.test.ts
+  h_8a472ace01776f 2-4,6-8,40-51
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.suite.ts
+  h_8a472ace01776f 65,209,1205,1515-1621
+packages/cli/src/modules/agents/simulation/held-action-commit.service.ts
+  h_8a472ace01776f 81-94
+packages/cli/src/modules/agents/simulation/redis-simulation-world-store.ts
+  h_8a472ace01776f 3,94-95,193-200,243
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  h_8a472ace01776f 6,86-97,106,153-154,217-260,666,1425-1428
+packages/cli/src/modules/agents/simulation/simulation-world-store.ts
+  h_8a472ace01776f 3-4,66-77,97-99,171-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "84b62fb85ed5ea2f1a3a1efab1f63d048ade12f8",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

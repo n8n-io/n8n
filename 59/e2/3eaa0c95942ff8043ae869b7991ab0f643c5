@@ -1,0 +1,14 @@
+packages/cli/src/modules/mcp/prometheus-mcp-post-save-metrics.service.ts
+  h_8fb27e0cdf6d1e 3-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "59e23eaa0c95942ff8043ae869b7991ab0f643c5",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

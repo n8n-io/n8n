@@ -1,0 +1,19 @@
+packages/@n8n/cli/src/__tests__/promotion-environment-leave-warnings.test.ts
+  s_317c9570f4acdf::t_a87e3d07e35f65 25,33,65-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "0257247457be9348b46a2050cf073608e2288079",
+  "prompts": {},
+  "sessions": {
+    "s_317c9570f4acdf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dab733cf-69d2-40b6-833c-3baed2e99150",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

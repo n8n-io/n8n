@@ -1,0 +1,80 @@
+packages/@n8n/api-types/src/schemas/agent-safe-testing.schema.ts
+  h_8a472ace01776f 158-163
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 22,29,170-176,1235-1247,1251
+packages/cli/src/modules/agents/simulation/__tests__/gym-world-save-restore.test.ts
+  h_8a472ace01776f 22,28
+packages/cli/src/modules/agents/simulation/__tests__/gym-world-slack-node.test.ts
+  h_8a472ace01776f 29,156
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session-binding.test.ts
+  h_8a472ace01776f 28-29,161,228
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.service.test.ts
+  h_8a472ace01776f 26-27,144,451,472
+packages/cli/src/modules/agents/simulation/__tests__/simulator-model.fixture.ts
+  h_8a472ace01776f 1-12
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-model.service.test.ts
+  h_8a472ace01776f 1-136
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.suite.ts
+  h_8a472ace01776f 77-78,334,543-544
+packages/cli/src/modules/agents/simulation/__tests__/test-world-node-parameters.test.ts
+  h_8a472ace01776f 38,136
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym-test-chat.test.ts
+  h_8a472ace01776f 56-57,230
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 13,195-199,201,730-736,919
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  h_8a472ace01776f 40,49,189,361,407-411,649-650,662,1044,1048,1050,1158-1166,1325,1334-1337,1526,1535
+packages/cli/src/modules/agents/simulation/simulation-session.ts
+  h_8a472ace01776f 720
+packages/cli/src/modules/agents/simulation/test-chat-model.service.ts
+  h_8a472ace01776f 1-108
+packages/cli/src/modules/agents/simulation/tool-simulation.contracts.ts
+  h_8a472ace01776f 1,78-93,101,139-146
+packages/cli/src/modules/agents/utils/agent-side-model-calls.ts
+  h_8a472ace01776f 10
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-agent-model.test.ts
+  h_8a472ace01776f 1-244,245,246-250,251-311
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-simulation-backend.test.ts
+  h_8a472ace01776f 5-8,15,52-53,84-88,94,98-115,122,166,190,201,213-214,225,243,262,286,325,353,371,398,440,550,578,616,637,670
+packages/cli/src/modules/instance-ai/eval/agent-scenario-seed.ts
+  h_8a472ace01776f 3,7-8,36-37,140,153-154
+packages/cli/src/modules/instance-ai/eval/llm-mock-simulation-backend.ts
+  h_8a472ace01776f 14-25,36-52,58,91-116,119-125,131-152,166,168,172,184-185,195,200-201,218,234,237,243,247,262,297,335,347-351,355-361
+packages/cli/src/modules/instance-ai/eval/mcp-mock-fetch.ts
+  h_8a472ace01776f 3,7,61-65,195,222-223,225-228,271,278,305-306,308-310,320-328,367,390,398
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  h_8a472ace01776f 16,28,859,1224
+packages/cli/src/modules/instance-ai/eval/mock-utils.ts
+  h_8a472ace01776f 5,8-9,17-31,46,52-55,68
+packages/cli/src/modules/instance-ai/eval/web-search-mock.ts
+  h_8a472ace01776f 5,52-53,147,155-156
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_8a472ace01776f 12188
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatSafeTesting.test.ts
+  h_8a472ace01776f 377-423
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentTestRunEmptyState.test.ts
+  h_8a472ace01776f 68-82
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentToolCallRouteList.test.ts
+  h_8a472ace01776f 232-243
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  h_8a472ace01776f 333-337,2107-2109,2122-2124,2675-2679,2706-2710
+packages/frontend/editor-ui/src/features/agents/components/AgentTestChatPage.vue
+  h_8a472ace01776f 180,187
+packages/frontend/editor-ui/src/features/agents/components/AgentToolCallRouteRow.vue
+  h_8a472ace01776f 61-67
+packages/frontend/editor-ui/src/features/agents/components/chatMode/AgentTestRunEmptyState.vue
+  h_8a472ace01776f 28-29,123-132
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_8a472ace01776f 3985-3988,3996,4188,4197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "552ac9eb53852a3240eba353da3fb0e69292b59c",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

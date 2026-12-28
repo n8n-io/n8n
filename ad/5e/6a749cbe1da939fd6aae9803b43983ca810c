@@ -1,0 +1,21 @@
+packages/cli/test/migration/1797866972105-create-deleted-credential-access-tables.test.ts
+  s_e6bf957dae2e40::t_d55f06ddca7f1f 13
+packages/@n8n/db/src/migrations/common/1797866972105-CreateDeletedCredentialAccessTables.ts
+  s_e6bf957dae2e40::t_d55f06ddca7f1f 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ad5e6a749cbe1da939fd6aae9803b43983ca810c",
+  "prompts": {},
+  "sessions": {
+    "s_e6bf957dae2e40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "582d9301-0fb2-4216-a030-68d91c0ce9df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

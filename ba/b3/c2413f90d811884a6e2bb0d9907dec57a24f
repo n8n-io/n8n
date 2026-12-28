@@ -1,0 +1,19 @@
+packages/modules/durable-leases/backend/src/expired-lease-session-cleanup.task.ts
+  s_6af97ebb7028c6::t_192b3041be9839 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bab3c2413f90d811884a6e2bb0d9907dec57a24f",
+  "prompts": {},
+  "sessions": {
+    "s_6af97ebb7028c6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b2a20f82-7451-4deb-86c4-eb31b68fc36d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

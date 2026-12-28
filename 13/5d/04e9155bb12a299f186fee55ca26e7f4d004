@@ -1,0 +1,286 @@
+packages/@n8n/config/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,39
+packages/@n8n/instance-ai/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 6-8,132
+packages/@n8n/task-runner/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 9-11,19,66
+packages/@n8n/inbound-auth/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,40
+packages/frontend/editor-ui/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,167
+packages/@n8n/module-cli/frontend-module-guide.md
+  s_8164dbb5a92e43::t_2ced19c707757f 638-642,671,673
+packages/modules/custom-fields/backend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 25-27,32,56
+packages/modules/durable-leases/backend/test/chaos/global-setup.ts
+  s_8164dbb5a92e43::t_13766484c6cb53 49
+packages/@n8n/tournament/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 23-25,54
+scripts/lint-parity/OXLINT_MIGRATION_BLOCKERS.md
+  s_8164dbb5a92e43::t_05850d43c17e53 108,117
+packages/quality/efficiency/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 10,23
+packages/@n8n/ai-gym-ts/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 8-10,15,33
+packages/modules/self-healing/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 11,49
+packages/@n8n/code-task-contract/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 8-10,15,40
+packages/@n8n/scheduler/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,15,51
+packages/frontend/@n8n/design-system/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 49,93
+packages/modules/otel/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,51
+.github/workflows/ci-pull-requests.yml
+  s_8164dbb5a92e43::t_13766484c6cb53 272-274
+packages/@n8n/telemetry/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,38
+packages/quality/environments/containers/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 28,60
+packages/modules/mcp-servers/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,54
+turbo.json
+  s_8164dbb5a92e43::t_13766484c6cb53 9
+packages/quality/testing/fault-harness/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 13,35
+packages/frontend/@n8n/frontend-module-sdk/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,36
+pnpm-lock.yaml
+  s_8164dbb5a92e43::t_c021f04f4d7279 873-875,1305-1306,1491-1493,1505,1530-1532,1561-1563,1676-1678,1690,1808,1815-1817,1829,1882-1884,1912-1914,1991-1993,1999,2103-2105,2111,2227-2229,2235,2277,2294-2296,2364-2366,2375,2401-2403,2443-2446,2493-2495,2539-2541,2579-2581,2622-2624,2735-2737,2778-2780,2802-2804,2830-2832,2952-2954,2963,3016-3018,3050-3052,3141-3143,3175-3177,3248-3250,3339-3341,3430-3432,3466-3469,3503-3505,3540-3542,3580-3582,3716-3718,3761-3763,3795-3797,3847-3849,3950-3952,3996-3998,4073-4075,4164-4166,4240-4242,4553-4555,4582,4588,4591,4594,4598-4600,4608-4610,4636-4638,4694-4696,4752-4754,4763,4775,4778,4789-4791,4826-4828,4911-4913,4922,4957-4959,4997-4999,5121-5123,5168-5171,5200-5202,5231-5233,5307-5309,6036-6039,6051,6233-6235,6244,6330-6332,6426-6429,6653-6655,6717-6719,6755-6758,6811-6813,6890-6892,6941-6944,6962,6968,6973-6975,7018-7021,7082-7085,7164-7167,7283-7285,7731-7733,7921-7923,8054-8056,8065,8157-8159,8239-8241,8247,8303-8305,8314,8403-8405,8414,8473-8475,8484,8546-8548,8631-8633,8642,8710-8712,8721,8813-8815,8889-8891,9013-9015,9107-9109,9118,9231-9233,9304-9306,9422-9424,9513-9515,9524,9616-9618,9749-9751,9807-9809,9880-9882,9891,9977-9979,10077-10079,10210-10212,10286-10288,10297,10401-10403,10498-10500,10616-10618,10683-10685,10694,11110-11112,11121,11145-11147,11172-11174,11215-11217,11279-11281,11340-11342,11374-11376,11435-11437,11472-11474,11527-11529,11550,11553,11671-11673,11714-11716,11862-11864,11873,11926-11928,17321-17372,26404-26408,30648,30650-30652,30658,30669,30676,30687,30693,30700,30711,30713-30714,30720,33419-33442,34081-34097,34110-34122,34141,34143,34146,34177,34179,34193-34205,34238,34240-34241,34248-34249,34264,34269,34271,34460,34464,37452,37457,37522,37530,37537-37538,37594,37596,37623,37626,37660,37663-37664,40055,40070,42862,42866,43344,43353,43358,43367,44303,44313,44403,44412,44766,44768,44778-44781,44831,44852,44862,44878,44888,44906-44916,45413,45416,45465,45467-45468,45478-45490,45706,45714
+packages/@n8n/backend-common/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,59
+packages/frontend/@n8n/rest-api-client/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 29,57
+scripts/experimental/rig/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 13,40
+packages/quality/testing/engine-parity/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 8,40
+packages/@n8n/leases/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 8-10,15,35
+packages/frontend/@n8n/frontend-test-utils/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 13,43
+packages/@n8n/agents/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 77-79,84,190
+packages/@n8n/json-schema-to-zod/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 20-21,26-28,30,75
+packages/@n8n/typeorm/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 84,122-123,125,127-129
+packages/quality/testing/janitor/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 17-18,27,56
+packages/@n8n/backend-test-utils/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,68
+packages/@n8n/utils/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 33,58
+packages/frontend/@n8n/frontend-vite-config/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 17,27
+packages/@n8n/module-cli/src/templates/backend/package.json.template
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 25-27,32,47
+packages/@n8n/eslint-plugin-community-nodes/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 14-15,27-28,56
+pnpm-workspace.yaml
+  s_8164dbb5a92e43::t_13766484c6cb53 299,398,401-402
+packages/modules/api-keys/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,59
+packages/modules/roles/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,58
+packages/modules/execution-limits/backend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 25-27,32,64
+packages/modules/inbox/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,55
+packages/@n8n/expression-runtime/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 31-32,41,80
+packages/@n8n/ai-utilities/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 167,169-170,175,199
+packages/quality/testing/test-impact/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 19-21,30,52
+packages/frontend/@n8n/storybook/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 11,52
+packages/@n8n/workflow-engine-check/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 8-10,15,35
+packages/modules/insights/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,61
+packages/@n8n/di/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,35
+packages/@n8n/chat-hub/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,32
+packages/@n8n/client-oauth2/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,40
+packages/@n8n/nodes-langchain/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 39,41-42,47,229
+packages/modules/type-availability-policies/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 13,58
+packages/@n8n/oxlint-config/src/configs/base.ts
+  s_8164dbb5a92e43::t_13766484c6cb53 5-9
+packages/frontend/@n8n/chat/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 15,70
+packages/modules/html-display-mode/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,43
+packages/modules/mcp/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,62
+packages/@n8n/workflow-sdk/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 45-47,52,107
+packages/@n8n/cli/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 19-21,26,103
+packages/modules/code-sandbox/backend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 20-22,27,57
+packages/@n8n/syslog-client/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,36
+packages/@n8n/node-engine-compatibility/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,18,57
+packages/@n8n/extension-sdk/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 37-38,57
+packages/@n8n/hooks-api/scripts/check-api.mjs
+  s_8164dbb5a92e43::t_13766484c6cb53 32-33,35,53,55,59
+packages/workflow/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 35,37-38,43,75
+CONTRIBUTING.md
+  s_8164dbb5a92e43::t_05850d43c17e53 254-258
+packages/modules/instance-registry/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,40
+packages/modules/durable-leases/backend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 25-27,32,59
+packages/@n8n/backend-network/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,106
+packages/modules/model-catalog/backend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 25-27,32,53
+packages/@n8n/oxlint-config/package.json
+  s_8164dbb5a92e43::t_13766484c6cb53 58-59
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 33,41-42,47
+packages/frontend/@n8n/design-system/README.md
+  s_8164dbb5a92e43::t_05850d43c17e53 177
+packages/@n8n/errors/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,33
+packages/@n8n/backend-services/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,80
+packages/modules/execution-limits/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,54
+packages/@n8n/codemirror-lang-sql/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 10-11,17,56
+packages/modules/promotions/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,62
+packages/@n8n/node-cli/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 20,22,27-28,75
+packages/frontend/@n8n/i18n/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 29,53
+packages/@n8n/hooks-api/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 8-10,15,32
+packages/frontend/@n8n/frontend-constants/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 21,36
+packages/@n8n/mcp-apps/README.md
+  s_8164dbb5a92e43::t_2ced19c707757f 153
+packages/@n8n/imap/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,38
+packages/modules/data-table/backend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 40-42,47,82
+packages/quality/efficiency/microbenchmarks/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 9,23
+packages/modules/apps/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,54
+packages/frontend/@n8n/eslint-plugin-design-system/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 15,24,38
+packages/@n8n/mcp-apps/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 27,29-30,55
+packages/@n8n/constants/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,28
+packages/cli/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 10-12,47,134
+packages/@n8n/stylelint-config/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 21,29-30,39
+packages/@n8n/n8n-node-codegen/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 9,34
+packages/@n8n/engine/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,20,57
+packages/modules/execution-ledger/backend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 30-32,37,69
+packages/modules/insights/backend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 48-50,55,90
+packages/frontend/@n8n/stores/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 29,63
+packages/@n8n/ai-workflow-builder.ee/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 6-8,26,102
+packages/modules/mcp-servers/backend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 30-32,37,67
+packages/modules/model-usage/backend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 25-27,32,64
+packages/@n8n/module-cli/src/templates/frontend/package.json.template
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,50
+packages/@n8n/db/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 8-10,15,69
+packages/core/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 15-17,23,56
+packages/@n8n/code-runtime-js/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 9-11,16,40
+packages/@n8n/decorators/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,46
+packages/@n8n/eslint-config/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 33,41-42,63
+packages/quality/efficiency/scale/benchmark/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 8-9,17,23,51
+packages/modules/apps/backend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 31-33,38,85
+packages/nodes-base/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 20-22,27,943
+packages/@n8n/ai-node-sdk/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 19-21,26,44
+packages/@n8n/mcp-browser-extension/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 11,35
+packages/@n8n/api-types/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,32
+packages/quality/testing/playwright/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 66,117
+packages/@n8n/crdt/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 8-10,15,43
+packages/@n8n/vitest-config/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 27,70-71,74
+packages/quality/policy/code-health/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 17-19,28,50
+packages/@n8n/scan-community-package/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 9-10,36
+packages/modules/model-usage/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,52
+packages/modules/engine-v2/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 13,46
+packages/modules/quick-connect/backend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 32-34,39,66
+packages/@n8n/mcp-browser/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 14-16,21,53
+packages/@n8n/module-cli/src/frontend.test.mjs
+  s_8164dbb5a92e43::t_13766484c6cb53 170,177
+packages/frontend/@n8n/frontend-utils/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 21,42
+packages/frontend/@n8n/composables/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 21,57
+packages/modules/log-streaming.ee/frontend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 12,57
+package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 127
+packages/@n8n/blob-storage/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 8-10,15,64
+packages/quality/policy/rules-engine/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 23-25,33,47
+packages/@n8n/permissions/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 7-9,14,35
+packages/@n8n/app-sdk/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 10-12,17,41
+packages/modules/workflow-builder/backend/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 25-27,32,58
+packages/@n8n/codemirror-lang/package.json
+  s_8164dbb5a92e43::t_6500e6fd6f55cd 30,33-34,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "135d04e9155bb12a299f186fee55ca26e7f4d004",
+  "prompts": {},
+  "sessions": {
+    "s_8164dbb5a92e43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "38c68a09-bf87-4f39-8d6d-aab00e4869ca",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

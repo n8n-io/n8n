@@ -1,0 +1,25 @@
+packages/cli/src/commands/__tests__/base-command.test.ts
+  s_173438f3479b13::t_269e04cb1d0b7b 121-122,124-126,128,130-131,134-135,138,141-142,145,148-149,152
+packages/cli/src/commands/base-command.ts
+  s_173438f3479b13::t_ce42290042fb6e 16,171,316-317,319-320,322,324,326-327
+packages/core/src/instance-settings/__tests__/instance-settings.test.ts
+  s_173438f3479b13::t_d477169c6c0167 239,376-387
+packages/core/src/instance-settings/instance-settings.ts
+  s_173438f3479b13::t_1738ae4c5ff6ec 71,139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "27698ead510dac5826d63456f667d257bd21e574",
+  "prompts": {},
+  "sessions": {
+    "s_173438f3479b13": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05bf11ea-cbd9-4e39-bcdb-6e70279546a4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jessie Auguste <jessie.auguste@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_de8557e6566668::t_fd455c211c4078 1583-1597
+  s_de8557e6566668::t_9346d4646bb141 141
+packages/cli/src/modules/promotions.ee/git-commit-package-reader.ts
+  s_de8557e6566668::t_f2177ed80b4373 30
+  s_de8557e6566668::t_0265a58953d46e 9-10
+packages/cli/src/modules/promotions.ee/constants.ts
+  s_de8557e6566668::t_12bd9746b4218a 18-21
+packages/cli/src/modules/promotions.ee/promote-preview.service.ts
+  s_de8557e6566668::t_5d012f088c851b 11
+  s_de8557e6566668::t_08cf1f267a2745 210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "382f1327297e01845516dba039be6af39ee19f98",
+  "prompts": {},
+  "sessions": {
+    "s_de8557e6566668": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c4fdf5c5-01f4-4908-bae7-5d8d7eb97d48",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
