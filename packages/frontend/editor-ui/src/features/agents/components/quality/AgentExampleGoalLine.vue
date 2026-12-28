@@ -11,7 +11,7 @@ import { computed, onMounted } from 'vue';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.store';
 import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
-import { AGENT_BUILDER_VIEW, QUALITY_SECTION_KEY } from '@/features/agents/constants';
+import { AGENT_BUILDER_VIEW, IMPROVE_SECTION_KEY } from '@/features/agents/constants';
 import { exampleLastResult } from '@/features/agents/utils/example-result';
 
 const props = defineProps<{
@@ -62,7 +62,7 @@ const resultRoute = computed(() =>
 		? {
 				name: AGENT_BUILDER_VIEW,
 				params: { projectId: props.projectId, agentId: props.agentId },
-				query: { section: QUALITY_SECTION_KEY, comparison: result.value.comparisonId },
+				query: { section: IMPROVE_SECTION_KEY, comparison: result.value.comparisonId },
 			}
 		: undefined,
 );
