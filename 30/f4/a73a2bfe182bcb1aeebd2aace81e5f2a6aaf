@@ -1,0 +1,16 @@
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-agent-model.test.ts
+  h_8a472ace01776f 245
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  h_8a472ace01776f 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "30f4a73a2bfe182bcb1aeebd2aace81e5f2a6aaf",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

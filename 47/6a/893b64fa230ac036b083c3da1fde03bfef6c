@@ -1,0 +1,21 @@
+packages/quality/testing/fault-harness/src/probes.test.ts
+  s_65bfdc88450fae::t_f875c28d453e31 1-37
+packages/quality/testing/fault-harness/src/probes.ts
+  s_65bfdc88450fae::t_8ac8db2b99117f 10-11,73,75-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "476a893b64fa230ac036b083c3da1fde03bfef6c",
+  "prompts": {},
+  "sessions": {
+    "s_65bfdc88450fae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3af6b3f9-e560-471d-9567-d9aa44766d0f",
+        "model": "unknown"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

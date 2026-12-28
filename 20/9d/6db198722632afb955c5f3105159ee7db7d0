@@ -1,0 +1,32 @@
+packages/@n8n/api-types/src/agents/__tests__/sanitize-agent-json-config.test.ts
+  h_8a472ace01776f 23-35
+packages/@n8n/api-types/src/agents/agent-json-config.schema.ts
+  h_8a472ace01776f 440-448,457-463,1155
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_8a472ace01776f 12518
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentCapabilitiesSection.test.ts
+  h_8a472ace01776f 1564-1585
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentToolConfigForm.test.ts
+  h_8a472ace01776f 286-323
+packages/frontend/editor-ui/src/features/agents/components/AgentCapabilitiesSection.vue
+  h_8a472ace01776f 33,402-406,414-417
+packages/frontend/editor-ui/src/features/agents/components/AgentToolConfigForm.vue
+  h_8a472ace01776f 35,37,405-407,442-446,487-493
+packages/frontend/editor-ui/src/features/agents/composables/useTestWorldValues.test.ts
+  h_8a472ace01776f 1-178
+packages/frontend/editor-ui/src/features/agents/composables/useTestWorldValues.ts
+  h_8a472ace01776f 1-85
+packages/frontend/editor-ui/src/features/agents/utils/testWorldValues.ts
+  h_8a472ace01776f 1-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "209d6db198722632afb955c5f3105159ee7db7d0",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

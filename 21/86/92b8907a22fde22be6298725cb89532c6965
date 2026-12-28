@@ -1,0 +1,19 @@
+packages/core/src/instance-settings/instance-settings.ts
+  s_7bcbb770086116::t_0b9e4d2521453e 88-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "218692b8907a22fde22be6298725cb89532c6965",
+  "prompts": {},
+  "sessions": {
+    "s_7bcbb770086116": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52ed4dab-4e99-4901-bcb0-38b67679f7ca",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jessie Auguste <jessie.auguste@n8n.io>"
+    }
+  }
+}

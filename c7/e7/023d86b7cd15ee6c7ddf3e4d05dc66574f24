@@ -1,0 +1,19 @@
+packages/frontend/@n8n/storybook/scripts/run-visual-tests.ts
+  s_eb05cfe196c183::t_6345455a403ab8 27-41,173-177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c7e7023d86b7cd15ee6c7ddf3e4d05dc66574f24",
+  "prompts": {},
+  "sessions": {
+    "s_eb05cfe196c183": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d162adf-8f5b-4790-b253-fd1d817748d2",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
