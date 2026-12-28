@@ -1,0 +1,35 @@
+packages/cli/src/license.ts
+  s_7bcbb770086116::t_e63a7f046513b4 157-162,165-166,171
+packages/core/src/instance-settings/instance-settings.ts
+  s_7bcbb770086116::t_a49f2c67a901ff 154,156-159,161-166
+  s_7bcbb770086116::t_6e4caee0ff7e7b 116
+  s_7bcbb770086116::t_c53b07abd7c463 85-91
+  s_7bcbb770086116::t_cfaa61303114af 121-122
+  s_7bcbb770086116::t_6b9125b65d33d5 155,160
+docs/generated/postgres-schema/public.deployment_key.md
+  s_7bcbb770086116::t_a82dad12c4a4cc 34
+docs/generated/sqlite-schema/deployment_key.md
+  s_7bcbb770086116::t_b8e47ddd79ecd3 40
+packages/@n8n/db/src/migrations/common/1794928978038-AddLicenseFingerprintDeploymentKeyIndex.ts
+  s_7bcbb770086116::t_08185cfe0af85f 1-20
+packages/cli/src/__tests__/license.test.ts
+  s_7bcbb770086116::t_3686a023ab45d7 616-617,619-620,628,631,635
+packages/core/src/instance-settings/__tests__/instance-settings.test.ts
+  s_7bcbb770086116::t_edff9127ef31e5 390-452
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "58085ae0784292039e463847edd644700acc24b0",
+  "prompts": {},
+  "sessions": {
+    "s_7bcbb770086116": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "52ed4dab-4e99-4901-bcb0-38b67679f7ca",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jessie Auguste <jessie.auguste@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+packages/@n8n/api-types/src/agents/__tests__/agent-json-config.schema.test.ts
+  h_8a472ace01776f 3,1789-1809
+packages/@n8n/api-types/src/agents/agent-json-config.schema.ts
+  h_8a472ace01776f 460,462
+packages/frontend/editor-ui/src/features/agents/composables/useTestWorldValues.test.ts
+  h_8a472ace01776f 1-5,14,118-161
+packages/frontend/editor-ui/src/features/agents/composables/useTestWorldValues.ts
+  h_8a472ace01776f 11,36-38,52-54
+packages/frontend/editor-ui/src/features/agents/utils/testWorldValues.ts
+  h_8a472ace01776f 24-32,51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b7292a1881758e432136c53739e83b2f23e39505",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

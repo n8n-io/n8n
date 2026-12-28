@@ -1,0 +1,14 @@
+packages/@n8n/task-runner/package.json
+  h_8fb27e0cdf6d1e 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5c21929d92ff7c0e1c0d7db7a5895f78841d0f70",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

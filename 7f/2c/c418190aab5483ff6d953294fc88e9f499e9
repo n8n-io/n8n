@@ -1,0 +1,18 @@
+packages/cli/src/modules/agents/simulation/__tests__/held-action-commit.service.test.ts
+  h_8a472ace01776f 704,727,777,1089,1094,1096,1102,1104,1108-1109,1120-1181,1225,1229,1247
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.suite.ts
+  h_8a472ace01776f 1779-1822
+packages/cli/src/modules/agents/simulation/held-action-commit.service.ts
+  h_8a472ace01776f 158-159,162-163,182,196,215-217,222,224-227,247-268,272,276-281,297-298,301-302,333-335,343-346,349
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7f2cc418190aab5483ff6d953294fc88e9f499e9",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

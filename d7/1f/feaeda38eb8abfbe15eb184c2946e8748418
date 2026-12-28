@@ -1,0 +1,61 @@
+packages/cli/src/credentials/__tests__/credentials.service.test.ts
+  s_e6bf957dae2e40::t_d9294dc979a1db 24,150,180,186,2008,2114-2136,2152-2155,2253-2256,2277,2291,2318,2328
+packages/cli/test/migration/1798447330616-create-deleted-credential-access-tables.test.ts
+  s_e6bf957dae2e40::t_e49cb1a7188fcd 1-146
+packages/@n8n/db/src/repositories/index.ts
+  s_e6bf957dae2e40::t_d9294dc979a1db 27
+packages/@n8n/db/src/repositories/deleted-credential-access.repository.ts
+  s_e6bf957dae2e40::t_d9294dc979a1db 1-213
+packages/@n8n/db/src/migrations/common/1798447330616-CreateDeletedCredentialAccessTables.ts
+  s_e6bf957dae2e40::t_e49cb1a7188fcd 1-64
+packages/@n8n/db/src/entities/index.ts
+  s_e6bf957dae2e40::t_d9294dc979a1db 92-93,144-145,274-275
+packages/@n8n/db/src/entities/deleted-credential.ts
+  s_e6bf957dae2e40::t_d9294dc979a1db 1-19
+packages/@n8n/db/src/entities/deleted-credential-sharing.ts
+  s_e6bf957dae2e40::t_d9294dc979a1db 1-27
+packages/@n8n/db/src/repositories/credentials.repository.ts
+  s_e6bf957dae2e40::t_d9294dc979a1db 176-180
+packages/cli/src/credentials/credentials.service.ts
+  s_e6bf957dae2e40::t_d9294dc979a1db 23,306,1786,1791-1801,1816,2357-2359
+packages/cli/src/credentials/__tests__/credentials.controller.test.ts
+  s_e6bf957dae2e40::t_d9294dc979a1db 76
+docs/generated/postgres-schema/README.md
+  s_e6bf957dae2e40::t_b94fce66bfbdc7 87-88,400-401,1479-1488
+docs/generated/postgres-schema/public.deleted_credential.md
+  s_e6bf957dae2e40::t_4030a73e836464 1-47
+docs/generated/postgres-schema/public.deleted_credential_sharing.md
+  s_e6bf957dae2e40::t_b48981b50401f2 1-62
+docs/generated/postgres-schema/public.project.md
+  s_e6bf957dae2e40::t_1240c14ad589b0 12,51,252-256
+docs/generated/sqlite-schema/README.md
+  s_e6bf957dae2e40::t_7516ac0184011d 86-87,381-382,1460-1469
+docs/generated/sqlite-schema/deleted_credential.md
+  s_e6bf957dae2e40::t_7e91c14b8154f2 1-56
+docs/generated/sqlite-schema/deleted_credential_sharing.md
+  s_e6bf957dae2e40::t_7c8f7473446b1b 1-72
+docs/generated/sqlite-schema/project.md
+  s_e6bf957dae2e40::t_375d3abe83f52c 23,57,258-262
+packages/cli/src/services/__tests__/project.service.ee.test.ts
+  s_e6bf957dae2e40::t_814060210c3607 21,64,94,1540-1543,1590,1682
+packages/cli/src/services/ownership-transfer/ownership-transfer.manifest.json
+  s_e6bf957dae2e40::t_d71835c9be15e3 12-15
+packages/cli/src/services/project.service.ee.ts
+  s_e6bf957dae2e40::t_b61247f4f9dc83 14,111,281-282
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d71ffeaeda38eb8abfbe15eb184c2946e8748418",
+  "prompts": {},
+  "sessions": {
+    "s_e6bf957dae2e40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "582d9301-0fb2-4216-a030-68d91c0ce9df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}
