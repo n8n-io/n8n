@@ -13,9 +13,19 @@ function span({
 	durationMs = 1,
 	status = SpanStatusCode.UNSET,
 	method,
-}: { traceId?: string; durationMs?: number; status?: SpanStatusCode; method?: string } = {}) {
+	errorReported,
+}: {
+	traceId?: string;
+	durationMs?: number;
+	status?: SpanStatusCode;
+	method?: string;
+	errorReported?: boolean;
+} = {}) {
 	return mock<ReadableSpan>({
-		attributes: method ? { 'mcp.method.name': method } : {},
+		attributes: {
+			...(method && { 'mcp.method.name': method }),
+			...(errorReported && { 'n8n.mcp.error_reported': true }),
+		},
 		duration: [Math.floor(durationMs / 1000), (durationMs % 1000) * 1_000_000],
 		status: { code: status },
 		spanContext: () => ({ traceId, spanId: '00f067aa0ba902b7', traceFlags: 1 }),
@@ -40,6 +50,10 @@ describe('INTERNAL_SENTRY_SOURCES', () => {
 		const failed = span({ method: 'tools/call', status: SpanStatusCode.ERROR });
 
 		expect(keeps(failed)).toBe(true);
+	});
+
+	it('keeps a fast, successful trace that an n8n error in Sentry links to', () => {
+		expect(keeps(span(), [span({ errorReported: true })])).toBe(true);
 	});
 
 	it.each([

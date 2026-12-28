@@ -342,6 +342,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			...shared,
 			'gen_ai.operation.name': 'execute_tool',
 			'gen_ai.tool.name': TOOL_NAME,
+			'n8n.execution.id': '1',
 			'gen_ai.tool.call.arguments': JSON.stringify({ owner_email: SECRET_INPUT }),
 			'gen_ai.tool.call.result': JSON.stringify({
 				content: [{ type: 'text', text: JSON.stringify([{ stage: SECRET_OUTPUT }]) }],
@@ -1143,6 +1144,28 @@ describe('Custom MCP server spans and metrics, sent to a local server in place o
 			expect(sdkSpansSent().length).toBeGreaterThan(0);
 		},
 	);
+
+	it('gives an n8n error during a call the trace ID of the MCP trace', async () => {
+		const message = 'n8n could not save the execution';
+		mockRun().mockImplementation(async () => {
+			await new Promise((resolve) => setImmediate(resolve));
+			errorReporter.error(new Error(message));
+			return SUCCESS;
+		});
+		await start(true);
+
+		await callTool();
+		await flush();
+
+		const errors = envelopesSent().filter(({ body }) => body.includes(message));
+		expect(errors).toHaveLength(1);
+		const [, traceId] = /"contexts":\{"trace":\{[^{}]*"trace_id":"([0-9a-f]{32})"/.exec(
+			errors[0].body,
+		)!;
+		// OTLP sends the ID as bytes.
+		const idBytes = Buffer.from(traceId, 'hex').toString('latin1');
+		expect(tracesSent().some(({ body }) => body.includes(idBytes))).toBe(true);
+	});
 
 	it('sends the arguments and the result of a failed call, without named secrets and headers', async () => {
 		const secret = 'kept-private-1';
