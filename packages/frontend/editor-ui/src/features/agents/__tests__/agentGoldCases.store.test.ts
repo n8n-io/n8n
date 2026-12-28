@@ -437,4 +437,71 @@ describe('useAgentGoldCasesStore', () => {
 		expect(store.isLoadedFor('project-1', 'agent-1')).toBe(false);
 		expect(store.isLoadedFor('project-1', 'agent-2')).toBe(false);
 	});
+
+	describe('a list request and a goal edit', () => {
+		beforeEach(() => {
+			listGoldCases.mockReset();
+			updateGoal.mockReset();
+		});
+
+		function deferredList() {
+			let answer: (value: GoldCaseRecord[]) => void = () => {};
+			listGoldCases.mockReturnValueOnce(
+				new Promise<GoldCaseRecord[]>((resolve) => {
+					answer = resolve;
+				}),
+			);
+			return (value: GoldCaseRecord[]) => answer(value);
+		}
+
+		async function loadedStore() {
+			listGoldCases.mockResolvedValueOnce([record('t1', 'gold', 'Old goal')]);
+			const store = useAgentGoldCasesStore();
+			await store.load('project-1', 'agent-1');
+			updateGoal.mockResolvedValue({ goal: 'New goal' });
+			return store;
+		}
+
+		it('keeps the new goal when a list request that started before the edit answers after it', async () => {
+			const store = await loadedStore();
+			const answerOld = deferredList();
+
+			const reload = store.load('project-1', 'agent-1');
+			await store.setGoal('project-1', 'agent-1', 't1', 'New goal');
+			answerOld([record('t1', 'gold', 'Old goal')]);
+			await reload;
+
+			expect(store.goalFor('t1')).toBe('New goal');
+			expect(store.isLoadedFor('project-1', 'agent-1')).toBe(true);
+			expect(store.loading).toBe(false);
+		});
+
+		it('applies a list request that started after the edit', async () => {
+			const store = await loadedStore();
+			const answerOld = deferredList();
+			const before = store.load('project-1', 'agent-1');
+			await store.setGoal('project-1', 'agent-1', 't1', 'New goal');
+			const answerNew = deferredList();
+
+			const after = store.load('project-1', 'agent-1');
+			answerNew([record('t1', 'gold', 'New goal'), record('t3', 'gold')]);
+			answerOld([record('t1', 'gold', 'Old goal')]);
+			await Promise.all([before, after]);
+
+			expect(listGoldCases).toHaveBeenCalledTimes(3);
+			expect(store.goalFor('t1')).toBe('New goal');
+			expect(store.goldCases.map((item) => item.threadId)).toEqual(['t1', 't3']);
+		});
+
+		it('loads the examples of another agent after a goal edit', async () => {
+			const store = await loadedStore();
+			await store.setGoal('project-1', 'agent-1', 't1', 'New goal');
+			listGoldCases.mockResolvedValueOnce([record('t2', 'gold', 'Goal of agent 2')]);
+
+			await store.load('project-1', 'agent-2');
+
+			expect(store.records).toEqual([record('t2', 'gold', 'Goal of agent 2')]);
+			expect(store.isLoadedFor('project-1', 'agent-2')).toBe(true);
+		});
+	});
 });

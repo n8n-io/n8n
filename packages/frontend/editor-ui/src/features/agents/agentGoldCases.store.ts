@@ -22,6 +22,12 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 	let latestKey: string | null = null;
 	// The agent whose load finished. It is `null` while a load for another agent runs or after a failure.
 	const loadedKey = ref<string | null>(null);
+	// Only the response of the newest list request applies: an older one can return later and is
+	// dropped, as in the quality decisions store.
+	let latestRequest = 0;
+	// The count of local changes (a goal edit or a state change). A list response that started
+	// before a local change is older than the records on screen.
+	let localChanges = 0;
 
 	const stateByThread = computed(
 		() => new Map(records.value.map((record) => [record.threadId, record.state])),
@@ -48,31 +54,41 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 	}
 
 	// The request in flight for an agent. A second load of the same agent returns it, but only while
-	// no other agent was requested after it: that request already drops its own response.
-	const inFlight = new Map<string, Promise<void>>();
+	// no other agent was requested after it and no local change came after it: such a request drops
+	// its own response.
+	const inFlight = new Map<string, { changes: number; promise: Promise<void> }>();
 
 	async function load(projectId: string, agentId: string): Promise<void> {
 		const key = `${projectId}:${agentId}`;
 		const running = inFlight.get(key);
-		if (running && latestKey === key) return await running;
-		const request = fetchRecords(projectId, agentId).finally(() => inFlight.delete(key));
-		inFlight.set(key, request);
-		return await request;
+		if (running && latestKey === key && running.changes === localChanges) {
+			return await running.promise;
+		}
+		const changes = localChanges;
+		const promise: Promise<void> = fetchRecords(projectId, agentId).finally(() => {
+			if (inFlight.get(key)?.promise === promise) inFlight.delete(key);
+		});
+		inFlight.set(key, { changes, promise });
+		return await promise;
 	}
 
 	async function fetchRecords(projectId: string, agentId: string): Promise<void> {
 		const key = `${projectId}:${agentId}`;
 		latestKey = key;
+		const request = ++latestRequest;
+		const changes = localChanges;
 		if (loadedKey.value !== key) loadedKey.value = null;
 		loading.value = true;
 		try {
 			const loaded = await goldCasesApi.listGoldCases(rootStore.restApiContext, projectId, agentId);
-			if (latestKey === key) {
-				records.value = loaded;
-				loadedKey.value = key;
-			}
+			if (request !== latestRequest) return;
+			// A local change came after the request started. When the records on screen are of this
+			// agent, they are newer than the response, so they stay.
+			if (changes !== localChanges && loadedKey.value === key) return;
+			records.value = loaded;
+			loadedKey.value = key;
 		} finally {
-			if (latestKey === key) loading.value = false;
+			if (request === latestRequest) loading.value = false;
 		}
 	}
 
@@ -117,6 +133,7 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		state: GoldCaseUiState,
 	): Promise<void> {
 		const previous = records.value.find((record) => record.threadId === threadId);
+		localChanges++;
 		records.value = withState(records.value, threadId, state);
 		try {
 			await goldCasesApi.setGoldCaseState(
@@ -164,7 +181,8 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 	}
 
 	/**
-	 * Shows the new goal at once. The goal goes back and the error is thrown when the server refuses.
+	 * Shows the new goal at once. A list response that started before the edit does not replace it.
+	 * The goal goes back and the error is thrown when the server refuses.
 	 * Only this goal goes back, and only when the store still holds this agent and the goal still has
 	 * the value of the failed edit. A later edit, or the records of another agent, stay.
 	 */
@@ -175,6 +193,7 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		goal: string,
 	): Promise<void> {
 		const previous = goalFor(threadId);
+		localChanges++;
 		records.value = records.value.map((record) =>
 			record.threadId === threadId ? { ...record, goal } : record,
 		);
