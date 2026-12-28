@@ -65,6 +65,23 @@
 		"n8n-containers#build:unchecked": {
 			"inputs": ["$TURBO_DEFAULT$", "!prepare-stack-templates.ts"]
 		},
+		// These checked builds do not compile test entries. Keep fixtures, declarations,
+		// and the full typecheck, lint, and test inputs in the cache keys.
+		"@n8n/di#build": {
+			"dependsOn": ["^build"],
+			"inputs": ["$TURBO_DEFAULT$", "!src/**/__tests__/**/*.test.ts"],
+			"outputs": ["dist/**"]
+		},
+		"@n8n/config#build": {
+			"dependsOn": ["^build"],
+			"inputs": ["$TURBO_DEFAULT$", "!src/**/__tests__/**/*.test.ts", "!test/**/*.test.ts"],
+			"outputs": ["dist/**"]
+		},
+		"n8n-workflow#build": {
+			"dependsOn": ["^build"],
+			"inputs": ["$TURBO_DEFAULT$", "!test/**/*.test.ts"],
+			"outputs": ["dist/**"]
+		},
 		"n8n-editor-ui#build": {
 			"dependsOn": ["^build"],
 			"outputs": ["dist/**"],
