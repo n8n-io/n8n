@@ -271,10 +271,6 @@ export class NodeDetailsViewPage extends BasePage {
 		await this.inlineExpressionEditor.type(text, parameterName);
 	}
 
-	async composeWithImeInExpressionEditor(compositionSteps: [string, ...string[]]) {
-		await this.inlineExpressionEditor.composeWithIme(compositionSteps);
-	}
-
 	getParameterInput(parameterName: string, index?: number) {
 		return locatorByIndex(this.container.getByTestId(`parameter-input-${parameterName}`), index);
 	}

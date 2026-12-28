@@ -719,6 +719,60 @@ describe('useExpressionEditor', () => {
 		});
 	});
 
+	describe('typing with an IME', () => {
+		const HIGHLIGHT_DELAY_MS = 200;
+
+		beforeEach(() => {
+			vi.useFakeTimers();
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		const replaceTextBeforeCaret = (previousText: string, text: string) => {
+			const caret = document.getSelection();
+			if (!(caret?.focusNode instanceof Text)) throw new Error('caret is not in a text node');
+			const { focusNode, focusOffset } = caret;
+			const from = focusOffset - previousText.length;
+			focusNode.replaceData(from, previousText.length, text);
+			caret.collapse(focusNode, from + text.length);
+		};
+
+		const composeWithIme = async (contentDOM: HTMLElement, compositionSteps: string[]) => {
+			await fireEvent.compositionStart(contentDOM);
+			let composedText = '';
+			for (const text of compositionSteps) {
+				replaceTextBeforeCaret(composedText, text);
+				await fireEvent.input(contentDOM, { inputType: 'insertCompositionText', data: text });
+				await vi.advanceTimersByTimeAsync(HIGHLIGHT_DELAY_MS);
+				composedText = text;
+			}
+			await fireEvent.compositionEnd(contentDOM, { data: composedText });
+			await vi.advanceTimersByTimeAsync(HIGHLIGHT_DELAY_MS);
+		};
+
+		test('should keep the expression when text is composed after it', async () => {
+			mockResolveExpression().mockReturnValue('sunny');
+			const {
+				expressionEditor: { editor, readEditorValue },
+			} = await renderExpressionEditor({
+				editorValue: 'Weather: {{ $json.weather }} today',
+				initialCursorPosition: 'end',
+				extensions: [n8nLang()],
+			});
+			const view = toValue(editor);
+			if (!view) throw new Error('editor not created');
+			view.focus();
+			await vi.advanceTimersByTimeAsync(HIGHLIGHT_DELAY_MS);
+			expect(view.contentDOM.querySelector('.cm-valid-resolvable')).toBeInTheDocument();
+
+			await composeWithIme(view.contentDOM, ['あ', 'あん', '安心']);
+
+			expect(readEditorValue()).toBe('Weather: {{ $json.weather }} today安心');
+		});
+	});
+
 	describe('credential modal expression resolution', () => {
 		test('should evaluate in the active engine when credentials modal is open, even with active node', async () => {
 			const resolveWithoutWorkflowSpy = vi.spyOn(Expression, 'resolveWithoutWorkflow');

@@ -124,22 +124,6 @@ test.describe(
 				);
 				await expect(n8n.ndv.getInlineExpressionEditorOutput()).toHaveText('inner');
 			});
-
-			test('should keep the expression when an IME composes text after it', async ({ n8n }) => {
-				const content = n8n.ndv.getInlineExpressionEditorContent();
-				const output = n8n.ndv.getInlineExpressionEditorOutput();
-
-				await n8n.ndv.clearExpressionEditor();
-				await n8n.ndv.typeInExpressionEditor('{{ "sunny"');
-				await content.press('End');
-				await content.pressSequentially(' today');
-				await expect(output).toHaveText('sunny today');
-
-				await n8n.ndv.composeWithImeInExpressionEditor(['あ', 'あん', '安心']);
-
-				await expect(content).toHaveText('{{ "sunny" }} today安心');
-				await expect(output).toHaveText('sunny today安心');
-			});
 		});
 
 		test.describe('Dynamic data', () => {

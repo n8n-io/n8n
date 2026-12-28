@@ -117,21 +117,6 @@ export class InlineExpressionEditor {
 		await editor.pressSequentially(text);
 	}
 
-	async composeWithIme(compositionSteps: [string, ...string[]]): Promise<void> {
-		const chromiumDevTools = await this.page.context().newCDPSession(this.page);
-		for (const text of compositionSteps) {
-			await chromiumDevTools.send('Input.imeSetComposition', {
-				text,
-				selectionStart: text.length,
-				selectionEnd: text.length,
-			});
-			await this.waitForHighlightAndPreviewUpdate(text);
-		}
-		const committedText = compositionSteps[compositionSteps.length - 1];
-		await chromiumDevTools.send('Input.insertText', { text: committedText });
-		await chromiumDevTools.detach();
-	}
-
 	/** Open the teleported expression modal for a parameter. */
 	async openModal(parameterName: string): Promise<void> {
 		await this.activate(parameterName);
@@ -168,10 +153,6 @@ export class InlineExpressionEditor {
 		const editor = this.getInput(fieldName);
 		await editor.click();
 		await this.page.keyboard.type(invalidExpression ?? '{{ =()');
-	}
-
-	private async waitForHighlightAndPreviewUpdate(previewText: string): Promise<void> {
-		await expect(this.getPreview()).toContainText(previewText);
 	}
 
 	private getParameterInput(parameterName: string, index?: number): Locator {
