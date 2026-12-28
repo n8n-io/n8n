@@ -832,8 +832,8 @@ catalogs:
       specifier: 0.2.2
       version: 0.2.2
     rimraf:
-      specifier: 6.0.1
-      version: 6.0.1
+      specifier: 6.1.4
+      version: 6.1.4
     sanitize-html:
       specifier: 2.18.2
       version: 2.18.2
@@ -3336,7 +3336,7 @@ importers:
         version: link:../../workflow
       rimraf:
         specifier: 'catalog:'
-        version: 6.0.1
+        version: 6.1.4
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -3461,7 +3461,7 @@ importers:
         version: 3.6.2
       rimraf:
         specifier: 'catalog:'
-        version: 6.0.1
+        version: 6.1.4
       tsdown:
         specifier: 'catalog:'
         version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsx@4.23.16)
@@ -3838,7 +3838,7 @@ importers:
         version: 6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vue@3.5.47(@typescript/typescript6@6.0.2))
       rimraf:
         specifier: 'catalog:'
-        version: 6.0.1
+        version: 6.1.4
       semver:
         specifier: 7.8.6
         version: 7.8.6
@@ -4130,7 +4130,7 @@ importers:
         version: 3.6.2
       rimraf:
         specifier: 'catalog:'
-        version: 6.0.1
+        version: 6.1.4
       ts-morph:
         specifier: 'catalog:'
         version: 27.0.2
@@ -4777,7 +4777,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vitest@5.0.5)
       rimraf:
         specifier: 'catalog:'
-        version: 6.0.1
+        version: 6.1.4
       typescript:
         specifier: catalog:typescript
         version: 7.1.2
@@ -6705,7 +6705,7 @@ importers:
         version: 7.0.2007
       rimraf:
         specifier: 'catalog:'
-        version: 6.0.1
+        version: 6.1.4
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
@@ -24031,8 +24031,8 @@ packages:
     resolution: {integrity: sha512-5NPgf87AT2STgwa2ntRMr45jTKrYBGkVU36yT0ig/n/GMAa3oPqhZfIQ2kMEimReg0+t9kZViDVZ83qfVUlckg==}
     engines: {node: '>= 14'}
 
-  package-json-from-dist@1.0.0:
-    resolution: {integrity: sha512-dATvCeZN/8wQsGywez1mzHtTlP22H8OEfPrVMLNr4/eGa+ijtLn/6M5f0dY8UKNrC2O9UCU6SSoG3qRKnt7STw==}
+  package-json-from-dist@1.0.1:
+    resolution: {integrity: sha512-UEZIS3/by4OC8vL3P2dTXRETpebLI2NiI5vIrjaD/5UtrkFX/tNbwjTSRAGC/+7CAo2pIcBaRgWmcBBHcsaCIw==}
 
   package-manager-detector@1.9.0:
     resolution: {integrity: sha512-zAMfbta9nPA8AKkA4WdmNAT8R8s6Dk0/xwPsqNnRidMFcLo1YkLuPDTgs2f64XdzS8vbLNnoJ+uUIkgbz7oRHA==}
@@ -25174,8 +25174,8 @@ packages:
     engines: {node: '>=14'}
     hasBin: true
 
-  rimraf@6.0.1:
-    resolution: {integrity: sha512-9dkvaxAsk/xNXSJzMgFqqMCuFgt2+KsOFek3TMLfo8NCPfWpBmqwyNn5Y+NX56QUYfCtsyhF3ayiboEoUmJk/A==}
+  rimraf@6.1.4:
+    resolution: {integrity: sha512-Fk3reQDVPZUMbEm7Zwxz03BWQMW3V5buSk9aU8OckTrO8A1nQtbqvYsAantGNermwsIsXcuOBqcoJ3HuMELctw==}
     engines: {node: 20 || >=22}
     hasBin: true
 
@@ -41887,7 +41887,7 @@ snapshots:
       degenerator: 5.0.1
       netmask: 2.1.1
 
-  package-json-from-dist@1.0.0: {}
+  package-json-from-dist@1.0.1: {}
 
   package-manager-detector@1.9.0: {}
 
@@ -43211,10 +43211,10 @@ snapshots:
     dependencies:
       glob: 14.0.9
 
-  rimraf@6.0.1:
+  rimraf@6.1.4:
     dependencies:
       glob: 14.0.9
-      package-json-from-dist: 1.0.0
+      package-json-from-dist: 1.0.1
 
   rndm@1.2.0: {}
 
