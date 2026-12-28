@@ -6,7 +6,9 @@ import { reactive, ref } from 'vue';
 
 import AgentImproveSection from '@/features/agents/components/AgentImproveSection.vue';
 import type { AgentJsonConfig } from '@/features/agents/types';
+import AgentImproveLanding from '@/features/agents/components/improve/AgentImproveLanding.vue';
 import { FIXTURE_NOW, FIXTURE_SUGGESTION } from '@/features/agents/utils/improveFixtures';
+import { DEMO_CANDIDATES } from '@/features/agents/utils/improveRunSamples';
 
 const state = vi.hoisted(() => ({
 	list: vi.fn(),
@@ -178,7 +180,7 @@ describe('AgentImproveSection', () => {
 		vi.useRealTimers();
 	});
 
-	it('shows At launch, Now and the suggestion in the suggestion demo, and loads no comparisons', async () => {
+	it('shows Now and the suggestion in one table in the suggestion demo, and loads no comparisons', async () => {
 		const wrapper = await mountSection({
 			query: { improveDemo: 'suggestion' },
 			// Real data in the store never shows in a demo.
@@ -188,23 +190,28 @@ describe('AgentImproveSection', () => {
 
 		expect(state.list).not.toHaveBeenCalled();
 		expect(state.load).not.toHaveBeenCalled();
-		expect(wrapper.find(testId('agent-improve-model-launch')).exists()).toBe(true);
+		// One table: no At launch row.
+		expect(wrapper.find(testId('agent-improve-model-launch')).exists()).toBe(false);
 		expect(wrapper.get(testId('agent-improve-model-now')).text()).toContain(FIXTURE_NOW.name);
-		const suggestion = wrapper.get(testId('agent-improve-suggestion'));
+		const suggestion = wrapper.get(testId('agent-improve-model-suggestion'));
 		expect(suggestion.text()).toContain(FIXTURE_SUGGESTION?.name);
 		// The suggestion is selected first, so its second line is open.
 		expect(suggestion.get(testId('agent-improve-model-detail')).attributes('data-open')).toBe(
 			'true',
 		);
 		expect(wrapper.find(testId('agent-improve-note')).exists()).toBe(false);
-		expect(wrapper.find(testId('agent-improve-tried')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-add-row')).exists()).toBe(true);
+		// The selected suggestion shows one card per example.
+		expect(
+			suggestion.get(testId('agent-improve-model-examples')).findAll('[data-test-id^="agent-run-tile"]').length,
+		).toBeGreaterThan(0);
 		expect(wrapper.text()).not.toContain('gpt-4o-mini');
 	});
 
 	it('shows the note that all is good in the good demo', async () => {
 		const wrapper = await mountSection({ query: { improveDemo: 'good' } });
 
-		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-suggestion')).exists()).toBe(false);
 		const note = wrapper.get(testId('agent-improve-note'));
 		expect(note.attributes('data-state')).toBe('none');
 		expect(note.text()).toContain('agentImprove.note.none');
@@ -228,10 +235,10 @@ describe('AgentImproveSection', () => {
 
 		expect(wrapper.get(testId('agent-improve-model-now')).text()).toContain('gpt-4o-mini');
 		// No fixture data next to real data: no suggestion, no At launch, and no all-good claim.
-		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-suggestion')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-model-launch')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-note')).exists()).toBe(false);
-		const tried = wrapper.get(testId('agent-improve-tried'));
+		const tried = wrapper.get(testId('agent-improve-model-table'));
 		const row = tried.get(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'));
 		expect(row.text()).toContain('gpt-4o');
 		// Twice the cost of now.
@@ -333,7 +340,7 @@ describe('AgentImproveSection', () => {
 			reports: { 'cmp-1': report('cmp-1') },
 		});
 		await wrapper
-			.get(testId('agent-improve-suggestion'))
+			.get(testId('agent-improve-model-suggestion'))
 			.get(testId('agent-improve-apply'))
 			.trigger('click');
 		expect(wrapper.text()).toContain('agentImprove.models.applied');
@@ -343,7 +350,7 @@ describe('AgentImproveSection', () => {
 		await flushPromises();
 
 		expect(state.list).toHaveBeenCalledWith('p-1', 'a-1');
-		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-suggestion')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-model-launch')).exists()).toBe(false);
 		expect(wrapper.text()).not.toContain('agentImprove.models.applied');
 		expect(wrapper.get(testId('agent-improve-model-now')).text()).toContain('gpt-4o-mini');
@@ -352,7 +359,7 @@ describe('AgentImproveSection', () => {
 		route.query.improveDemo = 'suggestion';
 		await flushPromises();
 
-		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-model-suggestion')).exists()).toBe(true);
 		expect(wrapper.text()).not.toContain('agentImprove.models.applied');
 		expect(wrapper.text()).not.toContain('gpt-4o-mini');
 	});
@@ -390,13 +397,9 @@ describe('AgentImproveSection', () => {
 			reports: { 'cmp-1': report('cmp-1') },
 		});
 		expect(real.get(testId('agent-improve-intro')).text()).toBe('agentImprove.introManual');
-		// Real data has no launch row, so the card does not claim one.
-		expect(real.find('[aria-label="agentImprove.baselineTitleReal"]').exists()).toBe(true);
-		expect(real.find('[aria-label="agentImprove.baselineTitle"]').exists()).toBe(false);
 
 		const demo = await mountSection({ query: { improveDemo: 'good' } });
 		expect(demo.get(testId('agent-improve-intro')).text()).toBe('agentImprove.intro');
-		expect(demo.find('[aria-label="agentImprove.baselineTitle"]').exists()).toBe(true);
 	});
 
 	it('does not poll after the page closed when a late Retry works', async () => {
@@ -465,27 +468,28 @@ describe('AgentImproveSection', () => {
 		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(false);
 	});
 
-	it('ends the demo and shows real data when a comparison starts from it', async () => {
+	it('adds a model in the demo as a row that plays its example cards, and opens no dialog', async () => {
+		vi.useFakeTimers();
 		const wrapper = await mountSection({ query: { improveDemo: 'suggestion' } });
-		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
-		const { data } = state.openModalWithData.mock.calls[0][0] as {
-			data: { onStarted: (id: string) => void };
-		};
-		state.list.mockImplementationOnce(async () => {
-			live.summaries = [summary('cmp-new', { status: 'running', finishedRuns: 0 })];
-		});
+		const candidate = DEMO_CANDIDATES[0];
 
-		data.onStarted('cmp-new');
+		wrapper.findComponent(AgentImproveLanding).vm.$emit('tryModel', candidate.modelKey);
 		await flushPromises();
 
-		// The URL drops the demo, so a reload shows real data too.
-		expect(state.routerReplace).toHaveBeenCalledWith({ query: { improveDemo: undefined } });
-		expect(state.list).toHaveBeenCalledWith('p-1', 'a-1');
-		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
-		expect(wrapper.find(testId('agent-improve-model-launch')).exists()).toBe(false);
-		expect(wrapper.find(testId('agent-improve-model-running')).exists()).toBe(true);
-	});
+		expect(state.openModalWithData).not.toHaveBeenCalled();
+		const row = () => wrapper.get(testId(`agent-improve-model-demo:${candidate.modelKey}`));
+		expect(row().find(testId('agent-improve-model-running')).exists()).toBe(true);
+		expect(row().find(testId('agent-improve-model-examples')).exists()).toBe(true);
 
+		// The clock of a card ticks while it runs, so run a fixed time, not every timer.
+		await vi.advanceTimersByTimeAsync(120_000);
+		await flushPromises();
+
+		expect(row().find(testId('agent-improve-model-running')).exists()).toBe(false);
+		expect(row().text()).toContain(candidate.name);
+		// A demo row never loads real data.
+		expect(state.list).not.toHaveBeenCalled();
+	});
 	it('opens the comparison modal from Try another model', async () => {
 		const wrapper = await mountSection();
 
@@ -604,7 +608,7 @@ describe('AgentImproveSection', () => {
 
 		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-model-running')).exists()).toBe(true);
-		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-suggestion')).exists()).toBe(false);
 	});
 
 	it('polls a bounded number of times for a started comparison, then shows an error with Retry', async () => {
@@ -727,7 +731,7 @@ describe('AgentImproveSection', () => {
 
 		expect(wrapper.find(testId('agent-improve-loading')).exists()).toBe(false);
 		expect(wrapper.get(testId('agent-improve-model-now')).text()).toContain('gpt-4o-mini');
-		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-suggestion')).exists()).toBe(false);
 	});
 
 	it('shows an error with Retry when the report of a completed comparison fails to load', async () => {
@@ -771,7 +775,7 @@ describe('AgentImproveSection', () => {
 		await row.get(testId('agent-improve-model-details')).trigger('click');
 		expect(state.routerPush).toHaveBeenCalledWith({ query: { comparison: 'cmp-2' } });
 		// No fixture data next to the real comparison.
-		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-suggestion')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-note')).exists()).toBe(false);
 	});
 
@@ -807,7 +811,7 @@ describe('AgentImproveSection', () => {
 
 	it('applies the suggestion of the demo on this page only, and undoes it', async () => {
 		const wrapper = await mountSection({ query: { improveDemo: 'suggestion' } });
-		const suggestion = wrapper.get(testId('agent-improve-suggestion'));
+		const suggestion = wrapper.get(testId('agent-improve-model-suggestion'));
 
 		await suggestion.get(testId('agent-improve-apply')).trigger('click');
 		expect(suggestion.get(testId('agent-improve-model-summary')).text()).toBe(
@@ -977,29 +981,6 @@ describe('AgentImproveSection', () => {
 		expect(wrapper.find(testId('agent-improve-landing')).exists()).toBe(true);
 		expect(state.showError).not.toHaveBeenCalled();
 		expect(state.list).toHaveBeenCalledTimes(1);
-	});
-
-	it('forgets what the demo applied when a comparison ends the demo', async () => {
-		const wrapper = await mountSection({ query: { improveDemo: 'suggestion' } });
-		await wrapper
-			.get(testId('agent-improve-suggestion'))
-			.get(testId('agent-improve-apply'))
-			.trigger('click');
-		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
-		const { data } = state.openModalWithData.mock.calls[0][0] as {
-			data: { onStarted: (id: string) => void };
-		};
-		state.list.mockImplementationOnce(async () => {
-			live.summaries = [summary('cmp-1')];
-			live.reports = { 'cmp-1': report('cmp-1') };
-		});
-
-		data.onStarted('cmp-1');
-		await flushPromises();
-
-		expect(wrapper.text()).not.toContain('agentImprove.models.applied');
-		// Now is selected, as on a fresh page.
-		expect(wrapper.find(testId('agent-improve-undo')).exists()).toBe(false);
 	});
 
 	it('labels the baseline Now only while the agent runs its model, else with its date', async () => {

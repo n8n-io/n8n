@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
- * The Improve tab of an agent, as separate cards of model rows with the metrics as columns: at
- * launch and now; our suggestion under it (or a note); then the models you test. The selected row
- * grows a second line that sums up the switch, with View details and Apply to draft.
+ * The Improve tab of an agent, as one table of model rows with the metrics as columns: now, our
+ * suggestion when there is one, the models you test, and a last row that adds a model. The selected
+ * row grows a second line that sums up the switch, with View details and Apply to draft. In a demo,
+ * the selected row also shows one card per example, and a model you add plays its run in its row.
  *
  * The tab shows real data, or a design demo. It never shows the two together, and it never
  * changes from one to the other by itself.
@@ -32,7 +33,11 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.store';
 import AgentModelComparisonReport from '@/features/agents/components/AgentModelComparisonReport.vue';
 import AgentImproveLanding from '@/features/agents/components/improve/AgentImproveLanding.vue';
-import type { ModelTableRow } from '@/features/agents/components/improve/AgentImproveModelTable.vue';
+import type {
+	AddModelOption,
+	ModelTableRow,
+} from '@/features/agents/components/improve/AgentImproveModelTable.vue';
+import { useImproveDemoRuns } from '@/features/agents/components/improve/useImproveDemoRuns';
 import {
 	isPermanentError,
 	useComparisonPolling,
@@ -50,11 +55,12 @@ import {
 	undoChangeFor,
 	type AppliedField,
 } from '@/features/agents/utils/improve-apply';
+import { FIXTURE_NOW, FIXTURE_SUGGESTION } from '@/features/agents/utils/improveFixtures';
 import {
-	FIXTURE_LAUNCH,
-	FIXTURE_NOW,
-	FIXTURE_SUGGESTION,
-} from '@/features/agents/utils/improveFixtures';
+	DEMO_CANDIDATES,
+	IMPROVE_EXAMPLES,
+	SUGGESTION_RESULTS,
+} from '@/features/agents/utils/improveRunSamples';
 import {
 	aggregateNumbers,
 	formatShortDate,
@@ -532,7 +538,6 @@ function openCompareModal() {
 // ---------------------------------------------------------------------------
 
 const NOW_ID = 'now';
-const LAUNCH_ID = 'launch';
 const SUGGESTION_ID = 'suggestion';
 const PENDING_SUFFIX = ':pending';
 
@@ -688,6 +693,9 @@ const winners = computed(() =>
 		...triedModels.value.flatMap((tried) =>
 			tried.numbers ? [{ id: tried.id, numbers: tried.numbers }] : [],
 		),
+		...demoAdded.value.flatMap((added) =>
+			added.running ? [] : [{ id: added.id, numbers: added.numbers }],
+		),
 	]),
 );
 
@@ -759,18 +767,61 @@ function capitalize(sentence: string): string {
 	return sentence.charAt(0).toLocaleUpperCase() + sentence.slice(1);
 }
 
-/** At launch and now. At launch is fixture data, so it shows only in a demo. */
-const baselineRows = computed<ModelTableRow[]>(() => {
+// ---------------------------------------------------------------------------
+// The demo runs: models you add in a demo, and the cards of the examples
+// ---------------------------------------------------------------------------
+
+const demoRuns = useImproveDemoRuns();
+
+interface DemoAdded {
+	id: string;
+	name: string;
+	modelKey: string;
+	numbers: ModelNumbers;
+	results: (typeof DEMO_CANDIDATES)[number]['results'];
+	running: boolean;
+}
+/** The models you added in a demo, newest first. */
+const demoAdded = ref<DemoAdded[]>([]);
+
+/** The models that the add row offers in a demo. Real data opens the comparison dialog. */
+const demoAddOptions = computed<AddModelOption[]>(() =>
+	DEMO_CANDIDATES.map((candidate) => ({ value: candidate.modelKey, label: candidate.name })),
+);
+
+function addDemoModel(modelKey?: string) {
+	const candidate = DEMO_CANDIDATES.find((item) => item.modelKey === modelKey);
+	if (!candidate || !now.value) return;
+	// Adding a model that the table has runs it again, in its place.
+	const id = `demo:${candidate.modelKey}`;
+	const entry: DemoAdded = { ...candidate, id, running: true };
+	demoAdded.value = [entry, ...demoAdded.value.filter((item) => item.id !== id)];
+	demoRuns.play(id, now.value.name, candidate.name, candidate.results, () => {
+		demoAdded.value = demoAdded.value.map((item) =>
+			item.id === id ? { ...item, running: false } : item,
+		);
+		selectedId.value = id;
+	});
+}
+
+// The demo ends, or changes: the models you added go with it.
+watch(demo, () => {
+	demoAdded.value = [];
+	demoRuns.clear();
+});
+
+/** The cards of a row: while it runs, and when it is the selected row. */
+function examplesFor(rowId: string) {
+	if (!demo.value) return undefined;
+	const added = demoAdded.value.find((item) => item.id === rowId);
+	if (!added?.running && rowId !== shownSelectedId.value) return undefined;
+	return demoRuns.tilesFor(rowId);
+}
+
+
+/** Now. Its numbers are the base of every change in the table. */
+const nowRows = computed<ModelTableRow[]>(() => {
 	const rows: ModelTableRow[] = [];
-	if (demo.value && FIXTURE_LAUNCH.modelKey !== now.value?.modelKey) {
-		rows.push({
-			id: LAUNCH_ID,
-			kind: 'launch',
-			label: i18n.baseText('agentImprove.atLaunch'),
-			model: FIXTURE_LAUNCH.name,
-			cells: modelCells(FIXTURE_LAUNCH.numbers),
-		});
-	}
 	if (now.value) {
 		const since = now.value.since;
 		rows.push({
@@ -798,15 +849,56 @@ const suggestionRows = computed<ModelTableRow[]>(() => {
 		{
 			id: SUGGESTION_ID,
 			kind: 'model',
-			label: i18n.baseText('agentImprove.role.suggestion'),
-			model: suggestion.value.name,
+			tone: 'suggestion',
+			label: suggestion.value.name,
+			tag: i18n.baseText('agentImprove.role.suggested'),
 			cells,
 			wins: winners.value[SUGGESTION_ID],
 			summary: summaryOf(cells),
+			openable: false,
 			applied: activeApplied.value?.rowId === SUGGESTION_ID,
 		},
 	];
 });
+
+/** The models you added in a demo: running rows play their cards. */
+const demoAddedRows = computed<ModelTableRow[]>(() =>
+	demoAdded.value.map((added) => {
+		const cells = added.running ? [] : modelCells(added.numbers, now.value?.numbers);
+		return {
+			id: added.id,
+			kind: 'model',
+			label: added.name,
+			cells,
+			wins: added.running ? undefined : winners.value[added.id],
+			summary: added.running ? undefined : summaryOf(cells),
+			running: added.running
+				? i18n.baseText('agentImprove.models.runningExamples', {
+						interpolate: {
+							finished: String(demoRuns.finishedCount(added.id)),
+							total: String(IMPROVE_EXAMPLES.length),
+						},
+					})
+				: undefined,
+			applied: activeApplied.value?.rowId === added.id,
+		};
+	}),
+);
+
+/**
+ * Every row of the table, in order: now, our suggestion, then the models you test. The example
+ * cards go on last: which row is selected depends on the rows, so the rows cannot read it.
+ */
+const tableRows = computed<ModelTableRow[]>(() =>
+	[
+		...nowRows.value,
+		...suggestionRows.value,
+		...(demo.value ? demoAddedRows.value : triedRows.value),
+	].map((row) => {
+		const examples = row.kind === 'model' ? examplesFor(row.id) : undefined;
+		return examples ? { ...row, examples } : row;
+	}),
+);
 
 /** The rows of the models you test, without the applied change. */
 const latestTriedRows = computed<ModelTableRow[]>(() =>
@@ -855,10 +947,27 @@ const triedRows = computed<ModelTableRow[]>(() => {
 });
 
 const shownSelectedId = computed(() => {
-	const rows = [...suggestionRows.value, ...triedRows.value];
+	const rows = [...suggestionRows.value, ...demoAddedRows.value, ...triedRows.value];
 	const picked = rows.find((row) => row.id === selectedId.value && !row.running);
 	return picked?.id ?? (suggestion.value ? SUGGESTION_ID : NOW_ID);
 });
+
+// A finished row builds its cards when it is first selected.
+watch(
+	() => [demo.value, shownSelectedId.value] as const,
+	([active, rowId]) => {
+		if (!active || !now.value) return;
+		if (rowId === SUGGESTION_ID && suggestion.value) {
+			demoRuns.showFinished(rowId, now.value.name, suggestion.value.name, SUGGESTION_RESULTS);
+			return;
+		}
+		const added = demoAdded.value.find((item) => item.id === rowId);
+		if (added && !added.running) {
+			demoRuns.showFinished(rowId, now.value.name, added.name, added.results);
+		}
+	},
+	{ immediate: true },
+);
 
 function onOpen(rowId: string) {
 	const tried = triedModels.value.find((model) => model.id === rowId);
@@ -884,6 +993,8 @@ function onApply(rowId: string) {
 		if (rowId === SUGGESTION_ID && suggestion.value) {
 			applied.value = { rowId, modelKey: suggestion.value.modelKey, fields: [] };
 		}
+		const added = demoAdded.value.find((item) => item.id === rowId);
+		if (added) applied.value = { rowId, modelKey: added.modelKey, fields: [] };
 		return;
 	}
 	const modelKey = modelKeyOfRow(rowId);
@@ -936,19 +1047,18 @@ function onUndo() {
 	<!-- A design demo: fixture data only. Apply to draft changes only this page, not the draft. -->
 	<AgentImproveLanding
 		v-else-if="demo"
-		:baseline-rows="baselineRows"
-		:suggestion-rows="suggestionRows"
-		:tried-rows="[]"
+		:rows="tableRows"
 		:state="slotState"
 		:demo="Boolean(demo)"
 		:selected-id="shownSelectedId"
 		:can-try="canRun"
 		:can-apply="canEdit"
+		:add-options="demoAddOptions"
 		data-demo="true"
 		@select="selectedId = $event"
 		@apply="onApply"
 		@undo="onUndo"
-		@try-model="openCompareModal"
+		@try-model="addDemoModel"
 	/>
 
 	<N8nEmptyState
@@ -1051,9 +1161,7 @@ function onUndo() {
 
 	<AgentImproveLanding
 		v-else
-		:baseline-rows="baselineRows"
-		:suggestion-rows="[]"
-		:tried-rows="triedRows"
+		:rows="tableRows"
 		:state="slotState"
 		:demo="Boolean(demo)"
 		:selected-id="shownSelectedId"
@@ -1063,6 +1171,6 @@ function onUndo() {
 		@open="onOpen"
 		@apply="onApply"
 		@undo="onUndo"
-		@try-model="openCompareModal"
+		@try-model="openCompareModal()"
 	/>
 </template>

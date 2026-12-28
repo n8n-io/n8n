@@ -181,10 +181,10 @@ describe('Improve tab with the real router', () => {
 		document.body.innerHTML = '';
 	});
 
-	it('shows the candidates of the newest completed comparison under Testing other models', async () => {
+	it('shows the candidates of the newest completed comparison as rows of the table', async () => {
 		const wrapper = await mountTab('/projects/p-1/agents/a-1?section=improve');
 
-		expect(wrapper.find('[data-test-id="agent-improve-tried"]').exists()).toBe(true);
+		expect(wrapper.find('[data-test-id="agent-improve-model-table"]').exists()).toBe(true);
 		expect(wrapper.get(TRIED_ROW).text()).toContain('gpt-4o');
 		// Now is the baseline of the comparison.
 		expect(wrapper.get('[data-test-id="agent-improve-model-now"]').text()).toContain('gpt-4o-mini');

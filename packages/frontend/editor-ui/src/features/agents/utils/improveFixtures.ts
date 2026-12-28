@@ -18,16 +18,6 @@ export interface FixtureModel {
 	numbers: ModelNumbers;
 }
 
-/**
- * Backend ask: the model and the numbers of the first check of the agent, at launch. A history of
- * checks for each agent.
- */
-export const FIXTURE_LAUNCH: FixtureModel = {
-	name: 'gpt-5.2',
-	modelKey: 'openai/gpt-5.2',
-	numbers: { reached: 3, total: 5, costUsd: 0.12, durationMs: 540_000 },
-};
-
 /** Backend ask: the numbers of the newest check of the model the agent uses now. */
 export const FIXTURE_NOW: FixtureModel = {
 	name: 'gpt-5.4',
