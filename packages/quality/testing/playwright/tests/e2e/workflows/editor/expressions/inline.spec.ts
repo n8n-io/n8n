@@ -135,7 +135,7 @@ test.describe(
 				await content.pressSequentially(' today');
 				await expect(output).toHaveText('sunny today');
 
-				await n8n.ndv.composeInExpressionEditor(['あ', 'あん', '安心']);
+				await n8n.ndv.composeWithImeInExpressionEditor(['あ', 'あん', '安心']);
 
 				await expect(content).toHaveText('{{ "sunny" }} today安心');
 				await expect(output).toHaveText('sunny today安心');
