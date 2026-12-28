@@ -20,6 +20,8 @@ const PAGE_SIZE = 100;
 /** Finds and removes the stored trigger registrations that the current config no longer leases. */
 @Service()
 export class UncoveredTriggerRegistrations {
+	private readonly pendingWorkflowIds = new Set<WorkflowId>();
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly activator: WorkflowTriggerActivator,
@@ -45,14 +47,20 @@ export class UncoveredTriggerRegistrations {
 		return [...workflowIds];
 	}
 
-	/** Never throws: a workflow that is locked or fails keeps its rows for the next call. */
+	/** Never throws: a workflow that is locked or fails stays pending for `removePending`. */
 	async remove(workflowIds: readonly WorkflowId[]): Promise<void> {
+		for (const workflowId of workflowIds) this.pendingWorkflowIds.add(workflowId);
+		await this.removePending();
+	}
+
+	async removePending(): Promise<void> {
 		const keptWorkflowIds: WorkflowId[] = [];
 		let firstError: Error | undefined;
-		for (const workflowId of workflowIds) {
+		for (const workflowId of [...this.pendingWorkflowIds]) {
 			try {
 				const removed = await this.tryRemove(workflowId);
-				if (!removed) keptWorkflowIds.push(workflowId);
+				if (removed) this.pendingWorkflowIds.delete(workflowId);
+				else keptWorkflowIds.push(workflowId);
 			} catch (error) {
 				keptWorkflowIds.push(workflowId);
 				firstError ??= ensureError(error);

@@ -373,6 +373,13 @@ describe('WorkflowPublicationReconciler', () => {
 			expect(uncoveredTriggerRegistrations.findWorkflowIds).toHaveBeenCalledTimes(1);
 		});
 
+		it('retries the pending removals on an interval pass after the check', async () => {
+			await service.reconcile('startup');
+			await service.reconcile('reconcile');
+
+			expect(uncoveredTriggerRegistrations.removePending).toHaveBeenCalledTimes(1);
+		});
+
 		it('reads the registrations once when two passes overlap', async () => {
 			await Promise.all([service.reconcile('startup'), service.reconcile('reconcile')]);
 

@@ -204,6 +204,8 @@ export class WorkflowPublicationReconciler {
 							this.registrationCheckDue = true;
 							this.errorReporter.error(error, { shouldBeLogged: true });
 						}
+					} else {
+						await this.uncoveredTriggerRegistrations.removePending();
 					}
 
 					span.setAttribute('n8n.publication.deficient_workflows', missing);

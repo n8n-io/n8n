@@ -121,4 +121,35 @@ describe('UncoveredTriggerRegistrations', () => {
 			expect(registrar.deregister).not.toHaveBeenCalled();
 		});
 	});
+
+	describe('removePending', () => {
+		it('tries a failed removal again', async () => {
+			registrar.deregister.mockRejectedValueOnce(new Error('Database unavailable'));
+			await service.remove(['wf-1']);
+
+			await service.removePending();
+
+			expect(registrar.deregister.mock.calls).toEqual([
+				['wf-1', [node.id]],
+				['wf-1', [node.id]],
+			]);
+		});
+
+		it('tries a locked workflow again', async () => {
+			lifecycleLock.isLocked.mockReturnValueOnce(true);
+			await service.remove(['wf-1']);
+
+			await service.removePending();
+
+			expect(registrar.deregister.mock.calls).toEqual([['wf-1', [node.id]]]);
+		});
+
+		it('does not try a removed workflow again', async () => {
+			await service.remove(['wf-1']);
+
+			await service.removePending();
+
+			expect(registrar.deregister).toHaveBeenCalledTimes(1);
+		});
+	});
 });
