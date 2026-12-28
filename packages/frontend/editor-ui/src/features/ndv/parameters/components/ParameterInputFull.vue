@@ -170,6 +170,14 @@ const useInlineSwitchLayout = computed(
 		!isContentOverride.value,
 );
 
+const inlineLabelShowOptions = computed(
+	() => menuExpanded.value || focused.value || wrapperHovered.value,
+);
+// Plain hover is left out: the block label only fades its options in and never switches to ellipsis.
+const blockLabelShowOptions = computed(
+	() => menuExpanded.value || focused.value || forceShowExpression.value,
+);
+
 const parameterTooltipText = computed(() =>
 	i18n.nodeText(activeNode.value?.type).inputLabelDescription(props.parameter, props.path),
 );
@@ -518,14 +526,14 @@ function removeOverride(clearField = false) {
 			:label="i18n.nodeText(activeNode?.type).inputLabelDisplayName(parameter, path)"
 			:tooltip-text="parameterTooltipText"
 			:show-tooltip="focused"
-			:show-options="menuExpanded || focused || wrapperHovered"
+			:show-options="inlineLabelShowOptions"
 			:bold="false"
 			:size="label.size"
 			:input-name="parameter.name"
 			color="text-dark"
 		>
 			<template #labelSuffix>
-				<ParameterNewTag :path="path" />
+				<ParameterNewTag v-if="!inlineLabelShowOptions" :path="path" />
 			</template>
 			<template #options>
 				<ParameterOptions
@@ -553,7 +561,7 @@ function removeOverride(clearField = false) {
 		:label="hideLabel ? '' : i18n.nodeText(activeNode?.type).inputLabelDisplayName(parameter, path)"
 		:tooltip-text="i18n.nodeText(activeNode?.type).inputLabelDescription(parameter, path)"
 		:show-tooltip="focused"
-		:show-options="menuExpanded || focused || forceShowExpression"
+		:show-options="blockLabelShowOptions"
 		:options-position="optionsPosition"
 		:bold="false"
 		:size="label.size"
@@ -563,7 +571,7 @@ function removeOverride(clearField = false) {
 		@mouseleave="onWrapperMouseLeave"
 	>
 		<template #labelSuffix>
-			<ParameterNewTag :path="path" />
+			<ParameterNewTag v-if="!blockLabelShowOptions" :path="path" />
 		</template>
 		<template
 			v-if="showOverrideButton && !isSingleLineInput && optionsPosition === 'top'"
