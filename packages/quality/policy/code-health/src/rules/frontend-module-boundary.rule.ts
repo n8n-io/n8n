@@ -1,5 +1,7 @@
 import { BaseRule } from '@n8n/rules-engine';
 import type { Violation } from '@n8n/rules-engine';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 import type { CodeHealthContext } from '../context.js';
 import {
@@ -12,6 +14,11 @@ const MODULE_DIR = /^packages\/modules\/[^/]+\/frontend$/;
 const MODULE_PACKAGE_PREFIX = '@n8n/frontend-module-';
 const SDK_PACKAGE = '@n8n/frontend-module-sdk';
 const SHELL_PACKAGE = 'n8n-editor-ui';
+
+/** The package name in `workspace:<name>@<range>` or `npm:<name>@<range>`. */
+const ALIAS_NAME = /^(?:workspace|npm):(@?[^@]+)/;
+/** The directory in `workspace:<path>`, `link:<path>` or `file:<path>`. */
+const ALIAS_PATH = /^(?:workspace:(?=\.)|link:|file:)(.+)$/;
 
 /**
  * A frontend module must not depend on another module or on the editor shell.
@@ -34,19 +41,32 @@ export class FrontendModuleBoundaryRule extends BaseRule<CodeHealthContext> {
 			.map(parsePackageJson);
 
 		return manifests.flatMap(({ filePath, packageName, deps }) =>
-			deps
-				.filter(({ name }) => isForbidden(name))
-				.map(({ name, section, line }) =>
-					this.createViolation(
-						filePath,
-						line,
-						5,
-						`${packageName} lists ${name} in ${section}. A frontend module must not depend on ${name === SHELL_PACKAGE ? 'the editor shell' : 'another frontend module'}.`,
-						`Remove ${name}. Move the shared code to an L0 to L2 package, such as @n8n/stores or @n8n/composables, or use a contribution surface or a capability of ${SDK_PACKAGE}. See packages/@n8n/module-cli/frontend-module-guide.md.`,
-					),
-				),
+			deps.flatMap(({ name, version, section, line }) => {
+				const target = [name, resolveAlias(version, path.dirname(filePath))].find(isForbidden);
+				if (!target) return [];
+
+				const entry = target === name ? name : `${target} as ${name}`;
+				const kind = target === SHELL_PACKAGE ? 'the editor shell' : 'another frontend module';
+				return this.createViolation(
+					filePath,
+					line,
+					5,
+					`${packageName} lists ${entry} in ${section}. A frontend module must not depend on ${kind}.`,
+					`Remove ${name}. Move the shared code to an L0 to L2 package, such as @n8n/stores or @n8n/composables, or use a contribution surface or a capability of ${SDK_PACKAGE}. See packages/@n8n/module-cli/frontend-module-guide.md.`,
+				);
+			}),
 		);
 	}
+}
+
+/** The name of the package that pnpm links for this version, when the version names one. */
+function resolveAlias(version: string, packageDir: string): string {
+	const target = ALIAS_PATH.exec(version)?.[1];
+	if (target) {
+		const manifest = path.resolve(packageDir, target, 'package.json');
+		return fs.existsSync(manifest) ? parsePackageJson(manifest).packageName : '';
+	}
+	return ALIAS_NAME.exec(version)?.[1] ?? '';
 }
 
 function isForbidden(name: string): boolean {

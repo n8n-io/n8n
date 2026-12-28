@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { createDefaultRunner } from '../index.js';
 import { FrontendModuleBoundaryRule } from './frontend-module-boundary.rule.js';
 
 describe('FrontendModuleBoundaryRule', () => {
@@ -56,6 +57,29 @@ describe('FrontendModuleBoundaryRule', () => {
 		]);
 	});
 
+	it.each([
+		['workspace:@n8n/frontend-module-roles@*', '@n8n/frontend-module-roles'],
+		['npm:@n8n/frontend-module-roles@^0.1.0', '@n8n/frontend-module-roles'],
+		['npm:@n8n/frontend-module-roles', '@n8n/frontend-module-roles'],
+		['workspace:n8n-editor-ui@*', 'n8n-editor-ui'],
+		['workspace:../../roles/frontend', '@n8n/frontend-module-roles'],
+		['link:../../roles/frontend', '@n8n/frontend-module-roles'],
+		['file:../../../frontend/editor-ui', 'n8n-editor-ui'],
+	])('reports the alias %s', async (version, target) => {
+		writeManifest('packages/modules/roles/frontend', { name: '@n8n/frontend-module-roles' });
+		writeManifest('packages/frontend/editor-ui', { name: 'n8n-editor-ui' });
+		writeManifest('packages/modules/otel/frontend', {
+			name: '@n8n/frontend-module-otel',
+			dependencies: { 'other-name': version },
+		});
+
+		const violations = await rule.analyze({ rootDir });
+
+		expect(violations).toHaveLength(1);
+		expect(violations[0].line).toBe(4);
+		expect(violations[0].message).toContain(`lists ${target} as other-name in dependencies.`);
+	});
+
 	it('names the fix', async () => {
 		writeManifest('packages/modules/otel/frontend', {
 			name: '@n8n/frontend-module-otel',
@@ -82,7 +106,13 @@ describe('FrontendModuleBoundaryRule', () => {
 	it('allows the SDK and the platform packages', async () => {
 		writeManifest('packages/modules/otel/frontend', {
 			name: '@n8n/frontend-module-otel',
-			dependencies: { '@n8n/frontend-module-sdk': 'workspace:*', '@n8n/stores': 'workspace:*' },
+			dependencies: {
+				'@n8n/frontend-module-sdk': 'workspace:*',
+				'@n8n/stores': 'workspace:*',
+				sdk: 'workspace:@n8n/frontend-module-sdk@*',
+				zod3: 'npm:zod@^3.0.0',
+				missing: 'link:../missing',
+			},
 		});
 
 		expect(await rule.analyze({ rootDir })).toEqual([]);
@@ -99,4 +129,8 @@ describe('FrontendModuleBoundaryRule', () => {
 			expect(await rule.analyze({ rootDir })).toEqual([]);
 		},
 	);
+
+	it('is on in the default runner', () => {
+		expect(createDefaultRunner().getEnabledRules()).toContain('frontend-module-boundary');
+	});
 });

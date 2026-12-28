@@ -463,8 +463,9 @@ base says the same:
   `@n8n/frontend-module-*` or `@/…`, including a type-only import. `@n8n/frontend-module-sdk` is
   allowed.
 - **Manifest.** The code-health rule `frontend-module-boundary` rejects `@n8n/frontend-module-*`
-  and `n8n-editor-ui` in each dependency section of the `package.json` of a module. The SDK is
-  allowed. A lint disable comment cannot silence this check.
+  and `n8n-editor-ui` in each dependency section of the `package.json` of a module. It also
+  rejects an alias of one of them, such as `"roles-ui": "workspace:@n8n/frontend-module-roles@*"`.
+  The SDK is allowed. A lint disable comment cannot silence this check.
 
 Both messages tell you the fix. Move the shared code to an L0 to L2 package, such as `@n8n/stores`
 or `@n8n/composables`, or use a contribution surface or a capability of the SDK.
@@ -474,6 +475,10 @@ The lint rule does not see two forms. Other checks stop them:
 - An inline type, such as `import('@n8n/frontend-module-mcp').T`. The typecheck fails until the
   module declares the dependency, and then the manifest check fails.
 - A relative path into another package. `pnpm boundaries:check` fails.
+
+No lint or boundary check reports a style block that loads a style of the shell, such as
+`@use '@/app/css/variables'`.
+Reviewers, look for this form.
 
 **`pnpm boundaries:check` alone does not hold the boundary.** It runs `turbo boundaries` against a
 baseline in the repository (`.boundaries-baseline.json`). The count of issues can only decrease.
