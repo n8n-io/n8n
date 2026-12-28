@@ -5,7 +5,7 @@ summary: 'Beta: Delete a promotion environment'
 description: |-
   **Beta** — breaking changes may still occur without major version bump.
 
-  Deletes the environment with its project links and local checkout. Also deletes its provider and the stored credentials, unless another environment uses the provider. This needs no provider scope. Nothing in the Git repository changes. The open promotion reviews of the environment close in n8n. Their merge requests stay open on the Git host. Another operation on the same environment returns 423. While open promotion reviews of a Promote environment hold a linked project, the delete returns 409. Close them first.
+  Deletes the environment with its project links and local checkout. Also deletes its provider and the stored credentials, unless another environment uses the provider. This needs no provider scope. For a Promote environment with a linked project, n8n first removes the project from the base branch of its repository with a commit. The provider credentials need push access to that base branch. When the Git host rejects the push, for example on a protected branch, the delete still succeeds, and `warnings` says that the files of the project are still in the repository. Remove them by hand if needed. Other Git errors stop the delete as for a Promote (400 or 503), and nothing changes. Otherwise nothing in the Git repository changes, and the response has no `warnings`. The open promotion reviews of the environment close in n8n. Their merge requests stay open on the Git host. Another operation on the same environment returns 423. While open promotion reviews of a Promote environment hold a linked project, the delete returns 409. Close them first. When n8n pushed the removal but cannot delete the environment after it, the request returns 503 or 500 with a message that says so. Delete the environment again.
 
   Requires the `promotions:manageEnvironments` API key scope.
 x-required-scope: promotions:manageEnvironments
@@ -18,8 +18,14 @@ parameters:
     name: promotionEnvironmentId
     in: path
 responses:
-  '204':
+  '200':
     description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/promotionEnvironmentWarningsPublicDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
   '401':
     $ref: ../../../../shared/spec/responses/unauthorized.yml
   '403':
@@ -32,5 +38,7 @@ responses:
     $ref: ../../../../shared/spec/responses/locked.yml
   '429':
     $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '500':
+    $ref: ../../../../shared/spec/responses/internalServerError.yml
   '503':
     $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

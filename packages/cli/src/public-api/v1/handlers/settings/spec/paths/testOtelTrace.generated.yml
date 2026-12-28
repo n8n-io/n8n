@@ -35,7 +35,7 @@ requestBody:
           exporterServiceName:
             type: string
             minLength: 1
-            description: The `service.name` resource attribute reported on the test span.
+            description: The `service.name` resource attribute reported on the test span
             example: n8n
           exporterHeaders:
             type: string
@@ -44,7 +44,7 @@ requestBody:
           startupConnectivityTimeoutMs:
             type: integer
             minimum: 0
-            description: How long, in milliseconds, to wait for the collector to respond.
+            description: How long, in milliseconds, to wait for the collector to respond
             example: 2000
         required:
           - exporterEndpoint

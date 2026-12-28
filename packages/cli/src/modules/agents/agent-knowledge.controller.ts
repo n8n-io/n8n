@@ -87,7 +87,12 @@ export class AgentKnowledgeController {
 				throw new BadRequestError('No files uploaded');
 			}
 
-			const uploadedFiles = await this.agentKnowledgeService.uploadFiles(agentId, projectId, files);
+			const uploadedFiles = await this.agentKnowledgeService.uploadFiles(
+				req.user,
+				agentId,
+				projectId,
+				files,
+			);
 			this.trackUploadedFiles(req.user.id, projectId, agentId, uploadedFiles);
 			return uploadedFiles.map(({ file }) => file);
 		} catch (error) {

@@ -2208,6 +2208,8 @@ export type RelayEventMap = ModuleEventMap & {
 		environmentName: string;
 		direction: PromotionDirection;
 		projectId: string;
+		/** The pushed commit that removed the project from the repository of a Promote environment. */
+		commitSha?: string;
 		loginId?: string;
 		/** Trusted source that issued the login. Absent when `loginId` is absent. */
 		loginSourceId?: string;

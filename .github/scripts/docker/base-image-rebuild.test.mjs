@@ -79,8 +79,8 @@ const fakes = (overrides = {}) => {
 
 const plan = (
 	deps,
-	{ entry, tried, results = [upstream()], skipGate = false, at = now, spec = base } = {},
-) => planTarget(spec, { hcl, results, entry, tried, now: at, skipGate, deps });
+	{ entry, tried, results = [upstream()], skipGate = false, at = now, spec = base, gateHours } = {},
+) => planTarget(spec, { hcl, results, entry, tried, now: at, skipGate, gateHours, deps });
 
 describe('sourceKeys', () => {
 	it('gives the findings of the pinned OS image, not those of the newest digest', () => {
@@ -358,6 +358,25 @@ describe('planTarget: follow a rebuild', () => {
 		assert.equal(later.change.gateSkipped, false);
 	});
 
+	it('applies the hours of the rebuild gate that the workflow sets', async () => {
+		const { deps } = fakes({ run: run() });
+		const first = await plan(deps, { entry: pending(), gateHours: 48 });
+		const publishedAt = Date.parse(first.entry.built.publishedAt);
+		const held = await plan(deps, { entry: first.entry, at: publishedAt + DAY, gateHours: 48 });
+		assert.equal(held.change, undefined);
+		assert.equal(held.note, 'the rebuilt base is in the 48-hour gate');
+		const later = await plan(deps, {
+			entry: first.entry,
+			at: publishedAt + 2 * DAY,
+			gateHours: 48,
+		});
+		assert.equal(later.change.gateHours, 48);
+		assert.equal(later.change.gateSkipped, false);
+		// A gate of 0 hours pins the rebuilt base in the same run.
+		const off = await plan(deps, { entry: pending(), gateHours: 0 });
+		assert.equal(off.change.gateSkipped, false);
+	});
+
 	it('lets a manual run skip the 24-hour gate', async () => {
 		const { deps } = fakes({ run: run() });
 		const result = await plan(deps, { entry: pending(), skipGate: true });
@@ -406,6 +425,29 @@ describe('renderBody', () => {
 		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 	});
 
+	it('lists the findings that the rebuilt base adds', () => {
+		const body = renderBody(
+			[
+				{
+					source: 'RUNTIME_IMAGE',
+					pinned: 'n8nio/base:26.13.0-a@sha256:1',
+					newest: 'n8nio/base:26.13.0-b@sha256:2',
+					publishedAt: '2026-11-24T02:30:00Z',
+					runUrl: 'https://github.com/n8n-io/n8n/actions/runs/7',
+					gateSkipped: false,
+					platforms: [{ platform: 'linux/amd64', removed: [openssh, tiff], added: [musl] }],
+				},
+			],
+			{ runUrl: 'https://github.com/n8n-io/n8n/actions/runs/8' },
+		);
+		const addedAt = body.indexOf('Added findings:');
+		assert.ok(addedAt > body.indexOf('Removed findings:'));
+		assert.match(
+			body.slice(addedAt),
+			/\| CVE-3 \| HIGH \| musl \| 1\.0-r0 \| 1\.1-r0 \| linux\/amd64 \|/,
+		);
+	});
+
 	it('makes the PR not ready for auto-merge when a rebuilt image skipped the gate', () => {
 		const change = (source, gateSkipped) => ({
 			source,
@@ -425,6 +467,14 @@ describe('renderBody', () => {
 		assert.match(
 			body,
 			/\*\*Ready for auto-merge: no\.\*\* .* Reasons: a manual run skipped the 24-hour gate\./,
+		);
+		const longer = renderBody([{ ...change('RUNTIME_IMAGE', true), gateHours: 48 }], {
+			runUrl: 'https://github.com/n8n-io/n8n/actions/runs/8',
+		});
+		assert.match(longer, /Reasons: a manual run skipped the 48-hour gate\./);
+		assert.match(
+			longer,
+			/A manual run skipped the 48-hour gate: this image is less than 48 hours old\./,
 		);
 	});
 });

@@ -74,6 +74,8 @@ export type AssistantPreferenceWrite = {
 	surface: AssistantSurface;
 	content: string;
 	scope: AiPreferenceScope;
+	/** Gets the error behind a refusal, because the refusal has only a message that is safe to show. */
+	onError?: (error: unknown) => void;
 };
 
 /**
@@ -93,6 +95,7 @@ export async function writeAssistantPreference({
 	surface,
 	content,
 	scope,
+	onError,
 }: AssistantPreferenceWrite): Promise<AiPreferenceWriteResult> {
 	const textLength = content.length;
 
@@ -100,6 +103,7 @@ export async function writeAssistantPreference({
 	try {
 		preference = await aiPreferenceService.create(user, { content, scope }, surface);
 	} catch (error) {
+		onError?.(error);
 		const rejection = toAiPreferenceWriteRejection(error);
 		// An unexpected fault keeps its message internal, so log it here.
 		if (!isExpectedAiPreferenceRefusal(error)) {

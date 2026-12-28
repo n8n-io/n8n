@@ -958,6 +958,7 @@ export {
 	PromotionEnvironmentListPublicDto,
 	PromotionEnvironmentProjectListPublicDto,
 	PromotionEnvironmentProjectPublicDto,
+	PromotionEnvironmentWarningsPublicDto,
 	PromotionEnvironmentPublicDto,
 	PromotionMissingProjectListPublicDto,
 	PromotionApplyPackageProjectListPublicDto,
