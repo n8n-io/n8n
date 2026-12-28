@@ -2179,6 +2179,7 @@ describe('McpServerToolsService.canDeleteTarget', () => {
 			ports.nodes,
 			ports.skills,
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 
 		await expect(service.canDeleteTarget(user, kind, 'target-1')).resolves.toBe(true);
