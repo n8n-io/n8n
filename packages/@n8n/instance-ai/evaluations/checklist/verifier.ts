@@ -5,9 +5,11 @@ import { z } from 'zod/v3';
 import {
 	EPHEMERAL_CACHE,
 	createEvalAgent,
+	resolveJudgeEffort,
 	resolveJudgeModel,
 	resolveEvalModelConfig,
 } from '../../src/utils/eval-agents';
+import { recordJudge } from '../eval-results/judges';
 import type { VerificationArtifact } from '../harness/scenario-execution';
 import { MOCK_EXECUTION_VERIFY_PROMPT } from '../system-prompts/mock-execution-verify';
 import type { ChecklistItem, ChecklistResult } from '../types';
@@ -425,6 +427,17 @@ export async function verifyChecklist(
 	const attempts: VerifierAttemptDebug[] = [];
 	const model = resolveEvalModelConfig(resolveJudgeModel());
 	const useNativeOpenAiVerifier = model.provider === 'openai';
+	recordJudge({
+		name: 'eval-checklist-verifier',
+		model: model.modelId,
+		// The native request sets its own effort.
+		effort: useNativeOpenAiVerifier
+			? supportsOpenAiReasoning(model.providerModelId)
+				? 'high'
+				: undefined
+			: resolveJudgeEffort(),
+		prompt: instructions,
+	});
 
 	logVerifierDebug('request summary', {
 		checklistIds: Array.from(validIds),

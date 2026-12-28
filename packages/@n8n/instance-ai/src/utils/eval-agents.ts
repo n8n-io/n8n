@@ -172,8 +172,8 @@ function judgeModelOverride(): string | undefined {
 	return model;
 }
 
-export function resolveJudgeModel(): string {
-	return judgeModelOverride() ?? JUDGE_MODEL;
+export function resolveJudgeModel(pinnedModel?: string): string {
+	return judgeModelOverride() ?? pinnedModel ?? JUDGE_MODEL;
 }
 
 const EFFORTS: readonly AnthropicThinkingEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -186,13 +186,17 @@ function effortFromEnv(name: string): AnthropicThinkingEffort | undefined {
 	return effort;
 }
 
+export function resolveJudgeEffort(): AnthropicThinkingEffort {
+	return effortFromEnv('N8N_INSTANCE_AI_EVAL_JUDGE_EFFORT') ?? JUDGE_EFFORT;
+}
+
 function resolveEvalEffort(options: {
 	judge?: boolean;
 	model?: string;
 	resolvedModel?: ModelConfig;
 	effort?: AnthropicThinkingEffort;
 }): AnthropicThinkingEffort | undefined {
-	if (options.judge) return effortFromEnv('N8N_INSTANCE_AI_EVAL_JUDGE_EFFORT') ?? JUDGE_EFFORT;
+	if (options.judge) return resolveJudgeEffort();
 	// A caller that pins or passes its model (an in-product helper) uses its own effort, or the standard one.
 	if (options.model !== undefined || options.resolvedModel !== undefined) return options.effort;
 	return effortFromEnv('N8N_INSTANCE_AI_EVAL_EFFORT');
@@ -343,9 +347,7 @@ export function createEvalAgent(
 ): Agent {
 	const model =
 		options.resolvedModel ??
-		resolveAgentModel(
-			options.judge ? (judgeModelOverride() ?? options.model ?? JUDGE_MODEL) : options.model,
-		);
+		resolveAgentModel(options.judge ? resolveJudgeModel(options.model) : options.model);
 	const agent = new Agent(name).model(model);
 	// The SDK accepts only `[A-Za-z0-9._-]` in a caller id.
 	if (requestLabelsEnabled()) agent.functionId(name.replace(/[^A-Za-z0-9._-]+/g, '-'));

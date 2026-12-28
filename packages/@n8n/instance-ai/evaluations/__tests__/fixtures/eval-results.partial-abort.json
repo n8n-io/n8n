@@ -1,5 +1,6 @@
 {
 	"schemaVersion": 1,
+	"judges": [],
 	"totalRuns": 1,
 	"summary": {
 		"testCases": 2,

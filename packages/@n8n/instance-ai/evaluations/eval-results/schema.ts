@@ -52,6 +52,20 @@ const testCaseSchema = z
 	})
 	.passthrough();
 
+const judgeSchema = z
+	.object({
+		/** The name of the judge in the harness, for example `eval-checklist-verifier`. */
+		name: z.string(),
+		model: z.string(),
+		/** Absent when the harness sets none. */
+		effort: z.string().optional(),
+		/** Changes when the system prompt of the judge changes. The prompt itself is in git. */
+		promptHash: z.string().regex(/^[0-9a-f]{12}$/),
+	})
+	.passthrough();
+
+export type EvalResultsJudge = z.infer<typeof judgeSchema>;
+
 /** The fields that every `eval-results.json` has, whichever eval wrote it. */
 export const evalResultsSchema = z
 	.object({
@@ -61,6 +75,11 @@ export const evalResultsSchema = z
 			.string()
 			.regex(/^[0-9a-f]{40}$/)
 			.nullable(),
+		/**
+		 * The model judges that gave the verdicts. Empty when only code graded the run, as in the
+		 * approval judge eval. Optional, because the first files of version 1 do not have it.
+		 */
+		judges: z.array(judgeSchema).optional(),
 		timestamp: z.string().datetime(),
 		duration: z.number(),
 		totalRuns: z.number(),

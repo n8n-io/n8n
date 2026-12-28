@@ -1,6 +1,20 @@
 {
   "schemaVersion": 1,
   "n8nCommit": "0123456789abcdef0123456789abcdef01234567",
+  "judges": [
+    {
+      "name": "eval-build-expectations-verifier",
+      "model": "anthropic/claude-sonnet-4-6",
+      "effort": "high",
+      "promptHash": "94c7c952fa29"
+    },
+    {
+      "name": "eval-checklist-verifier",
+      "model": "anthropic/claude-sonnet-4-6",
+      "effort": "high",
+      "promptHash": "94c7c952fa29"
+    }
+  ],
   "timestamp": "2026-01-01T00:00:00.000Z",
   "duration": 1234,
   "totalRuns": 1,

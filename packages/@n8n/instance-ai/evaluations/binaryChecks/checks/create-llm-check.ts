@@ -1,6 +1,12 @@
 import type { Agent } from '@n8n/agents';
 
-import { createEvalAgent, extractText } from '../../../src/utils/eval-agents';
+import {
+	createEvalAgent,
+	extractText,
+	resolveJudgeEffort,
+	resolveJudgeModel,
+} from '../../../src/utils/eval-agents';
+import { recordJudge } from '../../eval-results/judges';
 import type { WorkflowResponse } from '../../clients/n8n-client';
 import { parseJudgeVerdict, REASONING_FIRST_SUFFIX } from '../../utils/llm-judge';
 import type { BinaryCheck, BinaryCheckContext, CheckDimension } from '../types';
@@ -39,6 +45,12 @@ interface LlmCheckOptions {
 const agentCache = new Map<string, Agent>();
 
 function getOrCreateAgent(name: string, modelId: string, instructions: string): Agent {
+	recordJudge({
+		name: `eval-binary-${name}`,
+		model: resolveJudgeModel(modelId),
+		effort: resolveJudgeEffort(),
+		prompt: instructions,
+	});
 	const key = `${name}:${modelId}`;
 	let agent = agentCache.get(key);
 	if (!agent) {

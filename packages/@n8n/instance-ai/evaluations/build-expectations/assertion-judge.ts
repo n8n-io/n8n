@@ -1,7 +1,13 @@
 import type { Message } from '@n8n/agents';
 import { z } from 'zod/v3';
 
-import { JUDGE_MODEL, createEvalAgent } from '../../src/utils/eval-agents';
+import {
+	JUDGE_MODEL,
+	createEvalAgent,
+	resolveJudgeEffort,
+	resolveJudgeModel,
+} from '../../src/utils/eval-agents';
+import { recordJudge } from '../eval-results/judges';
 import { BUILD_EXPECTATIONS_VERIFY_PROMPT } from '../system-prompts/build-expectations-verify';
 import type { BuildExpectationResult } from '../types';
 
@@ -73,6 +79,13 @@ export async function judgeExpectations(
 	instructions: string = BUILD_EXPECTATIONS_VERIFY_PROMPT,
 ): Promise<BuildExpectationResult[]> {
 	if (assertions.length === 0) return [];
+
+	recordJudge({
+		name: 'eval-build-expectations-verifier',
+		model: resolveJudgeModel(JUDGE_MODEL),
+		effort: resolveJudgeEffort(),
+		prompt: instructions,
+	});
 
 	for (let attempt = 1; attempt <= MAX_VERIFY_ATTEMPTS; attempt++) {
 		const agent = createEvalAgent('eval-build-expectations-verifier', {

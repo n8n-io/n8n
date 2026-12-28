@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../../src/utils/eval-agents', () => ({
 	createEvalAgent: vi.fn(() => ({ generate: mocks.generate })),
+	resolveJudgeModel: vi.fn((pinned: string) => pinned),
+	resolveJudgeEffort: vi.fn(() => 'high'),
 	extractText: vi.fn((result: { text?: string }) => result.text ?? ''),
 }));
 

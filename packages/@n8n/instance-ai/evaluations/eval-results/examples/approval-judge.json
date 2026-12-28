@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "n8nCommit": "0123456789abcdef0123456789abcdef01234567",
+  "judges": [],
   "timestamp": "2026-01-01T00:00:00.000Z",
   "duration": 1234,
   "totalRuns": 1,
