@@ -252,6 +252,250 @@ describe('Execute Grist Node', () => {
 	});
 });
 
+describe('Execute Grist Node with a different document and table per item', () => {
+	// Regression tests for #48817: docId/tableId can be expressions, so each
+	// item can point at a different document/table. The node must not reuse
+	// the first item's document/table for the remaining items.
+	const twoItems: INodeExecutionData[] = [
+		{ json: { Name: 'first' } },
+		{ json: { Name: 'second' } },
+	];
+	const docIds = ['DocA', 'DocB'];
+	const tableIds = ['Clients', 'Orders'];
+
+	const runItems = async (
+		inputItems: INodeExecutionData[],
+		getNodeParameter: IExecuteFunctions['getNodeParameter'],
+	) => {
+		const ctx = mockDeep<IExecuteFunctions>();
+		ctx.getInputData.mockReturnValue(inputItems);
+		ctx.continueOnFail.mockReturnValue(false);
+		ctx.helpers.returnJsonArray.mockImplementation(returnJsonArray);
+		ctx.helpers.constructExecutionMetaData.mockImplementation(constructExecutionMetaData);
+		ctx.getNodeParameter.mockImplementation(getNodeParameter);
+
+		const result = await new Grist().execute.call(ctx);
+		return result[0];
+	};
+
+	const perItemTarget = (name: string, i: number) => {
+		if (name === 'docId') return docIds[i];
+		if (name === 'tableId') return tableIds[i];
+		return undefined;
+	};
+
+	beforeEach(() => {
+		vi.mocked(gristApiRequest).mockReset().mockResolvedValue(null);
+	});
+
+	it('deletes each row from its own document and table', async () => {
+		const result = await runItems(twoItems, ((name: string, i: number) => {
+			switch (name) {
+				case 'operation':
+					return 'delete';
+				case 'rowId':
+					return i === 0 ? '11' : '22';
+				default:
+					return perItemTarget(name, i);
+			}
+		}) as IExecuteFunctions['getNodeParameter']);
+
+		expect(gristApiRequest).toHaveBeenCalledTimes(2);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			1,
+			'POST',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/data/delete' }),
+			[11],
+		);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			2,
+			'POST',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/data/delete' }),
+			[22],
+		);
+		expect(result).toEqual([
+			{ json: { success: true }, pairedItem: { item: 0 } },
+			{ json: { success: true }, pairedItem: { item: 1 } },
+		]);
+	});
+
+	it('creates each row in its own document and table', async () => {
+		vi.mocked(gristApiRequest)
+			.mockResolvedValueOnce({ records: [{ id: 101 }] })
+			.mockResolvedValueOnce({ records: [{ id: 202 }] });
+
+		const result = await runItems(twoItems, ((name: string, i: number) => {
+			switch (name) {
+				case 'operation':
+					return 'create';
+				case 'dataToSend':
+					return 'defineInNode';
+				case 'fieldsToSend':
+					return { properties: [{ fieldId: 'Name', fieldValue: twoItems[i].json.Name }] };
+				default:
+					return perItemTarget(name, i);
+			}
+		}) as IExecuteFunctions['getNodeParameter']);
+
+		expect(gristApiRequest).toHaveBeenCalledTimes(2);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			1,
+			'POST',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/records' }),
+			{ records: [{ fields: { Name: 'first' } }] },
+		);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			2,
+			'POST',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/records' }),
+			{ records: [{ fields: { Name: 'second' } }] },
+		);
+		expect(result).toEqual([
+			{ json: { id: 101, Name: 'first' }, pairedItem: { item: 0 } },
+			{ json: { id: 202, Name: 'second' }, pairedItem: { item: 1 } },
+		]);
+	});
+
+	it('updates each row in its own document and table', async () => {
+		const result = await runItems(twoItems, ((name: string, i: number) => {
+			switch (name) {
+				case 'operation':
+					return 'update';
+				case 'rowId':
+					return i === 0 ? '11' : '22';
+				case 'dataToSend':
+					return 'defineInNode';
+				case 'fieldsToSend':
+					return { properties: [{ fieldId: 'Name', fieldValue: twoItems[i].json.Name }] };
+				default:
+					return perItemTarget(name, i);
+			}
+		}) as IExecuteFunctions['getNodeParameter']);
+
+		expect(gristApiRequest).toHaveBeenCalledTimes(2);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			1,
+			'PATCH',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/records' }),
+			{ records: [{ id: 11, fields: { Name: 'first' } }] },
+		);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			2,
+			'PATCH',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/records' }),
+			{ records: [{ id: 22, fields: { Name: 'second' } }] },
+		);
+		expect(result).toEqual([
+			{ json: { id: '11', Name: 'first' }, pairedItem: { item: 0 } },
+			{ json: { id: '22', Name: 'second' }, pairedItem: { item: 1 } },
+		]);
+	});
+
+	it('gets rows from each item document and table', async () => {
+		vi.mocked(gristApiRequest)
+			.mockResolvedValueOnce({ records: [{ id: 1, fields: { Name: 'first' } }] })
+			.mockResolvedValueOnce({ records: [{ id: 2, fields: { Name: 'second' } }] });
+
+		const result = await runItems(twoItems, ((name: string, i: number) => {
+			switch (name) {
+				case 'operation':
+					return 'getAll';
+				case 'returnAll':
+					return true;
+				case 'additionalOptions':
+					return {};
+				default:
+					return perItemTarget(name, i);
+			}
+		}) as IExecuteFunctions['getNodeParameter']);
+
+		expect(gristApiRequest).toHaveBeenCalledTimes(2);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			1,
+			'GET',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/records' }),
+			{},
+			{},
+		);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			2,
+			'GET',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/records' }),
+			{},
+			{},
+		);
+		expect(result).toEqual([
+			{ json: { id: 1, Name: 'first' }, pairedItem: { item: 0 } },
+			{ json: { id: 2, Name: 'second' }, pairedItem: { item: 1 } },
+		]);
+	});
+
+	it('groups upsert records by document and table and keeps item order', async () => {
+		// Item 2 points back at the first item's table, so grouping must merge
+		// non-adjacent items and still return ids in the original item order.
+		const threeItems: INodeExecutionData[] = [
+			{ json: { Name: 'first' } },
+			{ json: { Name: 'second' } },
+			{ json: { Name: 'third' } },
+		];
+		const targets = [
+			{ docId: 'DocA', tableId: 'Clients' },
+			{ docId: 'DocB', tableId: 'Orders' },
+			{ docId: 'DocA', tableId: 'Clients' },
+		];
+		vi.mocked(gristApiRequest)
+			.mockResolvedValueOnce({ recordIds: [[101], [103]] })
+			.mockResolvedValueOnce({ recordIds: [[202]] });
+
+		const result = await runItems(threeItems, ((name: string, i: number) => {
+			switch (name) {
+				case 'operation':
+					return 'upsert';
+				case 'docId':
+					return targets[i].docId;
+				case 'tableId':
+					return targets[i].tableId;
+				case 'dataToSend':
+					return 'defineInNode';
+				case 'onMany':
+					return 'first';
+				case 'upsertCriteria':
+					return { properties: [{ fieldId: 'Name', fieldValue: threeItems[i].json.Name }] };
+				case 'fieldsToSend':
+					return { properties: [{ fieldId: 'Name', fieldValue: threeItems[i].json.Name }] };
+				default:
+					throw new Error(`Unexpected getNodeParameter call: ${name}`);
+			}
+		}) as IExecuteFunctions['getNodeParameter']);
+
+		expect(gristApiRequest).toHaveBeenCalledTimes(2);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			1,
+			'PUT',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/records' }),
+			{
+				records: [
+					{ require: { Name: 'first' }, fields: { Name: 'first' } },
+					{ require: { Name: 'third' }, fields: { Name: 'third' } },
+				],
+			},
+			{},
+		);
+		expect(gristApiRequest).toHaveBeenNthCalledWith(
+			2,
+			'PUT',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/records' }),
+			{ records: [{ require: { Name: 'second' }, fields: { Name: 'second' } }] },
+			{},
+		);
+		expect(result).toEqual([
+			{ json: { id: 101, Name: 'first' }, pairedItem: { item: 0 } },
+			{ json: { id: 202, Name: 'second' }, pairedItem: { item: 1 } },
+			{ json: { id: 103, Name: 'third' }, pairedItem: { item: 2 } },
+		]);
+	});
+});
+
 describe('Grist credentialTest', () => {
 	const run = async (
 		orgs: unknown,
