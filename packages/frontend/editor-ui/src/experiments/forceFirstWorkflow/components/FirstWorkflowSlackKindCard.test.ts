@@ -25,6 +25,33 @@ describe('FirstWorkflowSlackKindCard', () => {
 		expect(emitted('select')).toEqual([[kind]]);
 	});
 
+	it('asks one short question', () => {
+		const { getByText } = renderComponent();
+
+		expect(getByText('Where should the digest go in Slack?')).toBeInTheDocument();
+	});
+
+	it('keeps the chosen answer marked, and does not answer it again', async () => {
+		const { getByTestId, emitted } = renderComponent({ props: { selected: 'channel' } });
+
+		expect(getByTestId('first-workflow-slack-kind-channel')).toHaveAttribute(
+			'aria-pressed',
+			'true',
+		);
+		expect(getByTestId('first-workflow-slack-kind-user')).toHaveAttribute('aria-pressed', 'false');
+
+		await fireEvent.click(getByTestId('first-workflow-slack-kind-channel'));
+		expect(emitted('select')).toBeUndefined();
+	});
+
+	it('does not answer while it is locked', async () => {
+		const { getByTestId, emitted } = renderComponent({ props: { locked: true } });
+
+		await fireEvent.click(getByTestId('first-workflow-slack-kind-user'));
+
+		expect(emitted('select')).toBeUndefined();
+	});
+
 	it('has no way to skip', () => {
 		const { queryByTestId } = renderComponent();
 

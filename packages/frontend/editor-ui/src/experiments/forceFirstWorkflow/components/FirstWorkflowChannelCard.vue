@@ -16,6 +16,9 @@ const props = defineProps<{
 	kind: SlackTarget['kind'];
 	credential: DigestCredential;
 	workflowId?: string;
+	/** The place the user confirmed. It stays in the list, and a new choice applies at once. */
+	selected?: SlackTarget;
+	locked?: boolean;
 }>();
 
 const emit = defineEmits<{ select: [target: SlackTarget] }>();
@@ -28,7 +31,7 @@ const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
 
 const targets = ref<SlackTarget[]>([]);
-const selectedId = ref<string>();
+const selectedId = ref<string | undefined>(props.selected?.id);
 const isLoading = ref(true);
 const hasFailed = ref(false);
 const hasNoChoiceError = ref(false);
@@ -87,6 +90,10 @@ async function load() {
 function onSelect(value: unknown) {
 	selectedId.value = typeof value === 'string' ? value : undefined;
 	hasNoChoiceError.value = false;
+	// After the first confirm, the list works like the other steps: the new answer counts at once.
+	if (props.selected && selectedTarget.value && selectedTarget.value.id !== props.selected.id) {
+		emit('select', selectedTarget.value);
+	}
 }
 
 // The button stays enabled. Without a choice, the card says what is missing and moves the focus to
@@ -105,6 +112,16 @@ onMounted(load);
 
 <template>
 	<section :class="$style.card" data-test-id="first-workflow-channel">
+		<h2 :class="$style.title">
+			{{
+				i18n.baseText(
+					isPerson
+						? 'experiments.forceFirstWorkflow.channel.promptUser'
+						: 'experiments.forceFirstWorkflow.channel.promptChannel',
+				)
+			}}
+		</h2>
+
 		<N8nText v-if="isLoading" color="text-light" data-test-id="first-workflow-channel-loading">
 			{{ i18n.baseText('experiments.forceFirstWorkflow.channel.loading') }}
 		</N8nText>
@@ -128,6 +145,7 @@ onMounted(load);
 				:aria-invalid="hasNoChoiceError || undefined"
 				:aria-describedby="hasNoChoiceError ? noChoiceErrorId : undefined"
 				:items="items"
+				:disabled="locked"
 				:placeholder="
 					i18n.baseText(
 						isPerson
@@ -154,6 +172,8 @@ onMounted(load);
 				}}
 			</N8nText>
 			<N8nButton
+				v-if="!selected"
+				variant="outline"
 				size="large"
 				:class="$style.confirm"
 				:label="i18n.baseText('experiments.forceFirstWorkflow.channel.confirm')"
@@ -166,15 +186,17 @@ onMounted(load);
 </template>
 
 <style lang="scss" module>
-// Like the questions, space above the block separates it from the step before.
+@use '@/experiments/forceFirstWorkflow/styles/step';
+
 .card {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	padding-top: var(--spacing--md);
+	@include step.step;
+}
+
+.title {
+	@include step.title;
 }
 
 .confirm {
-	width: 100%;
+	@include step.action;
 }
 </style>

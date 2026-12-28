@@ -488,6 +488,8 @@ describe('FirstWorkflowView', () => {
 				expect(view.queryByTestId('first-workflow-test-button')).not.toBeInTheDocument(),
 			);
 			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
+			// The error shows in the Test step, not as a chat message.
+			expect(view.getByTestId('first-workflow-test-error')).toBeInTheDocument();
 
 			await fireEvent.click(view.getByTestId('first-workflow-option-gmail'));
 			await waitFor(() =>
@@ -561,6 +563,27 @@ describe('FirstWorkflowView', () => {
 			expect((await view.findByTestId('first-workflow-publish')).textContent).toContain(
 				'Publish update',
 			);
+		});
+
+		it('keeps the Slack answers in the chat as questions, without chat bubbles', async () => {
+			const view = renderView();
+			await reachTheLivePage(view);
+			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
+			await view.findByTestId('first-workflow-connect-button');
+			await connect(view, 'first-workflow-slack-kind');
+
+			await chooseSlackChannel(view);
+			await waitFor(() =>
+				expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument(),
+			);
+
+			expect(view.getByTestId('first-workflow-slack-kind-channel')).toHaveAttribute(
+				'aria-pressed',
+				'true',
+			);
+			expect(view.getByTestId('first-workflow-channel-confirm')).toBeInTheDocument();
+			expect(view.queryByText('Send my digest to Slack')).not.toBeInTheDocument();
+			expect(view.queryByText(/it will post in/)).not.toBeInTheDocument();
 		});
 
 		it('shows that the digest goes to Slack after the update, and does not complete again', async () => {
