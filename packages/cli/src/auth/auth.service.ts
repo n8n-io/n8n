@@ -348,8 +348,7 @@ export class AuthService {
 		return new Date(payload.exp * 1000);
 	}
 
-	async hasSessionEnded(req: AuthenticatedRequest): Promise<boolean> {
-		const token = this.getCookieToken(req);
+	async hasSessionEnded(token?: string): Promise<boolean> {
 		return token !== undefined && (await this.invalidAuthTokenRepository.existsByToken(token, {}));
 	}
 

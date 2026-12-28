@@ -82,10 +82,12 @@ describe('SSEPush', () => {
 		const freshPush = new SSEPush(mock(), mock());
 		const ended = createMockConnection();
 		const active = createMockConnection();
-		freshPush.add(pushRef, userId, ended, undefined, async () => true);
-		freshPush.add(pushRef2, userId, active, undefined, async () => false);
+		freshPush.add(pushRef, userId, ended, undefined, 'ended-session');
+		freshPush.add(pushRef2, userId, active, undefined, 'active-session');
 
-		await freshPush.closeConnectionsOfEndedSessions();
+		await freshPush.closeConnectionsOfEndedSessions(
+			async (sessionToken) => sessionToken === 'ended-session',
+		);
 
 		expect(ended.res.end).toHaveBeenCalledTimes(1);
 		expect(freshPush.hasPushRef(pushRef)).toBe(false);

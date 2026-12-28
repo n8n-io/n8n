@@ -38,6 +38,7 @@ describe('Push', () => {
 	const logger = mock<Logger>();
 	const authService = mock<AuthService>();
 	const expiresAt = new Date('2030-01-01');
+	const sessionToken = 'session-token';
 
 	let push: Push;
 	const sseBackend = mockInstance(SSEPush);
@@ -48,6 +49,7 @@ describe('Push', () => {
 		vi.resetAllMocks();
 		logger.scoped.mockReturnValue(logger);
 		authService.getSessionExpiry.mockReturnValue(expiresAt);
+		authService.getCookieToken.mockReturnValue(sessionToken);
 	});
 
 	describe('setupPushServer', () => {
@@ -217,7 +219,7 @@ describe('Push', () => {
 						user.id,
 						{ req, res },
 						expiresAt,
-						expect.any(Function),
+						sessionToken,
 					);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				} else {
@@ -266,7 +268,7 @@ describe('Push', () => {
 						user.id,
 						connection,
 						expiresAt,
-						expect.any(Function),
+						sessionToken,
 					);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
@@ -317,7 +319,7 @@ describe('Push', () => {
 							user.id,
 							connection,
 							expiresAt,
-							expect.any(Function),
+							sessionToken,
 						);
 						expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 					} else {
@@ -362,7 +364,7 @@ describe('Push', () => {
 					user.id,
 					connection,
 					expiresAt,
-					expect.any(Function),
+					sessionToken,
 				);
 				expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 			});
@@ -394,7 +396,7 @@ describe('Push', () => {
 						user.id,
 						connection,
 						expiresAt,
-						expect.any(Function),
+						sessionToken,
 					);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
@@ -414,7 +416,7 @@ describe('Push', () => {
 						user.id,
 						connection,
 						expiresAt,
-						expect.any(Function),
+						sessionToken,
 					);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
@@ -433,7 +435,7 @@ describe('Push', () => {
 						user.id,
 						connection,
 						expiresAt,
-						expect.any(Function),
+						sessionToken,
 					);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
@@ -452,7 +454,7 @@ describe('Push', () => {
 						user.id,
 						connection,
 						expiresAt,
-						expect.any(Function),
+						sessionToken,
 					);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});

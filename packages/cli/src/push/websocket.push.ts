@@ -17,12 +17,12 @@ export class WebSocketPush extends AbstractPush<WebSocket> {
 		userId: User['id'],
 		connection: WebSocket,
 		expiresAt?: Date,
-		hasSessionEnded?: () => Promise<boolean>,
+		sessionToken?: string,
 	) {
 		connection.isAlive = true;
 		connection.on('pong', heartbeat);
 
-		super.add(pushRef, userId, connection, expiresAt, hasSessionEnded);
+		super.add(pushRef, userId, connection, expiresAt, sessionToken);
 
 		const onMessage = async (data: WebSocket.RawData) => {
 			try {

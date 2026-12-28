@@ -1,7 +1,7 @@
 import type { PushMessage } from '@n8n/api-types';
 import { inProduction, Logger, TypedEmitter } from '@n8n/backend-common';
 import type { PushSender } from '@n8n/backend-services';
-import type { AuthenticatedRequest, User } from '@n8n/db';
+import type { User } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -166,19 +166,21 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 
 		const { backend } = this;
 		const expiresAt = this.authService.getSessionExpiry(req);
-		const hasSessionEnded = async () => await this.authService.hasSessionEnded(req);
+		const sessionToken = this.authService.getCookieToken(req);
 
 		if (isWebSocketPush(backend)) {
 			if (!ws) {
 				res.status(401).send('Unauthorized');
 				return;
 			}
-			backend.add(pushRef, user.id, ws, expiresAt, hasSessionEnded);
-			void this.closeIfSessionEnded(req, () => backend.closeConnection(pushRef, user.id, ws));
+			backend.add(pushRef, user.id, ws, expiresAt, sessionToken);
+			void this.closeIfSessionEnded(sessionToken, () =>
+				backend.closeConnection(pushRef, user.id, ws),
+			);
 		} else {
 			const connection = { req, res };
-			backend.add(pushRef, user.id, connection, expiresAt, hasSessionEnded);
-			void this.closeIfSessionEnded(req, () =>
+			backend.add(pushRef, user.id, connection, expiresAt, sessionToken);
+			void this.closeIfSessionEnded(sessionToken, () =>
 				backend.closeConnection(pushRef, user.id, connection),
 			);
 		}
@@ -230,9 +232,9 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 		this.backend.closeAllConnections();
 	}
 
-	private async closeIfSessionEnded(req: AuthenticatedRequest, close: () => void) {
+	private async closeIfSessionEnded(sessionToken: string | undefined, close: () => void) {
 		try {
-			if (await this.authService.hasSessionEnded(req)) close();
+			if (await this.authService.hasSessionEnded(sessionToken)) close();
 		} catch (error) {
 			this.logger.warn('Could not check the session of a push connection', {
 				error: ensureError(error).message,
@@ -268,7 +270,9 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 		if (!this.instanceSettings.isMultiMain) return;
 
 		try {
-			await this.backend.closeConnectionsOfEndedSessions();
+			await this.backend.closeConnectionsOfEndedSessions(
+				async (sessionToken) => await this.authService.hasSessionEnded(sessionToken),
+			);
 		} catch (error) {
 			this.logger.warn('Could not recheck the sessions of the open push connections', {
 				error: ensureError(error).message,

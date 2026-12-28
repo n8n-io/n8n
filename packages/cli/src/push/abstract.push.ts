@@ -16,7 +16,7 @@ type PushTarget<Connection> = {
 	userId: User['id'];
 	connection: Connection;
 	expiresAt?: Date;
-	hasSessionEnded?: () => Promise<boolean>;
+	sessionToken?: string;
 };
 
 /** User ids are UUIDs with no `:`, so two pairs never share a key. */
@@ -55,7 +55,7 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 		userId: User['id'],
 		connection: Connection,
 		expiresAt?: Date,
-		hasSessionEnded?: () => Promise<boolean>,
+		sessionToken?: string,
 	): void {
 		this.logger.debug('Add editor-UI session', { pushRef });
 
@@ -67,7 +67,7 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 			this.close(existing.connection);
 		}
 
-		this.connections.set(key, { pushRef, userId, connection, expiresAt, hasSessionEnded });
+		this.connections.set(key, { pushRef, userId, connection, expiresAt, sessionToken });
 	}
 
 	private disconnect({ pushRef, userId, connection }: PushTarget<Connection>): void {
@@ -81,9 +81,11 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 		}
 	}
 
-	async closeConnectionsOfEndedSessions(): Promise<void> {
-		for (const { pushRef, userId, connection, hasSessionEnded } of [...this.connections.values()]) {
-			if (await hasSessionEnded?.()) this.closeConnection(pushRef, userId, connection);
+	async closeConnectionsOfEndedSessions(
+		hasSessionEnded: (sessionToken?: string) => Promise<boolean>,
+	): Promise<void> {
+		for (const { pushRef, userId, connection, sessionToken } of [...this.connections.values()]) {
+			if (await hasSessionEnded(sessionToken)) this.closeConnection(pushRef, userId, connection);
 		}
 	}
 

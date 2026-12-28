@@ -9,6 +9,7 @@ import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type WebSocket from 'ws';
 
+import type { AuthService } from '@/auth/auth.service';
 import { Push } from '@/push';
 import type { PushConfig } from '@/push/push.config';
 import { WebSocketPush } from '@/push/websocket.push';
@@ -41,6 +42,7 @@ describe('Push routing', () => {
 	const logger = mock<Logger>();
 	const publisher = mock<Publisher>();
 	const eventService = new EventService();
+	const authService = mock<AuthService>();
 	let backend: WebSocketPush;
 
 	const createPush = (flags: { isWorker: boolean; isMultiMain: boolean }) =>
@@ -48,7 +50,7 @@ describe('Push routing', () => {
 			mock<PushConfig>({ backend: 'websocket' }),
 			mock<InstanceSettings>(flags),
 			logger,
-			mock(),
+			authService,
 			publisher,
 			eventService,
 		);
@@ -117,13 +119,12 @@ describe('Push routing', () => {
 	});
 
 	it('does not recheck the open connections on a single main', async () => {
-		const hasSessionEnded = vi.fn();
-		backend.add(PUSH_REF, USER_A, createMockWebSocket(), undefined, hasSessionEnded);
+		backend.add(PUSH_REF, USER_A, createMockWebSocket(), undefined, 'session-token');
 		const push = createPush({ isWorker: false, isMultiMain: false });
 
 		await push.closeConnectionsOfSessionsEndedWhileDisconnected();
 
-		expect(hasSessionEnded).not.toHaveBeenCalled();
+		expect(authService.hasSessionEnded).not.toHaveBeenCalled();
 	});
 
 	it.each([
