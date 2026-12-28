@@ -7,7 +7,8 @@
  * in the packages that the build upgrades. The package manager of the pinned
  * OS image checks for a fix in the repository. Only then does the script dispatch
  * build-base-image.yml for that base. A later run scans the rebuilt base. When
- * it has fewer findings and is at least 24 hours old, the PR pins it.
+ * it has fewer findings and passed the rebuild gate (REBUILD_GATE_HOURS, 24
+ * hours by default), the PR pins it.
  *
  * The state file keeps the rebuild in progress and the last rebuild of each
  * base, so that the same findings start no new rebuild for 7 days.
@@ -17,8 +18,9 @@
  * Needs docker and trivy. Writes changed=true|false,
  * alert=true|false, auto-merge=true|false and auto-merge-reason=<reasons> to
  * $GITHUB_OUTPUT, and the plan to $GITHUB_STEP_SUMMARY. A rebuilt image that
- * skipped the 24-hour gate or adds a package makes the PR not ready for
- * auto-merge.
+ * skipped the rebuild gate or adds a package makes the PR not ready for
+ * auto-merge. Reads the hours of the rebuild gate from REBUILD_GATE_HOURS (see
+ * gateHoursFromEnv).
  */
 
 import { execFileSync } from 'node:child_process';
@@ -39,8 +41,10 @@ import { readNodeVersion } from '../resolve-node-version.mjs';
 import { renderAlerts } from './base-image-alerts.mjs';
 import {
 	PLATFORMS,
-	UPSTREAM_GATE_STATUS,
 	compareScans,
+	gateHoursFromEnv,
+	gateMs,
+	isUpstreamGateStatus,
 	readPin,
 	scan,
 } from './base-image-candidates.mjs';
@@ -71,8 +75,8 @@ const BUILD_WORKFLOW = BASE_WORKFLOW;
 export const REBUILD_BRANCH = 'base-image-refresh/rebuild';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const REBUILD_GATE_HOURS = 24;
-const REBUILD_GATE_MS = REBUILD_GATE_HOURS * 60 * 60 * 1000;
+/** The hours of the rebuild gate when the workflow does not set REBUILD_GATE_HOURS. */
+export const DEFAULT_REBUILD_GATE_HOURS = 24;
 export const RETRY_MS = 7 * DAY_MS;
 
 /** The bases that n8n builds, with their pin, their OS source and its package manager. */
@@ -179,7 +183,10 @@ const sameKeys = (a, b) => a.length === b.length && a.every((key, i) => key === 
  * Returns the next entry and tried, the events for the alerts, a note for the
  * summary, and `dispatch` or `change` when the run must act.
  */
-export async function planTarget(spec, { hcl, results, entry, tried, now, skipGate, deps }) {
+export async function planTarget(
+	spec,
+	{ hcl, results, entry, tried, now, skipGate, gateHours = DEFAULT_REBUILD_GATE_HOURS, deps },
+) {
 	const iso = new Date(now).toISOString();
 	const pin = readPin(hcl, spec.pin);
 	const builtFrom = commitOf(pin.ref);
@@ -263,9 +270,8 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 			entry = undefined;
 			return done('a person closed the rebuild PR');
 		}
-		const gated = now - Date.parse(entry.built.publishedAt) < REBUILD_GATE_MS;
-		if (gated && !skipGate)
-			return done(`the rebuilt base is in the ${REBUILD_GATE_HOURS}-hour gate`);
+		const gated = now - Date.parse(entry.built.publishedAt) < gateMs(gateHours);
+		if (gated && !skipGate) return done(`the rebuilt base is in the ${gateHours}-hour gate`);
 		return done('the rebuild PR pins the rebuilt base', {
 			change: {
 				source: spec.pin,
@@ -275,12 +281,13 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 				publishedAt: entry.built.publishedAt,
 				runUrl: entry.built.runUrl,
 				gateSkipped: gated,
+				gateHours,
 			},
 		});
 	}
 
 	// The Node PR and an OS refresh both publish a new base. Let the chain PR pin it.
-	const pending = ({ status }) => status === 'ready' || status === UPSTREAM_GATE_STATUS;
+	const pending = ({ status }) => status === 'ready' || isUpstreamGateStatus(status);
 	const source = results.find((result) => result.source === spec.source);
 	if (!source) throw new Error(`The candidates have no ${spec.source}`);
 	if (results.some((result) => result.nodePatch && pending(result))) {
@@ -334,11 +341,13 @@ export async function planTarget(spec, { hcl, results, entry, tried, now, skipGa
 }
 
 /** The Markdown body of the rebuild PR. */
-export function renderBody(changes, { runUrl }) {
+export function renderBody(pins, { runUrl }) {
+	// Each change from planTarget tells the hours of its gate.
+	const changes = pins.map((change) => ({ gateHours: DEFAULT_REBUILD_GATE_HOURS, ...change }));
 	const lines = [
 		'This PR pins `n8nio/base` images that master built again to get patched packages. The rebuilt images have fewer fixable OS findings.',
 		'',
-		renderAutoMerge(autoMergeOf(changes, REBUILD_GATE_HOURS)),
+		renderAutoMerge(autoMergeOf(changes)),
 		'',
 	];
 	for (const change of changes) {
@@ -352,7 +361,7 @@ export function renderBody(changes, { runUrl }) {
 		);
 		if (change.gateSkipped)
 			lines.push(
-				`A manual run skipped the ${REBUILD_GATE_HOURS}-hour gate: this image is less than ${REBUILD_GATE_HOURS} hours old.`,
+				`A manual run skipped the ${change.gateHours}-hour gate: this image is less than ${change.gateHours} hours old.`,
 				'',
 			);
 		lines.push(...renderFindings('Removed findings', removedFindings(change)));
@@ -458,6 +467,8 @@ async function main() {
 		throw new Error('--candidates, --state-out, --body and --text are required');
 	}
 
+	const gateHours = gateHoursFromEnv('REBUILD_GATE_HOURS', DEFAULT_REBUILD_GATE_HOURS);
+	console.log(`Rebuild gate: ${gateHours} hours.`);
 	const results = JSON.parse(readFileSync(values.candidates, 'utf8'));
 	const state =
 		values.state && existsSync(values.state) ? JSON.parse(readFileSync(values.state, 'utf8')) : {};
@@ -486,6 +497,7 @@ async function main() {
 				tried: state.tried?.[spec.target],
 				now: Date.now(),
 				skipGate: values['skip-gate'],
+				gateHours,
 				deps,
 			});
 			if (plan.entry) next.pending[spec.target] = plan.entry;
@@ -523,7 +535,7 @@ async function main() {
 	if (process.env.GITHUB_OUTPUT) {
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${changes.length > 0}\nalert=${events.length > 0}\n${autoMergeOutput(autoMergeOf(changes, REBUILD_GATE_HOURS))}`,
+			`changed=${changes.length > 0}\nalert=${events.length > 0}\n${autoMergeOutput(autoMergeOf(changes))}`,
 		);
 	}
 }

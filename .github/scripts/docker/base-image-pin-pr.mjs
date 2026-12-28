@@ -23,7 +23,7 @@ import { pathToFileURL } from 'node:url';
 
 import {
 	SEVERITIES,
-	UPSTREAM_GATE_HOURS,
+	gateHoursOf,
 	notPinnedReason,
 	reviewReasons,
 } from './base-image-candidates.mjs';
@@ -53,10 +53,11 @@ export function titleOf(group, results) {
 /**
  * The auto-merge decision of a refresh PR, from the pins that it changes. Each
  * script that opens a PR writes it to the PR body and to `auto-merge` in
- * $GITHUB_OUTPUT. No step merges on this decision yet.
+ * $GITHUB_OUTPUT. No step merges on this decision yet. Each pin tells the
+ * hours of its gate in `gateHours`.
  */
-export function autoMergeOf(pins, gateHours = UPSTREAM_GATE_HOURS) {
-	const reasons = [...new Set(pins.flatMap((pin) => reviewReasons(pin, gateHours)))];
+export function autoMergeOf(pins) {
+	const reasons = [...new Set(pins.flatMap((pin) => reviewReasons(pin)))];
 	return { ready: pins.length > 0 && reasons.length === 0, reasons };
 }
 
@@ -183,15 +184,16 @@ export function renderBody(results, { group, runUrl }) {
 			`Publisher: ${result.publisher.publisher}, verified. Published: ${result.publisher.publishedAt ?? 'unknown'}.`,
 			'',
 		);
+		const gateHours = gateHoursOf(result);
 		if (result.gateSkipped) {
 			const reason = result.publisher.publishedAt
-				? `this digest is less than ${UPSTREAM_GATE_HOURS} hours old`
+				? `this digest is less than ${gateHours} hours old`
 				: 'the publish time of this digest is unknown';
-			lines.push(`A manual run skipped the ${UPSTREAM_GATE_HOURS}-hour gate: ${reason}.`, '');
+			lines.push(`A manual run skipped the ${gateHours}-hour gate: ${reason}.`, '');
 		}
 		if (result.notPinned)
 			lines.push(
-				`The newest digest \`${digestOf(result.notPinned.newest)}…\` ${notPinnedReason(result.notPinned)}. This PR pins the newest earlier digest of the tag that passed the publisher check and the ${UPSTREAM_GATE_HOURS}-hour gate.`,
+				`The newest digest \`${digestOf(result.notPinned.newest)}…\` ${notPinnedReason(result.notPinned)}. This PR pins the newest earlier digest of the tag that passed the publisher check and the ${gateHours}-hour gate.`,
 				'',
 			);
 		const added = [...new Set(result.platforms.flatMap((platform) => platform.addedPackages))];

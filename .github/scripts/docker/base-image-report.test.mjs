@@ -90,6 +90,8 @@ describe('statusOf', () => {
 			{ source: 'ALPINE_IMAGE', status, platforms: [platform([finding('CVE-1')])] },
 		];
 		assert.equal(statusOf('CVE-1 zlib', n8n, context(held('in-72h-gate'))).status, 'in-72h-gate');
+		// The status name follows UPSTREAM_GATE_HOURS.
+		assert.equal(statusOf('CVE-1 zlib', n8n, context(held('in-96h-gate'))).status, 'in-96h-gate');
 		assert.equal(
 			statusOf('CVE-1 zlib', n8n, context(held('unverified'))).status,
 			'publisher-check-failed',

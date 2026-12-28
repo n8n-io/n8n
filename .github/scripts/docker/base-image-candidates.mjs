@@ -7,7 +7,8 @@
  * the newest digest of the pinned tag, then scans the pinned and the newest
  * digest with Trivy on each platform. The newest digest is a candidate when it
  * removes at least one finding. A candidate is ready when its publisher is
- * verified and it is at least 72 hours old (see applyGate). When no digest of
+ * verified and it passed the upstream gate (see applyGate): it is at least
+ * UPSTREAM_GATE_HOURS hours old (72 by default). When no digest of
  * the tag removes a finding, the moving tag of the line shows whether a newer
  * patch does (see classifyNoFix), and a person updates the version.
  *
@@ -22,7 +23,8 @@
  * --earlier is the directory of the candidates files of the earlier runs.
  *
  * Usage: node base-image-candidates.mjs [--out <file>] [--earlier <dir>] [--skip-gate]
- * Needs docker buildx, trivy and cosign. Writes JSON to --out, a summary to
+ * Reads the hours of the upstream gate from UPSTREAM_GATE_HOURS (see
+ * gateHoursFromEnv). Needs docker buildx, trivy and cosign. Writes JSON to --out, a summary to
  * $GITHUB_STEP_SUMMARY and ready=<count> to $GITHUB_OUTPUT.
  */
 
@@ -302,19 +304,44 @@ export function classifyNoFix(result, moving) {
 	return { ...result, status: 'version-update', versionUpdate: moving };
 }
 
-export const UPSTREAM_GATE_HOURS = 72;
-export const UPSTREAM_GATE_STATUS = `in-${UPSTREAM_GATE_HOURS}h-gate`;
-const UPSTREAM_GATE_MS = UPSTREAM_GATE_HOURS * 60 * 60 * 1000;
+/** The hours of the upstream gate when the workflow does not set UPSTREAM_GATE_HOURS. */
+export const DEFAULT_UPSTREAM_GATE_HOURS = 72;
+
+/**
+ * The hours of a gate from the environment variable `name`, or `fallback`
+ * when the variable is not set. The workflow sets the value, so a change goes
+ * through a reviewed PR. A value that is not a whole number of hours (0 or
+ * more) stops the run. 0 turns the gate off.
+ */
+export function gateHoursFromEnv(name, fallback, env = process.env) {
+	const value = env[name];
+	if (value === undefined || value === '') return fallback;
+	const hours = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+	if (!Number.isSafeInteger(hours)) {
+		throw new Error(`${name} must be a whole number of hours, 0 or more. It is "${value}".`);
+	}
+	return hours;
+}
+
+export const gateMs = (hours) => hours * 60 * 60 * 1000;
+
+/** The status of a digest in the upstream gate. The name tells the hours: `in-72h-gate`. */
+export const upstreamGateStatus = (hours) => `in-${hours}h-gate`;
+
+/** Whether a status is the upstream gate status, for any number of hours. */
+export const isUpstreamGateStatus = (status) => /^in-\d+h-gate$/.test(status ?? '');
 
 /**
  * Why a person must review a ready digest or rebuilt image before the merge.
  * CI builds and tests the images, but it does not check these facts. Empty
- * when the digest can auto-merge.
+ * when the digest can auto-merge. `gateHours` are the hours of the gate that
+ * the digest or image passed or skipped.
  */
-export function reviewReasons(
-	{ platforms = [], gateSkipped = false },
-	gateHours = UPSTREAM_GATE_HOURS,
-) {
+export function reviewReasons({
+	platforms = [],
+	gateSkipped = false,
+	gateHours = DEFAULT_UPSTREAM_GATE_HOURS,
+}) {
 	const reasons = [];
 	if (platforms.some((platform) => (platform.addedPackages ?? []).length > 0))
 		reasons.push('a pin adds packages to the image');
@@ -323,24 +350,32 @@ export function reviewReasons(
 }
 
 /**
- * Applies the publisher check, the 72-hour gate and the package-set rule to a
+ * Applies the publisher check, the upstream gate and the package-set rule to a
  * candidate. A digest is ready when its publisher is verified and it is at
- * least 72 hours old. A manual run skips the gate. A digest with a reason in
+ * least `gateHours` old. A manual run skips the gate. A gate of 0 hours is off,
+ * so a digest without a publish time also passes it. A digest with a reason in
  * reviewReasons is ready without auto-merge, so that a person reviews it.
  * `group` names its PR: `daily`, `review`, or `node` for a Node patch. A PR can
- * auto-merge when none of its pins has a reason: each pin passed the 72-hour
- * gate (with a publish time from Rekor or Docker Hub) and adds no package.
+ * auto-merge when none of its pins has a reason: each pin passed the upstream
+ * gate (with a publish time from Rekor or Docker Hub) and adds no package. The
+ * result keeps `gateHours` for the texts of the PRs and the alerts.
  */
-export function applyGate(candidate, publisher, { now, skipGate }) {
-	const checked = { ...candidate, publisher };
+export function applyGate(
+	candidate,
+	publisher,
+	{ now, skipGate, gateHours = DEFAULT_UPSTREAM_GATE_HOURS },
+) {
+	const checked = { ...candidate, publisher, gateHours };
 	if (!publisher.verified) return { ...checked, status: 'unverified' };
 	const gated =
-		!publisher.publishedAt || now - Date.parse(publisher.publishedAt) < UPSTREAM_GATE_MS;
+		gateHours > 0 &&
+		(!publisher.publishedAt || now - Date.parse(publisher.publishedAt) < gateMs(gateHours));
 	if (gated && !skipGate) {
-		return { ...checked, status: publisher.publishedAt ? UPSTREAM_GATE_STATUS : 'no-publish-time' };
+		const status = publisher.publishedAt ? upstreamGateStatus(gateHours) : 'no-publish-time';
+		return { ...checked, status };
 	}
 	const autoMerge =
-		reviewReasons({ platforms: candidate.platforms, gateSkipped: gated }).length === 0;
+		reviewReasons({ platforms: candidate.platforms, gateSkipped: gated, gateHours }).length === 0;
 	const group = candidate.nodePatch ? 'node' : autoMerge ? 'daily' : 'review';
 	return { ...checked, status: 'ready', autoMerge, group, gateSkipped: gated };
 }
@@ -381,24 +416,25 @@ export function seenDigests(earlierResults) {
 
 /**
  * Of the earlier digests of a tag, `{ digest, publisher }` each, the newest
- * that passed the publisher check and the 72-hour gate, or null.
+ * that passed the publisher check and the upstream gate of `gateHours`, or null.
  */
-export function pickFallback(checked, now) {
+export function pickFallback(checked, now, gateHours = DEFAULT_UPSTREAM_GATE_HOURS) {
 	const passed = checked.filter(
 		({ publisher }) =>
 			publisher.verified &&
 			publisher.publishedAt &&
-			now - Date.parse(publisher.publishedAt) >= UPSTREAM_GATE_MS,
+			now - Date.parse(publisher.publishedAt) >= gateMs(gateHours),
 	);
 	passed.sort((a, b) => Date.parse(b.publisher.publishedAt) - Date.parse(a.publisher.publishedAt));
 	return passed[0] ?? null;
 }
 
 /**
- * The newest digest of a tag gets a fallback when it is in the 72-hour gate,
+ * The newest digest of a tag gets a fallback when it is in the upstream gate,
  * fails the publisher check, or has no publish time.
  */
-export const FALLBACK_STATUSES = [UPSTREAM_GATE_STATUS, 'unverified', 'no-publish-time'];
+export const isFallbackStatus = (status) =>
+	isUpstreamGateStatus(status) || status === 'unverified' || status === 'no-publish-time';
 
 /** The result of an earlier digest, with the newest digest that the run did not pin. */
 export function withNotPinned(result, newest) {
@@ -407,16 +443,23 @@ export function withNotPinned(result, newest) {
 		notPinned: {
 			newest: newest.newest,
 			status: newest.status,
+			gateHours: newest.gateHours,
 			publishedAt: newest.publisher?.publishedAt ?? null,
 			error: newest.publisher?.error ?? null,
 		},
 	};
 }
 
+/**
+ * The hours of the upstream gate that a result passed or skipped. A result
+ * from before the `gateHours` field had the 72-hour gate.
+ */
+export const gateHoursOf = (result) => result?.gateHours ?? DEFAULT_UPSTREAM_GATE_HOURS;
+
 /** Why the run did not pin the newest digest, for the PR body and the job summary. */
 export function notPinnedReason(notPinned) {
-	if (notPinned.status === UPSTREAM_GATE_STATUS)
-		return `is less than ${UPSTREAM_GATE_HOURS} hours old (published ${notPinned.publishedAt})`;
+	if (isUpstreamGateStatus(notPinned.status))
+		return `is less than ${gateHoursOf(notPinned)} hours old (published ${notPinned.publishedAt})`;
 	if (notPinned.status === 'unverified')
 		return `failed the publisher check${notPinned.error ? ` (${notPinned.error})` : ''}`;
 	return 'has no publish time';
@@ -588,7 +631,7 @@ export function renderSummary(results, nodePatch = null) {
 		}
 		if (result.notPinned) {
 			fallbacks.push(
-				`- \`${result.source}\`: the newest digest \`${result.notPinned.newest}\` ${notPinnedReason(result.notPinned)}. The run takes the newest earlier digest that passed the publisher check and the ${UPSTREAM_GATE_HOURS}-hour gate.`,
+				`- \`${result.source}\`: the newest digest \`${result.notPinned.newest}\` ${notPinnedReason(result.notPinned)}. The run takes the newest earlier digest that passed the publisher check and the ${gateHoursOf(result)}-hour gate.`,
 			);
 		}
 		const published = result.publisher?.publishedAt ?? '-';
@@ -615,12 +658,12 @@ export function renderSummary(results, nodePatch = null) {
 
 /**
  * The newest earlier digest of the tag that passed the publisher check and the
- * 72-hour gate, when the newest digest did not (see FALLBACK_STATUSES), or
+ * upstream gate, when the newest digest did not (see isFallbackStatus), or
  * null. A Docker Official Image gives no publish time for an earlier digest,
  * so it gets no fallback.
  */
-async function findFallback(result, seen, pinnedDigest) {
-	if (!FALLBACK_STATUSES.includes(result.status)) return null;
+async function findFallback(result, seen, pinnedDigest, gateHours) {
+	if (!isFallbackStatus(result.status)) return null;
 	const { repository, tag, digest } = PINNED_REF.exec(result.newest).groups;
 	const checked = [];
 	for (const earlier of seen.get(`${repository}:${tag}`) ?? []) {
@@ -628,7 +671,7 @@ async function findFallback(result, seen, pinnedDigest) {
 		const publisher = await verifyPublisher({ repository, tag }, earlier, PLATFORMS);
 		checked.push({ digest: earlier, publisher });
 	}
-	const fallback = pickFallback(checked, Date.now());
+	const fallback = pickFallback(checked, Date.now(), gateHours);
 	if (fallback)
 		console.log(`${result.source}: ${digest} is ${result.status}, try ${fallback.digest}`);
 	return fallback;
@@ -642,9 +685,11 @@ async function main() {
 			'skip-gate': { type: 'boolean', default: false },
 		},
 	});
+	const gateHours = gateHoursFromEnv('UPSTREAM_GATE_HOURS', DEFAULT_UPSTREAM_GATE_HOURS);
+	console.log(`Upstream gate: ${gateHours} hours.`);
 	const hcl = readFileSync(BAKE_FILE, 'utf8');
 	const seen = seenDigests(readEarlierResults(values.earlier));
-	const gate = () => ({ now: Date.now(), skipGate: values['skip-gate'] });
+	const gate = () => ({ now: Date.now(), skipGate: values['skip-gate'], gateHours });
 	const workDir = mkdtempSync(path.join(tmpdir(), 'base-image-candidates-'));
 	let results = [];
 	let nodePatch = null;
@@ -697,7 +742,7 @@ async function main() {
 			if (result.status === 'candidate') {
 				const publisher = await verifyPublisher(pin, newestDigest, PLATFORMS);
 				result = applyGate(result, publisher, gate());
-				const fallback = await findFallback(result, seen, pin.digest);
+				const fallback = await findFallback(result, seen, pin.digest, gateHours);
 				if (fallback) {
 					const fallbackScans = scans.map(({ platform, pinned }) => ({
 						platform,
@@ -760,7 +805,7 @@ async function main() {
 			});
 			const publisher = await verifyPublisher({ ...pin, tag }, digest, PLATFORMS);
 			let result = applyGate(candidateOf(digest), publisher, gate());
-			const fallback = await findFallback(result, seen, pin.digest);
+			const fallback = await findFallback(result, seen, pin.digest, gateHours);
 			if (fallback)
 				result = withNotPinned(
 					applyGate(candidateOf(fallback.digest), fallback.publisher, gate()),

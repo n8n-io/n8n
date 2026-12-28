@@ -28,6 +28,12 @@ env:
   # Labels for the pin PRs, comma-separated. For example, add `Backport to Beta`
   # to send a fix to the release branches. The PRs merge only on master today.
   PR_LABELS: ''
+  # The minimum age in hours of an upstream digest before a pin PR takes it.
+  # A whole number, 0 or more. 0 turns the gate off. Any other value fails the run.
+  UPSTREAM_GATE_HOURS: '24'
+  # The minimum age in hours of a rebuilt n8nio/base before the rebuild PR pins it.
+  # The same rules apply.
+  REBUILD_GATE_HOURS: '24'
   TRIVY_VERSION: v0.77.0
 
 # GitHub keeps one pending run for each group, and cancels the older pending run.
@@ -105,7 +111,7 @@ jobs:
             fi
           done
 
-      # A manual run skips the 72-hour gate for upstream digests. These exceptions require review.
+      # A manual run skips the upstream gate (UPSTREAM_GATE_HOURS). These exceptions require review.
       - name: Find candidate digests
         env:
           EVENT: ${{ github.event_name }}
@@ -400,7 +406,7 @@ jobs:
             echo "Found no rebuild state."
           fi
 
-      # A preview dispatches no rebuild. A manual run skips the 24-hour gate of a rebuilt base.
+      # A preview dispatches no rebuild. A manual run skips the gate of a rebuilt base (REBUILD_GATE_HOURS).
       - name: Plan the rebuild
         id: rebuild
         env:

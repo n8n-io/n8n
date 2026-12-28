@@ -137,6 +137,8 @@ describe('planAlerts', () => {
 		const skipped = result('ALPINE_IMAGE', 'ready', { gateSkipped: true, autoMerge: false });
 		const { alerts } = planAlerts([skipped], {}, { now, manual: true, actor: 'octocat' });
 		assert.match(alerts[0], /manual run by @octocat skipped the 72-hour gate/);
+		const longer = planAlerts([{ ...skipped, gateHours: 96 }], {}, { now, manual: true });
+		assert.match(longer.alerts[0], /a manual run skipped the 96-hour gate/);
 		assert.match(alerts[0], /The pin is in the review PR\./);
 		assert.deepEqual(planAlerts([skipped], {}, { now }).alerts, []);
 		const node = { ...skipped, group: 'node' };
