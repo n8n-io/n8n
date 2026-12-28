@@ -167,6 +167,15 @@ describe('runTask', () => {
 				});
 			});
 
+			it('requires a node name in $()', async () => {
+				const result = await run('runOnceForAllItems', 'return $().all()', options);
+
+				expect(result).toMatchObject({
+					ok: false,
+					error: { message: "Specify a node name in $(), for example $('Edit Fields').all()" },
+				});
+			});
+
 			it('keeps the tool input in query', async () => {
 				const result = await run('runOnceForAllItems', 'return query.toUpperCase()', options);
 
