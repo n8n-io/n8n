@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/feature-folders.txt
+  h_425f570cc35a09 41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a2479a5eeab195d35aa17f373cec155b807b8711",
+  "prompts": {},
+  "humans": {
+    "h_425f570cc35a09": {
+      "author": "alex <alex@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,40 @@
+packages/@n8n/instance-ai/src/index.ts
+  h_8a472ace01776f 554-556
+packages/@n8n/instance-ai/src/utils/eval-agents.ts
+  h_8a472ace01776f 415-425
+packages/cli/src/modules/agents/agent-test-run.service.ts
+  h_8a472ace01776f 520,527,537-542
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 1086-1089,1281-1282
+packages/cli/src/modules/agents/simulation/__tests__/gym-world-save-restore.test.ts
+  h_8a472ace01776f 318-321
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.service.test.ts
+  h_8a472ace01776f 182-241
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 51,215,220,226,308-311,388,393,718-721,726,773,786
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  h_8a472ace01776f 10,68-69,371-378,393-399,679,682-685,730-748,1413-1415
+packages/cli/src/modules/agents/simulation/tool-simulation.contracts.ts
+  h_8a472ace01776f 104-108
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-agent-model.test.ts
+  h_8a472ace01776f 2-3,14,17-19,324-387
+packages/cli/src/modules/instance-ai/eval/agent-scenario-seed.ts
+  h_8a472ace01776f 8,38-39,146,153-155,158
+packages/cli/src/modules/instance-ai/eval/llm-mock-simulation-backend.ts
+  h_8a472ace01776f 32-38,131,139-149,152-164,167,171-175,179,380-387,468-469
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  h_8a472ace01776f 28,1268-1269
+packages/cli/src/modules/instance-ai/eval/mock-utils.ts
+  h_8a472ace01776f 1,4-9,21-31,35-42,44,50,52-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "147e2690bf2734ae9165d3dedea43485636b2cd3",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

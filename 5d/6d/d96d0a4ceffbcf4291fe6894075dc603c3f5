@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/integrations/promotions.ee/a.ts
+  s_0f92447c691052::t_5208970951f33f 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5d6dd96d0a4ceffbcf4291fe6894075dc603c3f5",
+  "prompts": {},
+  "sessions": {
+    "s_0f92447c691052": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2d453f8b-2386-4bdc-8cec-eeb533d9804d",
+        "model": "unknown"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

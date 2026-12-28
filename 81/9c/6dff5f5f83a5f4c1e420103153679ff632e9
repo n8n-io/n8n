@@ -1,0 +1,14 @@
+scripts/build-n8n.mjs
+  h_8fb27e0cdf6d1e 290,294,296-302,315-317
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "819c6dff5f5f83a5f4c1e420103153679ff632e9",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

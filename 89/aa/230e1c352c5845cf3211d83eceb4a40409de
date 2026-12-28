@@ -1,0 +1,82 @@
+packages/quality/policy/code-health/README.md
+  s_e47184e8600139::t_d0ecbcaa7c1a68 19
+packages/modules/otel/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/@n8n/typescript-config/tsconfig.frontend-module.json
+  s_e47184e8600139::t_d0ecbcaa7c1a68 12-14
+packages/modules/apps/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+scripts/lint-parity/OXLINT_MIGRATION_BLOCKERS.md
+  s_e47184e8600139::t_d0ecbcaa7c1a68 83
+packages/modules/promotions/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/modules/type-availability-policies/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/modules/mcp-servers/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/modules/html-display-mode/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/quality/policy/code-health/src/rules/frontend-module-boundary.rule.test.ts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1-102
+packages/modules/model-usage/frontend/README.md
+  s_e47184e8600139::t_7e43b4113cfc38 58
+  s_e47184e8600139::t_d0ecbcaa7c1a68 59-60
+packages/modules/engine-v2/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/@n8n/oxlint-config/src/configs/frontend-module.test.ts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1-146
+packages/modules/inbox/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/modules/model-usage/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/@n8n/oxlint-config/package.json
+  s_e47184e8600139::t_d0ecbcaa7c1a68 19-22,43-44
+packages/modules/mcp/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/quality/policy/code-health/src/rules/frontend-module-boundary.rule.ts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1-54
+packages/modules/execution-limits/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/quality/policy/code-health/src/index.ts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 12,37,179-183,269
+packages/@n8n/module-cli/frontend-module-guide.md
+  s_e47184e8600139::t_d0ecbcaa7c1a68 430,446,454-456,460,462-478,750-752,881,884,888-889
+packages/modules/api-keys/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/quality/policy/code-health/src/rules/lint-config-layering.rule.ts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 21-22,33,44,54,167
+packages/modules/insights/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/modules/instance-registry/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/@n8n/module-cli/src/templates/frontend/oxlint.config.mts.template
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/@n8n/oxlint-config/src/configs/frontend-module.ts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1-6,8-36
+  s_e47184e8600139::t_7e43b4113cfc38 7
+packages/quality/policy/code-health/src/rules/lint-config-layering.rule.test.ts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 129-138,196-203,205
+  s_e47184e8600139::t_80bfba758a6d21 204,206
+packages/modules/roles/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/modules/log-streaming.ee/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+packages/modules/self-healing/frontend/oxlint.config.mts
+  s_e47184e8600139::t_d0ecbcaa7c1a68 1,4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "89aa230e1c352c5845cf3211d83eceb4a40409de",
+  "prompts": {},
+  "sessions": {
+    "s_e47184e8600139": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2a1b3ba9-89e9-4a0a-bb49-55a37e9e2ac6",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
