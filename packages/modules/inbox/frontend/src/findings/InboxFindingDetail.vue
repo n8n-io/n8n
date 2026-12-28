@@ -40,7 +40,7 @@ function compare() {
 		name: AGENT_BUILDER_VIEW,
 		params: { projectId: props.finding.projectId, agentId: source.id },
 		query: {
-			section: 'quality',
+			section: 'improve',
 			from: 'inbox',
 			[COMPARE_MODEL_QUERY]: props.finding.compareModel,
 		},
