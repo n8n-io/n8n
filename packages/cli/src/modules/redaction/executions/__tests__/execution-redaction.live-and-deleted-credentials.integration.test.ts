@@ -296,4 +296,20 @@ describe('ExecutionRedactionService with live and deleted credentials (integrati
 			expect(await isRedacted(scenario)).toBe(redacted);
 		},
 	);
+
+	it('uses the current owner of a credential that exists again after a deletion', async () => {
+		const { viewer, workflowId } = await workflowProjectWith('project:editor');
+		const teamCredential = await createCredentialIn(await createTeamProject('Other', owner));
+		const { id } = teamCredential;
+		await Container.get(CredentialsService).delete(owner, id);
+
+		const credential = await createCredentials(
+			{ id, name: 'Action Network', type: 'actionNetworkApi', data: '' },
+			await personalProjectOf(await createMember()),
+		);
+
+		expect(await isRedacted({ credential, workflowId, viewer, reportedBySubWorkflow: true })).toBe(
+			true,
+		);
+	});
 });

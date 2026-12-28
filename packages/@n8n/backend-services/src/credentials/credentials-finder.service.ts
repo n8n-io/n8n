@@ -442,7 +442,9 @@ export class CredentialsFinderService {
 
 	/**
 	 * The ids among `credentialIds` that a team project owns. A share does not count. For
-	 * a deleted credential, the owner that n8n recorded at deletion counts.
+	 * a deleted credential, the owner that n8n recorded at deletion counts. An import can
+	 * create a deleted credential again with the same id. Then only its current owner
+	 * counts, not the record.
 	 */
 	async findTeamOwnedCredentialIds(credentialIds: string[]): Promise<Set<string>> {
 		if (credentialIds.length === 0) return new Set();
@@ -453,13 +455,17 @@ export class CredentialsFinderService {
 			),
 		);
 		const remainingIds = credentialIds.filter((id) => !owned.has(id));
-		if (remainingIds.length > 0) {
-			const deletedOwned = await this.deletedCredentials.findIdsSharedWithTeamProject(
-				remainingIds,
-				TEAM_OWNER_CREDENTIAL_ROLES,
-			);
-			for (const id of deletedOwned) owned.add(id);
-		}
+		if (remainingIds.length === 0) return owned;
+
+		const existingIds = new Set(await this.liveCredentials.findAllIds(remainingIds));
+		const deletedIds = remainingIds.filter((id) => !existingIds.has(id));
+		if (deletedIds.length === 0) return owned;
+
+		const deletedOwned = await this.deletedCredentials.findIdsSharedWithTeamProject(
+			deletedIds,
+			TEAM_OWNER_CREDENTIAL_ROLES,
+		);
+		for (const id of deletedOwned) owned.add(id);
 		return owned;
 	}
 

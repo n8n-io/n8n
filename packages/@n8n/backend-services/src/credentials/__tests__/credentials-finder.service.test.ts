@@ -546,6 +546,7 @@ describe('CredentialsFinderService', () => {
 
 		it('counts a deleted credential that a team project owned at deletion', async () => {
 			accessRepository.findTeamProjectCredentialIds.mockResolvedValue(new Set(['cred-team']));
+			accessRepository.findExistingCredentialIds.mockResolvedValue(['cred-personal']);
 			deletedAccessRepository.findIdsSharedWithTeamProject.mockResolvedValue(
 				new Set(['cred-deleted']),
 			);
@@ -554,9 +555,22 @@ describe('CredentialsFinderService', () => {
 				service.findTeamOwnedCredentialIds(['cred-team', 'cred-deleted', 'cred-personal']),
 			).resolves.toEqual(new Set(['cred-team', 'cred-deleted']));
 			expect(deletedAccessRepository.findIdsSharedWithTeamProject).toHaveBeenCalledWith(
-				['cred-deleted', 'cred-personal'],
+				['cred-deleted'],
 				['credential:owner'],
 			);
+		});
+
+		it('ignores the record of an earlier deletion for a credential that exists again', async () => {
+			accessRepository.findTeamProjectCredentialIds.mockResolvedValue(new Set());
+			accessRepository.findExistingCredentialIds.mockResolvedValue(['cred-reused']);
+			const recordedTeamOwned = ['cred-reused', 'cred-deleted'];
+			deletedAccessRepository.findIdsSharedWithTeamProject.mockImplementation(
+				async (ids) => new Set(ids.filter((id) => recordedTeamOwned.includes(id))),
+			);
+
+			await expect(
+				service.findTeamOwnedCredentialIds(['cred-reused', 'cred-deleted']),
+			).resolves.toEqual(new Set(['cred-deleted']));
 		});
 
 		it('queries nothing for empty input', async () => {
