@@ -1,8 +1,10 @@
 import type {
 	SharedWorkflowRepository,
+	TransactionRunner,
 	WorkflowEntity,
 	WorkflowHistory,
 	WorkflowPublicationOutbox,
+	WorkflowPublicationRetryStateRepository,
 	WorkflowPublicationTriggerStatusRepository,
 	WorkflowPublishedVersion as WorkflowPublishedVersionEntity,
 	WorkflowPublishedVersionRepository,
@@ -59,6 +61,8 @@ describe('WorkflowPublicationApplier', () => {
 	const triggerStatusRepository = mock<WorkflowPublicationTriggerStatusRepository>();
 	const lifecycleHooks = mock<PublicationLifecycleHooks>();
 	const sharedWorkflowRepository = mock<SharedWorkflowRepository>();
+	const retryStateRepository = mock<WorkflowPublicationRetryStateRepository>();
+	const transactionRunner = mock<TransactionRunner>();
 
 	const applier = new WorkflowPublicationApplier(
 		logger,
@@ -79,6 +83,8 @@ describe('WorkflowPublicationApplier', () => {
 		triggerStatusRepository,
 		lifecycleHooks,
 		sharedWorkflowRepository,
+		retryStateRepository,
+		transactionRunner,
 	);
 
 	function makeRecord(
@@ -1290,6 +1296,27 @@ describe('WorkflowPublicationApplier', () => {
 			externalTeardownFailures: [teardownFailure],
 		});
 		workflowPublishedVersionRepository.setPublishedVersion.mockRejectedValue(new Error('db down'));
+
+		const result = await applier.apply(makeRecord(), abort);
+
+		expect(result).toMatchObject({
+			type: 'failed',
+			error: expect.objectContaining({ message: 'db down' }),
+			teardownFailures: [teardownFailure],
+		});
+	});
+
+	test('carries external teardown failures when the column write of an owner change throws', async () => {
+		workflowPublishedVersionRepository.findOne.mockResolvedValue({
+			...makePublishedVersion(oldVersion),
+			publishedProjectId: 'project-old',
+		} as unknown as WorkflowPublishedVersionEntity);
+		setTriggerSets([triggerNode('a')], [triggerNode('a')]);
+		const teardownFailure = { nodeName: 'a', error: new Error('remote unreachable') };
+		workflowTriggerActivator.deactivate.mockResolvedValue({
+			externalTeardownFailures: [teardownFailure],
+		});
+		transactionRunner.run.mockRejectedValueOnce(new Error('db down'));
 
 		const result = await applier.apply(makeRecord(), abort);
 
