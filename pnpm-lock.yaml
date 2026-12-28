@@ -182,8 +182,8 @@ catalogs:
       specifier: ^3.5.13
       version: 3.5.13
     vue-i18n:
-      specifier: 11.4.22
-      version: 11.4.22
+      specifier: 11.4.27
+      version: 11.4.27
     vue-markdown-render:
       specifier: ^2.3.1
       version: 2.3.1
@@ -2458,7 +2458,7 @@ importers:
         version: link:../../../workflow
       vue-i18n:
         specifier: catalog:frontend
-        version: 11.4.22(vue@3.5.13(typescript@5.9.2))
+        version: 11.4.27(vue@3.5.13(typescript@5.9.2))
     devDependencies:
       '@n8n/eslint-config':
         specifier: workspace:*
@@ -2890,7 +2890,7 @@ importers:
         version: 3.1.3
       vue-i18n:
         specifier: catalog:frontend
-        version: 11.4.22(vue@3.5.13(typescript@5.9.2))
+        version: 11.4.27(vue@3.5.13(typescript@5.9.2))
       vue-json-pretty:
         specifier: 2.6.0
         version: 2.6.0(vue@3.5.13(typescript@5.9.2))
@@ -5605,20 +5605,20 @@ packages:
   '@internationalized/number@3.6.2':
     resolution: {integrity: sha512-E5QTOlMg9wo5OrKdHD6edo1JJlIoOsylh0+mbf0evi1tHJwMZfJSaBpGtnJV9N7w3jeiioox9EG/EWRWPh82vg==}
 
-  '@intlify/core-base@11.4.22':
-    resolution: {integrity: sha512-qEdP+gpuppvC2oKjVr8yZso1E7CuIvArQViule5b6n27ZAQb1QJ7LdiWI7mosMBxNCIobJXw6KBgQWvX7CmHVg==}
+  '@intlify/core-base@11.4.27':
+    resolution: {integrity: sha512-6xnEyXVXhQhLd1A8X7GqoumJVMKmyXK9GzK+cYNXFEdfQry8kSYW4TezOiPEK/isg25NDSptXA0s10sGj+KRMw==}
     engines: {node: '>= 22'}
 
-  '@intlify/devtools-types@11.4.22':
-    resolution: {integrity: sha512-zRzElvuCD+j8Sv+LQBf1X8Ve7G61gQUw4WwHDbrxoY1+3FrnRZ1kMgWKGDNyG/qMntwa31h+bQZ3sRTkCqrgMQ==}
+  '@intlify/devtools-types@11.4.27':
+    resolution: {integrity: sha512-6am+17wo4jpCghwSw8xty6odT3sCMBwHEK2PtCTepdvOn4Ge+f6LEXD0tTaeHehppRzsCEqSwWG0mGKcdyaWDw==}
     engines: {node: '>= 22'}
 
-  '@intlify/message-compiler@11.4.22':
-    resolution: {integrity: sha512-X3ButMf+8TvO8kks3xA17tglGeiFLwA2S3TkxHxurRLpz8NpDlN2t9pjHdImKtmjruB6B9I+WgkDWz00zDYkTw==}
+  '@intlify/message-compiler@11.4.27':
+    resolution: {integrity: sha512-dXPsbRbhcVRtM7TZ7DWOTEfH7K1JqPYu71pRflDyYeSuwk8NBUGBmx0TJyLJ7cfP6stHcv8d9QkfzMQS96Msbg==}
     engines: {node: '>= 22'}
 
-  '@intlify/shared@11.4.22':
-    resolution: {integrity: sha512-RHAe7pwIYDt+AkQs9xQBdMLrux7+O4R8p3FKC47ewpEGhKqNzzJ2vkQ4gApAF/LMzj80nRUwIwQDn0uF/sgnqQ==}
+  '@intlify/shared@11.4.27':
+    resolution: {integrity: sha512-LkE3y48/xicwZXLCOjxrARo4gvsaZWMf96WFfKpI9Uw2SujWN45kojyZjnXcuZ65t/taWc9k7dsRIVmG8/Us0Q==}
     engines: {node: '>= 22'}
 
   '@ioredis/as-callback@3.0.0':
@@ -17701,8 +17701,8 @@ packages:
   vue-github-button@3.1.3:
     resolution: {integrity: sha512-ZdOnUuYJL/wUsxISsC96TARzCdf1twaWooZoI14+g4RHsJltPY+Agw6Ox6pjuMqMX0uhSK1JOMFUFNCQGlcZGA==}
 
-  vue-i18n@11.4.22:
-    resolution: {integrity: sha512-ATfJU6iSSKnUYXubiwH4oScLYIgM2N3KcoqaUD5v5EM2OANePbON7l7CqWsUQhPNHZvszrk9rItqebr8Vo5A5Q==}
+  vue-i18n@11.4.27:
+    resolution: {integrity: sha512-S/9wjfBvkYq6GbsIjM8Kmr7P5CT1Xw6jmS7cjAFeu/9KqVRECigvkIcV6BtaKUjaj8ocHIF5JVAO56xy+pFEFg==}
     engines: {node: '>= 22'}
     peerDependencies:
       vue: ^3.0.0
@@ -21742,23 +21742,23 @@ snapshots:
     dependencies:
       '@swc/helpers': 0.5.17
 
-  '@intlify/core-base@11.4.22':
+  '@intlify/core-base@11.4.27':
     dependencies:
-      '@intlify/devtools-types': 11.4.22
-      '@intlify/message-compiler': 11.4.22
-      '@intlify/shared': 11.4.22
+      '@intlify/devtools-types': 11.4.27
+      '@intlify/message-compiler': 11.4.27
+      '@intlify/shared': 11.4.27
 
-  '@intlify/devtools-types@11.4.22':
+  '@intlify/devtools-types@11.4.27':
     dependencies:
-      '@intlify/core-base': 11.4.22
-      '@intlify/shared': 11.4.22
+      '@intlify/core-base': 11.4.27
+      '@intlify/shared': 11.4.27
 
-  '@intlify/message-compiler@11.4.22':
+  '@intlify/message-compiler@11.4.27':
     dependencies:
-      '@intlify/shared': 11.4.22
+      '@intlify/shared': 11.4.27
       source-map-js: 1.2.2
 
-  '@intlify/shared@11.4.22': {}
+  '@intlify/shared@11.4.27': {}
 
   '@ioredis/as-callback@3.0.0': {}
 
@@ -36414,11 +36414,11 @@ snapshots:
     dependencies:
       github-buttons: 2.29.1
 
-  vue-i18n@11.4.22(vue@3.5.13(typescript@5.9.2)):
+  vue-i18n@11.4.27(vue@3.5.13(typescript@5.9.2)):
     dependencies:
-      '@intlify/core-base': 11.4.22
-      '@intlify/devtools-types': 11.4.22
-      '@intlify/shared': 11.4.22
+      '@intlify/core-base': 11.4.27
+      '@intlify/devtools-types': 11.4.27
+      '@intlify/shared': 11.4.27
       '@vue/devtools-api': 6.6.4
       vue: 3.5.13(typescript@5.9.2)
 
