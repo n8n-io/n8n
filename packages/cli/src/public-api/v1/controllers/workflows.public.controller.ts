@@ -441,7 +441,7 @@ export class WorkflowsPublicController {
 			req.ctx,
 		);
 
-		return await this.withCustomFields({
+		return await this.customFieldValues.addToOne('workflow', {
 			...this.toWorkflowPublicDto(createdWorkflow),
 			parentFolder: createdWorkflow.parentFolder
 				? toPublicFolder(createdWorkflow.parentFolder)
@@ -483,7 +483,7 @@ export class WorkflowsPublicController {
 			publicApi: req.publicApiClient,
 		});
 
-		return await this.withCustomFields({
+		return await this.customFieldValues.addToOne('workflow', {
 			...this.toWorkflowPublicDto(workflow, { excludePinnedData: query.excludePinnedData }),
 			parentFolder: workflow.parentFolder ? toPublicFolder(workflow.parentFolder) : null,
 		});
@@ -559,7 +559,10 @@ export class WorkflowsPublicController {
 			throw error;
 		}
 
-		return await this.withCustomFields(this.toUpdatedWorkflowPublicDto(updatedWorkflow));
+		return await this.customFieldValues.addToOne(
+			'workflow',
+			this.toUpdatedWorkflowPublicDto(updatedWorkflow),
+		);
 	}
 
 	@Delete('/:workflowId')
@@ -672,11 +675,6 @@ export class WorkflowsPublicController {
 			{ publicApi: req.publicApiClient, source: 'api' },
 			req.ctx,
 		);
-	}
-
-	private async withCustomFields<T extends { id: string }>(workflow: T) {
-		const [result] = await this.customFieldValues.addTo('workflow', [workflow]);
-		return result;
 	}
 
 	/** Every public workflow field except the relations each route loads differently. */

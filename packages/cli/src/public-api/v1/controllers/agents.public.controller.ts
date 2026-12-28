@@ -70,11 +70,6 @@ export class AgentsPublicController {
 		private readonly customFieldValues: CustomFieldValuesProxyService,
 	) {}
 
-	private async withCustomFields<T extends { id: string }>(agent: T) {
-		const [result] = await this.customFieldValues.addTo('agent', [agent]);
-		return result;
-	}
-
 	@Post('/')
 	@ApiKeyScope('agent:create')
 	@ApiSummary('Create an agent')
@@ -113,7 +108,8 @@ export class AgentsPublicController {
 			...(defaultModel ? { defaultModel } : {}),
 		});
 
-		return await this.withCustomFields(
+		return await this.customFieldValues.addToOne(
+			'agent',
 			await this.agentResponseMapper.toPublicDto(agent, projectId, req.user),
 		);
 	}
@@ -142,7 +138,8 @@ export class AgentsPublicController {
 			throw new NotFoundError('Not Found');
 		}
 
-		return await this.withCustomFields(
+		return await this.customFieldValues.addToOne(
+			'agent',
 			await this.agentResponseMapper.toPublicDto(agent, agent.projectId ?? '', req.user),
 		);
 	}
@@ -381,7 +378,8 @@ export class AgentsPublicController {
 				assertAgentNotArchived(agent);
 				await this.customFieldValues.write('agent', agentId, body.customFields, {});
 			}
-			return await this.withCustomFields(
+			return await this.customFieldValues.addToOne(
+				'agent',
 				await this.agentResponseMapper.toPublicDto(agent, agent.projectId, req.user),
 			);
 		}
@@ -401,7 +399,8 @@ export class AgentsPublicController {
 			throw new NotFoundError('Not Found');
 		}
 
-		return await this.withCustomFields(
+		return await this.customFieldValues.addToOne(
+			'agent',
 			await this.agentResponseMapper.toPublicDto(updated, updated.projectId ?? '', req.user),
 		);
 	}

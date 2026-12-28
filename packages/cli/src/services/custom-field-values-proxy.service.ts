@@ -38,13 +38,27 @@ export class CustomFieldValuesProxyService {
 		resource: CustomFieldResourceType,
 		items: T[],
 	): Promise<Array<T & { customFields?: CustomFieldValuesResponse }>> {
-		const service = items.length > 0 ? await this.valuesService() : null;
-		if (!service) return items;
-		const values = await service.getFor(
+		const values = await this.valuesFor(
 			resource,
 			items.map((item) => item.id),
 		);
+		if (!values) return items;
 		return items.map((item) => ({ ...item, customFields: values.get(item.id) ?? {} }));
+	}
+
+	async addToOne<T extends { id: string }>(
+		resource: CustomFieldResourceType,
+		item: T,
+	): Promise<T & { customFields?: CustomFieldValuesResponse }> {
+		const values = await this.valuesFor(resource, [item.id]);
+		if (!values) return item;
+		return { ...item, customFields: values.get(item.id) ?? {} };
+	}
+
+	private async valuesFor(resource: CustomFieldResourceType, resourceIds: string[]) {
+		if (resourceIds.length === 0) return null;
+		const service = await this.valuesService();
+		return service ? await service.getFor(resource, resourceIds) : null;
 	}
 
 	async listFilter<F extends { customFields?: unknown }>(filter: F | undefined) {
