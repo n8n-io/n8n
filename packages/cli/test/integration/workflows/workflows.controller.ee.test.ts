@@ -1561,6 +1561,35 @@ describe('PATCH /workflows/:workflowId', () => {
 			expect(reloaded.body.data.usedCredentials).toEqual([]);
 		});
 
+		test('saves edits to another node when the owner reuses a deleted credential name', async () => {
+			const credential = await saveHttpHeaderCredential(owner);
+			const call = nodeWith(credential);
+			const trigger: INode = {
+				id: 'trigger',
+				name: 'Start',
+				type: 'n8n-nodes-base.manualTrigger',
+				typeVersion: 1,
+				position: [-200, 0],
+				parameters: {},
+			};
+			const workflow = await createWorkflow({ nodes: [trigger, call] }, owner);
+			await shareWorkflowWithUsers(workflow, [member]);
+			await Container.get(CredentialsRepository).delete(credential.id);
+			await saveCredential(
+				{ ...randomCredentialPayload(), type: 'httpHeaderAuth', name: credential.name },
+				{ user: owner },
+			);
+
+			const edited = { ...trigger, notes: 'Start here' };
+			await authMemberAgent
+				.patch(`/workflows/${workflow.id}`)
+				.send({ versionId: workflow.versionId, nodes: [edited, call] })
+				.expect(200);
+
+			const saved = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			expect(saved.nodes).toEqual([edited, call]);
+		});
+
 		/**
 		 * A member's workflow whose earlier version used the owner's credential. The
 		 * current version no longer has that node, and the member cannot use it.

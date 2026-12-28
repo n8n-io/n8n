@@ -20,6 +20,7 @@ import {
 	summarizeSubWorkflowRedaction,
 	validateWorkflowGroups,
 	type IDataObject,
+	type INode,
 	type INodeCredentialsDetails,
 	type INodeTypes,
 	type IRun,
@@ -280,9 +281,12 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 	 * it is when no credential has the id: a credential with the same name is another credential.
 	 */
 	unresolvedIds: ReadonlySet<string> = new Set(),
+	storedNodes: readonly INode[] = [],
 ): Promise<T> {
 	const { nodes } = workflow;
 	if (!nodes) return workflow;
+
+	const storedCredentials = new Map(storedNodes.map((node) => [node.id, node.credentials]));
 
 	// for loop to run DB fetches sequential and use cache to keep pressure off DB
 	// trade-off: longer response time for less DB queries
@@ -340,11 +344,15 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 				continue;
 			}
 
-			// Node has credentials with an ID
-
+			// A stored reference must not pick up a same-name replacement, even from the cache.
+			const keepIfMissing =
+				unresolvedIds.has(nodeCredentials.id) ||
+				(!!node.id &&
+					!!nodeCredentials.id &&
+					storedCredentials.get(node.id)?.[nodeCredentialType]?.id === nodeCredentials.id);
 			const idCacheKey = credentialCacheKey(['id', nodeCredentialType, nodeCredentials.id]);
 			const idAndNameCacheKey = credentialCacheKey([
-				'idAndName',
+				keepIfMissing ? 'keepIfMissing' : 'idAndName',
 				nodeCredentialType,
 				nodeCredentials.id,
 				nodeCredentials.name,
@@ -372,7 +380,7 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 					node.credentials[nodeCredentialType] = { ...resolvedCredential };
 					continue;
 				}
-				if (unresolvedIds.has(nodeCredentials.id)) {
+				if (keepIfMissing) {
 					cache.set(idAndNameCacheKey, { ...nodeCredentials });
 					continue;
 				}

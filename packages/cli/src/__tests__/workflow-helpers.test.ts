@@ -302,6 +302,32 @@ describe('replaceInvalidCredentials', () => {
 		});
 	});
 
+	it.each(['first', 'last'])(
+		'keeps a missing ID only on the stored node when it comes %s',
+		async (order) => {
+			credentialsRepository.findOneBy.mockResolvedValue(null);
+			credentialsRepository.findByNameAndTypeInProject.mockResolvedValue([
+				{ id: 'replacement', name: 'My Cred' } as CredentialsEntity,
+			]);
+			const credentials = { httpHeaderAuth: { id: 'deleted', name: 'My Cred' } };
+			const stored = makeWorkflow(credentials);
+			const workflow = makeWorkflow({ ...credentials });
+			const original = workflow.nodes[0];
+			const added = {
+				...original,
+				id: 'node-2',
+				name: 'New node',
+				credentials: { ...credentials },
+			};
+			workflow.nodes = order === 'first' ? [original, added] : [added, original];
+
+			await replaceInvalidCredentials(workflow, 'project-1', undefined, undefined, stored.nodes);
+
+			expect(original.credentials?.httpHeaderAuth.id).toBe('deleted');
+			expect(added.credentials.httpHeaderAuth.id).toBe('replacement');
+		},
+	);
+
 	it('should keep a reference that a package import leaves unresolved, without a name lookup', async () => {
 		credentialsRepository.findOneBy.mockResolvedValue(null);
 		credentialsRepository.findByNameAndTypeInProject.mockResolvedValue([
@@ -364,11 +390,9 @@ describe('replaceInvalidCredentials', () => {
 		const cache = new Map<string, INodeCredentialsDetails>();
 
 		for (let index = 0; index < 2; index++) {
-			await replaceInvalidCredentials(
-				makeWorkflow({ httpHeaderAuth: { id: 'cred-stale', name: 'My Cred' } }),
-				'project-1',
-				cache,
-			);
+			const workflow = makeWorkflow({ httpHeaderAuth: { id: 'cred-stale', name: 'My Cred' } });
+			await replaceInvalidCredentials(workflow, 'project-1', cache);
+			expect(workflow.nodes[0].credentials?.httpHeaderAuth.id).toBe('cred-new');
 		}
 
 		expect(credentialsRepository.findOneBy).toHaveBeenCalledTimes(1);

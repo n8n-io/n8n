@@ -784,6 +784,7 @@ export class WorkflowService {
 			ownerProject.id,
 			undefined,
 			allowMissingCredentialIds,
+			workflow.nodes,
 		);
 
 		// Central credential guard for every workflow write path. With sharing
@@ -811,6 +812,9 @@ export class WorkflowService {
 				const normalizedVersion = await WorkflowHelpers.replaceInvalidCredentials(
 					{ ...workflowUpdateData, nodes: structuredClone(restoredVersion.nodes) },
 					ownerProject.id,
+					undefined,
+					allowMissingCredentialIds,
+					workflow.nodes,
 				);
 				restoredNodes = normalizedVersion.nodes;
 			}
