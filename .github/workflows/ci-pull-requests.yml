@@ -507,6 +507,7 @@ jobs:
         env:
           RESULT_DIR: ${{ runner.temp }}/visual-test-diffs
           ARTIFACT_ID: ${{ needs.visual-tests.outputs.artifact-id }}
+          REPORT_ID: ${{ needs.visual-tests.outputs.report-id }}
           VISUAL_CHANGED: ${{ needs.visual-tests.outputs.changed }}
           VISUAL_NEW: ${{ needs.visual-tests.outputs.new }}
           VISUAL_ERRORS: ${{ needs.visual-tests.outputs.errors }}

@@ -206,6 +206,9 @@ export function describeResult({ result, headReport, baseReportFound, toolingCha
 	};
 }
 
+/** @param {string} storyFile */
+export const componentOf = (storyFile) => path.basename(storyFile).replace(/\.stories\.\w+$/, '');
+
 /**
  * The warnings that a reviewer needs before an approval, as Markdown lines.
  *

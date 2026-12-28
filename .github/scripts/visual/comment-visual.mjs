@@ -7,8 +7,9 @@
  * fork PR gets no comment.
  *
  * Env: VISUAL_CHANGED, VISUAL_NEW and VISUAL_ERRORS, as counts. When one of them
- * is not 0, also RESULT_DIR, the downloaded artifact, and ARTIFACT_ID. When CI
- * skipped the visual tests, COMMENT_OUTDATED is `true` instead.
+ * is not 0, also RESULT_DIR, the downloaded artifact, ARTIFACT_ID and REPORT_ID,
+ * which is empty when there is no report. When CI skipped the visual tests,
+ * COMMENT_OUTDATED is `true` instead.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -24,7 +25,14 @@ import {
 	postOrUpdateComment,
 } from '../github-helpers.mjs';
 import { APPROVAL_LABEL } from './check-visual-approval.mjs';
-import { ARTIFACT_NAME, RESULT_FILE, TOOLING_FILES, renderWarnings } from './compare-visual.mjs';
+import {
+	ARTIFACT_NAME,
+	RESULT_FILE,
+	TOOLING_FILES,
+	componentOf,
+	renderWarnings,
+} from './compare-visual.mjs';
+import { numberShots } from './visual-report.mjs';
 
 export const COMMENT_MARKER = '<!-- visual-tests-result -->';
 /** The user that a workflow's GITHUB_TOKEN writes as. */
@@ -114,17 +122,21 @@ function renderLists(lists) {
 /** @param {string[]} cells */
 const row = (cells) => `| ${cells.join(' | ')} |`;
 
-/** @param {string[]} columns @param {(shot: ShotDescription) => string[]} cellsOf */
+/**
+ * Renders a screenshot as a table row, below a heading when its story file is new.
+ *
+ * @param {string[]} columns
+ * @param {(shot: ShotDescription) => string[]} cellsOf
+ */
 const shotRenderer =
 	(columns, cellsOf) =>
 	/** @param {ShotDescription} shot @param {ShotDescription | undefined} previous */
 	(shot, previous) => {
 		const cells = row(cellsOf(shot));
 		if (shot.file === previous?.file) return cells;
-		const component = path.basename(String(shot.file)).replace(/\.stories\.\w+$/, '');
 		return [
 			'',
-			`**${code(component)}** in ${code(shot.file)}`,
+			`**${code(componentOf(shot.file))}** in ${code(shot.file)}`,
 			'',
 			row(columns),
 			row(columns.map(() => '---')),
@@ -132,24 +144,16 @@ const shotRenderer =
 		].join('\n');
 	};
 
-/** @param {ShotDescription} shot */
-const identityCells = ({ story, state, theme }) => [
-	code(story),
-	state ? code(state) : 'at rest',
-	code(theme),
-];
-const renderChanged = shotRenderer(['Story', 'State', 'Theme', 'Difference', 'Folder'], (shot) => [
-	...identityCells(shot),
-	shot.difference ? code(shot.difference) : 'not reported',
-	code(shot.name),
-]);
-const renderNew = shotRenderer(['Story', 'State', 'Theme', 'Folder'], (shot) => [
-	...identityCells(shot),
-	code(shot.name),
-]);
-
-/** @param {{ result: VisualResult, headSha: string, runUrl: string, artifactId: string }} input */
-function renderResult({ result, headSha, runUrl, artifactId }) {
+/** @param {{ result: VisualResult, headSha: string, runUrl: string, artifactId: string, reportId?: string }} input */
+function renderResult({ result, headSha, runUrl, artifactId, reportId }) {
+	const reportUrl = reportId && `${runUrl}/artifacts/${reportId}`;
+	const numbers = numberShots(result);
+	/** @param {ShotDescription} shot */
+	const identityCells = (shot) => [
+		reportUrl ? `[${code(shot.story)}](${reportUrl}#${numbers.get(shot)})` : code(shot.story),
+		shot.state ? code(shot.state) : 'at rest',
+		code(shot.theme),
+	];
 	const { changed, new: added, errors, baseReportFound, toolingChanges } = result;
 	const errorCount = `${errors.length} ${errors.length === 1 ? 'error' : 'errors'}`;
 	const lines = [
@@ -165,7 +169,13 @@ function renderResult({ result, headSha, runUrl, artifactId }) {
 	];
 	if (changed.length + added.length > 0) {
 		lines.push(
-			`**To see the images:** download [\`${ARTIFACT_NAME}\`](${runUrl}/artifacts/${artifactId}) and open \`<story file>/<folder>/\`. \`base.png\` is the base branch, \`head.png\` is this PR and \`diff.png\` shows the changed pixels. A new screenshot has only \`head.png\`. A screenshot with another size has no \`diff.png\`.`,
+			...(reportUrl
+				? [
+						`**To see the images:** select a story, or open [the full report](${reportUrl}). It shows the changed pixels, before and after.`,
+						'',
+					]
+				: []),
+			`**To download the images:** get [\`${ARTIFACT_NAME}\`](${runUrl}/artifacts/${artifactId}). Each screenshot has a folder. \`base.png\` is the base branch, \`head.png\` is this PR and \`diff.png\` shows the changed pixels. A new screenshot has only \`head.png\`. A screenshot with another size has no \`diff.png\`.`,
 			'',
 			`**To approve them:** someone with write access, the PR author included, adds the \`${APPROVAL_LABEL}\` label after the last push.`,
 			'',
@@ -177,8 +187,19 @@ function renderResult({ result, headSha, runUrl, artifactId }) {
 	lines.push(
 		...renderLists([
 			{ title: 'Errors', items: errors, render: (error) => `- ${code(error)}` },
-			{ title: 'Changed', items: changed, render: renderChanged },
-			{ title: 'New', items: added, render: renderNew },
+			{
+				title: 'Changed',
+				items: changed,
+				render: shotRenderer(['Story', 'State', 'Theme', 'Difference'], (shot) => [
+					...identityCells(shot),
+					shot.difference ? code(shot.difference) : 'not reported',
+				]),
+			},
+			{
+				title: 'New',
+				items: added,
+				render: shotRenderer(['Story', 'State', 'Theme'], identityCells),
+			},
 		]),
 	);
 	return lines.join('\n');
@@ -238,7 +259,7 @@ export async function main() {
 	const artifactId = ensureEnvVar('ARTIFACT_ID');
 	await postOrUpdateComment(
 		pr.number,
-		renderResult({ result, headSha, runUrl, artifactId }),
+		renderResult({ result, headSha, runUrl, artifactId, reportId: process.env.REPORT_ID }),
 		COMMENT_MARKER,
 	);
 }

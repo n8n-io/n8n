@@ -95,6 +95,7 @@ describe('comment-visual', () => {
 			GITHUB_RUN_ID: '42',
 			RESULT_DIR: dir,
 			ARTIFACT_ID: '99',
+			REPORT_ID: '100',
 			VISUAL_CHANGED: String(result.changed.length),
 			VISUAL_NEW: String(result.new.length),
 			VISUAL_ERRORS: String(result.errors.length),
@@ -129,15 +130,21 @@ describe('comment-visual', () => {
 		assert.match(body, /\*\*`Button`\*\* in `components\/N8nButton\/Button\.stories\.ts`/);
 		assert.match(
 			body,
-			/\| `Default` \| `hover` \| `light` \| `12 pixels \(ratio 0\.01\)` \| `core-button-default-hover-light` \|/,
+			/\| \[`Default`\]\(\S+\/artifacts\/100#1\) \| `hover` \| `light` \| `12 pixels \(ratio 0\.01\)` \|/,
 		);
-		assert.match(body, /\| `Default` \| at rest \| `dark` \|/);
-		assert.match(body, /\| `Tiny` \| at rest \| `light` \| `core-button-tiny-light` \|/);
+		assert.match(body, /\| \[`Default`\]\(\S+\/artifacts\/100#2\) \| at rest \| `dark` \|/);
+		assert.match(body, /\| \[`Tiny`\]\(\S+\/artifacts\/100#3\) \| at rest \| `light` \|\n/);
 		assert.match(body, /\(https:\/\/github\.com\/n8n-io\/n8n\/actions\/runs\/42\)/);
 		assert.match(body, /\(https:\/\/github\.com\/n8n-io\/n8n\/actions\/runs\/42\/artifacts\/99\)/);
 		assert.match(body, /`base\.png`.*`head\.png`.*`diff\.png`/);
 		assert.match(body, /write access.*`visual:approved`.*after the last push/);
 		assert.doesNotMatch(body, /cannot approve errors/);
+	});
+
+	it('lists the stories without links when the report is missing', async () => {
+		await commentOn(resultOf({ changed: [shot()] }), { env: { REPORT_ID: '' } });
+		assert.match(comments[0].body, /\| `Default` \| `hover` \|/);
+		assert.doesNotMatch(comments[0].body, /report/);
 	});
 
 	it('groups the screenshots of one story file under one heading', async () => {
@@ -230,7 +237,7 @@ describe('comment-visual', () => {
 		const changed = Array.from({ length: 1700 }, (_, index) =>
 			shot({
 				file: `components/C${index % 100}/C${index % 100}.stories.ts`,
-				name: `shot-${index}`,
+				story: `shot-${index}`,
 			}),
 		).sort((a, b) => a.file.localeCompare(b.file));
 		const errors = Array.from({ length: 1700 }, (_, index) => `${index} ${'x'.repeat(500)}`);
@@ -248,20 +255,20 @@ describe('comment-visual', () => {
 	});
 
 	it('gives a long list the room that the short lists leave', async () => {
-		const changed = Array.from({ length: 400 }, (_, index) => shot({ name: `shot-${index}` }));
+		const changed = Array.from({ length: 300 }, () => shot());
 		await commentOn(resultOf({ changed, new: [shot()], errors: ['Default: boom'] }));
 		assert.doesNotMatch(comments[0].body, /more\. The job summary/);
 
 		// Fewer items, but more text.
-		const longRows = Array.from({ length: 200 }, () => shot({ story: 'x'.repeat(100) }));
-		const shortRows = Array.from({ length: 201 }, () => shot({ name: 'x' }));
+		const longRows = Array.from({ length: 120 }, () => shot({ story: 'x'.repeat(100) }));
+		const shortRows = Array.from({ length: 121 }, () => shot({ story: 'x' }));
 		await commentOn(resultOf({ changed: longRows, new: shortRows }));
 		assert.doesNotMatch(comments[0].body, /more\. The job summary/);
 	});
 
 	it('keeps text from the PR inside code spans', async () => {
 		const hostile =
-			'a` | <img src=x> @n8n-io/qa-dx [x](http://evil.test) \n\n# Title </details> \u001b[31mcrimson \u202e#1';
+			'a` | <img src=x> @n8n-io/qa-dx [x](http://evil.test) \n\n# Title </details> \u001b[31mcrimson \u202e#98765';
 		await commentOn(
 			resultOf({
 				changed: [
@@ -275,11 +282,11 @@ describe('comment-visual', () => {
 		const { body } = comments[0];
 		// What GitHub reads as Markdown: everything outside the code spans.
 		const markdown = body.replace(/`[^`\n]*`/g, '');
-		assert.doesNotMatch(markdown, /img|@n8n|evil|Title|<\/details>|crimson|#1/);
+		assert.doesNotMatch(markdown, /img|@n8n|evil|Title|<\/details>|crimson|#98765/);
 		assert.doesNotMatch(markdown, /`/);
 		assert.doesNotMatch(body, /[\u001b\u202e]/);
-		const row = body.split('\n').find((line) => line.startsWith('| `a'));
-		assert.equal(row.split('|').length, 7);
+		const row = body.split('\n').find((line) => line.startsWith('| [`a'));
+		assert.equal(row.split('|').length, 6);
 		assert.doesNotMatch(body, /changes the visual test tooling/);
 	});
 });

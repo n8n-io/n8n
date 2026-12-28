@@ -253,7 +253,9 @@ To read the result:
    comment: when the differences are gone, the comment is deleted. A PR from a fork gets none
    either: read the summary of the `Visual tests / Render screenshots` job, which always has the
    full list.
-2. Download the `visual-test-diffs` artifact with the link in the comment. Each changed
+2. Select a story in the comment to see its changed pixels, before and after. The page needs a
+   GitHub login and stays for 14 days. To get the files, download the `visual-test-diffs`
+   artifact with the link in the comment. Each changed
    screenshot has a folder with `base.png` (the base branch), `head.png` (your PR) and
    `diff.png` (the changed pixels). A new screenshot has only `head.png`. A screenshot with
    another size has no `diff.png`.

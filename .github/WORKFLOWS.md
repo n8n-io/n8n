@@ -618,6 +618,11 @@ size of each difference. Each run edits the same comment.
 - `compare-visual.mjs` writes the data as `visual-result.json` in the
   `visual-test-diffs` artifact. That job runs PR code, so the comment shows each
   text from the file as a code span.
+- Each story links to its images in the visual report (`visual/visual-report.mjs`),
+  the `visual-test-report.html` artifact (14 days). It is one page with all images
+  inside, because GitHub shows an artifact in the browser only when it is one file
+  that is not zipped. If the report fails, the check keeps its result and the
+  comment has no links.
 - The job is in `ci-pull-requests.yml`, not in `test-visual-reusable.yml`. So the
   workflow that renders PR code gets no write token, and a failed comment does
   not change the result of `Visual tests`. Do not add it to `Required Checks`.
@@ -1137,6 +1142,7 @@ Scripts in `.github/scripts/`:
 | `visual/compare-visual.mjs` | Use the stored baseline or render the base, render the head, sort the screenshots, build the diff artifact and summary | `test-visual-reusable.yml` |
 | `visual/comment-visual.mjs` | Write the result of `Visual tests` in one PR comment | `ci-pull-requests.yml` |
 | `visual/find-outdated-comment.mjs` | Find a visual comment on a change that the PR no longer has | `ci-pull-requests.yml` |
+| `visual/visual-report.mjs` | Write one HTML page with the images of each changed and new screenshot | `test-visual-reusable.yml` |
 | `visual/visual-inputs-hash.mjs` | Key of the stored visual baseline: a hash of the visual inputs of a commit | `visual/find-visual-baseline.mjs` |
 | `visual/find-visual-baseline.mjs` | Find the newest valid stored `master` visual baseline for a commit | `test-visual-reusable.yml`, `test-visual-baseline.yml` |
 | `visual/render-visual-baseline.mjs` | Render the `master` visual baseline, and say whether every story rendered | `test-visual-baseline.yml` |
