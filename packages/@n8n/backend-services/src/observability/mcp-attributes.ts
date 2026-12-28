@@ -41,4 +41,18 @@ export const MCP_ATTR = {
 	NODE_RESOURCE: 'n8n.node.resource',
 	NODE_OPERATION: 'n8n.node.operation',
 	NODE_RUN_INDEX: 'n8n.node.run_index',
+
+	/** The Data Table and file steps of a call that got no span, because the call had too many. */
+	OMITTED_STEP_COUNT: 'n8n.mcp.omitted_step_count',
+
+	DATA_TABLE_OPERATION: 'n8n.data_table.operation',
+	DATA_TABLE_ID: 'n8n.data_table.id',
+	DATA_TABLE_ROW_COUNT: 'n8n.data_table.row_count',
+
+	FILE_OPERATION: 'n8n.file.operation',
+	FILE_ID: 'n8n.file.id',
+	FILE_COUNT: 'n8n.file.count',
+	/** The size in bytes of the text that the read returned, after the cut. */
+	FILE_TEXT_SIZE: 'n8n.file.text_size',
+	FILE_TRUNCATED: 'n8n.file.truncated',
 } as const;

@@ -20,6 +20,7 @@ import { runWithErrorTrace } from 'n8n-core';
 import { InternalMetrics, type MetricAttributes } from './internal-metrics.service';
 import { MCP_ATTR, MCP_TOOL_DURATION_METRIC, MCP_TRACER_NAME } from './mcp-attributes';
 import { selectNodeRuns, toErrorMessageAttribute, type McpNodeRun } from './mcp-node-runs';
+import { runWithStepParent } from './mcp-steps';
 import { toToolContent } from './mcp-tool-content';
 
 export interface McpRequestStart {
@@ -140,6 +141,11 @@ export class McpRequestTrace {
 		this.rpcErrorCode = rpcErrorCode;
 	}
 
+	/** Data Table and file calls inside `work` become spans of this request. */
+	async run<T>(work: () => Promise<T>): Promise<T> {
+		return await runWithStepParent(this.span, work);
+	}
+
 	/**
 	 * Keeps the root span open until `work` settles, also after the client disconnects. The end of
 	 * the root span decides whether n8n keeps the trace, so it must come after the result of a tool.
@@ -147,7 +153,7 @@ export class McpRequestTrace {
 	async holdOpen<T>(work: () => Promise<T>): Promise<T> {
 		this.openWork++;
 		try {
-			return await withErrorsLinkedTo(this.span, work);
+			return await runInsideSpan(this.span, work);
 		} finally {
 			this.openWork--;
 			this.endSpanWhenDone();
@@ -174,7 +180,7 @@ export class McpRequestTrace {
 		setToolContent(span, MCP_ATTR.TOOL_ARGUMENTS, toolArguments);
 		return {
 			isRecording: () => span.isRecording(),
-			run: async (work) => await withErrorsLinkedTo(span, work),
+			run: async (work) => await runInsideSpan(span, work),
 			addWorkflowRun: ({ executionId, nodeRuns, spanContext }) => {
 				span.setAttribute(MCP_ATTR.EXECUTION_ID, executionId);
 				addLink(span, spanContext);
@@ -275,6 +281,11 @@ export class McpRequestTrace {
 	}
 }
 
+/** Links the errors of `work` to the span, and puts its Data Table and file calls below the span. */
+async function runInsideSpan<T>(span: Span, work: () => Promise<T>): Promise<T> {
+	return await withErrorsLinkedTo(span, async () => await runWithStepParent(span, work));
+}
+
 async function withErrorsLinkedTo<T>(span: Span, work: () => Promise<T>): Promise<T> {
 	if (!span.isRecording()) return await work();
 	const { traceId, spanId } = span.spanContext();
@@ -332,7 +343,10 @@ interface FinishedToolCall {
 export interface McpToolCallTrace {
 	/** False while traces are off. Then a caller can skip the work to collect what ran. */
 	isRecording(): boolean;
-	/** Runs the tool, so that each n8n error inside it carries the ID of this trace. */
+	/**
+	 * Runs the tool, so that each n8n error inside it carries the ID of this trace, and its Data
+	 * Table and file calls become spans of this call.
+	 */
 	run<T>(work: () => Promise<T>): Promise<T>;
 	addWorkflowRun(run: McpWorkflowRun): void;
 	addAgentRun(run: McpAgentRun): void;

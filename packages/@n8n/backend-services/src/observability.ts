@@ -23,6 +23,7 @@ export {
 	type McpWorkflowRun,
 } from './observability/mcp-observability.service';
 export { MAX_NODE_RUN_SPANS, type McpNodeRun } from './observability/mcp-node-runs';
+export { MAX_STEP_SPANS, traceMcpStep, type McpStep } from './observability/mcp-steps';
 export {
 	normalizeMcpMethod,
 	refusalOutcome,
