@@ -193,7 +193,7 @@ it('previews and applies switch changes only for the selected Skill', async () =
 	);
 	expect(plan.issues).toEqual([]);
 	expect(plan.skillPlan?.outcomes).toEqual([
-		expect.objectContaining({ localId: id, status: 'updated' }),
+		expect.objectContaining({ skillId: id, status: 'updated' }),
 	]);
 	expect(await findSkillAvailability(id)).toEqual(on);
 

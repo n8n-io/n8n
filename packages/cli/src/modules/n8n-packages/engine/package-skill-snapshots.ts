@@ -56,10 +56,10 @@ export class PackageSkillSnapshots {
 		) => {
 			if (!dependency && !skill.currentVersionId)
 				throw new BadRequestError('A selected Skill requires a current snapshot.');
-			const target = { projectId: skill.scope === 'instance' ? null : projectId };
-			const key = JSON.stringify([skill.id, target.projectId]);
 			// Keep the direct selection if an Agent also uses the Skill.
-			if (!selections.has(key)) selections.set(key, { skill, target, dependency });
+			if (selections.has(skill.id)) return;
+			const target = { projectId: skill.scope === 'instance' ? null : projectId };
+			selections.set(skill.id, { skill, target, dependency });
 		};
 		for (const { skill, projectId } of selected) add(skill, projectId, false);
 		const agents = [];
@@ -81,23 +81,20 @@ export class PackageSkillSnapshots {
 				}
 			}
 		}
-		const resolved: SnapshotSkillSelection[] = [];
-		for (const { skill, target, dependency } of selections.values()) {
-			if (deletedIds.includes(skill.id)) {
+		for (const [skillId, { dependency }] of selections) {
+			if (deletedIds.includes(skillId)) {
 				plan.issues.push({
 					type: 'skill-conflict',
-					skillId: skill.id,
+					skillId,
 					message: dependency
 						? 'An imported Agent requires this Skill.'
 						: 'A Skill cannot be imported and removed in the same request.',
 				});
-				continue;
 			}
-			resolved.push({ skill, target });
 		}
 		if (plan.issues.length) return plan;
 		plan.snapshots = await this.planner.plan(request.user, {
-			skills: resolved,
+			skills: [...selections.values()],
 			agents,
 			conflictPolicy: request.conflictPolicy,
 			pendingProjectIds,
