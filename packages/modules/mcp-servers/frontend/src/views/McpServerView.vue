@@ -21,7 +21,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref, useId, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 
 import CreateMcpServerDialog from '../components/CreateMcpServerDialog.vue';
 import McpServerConnectModal from '../components/McpServerConnectModal.vue';
@@ -50,7 +50,7 @@ import {
 	MCP_SERVER_VIEW,
 	MCP_SERVERS_LIST_VIEW,
 } from '../mcp-servers.constants';
-import { getMcpServerPermissions } from '../mcp-servers.permissions';
+import { canOpenProjectRoute, getMcpServerPermissions } from '../mcp-servers.permissions';
 
 const props = withDefaults(
 	defineProps<{
@@ -97,6 +97,10 @@ const serverId = computed(() =>
 );
 const permissions = computed(() => getMcpServerPermissions(projectId.value));
 const connections = useMcpServerConnections(projectId, serverId);
+
+// A move to a server in another project changes only the params, so `beforeEnter` does not run.
+// In artifact mode the route is the route of the Assistant, not of this page.
+onBeforeRouteUpdate((to) => props.artifactMode || canOpenProjectRoute(to, 'canRead'));
 const canUseTestUrl = computed(
 	() =>
 		permissions.value.canUpdate ||

@@ -16,6 +16,7 @@ import {
 	PROJECT_MCP_SERVERS,
 } from './mcp-servers.constants';
 import {
+	canOpenProjectRoute,
 	getMcpServerPermissions,
 	isCustomMcpServersEnabled,
 	isCustomMcpServersFlagEnabled,
@@ -37,13 +38,7 @@ const guardOverviewRoute: NavigationGuard = () =>
 	isCustomMcpServersEnabled() || { name: VIEWS.WORKFLOWS };
 
 function guardProjectRoute(permission: 'canList' | 'canRead'): NavigationGuard {
-	return (to) =>
-		(isCustomMcpServersEnabled() &&
-			typeof to.params.projectId === 'string' &&
-			getMcpServerPermissions(to.params.projectId)[permission]) || {
-			name: VIEWS.PROJECTS_WORKFLOWS,
-			params: { projectId: to.params.projectId },
-		};
+	return (to) => canOpenProjectRoute(to, permission);
 }
 
 export const McpServersModule = defineFrontendModule({

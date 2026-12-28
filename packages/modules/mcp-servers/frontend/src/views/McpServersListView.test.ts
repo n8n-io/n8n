@@ -1,4 +1,5 @@
 import type { McpServerListItem } from '@n8n/api-types';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { capabilities, capabilityRegistry, componentRegistry } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import type { Scope } from '@n8n/permissions';
@@ -7,9 +8,15 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/vue';
 import { defineComponent, h, onMounted, type PropType } from 'vue';
+import type { NavigationGuardWithThis, RouteLocationNormalized } from 'vue-router';
 
 import { useCreateMcpServerDialog } from '../composables/useCreateMcpServerDialog';
-import { BUILT_IN_MCP_BANNER_CALLOUT, MCP_SETTINGS_ROUTE } from '../mcp-servers.constants';
+import {
+	BUILT_IN_MCP_BANNER_CALLOUT,
+	MCP_SERVERS_LIST_VIEW,
+	MCP_SETTINGS_ROUTE,
+	PROJECT_MCP_SERVERS,
+} from '../mcp-servers.constants';
 import McpServersListView from './McpServersListView.vue';
 
 const api = vi.hoisted(() => ({ listMcpServers: vi.fn() }));
@@ -22,6 +29,8 @@ const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 /** The same route, reactive, so a test can move it to another project. */
 const liveRoute = vi.hoisted(() => ({ current: undefined as typeof route | undefined }));
 const push = vi.hoisted(() => vi.fn());
+/** The guards that the view gives to `onBeforeRouteUpdate`. The view has no real router here. */
+const routeUpdateGuards = vi.hoisted(() => [] as Array<NavigationGuardWithThis<undefined>>);
 vi.mock('vue-router', async (importOriginal) => {
 	const { reactive } = await import('vue');
 	liveRoute.current = reactive(route);
@@ -29,8 +38,19 @@ vi.mock('vue-router', async (importOriginal) => {
 		...(await importOriginal()),
 		useRoute: () => liveRoute.current,
 		useRouter: () => ({ push, resolve: () => ({ href: '/settings/mcp' }) }),
+		onBeforeRouteUpdate: (guard: NavigationGuardWithThis<undefined>) => {
+			routeUpdateGuards.push(guard);
+		},
 	};
 });
+
+/** Runs the update guard of the view for a move to `params`, as Vue Router does. */
+function updateRoute(name: string, params: Record<string, string>) {
+	const to = { name, params } as unknown as RouteLocationNormalized;
+	const guard = routeUpdateGuards.at(-1);
+	if (!guard) throw new Error('The view registered no update guard');
+	return guard.call(undefined, to, to, () => {});
+}
 
 // The shell parts, reduced to the slots that the view fills.
 const layout = vi.hoisted(() => ({ initialize: undefined as (() => Promise<void>) | undefined }));
@@ -125,6 +145,49 @@ describe('McpServersListView', () => {
 		capabilityRegistry.clear();
 		useCreateMcpServerDialog().close();
 		vi.clearAllMocks();
+		routeUpdateGuards.length = 0;
+	});
+
+	describe('move to the list of another project', () => {
+		beforeEach(() => {
+			route.params = { projectId: 'project-1' };
+			api.listMcpServers.mockResolvedValue([]);
+			capabilityRegistry.provide(capabilities.customMcpServersEnabled, () => true);
+		});
+
+		/** `otherScopes` apply in `project-2`. */
+		function renderInProject1(otherScopes: Scope[]) {
+			componentRegistry.register('resources-list-layout', LayoutStub);
+			componentRegistry.register('project-header', ProjectHeaderStub);
+			componentRegistry.register('insights-summary', InsightsSummaryStub);
+			capabilityRegistry.provide(capabilities.projectPermissions, {
+				scopesFor: (projectId: string) =>
+					projectId === 'project-2' ? otherScopes : ['mcpServer:list'],
+				isReadOnly: () => false,
+			});
+			renderComponent();
+		}
+
+		it('sends a person without mcpServer:list in the new project to its workflows', () => {
+			renderInProject1(['workflow:list']);
+
+			expect(updateRoute(PROJECT_MCP_SERVERS, { projectId: 'project-2' })).toEqual({
+				name: VIEWS.PROJECTS_WORKFLOWS,
+				params: { projectId: 'project-2' },
+			});
+		});
+
+		it('opens the list for a person with mcpServer:list in the new project', () => {
+			renderInProject1(['mcpServer:list']);
+
+			expect(updateRoute(PROJECT_MCP_SERVERS, { projectId: 'project-2' })).toBe(true);
+		});
+
+		it('does not check a project on Overview', () => {
+			renderInProject1([]);
+
+			expect(updateRoute(MCP_SERVERS_LIST_VIEW, {})).toBe(true);
+		});
 	});
 
 	it('lists the servers of all projects on Overview with the built-in banner and no pinned card', async () => {
