@@ -220,18 +220,16 @@ describe('workflow list custom field filter', () => {
 			.expect(500);
 	});
 
-	test('the workflows and folders list excludes folders when the filter is set', async () => {
+	test('the workflows and folders list keeps folders when the filter is set', async () => {
 		await createFolder(project, { name: 'folder' });
-
-		const unfiltered = await listWorkflows({}, { includeFolders: true });
-		expect(unfiltered.data.some((item) => item.resource === 'folder')).toBe(true);
 
 		const filtered = await listWorkflows(
 			{ customFields: { region: 'EU' } },
 			{ includeFolders: true },
 		);
-		expect(filtered.count).toBe(2);
+		expect(filtered.count).toBe(3);
 		expect(filtered.data.map((item) => [item.resource, item.name]).sort()).toEqual([
+			['folder', 'folder'],
 			['workflow', 'finance-eu'],
 			['workflow', 'sales-eu'],
 		]);
@@ -272,6 +270,7 @@ describe('agent list custom field filter', () => {
 	test.each([
 		['project list', () => projectAgentsUrl()],
 		['global list', () => '/agents/v2'],
+		['MCP list', () => '/mcp/agents'],
 	])('the %s filters by label, option id, multi-select and all keys', async (_, url) => {
 		expect(await agentNames(url(), { department: 'finance' })).toEqual(['finance-eu']);
 		expect(await agentNames(url(), { department: optionId(department, 'Sales') })).toEqual([
@@ -315,6 +314,10 @@ describe('agent list custom field filter', () => {
 		};
 
 		expect((await chatList(chatUser)).data.map((item) => item.name)).toEqual(['finance-eu']);
+		expect(await chatList(chatUser, {})).toMatchObject({
+			count: 1,
+			data: [{ name: 'finance-eu' }],
+		});
 		expect(await chatList(chatUser, { department: 'Finance' })).toEqual({ count: 0, data: [] });
 		expect(await chatList(chatUser, { department: 'Sales' })).toEqual({ count: 0, data: [] });
 		expect(

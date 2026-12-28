@@ -913,12 +913,11 @@ export class AgentsService {
 		options: ListAgentsOptions,
 	): Promise<AgentChatListResponse> {
 		if (!(await this.settingsService.getEnabled())) return { count: 0, data: [] };
+		const hasCustomFieldsFilter = Object.keys(options.filter?.customFields ?? {}).length > 0;
 		const [projectIds, ownedProjectIds, listableProjectIds] = await Promise.all([
 			this.projectScopeService.getProjectIds(user, ['agent:execute']),
 			this.projectScopeService.getMemberProjectIds(user, ['agent:update', 'agent:publish']),
-			options.filter?.customFields
-				? this.projectScopeService.getProjectIds(user, ['agent:list'])
-				: null,
+			hasCustomFieldsFilter ? this.projectScopeService.getProjectIds(user, ['agent:list']) : null,
 		]);
 		// Usage counts are only meaningful (and only needed) for the usage sort.
 		const usageCounts =

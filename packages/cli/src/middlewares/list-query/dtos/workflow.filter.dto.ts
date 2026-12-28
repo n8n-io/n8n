@@ -85,7 +85,6 @@ export class WorkflowFilter extends BaseFilter {
 	@Expose()
 	executionBlockedBy?: WorkflowExecutionBlockCause[];
 
-	/** Custom field key to the value to match. Each key must match. */
 	customFields?: CustomFieldsFilter;
 
 	static async fromString(rawFilter: string) {

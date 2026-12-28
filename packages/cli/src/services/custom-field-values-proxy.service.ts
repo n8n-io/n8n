@@ -34,7 +34,6 @@ export class CustomFieldValuesProxyService {
 		return items.map((item) => ({ ...item, customFields: values.get(item.id) ?? {} }));
 	}
 
-	/** Removes the `customFields` list filter when the values are hidden, so that the list ignores it. */
 	async listFilter<F extends { customFields?: unknown }>(filter: F | undefined) {
 		if (filter?.customFields === undefined || (await this.valuesService())) return filter;
 		const { customFields: _, ...rest } = filter;

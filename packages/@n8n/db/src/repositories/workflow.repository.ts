@@ -1201,7 +1201,6 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 				foldersQuery.andWhere('1 = 0');
 			}
 		}
-		this.excludeFoldersOnCustomFieldsFilter(foldersQuery, options.filter);
 
 		const workflowsQuery = this.getManyQuery(workflowIds, workflowQueryParameters).addSelect(
 			"'workflow'",
@@ -1222,16 +1221,6 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			sortByColumn,
 			sortByDirection,
 		};
-	}
-
-	/** Folders have no custom field values, so a custom field filter matches no folder. */
-	private excludeFoldersOnCustomFieldsFilter(
-		foldersQuery: SelectQueryBuilder<Folder>,
-		filter: WorkflowListQueryOptions['filter'],
-	) {
-		if (isCustomFieldsFilter(filter?.customFields) && Object.keys(filter.customFields).length > 0) {
-			foldersQuery.andWhere('1 = 0');
-		}
 	}
 
 	async getWorkflowsAndFoldersUnion(
@@ -1549,7 +1538,6 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 				foldersQuery.andWhere('1 = 0');
 			}
 		}
-		this.excludeFoldersOnCustomFieldsFilter(foldersQuery, options.filter);
 
 		const workflowsQuery = this.getManyQueryWithSharingSubquery(
 			user,

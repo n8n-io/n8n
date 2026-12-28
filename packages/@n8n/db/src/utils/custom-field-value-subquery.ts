@@ -6,7 +6,6 @@ import { CustomFieldDefinition } from '../entities/custom-field-definition';
 import { CustomFieldOption } from '../entities/custom-field-option';
 import { WorkflowCustomFieldValue } from '../entities/workflow-custom-field-value';
 
-/** Custom field key to the value to match, as a list filter receives it. */
 export type CustomFieldsFilter = Record<string, string>;
 
 export function isCustomFieldsFilter(value: unknown): value is CustomFieldsFilter {
@@ -26,13 +25,6 @@ const valueEntities = {
 	agent: { entity: AgentCustomFieldValue, resourceIdColumn: 'agentId' },
 } as const;
 
-/**
- * Builds a subquery that returns the ids of the resources that have `value` for the custom
- * field `key`. A select value matches an option label without case. When no option of the
- * field has `value` as its label, a select value matches an option id. A user
- * value matches the user id. A multi-select matches when one of its values matches. An unknown
- * key matches nothing. `index` makes the parameter names unique for each key.
- */
 export function buildCustomFieldValueSubquery<T extends ObjectLiteral>(
 	qb: SelectQueryBuilder<T>,
 	resource: CustomFieldResourceType,
@@ -84,7 +76,6 @@ export function buildCustomFieldValueSubquery<T extends ObjectLiteral>(
 		});
 }
 
-/** Keeps only the resources that match all entries of `filter`. */
 export function applyCustomFieldsFilter<T extends ObjectLiteral>(
 	qb: SelectQueryBuilder<T>,
 	resource: CustomFieldResourceType,
