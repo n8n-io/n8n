@@ -51,6 +51,7 @@ export function applyAccessChanges(
 		resolvers,
 		verdictOf,
 		({ access }) => access !== 'inherit',
+		() => false,
 	);
 }
 
@@ -68,20 +69,26 @@ export function applyProjectAccessChanges(
 			resolvers.policedType(typeName),
 			resolvers.resolvePackage,
 		);
+	const instanceVerdictOf = (typeName: string) =>
+		evaluateType(
+			instance.attachments,
+			instance.defaultAction,
+			resolvers.policedType(typeName),
+			resolvers.resolvePackage,
+		);
 	// No project rule changes the verdict of these types, so they get the requested rule as asked.
 	const deniedByInstance = new Set(
 		changes
 			.map(({ type }) => type)
-			.filter(
-				(typeName) =>
-					evaluateType(
-						instance.attachments,
-						instance.defaultAction,
-						resolvers.policedType(typeName),
-						resolvers.resolvePackage,
-					).action === 'deny',
-			),
+			.filter((typeName) => instanceVerdictOf(typeName).action === 'deny'),
 	);
+	// An instance `name` rule of its own sets a tool node apart from its base node.
+	const setApartByInstance = (tool: string) => {
+		const { matchedRuleId } = instanceVerdictOf(tool);
+		return instance.attachments.some(({ rules }) =>
+			rules.some((rule) => rule.id === matchedRuleId && namesType(rule, tool)),
+		);
+	};
 
 	return placeFewestRules(
 		'project',
@@ -90,13 +97,15 @@ export function applyProjectAccessChanges(
 		resolvers,
 		verdictOf,
 		({ type, access }) => (access === 'allow' || access === 'deny') && !deniedByInstance.has(type),
+		setApartByInstance,
 	);
 }
 
 /**
  * Removes the `name` rules for each type and places a `name` rule only when `verdictOf` does not
  * then give the requested access. Changes that are not verdict changes get their rule as asked.
- * `inherit` requests the access that the type gets without its `name` rules.
+ * `inherit` requests the access that the type gets without its `name` rules. A tool node that
+ * `setApart` names keeps its access when a rule for its base node changes.
  */
 function placeFewestRules(
 	scope: 'instance' | 'project',
@@ -105,14 +114,35 @@ function placeFewestRules(
 	resolvers: PlacementResolvers,
 	verdictOf: (rules: readonly PolicyRule[], typeName: string) => Verdict,
 	isVerdictChange: (change: TypeAccessChange) => boolean,
+	setApart: (tool: string) => boolean,
 ): PolicyRule[] {
 	const requestedAccess = new Map(changes.map(({ type, access }) => [type, access]));
 	let working = [...rules];
 
+	/** Gives each tool node that `setApart` names and that `next` moves a `name` rule with its access. */
+	const keepingSetApartToolNodes = (next: PolicyRule[], typeName: string) => {
+		const kept = [...next];
+		for (const tool of toolNodesFollowing(typeName)) {
+			if (!setApart(tool) || requestedAccess.has(tool)) continue;
+			const { action } = verdictOf(working, tool);
+			if (verdictOf(kept, tool).action === action) continue;
+			const index = decidingIndexOf(kept, tool, resolvers);
+			kept.splice(index === -1 ? kept.length : index, 0, {
+				id: resolvers.newRuleId(),
+				action,
+				selector: { kind: 'name', value: tool },
+			});
+		}
+		return kept;
+	};
+
 	for (const change of basesFirst(changes, resolvers.policedType)) {
 		const { type: typeName, access } = change;
 		if (access !== 'inherit' && !isVerdictChange(change)) {
-			working = withNameRule(working, typeName, access, resolvers);
+			working = keepingSetApartToolNodes(
+				withNameRule(working, typeName, access, resolvers),
+				typeName,
+			);
 			continue;
 		}
 
@@ -126,9 +156,12 @@ function placeFewestRules(
 		};
 		const reached = [
 			typeName,
-			...toolNodesDecidedWith(working, typeName, verdictOf).filter(keepsFollowing),
+			...toolNodesDecidedWith(working, typeName, verdictOf, setApart).filter(keepsFollowing),
 		].every((name) => verdictOf(withoutRules, name).action === target);
-		working = reached ? withoutRules : withNameRule(working, typeName, target, resolvers);
+		working = keepingSetApartToolNodes(
+			reached ? withoutRules : withNameRule(working, typeName, target, resolvers),
+			typeName,
+		);
 	}
 
 	for (const change of changes.filter(isVerdictChange)) {
@@ -149,21 +182,30 @@ const decidingIndexOf = (
 ) => firstMatchIndex(rules, resolvers.policedType(typeName), resolvers.resolvePackage);
 
 /**
- * The tool nodes in `TOOL_NODE_BASE_TYPES` that the same rule or default action as `typeName`
- * decides now. They can be in another package, so a package rule can decide them once the `name`
- * rules for `typeName` are gone. At project scope the composed verdict decides, so a tool node
- * that the instance decides apart from its base does not follow it.
+ * The tool nodes in `TOOL_NODE_BASE_TYPES` that follow `typeName` now: the same rule or default
+ * action decides both, or a `name` rule for `typeName` decides the tool node. They can be in
+ * another package, so a package rule can decide them once the `name` rules for `typeName` are
+ * gone. At project scope the composed verdict decides. A tool node that `setApart` names does
+ * not follow.
  */
 function toolNodesDecidedWith(
 	rules: readonly PolicyRule[],
 	typeName: string,
 	verdictOf: (rules: readonly PolicyRule[], typeName: string) => Verdict,
+	setApart: (tool: string) => boolean,
 ): string[] {
 	const decider = verdictOf(rules, typeName);
 
 	return toolNodesFollowing(typeName).filter((tool) => {
+		if (setApart(tool)) return false;
 		const verdict = verdictOf(rules, tool);
-		return verdict.matchedRuleId === decider.matchedRuleId && verdict.scope === decider.scope;
+		const decidedByTypeRule =
+			verdict.scope !== 'instance' &&
+			rules.some((rule) => rule.id === verdict.matchedRuleId && namesType(rule, typeName));
+		return (
+			decidedByTypeRule ||
+			(verdict.matchedRuleId === decider.matchedRuleId && verdict.scope === decider.scope)
+		);
 	});
 }
 

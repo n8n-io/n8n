@@ -518,10 +518,16 @@ server decision. `policy-access-changes.ts` places the rules:
   Every other type keeps its access.
   Thus an instance `name` rule does not stay when a `package` or `extends` rule gives the same
   access. A later change to that broader rule then moves the type too.
-  A tool variant follows its base when the same rule or the same default action decides both. At
-  project scope this is the rule or default action of the composed verdict, so a tool node that
-  the instance decides apart from its base does not follow it. A tool variant with its own change
-  to another access in the same call does not follow its base.
+  A tool variant follows its base when the same rule or the same default action decides both, or
+  when a `name` rule for the base decides the variant. At project scope this is the rule or default
+  action of the composed verdict. A tool variant with its own change to another access in the same
+  call does not follow its base. This decides only whether the write may remove the rules for the
+  base: a new `name` rule for the base still decides a tool node that a `package` rule decided.
+  At project scope, a tool node that an instance `name` rule of its own decides does not follow
+  its base, and a project write for the base does not change its access. When a new project rule
+  for the base would change that access, the write also places a `name` rule for the tool node
+  with its current access, just before the new rule. Thus a project cannot satisfy the instance
+  delegation of Code Tool through a rule for Code.
 - `inherit` removes the `name` rules for the type. It also removes a `name` rule for a tool
   variant that comes after the base rule: that rule never matched, and it would decide the
   variant once the base rule is gone. It keeps `package` and `extends` rules, because those

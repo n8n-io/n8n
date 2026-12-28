@@ -7,7 +7,10 @@ import {
 } from './policy-rule.schema';
 import { Z } from '../../zod-class';
 
-/** `inherit` removes the rules that name the type, so its access comes from the other rules. */
+/**
+ * `inherit` gives the type the access of the other rules. It keeps one rule that names the type
+ * when a tool node that follows the type would otherwise get other access.
+ */
 const inheritSchema = z.literal('inherit');
 
 // Above every node and credential type an instance loads, so that "select all" fits in one call.
