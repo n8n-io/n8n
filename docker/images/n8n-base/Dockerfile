@@ -24,9 +24,12 @@ RUN set -eu; \
     done
 
 FROM ${ALPINE_IMAGE} AS alpine-root
+# Inherited packages with a fix, as pkg>=version (see ALPINE_UPGRADES in docker-bake.hcl).
+ARG ALPINE_UPGRADES
 COPY --from=alpine-tools /tools/modules/ /usr/share/node_modules/
 RUN apk add --no-cache ca-certificates git openssh-client-default tini tzdata \
         gcompat libstdc++ librdkafka && \
+    if [ -n "$ALPINE_UPGRADES" ]; then apk add --no-cache --upgrade $ALPINE_UPGRADES; fi && \
     addgroup -g 1000 node && adduser -D -g node -u 1000 -G node node && chmod 0755 /home/node && \
     ln -s /usr/share/node_modules/yarn/bin/yarn /usr/bin/yarn && \
     ln -s /usr/share/node_modules/yarn/bin/yarn /usr/bin/yarnpkg && \

@@ -60,8 +60,7 @@ export function titleOf(group, results) {
 /**
  * The auto-merge decision of a refresh PR, from the pins that it changes. Each
  * script that opens a PR writes it to the PR body and to `auto-merge` in
- * $GITHUB_OUTPUT. No step merges on this decision yet. Each pin tells the
- * hours of its gate in `gateHours`.
+ * $GITHUB_OUTPUT. Each pin tells the hours of its gate in `gateHours`.
  */
 export function autoMergeOf(pins) {
 	const reasons = [...new Set(pins.flatMap((pin) => reviewReasons(pin)))];
