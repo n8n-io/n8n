@@ -217,6 +217,10 @@ export const wrapMigration = (migration: Migration) => {
 		get(this: BaseMigration) {
 			return this.withFKsDisabled ? false : undefined;
 		},
+		// A migration can set its own transaction flag when TypeORM creates a new instance.
+		set(this: BaseMigration, value: boolean) {
+			Object.defineProperty(this, 'transaction', { value, writable: true, configurable: true });
+		},
 		configurable: true,
 	});
 
