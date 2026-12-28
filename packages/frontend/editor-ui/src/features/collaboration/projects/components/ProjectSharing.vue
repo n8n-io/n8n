@@ -47,6 +47,8 @@ type Props = {
 	 * `unshared-actions` slot renders what can be done with each.
 	 */
 	unsharedProjects?: Array<{ project: ProjectSharingData; subtitle: string }>;
+	/** Render the lookup only. The parent lists the shared projects itself. */
+	hideList?: boolean;
 	confirmRemoval?: (project: ProjectSharingData) => {
 		title: string;
 		message: string;
@@ -186,7 +188,11 @@ const showSearchHint = computed(
 );
 
 const projectIcon = computed<IconOrEmoji>(() => {
-	const defaultIcon: IconOrEmoji = { type: 'icon', value: 'layers' };
+	// A list lookup finds people and projects to add. A single select holds one project.
+	const defaultIcon: IconOrEmoji = {
+		type: 'icon',
+		value: Array.isArray(model.value) ? 'search' : 'layers',
+	};
 	const project =
 		searchResults.value.find((p) => p.id === selectedProject.value) ?? selectedSingleProject.value;
 
@@ -355,7 +361,7 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 			</N8nSelect>
 		</N8nTooltip>
 		<ul
-			v-if="listEntries"
+			v-if="listEntries && !props.hideList"
 			:class="[
 				$style.selectedProjects,
 				(!props.static || props.disabledTooltip) && $style.afterLookup,

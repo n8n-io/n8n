@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch, onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import EnterpriseEdition from '@/app/components/EnterpriseEdition.ee.vue';
 import { EnterpriseEditionFeature, MODAL_CONFIRM, WORKFLOW_SHARE_MODAL_KEY } from '@/app/constants';
@@ -19,7 +19,6 @@ import type { ProjectSharingData, Project } from '@/features/collaboration/proje
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { useRemoteProjectSearch } from '@/features/collaboration/projects/projects.utils';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
-import { useRolesStore } from '@n8n/stores/roles.store';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { useI18n } from '@n8n/i18n';
 import { telemetry } from '@/app/plugins/telemetry';
@@ -29,6 +28,7 @@ import {
 	createWorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
 import { I18nT } from 'vue-i18n';
+import WorkflowSharingList, { type WorkflowSharingEntry } from './WorkflowSharingList.vue';
 
 import {
 	N8nButton,
@@ -54,7 +54,6 @@ const settingsStore = useSettingsStore();
 const uiStore = useUIStore();
 const workflowsEEStore = useWorkflowsEEStore();
 const projectsStore = useProjectsStore();
-const rolesStore = useRolesStore();
 
 const toast = useToast();
 const message = useMessage();
@@ -84,12 +83,30 @@ const workflowSharedWithProjects = computed(
 );
 const loading = ref(true);
 let initializationPromise: Promise<void> | undefined;
-const isDirty = ref(false);
 const modalOpen = computed(() => uiStore.modalsById[WORKFLOW_SHARE_MODAL_KEY]?.open === true);
 const sharedWithProjects = ref([
 	...(workflowSharedWithProjects.value ?? []),
 ] as ProjectSharingData[]);
+const savedProjects = ref([...sharedWithProjects.value]);
 const teamProject = ref(null as Project | null);
+
+/** People who have access now, then people who get access on save. */
+const sharingEntries = computed((): WorkflowSharingEntry[] => {
+	const currentIds = new Set(sharedWithProjects.value.map(({ id }) => id));
+	const savedIds = new Set(savedProjects.value.map(({ id }) => id));
+	return [
+		...savedProjects.value.map(
+			(project): WorkflowSharingEntry => ({
+				project,
+				status: currentIds.has(project.id) ? 'shared' : 'removed',
+			}),
+		),
+		...sharedWithProjects.value
+			.filter(({ id }) => !savedIds.has(id))
+			.map((project): WorkflowSharingEntry => ({ project, status: 'added' })),
+	];
+});
+const isDirty = computed(() => sharingEntries.value.some(({ status }) => status !== 'shared'));
 
 const isSharingEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Sharing],
@@ -101,6 +118,12 @@ const modalTitle = computed(() => {
 	if (isHomeTeamProject.value) {
 		return i18n.baseText('workflows.shareModal.title.static', {
 			interpolate: { projectName: workflowHomeProject.value?.name ?? '' },
+		});
+	}
+
+	if (canChangeSharing.value && workflowName.value) {
+		return i18n.baseText('workflows.shareModal.title', {
+			interpolate: { name: workflowName.value },
 		});
 	}
 
@@ -119,6 +142,10 @@ const modalTitle = computed(() => {
 const workflowPermissions = computed(() => {
 	return getResourcePermissions(workflowScopes.value).workflow;
 });
+
+const canChangeSharing = computed(
+	() => isSharingEnabled.value && !isHomeTeamProject.value && !!workflowPermissions.value.share,
+);
 
 const isPersonalSpaceRestricted = computed(
 	() =>
@@ -140,28 +167,6 @@ const filterFn = (project: ProjectListItem) =>
 
 const numberOfMembersInHomeTeamProject = computed(() => teamProject.value?.relations.length ?? 0);
 
-const workflowRoleTranslations = computed(() => ({
-	'workflow:editor': i18n.baseText('workflows.shareModal.role.editor'),
-	'workflow:owner': '',
-}));
-
-const workflowRoles = computed(() =>
-	rolesStore.processedWorkflowRoles.map(
-		({ slug, scopes, displayName, licensed, description, systemRole, roleType }) => ({
-			slug,
-			displayName:
-				slug in workflowRoleTranslations.value
-					? workflowRoleTranslations.value[slug as keyof typeof workflowRoleTranslations.value]
-					: displayName,
-			scopes,
-			licensed,
-			description,
-			systemRole,
-			roleType,
-		}),
-	),
-);
-
 const trackTelemetry = (eventName: string, data: ITelemetryTrackProperties) => {
 	telemetry.track(eventName, {
 		workflow_id: workflowId.value,
@@ -181,6 +186,16 @@ const onProjectRemoved = (project: ProjectSharingData) => {
 		project_id_sharer: workflowHomeProject.value?.id,
 		project_id_sharee: project.id,
 	});
+};
+
+const removeProject = (project: ProjectSharingData) => {
+	sharedWithProjects.value = sharedWithProjects.value.filter(({ id }) => id !== project.id);
+	onProjectRemoved(project);
+};
+
+const restoreProject = (project: ProjectSharingData) => {
+	sharedWithProjects.value = [...sharedWithProjects.value, project];
+	onProjectAdded(project);
 };
 
 const onSave = async () => {
@@ -216,8 +231,8 @@ const onSave = async () => {
 		toast.showMessage({
 			title: i18n.baseText('workflows.shareModal.onSave.success.title'),
 		});
-		isDirty.value = false;
-		closeDialog();
+		savedProjects.value = [...sharedWithProjects.value];
+		void closeDialog();
 	} catch (error) {
 		toast.showError(error, i18n.baseText('workflows.shareModal.onSave.error.title'));
 	} finally {
@@ -232,8 +247,20 @@ async function closeDialog() {
 	uiStore.closeModal(WORKFLOW_SHARE_MODAL_KEY);
 }
 
+/** Cancel names the outcome, so it does not ask about unsaved changes. */
+function discardAndClose() {
+	sharedWithProjects.value = [...savedProjects.value];
+	uiStore.closeModal(WORKFLOW_SHARE_MODAL_KEY);
+}
+
 function onDialogOpenUpdate(open: boolean) {
 	if (!open) void closeDialog();
+}
+
+// The focus trap otherwise focuses the user select, which opens its dropdown over the list.
+function focusDialogInsteadOfSelect(event: Event) {
+	event.preventDefault();
+	if (event.target instanceof HTMLElement) event.target.focus();
 }
 
 const onCloseModal = async (): Promise<boolean> => {
@@ -281,18 +308,16 @@ onMounted(async () => {
 	initializationPromise = initialize();
 	await initializationPromise;
 });
-
-watch(
-	sharedWithProjects,
-	() => {
-		isDirty.value = true;
-	},
-	{ deep: true },
-);
 </script>
 
 <template>
-	<N8nDialog :open="modalOpen" size="medium" :header="modalTitle" @update:open="onDialogOpenUpdate">
+	<N8nDialog
+		:open="modalOpen"
+		size="medium"
+		:header="modalTitle"
+		@update:open="onDialogOpenUpdate"
+		@open-auto-focus="focusDialogInsteadOfSelect"
+	>
 		<N8nDialogBody :class="$style.body" data-test-id="workflowShare-modal">
 			<div v-if="!isSharingEnabled" :class="$style.container">
 				<N8nText>
@@ -316,27 +341,51 @@ watch(
 					}}
 				</N8nInfoTip>
 				<EnterpriseEdition :features="[EnterpriseEditionFeature.Sharing]">
-					<div>
-						<ProjectSharing
-							v-if="workflowHomeProject"
-							v-model="sharedWithProjects"
+					<div v-if="workflowHomeProject" :class="$style.sharing">
+						<div v-if="canChangeSharing || isPersonalSpaceRestricted">
+							<ProjectSharing
+								v-model="sharedWithProjects"
+								hide-list
+								show-suffix
+								:home-project="workflowHomeProject"
+								:search-fn="searchFn"
+								:filter-fn="filterFn"
+								:readonly="!canChangeSharing"
+								:static="!canChangeSharing"
+								:disabled-tooltip="
+									isPersonalSpaceRestricted
+										? i18n.baseText('workflows.shareModal.info.personalSpaceRestricted')
+										: undefined
+								"
+								:placeholder="i18n.baseText('workflows.shareModal.select.placeholder')"
+								:empty-options-text="i18n.baseText('workflows.shareModel.select.notFound')"
+								@project-added="onProjectAdded"
+							/>
+							<N8nText
+								v-if="canChangeSharing"
+								tag="p"
+								size="small"
+								color="text-light"
+								:class="$style.hint"
+							>
+								{{
+									i18n.baseText(
+										settingsStore.isSmtpSetup
+											? 'workflows.shareModal.info.editAccess.email'
+											: 'workflows.shareModal.info.editAccess',
+									)
+								}}
+							</N8nText>
+						</div>
+						<WorkflowSharingList
 							:home-project="workflowHomeProject"
-							:search-fn="searchFn"
-							:filter-fn="filterFn"
-							:roles="workflowRoles"
-							:readonly="!workflowPermissions.share"
-							:static="isHomeTeamProject || !workflowPermissions.share"
-							:disabled-tooltip="
-								isPersonalSpaceRestricted
-									? i18n.baseText('workflows.shareModal.info.personalSpaceRestricted')
-									: undefined
-							"
-							:placeholder="i18n.baseText('workflows.shareModal.select.placeholder')"
-							:empty-options-text="i18n.baseText('workflows.shareModel.select.notFound')"
-							@project-added="onProjectAdded"
-							@project-removed="onProjectRemoved"
+							:entries="sharingEntries"
+							:viewer-project-id="projectsStore.personalProject?.id"
+							:readonly="!canChangeSharing"
+							@remove="removeProject"
+							@restore="restoreProject"
 						/>
-						<N8nInfoTip v-if="isHomeTeamProject" :bold="false" class="mt-s">
+						<N8nInfoTip v-if="isHomeTeamProject" :bold="false">
 							<I18nT keypath="workflows.shareModal.info.members" tag="span" scope="global">
 								<template #projectName>
 									{{ workflowHomeProject?.name }}
@@ -375,22 +424,21 @@ watch(
 		</N8nDialogBody>
 
 		<N8nDialogFooter>
-			<N8nButton @click="goToUpgrade" v-if="!isSharingEnabled">
+			<N8nButton v-if="!isSharingEnabled" @click="goToUpgrade">
 				{{
 					i18n.baseText(uiStore.contextBasedTranslationKeys.workflows.sharing.unavailable.button)
 				}}
 			</N8nButton>
-
-			<EnterpriseEdition v-else :features="[EnterpriseEditionFeature.Sharing]">
-				<N8nText v-show="isDirty" color="text-light" size="small" class="mr-xs">
-					{{ i18n.baseText('workflows.shareModal.changesHint') }}
-				</N8nText>
-				<N8nButton variant="outline" v-if="isHomeTeamProject" @click="closeDialog">
-					{{ i18n.baseText('generic.close') }}
+			<template v-else-if="canChangeSharing">
+				<N8nButton
+					variant="outline"
+					:disabled="loading"
+					data-test-id="workflow-sharing-modal-cancel-button"
+					@click="discardAndClose"
+				>
+					{{ i18n.baseText('generic.cancel') }}
 				</N8nButton>
 				<N8nButton
-					v-else
-					v-show="workflowPermissions.share"
 					:loading="loading"
 					:disabled="!isDirty"
 					data-test-id="workflow-sharing-modal-save-button"
@@ -398,7 +446,10 @@ watch(
 				>
 					{{ i18n.baseText('workflows.shareModal.save') }}
 				</N8nButton>
-			</EnterpriseEdition>
+			</template>
+			<N8nButton v-else variant="outline" @click="closeDialog">
+				{{ i18n.baseText('generic.close') }}
+			</N8nButton>
 		</N8nDialogFooter>
 	</N8nDialog>
 </template>
@@ -406,5 +457,15 @@ watch(
 <style module lang="scss">
 .body {
 	max-height: 450px;
+}
+
+.sharing {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
+}
+
+.hint {
+	margin-block-start: var(--spacing--2xs);
 }
 </style>
