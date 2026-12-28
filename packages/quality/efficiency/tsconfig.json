@@ -6,6 +6,6 @@
 		"lib": ["esnext", "dom"],
 		"types": ["@playwright/test", "node"]
 	},
-	"include": ["playwright.config.ts", "images/**/*.ts", "memory/idle/**/*.ts"],
+	"include": ["playwright.config.ts", "images/**/*.ts", "memory/idle/**/*.ts", "disk/idle/**/*.ts"],
 	"exclude": ["**/dist/**/*", "**/node_modules/**/*"]
 }

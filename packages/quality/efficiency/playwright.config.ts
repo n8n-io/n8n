@@ -11,6 +11,11 @@ const images = [
 	},
 ];
 
+const idleBaselineUse = {
+	seedDatabase: true,
+	containerConfig: { resourceQuota: { memory: 0.75, cpu: 0.5 } },
+};
+
 export default defineQualityConfig<object, ContainerWorkerFixtures>({
 	testMatch: '**/*.spec.ts',
 	workers: 1,
@@ -26,10 +31,12 @@ export default defineQualityConfig<object, ContainerWorkerFixtures>({
 		{
 			name: 'memory-baselines',
 			testDir: './memory/idle',
-			use: {
-				seedDatabase: true,
-				containerConfig: { resourceQuota: { memory: 0.75, cpu: 0.5 } },
-			},
+			use: idleBaselineUse,
+		},
+		{
+			name: 'disk-baselines',
+			testDir: './disk/idle',
+			use: idleBaselineUse,
 		},
 	],
 });
