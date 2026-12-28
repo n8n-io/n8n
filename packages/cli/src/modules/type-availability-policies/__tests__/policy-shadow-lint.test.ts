@@ -1,4 +1,8 @@
-import { CODE_NODE_TYPE, CODE_TOOL_LANGCHAIN_NODE_TYPE } from 'n8n-workflow';
+import {
+	CODE_NODE_TYPE,
+	CODE_TOOL_LANGCHAIN_NODE_TYPE,
+	EXECUTE_WORKFLOW_NODE_TYPE,
+} from 'n8n-workflow';
 
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import type { NodeTypes } from '@/node-types';
@@ -37,6 +41,34 @@ describe('lintRulesForShadowing', () => {
 
 		expect(lintRulesForShadowing(rules)).toEqual([
 			{ kind: 'shadowed', ruleId: 'deny-slack', shadowedByRuleId: 'allow-package' },
+		]);
+	});
+
+	it.each([CODE_NODE_TYPE, EXECUTE_WORKFLOW_NODE_TYPE])(
+		'does not flag a name rule for %s after a package rule that misses the tool node that follows it',
+		(baseNode) => {
+			// The tool node is in `@n8n/n8n-nodes-langchain`, so only the name rule decides it.
+			const rules = [
+				rule({ id: 'allow-base-package', selector: { kind: 'package', value: 'n8n-nodes-base' } }),
+				rule({ id: 'deny-base', action: 'deny', selector: { kind: 'name', value: baseNode } }),
+			];
+
+			expect(lintRulesForShadowing(rules, undefined, policedType)).toEqual([]);
+		},
+	);
+
+	it('flags a name rule for a node after package rules that cover it and the tool node that follows it', () => {
+		const rules = [
+			rule({ id: 'allow-base-package', selector: { kind: 'package', value: 'n8n-nodes-base' } }),
+			rule({
+				id: 'allow-langchain-package',
+				selector: { kind: 'package', value: '@n8n/n8n-nodes-langchain' },
+			}),
+			rule({ id: 'deny-code', action: 'deny', selector: { kind: 'name', value: CODE_NODE_TYPE } }),
+		];
+
+		expect(lintRulesForShadowing(rules, undefined, policedType)).toEqual([
+			{ kind: 'shadowed', ruleId: 'deny-code', shadowedByRuleId: 'allow-base-package' },
 		]);
 	});
 

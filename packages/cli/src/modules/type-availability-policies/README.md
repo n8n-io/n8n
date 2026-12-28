@@ -254,7 +254,9 @@ follow that node in the same way. `TOOL_NODE_BASE_TYPES` in `n8n-workflow` lists
 `@n8n/n8n-nodes-langchain.mcpClientTool` follows `@n8n/n8n-nodes-langchain.mcpClient`. In this
 README, "tool variant" includes these tool nodes. Any other real node whose name ends in `Tool` is
 not a variant of anything, and only its own name matches it. A `package` rule does not follow
-this list: it matches the package of the type name only. When one rule names the base and
+this list: it matches the package of the type name only. Thus a `package` rule for
+`n8n-nodes-base` does not make a later `name` rule for `n8n-nodes-base.code` dead, because that
+rule still decides `@n8n/n8n-nodes-langchain.toolCode`. When one rule names the base and
 another names the variant, the first match in rule order decides, as it does when a `name` and a
 `package` rule overlap; a variant rule placed after its base rule can never match, and the
 write-time shadow lint warns about it. The verdict names the variant the user placed and the

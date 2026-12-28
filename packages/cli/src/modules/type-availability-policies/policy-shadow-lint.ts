@@ -1,3 +1,5 @@
+import { TOOL_NODE_BASE_TYPES } from 'n8n-workflow';
+
 import {
 	nodeTypePackageResolver,
 	type PackageResolver,
@@ -46,6 +48,15 @@ function resolvePackageOrUndefined(
 }
 
 /**
+ * The tool nodes in `TOOL_NODE_BASE_TYPES` that follow `name`. A `name` rule for `name` also
+ * matches them, and they can be in another package. A generated tool variant is always in the
+ * package of its base node, so it does not need this.
+ */
+function toolNodesFollowing(name: string): string[] {
+	return [...TOOL_NODE_BASE_TYPES].filter(([, base]) => base === name).map(([tool]) => tool);
+}
+
+/**
  * Finds rules in an ordered rule list that can never match, because an earlier rule in the
  * same list already matches every type the later rule would match.
  *
@@ -53,7 +64,8 @@ function resolvePackageOrUndefined(
  * selector for the base node that it follows — `gmail` matches `gmailTool` and `code` matches
  * `toolCode` too, so a later `gmailTool` or `toolCode` rule is dead. A package selector matches
  * every type in that package, so it also shadows a later name selector scoped to that same
- * package. A name selector never shadows a package selector: one type can't cover a whole
+ * package, but only when earlier package selectors also match every tool node that follows the
+ * named type. A name selector never shadows a package selector: one type can't cover a whole
  * package.
  *
  * An `extends` selector shadows a later `name` or `extends` selector whose type is the same one
@@ -84,6 +96,18 @@ export function lintRulesForShadowing(
 		extends: new Map(),
 	};
 
+	/**
+	 * The earliest `package` rule for the package of the type, when earlier `package` rules also
+	 * match every tool node that follows the type. Else a `name` rule for the type still decides
+	 * a tool node, so it is not dead.
+	 */
+	const firstPackageOccurrence = (name: string) =>
+		toolNodesFollowing(name).every(
+			(tool) => resolvePackageOrUndefined(firstByKind.package, resolvePackage, tool) !== undefined,
+		)
+			? resolvePackageOrUndefined(firstByKind.package, resolvePackage, name)
+			: undefined;
+
 	/** The earliest `extends` rule naming the type itself or one it is built on. */
 	const firstFamilyOccurrence = (type: PolicedType) =>
 		[type.name, ...(type.ancestors ?? [])]
@@ -107,7 +131,7 @@ export function lintRulesForShadowing(
 				shadowedBy = [
 					firstByKind.name.get(selector.value),
 					firstByKind.name.get(type.baseName),
-					resolvePackageOrUndefined(firstByKind.package, resolvePackage, selector.value),
+					firstPackageOccurrence(selector.value),
 					firstFamilyOccurrence(type),
 				].reduce(earlierOccurrence, undefined);
 				break;
