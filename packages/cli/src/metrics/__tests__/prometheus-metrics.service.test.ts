@@ -33,7 +33,6 @@ import type { PrometheusQueueMetricsService } from '../prometheus/queue-metrics.
 import type { PrometheusRouteMetricsService } from '../prometheus/route-metrics.service';
 import type { PrometheusSchedulerMetricsService } from '../prometheus/scheduler-metrics.service';
 import type { PrometheusSsrfMetricsService } from '../prometheus/ssrf-metrics.service';
-import type { PrometheusExecutionLimitsMetricsService } from '../prometheus/execution-limits-metrics.service';
 import type { PrometheusLicenseMetricsService } from '../prometheus/license-metrics.service';
 import type { PrometheusSsoLoginMetricsService } from '../prometheus/sso-login-metrics.service';
 import type { PrometheusModelUsageMetricsService } from '../prometheus/model-usage-metrics.service';
@@ -88,7 +87,6 @@ describe('PrometheusMetricsService', () => {
 	let pollTrigger: Mocked<PrometheusPollTriggerMetricsService>;
 	let systemTask: Mocked<PrometheusSystemTaskMetricsService>;
 	let memoryGuard: Mocked<PrometheusMemoryGuardMetricsService>;
-	let executionLimits: Mocked<PrometheusExecutionLimitsMetricsService>;
 	let license: Mocked<PrometheusLicenseMetricsService>;
 	let ssoLogin: Mocked<PrometheusSsoLoginMetricsService>;
 	let modelUsage: Mocked<PrometheusModelUsageMetricsService>;
@@ -140,7 +138,6 @@ describe('PrometheusMetricsService', () => {
 			encryption,
 			systemTask,
 			memoryGuard,
-			executionLimits,
 			license,
 			ssoLogin,
 			modelUsage,
@@ -186,7 +183,6 @@ describe('PrometheusMetricsService', () => {
 		encryption = mock<PrometheusEncryptionMetricsService>({ enabled: true });
 		systemTask = mock<PrometheusSystemTaskMetricsService>({ enabled: true });
 		memoryGuard = mock<PrometheusMemoryGuardMetricsService>({ enabled: true });
-		executionLimits = mock<PrometheusExecutionLimitsMetricsService>({ enabled: true });
 		license = mock<PrometheusLicenseMetricsService>({ enabled: true });
 		ssoLogin = mock<PrometheusSsoLoginMetricsService>({ enabled: true });
 		modelUsage = mock<PrometheusModelUsageMetricsService>({ enabled: true });
@@ -233,7 +229,6 @@ describe('PrometheusMetricsService', () => {
 			expect(encryption.init).toHaveBeenCalledWith(options);
 			expect(systemTask.init).toHaveBeenCalledWith(options);
 			expect(memoryGuard.init).toHaveBeenCalledWith(options);
-			expect(executionLimits.init).toHaveBeenCalledWith(options);
 			expect(license.init).toHaveBeenCalledWith(options);
 			expect(ssoLogin.init).toHaveBeenCalledWith(options);
 			expect(modelUsage.init).toHaveBeenCalledWith(options);
