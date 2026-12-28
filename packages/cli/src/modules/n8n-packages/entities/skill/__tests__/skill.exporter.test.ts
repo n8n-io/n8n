@@ -108,47 +108,62 @@ it('keeps the pinned snapshot when the current Skill is also selected', async ()
 	});
 });
 
-async function exportSameNameSkills(
+async function exportPinnedDependency(
 	writer: CapturingWriter,
+	pinNames: string[],
 	projectTargetsById?: Map<string, string>,
 ) {
 	const skills = mock<SkillService>();
 	const access = mock<SkillAccessService>();
 	access.accessCheck.mockResolvedValue(() => true);
+	const pins = pinNames.map((name, index) => {
+		const id = `01900000-0000-4000-8000-00000000001${index}`;
+		return {
+			...saved,
+			id: 'global',
+			versionId: id,
+			snapshotId: id,
+			target: { projectId: null },
+			skill: { ...saved.skill, name },
+		};
+	});
 	skills.findForExport.mockResolvedValue({
-		latest: new Map([
-			['guide', { ...saved, versionId: currentVersionId, snapshotId: currentVersionId }],
-		]),
-		pinned: new Map([
-			[
-				versionId,
-				{
-					...saved,
-					id: 'global',
-					target: { projectId: null },
-					skill: { ...saved.skill, name: 'GUIDE' },
-				},
-			],
-		]),
+		latest: new Map([['guide', saved]]),
+		pinned: new Map(pins.map((pin) => [pin.versionId, pin])),
 	});
 	return await new SkillExporter(skills, access).export({
 		user: mock<User>(),
 		writer,
 		skillIds: ['guide'],
-		agents: [{ projectId: 'project', skills: [{ id: 'global', versionId }] }],
+		agents: pins.map(({ id, versionId }) => ({
+			projectId: 'project',
+			skills: [{ id, versionId }],
+		})),
 		projectTargetsById,
 	});
 }
 
+it('rejects a loose export when the last pinned name conflicts with another Skill', async () => {
+	const writer = new CapturingWriter();
+	await expect(exportPinnedDependency(writer, ['Other', 'Guide'])).rejects.toThrow('same name');
+	expect(writer.files).toEqual([]);
+});
+
+it('allows a loose export when only the first pinned name conflicts with another Skill', async () => {
+	const { entries } = await exportPinnedDependency(new CapturingWriter(), ['Guide', 'Other']);
+	expect(entries.map(({ name }) => name)).toEqual(['Guide', 'Other']);
+});
+
 it('rejects a loose Skill with the same name as a pinned Agent dependency before writing', async () => {
 	const writer = new CapturingWriter();
-	await expect(exportSameNameSkills(writer)).rejects.toThrow('same name');
+	await expect(exportPinnedDependency(writer, ['GUIDE'])).rejects.toThrow('same name');
 	expect(writer.files).toEqual([]);
 });
 
 it('keeps same-name project and Global Skills in separate directories in a project package', async () => {
-	const { entries } = await exportSameNameSkills(
+	const { entries } = await exportPinnedDependency(
 		new CapturingWriter(),
+		['GUIDE'],
 		new Map([['project', 'projects/ops']]),
 	);
 	expect(entries.map(({ target }) => target)).toEqual([
