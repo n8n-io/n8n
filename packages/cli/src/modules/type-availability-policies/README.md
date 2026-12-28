@@ -512,22 +512,28 @@ server decision. `policy-access-changes.ts` places the rules:
   Otherwise it writes a `name` rule at the position of the rule that decides the type today, or
   at the end when the default action decides. No earlier rule matches the type, so the new rule
   decides it and is never shadowed. A tool variant that followed its base follows the new rule.
-  So does a tool node in `TOOL_NODE_BASE_TYPES` that no earlier rule decides: under an `allow`
-  rule for package `n8n-nodes-base`, `deny` on Code also denies Code Tool. A tool node that its
-  own `name` rule decides keeps that rule: the write moves the rule just before the new rule.
-  Every other type keeps its access.
+  Every other type keeps its access, except a tool node of the type (see below).
   Thus an instance `name` rule does not stay when a `package` or `extends` rule gives the same
   access. A later change to that broader rule then moves the type too.
-  A tool variant follows its base when the same rule or the same default action decides both, or
-  when a `name` rule for the base decides the variant. At project scope this is the rule or default
-  action of the composed verdict. A tool variant with its own change to another access in the same
-  call does not follow its base. This decides only whether the write may remove the rules for the
-  base: a new `name` rule for the base still decides a tool node that a `package` rule decided.
-  At project scope, a tool node that an instance `name` rule of its own decides does not follow
-  its base, and a project write for the base does not change its access. When a new project rule
-  for the base would change that access, the write also places a `name` rule for the tool node
-  with its current access, just before the new rule. Thus a project cannot satisfy the instance
-  delegation of Code Tool through a rule for Code.
+  A write for a type puts each tool node in `TOOL_NODE_BASE_TYPES` of the type in one of three
+  kinds:
+  - **Set apart:** a `name` rule of its own decides the tool node, in this scope or, for a
+    project write, in the instance. The tool node keeps its access. When the new rules would
+    change that access, or would make its own rule dead, the write moves its own rule just
+    before the rule that now decides it. When it has no rule of its own in this scope, the
+    write places a `name` rule for it with its current access there. Thus a project cannot
+    satisfy the instance delegation of Code Tool through a rule for Code.
+  - **Following:** the same rule or the same default action decides the tool node and the type,
+    or a `name` rule for the type decides the tool node. At project scope this is the rule or
+    default action of the composed verdict. The tool node gets the new access of the type: the
+    write removes the rules for the type only when the remaining rules also give that access to
+    the tool node.
+  - **Other:** for example, a `package` rule decides the type and the default action decides
+    the tool node. The tool node gets the access that the new rules give it: under an `allow`
+    rule for package `n8n-nodes-base`, `deny` on Code also denies Code Tool.
+
+  A tool node with its own change in the same call gets that change. It follows its base only
+  when it is not set apart and its change asks for the same access or is `inherit`.
 - `inherit` removes the `name` rules for the type. It also removes a `name` rule for a tool
   variant that comes after the base rule: that rule never matched, and it would decide the
   variant once the base rule is gone. It keeps `package` and `extends` rules, because those

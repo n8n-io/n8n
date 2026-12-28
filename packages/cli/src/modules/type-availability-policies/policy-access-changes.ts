@@ -83,7 +83,7 @@ export function applyProjectAccessChanges(
 			.filter((typeName) => instanceVerdictOf(typeName).action === 'deny'),
 	);
 	// An instance `name` rule of its own sets a tool node apart from its base node.
-	const setApartByInstance = (tool: string) => {
+	const instanceSetsApart = (tool: string) => {
 		const { matchedRuleId } = instanceVerdictOf(tool);
 		return instance.attachments.some(({ rules }) =>
 			rules.some((rule) => rule.id === matchedRuleId && namesType(rule, tool)),
@@ -97,15 +97,22 @@ export function applyProjectAccessChanges(
 		resolvers,
 		verdictOf,
 		({ type, access }) => (access === 'allow' || access === 'deny') && !deniedByInstance.has(type),
-		setApartByInstance,
+		instanceSetsApart,
 	);
 }
 
 /**
  * Removes the `name` rules for each type and places a `name` rule only when `verdictOf` does not
  * then give the requested access. Changes that are not verdict changes get their rule as asked.
- * `inherit` requests the access that the type gets without its `name` rules. A tool node that
- * `setApart` names keeps its access when a rule for its base node changes.
+ * `inherit` requests the access that the type gets without its `name` rules.
+ *
+ * Each tool node in `TOOL_NODE_BASE_TYPES` of a type is one of three kinds (see README):
+ * - set apart: a `name` rule of its own decides it, here or (`instanceSetsApart`) in the
+ *   instance. It keeps its access.
+ * - following: the rule that decides the type, or a `name` rule for the type, decides it. It gets
+ *   the new access of the type.
+ * - other: it gets the access that the new rules give it.
+ * A tool node with its own change in the same call gets that change.
  */
 function placeFewestRules(
 	scope: 'instance' | 'project',
@@ -114,54 +121,50 @@ function placeFewestRules(
 	resolvers: PlacementResolvers,
 	verdictOf: (rules: readonly PolicyRule[], typeName: string) => Verdict,
 	isVerdictChange: (change: TypeAccessChange) => boolean,
-	setApart: (tool: string) => boolean,
+	instanceSetsApart: (tool: string) => boolean,
 ): PolicyRule[] {
 	const requestedAccess = new Map(changes.map(({ type, access }) => [type, access]));
 	let working = [...rules];
 
-	/** Gives each tool node that `setApart` names and that `next` moves a `name` rule with its access. */
-	const keepingSetApartToolNodes = (next: PolicyRule[], typeName: string) => {
-		const kept = [...next];
-		for (const tool of toolNodesFollowing(typeName)) {
-			if (!setApart(tool) || requestedAccess.has(tool)) continue;
-			const { action } = verdictOf(working, tool);
-			if (verdictOf(kept, tool).action === action) continue;
-			const index = decidingIndexOf(kept, tool, resolvers);
-			kept.splice(index === -1 ? kept.length : index, 0, {
-				id: resolvers.newRuleId(),
-				action,
-				selector: { kind: 'name', value: tool },
-			});
-		}
-		return kept;
-	};
-
 	for (const change of basesFirst(changes, resolvers.policedType)) {
 		const { type: typeName, access } = change;
+		const before = working;
+		const isSetApart = (tool: string) =>
+			instanceSetsApart(tool) || ownRuleOf(before, tool, resolvers) !== undefined;
+
 		if (access !== 'inherit' && !isVerdictChange(change)) {
-			working = keepingSetApartToolNodes(
-				withNameRule(working, typeName, access, resolvers),
+			working = withNameRule(working, typeName, access, resolvers);
+		} else {
+			const withoutRules = withoutNameRules(working, typeName, resolvers.policedType);
+			const target = access === 'inherit' ? verdictOf(withoutRules, typeName).action : access;
+			const keepsFollowing = (tool: string) => {
+				const own = requestedAccess.get(tool);
+				return !isSetApart(tool) && (own === undefined || own === 'inherit' || own === target);
+			};
+			const reached = [
 				typeName,
-			);
-			continue;
+				...toolNodesDecidedWith(before, typeName, verdictOf).filter(keepsFollowing),
+			].every((name) => verdictOf(withoutRules, name).action === target);
+			working = reached ? withoutRules : withNameRule(working, typeName, target, resolvers);
 		}
 
-		const withoutRules = withoutNameRules(working, typeName, resolvers.policedType);
-		// `inherit` gives the type the access of the remaining rules, and keeps its tool nodes with it.
-		const target = access === 'inherit' ? verdictOf(withoutRules, typeName).action : access;
-		// A tool node with its own change to another access in this request does not follow its base.
-		const keepsFollowing = (tool: string) => {
-			const own = requestedAccess.get(tool);
-			return own === undefined || own === 'inherit' || own === target;
-		};
-		const reached = [
-			typeName,
-			...toolNodesDecidedWith(working, typeName, verdictOf, setApart).filter(keepsFollowing),
-		].every((name) => verdictOf(withoutRules, name).action === target);
-		working = keepingSetApartToolNodes(
-			reached ? withoutRules : withNameRule(working, typeName, target, resolvers),
-			typeName,
-		);
+		// A set-apart tool node keeps the rule that decides it: its own rule, or a new rule with its
+		// access.
+		for (const tool of toolNodesFollowing(typeName)) {
+			if (requestedAccess.has(tool) || !isSetApart(tool)) continue;
+			const own = ownRuleOf(before, tool, resolvers);
+			const { action } = verdictOf(before, tool);
+			if (own && ownRuleOf(working, tool, resolvers) !== own) {
+				working = withRuleFirst(working, own, tool, resolvers);
+			} else if (!own && verdictOf(working, tool).action !== action) {
+				const rule = {
+					id: resolvers.newRuleId(),
+					action,
+					selector: { kind: 'name' as const, value: tool },
+				};
+				working = withRuleFirst(working, rule, tool, resolvers);
+			}
+		}
 	}
 
 	for (const change of changes.filter(isVerdictChange)) {
@@ -175,29 +178,27 @@ function placeFewestRules(
 	return working;
 }
 
-const decidingIndexOf = (
-	rules: readonly PolicyRule[],
-	typeName: string,
-	resolvers: PlacementResolvers,
-) => firstMatchIndex(rules, resolvers.policedType(typeName), resolvers.resolvePackage);
+/** The `name` rule for the tool node that decides it in `rules`, if one does. */
+const ownRuleOf = (rules: readonly PolicyRule[], tool: string, resolvers: PlacementResolvers) => {
+	const deciding =
+		rules[firstMatchIndex(rules, resolvers.policedType(tool), resolvers.resolvePackage)];
+	return deciding && namesType(deciding, tool) ? deciding : undefined;
+};
 
 /**
  * The tool nodes in `TOOL_NODE_BASE_TYPES` that follow `typeName` now: the same rule or default
  * action decides both, or a `name` rule for `typeName` decides the tool node. They can be in
  * another package, so a package rule can decide them once the `name` rules for `typeName` are
- * gone. At project scope the composed verdict decides. A tool node that `setApart` names does
- * not follow.
+ * gone. At project scope the composed verdict decides.
  */
 function toolNodesDecidedWith(
 	rules: readonly PolicyRule[],
 	typeName: string,
 	verdictOf: (rules: readonly PolicyRule[], typeName: string) => Verdict,
-	setApart: (tool: string) => boolean,
 ): string[] {
 	const decider = verdictOf(rules, typeName);
 
 	return toolNodesFollowing(typeName).filter((tool) => {
-		if (setApart(tool)) return false;
 		const verdict = verdictOf(rules, tool);
 		const decidedByTypeRule =
 			verdict.scope !== 'instance' &&
@@ -207,6 +208,19 @@ function toolNodesDecidedWith(
 			(verdict.matchedRuleId === decider.matchedRuleId && verdict.scope === decider.scope)
 		);
 	});
+}
+
+/** Puts `rule` just before the rule that decides the tool node, so that `rule` decides it. */
+function withRuleFirst(
+	rules: readonly PolicyRule[],
+	rule: PolicyRule,
+	tool: string,
+	resolvers: PlacementResolvers,
+): PolicyRule[] {
+	const working = rules.filter((other) => other !== rule);
+	const index = firstMatchIndex(working, resolvers.policedType(tool), resolvers.resolvePackage);
+	working.splice(index === -1 ? working.length : index, 0, rule);
+	return working;
 }
 
 /** A tool variant can follow the rule of its base, so its change is decided after the base. */
@@ -229,11 +243,6 @@ const asScope = (rules: readonly PolicyRule[], defaultAction: PolicyAction): Sco
  * and removes the other `name` rules for the type. The position is found before any rule is
  * removed, so a dead tool-variant rule stays dead. Keeps the deciding rule when it already names
  * the type with the requested action, so a repeated change leaves the rules as they are.
- *
- * The new rule also matches the tool nodes in `TOOL_NODE_BASE_TYPES` that follow the type. A
- * tool node that its own `name` rule decides after that position keeps it: the rule moves just
- * before the new rule. No rule between the two positions matches that tool node, and the moved
- * rule matches nothing else, so no other verdict changes.
  */
 function withNameRule(
 	rules: readonly PolicyRule[],
@@ -241,7 +250,11 @@ function withNameRule(
 	access: PolicyAction,
 	resolvers: PlacementResolvers,
 ): PolicyRule[] {
-	const decidingIndex = decidingIndexOf(rules, typeName, resolvers);
+	const decidingIndex = firstMatchIndex(
+		rules,
+		resolvers.policedType(typeName),
+		resolvers.resolvePackage,
+	);
 	const deciding = rules[decidingIndex];
 	const placed =
 		deciding && namesType(deciding, typeName) && deciding.action === access
@@ -253,15 +266,10 @@ function withNameRule(
 				};
 
 	const insertAt = decidingIndex === -1 ? rules.length : decidingIndex;
-	const ownToolRules = toolNodesFollowing(typeName).flatMap((tool) => {
-		const toolIndex = decidingIndexOf(rules, tool, resolvers);
-		return toolIndex > insertAt && namesType(rules[toolIndex], tool) ? [rules[toolIndex]] : [];
-	});
-	const working = rules.filter((rule) => !ownToolRules.includes(rule));
-	working.splice(insertAt, 0, ...ownToolRules, placed);
-	const placedAt = insertAt + ownToolRules.length;
+	const working = [...rules];
+	working.splice(insertAt, 0, placed);
 
-	return working.filter((rule, index) => index === placedAt || !namesType(rule, typeName));
+	return working.filter((rule, index) => index === insertAt || !namesType(rule, typeName));
 }
 
 /** Also drops the dead tool-variant rules behind the first rule for the type (see README). */
