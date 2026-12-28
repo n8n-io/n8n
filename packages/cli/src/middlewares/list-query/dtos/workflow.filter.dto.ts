@@ -98,7 +98,7 @@ export class WorkflowFilter extends BaseFilter {
 			WorkflowFilter,
 		);
 		if (customFields === undefined) return filter;
-		if (!isCustomFieldsFilter(customFields) || Object.keys(customFields).length > 50) {
+		if (!isCustomFieldsFilter(customFields)) {
 			throw new UnexpectedError('Parsed filter does not fit the schema');
 		}
 		return { ...filter, customFields };

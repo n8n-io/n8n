@@ -1100,3 +1100,7 @@ export {
 export { CreateCustomFieldDefinitionDto } from './custom-fields/create-custom-field-definition.dto';
 export { UpdateCustomFieldDefinitionDto } from './custom-fields/update-custom-field-definition.dto';
 export { customFieldValuesInputSchema } from './custom-fields/custom-field-values.schema';
+export {
+	customFieldsFilterSchema,
+	type CustomFieldsFilter,
+} from './custom-fields/custom-fields-filter.schema';

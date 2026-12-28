@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { CustomFieldDefinitionResponse } from '@n8n/api-types';
+import type { CustomFieldDefinitionResponse, CustomFieldsFilter } from '@n8n/api-types';
 import {
 	createTeamProject,
 	createWorkflow,
@@ -71,7 +71,7 @@ const listWorkflows = async (
 	return response.body as { count: number; data: { name: string; resource?: string }[] };
 };
 
-const workflowNames = async (customFields: Record<string, string>) =>
+const workflowNames = async (customFields: CustomFieldsFilter) =>
 	(await listWorkflows({ customFields })).data.map((workflow) => workflow.name).sort();
 
 beforeAll(async () => {
@@ -127,18 +127,20 @@ describe('workflow list custom field filter', () => {
 
 	test('a select value matches the option label without case, or the option id', async () => {
 		expect(await workflowNames({ department: 'fINANCE' })).toEqual(['finance-eu']);
-		expect(await workflowNames({ department: optionId(department, 'Sales') })).toEqual([
+		expect(await workflowNames({ department: { id: optionId(department, 'Sales') } })).toEqual([
 			'sales-eu',
 		]);
 		expect(await workflowNames({ department: 'Marketing' })).toEqual([]);
 	});
 
-	test('numeric labels do not match an option ID by implicit conversion', async () => {
-		expect(await workflowNames({ department: `0${optionId(department, 'Sales')}` })).toEqual([]);
-		expect(await workflowNames({ department: '2147483648' })).toEqual([]);
+	test('option IDs must be positive 32-bit integers', async () => {
+		expect(
+			await workflowNames({ department: { id: `0${optionId(department, 'Sales')}` } }),
+		).toEqual([]);
+		expect(await workflowNames({ department: { id: '2147483648' } })).toEqual([]);
 	});
 
-	test('a value that is the label of one option and the id of another matches only the label', async () => {
+	test('an option ID and an identical numeric label can be filtered independently', async () => {
 		const code = await defineField({
 			key: 'code',
 			label: 'Code',
@@ -155,6 +157,7 @@ describe('workflow list custom field filter', () => {
 		await workflowWith('by-label', { code: { label: firstId } });
 
 		expect(await workflowNames({ code: firstId })).toEqual(['by-label']);
+		expect(await workflowNames({ code: { id: firstId } })).toEqual(['by-id']);
 	});
 
 	test('a multi-select matches when one of its values matches', async () => {
@@ -252,7 +255,7 @@ describe('agent list custom field filter', () => {
 			.send({ name, customFields })
 			.expect(200);
 
-	const agentNames = async (url: string, customFields: Record<string, string>) => {
+	const agentNames = async (url: string, customFields: CustomFieldsFilter) => {
 		const response = await testServer
 			.authAgentFor(owner)
 			.get(url)
@@ -273,7 +276,7 @@ describe('agent list custom field filter', () => {
 		['MCP list', () => '/mcp/agents'],
 	])('the %s filters by label, option id, multi-select and all keys', async (_, url) => {
 		expect(await agentNames(url(), { department: 'finance' })).toEqual(['finance-eu']);
-		expect(await agentNames(url(), { department: optionId(department, 'Sales') })).toEqual([
+		expect(await agentNames(url(), { department: { id: optionId(department, 'Sales') } })).toEqual([
 			'sales-us',
 		]);
 		expect(await agentNames(url(), { region: 'us' })).toEqual(['sales-us']);

@@ -2,6 +2,7 @@ import { AgentHitlOptionsQuerySchema } from './agent-hitl.schema';
 import { jsonParse } from 'n8n-workflow';
 import { z, type ZodRawShape } from 'zod';
 import { customFieldValuesInputSchema } from '../dto/custom-fields/custom-field-values.schema';
+import { customFieldsFilterSchema } from '../dto/custom-fields/custom-fields-filter.schema';
 import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
@@ -132,10 +133,7 @@ const agentListFilterSchema = z
 		includeDescendants: z.boolean().optional(),
 		active: z.boolean().optional(),
 		projectId: z.string().min(1).optional(),
-		customFields: z
-			.record(z.string().min(1).max(64), z.string().min(1))
-			.refine((fields) => Object.keys(fields).length <= 50)
-			.optional(),
+		customFields: customFieldsFilterSchema.optional(),
 	})
 	.strict();
 

@@ -1,3 +1,4 @@
+import { customFieldsFilterSchema, type CustomFieldsFilter } from '@n8n/api-types';
 import type { SelectQueryBuilder, ObjectLiteral } from '@n8n/typeorm';
 
 import { AgentCustomFieldValue } from '../entities/agent-custom-field-value';
@@ -6,15 +7,10 @@ import { CustomFieldDefinition } from '../entities/custom-field-definition';
 import { CustomFieldOption } from '../entities/custom-field-option';
 import { WorkflowCustomFieldValue } from '../entities/workflow-custom-field-value';
 
-export type CustomFieldsFilter = Record<string, string>;
+export type { CustomFieldsFilter } from '@n8n/api-types';
 
 export function isCustomFieldsFilter(value: unknown): value is CustomFieldsFilter {
-	return (
-		typeof value === 'object' &&
-		value !== null &&
-		!Array.isArray(value) &&
-		Object.values(value).every((entry) => typeof entry === 'string')
-	);
+	return customFieldsFilterSchema.safeParse(value).success;
 }
 
 // Postgres refuses to compare a uuid column with a value that is not a uuid.
@@ -29,13 +25,12 @@ export function buildCustomFieldValueSubquery<T extends ObjectLiteral>(
 	qb: SelectQueryBuilder<T>,
 	resource: CustomFieldResourceType,
 	key: string,
-	value: string,
+	value: CustomFieldsFilter[string],
 	index: number,
 ) {
 	const { entity, resourceIdColumn } = valueEntities[resource];
 	const keyParam = `customFieldFilterKey${index}`;
 	const valueParam = `customFieldFilterValue${index}`;
-	const labelParam = `customFieldFilterLabel${index}`;
 	const userParam = `customFieldFilterUser${index}`;
 	const appliesToParam = `customFieldFilterAppliesTo${index}`;
 	// Values stay when a definition stops applying to a resource type, but reads hide them.
@@ -43,20 +38,22 @@ export function buildCustomFieldValueSubquery<T extends ObjectLiteral>(
 	const appliesTo =
 		qb.connection.options.type === 'postgres' ? `${appliesToColumn}::text` : appliesToColumn;
 
-	const matches = [`cfo.labelKey = :${labelParam}`];
-	// Only compare IDs with values that the database can store in the ID column.
-	if (/^[1-9]\d*$/.test(value) && Number(value) <= 2_147_483_647) {
-		// A label wins over an ID, so that one value never matches two different options.
-		const labelExists = qb
-			.subQuery()
-			.select('1')
-			.from(CustomFieldOption, 'cfol')
-			.where('cfol.definitionId = cfd.id')
-			.andWhere(`cfol.labelKey = :${labelParam}`)
-			.getQuery();
-		matches.push(`(cfv.optionId = :${valueParam} AND NOT EXISTS ${labelExists})`);
+	const parameters: Record<string, string | number> = {
+		[keyParam]: key.toLowerCase(),
+		[appliesToParam]: `%"${resource}"%`,
+	};
+	let match = '1 = 0';
+	if (typeof value === 'string') {
+		match = `cfo.labelKey = :${valueParam}`;
+		parameters[valueParam] = value.toLowerCase();
+		if (UUID_PATTERN.test(value)) {
+			match = `(${match} OR cfv.userId = :${userParam})`;
+			parameters[userParam] = value;
+		}
+	} else if (/^[1-9]\d*$/.test(value.id) && Number(value.id) <= 2_147_483_647) {
+		match = `cfv.optionId = :${valueParam}`;
+		parameters[valueParam] = Number(value.id);
 	}
-	if (UUID_PATTERN.test(value)) matches.push(`cfv.userId = :${userParam}`);
 
 	return qb
 		.subQuery()
@@ -66,14 +63,8 @@ export function buildCustomFieldValueSubquery<T extends ObjectLiteral>(
 		.leftJoin(CustomFieldOption, 'cfo', 'cfo.id = cfv.optionId')
 		.where(`cfd.key = :${keyParam}`)
 		.andWhere(`${appliesTo} LIKE :${appliesToParam}`)
-		.andWhere(`(${matches.join(' OR ')})`)
-		.setParameters({
-			[keyParam]: key.toLowerCase(),
-			[valueParam]: Number(value),
-			[labelParam]: value.toLowerCase(),
-			[userParam]: value,
-			[appliesToParam]: `%"${resource}"%`,
-		});
+		.andWhere(match)
+		.setParameters(parameters);
 }
 
 export function applyCustomFieldsFilter<T extends ObjectLiteral>(
