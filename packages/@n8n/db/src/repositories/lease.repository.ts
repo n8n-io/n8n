@@ -45,7 +45,6 @@ export interface ClaimableFilter {
 	leaseKind: string;
 	claimingSessionId: string;
 	maxFailedStartAttempts: number | null;
-	/** Must hold every key that runs in the claiming process, because rows of its own session are claimable. */
 	excludedKeys: readonly StoredLeaseKey[];
 	handoverSeconds: number;
 }
@@ -57,8 +56,6 @@ export interface ClaimableLease {
 	failedStartAttempts: number;
 	revokedAt: Date | null;
 	lockedAt: Date;
-	/** True when the claiming session already held the row, which then had no holder. */
-	stranded: boolean;
 }
 
 export interface LeaseAssignment {
@@ -220,21 +217,15 @@ export class LeaseRepository {
 		this.tableName = dataSource.driver.escape(`${config.tablePrefix}lease`);
 	}
 
-	/** Returns true when the session can claim at least one lease of the kind now; takes no lock; on Postgres the database cancels the read after `timeoutMs`. */
+	/** Returns true when the session can claim at least one lease of the kind now; takes no lock. */
 	async hasClaimableWithoutLocking(
 		filter: ClaimableFilter,
-		timeoutMs: number,
 		ctx: OperationContext,
 	): Promise<boolean> {
-		return await this.readWithin(timeoutMs, ctx, async (readCtx) => {
-			const query = this.table
-				.managerFor(readCtx)
-				.createQueryBuilder(Lease, 'l')
-				.select('1', 'found');
-			this.whereClaimable(query, filter);
-			const row = await query.limit(1).getRawOne();
-			return row !== undefined;
-		});
+		const query = this.table.managerFor(ctx).createQueryBuilder(Lease, 'l').select('1', 'found');
+		this.whereClaimable(query, filter);
+		const row = await query.limit(1).getRawOne();
+		return row !== undefined;
 	}
 
 	/** Locks and returns up to `limit` claimable leases, never-attempted first, then by next attempt time and ID, each with the database time of this statement. */
@@ -264,7 +255,6 @@ export class LeaseRepository {
 			failedStartAttempts: row.failedStartAttempts,
 			revokedAt: row.revokedAt,
 			lockedAt,
-			stranded: row.leaseSessionId === filter.claimingSessionId,
 		}));
 	}
 
@@ -345,10 +335,12 @@ export class LeaseRepository {
 			throw new UnexpectedError('backoffSeconds must be finite and non-negative');
 		}
 		return await this.table.runInTransaction(ctx, async (manager, txCtx) => {
-			await this.limitFencedTransaction(
-				{ statementTimeoutMs: timeoutMs, idleInTransactionTimeoutMs: timeoutMs },
-				txCtx,
-			);
+			if (this.isPostgres) {
+				await this.limitFencedTransaction(
+					{ statementTimeoutMs: timeoutMs, idleInTransactionTimeoutMs: timeoutMs },
+					txCtx,
+				);
+			}
 			const lockQuery = manager
 				.createQueryBuilder(Lease, 'l')
 				.select(['l.id', 'l.removedAt', 'l.revokedAt', 'l.readyAt'])
@@ -492,31 +484,19 @@ export class LeaseRepository {
 		timeoutMs: number,
 		ctx: OperationContext,
 	): Promise<HeldLeaseToken[]> {
-		return await this.readWithin(
-			timeoutMs,
-			ctx,
-			async (readCtx) => await this.selectHeldIdsAndTokens(leaseKind, leaseSessionId, readCtx),
-		);
-	}
-
-	/** Runs the read; on Postgres the database cancels it after `timeoutMs`, so a stuck read frees its connection. */
-	private async readWithin<T>(
-		timeoutMs: number,
-		ctx: OperationContext,
-		read: (ctx: OperationContext) => Promise<T>,
-	): Promise<T> {
-		if (!this.isPostgres) return await read(ctx);
+		if (!this.isPostgres) return await this.selectHeldIdsAndTokens(leaseKind, leaseSessionId, ctx);
 		assertNonNegativeSafeInteger(timeoutMs, 'timeoutMs');
 		return await this.transactionRunner.run(ctx, async (txCtx) => {
 			const manager = this.table.managerFor(txCtx);
 			const [{ previous }]: Array<{ previous: string }> = await manager.query(
 				"SELECT current_setting('statement_timeout') AS previous",
 			);
+			// Postgres cancels the read itself, so a stuck read frees its connection.
 			await manager.query(`SET LOCAL statement_timeout = ${timeoutMs}`);
-			const result = await read(txCtx);
+			const rows = await this.selectHeldIdsAndTokens(leaseKind, leaseSessionId, txCtx);
 			// SET LOCAL lasts until the transaction ends, which may be a caller's; a failed read aborts that transaction anyway.
 			await manager.query("SELECT set_config('statement_timeout', $1, true)", [previous]);
-			return result;
+			return rows;
 		});
 	}
 
@@ -575,14 +555,13 @@ export class LeaseRepository {
 		return await sessionAlive();
 	}
 
-	/** Sets transaction-local timeouts that bound the current transaction on Postgres; does nothing on SQLite, which has no such timeouts. */
+	/** Sets transaction-local timeouts that bound the current transaction. */
 	async limitFencedTransaction(
 		limits: FencedTransactionLimits,
 		ctx: OperationContext,
 	): Promise<void> {
 		// A timeout of 0 turns the Postgres timeout off.
 		for (const [name, value] of Object.entries(limits)) assertPositiveSafeInteger(value, name);
-		if (!this.isPostgres) return;
 		const manager = this.table.managerFor(ctx);
 		if ('transactionTimeoutMs' in limits) {
 			await manager.query(`SET LOCAL transaction_timeout = ${limits.transactionTimeoutMs}`);
@@ -956,7 +935,7 @@ export class LeaseRepository {
 			assertNonNegativeSafeInteger(filter.maxFailedStartAttempts, 'maxFailedStartAttempts');
 		}
 		assertNonNegativeSafeInteger(filter.handoverSeconds, 'handoverSeconds');
-		// After the deadline another live session may take a revoked lease.
+		// After the deadline another live session may take a revoked lease, but never the revoked rows of the claimer's own session.
 		const handoverDeadline = dbStatementStartPlusMsLiteral(
 			this.isPostgres,
 			-filter.handoverSeconds * 1000,
@@ -964,20 +943,17 @@ export class LeaseRepository {
 		query
 			.where('l.leaseKind = :claimKind', { claimKind: filter.leaseKind })
 			.andWhere('l.removedAt IS NULL')
-			// A row of the claimer's own session is stranded unless its key is in `excludedKeys`.
 			.andWhere(
-				`(l.leaseSessionId IS NULL OR l.leaseSessionId = :claimingSessionId OR NOT EXISTS ${this.sessionAliveSubquery(query, 'l.leaseSessionId')} OR (l.revokedAt IS NOT NULL AND l.revokedAt <= ${handoverDeadline}))`,
+				`(l.leaseSessionId IS NULL OR (l.leaseSessionId <> :claimingSessionId AND (NOT EXISTS ${this.sessionAliveSubquery(query, 'l.leaseSessionId')} OR (l.revokedAt IS NOT NULL AND l.revokedAt <= ${handoverDeadline}))))`,
 				{ claimingSessionId: filter.claimingSessionId },
 			)
 			.andWhere(
 				`(l.nextStartAttemptAt IS NULL OR l.nextStartAttemptAt <= ${dbStatementStartLiteral(this.isPostgres)})`,
 			);
 		if (filter.maxFailedStartAttempts !== null) {
-			// The attempt of a stranded row can be counted without a failed start.
-			query.andWhere(
-				'(l.failedStartAttempts < :maxFailedStartAttempts OR l.leaseSessionId = :claimingSessionId)',
-				{ maxFailedStartAttempts: filter.maxFailedStartAttempts },
-			);
+			query.andWhere('l.failedStartAttempts < :maxFailedStartAttempts', {
+				maxFailedStartAttempts: filter.maxFailedStartAttempts,
+			});
 		}
 		if (filter.excludedKeys.length > 0) {
 			// One bound parameter for the whole list, so its length is not limited by the driver.
@@ -988,14 +964,13 @@ export class LeaseRepository {
 		}
 	}
 
-	/** An uncorrelated NOT IN lets Postgres hash the list once, and COALESCE keeps an unused field from making the comparison null. */
+	/** COALESCE compares an unused field as equal on both sides, and lets Postgres hash the anti-join. */
 	private postgresKeyExclusion(): string {
 		const fields = LEASE_KEY_COLUMNS.map((column) => `"${column}" text`).join(', ');
-		const stored = LEASE_KEY_COLUMNS.map(
-			(column) => `COALESCE(${aliasedKeyColumn(column)}, '')`,
-		).join(', ');
-		const excluded = LEASE_KEY_COLUMNS.map((column) => `COALESCE(x."${column}", '')`).join(', ');
-		return `(${stored}) NOT IN (SELECT ${excluded} FROM json_to_recordset(CAST(:excludedKeys AS json)) AS x(${fields}))`;
+		const matches = LEASE_KEY_COLUMNS.map(
+			(column) => `COALESCE(x."${column}", '') = COALESCE(${aliasedKeyColumn(column)}, '')`,
+		).join(' AND ');
+		return `NOT EXISTS (SELECT 1 FROM json_to_recordset(CAST(:excludedKeys AS json)) AS x(${fields}) WHERE ${matches})`;
 	}
 
 	/** A NOT IN over one expression lets SQLite index the list once, instead of a scan of the list for each row. */
