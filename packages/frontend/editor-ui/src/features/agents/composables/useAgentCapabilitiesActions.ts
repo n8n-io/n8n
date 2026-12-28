@@ -12,8 +12,6 @@ import {
 	type AgentSkillVersionInfo,
 	type AgentModelGuardrailConfig,
 	type AgentToolGuardrailConfig,
-	type SkillCreateMethod,
-	type SkillTelemetryContext,
 	type SkillDetail,
 	type SkillSaveResponse,
 	type SkillVersionDetail,
@@ -25,7 +23,7 @@ import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { createAgentSkill, getSkillDetail, getNewSkillName, updateAgentSkill } from './useAgentApi';
 import { isPersistedSave, type AutosaveResult } from './useAgentConfigAutosave';
 import { useAgentProjectBreadcrumb } from './useAgentProjectBreadcrumb';
-import { saveSkill } from '@/features/settings/context/skills.api';
+import { useSaveSkillContent } from '@/features/shared/skills/useSaveSkillContent';
 import { mcpServerToNode } from './useMcpServerAdapter';
 import {
 	AGENT_TOOLS_MODAL_KEY,
@@ -39,6 +37,7 @@ import { useAgentApprovalDestinationsEnabled } from './useAgentApprovalDestinati
 import type { ToolOpenTarget, ToolPickerMode } from '../components/AgentCapabilitiesSection.types';
 import type {
 	AgentSkillConfirmResult,
+	AgentSkillModalData,
 	AgentSkillMoveResult,
 	AttachableSkill,
 } from '../components/AgentSkillModal.vue';
@@ -179,6 +178,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 	} = deps;
 
 	const locale = useI18n();
+	const { saveSkillContent } = useSaveSkillContent();
 	const rootStore = useRootStore();
 	const uiStore = useUIStore();
 	const nodeTypesStore = useNodeTypesStore();
@@ -569,44 +569,48 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				return { saved: false };
 			}
 			if (!isCurrentTarget()) return undefined;
-			try {
-				const saved = await saveSkill(rootStore.restApiContext, skillId, {
-					...skill,
-					references: skill.references ?? [],
-					baseSkillHash,
-				});
-				if (!isCurrentTarget()) return undefined;
-				updateDetachedSkill(saved);
-				const followsLatest = localConfig.value?.skills?.some(
-					(ref) => ref.id === skillId && !ref.versionId,
-				);
-				if (followsLatest && agent.value?.id === targetAgentId) {
-					agent.value = {
-						...agent.value,
-						skillHashes: {
-							...(agent.value.skillHashes ?? {}),
-							[skillId]: saved.skillHash,
-						},
-						skills: { ...(agent.value.skills ?? {}), [skillId]: saved.skill },
-					};
-				}
-				void refreshAgentAfterMutation?.(targetProjectId, targetAgentId).catch((error) => {
-					showError(error, locale.baseText('agents.builder.loadError'));
-				});
-				return { saved: true, skillId, skillHash: saved.skillHash };
-			} catch (error) {
-				if (isSkillNameTakenError(error)) {
-					return {
-						saved: false,
-						nameError: locale.baseText('settings.context.skills.error.nameTaken'),
-					};
-				}
-				showError(error, locale.baseText('settings.context.skills.error.save'));
-				return { saved: false };
+			const result = await saveSkillContent({ id: skillId, skillHash: baseSkillHash }, skill);
+			if (!result.saved) return result;
+			const saved = result.response;
+			if (!isCurrentTarget()) return undefined;
+			updateDetachedSkill(saved);
+			const followsLatest = localConfig.value?.skills?.some(
+				(ref) => ref.id === skillId && !ref.versionId,
+			);
+			if (followsLatest && agent.value?.id === targetAgentId) {
+				agent.value = {
+					...agent.value,
+					skillHashes: {
+						...(agent.value.skillHashes ?? {}),
+						[skillId]: saved.skillHash,
+					},
+					skills: { ...(agent.value.skills ?? {}), [skillId]: saved.skill },
+				};
 			}
+			void refreshAgentAfterMutation?.(targetProjectId, targetAgentId).catch((error) => {
+				showError(error, locale.baseText('agents.builder.loadError'));
+			});
+			return { saved: true, skillId, skillHash: saved.skillHash };
 		}
 
-		return { targetProjectId, targetAgentId, isCurrentTarget, saveSharedSkill };
+		function modalData() {
+			return {
+				projectId: targetProjectId,
+				agentId: targetAgentId,
+				projectLabel: projectName.value ?? undefined,
+				agentName: agent.value?.name,
+				canCreateInstanceSkills: rbacStore.hasScope('skill:create'),
+				skillRefsEnabled: skillRefsEnabled.value,
+				getAttachedSkills: () =>
+					appliedSkills.value.map(({ id, skill }) => ({ id, name: skill.name })),
+				onAttach: async (skill: AttachableSkill) => await attachSkillRef(skill.id, isCurrentTarget),
+				onRemove: (skillId: string) => {
+					if (isCurrentTarget()) onRemoveSkill(skillId);
+				},
+			};
+		}
+
+		return { targetProjectId, targetAgentId, isCurrentTarget, saveSharedSkill, modalData };
 	}
 
 	function onOpenSkillFromList(id: string, options: { showVersions?: boolean } = {}) {
@@ -615,17 +619,15 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 
 		telemetry?.trackOpenedSkillFromList?.(id);
 
-		const { targetProjectId, targetAgentId, isCurrentTarget, saveSharedSkill } = skillModalTarget();
+		const { targetAgentId, isCurrentTarget, saveSharedSkill, modalData } = skillModalTarget();
 
 		uiStore.openModalWithData({
 			name: AGENT_SKILL_MODAL_KEY,
 			data: {
-				projectId: targetProjectId,
-				agentId: targetAgentId,
+				...modalData(),
 				skill,
 				skillId: id,
 				existingSkillNames: appliedSkillNames(id),
-				skillRefsEnabled: skillRefsEnabled.value,
 				outdated: skillRefsEnabled.value && (agent.value?.outdatedSkillIds ?? []).includes(id),
 				latestVersion: skillRefsEnabled.value
 					? agent.value?.skillVersions?.[id]?.latest
@@ -636,24 +638,9 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					if (!isCurrentTarget()) return;
 					void pinSkillVersion(skillId, version);
 				},
-				projectLabel: projectName.value ?? undefined,
-				agentName: agent.value?.name,
-				canCreateInstanceSkills: rbacStore.hasScope('skill:create'),
-				getAttachedSkills: () =>
-					appliedSkills.value.map(({ id, skill }) => ({ id, name: skill.name })),
-				onAttach: async (librarySkill: AttachableSkill) =>
-					await attachSkillRef(
-						librarySkill.id,
-						isCurrentTarget,
-						async () => await getSkillDetail(rootStore.restApiContext, librarySkill.id),
-					),
 				onUseLatestVersion: (skillId: string) => {
 					if (!isCurrentTarget()) return;
 					void useLatestSkillVersion(skillId);
-				},
-				onRemove: (skillId: string) => {
-					if (!isCurrentTarget()) return;
-					onRemoveSkill(skillId);
 				},
 				onMove: async (destination: string) => await moveSkill(id, destination, targetAgentId),
 				onConfirm: async ({
@@ -662,12 +649,6 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					availableTo,
 					restoredFrom,
 					baseSkillHash,
-				}: {
-					id?: string;
-					skill: AgentSkill;
-					availableTo?: AgentSkillAvailability;
-					restoredFrom?: number;
-					baseSkillHash?: string;
 				}): Promise<AgentSkillConfirmResult> => {
 					if (!skillId) return;
 					if (!isCurrentTarget()) return;
@@ -703,7 +684,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					// A restore the server did not save keeps the editor on the older version.
 					return isPersistedSave(await flushSkillSave()) ? undefined : { saved: false };
 				},
-			},
+			} satisfies AgentSkillModalData,
 		});
 	}
 
@@ -821,7 +802,8 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 	async function onOpenAddSkillModal() {
 		telemetry?.trackOpenedAddSkillModal?.();
 
-		const { targetProjectId, targetAgentId, isCurrentTarget, saveSharedSkill } = skillModalTarget();
+		const { targetProjectId, targetAgentId, isCurrentTarget, saveSharedSkill, modalData } =
+			skillModalTarget();
 
 		if (skillRefsEnabled.value && ensureAgentPersisted) {
 			try {
@@ -836,15 +818,8 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 		uiStore.openModalWithData({
 			name: AGENT_SKILL_MODAL_KEY,
 			data: {
-				projectId: targetProjectId,
-				agentId: targetAgentId,
+				...modalData(),
 				existingSkillNames: appliedSkillNames(),
-				skillRefsEnabled: skillRefsEnabled.value,
-				getAttachedSkills: () =>
-					appliedSkills.value.map(({ id, skill }) => ({ id, name: skill.name })),
-				projectLabel: projectName.value ?? undefined,
-				agentName: agent.value?.name,
-				canCreateInstanceSkills: rbacStore.hasScope('skill:create'),
 				// The skills module refuses a name that the skill's scope already has, so the default
 				// name comes from the server, for the "available to" choice.
 				...(skillRefsEnabled.value
@@ -856,16 +831,6 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 								}),
 						}
 					: {}),
-				onRemove: (skillId: string) => {
-					if (!isCurrentTarget()) return;
-					onRemoveSkill(skillId);
-				},
-				onAttach: async (librarySkill: AttachableSkill) =>
-					await attachSkillRef(
-						librarySkill.id,
-						isCurrentTarget,
-						async () => await getSkillDetail(rootStore.restApiContext, librarySkill.id),
-					),
 				// The modal stays open until the skill is created, and stays open when the create
 				// fails, so the user keeps what they typed. A taken name shows on the name field.
 				onConfirm: async ({
@@ -875,17 +840,10 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					telemetry,
 					id: skillId,
 					baseSkillHash,
-				}: {
-					id?: string;
-					skill: AgentSkill;
-					availableTo?: AgentSkillAvailability;
-					method?: SkillCreateMethod;
-					telemetry?: SkillTelemetryContext;
-					baseSkillHash?: string;
 				}): Promise<AgentSkillConfirmResult> => {
+					const sanitizedSkill = normalizeAgentSkillForSave(skill);
 					if (localSkills) {
 						if (!isCurrentTarget()) return undefined;
-						const sanitizedSkill = normalizeAgentSkillForSave(skill);
 						if (hasDuplicateSkillName(sanitizedSkill.name)) {
 							showDuplicateSkillNameError(sanitizedSkill.name);
 							return undefined;
@@ -896,7 +854,6 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 						return undefined;
 					}
 
-					const sanitizedSkill = normalizeAgentSkillForSave(skill);
 					if (skillId) {
 						return await saveSharedSkill(skillId, sanitizedSkill, baseSkillHash);
 					}
@@ -968,15 +925,11 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					})();
 					return { saved: true, skillId: result.id };
 				},
-			},
+			} satisfies AgentSkillModalData,
 		});
 	}
 
-	async function attachSkillRef(
-		skillId: string,
-		isCurrentTarget: () => boolean,
-		loadSkill: () => Promise<SkillDetail>,
-	) {
+	async function attachSkillRef(skillId: string, isCurrentTarget: () => boolean) {
 		const detached = detachedSkillSnapshots.get(skillId);
 		let attachedId = skillId;
 		if (detached) {
@@ -990,7 +943,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 		} else {
 			let detail: SkillDetail;
 			try {
-				detail = await loadSkill();
+				detail = await getSkillDetail(rootStore.restApiContext, skillId);
 			} catch (error) {
 				showError(error, locale.baseText('agents.builder.skills.attach.error'));
 				return;

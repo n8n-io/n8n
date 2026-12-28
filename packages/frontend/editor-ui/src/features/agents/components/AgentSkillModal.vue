@@ -269,17 +269,15 @@ const modalOpen = computed(
 	() => props.inline || uiStore.modalsById[props.modalName]?.open === true,
 );
 
-const previewSkill = ref<SkillDetail | null>(null);
+const skillAccess = ref<SkillDetail | null>(null);
 const editingPreview = ref(false);
 const viewingPreview = computed(() => step.value === 'preview' && !editingPreview.value);
-const currentSkillId = computed(() => props.data.skillId ?? previewSkill.value?.id);
+const currentSkillId = computed(() => props.data.skillId ?? skillAccess.value?.id);
 
+const attachedSkills = computed(() => props.data.getAttachedSkills?.() ?? []);
 const existingNameKeys = computed(() => {
 	const names = props.data.getAttachedSkills
-		? props.data
-				.getAttachedSkills()
-				.filter(({ id }) => id !== currentSkillId.value)
-				.map(({ name }) => name)
+		? attachedSkills.value.filter(({ id }) => id !== currentSkillId.value).map(({ name }) => name)
 		: (props.data.existingSkillNames ?? []);
 	return new Set(names.map(skillNameKey));
 });
@@ -347,8 +345,6 @@ const step = ref<'select' | 'preview' | 'upload' | 'manual' | 'edit'>(
 const isFormStep = computed(
 	() => step.value === 'manual' || step.value === 'edit' || step.value === 'preview',
 );
-/** The steps that show the files of a skill. They share one layout, so a skill looks the same in each. */
-const usesFileLayout = isFormStep;
 const isImporting = ref(false);
 const isSaving = ref(false);
 /** A name error from the server, such as a taken name. Typing a new name clears it. */
@@ -430,7 +426,6 @@ watch(nameScope, () => {
 
 const librarySkills = ref<AttachableSkill[]>([]);
 const libraryLoading = ref(false);
-const attachedSkills = computed(() => props.data.getAttachedSkills?.() ?? []);
 const attachedSkillIds = computed(() => new Set(attachedSkills.value.map(({ id }) => id)));
 const attachingSkillIds = ref(new Set<string>());
 const pickerItems = computed<SkillConnectionItem[]>(() =>
@@ -518,11 +513,10 @@ const footerPrimaryAction = computed<'attach' | 'save' | 'useLatest' | 'viewing'
 const modalTitle = computed(() => {
 	if (step.value === 'select') return i18n.baseText('agents.builder.skills.title');
 	if (step.value === 'upload') return i18n.baseText('agents.builder.skills.add');
-	if (step.value === 'preview') return previewSkill.value?.name ?? '';
+	if (step.value === 'preview') return skillAccess.value?.name ?? '';
 	return viewedVersion.value?.skill.name ?? skill.value.name;
 });
 
-const skillAccess = ref<SkillDetail | null>(null);
 const skillAccessLoading = ref(false);
 const skillAccessFailed = ref(false);
 /** A pinned skill is read-only in the builder: the agent runs that version, not the latest. */
@@ -799,25 +793,6 @@ const skillIsAttached = computed(() => {
 	if (attachmentOverride.value !== null) return attachmentOverride.value;
 	return step.value === 'edit' && !!props.data.skillId && !!props.data.skillRefsEnabled;
 });
-const currentAttachableSkill = computed<AttachableSkill | null>(() => {
-	const id = currentSkillId.value;
-	if (!id) return null;
-	const detail = previewSkill.value ?? skillAccess.value;
-	if (detail) {
-		return {
-			id: detail.id,
-			name: detail.name,
-			description: detail.description,
-			scope: detail.scope,
-		};
-	}
-	return {
-		id,
-		name: skill.value.name,
-		description: skill.value.description,
-		scope: savedTarget.value ?? 'project',
-	};
-});
 const attachmentLabel = computed(() => {
 	if (forMcpServer) return i18n.baseText('agents.builder.skills.attachment.mcpServer');
 	return i18n.baseText('agents.builder.skills.menu.addToThisAgent');
@@ -827,17 +802,14 @@ const showAttachmentSwitch = computed(
 	() =>
 		(!viewingPreview.value || skillIsAttached.value) &&
 		isFormStep.value &&
-		!!currentAttachableSkill.value &&
+		!!currentSkillId.value &&
 		!!props.data.skillRefsEnabled &&
 		!!props.data.onAttach &&
 		!!props.data.onRemove &&
 		(!!props.data.agentId || forMcpServer),
 );
 const attachmentDisabled = computed(
-	() =>
-		attachmentBusy.value ||
-		isSaving.value ||
-		(!skillIsAttached.value && !previewSkill.value && !skillAccess.value),
+	() => attachmentBusy.value || isSaving.value || (!skillIsAttached.value && !skillAccess.value),
 );
 const { openDependency } = useDependencyMenu();
 
@@ -1099,7 +1071,7 @@ async function setSkillAttached(attached: boolean) {
 	attachmentBusy.value = true;
 	try {
 		if (attached) {
-			const detail = previewSkill.value ?? skillAccess.value;
+			const detail = skillAccess.value;
 			if (!detail) return;
 			const librarySkill = librarySkills.value.find((candidate) => candidate.id === id);
 			await props.data.onAttach(
@@ -1175,7 +1147,7 @@ const footerHint = computed(() => {
 // modal is ever opened from a surface that doesn't know about validation issues.
 const openedWithMissingContent = computed(() => {
 	if (!isEditing.value) return false;
-	const openedSkill = step.value === 'preview' ? previewSkill.value?.skill : props.data.skill;
+	const openedSkill = step.value === 'preview' ? skillAccess.value?.skill : props.data.skill;
 	return !(openedSkill?.instructions ?? '').trim();
 });
 
@@ -1358,7 +1330,6 @@ async function onPickerItemPreview(item: ToolConnectionItem) {
 	previewOutsideProjectWorkflowIds.value = [];
 	try {
 		const detail = await getSkillDetail(rootStore.restApiContext, item.skillId);
-		previewSkill.value = detail;
 		skillAccess.value = detail;
 		skillAccessFailed.value = false;
 		availableTo.value = detail.scope;
@@ -1404,7 +1375,7 @@ async function fetchOutsideProjectWorkflowIds(skillId: string): Promise<string[]
 
 async function loadPreviewOutsideProjectWorkflowIds(skillId: string) {
 	const ids = await fetchOutsideProjectWorkflowIds(skillId);
-	if (previewSkill.value?.id === skillId) previewOutsideProjectWorkflowIds.value = ids;
+	if (skillAccess.value?.id === skillId) previewOutsideProjectWorkflowIds.value = ids;
 }
 
 async function loadSkillOutsideProjectWorkflowIds() {
@@ -1671,7 +1642,6 @@ function onSkillUploaded(importedSkill: AgentSkill) {
 
 function onBack() {
 	if (step.value === 'upload' || step.value === 'preview') {
-		previewSkill.value = null;
 		editingPreview.value = false;
 		skillAccess.value = null;
 		attachmentOverride.value = null;
@@ -1902,10 +1872,10 @@ function onRemove() {
 		"
 		:show-cancel="step !== 'select' && !viewedVersion"
 		:cancel-label="isFormStep ? i18n.baseText('generic.close') : undefined"
-		:header-divider="usesFileLayout"
+		:header-divider="isFormStep"
 		:header-divider-tone="topBarTheme === 'warning' ? 'warning' : 'default'"
-		:body-flush="usesFileLayout"
-		:fixed-size="usesFileLayout"
+		:body-flush="isFormStep"
+		:fixed-size="isFormStep"
 		:busy="isImporting || previewLoading || isSaving"
 		size="fit"
 		data-testid="agent-skill-modal"

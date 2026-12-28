@@ -1,7 +1,7 @@
 import type { SkillScope } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import type { SkillPickerOptions } from '@n8n/frontend-module-sdk';
-import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { useI18n } from '@n8n/i18n';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed } from 'vue';
@@ -18,7 +18,8 @@ import {
 	isSkillNameTakenError,
 	normalizeAgentSkillForSave,
 } from '@/features/agents/utils/agentSkill';
-import { createSkill, saveSkill } from '@/features/settings/context/skills.api';
+import { createSkill } from '@/features/settings/context/skills.api';
+import { useSaveSkillContent } from '@/features/shared/skills/useSaveSkillContent';
 
 /**
  * Opens the "Add skill" modal of the agent builder for a target that is not an agent. A skill
@@ -28,6 +29,7 @@ export function openSkillPicker(options: SkillPickerOptions) {
 	const i18n = useI18n();
 	const toast = useToast();
 	const rootStore = useRootStore();
+	const { saveSkillContent } = useSaveSkillContent();
 
 	// "Available to" in the modal: the project of the target, or the whole instance.
 	const scopeOf = (availableTo?: string): { scope: SkillScope; projectId?: string } =>
@@ -52,9 +54,7 @@ export function openSkillPicker(options: SkillPickerOptions) {
 				name: i18n.baseText('agents.builder.skills.defaultName'),
 			}),
 		onAttach: async (skill) => await options.onAttach(skill.id),
-		...(options.onRemove
-			? { onRemove: async (skillId: string) => await options.onRemove?.(skillId) }
-			: {}),
+		onRemove: options.onRemove,
 		// The modal stays open when the save fails, so the user keeps what they typed.
 		onConfirm: async ({
 			skill,
@@ -67,16 +67,11 @@ export function openSkillPicker(options: SkillPickerOptions) {
 			const normalizedSkill = normalizeAgentSkillForSave(skill);
 			if (existingSkillId) {
 				if (!baseSkillHash) return { saved: false };
-				try {
-					await saveSkill(rootStore.restApiContext, existingSkillId, {
-						...normalizedSkill,
-						references: normalizedSkill.references ?? [],
-						baseSkillHash,
-					});
-					return { saved: true, skillId: existingSkillId };
-				} catch (error) {
-					return confirmFailed(error, 'settings.context.skills.error.save');
-				}
+				const result = await saveSkillContent(
+					{ id: existingSkillId, skillHash: baseSkillHash },
+					normalizedSkill,
+				);
+				return result.saved ? { saved: true, skillId: existingSkillId } : result;
 			}
 			let skillId: string;
 			try {
@@ -97,17 +92,14 @@ export function openSkillPicker(options: SkillPickerOptions) {
 		},
 	};
 
-	function confirmFailed(
-		error: unknown,
-		messageKey: BaseTextKey = 'agents.builder.skills.create.error',
-	): AgentSkillConfirmResult {
+	function confirmFailed(error: unknown): AgentSkillConfirmResult {
 		if (isSkillNameTakenError(error)) {
 			return {
 				saved: false,
 				nameError: i18n.baseText('settings.context.skills.error.nameTaken'),
 			};
 		}
-		toast.showError(error, i18n.baseText(messageKey));
+		toast.showError(error, i18n.baseText('agents.builder.skills.create.error'));
 		return { saved: false };
 	}
 

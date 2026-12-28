@@ -48,7 +48,7 @@ function open(pickerOptions: SkillPickerOptions): AgentSkillModalData {
 describe('openSkillPicker', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		createTestingPinia();
+		createTestingPinia({ stubActions: false });
 	});
 
 	it('opens the picker of the agent builder for the server, with its project and skills', async () => {
@@ -117,7 +117,7 @@ describe('openSkillPicker', () => {
 
 	it('saves a previewed skill without creating or attaching a copy', async () => {
 		createSkill.mockResolvedValue({ id: 'copy' });
-		saveSkill.mockResolvedValue({ id: 'skill-1' });
+		saveSkill.mockResolvedValue({ id: 'skill-1', skill: SKILL });
 		const onAttach = vi.fn().mockResolvedValue(undefined);
 		const data = open(options({ onAttach }));
 
