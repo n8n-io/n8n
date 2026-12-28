@@ -477,6 +477,23 @@ jobs:
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
 
+      - name: Send the alerts
+        if: steps.rebuild.outputs.alert == 'true' && needs.refresh.outputs.preview == 'false'
+        env:
+          SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
+        run: node .github/scripts/slack/notify.mjs --channel '#updates-security' --text "$(cat rebuild-alerts.txt)"
+
+      # A preview dispatches nothing, so it keeps no state. A failed PR or alert step must not lose a dispatch.
+      - name: Upload the rebuild state
+        if: ${{ !cancelled() && needs.refresh.outputs.preview == 'false' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: base-image-rebuild-state
+          path: base-image-rebuild-state.json
+          retention-days: 30
+          overwrite: true
+
+      # The upgrades run after the rebuild alerts and state, so a failure here loses no alert.
       - name: Reset the bake file for the upgrades PR
         run: git checkout -- docker/docker-bake.hcl
 
@@ -515,22 +532,6 @@ jobs:
           delete-branch: true
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
-
-      - name: Send the alerts
-        if: steps.rebuild.outputs.alert == 'true' && needs.refresh.outputs.preview == 'false'
-        env:
-          SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
-        run: node .github/scripts/slack/notify.mjs --channel '#updates-security' --text "$(cat rebuild-alerts.txt)"
-
-      # A preview dispatches nothing, so it keeps no state. A failed PR or alert step must not lose a dispatch.
-      - name: Upload the rebuild state
-        if: ${{ !cancelled() && needs.refresh.outputs.preview == 'false' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: base-image-rebuild-state
-          path: base-image-rebuild-state.json
-          retention-days: 30
-          overwrite: true
 
       - name: Alert on failure
         if: failure() && github.ref == 'refs/heads/master'
