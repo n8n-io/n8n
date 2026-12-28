@@ -62,25 +62,25 @@ export const getHostFromRequestObject = (
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 
-const isSameOriginOrHttpToHttpsUpgrade = (fromUrl: URL, toUrl: URL): boolean =>
-	fromUrl.origin === toUrl.origin ||
-	(fromUrl.protocol === 'http:' && toUrl.protocol === 'https:' && fromUrl.host === toUrl.host);
+type RedirectRequestDetails = { url: string; headers?: Record<string, string> };
 
-const deleteHeaderCaseInsensitive = (
-	headers: Record<string, unknown> | undefined,
-	headerName: string,
-): void => {
-	if (!headers) {
-		return;
-	}
+/** Restore only the headers that follow-redirects would keep from the previous hop. */
+function restoreHeadersRemovedByAxios(
+	headers: Record<string, unknown>,
+	previous: RedirectRequestDetails,
+	target: URL,
+): void {
+	const from = tryParseUrl(previous.url);
+	if (!from) return;
 
-	const targetHeader = headerName.toLowerCase();
-	for (const key of Object.keys(headers)) {
-		if (key.toLowerCase() === targetHeader) {
-			delete headers[key];
-		}
+	const isDowngrade = target.protocol !== from.protocol && target.protocol !== 'https:';
+	const keepsHost = target.host === from.host || target.host.endsWith(`.${from.host}`);
+	if (isDowngrade || !keepsHost) return;
+
+	for (const [name, value] of Object.entries(previous.headers ?? {})) {
+		if (/^(?:authorization|cookie)$/i.test(name)) headers[name] = value;
 	}
-};
+}
 
 /** Returns an axios `beforeRedirect` callback that re-applies agents and auth headers. */
 export const getBeforeRedirectFn = (
@@ -94,8 +94,8 @@ export const getBeforeRedirectFn = (
 
 	return (
 		redirectedRequest: Record<string, any>,
-		_responseDetails?: Record<string, any>,
-		requestDetails?: { url?: string; headers?: Record<string, string>; method?: string },
+		_responseDetails?: unknown,
+		requestDetails?: RedirectRequestDetails,
 	) => {
 		throwIfDomainNotAllowed(redirectedRequest.href, allowedDomains);
 
@@ -115,47 +115,40 @@ export const getBeforeRedirectFn = (
 			: httpAgent;
 		redirectedRequest.agents = { http: httpAgent, https: httpsAgent };
 
-		const originalUrl = axiosConfig.baseURL
-			? new URL(axiosConfig.url ?? '', axiosConfig.baseURL)
-			: new URL(axiosConfig.url ?? '');
-		const parsedTargetUrl = new URL(targetUrl);
-		const previousUrl =
-			requestDetails?.url !== undefined ? tryParseUrl(requestDetails.url) : originalUrl;
-		const isTrustedRedirect =
-			!untrustedChains.has(redirectedRequest) &&
-			previousUrl !== null &&
-			isSameOriginOrHttpToHttpsUpgrade(originalUrl, parsedTargetUrl) &&
-			isSameOriginOrHttpToHttpsUpgrade(previousUrl, parsedTargetUrl);
-
-		if (!isTrustedRedirect) {
-			untrustedChains.add(redirectedRequest);
-		}
-
-		// Copy auth headers
-		if (isTrustedRedirect || sendCredentialsOnCrossOriginRedirect) {
-			const authHeaderKey = searchForHeader(axiosConfig, 'authorization');
-			if (authHeaderKey && axiosConfig.headers?.[authHeaderKey]) {
-				redirectedRequest.headers ??= {};
-				redirectedRequest.headers[authHeaderKey] = axiosConfig.headers[authHeaderKey];
-			}
-			if (axiosConfig.auth) {
-				redirectedRequest.auth = `${axiosConfig.auth.username}:${axiosConfig.auth.password}`;
+		const target = new URL(targetUrl);
+		const headers: Record<string, unknown> = (redirectedRequest.headers ??= {});
+		if (sendCredentialsOnCrossOriginRedirect) {
+			if (requestDetails) {
+				restoreHeadersRemovedByAxios(headers, requestDetails, target);
 			}
 		} else {
-			// Clear Basic auth and any surviving Authorization header on untrusted redirects
-			// (e.g. when axios's internal beforeRedirects.auth restores auth on return to the
-			// initial origin, or headers survive a cross-origin/subdomain redirect before this hook runs).
-			redirectedRequest.auth = undefined;
-			deleteHeaderCaseInsensitive(redirectedRequest.headers, 'authorization');
-		}
-		if (isTrustedRedirect) {
-			const cookieHeaderKey = searchForHeader(axiosConfig, 'cookie');
-			if (cookieHeaderKey && axiosConfig.headers?.[cookieHeaderKey]) {
-				redirectedRequest.headers ??= {};
-				redirectedRequest.headers[cookieHeaderKey] = axiosConfig.headers[cookieHeaderKey];
+			const originalUrl = new URL(axiosConfig.url ?? '', axiosConfig.baseURL || undefined);
+			const previousOrigin = requestDetails
+				? tryParseUrl(requestDetails.url)?.origin
+				: originalUrl.origin;
+			if (
+				untrustedChains.has(redirectedRequest) ||
+				target.origin !== originalUrl.origin ||
+				target.origin !== previousOrigin
+			) {
+				// Axios can restore Basic auth on a later hop back to the original origin.
+				untrustedChains.add(redirectedRequest);
+				redirectedRequest.auth = undefined;
+				for (const name of Object.keys(headers)) {
+					if (/^(?:authorization|proxy-authorization|cookie)$/i.test(name)) {
+						delete headers[name];
+					}
+				}
+				return;
 			}
-		} else {
-			deleteHeaderCaseInsensitive(redirectedRequest.headers, 'cookie');
+		}
+
+		// 1.x explicitly forwards only the canonical Authorization header and configured Basic auth.
+		if (axiosConfig.headers?.Authorization) {
+			headers.Authorization = axiosConfig.headers.Authorization;
+		}
+		if (axiosConfig.auth) {
+			redirectedRequest.auth = `${axiosConfig.auth.username}:${axiosConfig.auth.password}`;
 		}
 	};
 };

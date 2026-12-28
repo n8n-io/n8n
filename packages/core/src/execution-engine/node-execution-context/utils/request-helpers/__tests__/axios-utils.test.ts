@@ -69,12 +69,12 @@ describe('getBeforeRedirectFn', () => {
 		auth: { username: 'user', password: 'pass' },
 	};
 
-	test('should copy auth headers and cookie on same-origin redirect', () => {
+	test('should copy auth and keep the cookie on same-origin redirect', () => {
 		const beforeRedirect = getBeforeRedirectFn(agentOptions, axiosConfig, undefined, false);
 		const redirectedRequest: Record<string, unknown> = {
 			href: 'https://example.com/other',
 			hostname: 'example.com',
-			headers: {} as Record<string, string>,
+			headers: { Cookie: 'session=abc' } as Record<string, string>,
 			agents: {},
 		};
 
@@ -121,210 +121,29 @@ describe('getBeforeRedirectFn', () => {
 		expect(redirectedRequest.auth).toBe('user:pass');
 	});
 
-	test('should copy auth headers and cookie on same-host http to https redirect even when cross-origin credentials are disabled', () => {
-		const httpConfig: AxiosRequestConfig = {
-			url: 'http://api.example.com/resource',
-			headers: { Authorization: 'Bearer token', Cookie: 'session=abc' },
-			auth: { username: 'user', password: 'pass' },
-		};
-		const beforeRedirect = getBeforeRedirectFn(agentOptions, httpConfig, undefined, false);
-		const redirectedRequest: Record<string, unknown> = {
-			href: 'https://api.example.com/resource',
-			hostname: 'api.example.com',
-			headers: {} as Record<string, string>,
-			agents: {},
-		};
-
-		beforeRedirect(redirectedRequest);
-
-		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBe(
-			'Bearer token',
+	test.each([
+		['http://example.com:80', 'https://example.com:443'],
+		['https://example.com', 'http://example.com'],
+		['https://example.com', 'https://example.com:8443'],
+		['http://example.com', 'https://sub.example.com'],
+	])('should strip credentials from %s to %s when forwarding is disabled', (from, to) => {
+		const beforeRedirect = getBeforeRedirectFn(
+			agentOptions,
+			{ ...axiosConfig, url: from },
+			undefined,
+			false,
 		);
-		expect((redirectedRequest.headers as Record<string, string>).Cookie).toBe('session=abc');
-		expect(redirectedRequest.auth).toBe('user:pass');
-	});
-
-	test('should copy lowercase authorization and cookie headers on same-host http to https upgrade with default ports', () => {
-		const httpConfig: AxiosRequestConfig = {
-			url: 'http://api.example.com:80/resource',
-			headers: { authorization: 'Bearer lower-token', cookie: 'sid=xyz' },
-		};
-		const beforeRedirect = getBeforeRedirectFn(agentOptions, httpConfig, undefined, false);
-		const redirectedRequest: Record<string, unknown> = {
-			href: 'https://api.example.com:443/resource',
-			hostname: 'api.example.com',
-			headers: {} as Record<string, string>,
-			agents: {},
+		const redirectedRequest = {
+			href: to,
+			hostname: new URL(to).hostname,
+			headers: { authorization: 'Bearer token', Cookie: 'session=abc', 'X-Trace-Id': '123' },
+			auth: 'user:pass',
 		};
 
-		beforeRedirect(redirectedRequest);
+		beforeRedirect(redirectedRequest, undefined, { url: from });
 
-		expect((redirectedRequest.headers as Record<string, string>).authorization).toBe(
-			'Bearer lower-token',
-		);
-		expect((redirectedRequest.headers as Record<string, string>).cookie).toBe('sid=xyz');
-	});
-
-	test('should not copy auth headers or cookie on https to http downgrade when cross-origin credentials are disabled', () => {
-		const beforeRedirect = getBeforeRedirectFn(agentOptions, axiosConfig, undefined, false);
-		const redirectedRequest: Record<string, unknown> = {
-			href: 'http://example.com/api',
-			hostname: 'example.com',
-			headers: {} as Record<string, string>,
-			agents: {},
-		};
-
-		beforeRedirect(redirectedRequest);
-
-		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBeUndefined();
-		expect((redirectedRequest.headers as Record<string, string>).Cookie).toBeUndefined();
+		expect(redirectedRequest.headers).toEqual({ 'X-Trace-Id': '123' });
 		expect(redirectedRequest.auth).toBeUndefined();
-	});
-
-	test('should not copy cookie on https to http downgrade even when cross-origin credentials are enabled', () => {
-		const beforeRedirect = getBeforeRedirectFn(agentOptions, axiosConfig, undefined, true);
-		const redirectedRequest: Record<string, unknown> = {
-			href: 'http://example.com/api',
-			hostname: 'example.com',
-			headers: {} as Record<string, string>,
-			agents: {},
-		};
-
-		beforeRedirect(redirectedRequest);
-
-		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBe(
-			'Bearer token',
-		);
-		expect((redirectedRequest.headers as Record<string, string>).Cookie).toBeUndefined();
-	});
-
-	test('should not treat http to https redirect on a different port or subdomain as same-host upgrade', () => {
-		const httpConfig: AxiosRequestConfig = {
-			url: 'http://example.com/api',
-			headers: { Authorization: 'Bearer token', Cookie: 'session=abc' },
-			auth: { username: 'user', password: 'pass' },
-		};
-		const beforeRedirect = getBeforeRedirectFn(agentOptions, httpConfig, undefined, false);
-
-		const differentPortRedirect: Record<string, unknown> = {
-			href: 'https://example.com:8443/api',
-			hostname: 'example.com',
-			headers: {} as Record<string, string>,
-			agents: {},
-		};
-		beforeRedirect(differentPortRedirect);
-		expect((differentPortRedirect.headers as Record<string, string>).Authorization).toBeUndefined();
-		expect((differentPortRedirect.headers as Record<string, string>).Cookie).toBeUndefined();
-		expect(differentPortRedirect.auth).toBeUndefined();
-
-		const subdomainRedirect: Record<string, unknown> = {
-			href: 'https://api.example.com/api',
-			hostname: 'api.example.com',
-			headers: {} as Record<string, string>,
-			agents: {},
-		};
-		beforeRedirect(subdomainRedirect);
-		expect((subdomainRedirect.headers as Record<string, string>).Authorization).toBeUndefined();
-		expect((subdomainRedirect.headers as Record<string, string>).Cookie).toBeUndefined();
-		expect(subdomainRedirect.auth).toBeUndefined();
-	});
-
-	test('should not re-add auth or cookie on https to http downgrade after an http to https upgrade', () => {
-		const httpConfig: AxiosRequestConfig = {
-			url: 'http://api.example.com/start',
-			headers: { Authorization: 'Bearer token', Cookie: 'session=abc' },
-			auth: { username: 'user', password: 'pass' },
-		};
-		const beforeRedirect = getBeforeRedirectFn(agentOptions, httpConfig, undefined, false);
-		const redirectedRequest: Record<string, unknown> = {
-			href: 'https://api.example.com/secure',
-			hostname: 'api.example.com',
-			headers: {} as Record<string, string>,
-			agents: {},
-		};
-
-		// Hop 1: http -> https (trusted upgrade)
-		beforeRedirect(redirectedRequest, undefined, { url: 'http://api.example.com/start' });
-		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBe(
-			'Bearer token',
-		);
-		expect((redirectedRequest.headers as Record<string, string>).Cookie).toBe('session=abc');
-		expect(redirectedRequest.auth).toBe('user:pass');
-
-		// Hop 2: https -> http (downgrade; axios strips headers and may restore auth for initial origin)
-		redirectedRequest.href = 'http://api.example.com/downgrade';
-		redirectedRequest.headers = {};
-		redirectedRequest.auth = 'user:pass';
-		beforeRedirect(redirectedRequest, undefined, { url: 'https://api.example.com/secure' });
-		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBeUndefined();
-		expect((redirectedRequest.headers as Record<string, string>).Cookie).toBeUndefined();
-		expect(redirectedRequest.auth).toBeUndefined();
-
-		// Hop 3: http -> https after downgrade (chain is already untrusted)
-		redirectedRequest.href = 'https://api.example.com/reupgrade';
-		redirectedRequest.headers = {};
-		beforeRedirect(redirectedRequest, undefined, { url: 'http://api.example.com/downgrade' });
-		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBeUndefined();
-		expect((redirectedRequest.headers as Record<string, string>).Cookie).toBeUndefined();
-		expect(redirectedRequest.auth).toBeUndefined();
-	});
-
-	test('should not re-add cookie on https to http downgrade after an http to https upgrade even when cross-origin credentials are enabled', () => {
-		const httpConfig: AxiosRequestConfig = {
-			url: 'http://api.example.com/start',
-			headers: { Authorization: 'Bearer token', Cookie: 'session=abc' },
-			auth: { username: 'user', password: 'pass' },
-		};
-		const beforeRedirect = getBeforeRedirectFn(agentOptions, httpConfig, undefined, true);
-		const redirectedRequest: Record<string, unknown> = {
-			href: 'https://api.example.com/secure',
-			hostname: 'api.example.com',
-			headers: {} as Record<string, string>,
-			agents: {},
-		};
-
-		beforeRedirect(redirectedRequest, undefined, { url: 'http://api.example.com/start' });
-		expect((redirectedRequest.headers as Record<string, string>).Cookie).toBe('session=abc');
-
-		redirectedRequest.href = 'http://api.example.com/downgrade';
-		redirectedRequest.headers = {};
-		beforeRedirect(redirectedRequest, undefined, { url: 'https://api.example.com/secure' });
-		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBe(
-			'Bearer token',
-		);
-		expect(redirectedRequest.auth).toBe('user:pass');
-		expect((redirectedRequest.headers as Record<string, string>).Cookie).toBeUndefined();
-	});
-
-	test('should keep auth and cookie across http to https upgrade followed by same-origin https redirect', () => {
-		const httpConfig: AxiosRequestConfig = {
-			url: 'http://api.example.com/start',
-			headers: { Authorization: 'Bearer token', Cookie: 'session=abc' },
-			auth: { username: 'user', password: 'pass' },
-		};
-		const beforeRedirect = getBeforeRedirectFn(agentOptions, httpConfig, undefined, false);
-		const redirectedRequest: Record<string, unknown> = {
-			href: 'https://api.example.com/mid',
-			hostname: 'api.example.com',
-			headers: {} as Record<string, string>,
-			agents: {},
-		};
-
-		beforeRedirect(redirectedRequest, undefined, { url: 'http://api.example.com/start' });
-		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBe(
-			'Bearer token',
-		);
-		expect((redirectedRequest.headers as Record<string, string>).Cookie).toBe('session=abc');
-		expect(redirectedRequest.auth).toBe('user:pass');
-
-		redirectedRequest.href = 'https://api.example.com/final';
-		redirectedRequest.headers = {};
-		beforeRedirect(redirectedRequest, undefined, { url: 'https://api.example.com/mid' });
-		expect((redirectedRequest.headers as Record<string, string>).Authorization).toBe(
-			'Bearer token',
-		);
-		expect((redirectedRequest.headers as Record<string, string>).Cookie).toBe('session=abc');
-		expect(redirectedRequest.auth).toBe('user:pass');
 	});
 
 	test('should not re-add auth or cookie on same-origin hop on a third-party host or bounce back to original origin', () => {
@@ -361,6 +180,11 @@ describe('getBeforeRedirectFn', () => {
 		expect((bounceBackChain.headers as Record<string, string>).Authorization).toBeUndefined();
 		expect((bounceBackChain.headers as Record<string, string>).Cookie).toBeUndefined();
 		expect(bounceBackChain.auth).toBeUndefined();
+
+		bounceBackChain.href = 'https://example.com/final';
+		beforeRedirect(bounceBackChain, undefined, { url: 'https://example.com/returned' });
+		expect(bounceBackChain.headers).toEqual({});
+		expect(bounceBackChain.auth).toBeUndefined();
 	});
 
 	test('should treat malformed requestDetails.url as untrusted', () => {
@@ -393,6 +217,7 @@ describe('getBeforeRedirectFn', () => {
 			headers: {
 				AUTHORIZATION: 'Bearer token',
 				authorization: 'Bearer lower-token',
+				'Proxy-Authorization': 'Basic test',
 				CoOkIe: 'session=abc',
 				cookie: 'sid=xyz',
 				'X-Trace-Id': '123',
@@ -407,26 +232,28 @@ describe('getBeforeRedirectFn', () => {
 		expect(redirectedRequest.auth).toBeUndefined();
 	});
 
-	test('should strip surviving cookie headers case-insensitively on subdomain redirect even when cross-origin credentials are enabled', () => {
-		const beforeRedirect = getBeforeRedirectFn(agentOptions, axiosConfig, undefined, true);
-		const redirectedRequest: Record<string, unknown> = {
+	test('should restore only credential headers from the previous hop on an enabled subdomain redirect', () => {
+		const config = {
+			...axiosConfig,
+			headers: { authorization: 'Bearer original', Cookie: 'sid=original' },
+		};
+		const beforeRedirect = getBeforeRedirectFn(agentOptions, config, undefined, true);
+		const redirectedRequest = {
 			href: 'https://sub.example.com/api',
 			hostname: 'sub.example.com',
-			headers: {
-				Cookie: 'session=abc',
-				cookie: 'sid=xyz',
-				'X-Trace-Id': '123',
-			} as Record<string, string>,
-			agents: {},
+			headers: { 'X-Trace-Id': '123' },
 		};
 
-		beforeRedirect(redirectedRequest, undefined, { url: 'https://example.com/api' });
+		beforeRedirect(redirectedRequest, undefined, {
+			url: 'https://example.com/api',
+			headers: { authorization: 'Bearer previous', CoOkIe: 'sid=previous', 'X-Trace-Id': 'old' },
+		});
 
 		expect(redirectedRequest.headers).toEqual({
-			Authorization: 'Bearer token',
+			authorization: 'Bearer previous',
+			CoOkIe: 'sid=previous',
 			'X-Trace-Id': '123',
 		});
-		expect(redirectedRequest.auth).toBe('user:pass');
 	});
 
 	test('should handle undefined headers on untrusted redirect without throwing', () => {

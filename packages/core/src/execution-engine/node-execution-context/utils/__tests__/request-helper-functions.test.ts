@@ -195,7 +195,7 @@ describe('Request Helper Functions', () => {
 				});
 			});
 
-			test('should forward authorization and cookie headers on same-host http to https redirect when cross-origin credentials are disabled', async () => {
+			test('should strip authorization and cookie headers on same-host http to https redirect when cross-origin credentials are disabled', async () => {
 				nock('http://api.example.com')
 					.get('/redirect')
 					.reply(301, '', { Location: 'https://api.example.com/test' });
@@ -217,8 +217,8 @@ describe('Request Helper Functions', () => {
 
 				expect(response.statusCode).toBe(200);
 				const forwardedHeaders = JSON.parse(response.body);
-				expect(forwardedHeaders.authorization).toBe('Bearer secret-token');
-				expect(forwardedHeaders.cookie).toBe('session=abc123');
+				expect(forwardedHeaders.authorization).toBeUndefined();
+				expect(forwardedHeaders.cookie).toBeUndefined();
 			});
 
 			test('should strip authorization and cookie headers on https to http downgrade when cross-origin credentials are disabled', async () => {
@@ -271,7 +271,7 @@ describe('Request Helper Functions', () => {
 				expect(forwardedHeaders.cookie).toBeUndefined();
 			});
 
-			test('should strip authorization and cookie headers on http -> https -> http downgrade chain when cross-origin credentials are disabled', async () => {
+			test('should strip authorization and cookie headers on both hops of an http -> https -> http chain when cross-origin credentials are disabled', async () => {
 				let httpsHopHeaders: Record<string, string | string[] | undefined> | undefined;
 				nock('http://api.example.com')
 					.get('/start')
@@ -303,14 +303,15 @@ describe('Request Helper Functions', () => {
 				});
 
 				expect(response.statusCode).toBe(200);
-				expect(httpsHopHeaders?.authorization).toBe('Bearer secret-token');
-				expect(httpsHopHeaders?.cookie).toBe('session=abc123');
+				expect(httpsHopHeaders).toBeDefined();
+				expect(httpsHopHeaders?.authorization).toBeUndefined();
+				expect(httpsHopHeaders?.cookie).toBeUndefined();
 				const downgradedHeaders = JSON.parse(response.body);
 				expect(downgradedHeaders.authorization).toBeUndefined();
 				expect(downgradedHeaders.cookie).toBeUndefined();
 			});
 
-			test('should strip Basic auth and cookie on http -> https -> http downgrade chain when cross-origin credentials are disabled', async () => {
+			test('should strip Basic auth and cookie on both hops of an http -> https -> http chain when cross-origin credentials are disabled', async () => {
 				let httpsHopHeaders: Record<string, string | string[] | undefined> | undefined;
 				nock('http://api.example.com')
 					.get('/start')
@@ -345,8 +346,9 @@ describe('Request Helper Functions', () => {
 				});
 
 				expect(response.statusCode).toBe(200);
-				expect(httpsHopHeaders?.authorization).toBe('Basic dGVzdHVzZXI6dGVzdHBhc3N3b3Jk');
-				expect(httpsHopHeaders?.cookie).toBe('session=abc123');
+				expect(httpsHopHeaders).toBeDefined();
+				expect(httpsHopHeaders?.authorization).toBeUndefined();
+				expect(httpsHopHeaders?.cookie).toBeUndefined();
 				const downgradedHeaders = JSON.parse(response.body);
 				expect(downgradedHeaders.authorization).toBeUndefined();
 				expect(downgradedHeaders.cookie).toBeUndefined();
@@ -381,7 +383,7 @@ describe('Request Helper Functions', () => {
 				expect(downgradedHeaders.cookie).toBeUndefined();
 			});
 
-			test('should keep authorization and cookie on http -> https -> https redirect chain when cross-origin credentials are disabled', async () => {
+			test('should not re-add authorization or cookie on http -> https -> https redirect chain when cross-origin credentials are disabled', async () => {
 				nock('http://api.example.com')
 					.get('/start')
 					.reply(301, '', { Location: 'https://api.example.com/mid' });
@@ -406,8 +408,8 @@ describe('Request Helper Functions', () => {
 
 				expect(response.statusCode).toBe(200);
 				const finalHeaders = JSON.parse(response.body);
-				expect(finalHeaders.authorization).toBe('Bearer secret-token');
-				expect(finalHeaders.cookie).toBe('session=abc123');
+				expect(finalHeaders.authorization).toBeUndefined();
+				expect(finalHeaders.cookie).toBeUndefined();
 			});
 
 			test('should not re-add credentials on http -> https -> http -> https chain after downgrade', async () => {
@@ -493,7 +495,7 @@ describe('Request Helper Functions', () => {
 				expect(finalHeaders.cookie).toBeUndefined();
 			});
 
-			test('should strip cookie header but keep authorization on relative redirect to a different host via Host header when cross-origin credentials are enabled', async () => {
+			test('should keep cookie and authorization on relative redirect to a subdomain via Host header when cross-origin credentials are enabled', async () => {
 				nock('https://example.com').get('/start').reply(302, '', { Location: '/target' });
 				nock('https://sub.example.com')
 					.get('/target')
@@ -515,7 +517,7 @@ describe('Request Helper Functions', () => {
 				expect(response.statusCode).toBe(200);
 				const finalHeaders = JSON.parse(response.body);
 				expect(finalHeaders.authorization).toBe('Bearer secret-token');
-				expect(finalHeaders.cookie).toBeUndefined();
+				expect(finalHeaders.cookie).toBe('session=abc123');
 			});
 
 			test('should not follow redirects when configured', async () => {
@@ -1246,6 +1248,63 @@ describe('Request Helper Functions', () => {
 					expect(ref.proxy.receivedUrls).toEqual(['http://example.com/users']);
 				},
 			);
+		});
+
+		test.each([
+			['https://example.com', 'https://sub.example.com', true],
+			['http://example.com', 'https://example.com', true],
+			['https://example.com', 'https://otherdomain.com', false],
+			['https://example.com', 'http://example.com', false],
+			['https://example.com', 'https://example.com:8443', false],
+		] as const)(
+			'should follow 1.x header rules from %s to %s when forwarding is enabled',
+			async (from, to, keepHeaders) => {
+				nock(from)
+					.get('/start')
+					.reply(302, '', { Location: `${to}/end` });
+				nock(to)
+					.get('/end')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const result = await httpRequest({
+					method: 'GET',
+					url: `${from}/start`,
+					headers: { authorization: 'Bearer test', cookie: 'sid=test', 'X-Trace-Id': '123' },
+					sendCredentialsOnCrossOriginRedirect: true,
+				});
+
+				expect(result).toHaveProperty('x-trace-id', '123');
+				if (keepHeaders) {
+					expect(result).toMatchObject({ authorization: 'Bearer test', cookie: 'sid=test' });
+				} else {
+					expect(result).not.toHaveProperty('authorization');
+					expect(result).not.toHaveProperty('cookie');
+				}
+			},
+		);
+
+		test('should not restore dropped headers on a later subdomain redirect', async () => {
+			nock(baseUrl).get('/start').reply(302, '', { Location: 'https://otherdomain.com/mid' });
+			nock('https://otherdomain.com')
+				.get('/mid')
+				.reply(302, '', { Location: 'https://sub.otherdomain.com/end' });
+			nock('https://sub.otherdomain.com')
+				.get('/end')
+				.reply(200, function () {
+					return this.req.headers;
+				});
+
+			const result = await httpRequest({
+				method: 'GET',
+				url: `${baseUrl}/start`,
+				headers: { authorization: 'Bearer test', cookie: 'sid=test' },
+				sendCredentialsOnCrossOriginRedirect: true,
+			});
+
+			expect(result).not.toHaveProperty('authorization');
+			expect(result).not.toHaveProperty('cookie');
 		});
 
 		test('should make a simple GET request', async () => {
