@@ -90,7 +90,8 @@ function renderList({ title, items, render }, maxLength) {
 function renderLists(lists) {
 	let room = MAX_LISTS_LENGTH;
 	const rendered = new Map();
-	const shortestFirst = lists.toSorted((a, b) => a.items.length - b.items.length);
+	const fullLength = new Map(lists.map((list) => [list, renderList(list, Infinity).length]));
+	const shortestFirst = lists.toSorted((a, b) => fullLength.get(a) - fullLength.get(b));
 	for (const [index, list] of shortestFirst.entries()) {
 		const text = renderList(list, room / (lists.length - index));
 		rendered.set(list, text);

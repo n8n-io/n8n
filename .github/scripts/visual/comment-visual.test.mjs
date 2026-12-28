@@ -217,6 +217,12 @@ describe('comment-visual', () => {
 		const changed = Array.from({ length: 400 }, (_, index) => shot({ name: `shot-${index}` }));
 		await commentOn(resultOf({ changed, new: [shot()], errors: ['Default: boom'] }));
 		assert.doesNotMatch(comments[0].body, /more\. The job summary/);
+
+		// Fewer items, but more text.
+		const longRows = Array.from({ length: 200 }, () => shot({ story: 'x'.repeat(100) }));
+		const shortRows = Array.from({ length: 201 }, () => shot({ name: 'x' }));
+		await commentOn(resultOf({ changed: longRows, new: shortRows }));
+		assert.doesNotMatch(comments[0].body, /more\. The job summary/);
 	});
 
 	it('keeps text from the PR inside code spans', async () => {
