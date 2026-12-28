@@ -152,6 +152,33 @@ describe('extractDataFromPDF', () => {
 		expect(result.info).toEqual({ Title: 'Report', Custom: { Department: 'Finance' } });
 	});
 
+	it('should return right-to-left text in reading order', async () => {
+		// A line of an Arabic PDF saved from a browser: one item per letter, from left to right.
+		const items = [...'2026 ﺔﻨﺳ'].map((str, index) => ({
+			str,
+			transform: [12, 0, 0, 12, 100 + index * 6, 700],
+			width: 6,
+			height: 12,
+		}));
+		const mockPage = { getTextContent: vi.fn().mockResolvedValue({ items }) };
+		const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+		(getDocument as Mock).mockReturnValue({
+			promise: Promise.resolve({
+				numPages: 1,
+				getMetadata: vi.fn().mockResolvedValue({ info: {}, metadata: null }),
+				getPage: vi.fn().mockResolvedValue(mockPage),
+			}),
+		});
+		helpers.assertBinaryData.mockReturnValue({
+			data: Buffer.from('fake pdf content').toString(BINARY_ENCODING),
+			mimeType: 'application/pdf',
+		});
+
+		const result = await extractDataFromPDF.call(executeFunctions, 'data');
+
+		expect(result.text).toBe('سنة 2026');
+	});
+
 	describe('DOMMatrix polyfill', () => {
 		it('should polyfill DOMMatrix when it is undefined', async () => {
 			// @ts-expect-error - Intentionally deleting for test
