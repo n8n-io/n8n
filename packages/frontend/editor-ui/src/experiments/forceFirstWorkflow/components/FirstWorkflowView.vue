@@ -174,6 +174,8 @@ useSkipPublishModal(workflowId);
 // swap it for a loading view.
 const latestWorkflow = ref<Pick<IWorkflowDb, 'nodes' | 'connections'>>();
 const isCanvasLoaded = ref(false);
+// The first nodes fade in behind the chat while it slides to the left.
+const hasShownNodes = ref(false);
 const testRequest = ref(0);
 const isTesting = ref(false);
 const isTestSuccessful = ref(false);
@@ -298,6 +300,7 @@ function showLatestWorkflow() {
 	// The first nodes have no earlier view to move from, so the view jumps to them.
 	const isFirstFit = shownNodeIds.size === 0;
 	shownNodeIds = nodeIds;
+	if (nodeIds.size > 0) hasShownNodes.value = true;
 	const fitOptions = { duration: isFirstFit || prefersReducedMotion() ? 0 : FIT_DURATION_MS };
 
 	if (hasNewNode) {
@@ -955,7 +958,14 @@ async function onPublished() {
 
 <template>
 	<div :class="$style.view" data-test-id="first-workflow-view">
-		<div ref="canvasArea" :class="$style.canvas" :style="canvasShiftStyle">
+		<div
+			ref="canvasArea"
+			:class="[
+				$style.canvas,
+				{ [$style.canvasShown]: isCanvasLoaded, [$style.nodesShown]: hasShownNodes },
+			]"
+			:style="canvasShiftStyle"
+		>
 			<FirstWorkflowCanvas
 				v-if="workflowId"
 				:workflow-id="workflowId"
@@ -1136,6 +1146,9 @@ async function onPublished() {
 .view {
 	--chat--width: 28rem;
 	--chat--height: 36rem;
+	// The reveal of the page and the slide of the chat take longer than a step, so they read as soft.
+	--reveal--duration: calc(var(--duration--base) * 1.5);
+	--slide--duration: calc(var(--duration--base) * 1.75);
 
 	position: relative;
 	width: 100%;
@@ -1149,6 +1162,24 @@ async function onPublished() {
 .canvas {
 	position: absolute;
 	inset: 0;
+	opacity: 0;
+
+	@media (prefers-reduced-motion: no-preference) {
+		transition: opacity var(--reveal--duration) var(--easing--ease-out);
+	}
+
+	// Before the first nodes, the layers that hold them are hidden and a little to the left.
+	:global(.vue-flow__nodes),
+	:global(.vue-flow__edges) {
+		opacity: 0;
+		translate: calc(-1 * var(--spacing--lg)) 0;
+
+		@media (prefers-reduced-motion: no-preference) {
+			transition:
+				opacity var(--slide--duration) var(--easing--ease-out-quint) var(--duration--snappy),
+				translate var(--slide--duration) var(--easing--ease-out-quint) var(--duration--snappy);
+		}
+	}
 
 	:global(.vue-flow__transformationpane) {
 		translate: var(--canvas--shift-x, 0) var(--canvas--shift-y, 0);
@@ -1165,6 +1196,20 @@ async function onPublished() {
 	// The chat is a sheet at the bottom, so the canvas ends where the sheet starts.
 	@media (max-width: 47.999rem) {
 		inset: 0 0 60%;
+	}
+}
+
+// The canvas fades in when the workflow is open, so the page does not show an empty frame first.
+.canvasShown {
+	opacity: 1;
+}
+
+// The first nodes come in from the left, where the chat leaves the room for them.
+.nodesShown {
+	:global(.vue-flow__nodes),
+	:global(.vue-flow__edges) {
+		opacity: 1;
+		translate: 0 0;
 	}
 }
 
@@ -1219,8 +1264,21 @@ async function onPublished() {
 		height: 60%;
 	}
 
+	@media (prefers-reduced-motion: no-preference) {
+		animation: chat-in var(--reveal--duration) var(--easing--ease-out-quint) both;
+	}
+
 	@media (min-width: 48rem) and (prefers-reduced-motion: no-preference) {
-		transition: translate var(--duration--base) var(--easing--ease-in-out);
+		transition: translate var(--slide--duration) var(--easing--ease-out-quint);
+	}
+}
+
+// The chat rises in when the page opens. It uses `transform`, so it does not touch the `translate`
+// that slides it to the left.
+@keyframes chat-in {
+	from {
+		opacity: 0;
+		transform: translateY(var(--spacing--sm)) scale(0.98);
 	}
 }
 
