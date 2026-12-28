@@ -146,7 +146,9 @@ export const PII_NAME_MAP: Record<PIIEntity, string> = {
  * Default regex patterns for PII entity types.
  */
 const DEFAULT_PII_PATTERNS: Record<PIIEntity, RegExp> = {
-	[PIIEntity.CREDIT_CARD]: /\b\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}\b/g,
+	// Card numbers have 13 to 19 digits and can be grouped with spaces or hyphens.
+	// The match is checked with the Luhn algorithm before it is reported.
+	[PIIEntity.CREDIT_CARD]: /\b(?:\d[-\s]?){12,18}\d\b/g,
 	[PIIEntity.CRYPTO]: /\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/g,
 	[PIIEntity.DATE_TIME]: /\b(0[1-9]|1[0-2])[/-](0[1-9]|[12]\d|3[01])[/-](19|20)\d{2}\b/g,
 	[PIIEntity.EMAIL_ADDRESS]: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g,
@@ -204,6 +206,30 @@ const DEFAULT_PII_PATTERNS: Record<PIIEntity, RegExp> = {
 };
 
 /**
+ * Check whether a card number passes the Luhn checksum.
+ *
+ * Separators are ignored, so grouped card numbers are checked by their digits.
+ */
+function passesLuhnCheck(value: string): boolean {
+	const digits = value.replace(/\D/g, '');
+	if (digits.length < 13 || digits.length > 19) return false;
+
+	let sum = 0;
+	let shouldDouble = false;
+	for (let i = digits.length - 1; i >= 0; i--) {
+		let digit = digits.charCodeAt(i) - 48;
+		if (shouldDouble) {
+			digit *= 2;
+			if (digit > 9) digit -= 9;
+		}
+		sum += digit;
+		shouldDouble = !shouldDouble;
+	}
+
+	return sum % 10 === 0;
+}
+
+/**
  * Run regex analysis and collect findings by entity type.
  *
  * @param text The text to analyze for PII
@@ -222,12 +248,17 @@ function detectPii(text: string, config: PIIConfig): PiiDetectionResult {
 	const grouped: Record<string, string[]> = {};
 	const analyzerResults: PiiAnalyzerResult[] = [];
 
-	const matchAgainstPattern = (name: string, literal: { source: string; flags: string }) => {
+	const matchAgainstPattern = (
+		name: string,
+		literal: { source: string; flags: string },
+		filter?: (value: string) => boolean,
+	) => {
 		// make sure to add the global flag to the regex, otherwise while() will never end
 		const flags = literal.flags.includes('g') ? literal.flags : literal.flags + 'g';
 		const matches = safeRegex.matchAll(literal.source, text, flags);
 		for (const match of matches) {
 			if (match.index === undefined) continue;
+			if (filter && !filter(match[0])) continue;
 
 			const entityType = name;
 			const start = match.index;
@@ -250,7 +281,8 @@ function detectPii(text: string, config: PIIConfig): PiiDetectionResult {
 	for (const entity of entities) {
 		const pattern = DEFAULT_PII_PATTERNS[entity];
 		if (pattern) {
-			matchAgainstPattern(entity, pattern);
+			const filter = entity === PIIEntity.CREDIT_CARD ? passesLuhnCheck : undefined;
+			matchAgainstPattern(entity, pattern, filter);
 		}
 	}
 	if (config.customRegex?.length) {
