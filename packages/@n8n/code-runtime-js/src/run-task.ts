@@ -26,12 +26,15 @@ async function runOnceForAllItems(
 	taskData: TaskData,
 	console: TaskConsole['console'],
 ): Promise<TaskOutcome> {
-	const context = createTaskContext({
-		console,
-		...taskData.getBuiltIns(input.data.itemIndex),
-		items: taskData.items,
-		...input.additionalProperties,
-	});
+	const context = createTaskContext(
+		{
+			console,
+			...taskData.getBuiltIns(input.data.itemIndex),
+			items: taskData.items,
+			...input.additionalProperties,
+		},
+		input.data.node.type,
+	);
 
 	try {
 		const result = await runInTaskContext(input.code, context);
@@ -52,7 +55,10 @@ async function runOnceForEachItem(
 	const { items } = taskData;
 	const start = input.chunk?.startIndex ?? 0;
 	const end = input.chunk ? start + input.chunk.count : items.length;
-	const context = createTaskContext({ console, ...input.additionalProperties });
+	const context = createTaskContext(
+		{ console, ...input.additionalProperties },
+		input.data.node.type,
+	);
 	const outputItems: unknown[] = [];
 
 	for (let index = start; index < end; index++) {

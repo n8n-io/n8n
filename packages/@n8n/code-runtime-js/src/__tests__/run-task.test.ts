@@ -14,7 +14,12 @@ const items = [{ json: { a: 1 } }, { json: { a: 2 } }, { json: { a: 3 } }];
 async function run(
 	nodeMode: CodeTaskInput['nodeMode'],
 	code: string,
-	options: { continueOnFail?: boolean; chunk?: CodeTaskChunk; data?: CodeTaskData } = {},
+	options: {
+		continueOnFail?: boolean;
+		chunk?: CodeTaskChunk;
+		data?: CodeTaskData;
+		additionalProperties?: CodeTaskInput['additionalProperties'];
+	} = {},
 ) {
 	const { chunk } = options;
 	// n8n sends only the items of the chunk
@@ -28,6 +33,7 @@ async function run(
 		continueOnFail: options.continueOnFail ?? false,
 		chunk,
 		data: options.data ?? newTaskData(inputItems),
+		additionalProperties: options.additionalProperties,
 	};
 
 	return await runTask(input, createTaskConsole().console);
@@ -118,6 +124,38 @@ describe('runTask', () => {
 					ok: false,
 					error: { message: `"${helper}" is not supported in the Code node` },
 				});
+			});
+		});
+
+		describe('in the Code Tool', () => {
+			const options = {
+				data: {
+					...fullData,
+					node: { ...fullData.node, type: '@n8n/n8n-nodes-langchain.toolCode' },
+				},
+				additionalProperties: { query: 'hello' },
+			};
+
+			it.each([
+				['$fromAI', "return $fromAI('query')"],
+				['$fromAI', "return $item(0).$fromAI('query')"],
+				['$tool', 'return $tool.name'],
+				['$tool', 'return $item(0).$tool'],
+			])('rejects %s in `%s` and names the alternative', async (helper, code) => {
+				const result = await run('runOnceForAllItems', code, options);
+
+				expect(result).toMatchObject({
+					ok: false,
+					error: {
+						message: `"${helper}" is not supported in the Code Tool. Use "query" to read the tool input`,
+					},
+				});
+			});
+
+			it('keeps the tool input in query', async () => {
+				const result = await run('runOnceForAllItems', 'return query.toUpperCase()', options);
+
+				expect(result).toEqual({ ok: true, result: 'HELLO' });
 			});
 		});
 

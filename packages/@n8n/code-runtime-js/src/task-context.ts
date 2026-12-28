@@ -26,13 +26,16 @@ function getNativeGlobals() {
  * Isolates the globals and built-ins of a task from other tasks. Objects passed
  * in from the process, e.g. `Buffer` and `globals`, stay shared.
  */
-export function createTaskContext(globals: Record<string, unknown> = {}): Context {
+export function createTaskContext(
+	globals: Record<string, unknown> = {},
+	nodeType?: string,
+): Context {
 	const context = createContext({
 		__isExecutionContext: true,
 		...getNativeGlobals(),
 		...globals,
 	});
-	rejectToolGlobal(context);
+	rejectToolGlobal(context, nodeType);
 
 	return context;
 }
