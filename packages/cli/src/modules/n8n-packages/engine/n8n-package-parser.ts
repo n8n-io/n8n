@@ -139,8 +139,12 @@ export class N8nPackageParser {
 	}
 
 	/** Read each Agent once, then check its snapshot references before planning. */
-	async getAgentsAndSkills(reader: PackageReader, manifest: PackageManifest) {
-		const skills = await this.getSkills(reader, manifest);
+	async getAgentsAndSkills(
+		reader: PackageReader,
+		manifest: PackageManifest,
+		looseScope?: SerializedVersionedSkill['scope'],
+	) {
+		const skills = await this.getSkills(reader, manifest, looseScope);
 		const agents: PreparedAgent[] = [];
 		for (const prefix of ['', ...(manifest.projects ?? []).map(({ target }) => `${target}/`)]) {
 			agents.push(...(await this.getAgents(reader, prefix, manifest)));
@@ -194,9 +198,10 @@ export class N8nPackageParser {
 	async getSkills(
 		reader: PackageReader,
 		manifest?: PackageManifest,
+		looseScope?: SerializedVersionedSkill['scope'],
 	): Promise<SerializedVersionedSkill[]> {
 		manifest ??= await this.getManifest(reader);
-		return await readSkillSnapshots(reader, manifest);
+		return await readSkillSnapshots(reader, manifest, looseScope);
 	}
 
 	async getFolders(reader: PackageReader, basePrefix = ''): Promise<PreparedFolder[]> {

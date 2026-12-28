@@ -164,9 +164,7 @@ beforeEach(async () => {
 		const {
 			id: skillId,
 			snapshots: [{ skill, frontmatter }],
-		} = serializedVersionedSkillSchema.parse(
-			fixture.files[`project/skills/${entry.id}_skill/skill.json`],
-		);
+		} = serializedVersionedSkillSchema.parse(fixture.files[`skills/${entry.id}_skill/skill.json`]);
 		await createSkill({
 			id: skillId,
 			projectId: sourceProject.id,
@@ -1039,12 +1037,13 @@ it.each([false, true])(
 		);
 		const buffer = await streamToBuffer(writer.finalize());
 		const reader = await createOwnerWithApiKey({ scopes: ['skill:import'] });
-		const denied = await upload(buffer, { projectId: '' }, reader);
+		const globalFields = { projectId: '', skillParentPolicy: 'global' };
+		const denied = await upload(buffer, globalFields, reader);
 		expect(denied.statusCode).toBe(403);
 		const actionKey = await createOwnerWithApiKey({
 			scopes: ['workflow:import', 'skill:create', 'skill:update'],
 		});
-		expect((await upload(buffer, { projectId: '' }, actionKey)).statusCode).toBe(403);
+		expect((await upload(buffer, globalFields, actionKey)).statusCode).toBe(403);
 		const writerKey = await createOwnerWithApiKey({
 			scopes: ['skill:import', refreshFails ? 'skill:update' : 'skill:create'],
 		});
@@ -1052,7 +1051,7 @@ it.each([false, true])(
 			vi.spyOn(Container.get(SkillService), 'refreshFollowingAgents').mockRejectedValueOnce(
 				new Error('Internal refresh failure'),
 			);
-		const imported = await upload(buffer, { projectId: '' }, writerKey);
+		const imported = await upload(buffer, globalFields, writerKey);
 		expect(imported.statusCode).toBe(refreshFails ? 500 : 200);
 		if (refreshFails) {
 			expect(ImportBlockedErrorDto.parse(imported.body)).toMatchObject({
@@ -1061,7 +1060,7 @@ it.each([false, true])(
 				counts: { skills: { updated: 1 } },
 			});
 		} else expect(ImportResultDto.parse(imported.body).counts.skills?.created).toBe(1);
-		const unchanged = await upload(buffer, { projectId: '' }, reader);
+		const unchanged = await upload(buffer, globalFields, reader);
 		expect(unchanged.statusCode).toBe(200);
 		expect(unchanged.body.counts.skills.unchanged).toBe(1);
 		if (refreshFails)
@@ -1069,7 +1068,7 @@ it.each([false, true])(
 		const remover = await createOwnerWithApiKey({ scopes: ['skill:import', 'skill:delete'] });
 		const removed = await upload(
 			buffer,
-			{ projectId: '', skillIds: '[]', deletedSkillIds: '["selected"]' },
+			{ ...globalFields, skillIds: '[]', deletedSkillIds: '["selected"]' },
 			remover,
 		);
 		expect(removed.statusCode).toBe(200);
