@@ -74,6 +74,11 @@ describe.each([
 		[false, [0, '0', 'FALSE', 'false', false], [null, '', 1]],
 		[null, ['', null, undefined], [0, '0', false, 'false']],
 		['', [null, ''], [0, false]],
+		// Number/string fuzzy equality is exact toString() equality, so
+		// non-canonical numeric strings do not match the number.
+		[2, ['2', 2], ['2.0', '02', ' 2 ', '2 ']],
+		['2.0', ['2.0'], [2, '2']],
+		[1, [1], ['1.0', '01', ' 1 ']],
 	])('should keep fuzzy equality for %s', (lookup, matching, notMatching) => {
 		const input2 = [...matching, ...notMatching].map((key, index) => ({ id: index, key }));
 		const result = findMatches(

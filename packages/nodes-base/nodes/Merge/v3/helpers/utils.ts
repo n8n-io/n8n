@@ -53,7 +53,10 @@ type IndexedEntry = {
 // `isEntriesEqual` makes the final decision for each candidate. The groups
 // cover the cross-type cases in `fuzzyCompare`: 1, '1', true and 'true' in any
 // case; 0, '0', false and 'false' in any case; and null, undefined and ''.
-// A number and the string form of that number also share a token. Objects and
+// A number and the string form of that number also share a token:
+// `fuzzyCompare` compares a number with a string by exact `toString()`
+// equality, so non-canonical forms such as '1.0', '01' or ' 1 ' never match
+// the number 1 and correctly land in different buckets. Objects and
 // arrays get no token: an object can compare as equal to its JSON string form,
 // so such entries stay in a residual list that each lookup also checks.
 function matchValueToken(value: unknown): string | null {
