@@ -113,6 +113,14 @@ describe('UncoveredTriggerRegistrations', () => {
 			]);
 		});
 
+		it('does not warn when a held lock only delays the removal', async () => {
+			lifecycleLock.isLocked.mockReturnValue(true);
+
+			await service.remove(['wf-1']);
+
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
 		it('keeps the registrations when this main is no longer the leader', async () => {
 			Object.assign(instanceSettings, { isLeader: false });
 

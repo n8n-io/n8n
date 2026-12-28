@@ -13,6 +13,7 @@ import type { WorkflowId } from 'n8n-workflow';
 
 import { WorkflowPublicationLifecycleLock } from '@/workflows/publication/workflow-publication-lifecycle-lock';
 
+import { leaseRefusalReason } from './leased-trigger-policy';
 import { WorkflowTriggerActivator } from './workflow-trigger-activator';
 
 const PAGE_SIZE = 100;
@@ -67,11 +68,16 @@ export class UncoveredTriggerRegistrations {
 			}
 		}
 
-		if (keptWorkflowIds.length > 0) {
+		if (firstError) {
 			this.logger.warn('Could not finish the removal of uncovered trigger registrations', {
 				workflowIds: keptWorkflowIds,
 				error: firstError,
 			});
+		} else if (keptWorkflowIds.length > 0) {
+			this.logger.debug(
+				'Skipped the removal of uncovered trigger registrations: workflow publication lock is held',
+				{ workflowIds: keptWorkflowIds },
+			);
 		}
 	}
 
@@ -117,7 +123,7 @@ export class UncoveredTriggerRegistrations {
 
 		return rows.filter(({ workflowId, nodeId }) => {
 			const node = published.get(workflowId)?.nodes.find(({ id }) => id === nodeId);
-			return !node || node.disabled || !registrar.handles(node);
+			return leaseRefusalReason(node, (candidate) => registrar.handles(candidate)) !== undefined;
 		});
 	}
 }
