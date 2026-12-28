@@ -27,6 +27,8 @@ import {
 	resolvePath,
 } from '../utils/paths.js';
 
+const MAX_CONSUMER_TEXT_BYTES = 8 * 1024 * 1024;
+
 export type ResolutionStrategy = 'method-level' | 'property-level' | 'skipped';
 
 export interface AnalyzeOptions {
@@ -50,6 +52,7 @@ export interface ImpactResult {
 export class ImpactAnalyzer {
 	private root: string;
 	private facade: FacadeResolver;
+	private consumerSnapshot?: { paths: string[]; contents: Map<string, string>; bytes: number };
 
 	constructor(private project: Project) {
 		this.root = getRootDir();
@@ -63,6 +66,14 @@ export class ImpactAnalyzer {
 	 * falls back to property-level import graph tracing otherwise.
 	 */
 	analyze(changedFiles: string[], options: AnalyzeOptions = {}): ImpactResult {
+		try {
+			return this.analyzeChanges(changedFiles, options);
+		} finally {
+			this.consumerSnapshot = undefined;
+		}
+	}
+
+	private analyzeChanges(changedFiles: string[], options: AnalyzeOptions): ImpactResult {
 		const { diffs: precomputedDiffs, methodUsageIndex: precomputedIndex } = options;
 
 		const affectedTests = new Set<string>();
@@ -306,13 +317,26 @@ export class ImpactAnalyzer {
 		const patterns = propertyNames.map(
 			(name) => new RegExp(`\\.${ImpactAnalyzer.escapeRegex(name)}(?![a-zA-Z0-9_])`),
 		);
-		const allFiles = findFilesRecursive(this.root, '.ts');
+		const snapshot = (this.consumerSnapshot ??= {
+			paths: findFilesRecursive(this.root, '.ts'),
+			contents: new Map<string, string>(),
+			bytes: 0,
+		});
 
-		for (const file of allFiles) {
+		for (const file of snapshot.paths) {
 			if (file === facadePath) continue;
 
 			try {
-				const content = fs.readFileSync(file, 'utf-8');
+				let content = snapshot.contents.get(file);
+				if (content === undefined) {
+					content = fs.readFileSync(file, 'utf-8');
+					// A UTF-16 code unit needs at most two bytes.
+					const bytes = content.length * 2;
+					if (snapshot.bytes + bytes <= MAX_CONSUMER_TEXT_BYTES) {
+						snapshot.contents.set(file, content);
+						snapshot.bytes += bytes;
+					}
+				}
 				for (const pattern of patterns) {
 					if (pattern.test(content)) {
 						matchingFiles.add(file);

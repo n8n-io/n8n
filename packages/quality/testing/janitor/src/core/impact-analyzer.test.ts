@@ -656,8 +656,10 @@ export class AppPage {
 				'/test-root/composables/SetupComposer.ts',
 				'/test-root/tests/settings-direct.spec.ts',
 				'/test-root/tests/setup-flow.spec.ts',
+				'/test-root/tests/retry.spec.ts',
 				'/test-root/tests/unrelated.spec.ts',
 			]);
+			let failNextRead = true;
 
 			mockReadFileSync.mockImplementation((filePath) => {
 				const p = String(filePath);
@@ -667,19 +669,41 @@ export class AppPage {
 				if (p.includes('settings-direct.spec.ts')) {
 					return 'await n8n.settings.openApiKeys();'; // direct usage
 				}
-				if (p.includes('setup-flow.spec.ts')) {
+				if (p.endsWith('retry.spec.ts') && failNextRead) {
+					failNextRead = false;
+					throw new Error('Temporary read failure');
+				}
+				if (p.includes('setup-flow.spec.ts') || p.endsWith('retry.spec.ts')) {
 					return 'await n8n.setupComposer.completeSetup();'; // indirect via composable
 				}
 				return '';
 			});
 
 			const analyzer = new ImpactAnalyzer(project);
+			mockFindFilesRecursive.mockClear();
+			mockReadFileSync.mockClear();
 			const result = analyzer.analyze(['pages/SettingsPage.ts']);
+			expect(mockFindFilesRecursive).toHaveBeenCalledTimes(1);
+
+			expect(
+				mockReadFileSync.mock.calls.filter(([path]) => path.endsWith('setup-flow.spec.ts')),
+			).toHaveLength(1);
 
 			// Both direct and indirect consumers found
 			expect(result.affectedTests).toContain('tests/settings-direct.spec.ts');
 			expect(result.affectedTests).toContain('tests/setup-flow.spec.ts');
+			expect(result.affectedTests).toContain('tests/retry.spec.ts');
 			expect(result.affectedTests).not.toContain('tests/unrelated.spec.ts');
+
+			mockReadFileSync.mockImplementation((path) =>
+				path.endsWith('unrelated.spec.ts') ? 'n8n.settings.open();' : '',
+			);
+			expect(analyzer.analyze(['pages/SettingsPage.ts']).affectedTests).toEqual([
+				'tests/unrelated.spec.ts',
+			]);
+
+			mockFindFilesRecursive.mockReturnValue([]);
+			expect(analyzer.analyze(['pages/SettingsPage.ts']).affectedTests).toEqual([]);
 		});
 
 		it('traces non-facade intermediary via import graph', () => {
