@@ -47,6 +47,7 @@ interface Overrides {
 				pagination?: 'offset';
 				eslintDisable?: string[];
 				fields?: Fields;
+				omitFields?: string[];
 				default?: true;
 		  }
 		| undefined;
@@ -340,9 +341,11 @@ export const overrides = {
 	getVariables: { default: true, fields: { state: { default: 'empty' } } },
 
 	activateWorkflow: { exclude: 'Deprecated. publishWorkflow replaces it.' },
+	createWorkflow: { omitFields: ['customFields'] },
 	deactivateWorkflow: { exclude: 'Deprecated. unpublishWorkflow replaces it.' },
 	getDeprecatedWorkflowVersion: { exclude: 'Deprecated. getWorkflowVersion replaces it.' },
-	getWorkflows: { default: true },
+	getWorkflows: { default: true, omitFields: ['customFields'] },
+	updateWorkflow: { omitFields: ['customFields'] },
 	updateWorkflowTags: {
 		fields: {
 			body: {
