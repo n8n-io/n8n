@@ -178,7 +178,7 @@ describe('Instance MCP server spans, metrics and telemetry', () => {
 				name: 'mcp.oauth.steps',
 				attributes: {
 					'n8n.mcp.server.type': 'instance',
-					'n8n.mcp.oauth.step': 'register',
+					'n8n.mcp.signin.step': 'register',
 					'n8n.mcp.outcome': 'ok',
 				},
 			},
@@ -454,17 +454,28 @@ describe('Instance MCP server spans, metrics and telemetry', () => {
 		expect(metrics.distributions('mcp.tool.duration')).toEqual([]);
 	});
 
-	it('records a request without a token as a root span only, and not as an error', async () => {
+	it.each([
+		{ token: 'no token', headers: {}, outcome: 'no_credential' },
+		{
+			token: 'a wrong token',
+			headers: { Authorization: 'Bearer wrong-token' },
+			outcome: 'rejected_credential',
+		},
+	])('records a request with $token as a root span only, and not as an error', async (request) => {
 		await testServer.restlessAgent
 			.post('/mcp-server/http')
+			.set(request.headers)
 			.send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: WORKING_TOOL } });
 
 		const { root, children } = await toolCallTrace();
 		expect(root.status.code).toBe(SpanStatusCode.UNSET);
 		expect(root.attributes).toMatchObject({
 			'http.response.status_code': 401,
-			'n8n.mcp.outcome': 'no_credential',
+			'n8n.mcp.outcome': request.outcome,
 		});
+		expect(metrics.named('mcp.request.duration').map(({ attributes }) => attributes)).toEqual([
+			expect.objectContaining({ 'n8n.mcp.outcome': request.outcome }),
+		]);
 		expect(children).toEqual([]);
 	});
 });

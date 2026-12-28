@@ -39,7 +39,8 @@ export const MCP_ATTR = {
 	TOOL_STATUS: 'n8n.mcp.tool.status',
 	TOOL_ERROR_REASON: 'n8n.mcp.tool.error_reason',
 	TOOL_REFUSAL_REASON: 'n8n.mcp.tool.refusal_reason',
-	OAUTH_STEP: 'n8n.mcp.oauth.step',
+	// Not `oauth`: Sentry hides the value of each attribute whose name contains `auth`.
+	SIGN_IN_STEP: 'n8n.mcp.signin.step',
 	DRAFT_FIELD: 'n8n.mcp.draft.field',
 	DRAFT_STAGE: 'n8n.mcp.draft.stage',
 	BUILDER_ACTION: 'n8n.mcp.builder.action',

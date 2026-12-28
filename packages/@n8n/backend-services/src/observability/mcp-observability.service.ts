@@ -41,6 +41,19 @@ import { toToolContent } from './mcp-tool-content';
 
 type McpServerType = 'custom' | 'instance';
 
+/**
+ * Sentry hides each value that contains `auth`, so these values go out under another name. The
+ * product telemetry keeps the original names.
+ */
+const SENTRY_SAFE_VALUES: Partial<Record<McpServerOAuthStep | McpServerRequestOutcome, string>> = {
+	authorize: 'sign_in',
+	unauthorized: 'rejected_credential',
+};
+
+function toSentrySafeValue(value: McpServerOAuthStep | McpServerRequestOutcome): string {
+	return SENTRY_SAFE_VALUES[value] ?? value;
+}
+
 export interface McpRequestStart {
 	/** A normalized method, so that a client cannot create new span names. */
 	method: string;
@@ -124,7 +137,7 @@ export class McpObservability {
 		this.metrics.count(MCP_OAUTH_STEPS_METRIC, {
 			attributes: {
 				[MCP_ATTR.SERVER_TYPE]: serverType,
-				[MCP_ATTR.OAUTH_STEP]: step,
+				[MCP_ATTR.SIGN_IN_STEP]: toSentrySafeValue(step),
 				[MCP_ATTR.OUTCOME]: outcome,
 			},
 		});
@@ -203,7 +216,7 @@ export class McpObservability {
 
 /** One MCP request, from its arrival until its response and the end of its tool calls. */
 export class McpRequestTrace {
-	private outcome: McpServerRequestOutcome = 'error';
+	private outcome = 'error';
 
 	private rpcErrorCode?: number;
 
@@ -239,7 +252,7 @@ export class McpRequestTrace {
 
 	/** The code is the one of the JSON-RPC error that the server sent. It goes out in a 200 response. */
 	setOutcome(outcome: McpServerRequestOutcome, rpcErrorCode?: number): void {
-		this.outcome = outcome;
+		this.outcome = toSentrySafeValue(outcome);
 		this.rpcErrorCode = rpcErrorCode;
 	}
 

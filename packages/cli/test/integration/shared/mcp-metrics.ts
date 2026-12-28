@@ -22,7 +22,7 @@ const SPEC_ATTRIBUTES: Record<string, string[]> = {
 	],
 	'mcp.tool.result_size': ['n8n.mcp.tool.kind'],
 	'mcp.agent.stopped': ['n8n.mcp.server.id'],
-	'mcp.oauth.steps': ['n8n.mcp.oauth.step', 'n8n.mcp.outcome'],
+	'mcp.oauth.steps': ['n8n.mcp.signin.step', 'n8n.mcp.outcome'],
 	'mcp.client.initialized': [
 		'n8n.mcp.client.name',
 		'n8n.mcp.client.version',

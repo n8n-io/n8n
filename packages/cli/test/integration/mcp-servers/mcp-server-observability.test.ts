@@ -391,7 +391,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			expect(metrics.named('mcp.oauth.steps').map(({ attributes }) => attributes)).toEqual(
 				['ok', 'error'].map((outcome) => ({
 					'n8n.mcp.server.type': 'custom',
-					'n8n.mcp.oauth.step': 'token',
+					'n8n.mcp.signin.step': 'token',
 					'n8n.mcp.outcome': outcome,
 				})),
 			);

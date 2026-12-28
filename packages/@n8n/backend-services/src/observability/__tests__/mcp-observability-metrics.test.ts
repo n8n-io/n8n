@@ -1,3 +1,4 @@
+import { MCP_SERVER_OAUTH_STEPS, MCP_SERVER_REQUEST_OUTCOMES } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import { mock } from 'vitest-mock-extended';
 
@@ -33,6 +34,50 @@ describe('McpObservability metrics', () => {
 				'n8n.mcp.client.extensions': 'io.modelcontextprotocol/ui,other',
 			},
 		});
+	});
+
+	it('counts each sign-in step under a name that Sentry does not hide', () => {
+		const { observability, sink } = setup();
+
+		for (const step of MCP_SERVER_OAUTH_STEPS) {
+			observability.recordOAuthStep('instance', step, 'ok');
+		}
+
+		expect(sink.count.mock.calls).toEqual(
+			['register', 'sign_in', 'consent', 'token', 'refresh'].map((step) => [
+				'mcp.oauth.steps',
+				{
+					attributes: {
+						'n8n.mcp.server.type': 'instance',
+						'n8n.mcp.signin.step': step,
+						'n8n.mcp.outcome': 'ok',
+					},
+				},
+			]),
+		);
+	});
+
+	it('sends no request outcome that Sentry hides', () => {
+		const { observability, sink } = setup();
+
+		for (const outcome of MCP_SERVER_REQUEST_OUTCOMES) {
+			const request = observability.startRequest({
+				method: 'tools/list',
+				httpMethod: 'POST',
+				serverType: 'custom',
+				preview: false,
+			});
+			request.setOutcome(outcome);
+			request.end({ httpStatus: 200, clientDisconnected: false });
+		}
+
+		const sent = sink.distribution.mock.calls.map(
+			([, , { attributes }]) => attributes['n8n.mcp.outcome'],
+		);
+		expect(sent).toHaveLength(MCP_SERVER_REQUEST_OUTCOMES.length);
+		expect(sent).toContain('rejected_credential');
+		// The default data scrubbing of Sentry replaces a value that contains this text.
+		expect(sent.filter((outcome) => /auth/i.test(String(outcome)))).toEqual([]);
 	});
 
 	it('counts an agent run that n8n stopped, by server', () => {
