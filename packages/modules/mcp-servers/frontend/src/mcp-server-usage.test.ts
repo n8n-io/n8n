@@ -1,6 +1,6 @@
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
+import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { render } from '@testing-library/vue';
 import type { VNode } from 'vue';
 
 import { mcpServerUsageNotice } from './mcp-server-usage';
@@ -33,7 +33,7 @@ describe('mcpServerUsageNotice', () => {
 		const notice = await mcpServerUsageNotice('workflow', 'wf-1');
 
 		expect(api.getMcpServerUsage).toHaveBeenCalledWith(expect.anything(), 'workflow', 'wf-1');
-		const { getByTestId } = render({ render: () => notice as VNode });
+		const { getByTestId } = createComponentRenderer({ render: () => notice as VNode })();
 		expect(getByTestId('mcp-server-usage-notice')).toHaveTextContent('Sales tools');
 	});
 

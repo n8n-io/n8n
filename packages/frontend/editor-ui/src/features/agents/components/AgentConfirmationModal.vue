@@ -9,7 +9,7 @@ export type AgentConfirmationModalData = {
 	description: string;
 	descriptionEmphasis?: string;
 	/** More content under the description, for example the custom MCP servers that use the agent. */
-	details?: VNode;
+	details?: VNode | null;
 	confirmButtonText: string;
 	cancelButtonText: string;
 	isDestructive?: boolean;

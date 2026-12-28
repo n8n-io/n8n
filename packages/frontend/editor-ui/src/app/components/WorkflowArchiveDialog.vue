@@ -15,6 +15,8 @@ const pending = ref<{
 } | null>(null);
 
 const UsageNotice = () => pending.value?.usageNotice ?? null;
+/** Each workflow card has this component, so the alert dialog mounts only on the first archive. */
+const hasOpened = ref(false);
 
 let isUnmounted = false;
 
@@ -46,6 +48,7 @@ async function confirm(workflow: ArchiveTarget): Promise<boolean> {
 	if (isUnmounted) return false;
 	if (!workflow.active && !usageNotice) return true;
 	return await new Promise((resolve) => {
+		hasOpened.value = true;
 		pending.value = { workflow, usageNotice, resolve };
 	});
 }
@@ -65,15 +68,15 @@ defineExpose({ confirm });
 
 <template>
 	<N8nAlertDialog
+		v-if="hasOpened"
 		:open="pending !== null"
 		:title="title"
 		:description="description"
-		:action-label="locale.baseText('workflows.archive.confirm.action')"
+		:action-label="locale.baseText('menuActions.archive')"
 		:cancel-label="locale.baseText('generic.cancel')"
 		size="medium"
 		data-test-id="workflow-archive-dialog"
 		@action="close(true)"
-		@cancel="close(false)"
 		@update:open="(open: boolean) => !open && close(false)"
 	>
 		<template v-if="pending?.usageNotice" #default>

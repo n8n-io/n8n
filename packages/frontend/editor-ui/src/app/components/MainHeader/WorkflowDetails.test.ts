@@ -721,7 +721,7 @@ describe('WorkflowDetails', () => {
 			await userEvent.click(getByTestId('workflow-menu'));
 			await userEvent.click(getByTestId('workflow-menu-item-archive'));
 
-			expect(message.confirm).toHaveBeenCalledTimes(0);
+			expect(screen.queryByTestId('workflow-archive-dialog')).not.toBeInTheDocument();
 			expect(toast.showError).toHaveBeenCalledTimes(0);
 			expect(toast.showToast).toHaveBeenCalledTimes(1);
 			expect(workflowsStore.archiveWorkflow).toHaveBeenCalledTimes(1);

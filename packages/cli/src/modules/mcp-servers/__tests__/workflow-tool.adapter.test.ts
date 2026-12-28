@@ -57,12 +57,12 @@ describe('WorkflowToolAdapter', () => {
 	])('tells that the user %s archive or delete the workflow', async (_, readable) => {
 		const { adapter, workflowFinder } = setup();
 		const user = mock<User>();
-		workflowFinder.findWorkflowForUser.mockResolvedValue(
-			readable ? mock<WorkflowEntity>({ id: WORKFLOW_ID }) : null,
+		workflowFinder.findWorkflowHeadForUser.mockResolvedValue(
+			readable ? { versionId: 'v1', activeVersionId: null, updatedAt: new Date() } : null,
 		);
 
 		await expect(adapter.canDelete(user, WORKFLOW_ID)).resolves.toBe(readable);
-		expect(workflowFinder.findWorkflowForUser).toHaveBeenCalledWith(WORKFLOW_ID, user, [
+		expect(workflowFinder.findWorkflowHeadForUser).toHaveBeenCalledWith(WORKFLOW_ID, user, [
 			'workflow:delete',
 		]);
 	});

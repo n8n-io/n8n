@@ -297,33 +297,31 @@ export class McpServerRepository {
 
 	/**
 	 * The servers that are not deleted and whose draft or published version has a tool of `kind`
-	 * for `targetId`, with the fields of each draft. Newest change first.
+	 * for `targetId`, with the name of each draft. Newest change first.
 	 */
 	async listUsing(
 		kind: McpServerToolKind,
 		targetId: string,
 		ctx: OperationContext = {},
-	): Promise<McpServerRecord[]> {
-		const manager = this.table.managerFor(ctx);
-		const rows = await manager
-			.createQueryBuilder(McpServerTool, 'tool')
-			.select('tool.serverId', 'serverId')
-			.distinct(true)
-			.innerJoin(
-				McpServer,
-				'server',
-				'(server.draftVersionId = tool.versionId OR server.publishedVersionId = tool.versionId)',
-			)
+	): Promise<Array<Pick<McpServerRecord, 'id' | 'name' | 'projectId'>>> {
+		const query = this.table.managerFor(ctx).createQueryBuilder(McpServer, 'server');
+		const usesTarget = query
+			.subQuery()
+			.select('1')
+			.from(McpServerTool, 'tool')
+			.where('tool.versionId IN (server.draftVersionId, server.publishedVersionId)')
+			.andWhere('tool.kind = :kind AND tool.targetId = :targetId')
+			.getQuery();
+		return await query
+			.innerJoin(McpServerVersion, 'draft', 'draft.id = server.draftVersionId')
+			.select('server.id', 'id')
+			.addSelect('server.projectId', 'projectId')
+			.addSelect('draft.name', 'name')
 			.where('server.deletedAt IS NULL')
-			.andWhere('tool.kind = :kind', { kind })
-			.andWhere('tool.targetId = :targetId', { targetId })
-			.getRawMany<{ serverId: string }>();
-		if (rows.length === 0) return [];
-		const servers = await manager.find(McpServer, {
-			where: { id: In(rows.map((row) => row.serverId)), deletedAt: IsNull() },
-			order: { updatedAt: 'DESC', id: 'ASC' },
-		});
-		return await this.toRecords(servers, 'draft', ctx);
+			.andWhere(`EXISTS ${usesTarget}`, { kind, targetId })
+			.orderBy('server.updatedAt', 'DESC')
+			.addOrderBy('server.id', 'ASC')
+			.getRawMany<Pick<McpServerRecord, 'id' | 'name' | 'projectId'>>();
 	}
 
 	async withProjects(

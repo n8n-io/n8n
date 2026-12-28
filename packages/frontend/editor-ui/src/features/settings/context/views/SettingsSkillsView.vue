@@ -1185,20 +1185,15 @@ async function onDownload(item: Pick<SkillListItem, 'id'>) {
 	}
 }
 
-/** The skill that the delete dialog asks about. `resolve` ends the wait of `onDelete`. */
+/** The skill that the delete dialog asks about. */
 const pendingDelete = ref<{
 	skill: SkillListItem;
 	source: SkillSourceListItem | undefined;
 	usageNotice: VNode | null;
-	resolve: (confirmed: boolean) => void;
+	onDeleted?: () => void;
 } | null>(null);
 const removeSourceOnDelete = ref(false);
 const DeleteUsageNotice = () => pendingDelete.value?.usageNotice ?? null;
-
-function closeDeleteDialog(confirmed: boolean) {
-	pendingDelete.value?.resolve(confirmed);
-	pendingDelete.value = null;
-}
 
 /** `onDeleted` runs as soon as the delete succeeds, before the list reloads. */
 async function onDelete(skill: SkillListItem, onDeleted?: () => void) {
@@ -1212,11 +1207,14 @@ async function onDelete(skill: SkillListItem, onDeleted?: () => void) {
 	// A delete takes the skill out of the custom MCP servers that serve it.
 	const usageNotice = await mcpServerUsageNotice('skill', skill.id);
 	removeSourceOnDelete.value = false;
-	const confirmed = await new Promise<boolean>((resolve) => {
-		pendingDelete.value = { skill, source, usageNotice, resolve };
-	});
-	if (!confirmed) return;
+	pendingDelete.value = { skill, source, usageNotice, onDeleted };
+}
+
+async function confirmDelete() {
+	if (!pendingDelete.value) return;
+	const { skill, source, onDeleted } = pendingDelete.value;
 	const removeSource = removeSourceOnDelete.value;
+	pendingDelete.value = null;
 	try {
 		if (source && removeSource) {
 			await skillsStore.deleteSource(source.id, { onlySkillId: skill.id });
@@ -1899,9 +1897,8 @@ onMounted(async () => {
 			size="medium"
 			stacked
 			data-test-id="skill-delete-dialog"
-			@action="closeDeleteDialog(true)"
-			@cancel="closeDeleteDialog(false)"
-			@update:open="(open: boolean) => !open && closeDeleteDialog(false)"
+			@action="confirmDelete"
+			@update:open="(open: boolean) => !open && (pendingDelete = null)"
 		>
 			<template v-if="pendingDelete?.source || pendingDelete?.usageNotice" #default>
 				<div :class="$style.confirmation">

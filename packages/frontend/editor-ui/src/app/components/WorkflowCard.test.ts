@@ -461,7 +461,7 @@ describe('WorkflowCard', () => {
 
 		await userEvent.click(getByTestId('action-archive'));
 
-		expect(message.confirm).not.toHaveBeenCalled();
+		expect(screen.queryByTestId('workflow-archive-dialog')).not.toBeInTheDocument();
 		expect(workflowsStore.archiveWorkflow).toHaveBeenCalledTimes(1);
 		expect(workflowsStore.archiveWorkflow).toHaveBeenCalledWith(data.id);
 		expect(toast.showError).not.toHaveBeenCalled();

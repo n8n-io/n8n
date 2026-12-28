@@ -118,16 +118,20 @@ export class McpServersService {
 
 	/** The servers of each project in which the user has the scope `mcpServer:list`. */
 	async listForUser(user: User): Promise<McpServerListItem[]> {
-		const [projectIds, readableProjectIds] = await Promise.all([
+		const [projectIds, canRead] = await Promise.all([
 			this.projectScopeService.getProjectIds(user, ['mcpServer:list']),
-			this.projectScopeService.getProjectIds(user, ['mcpServer:read']),
+			this.canReadProjectCheck(user),
 		]);
+		return await this.toListItems(await this.servers.listInProjects(projectIds), canRead);
+	}
+
+	/** Whether `user` has `mcpServer:read` in a project, from one scope lookup. */
+	private async canReadProjectCheck(user: User): Promise<(projectId: string) => boolean> {
+		const projectIds = await this.projectScopeService.getProjectIds(user, ['mcpServer:read']);
 		// `null` means a global scope: the user can read the servers of every project.
-		const readable = readableProjectIds === null ? null : new Set(readableProjectIds);
-		return await this.toListItems(
-			await this.servers.listInProjects(projectIds),
-			(projectId) => readable === null || readable.has(projectId),
-		);
+		if (projectIds === null) return () => true;
+		const readable = new Set(projectIds);
+		return (projectId) => readable.has(projectId);
 	}
 
 	/**
@@ -139,16 +143,12 @@ export class McpServersService {
 	async listUsing(user: User, kind: McpServerUsageKind, targetId: string): Promise<McpServerUsage> {
 		const servers = await this.servers.listUsing(kind, targetId);
 		if (servers.length === 0) return { servers: [], hiddenCount: 0 };
-		const readableProjectIds = await this.projectScopeService.getProjectIds(user, [
-			'mcpServer:read',
-		]);
-		// `null` means a global scope: the user can read the servers of every project.
-		const readable = readableProjectIds === null ? null : new Set(readableProjectIds);
-		const visible = servers.filter((server) => readable === null || readable.has(server.projectId));
+		const canRead = await this.canReadProjectCheck(user);
+		const visible = servers.filter((server) => canRead(server.projectId));
 		const hidden = servers.length - visible.length;
 		const canCount = hidden > 0 && (await this.toolsService.canDeleteTarget(user, kind, targetId));
 		return {
-			servers: visible.map(({ id, name, projectId }) => ({ id, name, projectId })),
+			servers: visible,
 			hiddenCount: canCount ? hidden : 0,
 		};
 	}

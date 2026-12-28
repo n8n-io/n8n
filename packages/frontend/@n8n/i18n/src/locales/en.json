@@ -8299,7 +8299,6 @@
 	"workflows.archive.confirm.title": "Archive \"{name}\"?",
 	"workflows.archive.confirm.description": "You can unarchive the workflow later.",
 	"workflows.archive.confirm.descriptionPublished": "This workflow is published. If you archive it, it is unpublished. You can unarchive it later, but you must publish it again.",
-	"workflows.archive.confirm.action": "Archive",
 	"workflows.archivedOnly.hint": "Archived workflows are hidden in this view. {link}",
 	"workflows.archivedOnly.hint.link": "Update filters",
 	"workflows.publishModal.title": "Publish workflow",

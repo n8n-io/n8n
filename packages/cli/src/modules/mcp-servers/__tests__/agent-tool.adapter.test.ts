@@ -150,22 +150,26 @@ describe('AgentToolAdapter', () => {
 			});
 		});
 
-		it('refuses without agent:delete, for a missing agent, and while Agents is inactive', async () => {
-			const user = mock<User>();
-			const withoutScope = setup();
-			withoutScope.agents.findById.mockResolvedValue(agent());
+		it('refuses without agent:delete in the project of the agent', async () => {
+			const { adapter, agents } = setup();
+			agents.findById.mockResolvedValue(agent());
 			vi.mocked(userHasScopes).mockResolvedValue(false);
-			await expect(withoutScope.adapter.canDelete(user, 'agent-1')).resolves.toBe(false);
 
-			Container.reset();
-			const missing = setup();
-			missing.agents.findById.mockResolvedValue(null);
-			await expect(missing.adapter.canDelete(user, 'agent-1')).resolves.toBe(false);
+			await expect(adapter.canDelete(mock<User>(), 'agent-1')).resolves.toBe(false);
+		});
 
-			Container.reset();
-			const inactive = setup({ active: false });
-			await expect(inactive.adapter.canDelete(user, 'agent-1')).resolves.toBe(false);
-			expect(inactive.agents.findById).not.toHaveBeenCalled();
+		it('refuses for an agent that does not exist', async () => {
+			const { adapter, agents } = setup();
+			agents.findById.mockResolvedValue(null);
+
+			await expect(adapter.canDelete(mock<User>(), 'agent-1')).resolves.toBe(false);
+		});
+
+		it('refuses while Agents is inactive, without a lookup', async () => {
+			const { adapter, agents } = setup({ active: false });
+
+			await expect(adapter.canDelete(mock<User>(), 'agent-1')).resolves.toBe(false);
+			expect(agents.findById).not.toHaveBeenCalled();
 		});
 	});
 

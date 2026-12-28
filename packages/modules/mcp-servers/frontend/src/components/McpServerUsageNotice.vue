@@ -45,11 +45,12 @@ const more = computed(() => total.value - shown.value.length);
 				</li>
 				<li v-if="more > 0" data-test-id="mcp-server-usage-more">
 					{{
-						shown.length > 0
-							? i18n.baseText('mcpServers.usage.more', { interpolate: { count: String(more) } })
-							: i18n.baseText('mcpServers.usage.hiddenOnly', {
-									interpolate: { count: String(more) },
-								})
+						i18n.baseText(
+							shown.length > 0 ? 'mcpServers.usage.more' : 'mcpServers.usage.hiddenOnly',
+							{
+								interpolate: { count: String(more) },
+							},
+						)
 					}}
 				</li>
 			</ul>

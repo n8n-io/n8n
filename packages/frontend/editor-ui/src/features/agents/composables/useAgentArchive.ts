@@ -36,7 +36,7 @@ export function useAgentArchive() {
 					? 'agents.archive.modal.description'
 					: 'agents.archive.modal.descriptionNotPublished',
 			),
-			details: usageNotice ?? undefined,
+			details: usageNotice,
 			confirmButtonText: locale.baseText('menuActions.archive'),
 			cancelButtonText: locale.baseText('generic.cancel'),
 		});
@@ -44,6 +44,7 @@ export function useAgentArchive() {
 	}
 
 	async function archive(agent: ArchiveTarget): Promise<AgentResource | null> {
+		if (agentIdsInFlight.has(agent.id)) return null;
 		// Archive unpublishes the agent and takes it out of the custom MCP servers that use it. So a
 		// published agent, or an agent that a server uses, needs a confirmation.
 		const usageNotice = await mcpServerUsageNotice('agent', agent.id);

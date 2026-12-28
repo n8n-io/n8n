@@ -468,36 +468,30 @@ describe('listUsing', () => {
 	const salesTools = { id: 'server-a', name: 'Sales tools', projectId: 'project-1' };
 	const support = { id: 'server-b', name: 'Support', projectId: 'project-2' };
 
-	it('names the servers that the user can read, and counts the others when the user can delete the resource', async () => {
-		const { service, servers, projectScopeService, toolsService } = setup();
-		servers.listUsing.mockResolvedValue([serverRow(salesTools), serverRow(support)]);
-		projectScopeService.getProjectIds.mockResolvedValue(['project-1']);
-		toolsService.canDeleteTarget.mockResolvedValue(true);
+	it.each([
+		[true, 1],
+		[false, 0],
+	])(
+		'names the servers that the user can read, and counts the others only for a user who can delete the resource (%s)',
+		async (canDelete, hiddenCount) => {
+			const { service, servers, projectScopeService, toolsService } = setup();
+			servers.listUsing.mockResolvedValue([salesTools, support]);
+			projectScopeService.getProjectIds.mockResolvedValue(['project-1']);
+			toolsService.canDeleteTarget.mockResolvedValue(canDelete);
 
-		await expect(service.listUsing(user, 'workflow', 'wf-1')).resolves.toEqual({
-			servers: [salesTools],
-			hiddenCount: 1,
-		});
-		expect(servers.listUsing).toHaveBeenCalledWith('workflow', 'wf-1');
-		expect(projectScopeService.getProjectIds).toHaveBeenCalledWith(user, ['mcpServer:read']);
-		expect(toolsService.canDeleteTarget).toHaveBeenCalledWith(user, 'workflow', 'wf-1');
-	});
-
-	it('does not count the other servers when the user cannot archive or delete the resource', async () => {
-		const { service, servers, projectScopeService, toolsService } = setup();
-		servers.listUsing.mockResolvedValue([serverRow(salesTools), serverRow(support)]);
-		projectScopeService.getProjectIds.mockResolvedValue(['project-1']);
-		toolsService.canDeleteTarget.mockResolvedValue(false);
-
-		await expect(service.listUsing(user, 'skill', 'skill-1')).resolves.toEqual({
-			servers: [salesTools],
-			hiddenCount: 0,
-		});
-	});
+			await expect(service.listUsing(user, 'workflow', 'wf-1')).resolves.toEqual({
+				servers: [salesTools],
+				hiddenCount,
+			});
+			expect(servers.listUsing).toHaveBeenCalledWith('workflow', 'wf-1');
+			expect(projectScopeService.getProjectIds).toHaveBeenCalledWith(user, ['mcpServer:read']);
+			expect(toolsService.canDeleteTarget).toHaveBeenCalledWith(user, 'workflow', 'wf-1');
+		},
+	);
 
 	it('names every server for a global scope, without a check of the resource', async () => {
 		const { service, servers, projectScopeService, toolsService } = setup();
-		servers.listUsing.mockResolvedValue([serverRow(salesTools), serverRow(support)]);
+		servers.listUsing.mockResolvedValue([salesTools, support]);
 		projectScopeService.getProjectIds.mockResolvedValue(null);
 
 		await expect(service.listUsing(user, 'agent', 'agent-1')).resolves.toEqual({

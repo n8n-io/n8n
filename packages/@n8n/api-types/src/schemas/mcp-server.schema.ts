@@ -401,7 +401,11 @@ export const mcpServerListItemSchema = mcpServerSchema.extend({
 export type McpServerListItem = z.infer<typeof mcpServerListItemSchema>;
 
 /** The kinds of resources that a server uses by id, and that a person can archive or delete. */
-export const mcpServerUsageKindSchema = z.enum(['workflow', 'agent', 'skill']);
+export const mcpServerUsageKindSchema = mcpServerToolKindSchema.extract([
+	'workflow',
+	'agent',
+	'skill',
+]);
 export type McpServerUsageKind = z.infer<typeof mcpServerUsageKindSchema>;
 
 /**

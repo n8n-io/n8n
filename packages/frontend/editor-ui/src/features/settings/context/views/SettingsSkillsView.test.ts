@@ -2124,10 +2124,7 @@ describe('SettingsSkillsView', () => {
 		await new Promise(process.nextTick);
 
 		await userEvent.click(getByTestId('skill-actions').querySelector('button')!);
-		await waitFor(() =>
-			expect(document.querySelector('[data-test-id="action-delete"]')).toBeInTheDocument(),
-		);
-		await userEvent.click(document.querySelector('[data-test-id="action-delete"]')!);
+		await userEvent.click(await screen.findByTestId('action-delete'));
 		const dialog = await screen.findByTestId('skill-delete-dialog');
 
 		expect(usageNoticeMock).toHaveBeenCalledWith('skill', 's1');
