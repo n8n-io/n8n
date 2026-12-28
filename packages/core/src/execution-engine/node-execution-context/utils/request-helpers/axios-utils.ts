@@ -62,16 +62,41 @@ export const getHostFromRequestObject = (
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 
+type RedirectRequestDetails = { url: string; headers?: Record<string, string> };
+
+/** Restore only the headers that follow-redirects would keep from the previous hop. */
+function restoreHeadersRemovedByAxios(
+	headers: Record<string, unknown>,
+	previous: RedirectRequestDetails,
+	target: URL,
+): void {
+	const from = tryParseUrl(previous.url);
+	if (!from) return;
+
+	const isDowngrade = target.protocol !== from.protocol && target.protocol !== 'https:';
+	const keepsHost = target.host === from.host || target.host.endsWith(`.${from.host}`);
+	if (isDowngrade || !keepsHost) return;
+
+	for (const [name, value] of Object.entries(previous.headers ?? {})) {
+		if (/^(?:authorization|cookie)$/i.test(name)) headers[name] = value;
+	}
+}
+
 /** Returns an axios `beforeRedirect` callback that re-applies agents and auth headers. */
-export const getBeforeRedirectFn =
-	(
-		agentOptions: AgentOptions,
-		axiosConfig: AxiosRequestConfig,
-		proxyConfig: IHttpRequestOptions['proxy'] | string | undefined,
-		sendCredentialsOnCrossOriginRedirect: boolean,
-		allowedDomains?: string,
-	) =>
-	(redirectedRequest: Record<string, any>) => {
+export const getBeforeRedirectFn = (
+	agentOptions: AgentOptions,
+	axiosConfig: AxiosRequestConfig,
+	proxyConfig: IHttpRequestOptions['proxy'] | string | undefined,
+	sendCredentialsOnCrossOriginRedirect: boolean,
+	allowedDomains?: string,
+) => {
+	const untrustedChains = new WeakSet<object>();
+
+	return (
+		redirectedRequest: Record<string, any>,
+		_responseDetails?: unknown,
+		requestDetails?: RedirectRequestDetails,
+	) => {
 		throwIfDomainNotAllowed(redirectedRequest.href, allowedDomains);
 
 		const redirectAgentOptions: AgentOptions = {
@@ -90,21 +115,43 @@ export const getBeforeRedirectFn =
 			: httpAgent;
 		redirectedRequest.agents = { http: httpAgent, https: httpsAgent };
 
-		const originalUrl = axiosConfig.baseURL
-			? new URL(axiosConfig.url ?? '', axiosConfig.baseURL)
-			: new URL(axiosConfig.url ?? '');
-		const originalOrigin = originalUrl.origin;
-		const targetOrigin = new URL(targetUrl).origin;
-		// Copy auth headers
-		if (originalOrigin === targetOrigin || sendCredentialsOnCrossOriginRedirect) {
-			if (axiosConfig.headers?.Authorization) {
-				redirectedRequest.headers.Authorization = axiosConfig.headers.Authorization;
+		const target = new URL(targetUrl);
+		const headers: Record<string, unknown> = (redirectedRequest.headers ??= {});
+		if (sendCredentialsOnCrossOriginRedirect) {
+			if (requestDetails) {
+				restoreHeadersRemovedByAxios(headers, requestDetails, target);
 			}
-			if (axiosConfig.auth) {
-				redirectedRequest.auth = `${axiosConfig.auth.username}:${axiosConfig.auth.password}`;
+		} else {
+			const originalUrl = new URL(axiosConfig.url ?? '', axiosConfig.baseURL || undefined);
+			const previousOrigin = requestDetails
+				? tryParseUrl(requestDetails.url)?.origin
+				: originalUrl.origin;
+			if (
+				untrustedChains.has(redirectedRequest) ||
+				target.origin !== originalUrl.origin ||
+				target.origin !== previousOrigin
+			) {
+				// Axios can restore Basic auth on a later hop back to the original origin.
+				untrustedChains.add(redirectedRequest);
+				redirectedRequest.auth = undefined;
+				for (const name of Object.keys(headers)) {
+					if (/^(?:authorization|proxy-authorization|cookie)$/i.test(name)) {
+						delete headers[name];
+					}
+				}
+				return;
 			}
 		}
+
+		// 1.x explicitly forwards only the canonical Authorization header and configured Basic auth.
+		if (axiosConfig.headers?.Authorization) {
+			headers.Authorization = axiosConfig.headers.Authorization;
+		}
+		if (axiosConfig.auth) {
+			redirectedRequest.auth = `${axiosConfig.auth.username}:${axiosConfig.auth.password}`;
+		}
 	};
+};
 
 /** Builds a Digest-Auth `Authorization` header from a 401 challenge response. */
 export function digestAuthAxiosConfig(
