@@ -120,6 +120,44 @@ describe('N8nV2 log streaming operations', () => {
 
 	harness.setupTest(
 		testData(
+			'should send all the fields of the destination on an update, also the fields that the user does not change',
+			{
+				resource: 'logStreaming',
+				operation: 'updateLogStreamingDestination',
+				destinationId: 'destination3',
+				type: 'webhook',
+				label: 'My webhook',
+				subscribedEvents: '["*"]',
+				url: 'https://example.com/n8n-events',
+				httpOptions: '{"timeout": 5000}',
+			},
+			[
+				{
+					method: 'put',
+					path: '/settings/log-streaming/destinations/destination3',
+					requestBody: {
+						type: 'webhook',
+						label: 'My webhook',
+						enabled: false,
+						subscribedEvents: ['*'],
+						anonymizeAuditMessages: false,
+						circuitBreaker: { maxFailures: 5, failureWindow: 60000 },
+						url: 'https://example.com/n8n-events',
+						method: 'POST',
+						sendHeaders: false,
+						sendQuery: false,
+						options: { timeout: 5000 },
+					},
+					statusCode: 200,
+					responseBody: webhookDestination,
+				},
+			],
+			[webhookDestination],
+		),
+	);
+
+	harness.setupTest(
+		testData(
 			'should return one item for each destination in the list',
 			{ resource: 'logStreaming', operation: 'getLogStreamingDestinations' },
 			[

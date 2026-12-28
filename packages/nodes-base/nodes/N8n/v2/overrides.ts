@@ -86,6 +86,7 @@ const logStreamingDestinationFields: Fields = {
 	protocol: { default: 'udp' },
 	facility: { default: 16 },
 	app_name: { default: 'n8n' },
+	tlsCa: { typeOptions: { rows: 4 } },
 };
 
 const logStreamingTopLevel = [
@@ -255,8 +256,31 @@ export const overrides = {
 	getLogStreamingDestinations: { default: true, splitItems: true },
 	updateLogStreamingDestination: {
 		flatten: 'circuitBreaker',
-		topLevel: logStreamingTopLevel,
-		fields: logStreamingDestinationFields,
+		topLevel: [
+			...logStreamingTopLevel,
+			'label',
+			'enabled',
+			'subscribedEvents',
+			'anonymizeAuditMessages',
+			'maxFailures',
+			'failureWindow',
+			'method',
+			'options',
+			'port',
+			'protocol',
+			'facility',
+			'app_name',
+			'tlsCa',
+		],
+		fields: {
+			...logStreamingDestinationFields,
+			label: { required: true },
+			options: { ...logStreamingDestinationFields.options, name: 'httpOptions' },
+			tlsCa: {
+				...logStreamingDestinationFields.tlsCa,
+				displayOptions: { show: { protocol: ['tls'] } },
+			},
+		},
 	},
 
 	exportPackage: { exclude: 'Beta API' },

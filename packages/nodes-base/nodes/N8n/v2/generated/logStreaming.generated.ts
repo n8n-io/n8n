@@ -903,6 +903,9 @@ export const properties: INodeProperties[] = [
 				type: "string",
 				default: "",
 				description: "PEM-encoded CA certificate used when `protocol` is `tls`",
+				typeOptions: {
+					rows: 4
+				},
 				routing: {
 					send: {
 						type: "body",
@@ -1146,6 +1149,153 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
+		displayName: "Label",
+		name: "label",
+		type: "string",
+		default: "",
+		description: "Human-readable name shown in the UI",
+		routing: {
+			send: {
+				type: "body",
+				property: "label"
+			}
+		},
+		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Enabled",
+		name: "enabled",
+		type: "boolean",
+		default: false,
+		description: "Whether the destination currently receives events",
+		routing: {
+			send: {
+				type: "body",
+				property: "enabled"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Subscribed Events",
+		name: "subscribedEvents",
+		type: "json",
+		default: "[]",
+		description: "Event names (or group prefixes, e.g. `n8n.workflow`, which matches all `n8n.workflow.*` events) this destination receives. Use `*` to receive all events. With an empty list, the destination receives no events. Retrieve the full list of streamable event names from `GET /settings/log-streaming/event-types`.",
+		hint: "For example [\"*\"] for all events, or [\"n8n.workflow\", \"n8n.audit\"] for these groups",
+		routing: {
+			send: {
+				type: "body",
+				property: "subscribedEvents",
+				value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Anonymize Audit Messages",
+		name: "anonymizeAuditMessages",
+		type: "boolean",
+		default: false,
+		description: "Whether audit message payloads are anonymized before being sent",
+		routing: {
+			send: {
+				type: "body",
+				property: "anonymizeAuditMessages"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Max Failures",
+		name: "maxFailures",
+		type: "number",
+		default: 5,
+		typeOptions: {
+			minValue: 1
+		},
+		description: "Maximum failures within the sliding window before the breaker opens",
+		routing: {
+			send: {
+				type: "body",
+				property: "circuitBreaker.maxFailures"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Failure Window",
+		name: "failureWindow",
+		type: "number",
+		default: 60000,
+		typeOptions: {
+			minValue: 1
+		},
+		description: "Sliding window, in milliseconds, over which failures are counted",
+		routing: {
+			send: {
+				type: "body",
+				property: "circuitBreaker.failureWindow"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				]
+			}
+		}
+	},
+	{
 		displayName: "Url",
 		name: "url",
 		type: "string",
@@ -1158,6 +1308,46 @@ export const properties: INodeProperties[] = [
 			}
 		},
 		required: true,
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Method",
+		name: "method",
+		type: "options",
+		default: "POST",
+		options: [
+			{
+				name: "GET",
+				value: "GET"
+			},
+			{
+				name: "POST",
+				value: "POST"
+			},
+			{
+				name: "PUT",
+				value: "PUT"
+			}
+		],
+		description: "HTTP method used for the request",
+		routing: {
+			send: {
+				type: "body",
+				property: "method"
+			}
+		},
 		displayOptions: {
 			show: {
 				resource: [
@@ -1487,6 +1677,34 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
+		displayName: "HTTP Options",
+		name: "httpOptions",
+		type: "json",
+		default: "{}",
+		description: "Additional HTTP request options",
+		hint: "For example {\"timeout\": 5000, \"redirect\": {\"redirect\": {\"followRedirects\": true, \"maxRedirects\": 3}}}",
+		routing: {
+			send: {
+				type: "body",
+				property: "options",
+				value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"webhook"
+				]
+			}
+		}
+	},
+	{
 		displayName: "Host",
 		name: "host",
 		type: "string",
@@ -1501,6 +1719,163 @@ export const properties: INodeProperties[] = [
 		required: true,
 		displayOptions: {
 			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"syslog"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Port",
+		name: "port",
+		type: "number",
+		default: 514,
+		typeOptions: {
+			minValue: 1
+		},
+		description: "Syslog server port",
+		routing: {
+			send: {
+				type: "body",
+				property: "port"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"syslog"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Protocol",
+		name: "protocol",
+		type: "options",
+		default: "udp",
+		options: [
+			{
+				name: "Tcp",
+				value: "tcp"
+			},
+			{
+				name: "Tls",
+				value: "tls"
+			},
+			{
+				name: "Udp",
+				value: "udp"
+			}
+		],
+		description: "Transport protocol",
+		routing: {
+			send: {
+				type: "body",
+				property: "protocol"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"syslog"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Facility",
+		name: "facility",
+		type: "number",
+		default: 16,
+		typeOptions: {
+			minValue: 0,
+			maxValue: 23
+		},
+		description: "Syslog facility code (0–23, per RFC 5424). Common values: 0 Kernel, 1 User, 3 System, 13 Audit, 14 Alert, 16 Local0, 17 Local1, 18 Local2, 19 Local3, 20 Local4, 21 Local5, 22 Local6, 23 Local7.",
+		routing: {
+			send: {
+				type: "body",
+				property: "facility"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"syslog"
+				]
+			}
+		}
+	},
+	{
+		displayName: "App Name",
+		name: "app_name",
+		type: "string",
+		default: "n8n",
+		description: "Application name reported in the syslog message",
+		routing: {
+			send: {
+				type: "body",
+				property: "app_name"
+			}
+		},
+		displayOptions: {
+			show: {
+				resource: [
+					"logStreaming"
+				],
+				operation: [
+					"updateLogStreamingDestination"
+				],
+				type: [
+					"syslog"
+				]
+			}
+		}
+	},
+	{
+		displayName: "Tls Ca",
+		name: "tlsCa",
+		type: "string",
+		default: "",
+		description: "PEM-encoded CA certificate used when `protocol` is `tls`",
+		typeOptions: {
+			rows: 4
+		},
+		routing: {
+			send: {
+				type: "body",
+				property: "tlsCa"
+			}
+		},
+		displayOptions: {
+			show: {
+				protocol: [
+					"tls"
+				],
 				resource: [
 					"logStreaming"
 				],
@@ -1539,457 +1914,5 @@ export const properties: INodeProperties[] = [
 				]
 			}
 		}
-	},
-	{
-		displayName: "Options",
-		name: "options",
-		type: "collection",
-		placeholder: "Add Option",
-		default: {},
-		displayOptions: {
-			show: {
-				resource: [
-					"logStreaming"
-				],
-				operation: [
-					"updateLogStreamingDestination"
-				],
-				type: [
-					"webhook"
-				]
-			}
-		},
-		options: [
-			{
-				displayName: "Anonymize Audit Messages",
-				name: "anonymizeAuditMessages",
-				type: "boolean",
-				default: false,
-				description: "Whether audit message payloads are anonymized before being sent",
-				routing: {
-					send: {
-						type: "body",
-						property: "anonymizeAuditMessages"
-					}
-				}
-			},
-			{
-				displayName: "Enabled",
-				name: "enabled",
-				type: "boolean",
-				default: false,
-				description: "Whether the destination currently receives events",
-				routing: {
-					send: {
-						type: "body",
-						property: "enabled"
-					}
-				}
-			},
-			{
-				displayName: "Failure Window",
-				name: "failureWindow",
-				type: "number",
-				default: 60000,
-				typeOptions: {
-					minValue: 1
-				},
-				description: "Sliding window, in milliseconds, over which failures are counted",
-				routing: {
-					send: {
-						type: "body",
-						property: "circuitBreaker.failureWindow"
-					}
-				}
-			},
-			{
-				displayName: "Label",
-				name: "label",
-				type: "string",
-				default: "",
-				description: "Human-readable name shown in the UI",
-				routing: {
-					send: {
-						type: "body",
-						property: "label"
-					}
-				}
-			},
-			{
-				displayName: "Max Failures",
-				name: "maxFailures",
-				type: "number",
-				default: 5,
-				typeOptions: {
-					minValue: 1
-				},
-				description: "Maximum failures within the sliding window before the breaker opens",
-				routing: {
-					send: {
-						type: "body",
-						property: "circuitBreaker.maxFailures"
-					}
-				}
-			},
-			{
-				displayName: "Method",
-				name: "method",
-				type: "options",
-				default: "POST",
-				options: [
-					{
-						name: "GET",
-						value: "GET"
-					},
-					{
-						name: "POST",
-						value: "POST"
-					},
-					{
-						name: "PUT",
-						value: "PUT"
-					}
-				],
-				description: "HTTP method used for the request",
-				routing: {
-					send: {
-						type: "body",
-						property: "method"
-					}
-				}
-			},
-			{
-				displayName: "HTTP Options",
-				name: "options",
-				type: "json",
-				default: "{}",
-				description: "Additional HTTP request options",
-				hint: "For example {\"timeout\": 5000, \"redirect\": {\"redirect\": {\"followRedirects\": true, \"maxRedirects\": 3}}}",
-				routing: {
-					send: {
-						type: "body",
-						property: "options",
-						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
-					}
-				}
-			},
-			{
-				displayName: "Subscribed Events",
-				name: "subscribedEvents",
-				type: "json",
-				default: "[]",
-				description: "Event names (or group prefixes, e.g. `n8n.workflow`, which matches all `n8n.workflow.*` events) this destination receives. Use `*` to receive all events. With an empty list, the destination receives no events. Retrieve the full list of streamable event names from `GET /settings/log-streaming/event-types`.",
-				hint: "For example [\"*\"] for all events, or [\"n8n.workflow\", \"n8n.audit\"] for these groups",
-				routing: {
-					send: {
-						type: "body",
-						property: "subscribedEvents",
-						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
-					}
-				}
-			}
-		]
-	},
-	{
-		displayName: "Options",
-		name: "options",
-		type: "collection",
-		placeholder: "Add Option",
-		default: {},
-		displayOptions: {
-			show: {
-				resource: [
-					"logStreaming"
-				],
-				operation: [
-					"updateLogStreamingDestination"
-				],
-				type: [
-					"syslog"
-				]
-			}
-		},
-		options: [
-			{
-				displayName: "Anonymize Audit Messages",
-				name: "anonymizeAuditMessages",
-				type: "boolean",
-				default: false,
-				description: "Whether audit message payloads are anonymized before being sent",
-				routing: {
-					send: {
-						type: "body",
-						property: "anonymizeAuditMessages"
-					}
-				}
-			},
-			{
-				displayName: "App Name",
-				name: "app_name",
-				type: "string",
-				default: "n8n",
-				description: "Application name reported in the syslog message",
-				routing: {
-					send: {
-						type: "body",
-						property: "app_name"
-					}
-				}
-			},
-			{
-				displayName: "Enabled",
-				name: "enabled",
-				type: "boolean",
-				default: false,
-				description: "Whether the destination currently receives events",
-				routing: {
-					send: {
-						type: "body",
-						property: "enabled"
-					}
-				}
-			},
-			{
-				displayName: "Facility",
-				name: "facility",
-				type: "number",
-				default: 16,
-				typeOptions: {
-					minValue: 0,
-					maxValue: 23
-				},
-				description: "Syslog facility code (0–23, per RFC 5424). Common values: 0 Kernel, 1 User, 3 System, 13 Audit, 14 Alert, 16 Local0, 17 Local1, 18 Local2, 19 Local3, 20 Local4, 21 Local5, 22 Local6, 23 Local7.",
-				routing: {
-					send: {
-						type: "body",
-						property: "facility"
-					}
-				}
-			},
-			{
-				displayName: "Failure Window",
-				name: "failureWindow",
-				type: "number",
-				default: 60000,
-				typeOptions: {
-					minValue: 1
-				},
-				description: "Sliding window, in milliseconds, over which failures are counted",
-				routing: {
-					send: {
-						type: "body",
-						property: "circuitBreaker.failureWindow"
-					}
-				}
-			},
-			{
-				displayName: "Label",
-				name: "label",
-				type: "string",
-				default: "",
-				description: "Human-readable name shown in the UI",
-				routing: {
-					send: {
-						type: "body",
-						property: "label"
-					}
-				}
-			},
-			{
-				displayName: "Max Failures",
-				name: "maxFailures",
-				type: "number",
-				default: 5,
-				typeOptions: {
-					minValue: 1
-				},
-				description: "Maximum failures within the sliding window before the breaker opens",
-				routing: {
-					send: {
-						type: "body",
-						property: "circuitBreaker.maxFailures"
-					}
-				}
-			},
-			{
-				displayName: "Port",
-				name: "port",
-				type: "number",
-				default: 514,
-				typeOptions: {
-					minValue: 1
-				},
-				description: "Syslog server port",
-				routing: {
-					send: {
-						type: "body",
-						property: "port"
-					}
-				}
-			},
-			{
-				displayName: "Protocol",
-				name: "protocol",
-				type: "options",
-				default: "udp",
-				options: [
-					{
-						name: "Tcp",
-						value: "tcp"
-					},
-					{
-						name: "Tls",
-						value: "tls"
-					},
-					{
-						name: "Udp",
-						value: "udp"
-					}
-				],
-				description: "Transport protocol",
-				routing: {
-					send: {
-						type: "body",
-						property: "protocol"
-					}
-				}
-			},
-			{
-				displayName: "Subscribed Events",
-				name: "subscribedEvents",
-				type: "json",
-				default: "[]",
-				description: "Event names (or group prefixes, e.g. `n8n.workflow`, which matches all `n8n.workflow.*` events) this destination receives. Use `*` to receive all events. With an empty list, the destination receives no events. Retrieve the full list of streamable event names from `GET /settings/log-streaming/event-types`.",
-				hint: "For example [\"*\"] for all events, or [\"n8n.workflow\", \"n8n.audit\"] for these groups",
-				routing: {
-					send: {
-						type: "body",
-						property: "subscribedEvents",
-						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
-					}
-				}
-			},
-			{
-				displayName: "Tls Ca",
-				name: "tlsCa",
-				type: "string",
-				default: "",
-				description: "PEM-encoded CA certificate used when `protocol` is `tls`",
-				routing: {
-					send: {
-						type: "body",
-						property: "tlsCa"
-					}
-				}
-			}
-		]
-	},
-	{
-		displayName: "Options",
-		name: "options",
-		type: "collection",
-		placeholder: "Add Option",
-		default: {},
-		displayOptions: {
-			show: {
-				resource: [
-					"logStreaming"
-				],
-				operation: [
-					"updateLogStreamingDestination"
-				],
-				type: [
-					"sentry"
-				]
-			}
-		},
-		options: [
-			{
-				displayName: "Anonymize Audit Messages",
-				name: "anonymizeAuditMessages",
-				type: "boolean",
-				default: false,
-				description: "Whether audit message payloads are anonymized before being sent",
-				routing: {
-					send: {
-						type: "body",
-						property: "anonymizeAuditMessages"
-					}
-				}
-			},
-			{
-				displayName: "Enabled",
-				name: "enabled",
-				type: "boolean",
-				default: false,
-				description: "Whether the destination currently receives events",
-				routing: {
-					send: {
-						type: "body",
-						property: "enabled"
-					}
-				}
-			},
-			{
-				displayName: "Failure Window",
-				name: "failureWindow",
-				type: "number",
-				default: 60000,
-				typeOptions: {
-					minValue: 1
-				},
-				description: "Sliding window, in milliseconds, over which failures are counted",
-				routing: {
-					send: {
-						type: "body",
-						property: "circuitBreaker.failureWindow"
-					}
-				}
-			},
-			{
-				displayName: "Label",
-				name: "label",
-				type: "string",
-				default: "",
-				description: "Human-readable name shown in the UI",
-				routing: {
-					send: {
-						type: "body",
-						property: "label"
-					}
-				}
-			},
-			{
-				displayName: "Max Failures",
-				name: "maxFailures",
-				type: "number",
-				default: 5,
-				typeOptions: {
-					minValue: 1
-				},
-				description: "Maximum failures within the sliding window before the breaker opens",
-				routing: {
-					send: {
-						type: "body",
-						property: "circuitBreaker.maxFailures"
-					}
-				}
-			},
-			{
-				displayName: "Subscribed Events",
-				name: "subscribedEvents",
-				type: "json",
-				default: "[]",
-				description: "Event names (or group prefixes, e.g. `n8n.workflow`, which matches all `n8n.workflow.*` events) this destination receives. Use `*` to receive all events. With an empty list, the destination receives no events. Retrieve the full list of streamable event names from `GET /settings/log-streaming/event-types`.",
-				hint: "For example [\"*\"] for all events, or [\"n8n.workflow\", \"n8n.audit\"] for these groups",
-				routing: {
-					send: {
-						type: "body",
-						property: "subscribedEvents",
-						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
-					}
-				}
-			}
-		]
 	}
 ];
