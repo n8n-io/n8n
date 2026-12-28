@@ -1205,7 +1205,7 @@ export class McpServerToolsService {
 		if (drafted.status === 'not_available') {
 			return { status: 'not_available', tool: toToolResponse(tool, null) };
 		}
-		const updated =
+		const updated = await this.trackDraftSave(track, async () =>
 			options?.persist === false
 				? await this.previewDraft(tool, drafted.draft)
 				: await this.saveToolDraft(
@@ -1215,8 +1215,8 @@ export class McpServerToolsService {
 						actor,
 						field,
 						options?.draftVersionId,
-					);
-		track('drafted');
+					),
+		);
 		return {
 			status: 'drafted',
 			tool: toToolResponse(updated, null),
@@ -1347,9 +1347,10 @@ export class McpServerToolsService {
 			{ serverId: server.id, track },
 		);
 		if (drafted.status === 'not_available') return { status: 'not_available' };
-		const response = await this.addStepDraftResponse(server.versionId, drafted.draft);
-		track('drafted');
-		return response;
+		return await this.trackDraftSave(
+			track,
+			async () => await this.addStepDraftResponse(server.versionId, drafted.draft),
+		);
 	}
 
 	/**
@@ -1414,9 +1415,10 @@ export class McpServerToolsService {
 		if (drafted.status === 'not_available') {
 			return { status: 'not_available' };
 		}
-		const response = await this.addStepDraftResponse(server.versionId, drafted.draft);
-		track('drafted');
-		return response;
+		return await this.trackDraftSave(
+			track,
+			async () => await this.addStepDraftResponse(server.versionId, drafted.draft),
+		);
 	}
 
 	private async addStepDraftResponse(
@@ -1450,6 +1452,22 @@ export class McpServerToolsService {
 			const { field, stage } = draft;
 			this.observability.recordDraft({ outcome: status, field, stage, durationMs });
 		};
+	}
+
+	/** The model wrote a valid draft, but the call works only when n8n can also use the draft. */
+	private async trackDraftSave<T>(
+		track: (status: McpServerToolDraftStatus) => void,
+		save: () => Promise<T>,
+	): Promise<T> {
+		let saved: T;
+		try {
+			saved = await save();
+		} catch (error) {
+			track('save_failed');
+			throw error;
+		}
+		track('drafted');
+		return saved;
 	}
 
 	private async runDraftModelCall(

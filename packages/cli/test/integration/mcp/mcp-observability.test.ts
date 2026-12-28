@@ -158,6 +158,75 @@ describe('Instance MCP server spans, metrics and telemetry', () => {
 		]);
 	});
 
+	it('records a client that connects with server/discover', async () => {
+		const version = '2026-07-28';
+		const { port } = testServer.httpServer.address() as AddressInfo;
+		const response = await fetch(`http://127.0.0.1:${port}/mcp-server/http`, {
+			method: 'POST',
+			headers: {
+				Authorization: `Bearer ${apiKey}`,
+				Accept: 'application/json, text/event-stream',
+				'Content-Type': 'application/json',
+				'MCP-Protocol-Version': version,
+				'Mcp-Method': 'server/discover',
+			},
+			body: JSON.stringify({
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'server/discover',
+				params: {
+					_meta: {
+						'io.modelcontextprotocol/protocolVersion': version,
+						'io.modelcontextprotocol/clientInfo': { name: 'discover-test', version: '2.3.4' },
+						'io.modelcontextprotocol/clientCapabilities': {
+							sampling: {},
+							extensions: { 'io.modelcontextprotocol/ui': {} },
+						},
+					},
+				},
+			}),
+		});
+		expect(response.status).toBe(200);
+		await response.text();
+
+		await vi.waitFor(() =>
+			expect(metrics.named('mcp.client.initialized')).toEqual([
+				{
+					name: 'mcp.client.initialized',
+					attributes: {
+						'n8n.mcp.server.type': 'instance',
+						'n8n.mcp.client.name': 'unknown',
+						'n8n.mcp.client.version': '2.3',
+						'mcp.protocol.version': version,
+						'n8n.mcp.client.capabilities': 'extensions,sampling',
+						'n8n.mcp.client.extensions': 'io.modelcontextprotocol/ui',
+					},
+				},
+			]),
+		);
+		await vi.waitFor(() =>
+			expect(metrics.named('mcp.request.duration').map(({ attributes }) => attributes)).toEqual([
+				{
+					'n8n.mcp.server.type': 'instance',
+					'mcp.method.name': 'server/discover',
+					'n8n.mcp.outcome': 'ok',
+					'mcp.protocol.version': version,
+				},
+			]),
+		);
+	});
+
+	it('does not count a client whose handshake fails', async () => {
+		await testServer.restlessAgent
+			.post('/mcp-server/http')
+			.set('Accept', 'application/json, text/event-stream')
+			.set('Authorization', `Bearer ${apiKey}`)
+			.send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+
+		await vi.waitFor(() => expect(metrics.named('mcp.request.duration')).toHaveLength(1));
+		expect(metrics.named('mcp.client.initialized')).toEqual([]);
+	});
+
 	it('records the sign-in steps of this server only, also while the telemetry is off', () => {
 		vi.spyOn(Container.get(TelemetryProxy), 'isEnabled').mockReturnValue(false);
 		const baseUrl = Container.get(UrlService).getInstanceBaseUrl();

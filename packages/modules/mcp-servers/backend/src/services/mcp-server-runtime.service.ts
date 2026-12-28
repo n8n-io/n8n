@@ -14,6 +14,7 @@ import {
 	ProjectScopeService,
 } from '@n8n/backend-services';
 import {
+	clientDeclarationOf,
 	MCP_UNKNOWN_CLIENT_NAME,
 	McpObservability,
 	textBytesOf,
@@ -382,21 +383,29 @@ export class McpServerRuntimeService {
 		return { userId: context.subject.id, subject: context.subject, clientId: context.clientId };
 	}
 
-	/** Tracks an authorized MCP `initialize` request. A failed lookup never fails the request. */
+	/**
+	 * Tracks an authorized handshake. A client before 2026 connects with `initialize`, and a later one
+	 * with `server/discover`. The metric counts both, and the telemetry event only `initialize`.
+	 */
 	async trackInitialize(
 		server: McpServerRecord,
 		caller: McpServerCaller,
 		body: unknown,
 	): Promise<void> {
-		const parsed = parseInitializeParams(body);
-		if (!parsed) return;
-		if (this.observability.hasMetrics) {
+		const items: unknown[] = Array.isArray(body) ? body : [body];
+		const handshake = items.find(
+			(item) =>
+				isRecord(item) && (item.method === 'initialize' || item.method === 'server/discover'),
+		);
+		if (handshake && this.observability.hasMetrics) {
 			this.observability.recordClientInitialized({
-				...parsed,
+				...clientDeclarationOf(handshake),
 				serverType: 'custom',
 				clientName: truncateCodePoints(await this.clientName(caller), CLIENT_NAME_MAX_LENGTH),
 			});
 		}
+		const parsed = parseInitializeParams(body);
+		if (!parsed) return;
 		const clientName = parsed.clientName ?? (await this.clientName(caller));
 		this.events.emit('mcp-server-client-initialized', {
 			serverId: server.id,

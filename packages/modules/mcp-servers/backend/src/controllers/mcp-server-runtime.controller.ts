@@ -77,22 +77,28 @@ export class McpServerRuntimeController {
 
 	private async serve(req: RuntimeRequest, res: Response, target: McpServerUrlTarget) {
 		const method = normalizeMcpMethod(req.body);
-		await this.traceRequest(req, res, target, method, async (requestTrace) => {
-			await this.answer(req, res, target, method, requestTrace);
-		});
+		const served = await this.traceRequest(
+			req,
+			res,
+			target,
+			method,
+			async (requestTrace) => await this.answer(req, res, target, method, requestTrace),
+		);
+		// After the end of the trace, so that the request duration leaves out the client name lookup.
+		if (served) await this.trackInitialize(served.server, served.caller, req.body);
 	}
 
 	/**
 	 * Every request gets one trace, also a refused request and a request that throws. A CORS
 	 * preflight gets none, because it is not a request of an MCP client to the server.
 	 */
-	private async traceRequest(
+	private async traceRequest<T>(
 		req: RuntimeRequest,
 		res: Response,
 		target: McpServerUrlTarget,
 		method: string,
-		answer: (requestTrace: McpRequestTrace) => Promise<void>,
-	) {
+		answer: (requestTrace: McpRequestTrace) => Promise<T>,
+	): Promise<T> {
 		const requestTrace = this.observability.startRequest({
 			method,
 			httpMethod: req.method,
@@ -102,8 +108,9 @@ export class McpServerRuntimeController {
 		});
 		let httpStatus = 500;
 		try {
-			await requestTrace.run(async () => await answer(requestTrace));
+			const result = await requestTrace.run(async () => await answer(requestTrace));
 			httpStatus = res.statusCode;
+			return result;
 		} finally {
 			requestTrace.end({
 				httpStatus,
@@ -112,13 +119,14 @@ export class McpServerRuntimeController {
 		}
 	}
 
+	/** Returns the server and the caller when the server answered the request without an error. */
 	private async answer(
 		req: RuntimeRequest,
 		res: Response,
 		target: McpServerUrlTarget,
 		method: ReturnType<typeof normalizeMcpMethod>,
 		requestTrace: McpRequestTrace,
-	) {
+	): Promise<{ server: McpServerRecord; caller: McpServerCaller } | undefined> {
 		const startedAt = Date.now();
 		const recordMetric = (
 			outcome: McpServerRequestOutcome,
@@ -185,9 +193,7 @@ export class McpServerRuntimeController {
 			if (res.statusCode < 400) this.runtime.recordClientUse(served, req, admitted.context);
 			const outcome = responseOutcome(res.statusCode, rpc);
 			recordMetric(outcome, server.id, rpcCodeOf(rpc.errorCode));
-			if (outcome === 'ok') {
-				await this.trackInitialize(server, caller, req.body);
-			}
+			return outcome === 'ok' ? { server, caller } : undefined;
 		} catch (error) {
 			this.logError(error);
 			recordMetric('error', server.id);
@@ -198,6 +204,7 @@ export class McpServerRuntimeController {
 					id: null,
 				});
 			}
+			return;
 		}
 	}
 

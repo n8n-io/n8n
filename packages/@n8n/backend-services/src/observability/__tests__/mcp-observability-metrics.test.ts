@@ -155,4 +155,33 @@ describe('McpObservability metrics', () => {
 			}),
 		);
 	});
+
+	it('leaves the tool work after a disconnect out of the request duration', async () => {
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		const { observability, sink } = setup();
+		const request = observability.startRequest({
+			method: 'tools/call',
+			httpMethod: 'POST',
+			serverType: 'custom',
+			preview: false,
+		});
+		const work = request.holdOpen(
+			async () => await new Promise<void>((resolve) => setTimeout(resolve, 5000)),
+		);
+
+		await vi.advanceTimersByTimeAsync(100);
+		request.end({ httpStatus: 200, clientDisconnected: true });
+		expect(sink.distribution).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(4900);
+		await work;
+
+		expect(sink.distribution).toHaveBeenCalledExactlyOnceWith(
+			'mcp.request.duration',
+			100,
+			expect.anything(),
+		);
+	});
 });

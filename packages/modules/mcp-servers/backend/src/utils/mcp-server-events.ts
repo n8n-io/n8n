@@ -54,6 +54,7 @@ export type McpServerBuilderErrorReason =
 export type McpServerToolDraftStatus =
 	| 'drafted'
 	| 'invalid_answer'
+	| 'save_failed'
 	| 'model_failed'
 	| 'no_credits'
 	| 'not_available';

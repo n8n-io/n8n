@@ -428,7 +428,8 @@ export class McpRequestTrace {
 	}
 
 	private recordResultSize(toolKind: string, result: unknown, spanContext: SpanContext): void {
-		if (result === undefined || !this.metrics.hasSink) return;
+		// A call that ends in a protocol error has no tool result. Its `result` is only the error text.
+		if (!isRecord(result) || !this.metrics.hasSink) return;
 		this.metrics.distribution(MCP_TOOL_RESULT_SIZE_METRIC, textBytesOf(result), {
 			unit: 'byte',
 			attributes: {

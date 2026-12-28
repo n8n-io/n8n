@@ -222,9 +222,16 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 					'add_step: step 2 of the add modal, before the tool exists, also when the builder goes back and adds nothing. tool: a draft for a saved tool. Absent in events from before this property',
 				),
 			status: z
-				.enum(['drafted', 'invalid_answer', 'model_failed', 'no_credits', 'not_available'])
+				.enum([
+					'drafted',
+					'invalid_answer',
+					'model_failed',
+					'no_credits',
+					'not_available',
+					'save_failed',
+				])
 				.describe(
-					'drafted: the tool has the new text. invalid_answer: the answer broke the rules. model_failed: the model call failed. no_credits: the person has no Assistant credits left, so no model call ran. not_available: the Assistant cannot write drafts',
+					'drafted: the tool has the new text. invalid_answer: the answer broke the rules. model_failed: the model call failed. no_credits: the person has no Assistant credits left, so no model call ran. not_available: the Assistant cannot write drafts. save_failed: the answer was valid, but n8n could not save or show it',
 				),
 			duration_ms: z
 				.number()

@@ -392,6 +392,99 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			);
 		});
 
+		it('records a client that connects with server/discover', async () => {
+			const version = '2026-07-28';
+			const { port } = testServer.httpServer.address() as AddressInfo;
+			const response = await fetch(`http://127.0.0.1:${port}/mcp-servers/${slug}`, {
+				method: 'POST',
+				headers: {
+					Authorization: `Bearer ${token}`,
+					Accept: 'application/json, text/event-stream',
+					'Content-Type': 'application/json',
+					'MCP-Protocol-Version': version,
+					'Mcp-Method': 'server/discover',
+				},
+				body: JSON.stringify({
+					jsonrpc: '2.0',
+					id: 1,
+					method: 'server/discover',
+					params: {
+						_meta: {
+							'io.modelcontextprotocol/protocolVersion': version,
+							'io.modelcontextprotocol/clientInfo': { name: 'discover-test', version: '2.3.4' },
+							'io.modelcontextprotocol/clientCapabilities': {
+								sampling: {},
+								extensions: { 'io.modelcontextprotocol/ui': {} },
+							},
+						},
+					},
+				}),
+			});
+			expect(response.status).toBe(200);
+			await response.text();
+
+			await vi.waitFor(() =>
+				expect(metrics.named('mcp.client.initialized')).toEqual([
+					{
+						name: 'mcp.client.initialized',
+						attributes: {
+							'n8n.mcp.server.type': 'custom',
+							'n8n.mcp.client.name': 'Claude Code',
+							'n8n.mcp.client.version': '2.3',
+							'mcp.protocol.version': version,
+							'n8n.mcp.client.capabilities': 'extensions,sampling',
+							'n8n.mcp.client.extensions': 'io.modelcontextprotocol/ui',
+						},
+					},
+				]),
+			);
+			expect((await requestMetric('server/discover')).attributes).toMatchObject({
+				'n8n.mcp.outcome': 'ok',
+				'mcp.protocol.version': version,
+			});
+		});
+
+		it('leaves the lookup of the client name out of the request duration', async () => {
+			const names = Container.get(OAuthClientNamePort);
+			let resume = () => {};
+			const paused = new Promise<void>((resolve) => {
+				resume = resolve;
+			});
+			// The first lookup is for the connection row, before the response.
+			const lookup = vi
+				.spyOn(names, 'getName')
+				.mockResolvedValueOnce('Claude Code')
+				.mockImplementation(async () => {
+					await paused;
+					return 'Claude Code';
+				});
+
+			await testServer.restlessAgent
+				.post(`/mcp-servers/${slug}`)
+				.set('Accept', 'application/json, text/event-stream')
+				.set('Authorization', `Bearer ${token}`)
+				.send({
+					jsonrpc: '2.0',
+					id: 1,
+					method: 'initialize',
+					params: {
+						protocolVersion: '2025-06-18',
+						capabilities: {},
+						clientInfo: { name: 'observability-test', version: '1.0.0' },
+					},
+				})
+				.expect(200);
+			await vi.waitFor(() => expect(lookup).toHaveBeenCalledTimes(2));
+
+			try {
+				await requestMetric('initialize');
+				expect(metrics.named('mcp.client.initialized')).toEqual([]);
+			} finally {
+				resume();
+			}
+			await vi.waitFor(() => expect(metrics.named('mcp.client.initialized')).toHaveLength(1));
+		});
+
 		it('records the sign-in steps of a custom MCP server', () => {
 			const resourceUrl = `${Container.get(UrlService).getInstanceBaseUrl()}/mcp-servers/${slug}`;
 			const events = Container.get(EventService);
@@ -412,7 +505,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 	describe('building', () => {
 		const actor = () => ({ userId: member.id, source: 'ui' as const });
 
-		async function draftTool() {
+		async function draftTool(options?: { draftVersionId: string }) {
 			const [tool] = await findMcpServerTools(serverId);
 			return await Container.get(McpServerToolsService).draftTool(
 				member,
@@ -421,6 +514,7 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 				tool.key,
 				actor(),
 				'description',
+				options,
 			);
 		}
 
@@ -463,6 +557,21 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			]);
 			// A draft without credits must not become a failed builder action either.
 			expect(metrics.named('mcp.builder.action')).toEqual([]);
+		});
+
+		it('records an AI draft that n8n could not save', async () => {
+			const port = Container.get(TextDraftPort);
+			vi.spyOn(port, 'isAvailable').mockResolvedValue(true);
+			vi.spyOn(port, 'draft').mockResolvedValue({
+				status: 'drafted',
+				text: JSON.stringify({ description: 'Shows the pipeline.' }),
+			});
+
+			await expect(draftTool({ draftVersionId: uuidv7() })).rejects.toThrow();
+
+			expect(metrics.named('mcp.draft.duration').map(({ attributes }) => attributes)).toEqual([
+				expect.objectContaining({ 'n8n.mcp.outcome': 'save_failed' }),
+			]);
 		});
 
 		const builderAction = (action: string, errorReason?: string) => ({
@@ -836,6 +945,8 @@ describe('Custom MCP server spans and metrics, read from memory', () => {
 			'gen_ai.tool.call.arguments': JSON.stringify({ owner_email: SECRET_INPUT }),
 			'gen_ai.tool.call.result': JSON.stringify(message),
 		});
+		// The client gets a protocol error, so there is no tool result to measure.
+		expect(metrics.named('mcp.tool.result_size')).toEqual([]);
 	});
 
 	it('marks the tool span as failed when the run goes on after the answer, so that n8n keeps the trace', async () => {
