@@ -13,7 +13,7 @@ export class SSEPush extends AbstractPush<Connection> {
 		userId: User['id'],
 		connection: Connection,
 		expiresAt?: Date,
-		closeIfSessionEnded?: () => Promise<void>,
+		hasSessionEnded?: () => Promise<boolean>,
 	) {
 		const { req, res } = connection;
 
@@ -30,7 +30,7 @@ export class SSEPush extends AbstractPush<Connection> {
 		res.write(':ok\n\n');
 		res.flush();
 
-		super.add(pushRef, userId, connection, expiresAt, closeIfSessionEnded);
+		super.add(pushRef, userId, connection, expiresAt, hasSessionEnded);
 
 		// When the client disconnects, remove the client.
 		// Only remove if this connection is still the active one for this pushRef and user —

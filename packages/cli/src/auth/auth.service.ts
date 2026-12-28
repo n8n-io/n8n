@@ -341,7 +341,6 @@ export class AuthService {
 		// and a session for a different user overrides them on the form pages.
 	}
 
-	/** When the session of a request that already passed the auth middleware expires. */
 	getSessionExpiry(req: AuthenticatedRequest): Date | undefined {
 		const token = this.getCookieToken(req);
 		const payload: unknown = token && this.jwtService.decodeUnverified(token);
@@ -349,7 +348,6 @@ export class AuthService {
 		return new Date(payload.exp * 1000);
 	}
 
-	/** Whether the session of a request ended after the request passed the auth middleware. */
 	async hasSessionEnded(req: AuthenticatedRequest): Promise<boolean> {
 		const token = this.getCookieToken(req);
 		return token !== undefined && (await this.invalidAuthTokenRepository.existsByToken(token, {}));

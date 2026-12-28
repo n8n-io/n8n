@@ -166,24 +166,21 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 
 		const { backend } = this;
 		const expiresAt = this.authService.getSessionExpiry(req);
+		const hasSessionEnded = async () => await this.authService.hasSessionEnded(req);
 
 		if (isWebSocketPush(backend)) {
 			if (!ws) {
 				res.status(401).send('Unauthorized');
 				return;
 			}
-			const closeIfSessionEnded = async () =>
-				await this.closeIfSessionEnded(req, () => backend.closeConnection(pushRef, user.id, ws));
-			backend.add(pushRef, user.id, ws, expiresAt, closeIfSessionEnded);
-			void closeIfSessionEnded();
+			backend.add(pushRef, user.id, ws, expiresAt, hasSessionEnded);
+			void this.closeIfSessionEnded(req, () => backend.closeConnection(pushRef, user.id, ws));
 		} else {
 			const connection = { req, res };
-			const closeIfSessionEnded = async () =>
-				await this.closeIfSessionEnded(req, () =>
-					backend.closeConnection(pushRef, user.id, connection),
-				);
-			backend.add(pushRef, user.id, connection, expiresAt, closeIfSessionEnded);
-			void closeIfSessionEnded();
+			backend.add(pushRef, user.id, connection, expiresAt, hasSessionEnded);
+			void this.closeIfSessionEnded(req, () =>
+				backend.closeConnection(pushRef, user.id, connection),
+			);
 		}
 
 		this.emit('editorUiConnected', pushRef);
@@ -233,11 +230,6 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 		this.backend.closeAllConnections();
 	}
 
-	/**
-	 * A session can end after the auth middleware and before the connection is
-	 * registered. `onUserLoggedOut` does not find the connection then, so check
-	 * again after the registration.
-	 */
 	private async closeIfSessionEnded(req: AuthenticatedRequest, close: () => void) {
 		try {
 			if (await this.authService.hasSessionEnded(req)) close();
@@ -245,7 +237,6 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 			this.logger.warn('Could not check the session of a push connection', {
 				error: ensureError(error).message,
 			});
-			// The client connects again, which repeats the check.
 			close();
 		}
 	}
@@ -274,7 +265,15 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 
 	@OnPubSubEvent('pubsub-reconnected', { instanceType: 'main' })
 	async closeConnectionsOfSessionsEndedWhileDisconnected() {
-		await this.backend.closeConnectionsOfEndedSessions();
+		if (!this.instanceSettings.isMultiMain) return;
+
+		try {
+			await this.backend.closeConnectionsOfEndedSessions();
+		} catch (error) {
+			this.logger.warn('Could not recheck the sessions of the open push connections', {
+				error: ensureError(error).message,
+			});
+		}
 	}
 
 	/**

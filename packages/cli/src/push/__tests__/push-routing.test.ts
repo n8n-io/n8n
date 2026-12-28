@@ -1,6 +1,7 @@
 import type { PushMessage } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import { EventService, type Publisher } from '@n8n/backend-services';
+import { PubSubMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { EventEmitter } from 'events';
 import type { InstanceSettings } from 'n8n-core';
@@ -113,6 +114,29 @@ describe('Push routing', () => {
 		expect(secondSocket.close).toHaveBeenCalledTimes(1);
 		expect(otherUserSocket.close).not.toHaveBeenCalled();
 		expect(publisher.publishCommand).not.toHaveBeenCalled();
+	});
+
+	it('does not recheck the open connections on a single main', async () => {
+		const hasSessionEnded = vi.fn();
+		backend.add(PUSH_REF, USER_A, createMockWebSocket(), undefined, hasSessionEnded);
+		const push = createPush({ isWorker: false, isMultiMain: false });
+
+		await push.closeConnectionsOfSessionsEndedWhileDisconnected();
+
+		expect(hasSessionEnded).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['close-push-connections', 'handleClosePushConnections'],
+		['pubsub-reconnected', 'closeConnectionsOfSessionsEndedWhileDisconnected'],
+	])('handles %s with %s', (eventName, methodName) => {
+		const handlers = Container.get(PubSubMetadata)
+			.getHandlers()
+			.filter(
+				(handler) => handler.eventName === eventName && handler.eventHandlerClass.name === 'Push',
+			);
+
+		expect(handlers.map((handler) => handler.methodName)).toEqual([methodName]);
 	});
 
 	it('relays every message on a worker', () => {

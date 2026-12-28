@@ -17,12 +17,12 @@ export class WebSocketPush extends AbstractPush<WebSocket> {
 		userId: User['id'],
 		connection: WebSocket,
 		expiresAt?: Date,
-		closeIfSessionEnded?: () => Promise<void>,
+		hasSessionEnded?: () => Promise<boolean>,
 	) {
 		connection.isAlive = true;
 		connection.on('pong', heartbeat);
 
-		super.add(pushRef, userId, connection, expiresAt, closeIfSessionEnded);
+		super.add(pushRef, userId, connection, expiresAt, hasSessionEnded);
 
 		const onMessage = async (data: WebSocket.RawData) => {
 			try {
@@ -41,7 +41,6 @@ export class WebSocketPush extends AbstractPush<WebSocket> {
 					return;
 				}
 
-				// Messages can still arrive while a removed connection closes.
 				if (this.getConnection(pushRef, userId) !== connection) return;
 
 				this.onMessageReceived(pushRef, userId, msg);

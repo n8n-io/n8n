@@ -21,7 +21,6 @@ import type { PushConfig } from '../push.config';
 vi.mock('ws', async () => ({
 	Server: vi.fn(),
 }));
-// Mocks the methods but keeps the class, so `instanceof` works.
 vi.mock('@/push/websocket.push');
 vi.unmock('@/push');
 vi.mock('@n8n/backend-common', async () => {

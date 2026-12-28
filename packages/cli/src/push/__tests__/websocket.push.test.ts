@@ -83,7 +83,6 @@ describe('WebSocketPush', () => {
 			expect(socket.ping).toHaveBeenCalledTimes(1);
 			expect(socket.close).toHaveBeenCalledTimes(1);
 
-			// The client did not confirm the close yet
 			push.sendToAll(pushMessage);
 			socket.emit('message', Buffer.from(JSON.stringify({ type: 'test' })));
 			await vi.advanceTimersByTimeAsync(0);

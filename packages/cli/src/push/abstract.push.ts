@@ -16,7 +16,7 @@ type PushTarget<Connection> = {
 	userId: User['id'];
 	connection: Connection;
 	expiresAt?: Date;
-	closeIfSessionEnded?: () => Promise<void>;
+	hasSessionEnded?: () => Promise<boolean>;
 };
 
 /** User ids are UUIDs with no `:`, so two pairs never share a key. */
@@ -55,7 +55,7 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 		userId: User['id'],
 		connection: Connection,
 		expiresAt?: Date,
-		closeIfSessionEnded?: () => Promise<void>,
+		hasSessionEnded?: () => Promise<boolean>,
 	): void {
 		this.logger.debug('Add editor-UI session', { pushRef });
 
@@ -67,19 +67,14 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 			this.close(existing.connection);
 		}
 
-		this.connections.set(key, { pushRef, userId, connection, expiresAt, closeIfSessionEnded });
+		this.connections.set(key, { pushRef, userId, connection, expiresAt, hasSessionEnded });
 	}
 
-	/**
-	 * Stops the use of a connection immediately, then closes it. The close can
-	 * take some time, because it waits for the client.
-	 */
 	private disconnect({ pushRef, userId, connection }: PushTarget<Connection>): void {
 		this.remove(pushRef, userId);
 		this.close(connection);
 	}
 
-	/** Closes all connections of a user. A client that still has a session connects again. */
 	closeConnectionsOfUser(userId: User['id']): void {
 		for (const target of [...this.connections.values()]) {
 			if (target.userId === userId) this.disconnect(target);
@@ -87,12 +82,11 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 	}
 
 	async closeConnectionsOfEndedSessions(): Promise<void> {
-		for (const { closeIfSessionEnded } of [...this.connections.values()]) {
-			await closeIfSessionEnded?.();
+		for (const { pushRef, userId, connection, hasSessionEnded } of [...this.connections.values()]) {
+			if (await hasSessionEnded?.()) this.closeConnection(pushRef, userId, connection);
 		}
 	}
 
-	/** Closes one connection, unless a newer connection already replaced it. */
 	closeConnection(pushRef: string, userId: User['id'], connection: Connection): void {
 		const target = this.connections.get(connectionKey(pushRef, userId));
 		if (target?.connection === connection) this.disconnect(target);
@@ -133,7 +127,6 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 		}
 	}
 
-	/** Closes connections with an expired session. A client with a newer session connects again. */
 	private pingAll(): void {
 		const now = new Date();
 

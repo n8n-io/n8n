@@ -19,7 +19,6 @@ import { PushConfig } from '@/push/push.config';
 
 vi.unmock('@/push');
 
-/** The browser id that the test server sets on each request. */
 const BROWSER_ID = 'test-browser-id';
 
 describe('Push connection lifecycle', () => {
@@ -49,8 +48,10 @@ describe('Push connection lifecycle', () => {
 		return client;
 	};
 
+	const runAsMultiMain = () =>
+		vi.spyOn(Container.get(InstanceSettings), 'isMultiMain', 'get').mockReturnValue(true);
+
 	beforeAll(() => {
-		// The test server registers a mock, so create the real service here.
 		push = new Push(
 			Container.get(PushConfig),
 			Container.get(InstanceSettings),
@@ -105,6 +106,7 @@ describe('Push connection lifecycle', () => {
 	});
 
 	it('closes only the connections of ended sessions when the pubsub subscription is back', async () => {
+		runAsMultiMain();
 		const token = await issueToken(owner, BROWSER_ID);
 		const tab = await connect('tab', token);
 		const otherBrowser = await connect(
@@ -122,6 +124,20 @@ describe('Push connection lifecycle', () => {
 		expect(push.hasPushRef('tab')).toBe(false);
 		expect(otherBrowser.readyState).toBe(WebSocket.OPEN);
 		expect(push.hasPushRef('other-browser')).toBe(true);
+	});
+
+	it('keeps the open connections when the session check fails after the pubsub subscription is back', async () => {
+		runAsMultiMain();
+		const tab = await connect('tab', await issueToken(owner, BROWSER_ID));
+		const hasSessionEnded = vi
+			.spyOn(Container.get(AuthService), 'hasSessionEnded')
+			.mockRejectedValueOnce(new Error('Database is not available'));
+
+		await push.closeConnectionsOfSessionsEndedWhileDisconnected();
+
+		expect(hasSessionEnded).toHaveBeenCalledTimes(1);
+		expect(push.hasPushRef('tab')).toBe(true);
+		expect(tab.readyState).toBe(WebSocket.OPEN);
 	});
 
 	it('closes a new connection when the check for an ended session fails', async () => {
