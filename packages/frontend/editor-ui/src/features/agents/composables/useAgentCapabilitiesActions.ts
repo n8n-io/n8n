@@ -687,6 +687,7 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					// A restore the server did not save keeps the editor on the older version.
 					if (!isPersistedSave(await flushSkillSave())) return { saved: false };
 					editorSkillHash = agent.value?.skillHashes?.[skillId];
+					return undefined;
 				},
 			} satisfies AgentSkillModalData,
 		});
