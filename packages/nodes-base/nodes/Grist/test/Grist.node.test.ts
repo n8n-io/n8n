@@ -339,3 +339,148 @@ describe('Grist authentication parameter', () => {
 		expect(resolved?.authentication).toBe('apiKey');
 	});
 });
+
+describe('Grist per-item docId and tableId', () => {
+	const items: INodeExecutionData[] = [
+		{ json: { doc: 'DocA', table: 'Clients', row: 1, name: 'Alice' } },
+		{ json: { doc: 'DocB', table: 'Orders', row: 2, name: 'Order 1' } },
+	];
+
+	const runOperation = async (
+		operation: 'create' | 'update' | 'delete' | 'getAll',
+		responses: unknown[],
+	) => {
+		const mockRequest = vi.mocked(gristApiRequest).mockReset();
+		for (const response of responses) {
+			mockRequest.mockResolvedValueOnce(response);
+		}
+
+		const ctx = mockDeep<IExecuteFunctions>();
+		ctx.getInputData.mockReturnValue(items);
+		ctx.helpers.returnJsonArray.mockImplementation(returnJsonArray);
+		ctx.helpers.constructExecutionMetaData.mockImplementation(constructExecutionMetaData);
+		ctx.getNodeParameter.mockImplementation(((name: string, i: number) => {
+			switch (name) {
+				case 'operation':
+					return operation;
+				case 'docId':
+					return items[i].json.doc;
+				case 'tableId':
+					return items[i].json.table;
+				case 'rowId':
+					return String(items[i].json.row);
+				case 'dataToSend':
+					return 'defineInNode';
+				case 'fieldsToSend':
+					return { properties: [{ fieldId: 'Name', fieldValue: items[i].json.name }] };
+				case 'returnAll':
+					return false;
+				case 'limit':
+					return 10;
+				case 'additionalOptions':
+					return {};
+				default:
+					throw new Error(`Unexpected getNodeParameter call: ${name}`);
+			}
+		}) as IExecuteFunctions['getNodeParameter']);
+
+		const [result] = await new Grist().execute.call(ctx);
+		return { result, mockRequest };
+	};
+
+	it('uses each item document and table for delete', async () => {
+		const { result, mockRequest } = await runOperation('delete', [null, null]);
+
+		expect(mockRequest).toHaveBeenCalledTimes(2);
+		expect(mockRequest).toHaveBeenNthCalledWith(
+			1,
+			'POST',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/data/delete' }),
+			[1],
+		);
+		expect(mockRequest).toHaveBeenNthCalledWith(
+			2,
+			'POST',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/data/delete' }),
+			[2],
+		);
+		expect(result).toEqual([
+			{ json: { success: true }, pairedItem: { item: 0 } },
+			{ json: { success: true }, pairedItem: { item: 1 } },
+		]);
+	});
+
+	it('uses each item document and table for create', async () => {
+		const { result, mockRequest } = await runOperation('create', [
+			{ records: [{ id: 10 }] },
+			{ records: [{ id: 20 }] },
+		]);
+
+		expect(mockRequest).toHaveBeenCalledTimes(2);
+		expect(mockRequest).toHaveBeenNthCalledWith(
+			1,
+			'POST',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/records' }),
+			{ records: [{ fields: { Name: 'Alice' } }] },
+		);
+		expect(mockRequest).toHaveBeenNthCalledWith(
+			2,
+			'POST',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/records' }),
+			{ records: [{ fields: { Name: 'Order 1' } }] },
+		);
+		expect(result).toEqual([
+			{ json: { id: 10, Name: 'Alice' }, pairedItem: { item: 0 } },
+			{ json: { id: 20, Name: 'Order 1' }, pairedItem: { item: 1 } },
+		]);
+	});
+
+	it('uses each item document and table for update', async () => {
+		const { result, mockRequest } = await runOperation('update', [null, null]);
+
+		expect(mockRequest).toHaveBeenCalledTimes(2);
+		expect(mockRequest).toHaveBeenNthCalledWith(
+			1,
+			'PATCH',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/records' }),
+			{ records: [{ id: 1, fields: { Name: 'Alice' } }] },
+		);
+		expect(mockRequest).toHaveBeenNthCalledWith(
+			2,
+			'PATCH',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/records' }),
+			{ records: [{ id: 2, fields: { Name: 'Order 1' } }] },
+		);
+		expect(result).toEqual([
+			{ json: { id: '1', Name: 'Alice' }, pairedItem: { item: 0 } },
+			{ json: { id: '2', Name: 'Order 1' }, pairedItem: { item: 1 } },
+		]);
+	});
+
+	it('uses each item document and table for getAll', async () => {
+		const { result, mockRequest } = await runOperation('getAll', [
+			{ records: [{ id: 1, fields: { Name: 'Alice' } }] },
+			{ records: [{ id: 2, fields: { Name: 'Order 1' } }] },
+		]);
+
+		expect(mockRequest).toHaveBeenCalledTimes(2);
+		expect(mockRequest).toHaveBeenNthCalledWith(
+			1,
+			'GET',
+			expect.objectContaining({ value: '/docs/DocA/tables/Clients/records' }),
+			{},
+			{ limit: 10 },
+		);
+		expect(mockRequest).toHaveBeenNthCalledWith(
+			2,
+			'GET',
+			expect.objectContaining({ value: '/docs/DocB/tables/Orders/records' }),
+			{},
+			{ limit: 10 },
+		);
+		expect(result).toEqual([
+			{ json: { id: 1, Name: 'Alice' }, pairedItem: { item: 0 } },
+			{ json: { id: 2, Name: 'Order 1' }, pairedItem: { item: 1 } },
+		]);
+	});
+});
