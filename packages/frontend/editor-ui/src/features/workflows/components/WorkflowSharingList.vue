@@ -31,6 +31,8 @@ const props = defineProps<{
 	/** Personal project of the viewer, to mark their own row. */
 	viewerProjectId?: string;
 	readonly?: boolean;
+	/** Blocks changes while a save runs. */
+	disabled?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -74,27 +76,41 @@ const rows = computed(() =>
 			added: i18n.baseText('workflows.shareModal.list.notSharedYet'),
 			removed: i18n.baseText('workflows.shareModal.list.losesAccess'),
 		}[status];
-		return { ...person, project, status, description: pendingText ?? person.email };
+		// The email tells apart people who have the same name.
+		const accessibleName = person.email ? `${person.title} (${person.email})` : person.title;
+		return { ...person, project, status, pendingText, accessibleName };
 	}),
 );
 
-/** Remove and Undo replace each other, so keep keyboard focus on the same row. */
-async function focusRow(projectId: string) {
+/**
+ * Remove and Undo replace each other, so keep keyboard focus on the same row. An unsaved person
+ * leaves the list: focus the next row, or the dialog. The user select would open its dropdown.
+ */
+async function focusRow(projectId: string, index: number) {
 	await nextTick();
-	const row = [...(root.value?.querySelectorAll<HTMLElement>('[data-project-id]') ?? [])].find(
-		(element) => element.dataset.projectId === projectId,
-	);
-	row?.querySelector('button')?.focus();
+	const elements = [...(root.value?.querySelectorAll<HTMLElement>('[data-project-id]') ?? [])];
+	const row =
+		elements.find((element) => element.dataset.projectId === projectId) ??
+		elements[Math.min(index, elements.length - 1)];
+	const target =
+		row?.querySelector('button') ?? root.value?.closest<HTMLElement>('[role="dialog"]');
+	target?.focus();
+}
+
+function rowIndex(projectId: string) {
+	return rows.value.findIndex(({ project }) => project.id === projectId);
 }
 
 function remove(project: ProjectSharingData) {
+	const index = rowIndex(project.id);
 	emit('remove', project);
-	void focusRow(project.id);
+	void focusRow(project.id, index);
 }
 
 function restore(project: ProjectSharingData) {
+	const index = rowIndex(project.id);
 	emit('restore', project);
-	void focusRow(project.id);
+	void focusRow(project.id, index);
 }
 </script>
 
@@ -108,13 +124,13 @@ function restore(project: ProjectSharingData) {
 				</template>
 				<template #content>
 					<div :class="$style.name">
-						<N8nText bold step="sm" color="text-dark">{{ owner.title }}</N8nText>
+						<N8nText tag="bdi" bold step="sm" color="text-dark">{{ owner.title }}</N8nText>
 						<N8nText v-if="owner.isViewer" step="sm" color="text-light" :class="$style.viewer">
 							{{ i18n.baseText('workflows.shareModal.list.you') }}
 						</N8nText>
 					</div>
 					<N8nText v-if="owner.email" step="sm" color="text-light" :class="$style.name">
-						{{ owner.email }}
+						<bdi>{{ owner.email }}</bdi>
 					</N8nText>
 				</template>
 				<template #actions>
@@ -126,7 +142,7 @@ function restore(project: ProjectSharingData) {
 		</N8nItemGroup>
 
 		<section v-if="rows.length" :class="$style.users">
-			<N8nText tag="h3" size="small" color="text-light" bold :class="$style.heading">
+			<N8nText tag="h3" step="2xs" color="text-light" bold :class="$style.heading">
 				{{ i18n.baseText('workflows.shareModal.list.users') }}
 			</N8nText>
 			<N8nItemGroup as="ul">
@@ -142,13 +158,20 @@ function restore(project: ProjectSharingData) {
 					</template>
 					<template #content>
 						<div :class="$style.name">
-							<N8nText bold step="sm" color="text-dark">{{ row.title }}</N8nText>
+							<N8nText tag="bdi" bold step="sm" color="text-dark">{{ row.title }}</N8nText>
 							<N8nText v-if="row.isViewer" step="sm" color="text-light" :class="$style.viewer">
 								{{ i18n.baseText('workflows.shareModal.list.you') }}
 							</N8nText>
 						</div>
-						<N8nText v-if="row.description" step="sm" color="text-light" :class="$style.name">
-							{{ row.description }}
+						<N8nText
+							v-if="row.email || row.pendingText"
+							step="sm"
+							color="text-light"
+							:class="$style.name"
+						>
+							<bdi v-if="row.email">{{ row.email }}</bdi>
+							<template v-if="row.email && row.pendingText"> · </template>
+							<span v-if="row.pendingText">{{ row.pendingText }}</span>
 						</N8nText>
 					</template>
 					<template #actions>
@@ -156,9 +179,10 @@ function restore(project: ProjectSharingData) {
 							v-if="row.status === 'removed'"
 							variant="outline"
 							native-type="button"
+							:disabled="props.disabled"
 							:aria-label="
 								i18n.baseText('workflows.shareModal.list.undo.ariaLabel', {
-									interpolate: { name: row.title },
+									interpolate: { name: row.accessibleName },
 								})
 							"
 							data-test-id="workflow-sharing-undo"
@@ -182,9 +206,10 @@ function restore(project: ProjectSharingData) {
 									icon-only
 									native-type="button"
 									icon="trash-2"
+									:disabled="props.disabled"
 									:aria-label="
 										i18n.baseText('workflows.shareModal.list.delete.ariaLabel', {
-											interpolate: { name: row.title },
+											interpolate: { name: row.accessibleName },
 										})
 									"
 									data-test-id="workflow-sharing-remove"
@@ -240,7 +265,6 @@ function restore(project: ProjectSharingData) {
 
 .remove {
 	opacity: 0;
-	transition: opacity 0.1s ease-in-out;
 }
 
 .row:hover .remove,

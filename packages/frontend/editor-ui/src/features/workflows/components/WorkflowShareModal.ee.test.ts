@@ -1,7 +1,7 @@
 import { reactive, shallowRef } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import { waitFor } from '@testing-library/vue';
+import { waitFor, within } from '@testing-library/vue';
 import type { FrontendSettings } from '@n8n/api-types';
 import {
 	createProjectListItem,
@@ -337,11 +337,13 @@ describe('WorkflowShareModal.ee.vue', () => {
 			});
 			const save = getByTestId('workflow-sharing-modal-save-button');
 
-			await userEvent.click(getByRole('button', { name: 'Remove access for Hans Ost' }));
+			await userEvent.click(
+				getByRole('button', { name: 'Remove access for Hans Ost (hans@test.com)' }),
+			);
 
 			expect(getByText('Loses access when you save')).toBeVisible();
 			await waitFor(() => expect(save).toBeEnabled());
-			const undo = getByRole('button', { name: 'Undo removing Hans Ost' });
+			const undo = getByRole('button', { name: 'Undo removing Hans Ost (hans@test.com)' });
 			await waitFor(() => expect(undo).toHaveFocus());
 
 			await userEvent.click(undo);
@@ -356,7 +358,9 @@ describe('WorkflowShareModal.ee.vue', () => {
 			});
 			workflowsStore.isWorkflowSaved = { 'workflow-1': true };
 
-			await userEvent.click(getByRole('button', { name: 'Remove access for Hans Ost' }));
+			await userEvent.click(
+				getByRole('button', { name: 'Remove access for Hans Ost (hans@test.com)' }),
+			);
 			await waitFor(() => expect(getByTestId('workflow-sharing-modal-save-button')).toBeEnabled());
 			await userEvent.click(getByTestId('workflow-sharing-modal-save-button'));
 
@@ -367,6 +371,59 @@ describe('WorkflowShareModal.ee.vue', () => {
 				}),
 			);
 			expect(confirmMock).not.toHaveBeenCalled();
+		});
+
+		it('blocks changes while a save runs, so the dialog matches the server', async () => {
+			const request = Promise.withResolvers<void>();
+			workflowsStore.isWorkflowSaved = { 'workflow-1': true };
+			workflowsEEStore.saveWorkflowSharedWith.mockReturnValueOnce(request.promise);
+			mockWorkflowDocumentState.setSharedWithProjects.mockClear();
+			const { getByRole, getByTestId } = renderComponent({
+				props: { data: { id: 'workflow-1' } },
+			});
+
+			await userEvent.click(
+				getByRole('button', { name: 'Remove access for Hans Ost (hans@test.com)' }),
+			);
+			await waitFor(() => expect(getByTestId('workflow-sharing-modal-save-button')).toBeEnabled());
+			await userEvent.click(getByTestId('workflow-sharing-modal-save-button'));
+
+			expect(getByTestId('workflow-sharing-undo')).toBeDisabled();
+			expect(getByTestId('workflow-sharing-modal-cancel-button')).toBeDisabled();
+			expect(within(getByTestId('project-sharing-select')).getByRole('combobox')).toBeDisabled();
+
+			request.resolve();
+			await waitFor(() =>
+				expect(mockWorkflowDocumentState.setSharedWithProjects).toHaveBeenCalledWith([]),
+			);
+		});
+
+		it('keeps the email next to the unsaved state', async () => {
+			const { getByTestId, getAllByTestId } = renderComponent({
+				props: { data: { id: 'workflow-1' } },
+			});
+
+			await userEvent.click((await getDropdownItems(getByTestId('project-sharing-select')))[0]);
+
+			expect(getAllByTestId('workflow-sharing-user')[1]).toHaveTextContent(
+				/Lena Lind\s*lena@test\.com\s*·\s*Not shared yet/,
+			);
+		});
+
+		it('moves focus to the next row when an unsaved person leaves the list', async () => {
+			const { getByTestId, getByRole, getAllByTestId } = renderComponent({
+				props: { data: { id: 'workflow-1' } },
+			});
+			await userEvent.click((await getDropdownItems(getByTestId('project-sharing-select')))[0]);
+
+			await userEvent.click(
+				getByRole('button', { name: 'Remove access for Lena Lind (lena@test.com)' }),
+			);
+
+			await waitFor(() => expect(getAllByTestId('workflow-sharing-user')).toHaveLength(1));
+			expect(
+				getByRole('button', { name: 'Remove access for Hans Ost (hans@test.com)' }),
+			).toHaveFocus();
 		});
 
 		it('discards the changes on Cancel without a second question', async () => {

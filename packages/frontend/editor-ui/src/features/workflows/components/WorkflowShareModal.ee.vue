@@ -82,6 +82,7 @@ const workflowSharedWithProjects = computed(
 		workflowDocumentStore.value?.sharedWithProjects ?? workflowListEntry.value?.sharedWithProjects,
 );
 const loading = ref(true);
+const saving = ref(false);
 let initializationPromise: Promise<void> | undefined;
 const modalOpen = computed(() => uiStore.modalsById[WORKFLOW_SHARE_MODAL_KEY]?.open === true);
 const sharedWithProjects = ref([
@@ -204,6 +205,9 @@ const onSave = async () => {
 	}
 
 	loading.value = true;
+	saving.value = true;
+	// The server stores this list, so the stores must record the same one.
+	const submittedProjects = [...sharedWithProjects.value];
 
 	const saveWorkflowPromise = async () => {
 		if (!workflowsStore.isWorkflowSaved[workflowId.value]) {
@@ -222,21 +226,22 @@ const onSave = async () => {
 		const workflowId = await saveWorkflowPromise();
 		await workflowsEEStore.saveWorkflowSharedWith({
 			workflowId,
-			sharedWithProjects: sharedWithProjects.value,
+			sharedWithProjects: submittedProjects,
 		});
 		useWorkflowDocumentStore(createWorkflowDocumentId(workflowId)).setSharedWithProjects(
-			sharedWithProjects.value,
+			submittedProjects,
 		);
 
 		toast.showMessage({
 			title: i18n.baseText('workflows.shareModal.onSave.success.title'),
 		});
-		savedProjects.value = [...sharedWithProjects.value];
+		savedProjects.value = submittedProjects;
 		void closeDialog();
 	} catch (error) {
 		toast.showError(error, i18n.baseText('workflows.shareModal.onSave.error.title'));
 	} finally {
 		loading.value = false;
+		saving.value = false;
 	}
 };
 
@@ -350,7 +355,7 @@ onMounted(async () => {
 								:home-project="workflowHomeProject"
 								:search-fn="searchFn"
 								:filter-fn="filterFn"
-								:readonly="!canChangeSharing"
+								:readonly="!canChangeSharing || saving"
 								:static="!canChangeSharing"
 								:disabled-tooltip="
 									isPersonalSpaceRestricted
@@ -364,7 +369,7 @@ onMounted(async () => {
 							<N8nText
 								v-if="canChangeSharing"
 								tag="p"
-								size="small"
+								step="2xs"
 								color="text-light"
 								:class="$style.hint"
 							>
@@ -382,6 +387,7 @@ onMounted(async () => {
 							:entries="sharingEntries"
 							:viewer-project-id="projectsStore.personalProject?.id"
 							:readonly="!canChangeSharing"
+							:disabled="saving"
 							@remove="removeProject"
 							@restore="restoreProject"
 						/>
@@ -432,7 +438,7 @@ onMounted(async () => {
 			<template v-else-if="canChangeSharing">
 				<N8nButton
 					variant="outline"
-					:disabled="loading"
+					:disabled="saving"
 					data-test-id="workflow-sharing-modal-cancel-button"
 					@click="discardAndClose"
 				>
