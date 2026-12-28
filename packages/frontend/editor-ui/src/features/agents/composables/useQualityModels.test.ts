@@ -113,6 +113,7 @@ const aggregate = (modelKey: string, isBaseline: boolean, achieved: number, cost
 	model: modelKey.split('@')[0],
 	isBaseline,
 	runs: 4,
+	graded: 4,
 	achieved,
 	meanCostUsd: cost,
 	meanLatencyMs: 4000,

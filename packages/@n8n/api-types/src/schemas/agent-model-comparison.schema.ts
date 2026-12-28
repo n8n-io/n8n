@@ -141,9 +141,11 @@ export interface ModelAggregate {
 	inconclusive: number;
 	failed: number;
 	/**
-	 * Achieved runs divided by achieved, not achieved and agent error runs. Inconclusive runs and the
-	 * other failed runs (the simulated user or the replay failed) are not in it.
+	 * Achieved, not achieved and agent error runs. Inconclusive runs and the other failed runs (the
+	 * setup, the simulated user or the replay failed) are not in it: they say nothing about the model.
 	 */
+	graded: number;
+	/** Achieved runs divided by graded runs. `null` when no run was graded. */
 	achievedRate: number | null;
 	/** Completed runs with a known cost. The mean of the cost uses only these. */
 	costRuns: number;

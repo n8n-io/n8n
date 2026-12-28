@@ -12,6 +12,7 @@ export type StopReason =
 	| 'turn_limit'
 	| 'stuck'
 	| 'agent_error'
+	| 'setup_error'
 	| 'needs_approval'
 	| 'user_error';
 
@@ -27,7 +28,11 @@ export const DEFAULT_CONVERSATION_LIMITS: ConversationLimits = { maxTurns: 8, ma
 /** What one turn of the agent gave back. */
 export type TurnOutcome =
 	| { kind: 'reply'; response: string; executionId: string }
-	| { kind: 'error'; message: string }
+	/**
+	 * `agent`: the agent or its model failed at the task. `setup`: the turn could not be measured, for
+	 * example because the provider, the session or the configuration failed.
+	 */
+	| { kind: 'error'; source: 'agent' | 'setup'; message: string }
 	| { kind: 'needs_approval' };
 
 export type ExecuteTurn = (message: string) => Promise<TurnOutcome>;
@@ -113,10 +118,14 @@ export async function runSimulatedConversation(input: {
 		try {
 			outcome = await executeTurn(message);
 		} catch (error) {
-			return { turns, stopReason: 'agent_error', error: getErrorMessage(error) };
+			return { turns, stopReason: 'setup_error', error: getErrorMessage(error) };
 		}
 		if (outcome.kind === 'error') {
-			return { turns, stopReason: 'agent_error', error: outcome.message };
+			return {
+				turns,
+				stopReason: outcome.source === 'agent' ? 'agent_error' : 'setup_error',
+				error: outcome.message,
+			};
 		}
 		if (outcome.kind === 'needs_approval') return { turns, stopReason: 'needs_approval' };
 

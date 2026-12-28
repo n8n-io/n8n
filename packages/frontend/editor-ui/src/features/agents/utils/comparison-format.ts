@@ -55,7 +55,8 @@ export function comparisonBlockMetrics(
 			...(side ? { better: side } : {}),
 		};
 	};
-	const reached = (model: ModelAggregate) => texts.reached(model.achieved, model.runs);
+	const reached = (model: ModelAggregate) =>
+		model.graded === 0 ? texts.unknown : texts.reached(model.achieved, model.graded);
 	return [
 		{
 			...metric(

@@ -102,9 +102,9 @@ All routes are under `/projects/:projectId/agents/v2/:agentId`. Every handler ch
   another main runs it.
 - The baseline is the saved model of the agent. A candidate that is the same model with the same credential
   is refused.
-- The achieved rate is achieved runs divided by achieved, not achieved and agent error runs. Inconclusive
-  runs and the other failed runs (the simulated user or the replay failed) are not in it, and the report
-  shows them apart. Means use completed runs only. The latency of a run is the time of the model: the time of
+- The achieved rate is achieved runs divided by graded runs: achieved, not achieved and agent error runs.
+  Inconclusive runs and the other failed runs (the setup, the simulated user or the replay failed) are not
+  in it, and the report shows them apart. When no run was graded, there is no rate. Means use completed runs only. The latency of a run is the time of the model: the time of
   each execution of the session, without the time inside its tool calls. A tool can be slow for reasons
   that have nothing to do with the model, such as the first baseline run of a case, which reads from the
   real services. So every completed run counts. A cost that has no price is shown as n/a with the number

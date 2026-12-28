@@ -32,6 +32,7 @@ describe('comparison-format', () => {
 			({
 				achieved: 1,
 				runs: 1,
+				graded: 1,
 				achievedRate: 1,
 				meanCostUsd: null,
 				meanLatencyMs,
@@ -47,6 +48,26 @@ describe('comparison-format', () => {
 			now: '7m 25s',
 			trying: '64s',
 			better: 'trying',
+		});
+	});
+
+	it('counts only the graded runs, and shows no zero for a model without one', () => {
+		const model = (counts: Partial<ModelAggregate>) =>
+			({ achievedRate: null, meanCostUsd: null, meanLatencyMs: null, ...counts }) as ModelAggregate;
+		const metrics = comparisonBlockMetrics(
+			model({ achieved: 2, runs: 5, graded: 3, achievedRate: 2 / 3 }),
+			model({ achieved: 0, runs: 5, graded: 0 }),
+			{
+				reached: (achieved, runs) => `${achieved} of ${runs}`,
+				reachedCaption: '',
+				perConversation: '',
+				unknown: '?',
+			},
+		);
+
+		expect(metrics.find(({ id }) => id === 'reached')).toMatchObject({
+			now: '2 of 3',
+			trying: '?',
 		});
 	});
 });

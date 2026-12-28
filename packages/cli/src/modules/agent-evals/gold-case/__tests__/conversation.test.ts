@@ -202,13 +202,14 @@ describe('runSimulatedConversation', () => {
 	it('stops with agent_error, keeps the error text and the turns before it', async () => {
 		const outcomes: TurnOutcome[] = [
 			{ kind: 'reply', response: 'ok', executionId: 'exec-1' },
-			{ kind: 'error', message: 'model failed' },
+			{ kind: 'error', source: 'agent', message: 'model failed' },
 		];
 		const { user } = scriptedUser([{ kind: 'message', message: 'next' }]);
 
 		const result = await runSimulatedConversation({
 			user,
-			executeTurn: async () => outcomes.shift() ?? { kind: 'error', message: 'none' },
+			executeTurn: async () =>
+				outcomes.shift() ?? { kind: 'error', source: 'setup', message: 'none' },
 			goldCase,
 		});
 
@@ -216,7 +217,19 @@ describe('runSimulatedConversation', () => {
 		expect(result.turns).toHaveLength(1);
 	});
 
-	it('treats a throwing turn executor as agent_error', async () => {
+	it('stops with setup_error when the turn could not be measured', async () => {
+		const { user } = scriptedUser([]);
+
+		const result = await runSimulatedConversation({
+			user,
+			executeTurn: async () => ({ kind: 'error', source: 'setup', message: 'overloaded' }),
+			goldCase,
+		});
+
+		expect(result).toMatchObject({ stopReason: 'setup_error', error: 'overloaded' });
+	});
+
+	it('treats a throwing turn executor as setup_error', async () => {
 		const { user } = scriptedUser([]);
 
 		const result = await runSimulatedConversation({
@@ -225,7 +238,7 @@ describe('runSimulatedConversation', () => {
 			goldCase,
 		});
 
-		expect(result).toMatchObject({ stopReason: 'agent_error', error: 'socket closed' });
+		expect(result).toMatchObject({ stopReason: 'setup_error', error: 'socket closed' });
 		expect(result.turns).toEqual([]);
 	});
 

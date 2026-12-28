@@ -55,14 +55,14 @@ describe('parseModelKey', () => {
 });
 
 describe('numbersOf', () => {
-	const base = { achieved: 3, runs: 4, meanCostUsd: 0.12, meanLatencyMs: 5000 };
+	const base = { achieved: 3, graded: 4, meanCostUsd: 0.12, meanLatencyMs: 5000 };
 
 	it('maps the achieved and finished runs and the means', () => {
 		expect(numbersOf(base)).toEqual({ reached: 3, total: 4, costUsd: 0.12, durationMs: 5000 });
 	});
 
 	it('gives null when no run finished', () => {
-		expect(numbersOf({ ...base, runs: 0 })).toBeNull();
+		expect(numbersOf({ ...base, graded: 0 })).toBeNull();
 	});
 
 	it.each([
