@@ -85,4 +85,28 @@ describe('WorkflowArchiveDialog', () => {
 
 		await waitFor(() => expect(answer).toHaveBeenCalledWith(false));
 	});
+
+	it('does not let the archive start when the dialog unmounts during the usage lookup', async () => {
+		let finishLookup = () => {};
+		mocks.mcpServerUsageNotice.mockReturnValue(
+			new Promise<null>((resolve) => {
+				finishLookup = () => resolve(null);
+			}),
+		);
+		const view = await ask(false);
+
+		view.unmount();
+		finishLookup();
+
+		await waitFor(() => expect(answer).toHaveBeenCalledWith(false));
+	});
+
+	it('cancels the archive when the dialog unmounts while it is open', async () => {
+		const view = await ask(true);
+		await screen.findByTestId('workflow-archive-dialog');
+
+		view.unmount();
+
+		await waitFor(() => expect(answer).toHaveBeenCalledWith(false));
+	});
 });

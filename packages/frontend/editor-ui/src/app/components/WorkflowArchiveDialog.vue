@@ -2,7 +2,7 @@
 import { N8nAlertDialog } from '@n8n/design-system';
 import { mcpServerUsageNotice } from '@n8n/frontend-module-mcp-servers';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref, type VNode } from 'vue';
+import { computed, onBeforeUnmount, ref, type VNode } from 'vue';
 
 type ArchiveTarget = { id: string; name: string; active: boolean };
 
@@ -15,6 +15,8 @@ const pending = ref<{
 } | null>(null);
 
 const UsageNotice = () => pending.value?.usageNotice ?? null;
+
+let isUnmounted = false;
 
 const title = computed(() =>
 	pending.value
@@ -36,10 +38,12 @@ const description = computed(() =>
  * Asks before the archive of a workflow. The archive unpublishes a published workflow, and it
  * takes the workflow out of the custom MCP servers that use it, so AI clients lose the tool. So
  * the dialog opens for a published workflow and for a workflow that a server uses, and it lists
- * those servers. Returns `true` when the archive can start.
+ * those servers. Returns `true` when the archive can start, and `false` on cancel or when the
+ * dialog unmounts.
  */
 async function confirm(workflow: ArchiveTarget): Promise<boolean> {
 	const usageNotice = await mcpServerUsageNotice('workflow', workflow.id);
+	if (isUnmounted) return false;
 	if (!workflow.active && !usageNotice) return true;
 	return await new Promise((resolve) => {
 		pending.value = { workflow, usageNotice, resolve };
@@ -50,6 +54,11 @@ function close(confirmed: boolean) {
 	pending.value?.resolve(confirmed);
 	pending.value = null;
 }
+
+onBeforeUnmount(() => {
+	isUnmounted = true;
+	close(false);
+});
 
 defineExpose({ confirm });
 </script>
