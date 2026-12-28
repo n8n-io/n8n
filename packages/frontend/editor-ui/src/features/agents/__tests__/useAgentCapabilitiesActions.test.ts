@@ -1599,6 +1599,32 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		expect(agent.value?.skills.tone).toEqual(supportTone);
 	});
 
+	it('keeps the attachment and pin from the server after an attach conflict', async () => {
+		const flushConfigSave = vi.fn<() => Promise<AutosaveResult>>();
+		const { modalData, scheduleConfigUpdate, agent, localConfig } = await setupHub({
+			flushConfigSave,
+		});
+		vi.mocked(getSkillDetail).mockResolvedValue(makeDetail('sql', sqlHelper));
+		const pinned = { ...sqlHelper, instructions: 'Use the version saved by another editor.' };
+		const serverConfig = makeConfig({
+			skills: [{ type: 'skill', id: 'sql', versionId: 'remote-pin' }],
+		});
+		flushConfigSave.mockImplementationOnce(async () => {
+			localConfig.value = serverConfig;
+			if (!agent.value) throw new Error('Expected an agent');
+			agent.value.skills = { sql: pinned };
+			agent.value.skillHashes = { sql: 'remote-hash' };
+			return 'stale' as const;
+		});
+
+		await modalData.onAttach?.(makeDetail('sql', sqlHelper));
+
+		expect(agent.value?.skills.sql).toEqual(pinned);
+		expect(agent.value?.skillHashes?.sql).toBe('remote-hash');
+		expect(localConfig.value?.skills).toEqual(serverConfig.skills);
+		expect(scheduleConfigUpdate).toHaveBeenCalledTimes(1);
+	});
+
 	it('keeps an attach when the config save succeeds', async () => {
 		vi.mocked(getSkillDetail).mockResolvedValue(makeDetail('sql', sqlHelper));
 		const { modalData, scheduleConfigUpdate, agent } = await setupHub({
@@ -1740,8 +1766,6 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 			const afterRef = { type: 'skill' as const, id: 'after' };
 			const versions = { draft: 1, published: 2, latest: 3, pinned: true };
 			const flushConfigSave = vi.fn<() => Promise<AutosaveResult>>().mockResolvedValue(undefined);
-			if (result === 'rejected') flushConfigSave.mockRejectedValueOnce(new Error('refused'));
-			else flushConfigSave.mockResolvedValueOnce(result);
 			const { actions, modalData, localConfig, agent, scheduleConfigUpdate } = await setupHub({
 				flushConfigSave,
 			});
@@ -1771,6 +1795,12 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 				skillVersions: {},
 			} as unknown as AgentResource;
 
+			flushConfigSave.mockImplementationOnce(async () => {
+				if (result === 'rejected') throw new Error('refused');
+				// A conflict reloads the server draft before the save returns.
+				if (result === 'stale') localConfig.value = makeConfig({ skills: [beforeRef, afterRef] });
+				return result;
+			});
 			await modalData.onAttach?.({ id: 'tone', name: pinned.name } as SkillListItem);
 			expect(localConfig.value?.skills).toEqual([beforeRef, afterRef]);
 			await modalData.onAttach?.({ id: 'tone', name: pinned.name } as SkillListItem);
@@ -2156,17 +2186,27 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		expect(agent.value?.skillHashes?.tone).toBe('hash-new');
 	});
 
-	it('keeps a detached edit open when the shared skill save fails', async () => {
-		const { editData, localConfig } = await openEdit();
+	it('keeps a detached edit open if the shared skill changed after the agent loaded', async () => {
+		const { editData, localConfig, agent } = await openEdit();
+		editData.onRemove?.('tone');
 		localConfig.value = makeConfig({ skills: [] });
-		vi.mocked(saveSkill).mockRejectedValueOnce(new Error('Save failed'));
+		if (!agent.value) throw new Error('Expected an agent');
+		agent.value.skillHashes = {};
+		vi.mocked(saveSkill).mockRejectedValueOnce(
+			new ResponseError('Skill changed', { httpStatusCode: 409 }),
+		);
 
 		const result = await editData.onConfirm({
 			id: 'tone',
 			skill: supportTone,
-			baseSkillHash: 'hash-tone',
+			baseSkillHash: 'newer-shared-hash',
 		});
 
+		expect(saveSkill).toHaveBeenCalledWith(
+			expect.anything(),
+			'tone',
+			expect.objectContaining({ baseSkillHash: 'hash-tone' }),
+		);
 		expect(result).toEqual({ saved: false });
 	});
 

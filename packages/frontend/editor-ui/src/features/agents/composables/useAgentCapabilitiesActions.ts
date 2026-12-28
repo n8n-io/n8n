@@ -616,6 +616,8 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 	function onOpenSkillFromList(id: string, options: { showVersions?: boolean } = {}) {
 		const skill = appliedSkills.value.find((s) => s.id === id)?.skill;
 		if (!skill) return;
+		// The editor shows the agent's copy. The shared skill can already have a newer version.
+		let editorSkillHash = agent.value?.skillHashes?.[id];
 
 		telemetry?.trackOpenedSkillFromList?.(id);
 
@@ -648,7 +650,6 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					skill: updatedSkill,
 					availableTo,
 					restoredFrom,
-					baseSkillHash,
 				}): Promise<AgentSkillConfirmResult> => {
 					if (!skillId) return;
 					if (!isCurrentTarget()) return;
@@ -666,7 +667,9 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					if (agent.value?.id !== targetAgentId) return;
 					// The agent can save only skills that its draft still references.
 					if (!localConfig.value?.skills?.some((ref) => ref.id === skillId)) {
-						return await saveSharedSkill(skillId, sanitizedSkill, baseSkillHash);
+						const result = await saveSharedSkill(skillId, sanitizedSkill, editorSkillHash);
+						if (result?.saved) editorSkillHash = result.skillHash;
+						return result;
 					}
 					agent.value = {
 						...agent.value,
@@ -682,7 +685,8 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					});
 					if (restoredFrom === undefined || !flushSkillSave) return;
 					// A restore the server did not save keeps the editor on the older version.
-					return isPersistedSave(await flushSkillSave()) ? undefined : { saved: false };
+					if (!isPersistedSave(await flushSkillSave())) return { saved: false };
+					editorSkillHash = agent.value?.skillHashes?.[skillId];
 				},
 			} satisfies AgentSkillModalData,
 		});
@@ -972,7 +976,10 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 		}
 		let persisted: boolean;
 		try {
-			persisted = isPersistedSave(await flushConfigSave());
+			const result = await flushConfigSave();
+			// A conflict already reloaded the server draft. A rollback could remove its saved pin.
+			if (result === 'stale') return;
+			persisted = isPersistedSave(result);
 		} catch {
 			persisted = false;
 		}
