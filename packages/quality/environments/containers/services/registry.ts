@@ -18,7 +18,7 @@ import { createNpmRegistryHelper, npmRegistry } from './npm-registry';
 import { createObservabilityHelper } from './observability';
 import { postgres, createPostgresHelper } from './postgres';
 import { postgresExporter } from './postgres-exporter';
-import { proxy, createProxyHelper, mockServer, createMockServerHelper } from './proxy';
+import { proxy, createProxyHelper } from './proxy';
 import { redis, createRedisHelper } from './redis';
 import { createRedisClusterHelper, redisCluster } from './redis-cluster';
 import { sandbox } from './sandbox';
@@ -44,7 +44,6 @@ export const services: Record<ServiceName, Service<ServiceResult>> = {
 	vector,
 	tracing,
 	proxy,
-	mockServer,
 	taskRunner,
 	engineTaskRunner,
 	loadBalancer,
@@ -73,7 +72,6 @@ export const helperFactories: Partial<HelperFactories> = {
 	observability: createObservabilityHelper,
 	tracing: createTracingHelper,
 	proxy: createProxyHelper,
-	mockServer: createMockServerHelper,
 	redis: createRedisHelper,
 	kafka: createKafkaHelper,
 	localstack: createLocalStackHelper,

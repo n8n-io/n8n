@@ -21,7 +21,6 @@ export const SERVICE_NAMES = [
 	'vector',
 	'tracing',
 	'proxy',
-	'mockServer',
 	'taskRunner',
 	'engineTaskRunner',
 	'loadBalancer',

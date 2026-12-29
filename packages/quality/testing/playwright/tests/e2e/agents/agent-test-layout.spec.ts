@@ -2,7 +2,14 @@ import { nanoid } from 'nanoid';
 
 import { expect, test } from '../../../fixtures/base';
 
-test.use({ capability: 'agents' });
+test.use({
+	capability: {
+		env: {
+			N8N_ENABLED_MODULES: 'agents',
+			TEST_ISOLATION: 'agent-preview-layout',
+		},
+	},
+});
 
 test.describe(
 	'Agent preview layout',

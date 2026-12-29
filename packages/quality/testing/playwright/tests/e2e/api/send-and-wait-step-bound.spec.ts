@@ -1,7 +1,6 @@
 import flatted from 'flatted';
 
-import { test, expect } from '../../../fixtures/base';
-import { setupSlack } from '../../../helpers/slack';
+import { test, expect } from '../../../fixtures/slack';
 import type { ApiHelpers } from '../../../services/api-helper';
 import {
 	responseAfterResume,
@@ -10,10 +9,9 @@ import {
 	request,
 	expectNoActionPage,
 	startAndReadButtons,
-	stepBoundCapability,
 } from '../../../helpers/send-and-wait-step-bound';
 
-test.use({ capability: stepBoundCapability });
+test.use({ capability: { services: ['gym'] } });
 
 async function submit(api: ApiHelpers, path: string, value: string) {
 	const response = await api.webhooks.trigger(path, {
@@ -46,9 +44,8 @@ test.describe(
 	() => {
 		test('should resume on the link of a single approve button @engine:v2', async ({
 			api,
-			services,
+			slack,
 		}) => {
-			const slack = await setupSlack(api, services.gym.slack);
 			const { executionId, approvePath, rejectPath } = await startAndReadButtons(api, slack, {
 				transform: (workflow) => {
 					const slackNode = workflow.nodes?.find((node) => node.name === 'Slack');
@@ -64,9 +61,8 @@ test.describe(
 
 		test('should resume on the reject link and ignore the approve link after it @engine:v2', async ({
 			api,
-			services,
+			slack,
 		}) => {
-			const slack = await setupSlack(api, services.gym.slack);
 			const { executionId, approvePath, rejectPath } = await startAndReadButtons(api, slack);
 
 			expect(await request(api, rejectPath!)).toBe(200);
@@ -78,9 +74,8 @@ test.describe(
 
 		test('should show the no-action page for a spent link while the run waits further on @engine:v2', async ({
 			api,
-			services,
+			slack,
 		}) => {
-			const slack = await setupSlack(api, services.gym.slack);
 			const { executionId, approvePath, rejectPath } = await startAndReadButtons(api, slack, {
 				transform: (workflow) => {
 					workflow.nodes!.push({
@@ -111,9 +106,8 @@ test.describe(
 
 		test('should refuse a changed link, then resume once on the sent link @engine:v2', async ({
 			api,
-			services,
+			slack,
 		}) => {
-			const slack = await setupSlack(api, services.gym.slack);
 			const { workflowId, executionId, approvePath, rejectPath } = await startAndReadButtons(
 				api,
 				slack,
@@ -136,9 +130,8 @@ test.describe(
 
 		test('should refuse the execution resume URL while a send-and-wait step waits @engine:v2-only', async ({
 			api,
-			services,
+			slack,
 		}) => {
-			const slack = await setupSlack(api, services.gym.slack);
 			const { executionId, approvePath } = await startAndReadButtons(api, slack);
 			const { data } = await api.workflows.getExecution(executionId);
 			const resumeUrl = new URL(
@@ -175,9 +168,8 @@ test.describe(
 		]) {
 			test(`should show the ${responseType} form on the link and resume on its answer @engine:v2`, async ({
 				api,
-				services,
+				slack,
 			}) => {
-				const slack = await setupSlack(api, services.gym.slack);
 				const { executionId, approvePath } = await startAndReadButtons(api, slack, {
 					transform: (workflow) => {
 						const slackNode = workflow.nodes?.find((node) => node.name === 'Slack');

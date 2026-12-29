@@ -29,8 +29,6 @@ export const kafka: Service<KafkaResult> = {
 			})
 			.withName(`${projectName}-${HOSTNAME}`)
 			.withKraft()
-			// This short-lived test broker favors JVM startup over sustained throughput.
-			.withEnvironment({ JAVA_TOOL_OPTIONS: '-XX:TieredStopAtLevel=1' })
 			.withReuse()
 			.start();
 

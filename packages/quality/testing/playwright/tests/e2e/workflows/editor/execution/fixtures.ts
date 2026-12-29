@@ -1,4 +1,5 @@
 import { test as base, expect as baseExpect } from '../../../../../fixtures/base';
+import { PROXY_WITHOUT_COMMUNITY_PACKAGES } from '../../../../../fixtures/capabilities';
 import type { CredentialResponse } from '../../../../../services/credential-api-helper';
 
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY ?? 'mock-anthropic-api-key';
@@ -8,6 +9,10 @@ type ExecutionLogFixtures = {
 	anthropicApiKey: string;
 	proxySetup: undefined;
 };
+
+export const executionLogsTestConfig = {
+	capability: PROXY_WITHOUT_COMMUNITY_PACKAGES,
+} as const;
 
 export const test = base.extend<ExecutionLogFixtures>({
 	anthropicApiKey: async ({}, use) => {
@@ -26,7 +31,6 @@ export const test = base.extend<ExecutionLogFixtures>({
 			if (!process.env.CI) {
 				await services.proxy.recordExpectations('execution.logs', {
 					dedupe: true,
-					pathOrRequestDefinition: { method: 'POST', path: '/v1/messages' },
 					transform: (expectation) => {
 						const response = expectation.httpResponse as {
 							headers?: Record<string, string[]>;

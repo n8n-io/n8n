@@ -1,6 +1,6 @@
 import { test, expect } from '../../../fixtures/base';
 
-test.use({ capability: 'lightweight-integrations' });
+test.use({ capability: 'email' });
 
 test(
 	'EmailSend node sends via SMTP @engine:v2',

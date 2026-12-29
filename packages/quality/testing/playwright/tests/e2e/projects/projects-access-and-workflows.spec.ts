@@ -4,7 +4,7 @@ import { INSTANCE_MEMBER_CREDENTIALS } from '../../../config/test-users';
 import { test, expect } from '../../../fixtures/base';
 import { MANUAL_TRIGGER_NODE_NAME, NOTION_API_KEY, prepareProjectsTest } from './projects-helpers';
 
-test.use({ capability: 'db-reset' });
+test.use({ capability: { env: { TEST_ISOLATION: 'projects-access-and-workflows' } } });
 
 const EDIT_FIELDS_SET_NODE_NAME = 'Edit Fields (Set)';
 

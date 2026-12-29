@@ -3,10 +3,8 @@ import type { SlackBlock } from 'n8n-containers/services/gym';
 import type { IWorkflowBase } from 'n8n-workflow';
 
 import { expect } from '../fixtures/base';
-import type { setupSlack } from './slack';
+import type { SlackFixture } from '../fixtures/slack';
 import type { ApiHelpers } from '../services/api-helper';
-
-export const stepBoundCapability = { services: ['gym', 'mockServer'] } as const;
 
 // Manual -> Capture Resume URL -> Slack (send and wait for approval) -> After
 export const WORKFLOW_FILE = 'send-and-wait-step-bound.json';
@@ -27,12 +25,14 @@ export function buttonPaths(blocks: SlackBlock[]) {
 
 export async function startAndReadButtons(
 	api: ApiHelpers,
-	slack: Awaited<ReturnType<typeof setupSlack>>,
+	slack: SlackFixture,
 	{
 		workflowFile = WORKFLOW_FILE,
+		message = 'Please approve this test request',
 		transform = (workflow) => workflow,
 	}: {
 		workflowFile?: string;
+		message?: string;
 		transform?: (workflow: Partial<IWorkflowBase>) => Partial<IWorkflowBase>;
 	} = {},
 ) {
@@ -41,7 +41,7 @@ export async function startAndReadButtons(
 	});
 	const { executionId } = await api.workflows.runManually(workflowId, 'Manual');
 	await api.workflows.waitForWorkflowStatus(workflowId, 'waiting');
-	return { workflowId, executionId, ...buttonPaths(await slack.deliveredBlocks()) };
+	return { workflowId, executionId, ...buttonPaths(await slack.deliveredBlocks(message)) };
 }
 
 export async function request(api: ApiHelpers, path: string) {

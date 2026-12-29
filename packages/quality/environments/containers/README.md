@@ -473,7 +473,7 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 | `redisCluster` | ✓ | 3-node Redis Cluster for queue mode (`QUEUE_BULL_REDIS_CLUSTER_NODES`) |
 | `mailpit` | ✓ | Email testing (SMTP + UI) |
 | `gitea` | ✓ | Git server for source control |
-| `gym` | ✓ | [AI Gym](#ai-gym) for Slack and Anthropic API tests |
+| `gym` | ✓ | [AI Gym](#ai-gym) for Slack tests |
 | `keycloak` | ✓ | OIDC/SSO provider |
 | `victoriaLogs` | - | VictoriaLogs for log storage |
 | `victoriaMetrics` | - | VictoriaMetrics for metrics |
@@ -482,7 +482,6 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 | `kafka` | ✓ | Kafka broker for message queue testing |
 | `localstack` | ✓ | AWS emulator for Secrets Manager and S3 (auto-creates `N8N_EXTERNAL_STORAGE_S3_BUCKET_NAME`) |
 | `azurite` | ✓ | Azure Blob Storage emulator (auto-creates `N8N_EXTERNAL_STORAGE_AZURE_CONTAINER_NAME`) |
-| `mockServer` | - | Direct HTTP endpoint without global proxy settings |
 | `proxy` | - | HTTP proxy (MockServer) |
 | `taskRunner` | - | External task runner |
 | `engineTaskRunner` | - | External task runner for the engine container, or the `step-worker` container with `splitEngineRoles` (auto-starts with `engine: 'container'`) |
@@ -501,7 +500,7 @@ Sign in to `ghcr.io` with read access to the private `n8n-io/ai-gym` package, or
 pnpm stack --services gym
 ```
 
-Use `services.gym.slack` or `services.gym.anthropic` in Playwright. Tests on one worker share a tenant. Use a unique channel or prompt for each test.
+The Playwright Slack fixture uses a separate channel for each test on the worker.
 
 ## AI Gateway (LiteLLM)
 

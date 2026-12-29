@@ -2,7 +2,7 @@ import { nanoid } from 'nanoid';
 
 import { expect, test } from '../../../../fixtures/base';
 
-test.use({ capability: 'lightweight-integrations' });
+test.use({ capability: { services: ['vault'] } });
 test.setTimeout(90_000);
 
 test.describe(

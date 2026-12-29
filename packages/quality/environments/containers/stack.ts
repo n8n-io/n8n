@@ -314,12 +314,10 @@ export function assertCompatibleStackTlsOptions(
 
 	if (
 		enabledServices.includes('gym') &&
-		(config.external ||
-			redisTls ||
-			enabledServices.some((name) => ['proxy', 'keycloak'].includes(name)))
+		(config.external || redisTls || enabledServices.includes('keycloak'))
 	) {
 		throw new Error(
-			'Gym requires container routing and its own CA. Do not combine it with external mode, proxy, keycloak or redisTls.',
+			'Gym requires container routing and its own CA. Do not combine it with external mode, keycloak or redisTls.',
 		);
 	}
 

@@ -3,8 +3,7 @@ import type { ProxyServer } from 'n8n-containers/services/proxy';
 import type { IWorkflowBase } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
 
-import { test, expect } from '../../../fixtures/base';
-import { setupSlack } from '../../../helpers/slack';
+import { test, expect } from '../../../fixtures/slack';
 import type { ApiHelpers } from '../../../services/api-helper';
 import type { CredentialResponse } from '../../../services/credential-api-helper';
 import { parseBody } from '../../../utils/log-streaming-sink';
@@ -13,7 +12,6 @@ import {
 	request,
 	expectNoActionPage,
 	startAndReadButtons,
-	stepBoundCapability,
 } from '../../../helpers/send-and-wait-step-bound';
 
 // Manual -> Capture Resume URL -> AI Agent -> After. The agent uses the Calculator
@@ -77,22 +75,20 @@ async function mockModel(proxy: ProxyServer) {
 	});
 }
 
-async function setupModel(
-	api: ApiHelpers,
-	{ client, internalUrl }: { client: ProxyServer; internalUrl: string },
-) {
+async function setupModel(api: ApiHelpers, client: ProxyServer) {
 	await client.clearAllExpectations();
 	await mockModel(client);
 	return await api.credentials.createCredential({
 		name: `Anthropic ${nanoid()}`,
 		type: 'anthropicApi',
-		data: { apiKey: 'test-key', url: internalUrl },
+		data: { apiKey: 'test-key', url: client.internalUrl },
 	});
 }
 
 function agentWorkflow(credential: CredentialResponse) {
 	return {
 		workflowFile: AGENT_WORKFLOW_FILE,
+		message: 'Please approve this Calculator call',
 		transform: (workflow: Partial<IWorkflowBase>) => {
 			const model = workflow.nodes?.find((node) => node.name === 'Anthropic Chat Model');
 			model!.credentials = { anthropicApi: { id: credential.id, name: credential.name } };
@@ -137,7 +133,13 @@ async function agentRunAfterResume(api: ApiHelpers, executionId: string) {
 }
 
 // Gym handles Slack. The model endpoint must expose tool_result request bodies.
-test.use({ capability: stepBoundCapability });
+test.use({
+	capability: {
+		services: ['gym', 'proxy'],
+		// Use MockServer only as the model endpoint. Send Slack requests directly to Gym.
+		unsetEnv: ['HTTP_PROXY', 'HTTPS_PROXY', 'NODE_TLS_REJECT_UNAUTHORIZED'],
+	},
+});
 
 test.describe(
 	'Send and wait approval for an agent tool',
@@ -146,9 +148,9 @@ test.describe(
 		test('should run the gated tool and give its result to the agent after the approve link @engine:v2', async ({
 			api,
 			services,
+			slack,
 		}) => {
-			const modelCredential = await setupModel(api, services.mockServer);
-			const slack = await setupSlack(api, services.gym.slack);
+			const modelCredential = await setupModel(api, services.proxy);
 			const { executionId, approvePath } = await startAndReadButtons(
 				api,
 				slack,
@@ -157,7 +159,7 @@ test.describe(
 
 			expect(await request(api, approvePath)).toBe(200);
 			expect((await agentRunAfterResume(api, executionId)).output).toContain(FINAL_ANSWER);
-			const results = await toolResults(services.mockServer.client);
+			const results = await toolResults(services.proxy);
 			expect(results).toContain('42');
 			expect(results).not.toContain('User rejected');
 
@@ -168,9 +170,9 @@ test.describe(
 		test('should not run the gated tool and tell the agent after the reject link @engine:v2', async ({
 			api,
 			services,
+			slack,
 		}) => {
-			const modelCredential = await setupModel(api, services.mockServer);
-			const slack = await setupSlack(api, services.gym.slack);
+			const modelCredential = await setupModel(api, services.proxy);
 			const { executionId, approvePath, rejectPath } = await startAndReadButtons(
 				api,
 				slack,
@@ -181,7 +183,7 @@ test.describe(
 			const { output, calculatorRuns } = await agentRunAfterResume(api, executionId);
 			expect(output).toContain(FINAL_ANSWER);
 			expect(calculatorRuns).toBe(0);
-			const results = await toolResults(services.mockServer.client);
+			const results = await toolResults(services.proxy);
 			expect(results).toContain('User rejected the tool call to Calculator');
 			expect(results).not.toContain('42');
 
@@ -191,9 +193,9 @@ test.describe(
 		test('should refuse the execution resume URL while the approval step of an agent waits @engine:v2-only', async ({
 			api,
 			services,
+			slack,
 		}) => {
-			const modelCredential = await setupModel(api, services.mockServer);
-			const slack = await setupSlack(api, services.gym.slack);
+			const modelCredential = await setupModel(api, services.proxy);
 			const { executionId, approvePath } = await startAndReadButtons(
 				api,
 				slack,

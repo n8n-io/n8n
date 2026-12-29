@@ -8,7 +8,14 @@ import {
 	createRunnableAgent,
 } from './agent-builder-chat-modes-helpers';
 
-test.use({ capability: 'agent-chat-modes' });
+test.use({
+	capability: {
+		env: {
+			N8N_ENABLED_MODULES: 'agents,instance-ai',
+			TEST_ISOLATION: 'agent-builder-chat-modes-interactions',
+		},
+	},
+});
 
 test.describe(
 	'Agent builder chat modes interactions',

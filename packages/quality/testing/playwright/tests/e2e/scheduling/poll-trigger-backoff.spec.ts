@@ -6,12 +6,12 @@ import {
 	fetchTriggerExecutionIds,
 } from './poll-trigger-helpers';
 import { makePollTriggerWorkflow } from './poll-trigger-workflow';
-import { durablePollTestConfig } from './scheduler-test-config';
+import { migratedPollTestConfig } from './scheduler-test-config';
 import { test, expect } from '../../../fixtures/base';
 
 const SKIP_CHECK_WINDOW_MS = 1_000;
 
-test.use(durablePollTestConfig);
+test.use(migratedPollTestConfig);
 
 test.describe(
 	'Poll Trigger error backoff',

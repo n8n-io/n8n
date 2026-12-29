@@ -9,6 +9,7 @@ import {
 	MANUAL_CHAT_TRIGGER_NODE_NAME,
 } from '../../../config/constants';
 import { expect, test } from '../../../fixtures/base';
+import { PROXY_WITHOUT_COMMUNITY_PACKAGES } from '../../../fixtures/capabilities';
 import type { n8nPage } from '../../../pages/n8nPage';
 
 async function addOpenAILanguageModelWithCredentials(
@@ -56,7 +57,11 @@ interface OpenAIResponsesRequest {
 	input?: Array<{ type?: string; output?: string; call_id?: string }>;
 }
 
-test.use({ capability: 'ai-replay' });
+const hitlForToolsTestConfig = {
+	capability: PROXY_WITHOUT_COMMUNITY_PACKAGES,
+} as const;
+
+test.use(hitlForToolsTestConfig);
 test.describe(
 	'HITL for Tools',
 	{
