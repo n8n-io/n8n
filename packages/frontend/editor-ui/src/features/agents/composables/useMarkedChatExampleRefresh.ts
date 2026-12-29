@@ -75,10 +75,7 @@ export function useMarkedChatExampleRefresh(context: MaybeRefOrGetter<MarkedChat
 			}
 			if (!refreshOnOpenPending) return;
 			// A reply that runs now refreshes the messages when its turn ends.
-			if (!idle) {
-				refreshOnOpenPending = false;
-				return;
-			}
+			if (!idle) return;
 			// Wait until the examples of the agent are known.
 			if (!allowed || !loaded) return;
 			refreshOnOpenPending = false;
