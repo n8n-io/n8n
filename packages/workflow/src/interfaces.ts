@@ -3852,11 +3852,13 @@ export interface ITaskMetadata {
 	/**
 	 * Nodes whose own credential failed in this run, so the run used Gateway credits
 	 * as a backup. `failures` has the nodes for which the backup did not help, and why.
-	 * The editor uses it to tell the user after the run.
+	 * A root node also has the entries of its sub-nodes, for the toast after the run.
+	 * `ownFailure` is the reason of only this run of this node, for its output pane.
 	 */
 	gatewayCreditsFallback?: {
 		nodes: string[];
 		failures?: Array<{ node: string; reason: GatewayCreditsBackupFailureReason }>;
+		ownFailure?: GatewayCreditsBackupFailureReason;
 	};
 	/** Sub-executions whose wait parked this execution; read by the sweep that resumes the parent. */
 	waitingChildExecutionIds?: string[];

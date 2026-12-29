@@ -2319,7 +2319,7 @@ describe('RunData', () => {
 						metadata: {
 							gatewayCreditsFallback: {
 								nodes: [],
-								failures: [{ node: nodes[0].name, reason: 'noCredits' }],
+								ownFailure: 'noCredits',
 							},
 						},
 					},

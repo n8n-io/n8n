@@ -31,6 +31,7 @@ import type {
 	IDataObject,
 	StructuredChunk,
 	NodeExecutionHint,
+	GatewayCreditsBackupFailureReason,
 } from 'n8n-workflow';
 import {
 	NodeHelpers,
@@ -154,11 +155,18 @@ export class BaseExecuteContext extends NodeExecutionContext {
 	/**
 	 * What the request helpers need for the Gateway credits backup of this node run. A sub-node
 	 * shares `executeData` with its root node, so the root node's run tells the editor.
+	 * A sub-node gives `onFailed` to put the reason also on its own run.
 	 * See `request-helpers/gateway-credits-backup.ts`.
 	 */
 	protected getGatewayCreditsBackupContext(
 		hints?: NodeExecutionHint[],
+		onFailed?: (reason: GatewayCreditsBackupFailureReason) => void,
 	): GatewayCreditsBackupContext {
+		/** The entries that the root node has now, without the failure of this node. */
+		const getEntries = () => {
+			const { nodes = [], failures = [] } = this.executeData.metadata?.gatewayCreditsFallback ?? {};
+			return { nodes, failures: failures.filter(({ node }) => node !== this.node.name) };
+		};
 		return {
 			node: this.node,
 			additionalData: this.additionalData,
@@ -184,26 +192,41 @@ export class BaseExecuteContext extends NodeExecutionContext {
 				if (hints && !hints.some((existing) => existing.message === hint.message)) {
 					hints.push(hint);
 				}
-				// The run of the root node tells the editor once about each node.
-				const current = this.executeData.metadata?.gatewayCreditsFallback;
-				const nodes = current?.nodes ?? [];
-				if (nodes.includes(this.node.name)) return;
+				// The run of the root node tells the editor once about each node. An earlier failure
+				// of the node is not the last word, for example when the SDK sent the request again.
+				const { nodes, failures } = getEntries();
 				this.setMetadata({
-					gatewayCreditsFallback: { ...current, nodes: [...nodes, this.node.name] },
+					gatewayCreditsFallback: {
+						nodes: [...nodes.filter((name) => name !== this.node.name), this.node.name],
+						failures,
+						...(!onFailed && { ownFailure: undefined }),
+					},
 				});
 			},
 			markFailed: (reason) => {
-				const current = this.executeData.metadata?.gatewayCreditsFallback;
+				onFailed?.(reason);
 				// A node can fail more than once, for example for each item. The last reason stays.
-				const others = (current?.failures ?? []).filter(({ node }) => node !== this.node.name);
+				const { nodes, failures } = getEntries();
 				this.setMetadata({
 					gatewayCreditsFallback: {
-						nodes: current?.nodes ?? [],
-						failures: [...others, { node: this.node.name, reason }],
+						nodes,
+						failures: [...failures, { node: this.node.name, reason }],
+						...(!onFailed && { ownFailure: reason }),
 					},
 				});
 			},
 		};
+	}
+
+	/**
+	 * Each try of a node starts without the failures of the try before, also when the user runs
+	 * a failed execution again. The nodes that used Gateway credits stay, because they spent them.
+	 */
+	protected clearGatewayCreditsBackupFailures() {
+		const { metadata } = this.executeData ?? {};
+		if (!metadata?.gatewayCreditsFallback?.failures) return;
+		const { nodes } = metadata.gatewayCreditsFallback;
+		this.executeData.metadata = { ...metadata, gatewayCreditsFallback: { nodes } };
 	}
 
 	getContext(type: ContextType): IContextObject {

@@ -54,37 +54,41 @@ export function useGatewayCreditsBackupRunToast() {
 		const [failure] = getGatewayCreditsBackupFailures(runData, startedAt);
 		if (nodes.length === 0 && !failure) return false;
 
-		const [title, message, nodeToOpen] =
-			nodes.length > 0
-				? [
-						i18n.baseText('experiments.gatewayCreditsByokFallback.runToast.title'),
-						i18n.baseText('experiments.gatewayCreditsByokFallback.runToast.message', {
-							interpolate: { nodes: nodes.map((node) => `"${node}"`).join(', ') },
-						}),
-						nodes[0],
-					]
-				: [
-						i18n.baseText('experiments.gatewayCreditsByokFallback.notUsed.title'),
-						i18n.baseText('experiments.gatewayCreditsByokFallback.notUsed.toast', {
-							interpolate: {
-								node: failure.node,
-								reason: i18n.baseText(FAILURE_REASON_TEXTS[failure.reason]),
-							},
-						}),
-						failure.node,
-					];
+		// A failure needs an action, so it comes first. Another node can have used the backup.
+		const messages: string[] = [];
+		if (failure) {
+			messages.push(
+				i18n.baseText('experiments.gatewayCreditsByokFallback.notUsed.toast', {
+					interpolate: {
+						node: failure.node,
+						reason: i18n.baseText(FAILURE_REASON_TEXTS[failure.reason]),
+					},
+				}),
+			);
+		}
+		if (nodes.length > 0) {
+			messages.push(
+				i18n.baseText('experiments.gatewayCreditsByokFallback.runToast.message', {
+					interpolate: { nodes: nodes.map((node) => `"${node}"`).join(', ') },
+				}),
+			);
+		}
 
 		const openNode = () => {
 			activeToast?.close();
-			useNDVStore(documentId).setActiveNodeName(nodeToOpen, 'other');
+			useNDVStore(documentId).setActiveNodeName(failure?.node ?? nodes[0], 'other');
 		};
 
 		activeToast = toast.showMessage({
 			type: 'warning',
 			duration: 0,
-			title,
+			title: i18n.baseText(
+				nodes.length > 0
+					? 'experiments.gatewayCreditsByokFallback.runToast.title'
+					: 'experiments.gatewayCreditsByokFallback.notUsed.title',
+			),
 			message: h('span', [
-				message,
+				...messages.flatMap((message, index) => (index > 0 ? [h('br'), message] : [message])),
 				' ',
 				h(
 					N8nLink,

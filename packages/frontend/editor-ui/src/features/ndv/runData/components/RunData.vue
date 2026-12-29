@@ -108,10 +108,7 @@ import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { resolveContributedComponent } from '@/app/utils/resolveContributedComponent';
 import { isBuiltInDisplayMode, PANE_DEFAULT_DISPLAY_MODE } from '@/features/ndv/shared/ndv.utils';
-import {
-	FAILURE_REASON_TEXTS,
-	getGatewayCreditsBackupFailureReason,
-} from '@/experiments/gatewayCreditsByokFallback/gatewayCreditsBackupFailure';
+import { FAILURE_REASON_TEXTS } from '@/experiments/gatewayCreditsByokFallback/gatewayCreditsBackupFailure';
 import { useRunDataDisplayModes } from '@/features/ndv/runData/composables/useRunDataDisplayModes';
 
 const LazyRunDataTable = defineAsyncComponent(async () => await import('./RunDataTable.vue'));
@@ -489,12 +486,8 @@ const executionHints = computed(() => {
 
 // Experiment cleanup (171_gateway_credits_adoption_nudges)
 const gatewayCreditsBackupHints = computed<NodeHint[]>(() => {
-	if (!node.value) return [];
-	const reason = getGatewayCreditsBackupFailureReason(
-		workflowRunData.value,
-		node.value.name,
-		props.runIndex,
-	);
+	const reason =
+		currentNodeRunData.value?.[props.runIndex]?.metadata?.gatewayCreditsFallback?.ownFailure;
 	if (!reason) return [];
 	return [
 		{

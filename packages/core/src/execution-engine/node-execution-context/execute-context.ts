@@ -80,6 +80,8 @@ export class ExecuteContext extends BaseExecuteContext implements IExecuteFuncti
 			abortSignal,
 		);
 
+		this.clearGatewayCreditsBackupFailures();
+
 		this.helpers = {
 			createDeferredPromise,
 			returnJsonArray,

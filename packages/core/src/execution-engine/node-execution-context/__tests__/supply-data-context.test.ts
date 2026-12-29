@@ -28,6 +28,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { describeCommonTests } from './shared-tests';
 import { SupplyDataContext } from '../supply-data-context';
+import { GatewayCreditsBackupRefusedError } from '../utils/request-helpers/gateway-credits-backup';
 
 describe('SupplyDataContext', () => {
 	const testCredentialType = 'testCredential';
@@ -188,15 +189,119 @@ describe('SupplyDataContext', () => {
 
 			backup.markFailed('requestFailed');
 			backup.markFailed('noCredits');
-			backup.markUsed();
+			expect(rootExecuteData.metadata?.gatewayCreditsFallback?.failures).toEqual([
+				{ node: 'Third Model', reason: 'region' },
+				{ node: 'OpenAI Chat Model', reason: 'noCredits' },
+			]);
 
+			// The node could use the backup in the end, so its failure does not count.
+			backup.markUsed();
 			expect(rootExecuteData.metadata?.gatewayCreditsFallback).toEqual({
 				nodes: ['Other Model', 'OpenAI Chat Model'],
-				failures: [
-					{ node: 'Third Model', reason: 'region' },
-					{ node: 'OpenAI Chat Model', reason: 'noCredits' },
-				],
+				failures: [{ node: 'Third Model', reason: 'region' }],
 			});
+		});
+
+		describe('the reason on the runs of a sub-node', () => {
+			const model = NodeConnectionTypes.AiLanguageModel;
+			const ownUrl = 'https://api.example.com/v1';
+			const own = { apiKey: 'own-key-123456', url: ownUrl };
+			const gateway = { apiKey: 'gateway-token', url: 'https://gateway.example.com/v1' };
+
+			/** A model below a Model Selector. Its runs do not have the index of the Agent run. */
+			function setup(getGatewayCredentials: () => Promise<ICredentialDataDecryptedObject>) {
+				const runData: IRunData = {};
+				const slot = { id: 'own-1', name: 'My key', __aiGatewayFallback: true };
+				credentialsHelper.isCredentialUsableByNode.mockReturnValue(true);
+				credentialsHelper.getParentTypes.mockReturnValue([]);
+				credentialsHelper.getDecrypted.mockImplementation(async (_, credentials) =>
+					credentials.__aiGatewayManaged ? await getGatewayCredentials() : own,
+				);
+				const context = new SupplyDataContext(
+					workflow,
+					{ ...node, name: 'Chat Model', credentials: { [testCredentialType]: slot } },
+					mock<IWorkflowExecuteAdditionalData>({
+						credentialsHelper,
+						hooks: undefined,
+						currentNodeExecutionIndex: 0,
+					}),
+					mode,
+					createRunExecutionData({ resultData: { runData } }),
+					0,
+					connectionInputData,
+					inputData,
+					model,
+					{ node: { ...node, name: 'Agent' }, data: {}, source: null },
+					[closeFn],
+					abortSignal,
+					{ ...node, name: 'Model Selector' },
+				);
+				/** One call of the model: the provider and then the Gateway answer with a status. */
+				const call = async (ownStatus: number, gatewayStatus = 200) => {
+					const { index } = context.addInputData(model, [[{ json: {} }]]);
+					const send = vi.fn(async (url: string, _init?: RequestInit) => {
+						await new Promise((resolve) => setImmediate(resolve));
+						return new Response('{}', {
+							status: url.startsWith(ownUrl) ? ownStatus : gatewayStatus,
+						});
+					});
+					const response = await context.helpers.withGatewayCreditsBackup(testCredentialType, send)(
+						`${ownUrl}/chat`,
+						{ headers: { Authorization: `Bearer ${own.apiKey}` } },
+					);
+					context.addOutputData(
+						model,
+						index,
+						response.ok
+							? [[{ json: {} }]]
+							: new NodeOperationError(
+									node,
+									Object.assign(new Error('Failed'), { status: response.status }),
+								),
+					);
+				};
+				const reasons = () =>
+					runData['Chat Model'].map((task) => task.metadata?.gatewayCreditsFallback?.ownFailure);
+				return { call, reasons };
+			}
+
+			it('is only on the runs in which the backup did not help', async () => {
+				const { call, reasons } = setup(async () => gateway);
+
+				await call(500);
+				await call(401, 402);
+				await call(500);
+				await call(200);
+				await call(401, 503);
+
+				expect(reasons()).toEqual([undefined, 'noCredits', undefined, undefined, 'requestFailed']);
+			});
+
+			it('is on a run for which no Gateway credits are left after the switch', async () => {
+				const { call, reasons } = setup(async () => gateway);
+
+				await call(401, 200);
+				await call(401, 402);
+
+				expect(reasons()).toEqual([undefined, 'noCredits']);
+			});
+
+			it.each(['one after the other', 'in parallel'])(
+				'is on each run when the CLI refuses the backup and the runs go %s',
+				async (order) => {
+					const { call, reasons } = setup(async () => {
+						throw new GatewayCreditsBackupRefusedError('No.', 'customUrl');
+					});
+
+					if (order === 'in parallel') await Promise.all([call(401), call(401)]);
+					else {
+						await call(401);
+						await call(401);
+					}
+
+					expect(reasons()).toEqual(['customUrl', 'customUrl']);
+				},
+			);
 		});
 
 		it('shows the hint on each parallel run that used the backup', () => {

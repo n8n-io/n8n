@@ -348,8 +348,11 @@ function toGatewayFetch(
 
 /** The backup state of one node run. */
 class GatewayCreditsBackup {
-	/** The route to the Gateway, by credential type. Undefined when the CLI refused it. */
-	private readonly routes = new Map<string, Promise<GatewayRoute | undefined>>();
+	/** The route to the Gateway, or why there is none, by credential type. */
+	private readonly routes = new Map<
+		string,
+		Promise<{ route?: GatewayRoute; reason?: GatewayCreditsBackupFailureReason }>
+	>();
 
 	/** Credential types whose requests go to the Gateway directly. */
 	private readonly switched = new Set<string>();
@@ -371,30 +374,34 @@ class GatewayCreditsBackup {
 	}
 
 	async getRoute(credentialsType: string): Promise<GatewayRoute | undefined> {
-		let route = this.routes.get(credentialsType);
-		if (!route) {
-			route = this.resolveRoute(credentialsType);
-			this.routes.set(credentialsType, route);
+		let resolved = this.routes.get(credentialsType);
+		if (!resolved) {
+			resolved = this.resolveRoute(credentialsType);
+			this.routes.set(credentialsType, resolved);
 		}
-		return await route;
+		const { route, reason } = await resolved;
+		// For each request, because each run of a sub-node shows its own reason.
+		if (reason) this.context.markFailed(reason);
+		return route;
 	}
 
-	private async resolveRoute(credentialsType: string) {
+	private async resolveRoute(
+		credentialsType: string,
+	): Promise<{ route?: GatewayRoute; reason?: GatewayCreditsBackupFailureReason }> {
 		try {
 			const [own, gateway] = await Promise.all([
 				this.context.getOwnCredentials(credentialsType),
 				this.context.getGatewayCredentials(credentialsType),
 			]);
-			return buildGatewayRoute(own, gateway);
+			return { route: buildGatewayRoute(own, gateway) };
 		} catch (error) {
 			// For example outside the experiment variant, or for a custom URL. The own error stays.
-			const reason =
-				error instanceof GatewayCreditsBackupRefusedError ? error.reason : 'requestFailed';
-			if (reason) this.context.markFailed(reason);
 			this.log('Gateway credits are not available, so the own error stays', credentialsType, {
 				reason: error instanceof Error ? error.message : String(error),
 			});
-			return undefined;
+			return {
+				reason: error instanceof GatewayCreditsBackupRefusedError ? error.reason : 'requestFailed',
+			};
 		}
 	}
 
@@ -413,6 +420,15 @@ class GatewayCreditsBackup {
 	}
 
 	/**
+	 * After the switch the user sees the error of the Gateway. A temporary error explains itself,
+	 * and a retry can still succeed, so only a reason that stays goes to the editor.
+	 */
+	private markFailedAfterSwitch(status: number | undefined, details: unknown) {
+		const reason = getGatewayFailureReason(status, details);
+		if (reason !== 'requestFailed') this.context.markFailed(reason);
+	}
+
+	/**
 	 * Sends a request with the own credential. When it fails with a backup error, sends it again
 	 * to the Gateway. When that fails too, throws the error of the own credential.
 	 *
@@ -427,7 +443,14 @@ class GatewayCreditsBackup {
 		if (this.isSwitched(credentialsType)) {
 			const route = await this.getRoute(credentialsType);
 			const sendToGateway = route && toGateway(route);
-			if (sendToGateway) return await sendToGateway();
+			if (sendToGateway) {
+				try {
+					return await sendToGateway();
+				} catch (gatewayError) {
+					this.markFailedAfterSwitch(getStatusCode(gatewayError), gatewayError);
+					throw gatewayError;
+				}
+			}
 		}
 
 		try {
@@ -441,15 +464,12 @@ class GatewayCreditsBackup {
 				resendable,
 			});
 			if (!backupError) throw error;
-			if (!resendable) {
-				this.context.markFailed('unsupportedRequest');
-				throw error;
-			}
+			// First the route, because the CLI knows if the instance and the credential have the backup.
 			const route = await this.getRoute(credentialsType);
 			if (!route) throw error;
-			const sendToGateway = toGateway(route);
+			const sendToGateway = resendable ? toGateway(route) : undefined;
 			if (!sendToGateway) {
-				this.log('the request URL is not a URL of the own credential', credentialsType);
+				this.log('the request cannot go to the Gateway', credentialsType);
 				this.context.markFailed('unsupportedRequest');
 				throw error;
 			}
@@ -475,7 +495,17 @@ class GatewayCreditsBackup {
 			if (this.isSwitched(credentialsType)) {
 				const route = await this.getRoute(credentialsType);
 				const request = route && toGatewayFetch(input, init, route);
-				if (request) return await send(...request);
+				if (request) {
+					const response = await send(...request);
+					if (!response.ok) {
+						const body = await response
+							.clone()
+							.text()
+							.catch(() => undefined);
+						this.markFailedAfterSwitch(response.status, body);
+					}
+					return response;
+				}
 			}
 
 			const response = await send(input, init);

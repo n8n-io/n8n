@@ -756,4 +756,57 @@ describe('addGatewayCreditsBackup: the reason why the backup did not help', () =
 		await expect(request(upload)).rejects.toThrow();
 		expect(vi.mocked(context.markFailed).mock.calls).toEqual([['unsupportedRequest']]);
 	});
+
+	it.each([
+		['no reason outside the variant', new GatewayCreditsBackupRefusedError('No.'), []],
+		[
+			'the reason of the CLI',
+			new GatewayCreditsBackupRefusedError('No.', 'customUrl'),
+			[['customUrl']],
+		],
+	])('gives %s for an upload that cannot go again', async (_, refusal, calls) => {
+		const { request, httpRequestWithAuthentication, context } = setup({
+			gatewayCredentials: async () => {
+				throw refusal;
+			},
+		});
+		httpRequestWithAuthentication.mockRejectedValue(statusError(401));
+
+		await expect(
+			request({ url: chatUrl, method: 'POST', body: Readable.from(['file']) }),
+		).rejects.toThrow();
+
+		expect(vi.mocked(context.markFailed).mock.calls).toEqual(calls);
+	});
+
+	it.each([
+		['the reason when no credits are left', 402, [['noCredits']]],
+		['no reason for a temporary error', 503, []],
+	])('gives %s after the switch, with the Gateway error', async (_, status, calls) => {
+		const viaRequest = setup();
+		const gatewayFailure = errorWithBody(status, gatewayError);
+		viaRequest.httpRequestWithAuthentication
+			.mockRejectedValueOnce(statusError(401))
+			.mockResolvedValueOnce('gateway result')
+			.mockRejectedValueOnce(gatewayFailure);
+		await viaRequest.request({ url: chatUrl });
+		await expect(viaRequest.request({ url: chatUrl })).rejects.toBe(gatewayFailure);
+
+		const viaFetch = setup();
+		const fetchFn = vi
+			.fn<(url: string, init?: RequestInit) => Promise<Response>>()
+			.mockResolvedValueOnce(new Response('{}', { status: 401 }))
+			.mockResolvedValueOnce(new Response('{}'))
+			.mockResolvedValueOnce(new Response(JSON.stringify(gatewayError), { status }));
+		const backupFetch = viaFetch.helpers.withGatewayCreditsBackup('openAiApi', fetchFn);
+		const init = { headers: { Authorization: `Bearer ${OWN_KEY}` } };
+		await backupFetch(chatUrl, init);
+		const response = await backupFetch(chatUrl, init);
+		// The caller can still read the error.
+		await expect(response.json()).resolves.toEqual(gatewayError);
+
+		for (const { context } of [viaRequest, viaFetch]) {
+			expect(vi.mocked(context.markFailed).mock.calls).toEqual(calls);
+		}
+	});
 });

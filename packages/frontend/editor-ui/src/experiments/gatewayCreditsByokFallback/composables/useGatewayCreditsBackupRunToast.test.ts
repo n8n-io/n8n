@@ -100,6 +100,31 @@ describe('useGatewayCreditsBackupRunToast', () => {
 		expect(useNDVStore(documentId).activeNodeName).toBe('OpenAI Chat Model');
 	});
 
+	it('tells about the failure first when another node used the backup', async () => {
+		const failedTask: ITaskData = {
+			...task(),
+			metadata: {
+				gatewayCreditsFallback: { nodes: [], failures: [{ node: 'B', reason: 'customUrl' }] },
+			},
+		};
+
+		useGatewayCreditsBackupRunToast().showForRun(
+			{ First: [task(['A'])], Second: [failedTask] },
+			documentId,
+		);
+
+		const [[options]] = showMessage.mock.calls as unknown as Array<
+			[{ title: string; message: VNode }]
+		>;
+		expect(options.title).toBe('Ran on Gateway credits as a backup');
+		const { container } = render(defineComponent({ render: () => options.message }));
+		expect(container).toHaveTextContent(/"B" failed.*custom URL.*"A" failed, so this run used/);
+
+		await userEvent.click(screen.getByTestId('gateway-credits-backup-toast-open-node'));
+
+		expect(useNDVStore(documentId).activeNodeName).toBe('B');
+	});
+
 	it('names the node and opens it from the link', async () => {
 		const shown = useGatewayCreditsBackupRunToast().showForRun(
 			{ Chain: [task(['OpenAI Chat Model'])] },
