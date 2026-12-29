@@ -631,22 +631,13 @@ export function describeTestChatAcrossMains(
 					await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
 					await find;
 
-					// The end of the turn: the save must not wait for the LLM mock world.
-					let saved = false;
-					void session.saveWorld().then(() => {
-						saved = true;
-					});
-					await vi.waitFor(async () => {
-						await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
-						expect(saved).toBe(true);
-					});
+					// The end of the turn: no call waits for the LLM mock world, so it stopped and the save
+					// does not wait for it. The test fails on its time limit when the save waits.
+					expect(llmMock.openWorld.mock.calls[0][0].signal?.aborted).toBe(true);
+					await session.saveWorld();
 				} finally {
 					vi.useRealTimers();
 				}
-				expect(logger.warn).toHaveBeenCalledWith(
-					'The LLM mock world of a test chat did not open in time, so it is not saved',
-					{ worldId: session.worldId, timeoutMs: LLM_MOCK_CALL_TIMEOUT_MS },
-				);
 
 				// The next turn on another main gets the Gym world of the turn, with its held action.
 				const read = await turn(mainB, testChatId, 'Read_Slack');

@@ -1331,6 +1331,104 @@ describe('GymSimulationBackend', () => {
 			});
 		});
 
+		describe('when parallel calls wait for one LLM mock world', () => {
+			const request = get('/v1/items', 'api.example.com');
+
+			/** An LLM mock whose worlds open on demand, and stop with their signal as the real one does. */
+			function slowMock() {
+				const fallback = llmMock();
+				const opens: Array<{ signal?: AbortSignal; finish: () => void }> = [];
+				fallback.backend.openWorld.mockImplementation(
+					async ({ signal }) =>
+						await new Promise((resolve, reject) => {
+							signal?.addEventListener('abort', () => reject(new Error('stopped')));
+							opens.push({ signal, finish: () => resolve(fallback.world) });
+						}),
+				);
+				return { ...fallback, opens };
+			}
+
+			beforeEach(() => {
+				vi.useFakeTimers();
+			});
+
+			afterEach(() => {
+				vi.useRealTimers();
+			});
+
+			it.each(['stops', 'times out'])(
+				'serves the second call when the first one %s',
+				async (end) => {
+					const { backend: mockBackend, opens } = slowMock();
+					const { backend } = setup({ fallback: mockBackend });
+					const world = await backend.openWorld(openInput);
+					const run = new AbortController();
+
+					const first = world.handleRequest(request, { ...call, signal: run.signal });
+					const firstEnd = first.catch((error: Error) => error.message);
+					await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS / 2);
+					const second = world.handleRequest(request, call);
+					await vi.advanceTimersByTimeAsync(0);
+					if (end === 'stops') run.abort();
+					else await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS / 2);
+
+					await expect(firstEnd).resolves.toEqual(
+						end === 'stops'
+							? 'The test run was stopped.'
+							: expect.objectContaining({ outcome: 'unavailable' }),
+					);
+					expect(opens[0].signal?.aborted).toBe(false);
+					opens[0].finish();
+					await expect(second).resolves.toEqual(madeUp('gym_unknown_host'));
+					expect(opens).toHaveLength(1);
+					expect(vi.getTimerCount()).toBe(0);
+				},
+			);
+
+			it('stops the setup when the last call stops, and a later call starts it again', async () => {
+				const { backend: mockBackend, opens } = slowMock();
+				const { backend } = setup({ fallback: mockBackend });
+				const world = await backend.openWorld(openInput);
+				const runs = [new AbortController(), new AbortController()];
+				const calls = runs.map(
+					async ({ signal }) => await world.handleRequest(request, { ...call, signal }),
+				);
+				const ends = Promise.allSettled(calls);
+				await vi.advanceTimersByTimeAsync(0);
+
+				runs[0].abort();
+				expect(opens[0].signal?.aborted).toBe(false);
+				runs[1].abort();
+				expect(opens[0].signal?.aborted).toBe(true);
+				const later = world.handleRequest(request, call);
+				await ends;
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(opens).toHaveLength(2);
+				opens[1].finish();
+				await expect(later).resolves.toEqual(madeUp('gym_unknown_host'));
+			});
+
+			it('closes a world that opens after the last call stopped', async () => {
+				const fallback = llmMock();
+				let open!: (world: SimulationWorld) => void;
+				fallback.backend.openWorld.mockReturnValue(new Promise((resolve) => (open = resolve)));
+				const { backend } = setup({ fallback: fallback.backend });
+				const world = await backend.openWorld(openInput);
+				const run = new AbortController();
+				const stopped = world.handleRequest(request, { ...call, signal: run.signal });
+				const end = expect(stopped).rejects.toThrow('stopped');
+				await vi.advanceTimersByTimeAsync(0);
+
+				run.abort();
+				await end;
+				open(fallback.world);
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(fallback.backend.closeWorld).toHaveBeenCalledWith('mock-world-1');
+			});
+		});
+
 		it('adds no listener that stays while many calls wait for the LLM mock world', async () => {
 			const fallback = llmMock();
 			let open!: (world: SimulationWorld) => void;
