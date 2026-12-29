@@ -120,6 +120,12 @@ OS image comes. It does not run a full `apk upgrade` or `apt-get upgrade`:
 A change of these build args builds the base again, and the chain PR pins it.
 When a new digest of the OS image has the fix, the package leaves the list.
 
+The Alpine runners image builds on `PYTHON_IMAGE`, not on `n8nio/base`. A person
+writes its list, `PYTHON_ALPINE_UPGRADES`, with the same format and the same
+package gate. Remove a package when a new digest of `PYTHON_IMAGE` has the fix.
+The next build of the runners image takes a change of the list. No pin PR is
+necessary.
+
 Update Python and distroless pins in one PR. The refresh checks the distroless
 signature and the SLSA provenance of Docker Official Images on both platforms.
 For a newer Python patch or minor of the same major,
