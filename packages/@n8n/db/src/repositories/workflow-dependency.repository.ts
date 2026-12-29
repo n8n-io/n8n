@@ -161,6 +161,54 @@ export class WorkflowDependencyRepository {
 		return [...byWorkflow.values()].sort((a, b) => a.workflowName.localeCompare(b.workflowName));
 	}
 
+	/**
+	 * Every non-archived workflow with a Message an Agent node that calls one of the agents, with
+	 * the project that owns the workflow. Only a workflow that the agent's project owns can run the
+	 * agent, so the caller compares the projects. Not filtered by access.
+	 */
+	async findWorkflowsCallingAgents(
+		agentIds: string[],
+		ctx: OperationContext,
+	): Promise<
+		Array<{
+			agentId: string;
+			workflowId: string;
+			ownerProjectId: string;
+			publishedVersionId: string | null;
+		}>
+	> {
+		if (agentIds.length === 0) return [];
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(WorkflowDependency, 'dependency')
+			.innerJoin(WorkflowEntity, 'workflow', 'workflow.id = dependency.workflowId')
+			.innerJoin(
+				SharedWorkflow,
+				'shared',
+				'shared.workflowId = dependency.workflowId AND shared.role = :ownerRole',
+				{ ownerRole: 'workflow:owner' },
+			)
+			.select(this.agentIdFromDependencyInfo(), 'agentId')
+			.addSelect('dependency.workflowId', 'workflowId')
+			.addSelect('shared.projectId', 'ownerProjectId')
+			.addSelect('dependency.publishedVersionId', 'publishedVersionId')
+			.where('dependency.dependencyType = :dependencyType', { dependencyType: 'nodeType' })
+			.andWhere('dependency.dependencyKey IN (:...nodeTypes)', {
+				nodeTypes: [MESSAGE_AN_AGENT_NODE_TYPE, MESSAGE_AN_AGENT_TOOL_NODE_TYPE],
+			})
+			.andWhere(`${this.agentIdFromDependencyInfo()} IN (:...agentIds)`, { agentIds })
+			.andWhere('workflow.isArchived = :isArchived', { isArchived: false })
+			.andWhere(
+				'(dependency.publishedVersionId IS NULL OR dependency.publishedVersionId = workflow.activeVersionId)',
+			)
+			.getRawMany<{
+				agentId: string;
+				workflowId: string;
+				ownerProjectId: string;
+				publishedVersionId: string | null;
+			}>();
+	}
+
 	/** SQL that reads `dependencyInfo.agentId`. The JSON syntax depends on the database. */
 	private agentIdFromDependencyInfo(): string {
 		return this.databaseConfig.type === 'postgresdb'

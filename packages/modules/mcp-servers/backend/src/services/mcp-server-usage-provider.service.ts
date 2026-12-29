@@ -6,8 +6,8 @@ import { CustomMcpServersGate } from './custom-mcp-servers-gate';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
 
 /**
- * The custom MCP servers that use a workflow as a tool, for the workflow dependency index. While
- * custom MCP servers are off, no server uses a workflow.
+ * The custom MCP servers that use a workflow or an agent as a tool, or serve a skill, for the
+ * workflow dependency index. While custom MCP servers are off, no server uses anything.
  */
 @Service()
 export class McpServerUsageProviderService implements McpServerUsageProvider {
@@ -20,10 +20,10 @@ export class McpServerUsageProviderService implements McpServerUsageProvider {
 		resourceType: DependencyResourceType,
 		resourceIds: string[],
 	): Promise<McpServerUsage[]> {
-		// A server tool can run a workflow, but no tool uses a credential or a data table directly.
-		if (resourceType !== 'workflow' || resourceIds.length === 0) return [];
-		if (!(await this.gate.isEnabled())) return [];
-		const usages = await this.servers.findUsages('workflow', resourceIds);
+		// No server tool uses a credential or a data table directly.
+		if (resourceType === 'credential' || resourceType === 'dataTable') return [];
+		if (resourceIds.length === 0 || !(await this.gate.isEnabled())) return [];
+		const usages = await this.servers.findUsages(resourceType, resourceIds);
 		return usages.map(({ serverId, targetId, versions }) => ({
 			serverId,
 			resourceId: targetId,

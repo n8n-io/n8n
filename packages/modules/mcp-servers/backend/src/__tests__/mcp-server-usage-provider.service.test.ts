@@ -26,6 +26,18 @@ describe('McpServerUsageProviderService', () => {
 		expect(servers.findUsages).toHaveBeenCalledWith('workflow', ['wf-1', 'wf-2']);
 	});
 
+	it.each(['agent', 'skill'] as const)('lists the servers that use each %s', async (kind) => {
+		const { servers, provider } = setup();
+		servers.findUsages.mockResolvedValue([
+			{ serverId: 'server-1', targetId: 'id-1', versions: ['published'] },
+		]);
+
+		await expect(provider.findMcpServerUsages(kind, ['id-1'])).resolves.toEqual([
+			{ serverId: 'server-1', resourceId: 'id-1', versions: ['published'] },
+		]);
+		expect(servers.findUsages).toHaveBeenCalledWith(kind, ['id-1']);
+	});
+
 	it.each(['credential', 'dataTable'] as const)(
 		'finds no server for a %s, without a query',
 		async (resourceType) => {

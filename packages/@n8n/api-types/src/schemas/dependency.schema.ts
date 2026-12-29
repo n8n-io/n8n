@@ -8,7 +8,16 @@ export type DependencyType =
 	| 'workflowCall'
 	| 'workflowParent';
 
-export type DependencyResourceType = 'workflow' | 'credential' | 'dataTable';
+/** The resources whose dependencies the API can list. */
+export const DEPENDENCY_RESOURCE_TYPES = [
+	'workflow',
+	'credential',
+	'dataTable',
+	'agent',
+	'skill',
+] as const;
+
+export type DependencyResourceType = (typeof DEPENDENCY_RESOURCE_TYPES)[number];
 
 /** The workflow version that holds a dependency link: the draft or the published version. */
 export type DependencyVersion = 'draft' | 'published';

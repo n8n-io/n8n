@@ -8,12 +8,7 @@
  * itself must be available in MCP, because its own list describes its content.
  */
 import { DEPENDENCY_PUBLIC_TYPES } from '@n8n/api-types';
-import type {
-	DependencyPublicType,
-	DependencyResourceType,
-	DependencyVersion,
-	ResolvedDependency,
-} from '@n8n/api-types';
+import type { DependencyPublicType, DependencyVersion, ResolvedDependency } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import { UserError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -116,8 +111,11 @@ type DependencyItem = Omit<z.infer<typeof dependencySchema>, 'type'> & {
 };
 type GetDependenciesOutput = z.infer<z.ZodObject<typeof outputSchema>>;
 
+/** The resources that the tool lists dependencies for. */
+type ToolResourceType = 'workflow' | 'credential' | 'dataTable';
+
 type GetDependenciesParams = {
-	resourceType: DependencyResourceType;
+	resourceType: ToolResourceType;
 	resourceId: string;
 	limit?: number;
 	cursor?: string;
@@ -184,7 +182,7 @@ export const createGetDependenciesTool = (
 		(type === 'agentUsage' && !options.agentGranted) ||
 		(type === 'mcpServerUsage' && !options.mcpServerGranted);
 
-	const assertCanRead = async (resourceType: DependencyResourceType, resourceId: string) => {
+	const assertCanRead = async (resourceType: ToolResourceType, resourceId: string) => {
 		if (resourceType === 'workflow') {
 			const workflow = await workflowFinderService.findWorkflowForUser(resourceId, user, [
 				'workflow:read',

@@ -65,6 +65,16 @@ export class SkillAccessService {
 				: this.canAccessInstanceSkill(user, operation);
 	}
 
+	/** The IDs of the skills that exist and that the user may read. */
+	async filterReadable(user: User, skillIds: string[]): Promise<string[]> {
+		if (skillIds.length === 0) return [];
+		const [skills, canRead] = await Promise.all([
+			this.skillRepository.findByIds(skillIds),
+			this.accessCheck(user, 'read'),
+		]);
+		return skills.filter(canRead).map((skill) => skill.id);
+	}
+
 	/** A skill the user cannot see answers like a missing one. */
 	async requireAccess(user: User, skillId: string, operation: SkillOperation): Promise<Skill> {
 		const [skill] = await this.skillRepository.findByIds([skillId]);

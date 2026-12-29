@@ -14,7 +14,8 @@ import {
 	WorkflowRepository,
 } from '@n8n/db';
 import type { User, WorkflowDependency, WorkflowEntity } from '@n8n/db';
-import { Service } from '@n8n/di';
+import { ModuleRegistry } from '@n8n/backend-common';
+import { Container, Service } from '@n8n/di';
 import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { In, type FindManyOptions } from '@n8n/typeorm';
 
@@ -44,6 +45,9 @@ const RESOURCE_DEPENDENCY_TYPES: Record<
 	workflow: ['workflowCall', 'errorWorkflow'],
 	credential: ['credentialId'],
 	dataTable: ['dataTableId'],
+	// The index has no rows that point at an agent or a skill. Their dependents come from providers.
+	agent: [],
+	skill: [],
 };
 
 /**
@@ -96,6 +100,7 @@ export class WorkflowDependencyQueryService {
 		private readonly roleService: RoleService,
 		private readonly agentUsageProvider: AgentUsageProviderProxy,
 		private readonly mcpServerUsageProvider: McpServerUsageProviderProxy,
+		private readonly moduleRegistry: ModuleRegistry,
 	) {}
 
 	/**
@@ -390,25 +395,51 @@ export class WorkflowDependencyQueryService {
 		const accessibleInputIds = await this.filterByAccess(resourceIds, resourceType, user);
 		if (accessibleInputIds.length === 0) return null;
 
-		const [rawDeps, agentDeps, mcpServerDeps] = await Promise.all([
-			this.dependencyRepository.findDependenciesForResources(
-				accessibleInputIds,
-				RESOURCE_DEPENDENCY_TYPES[resourceType],
-				resourceType === 'workflow',
-				{},
-			),
+		const dependencyTypes = RESOURCE_DEPENDENCY_TYPES[resourceType];
+		const [rawDeps, agentDeps, mcpServerDeps, agentCallers] = await Promise.all([
+			dependencyTypes.length > 0
+				? this.dependencyRepository.findDependenciesForResources(
+						accessibleInputIds,
+						dependencyTypes,
+						resourceType === 'workflow',
+						{},
+					)
+				: [],
 			this.agentUsageProvider.findAgentUsages(resourceType, accessibleInputIds),
 			includeMcpServers
 				? this.mcpServerUsageProvider.findMcpServerUsages(resourceType, accessibleInputIds)
 				: [],
+			resourceType === 'agent' ? this.loadAgentCallers(accessibleInputIds) : [],
 		]);
 
-		if (rawDeps.length === 0 && agentDeps.length === 0 && mcpServerDeps.length === 0) return null;
+		if (
+			rawDeps.length === 0 &&
+			agentDeps.length === 0 &&
+			mcpServerDeps.length === 0 &&
+			agentCallers.length === 0
+		) {
+			return null;
+		}
 
 		return {
 			accessibleInputIds,
-			maps: this.buildDepMaps(rawDeps, agentDeps, mcpServerDeps, resourceType, includeVersions),
+			maps: this.buildDepMaps(
+				rawDeps,
+				{ agentDeps, mcpServerDeps, agentCallers },
+				resourceType,
+				includeVersions,
+			),
 		};
+	}
+
+	/** The workflows that call the agents. Only a workflow of the agent's project can run it. */
+	private async loadAgentCallers(agentIds: string[]): Promise<AgentCaller[]> {
+		const [agents, calls] = await Promise.all([
+			this.agentUsageProvider.findAgentSummaries(agentIds),
+			this.dependencyRepository.findWorkflowsCallingAgents(agentIds, {}),
+		]);
+		const projectOf = new Map(agents.map((agent) => [agent.id, agent.projectId]));
+		return calls.filter((call) => projectOf.get(call.agentId) === call.ownerProjectId);
 	}
 
 	private buildDepMaps(
@@ -418,8 +449,15 @@ export class WorkflowDependencyQueryService {
 				'workflowId' | 'dependencyType' | 'dependencyKey' | 'publishedVersionId'
 			>
 		>,
-		agentDeps: Array<{ agentId: string; resourceId: string }>,
-		mcpServerDeps: Array<{ serverId: string; resourceId: string; versions: DependencyVersion[] }>,
+		{
+			agentDeps,
+			mcpServerDeps,
+			agentCallers,
+		}: {
+			agentDeps: Array<{ agentId: string; resourceId: string }>;
+			mcpServerDeps: Array<{ serverId: string; resourceId: string; versions: DependencyVersion[] }>;
+			agentCallers: AgentCaller[];
+		},
 		resourceType: DependencyResourceType,
 		includeVersions: boolean,
 	): RawDepMaps {
@@ -491,6 +529,17 @@ export class WorkflowDependencyQueryService {
 		for (const dep of agentDeps) {
 			addToSet(agentUsageMap, dep.resourceId, dep.agentId);
 			allAgentIds.add(dep.agentId);
+		}
+		for (const call of agentCallers) {
+			addToSet(parentMap, call.agentId, call.workflowId);
+			allWfIds.add(call.workflowId);
+			if (includeVersions) {
+				addToSet(
+					versionMap,
+					linkKey('workflowParent', call.agentId, call.workflowId),
+					call.publishedVersionId ? 'published' : 'draft',
+				);
+			}
 		}
 		for (const dep of mcpServerDeps) {
 			addToSet(mcpServerUsageMap, dep.resourceId, dep.serverId);
@@ -746,7 +795,28 @@ export class WorkflowDependencyQueryService {
 			case 'dataTable': {
 				return await this.filterDataTableIdsByAccess(ids, user);
 			}
+			case 'agent': {
+				// Without the agents module, no agent exists.
+				const [agents, projectIds] = await Promise.all([
+					this.agentUsageProvider.findAgentSummaries(ids),
+					this.getAccessibleProjectIds(user, 'agent:read'),
+				]);
+				return agents
+					.filter((agent) => projectIds === null || projectIds.has(agent.projectId))
+					.map((agent) => agent.id);
+			}
+			case 'skill': {
+				return await this.filterSkillIdsByAccess(ids, user);
+			}
 		}
+	}
+
+	/** Without the skills module or while skills are off, no skill is readable. */
+	private async filterSkillIdsByAccess(ids: string[], user: User): Promise<string[]> {
+		if (!this.moduleRegistry.isActive('skills')) return [];
+		const { SkillAccessService, SkillsGate } = await import('@/modules/skills/index.js');
+		if (!Container.get(SkillsGate).isEnabled) return [];
+		return await Container.get(SkillAccessService).filterReadable(user, ids);
 	}
 
 	private async filterDataTableIdsByAccess(ids: string[], user: User): Promise<string[]> {
@@ -775,6 +845,14 @@ export class WorkflowDependencyQueryService {
 		);
 	}
 }
+
+/** A workflow that calls an agent, with the project that owns the workflow. */
+type AgentCaller = {
+	agentId: string;
+	workflowId: string;
+	ownerProjectId: string;
+	publishedVersionId: string | null;
+};
 
 /** The readable names of project resources (agents, servers), and the IDs of all that exist. */
 interface ProjectResourceAccess {
