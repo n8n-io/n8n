@@ -1,5 +1,6 @@
 import { ScheduledJobOwnerType } from '@n8n/constants';
 import type { ScheduledJob, ScheduledJobRepository } from '@n8n/db';
+import type { InstanceSettings } from 'n8n-core';
 import { inc } from 'semver';
 import { mock } from 'vitest-mock-extended';
 
@@ -21,7 +22,7 @@ describe('SystemTaskScheduledJobOwner', () => {
 
 	beforeEach(() => {
 		jobs = mock<ScheduledJobRepository>();
-		owner = new SystemTaskScheduledJobOwner(jobs);
+		owner = new SystemTaskScheduledJobOwner(jobs, mock<InstanceSettings>({ isLeader: false }));
 	});
 
 	it('claims the system-task owner type', () => {
@@ -46,13 +47,21 @@ describe('SystemTaskScheduledJobOwner', () => {
 			expect(jobs.findPayloadsByOwnerIds).not.toHaveBeenCalled();
 		});
 
-		it('reports a task this instance runs on the leader timer as existing, without reading its row', async () => {
+		it('reports a task this follower runs on the leader timer as existing, without reading its row', async () => {
 			owner.declareLeaderTimer('prune-executions');
 
 			await expect(owner.findExisting(['prune-executions'])).resolves.toEqual(
 				new Set(['prune-executions']),
 			);
 			expect(jobs.findPayloadsByOwnerIds).not.toHaveBeenCalled();
+		});
+
+		it('reports a task the leader runs on its timer as gone', async () => {
+			owner = new SystemTaskScheduledJobOwner(jobs, mock<InstanceSettings>({ isLeader: true }));
+			owner.declareLeaderTimer('prune-executions');
+			jobs.findPayloadsByOwnerIds.mockResolvedValue([row('prune-executions', {})]);
+
+			await expect(owner.findExisting(['prune-executions'])).resolves.toEqual(new Set());
 		});
 
 		it('reports a task nothing declared as gone', async () => {

@@ -128,7 +128,7 @@ describe('system task runner across mains over one database', () => {
 		const errorReporter = mock<ErrorReporter>();
 		const workflowOwner = Container.get(WorkflowScheduledJobOwner);
 		const agentOwner = Container.get(AgentScheduledJobOwner);
-		const owner = new SystemTaskScheduledJobOwner(jobRepo);
+		const owner = new SystemTaskScheduledJobOwner(jobRepo, instanceSettings);
 		const agentSessionOwner = Container.get(AgentSessionScheduledJobOwner);
 
 		const scheduler = new DurableScheduler(

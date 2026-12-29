@@ -65,7 +65,7 @@ describe('InstanceReportingTask', () => {
 				metadata,
 				scheduler,
 				registrar,
-				new SystemTaskScheduledJobOwner(mock<ScheduledJobRepository>()),
+				new SystemTaskScheduledJobOwner(mock<ScheduledJobRepository>(), mock<InstanceSettings>()),
 				mock<GlobalConfig>({ generic: { timezone: 'UTC' } }),
 				mock<InstanceSettings>({
 					instanceType: 'main',

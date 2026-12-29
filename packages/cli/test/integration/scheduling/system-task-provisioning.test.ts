@@ -7,7 +7,7 @@ import { ScheduledJobRepository, ScheduledTaskRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { SchedulerOptions, SystemTask, SystemTaskSchedule } from '@n8n/decorators';
 import { UnregisteredOwnerTypeError } from '@n8n/scheduler';
-import { ErrorReporter } from 'n8n-core';
+import { ErrorReporter, InstanceSettings } from 'n8n-core';
 import { inc } from 'semver';
 
 import { N8N_VERSION } from '@/constants';
@@ -237,7 +237,7 @@ describe('system task provisioning', () => {
 		);
 
 	it('lists a stored task as stale unless provisioned here or stamped by a newer version', async () => {
-		const booting = new SystemTaskScheduledJobOwner(jobRepo);
+		const booting = new SystemTaskScheduledJobOwner(jobRepo, Container.get(InstanceSettings));
 		booting.declareDurable(TASK_NAME);
 		const bootingRegistrar = new SystemTaskJobRegistrar(
 			Container.get(Logger),

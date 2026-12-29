@@ -56,7 +56,10 @@ describe('DurableScheduler', () => {
 		tasks.readDbTime.mockResolvedValue(new Date());
 		const workflowOwner = mock<WorkflowScheduledJobOwner>();
 		const agentOwner = mock<AgentScheduledJobOwner>();
-		const systemTaskOwner = new SystemTaskScheduledJobOwner(mock<ScheduledJobRepository>());
+		const systemTaskOwner = new SystemTaskScheduledJobOwner(
+			mock<ScheduledJobRepository>(),
+			mock<InstanceSettings>(),
+		);
 		const agentSessionOwner = mock<AgentSessionScheduledJobOwner>();
 		const eventService = mock<EventService>();
 		const scheduler = new DurableScheduler(

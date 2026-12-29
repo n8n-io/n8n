@@ -5,7 +5,7 @@ import { DEFAULT_MISFIRE_GRACE_SECONDS, ScheduledJobMisfirePolicy } from '@n8n/c
 import type { ScheduledJobRepository } from '@n8n/db';
 import type { SchedulerOptions, SystemTask, SystemTaskSchedule } from '@n8n/decorators';
 import type { ProvisionSummary } from '@n8n/scheduler';
-import type { ErrorReporter } from 'n8n-core';
+import type { ErrorReporter, InstanceSettings } from 'n8n-core';
 import { inc } from 'semver';
 import { mock } from 'vitest-mock-extended';
 
@@ -64,7 +64,10 @@ describe('durableSystemTask', () => {
 });
 
 describe('systemTaskProvisionRequest', () => {
-	const owner = new SystemTaskScheduledJobOwner(mock<ScheduledJobRepository>());
+	const owner = new SystemTaskScheduledJobOwner(
+		mock<ScheduledJobRepository>(),
+		mock<InstanceSettings>(),
+	);
 	const request = (over: TaskOverrides = {}, defaultTimezone = 'UTC') =>
 		systemTaskProvisionRequest(durableSystemTask(task(over)), owner, defaultTimezone, NOW);
 
@@ -195,7 +198,7 @@ describe('SystemTaskJobRegistrar', () => {
 		durableJobProvisioner.deprovisionUnchangedJob.mockResolvedValue({ removed: 1 });
 		const jobs = mock<ScheduledJobRepository>();
 		jobs.findPayloadsByOwnerType.mockResolvedValue([]);
-		const owner = new SystemTaskScheduledJobOwner(jobs);
+		const owner = new SystemTaskScheduledJobOwner(jobs, mock<InstanceSettings>());
 		const errorReporter = mock<ErrorReporter>();
 		const eventService = mock<EventService>();
 		const registrar = new SystemTaskJobRegistrar(

@@ -3,6 +3,7 @@ import type { ScheduledJobOwner } from '@n8n/db';
 import { ScheduledJobRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { ScheduledJobOwnerResolver } from '@n8n/scheduler';
+import { InstanceSettings } from 'n8n-core';
 
 import { stampedByNewerVersion } from './system-task-version-stamp';
 
@@ -10,8 +11,8 @@ import { stampedByNewerVersion } from './system-task-version-stamp';
  * Marks a system task as the owner of its own durable job, one per task, so
  * `ownerId` is the task name and there is no member. For the startup cleanup, a
  * task exists while this instance runs it durably or while a newer version
- * stamped its job. Reconciliation also keeps the job of a task that this
- * instance runs on the leader timer, because only the leader removes that job.
+ * stamped its job. On a follower, reconciliation also keeps the job of a task
+ * that this instance runs on the leader timer, because only the leader removes that job.
  */
 @Service()
 export class SystemTaskScheduledJobOwner implements ScheduledJobOwnerResolver {
@@ -21,7 +22,10 @@ export class SystemTaskScheduledJobOwner implements ScheduledJobOwnerResolver {
 
 	private readonly leaderTimerTaskNames = new Set<string>();
 
-	constructor(private readonly jobs: ScheduledJobRepository) {}
+	constructor(
+		private readonly jobs: ScheduledJobRepository,
+		private readonly instanceSettings: InstanceSettings,
+	) {}
 
 	/** The owner of the one job a task provisions. */
 	owner(taskName: string): ScheduledJobOwner {
@@ -41,7 +45,9 @@ export class SystemTaskScheduledJobOwner implements ScheduledJobOwnerResolver {
 	async findExisting(ownerIds: string[]): Promise<Set<string>> {
 		const existing = new Set(
 			ownerIds.filter(
-				(name) => this.durableTaskNames.has(name) || this.leaderTimerTaskNames.has(name),
+				(name) =>
+					this.durableTaskNames.has(name) ||
+					(this.leaderTimerTaskNames.has(name) && !this.instanceSettings.isLeader),
 			),
 		);
 		const undeclared = ownerIds.filter((name) => !existing.has(name));

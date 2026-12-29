@@ -45,9 +45,9 @@ describe('SystemTaskRunner', () => {
 		const jobRegistrar = mock<SystemTaskJobRegistrar>();
 		const jobs = mock<ScheduledJobRepository>();
 		jobs.findPayloadsByOwnerIds.mockResolvedValue([]);
-		const systemTaskOwner = new SystemTaskScheduledJobOwner(jobs);
 		const eventService = mock<EventService>();
 		const instanceSettings = mock<InstanceSettings>({ isLeader, instanceRole, instanceType });
+		const systemTaskOwner = new SystemTaskScheduledJobOwner(jobs, instanceSettings);
 		const runner = new SystemTaskRunner(
 			mock<Logger>({ scoped: vi.fn().mockReturnValue(logger) }),
 			metadata,
@@ -768,8 +768,12 @@ describe('SystemTaskRunner', () => {
 			await expect(systemTaskOwner.findExisting(['dummy'])).resolves.toEqual(new Set(['dummy']));
 		});
 
-		it('keeps the job of a task it runs on the leader timer from reconciliation, not from the stale cleanup', async () => {
-			const { runner, metadata, systemTaskOwner } = setup(durably);
+		it('keeps the job of a task it runs on the leader timer from reconciliation on a follower, not from the stale cleanup', async () => {
+			const { runner, metadata, systemTaskOwner } = setup({
+				...durably,
+				isLeader: false,
+				instanceRole: 'follower',
+			});
 			metadata.register(DummySystemTask);
 
 			await initRunner(runner);
