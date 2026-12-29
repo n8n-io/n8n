@@ -636,23 +636,15 @@ describe('N8nClient', () => {
 		});
 
 		describe('exportPackage', () => {
-			it.each([
-				{ skillIds: ['skill-1'] },
-				{ projectIds: ['project-1'], includeSkills: true },
-				{ skillIds: ['skill-1'], includeSkillAvailability: true },
-			])('forwards the Skill export options %j', async (fields) => {
-				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
-				await client.exportPackage(fields);
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(JSON.parse(init.body as string)).toEqual(fields);
-			});
-
-			it('leaves out includeSkillAvailability when it is false', async () => {
-				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
-				await client.exportPackage({ skillIds: ['skill-1'], includeSkillAvailability: false });
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(JSON.parse(init.body as string)).toEqual({ skillIds: ['skill-1'] });
-			});
+			it.each([{ skillIds: ['skill-1'] }, { projectIds: ['project-1'], includeSkills: true }])(
+				'forwards the Skill export options %j',
+				async (fields) => {
+					fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
+					await client.exportPackage(fields);
+					const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+					expect(JSON.parse(init.body as string)).toEqual(fields);
+				},
+			);
 
 			it('posts Agent and workflow IDs as JSON and returns the archive bytes', async () => {
 				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1, 2, 3])));
@@ -862,10 +854,17 @@ describe('N8nClient', () => {
 				expect((init.headers as Headers).get('content-type')).toBeNull();
 			});
 
-			it('sends an empty selection and omits unspecified optional fields', async () => {
-				fetchMock.mockResolvedValue(jsonResponse(200, { workflows: [] }));
+			it('sends Skill IDs, omits unspecified fields, and returns the Skill summary', async () => {
+				const skill = {
+					skillId: 'one',
+					name: 'Guide',
+					projectId: 'project-1',
+					status: 'created',
+					followingAgentCount: 0,
+				};
+				fetchMock.mockResolvedValue(jsonResponse(200, { workflows: [], skills: [skill] }));
 
-				await client.importPackageSelection(
+				const result = await client.importPackageSelection(
 					{ buffer: Buffer.from('package-bytes'), filename: 'project.n8np' },
 					{
 						selectedProjectId: 'project-1',
@@ -875,6 +874,7 @@ describe('N8nClient', () => {
 					},
 				);
 
+				expect(result.skills).toEqual([skill]);
 				const form = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
 				expect(form.get('selectedProjectId')).toBe('project-1');
 				expect(form.get('selectedWorkflowIds')).toBe('[]');

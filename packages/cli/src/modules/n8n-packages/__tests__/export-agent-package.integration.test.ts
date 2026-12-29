@@ -49,7 +49,10 @@ import { PackageImportConfig } from '../n8n-packages.config';
 import { ExportVersionPolicy } from '../n8n-packages.types';
 import type { ManifestEntry, PackageManifest } from '../spec/manifest.schema';
 import { serializedAgentSchema, type SerializedAgent } from '../spec/serialized/agent.schema';
-import { serializedVersionedSkillSchema } from '../spec/serialized/skill-snapshot.schema';
+import {
+	skillContentSchema,
+	serializedVersionedSkillSchema,
+} from '../spec/serialized/skill-snapshot.schema';
 import { SkillExporter, type SkillExportRequest } from '../entities/skill/skill.exporter';
 import { looseAgentsFixture } from './fixtures/agent-package-fixtures';
 import { streamToBuffer } from './utils/tar-support';
@@ -114,9 +117,10 @@ beforeAll(async () => {
 		// A skill of a saved agent is a skill of the skills module: it has its own id, no
 		// `enabled` flag on the ref, and no `allowedTools`.
 		const skillId = `${draft.id}_skill`;
+		const skillEntry = fixture.manifest.skills.find(({ id }) => id === skillId)!;
 		const {
 			snapshots: [{ skill: draftSkill, frontmatter }],
-		} = serializedVersionedSkillSchema.parse(fixture.files[`project/skills/${skillId}/skill.json`]);
+		} = serializedVersionedSkillSchema.parse(fixture.files[`${skillEntry.target}/skill.json`]);
 		draft.config = {
 			...AgentJsonConfigSchema.parse(draft.config),
 			skills: [{ type: 'skill', id: skillId }],
@@ -301,9 +305,7 @@ it.each([
 		const skills = await parser.getSkills(archiveReader);
 		expect(await parser.getSkills(directoryReader)).toEqual(skills);
 		expect(
-			skillExport.entries.every(({ target }) =>
-				target.startsWith(`${prefix || 'project'}/skills/`),
-			),
+			skillExport.entries.every(({ target }) => target.startsWith(`${basePrefix}skills/`)),
 		).toBe(true);
 		expect(skills).toEqual(
 			sources.map(({ agent, published, draftSkillVersionId }) => ({
@@ -345,7 +347,7 @@ it('exports a skill whose ID contains hyphens', async () => {
 		{
 			id: 'release-notes',
 			name: 'Release notes',
-			target: 'project/skills/release-notes-release-notes',
+			target: 'skills/release-notes-release-notes',
 		},
 	]);
 	await deleteSkill('release-notes');
@@ -377,12 +379,17 @@ it.each([
 		expect(manifest.packageFormatVersion).toBe('1');
 		expect(manifest.skills).toEqual([expect.objectContaining({ id: `${agent.id}_skill` })]);
 		const skillFile = writer.files.find(({ path }) => path.endsWith('/skill.json'));
-		const exportedSkill = serializedVersionedSkillSchema.parse(JSON.parse(skillFile!.content));
+		const metadata = writer.files.find(({ path }) => path.endsWith('/skill-metadata.json'));
+		const exportedSkill = skillContentSchema.parse(JSON.parse(skillFile!.content));
 		const versionId = pinned
 			? sources[0].published.config!.skills![0].versionId
 			: sources[0].draftSkillVersionId;
 		expect(exportedSkill.snapshots.map((snapshot) => snapshot.versionId)).toEqual([versionId]);
-		expect(exportedSkill.currentVersionId).toBe(pinned ? undefined : versionId);
+		expect(JSON.parse(metadata!.content)).toEqual({
+			id: `${agent.id}_skill`,
+			...(preview ? { availableToAssistant: false, availableToMCP: false } : {}),
+			...(pinned ? {} : { currentVersionId: versionId }),
+		});
 		const agentFile = writer.files.find(({ path }) => path.endsWith('/agent.json'));
 		const exportedAgent = serializedAgentSchema.parse(JSON.parse(agentFile!.content));
 		expect(exportedAgent.config?.skills).toEqual([

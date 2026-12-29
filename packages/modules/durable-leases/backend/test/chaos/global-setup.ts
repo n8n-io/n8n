@@ -46,7 +46,7 @@ async function buildTemplate(env: Record<string, string>): Promise<void> {
 }
 
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-	execFileSync('pnpm', ['exec', 'tsc', '-p', 'test/chaos/tsconfig.json'], {
+	execFileSync('pnpm', ['exec', 'tsrs', '--fast', '-p', 'test/chaos/tsconfig.json'], {
 		cwd: MODULE_ROOT,
 		stdio: 'inherit',
 	});

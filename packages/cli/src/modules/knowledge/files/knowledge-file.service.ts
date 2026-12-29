@@ -20,11 +20,14 @@ import { KnowledgeConfig } from '../knowledge.config';
 import type { KnowledgeConsumerScope } from '../knowledge-consumer-scope';
 import { KnowledgeSandboxProviderProxy } from '../knowledge-sandbox-provider-proxy';
 import { createKnowledgeTelemetryHmac } from '../telemetry/helpers';
+import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
+import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
 import { KnowledgeFileRepository } from '../repositories/knowledge-file.repository';
 import { KnowledgeCollectionSourceService } from '../retrieval/collection-source.service';
 import { KnowledgeMirrorService } from '../retrieval/mirror.service';
 import { toKnowledgeFileContentDto } from './knowledge-file-content';
 import { KnowledgeFileStore, type KnowledgeFileStorageReference } from './knowledge-file-store';
+import { KnowledgeOwnFileReaderService } from './knowledge-own-file-reader.service';
 import { KnowledgeStorageUsageService } from './knowledge-storage-usage.service';
 import {
 	KnowledgeUploadError,
@@ -102,10 +105,13 @@ export class KnowledgeFileService {
 
 	constructor(
 		private readonly fileRepository: KnowledgeFileRepository,
+		private readonly collectionRepository: KnowledgeCollectionRepository,
+		private readonly collectionFileRepository: KnowledgeCollectionFileRepository,
 		private readonly fileStore: KnowledgeFileStore,
 		private readonly mirrorService: KnowledgeMirrorService,
 		private readonly sandboxProviderProxy: KnowledgeSandboxProviderProxy,
 		private readonly collectionSourceService: KnowledgeCollectionSourceService,
+		private readonly ownFileReader: KnowledgeOwnFileReaderService,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly globalConfig: GlobalConfig,
 		private readonly config: KnowledgeConfig,
@@ -252,46 +258,39 @@ export class KnowledgeFileService {
 				});
 			});
 
+		// The agent can also have files in its private collection.
+		await this.refreshMirrorAfterDelete(
+			scope,
+			await this.ownFileReader.hasFiles(scope.agentId),
+			writeFence,
+		);
+
+		return true;
+	}
+
+	/**
+	 * Refreshes the sandbox mirror after a delete. Removes the sandbox when the scope
+	 * has no file to mirror. `hasOwnFiles` tells if the scope still has own files.
+	 */
+	async refreshMirrorAfterDelete(
+		scope: KnowledgeConsumerScope,
+		hasOwnFiles: boolean,
+		writeFence: KnowledgeWriteRunner,
+	): Promise<void> {
 		// A collection without files keeps the tools, but no tool call needs a sandbox then.
 		const hasFilesToMirror =
-			(await this.fileRepository.hasFilesForAgent(scope.agentId, {})) ||
-			(await this.collectionSourceService.hasSearchableCollectionFile(scope));
+			hasOwnFiles || (await this.collectionSourceService.hasSearchableCollectionFile(scope));
 		if (hasFilesToMirror) {
 			this.scheduleMirrorSync(scope, writeFence);
 		} else {
 			await this.sandboxProviderProxy.destroy(scope);
 		}
-
-		return true;
 	}
 
-	/** Deletes every file of the scope and its stored bytes. */
-	async deleteAll(scope: KnowledgeConsumerScope): Promise<void> {
-		const files = await this.fileRepository.findByAgentId(scope.agentId, {});
-		await this.fileRepository.deleteByAgentId(scope.agentId, {});
-		if (files.length > 0) {
-			await this.fileStore
-				.delete(
-					files.map((file) => ({
-						storedAt: file.storedAt,
-						storageKey: file.storageKey,
-					})),
-				)
-				.catch((error) => {
-					this.logger.warn('Failed to delete knowledge file blobs', {
-						agentId: scope.agentId,
-						error: error instanceof Error ? error.message : error,
-					});
-				});
-		}
-	}
-
-	private scheduleMirrorSync(
-		scope: KnowledgeConsumerScope,
-		writeFence: KnowledgeWriteRunner,
-	): void {
+	/** Refreshes the sandbox mirror in the background after a write. */
+	scheduleMirrorSync(scope: KnowledgeConsumerScope, writeFence: KnowledgeWriteRunner): void {
 		// An empty write through the fence rejects when the consumer no longer accepts writes.
-		this.mirrorService.syncMirrorInBackground(
+		void this.mirrorService.syncMirrorInBackground(
 			scope,
 			async () => await writeFence(async () => {}),
 			// An agent over its storage limit is not pre-warmed. Each search syncs the mirror anyway.
@@ -425,18 +424,29 @@ export class KnowledgeFileService {
 		}
 	}
 
+	/** The names in `agent_files` and in the private collection. The mirror puts both at its root. */
+	private async findOwnFileNames({ agentId }: KnowledgeConsumerScope): Promise<string[]> {
+		const agentFiles = await this.fileRepository.findByAgentId(agentId, {});
+		const collection = await this.collectionRepository.findPrivateByAgentId(agentId, {});
+		const collectionFiles = collection
+			? await this.collectionFileRepository.findByCollectionId(collection.id, {})
+			: [];
+		return [
+			...agentFiles.map(({ fileName }) => fileName),
+			...collectionFiles.map(({ name }) => name),
+		];
+	}
+
 	private async validateUploadBatch(
 		scope: KnowledgeConsumerScope,
 		files: Array<Pick<KnowledgeUpload, 'originalname' | 'size'>>,
 	) {
-		const existingFiles = await this.fileRepository.findByAgentId(scope.agentId, {});
+		const ownFileNames = await this.findOwnFileNames(scope);
 		const uploadTotalSizeBytes = files.reduce((total, file) => total + file.size, 0);
 		await this.storageUsage.assertAgentHasRoomForFiles(scope.agentId, uploadTotalSizeBytes, {});
 
-		const existingFileNames = new Set(existingFiles.map((file) => file.fileName));
-		const existingContentFileNames = new Set(
-			existingFiles.map((file) => toKnowledgeContentFileName(file.fileName)),
-		);
+		const existingFileNames = new Set(ownFileNames);
+		const existingContentFileNames = new Set(ownFileNames.map(toKnowledgeContentFileName));
 
 		const batchFileNames = new Set<string>();
 		const batchContentFileNames = new Set<string>();

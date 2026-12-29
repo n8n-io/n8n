@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Logger } from '@n8n/backend-common';
+import { type ILockService, LockNamespace, LockService, Logger } from '@n8n/backend-common';
 import { RedisClientService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
@@ -18,9 +18,9 @@ import type { SimulationWorldStore } from './simulation-world-store';
  * revision is the server time in microseconds, and always above the last one in the hash, also
  * after a delete, so a revision never repeats.
  *
- * The generation and each claim in KEYS[3..] then live at least as long as the saved world. A
- * claim that is absent stays absent. All keys share the hash tag of the chat, so the script runs
- * on Redis Cluster.
+ * The generation, the mark of a dropped save in KEYS[3] and each claim in KEYS[4..] then live at
+ * least as long as the saved world. A key that is absent stays absent. All keys share the hash
+ * tag of the chat, so the script runs on Redis Cluster.
  */
 const SAVE_SCRIPT = `
 local fields = redis.call('HMGET', KEYS[1], 'revision', 'data')
@@ -82,6 +82,17 @@ return redis.call('DEL', KEYS[1])
 `;
 
 /**
+ * Marks a dropped save in KEYS[1] for ARGV[2] ms, only while the reset generation in KEYS[2] is
+ * still ARGV[1]. A mark from after a reset could outlive the generation key, and a new world
+ * would then find it.
+ */
+const MARK_SAVE_LOST_SCRIPT = `
+if (redis.call('GET', KEYS[2]) or '0') ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[1], '1', 'PX', ARGV[2])
+return 1
+`;
+
+/**
  * A `SimulationWorldStore` in the Redis of n8n. One hash for each test chat holds the saved data
  * and its revision. Each claim of a held action is a key of its own. The session key of the chat
  * is the hash tag of both, so on Redis Cluster all keys of one chat are in one slot, and the
@@ -91,6 +102,8 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 	constructor(
 		private readonly client: Redis | Cluster,
 		private readonly prefix: string,
+		/** The lock service of n8n. In multi-main and queue mode it holds its locks in Redis. */
+		private readonly locks: ILockService,
 	) {}
 
 	/** The Redis key of a saved world. `key` is the session key of the test chat. */
@@ -101,6 +114,11 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 	/** The Redis key of the claim of a held action. */
 	claimKey(key: string, actionId: string): string {
 		return `${this.prefix}:agent-test-world-claim:{${key}}:${actionId}`;
+	}
+
+	/** The Redis key of the mark of a dropped save, for one reset generation of the chat. */
+	saveLostKey(key: string, generation: number): string {
+		return `${this.prefix}:agent-test-world-save-lost:{${key}}:${generation}`;
 	}
 
 	/** The Redis key of the reset generation of a chat. Absent until the first reset. */
@@ -135,6 +153,7 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 		const keys = [
 			this.worldKey(key),
 			this.generationKey(key),
+			this.saveLostKey(key, generation),
 			...pendingActionIds.map((actionId) => this.claimKey(key, actionId)),
 		];
 		const revision = await this.client.eval(
@@ -188,6 +207,33 @@ export class RedisSimulationWorldStore implements SimulationWorldStore {
 	async releaseAction(key: string, actionId: string, token: string): Promise<void> {
 		await this.client.eval(RELEASE_SCRIPT, 1, this.claimKey(key, actionId), token);
 	}
+
+	async withChatLock<T>(
+		key: string,
+		fn: (signal: AbortSignal) => Promise<T>,
+		options: { waitTimeoutMs: number; leaseTtlMs: number },
+	): Promise<T> {
+		return await this.locks.withLease(LockNamespace.AGENT_TEST_CHAT, key, fn, options);
+	}
+
+	async markSaveLost(key: string, generation: number, ttlMs: number): Promise<void> {
+		await this.client.eval(
+			MARK_SAVE_LOST_SCRIPT,
+			2,
+			this.saveLostKey(key, generation),
+			this.generationKey(key),
+			String(generation),
+			String(toPositiveMs(ttlMs)),
+		);
+	}
+
+	async hasSaveLost(key: string, generation: number): Promise<boolean> {
+		return (await this.client.get(this.saveLostKey(key, generation))) !== null;
+	}
+
+	async clearSaveLost(key: string, generation: number): Promise<void> {
+		await this.client.del(this.saveLostKey(key, generation));
+	}
 }
 
 function toPositiveMs(ms: number): number {
@@ -230,6 +276,7 @@ export function shareTestChatWorldsInScaling(): boolean {
 	const store = new RedisSimulationWorldStore(
 		Container.get(TestChatWorldRedisConnection).open(),
 		Container.get(GlobalConfig).redis.prefix,
+		Container.get(LockService),
 	);
 	Container.get(SimulationSessionService).useWorldStore(store);
 	Container.get(Logger).debug('[SafeTesting] Test chat worlds are saved in Redis after each turn');

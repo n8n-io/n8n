@@ -31,8 +31,9 @@ jobs:
       - name: Install just
         uses: extractions/setup-just@e33e0265a09d6d736e2ee1e0eb685ef1de4669ff # v3.0.0
 
+      # uv reads the version from .python-version. The base image refresh updates it.
       - name: Install Python
-        run: uv python install 3.13
+        run: uv python install
 
       - name: Install project dependencies
         run: just sync-all

@@ -17,11 +17,6 @@ export const exportPackageRequestFieldDocs = {
 		description:
 			'Include all Skills owned by the selected projects. Requires projectIds and Skill read access.',
 	},
-	includeSkillAvailability: {
-		description:
-			'Preview. Only instances with the preview turned on accept this option. It writes each exported Skill with its n8n Assistant and MCP client availability, without changing the package format. Defaults to false.',
-		example: true,
-	},
 	agentIds: {
 		description: 'IDs of the agents to include. Requires the agents module.',
 		example: ['uT9LdQx7rK2MvB4f'],
