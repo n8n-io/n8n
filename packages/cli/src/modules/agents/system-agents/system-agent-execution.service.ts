@@ -1267,7 +1267,14 @@ export class SystemAgentExecutionService {
 		const isBrowserJob = controlState !== undefined || browserApproval !== undefined;
 		if (!isBrowserJob) return undefined;
 
-		if (!approval) return controlState;
+		if (!approval) {
+			// An approval does not change who has control, so a job that resumed after one started to
+			// work when it resumed. The resume updates the job.
+			if (controlState?.status === 'working' && updatedAt > controlState.statusChangedAt) {
+				return { ...controlState, statusChangedAt: updatedAt };
+			}
+			return controlState;
+		}
 
 		return {
 			status: 'waitingForApproval',

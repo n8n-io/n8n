@@ -787,9 +787,19 @@ describe('SystemAgentExecutionService', () => {
 				expected?: CloudBrowserJobState;
 			}>([
 				{
-					name: 'is the state of its browser when no approval is open',
+					name: 'works since the job resumed after an approval',
 					controlState: working,
-					expected: working,
+					expected: { ...working, statusChangedAt: updatedAt },
+				},
+				{
+					name: 'works since the agent got control when the job did not change after that',
+					controlState: { ...working, statusChangedAt: new Date('2026-09-01T10:10:00Z') },
+					expected: { ...working, statusChangedAt: new Date('2026-09-01T10:10:00Z') },
+				},
+				{
+					name: 'keeps the time when the user got control, also when the job changed after that',
+					controlState: inControl,
+					expected: inControl,
 				},
 				{
 					name: 'waits for the first site approval, before the browser opens',
