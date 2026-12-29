@@ -1,9 +1,8 @@
 /**
  * Computes the key of the stored `master` visual baseline for one commit.
  *
- * The key is a SHA-256 over the Git object IDs of the visual inputs at that
- * commit. It reads only Git objects, so it needs no install and ignores the
- * working tree. Commits with the same inputs share one baseline.
+ * The key covers the native rendering environment and the Git object IDs of
+ * the visual inputs, including the lockfile that pins Playwright's Chromium.
  */
 import { createHash } from 'node:crypto';
 
@@ -26,16 +25,17 @@ export const VISUAL_INPUTS = [
 ];
 
 /** Bump when the baseline format changes, so old artifacts stop matching. */
-export const BASELINE_KEY_PREFIX = 'visual-baseline-v1-';
+export const BASELINE_KEY_PREFIX = 'visual-baseline-v2-';
 
 /**
  * @param {string} commit
  * @param {string} [cwd]
+ * @param {string} [environment]
  */
-export function visualInputsKey(commit, cwd) {
+export function visualInputsKey(commit, cwd, environment = '') {
 	// Fail when the commit is missing. A missing input path only gives an empty ID.
 	sh('git', ['rev-parse', '--verify', `${commit}^{commit}`], { cwd });
-	const hash = createHash('sha256');
+	const hash = createHash('sha256').update(environment).update('\0');
 	for (const input of VISUAL_INPUTS) {
 		const { out } = trySh('git', ['rev-parse', '--verify', '--quiet', `${commit}:${input}`], {
 			cwd,

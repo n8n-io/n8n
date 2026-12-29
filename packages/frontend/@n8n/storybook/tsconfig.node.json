@@ -20,10 +20,5 @@
 		"noFallthroughCasesInSwitch": true,
 		"noUncheckedSideEffectImports": true
 	},
-	"include": [
-		"vite.config.ts",
-		"vitest.visual.config.ts",
-		".storybook/visual-context.d.ts",
-		"scripts/run-visual-tests.ts"
-	]
+	"include": ["vite.config.ts", "vitest.visual.config.ts", ".storybook/visual-context.d.ts"]
 }

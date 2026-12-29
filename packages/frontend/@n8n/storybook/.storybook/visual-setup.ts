@@ -135,7 +135,7 @@ async function matchScreenshot(
  * blinking text caret. The style applies before each story renders.
  *
  * A bare `code`, `kbd`, `pre` or `samp` gets the browser's generic `monospace`
- * font, and the container's Chromium picks a different one from run to run. So
+ * font, and Chromium can pick a different one on each computer. So
  * give them the design system's monospace font. `:where()` has no specificity,
  * so a component rule that sets a font still wins.
  */

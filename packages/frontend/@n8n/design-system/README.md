@@ -188,41 +188,36 @@ dark theme. The tests live in `@n8n/storybook` (`vitest.visual.config.ts` and
 
 #### Run the tests
 
-The tests need a running Docker engine. `pnpm test:visual` starts the browser in the
-pinned Playwright container (`mcr.microsoft.com/playwright`). Vitest runs on your computer
-and connects to that browser. So every screenshot comes from the same Linux Chromium and the
-same fonts, on any computer and in CI. You do not have to install a browser or build the
-package first.
+Vitest starts the Chromium version that Playwright pins. You do not need Docker or a
+system browser. After you install the workspace dependencies, install Chromium once:
 
 ```sh
-pnpm --filter @n8n/storybook test:visual
+pnpm --filter @n8n/storybook exec playwright install --only-shell chromium
 ```
 
-The first run needs network access to download the large image. The container reads the
-`playwright-core` package from the local pnpm install through a read-only mount.
+Make a local baseline before you compare a change. Run the install command again after a
+Playwright update. Make a new baseline if you change Chromium, the OS or the fonts.
 
 A failed test writes the actual image and a diff image to
 `packages/frontend/@n8n/storybook/.vitest/visual/<story directory>/<story file>/`.
 
-Run the tests only with `pnpm --filter @n8n/storybook test:visual`. `vitest.visual.config.ts`
-stops with an error when it runs without the container, for example from an IDE extension.
-
 #### Compare a change with a local baseline
 
 Git keeps no reference images, and you never commit them. The tests compare your change with
-a local baseline that you make on your computer:
+a local baseline that you make on your computer. Do not reuse references from Docker or
+another computer. CI compares both branches on Linux, not against your local baseline:
 
 1. On `master`, run `pnpm --filter @n8n/storybook test:visual -u`. It writes a reference
-   image for each screenshot to `packages/frontend/@n8n/storybook/.vitest/visual/references/`.
+   image for each screenshot to `packages/frontend/@n8n/storybook/.vitest/visual/references/native/`.
    `.gitignore` keeps that directory out of Git.
 2. Switch to your branch and run `pnpm --filter @n8n/storybook test:visual`. Each failed test
    shows a changed or new screenshot. Look at the actual and diff images in `.vitest/visual/`.
 3. To accept the change in your baseline, run `pnpm --filter @n8n/storybook test:visual -u`
-   again. This changes only `.vitest/visual/references/`.
+   again. This changes only `.vitest/visual/references/native/`.
 
-The image names are the story id, the state name if there is one, and the theme, with single
-hyphens: the `Default` story of `Core/Button` (id `core-button--default`) gives
-`core-button-default-light-chromium-linux.png` and `core-button-default-hover-light-chromium-linux.png`.
+Image names include the platform. For example, the `Default` story of `Core/Button` gives
+`core-button-default-light-chromium-darwin.png` on macOS and
+`core-button-default-light-chromium-linux.png` on Linux.
 
 Arguments go to Vitest, so `pnpm --filter @n8n/storybook test:visual N8nButton -u` updates
 the baseline of one component. Put the file filter before `-u`, because `-u` reads the next
@@ -278,17 +273,6 @@ On a PR from a fork, nothing changes the label for you. A label from a person wi
 access stays, and the check rejects it. A push does not remove the label: remove it and add it
 again after each push. After each label change, a maintainer must run the
 `Visual tests / Visual tests` job again from the Checks tab.
-
-When you update `playwright` in the catalog, set `PLAYWRIGHT_IMAGE` in
-`@n8n/storybook/scripts/run-visual-tests.ts` to the same version and digest. Then make a new
-baseline with `test:visual -u`. Until the two versions are the same, `pnpm test:visual` stops
-with an error.
-
-If a run stops and leaves a container, remove it:
-
-```sh
-docker rm -f $(docker ps -aq --filter label=n8n.visual-tests=1)
-```
 
 #### Add a component to the visual tests
 

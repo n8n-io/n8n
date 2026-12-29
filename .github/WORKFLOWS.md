@@ -567,6 +567,10 @@ compares the screenshots of the design-system stories with the base branch tip.
 The `visual` filter in `.github/ci-filters/pull-requests.yml` decides when it
 runs. It is not in `Required Checks` yet.
 
+Vitest starts Chromium directly. For each checkout, CI uses the browser in
+`/opt/playwright-browsers` if its Playwright version matches Storybook's.
+Otherwise, it installs that checkout's Chromium headless shell separately.
+
 1. The `Render screenshots` job gets the base screenshots, then renders the
    head (`compare-visual.mjs`). It downloads the stored `master` baseline for
    the base's visual inputs when one exists (see **Stored baseline** below).
@@ -660,12 +664,13 @@ design-system file starts to import one of them. The `Render screenshots` job
 runs it, so it runs on each PR that changes the design system.
 
 **Stored baseline:** `test-visual-baseline.yml` stores the `master` screenshots
-as the `visual-baseline-v1-<hash>` artifact (14 days), so a PR job does not
+as the `visual-baseline-v2-<hash>` artifact (14 days), so a PR job does not
 have to render its base.
 
-- The hash covers the Git object IDs of the visual inputs
-  (`visual/visual-inputs-hash.mjs`). Commits with the same inputs share one
-  baseline. The input list, the workflow's `paths:` and the package paths of
+- The hash covers the Git object IDs of the visual inputs, including the
+  lockfile, and the runner's OS release, CPU architecture, fonts and font
+  libraries (`visual/visual-inputs-hash.mjs` and `visual/find-visual-baseline.mjs`).
+  The input list, the workflow's `paths:` and the package paths of
   the `visual` filter must be equal. `visual/visual-inputs-hash.test.mjs` fails
   when they differ.
 - It runs on a push to `master` that changes an input, every Monday and by
@@ -683,7 +688,7 @@ have to render its base.
   "Baseline: rendered in this run".
 - To replace a wrong baseline, run `Test: Visual baseline` by hand on
   `master`. A PR job uses the newest copy. To stop the reuse, disable the
-  workflow and delete the `visual-baseline-v1-*` artifacts. PR jobs then
+  workflow and delete the `visual-baseline-v2-*` artifacts. PR jobs then
   render their base.
 
 ### Other Manual Workflows

@@ -43,6 +43,13 @@ describe('visualInputsKey', () => {
 		assert.ok(visualInputsKey(head, repo).startsWith(BASELINE_KEY_PREFIX));
 	});
 
+	it('does not reuse a baseline from a different rendering environment', () => {
+		const head = git('rev-parse', 'HEAD');
+		const key = visualInputsKey(head, repo, 'ubuntu-24/fonts-a');
+		assert.notEqual(key, visualInputsKey(head, repo, 'ubuntu-24/fonts-b'));
+		assert.notEqual(key, visualInputsKey(head, repo, 'ubuntu-26/fonts-a'));
+	});
+
 	it('changes the key when design-system or frontend-utils/src changes', () => {
 		const first = visualInputsKey(git('rev-parse', 'HEAD'), repo);
 		const second = visualInputsKey(

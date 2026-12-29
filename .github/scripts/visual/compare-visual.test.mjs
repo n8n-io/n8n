@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 
 import {
 	buildDiffArtifact,
+	cachedBrowserPath,
 	classify,
 	describeResult,
 	isCompleteRender,
@@ -165,6 +166,24 @@ describe('classify', () => {
 	});
 });
 
+describe('cachedBrowserPath', () => {
+	it('only reuses a browser that matches the checkout’s Playwright version', () => {
+		const root = mkdtempSync(path.join(tmpdir(), 'visual-browser-'));
+		try {
+			const pkg = path.join(root, 'packages/frontend/@n8n/storybook/node_modules/playwright');
+			mkdirSync(pkg, { recursive: true });
+			writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version: '1.66.0' }));
+			assert.equal(cachedBrowserPath(root, root), undefined);
+			writeFileSync(path.join(root, '.playwright-version'), '1.65.0');
+			assert.equal(cachedBrowserPath(root, root), undefined);
+			writeFileSync(path.join(root, '.playwright-version'), '1.66.0\n');
+			assert.equal(cachedBrowserPath(root, root), root);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
 describe('runVisualTests', () => {
 	it('returns the exit code and finds the unhandled-errors banner across chunks', async () => {
 		const root = mkdtempSync(path.join(tmpdir(), 'visual-run-'));
@@ -175,6 +194,7 @@ describe('runVisualTests', () => {
 				path.join(root, 'pnpm'),
 				[
 					'#!/usr/bin/env node',
+					"if (process.argv.includes('install')) process.exit(0);",
 					"process.stdout.write('\\x1b[31mVitest caught 2 unhan');",
 					"setTimeout(() => { process.stdout.write('dled errors during the test run.\\n'); process.exit(1); }, 50);",
 				].join('\n'),
