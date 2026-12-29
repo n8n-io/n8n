@@ -6269,6 +6269,7 @@
 	"experiments.trialIntroModal.step2.upgradeError": "Could not open the upgrade page",
 	"experiments.byokModelSuggestions.offer": "{model} costs {savings}% less on Gateway credits",
 	"experiments.byokModelSuggestions.tooltip": "Compared with the list price of {model}. It runs on your Gateway credits, so you do not need an API key.",
+	"experiments.byokModelSuggestions.priceInfo": "How the price compares",
 	"experiments.byokModelSuggestions.tryIt": "Try it",
 	"experiments.byokModelSuggestions.dismiss": "Dismiss",
 	"experiments.byokModelSuggestions.replaced.title": "Model replaced",
