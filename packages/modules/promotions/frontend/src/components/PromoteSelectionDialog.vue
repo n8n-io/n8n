@@ -70,13 +70,9 @@ const bodyText = computed(() => {
 			interpolate: { environment: props.environmentName },
 		});
 	}
-	return props.createBranchOnPromotion
-		? i18n.baseText('promotions.preview.promote.dialog.body.newBranch', {
-				interpolate: { environment: props.environmentName },
-			})
-		: i18n.baseText('promotions.preview.promote.dialog.body.toBranch', {
-				interpolate: { environment: props.environmentName },
-			});
+	return i18n.baseText('promotions.preview.promote.dialog.body.toBranch', {
+		interpolate: { environment: props.environmentName },
+	});
 });
 
 function onOpenAutoFocus(event: Event) {
