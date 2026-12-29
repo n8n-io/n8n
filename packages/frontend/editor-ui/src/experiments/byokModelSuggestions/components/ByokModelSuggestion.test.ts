@@ -7,9 +7,10 @@ import { setActivePinia } from 'pinia';
 
 import ByokModelSuggestion from './ByokModelSuggestion.vue';
 import { createComponentRenderer } from '@/__tests__/render';
-import { mockedStore } from '@/__tests__/utils';
+import { getTooltip, hoverTooltipTrigger, mockedStore } from '@/__tests__/utils';
 import type { INodeUi } from '@/Interface';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -346,6 +347,45 @@ describe('ByokModelSuggestion', () => {
 		await flushPromises();
 
 		expect(getGatewayModelPrices).toHaveBeenCalledTimes(1);
+	});
+
+	it('closes the open panel before it replaces the node', async () => {
+		setVariant('variant');
+		const ndvStore = useNDVStore('doc-1');
+		ndvStore.activeNode = openAiChatModel as never;
+		renderComponent({ props: { node: openAiChatModel } });
+
+		await userEvent.click(await screen.findByTestId('byok-model-suggestion-try'));
+
+		expect(ndvStore.unsetActiveNodeName).toHaveBeenCalledBefore(addNodesAndConnections);
+	});
+
+	it('shows no toast when the node is not replaced', async () => {
+		setVariant('variant');
+		addNodesAndConnections.mockResolvedValue({ addedNodes: [] });
+		renderComponent({ props: { node: openAiChatModel } });
+
+		await userEvent.click(await screen.findByTestId('byok-model-suggestion-try'));
+
+		expect(addNodesAndConnections).toHaveBeenCalledTimes(1);
+		expect(showMessage).not.toHaveBeenCalled();
+	});
+
+	it('names the current model in the tooltip', async () => {
+		setVariant('variant');
+		renderComponent({ props: { node: openAiChatModel } });
+
+		await hoverTooltipTrigger(await screen.findByTestId('byok-model-suggestion'));
+
+		await vi.waitFor(() => expect(getTooltip()).toHaveTextContent('list price of gpt-5.5'));
+	});
+
+	it('suggests a model whose node has one version', async () => {
+		setVariant('variant');
+		mockedStore(useNodeTypesStore).getNodeType = vi.fn(() => ({ version: 1 })) as never;
+		renderComponent({ props: { node: openAiChatModel } });
+
+		expect(await screen.findByTestId('byok-model-suggestion')).toHaveTextContent('Kimi K3.1 Pro');
 	});
 
 	it('selects the replacement node', async () => {

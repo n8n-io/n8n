@@ -99,13 +99,11 @@ function toPriceMap(catalog: unknown): Map<string, AiGatewayModelPrice> {
 	for (const [provider, info] of Object.entries(catalog)) {
 		if (!isAiModelPriceProvider(provider) || !isRecord(info) || !isRecord(info.models)) continue;
 		for (const [model, details] of Object.entries(info.models)) {
-			const cost = isRecord(details) ? details.cost : undefined;
-			if (!isRecord(cost)) continue;
-			const { input, output } = cost;
+			if (!isRecord(details) || !isRecord(details.cost)) continue;
+			const { input, output } = details.cost;
 			if (typeof input !== 'number' || typeof output !== 'number') continue;
 			if (!Number.isFinite(input) || !Number.isFinite(output)) continue;
-			const family =
-				isRecord(details) && typeof details.family === 'string' ? details.family : undefined;
+			const family = typeof details.family === 'string' ? details.family : undefined;
 			prices.set(`${provider}/${model}`, { input, output, ...(family && { family }) });
 		}
 	}
