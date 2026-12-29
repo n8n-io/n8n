@@ -1,21 +1,22 @@
 <script setup lang="ts">
 /**
- * The page of one model on the Improve tab: its numbers next to now, and one card per example with
- * the simulated user and the replies of now and of the model side by side. A click on a card opens
+ * The page of one model on the Improve tab: its numbers next to now, and one row per example with
+ * the goal and the results of now and of the model side by side. A click on a card opens
  * that test in the test pane, read-only. "Test by hand" opens the test chat to try the model.
  *
  * Only the design demo opens this page for now. Its cards are fixture data, so they have no stored
  * session: the test pane shows the card's conversation in place of a replay.
  */
-import { N8nButton, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText, N8nTooltip, type IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { computed } from 'vue';
 
 import type { ModelTableRow } from '@/features/agents/components/improve/AgentImproveModelTable.vue';
-import AgentRunTile from '@/features/agents/components/runs/AgentRunTile.vue';
 import type {
 	AgentRunLineData,
 	AgentRunPhase,
 } from '@/features/agents/components/runs/agentRunTile.types';
+import { verdictOf } from '@/features/agents/components/runs/agentRunTile.utils';
 import { formatChatCost, formatChatTime } from '@/features/agents/utils/improve-landing';
 
 /** One example of a model, as a run card. */
@@ -64,6 +65,42 @@ function valueOf(id: 'goals' | 'cost' | 'time'): string {
 	if (value.ms !== undefined && value.ms !== null) return formatChatTime(value.ms);
 	return '';
 }
+
+/** One result cell of a test row: how one model did. */
+interface ResultCell {
+	text: string;
+	icon: IconName;
+	tone: 'success' | 'danger' | 'warning' | 'pending';
+}
+
+const VERDICT_ICONS = {
+	achieved: { icon: 'circle-check', tone: 'success' },
+	not_achieved: { icon: 'circle-x', tone: 'danger' },
+	inconclusive: { icon: 'circle-help', tone: 'warning' },
+	failed: { icon: 'circle-alert', tone: 'danger' },
+} as const satisfies Record<string, { icon: IconName; tone: ResultCell['tone'] }>;
+
+function cellOf(line: AgentRunLineData | undefined): ResultCell {
+	const verdict = line ? verdictOf(line) : undefined;
+	if (!line || !verdict) {
+		return { text: line?.text ?? '', icon: 'hourglass', tone: 'pending' };
+	}
+	return { text: line.text, ...VERDICT_ICONS[verdict] };
+}
+
+/** The rows of the list: the goal, the result of now and of this model, and what changed. */
+const rows = computed(() =>
+	props.examples.map((example) => {
+		const goal = example.lines.find((line) => line.role === 'user')?.text ?? '';
+		const [nowLine, modelLine] = example.lines.filter((line) => line.role === 'agent');
+		const nowOk = nowLine ? verdictOf(nowLine) === 'achieved' : undefined;
+		const modelOk = modelLine ? verdictOf(modelLine) === 'achieved' : undefined;
+		const decided = Boolean(nowLine && modelLine && verdictOf(nowLine) && verdictOf(modelLine));
+		const change =
+			decided && nowOk !== modelOk ? (modelOk ? ('better' as const) : ('worse' as const)) : undefined;
+		return { id: example.id, title: example.title, goal, now: cellOf(nowLine), model: cellOf(modelLine), change };
+	}),
+);
 
 const METRICS = [
 	{ id: 'goals', key: 'agentImprove.metric.goals' },
@@ -148,32 +185,55 @@ const METRICS = [
 			i18n.baseText('agentImprove.modelPage.testsHint')
 		}}</N8nText>
 
-		<div :class="$style.columns" aria-hidden="true">
-			<N8nText step="2xs" color="text-light">{{ nowName }}</N8nText>
-			<N8nText step="2xs" color="text-light">{{ row.model ?? row.label }}</N8nText>
+		<div :class="$style.list">
+			<div :class="[$style.row, $style.head]" aria-hidden="true">
+				<N8nText step="2xs" color="text-light">{{ i18n.baseText('agentImprove.modelPage.col.test') }}</N8nText>
+				<N8nText step="2xs" color="text-light">{{ nowName }}</N8nText>
+				<N8nText step="2xs" color="text-light">{{ row.model ?? row.label }}</N8nText>
+				<span />
+			</div>
+			<ul :class="$style.examples" data-test-id="agent-improve-model-examples">
+				<li v-for="test in rows" :key="test.id">
+					<button
+						type="button"
+						:class="[$style.row, $style.example, { [$style.exampleOpen]: test.id === openExampleId }]"
+						:aria-pressed="test.id === openExampleId"
+						:data-test-id="`agent-improve-example-${test.id}`"
+						@click="emit('openExample', test.id)"
+					>
+						<span :class="$style.testCell">
+							<N8nText step="sm" color="text-dark" :class="$style.oneLine" :title="test.title">{{ test.title }}</N8nText>
+							<N8nText v-if="test.goal" step="xs" color="text-light" :class="$style.oneLine" :title="test.goal">{{
+								test.goal
+							}}</N8nText>
+						</span>
+						<span
+							v-for="(cell, index) in [test.now, test.model]"
+							:key="index"
+							:class="$style.result"
+							:data-tone="cell.tone"
+						>
+							<N8nIcon :icon="cell.icon" :size="16" :class="$style.verdict" />
+							<span :class="$style.resultText">
+								<N8nText step="xs" :color="index === 1 && test.change ? 'text-dark' : 'text-base'" :class="$style.clamp">{{
+									cell.text
+								}}</N8nText>
+								<N8nText
+									v-if="index === 1 && test.change"
+									step="2xs"
+									bold
+									:class="$style.change"
+									:data-change="test.change"
+									:data-test-id="`agent-improve-example-change-${test.id}`"
+									>{{ i18n.baseText(`agentImprove.modelPage.${test.change}`) }}</N8nText
+								>
+							</span>
+						</span>
+						<N8nIcon icon="chevron-right" :size="16" :class="$style.chevron" />
+					</button>
+				</li>
+			</ul>
 		</div>
-		<ul :class="$style.examples" data-test-id="agent-improve-model-examples">
-			<li v-for="example in examples" :key="example.id">
-				<button
-					type="button"
-					:class="[$style.example, { [$style.exampleOpen]: example.id === openExampleId }]"
-					:aria-pressed="example.id === openExampleId"
-					:data-test-id="`agent-improve-example-${example.id}`"
-					@click="emit('openExample', example.id)"
-				>
-					<AgentRunTile
-						:title="example.title"
-						:phase="example.phase"
-						:lines="example.lines"
-						:focus-line-id="example.focusLineId"
-						:started-at="example.startedAt"
-						layout="columns"
-						density="compact"
-						plain
-					/>
-				</button>
-			</li>
-		</ul>
 	</section>
 </template>
 
@@ -250,45 +310,151 @@ const METRICS = [
 	margin-top: calc(-1 * var(--spacing--xs));
 }
 
-// The models over the two columns of the cards. It lines up with the card padding.
-.columns {
+.list {
+	border: var(--border);
+	border-radius: var(--radius--lg);
+	overflow: hidden;
+}
+
+// One grid for the head and every row, so the columns line up.
+.row {
 	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: var(--spacing--sm);
-	padding-inline: var(--spacing--sm);
-	margin-bottom: calc(-1 * var(--spacing--xs));
+	grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) var(--spacing--sm);
+	column-gap: var(--spacing--md);
+	align-items: start;
+	padding: var(--spacing--sm) var(--spacing--md);
+}
+
+.head {
+	padding-block: var(--spacing--2xs);
+	border-bottom: var(--border);
+	background: var(--background--subtle);
 }
 
 .examples {
-	display: grid;
-	gap: var(--spacing--2xs);
 	margin: 0;
 	padding: 0;
 	list-style: none;
+
+	li + li {
+		border-top: var(--border);
+	}
 }
 
-// The whole card is the button: a click opens the test in the test pane.
+// The whole row is the button: a click opens the test in the test pane.
 .example {
-	display: block;
 	width: 100%;
-	padding: 0;
-	border: var(--border-width) var(--border-style) transparent;
-	border-radius: var(--radius--lg);
+	border: none;
 	background: none;
+	font: inherit;
 	text-align: start;
 	cursor: pointer;
+	transition: background-color var(--duration--snappy) ease;
 
 	&:hover {
-		border-color: var(--color--foreground);
+		background: var(--background--hover);
+	}
+
+	&:hover .chevron,
+	&:focus-visible .chevron {
+		opacity: 1;
+		transform: none;
 	}
 
 	&:focus-visible {
 		outline: 2px solid var(--color--secondary);
-		outline-offset: 2px;
+		outline-offset: -2px;
 	}
 }
 
 .exampleOpen {
-	border-color: var(--color--foreground--shade-1);
+	background: var(--background--selected);
+	box-shadow: inset 2px 0 0 var(--color--secondary);
+
+	&:hover {
+		background: var(--background--selected);
+	}
+
+	.chevron {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+.testCell,
+.resultText {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	min-width: 0;
+}
+
+.result {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--spacing--2xs);
+	min-width: 0;
+}
+
+// The icon carries the verdict. It sits on the first line of the text.
+.verdict {
+	flex: none;
+	margin-top: 1px;
+
+	[data-tone='success'] > & {
+		color: var(--icon-color--success);
+	}
+
+	[data-tone='danger'] > & {
+		color: var(--icon-color--danger);
+	}
+
+	[data-tone='warning'] > & {
+		color: var(--icon-color--warning);
+	}
+
+	[data-tone='pending'] > & {
+		color: var(--icon-color--subtle);
+	}
+}
+
+.change {
+	&[data-change='better'] {
+		color: var(--text-color--success);
+	}
+
+	&[data-change='worse'] {
+		color: var(--text-color--danger);
+	}
+}
+
+.clamp {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+.oneLine {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.chevron {
+	align-self: center;
+	color: var(--icon-color--subtle);
+	opacity: 0;
+	transform: translateX(-2px);
+	transition:
+		opacity var(--duration--snappy) ease,
+		transform var(--duration--snappy) var(--easing--ease-out-quint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.example,
+	.chevron {
+		transition: none;
+	}
 }
 </style>
