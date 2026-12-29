@@ -51,12 +51,14 @@ model, although most steps need much less.
    the model is in the list. Do not suggest a model that is not in the list.
    When Gateway credits are not available on the instance, suggest the same
    models with the user's own credential.
-4. When all lookups are done, write the final reply. Start it with one short
-   table, with one row for each suggestion: node, current model, suggested
-   model, why it fits, the trade-off in cost, speed, and quality, and the
-   price difference from step 3. When no price is available, describe the cost
-   as relative ("usually much lower"). Always write the table, also for one
-   node or one suggestion.
+4. When all lookups are done, write the final reply. Always include one short
+   table, also for one node or one suggestion, with one row for each
+   suggestion. The chat is narrow, so use only these five columns, with a few
+   words in each cell: Node, Suggested model, Cost, Speed, Quality. In Cost,
+   give the price difference from step 3, such as "about 40% less". When no
+   price is available, describe the cost as relative ("usually much lower").
+   Name the current model above the table, and say why the suggestion fits in
+   one sentence below it.
 5. End the same reply with a plain question: which suggestions to apply. Then
    end the turn. Do not use `ask_user` here: the user does not see text that
    you write before a tool call, so the table would be lost. Do not change the
