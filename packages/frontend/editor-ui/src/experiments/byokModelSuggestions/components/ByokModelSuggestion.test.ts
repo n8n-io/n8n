@@ -60,7 +60,7 @@ vi.mock('@n8n/composables/useToast', async (importOriginal) => ({
 
 vi.mock('@/app/stores/workflowDocument.store', async (importOriginal) => ({
 	...(await importOriginal<object>()),
-	injectWorkflowDocumentStore: () => ({ value: { documentId: 'doc-1', getNodeById } }),
+	injectWorkflowDocumentStore: () => ({ value: { documentId: 'doc-1@latest', getNodeById } }),
 }));
 
 vi.mock('@/app/composables/useCanvasOperations', () => ({
@@ -351,7 +351,7 @@ describe('ByokModelSuggestion', () => {
 
 	it('closes the open panel before it replaces the node', async () => {
 		setVariant('variant');
-		const ndvStore = useNDVStore('doc-1');
+		const ndvStore = useNDVStore('doc-1@latest');
 		ndvStore.activeNode = openAiChatModel as never;
 		renderComponent({ props: { node: openAiChatModel } });
 
