@@ -1089,6 +1089,20 @@ describe('LeaseClaimer', () => {
 			);
 		});
 
+		it('limits the ready mark to the start timeout of the kind', async () => {
+			leases.markReadyIfStillHeld.mockResolvedValue(true);
+			await startAndPoll();
+			const [lease] = heldLeases();
+
+			await lease.ready();
+
+			expect(leases.markReadyIfStillHeld).toHaveBeenCalledWith(
+				expect.anything(),
+				START_TIMEOUT_SECONDS * 1000,
+				{},
+			);
+		});
+
 		it('does not abort a holder that is ready before the timeout', async () => {
 			leases.markReadyIfStillHeld.mockResolvedValue(true);
 			await startAndPoll();

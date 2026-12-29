@@ -23,6 +23,7 @@ interface HeldLeaseArgs {
 	onReady: () => void;
 	onFenceChecked: (held: boolean) => void;
 	remainingMs: () => number | undefined;
+	readyTimeoutMs: number;
 	fenceBound: FenceBound;
 }
 
@@ -54,6 +55,8 @@ export class HeldLease implements Omit<Lease<LeaseTransaction>, 'kind' | 'key'> 
 
 	private readonly remainingMs: () => number | undefined;
 
+	private readonly readyTimeoutMs: number;
+
 	private readonly fenceBound: FenceBound;
 
 	private readonly controller = new AbortController();
@@ -79,6 +82,7 @@ export class HeldLease implements Omit<Lease<LeaseTransaction>, 'kind' | 'key'> 
 		this.onReady = args.onReady;
 		this.onFenceChecked = args.onFenceChecked;
 		this.remainingMs = args.remainingMs;
+		this.readyTimeoutMs = args.readyTimeoutMs;
 		this.fenceBound = args.fenceBound;
 	}
 
@@ -149,7 +153,7 @@ export class HeldLease implements Omit<Lease<LeaseTransaction>, 'kind' | 'key'> 
 
 	/** Records a committed mark also when the lease ended before the write settled. */
 	private async writeReadyMark(): Promise<boolean> {
-		const marked = await this.leases.markReadyIfStillHeld(this.fence, {});
+		const marked = await this.leases.markReadyIfStillHeld(this.fence, this.readyTimeoutMs, {});
 		// A committed mark counts for release, but only a live lease counts toward the ready gauge.
 		if (marked && !this.readyMarked) {
 			this.readyMarked = true;

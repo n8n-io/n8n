@@ -508,6 +508,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				const { session } = this.deps;
 				return session.currentSessionId === leaseSessionId ? session.remainingMs : undefined;
 			},
+			readyTimeoutMs: this.deps.startTimeoutSeconds * 1000,
 			fenceBound: this.deps.fenceBound,
 		});
 		const canonicalKey = canonicalLeaseKey(lease.key);

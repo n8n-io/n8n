@@ -33,6 +33,7 @@ describe('HeldLease', () => {
 			onReady,
 			onFenceChecked: vi.fn(),
 			remainingMs,
+			readyTimeoutMs: 60_000,
 			fenceBound,
 		});
 
@@ -64,7 +65,11 @@ describe('HeldLease', () => {
 		await lease.ready();
 
 		expect(leases.markReadyIfStillHeld).toHaveBeenCalledTimes(1);
-		expect(leases.markReadyIfStillHeld).toHaveBeenCalledWith(expect.objectContaining(fence), {});
+		expect(leases.markReadyIfStillHeld).toHaveBeenCalledWith(
+			expect.objectContaining(fence),
+			60_000,
+			{},
+		);
 		expect(lease.isReady).toBe(true);
 		expect(lease.signal.aborted).toBe(false);
 		expect(onReady).toHaveBeenCalledTimes(1);

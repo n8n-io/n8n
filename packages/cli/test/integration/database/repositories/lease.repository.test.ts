@@ -38,6 +38,7 @@ describe('LeaseRepository', () => {
 	const kind = 'test-kind';
 	const HANDOVER_SECONDS = 30;
 	const RELEASE_TIMEOUT_MS = 5000;
+	const READY_TIMEOUT_MS = 5000;
 	let repository: LeaseRepository;
 	let isPostgres: boolean;
 	let ownSessionId: string;
@@ -616,7 +617,11 @@ describe('LeaseRepository', () => {
 			await heldRow();
 
 			const dbBefore = await readDbNow();
-			const result = await repository.markReadyIfStillHeld(fence('a', ownSessionId, 7), {});
+			const result = await repository.markReadyIfStillHeld(
+				fence('a', ownSessionId, 7),
+				READY_TIMEOUT_MS,
+				{},
+			);
 			const dbAfter = await readDbNow();
 
 			const row = await findRow('a');
@@ -665,7 +670,7 @@ describe('LeaseRepository', () => {
 			const staleFence = await setup();
 			const before = await findRow('a');
 
-			const result = await repository.markReadyIfStillHeld(staleFence, {});
+			const result = await repository.markReadyIfStillHeld(staleFence, READY_TIMEOUT_MS, {});
 
 			expect(result).toBe(false);
 			expect(await findRow('a')).toEqual(before);
@@ -681,11 +686,71 @@ describe('LeaseRepository', () => {
 				const result = await Container.get(TransactionRunner).run({}, async (ctx) => {
 					await repository.fetchHeldIdsAndTokens(kind, shortLived, 5000, ctx);
 					await sleep(1500);
-					return await repository.markReadyIfStillHeld(fence('a', shortLived, 7), ctx);
+					return await repository.markReadyIfStillHeld(
+						fence('a', shortLived, 7),
+						READY_TIMEOUT_MS,
+						ctx,
+					);
 				});
 
 				expect(result).toBe(false);
 				expect(await findRow('a')).toEqual(before);
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'gives up a ready mark that waits for a lock longer than the timeout',
+			async () => {
+				await heldRow();
+				const before = await findRow('a');
+				let unlock!: () => void;
+				const unlocked = new Promise<void>((resolve) => (unlock = resolve));
+				let markLocked!: () => void;
+				const locked = new Promise<void>((resolve) => (markLocked = resolve));
+				const blocker = secondaryDataSource!.transaction(async (manager) => {
+					await manager
+						.createQueryBuilder(Lease, 'lease')
+						.where('lease.leaseKind = :kind AND lease.workflowId = :key', { kind, key: 'a' })
+						.setLock('pessimistic_write')
+						.getOne();
+					markLocked();
+					await unlocked;
+				});
+				await locked;
+				const unlockLater = setTimeout(unlock, 2000);
+
+				try {
+					await expect(
+						repository.markReadyIfStillHeld(fence('a', ownSessionId, 7), 100, {}),
+					).rejects.toThrow('statement timeout');
+				} finally {
+					clearTimeout(unlockLater);
+					unlock();
+					await blocker;
+				}
+
+				expect(await findRow('a')).toEqual(before);
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb').each([
+			{ inForce: '500', expected: '500ms' },
+			{ inForce: '0', expected: '1234ms' },
+		])(
+			'limits its statement to $expected for a timeout of 1234 and a limit in force of $inForce',
+			async ({ inForce, expected }) => {
+				await heldRow();
+
+				const timeout = await Container.get(TransactionRunner).run({}, async (ctx) => {
+					const manager = entityManagerOf(ctx.trx!);
+					await manager.query(`SET LOCAL statement_timeout = ${inForce}`);
+					await repository.markReadyIfStillHeld(fence('a', ownSessionId, 7), 1234, ctx);
+					const [row]: Array<{ statement_timeout: string }> =
+						await manager.query('SHOW statement_timeout');
+					return row.statement_timeout;
+				});
+
+				expect(timeout).toBe(expected);
 			},
 		);
 	});
@@ -1101,7 +1166,7 @@ describe('LeaseRepository', () => {
 				lastErrorAt: new Date(Date.now() - 1000),
 			});
 			await insertLease('ready', { ...holdFor(ownSessionId, 8), failedStartAttempts: 3 });
-			await repository.markReadyIfStillHeld(fence('ready', ownSessionId, 8), {});
+			await repository.markReadyIfStillHeld(fence('ready', ownSessionId, 8), READY_TIMEOUT_MS, {});
 
 			await repository.releaseAllOfSession(kind, ownSessionId, null, {});
 

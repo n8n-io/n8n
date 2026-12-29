@@ -297,26 +297,43 @@ export class LeaseRepository {
 		}
 	}
 
-	/** Marks a held lease ready and clears its failures; returns false when the fence does not match, the lease is revoked or the session expired. */
-	async markReadyIfStillHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
+	/** Marks a held lease ready and clears its failures; returns false when the fence does not match, the lease is revoked or the session expired; on Postgres the database ends a mark that waits or idles longer than `timeoutMs`, or than a lower `statement_timeout` in force. */
+	async markReadyIfStillHeld(
+		fence: LeaseHolderFence,
+		timeoutMs: number,
+		ctx: OperationContext,
+	): Promise<boolean> {
 		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
-		const query = this.table
-			.managerFor(ctx)
-			.createQueryBuilder()
-			.update(Lease)
-			.set({
-				readyAt: () => dbStatementStartLiteral(this.isPostgres),
-				failedStartAttempts: 0,
-				nextStartAttemptAt: null,
-				lastError: null,
-				lastErrorAt: null,
-			});
-		this.whereFenceMatches(query, fence);
-		const result = await query
-			.andWhere('"revokedAt" IS NULL')
-			.andWhere(`EXISTS ${this.sessionAliveSubquery(query, '"leaseSessionId"')}`)
-			.execute();
-		return result.affected === 1;
+		return await this.table.runInTransaction(ctx, async (manager, txCtx) => {
+			if (this.isPostgres) {
+				// `setting` is in whole milliseconds, and 0 means no limit.
+				const [{ setting }]: Array<{ setting: string }> = await manager.query(
+					"SELECT setting FROM pg_settings WHERE name = 'statement_timeout'",
+				);
+				const inForceMs = Number(setting);
+				const limitMs = inForceMs > 0 ? Math.min(timeoutMs, inForceMs) : timeoutMs;
+				await this.limitFencedTransaction(
+					{ statementTimeoutMs: limitMs, idleInTransactionTimeoutMs: limitMs },
+					txCtx,
+				);
+			}
+			const query = manager
+				.createQueryBuilder()
+				.update(Lease)
+				.set({
+					readyAt: () => dbStatementStartLiteral(this.isPostgres),
+					failedStartAttempts: 0,
+					nextStartAttemptAt: null,
+					lastError: null,
+					lastErrorAt: null,
+				});
+			this.whereFenceMatches(query, fence);
+			const result = await query
+				.andWhere('"revokedAt" IS NULL')
+				.andWhere(`EXISTS ${this.sessionAliveSubquery(query, '"leaseSessionId"')}`)
+				.execute();
+			return result.affected === 1;
+		});
 	}
 
 	/** Removes the holder when the fence matches and writes the row as the ending decides; deletes the row instead when sync marked it removed; on Postgres the database ends a release that waits or idles longer than `timeoutMs`. */
