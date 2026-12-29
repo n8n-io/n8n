@@ -96,6 +96,7 @@ export const properties: INodeProperties[] = [
 		type: "string",
 		default: "",
 		description: "The OIDC provider's well-known discovery endpoint",
+		placeholder: "https://accounts.google.com/.well-known/openid-configuration",
 		routing: {
 			send: {
 				type: "body",

@@ -96,6 +96,7 @@ export const properties: INodeProperties[] = [
 		type: "string",
 		default: "",
 		description: "URL to fetch identity provider metadata from. Use an empty string to clear a stored URL.",
+		placeholder: "https://idp.example.com/metadata",
 		routing: {
 			send: {
 				type: "body",

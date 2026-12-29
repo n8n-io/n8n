@@ -236,6 +236,7 @@ export const properties: INodeProperties[] = [
 		type: "string",
 		default: "",
 		description: "Label shown on the LDAP login button",
+		placeholder: "LDAP Username or email address",
 		routing: {
 			send: {
 				type: "body",
@@ -260,6 +261,7 @@ export const properties: INodeProperties[] = [
 		type: "string",
 		default: "",
 		description: "Host name or IP address of the LDAP server, without a protocol or a port",
+		placeholder: "ldap.example.com",
 		routing: {
 			send: {
 				type: "body",
@@ -370,6 +372,7 @@ export const properties: INodeProperties[] = [
 		type: "string",
 		default: "",
 		description: "Base DN for LDAP search queries",
+		placeholder: "dc=example,dc=com",
 		routing: {
 			send: {
 				type: "body",
@@ -394,6 +397,7 @@ export const properties: INodeProperties[] = [
 		type: "string",
 		default: "",
 		description: "DN of the LDAP admin user for binding",
+		placeholder: "cn=admin,dc=example,dc=com",
 		routing: {
 			send: {
 				type: "body",
@@ -443,6 +447,7 @@ export const properties: INodeProperties[] = [
 		type: "string",
 		default: "",
 		description: "LDAP attribute mapped to the user's first name",
+		placeholder: "givenName",
 		routing: {
 			send: {
 				type: "body",
@@ -467,6 +472,7 @@ export const properties: INodeProperties[] = [
 		type: "string",
 		default: "",
 		description: "LDAP attribute mapped to the user's last name",
+		placeholder: "sn",
 		routing: {
 			send: {
 				type: "body",
@@ -491,6 +497,7 @@ export const properties: INodeProperties[] = [
 		type: "string",
 		default: "",
 		description: "LDAP attribute mapped to the user's email",
+		placeholder: "mail",
 		routing: {
 			send: {
 				type: "body",
@@ -515,6 +522,7 @@ export const properties: INodeProperties[] = [
 		type: "string",
 		default: "",
 		description: "LDAP attribute used for login (usually the same as emailAttribute)",
+		placeholder: "mail",
 		routing: {
 			send: {
 				type: "body",
@@ -539,6 +547,7 @@ export const properties: INodeProperties[] = [
 		type: "string",
 		default: "",
 		description: "LDAP attribute that uniquely identifies a user",
+		placeholder: "uid",
 		routing: {
 			send: {
 				type: "body",
@@ -563,6 +572,7 @@ export const properties: INodeProperties[] = [
 		type: "string",
 		default: "",
 		description: "Additional LDAP filter to apply when searching for users. Use an empty string for no additional filter.",
+		placeholder: "(objectClass=inetOrgPerson)",
 		routing: {
 			send: {
 				type: "body",
