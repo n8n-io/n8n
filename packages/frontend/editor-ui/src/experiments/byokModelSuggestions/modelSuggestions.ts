@@ -5,7 +5,11 @@ import type {
 } from '@n8n/api-types';
 import get from 'lodash/get';
 import isEmpty from 'lodash/isEmpty';
-import type { INodeCredentialsDetails, INodeParameters } from 'n8n-workflow';
+import {
+	applyAccessPatterns,
+	type INodeCredentialsDetails,
+	type INodeParameters,
+} from 'n8n-workflow';
 
 /**
  * Suggest a model only when it costs at least this much less than the current model.
@@ -139,12 +143,35 @@ export function getCurrentModel(parameters: INodeParameters | undefined): string
 }
 
 /**
- * Whether the node uses OpenAI features that the suggested nodes do not have: built-in
- * tools, such as web search, or JSON output of the Responses API.
+ * Options for a saved prompt, a stored conversation, and a custom endpoint. Newer OpenAI
+ * nodes set the endpoint on the credential, and the editor does not have that value.
+ */
+const PROVIDER_OPTIONS = ['promptConfig', 'conversationId', 'baseURL'];
+
+/**
+ * Whether the node uses features that the suggested nodes do not have: built-in tools,
+ * such as web search, JSON output of the Responses API, or one of `PROVIDER_OPTIONS`.
  */
 export function usesProviderFeatures(parameters: INodeParameters | undefined): boolean {
 	const format = get(parameters, 'options.textFormat.textOptions.type', 'text');
-	return !isEmpty(parameters?.builtInTools) || format !== 'text';
+	return (
+		!isEmpty(parameters?.builtInTools) ||
+		format !== 'text' ||
+		PROVIDER_OPTIONS.some((name) => !isEmpty(get(parameters, ['options', name])))
+	);
+}
+
+/**
+ * Whether a parameter value, or a value in it, refers to a node by name, for example
+ * `$('OpenAI Chat Model')`. The replacement has another name, so the reference would break.
+ */
+export function refersToNode(value: unknown, nodeName: string): boolean {
+	if (typeof value === 'string') return applyAccessPatterns(value, nodeName, '') !== value;
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		Object.values(value).some((child) => refersToNode(child, nodeName))
+	);
 }
 
 /** Options that mean the same for each model and exist on each chat model node here. */

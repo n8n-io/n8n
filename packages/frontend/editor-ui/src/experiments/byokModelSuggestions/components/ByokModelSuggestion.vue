@@ -25,6 +25,7 @@ import {
 	getOwnCredentialType,
 	getPortableOptions,
 	isSuggestibleChatModel,
+	refersToNode,
 	usesProviderFeatures,
 	type ModelOffer,
 } from '@/experiments/byokModelSuggestions/modelSuggestions';
@@ -81,6 +82,12 @@ const currentCatalogIds = computed(() =>
 	getCurrentCatalogIds(props.node.type, props.node.parameters),
 );
 
+const isReferencedByName = computed(() =>
+	workflowDocumentStore.value.allNodes.some(({ parameters }) =>
+		refersToNode(parameters, props.node.name),
+	),
+);
+
 /**
  * Whether a suggestion can apply. The prices then decide if a model is cheap enough.
  * Outside the experiment this is false, so n8n does not load prices.
@@ -94,7 +101,8 @@ const canSuggest = computed(
 		!usesProviderFeatures(props.node.parameters) &&
 		!!ownCredentialType.value &&
 		availableModels.value.length > 0 &&
-		currentCatalogIds.value.length > 0,
+		currentCatalogIds.value.length > 0 &&
+		!isReferencedByName.value,
 );
 
 // The ids are a new array after each parameter edit, so compare them by value.
@@ -200,6 +208,8 @@ async function tryModel(offer: ModelOffer) {
 	const notification = toast.showMessage({
 		type: 'success',
 		duration: 0,
+		// The user decides after a run whether to keep the model.
+		keepOnRun: true,
 		title: i18n.baseText('experiments.byokModelSuggestions.replaced.title'),
 		message: h('span', [
 			i18n.baseText('experiments.byokModelSuggestions.replaced.message', {

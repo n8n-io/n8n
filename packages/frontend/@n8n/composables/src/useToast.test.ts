@@ -3,7 +3,7 @@ import { APP_Z_INDEXES } from '@n8n/frontend-constants/z-indexes';
 import { createTestingPinia } from '@pinia/testing';
 import { screen, waitFor, within } from '@testing-library/vue';
 import { ElNotification } from 'element-plus';
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 import { h, defineComponent } from 'vue';
 
 import { useTelemetry } from './useTelemetry';
@@ -344,6 +344,26 @@ describe('useToast', () => {
 
 		it('should handle being called when there are no sticky notifications', () => {
 			expect(() => toast.clearAllStickyNotifications()).not.toThrow();
+		});
+	});
+
+	describe('clearStickyNotificationsOnRun', () => {
+		it('keeps a toast with keepOnRun until all toasts are cleared', () => {
+			const notify = createNotifySpy();
+			setNotify(notify);
+			onTestFinished(() => setNotify(ElNotification));
+			toast.showMessage({ message: 'Failed', duration: 0 });
+			toast.showMessage({ message: 'Switch back', duration: 0, keepOnRun: true });
+			const [failed, switchBack] = notify.mock.results.map(({ value }) => value);
+
+			toast.clearStickyNotificationsOnRun();
+
+			expect(failed.close).toHaveBeenCalledTimes(1);
+			expect(switchBack.close).not.toHaveBeenCalled();
+
+			toast.clearAllStickyNotifications();
+
+			expect(switchBack.close).toHaveBeenCalledTimes(1);
 		});
 	});
 

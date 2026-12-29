@@ -21,6 +21,7 @@ const aiGatewayEnabled = vi.hoisted(() => ({ value: true }));
 const balance = vi.hoisted((): { value: number | undefined } => ({ value: 5 }));
 const showMessage = vi.hoisted(() => vi.fn(() => ({ close: vi.fn() })));
 const getNodeById = vi.hoisted(() => vi.fn());
+const allNodes = vi.hoisted((): INodeUi[] => []);
 const getGatewayModelPrices = vi.hoisted(() => vi.fn());
 const canServeCredentialType = vi.hoisted(() => vi.fn((_type: string) => true));
 const isNodeTypeRestricted = vi.hoisted(() => vi.fn((_type: string) => false));
@@ -43,7 +44,9 @@ vi.mock('@n8n/composables/useToast', async (importOriginal) => ({
 
 vi.mock('@/app/stores/workflowDocument.store', async (importOriginal) => ({
 	...(await importOriginal<object>()),
-	injectWorkflowDocumentStore: () => ({ value: { documentId: 'doc-1@latest', getNodeById } }),
+	injectWorkflowDocumentStore: () => ({
+		value: { documentId: 'doc-1@latest', getNodeById, allNodes },
+	}),
 }));
 
 vi.mock('@/app/composables/useCanvasOperations', () => ({
@@ -89,6 +92,7 @@ describe('ByokModelSuggestion', () => {
 		mockedStore(useNodeTypesStore).getNodeType = vi.fn(() => ({ version: [1, 1.1] })) as never;
 		addNodesAndConnections.mockResolvedValue({ addedNodes: [{ id: 'new' }] });
 		getNodeById.mockReturnValue({ id: 'new' });
+		allNodes.splice(0, allNodes.length, openAiChatModel);
 		getGatewayModelPrices.mockResolvedValue(PRICES);
 	});
 
@@ -420,6 +424,9 @@ describe('ByokModelSuggestion', () => {
 	it.each([
 		['a built-in tool', { builtInTools: { webSearch: { searchContextSize: 'medium' } } }],
 		['JSON output', { options: { textFormat: { textOptions: { type: 'json_schema' } } } }],
+		['a saved prompt', { options: { promptConfig: { promptOptions: { promptId: 'pmpt_1' } } } }],
+		['a stored conversation', { options: { conversationId: 'conv_1' } }],
+		['a custom endpoint', { options: { baseURL: 'https://llm.example.com/v1' } }],
 	])('shows nothing when the node uses %s', async (_, parameters) => {
 		setVariant('variant');
 		const node = {
@@ -430,6 +437,36 @@ describe('ByokModelSuggestion', () => {
 		await flushPromises();
 
 		expect(screen.queryByTestId('byok-model-suggestion')).not.toBeInTheDocument();
+	});
+
+	it('shows nothing when another node refers to the model node by name', async () => {
+		setVariant('variant');
+		allNodes.push({
+			...openAiChatModel,
+			id: 'set-1',
+			name: 'Edit Fields',
+			type: 'n8n-nodes-base.set',
+			parameters: {
+				assignments: {
+					assignments: [{ name: 'model', value: "={{ $('OpenAI Chat Model').params.model }}" }],
+				},
+			},
+		});
+		renderComponent({ props: { node: openAiChatModel } });
+		await flushPromises();
+
+		expect(screen.queryByTestId('byok-model-suggestion')).not.toBeInTheDocument();
+	});
+
+	it('keeps the switch back toast open when the workflow runs', async () => {
+		setVariant('variant');
+		renderComponent({ props: { node: openAiChatModel } });
+
+		await userEvent.click(await screen.findByTestId('byok-model-suggestion-try'));
+
+		expect(showMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ duration: 0, keepOnRun: true }),
+		);
 	});
 
 	it('shows nothing when Gateway credits are off', async () => {
