@@ -359,9 +359,24 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	}
 
 	/**
-	 * Reports executions whose data an object store (S3 or Azure) no longer has. n8n cannot tell
-	 * if the store removed the data on purpose, for example when it was over its quota, or if the
-	 * data was lost. Thus this goes to the error reporter at warning level, in an issue of its own.
+	 * Logs executions whose data an object store (S3 or Azure) no longer has. On Cloud, the usual
+	 * cause is the pruner that deletes old blobs when the store is over its quota. This loss is
+	 * expected, so it does not go to the error reporter.
+	 */
+	logMissingObjectStoreData(executions: ExecutionEntity[]) {
+		if (executions.length === 0) return;
+
+		this.logger.info('Found executions whose data the object store no longer has', {
+			executionIds: executions.map(({ id }) => id),
+			executions: executions.slice(0, MAX_REPORTED_INVALID_EXECUTIONS).map(toReportedRow),
+		});
+	}
+
+	/**
+	 * Reports executions whose data an object store (S3 or Azure) no longer has, on a deployment
+	 * where no pruner is known to run. n8n cannot tell if the store removed the data on purpose or
+	 * if the data was lost. Thus this goes to the error reporter at warning level, in an issue of
+	 * its own.
 	 */
 	reportMissingObjectStoreData(executions: ExecutionEntity[]) {
 		if (executions.length === 0) return;

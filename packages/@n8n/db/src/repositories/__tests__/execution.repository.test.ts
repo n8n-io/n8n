@@ -290,6 +290,28 @@ describe('ExecutionRepository', () => {
 		});
 	});
 
+	describe('logMissingObjectStoreData', () => {
+		test('should log the executions and not report them', () => {
+			const execution = Object.assign(new ExecutionEntity(), {
+				id: '42',
+				storedAt: 'az',
+				status: 'success',
+				jsonSizeBytes: 1024,
+			});
+
+			executionRepository.logMissingObjectStoreData([execution]);
+
+			expect(logger.info).toHaveBeenCalledWith(
+				'Found executions whose data the object store no longer has',
+				{
+					executionIds: ['42'],
+					executions: [{ id: '42', storedAt: 'az', status: 'success', jsonSizeBytes: 1024 }],
+				},
+			);
+			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('reportMissingObjectStoreData', () => {
 		test('should report the executions to Sentry as a warning with a fingerprint of its own', () => {
 			const execution = Object.assign(new ExecutionEntity(), {

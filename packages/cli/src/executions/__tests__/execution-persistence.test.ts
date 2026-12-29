@@ -2063,7 +2063,7 @@ describe('ExecutionPersistence', () => {
 			expect(result.map((e) => e.id)).toEqual(['a', 'b', 'c']);
 		});
 
-		it('should log removed fs data on Cloud, warn about object store data, report lost data, and drop all', async () => {
+		it('should log removed fs data and object store data on Cloud, report lost data, and drop all', async () => {
 			const executionPersistence = createPersistenceService('db', { deploymentType: 'cloud' });
 			const dbA = makeEntity('a', 'db');
 			const dbB = makeEntity('b', 'db'); // missing in the database
@@ -2087,9 +2087,8 @@ describe('ExecutionPersistence', () => {
 				executionId: 'd',
 			});
 			expect(executionRepository.logRemovedExecutionData).toHaveBeenCalledExactlyOnceWith([fsC]);
-			expect(executionRepository.reportMissingObjectStoreData).toHaveBeenCalledExactlyOnceWith([
-				azE,
-			]);
+			expect(executionRepository.logMissingObjectStoreData).toHaveBeenCalledExactlyOnceWith([azE]);
+			expect(executionRepository.reportMissingObjectStoreData).not.toHaveBeenCalled();
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledTimes(2);
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([dbB]);
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([fsD]);
@@ -2097,17 +2096,22 @@ describe('ExecutionPersistence', () => {
 			expect(result.map((e) => e.id)).toEqual(['a']);
 		});
 
-		it('should warn about removed fs data when the deployment is not Cloud', async () => {
+		it('should warn about removed fs data and object store data when the deployment is not Cloud', async () => {
 			const executionPersistence = createPersistenceService('db');
 			const fsA = makeEntity('a', 'fs'); // folder kept
-			executionRepository.find.mockResolvedValue([fsA]);
+			const azB = makeEntity('b', 'az'); // missing in the object store
+			executionRepository.find.mockResolvedValue([fsA, azB]);
 			jsonStore.readMany.mockResolvedValue(new Map());
 			jsonStore.hasBundleFolder.mockResolvedValueOnce(true);
 
 			const result = await executionPersistence.findMultipleExecutions({}, { includeData: true });
 
 			expect(executionRepository.reportRemovedExecutionData).toHaveBeenCalledExactlyOnceWith([fsA]);
+			expect(executionRepository.reportMissingObjectStoreData).toHaveBeenCalledExactlyOnceWith([
+				azB,
+			]);
 			expect(executionRepository.logRemovedExecutionData).not.toHaveBeenCalled();
+			expect(executionRepository.logMissingObjectStoreData).not.toHaveBeenCalled();
 			expect(executionRepository.reportInvalidExecutions).not.toHaveBeenCalled();
 			expect(result).toEqual([]);
 		});

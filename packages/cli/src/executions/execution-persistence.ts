@@ -732,11 +732,11 @@ export class ExecutionPersistence {
 	/**
 	 * Sorts executions with a missing bundle by what n8n can tell about the loss:
 	 * - `fs` with the bundle folder still on disk: a process outside n8n possibly removed the
-	 *   file, for example a pruner that deletes old files but keeps folders. On Cloud, such a
-	 *   pruner runs, so this goes to the log only. On other deployments, no pruner is known to run, so this goes
-	 *   to the error reporter at warning level.
-	 * - `s3` or `az`: n8n cannot tell a removal by the store from data loss. This goes to the
-	 *   error reporter at warning level.
+	 *   file, for example a pruner that deletes old files but keeps folders.
+	 * - `s3` or `az`: n8n cannot tell a removal by the store from data loss.
+	 * For these two, on Cloud, a pruner runs, so the usual cause is pruning. This goes to the log
+	 * only. On other deployments, no pruner is known to run, so this goes to the error reporter at
+	 * warning level.
 	 * - `db`, or `fs` without the bundle folder: real data loss. This goes to the error reporter.
 	 */
 	private async reportMissingBundles(missing: ExecutionEntity[]) {
@@ -755,15 +755,21 @@ export class ExecutionPersistence {
 		const inObjectStore = missing.filter(isInObjectStore);
 		const lost = missing.filter((e, i) => !folderKept[i] && !isInObjectStore(e));
 
+		const isCloud = this.deploymentConfig.type === 'cloud';
+
 		if (removedOutsideN8n.length > 0) {
-			if (this.deploymentConfig.type === 'cloud') {
+			if (isCloud) {
 				this.executionRepository.logRemovedExecutionData(removedOutsideN8n);
 			} else {
 				this.executionRepository.reportRemovedExecutionData(removedOutsideN8n);
 			}
 		}
 		if (inObjectStore.length > 0) {
-			this.executionRepository.reportMissingObjectStoreData(inObjectStore);
+			if (isCloud) {
+				this.executionRepository.logMissingObjectStoreData(inObjectStore);
+			} else {
+				this.executionRepository.reportMissingObjectStoreData(inObjectStore);
+			}
 		}
 		if (lost.length > 0) this.executionRepository.reportInvalidExecutions(lost);
 	}
