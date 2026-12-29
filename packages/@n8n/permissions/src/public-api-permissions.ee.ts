@@ -52,6 +52,7 @@ export const OWNER_API_KEY_SCOPES: ApiKeyScope[] = [
 	'saml:manage',
 	'oidc:manage',
 	'otel:manage',
+	'instanceAi:manage',
 	'ldap:manage',
 	'ldap:sync',
 	'eventBusDestination:list',

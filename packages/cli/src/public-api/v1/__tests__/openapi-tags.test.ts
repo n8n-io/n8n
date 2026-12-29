@@ -54,6 +54,7 @@ const EXPECTED_GROUPS: Record<string, string[]> = {
 		'LogStreaming',
 		'NodeTypePolicy',
 		'SecurityPolicy',
+		'SettingsAssistant',
 		'SettingsLdap',
 		'SettingsOtel',
 		'SettingsRateLimits',

@@ -265,6 +265,9 @@ export const overrides = {
 		},
 	},
 
+	getAssistantSettings: { exclude: 'Not reviewed yet' },
+	updateAssistantSettings: { exclude: 'Not reviewed yet' },
+
 	getLdapConfiguration: { exclude: 'Not reviewed yet' },
 	getLdapSync: { exclude: 'Not reviewed yet' },
 	runLdapSync: { exclude: 'Not reviewed yet' },
