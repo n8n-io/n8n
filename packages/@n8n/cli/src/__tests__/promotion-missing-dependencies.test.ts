@@ -82,7 +82,7 @@ describe('promoteDependencyLines', () => {
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
 			'',
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance.',
+			'These references point to something that does not exist on the source instance, or that you cannot access.',
 			'  Variable "API_URL": used by Weekly report',
 		]);
 	});
@@ -109,7 +109,7 @@ describe('promoteDependencyLines', () => {
 	it('lists warnings when no dependency is missing', () => {
 		expect(promoteDependencyLines([], [warning({ kind: 'credential', name: 'Old key' })])).toEqual([
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance.',
+			'These references point to something that does not exist on the source instance, or that you cannot access.',
 			'  Credential "Old key": used by Weekly report',
 		]);
 	});
@@ -142,7 +142,7 @@ describe('promoteDependencyLines', () => {
 			'  Credential "Billing API" (httpHeaderAuth): used by Weekly report',
 			'',
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance.',
+			'These references point to something that does not exist on the source instance, or that you cannot access.',
 			'  Variable "API_URL": used by Weekly report',
 			'',
 			'Other (2)',
@@ -178,7 +178,7 @@ describe('promoteDependencyLines', () => {
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
 			'',
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance.',
+			'These references point to something that does not exist on the source instance, or that you cannot access.',
 			'  Variable "API_URL": used by Weekly report',
 		]);
 	});
@@ -245,6 +245,14 @@ describe('applyDependencyLines', () => {
 			'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
 			'  Workflow "Send alert": not on this instance and not on the branch; used by Weekly report',
 		]);
+	});
+
+	it('does not say that a data table is absent, because another project can hold it', () => {
+		const table = { ...OUTSIDE_ACCESS, kind: 'dataTable' as const, name: 'dt-1' };
+
+		expect(applyDependencyLines([table])).toContain(
+			'  Data table "dt-1": not in this project and not on the branch; used by Weekly report',
+		);
 	});
 
 	it('prints no reason for a reason that it does not know', () => {
@@ -468,7 +476,7 @@ describe('control characters in the values of an entry', () => {
 			`  Credential "Billing"\\n\\n${ESCAPED_BLOCK}" (http\\rAuth): in project "Sales"\\n\\n${ESCAPED_BLOCK}"; used by Weekly\\n\\n${ESCAPED_BLOCK}, Invoices`,
 			'',
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance.',
+			'These references point to something that does not exist on the source instance, or that you cannot access.',
 			'  Variable "API\\u001b[2K_URL": used by Weekly report',
 		]);
 	});
