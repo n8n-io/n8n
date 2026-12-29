@@ -9,10 +9,9 @@ import { stampedByNewerVersion } from './system-task-version-stamp';
 
 /**
  * Marks a system task as the owner of its own durable job, one per task, so
- * `ownerId` is the task name and there is no member. For the startup cleanup, a
- * task exists while this instance runs it durably or while a newer version
- * stamped its job. On a follower, reconciliation also keeps the job of a task
- * that this instance runs on the leader timer, because only the leader removes that job.
+ * `ownerId` is the task name and there is no member. A task exists while this
+ * instance runs it durably, while a follower runs it on the leader timer, or while
+ * a newer version stamped its job.
  */
 @Service()
 export class SystemTaskScheduledJobOwner implements ScheduledJobOwnerResolver {
@@ -37,19 +36,12 @@ export class SystemTaskScheduledJobOwner implements ScheduledJobOwnerResolver {
 		this.durableTaskNames.add(taskName);
 	}
 
-	/** Record that this instance runs the task on the leader timer. */
 	declareLeaderTimer(taskName: string): void {
 		this.leaderTimerTaskNames.add(taskName);
 	}
 
 	async findExisting(ownerIds: string[]): Promise<Set<string>> {
-		const existing = new Set(
-			ownerIds.filter(
-				(name) =>
-					this.durableTaskNames.has(name) ||
-					(this.leaderTimerTaskNames.has(name) && !this.instanceSettings.isLeader),
-			),
-		);
+		const existing = new Set(ownerIds.filter((name) => this.isDeclaredAlive(name)));
 		const undeclared = ownerIds.filter((name) => !existing.has(name));
 		if (undeclared.length > 0) {
 			const rows = await this.jobs.findPayloadsByOwnerIds(this.ownerType, undeclared);
@@ -62,8 +54,14 @@ export class SystemTaskScheduledJobOwner implements ScheduledJobOwnerResolver {
 		return existing;
 	}
 
-	/** Whether a stored job's task exists: this instance runs it durably, or a newer version stamped it. */
 	isAlive(ownerId: string, payload: Record<string, unknown>): boolean {
-		return this.durableTaskNames.has(ownerId) || stampedByNewerVersion(payload);
+		return this.isDeclaredAlive(ownerId) || stampedByNewerVersion(payload);
+	}
+
+	private isDeclaredAlive(taskName: string): boolean {
+		return (
+			this.durableTaskNames.has(taskName) ||
+			(this.leaderTimerTaskNames.has(taskName) && !this.instanceSettings.isLeader)
+		);
 	}
 }

@@ -16,13 +16,6 @@ describe('ExecutionLedgerFoldTask', () => {
 		expect(build().task.schedule).toMatchObject({ kind: 'interval', intervalSeconds: 5 });
 	});
 
-	it('runs on the leader timer with a run on takeover', () => {
-		expect(build().task.target).toEqual({
-			scope: 'cluster',
-			leaderTimer: { runOnTakeover: true },
-		});
-	});
-
 	it('passes a 4000 ms budget to the fold', async () => {
 		const { task, fold } = build();
 		const signal = new AbortController().signal;

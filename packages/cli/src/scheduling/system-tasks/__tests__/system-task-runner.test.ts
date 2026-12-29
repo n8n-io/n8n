@@ -768,7 +768,7 @@ describe('SystemTaskRunner', () => {
 			await expect(systemTaskOwner.findExisting(['dummy'])).resolves.toEqual(new Set(['dummy']));
 		});
 
-		it('keeps the job of a task it runs on the leader timer from reconciliation on a follower, not from the stale cleanup', async () => {
+		it('keeps the job of a task it runs on the leader timer while it is a follower', async () => {
 			const { runner, metadata, systemTaskOwner } = setup({
 				...durably,
 				isLeader: false,
@@ -779,7 +779,7 @@ describe('SystemTaskRunner', () => {
 			await initRunner(runner);
 
 			await expect(systemTaskOwner.findExisting(['dummy'])).resolves.toEqual(new Set(['dummy']));
-			expect(systemTaskOwner.isAlive('dummy', {})).toBe(false);
+			expect(systemTaskOwner.isAlive('dummy', {})).toBe(true);
 		});
 
 		it.each([0, -5, 2.5, NaN, Infinity, 2_147_484])(

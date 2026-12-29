@@ -117,7 +117,7 @@ export class SystemTaskRunner {
 				await this.jobRegistrar.provision(durableTask);
 			}
 			if (this.instanceSettings.isLeader) {
-				await this.jobRegistrar.removeStale();
+				await this.removeStaleJobs();
 			}
 		}
 	}
@@ -186,8 +186,7 @@ export class SystemTaskRunner {
 				name: task.name,
 				schedule,
 			});
-			// `ClusterTarget.leaderTimer` is deprecated, but it still applies while the durable scheduler is off.
-			// oxlint-disable-next-line typescript/no-deprecated
+			// oxlint-disable-next-line typescript/no-deprecated -- `ClusterTarget.leaderTimer` applies while the durable scheduler is off
 			const { leaderTimer } = target;
 			this.systemTaskOwner.declareLeaderTimer(task.name);
 			this.leaderTaskRunner.add(task, schedule, {

@@ -71,7 +71,11 @@ class LeaderTimerRunnerTask extends IntegrationRunnerTask {
 	readonly target = leaderTimerTarget({ runOnTakeover: true });
 }
 
-type Main = { runner: SystemTaskRunner; scheduler: DurableScheduler };
+type Main = {
+	runner: SystemTaskRunner;
+	scheduler: DurableScheduler;
+	instanceSettings: InstanceSettings;
+};
 
 type MainOptions = {
 	hostId: string;
@@ -183,7 +187,7 @@ describe('system task runner across mains over one database', () => {
 			eventService,
 			tracing,
 		);
-		const main = { runner, scheduler };
+		const main = { runner, scheduler, instanceSettings };
 		mains.push(main);
 		return main;
 	};
@@ -286,6 +290,7 @@ describe('system task runner across mains over one database', () => {
 		});
 		expect(await storedJobs()).toBe(1);
 
+		Object.assign(newMain.instanceSettings, { isLeader: true, instanceRole: 'leader' });
 		await newMain.runner.removeStaleJobs();
 		newMain.runner.startLeaderTimers();
 

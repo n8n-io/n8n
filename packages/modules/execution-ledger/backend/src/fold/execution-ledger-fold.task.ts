@@ -6,7 +6,6 @@ import { ExecutionLedgerFoldService } from './execution-ledger-fold.service';
 
 const FOLD_INTERVAL_SECONDS = 5;
 
-/** Ends a run before the next tick. */
 const RUN_BUDGET_MS = (FOLD_INTERVAL_SECONDS - 1) * Time.seconds.toMilliseconds;
 
 /** Folds the execution ledger into the tables of every registered fold step. */
