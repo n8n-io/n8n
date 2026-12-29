@@ -5,7 +5,6 @@ import { WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
 
-import { ProjectService } from '@/services/project.service.ee';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 /** A workflow that can be attached to an agent as a `type: "workflow"` tool. */
@@ -103,28 +102,33 @@ export class AttachableWorkflowsService {
 	 * search does.
 	 *
 	 * The rows carry the full workflow definition, so a row is returned only
-	 * when the user has `workflow:read` in the owning project.
+	 * when the user has effective `workflow:read` on the workflow — through
+	 * the owning project or through a share into a project the user can read.
 	 */
 	async listCallableFromOtherProjects(
 		projectId: string,
 		user: User,
 	): Promise<CrossProjectAttachableWorkflow[]> {
-		const [readableProjectIds, callable] = await Promise.all([
-			// `null` means every project, sparing global-read callers the lookup.
-			hasGlobalScope(user, ['workflow:read'], { mode: 'allOf' })
-				? Promise.resolve(null)
-				: this.projectService.getProjectIdsWithScope(user, ['workflow:read']),
-			this.workflowRepository.findManyCallableByAnyProject(),
-		]);
+		const callable = await this.workflowRepository.findManyCallableByAnyProject();
 
-		return callable
-			.filter((workflow) => {
-				const owner = workflow.shared?.find((share) => share.role === 'workflow:owner');
-				// Rows owned by this project come from the project search instead.
-				if (!owner || owner.projectId === projectId) return false;
-				// The definition leaves the server only for projects the user can read.
-				return readableProjectIds === null || readableProjectIds.includes(owner.projectId);
-			})
+		const candidates = callable.filter((workflow) => {
+			const owner = workflow.shared?.find((share) => share.role === 'workflow:owner');
+			// Rows owned by this project come from the project search instead.
+			return owner && owner.projectId !== projectId;
+		});
+		if (candidates.length === 0) return [];
+
+		// Global read reaches every workflow, sparing the access lookup.
+		const readableIds = hasGlobalScope(user, ['workflow:read'], { mode: 'allOf' })
+			? new Set(candidates.map((workflow) => workflow.id))
+			: await this.workflowFinderService.findWorkflowIdsWithScopeForUser(
+					candidates.map((workflow) => workflow.id),
+					user,
+					['workflow:read'],
+				);
+
+		return candidates
+			.filter((workflow) => readableIds.has(workflow.id))
 			.map((workflow) => {
 				const owner = workflow.shared?.find((share) => share.role === 'workflow:owner');
 				return {
