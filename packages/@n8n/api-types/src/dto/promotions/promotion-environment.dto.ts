@@ -137,7 +137,7 @@ const updatePromotionEnvironmentSchema = z
 			providerId !== undefined ||
 			remote !== undefined ||
 			settings !== undefined,
-		{ message: 'At least one field is required' },
+		{ error: 'At least one field is required' },
 	)
 	.meta({ minProperties: 1 });
 

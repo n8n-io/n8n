@@ -10,10 +10,10 @@ const skipValidator = z
 	.optional()
 	.transform((val) => (val ? parseInt(val, 10) : 0))
 	.refine((val) => !isNaN(val) && Number.isInteger(val), {
-		message: 'Param `skip` must be a valid integer',
+		error: 'Param `skip` must be a valid integer',
 	})
 	.refine((val) => val >= 0, {
-		message: 'Param `skip` must be a non-negative integer',
+		error: 'Param `skip` must be a non-negative integer',
 	});
 
 /** `defaultTake` applies when a request omits `take`. */
@@ -27,7 +27,7 @@ export const createTakeValidator = (
 		.optional()
 		.transform((val) => (val ? parseInt(val, 10) : defaultTake))
 		.refine((val) => !isNaN(val) && Number.isInteger(val), {
-			message: 'Param `take` must be a valid integer',
+			error: 'Param `take` must be a valid integer',
 		})
 		.refine(
 			(val) => {
@@ -35,7 +35,7 @@ export const createTakeValidator = (
 				return true;
 			},
 			{
-				message: 'Param `take` must be a non-negative integer',
+				error: 'Param `take` must be a non-negative integer',
 			},
 		)
 		.transform((val) => Math.min(val, maxItems));
@@ -52,10 +52,10 @@ export const offsetValidator = z
 	.optional()
 	.transform((val) => (val ? parseInt(val, 10) : 0))
 	.refine((val) => !isNaN(val) && Number.isInteger(val), {
-		message: 'Param `offset` must be a valid integer',
+		error: 'Param `offset` must be a valid integer',
 	})
 	.refine((val) => val >= 0, {
-		message: 'Param `offset` must be a non-negative integer',
+		error: 'Param `offset` must be a non-negative integer',
 	});
 
 export const createLimitValidator = (maxItems: number, defaultLimit = DEFAULT_PUBLIC_API_LIMIT) =>
@@ -64,10 +64,10 @@ export const createLimitValidator = (maxItems: number, defaultLimit = DEFAULT_PU
 		.optional()
 		.transform((val) => (val ? parseInt(val, 10) : defaultLimit))
 		.refine((val) => !isNaN(val) && Number.isInteger(val), {
-			message: 'Param `limit` must be a valid integer',
+			error: 'Param `limit` must be a valid integer',
 		})
 		.refine((val) => val >= 0, {
-			message: 'Param `limit` must be a non-negative integer',
+			error: 'Param `limit` must be a non-negative integer',
 		})
 		.transform((val) => Math.min(val === 0 ? defaultLimit : val, maxItems));
 

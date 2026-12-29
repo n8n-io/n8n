@@ -351,7 +351,7 @@ export class AgentChatMessagesQueryDto extends Z.class({
 		.string()
 		.regex(/^\d+$/, 'Param `limit` must be a positive integer')
 		.transform(Number)
-		.refine((limit) => limit >= 1, { message: 'Param `limit` must be a positive integer' })
+		.refine((limit) => limit >= 1, { error: 'Param `limit` must be a positive integer' })
 		.transform((limit) => Math.min(limit, MAX_CHAT_HISTORY_PAGE_TURNS))
 		.optional(),
 }) {}
@@ -415,7 +415,7 @@ const createAgentShape = {
 const createAgentSchema = z
 	.object(createAgentShape)
 	.refine(({ config, schema }) => config === undefined || schema === undefined, {
-		message: 'Use config for initial configuration or schema for duplication, not both.',
+		error: 'Use config for initial configuration or schema for duplication, not both.',
 	});
 
 type CreateAgent = z.infer<typeof createAgentSchema>;
@@ -1097,7 +1097,7 @@ const agentPreviewChatMessageSchema = z
  */
 export const lowercaseUuidSchema = z
 	.guid()
-	.refine((value) => value === value.toLowerCase(), { message: 'The UUID must be lowercase' });
+	.refine((value) => value === value.toLowerCase(), { error: 'The UUID must be lowercase' });
 
 /**
  * Raised character limit for chat surfaces where users paste long,
@@ -1267,7 +1267,7 @@ const agentConnectIntegrationSchema = z
 	.refine(
 		({ type, credentialId, replaces }) =>
 			CREDENTIAL_OPTIONAL_TYPES.has(type) || (credentialId !== '' && replaces?.credentialId !== ''),
-		{ message: 'credentialId is required for this channel', path: ['credentialId'] },
+		{ error: 'credentialId is required for this channel', path: ['credentialId'] },
 	);
 
 export class AgentConnectIntegrationDto extends Z.class(agentConnectIntegrationShape) {
@@ -1429,7 +1429,7 @@ export class ListAgentWakeupTimersQueryDto extends Z.class({
 		.regex(/^\d+$/, 'Param `limit` must be a positive integer')
 		.transform(Number)
 		.refine((limit) => limit >= 1 && limit <= 200, {
-			message: 'Param `limit` must be between 1 and 200',
+			error: 'Param `limit` must be between 1 and 200',
 		})
 		.optional(),
 }) {}

@@ -8,7 +8,7 @@ export class ApproveConsentRequestDto extends Z.class({
 		.array(z.string().max(64))
 		.max(256)
 		.refine((scopes) => new Set(scopes).size === scopes.length, {
-			message: 'scopes must not contain duplicates',
+			error: 'scopes must not contain duplicates',
 		})
 		.optional(),
 	/** Id of the pending authorization request to decide, from the /authorize redirect. */

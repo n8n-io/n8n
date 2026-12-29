@@ -30,5 +30,5 @@ export const concurrencyLimitSchema = z.coerce
 	.number()
 	.int()
 	.refine((n) => n === -1 || n > 0, {
-		message: 'must be a positive integer, or -1 for unlimited',
+		error: 'must be a positive integer, or -1 for unlimited',
 	});
