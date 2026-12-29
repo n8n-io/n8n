@@ -10,9 +10,9 @@ import {
 	watch,
 } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
+import isEqual from 'lodash/isEqual';
 import { useI18n } from '@n8n/i18n';
 import { N8nButton, N8nIcon } from '@n8n/design-system';
-import { getResourcePermissions } from '@n8n/permissions';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import {
 	INCOMPATIBLE_WORKFLOW_TOOL_BODY_NODE_TYPES,
@@ -24,21 +24,16 @@ import {
 	resolveSupportedCredentialActivation,
 } from 'n8n-workflow';
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
-import { useRouter } from 'vue-router';
 
 import { getWorkflow } from '@/app/api/workflows';
-import { VIEWS } from '@/app/constants';
-import { SAMPLE_SUBWORKFLOW_TRIGGER_ID } from '@/app/constants/samples';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { useToast } from '@n8n/composables/useToast';
-import { createSampleSubworkflowInProject } from '@/app/utils/sampleSubworkflow';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useUIStore } from '@/app/stores/ui.store';
 import { stripToolSuffix, useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
 import { useInstallNode } from '@/features/settings/communityNodes/composables/useInstallNode';
 import { useUsersStore } from '@n8n/stores/users.store';
 import {
@@ -59,6 +54,7 @@ import {
 	useTypeAvailabilityPoliciesStore,
 } from '@n8n/frontend-module-type-availability-policies';
 import type { IWorkflowDb } from '@/Interface';
+import { WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY } from '@/features/agents/agents.eventBus';
 import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
 import McpRegistrySuggestionFooter from '@/app/components/McpRegistrySuggestionFooter.vue';
 import { iconForMcpRegistryServer } from '@/features/shared/toolsConnection/mcpRegistryIcon';
@@ -94,7 +90,7 @@ import {
 	mcpServerToNode,
 	nodeTypeToNewMcpServer,
 } from '../composables/useMcpServerAdapter';
-import type { AgentJsonMcpServerConfig, AgentJsonToolRef } from '../types';
+import type { AgentJsonMcpServerConfig, AgentJsonToolRef, WorkflowToolRef } from '../types';
 import { AGENT_GUARDRAIL_MODAL_KEY } from '../constants';
 import type { OpenGuardrailRequest, ToolGuardrailsWiring } from './AgentToolGuardrailsSection.vue';
 import {
@@ -103,6 +99,8 @@ import {
 	toMcpRegistryCredentialRefs,
 } from '../utils/mcpRegistryCredentialRefs';
 import { useAgentMcpDiscovery } from '../composables/useAgentMcpDiscovery';
+import { useCanCreateAgentWorkflow } from '../composables/useCanCreateAgentWorkflow';
+import { useCreateAgentSampleWorkflow } from '../composables/useCreateAgentSampleWorkflow';
 import {
 	DEFAULT_AGENT_MCP_CONNECTION_TIMEOUT_MS,
 	type AgentRegistryMcpDraft,
@@ -148,6 +146,10 @@ const props = defineProps<{
 		 */
 		resumeToolRef?: AgentJsonToolRef;
 		resumeToolDraft?: AgentJsonToolRef;
+		takeWorkflowToolDraft?: () =>
+			| { original?: WorkflowToolRef; draft: WorkflowToolRef }
+			| undefined;
+		onWorkflowPublishHelpAccepted?: (draft: WorkflowToolRef, original?: WorkflowToolRef) => void;
 		onConfirm: (payload: {
 			tools?: AgentJsonToolRef[];
 			mcpServers?: AgentJsonMcpServerConfig[];
@@ -162,17 +164,15 @@ const uiStore = useUIStore();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 const aiGatewayStore = useAiGatewayStore();
+const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
 // The shared modal/rows read the credits pill copy through injection so they
 // stay free of editor-ui stores (see toolsConnection/types.ts).
 provide(
 	TOOL_CONNECTION_CREDITS_LABEL_KEY,
 	computed(() => aiGatewayStore.creditsLabelKey),
 );
-const router = useRouter();
 const toast = useToast();
 const credentialsStore = useCredentialsStore();
-const projectsStore = useProjectsStore();
-const sourceControlStore = useSourceControlStore();
 const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
 useTypeAvailability(() => props.data.projectId);
 const toolTelemetry = useAgentToolTelemetry(props.data.agentId);
@@ -188,19 +188,8 @@ const usersStore = useUsersStore();
 const searchQuery = ref('');
 const installingToolName = ref<string | null>(null);
 const isWorkflow = computed(() => props.data.mode === 'workflows');
-const isCreatingWorkflow = ref(false);
-const canCreateWorkflow = computed(() => {
-	if (!props.data.projectId || sourceControlStore.preferences.branchReadOnly) return false;
-
-	const projectScopes = projectsStore.myProjects.find(
-		(project) => project.id === props.data.projectId,
-	)?.scopes;
-	const projectPermission = getResourcePermissions(projectScopes).workflow.create;
-	const globalPermission = getResourcePermissions(usersStore.currentUser?.globalScopes).workflow
-		.create;
-
-	return Boolean(globalPermission ?? projectPermission);
-});
+const { isCreating: isCreatingWorkflow, createAndOpenWorkflow } = useCreateAgentSampleWorkflow();
+const canCreateWorkflow = useCanCreateAgentWorkflow(() => props.data.projectId);
 
 interface WorkingToolEntry {
 	localId: string;
@@ -260,6 +249,10 @@ const configContent = ref<InstanceType<typeof AgentToolConfigContent> | null>(nu
 const configTitle = ref('');
 const configSession = ref(0);
 const mcpCatalog = ref<McpRegistryServerResponse[]>([]);
+/** The modal offers Gateway credits actions only in the variant group of the adoption experiment. */
+const showGatewayActions = computed(
+	() => settingsStore.isAiGatewayEnabled && adoptionNudgesStore.shouldShowNudges,
+);
 const credentialPicker = ref<InstanceType<typeof AgentToolConfigCredentialPicker> | null>(null);
 const configIsRestricted = ref(false);
 /** The tool whose config step is open, for the guardrail handover's resume. */
@@ -274,6 +267,17 @@ const isOpen = computed({
 	set: (value: boolean) => {
 		if (!value) closeModal();
 	},
+});
+
+provide(WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY, () => {
+	if (!isOpen.value) return;
+	const draft = configContent.value?.getToolDraft();
+	if (draft?.type !== 'workflow') return;
+	const original = activeConfigEntry?.ref;
+	props.data.onWorkflowPublishHelpAccepted?.(
+		draft,
+		original?.type === 'workflow' ? original : undefined,
+	);
 });
 
 const currentStep = computed(() => (configData.value ? 'configure' : 'select'));
@@ -353,19 +357,33 @@ function handleOpenGuardrail(request: OpenGuardrailRequest) {
 			guardrail: request.guardrail,
 			...(request.kind ? { kind: request.kind } : {}),
 			getGuardrails: wiring.getGuardrails,
+			getModelGuardrails: wiring.getModelGuardrails,
 			getTools: wiring.getTools,
 			getApprovalConfigurations: wiring.getApprovalConfigurations,
 			getApprovalContext: wiring.getApprovalContext,
 			getProjectId: wiring.getProjectId,
+			getAgentId: wiring.getAgentId,
 			disabled: wiring.disabled,
 			onUpdateGuardrails: wiring.onUpdateGuardrails,
+			onUpdateAllGuardrails: wiring.onUpdateAllGuardrails,
 			onExit: () => uiStore.openModal(props.modalName),
 		},
 	});
 }
 
-/** Consume the stashed ref from a guardrail edit: reopen on that tool's config step. */
+/** Reopen the configuration step after a handoff. */
 function resumeToolConfigStep() {
+	const workflowDraft = props.data.takeWorkflowToolDraft?.();
+	if (workflowDraft) {
+		const { original, draft } = workflowDraft;
+		if (!original) {
+			openConfigForNewRef(draft);
+		} else {
+			const entry = workingToolEntries.value.find(({ ref }) => isEqual(ref, original));
+			if (entry) openConfigForToolEntry(entry, 'params', draft);
+		}
+		return;
+	}
 	const { resumeToolRef, resumeToolDraft } = props.data;
 	if (!resumeToolRef) return;
 	// Consume once, so a later manual open starts at the picker.
@@ -692,13 +710,10 @@ async function handleCreateWorkflow() {
 	const projectId = props.data.projectId;
 	if (!projectId || !canCreateWorkflow.value || isCreatingWorkflow.value) return;
 
-	isCreatingWorkflow.value = true;
 	toolTelemetry.trackAddStarted('workflow');
 
-	try {
-		const newWorkflow = await createSampleSubworkflowInProject(projectId);
+	await createAndOpenWorkflow(projectId, (newWorkflow) => {
 		const newRef = workflowToNewToolRef(newWorkflow);
-
 		openConfigForNewRef({
 			...newRef,
 			name: makeUniqueName(
@@ -706,22 +721,7 @@ async function handleCreateWorkflow() {
 				getExistingToolNames(workingTools.value),
 			),
 		});
-
-		const { href } = router.resolve({
-			name: VIEWS.WORKFLOW,
-			params: {
-				workflowId: newWorkflow.id,
-				nodeId: SAMPLE_SUBWORKFLOW_TRIGGER_ID,
-			},
-		});
-		window.open(href, '_blank');
-	} catch (error) {
-		toast.showError(error, i18n.baseText('agents.tools.workflow.createFailed.title'), {
-			message: i18n.baseText('agents.tools.workflow.createFailed.message'),
-		});
-	} finally {
-		isCreatingWorkflow.value = false;
-	}
+	});
 }
 
 function openConfigForToolEntry(
@@ -856,6 +856,11 @@ function connectedToolItem(entry: WorkingToolEntry): ToolConnectionItem | null {
 	return item;
 }
 
+// Keep saved actions under Connectors when the experiment hides the actions tab.
+function mcpServerCategory(server: McpRegistryServerResponse | undefined): ToolCategoryKey {
+	return server?.aiGatewayKind === 'action' && showGatewayActions.value ? 'n8n-connect' : 'mcp';
+}
+
 function connectedMcpItem(entry: WorkingMcpServerEntry): ToolConnectionItem | null {
 	const registryNodeTypeName = entry.server.metadata?.nodeTypeName;
 	if (registryNodeTypeName) {
@@ -867,7 +872,7 @@ function connectedMcpItem(entry: WorkingMcpServerEntry): ToolConnectionItem | nu
 		const item: McpServerConnectionItem = {
 			id: `mcp:${entry.localId}`,
 			kind: 'mcp-server',
-			category: 'mcp',
+			category: mcpServerCategory(registryServer),
 			title: entry.server.name,
 			description: registryServer?.tagline ?? entry.server.description,
 			longDescription: registryServer?.description ?? entry.server.description,
@@ -897,6 +902,7 @@ function connectedMcpItem(entry: WorkingMcpServerEntry): ToolConnectionItem | nu
 				registryServer && (registryServer.isOfficial || registryServer.websiteUrl)
 					? { name: registryServer.title, url: registryServer.websiteUrl }
 					: undefined,
+			provider: registryServer?.provider,
 			version: registryServer?.version,
 		};
 		return item;
@@ -939,7 +945,7 @@ function availableRegistryItem(server: McpRegistryServerResponse): McpServerConn
 	return {
 		id: `registry:${server.slug}`,
 		kind: 'mcp-server',
-		category: 'mcp',
+		category: mcpServerCategory(server),
 		title: server.title,
 		description: server.tagline,
 		longDescription: server.description,
@@ -953,6 +959,7 @@ function availableRegistryItem(server: McpRegistryServerResponse): McpServerConn
 			server.isOfficial || server.websiteUrl
 				? { name: server.title, url: server.websiteUrl }
 				: undefined,
+		provider: server.provider,
 		version: server.version,
 	};
 }
@@ -998,6 +1005,7 @@ function connectRegistryItem(
 		return;
 	}
 
+	if (registryServer.aiGatewayKind === 'action') toolTelemetry.trackAddStarted('gateway_action');
 	const draft: AgentRegistryMcpDraft = {
 		name: makeUniqueName(
 			registryServer.title,
@@ -1163,7 +1171,10 @@ const categories = computed<ToolCategoryKey[]>(() => {
 	if (isWorkflow.value) return ['workflows'];
 
 	const baseCategories = BASE_CATEGORIES.filter((category) => category !== 'workflows');
-	if (n8nConnectItems.value.length === 0) return baseCategories;
+	const hasActions =
+		showGatewayActions.value &&
+		mcpCatalog.value.some((server) => server.aiGatewayKind === 'action');
+	if (n8nConnectItems.value.length === 0 && !hasActions) return baseCategories;
 	const [all, ...rest] = baseCategories;
 	return [all, 'n8n-connect', ...rest];
 });
@@ -1194,6 +1205,8 @@ const items = computed<ToolConnectionItem[]>(() => {
 		out.push(availableNodeItem(mcpClientNodeType));
 	}
 	for (const server of mcpCatalog.value) {
+		// Stored action rows stay while Gateway credits are off, but they cannot run.
+		if (server.aiGatewayKind === 'action' && !showGatewayActions.value) continue;
 		if (!configuredRegistryNodeTypes.has(server.nodeTypeName)) {
 			out.push(availableRegistryItem(server));
 		}
@@ -1212,6 +1225,19 @@ const items = computed<ToolConnectionItem[]>(() => {
 	}
 	return out;
 });
+
+// Count eligible opens in both groups.
+watch(
+	() =>
+		adoptionNudgesStore.isInExperiment &&
+		isOpen.value &&
+		!isWorkflow.value &&
+		settingsStore.isAiGatewayEnabled,
+	(applies) => {
+		if (applies) adoptionNudgesStore.trackExposure('agent_tools_modal');
+	},
+	{ immediate: true },
+);
 
 function addActionLabel(item: ToolConnectionItem): string {
 	if (item.kind === 'mcp-server') return i18n.baseText('tools.connection.action.connect');

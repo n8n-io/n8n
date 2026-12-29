@@ -25,6 +25,7 @@ import { setupTestServer } from '../shared/utils';
 const provider: SystemAgentProvider = {
 	agentId: ASSISTANT_AGENT_ID,
 	name: 'n8n Assistant',
+	visibility: 'user',
 	authorizeUser: async () => true,
 	authorize: async () => true,
 	prepareTurn: async () => {
@@ -128,6 +129,7 @@ describe('Assistant agent eval routes', () => {
 		const rollback = vi.fn(async () => {});
 		evalThreadRestore.restoreSeedArtifacts.mockResolvedValueOnce({
 			knowledgeFileCount: 0,
+			knowledgeCollectionIds: [],
 			folderIds: [],
 			dataTableIds: [],
 			workflowIds: [workflow.id],
@@ -184,6 +186,7 @@ describe('Assistant agent eval routes', () => {
 		const rollback = vi.fn(async () => {});
 		evalThreadRestore.restoreSeedArtifacts.mockResolvedValueOnce({
 			knowledgeFileCount: 0,
+			knowledgeCollectionIds: [],
 			folderIds: [],
 			dataTableIds: [],
 			workflowIds: [],
@@ -247,6 +250,7 @@ describe('Assistant agent eval routes', () => {
 			await ownerAgent.post('/assistant/eval/threads').send({ threadId, projectId }).expect(200);
 			evalThreadRestore.restoreSeedArtifacts.mockResolvedValueOnce({
 				knowledgeFileCount: 0,
+				knowledgeCollectionIds: [],
 				folderIds: [],
 				dataTableIds: [],
 				workflowIds: [],

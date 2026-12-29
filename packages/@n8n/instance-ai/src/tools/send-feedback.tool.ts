@@ -1,6 +1,6 @@
 import { Tool } from '@n8n/agents';
 import { agentFeedbackToolInputSchema } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { InstanceAiContext } from '../types';
 import { DOMAIN_TOOL_IDS } from './tool-ids';

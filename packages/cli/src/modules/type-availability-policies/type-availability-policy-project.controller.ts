@@ -67,7 +67,7 @@ export class TypeAvailabilityPolicyProjectController {
 			NODE_TYPES_KIND,
 			req.params.projectId,
 			Object.keys(this.nodeTypes.getKnownTypes()),
-			await this.listedNodeTypes.filter(),
+			await this.listedNodeTypes.filter(req.user),
 		);
 	}
 
@@ -93,7 +93,7 @@ export class TypeAvailabilityPolicyProjectController {
 			dto.version,
 			req.user.id,
 			Object.keys(this.nodeTypes.getKnownTypes()),
-			await this.listedNodeTypes.filter(),
+			await this.listedNodeTypes.filter(req.user),
 		);
 
 		return {

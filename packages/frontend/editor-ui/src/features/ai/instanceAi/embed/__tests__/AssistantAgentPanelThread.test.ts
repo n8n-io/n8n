@@ -10,9 +10,12 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { defineComponent, h, inject, ref, type Ref } from 'vue';
 
+import { usePostHog } from '@/app/stores/posthog.store';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
+import { injectAssistantSessionFiles } from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
 
 import {
+	clearPendingComposerDraft,
 	clearPendingHandoffContext,
 	getPendingHandoffContext,
 	getPendingComposerDraft,
@@ -79,6 +82,21 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 
 vi.mock('../../composables/useAgentMutationRefresh', () => ({ useAgentMutationRefresh: vi.fn() }));
 
+vi.mock('@/features/ai/instanceAi/components/InstanceAiArtifactsPanel.vue', () => ({
+	default: defineComponent({
+		props: { hideArtifacts: { type: Boolean, default: false } },
+		setup(props) {
+			const sessionFiles = injectAssistantSessionFiles();
+			return () =>
+				h('div', {
+					'data-test-id': 'artifacts-panel-stub',
+					'data-hide-artifacts': String(props.hideArtifacts),
+					'data-session-files-enabled': String(sessionFiles?.enabled.value),
+				});
+		},
+	}),
+}));
+
 // The real selector reads the settings store, which has its own tests.
 vi.mock('@/features/ai/instanceAi/components/ApprovalModeSelector.vue', () => ({
 	default: defineComponent({
@@ -88,7 +106,7 @@ vi.mock('@/features/ai/instanceAi/components/ApprovalModeSelector.vue', () => ({
 	}),
 }));
 
-type AcceptMessage = (payload: { clientContext?: Record<string, unknown> }) => void;
+type AcceptMessage = (payload: { text: string; clientContext?: Record<string, unknown> }) => void;
 
 const subject: InstanceAiAgentAttachment = {
 	type: 'agent',
@@ -103,12 +121,14 @@ const preview: InstanceAiHandoffContext = {
 	threadId: 'preview-1',
 };
 
-function clientContext(): Record<string, unknown> {
-	return (panelProps.current['client-context'] as () => Record<string, unknown>)();
+function clientContext(text = ''): Record<string, unknown> {
+	return (
+		panelProps.current['client-context'] as (message: { text: string }) => Record<string, unknown>
+	)({ text });
 }
 
 function acceptMessage(context: Record<string, unknown>): void {
-	(panelProps.current.onMessageAccepted as AcceptMessage)({ clientContext: context });
+	(panelProps.current.onMessageAccepted as AcceptMessage)({ text: '', clientContext: context });
 }
 
 /** The chat reports a send, and the test reads the message telemetry it caused. */
@@ -132,13 +152,17 @@ async function render() {
 
 describe('AssistantAgentPanelThread', () => {
 	beforeEach(() => {
-		setActivePinia(createTestingPinia());
+		// With loaded preferences, a send reports its telemetry at once.
+		setActivePinia(
+			createTestingPinia({ initialState: { instanceAiSettings: { preferencesLoaded: true } } }),
+		);
 		panelProps.current = {};
 		sendMessageFromOutside.mockReset();
 		setDraft.mockReset();
 		clearDraftIfMatches.mockReset();
 		telemetryTrack.mockReset();
 		clearPendingHandoffContext('thread-1');
+		clearPendingComposerDraft('thread-1');
 	});
 
 	it('shows the approval mode selector and the actions that Auto mode approved', async () => {
@@ -148,6 +172,31 @@ describe('AssistantAgentPanelThread', () => {
 		expect(selector.attributes('data-thread-id')).toBe('thread-1');
 		const extensions = panelProps.current['interaction-extensions'] as Array<{ key: string }>;
 		expect(extensions.map((extension) => extension.key)).toContain('assistant_auto_approval');
+	});
+
+	it('shows the embed artifacts panel only when the host asks for it', async () => {
+		const wrapper = await render();
+		expect(wrapper.find('[data-test-id="artifacts-panel-stub"]').exists()).toBe(false);
+
+		await wrapper.setProps({ showArtifactsPanel: true });
+
+		expect(
+			wrapper.get('[data-test-id="artifacts-panel-stub"]').attributes('data-hide-artifacts'),
+		).toBe('true');
+	});
+
+	it.each([
+		{ flag: '170_assistant_sandbox_files', enabled: 'true' },
+		{ flag: '137_agent_sandbox_files', enabled: 'false' },
+	])('provides session files only with the Assistant flag ($flag on)', async (input) => {
+		vi.spyOn(usePostHog(), 'isFeatureEnabled').mockImplementation((flag) => flag === input.flag);
+		const wrapper = await render();
+
+		await wrapper.setProps({ showArtifactsPanel: true });
+
+		expect(
+			wrapper.get('[data-test-id="artifacts-panel-stub"]').attributes('data-session-files-enabled'),
+		).toBe(input.enabled);
 	});
 
 	it('keeps the composer from steering a card that waits for an answer', async () => {
@@ -214,6 +263,18 @@ describe('AssistantAgentPanelThread', () => {
 		expect(clientContext()).toMatchObject({ attachments: [subject], subject });
 	});
 
+	it('keeps the builder subject and sends a referenced workflow once with an inline image', async () => {
+		await render();
+		const workflow = '[@Orders](n8n-resource://workflow/w1)';
+		expect(
+			clientContext(`Compare ${workflow} with [Image 1] and update ${workflow}`),
+		).toMatchObject({
+			subject,
+			attachments: [subject, { type: 'workflow', id: 'w1', name: 'Orders' }],
+		});
+		expect(clientContext('Next message').attachments).toEqual([subject]);
+	});
+
 	it('sends the hand-off context with the next message only', async () => {
 		stashPendingHandoffContext('thread-1', preview);
 		await render();
@@ -273,7 +334,7 @@ describe('AssistantAgentPanelThread', () => {
 		expect(sendAndReadTelemetry('Something else')).toMatchObject({ prefill_type: null });
 	});
 
-	it('reports a sent hand-off draft as a pre-fill', async () => {
+	it('reports a sent hand-off draft as a pre-fill and clears it once accepted', async () => {
 		stashPendingComposerDraft('thread-1', {
 			text: 'Fix the reply tone',
 			prefillType: 'handoff_agent_change_request',
@@ -285,6 +346,42 @@ describe('AssistantAgentPanelThread', () => {
 			prompt_modified: false,
 			runtime: 'agents',
 		});
+
+		acceptMessage(clientContext());
+		expect(getPendingComposerDraft('thread-1')).toBeNull();
+	});
+
+	it('clears a stashed draft without hand-off context when the user clears the composer', async () => {
+		stashPendingComposerDraft('thread-1', {
+			text: 'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+			prefillType: 'handoff_agent_change_request',
+		});
+		await render();
+		expect(setDraft).toHaveBeenCalledWith(
+			'Publish the "Notify Sales" workflow (ID: wf-42) so this agent can call it.',
+		);
+
+		(panelProps.current.onDraftCleared as () => void)();
+		expect(getPendingComposerDraft('thread-1')).toBeNull();
+	});
+
+	it('clears a stashed draft while a hand-off context is present when the user clears the composer', async () => {
+		stashPendingHandoffContext('thread-1', preview);
+		stashPendingComposerDraft('thread-1', {
+			text: 'Fix the reply tone',
+			prefillType: 'handoff_agent_change_request',
+		});
+		const wrapper = await render();
+		expect(setDraft).toHaveBeenCalledWith('Fix the reply tone');
+
+		(panelProps.current.onDraftCleared as () => void)();
+		expect(getPendingComposerDraft('thread-1')).toBeNull();
+		expect(getPendingHandoffContext('thread-1')).toEqual(preview);
+
+		wrapper.unmount();
+		setDraft.mockClear();
+		await render();
+		expect(setDraft).not.toHaveBeenCalled();
 	});
 
 	it('reports a suggestion that the host sends as a pre-fill', async () => {

@@ -1,8 +1,11 @@
 import { Logger } from '@n8n/backend-common';
+import { Time } from '@n8n/constants';
 import type { IExecutionDb, UpdateExecutionConditions } from '@n8n/db';
+import { isDatabaseConnectionError } from '@n8n/db';
 import { Container } from '@n8n/di';
 import pick from 'lodash/pick';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { sleep } from '@n8n/utils/sleep';
 import { type ExecutionStatus, type IRun, type IWorkflowBase } from 'n8n-workflow';
 
 import {
@@ -12,6 +15,47 @@ import {
 import type { UpdateExecutionPayload } from '@/interfaces';
 import { ExecutionMetadataService } from '@/services/execution-metadata.service';
 import { isWorkflowIdValid } from '@/utils';
+
+// While the save retries, the run keeps its concurrency slot and its data, and a webhook that
+// responds on the last node keeps waiting.
+const DATABASE_RETRY_WINDOW_MS = 30 * Time.seconds.toMilliseconds;
+
+/** The deadline of one retry window. Share it between writes, so they wait one window in total. */
+export function databaseRetryDeadline() {
+	return Date.now() + DATABASE_RETRY_WINDOW_MS;
+}
+
+export async function retryWhileDatabaseUnreachable<T>(
+	executionId: string,
+	write: () => Promise<T>,
+	giveUpAt = databaseRetryDeadline(),
+): Promise<T> {
+	const logger = Container.get(Logger);
+
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await write();
+		} catch (error) {
+			if (!isDatabaseConnectionError(error)) throw error;
+
+			const remainingMs = giveUpAt - Date.now();
+			if (remainingMs <= 0) {
+				logger.error(
+					`Could not save execution ${executionId} because the database stayed unreachable`,
+					{ executionId, attempts: attempt, error: ensureError(error) },
+				);
+				throw error;
+			}
+
+			const delayMs = Math.min(Time.seconds.toMilliseconds * 2 ** (attempt - 1), remainingMs);
+			logger.warn(
+				`Could not save execution ${executionId} because the database is unreachable, retrying in ${delayMs}ms`,
+				{ executionId, attempt, error: ensureError(error) },
+			);
+			await sleep(delayMs);
+		}
+	}
+}
 
 export function determineFinalExecutionStatus(runData: IRun): ExecutionStatus {
 	const workflowHasCrashed = runData.status === 'crashed';
@@ -100,9 +144,10 @@ export async function saveExecutionOutcome(parameters: {
 	workflowId: string;
 	executionData: Partial<IExecutionDb>;
 	conditions?: UpdateExecutionConditions;
+	retryDeadline?: number;
 }): Promise<ExecutionOutcomeSaveResult> {
 	const logger = Container.get(Logger);
-	const { executionId, workflowId, executionData, conditions } = parameters;
+	const { executionId, workflowId, executionData, conditions, retryDeadline } = parameters;
 	// Leave log message before flatten as that operation increased memory usage a lot and the chance of a crash is highest here
 	logger.debug(`Save execution data to database for execution ID ${executionId}`, {
 		executionId,
@@ -113,10 +158,11 @@ export async function saveExecutionOutcome(parameters: {
 	});
 
 	const executionPersistence = Container.get(ExecutionPersistence);
-	const result = await executionPersistence.saveExecutionOutcome(
+	const result = await retryWhileDatabaseUnreachable(
 		executionId,
-		executionData,
-		conditions,
+		async () =>
+			await executionPersistence.saveExecutionOutcome(executionId, executionData, conditions),
+		retryDeadline,
 	);
 
 	if (!result.updated) {

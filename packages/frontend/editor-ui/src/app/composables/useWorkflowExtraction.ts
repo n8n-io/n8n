@@ -16,7 +16,8 @@ import type {
 } from 'n8n-workflow';
 import { useToast } from '@n8n/composables/useToast';
 import { useRouter } from 'vue-router';
-import { VIEWS, WORKFLOW_EXTRACTION_NAME_MODAL_KEY } from '@/app/constants';
+import { WORKFLOW_EXTRACTION_NAME_MODAL_KEY } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { UpdateNodeGroupCommand } from '@/app/models/history';
 import { deleteGroupWithHistory } from '@/features/workflows/canvas/nodeGroups.utils';

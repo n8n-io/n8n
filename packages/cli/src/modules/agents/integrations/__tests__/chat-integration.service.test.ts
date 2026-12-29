@@ -1,7 +1,6 @@
 import type { Mock, MockInstance } from 'vitest';
 import type { Logger } from '@n8n/backend-common';
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { GlobalConfig } from '@n8n/config';
 import type { CredentialsEntity } from '@n8n/db';
 import { LOWEST_SHUTDOWN_PRIORITY, ShutdownMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -14,9 +13,11 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { UrlService, Publisher } from '@n8n/backend-services';
 
 import { AgentChangePublisher } from '../../agent-change-publisher.service';
+import { testCluster } from '../../__tests__/test-utils/cluster';
 import { AgentExecutionOrchestratorService } from '../../agent-execution-orchestrator.service';
 import type { ProjectAgent } from '../../entities/agent.entity';
 import type { AgentChannelStatusReporter } from '../agent-channel-status-reporter';
+import type { AgentMessageQueueRepository } from '../../repositories/agent-message-queue.repository';
 import type { AgentRepository } from '../../repositories/agent.repository';
 import { AgentChatBridge } from '../agent-chat-bridge';
 import {
@@ -152,6 +153,8 @@ function buildServiceWith(
 		chatSubscriptionStateService?: ReturnType<typeof mock<AgentChatSubscriptionStateService>>;
 		statusReporter?: ReturnType<typeof mock<AgentChannelStatusReporter>>;
 		leaderChannelRelay?: ReturnType<typeof mock<LeaderChannelRelayService>>;
+		messageQueueRepository?: ReturnType<typeof mock<AgentMessageQueueRepository>>;
+		isWorker?: boolean;
 	} = {},
 ) {
 	const registry = opts.registry ?? new ChatIntegrationRegistry();
@@ -168,9 +171,6 @@ function buildServiceWith(
 	const leaderChannelRelay = opts.leaderChannelRelay ?? mock<LeaderChannelRelayService>();
 	const logger = mockLogger();
 	const instanceSettings = mock<InstanceSettings>({ isLeader: opts.isLeader ?? true });
-	const globalConfig = mock<GlobalConfig>({
-		multiMainSetup: { enabled: opts.multiMainEnabled ?? false },
-	} as Partial<GlobalConfig>);
 
 	const service = new ChatIntegrationService(
 		logger,
@@ -179,12 +179,18 @@ function buildServiceWith(
 		urlService,
 		registry,
 		instanceSettings,
-		new AgentChangePublisher(publisher, globalConfig, logger),
-		globalConfig,
+		new AgentChangePublisher(publisher, logger),
+		testCluster({
+			queue: opts.multiMainEnabled,
+			multipleMains: opts.multiMainEnabled,
+			isLeader: opts.isLeader,
+			instanceType: opts.isWorker ? 'worker' : 'main',
+		}),
 		chatSubscriptionStateService,
 		statusReporter,
 		leaderChannelRelay,
 		credentialsHelper,
+		opts.messageQueueRepository ?? mock<AgentMessageQueueRepository>(),
 	);
 
 	return {
@@ -202,6 +208,110 @@ function buildServiceWith(
 		logger,
 	};
 }
+
+describe('ChatIntegrationService — bridge leases', () => {
+	const connection = mock<AgentIntegrationConfig>({ type: 'slack', credentialId: 'cred-1' });
+	const lease = { bridge: mock<AgentChatBridge>(), release: vi.fn() };
+
+	it('leases the ingress bridge for a queued turn on a main', () => {
+		const { service } = buildServiceWith();
+		const acquire = vi.spyOn(service, 'acquireQueueBridge').mockReturnValue(lease);
+
+		expect(service.leaseBridge('agent-1', connection)).toBe(lease);
+		expect(acquire).toHaveBeenCalledWith('agent-1', 'slack', 'cred-1');
+	});
+
+	it('does not build a send-only connection while it leases on a worker', () => {
+		const { service } = buildServiceWith({ isWorker: true });
+		const acquire = vi.spyOn(service, 'acquireSendOnlyBridge');
+
+		expect(service.leaseBridge('agent-1', connection)).toBeUndefined();
+		expect(acquire).not.toHaveBeenCalled();
+	});
+
+	it('warms a send-only bridge on a worker and leaves it to the idle timer', async () => {
+		const { service } = buildServiceWith({ isWorker: true });
+		const release = vi.fn();
+		const acquire = vi
+			.spyOn(service, 'acquireSendOnlyBridge')
+			.mockResolvedValue({ bridge: mock<AgentChatBridge>(), release });
+
+		await expect(service.warmBridge('agent-1', 'project-1', connection)).resolves.toBe(true);
+		expect(acquire).toHaveBeenCalledWith('agent-1', 'project-1', connection);
+		expect(release).toHaveBeenCalledOnce();
+	});
+
+	it('has nothing to warm on a main', async () => {
+		const { service } = buildServiceWith();
+		const acquire = vi.spyOn(service, 'acquireSendOnlyBridge');
+
+		await expect(service.warmBridge('agent-1', 'project-1', connection)).resolves.toBe(false);
+		expect(acquire).not.toHaveBeenCalled();
+	});
+
+	it('replies over the live bridge on a main without a database lookup', async () => {
+		const messageQueueRepository = mock<AgentMessageQueueRepository>();
+		const { service } = buildServiceWith({ messageQueueRepository });
+		const bridge = mock<AgentChatBridge>();
+		const getBridge = vi.spyOn(service, 'getBridge').mockReturnValue(bridge);
+
+		const result = await service.leaseReplyBridge('agent-1', 'project-1', 'slack', undefined);
+
+		expect(result?.bridge).toBe(bridge);
+		expect(getBridge).toHaveBeenCalledWith('agent-1', 'slack', undefined);
+		expect(messageQueueRepository.findPublishedConnection).not.toHaveBeenCalled();
+	});
+
+	it('replies over a send-only bridge for the published connection on a worker', async () => {
+		const messageQueueRepository = mock<AgentMessageQueueRepository>();
+		messageQueueRepository.findPublishedConnection.mockResolvedValue(connection);
+		const { service } = buildServiceWith({ isWorker: true, messageQueueRepository });
+		const acquire = vi.spyOn(service, 'acquireSendOnlyBridge').mockResolvedValue(lease);
+
+		await expect(service.leaseReplyBridge('agent-1', 'project-1', 'slack', 'cred-1')).resolves.toBe(
+			lease,
+		);
+		expect(messageQueueRepository.findPublishedConnection).toHaveBeenCalledWith(
+			'agent-1',
+			'project-1',
+			'slack',
+			'cred-1',
+		);
+		expect(acquire).toHaveBeenCalledWith('agent-1', 'project-1', connection);
+	});
+
+	it('replies over the published connection of the platform on a worker when no credential is known', async () => {
+		// An old suspended run stored no credential. A main then uses any connection
+		// of the platform, so a worker does the same.
+		const messageQueueRepository = mock<AgentMessageQueueRepository>();
+		messageQueueRepository.findPublishedConnection.mockResolvedValue(connection);
+		const { service } = buildServiceWith({ isWorker: true, messageQueueRepository });
+		const acquire = vi.spyOn(service, 'acquireSendOnlyBridge').mockResolvedValue(lease);
+
+		await expect(
+			service.leaseReplyBridge('agent-1', 'project-1', 'slack', undefined),
+		).resolves.toBe(lease);
+		expect(messageQueueRepository.findPublishedConnection).toHaveBeenCalledWith(
+			'agent-1',
+			'project-1',
+			'slack',
+			undefined,
+		);
+		expect(acquire).toHaveBeenCalledWith('agent-1', 'project-1', connection);
+	});
+
+	it('has no reply bridge on a worker when the connection is not published', async () => {
+		const messageQueueRepository = mock<AgentMessageQueueRepository>();
+		messageQueueRepository.findPublishedConnection.mockResolvedValue(undefined);
+		const { service } = buildServiceWith({ isWorker: true, messageQueueRepository });
+		const acquire = vi.spyOn(service, 'acquireSendOnlyBridge');
+
+		await expect(
+			service.leaseReplyBridge('agent-1', 'project-1', 'slack', 'cred-1'),
+		).resolves.toBeUndefined();
+		expect(acquire).not.toHaveBeenCalled();
+	});
+});
 
 describe('ChatIntegrationService.syncToConfig — publish gate', () => {
 	let service: ChatIntegrationService;
@@ -326,11 +436,12 @@ describe('ChatIntegrationService', () => {
 			mock(),
 			mock<InstanceSettings>({ isLeader: true }),
 			mock<AgentChangePublisher>(),
-			mock<GlobalConfig>({ multiMainSetup: { enabled: false } } as Partial<GlobalConfig>),
+			testCluster(),
 			mock<AgentChatSubscriptionStateService>(),
 			mock<AgentChannelStatusReporter>(),
 			mock<LeaderChannelRelayService>(),
 			mock<CredentialsHelper>(),
+			mock(),
 		);
 
 	it('disconnects subscription state when setup fails before chat initialization starts', async () => {
@@ -559,6 +670,107 @@ describe('ChatIntegrationService', () => {
 			);
 
 			expect(createAdapter).not.toHaveBeenCalled();
+		});
+
+		it('decrypts the publisher personal-route credential when the project does not carry it', async () => {
+			const onBeforeConnect = vi.fn();
+			const integration = new FakeIntegration('slack', false);
+			Object.assign(integration, { onBeforeConnect });
+			const registry = new ChatIntegrationRegistry();
+			registry.register(integration);
+
+			const credentialsService = mock<CredentialsService>();
+			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
+			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: 'cred-1', name: 'Personal Slack', type: 'slackApi' },
+			]);
+			const agentRepository = mock<AgentRepository>();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					activeVersion: { publishedById: 'publisher-1' } as ProjectAgent['activeVersion'],
+				}),
+			);
+			const { service } = buildServiceWith({ registry, credentialsService, agentRepository });
+
+			await service.validateBeforeConnect('agent-1', slackIntegration, 'project-1');
+
+			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+				'publisher-1',
+				'project-1',
+				['cred-1'],
+			);
+			expect(onBeforeConnect).toHaveBeenCalledWith(
+				expect.objectContaining({ credentialId: 'cred-1' }),
+			);
+		});
+
+		it('decrypts the acting user personal-route credential before publish when no active version exists', async () => {
+			const onBeforeConnect = vi.fn();
+			const integration = new FakeIntegration('slack', false);
+			Object.assign(integration, { onBeforeConnect });
+			const registry = new ChatIntegrationRegistry();
+			registry.register(integration);
+
+			const credentialsService = mock<CredentialsService>();
+			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
+			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: 'cred-1', name: 'Personal Slack', type: 'slackApi' },
+			]);
+			const agentRepository = mock<AgentRepository>();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({ activeVersion: null, activeVersionId: null }),
+			);
+			const { service } = buildServiceWith({ registry, credentialsService, agentRepository });
+
+			await service.validateBeforeConnect('agent-1', slackIntegration, 'project-1', 'user-1');
+
+			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+				'user-1',
+				'project-1',
+				['cred-1'],
+			);
+			expect(agentRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+			expect(onBeforeConnect).toHaveBeenCalledWith(
+				expect.objectContaining({ credentialId: 'cred-1' }),
+			);
+		});
+
+		it('uses activeVersion.publishedById on connect when the project does not carry the credential', async () => {
+			const onBeforeConnect = vi.fn().mockRejectedValue(new Error('stop after decrypt'));
+			const integration = new FakeIntegration('slack', false);
+			Object.assign(integration, { onBeforeConnect });
+			const registry = new ChatIntegrationRegistry();
+			registry.register(integration);
+
+			const agentRepository = mock<AgentRepository>();
+			agentRepository.findByIdAndProjectId.mockResolvedValue({
+				id: 'agent-1',
+				projectId: 'project-1',
+				activeVersion: { publishedById: 'publisher-1' },
+			} as never);
+			const credentialsService = mock<CredentialsService>();
+			credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
+			credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
+			credentialsService.findPersonalRouteCredentials.mockResolvedValue([
+				{ id: 'cred-1', name: 'Personal Slack', type: 'slackApi' },
+			]);
+			const { service } = buildServiceWith({ registry, credentialsService, agentRepository });
+
+			await expect(service.connect('agent-1', slackIntegration, 'project-1')).rejects.toThrow(
+				'stop after decrypt',
+			);
+
+			expect(agentRepository.findByIdAndProjectId).toHaveBeenCalledWith('agent-1', 'project-1');
+			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
+				'publisher-1',
+				'project-1',
+				['cred-1'],
+			);
+			expect(onBeforeConnect).toHaveBeenCalledWith(
+				expect.objectContaining({ credentialId: 'cred-1' }),
+			);
 		});
 	});
 
@@ -844,6 +1056,113 @@ describe('ChatIntegrationService — outbound Preview connections', () => {
 		expect(service.getWebhookHandler('agent-1', 'slack')).toBeUndefined();
 		expect(service.getChatInstance('agent-1', slackIntegration)).toBeUndefined();
 		expect(publisher.publishCommand).not.toHaveBeenCalled();
+	});
+
+	it('builds one send-only bridge for concurrent worker turns and closes it when idle', async () => {
+		const createAdapter = vi.fn().mockResolvedValue({ name: 'slack' });
+		const onBeforeConnect = vi.fn().mockResolvedValue(undefined);
+		const integration = new FakeIntegration('slack', false);
+		(integration as unknown as { createAdapter: typeof createAdapter }).createAdapter =
+			createAdapter;
+		(integration as unknown as { onBeforeConnect: typeof onBeforeConnect }).onBeforeConnect =
+			onBeforeConnect;
+		const registry = new ChatIntegrationRegistry();
+		registry.register(integration);
+		const credentialsService = mock<CredentialsService>();
+		mockProjectCredential(credentialsService, { id: 'cred-1' } as CredentialsEntity);
+		const chatSubscriptionStateService = mock<AgentChatSubscriptionStateService>();
+		const memoryState = mock<StateAdapter>();
+		memoryState.disconnect.mockResolvedValue(undefined);
+		vi.spyOn(esmLoader, 'loadMemoryState').mockResolvedValue({
+			createMemoryState: () => memoryState,
+		} as never);
+		const savedState = mock<StateAdapter>();
+		chatSubscriptionStateService.createStateAdapter.mockReturnValue(savedState);
+		const chatInstance = {
+			initialize: vi.fn().mockResolvedValue(undefined),
+			shutdown: vi.fn().mockResolvedValue(undefined),
+		};
+		const Chat = vi.fn(function ChatMock() {
+			return chatInstance;
+		});
+		vi.spyOn(esmLoader, 'loadChatSdk').mockResolvedValue({ Chat } as never);
+		const bridge = mock<AgentChatBridge>();
+		const shorten = vi.fn();
+		bridge.getShortenCallback.mockReturnValue(shorten);
+		vi.spyOn(AgentChatBridge, 'create').mockResolvedValue(bridge);
+		Container.set(AgentExecutionOrchestratorService, mock());
+		const { service, logger } = buildServiceWith({
+			registry,
+			credentialsService,
+			chatSubscriptionStateService,
+		});
+
+		const [first, second] = await Promise.all([
+			service.acquireSendOnlyBridge('agent-1', 'project-1', slackIntegration),
+			service.acquireSendOnlyBridge('agent-1', 'project-1', slackIntegration),
+		]);
+
+		expect(logger.warn).not.toHaveBeenCalled();
+		expect(first?.bridge).toBe(bridge);
+		expect(second?.bridge).toBe(bridge);
+		expect(Chat).toHaveBeenCalledTimes(1);
+		expect(createAdapter).toHaveBeenCalledWith(expect.objectContaining({ ingressEnabled: false }));
+		expect(onBeforeConnect).not.toHaveBeenCalled();
+		// Tools of a worker turn can subscribe threads: the main that holds ingress must see them.
+		expect(chatSubscriptionStateService.createStateAdapter).toHaveBeenCalledWith(
+			expect.objectContaining({ agentId: 'agent-1', delegate: memoryState }),
+		);
+		expect(Chat).toHaveBeenCalledWith(expect.objectContaining({ state: savedState }));
+		expect(service.getBridge('agent-1', 'slack', 'cred-1')).toBe(bridge);
+		// Interactive cards of a worker turn need short callback data too (Telegram allows 64 bytes).
+		expect(service.getShortenCallback('agent-1', slackIntegration)).toBe(shorten);
+
+		vi.useFakeTimers();
+		try {
+			first?.release();
+			second?.release();
+			await vi.advanceTimersByTimeAsync(ChatIntegrationService.SEND_ONLY_IDLE_MS);
+			expect(chatInstance.shutdown).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('keeps a newer send-only connection when an older one finishes closing', async () => {
+		const { service } = buildServiceWith();
+		const key = 'agent-1:slack:cred-1';
+		const internal = service as unknown as {
+			outboundConnections: Map<string, unknown>;
+			disposeOutboundConnection: (key: string) => Promise<void>;
+		};
+		let endLease!: () => void;
+		const lease = new Promise<void>((resolve) => {
+			endLease = resolve;
+		});
+		const older = {
+			chat: { shutdown: vi.fn().mockResolvedValue(undefined) },
+			queueConsumers: new Set([lease]),
+		};
+		internal.outboundConnections.set(key, older);
+
+		// The older connection waits for the lease of a running turn.
+		const closing = internal.disposeOutboundConnection(key);
+		// Meanwhile a new turn stores a new connection under the same key.
+		const newer = { chat: { shutdown: vi.fn() } };
+		internal.outboundConnections.set(key, newer);
+		endLease();
+		await closing;
+
+		expect(older.chat.shutdown).toHaveBeenCalledOnce();
+		expect(internal.outboundConnections.get(key)).toBe(newer);
+	});
+
+	it('does not build a send-only bridge during shutdown', async () => {
+		const { service } = buildServiceWith();
+		await service.disconnectAll();
+		await expect(
+			service.acquireSendOnlyBridge('agent-1', 'project-1', slackIntegration),
+		).resolves.toBeUndefined();
 	});
 
 	it('does not create an outbound fallback for a published agent', async () => {
@@ -1171,6 +1490,29 @@ describe('ChatIntegrationService — onBeforeDisconnect plumbing', () => {
 		);
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		expect((service as any).connections.size).toBe(0);
+	});
+
+	// AGENT-1833: a bot message held for settling must not start a turn once the
+	// connection is closing, so the bridge drops it before the queue drains.
+	it('disposes the bridge before draining queue consumers and shutting down', async () => {
+		const registry = new ChatIntegrationRegistry();
+		registry.register(new FakeIntegration('telegram', false));
+		const { service } = buildServiceWith({ registry });
+		const stub = seedConnection(service, 'agent-1:telegram:cred-1', makeCtx());
+		const bridge = mock<AgentChatBridge>();
+		// The consumer is a handler waiting on a held message: it ends only once
+		// the bridge drops it, so disconnect hangs if dispose runs after the drain.
+		let releaseHeld!: () => void;
+		const consumer = new Promise<void>((resolve) => (releaseHeld = resolve));
+		bridge.dispose.mockImplementation(() => releaseHeld());
+		Object.assign(stub, { bridge, queueConsumers: new Set([consumer]) });
+
+		await service.disconnect('agent-1', { type: 'telegram', credentialId: 'cred-1' });
+
+		expect(bridge.dispose).toHaveBeenCalledOnce();
+		expect(bridge.dispose.mock.invocationCallOrder[0]).toBeLessThan(
+			stub.chat.shutdown.mock.invocationCallOrder[0],
+		);
 	});
 
 	it('swallows errors from onBeforeDisconnect and still tears down local state', async () => {
@@ -2008,7 +2350,7 @@ describe('ChatIntegrationService — multi-main role-aware behavior', () => {
 	});
 
 	describe('broadcastIntegrationChange', () => {
-		it('does nothing when multi-main is disabled', async () => {
+		it('publishes with one main too, so workers in queue mode get the change', async () => {
 			const publisher = mock<Publisher>();
 			const { service } = buildServiceWith({ multiMainEnabled: false, publisher });
 
@@ -2018,7 +2360,7 @@ describe('ChatIntegrationService — multi-main role-aware behavior', () => {
 				'connect',
 			);
 
-			expect(publisher.publishCommand).not.toHaveBeenCalled();
+			expect(publisher.publishCommand).toHaveBeenCalledOnce();
 		});
 
 		it('publishes the change when multi-main is enabled', async () => {

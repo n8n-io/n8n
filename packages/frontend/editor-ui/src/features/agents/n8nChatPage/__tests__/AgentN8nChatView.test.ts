@@ -21,10 +21,20 @@ import { useAgentN8nChatThreadsStore } from '../n8nChatThreads.store';
 import AgentN8nChatView from '../AgentN8nChatView.vue';
 
 const getN8nChatAgentMock = vi.fn();
+const getSessionFilesMock = vi.fn();
 vi.mock('../../composables/useAgentApi', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../../composables/useAgentApi')>();
-	return { ...actual, getN8nChatAgent: (...args: unknown[]) => getN8nChatAgentMock(...args) };
+	return {
+		...actual,
+		getN8nChatAgent: (...args: unknown[]) => getN8nChatAgentMock(...args),
+		getSessionFiles: (...args: unknown[]) => getSessionFilesMock(...args),
+	};
 });
+
+const sessionFilesFlag = ref(false);
+vi.mock('../../composables/useAgentSandboxFilesFlag', () => ({
+	useAgentSandboxFilesFlag: () => sessionFilesFlag,
+}));
 
 // `useProjectsStore` calls `useRoute()` in its own setup to watch for a `projectId`
 // param on whatever route is active. This view no longer carries one, but the
@@ -232,14 +242,24 @@ describe('AgentN8nChatView', () => {
 			expect(toggleText(wrapper)).toBe('New conversation');
 		});
 
-		it('uses the first user message, cut to 60 characters, until the thread has a title', async () => {
+		it('uses the first user message, cut like the sidebar, until the thread has a title', async () => {
 			const wrapper = renderView({ agentThreadId: 'thread-9' });
 			await flushPromises();
 			const message = 'Please review this offer letter for the senior engineer role in Berlin';
 			wrapper.findComponent({ name: 'AgentChatPanel' }).vm.$emit('first-user-message', message);
 			await flushPromises();
 
-			expect(toggleText(wrapper)).toBe(`${message.slice(0, 60)}…`);
+			expect(toggleText(wrapper)).toBe(`${message.slice(0, 59).trimEnd()}…`);
+		});
+
+		it('uses the first-message preview of the thread summary until the thread has a title', async () => {
+			const wrapper = renderView({ agentThreadId: 'thread-9' });
+			mockedStore(useAgentN8nChatThreadsStore).recentThreads = [
+				{ ...recentThread(null), firstMessage: 'Budget questions for Q3' },
+			];
+			await flushPromises();
+
+			expect(toggleText(wrapper)).toBe('Budget questions for Q3');
 		});
 
 		it('keeps "Chat history" on a new chat', async () => {
@@ -256,7 +276,10 @@ describe('AgentN8nChatView', () => {
 			renderView({ agentThreadId: 'thread-9' });
 			await flushPromises();
 
-			expect(mockedStore(useAgentN8nChatThreadsStore).loadThread).toHaveBeenCalledWith('thread-9');
+			expect(mockedStore(useAgentN8nChatThreadsStore).loadThread).toHaveBeenCalledWith(
+				'thread-9',
+				undefined,
+			);
 		});
 
 		it('does not fetch it when the thread is already in the list', async () => {
@@ -387,6 +410,53 @@ describe('AgentN8nChatView', () => {
 		await flushPromises();
 
 		expect(showErrorMock).not.toHaveBeenCalled();
+	});
+
+	describe('session files', () => {
+		beforeEach(() => {
+			sessionFilesFlag.value = true;
+			getSessionFilesMock.mockResolvedValue({ files: [] });
+		});
+
+		afterEach(() => {
+			sessionFilesFlag.value = false;
+		});
+
+		it('waits for the new agent before it loads files after a switch to another project agent', async () => {
+			const wrapper = renderView({ agentThreadId: 'thread-1' });
+			await flushPromises();
+			expect(getSessionFilesMock).toHaveBeenLastCalledWith(
+				expect.anything(),
+				'project-1',
+				'agent-1',
+				'thread-1',
+				'n8n-chat',
+			);
+
+			const otherAgent = createDeferredPromise<AgentN8nChatAgentDetails>();
+			getN8nChatAgentMock.mockReturnValueOnce(otherAgent.promise);
+			getSessionFilesMock.mockClear();
+			await wrapper.setProps({ agentId: 'agent-2', agentThreadId: 'thread-2' });
+			await flushPromises();
+
+			expect(getSessionFilesMock).not.toHaveBeenCalled();
+
+			otherAgent.resolve({
+				...agentItem,
+				id: 'agent-2',
+				project: { id: 'project-2', name: 'Sales' },
+			});
+			await flushPromises();
+
+			expect(getSessionFilesMock).toHaveBeenCalledTimes(1);
+			expect(getSessionFilesMock).toHaveBeenCalledWith(
+				expect.anything(),
+				'project-2',
+				'agent-2',
+				'thread-2',
+				'n8n-chat',
+			);
+		});
 	});
 
 	it('fetches the new agent and clears the unavailable state when agentId changes after a 404', async () => {

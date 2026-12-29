@@ -7,13 +7,13 @@ const isLocalhost = (hostname: string): boolean =>
 const redirectUriSchema = z
 	.string()
 	.trim()
-	.url('Invalid URL format')
+	.pipe(z.url({ error: 'Invalid URL format' }))
 	.superRefine((uri, ctx) => {
 		const { protocol, hostname } = new URL(uri);
 
 		if (protocol !== 'http:' && protocol !== 'https:') {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Invalid protocol for redirect URI: ${uri}. Only http and https are allowed.`,
 			});
 			return;
@@ -22,7 +22,7 @@ const redirectUriSchema = z
 		const requiresHttps = process.env.NODE_ENV !== 'development' && !isLocalhost(hostname);
 		if (requiresHttps && protocol !== 'https:') {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `HTTPS required for redirect URI: ${uri}`,
 			});
 		}

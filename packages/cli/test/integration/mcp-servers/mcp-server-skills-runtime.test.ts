@@ -23,7 +23,7 @@ import { DataSource } from '@n8n/typeorm';
 import type { AddressInfo } from 'node:net';
 import { v7 as uuidv7 } from 'uuid';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';

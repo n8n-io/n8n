@@ -23,9 +23,14 @@ export async function createConnection(
 			baseCredentials.ssl.cert = clientCertificate;
 			baseCredentials.ssl.key = clientPrivateKey;
 		}
+	} else {
+		// MySQL 8 needs the server's RSA key to sign in with caching_sha2_password when SSL is off
+		baseCredentials.allowPublicKeyRetrieval = true;
 	}
 
-	return await mysql2.createConnection(baseCredentials);
+	// Write values in a form that reads the same with and without NO_BACKSLASH_ESCAPES.
+	// Set after the credentials, so that this option always applies.
+	return await mysql2.createConnection({ ...baseCredentials, noBackslashEscapes: true });
 }
 
 export async function searchTables(

@@ -17,7 +17,7 @@ import CanvasNodeDisabledStrikeThrough from './parts/CanvasNodeDisabledStrikeThr
 import CanvasNodeStatusIcons from './parts/CanvasNodeStatusIcons.vue';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useRoute } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { getNodeIconSize, type NodeIconSource } from '@/app/utils/nodeIcon';
 
 const $style = useCssModule();
@@ -50,6 +50,7 @@ const {
 	render,
 	isNotInstalledCommunityNode,
 	isRestricted,
+	restrictionHint,
 } = useCanvasNode();
 const { hasPrivateCredential, tooltipText: privateCredentialTooltip } =
 	useNodePrivateCredential(name);
@@ -269,7 +270,7 @@ function onActivate(event: MouseEvent) {
 			</div>
 		</div>
 		<CanvasNodeStatusIcons
-			v-if="!isDisabled || isRestricted || isDeprecated"
+			v-if="!isDisabled || isRestricted || restrictionHint || isDeprecated"
 			:class="$style.statusIcons"
 		/>
 	</div>

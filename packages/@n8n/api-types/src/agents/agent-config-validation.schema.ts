@@ -76,6 +76,8 @@ export const agentConfigValidationIssueSchema = z.object({
 	 * For a `Send to review` guardrail, `'review_not_published'`,
 	 * `'review_no_decision_trigger'` and `'review_channel_unsupported'` mean that
 	 * its review destination cannot receive the request.
+	 * For `incompatible_credential` on a `community/` model,
+	 * `'chat_model_node_not_installed'` means that no installed node runs with the credential.
 	 * Values are qualified by their code because frontends resolve this field
 	 * before the code. Absent when the code itself is specific enough.
 	 * Frontends map this to a reason-specific i18n key; never display it raw.

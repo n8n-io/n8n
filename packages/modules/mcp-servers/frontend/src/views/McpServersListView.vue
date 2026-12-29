@@ -9,7 +9,7 @@ import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 
 import BuiltInMcpBanner from '../components/BuiltInMcpBanner.vue';
 import CreateMcpServerDialog from '../components/CreateMcpServerDialog.vue';
@@ -17,8 +17,8 @@ import McpServerCard from '../components/McpServerCard.vue';
 import { useCreateMcpServerDialog } from '../composables/useCreateMcpServerDialog';
 import { useMcpServerUrl } from '../composables/useMcpServerUrl';
 import { listMcpServers } from '../mcp-servers.api';
-import { MCP_SERVER_VIEW } from '../mcp-servers.constants';
-import { getMcpServerPermissions } from '../mcp-servers.permissions';
+import { MCP_SERVER_VIEW, PROJECT_MCP_SERVERS } from '../mcp-servers.constants';
+import { canOpenProjectRoute, getMcpServerPermissions } from '../mcp-servers.permissions';
 
 const i18n = useI18n();
 const route = useRoute();
@@ -33,6 +33,7 @@ const projectPermissions = capabilityRegistry.use(capabilities.projectPermission
 
 const ResourcesListLayout = computed(() => componentRegistry.get('resources-list-layout'));
 const ProjectHeader = computed(() => componentRegistry.get('project-header'));
+const InsightsSummary = computed(() => componentRegistry.get('insights-summary'));
 
 const servers = ref<McpServerListItem[]>([]);
 const loading = ref(true);
@@ -44,6 +45,8 @@ let listedProjectId: string | undefined | null = null;
 const projectId = computed(() =>
 	typeof route.params.projectId === 'string' ? route.params.projectId : undefined,
 );
+
+onBeforeRouteUpdate((to) => to.name !== PROJECT_MCP_SERVERS || canOpenProjectRoute(to, 'canList'));
 
 /** On Overview, the dialog lets the builder pick a project, so a create right in any project is enough. */
 const canCreate = computed(() => {
@@ -115,7 +118,9 @@ function openServer(server: McpServerListItem) {
 		:ui-config="{ searchEnabled: false, showFiltersDropdown: false, sortEnabled: false }"
 	>
 		<template #header>
-			<component :is="ProjectHeader" v-if="ProjectHeader" main-button="mcpServer" />
+			<component :is="ProjectHeader" v-if="ProjectHeader" main-button="mcpServer">
+				<component :is="InsightsSummary" v-if="InsightsSummary && !projectId" />
+			</component>
 			<BuiltInMcpBanner :class="$style.banner" />
 			<!-- In a portal. The header slot shows in every state, so the dialog lives here. -->
 			<CreateMcpServerDialog />

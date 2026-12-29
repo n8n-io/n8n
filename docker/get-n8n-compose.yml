@@ -1,9 +1,10 @@
 # n8n stack definition for get-n8n.sh (https://get.n8n.io).
 # Downloaded at install time; the copy in your install directory is yours to
-# edit. On --upgrade the script only repoints the sandbox image tags below at
-# N8N_SANDBOX_VERSION. To review changes between versions:
+# edit. On --upgrade the script repoints the sandbox image tags below at
+# N8N_SANDBOX_VERSION, and adds the sandbox volume store if the file has none.
+# To review changes between versions:
 # https://github.com/n8n-io/n8n/commits/master/docker/get-n8n-compose.yml
-# compose-version: 2
+# compose-version: 3
 
 # The sandbox service API, runner and sandbox images ship as one release and
 # are only supported together, so a single N8N_SANDBOX_VERSION (from .env)
@@ -11,6 +12,7 @@
 volumes:
   n8n-data:
   sandbox-tls:
+  sandbox-api-data:
 
 services:
   sandbox-certs:
@@ -41,8 +43,15 @@ services:
       SANDBOX_API_RUNNER_CONTROL_GRPC_TLS_CERT_FILE: /tls/api/control-grpc-api-client.crt
       SANDBOX_API_RUNNER_CONTROL_GRPC_TLS_KEY_FILE: /tls/api/control-grpc-api-client.key
       SANDBOX_API_RUNNER_CONTROL_GRPC_TLS_SERVER_NAME: sandbox-runner-1
+      # Shared volumes, such as the Assistant's dependencies. Runners download
+      # them from this URL; the API certificate must cover its host.
+      SANDBOX_API_VOLUME_STORE: local
+      SANDBOX_API_VOLUME_LOCAL_LISTEN_ADDR: ':8443'
+      SANDBOX_API_VOLUME_LOCAL_URL: https://sandbox-api:8443
     volumes:
       - sandbox-tls:/tls:ro
+      # The service's database, and the volume store in volumes/ below it.
+      - sandbox-api-data:/var/lib/n8n-sandbox-api
     healthcheck:
       test: ['CMD', 'wget', '-qO-', 'http://localhost:8080/healthz']
       interval: 5s
@@ -73,6 +82,9 @@ services:
       SANDBOX_RUNNER_CONTROL_GRPC_TLS_CERT_FILE: /tls/runner/control-grpc-server.crt
       SANDBOX_RUNNER_CONTROL_GRPC_TLS_KEY_FILE: /tls/runner/control-grpc-server.key
       SANDBOX_RUNNER_CONTROL_GRPC_TLS_CLIENT_CA_FILE: /tls/runner/ca.crt
+      # Volume cache limit: 2 GiB (the default is 20 GiB), room for about ten
+      # n8n versions. The least recently used volume is removed first.
+      SANDBOX_RUNNER_VOLUME_CACHE_MAX_BYTES: '2147483648'
     volumes:
       - sandbox-tls:/tls:ro
     # Never expose this container's ports publicly — it runs privileged Docker-in-Docker.

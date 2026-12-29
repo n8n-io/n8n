@@ -568,6 +568,29 @@ describe('ExecutionPersistence', () => {
 				]);
 			});
 
+			it('hands the tombstone blob delete to the caller that commits later', async () => {
+				const fsPersistence = createPersistenceService('fs');
+				const mockTx = createMockTransaction();
+				mockTx.findOne.mockResolvedValue(mockTombstone('fs'));
+				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
+				const deferred: Array<() => Promise<void>> = [];
+
+				await fsPersistence.createRecordWithoutRun(
+					payloadWithKey,
+					{},
+					{ deferUntilCommitted: (task) => deferred.push(task) },
+				);
+
+				expect(jsonStore.delete).not.toHaveBeenCalled();
+				expect(deferred).toHaveLength(1);
+
+				await deferred[0]();
+
+				expect(jsonStore.delete).toHaveBeenCalledWith([
+					{ workflowId: 'workflow-123', executionId: 'exec-old', storedAt: 'fs' },
+				]);
+			});
+
 			it('does not touch the blob store when the reclaimed tombstone was db-stored', async () => {
 				const dbPersistence = createPersistenceService('db');
 				const mockTx = createMockTransaction();

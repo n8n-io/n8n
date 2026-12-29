@@ -9,6 +9,7 @@ import { DATA_TABLE_COLUMN_TYPES } from '@/features/core/dataTable/dataTable.typ
 import { useI18n } from '@n8n/i18n';
 import { useDataTableTypes } from '@/features/core/dataTable/composables/useDataTableTypes';
 import { COLUMN_NAME_REGEX, MAX_COLUMN_NAME_LENGTH } from '@/features/core/dataTable/constants';
+import { isDataTableColumnType } from '@/features/core/dataTable/typeGuards';
 import { useDebounce } from '@n8n/composables/useDebounce';
 
 import {
@@ -18,10 +19,10 @@ import {
 	N8nInput,
 	N8nInputLabel,
 	N8nPopover,
+	N8nSelect2,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 type FormError = {
 	message?: string;
 	description?: string;
@@ -161,6 +162,20 @@ const validateName = () => {
 };
 
 const onInput = debounce(validateName, { debounceTime: 100 });
+
+function onColumnTypeChange(value: string | number | undefined) {
+	if (isDataTableColumnType(value)) {
+		columnType.value = value;
+	}
+}
+
+function iconForColumnType(value: string | number) {
+	return getIconForType(isDataTableColumnType(value) ? value : 'string');
+}
+
+function onSelectOpenChange(open: boolean) {
+	isSelectOpen.value = open;
+}
 </script>
 
 <template>
@@ -238,23 +253,18 @@ const onInput = debounce(validateName, { debounceTime: 100 });
 							:required="true"
 							class="type-label"
 						>
-							<N8nSelect
-								v-model="columnType"
-								:append-to="`#${popoverId}`"
-								@visible-change="isSelectOpen = $event"
+							<N8nSelect2
+								:model-value="columnType"
+								:items="columnTypeOptions"
+								size="large"
+								data-test-id="add-column-type-select"
+								@update:model-value="onColumnTypeChange"
+								@update:open="onSelectOpenChange"
 							>
-								<N8nOption
-									v-for="option in columnTypeOptions"
-									:key="option.value"
-									:label="option.label"
-									:value="option.value"
-								>
-									<div class="add-column-option-content">
-										<N8nIcon :icon="getIconForType(option.value)" />
-										<N8nText>{{ option.label }}</N8nText>
-									</div>
-								</N8nOption>
-							</N8nSelect>
+								<template #item-leading="{ item, ui }">
+									<N8nIcon :class="ui.class" :icon="iconForColumnType(item.value)" />
+								</template>
+							</N8nSelect2>
 						</N8nInputLabel>
 						<N8nButton
 							variant="solid"
@@ -301,10 +311,5 @@ const onInput = debounce(validateName, { debounceTime: 100 });
 	.error-tooltip {
 		cursor: pointer;
 	}
-}
-.add-column-option-content {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--xs);
 }
 </style>

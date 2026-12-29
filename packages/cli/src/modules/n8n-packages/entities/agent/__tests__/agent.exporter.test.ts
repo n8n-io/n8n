@@ -265,13 +265,50 @@ describe('AgentExporter', () => {
 		expect(snapshot?.content.tasks).toEqual({ [taskId]: { ...task, timezone: null } });
 	});
 
-	it('exports skill refs without version pins', async () => {
+	it('preserves draft Skill version pins and followers', async () => {
 		const { agent, draft, exporter } = setup();
-		draft.schema!.skills = [{ type: 'skill', id: 'support_source_skill', versionId: 'pinned' }];
+		draft.schema!.skills = [
+			{
+				type: 'skill',
+				id: 'support_source_skill',
+				versionId: '01900000-0000-4000-8000-000000000001',
+			},
+			{ type: 'skill', id: 'follower' },
+		];
 		const snapshot = await exporter.prepare(agent);
 		expect(snapshot?.content.config?.skills).toEqual([
-			{ type: 'skill', id: 'support_source_skill' },
+			{
+				type: 'skill',
+				id: 'support_source_skill',
+				versionId: '01900000-0000-4000-8000-000000000001',
+			},
+			{ type: 'skill', id: 'follower' },
 		]);
+	});
+
+	it('exports published Skill pins without loading Skill bodies', async () => {
+		const { agent, published, definitions, exporter } = setup();
+		agent.activeVersion!.schema = agent.schema;
+		published.schema!.skills = [
+			{
+				type: 'skill',
+				id: 'support_source_skill',
+				versionId: '01900000-0000-4000-8000-000000000002',
+			},
+		];
+		definitions.readVersion.mockImplementation(async (_version, _ctx, options) => {
+			if (options?.skills !== 'references') throw new Error('Skill content is unavailable');
+			return published;
+		});
+		const snapshot = await exporter.prepare(agent, ExportVersionPolicy.PublishedStrict);
+		expect(snapshot?.content.config?.skills).toEqual([
+			{
+				type: 'skill',
+				id: 'support_source_skill',
+				versionId: '01900000-0000-4000-8000-000000000002',
+			},
+		]);
+		expect(snapshot?.metadata.versionId).toBe('published-version');
 	});
 
 	it('exports empty body maps for a null configuration', async () => {

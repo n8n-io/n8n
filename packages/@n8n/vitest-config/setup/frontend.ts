@@ -20,8 +20,7 @@ import '@testing-library/jest-dom/vitest';
 import { configure } from '@testing-library/vue';
 import { afterEach, beforeAll, vi } from 'vitest';
 
-// Avoid tests failing because of difference between local and GitHub actions timezone
-process.env.TZ = 'UTC';
+import './frontend-unit.js';
 
 configure({ testIdAttribute: 'data-test-id' });
 
@@ -174,7 +173,7 @@ if (!window.ResizeObserver) {
 
 Element.prototype.scrollIntoView = vi.fn();
 
-Range.prototype.getBoundingClientRect = vi.fn();
+Range.prototype.getBoundingClientRect = vi.fn(() => new DOMRect());
 Range.prototype.getClientRects = vi.fn(() => ({
 	item: vi.fn(),
 	length: 0,

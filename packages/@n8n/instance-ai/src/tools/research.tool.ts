@@ -52,7 +52,7 @@ const webSearchAction = z.object({
 		.int()
 		.min(1)
 		.max(20)
-		.default(5)
+		.prefault(5)
 		.optional()
 		.describe('Maximum number of results to return (default 5, max 20)'),
 	includeDomains: z
@@ -63,13 +63,13 @@ const webSearchAction = z.object({
 
 const fetchUrlAction = z.object({
 	action: z.literal('fetch-url').describe('Fetch a web page and extract its content as markdown'),
-	url: z.string().url().describe('URL of the page to fetch'),
+	url: z.url().describe('URL of the page to fetch'),
 	maxContentLength: z
 		.number()
 		.int()
 		.positive()
 		.max(100_000)
-		.default(DEFAULT_MAX_CONTENT_LENGTH)
+		.prefault(DEFAULT_MAX_CONTENT_LENGTH)
 		.optional()
 		.describe('Maximum content length in characters (default 30000)'),
 	offset: z
@@ -334,7 +334,8 @@ function sliceEnd(content: string, offset: number, maxContentLength: number) {
 export function createResearchTool(context: InstanceAiContext) {
 	return new Tool('research')
 		.description(
-			'Search the web or fetch page content for external (non-n8n) documentation. ' +
+			(context.nativeWebSearch ? 'Fetch page content' : 'Search the web or fetch page content') +
+				' for external (non-n8n) documentation. ' +
 				'For n8n-specific questions — product behavior, node setup, credentials, hosting, ' +
 				'or feature docs, including which OAuth scopes a provider app needs — prefer the ' +
 				'sandbox knowledge base and `n8n-docs`, which is always loaded and takes one ' +
@@ -342,7 +343,7 @@ export function createResearchTool(context: InstanceAiContext) {
 				'sources and node type definitions are insufficient, or when researching a ' +
 				'third-party API/service.',
 		)
-		.input(inputSchema)
+		.input(context.nativeWebSearch ? sanitizeInputSchema(fetchUrlAction) : inputSchema)
 		.suspend(domainGatingSuspendSchema)
 		.resume(domainGatingResumeSchema)
 		.handler(async (input: Input, ctx) => {

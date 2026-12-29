@@ -100,6 +100,18 @@ describe('deriveInstanceAiSetupState', () => {
 		expect(state.sandboxType).toBeNull();
 	});
 
+	it('counts native search as a setup decision even if the model changes', () => {
+		const state = deriveInstanceAiSetupState({
+			...unconfigured,
+			modelEnvConfigured: true,
+			sandboxEnabled: true,
+			sandboxEnvConfigured: true,
+			searchNative: true,
+		});
+		expect(state.webSearchSource).toBe('native');
+		expect(state.setupCompleted).toBe(true);
+	});
+
 	it('treats an explicit web search opt-out as a decision that completes setup', () => {
 		const state = deriveInstanceAiSetupState({
 			...unconfigured,

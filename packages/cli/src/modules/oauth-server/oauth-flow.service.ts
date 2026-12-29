@@ -16,8 +16,11 @@ import type { OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import {
 	deriveCapabilities,
+	isSsoTriggerUnavailable,
 	ResourceAdmission,
 	resolveOAuth2Endpoints,
+	SSO_NOT_AVAILABLE_MESSAGE,
+	SsoNotAvailableError,
 	TrustedSourceStore,
 	type Capability,
 	type Oauth2Authentication,
@@ -30,7 +33,7 @@ import type { N8nOAuth2FlowResult, N8nOAuth2RefreshResult } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import { createHash, randomBytes } from 'node:crypto';
 import pkceChallenge from 'pkce-challenge';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { SYSTEM_TRUSTED_SOURCE_ID } from '@/modules/inbound-auth-core/constants';
 
@@ -74,7 +77,8 @@ type RedirectLogin = {
 	client: OAuth2Client;
 };
 
-type Refused = { ok: false; reason: string };
+/** `ssoNotAvailable`: the SSO login that gave the trigger this source is turned off. */
+type Refused = { ok: false; reason: string; ssoNotAvailable?: true };
 
 /**
  * What a trigger page holds between refreshes: the issuer's refresh token, bound to the
@@ -169,7 +173,8 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 	 * browser) and handed back by `complete` on success.
 	 *
 	 * A source without the `redirect-login` capability, or one not accepted on the
-	 * resource's surface, is refused here, before any redirect.
+	 * resource's surface, is refused here, before any redirect. A trigger source whose SSO login
+	 * is turned off is refused with `SsoNotAvailableError`.
 	 */
 	async begin(resourceUrl: string, metadata?: Record<string, string>): Promise<string> {
 		const resource = await this.resourceRegistry.getByResourceUrl(resourceUrl);
@@ -178,7 +183,9 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 		}
 
 		const login = await this.redirectLoginOf(acceptedSourceOf(resource), resource.surface);
-		if (!login.ok) throw new UserError(login.reason);
+		if (!login.ok) {
+			throw login.ssoNotAvailable ? new SsoNotAvailableError() : new UserError(login.reason);
+		}
 		const { source, authorizationEndpoint, client } = login.value;
 
 		const { code_verifier, code_challenge } = await pkceChallenge();
@@ -361,10 +368,11 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 				expiresIn: tokens.expires_in,
 			};
 		} catch (error) {
-			// A token already consumed by a concurrent refresh loses the atomic
-			// `deleteValidByToken` race and arrives here; so does a request naming a
-			// resource outside the grant. Both are the caller's cue to restart the flow,
-			// not a server fault — surface them on the union, never as a silent reuse.
+			// A refresh token that the server refuses arrives here: an unknown or expired
+			// token, or one that was already exchanged and is past the grace period or has
+			// no unused token left in its family. So does a request that names a resource
+			// outside the grant. Each one tells the caller to restart the flow and is not a
+			// server fault, so the union carries it.
 			if (error instanceof InvalidGrantError || error instanceof InvalidTargetError) {
 				return { valid: false, reason: 'invalid_grant' };
 			}
@@ -417,6 +425,10 @@ export class OAuth2FlowService implements N8nOAuth2Flow {
 				ok: false,
 				reason: `Trusted source "${source.name}" is not accepted on the ${surface} surface`,
 			};
+		}
+
+		if (surface === 'trigger' && isSsoTriggerUnavailable(source.config, 'redirect')) {
+			return { ok: false, reason: SSO_NOT_AVAILABLE_MESSAGE, ssoNotAvailable: true };
 		}
 
 		if (!deriveCapabilities(source.config, source.metadata).has(REDIRECT_LOGIN)) {

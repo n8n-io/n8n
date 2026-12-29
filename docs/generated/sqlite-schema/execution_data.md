@@ -65,6 +65,7 @@ erDiagram
   varchar retryOf
   varchar retrySuccessId
   datetime startedAt
+  VARCHAR_36_ startedById
   varchar status
   datetime stoppedAt
   varchar_2_ storedAt

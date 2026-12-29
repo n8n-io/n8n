@@ -1,6 +1,7 @@
 import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { RoleMappingRule } from '@n8n/inbound-auth';
+import type { PrincipalType } from '@n8n/permissions';
 
 export interface RoleResolverContext {
 	/** Protocol-agnostic merged claims */
@@ -23,6 +24,9 @@ export interface RoleResolverContext {
 
 	/** Populated per-rule during project role evaluation */
 	$project?: ProjectInfo;
+
+	/** What a trusted source says the caller is. Absent for SSO and when the kind is not read. */
+	$kind?: PrincipalType;
 }
 
 export interface RoleMappingConfig {

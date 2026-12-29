@@ -13,13 +13,14 @@ import { createHmac, createPublicKey, generateKeyPairSync } from 'node:crypto';
 
 import { JwtService, type UrlService } from '@n8n/backend-services';
 
-import type { AccessToken } from '../database/entities/oauth-access-token.entity';
 import type { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
 import { AccessTokenRepository } from '../database/repositories/oauth-access-token.repository';
 import { RefreshTokenRepository } from '../database/repositories/oauth-refresh-token.repository';
 import { OAUTH_ACCESS_TOKEN_TTL_SECONDS } from '../oauth-signing-key.constants';
 import { OAuthGrantRepository } from '../database/repositories/oauth-grant.repository';
 import { OAuthGrantService } from '../oauth-grant.service';
+import { oauthFlowContext } from '../oauth-flow-context';
+import type { OAuthServerConfig } from '../oauth-server.config';
 import { OAuthTokenService } from '../oauth-token.service';
 import { JWTVerificationError } from '../oauth.errors';
 import {
@@ -77,8 +78,11 @@ const activeGrantUser = mock<User>({ disabled: false });
 const grantRepository = mock<OAuthGrantRepository>();
 const grantTransactionRunner = mock<TransactionRunner>();
 const grantService = new OAuthGrantService(grantTransactionRunner, grantRepository);
+const serverConfig = {} as OAuthServerConfig;
 
 beforeEach(() => {
+	serverConfig.refreshTokenReuseRevocationEnabled = true;
+	serverConfig.refreshTokenReuseGraceSeconds = 30;
 	grantRepository.lockUserForGrant.mockReset().mockResolvedValue(activeGrantUser);
 	grantTransactionRunner.run.mockImplementation(
 		async <T>(ctx: OperationContext, work: (ctx: OperationContext) => Promise<T>) =>
@@ -108,6 +112,7 @@ describe('OAuthTokenService', () => {
 			urlService,
 			signingKeyService,
 			grantService,
+			serverConfig,
 		);
 	});
 
@@ -120,7 +125,7 @@ describe('OAuthTokenService', () => {
 			const userId = 'user-123';
 			const clientId = 'client-456';
 
-			const { accessToken, refreshToken } = service.generateTokenPair(
+			const { accessToken, refreshToken, tokenId } = service.generateTokenPair(
 				userId,
 				clientId,
 				undefined,
@@ -134,8 +139,11 @@ describe('OAuthTokenService', () => {
 			expect(decoded.sub).toBe(userId);
 			expect(decoded.aud).toBe(TEST_RESOURCE_URL);
 			expect(decoded.client_id).toBe(clientId);
+			// A person is behind this grant, so the token carries no mark of a machine.
+			expect(decoded.gty).toBeUndefined();
 			expect(decoded.meta).toBeUndefined();
-			expect(decoded.jti).toBeDefined();
+			expect(decoded.jti).toEqual(expect.any(String));
+			expect(tokenId).toBe(decoded.jti);
 			expect(decoded.iat).toBeDefined();
 			expect(decoded.exp).toBeDefined();
 
@@ -207,7 +215,12 @@ describe('OAuthTokenService', () => {
 	});
 
 	describe('saveTokenPair', () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
 		it('should save both tokens in a transaction', async () => {
+			vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-11T12:00:00.000Z') });
 			const accessToken = 'jwt-access-token';
 			const refreshToken = 'opaque-refresh-token';
 			const clientId = 'client-123';
@@ -225,7 +238,14 @@ describe('OAuthTokenService', () => {
 			expect(grantTransactionRunner.run).toHaveBeenCalled();
 
 			expect(accessTokenRepository.insertToken).toHaveBeenCalledWith(
-				{ token: accessToken, clientId, userId, resource: TEST_RESOURCE_URL },
+				{
+					token: accessToken,
+					clientId,
+					userId,
+					resource: TEST_RESOURCE_URL,
+					// One hour after the fixed clock, in milliseconds.
+					expiresAt: Date.parse('2026-12-11T13:00:00.000Z'),
+				},
 				expect.anything(),
 			);
 
@@ -256,23 +276,28 @@ describe('OAuthTokenService', () => {
 	});
 
 	describe('validateAndRotateRefreshToken', () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
 		it.each([null, mock<User>({ disabled: true })])(
 			'requires an active token owner (%#)',
 			async (user) => {
 				refreshTokenRepository.findByToken.mockResolvedValue(
-					mock<RefreshToken>({ userId: 'user-123' }),
+					mock<RefreshToken>({ userId: 'user-123', consumedAt: null }),
 				);
 				grantRepository.lockUserForGrant.mockResolvedValueOnce(user);
 				await expect(
 					service.validateAndRotateRefreshToken('refresh', 'client'),
 				).rejects.toMatchObject({ name: 'InvalidGrantError' });
-				expect(refreshTokenRepository.deleteValidByToken).not.toHaveBeenCalled();
+				expect(refreshTokenRepository.consumeValidByToken).not.toHaveBeenCalled();
 				expect(accessTokenRepository.insertToken).not.toHaveBeenCalled();
 				expect(refreshTokenRepository.insertToken).not.toHaveBeenCalled();
 			},
 		);
 
 		it('should rotate refresh token and return new token pair in a transaction', async () => {
+			vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-11T12:00:00.000Z') });
 			const refreshToken = 'old-refresh-token';
 			const clientId = 'client-123';
 			const refreshTokenRecord = mock<RefreshToken>({
@@ -282,12 +307,21 @@ describe('OAuthTokenService', () => {
 				expiresAt: Date.now() + 1000000, // Valid
 				scope: [],
 				resource: TEST_RESOURCE_URL,
+				familyId: 'family-1',
+				consumedAt: null,
 			});
 
 			refreshTokenRepository.findByToken.mockResolvedValue(refreshTokenRecord);
-			refreshTokenRepository.deleteValidByToken.mockResolvedValue(1);
+			refreshTokenRepository.consumeValidByToken.mockResolvedValue(1);
 
-			const result = await service.validateAndRotateRefreshToken(refreshToken, clientId);
+			const context = { reported: false };
+			const result = await oauthFlowContext.run(
+				context,
+				async () => await service.validateAndRotateRefreshToken(refreshToken, clientId),
+			);
+			const { jti } = jwtService.decodeUnverified(result.access_token);
+			expect(jti).toEqual(expect.any(String));
+			expect(context).toEqual({ reported: false, refreshedTokenId: jti });
 
 			expect(result).toEqual({
 				access_token: expect.stringMatching(/^[\w-]+\.[\w-]+\.[\w-]+$/),
@@ -300,7 +334,7 @@ describe('OAuthTokenService', () => {
 			// The work ran through the runner, and all operations went through the repositories.
 			expect(grantTransactionRunner.run).toHaveBeenCalled();
 			expect(refreshTokenRepository.findByToken).toHaveBeenCalled();
-			expect(refreshTokenRepository.deleteValidByToken).toHaveBeenCalled();
+			expect(refreshTokenRepository.consumeValidByToken).toHaveBeenCalled();
 			expect(accessTokenRepository.insertToken).toHaveBeenCalledTimes(1);
 			expect(accessTokenRepository.insertToken).toHaveBeenCalledWith(
 				{
@@ -308,33 +342,12 @@ describe('OAuthTokenService', () => {
 					clientId,
 					userId: 'user-456',
 					resource: TEST_RESOURCE_URL,
+					// One hour after the fixed clock, in milliseconds.
+					expiresAt: Date.parse('2026-12-11T13:00:00.000Z'),
 				},
 				expect.anything(),
 			);
 			expect(refreshTokenRepository.insertToken).toHaveBeenCalledTimes(1);
-		});
-
-		it('carries the family onto the rotated refresh token', async () => {
-			const clientId = 'client-123';
-			refreshTokenRepository.findByToken.mockResolvedValue(
-				mock<RefreshToken>({
-					token: 'current-token',
-					clientId,
-					userId: 'user-456',
-					expiresAt: Date.now() + 1000000,
-					scope: [],
-					resource: TEST_RESOURCE_URL,
-					familyId: 'family-1',
-				}),
-			);
-			refreshTokenRepository.deleteValidByToken.mockResolvedValue(1);
-
-			await service.validateAndRotateRefreshToken('current-token', clientId);
-
-			expect(refreshTokenRepository.insertToken).toHaveBeenCalledWith(
-				expect.objectContaining({ familyId: 'family-1' }),
-				expect.anything(),
-			);
 		});
 
 		it('should honor resource when rotating refresh token', async () => {
@@ -347,10 +360,12 @@ describe('OAuthTokenService', () => {
 				expiresAt: Date.now() + 1000000,
 				scope: [],
 				resource: TEST_RESOURCE_URL,
+				familyId: 'family-1',
+				consumedAt: null,
 			});
 
 			refreshTokenRepository.findByToken.mockResolvedValue(refreshTokenRecord);
-			refreshTokenRepository.deleteValidByToken.mockResolvedValue(1);
+			refreshTokenRepository.consumeValidByToken.mockResolvedValue(1);
 
 			const result = await service.validateAndRotateRefreshToken(
 				refreshToken,
@@ -374,10 +389,12 @@ describe('OAuthTokenService', () => {
 				expiresAt: Date.now() + 1000000,
 				scope: ['workflow:read', 'execution:read'],
 				resource: TEST_RESOURCE_URL,
+				familyId: 'family-1',
+				consumedAt: null,
 			} as RefreshToken;
 
 			refreshTokenRepository.findByToken.mockResolvedValue(refreshTokenRecord);
-			refreshTokenRepository.deleteValidByToken.mockResolvedValue(1);
+			refreshTokenRepository.consumeValidByToken.mockResolvedValue(1);
 
 			const result = await service.validateAndRotateRefreshToken(refreshToken, clientId);
 
@@ -399,20 +416,392 @@ describe('OAuthTokenService', () => {
 			).rejects.toThrow('Invalid refresh token');
 		});
 
-		it('should throw error when refresh token expired (atomic delete fails)', async () => {
+		it('should throw error when refresh token expired (atomic update fails)', async () => {
 			const refreshTokenRecord = mock<RefreshToken>({
 				token: 'expired-token',
 				clientId: 'client-123',
 				userId: 'user-456',
 				expiresAt: Date.now() - 1000, // Expired
+				consumedAt: null,
 			});
 
 			refreshTokenRepository.findByToken.mockResolvedValue(refreshTokenRecord);
-			refreshTokenRepository.deleteValidByToken.mockResolvedValue(0); // Atomic delete fails due to expiry
+			refreshTokenRepository.consumeValidByToken.mockResolvedValue(0); // Atomic update fails due to expiry
 
 			await expect(
 				service.validateAndRotateRefreshToken('expired-token', 'client-123'),
 			).rejects.toThrow('Invalid refresh token');
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		describe('token family and consumed state', () => {
+			const clientId = 'client-123';
+			const userId = 'user-456';
+			const validRecord = (overrides: Partial<RefreshToken> = {}) =>
+				({
+					token: 'current-token',
+					clientId,
+					userId,
+					expiresAt: Date.now() + 1000000,
+					scope: [] as string[],
+					resource: TEST_RESOURCE_URL,
+					familyId: 'family-1',
+					consumedAt: null,
+					...overrides,
+				}) as RefreshToken;
+
+			it('carries the family onto the rotated refresh token', async () => {
+				refreshTokenRepository.findByToken.mockResolvedValue(validRecord());
+				refreshTokenRepository.consumeValidByToken.mockResolvedValue(1);
+
+				await service.validateAndRotateRefreshToken('current-token', clientId);
+
+				expect(refreshTokenRepository.insertToken).toHaveBeenCalledWith(
+					expect.objectContaining({ familyId: 'family-1' }),
+					expect.anything(),
+				);
+			});
+
+			it('removes expired refresh tokens of the grant on rotation', async () => {
+				refreshTokenRepository.findByToken.mockResolvedValue(validRecord());
+				refreshTokenRepository.consumeValidByToken.mockResolvedValue(1);
+
+				await service.validateAndRotateRefreshToken('current-token', clientId);
+
+				const [[, , now]] = refreshTokenRepository.consumeValidByToken.mock.calls;
+				expect(refreshTokenRepository.deleteExpiredForGrant).toHaveBeenCalledWith(
+					clientId,
+					userId,
+					now,
+					expect.anything(),
+				);
+			});
+
+			const expectFamilyRevoked = () => {
+				expect(grantRepository.lockUserForGrant).toHaveBeenCalledWith(userId, expect.anything());
+				expect(refreshTokenRepository.deleteFamily).toHaveBeenCalledWith(
+					clientId,
+					'family-1',
+					expect.anything(),
+				);
+				expect(accessTokenRepository.deleteByClientAndUser).toHaveBeenCalledWith(
+					clientId,
+					userId,
+					expect.anything(),
+				);
+			};
+
+			const expectNothingRevoked = () => {
+				expect(refreshTokenRepository.deleteFamily).not.toHaveBeenCalled();
+				expect(accessTokenRepository.deleteByClientAndUser).not.toHaveBeenCalled();
+			};
+
+			const currentTokens = {
+				access_token: expect.stringMatching(/^[\w-]+\.[\w-]+\.[\w-]+$/),
+				token_type: 'Bearer',
+				expires_in: 3600,
+				refresh_token: 'successor-token',
+				scope: 'workflow:read',
+			};
+
+			beforeEach(() => {
+				refreshTokenRepository.findCurrentInFamily.mockResolvedValue(
+					validRecord({ token: 'successor-token', scope: ['workflow:read'] }),
+				);
+			});
+
+			it('reports the resource of the grant for a consumed refresh token', async () => {
+				refreshTokenRepository.findByToken.mockResolvedValue(
+					validRecord({ consumedAt: Date.now() - 5000 }),
+				);
+				const onResourceResolved = vi.fn();
+
+				await service.validateAndRotateRefreshToken(
+					'current-token',
+					clientId,
+					undefined,
+					onResourceResolved,
+				);
+
+				expect(onResourceResolved).toHaveBeenCalledWith(TEST_RESOURCE_URL);
+			});
+
+			it('returns the current tokens when a consumed refresh token arrives within the grace period', async () => {
+				vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-11T12:00:00.000Z') });
+				refreshTokenRepository.findByToken.mockResolvedValue(
+					validRecord({ consumedAt: Date.now() - 5000 }),
+				);
+
+				const context = { reported: false };
+				const result = await oauthFlowContext.run(
+					context,
+					async () => await service.validateAndRotateRefreshToken('current-token', clientId),
+				);
+
+				expect(result).toEqual(currentTokens);
+				const claims = jwtService.decodeUnverified(result.access_token);
+				expect(context).toEqual({ reported: false, refreshedTokenId: claims.jti });
+				expect(claims).toMatchObject({
+					jti: expect.any(String),
+					sub: userId,
+					aud: TEST_RESOURCE_URL,
+					scope: 'workflow:read',
+				});
+				expect(refreshTokenRepository.findCurrentInFamily).toHaveBeenCalledWith(
+					clientId,
+					'family-1',
+					expect.any(Number),
+					expect.anything(),
+				);
+				expect(accessTokenRepository.insertToken).toHaveBeenCalledWith(
+					{
+						token: result.access_token,
+						clientId,
+						userId,
+						resource: TEST_RESOURCE_URL,
+						expiresAt: Date.parse('2026-12-11T13:00:00.000Z'),
+					},
+					expect.anything(),
+				);
+				expect(logger.warn).toHaveBeenCalledWith('Refresh token presented again after rotation', {
+					clientId,
+					userId,
+					familyId: 'family-1',
+					msSinceRotation: expect.any(Number),
+					concurrent: false,
+					revoked: false,
+				});
+				expectNothingRevoked();
+				expect(refreshTokenRepository.consumeValidByToken).not.toHaveBeenCalled();
+				expect(refreshTokenRepository.insertToken).not.toHaveBeenCalled();
+			});
+
+			it('refuses a consumed refresh token within the grace period when the family has no unused token', async () => {
+				refreshTokenRepository.findByToken.mockResolvedValue(
+					validRecord({ consumedAt: Date.now() - 5000 }),
+				);
+				refreshTokenRepository.findCurrentInFamily.mockResolvedValue(null);
+
+				await expect(
+					service.validateAndRotateRefreshToken('current-token', clientId),
+				).rejects.toMatchObject({ name: 'InvalidGrantError' });
+
+				expectNothingRevoked();
+				expect(accessTokenRepository.insertToken).not.toHaveBeenCalled();
+			});
+
+			it('checks the requested resource before it returns the current tokens', async () => {
+				refreshTokenRepository.findByToken.mockResolvedValue(
+					validRecord({ consumedAt: Date.now() - 5000 }),
+				);
+
+				await expect(
+					service.validateAndRotateRefreshToken('current-token', clientId, OTHER_RESOURCE_URL),
+				).rejects.toThrow(InvalidTargetError);
+
+				expect(refreshTokenRepository.findCurrentInFamily).not.toHaveBeenCalled();
+				expect(accessTokenRepository.insertToken).not.toHaveBeenCalled();
+			});
+
+			it('requires an active token owner to return the current tokens', async () => {
+				refreshTokenRepository.findByToken.mockResolvedValue(
+					validRecord({ consumedAt: Date.now() - 5000 }),
+				);
+				grantRepository.lockUserForGrant.mockResolvedValueOnce(mock<User>({ disabled: true }));
+
+				await expect(
+					service.validateAndRotateRefreshToken('current-token', clientId),
+				).rejects.toMatchObject({ name: 'InvalidGrantError' });
+
+				expect(refreshTokenRepository.findCurrentInFamily).not.toHaveBeenCalled();
+				expect(accessTokenRepository.insertToken).not.toHaveBeenCalled();
+			});
+
+			describe('at the edges of the grace period', () => {
+				const NOW = 1_800_000_000_000;
+
+				beforeEach(() => {
+					vi.useFakeTimers({ toFake: ['Date'] });
+					vi.setSystemTime(NOW);
+				});
+
+				afterEach(() => {
+					vi.useRealTimers();
+				});
+
+				const presentTokenConsumedAt = async (consumedAt: number) => {
+					refreshTokenRepository.findByToken.mockResolvedValue(validRecord({ consumedAt }));
+					return await service.validateAndRotateRefreshToken('current-token', clientId);
+				};
+
+				it('returns the current tokens 1 ms before the grace period ends', async () => {
+					await expect(presentTokenConsumedAt(NOW - 29_999)).resolves.toEqual(currentTokens);
+
+					expectNothingRevoked();
+				});
+
+				it('refuses a consumed refresh token and revokes the family when the grace period ends', async () => {
+					await expect(presentTokenConsumedAt(NOW - 30_000)).rejects.toMatchObject({
+						name: 'InvalidGrantError',
+					});
+
+					expectFamilyRevoked();
+					expect(refreshTokenRepository.findCurrentInFamily).not.toHaveBeenCalled();
+				});
+
+				it('refuses a refresh token consumed in the same millisecond and revokes the family when the grace period is 0', async () => {
+					serverConfig.refreshTokenReuseGraceSeconds = 0;
+
+					await expect(presentTokenConsumedAt(NOW)).rejects.toMatchObject({
+						name: 'InvalidGrantError',
+					});
+
+					expectFamilyRevoked();
+					expect(refreshTokenRepository.findCurrentInFamily).not.toHaveBeenCalled();
+				});
+
+				it('returns the current tokens for a rotation of days ago when the grace period is that long', async () => {
+					serverConfig.refreshTokenReuseGraceSeconds = 30 * 24 * 60 * 60;
+
+					await expect(presentTokenConsumedAt(NOW - 29 * 24 * 60 * 60 * 1000)).resolves.toEqual(
+						currentTokens,
+					);
+
+					expectNothingRevoked();
+				});
+			});
+
+			it('revokes the family when a consumed refresh token arrives after the grace period', async () => {
+				refreshTokenRepository.findByToken.mockResolvedValue(
+					validRecord({ consumedAt: Date.now() - 31_000 }),
+				);
+
+				await expect(
+					service.validateAndRotateRefreshToken('current-token', clientId),
+				).rejects.toMatchObject({ name: 'InvalidGrantError' });
+
+				expectFamilyRevoked();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Refresh token presented again after rotation',
+					expect.objectContaining({ familyId: 'family-1', revoked: true }),
+				);
+				expect(refreshTokenRepository.findCurrentInFamily).not.toHaveBeenCalled();
+				expect(accessTokenRepository.insertToken).not.toHaveBeenCalled();
+				expect(refreshTokenRepository.insertToken).not.toHaveBeenCalled();
+			});
+
+			it('revokes the family when the token owner is disabled', async () => {
+				refreshTokenRepository.findByToken.mockResolvedValue(
+					validRecord({ consumedAt: Date.now() - 31_000 }),
+				);
+				grantRepository.lockUserForGrant.mockResolvedValueOnce(mock<User>({ disabled: true }));
+
+				await expect(
+					service.validateAndRotateRefreshToken('current-token', clientId),
+				).rejects.toMatchObject({ name: 'InvalidGrantError' });
+
+				expectFamilyRevoked();
+			});
+
+			it('keeps the family after the grace period when revocation is turned off', async () => {
+				serverConfig.refreshTokenReuseRevocationEnabled = false;
+				refreshTokenRepository.findByToken.mockResolvedValue(
+					validRecord({ consumedAt: Date.now() - 31_000 }),
+				);
+
+				await expect(
+					service.validateAndRotateRefreshToken('current-token', clientId),
+				).rejects.toMatchObject({ name: 'InvalidGrantError' });
+
+				expectNothingRevoked();
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Refresh token presented again after rotation',
+					expect.objectContaining({ revoked: false }),
+				);
+			});
+
+			it('returns the current tokens when another request consumed the token first', async () => {
+				refreshTokenRepository.findByToken
+					.mockResolvedValueOnce(validRecord())
+					.mockResolvedValueOnce(validRecord({ consumedAt: Date.now() }));
+				refreshTokenRepository.consumeValidByToken.mockResolvedValue(0);
+
+				const result = await service.validateAndRotateRefreshToken('current-token', clientId);
+
+				expect(result).toEqual(currentTokens);
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Refresh token presented again after rotation',
+					expect.objectContaining({
+						clientId,
+						userId,
+						familyId: 'family-1',
+						concurrent: true,
+						revoked: false,
+					}),
+				);
+				expectNothingRevoked();
+				expect(refreshTokenRepository.insertToken).not.toHaveBeenCalled();
+			});
+
+			it('applies the grace period to a token another request consumed first', async () => {
+				serverConfig.refreshTokenReuseGraceSeconds = 0;
+				refreshTokenRepository.findByToken
+					.mockResolvedValueOnce(validRecord())
+					.mockResolvedValueOnce(validRecord({ consumedAt: Date.now() - 1000 }));
+				refreshTokenRepository.consumeValidByToken.mockResolvedValue(0);
+
+				await expect(
+					service.validateAndRotateRefreshToken('current-token', clientId),
+				).rejects.toMatchObject({ name: 'InvalidGrantError' });
+
+				expectFamilyRevoked();
+				// One lock for the rotation attempt and one for the revocation.
+				expect(grantRepository.lockUserForGrant).toHaveBeenCalledTimes(2);
+			});
+
+			it('refuses without logging when the token is gone on the second read', async () => {
+				refreshTokenRepository.findByToken
+					.mockResolvedValueOnce(validRecord())
+					.mockResolvedValueOnce(null);
+				refreshTokenRepository.consumeValidByToken.mockResolvedValue(0);
+
+				await expect(
+					service.validateAndRotateRefreshToken('current-token', clientId),
+				).rejects.toMatchObject({ name: 'InvalidGrantError' });
+
+				expect(logger.warn).not.toHaveBeenCalled();
+				expectNothingRevoked();
+			});
+
+			it('does not write a token value to the logs', async () => {
+				refreshTokenRepository.consumeValidByToken.mockResolvedValue(1);
+				refreshTokenRepository.findByToken
+					.mockResolvedValueOnce(validRecord())
+					.mockResolvedValueOnce(validRecord({ consumedAt: Date.now() - 5000 }))
+					.mockResolvedValueOnce(validRecord({ consumedAt: Date.now() - 31_000 }));
+
+				const rotated = await service.validateAndRotateRefreshToken('current-token', clientId);
+				const repeated = await service.validateAndRotateRefreshToken('current-token', clientId);
+				await expect(
+					service.validateAndRotateRefreshToken('current-token', clientId),
+				).rejects.toMatchObject({ name: 'InvalidGrantError' });
+
+				const logged = JSON.stringify(
+					[logger.debug, logger.info, logger.warn, logger.error].flatMap(
+						(method) => vi.mocked(method).mock.calls,
+					),
+				);
+				expect(logged).toContain('Refresh token presented again after rotation');
+				for (const value of [
+					'current-token',
+					'successor-token',
+					rotated.refresh_token,
+					rotated.access_token,
+					repeated.access_token,
+				]) {
+					expect(logged).not.toContain(value);
+				}
+			});
 		});
 	});
 
@@ -466,6 +855,7 @@ describe('OAuthTokenService', () => {
 				urlService,
 				signingKeyService,
 				grantService,
+				serverConfig,
 			);
 		});
 
@@ -477,8 +867,10 @@ describe('OAuthTokenService', () => {
 				expiresAt: Date.now() + 1000000,
 				scope: [] as string[],
 				resource: GRANTED_URL,
+				familyId: 'family-1',
+				consumedAt: null,
 			} as RefreshToken);
-			refreshTokenRepository.deleteValidByToken.mockResolvedValue(1);
+			refreshTokenRepository.consumeValidByToken.mockResolvedValue(1);
 		});
 
 		it('reuses the granted resource when the request names none', async () => {
@@ -514,7 +906,7 @@ describe('OAuthTokenService', () => {
 				boundService.validateAndRotateRefreshToken(REFRESH_TOKEN, CLIENT_ID, ANOTHER_URL),
 			).rejects.toThrow(InvalidTargetError);
 
-			expect(refreshTokenRepository.deleteValidByToken).not.toHaveBeenCalled();
+			expect(refreshTokenRepository.consumeValidByToken).not.toHaveBeenCalled();
 			expect(refreshTokenRepository.insertToken).not.toHaveBeenCalled();
 			expect(accessTokenRepository.insertToken).not.toHaveBeenCalled();
 		});
@@ -541,13 +933,7 @@ describe('OAuthTokenService', () => {
 			const clientId = 'client-456';
 			const { accessToken } = service.generateTokenPair(userId, clientId, undefined, []);
 
-			const accessTokenRecord = mock<AccessToken>({
-				token: accessToken,
-				clientId,
-				userId,
-			});
-
-			accessTokenRepository.findOne.mockResolvedValue(accessTokenRecord);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			const result = await service.verifyAccessToken(accessToken);
 
@@ -587,13 +973,7 @@ describe('OAuthTokenService', () => {
 				audience,
 			);
 
-			accessTokenRepository.findOne.mockResolvedValue(
-				mock<AccessToken>({
-					token: canonicalAudienceToken,
-					clientId: 'client-456',
-					userId: 'user-123',
-				}),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			await expect(service.verifyAccessToken(canonicalAudienceToken, audience)).resolves.toEqual({
 				token: canonicalAudienceToken,
@@ -612,13 +992,7 @@ describe('OAuthTokenService', () => {
 				'mcp-server-api',
 			);
 
-			accessTokenRepository.findOne.mockResolvedValue(
-				mock<AccessToken>({
-					token: legacyAudienceToken,
-					clientId: 'client-456',
-					userId: 'user-123',
-				}),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			await expect(service.verifyAccessToken(legacyAudienceToken, audience)).resolves.toMatchObject(
 				{
@@ -632,9 +1006,7 @@ describe('OAuthTokenService', () => {
 			const userId = 'user-123';
 			const clientId = 'client-456';
 			const legacyToken = signLegacyHmac({ sub: userId, client_id: clientId }, 'mcp-server-api');
-			accessTokenRepository.findOne.mockResolvedValue(
-				mock<AccessToken>({ token: legacyToken, clientId, userId }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			const result = await service.verifyAccessToken(legacyToken);
 
@@ -646,9 +1018,7 @@ describe('OAuthTokenService', () => {
 			const userId = 'user-123';
 			const clientId = 'client-456';
 			const urlToken = signLegacyHmac({ sub: userId, client_id: clientId }, TEST_RESOURCE_URL);
-			accessTokenRepository.findOne.mockResolvedValue(
-				mock<AccessToken>({ token: urlToken, clientId, userId }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			const result = await service.verifyAccessToken(urlToken);
 
@@ -661,7 +1031,7 @@ describe('OAuthTokenService', () => {
 			const clientId = 'client-456';
 			const { accessToken } = service.generateTokenPair(userId, clientId, undefined, []);
 
-			accessTokenRepository.findOne.mockResolvedValue(null);
+			accessTokenRepository.isActive.mockResolvedValue(false);
 
 			await expect(service.verifyAccessToken(accessToken)).rejects.toThrow(
 				'Access Token Not Found in Database',
@@ -672,7 +1042,7 @@ describe('OAuthTokenService', () => {
 	describe('verifyOAuthAccessToken', () => {
 		it('requires an active user for a stored access token', async () => {
 			const { accessToken } = service.generateTokenPair('user-123', 'client-123', undefined, []);
-			accessTokenRepository.findOne.mockResolvedValue(mock<AccessToken>({ token: accessToken }));
+			accessTokenRepository.isActive.mockResolvedValue(true);
 			userRepository.findOne.mockResolvedValueOnce(mock<User>({ id: 'user-123', disabled: true }));
 			await expect(service.verifyOAuthAccessToken(accessToken)).resolves.toEqual({
 				user: null,
@@ -685,15 +1055,9 @@ describe('OAuthTokenService', () => {
 			const clientId = 'client-456';
 			const { accessToken } = service.generateTokenPair(userId, clientId, undefined, []);
 
-			const accessTokenRecord = mock<AccessToken>({
-				token: accessToken,
-				clientId,
-				userId,
-			});
-
 			const user = mock<User>({ id: userId, disabled: false });
 
-			accessTokenRepository.findOne.mockResolvedValue(accessTokenRecord);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 			userRepository.findOne.mockResolvedValue(user);
 
 			const result = await service.verifyOAuthAccessToken(accessToken);
@@ -720,13 +1084,7 @@ describe('OAuthTokenService', () => {
 			const clientId = 'client-456';
 			const { accessToken } = service.generateTokenPair(userId, clientId, undefined, []);
 
-			const accessTokenRecord = mock<AccessToken>({
-				token: accessToken,
-				clientId,
-				userId,
-			});
-
-			accessTokenRepository.findOne.mockResolvedValue(accessTokenRecord);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 			userRepository.findOne.mockResolvedValue(null);
 
 			const result = await service.verifyOAuthAccessToken(accessToken);
@@ -752,22 +1110,44 @@ describe('OAuthTokenService', () => {
 		});
 	});
 
+	describe('revokeAllTokensForGrant', () => {
+		it('should delete the access and refresh tokens of the grant while it holds the user lock', async () => {
+			await service.revokeAllTokensForGrant('client-456', 'user-1');
+
+			expect(grantRepository.lockUserForGrant).toHaveBeenCalledWith('user-1', expect.anything());
+			expect(accessTokenRepository.deleteByClientAndUser).toHaveBeenCalledWith(
+				'client-456',
+				'user-1',
+				expect.anything(),
+			);
+			expect(refreshTokenRepository.deleteByClientAndUser).toHaveBeenCalledWith(
+				'client-456',
+				'user-1',
+				expect.anything(),
+			);
+		});
+	});
+
 	describe('revokeAccessToken', () => {
 		it('should delete access token', async () => {
 			const token = 'access-token-123';
 			const clientId = 'client-456';
 
-			accessTokenRepository.delete.mockResolvedValue({ affected: 1 } as any);
+			accessTokenRepository.deleteByTokenAndClient.mockResolvedValue(true);
 
 			const result = await service.revokeAccessToken(token, clientId);
 
 			expect(result).toBe(true);
-			expect(accessTokenRepository.delete).toHaveBeenCalledWith({ token, clientId });
+			expect(accessTokenRepository.deleteByTokenAndClient).toHaveBeenCalledWith(
+				token,
+				clientId,
+				{},
+			);
 			expect(logger.info).toHaveBeenCalledWith('Access token revoked', { clientId });
 		});
 
 		it('should return false when token not found', async () => {
-			accessTokenRepository.delete.mockResolvedValue({ affected: 0 } as any);
+			accessTokenRepository.deleteByTokenAndClient.mockResolvedValue(false);
 
 			const result = await service.revokeAccessToken('nonexistent-token', 'client-456');
 
@@ -776,25 +1156,67 @@ describe('OAuthTokenService', () => {
 	});
 
 	describe('revokeRefreshToken', () => {
-		it('should delete refresh token', async () => {
-			const token = 'refresh-token-123';
-			const clientId = 'client-456';
+		const clientId = 'client-456';
+		const storedToken = (consumedAt: number | null) =>
+			({
+				token: 'refresh-token-123',
+				clientId,
+				userId: 'user-1',
+				familyId: 'family-1',
+				consumedAt,
+			}) as RefreshToken;
 
-			refreshTokenRepository.delete.mockResolvedValue({ affected: 1 } as any);
+		it('should revoke every token of the refresh token family', async () => {
+			refreshTokenRepository.findByToken.mockResolvedValue(storedToken(null));
 
-			const result = await service.revokeRefreshToken(token, clientId);
+			const result = await service.revokeRefreshToken('refresh-token-123', clientId);
 
 			expect(result).toBe(true);
-			expect(refreshTokenRepository.delete).toHaveBeenCalledWith({ token, clientId });
+			expect(refreshTokenRepository.findByToken).toHaveBeenCalledWith(
+				'refresh-token-123',
+				clientId,
+				{},
+			);
+			expect(grantRepository.lockUserForGrant).toHaveBeenCalledWith('user-1', expect.anything());
+			expect(refreshTokenRepository.deleteFamily).toHaveBeenCalledWith(
+				clientId,
+				'family-1',
+				expect.anything(),
+			);
+			expect(accessTokenRepository.deleteByClientAndUser).toHaveBeenCalledWith(
+				clientId,
+				'user-1',
+				expect.anything(),
+			);
 			expect(logger.info).toHaveBeenCalledWith('Refresh token revoked', { clientId });
 		});
 
-		it('should return false when token not found', async () => {
-			refreshTokenRepository.delete.mockResolvedValue({ affected: 0 } as any);
+		it('should revoke the family of a consumed refresh token', async () => {
+			refreshTokenRepository.findByToken.mockResolvedValue(storedToken(Date.now()));
 
-			const result = await service.revokeRefreshToken('nonexistent-token', 'client-456');
+			const result = await service.revokeRefreshToken('refresh-token-123', clientId);
+
+			expect(result).toBe(true);
+			expect(refreshTokenRepository.deleteFamily).toHaveBeenCalledWith(
+				clientId,
+				'family-1',
+				expect.anything(),
+			);
+			expect(accessTokenRepository.deleteByClientAndUser).toHaveBeenCalledWith(
+				clientId,
+				'user-1',
+				expect.anything(),
+			);
+		});
+
+		it('should return false when the token is not found', async () => {
+			refreshTokenRepository.findByToken.mockResolvedValue(null);
+
+			const result = await service.revokeRefreshToken('refresh-token-123', clientId);
 
 			expect(result).toBe(false);
+			expect(refreshTokenRepository.deleteFamily).not.toHaveBeenCalled();
+			expect(accessTokenRepository.deleteByClientAndUser).not.toHaveBeenCalled();
 		});
 	});
 
@@ -937,6 +1359,7 @@ describe('OAuthTokenService', () => {
 				urlService,
 				signingKeyService,
 				grantService,
+				serverConfig,
 			);
 		});
 
@@ -967,9 +1390,7 @@ describe('OAuthTokenService', () => {
 				{ sub: 'user-123', client_id: 'client-456' },
 				RESOURCE_B_URL,
 			);
-			accessTokenRepository.findOne.mockResolvedValue(
-				mock<AccessToken>({ token: tokenForResourceB, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			await expect(
 				multiResourceService.verifyAccessToken(tokenForResourceB, RESOURCE_B_URL),
@@ -981,9 +1402,7 @@ describe('OAuthTokenService', () => {
 				{ sub: 'user-123', client_id: 'client-456' },
 				LEGACY_AUDIENCE,
 			);
-			accessTokenRepository.findOne.mockResolvedValue(
-				mock<AccessToken>({ token: legacyToken, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			await expect(
 				multiResourceService.verifyAccessToken(legacyToken, RESOURCE_A_URL),
@@ -1019,6 +1438,7 @@ describe('OAuthTokenService', () => {
 				urlService,
 				signingKeyService,
 				grantService,
+				serverConfig,
 			);
 		});
 
@@ -1030,10 +1450,12 @@ describe('OAuthTokenService', () => {
 				expiresAt: Date.now() + 1000000,
 				scope: ['workflow:read'],
 				resource: TEST_RESOURCE_URL,
+				familyId: 'family-1',
+				consumedAt: null,
 			} as RefreshToken;
 
 			refreshTokenRepository.findByToken.mockResolvedValue(refreshTokenRecord);
-			refreshTokenRepository.deleteValidByToken.mockResolvedValue(1);
+			refreshTokenRepository.consumeValidByToken.mockResolvedValue(1);
 
 			const result = await scopedService.validateAndRotateRefreshToken(
 				'scoped-refresh-token',
@@ -1050,9 +1472,7 @@ describe('OAuthTokenService', () => {
 				{ sub: 'user-123', client_id: 'client-456' },
 				TEST_RESOURCE_URL,
 			);
-			accessTokenRepository.findOne.mockResolvedValue(
-				mock<AccessToken>({ token: legacyToken, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			const result = await scopedService.verifyAccessToken(legacyToken);
 
@@ -1063,9 +1483,7 @@ describe('OAuthTokenService', () => {
 			const { accessToken } = scopedService.generateTokenPair('user-123', 'client-456', undefined, [
 				'workflow:read',
 			]);
-			accessTokenRepository.findOne.mockResolvedValue(
-				mock<AccessToken>({ token: accessToken, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			const result = await scopedService.verifyAccessToken(accessToken);
 
@@ -1079,9 +1497,7 @@ describe('OAuthTokenService', () => {
 				undefined,
 				[],
 			);
-			accessTokenRepository.findOne.mockResolvedValue(
-				mock<AccessToken>({ token: accessToken, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			const result = await scopedService.verifyAccessToken(accessToken);
 
@@ -1092,9 +1508,7 @@ describe('OAuthTokenService', () => {
 			const { accessToken } = scopedService.generateTokenPair('user-123', 'client-456', undefined, [
 				'workflow:read',
 			]);
-			accessTokenRepository.findOne.mockResolvedValue(
-				mock<AccessToken>({ token: accessToken, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 			userRepository.findOne.mockResolvedValue(mock<User>({ id: 'user-123', disabled: false }));
 
 			const result = await scopedService.verifyOAuthAccessToken(accessToken);
@@ -1139,6 +1553,7 @@ describe('OAuthTokenService', () => {
 				urlService,
 				signingKeyService,
 				grantService,
+				serverConfig,
 			);
 		});
 
@@ -1148,9 +1563,7 @@ describe('OAuthTokenService', () => {
 			['the legacy audience', LEGACY_AUDIENCE],
 		])('should accept a token whose aud is %s', async (_, audience) => {
 			const token = signLegacyHmac({ sub: 'user-123', client_id: 'client-456' }, audience);
-			accessTokenRepository.findOne.mockResolvedValue(
-				mock<AccessToken>({ token, clientId: 'client-456', userId: 'user-123' }),
-			);
+			accessTokenRepository.isActive.mockResolvedValue(true);
 
 			await expect(
 				configuredService.verifyAccessToken(token, CONFIGURED_RESOURCE_URL),
@@ -1202,15 +1615,13 @@ describe('OAuthTokenService', () => {
 			return signLegacyHmac(claims, aud, options);
 		};
 
-		const storeToken = (token: string) => {
-			accessTokenRepository.findOne.mockResolvedValue(
-				mock<AccessToken>({ token, clientId: CLIENT_ID, userId: USER_ID }),
-			);
+		const storeToken = () => {
+			accessTokenRepository.isActive.mockResolvedValue(true);
 		};
 
 		/** The token is in the database, so only its signature and claims can fail it. */
 		const expectRejected = async (token: string) => {
-			storeToken(token);
+			storeToken();
 			await expect(service.verifyAccessToken(token, TEST_RESOURCE_URL)).rejects.toThrow(
 				JWTVerificationError,
 			);
@@ -1225,7 +1636,7 @@ describe('OAuthTokenService', () => {
 		describe('with a kid', () => {
 			it('verifies against the key the kid names and never against the HMAC secret', async () => {
 				const { accessToken } = service.generateTokenPair(USER_ID, CLIENT_ID, undefined, []);
-				storeToken(accessToken);
+				storeToken();
 				const signingVerify = vi.spyOn(signingKeyService, 'verifyAccessToken');
 				const hmacVerify = vi.spyOn(jwtService, 'verifyLegacyHmacAccessToken');
 
@@ -1372,7 +1783,7 @@ describe('OAuthTokenService', () => {
 					const accessToken = signHmac({
 						header: { typ: 'at+jwt', alg: 'HS256' },
 					});
-					storeToken(accessToken);
+					storeToken();
 
 					await expect(
 						service.verifyAccessToken(accessToken, TEST_RESOURCE_URL),

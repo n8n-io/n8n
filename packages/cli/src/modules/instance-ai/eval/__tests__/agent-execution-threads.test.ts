@@ -2,7 +2,7 @@ import type { AgentMessage, GenerateResult } from '@n8n/agents';
 import type { AgentJsonConfig, InstanceAiEvalAgentExecutionRequest } from '@n8n/api-types';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
-import type { ExecutionsConfig } from '@n8n/config';
+import type { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
@@ -14,6 +14,7 @@ import { EvalAgentExecutionService } from '../agent-execution.service';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { createMcpMockFetch } from '../mcp-mock-fetch';
 import { createLlmMockHandler } from '../mock-handler';
+import { asStreamingAgent } from './streaming-agent.fixture';
 
 vi.mock('@/modules/agents/evaluation/agent-evaluation.service', () => ({
 	AgentEvaluationService: class AgentEvaluationService {},
@@ -59,14 +60,12 @@ function reply(text: string, overrides: Partial<GenerateResult> = {}): GenerateR
 	} as unknown as GenerateResult;
 }
 
-function buildService() {
-	const executionsConfig = mock<ExecutionsConfig>();
-	Object.defineProperty(executionsConfig, 'mode', { get: () => 'regular' });
+function buildService({ multiMain = false } = {}) {
 	const moduleRegistry = mock<ModuleRegistry>();
 	moduleRegistry.isActive.mockReturnValue(true);
 	return new EvalAgentExecutionService(
 		mock<Logger>(),
-		executionsConfig,
+		mock<GlobalConfig>({ multiMainSetup: { enabled: multiMain } }),
 		moduleRegistry,
 		mock<OutboundHttp>(),
 	);
@@ -105,8 +104,16 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 			buildRuntime,
 		};
 		agentEvaluation.prepare.mockResolvedValue({ preparation });
+		agentEvaluation.evalBackgroundJobs.mockResolvedValue({
+			running: 0,
+			awaitingApproval: 0,
+			unreceived: [],
+		});
 		generate = vi.fn();
-		buildRuntime.mockImplementation(async () => ({ generate, close: vi.fn() }));
+		buildRuntime.mockImplementation(async () => ({
+			agent: asStreamingAgent({ generate, close: vi.fn() }),
+			runOptions: <T>(options: T) => options,
+		}));
 	});
 
 	afterEach(() => {
@@ -131,6 +138,20 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 			userMessage: seed.openingMessage,
 		});
 		expect(generateInputs(generate)).toEqual([[userText(seed.openingMessage)]]);
+	});
+
+	// The thread lives in this main's memory, so a later turn that the load
+	// balancer sends to another main could not continue it.
+	it('refuses a thread turn with more than one main', async () => {
+		const result = await buildService({ multiMain: true }).executeWithLlmMock(
+			'agent-1',
+			user,
+			turn(THREAD_A, 'user-a'),
+		);
+
+		expect(result.success).toBe(false);
+		expect(result.errors).toEqual([expect.stringContaining('more than one main')]);
+		expect(generate).not.toHaveBeenCalled();
 	});
 
 	it('keeps one thread across three turns: each turn sees the earlier ones', async () => {
@@ -368,6 +389,142 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 		expect(released.thread?.turn).toBe(1);
 		expect(generate).toHaveBeenCalledTimes(1);
 		expect(continued.errors[0]).toMatch(/unknown or expired/);
+		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledWith({
+			projectId: 'proj-1',
+			agentId: 'agent-1',
+			userId: user.id,
+			threadIds: [THREAD_A],
+		});
+	});
+
+	it('persists each thread once, passes persistence even with memory off, and cleans up on final', async () => {
+		const service = buildService();
+		generate.mockResolvedValue(reply('Hi.'));
+		agentEvaluation.ensureEvalThread.mockResolvedValue({
+			n8nAgentSandbox: { projectId: 'proj-1', principalHash: 'hash-1' },
+		});
+
+		await service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a'));
+		await service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a', 'Follow up', 2));
+		const session2Final = turn(THREAD_B, 'user-a', 'New session');
+		if (session2Final.thread) session2Final.thread.final = true;
+		await service.executeWithLlmMock('agent-1', user, session2Final);
+
+		expect(agentEvaluation.ensureEvalThread).toHaveBeenCalledTimes(2);
+		expect(agentEvaluation.ensureEvalThread).toHaveBeenNthCalledWith(1, {
+			threadId: THREAD_A,
+			agentId: 'agent-1',
+			agentName: config.name,
+			projectId: 'proj-1',
+			userId: user.id,
+		});
+		expect(agentEvaluation.ensureEvalThread).toHaveBeenNthCalledWith(2, {
+			threadId: THREAD_B,
+			agentId: 'agent-1',
+			agentName: config.name,
+			projectId: 'proj-1',
+			userId: user.id,
+		});
+		expect(generate).toHaveBeenCalledTimes(3);
+		for (const [index, call] of generate.mock.calls.entries()) {
+			expect(call[1]).toMatchObject({
+				persistence: {
+					threadId: index === 2 ? THREAD_B : THREAD_A,
+					resourceId: 'user-a',
+					hostMetadata: { n8nAgentSandbox: { projectId: 'proj-1', principalHash: 'hash-1' } },
+				},
+			});
+		}
+		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledTimes(1);
+		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledWith({
+			projectId: 'proj-1',
+			agentId: 'agent-1',
+			userId: user.id,
+			threadIds: [THREAD_A, THREAD_B],
+		});
+	});
+
+	it('cleans up persisted threads on a failed final turn and returns structured error when ensureEvalThread throws', async () => {
+		const service = buildService();
+		generate.mockRejectedValueOnce(new Error('provider down'));
+		const finalFail = turn(THREAD_A, 'user-a');
+		if (finalFail.thread) finalFail.thread.final = true;
+
+		const failedTurn = await service.executeWithLlmMock('agent-1', user, finalFail);
+		expect(failedTurn.success).toBe(false);
+		expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledWith({
+			projectId: 'proj-1',
+			agentId: 'agent-1',
+			userId: user.id,
+			threadIds: [THREAD_A],
+		});
+
+		agentEvaluation.ensureEvalThread.mockRejectedValueOnce(new Error('Session not found'));
+		const persistError = await service.executeWithLlmMock(
+			'agent-1',
+			user,
+			turn(THREAD_B, 'user-b'),
+		);
+		expect(persistError.success).toBe(false);
+		expect(persistError.errors[0]).toMatch(/Failed to persist eval thread: Session not found/);
+		expect(persistError.thread?.threadId).toBe(THREAD_B);
+	});
+
+	describe('when a world expires', () => {
+		const IDLE_PAST_TTL_MS = 3 * 60 * 60 * 1000;
+
+		beforeEach(() => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('deletes the persisted threads of the expired world', async () => {
+			const service = buildService();
+			generate.mockResolvedValue(reply('Hi.'));
+			agentEvaluation.deleteEvalThreads.mockResolvedValue(undefined);
+
+			await service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a'));
+			expect(agentEvaluation.deleteEvalThreads).not.toHaveBeenCalled();
+
+			vi.setSystemTime(Date.now() + IDLE_PAST_TTL_MS);
+			await service.executeWithLlmMock('agent-1', user, turn(THREAD_B, 'user-b'));
+
+			expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledWith({
+				projectId: 'proj-1',
+				agentId: 'agent-1',
+				userId: user.id,
+				threadIds: [THREAD_A],
+			});
+		});
+
+		it('persists a reused thread id only after its earlier cleanup finishes', async () => {
+			const service = buildService();
+			generate.mockResolvedValue(reply('Hi.'));
+			let finishCleanup = () => {};
+			agentEvaluation.deleteEvalThreads.mockImplementationOnce(
+				async () =>
+					await new Promise<void>((resolve) => {
+						finishCleanup = resolve;
+					}),
+			);
+
+			await service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a'));
+			vi.setSystemTime(Date.now() + IDLE_PAST_TTL_MS);
+			const resumed = service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a'));
+
+			await vi.waitFor(() => expect(agentEvaluation.deleteEvalThreads).toHaveBeenCalledTimes(1));
+			await new Promise((resolve) => setImmediate(resolve));
+			expect(agentEvaluation.ensureEvalThread).toHaveBeenCalledTimes(1);
+
+			finishCleanup();
+			const result = await resumed;
+
+			expect(result.success).toBe(true);
+			expect(agentEvaluation.ensureEvalThread).toHaveBeenCalledTimes(2);
+		});
 	});
 
 	it('does not add a failed turn to the thread', async () => {
@@ -412,7 +569,10 @@ describe('EvalAgentExecutionService multi-turn threads', () => {
 		});
 		generate.mockResolvedValueOnce(suspended).mockResolvedValueOnce(reply('Anything else?'));
 		const approve = vi.fn().mockResolvedValue(reply('Refunded.'));
-		buildRuntime.mockImplementation(async () => ({ generate, approve, close: vi.fn() }));
+		buildRuntime.mockImplementation(async () => ({
+			agent: asStreamingAgent({ generate, approve, close: vi.fn() }),
+			runOptions: <T>(options: T) => options,
+		}));
 
 		await service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a'));
 		await service.executeWithLlmMock('agent-1', user, turn(THREAD_A, 'user-a', 'Thanks', 2));

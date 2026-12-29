@@ -8,7 +8,8 @@ import { useBuildManuallyByDefaultStore } from '@/experiments/buildManuallyByDef
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 // EOF Experiment cleanup
 
-import { NODE_CREATOR_OPEN_SOURCES, VIEWS } from '@/app/constants';
+import { NODE_CREATOR_OPEN_SOURCES } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	isExtraTemplateLinksExperimentEnabled,
 	TemplateClickSource,

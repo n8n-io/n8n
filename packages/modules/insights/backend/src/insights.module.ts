@@ -1,18 +1,47 @@
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { ModuleInterface } from '@n8n/decorators';
 import { BackendModule, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 
-/**
- * Only main- and webhook-type instances collect insights because
- * only they are informed of finished workflow executions.
- */
+import type { InsightsService } from './insights.service';
+
 @BackendModule({ name: 'insights', instanceTypes: ['main', 'webhook'] })
 export class InsightsModule implements ModuleInterface {
+	private useLedger?: boolean;
+	private rawCollection?: InsightsService;
+
+	// Registration precedes module init. Webhooks never register steps, and replay only registers them.
+	private async usesExecutionLedger() {
+		if (this.useLedger !== undefined) return this.useLedger;
+
+		const { InsightsConfig } = await import('./insights.config.js');
+		const { useExecutionLedger } = Container.get(InsightsConfig);
+		this.useLedger =
+			useExecutionLedger &&
+			Container.get(ModuleRegistry).eligibleModules.includes('execution-ledger');
+		if (useExecutionLedger && !this.useLedger) {
+			Container.get(Logger).warn(
+				'The execution ledger is disabled. Insights will use raw collection.',
+			);
+		}
+		return this.useLedger;
+	}
+
+	async registerFoldSteps() {
+		if (!(await this.usesExecutionLedger())) return;
+
+		const { FoldStepRegistry } = await import('@n8n/db');
+		const { InsightsFoldStep } = await import('./insights.fold-step.js');
+		Container.get(FoldStepRegistry).register(Container.get(InsightsFoldStep));
+	}
+
 	async init() {
 		await import('./insights.controller.js');
+		if (await this.usesExecutionLedger()) return;
 
 		const { InsightsService } = await import('./insights.service.js');
-		await Container.get(InsightsService).init();
+		this.rawCollection = Container.get(InsightsService);
+		await this.rawCollection.init();
 	}
 
 	async systemTasks() {
@@ -37,8 +66,6 @@ export class InsightsModule implements ModuleInterface {
 
 	@OnShutdown()
 	async shutdown() {
-		const { InsightsService } = await import('./insights.service.js');
-
-		await Container.get(InsightsService).shutdown();
+		await this.rawCollection?.shutdown();
 	}
 }

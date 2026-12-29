@@ -1,15 +1,14 @@
 import { UnexpectedError } from '@n8n/errors';
 import Ajv2020, { type ValidateFunction } from 'ajv/dist/2020';
-import type z from 'zod';
 
-import type { ToolDefinition, ToolHandlerResult } from '@/modules/mcp/mcp.types';
+import type { ToolDefinition, ToolHandlerResult, ToolShape } from '@/modules/mcp/mcp.types';
 import { shapeToStandardSchema } from '@/modules/mcp/tool-schema.util';
 
 // Formats are not checked: clients differ there, and a format is not a shape mismatch.
 const ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: false });
-const validators = new WeakMap<z.ZodRawShape, ValidateFunction>();
+const validators = new WeakMap<ToolShape, ValidateFunction>();
 
-function getValidator(outputSchema: z.ZodRawShape) {
+function getValidator(outputSchema: ToolShape) {
 	let validate = validators.get(outputSchema);
 	if (!validate) {
 		const jsonSchema = shapeToStandardSchema(outputSchema)['~standard'].jsonSchema.output({
@@ -31,7 +30,7 @@ function getValidator(outputSchema: z.ZodRawShape) {
  */
 export function assertConformsToOutputSchema(
 	toolName: string,
-	outputSchema: z.ZodRawShape,
+	outputSchema: ToolShape,
 	result: ToolHandlerResult,
 ) {
 	if ('resultType' in result && result.resultType === 'input_required') return;

@@ -44,7 +44,7 @@ export const useAITemplatesStarterCollectionStore = defineStore(
 
 		const createStarterWorkflows = async (projectId: string, parentFolderId?: string) => {
 			const collectionFolder = await foldersStore.createFolder(
-				i18n.baseText('workflows.ai.starter.collection.folder.name'),
+				`🎁 ${i18n.baseText('workflows.ai.starter.collection.folder.name')}`,
 				projectId,
 				parentFolderId,
 			);

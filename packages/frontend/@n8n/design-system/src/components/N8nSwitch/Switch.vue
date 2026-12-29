@@ -24,7 +24,7 @@ const modelValue = useModel(props, 'modelValue');
 
 const attrs = useAttrs();
 const ariaLabel = computed(() => {
-	if (props.label) return undefined;
+	if (props.label || attrs['aria-labelledby']) return undefined;
 	const explicitLabel = attrs['aria-label'];
 	return typeof explicitLabel === 'string' ? explicitLabel : 'Toggle';
 });
@@ -48,7 +48,7 @@ const getRootAttrs = () => {
 			:name="name"
 			:disabled="disabled"
 			:class="$style.switchRoot"
-			:aria-labelledby="label ? uuid : undefined"
+			:aria-labelledby="label ? uuid : attrs['aria-labelledby']"
 			:aria-label="ariaLabel"
 		>
 			<SwitchThumb :class="$style.switchThumb" />
@@ -94,8 +94,8 @@ const getRootAttrs = () => {
 		border-color 0.15s ease;
 
 	&[data-state='checked'] {
-		background-color: var(--switch--color--background--active);
-		border-color: var(--switch--color--background--active);
+		background-color: light-dark(var(--background--brand), var(--background--brand--active));
+		border-color: light-dark(var(--background--brand), var(--background--brand--active));
 	}
 
 	&:focus-visible {

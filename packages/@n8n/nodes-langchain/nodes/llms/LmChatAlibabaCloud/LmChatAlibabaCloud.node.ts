@@ -20,6 +20,11 @@ import {
 } from 'n8n-workflow';
 
 import { getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
 import { MODEL_SELECTION_HINT } from '@utils/model-builder-hints';
 
 import { COMPATIBLE_MODE_SUFFIX } from './alibaba-cloud-base-url';
@@ -322,7 +327,8 @@ export class LmChatAlibabaCloud implements INodeType {
 		const timeout = options.timeout;
 		const configuration: ClientOptions = {
 			baseURL,
-			fetch: aiClientFetch,
+			fetch: withoutHostEnvHeaders(aiClientFetch, bearerAuthHeaders(credentials.apiKey)),
+			...getOpenAiClientIdentity(),
 			fetchOptions: {
 				dispatcher: getProxyAgent(
 					baseURL,

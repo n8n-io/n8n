@@ -102,7 +102,12 @@ import type {
 } from './interactive/finish-setup.tool';
 import type { ModelLookup } from './interactive/resolve-llm.tool';
 import { objectiveTemplateGaps } from './task-objective-template';
-import { buildVerifyMcpServerTool, type McpCredentialApplyResult } from './verify-mcp-server.tool';
+import {
+	buildVerifyMcpServerTool,
+	isVerifiedMcpEndpoint,
+	type McpCredentialApplyResult,
+	type VerifiedMcpEndpoint,
+} from './verify-mcp-server.tool';
 import { AgentSkillRefsService } from '../agent-skill-refs.service';
 import { composeJsonConfig } from '../json-config/agent-config-composition';
 import {
@@ -483,7 +488,7 @@ function parseBuilderWriteConfig(incoming: unknown, currentConfig: AgentJsonConf
 			success: false as const,
 			error: new z.ZodError([
 				{
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					path: ['model'],
 					message: 'Model cannot be cleared once set',
 				},
@@ -823,8 +828,15 @@ export class AgentsBuilderToolsService {
 					throw new UserError('Credential not found or not accessible');
 				}
 			},
-			applyCredentialToMcpServer: async (serverName, credentialId) =>
-				await this.applyCredentialToMcpServer(agentId, projectId, serverName, credentialId, user),
+			applyCredentialToMcpServer: async (serverName, credentialId, verified) =>
+				await this.applyCredentialToMcpServer(
+					agentId,
+					projectId,
+					serverName,
+					credentialId,
+					user,
+					verified,
+				),
 		});
 	}
 
@@ -837,8 +849,8 @@ export class AgentsBuilderToolsService {
 		track: BuilderTrackFn,
 	): BuiltTool {
 		return buildFinishSetupTool({
-			// The card offers only what the agent can save. The general list also
-			// holds the user's personal credentials, which agents cannot use.
+			// The card offers only what the agent can save. That list includes a
+			// personal-route credential the user can use in this project.
 			credentialService: {
 				list: async (options) =>
 					await this.listSetupCredentials(credentialProvider, user, options?.type),
@@ -1444,7 +1456,7 @@ export class AgentsBuilderToolsService {
 					renameLegacyWriteConfigKey,
 					z.object({
 						config: z
-							.preprocess(parseJsonStringInput, z.record(z.unknown()))
+							.preprocess(parseJsonStringInput, z.record(z.string(), z.unknown()))
 							.describe('Top-level fields to set'),
 						baseConfigHash: z.string().nullable().describe(BASE_CONFIG_HASH_FIELD_DESCRIPTION),
 					}),
@@ -1737,6 +1749,7 @@ export class AgentsBuilderToolsService {
 		serverName: string,
 		credentialId: string,
 		user: User,
+		verified: VerifiedMcpEndpoint,
 	): Promise<McpCredentialApplyResult> {
 		// agent_builder_verify_mcp_server still reports a successful verification; the
 		// credential just is not written while a user is editing the agent.
@@ -1750,7 +1763,11 @@ export class AgentsBuilderToolsService {
 			return { applied: false };
 		}
 
-		const serverIndex = servers.findIndex((server) => server.name === serverName);
+		// The name alone is not enough: the stored entry must point to the endpoint that was
+		// verified, or the credential would be sent to an endpoint nobody checked.
+		const serverIndex = servers.findIndex(
+			(server) => server.name === serverName && isVerifiedMcpEndpoint(server, verified),
+		);
 		if (serverIndex === -1) {
 			return { applied: false };
 		}

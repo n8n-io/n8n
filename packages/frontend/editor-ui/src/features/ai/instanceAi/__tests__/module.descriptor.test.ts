@@ -7,7 +7,7 @@ import type { FrontendModuleSettings } from '@n8n/api-types';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
 	PERSONAL_SELF_HEALING_VIEW,

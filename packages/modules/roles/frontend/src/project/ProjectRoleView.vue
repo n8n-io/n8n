@@ -19,7 +19,7 @@ import { CUSTOM_ROLE_SCOPE_WHITELIST } from '@n8n/permissions';
 import { useHiddenRoleResources, withoutHiddenScopes } from '../composables/useHiddenRoleResources';
 
 const rolesStore = useRolesStore();
-const hiddenResources = useHiddenRoleResources();
+const hiddenResources = useHiddenRoleResources('project');
 const route = useRoute();
 const router = useRouter();
 const { showError, showMessage } = useToast();
@@ -143,6 +143,15 @@ function toggleScope(scope: string) {
 		toggleScope('workflow:read');
 	}
 
+	// Approving needs the review in the Inbox, which only `readReviews` shows.
+	if (
+		scope === 'promotions:approveReviews' &&
+		isBeingAdded &&
+		!form.value.scopes.includes('promotions:readReviews')
+	) {
+		toggleScope('promotions:readReviews');
+	}
+
 	// Dependency: workflow:publish and workflow:unpublish are coupled
 	if (scope === 'workflow:publish') {
 		if (isBeingAdded && !form.value.scopes.includes('workflow:unpublish')) {
@@ -262,8 +271,10 @@ function setPreset(slug: string) {
 		return;
 	}
 
-	form.value.scopes = structuredClone(toRaw(preset.scopes)).filter((s) =>
-		CUSTOM_ROLE_SCOPE_WHITELIST.project.has(s),
+	// The admin cannot see the scopes of a hidden feature, so a preset must not copy them.
+	form.value.scopes = withoutHiddenScopes(
+		structuredClone(toRaw(preset.scopes)).filter((s) => CUSTOM_ROLE_SCOPE_WHITELIST.project.has(s)),
+		hiddenResources.value,
 	);
 }
 

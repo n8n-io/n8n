@@ -1,7 +1,7 @@
 import { expect, test } from 'n8n-playwright/cli';
 import { attachMetric } from 'n8n-playwright/metrics';
 import { readFile } from 'node:fs/promises';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	DIVE_VERSION,

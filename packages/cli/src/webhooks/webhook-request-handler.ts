@@ -34,6 +34,12 @@ import type {
 
 const WEBHOOK_METHODS: IHttpRequestMethods[] = ['DELETE', 'GET', 'HEAD', 'PATCH', 'POST', 'PUT'];
 
+/** Allowed Origins value that allows every origin. Also the value when the option is not set. */
+const ALL_ORIGINS = '*';
+
+/** Serialized value of an opaque origin, for example a sandboxed page. */
+const OPAQUE_ORIGIN = 'null';
+
 class WebhookRequestHandler {
 	constructor(
 		private readonly webhookManager: IWebhookManager,
@@ -216,26 +222,25 @@ class WebhookRequestHandler {
 				: method;
 		if (this.webhookManager.findAccessControlOptions && requestedMethod) {
 			const options = await this.webhookManager.findAccessControlOptions(path, requestedMethod);
-			const { allowedOrigins } = options ?? {};
+			const allowedOrigins = options?.allowedOrigins?.trim() ?? '';
 
-			if (allowedOrigins && allowedOrigins !== '*' && allowedOrigins !== req.headers.origin) {
+			if (allowedOrigins === '' || allowedOrigins === ALL_ORIGINS) {
+				res.header('Access-Control-Allow-Origin', ALL_ORIGINS);
+			} else {
+				// An opaque origin serializes to `null`, so a `null` entry cannot identify a caller
 				const originsList = allowedOrigins
 					.split(',')
 					.map((origin) => origin.trim())
-					.filter((origin) => origin.length > 0);
-				const defaultOrigin = originsList[0];
+					.filter((origin) => origin.length > 0 && origin !== OPAQUE_ORIGIN);
+				const requestOrigin = req.headers.origin;
+				const allowedOrigin =
+					requestOrigin && originsList.includes(requestOrigin) ? requestOrigin : originsList[0];
 
-				if (originsList.length === 1) {
-					res.header('Access-Control-Allow-Origin', defaultOrigin);
+				if (allowedOrigin) {
+					res.header('Access-Control-Allow-Origin', allowedOrigin);
+					// The value depends on the request origin, so caches must key on it
+					res.vary('Origin');
 				}
-
-				if (originsList.includes(req.headers.origin as string)) {
-					res.header('Access-Control-Allow-Origin', req.headers.origin);
-				} else if (defaultOrigin) {
-					res.header('Access-Control-Allow-Origin', defaultOrigin);
-				}
-			} else {
-				res.header('Access-Control-Allow-Origin', req.headers.origin);
 			}
 
 			if (method === 'OPTIONS') {

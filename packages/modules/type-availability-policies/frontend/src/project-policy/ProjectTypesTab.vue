@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useI18n } from '@n8n/i18n';
 import { computed, onMounted, useTemplateRef } from 'vue';
 
 import { useProjectPolicyStore } from './project-policy.store';
@@ -16,7 +15,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{ open: [name: string] }>();
 
-const i18n = useI18n();
 const store = useProjectPolicyStore();
 const { types, loading, changeAccess, changeAccessMany } = useProjectTypeAccess(
 	props.kind,
@@ -49,14 +47,11 @@ defineExpose({ returnFocus: (name: string | undefined) => table.value?.returnFoc
 		ref="table"
 		v-model:selection="selection"
 		:rows="rows"
+		:kind="kind"
 		:bulk-busy="bulkBusy"
 		:loading="loading || !ready"
 		:usage-columns="['uses', 'workflows', 'activeWorkflows']"
 		show-set-by
-		:search-placeholder="
-			i18n.baseText(`typeAvailabilityPolicies.instancePolicy.table.search.${kind}`)
-		"
-		:no-match-text="i18n.baseText(`typeAvailabilityPolicies.instancePolicy.table.noMatch.${kind}`)"
 		:data-test-id="`project-${kind}-types-tab`"
 		@change="changeAccess"
 		@bulk-change="bulkChange"

@@ -242,6 +242,22 @@ describe('settings.store', () => {
 		});
 	});
 
+	describe('isWorkflowReviewsEnabled', () => {
+		it.each([
+			{ active: true, licensed: true, enabled: true, expected: true },
+			{ active: false, licensed: true, enabled: true, expected: false },
+			{ active: true, licensed: false, enabled: true, expected: false },
+			{ active: true, licensed: true, enabled: false, expected: false },
+		])('is $expected when active $active, licensed $licensed, enabled $enabled', (c) => {
+			const store = useSettingsStore();
+			store.settings.activeModules = c.active ? ['workflow-reviews'] : [];
+			store.settings.enterprise = { ...mockSettings.enterprise, workflowReviews: c.licensed };
+			store.settings.workflowReviews = { enabled: c.enabled, alwaysRequired: false };
+
+			expect(store.isWorkflowReviewsEnabled).toBe(c.expected);
+		});
+	});
+
 	describe('isAutosaveEnabled', () => {
 		it('should return true when workflowsAutosaveDisabled is false', async () => {
 			getSettings.mockResolvedValueOnce({

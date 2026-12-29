@@ -24,7 +24,7 @@ import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source
 import { createOwner } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
-import { AccessTokenRepository } from '../database/repositories/oauth-access-token.repository';
+import { AccessToken } from '../database/entities/oauth-access-token.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
 import { OAuthServerLocalAuthorizationServer } from '../oauth-local-authorization-server';
 import { OAuthTokenService } from '../oauth-token.service';
@@ -204,7 +204,7 @@ describe('OAuth server as a trusted source', () => {
 		const id = await seedSystemSource();
 		await discovery.refresh(id);
 		const accessToken = await mintActiveToken(resource);
-		await Container.get(AccessTokenRepository).delete({ token: accessToken });
+		await Container.get(DataSource).getRepository(AccessToken).delete({ token: accessToken });
 
 		const result = await Container.get(AuthenticationService).authenticate(extracted(accessToken));
 

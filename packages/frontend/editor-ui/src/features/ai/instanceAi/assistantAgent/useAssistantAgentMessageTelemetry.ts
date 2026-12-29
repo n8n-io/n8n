@@ -9,7 +9,10 @@ import {
 	type AssistantMentionCounts,
 } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 
-import { messageApprovalMode, type SetupChatTelemetryContext } from '../instanceAi.threadRuntime';
+import {
+	withMessageApprovalMode,
+	type SetupChatTelemetryContext,
+} from '../instanceAi.threadRuntime';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import {
 	isSetupPanelRunReport,
@@ -91,22 +94,26 @@ export function useAssistantAgentMessageTelemetry(
 		const selectedElementCount = attachments.filter(
 			(a) => isRecord(a) && a.type === 'element',
 		).length;
-		telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE, {
-			...(isSetupPanelRunReport(authorship) ? undefined : readSetupContext?.()),
-			thread_id: threadId,
-			instance_id: rootStore.instanceId,
-			is_first_message: isFirstMessage,
-			// shortcut: Assistant agent threads keep no launch source yet; AST-1819 adds it.
-			action_source: INSTANCE_AI_THREAD_SOURCE_FALLBACK,
-			prefill_type: isPrefill ? authorship.prefillType : null,
-			prefill_id: isPrefill ? (authorship.prefillId ?? null) : null,
-			prompt_modified: isPrefill ? (authorship.promptModified ?? false) : null,
-			approval_mode: messageApprovalMode(settingsStore),
-			mention_counts: mentionCounts,
-			attachment_count: attachmentCount,
-			selected_element_count: selectedElementCount,
-			runtime: 'agents',
-		});
+		// Read now: the report can wait for the approval mode.
+		const setupContext = isSetupPanelRunReport(authorship) ? undefined : readSetupContext?.();
+		void withMessageApprovalMode(settingsStore, (approvalMode) =>
+			telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE, {
+				...setupContext,
+				thread_id: threadId,
+				instance_id: rootStore.instanceId,
+				is_first_message: isFirstMessage,
+				// shortcut: Assistant agent threads keep no launch source yet; AST-1819 adds it.
+				action_source: INSTANCE_AI_THREAD_SOURCE_FALLBACK,
+				prefill_type: isPrefill ? authorship.prefillType : null,
+				prefill_id: isPrefill ? (authorship.prefillId ?? null) : null,
+				prompt_modified: isPrefill ? (authorship.promptModified ?? false) : null,
+				approval_mode: approvalMode,
+				mention_counts: mentionCounts,
+				attachment_count: attachmentCount,
+				selected_element_count: selectedElementCount,
+				runtime: 'agents',
+			}),
+		);
 		return { isFirstMessage, mentionCounts, attachmentCount, selectedElementCount };
 	}
 

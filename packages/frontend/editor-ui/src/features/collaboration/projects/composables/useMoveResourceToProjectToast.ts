@@ -2,7 +2,7 @@ import { h } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { ResourceType } from '../projects.utils';
 import type { ProjectSharingData } from '../projects.types';
 import ProjectMoveSuccessToastMessage from '../components/ProjectMoveSuccessToastMessage.vue';

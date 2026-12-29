@@ -5,7 +5,6 @@ import { MANUAL_TRIGGER_NODE_TYPE } from 'n8n-workflow';
  * TELEMETRY EVENTS - backend
  * Frontend events are defined in @n8n/mcp-apps package
  */
-export const USER_CONNECTED_TO_MCP_EVENT = 'User connected to MCP server';
 export const USER_CALLED_MCP_TOOL_EVENT = 'User called mcp tool';
 export const MCP_PREVIEW_RENDER_REQUESTED_EVENT = 'MCP App preview render requested';
 export const MCP_CREDENTIALS_AUTOASSIGN_EVENT = 'MCP credentials autoassign';
@@ -36,6 +35,9 @@ export const MCP_EMPTY_PREFERENCES_NOTE_FLAG = '140_mcp_empty_preferences_note';
 export const MCP_EMPTY_PREFERENCES_NOTE_MAX_IMPRESSIONS = 3;
 export const MCP_EMPTY_PREFERENCES_NOTE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
+export const MCP_MINIFIED_INSTRUCTIONS_FLAG = '166_minified_mcp_server_instructions';
+export const MCP_WORKFLOW_PREVIEW_FLAG = '179_mcp_workflow_preview';
+
 /**
  * Message constants
  */
@@ -54,6 +56,7 @@ export const MISSING_PROTOCOL_VERSION_ERROR_MESSAGE =
  * Tool name constants
  */
 export const LIST_N8N_GATEWAY_SERVICES_TOOL_NAME = 'list_n8n_gateway_services';
+export const MCP_TEST_CREDENTIAL_TOOL_NAME = 'test_credential';
 export const MCP_GET_USER_PREFERENCES_TOOL_NAME = 'get_user_preferences';
 export const MCP_SAVE_USER_PREFERENCE_TOOL_NAME = 'save_user_preference';
 export const MCP_UPDATE_USER_PREFERENCE_TOOL_NAME = 'update_user_preference';
@@ -89,13 +92,15 @@ export const MCP_MIGRATE_WORKFLOW_TOOL_NAME = 'migrate_workflow';
 export const MCP_SET_MIGRATION_FINDING_STATUS_TOOL_NAME = 'set_migration_finding_status';
 
 /**
- * Custom MCP server tools. Reading needs `mcpServer:read`; building and editing need
+ * Custom MCP server tools. Reading needs `mcpServer:read`; editing and publishing need
  * `mcpServer:write`.
  */
 export const MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME = 'list_custom_mcp_servers';
 export const MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME = 'get_custom_mcp_server';
 export const MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME = 'create_custom_mcp_server';
 export const MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME = 'update_custom_mcp_server';
+export const MCP_PUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME = 'publish_custom_mcp_server';
+export const MCP_UNPUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME = 'unpublish_custom_mcp_server';
 export const MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME = 'delete_custom_mcp_server';
 export const MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME =
 	'list_custom_mcp_server_tool_candidates';

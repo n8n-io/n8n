@@ -3,7 +3,7 @@ import { waitFor } from '@testing-library/vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createComponentRenderer } from '@/__tests__/render';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 import { useEvalCollectionsStore } from '../evalCollections.store';
 import { useEvaluationStore } from '../evaluation.store';

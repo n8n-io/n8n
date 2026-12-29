@@ -1,3 +1,5 @@
+import { generateNanoId } from '@n8n/utils/generate-nano-id';
+
 import {
 	MANUAL_TRIGGER_NODE_NAME,
 	NOTION_NODE_NAME,
@@ -117,7 +119,7 @@ test.describe(
 						makeUnique: false,
 						transform: ({ id, ...workflow }) => ({
 							...workflow,
-							id: Date.now().toString(),
+							id: generateNanoId(),
 						}),
 					});
 				cleanupWorkflowIds.push(workflowId2);

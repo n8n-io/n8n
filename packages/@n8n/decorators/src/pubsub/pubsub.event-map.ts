@@ -65,6 +65,7 @@ export type PubSubCommandMap = {
 	'reload-mcp-settings': never;
 	'reload-mcp-servers-settings': never;
 	'reload-skill-sync-settings': never;
+	'reload-knowledge-collections-settings': never;
 	'reload-ai-preference-settings': never;
 
 	// #region Community packages
@@ -218,6 +219,14 @@ export type PubSubCommandMap = {
 
 	/** Ask main instances to deliver background job results to the parent thread. */
 	'wake-agent-background-job': {
+		threadId: string;
+	};
+
+	/**
+	 * Tell processes that consume the agent message queue that a thread has new
+	 * work. The periodic scan stays the fallback when this message is lost.
+	 */
+	'agent-queue-available': {
 		threadId: string;
 	};
 
@@ -429,21 +438,6 @@ export type PubSubCommandMap = {
 	};
 
 	/**
-	 * Drop the cached agent runtime in `AgentsService.runtimes` across mains.
-	 * Published by the main that handled an agent mutation (publish, unpublish,
-	 * config update, tool/skill change, delete) after the change is persisted.
-	 * Every main drops its cache entry so the next request rebuilds the runtime
-	 * from the current DB state, picking up the new model/credential/tools/skills.
-	 *
-	 * Without this, peer mains keep serving webhook traffic from a stale
-	 * compiled runtime — including stale embedded credentials — until the
-	 * 30-minute TTL evicts the entry.
-	 */
-	'agent-config-changed': {
-		agentId: string;
-	};
-
-	/**
 	 * Reconcile an agent's scheduled task cron jobs across main instances.
 	 * Published by the main that handled a publish/unpublish/delete after the
 	 * change is persisted. Only the leader owns task crons, so every main runs
@@ -451,6 +445,16 @@ export type PubSubCommandMap = {
 	 */
 	'agent-tasks-changed': {
 		agentId: string;
+	};
+
+	/**
+	 * Sync a fallback in-process wakeup timer on the leader main when
+	 * `N8N_SCHEDULER_ENABLED=false` in a multi-main deployment.
+	 */
+	'agent-wakeup-changed': {
+		agentId: string;
+		timerId: string;
+		groupId: string;
 	};
 
 	// #endregion
@@ -492,6 +496,13 @@ export type PubSubCommandMap = {
 	 * The writing process reloads its own snapshot, so this is not a self-send command.
 	 */
 	'reload-type-availability-policies': never;
+
+	/**
+	 * Reload the soft-excluded nodes and rebuild the node registry. Published after a source of
+	 * soft-excluded nodes changed its data. The writing process reloads itself, so this is not a
+	 * self-send command.
+	 */
+	'reload-soft-excluded-nodes': never;
 
 	/**
 	 * Reload the execution limits held in memory. Published after a limit write commits.

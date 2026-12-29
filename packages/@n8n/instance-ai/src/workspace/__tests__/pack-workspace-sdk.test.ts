@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -5,9 +6,12 @@ import path from 'node:path';
 import type { Logger } from '../../logger';
 import {
 	findLinkedWorkspacePackages,
+	packWorkspacePackage,
 	packWorkspacePackageList,
 	SANDBOX_LINK_ROOT_PACKAGE,
 } from '../pack-workspace-sdk';
+
+vi.mock('node:child_process', () => ({ execFile: vi.fn() }));
 
 const NOOP_LOGGER: Logger = {
 	info: () => {},
@@ -141,5 +145,77 @@ describe('packWorkspacePackageList', () => {
 				packPackage,
 			),
 		).rejects.toThrow('missing could not be packed');
+	});
+});
+
+describe('packWorkspacePackage', () => {
+	const originalPlatform = process.platform;
+	let packagePath: string;
+
+	type ExecFileCallback = (error: Error | null, result: { stdout: string; stderr: string }) => void;
+
+	/** Writes the tarball into the destination that the command names, as `pnpm pack` does. */
+	function mockPnpmPack(findDestination: (args: string[], env: NodeJS.ProcessEnv) => string) {
+		vi.mocked(execFile).mockImplementation(((
+			_file: string,
+			args: string[],
+			options: { env: NodeJS.ProcessEnv },
+			done: ExecFileCallback,
+		) => {
+			const destination = findDestination(args, options.env);
+			void writeFile(path.join(destination, 'sdk-1.2.3.tgz'), 'tarball').then(() =>
+				done(null, { stdout: 'sdk-1.2.3.tgz\n', stderr: '' }),
+			);
+		}) as unknown as typeof execFile);
+	}
+
+	beforeEach(async () => {
+		packagePath = await mkdtemp(path.join(tmpdir(), 'pack-workspace-sdk-'));
+		await mkdir(path.join(packagePath, 'dist'));
+	});
+
+	afterEach(async () => {
+		Object.defineProperty(process, 'platform', { value: originalPlatform });
+		vi.mocked(execFile).mockReset();
+		await rm(packagePath, { recursive: true, force: true });
+	});
+
+	it('passes the destination as an argument outside Windows', async () => {
+		Object.defineProperty(process, 'platform', { value: 'linux' });
+		mockPnpmPack((args) => args[2]);
+
+		const result = await packWorkspacePackage(NOOP_LOGGER, 'sdk', packagePath);
+
+		expect(result).toMatchObject({
+			packageName: 'sdk',
+			version: '1.2.3',
+			filename: 'sdk-1.2.3.tgz',
+		});
+		expect(execFile).toHaveBeenCalledWith(
+			'pnpm',
+			['pack', '--pack-destination', expect.stringContaining('n8n-workspace-pack-')],
+			expect.not.objectContaining({ shell: true }),
+			expect.any(Function),
+		);
+	});
+
+	it('passes the destination through an environment variable on Windows', async () => {
+		Object.defineProperty(process, 'platform', { value: 'win32' });
+		mockPnpmPack((_args, env) => env.N8N_PACK_DESTINATION ?? '');
+
+		const result = await packWorkspacePackage(NOOP_LOGGER, 'sdk', packagePath);
+
+		expect(result).toMatchObject({ version: '1.2.3' });
+		expect(execFile).toHaveBeenCalledWith(
+			'pnpm pack --pack-destination "%N8N_PACK_DESTINATION%"',
+			[],
+			expect.objectContaining({
+				shell: true,
+				env: expect.objectContaining({
+					N8N_PACK_DESTINATION: expect.stringContaining('n8n-workspace-pack-'),
+				}),
+			}),
+			expect.any(Function),
+		);
 	});
 });

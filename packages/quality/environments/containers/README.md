@@ -8,8 +8,14 @@ A composable container stack for n8n testing. Describe what you need, it builds 
 #build the container
 pnpm build:docker
 ```
-alternatively, you can set `N8N_DOCKER_IMAGE=n8nio/n8n:latest`
+Alternatively, set `N8N_DOCKER_IMAGE=n8nio/n8n:latest`.
 
+The local Docker build prepares fresh SQLite and PostgreSQL databases once per image.
+CI caches these templates with the test images. Each stack gets its own copy.
+If you already have `n8nio/n8n:local`, run `pnpm --filter n8n-containers stack:prepare` once.
+For migration tests, set `N8N_TEST_DISABLE_TEMPLATE_DB=1` to start with an empty database.
+
+Run the following commands in `packages/quality/environments/containers`.
 
 ```bash
 # Basic n8n (SQLite)

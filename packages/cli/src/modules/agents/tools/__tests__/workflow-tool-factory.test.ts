@@ -11,6 +11,7 @@ import type {
 	IRun,
 	IWorkflowExecutionDataProcess,
 } from 'n8n-workflow';
+import { InstanceSettings } from 'n8n-core';
 import { createRunExecutionData, WAIT_INDEFINITELY } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
@@ -29,6 +30,7 @@ import {
 	hashAgentSandboxPrincipal,
 } from '../../agent-sandbox-principal';
 import { AgentBackgroundJobService } from '../../background/agent-background-job.service';
+import { runNested, runsInParentPlace, turnDepth } from '../../queue/agent-turn-nesting';
 import { withSkillWorkflowTools } from '../../utils/skill-workflow-tools';
 import { InstrumentedRunUnsupportedError } from '../instrumented-run-guard';
 import {
@@ -99,6 +101,29 @@ describe('executeWorkflow → execution classification', () => {
 			expect(
 				runData.executionData?.executionData?.nodeExecutionStack[0].data.main[0]?.[0]?.json,
 			).toEqual({ value: 1 });
+		},
+	);
+
+	it.each([
+		{ detached: false, inParentPlace: true },
+		{ detached: true, inParentPlace: false },
+	])(
+		'runs the sub-workflow one level deeper, in the place of its parent: $inParentPlace, when detached is $detached',
+		async ({ detached, inParentPlace }) => {
+			let inRun: { depth: number; inParentPlace: boolean } | undefined;
+			const run = vi.fn().mockImplementation(async () => {
+				inRun = { depth: turnDepth(), inParentPlace: runsInParentPlace() };
+				return 'exec-1';
+			});
+
+			// The caller already runs in a workflow tool of an agent turn.
+			await runNested(
+				async () =>
+					await executeWorkflow(workflow, triggerNode, {}, { ...buildContext(run), detached }),
+			);
+
+			// A detached run still counts toward the depth, so a loop through it stops.
+			expect(inRun).toEqual({ depth: 2, inParentPlace });
 		},
 	);
 
@@ -176,6 +201,115 @@ describe('executeWorkflow → execution classification', () => {
 			expect(await outcome).toBe(stopFails ? stopError : reason);
 		},
 	);
+
+	it.each([
+		[
+			'new',
+			'Execution did not start within 120000ms because it waited in the queue, and was cancelled',
+		],
+		['running', 'Execution timed out after 120000ms and was cancelled'],
+	])('cancels a %s execution at the time limit and says why', async (status, expected) => {
+		vi.useFakeTimers();
+		try {
+			const findSingleExecution = vi.fn().mockResolvedValue({ status });
+			Container.set(ExecutionPersistence, {
+				findSingleExecution,
+			} as unknown as ExecutionPersistence);
+			const stopExecution = vi.fn();
+			const pending = executeWorkflow(
+				workflow,
+				triggerNode,
+				{},
+				{
+					...buildContext(vi.fn().mockResolvedValue('exec-1'), {
+						activeExecutions: mock<ActiveExecutions>({
+							has: () => true,
+							getPostExecutePromise: async () => await new Promise<IRun>(() => {}),
+							stopExecution,
+						}),
+					}),
+				},
+			);
+
+			await vi.advanceTimersByTimeAsync(120_000);
+			const result = await pending;
+
+			expect(result).toMatchObject({ executionId: 'exec-1', status: 'error' });
+			expect(result.error).toBe(expected);
+			expect(findSingleExecution).toHaveBeenCalledWith('exec-1');
+			expect(stopExecution).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it.each([
+		['worker', true],
+		['main', undefined],
+	] as const)('on a %s, sets runInCurrentProcess to %s', async (instanceType, expected) => {
+		Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType }));
+		const run = vi.fn().mockResolvedValue('exec-1');
+
+		await executeWorkflow(workflow, triggerNode, {}, buildContext(run));
+
+		const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
+		expect(runData.runInCurrentProcess).toBe(expected);
+	});
+
+	describe('in queue mode on main', () => {
+		function startQueued(status: string) {
+			Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType: 'main' }));
+			Container.set(GlobalConfig, { executions: { mode: 'queue' } } as GlobalConfig);
+			Container.set(ExecutionPersistence, {
+				findSingleExecution: vi.fn().mockResolvedValue({ status }),
+			} as unknown as ExecutionPersistence);
+			const stopExecution = vi.fn();
+			const pending = executeWorkflow(
+				workflow,
+				triggerNode,
+				{},
+				buildContext(vi.fn().mockResolvedValue('exec-1'), {
+					activeExecutions: mock<ActiveExecutions>({
+						has: () => true,
+						getPostExecutePromise: async () => await new Promise<IRun>(() => {}),
+						stopExecution,
+					}),
+				}),
+			);
+			return { pending, stopExecution };
+		}
+
+		it('cancels a run that does not start within 15 s and says why', async () => {
+			vi.useFakeTimers();
+			try {
+				const { pending, stopExecution } = startQueued('new');
+
+				await vi.advanceTimersByTimeAsync(15_000);
+				const result = await pending;
+
+				expect(result).toMatchObject({ executionId: 'exec-1', status: 'error' });
+				expect(result.error).toContain('did not start within 15s');
+				expect(stopExecution).toHaveBeenCalledOnce();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('keeps waiting for a run that started', async () => {
+			vi.useFakeTimers();
+			try {
+				const { pending, stopExecution } = startQueued('running');
+
+				await vi.advanceTimersByTimeAsync(15_000);
+				expect(stopExecution).not.toHaveBeenCalled();
+
+				await vi.advanceTimersByTimeAsync(105_000);
+				expect((await pending).error).toBe('Execution timed out after 120000ms and was cancelled');
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+	});
 
 	it('does not cancel a workflow after the foreground tool has returned', async () => {
 		const controller = new AbortController();
@@ -680,6 +814,8 @@ describe('workflow tool → Wait-node handoff', () => {
 		name: 'Approval workflow',
 		nodes: [triggerNode],
 		connections: {},
+		// Owned by the context project ('p1'), so runs keep full output access.
+		shared: [{ role: 'workflow:owner', projectId: 'p1' }],
 	} as unknown as WorkflowEntity;
 
 	const RESUME_URL = 'https://n8n.example.com/webhook-waiting/exec-1?signature=tok-123';
@@ -914,7 +1050,11 @@ describe('workflow tool → Wait-node handoff', () => {
 	// The card is read by a person in a chat, so the deadline is spelled out in
 	// the instance timezone instead of handing them a machine timestamp.
 	it('renders the deadline as a readable local time, not an ISO string', async () => {
-		Container.set(GlobalConfig, { generic: { timezone: 'UTC' } } as GlobalConfig);
+		Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType: 'main' }));
+		Container.set(GlobalConfig, {
+			generic: { timezone: 'UTC' },
+			executions: { mode: 'regular' },
+		} as GlobalConfig);
 		const waitTill = new Date('2027-01-15T18:03:00.000Z');
 		setPersistence(parkedInDb(waitTill));
 		const { tool } = await buildWaitTool(activeExecutionsParkedAt(waitTill));
@@ -932,7 +1072,11 @@ describe('workflow tool → Wait-node handoff', () => {
 
 	// A zone the instance cannot resolve would otherwise render "Invalid DateTime".
 	it('falls back to UTC when the instance timezone is unusable', async () => {
-		Container.set(GlobalConfig, { generic: { timezone: 'Not/AZone' } } as GlobalConfig);
+		Container.set(InstanceSettings, mock<InstanceSettings>({ instanceType: 'main' }));
+		Container.set(GlobalConfig, {
+			generic: { timezone: 'Not/AZone' },
+			executions: { mode: 'regular' },
+		} as GlobalConfig);
 		const waitTill = new Date('2027-01-15T18:03:00.000Z');
 		setPersistence(parkedInDb(waitTill));
 		const { tool } = await buildWaitTool(activeExecutionsParkedAt(waitTill));
@@ -1006,6 +1150,159 @@ describe('workflow tool → Wait-node handoff', () => {
 		expect(run).not.toHaveBeenCalled();
 		expect(suspend).toHaveBeenCalledTimes(1);
 		expect(suspend.mock.calls[0][1]).toEqual({ continuation: { executionId: 'exec-1' } });
+	});
+
+	it('marks the continuation final-output-only when a cross-project workflow parks', async () => {
+		setPersistence(parkedInDb(WAIT_INDEFINITELY));
+		// No share with the context project ('p1'): callable only through its caller policy.
+		const foreignWaitWorkflow = {
+			...waitWorkflow,
+			shared: [{ role: 'workflow:owner', projectId: 'other-project' }],
+		} as unknown as WorkflowEntity;
+		const workflowLoader = mock<CallableWorkflowLoader>();
+		workflowLoader.loadWorkflow.mockResolvedValue(foreignWaitWorkflow);
+		const tool = await resolveWorkflowTool({ type: 'workflow', workflow: 'Approval workflow' }, {
+			...buildContext(vi.fn().mockResolvedValue('exec-1'), {
+				workflowLoader,
+				activeExecutions: activeExecutionsParkedAt(WAIT_INDEFINITELY),
+			}),
+			executionMode: 'integrated',
+		} as WorkflowToolContext);
+		const { ctx, suspend } = makeCtx();
+
+		await tool.handler?.({}, ctx);
+
+		expect(suspend.mock.calls[0][1]).toEqual({
+			continuation: { executionId: 'exec-1', finalOutputOnly: true },
+		});
+	});
+});
+
+describe('workflow tool → cross-project output restriction', () => {
+	// No share with the context project ('p1'): callable only through its caller policy.
+	const foreignWorkflow = {
+		id: 'wf-foreign',
+		name: 'Foreign workflow',
+		nodes: [triggerNode],
+		connections: {},
+		shared: [{ role: 'workflow:owner', projectId: 'other-project' }],
+	} as unknown as WorkflowEntity;
+
+	const ownWorkflow = {
+		...foreignWorkflow,
+		shared: [{ role: 'workflow:owner', projectId: 'p1' }],
+	} as unknown as WorkflowEntity;
+
+	/** A settled run whose intermediate node output never reaches the final node. */
+	const settledTwoNodeRun = () => ({
+		status: 'success',
+		data: createRunExecutionData({
+			resultData: {
+				runData: {
+					Intermediate: [
+						{
+							data: { main: [[{ json: { secret: 'internal' } }]] },
+							executionIndex: 0,
+							startTime: 0,
+							executionTime: 1,
+							source: [],
+						},
+					],
+					Result: [
+						{
+							data: { main: [[{ json: { answer: 42 } }]] },
+							executionIndex: 1,
+							startTime: 0,
+							executionTime: 1,
+							source: [],
+						},
+					],
+				},
+			},
+		}),
+	});
+
+	async function buildAllOutputsTool(loaded: WorkflowEntity) {
+		Container.set(ExecutionPersistence, {
+			findSingleExecution: vi.fn().mockResolvedValue(settledTwoNodeRun()),
+		} as unknown as ExecutionPersistence);
+		const workflowLoader = mock<CallableWorkflowLoader>();
+		workflowLoader.loadWorkflow.mockResolvedValue(loaded);
+		const run = vi.fn().mockResolvedValue('exec-1');
+		const tool = await resolveWorkflowTool(
+			{ type: 'workflow', workflow: 'Foreign workflow', allOutputs: true },
+			{
+				...buildContext(run, { workflowLoader }),
+				executionMode: 'integrated',
+			} as WorkflowToolContext,
+		);
+		return { tool, run };
+	}
+
+	afterEach(() => {
+		Container.reset();
+	});
+
+	it('returns only the final output for a cross-project workflow even with allOutputs set', async () => {
+		const { tool } = await buildAllOutputsTool(foreignWorkflow);
+
+		const result = await tool.handler?.({}, { suspend: vi.fn() } as never);
+
+		expect(result).toEqual({
+			executionId: 'exec-1',
+			status: 'success',
+			data: { Result: [{ answer: 42 }] },
+		});
+	});
+
+	it('returns every node output for an own-project workflow with allOutputs set', async () => {
+		const { tool } = await buildAllOutputsTool(ownWorkflow);
+
+		const result = await tool.handler?.({}, { suspend: vi.fn() } as never);
+
+		expect(result).toEqual({
+			executionId: 'exec-1',
+			status: 'success',
+			data: {
+				Intermediate: [{ secret: 'internal' }],
+				Result: [{ answer: 42 }],
+			},
+		});
+	});
+
+	it('returns only the final output when a cross-project wait resumes', async () => {
+		const { tool, run } = await buildAllOutputsTool(foreignWorkflow);
+
+		const result = await tool.handler?.({}, {
+			suspend: vi.fn(),
+			continuation: { executionId: 'exec-1', finalOutputOnly: true },
+		} as never);
+
+		expect(run).not.toHaveBeenCalled();
+		expect(result).toEqual({
+			executionId: 'exec-1',
+			status: 'success',
+			data: { Result: [{ answer: 42 }] },
+		});
+	});
+
+	it('returns every node output when an own-project wait resumes', async () => {
+		const { tool, run } = await buildAllOutputsTool(ownWorkflow);
+
+		const result = await tool.handler?.({}, {
+			suspend: vi.fn(),
+			continuation: { executionId: 'exec-1' },
+		} as never);
+
+		expect(run).not.toHaveBeenCalled();
+		expect(result).toEqual({
+			executionId: 'exec-1',
+			status: 'success',
+			data: {
+				Intermediate: [{ secret: 'internal' }],
+				Result: [{ answer: 42 }],
+			},
+		});
 	});
 });
 
@@ -1155,6 +1452,27 @@ describe('workflow tool → parentAgentRun stamping', () => {
 		expect(runData.userId).toBeUndefined();
 	});
 
+	it('checks workflow credentials as the acting user', async () => {
+		const workflowLoader = mock<CallableWorkflowLoader>();
+		workflowLoader.loadWorkflow.mockResolvedValue(workflow);
+		const run = vi.fn().mockResolvedValue('exec-1');
+		const tool = await resolveWorkflowTool({ type: 'workflow', workflow: 'Lookup workflow' }, {
+			...buildContext(run, {
+				workflowLoader,
+				agentId: 'agent-1',
+				userId: 'asker-1',
+				actingUserId: 'publisher-1',
+			}),
+			projectId: 'project-1',
+			executionMode: 'integrated',
+		} as WorkflowToolContext);
+		await tool.handler?.({}, agentCtx as never);
+
+		const runData = run.mock.calls[0][0] as IWorkflowExecutionDataProcess;
+		expect(runData.userId).toBe('publisher-1');
+		expect(runData.executionData?.parentAgentRun?.userId).toBe('asker-1');
+	});
+
 	it('omits the integration type for a run with no chat platform', async () => {
 		const executionData = await runToolWith({ agentId: 'agent-1' }, agentCtx);
 
@@ -1282,6 +1600,8 @@ describe('workflow tool → background job handoff', () => {
 		name: 'Approval workflow',
 		nodes: [triggerNode],
 		connections: {},
+		// Owned by the context project ('p1'), so runs keep full output access.
+		shared: [{ role: 'workflow:owner', projectId: 'p1' }],
 	} as unknown as WorkflowEntity;
 
 	const parkedRun = (waitTill = WAIT_INDEFINITELY): IRun => ({
@@ -1496,6 +1816,67 @@ describe('workflow tool → background job handoff', () => {
 			data: { Result: [{ approved: true }] },
 		});
 		expect(suspend).not.toHaveBeenCalled();
+	});
+
+	it('settles inline with only the final output for a cross-project workflow', async () => {
+		// A settled run whose intermediate node output never reaches the final node.
+		setPersistence({
+			status: 'success',
+			data: createRunExecutionData({
+				resultData: {
+					runData: {
+						Intermediate: [
+							{
+								data: { main: [[{ json: { secret: 'internal' } }]] },
+								executionIndex: 0,
+								startTime: 0,
+								executionTime: 1,
+								source: [],
+							},
+						],
+						Result: [
+							{
+								data: { main: [[{ json: { approved: true } }]] },
+								executionIndex: 1,
+								startTime: 0,
+								executionTime: 1,
+								source: [],
+							},
+						],
+					},
+				},
+			}),
+		});
+		setJobService();
+		// No share with the context project ('p1'): callable only through its caller policy.
+		const foreignWaitWorkflow = {
+			...waitWorkflow,
+			shared: [{ role: 'workflow:owner', projectId: 'other-project' }],
+		} as unknown as WorkflowEntity;
+		const workflowLoader = mock<CallableWorkflowLoader>();
+		workflowLoader.loadWorkflow.mockResolvedValue(foreignWaitWorkflow);
+		const tool = await resolveWorkflowTool(
+			{ type: 'workflow', workflow: 'Approval workflow', allOutputs: true },
+			{
+				...buildContext(vi.fn().mockResolvedValue('exec-1'), {
+					workflowLoader,
+					activeExecutions: parkedActiveExecutions(),
+					agentId: 'agent-1',
+					backgroundTasksEnabled: true,
+				}),
+				executionMode: 'integrated',
+			} as WorkflowToolContext,
+		);
+		const { ctx } = makeParentCtx();
+
+		const result = await tool.handler?.({}, ctx);
+
+		expect(result).toEqual({
+			executionId: 'exec-1',
+			status: 'success',
+			data: { Result: [{ approved: true }] },
+			jobId: 'job-1',
+		});
 	});
 
 	it('keeps the input files when the workflow finished during registration', async () => {
@@ -1884,7 +2265,7 @@ describe('workflow tool → workflow that a skill mentions', () => {
 		expect(workflowLoader.loadWorkflow).toHaveBeenCalledWith(
 			'project-1',
 			{ workflowId: 'wf-1', workflowName: 'Lookup workflow' },
-			{ usePublishedVersion: false },
+			{ usePublishedVersion: false, includeCrossProjectCallable: true },
 		);
 		expect(run).toHaveBeenCalledTimes(1);
 	});

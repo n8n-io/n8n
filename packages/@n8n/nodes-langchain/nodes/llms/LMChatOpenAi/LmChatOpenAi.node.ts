@@ -14,6 +14,12 @@ import {
 
 import { wrapChatModelMessageInput } from '@utils/chatModelMessageWrapper';
 import { getCustomCredentialHeader, mergeCustomHeaders, getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	organizationHeaders,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
 import { MODEL_SELECTION_HINT } from '@utils/model-builder-hints';
 
 import { parseExtraBody } from '../shared/extra-body';
@@ -793,6 +799,7 @@ export class LmChatOpenAi implements INodeType {
 		const configuration: ClientOptions = {
 			fetch: aiClientFetch,
 			defaultHeaders,
+			...getOpenAiClientIdentity(credentials.organizationId),
 		};
 
 		if (options.baseURL) {
@@ -800,6 +807,8 @@ export class LmChatOpenAi implements INodeType {
 			configuration.baseURL = options.baseURL;
 		} else if (credentials.url) {
 			configuration.baseURL = credentials.url as string;
+		} else {
+			configuration.baseURL = 'https://api.openai.com/v1';
 		}
 
 		const timeout = options.timeout;
@@ -814,10 +823,16 @@ export class LmChatOpenAi implements INodeType {
 			),
 		};
 		const customHeader = getCustomCredentialHeader(credentials);
-		configuration.defaultHeaders = mergeCustomHeaders(
+		const mergedHeaders = mergeCustomHeaders(
 			credentials,
 			(configuration.defaultHeaders ?? {}) as Record<string, string>,
 		);
+		configuration.defaultHeaders = mergedHeaders;
+		configuration.fetch = withoutHostEnvHeaders(aiClientFetch, {
+			...bearerAuthHeaders(credentials.apiKey),
+			...organizationHeaders(credentials.organizationId),
+			...mergedHeaders,
+		});
 
 		// Extra options to send to OpenAI, that are not directly supported by LangChain
 		const modelKwargs: Record<string, unknown> = {};

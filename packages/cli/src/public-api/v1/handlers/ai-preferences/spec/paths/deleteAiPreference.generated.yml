@@ -12,7 +12,7 @@ parameters:
       type: string
       format: uuid
     required: true
-    description: The ID of the AI preference.
+    description: The ID of the AI preference
     name: aiPreferenceId
     in: path
 responses:

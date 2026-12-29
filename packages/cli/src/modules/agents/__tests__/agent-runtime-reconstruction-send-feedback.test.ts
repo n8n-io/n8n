@@ -19,6 +19,7 @@ import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/
 import type { WorkflowRepository } from '@n8n/db';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import type { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import { AgentTraceCollectionService } from '../agent-trace-collection.service';
@@ -92,6 +93,7 @@ function makeService(sandboxFilesEnabled = false) {
 			isEnabled: vi.fn().mockResolvedValue(sandboxFilesEnabled),
 		}),
 		mock<WorkflowsInSkillsFlagGate>(),
+		mock<KnowledgeStorageUsageService>(),
 	);
 
 	return { service, workspaceService };
@@ -132,10 +134,6 @@ function attachedTools(): Array<{ name: string }> {
 	);
 }
 
-const eagerFeedbackTool = {
-	eagerToolNames: expect.arrayContaining(['send_feedback']),
-};
-
 describe('AgentRuntimeReconstructionService — send_feedback', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -153,7 +151,7 @@ describe('AgentRuntimeReconstructionService — send_feedback', () => {
 
 		expect(traceCollection.canSendFeedback).toHaveBeenCalledWith('agent-1');
 		expect(attachedTools().map(({ name }) => name)).toContain('send_feedback');
-		expect(builtAgent.nativeToolDeferral).toHaveBeenCalledWith(eagerFeedbackTool);
+		expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
 	});
 
 	it('does not attach send_feedback when no feedback can be sent for the agent', async () => {
@@ -162,7 +160,6 @@ describe('AgentRuntimeReconstructionService — send_feedback', () => {
 		await reconstruct(service);
 
 		expect(attachedTools().map(({ name }) => name)).not.toContain('send_feedback');
-		expect(builtAgent.nativeToolDeferral).not.toHaveBeenCalledWith(eagerFeedbackTool);
 	});
 
 	it('does not read the agent when the instance does not allow trace reporting', async () => {

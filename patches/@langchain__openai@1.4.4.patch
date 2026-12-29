@@ -52,3 +52,29 @@ index 434066251ce2b1a0a8fb48198576d4ba65e7738f..6f44ca91aea969bb9bd6e154683f3f3d
  		if (message.additional_kwargs.audio && typeof message.additional_kwargs.audio === "object" && "id" in message.additional_kwargs.audio) return [completionParam, {
  			role: "assistant",
  			audio: { id: message.additional_kwargs.audio.id }
+diff --git a/dist/converters/responses.cjs b/dist/converters/responses.cjs
+index fbd854a214d2688075f28ddc8d2477aba07fdea2..29d240b63e5b0bf9e39b5a225bb1917b62e713a0 100644
+--- a/dist/converters/responses.cjs
++++ b/dist/converters/responses.cjs
+@@ -245,7 +245,7 @@ const convertResponsesMessageToAIMessage = (response) => {
+ 				return {
+ 					type: "text",
+ 					text: part.text,
+-					annotations: part.annotations.map(convertOpenAIAnnotationToLangChain),
++					annotations: (part.annotations ?? []).map(convertOpenAIAnnotationToLangChain),
+ 					...item.phase !== null ? { phase: item.phase } : {}
+ 				};
+ 			}
+diff --git a/dist/converters/responses.js b/dist/converters/responses.js
+index ea85a257d05ad3feb38c5a725d1ca6ec412e154f..864795b9b885145cb4a66f23b2b4839758447918 100644
+--- a/dist/converters/responses.js
++++ b/dist/converters/responses.js
+@@ -245,7 +245,7 @@ const convertResponsesMessageToAIMessage = (response) => {
+ 				return {
+ 					type: "text",
+ 					text: part.text,
+-					annotations: part.annotations.map(convertOpenAIAnnotationToLangChain),
++					annotations: (part.annotations ?? []).map(convertOpenAIAnnotationToLangChain),
+ 					...item.phase !== null ? { phase: item.phase } : {}
+ 				};
+ 			}

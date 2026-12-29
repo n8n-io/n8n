@@ -152,6 +152,9 @@ export function isSameHostHttpsUpgrade(fromUrl: string, toUrl: string): boolean 
 	);
 }
 
+/** Matches the credential headers that axios removes on a cross-origin redirect. */
+const AXIOS_REDIRECT_CREDENTIAL_HEADER_PATTERN = /^(?:authorization|cookie)$/i;
+
 /** Removes credential headers and request auth from a `follow-redirects` request. */
 function removeCredentials(redirectedRequest: Record<string, any>): void {
 	for (const name of Object.keys(redirectedRequest.headers ?? {})) {
@@ -160,6 +163,37 @@ function removeCredentials(redirectedRequest: Record<string, any>): void {
 		}
 	}
 	delete redirectedRequest.auth;
+}
+
+/**
+ * Whether `follow-redirects` keeps credential headers on a hop: the scheme does not
+ * change to a scheme other than `https:`, and the host stays the same or becomes a subdomain.
+ */
+function followRedirectsKeepsCredentials(fromUrl: string, toUrl: string): boolean {
+	const from = tryParseUrl(fromUrl);
+	const to = tryParseUrl(toUrl);
+	if (!from || !to) return false;
+	const isDowngrade = from.protocol !== to.protocol && to.protocol !== 'https:';
+	const keepsHost = from.host === to.host || to.host.endsWith(`.${from.host}`);
+	return !isDowngrade && keepsHost;
+}
+
+/**
+ * Puts back the `Authorization` and `Cookie` headers that axios removes on a cross-origin hop,
+ * where `follow-redirects` alone keeps them (a subdomain or an `http:` to `https:` hop).
+ */
+function restoreHeadersRemovedByAxios(
+	redirectedRequest: Record<string, any>,
+	requestDetails: { url: string; headers?: Record<string, string> },
+): void {
+	if (!followRedirectsKeepsCredentials(requestDetails.url, redirectedRequest.href as string)) {
+		return;
+	}
+	for (const [name, value] of Object.entries(requestDetails.headers ?? {})) {
+		if (AXIOS_REDIRECT_CREDENTIAL_HEADER_PATTERN.test(name)) {
+			redirectedRequest.headers[name] = value;
+		}
+	}
 }
 
 /** Returns an axios `beforeRedirect` callback that re-applies agents and auth headers. */
@@ -172,7 +206,11 @@ export const getBeforeRedirectFn =
 		allowedDomains?: string,
 		ssrf: SsrfOption = 'disabled',
 	) =>
-	(redirectedRequest: Record<string, any>) => {
+	(
+		redirectedRequest: Record<string, any>,
+		_responseDetails?: unknown,
+		requestDetails?: { url: string; headers?: Record<string, string> },
+	) => {
 		throwIfDomainNotAllowed(redirectedRequest.href, allowedDomains);
 		// SSRF: validate redirect target synchronously for direct-IP URIs.
 		// Hostname-based redirect targets are caught by secureLookup on the agent.
@@ -200,11 +238,10 @@ export const getBeforeRedirectFn =
 		const originalOrigin = originalHref ? new URL(originalHref).origin : undefined;
 		const targetOrigin = new URL(targetUrl).origin;
 		// Copy auth headers
-		if (
-			originalOrigin === targetOrigin ||
-			(originalHref !== undefined && isSameHostHttpsUpgrade(originalHref, targetUrl)) ||
-			sendCredentialsOnCrossOriginRedirect
-		) {
+		if (originalOrigin === targetOrigin || sendCredentialsOnCrossOriginRedirect) {
+			if (sendCredentialsOnCrossOriginRedirect && requestDetails) {
+				restoreHeadersRemovedByAxios(redirectedRequest, requestDetails);
+			}
 			if (axiosConfig.headers?.Authorization) {
 				redirectedRequest.headers.Authorization = axiosConfig.headers.Authorization;
 			}

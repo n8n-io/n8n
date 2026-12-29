@@ -10,6 +10,7 @@ const CAPABILITY_SERVICES = {
 	observability: ['victoriaLogs', 'victoriaMetrics', 'vector'],
 	oidc: ['keycloak'],
 	proxy: ['proxy'],
+	'service-accounts': [],
 	'source-control': ['gitea'],
 	'trusted-sources': ['keycloak'],
 };

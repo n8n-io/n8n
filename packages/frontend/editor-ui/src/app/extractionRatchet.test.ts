@@ -20,7 +20,13 @@ interface OxlintConfig {
 	overrides?: Array<{ files: string[]; rules?: Record<string, RuleEntry> }>;
 }
 
-type RestrictedImports = [string, { patterns?: Array<{ group?: string[]; message?: string }> }];
+type RestrictedImports = [
+	string,
+	{
+		paths?: Array<{ name?: string; message?: string }>;
+		patterns?: Array<{ group?: string[]; message?: string }>;
+	},
+];
 
 const EXTRACTED_MODULES = [
 	{ group: '@/features/instanceRegistry', package: '@n8n/frontend-module-instance-registry' },
@@ -37,17 +43,22 @@ const EXTRACTED_MODULES = [
 	},
 ];
 
+const LEGACY_EVALUATOR_LOADER = 'src/app/init/legacyExpressionEvaluator.ts';
+
 // One representative path per block in `oxlint.config.mts` that sets the rule, plus
 // plain feature and app paths. `features/agents` is the subtree that regressed.
 const PATHS = [
 	'src/app/main.ts',
 	'src/app/views/WorkflowsView.vue',
+	'src/app/stores/workflowDocument/useWorkflowDocument.ts',
+	'src/app/stores/workflowDocument/useWorkflowDocumentRenderData.ts',
 	'src/features/agents/views/AgentsListView.vue',
 	'src/features/agents/agents.store.ts',
 	'src/features/credentials/views/CredentialsView.vue',
 	'src/features/collaboration/projects/projects.routes.ts',
 	'src/features/ndv/ndv.store.ts',
 	'src/features/shared/editors/utils/loadPrettier.ts',
+	LEGACY_EVALUATOR_LOADER,
 ];
 
 /** Resolves a rule for a file as Oxlint does: `extends` first, then each matching override. */
@@ -99,5 +110,22 @@ describe('extraction ratchet', () => {
 		);
 
 		expect(groups).toContain('**/ndv/runData/components/RunData.vue');
+	});
+
+	it.each(PATHS.filter((path) => path !== LEGACY_EVALUATOR_LOADER))(
+		'restricts the @n8n/tournament root entry point for %s',
+		(path) => {
+			const rule = configs.get(path) as RestrictedImports;
+			const pathNames = (rule[1].paths ?? []).map((entry) => entry.name);
+
+			expect(pathNames).toContain('@n8n/tournament');
+		},
+	);
+
+	it('allows the @n8n/tournament root entry point only in the legacy evaluator loader', () => {
+		const rule = configs.get(LEGACY_EVALUATOR_LOADER) as RestrictedImports;
+		const pathNames = (rule[1].paths ?? []).map((entry) => entry.name);
+
+		expect(pathNames).not.toContain('@n8n/tournament');
 	});
 });

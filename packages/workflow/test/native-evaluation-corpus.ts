@@ -190,6 +190,11 @@ export const HANDLED_CORPUS: string[] = [
 	'={{ $input.last().json.item.count }}',
 	'={{ $input.all().length }}',
 	'={{ $input.all()[0].json.item.name }}',
+	'={{ $items().length }}',
+	'={{ $items()[0].json.item.name }}',
+	"={{ $items('Source').length }}",
+	"={{ $items('Source')[0].json.item.name }}",
+	'={{ $items().map(i => i.json.item.name) }}',
 	// Array literals of literals, standing alone or as a receiver.
 	'={{ [1, 2, 3] }}',
 	"={{ ['a', 2, true, null] }}",
@@ -337,6 +342,8 @@ export const RUNTIME_BAILOUT_CORPUS: string[] = [
 	'={{ $json.item.manyZeros.map(n => n) }}',
 	// map is bounded by the content it produces, not the element count.
 	'={{ $json.item.manyEmpty.map(s => $json.item.filler) }}',
+	// The whole item array as the result: the fixture item holds a RegExp.
+	'={{ $items() }}',
 ];
 
 export const DECLINED_CORPUS: string[] = [
@@ -410,7 +417,10 @@ export const DECLINED_CORPUS: string[] = [
 	'={{ $prevNode.name }}',
 	'={{ $workflow.id }}',
 	'={{ $position }}',
-	'={{ $items() }}',
+	// $items() takes a literal node name at most: indexes and dynamic names stay on the engine.
+	"={{ $items('Source', 0) }}",
+	'={{ $items($json.item.name) }}',
+	'={{ $items }}',
 	'={{ $item(0).$json.item.name }}',
 	'={{ Object.keys($json.item) }}',
 	'={{ $json.item[$json.item.name] }}',

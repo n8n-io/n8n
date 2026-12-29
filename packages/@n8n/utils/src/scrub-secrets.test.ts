@@ -17,7 +17,16 @@ describe('scrubSecretsInText', () => {
 			'Authorization: [REDACTED]',
 		);
 		expect(scrubSecretsInText('header is Basic dXNlcjpwYXNzd29yZA==')).toBe('header is [REDACTED]');
+		expect(scrubSecretsInText('header is Basic dXNlcjpwYXNz')).toBe('header is [REDACTED]');
 		expect(scrubSecretsInText('header is Token abcdef1234567890')).toBe('header is [REDACTED]');
+		expect(scrubSecretsInText('header is Token abc.def-ghi_jkl')).toBe('header is [REDACTED]');
+		expect(scrubSecretsInText('Basic ABCDEFGHIJKL and Token abcdefghijkl')).toBe(
+			'[REDACTED] and [REDACTED]',
+		);
+		expect(scrubSecretsInText('Token verification.secret')).toBe('[REDACTED]');
+		expect(scrubSecretsInText('Authorization: Basic authentication')).toBe(
+			'Authorization: [REDACTED]',
+		);
 		expect(scrubSecretsInText('Authorization: Bearer short')).toBe('Authorization: [REDACTED]');
 		expect(scrubSecretsInText('Authorization: Basic YTpi')).toBe('Authorization: [REDACTED]');
 		expect(scrubSecretsInText('Authorization: "Token abc"')).toBe('[REDACTED]');
@@ -220,6 +229,38 @@ describe('scrubSecretsInText', () => {
 		expect(performance.now() - start).toBeLessThan(500);
 	});
 
+	it.each([
+		['private-key headers with no END line', '-----BEGIN PRIVATE KEY-----\n'.repeat(40_000)],
+		['a dash-joined run of JWT starts', 'eyJ-'.repeat(32_000)],
+		['a dash-joined run of Discord token starts', 'M-'.repeat(32_000)],
+		['quoted secret fields with an open placeholder', '"token":"[REDACTED:\n'.repeat(12_000)],
+		[
+			'escaped secret fields with an open placeholder',
+			'\\"token\\":\\"[REDACTED:\n'.repeat(10_000),
+		],
+	])('scrubs %s in linear time', (_name, input) => {
+		const start = performance.now();
+		scrubSecretsInText(input);
+		expect(performance.now() - start).toBeLessThan(500);
+	});
+
+	it('redacts a cut-off key before a full one, and tokens that follow a dash', () => {
+		const key = `-----BEGIN PRIVATE KEY-----\n${'FAKEKEYMATERIAL'}\n-----END PRIVATE KEY-----`;
+		const out = scrubSecretsInText(`-----BEGIN RSA PRIVATE KEY-----\nCUTOFFMATERIAL\n${key}`);
+		expect(out).not.toContain('CUTOFFMATERIAL');
+		expect(out).not.toContain('FAKEKEYMATERIAL');
+
+		const jwt = `${join('eyJ', 'hbGciOiJIUzI1NiJ9')}.${join('eyJ', 'zdWIiOiIxMjMifQ')}.${'c2lnbmF0dXJl'}`;
+		expect(scrubSecretsInText(`id-${jwt}`)).toBe('id-[REDACTED]');
+		expect(scrubSecretsInText(join('sk-', jwt))).toBe('sk-[REDACTED]');
+		expect(scrubSecretsInText(join('id-eyJ', 'hbGci-OiJIUzI1NiJ9.eyJzdWIi.c2ln'))).toBe(
+			'id-[REDACTED]',
+		);
+
+		const discord = join('MTI', '3NDU2Nzg5MDEyMzQ1Njc4.Gh1jKl.abcdefghijklmnopqrstuvwxyz1');
+		expect(scrubSecretsInText(`bot-${discord}`)).toBe('bot-[REDACTED]');
+	});
+
 	it('leaves typed redaction markers untouched instead of nesting them', () => {
 		expect(scrubSecretsInText('[REDACTED:secret:1]')).toBe('[REDACTED:secret:1]');
 		expect(scrubSecretsInText('[REDACTED:password:2]')).toBe('[REDACTED:password:2]');
@@ -241,7 +282,18 @@ describe('scrubSecretsInText', () => {
 			'feedback about the workflow plan',
 		);
 		expect(scrubSecretsInText('Token exchange failed')).toBe('Token exchange failed');
+		expect(scrubSecretsInText('Token verification failed')).toBe('Token verification failed');
+		expect(scrubSecretsInText('Access token verification failed')).toBe(
+			'Access token verification failed',
+		);
+		expect(scrubSecretsInText('Changing the Git host URL requires token authentication.')).toBe(
+			'Changing the Git host URL requires token authentication.',
+		);
 		expect(scrubSecretsInText('Basic usage of the node')).toBe('Basic usage of the node');
+		expect(scrubSecretsInText('Basic authentication required.')).toBe(
+			'Basic authentication required.',
+		);
+		expect(scrubSecretsInText('TOKEN AUTHENTICATION FAILED')).toBe('TOKEN AUTHENTICATION FAILED');
 		expect(scrubSecretsInText('/var/lib/n8n/data/some-id-1234')).toBe(
 			'/var/lib/n8n/data/some-id-1234',
 		);

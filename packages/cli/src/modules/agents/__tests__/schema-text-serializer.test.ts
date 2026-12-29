@@ -1,8 +1,10 @@
 import { McpServerConfigSchema } from '@n8n/api-types';
-import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import type { JSONSchema7 } from 'json-schema';
 
-import { jsonSchemaToCompactText } from '../json-config/schema-text-serializer';
+import {
+	jsonSchemaToCompactText,
+	zodSchemaToCompactText,
+} from '../json-config/schema-text-serializer';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -473,8 +475,7 @@ describe('union types', () => {
 
 describe('mcp server schema regression', () => {
 	it('renders authentication and tool permissions', () => {
-		const schema = zodSchemaToJsonSchema(McpServerConfigSchema);
-		const output = jsonSchemaToCompactText(schema);
+		const output = zodSchemaToCompactText(McpServerConfigSchema);
 
 		expect(output).toContain(
 			'authentication?: "none" | "bearerAuth" | "headerAuth" | "multipleHeadersAuth" | "mcpOAuth2Api" | string [pattern: ^(?:oAuth2Api|.*OAuth2(?:Api)?)$] (default: "none") — Auth method. Named variants or an OAuth2 credential type returned by the registry',

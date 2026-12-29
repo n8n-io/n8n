@@ -25,7 +25,11 @@ import { i18n } from '@n8n/i18n';
 
 import { computed, ref } from 'vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import type { ExecutionRedactionQueryDto, WorkflowPublicationStatus } from '@n8n/api-types';
+import type {
+	ExecutionProgressResponse,
+	ExecutionRedactionQueryDto,
+	WorkflowPublicationDetails,
+} from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { updateCurrentUserSettings } from '@n8n/rest-api-client/api/users';
@@ -251,6 +255,15 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		return response && unflattenExecutionData(response);
 	}
 
+	/** The status and the timing of each node run of an engine v2 execution, without output. */
+	async function getExecutionProgress(id: string): Promise<ExecutionProgressResponse> {
+		return await makeRestApiRequest<ExecutionProgressResponse>(
+			rootStore.restApiContext,
+			'GET',
+			`/executions/${id}/progress`,
+		);
+	}
+
 	/**
 	 * Check if workflow contains any node from specified package
 	 * by performing a quick check based on the node type name.
@@ -362,8 +375,8 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		return updatedWorkflow;
 	}
 
-	async function fetchPublicationStatus(id: string): Promise<WorkflowPublicationStatus> {
-		return await makeRestApiRequest<WorkflowPublicationStatus>(
+	async function fetchPublicationStatus(id: string): Promise<WorkflowPublicationDetails> {
+		return await makeRestApiRequest<WorkflowPublicationDetails>(
 			rootStore.restApiContext,
 			'GET',
 			`/workflows/${id}/publication-status`,
@@ -519,6 +532,7 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		setWorkflowInactive,
 		getDuplicateCurrentWorkflowName,
 		getExecution,
+		getExecutionProgress,
 		createNewWorkflow,
 		updateWorkflow,
 		publishWorkflow,

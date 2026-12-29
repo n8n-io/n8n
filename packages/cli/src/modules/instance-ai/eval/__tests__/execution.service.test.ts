@@ -2,7 +2,7 @@ import type { NodeTypesProxy, PostHogClient } from '@n8n/backend-services';
 import type { Mock } from 'vitest';
 import type { AgentJsonConfig, InstanceAiEvalExecutionRequest } from '@n8n/api-types';
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
-import type { ExecutionsConfig, InstanceAiConfig } from '@n8n/config';
+import type { InstanceAiConfig } from '@n8n/config';
 import type { ProcessedDataRepository, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 import type { BinaryDataService, EvalLlmMockHandler, NodeRequestGuard } from 'n8n-core';
@@ -260,7 +260,6 @@ describe('EvalExecutionService', () => {
 	const postHogClient = mock<PostHogClient>();
 	const workflowRunner = mock<WorkflowRunner>();
 	const activeExecutions = mock<ActiveExecutions>();
-	const executionsConfig = mock<ExecutionsConfig>({ mode: 'regular' });
 	const binaryDataService = mock<BinaryDataService>();
 	const workflowStaticDataService = mock<WorkflowStaticDataService>();
 	const loadNodesAndCredentials = mock<LoadNodesAndCredentials>();
@@ -302,7 +301,6 @@ describe('EvalExecutionService', () => {
 			postHogClient,
 			workflowRunner,
 			activeExecutions,
-			executionsConfig,
 			binaryDataService,
 			workflowStaticDataService,
 			loadNodesAndCredentials,
@@ -315,8 +313,6 @@ describe('EvalExecutionService', () => {
 			simGym,
 			dynamicNodeParametersService,
 		);
-		// Reset to safe default — tests that flip queue mode reassign in-test.
-		Object.assign(executionsConfig, { mode: 'regular' });
 
 		// Root vi config sets `restoreMocks: true`, which strips implementations
 		// between tests — re-set every impl we depend on here.
@@ -555,6 +551,48 @@ describe('EvalExecutionService', () => {
 					pinData?: Record<string, unknown[]>;
 				};
 				expect(runArg.pinData?.Webhook).toEqual([]);
+			});
+
+			it('pins one trigger item for each record when a polling start node gets several', async () => {
+				nodeTypes.getByNameAndVersion.mockReturnValue({
+					description: { properties: [], group: ['trigger'], polling: true },
+					poll: vi.fn(),
+				} as never);
+				const hints = makeEmptyHints();
+				hints.triggerContent = { Company: 'Acme' };
+				hints.triggerItems = [{ Company: 'Acme' }, { Company: 'Globex' }];
+				generateMockHintsMock.mockResolvedValue(hints);
+
+				await service.executeWithLlmMock('wf-1', makeUser());
+
+				const runArg = workflowRunner.run.mock.calls[0][0] as unknown as {
+					pinData?: Record<string, unknown[]>;
+				};
+				expect(runArg.pinData?.Webhook).toEqual([
+					{ json: { Company: 'Acme' } },
+					{ json: { Company: 'Globex' } },
+				]);
+			});
+
+			it('pins only the first trigger item when a start node that does not poll gets several', async () => {
+				triggerCapableStart();
+				const hints = makeEmptyHints();
+				hints.triggerContent = { body: { email: 'ada@example.com' } };
+				hints.triggerItems = [
+					{ body: { email: 'ada@example.com' } },
+					{ body: { email: 'grace@example.com' } },
+				];
+				generateMockHintsMock.mockResolvedValue(hints);
+
+				const result = await service.executeWithLlmMock('wf-1', makeUser());
+
+				const runArg = workflowRunner.run.mock.calls[0][0] as unknown as {
+					pinData?: Record<string, unknown[]>;
+				};
+				expect(runArg.pinData?.Webhook).toEqual([{ json: { body: { email: 'ada@example.com' } } }]);
+				expect(result.hints?.warnings).toContainEqual(
+					expect.stringContaining('2 trigger items for start node "Webhook", which does not poll'),
+				);
 			});
 
 			it('runs as usual when the trigger content is present', async () => {
@@ -978,17 +1016,6 @@ describe('EvalExecutionService', () => {
 			expect(result.success).toBe(false);
 			expect(result.executionId).toBe(DB_EXECUTION_ID);
 			expect(result.errors).toEqual([expect.stringContaining('no run data')]);
-		});
-
-		it('refuses to run in queue mode before touching anything else', async () => {
-			Object.assign(executionsConfig, { mode: 'queue' });
-
-			const result = await service.executeWithLlmMock('wf-1', makeUser());
-
-			expect(result.success).toBe(false);
-			expect(result.errors).toEqual([expect.stringContaining('queue mode')]);
-			expect(workflowFinderService.findWorkflowForUser).not.toHaveBeenCalled();
-			expect(workflowRunner.run).not.toHaveBeenCalled();
 		});
 	});
 

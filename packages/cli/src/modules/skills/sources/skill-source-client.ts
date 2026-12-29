@@ -231,3 +231,29 @@ export function skillSourcePathsOverlap(first = '', second = ''): boolean {
 		second.startsWith(`${first}/`)
 	);
 }
+
+/**
+ * Picks the source that blocks a target scope among overlapping candidates. Global takes
+ * precedence over the target scope, exact path matches win over ancestor/descendant overlaps,
+ * and ties break deterministically by path and id.
+ */
+export function findBlockingSkillSource<
+	T extends { id: string; projectId: string | null; path: string },
+>(
+	requestedPath: string,
+	projectId: string | null,
+	overlapping: readonly T[],
+): { source: T; overlap: boolean } | undefined {
+	const inGlobal = overlapping.filter((candidate) => candidate.projectId === null);
+	const inScope =
+		inGlobal.length > 0
+			? inGlobal
+			: overlapping.filter((candidate) => candidate.projectId === projectId);
+	if (inScope.length === 0) return undefined;
+	const exact = inScope.find((candidate) => candidate.path === requestedPath);
+	if (exact) return { source: exact, overlap: false };
+	const [first] = [...inScope].sort(
+		(a, b) => a.path.localeCompare(b.path) || a.id.localeCompare(b.id),
+	);
+	return { source: first, overlap: true };
+}

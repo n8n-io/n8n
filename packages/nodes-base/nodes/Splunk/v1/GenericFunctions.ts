@@ -235,14 +235,15 @@ function compactResult(splunkObject: any): any {
 }
 
 function formatResult(field: any): any {
-	return field.reduce((acc: any, cur: any) => {
+	const fields = Array.isArray(field) ? field : field ? [field] : [];
+	return fields.reduce((acc: any, cur: any) => {
 		acc = { ...acc, ...compactResult(cur) };
 		return acc;
 	}, {});
 }
 
 export function formatResults(responseData: SplunkResultResponse) {
-	const results = responseData.results.result;
+	const results = responseData?.results?.result;
 	if (!results) return [];
 
 	return Array.isArray(results)

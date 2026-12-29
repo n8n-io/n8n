@@ -1,5 +1,6 @@
 import {
 	RECOMMENDED_SKILLS_VARIANTS,
+	SKILLS_DISCOVER_ENABLED_VARIANT,
 	SKILL_LINK_REVIEW_REASONS,
 	SKILL_SCAN_RULES,
 	SKILL_SOURCE_REASONS,
@@ -60,25 +61,27 @@ const workflowMentionCount = z
 	);
 
 const recommendedSkillsVariant = z
-	.enum([RECOMMENDED_SKILLS_VARIANTS.variant, RECOMMENDED_SKILLS_VARIANTS.discovery])
-	.describe(
-		'Assigned treatment for recommended skills. Only recommended_skills_and_discovery includes Discover.',
-	);
+	.literal(RECOMMENDED_SKILLS_VARIANTS.variant)
+	.describe('Assigned treatment for recommended skills.');
 
 const skillAttribution = {
-	variant: recommendedSkillsVariant.optional(),
+	variant: z
+		.literal('variant')
+		.optional()
+		.describe('Assigned variant. Read it with the `$feature/*` property, which names its flag.'),
 	'$feature/143_recommended_skills': recommendedSkillsVariant.optional(),
+	'$feature/178_skills_discover': z.literal(SKILLS_DISCOVER_ENABLED_VARIANT).optional(),
 	navigation_source: z
 		.enum(skillNavigationSourceSchema.options)
 		.optional()
 		.describe(
-			'The entry point that opened Skills or the Agent picker. Direct links have no known origin.',
+			'The entry point that opened Skills, the Agent picker or the skill picker of a custom MCP server. Direct links have no known origin.',
 		),
 	flow_id: z
 		.uuid()
 		.optional()
 		.describe(
-			'One Skills page visit or Agent picker session. Joins browsing, add starts and committed results.',
+			'One Skills page visit, or one session of the Agent picker or the skill picker of a custom MCP server. Joins browsing, add starts and committed results.',
 		),
 	add_entry_point: z
 		.enum(skillAddEntryPointSchema.options)
@@ -170,9 +173,9 @@ const emptyPreferencesNoteVariant = z
 	);
 
 const recommendedSkillsEntryPoint = z
-	.enum(['empty_state', 'create_menu', 'agent_skill_modal'])
+	.enum(['empty_state', 'create_menu', 'agent_skill_modal', 'mcp_server_skill_modal'])
 	.describe(
-		'`empty_state` is the Skills page with no skills. `create_menu` is the entry in the "Create skills" menu, which shows the cards in a dialog. `agent_skill_modal` is the "Recommended" tab of the skill picker of an agent',
+		'`empty_state` is the Skills page with no skills. `create_menu` is the entry in the "Create skills" menu, which shows the cards in a dialog. `agent_skill_modal` is the "Recommended" tab of the skill picker of an agent. `mcp_server_skill_modal` is the same tab in the skill picker of a custom MCP server',
 	);
 
 export const CONTEXT_TELEMETRY = defineTelemetryEvents({
@@ -584,7 +587,7 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 	USER_VIEWED_RECOMMENDED_SKILLS: {
 		name: 'User viewed recommended skills',
 		description:
-			'The recommended skills of experiment 143 appeared: as cards on the Skills settings page (in the empty state or in the dialog of the "Create skills" menu), or in the skill picker of an agent. Fires each time the cards appear, and each time the skill picker opens.',
+			'The recommended skills of experiment 143 appeared: as cards on the Skills settings page (in the empty state or in the dialog of the "Create skills" menu), or in the skill picker of an agent or a custom MCP server. Fires each time the cards appear, and each time the skill picker opens.',
 		properties: z.object({
 			entry_point: recommendedSkillsEntryPoint,
 			variant: recommendedSkillsVariant,
@@ -862,6 +865,22 @@ export const CONTEXT_TELEMETRY = defineTelemetryEvents({
 			scope: skillScope,
 			project_id: skillProjectId,
 			source: skillSource,
+		}),
+	},
+	USER_MOVED_KNOWLEDGE_COLLECTION: {
+		name: 'User moved knowledge collection',
+		description:
+			'A user moved a knowledge collection to another project. Fires once the move commits. The agents outside the destination project lose the collection.',
+		properties: z.object({
+			user_id: userId,
+			collection_id: z.string().describe('The collection. Its name is never reported'),
+			source_project_id: z.string().describe('The project that owned the collection before'),
+			destination_project_id: z.string().describe('The project that owns the collection now'),
+			agents_removed_count: z
+				.number()
+				.describe(
+					'Agents that lost the collection with the move, archived agents included. 0 when no agent used it',
+				),
 		}),
 	},
 });

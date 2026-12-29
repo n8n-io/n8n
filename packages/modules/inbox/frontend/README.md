@@ -3,11 +3,13 @@
 The shared Inbox lists workflow reviews and saved Assistant results. Review details, comments, and decisions live in `src/reviews`. The editor supplies the workflow diff renderer and Assistant chat handoff through the SDK. Backend services keep their existing access rules and actions.
 
 Open has two groups: Waiting for review and Authored by you. Assistant results go
-in Waiting for review. Each group has its own cursor, Load more button, and retry.
+in Waiting for review. Each group has its own cursor and Load more button. A failed
+later page retries alone. A failed or partial first page reloads both groups.
 Closed is a flat list with infinite scroll. Group collapse state persists per user.
 
-Review decisions update the loaded rows and counts in place. Approving a selected
-review opens the Closed tab, as before.
+Review decisions update the loaded rows in place. The counts always come from the
+server: the Inbox reads them when an item closes and after each first page.
+Approving a selected review opens the Closed tab, as before.
 
 The Inbox selects the first item once for each tab visit, after the tab loads.
 A selection from a link or from the other tab stays.
@@ -66,32 +68,10 @@ yet. Turbo builds them first; the bare pnpm form does not.
 
 ## Import rules
 
-- Depend on foundation and platform packages only (`@n8n/design-system`,
-  `@n8n/stores`, `@n8n/composables`, `@n8n/i18n`, `@n8n/rest-api-client`,
-  `@n8n/api-types`, `@n8n/permissions`, `@n8n/frontend-constants`, `n8n-workflow`,
-  `@n8n/frontend-module-sdk`). Never import another
-  `@n8n/frontend-module-*`, and never import `@/…` from the shell.
-- `@n8n/stores` and `@n8n/composables` are **subpath-only** — import
-  `@n8n/stores/settings.store`, not `@n8n/stores`.
-- The no-cross-module rule is currently a convention: the shared tsconfig base
-  omits sibling modules from `paths`, which blocks an accidental import but not
-  a deliberate one (declaring the dependency makes it typecheck clean). No
-  rule enforces it yet. CAT-3692 tracks the Oxlint rule that will.
+Import only the n8n platform packages that the guide lists. Never import another module or the shell.
+Rules and reasons: [Imports and boundaries](../../../@n8n/module-cli/frontend-module-guide.md#imports-and-boundaries).
 
 ## Adding UI
 
-`vite.config.ts` already carries the three plugins a design-system consumer
-needs, so a `.vue` file compiles in tests without further setup:
-
-- `@vitejs/plugin-vue` — single-file components.
-- `unplugin-icons` — the `~icons/lucide/*` virtual modules behind `N8nIcon`.
-- `vite-svg-loader` — design-system's `custom/*.svg` icon components. Without
-  it an `.svg` import is a data-URI string, which Vue renders as a tag name.
-
-`src/__tests__/design-system-icons.test.ts` renders one icon of each kind, so a
-plugin dropped from `vite.config.ts` fails this package's own suite. Keep that
-test while the module renders any design-system component.
-
-SCSS goes in a scoped `<style lang="scss">` block, with tokens from
-design-system — `stylelint.config.mjs` holds this package to the same rules the
-shell uses. Route components must load lazily.
+`vite.config.ts` calls the shared preset, so do not add plugins here. For plugins, icons, styles
+and route components, read [Adding UI](../../../@n8n/module-cli/frontend-module-guide.md#adding-ui).

@@ -80,12 +80,6 @@ describe('converter rules', () => {
 			kind: 'temporary',
 		},
 		{
-			shape: 'a node with Execute Once',
-			target: node({ executeOnce: true }),
-			code: 'EXECUTE_ONCE',
-			kind: 'temporary',
-		},
-		{
 			shape: 'a Merge node in chooseBranch mode',
 			target: merge(3, 'chooseBranch'),
 			code: 'MERGE_CHOOSE_BRANCH',
@@ -119,6 +113,12 @@ describe('converter rules', () => {
 			shape: 'a Split In Batches node with Always Output Data',
 			target: { ...splitInBatches({ batchSize: 10 }), alwaysOutputData: true },
 			code: 'SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA',
+			kind: 'temporary',
+		},
+		{
+			shape: 'a Split In Batches node with Execute Once',
+			target: { ...splitInBatches({ batchSize: 10 }), executeOnce: true },
+			code: 'SPLIT_IN_BATCHES_EXECUTE_ONCE',
 			kind: 'temporary',
 		},
 		{
@@ -207,6 +207,7 @@ describe('converter rules', () => {
 			target: node({ retryOnFail: false, executeOnce: false }),
 		},
 		{ shape: 'a node with Always Output Data', target: node({ alwaysOutputData: true }) },
+		{ shape: 'a node with Execute Once', target: node({ executeOnce: true }) },
 		{
 			shape: 'a disabled node with Retry On Fail',
 			target: node({ retryOnFail: true, disabled: true }),

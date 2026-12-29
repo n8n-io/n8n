@@ -1,7 +1,7 @@
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 import { effectScope, nextTick, ref } from 'vue';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { INSTANCE_AI_THREAD_VIEW } from '@/features/ai/instanceAi/constants';
 import type { UnpublishedWorkflowsReminderShownWorkflow } from '@/experiments/unpublishedWorkflowsReminder/stores/unpublishedWorkflowsReminder.store';
 

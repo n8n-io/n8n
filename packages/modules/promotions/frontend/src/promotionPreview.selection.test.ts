@@ -1,3 +1,6 @@
+import type { PromotionPreviewCheck } from '@n8n/api-types';
+
+import { usedBy } from './__tests__/missingDependencies.fixtures';
 import { billingPreview, billingResources, resource } from './__tests__/preview.fixtures';
 import {
 	applyPreview,
@@ -14,6 +17,16 @@ import {
 
 const { reconciliation, reminders, kpiReport, formatCurrency, payments } = billingResources;
 const graph = buildSelectionGraph(billingPreview(), 'promote');
+const emptyCheck: PromotionPreviewCheck = {
+	missingProjects: [],
+	missingBindings: [],
+	accessRequirements: [],
+	conflicts: [],
+	warnings: [],
+	missingDependencies: [],
+	movedWorkflows: [],
+	movedFolders: [],
+};
 const selectedState = (...keys: string[]): SelectionState => ({
 	mode: 'custom',
 	selected: new Set(keys),
@@ -233,6 +246,76 @@ describe('promotion preview selection', () => {
 				}),
 			).toMatchObject({ checked: true, disabled: false });
 		}
+	});
+
+	it('should leave out of an Apply a missing credential that is outside the user access, and still name the workflow that uses it', () => {
+		const preview = billingPreview();
+		const outside = resource({
+			key: 'credential:c7',
+			name: 'Lib key',
+			change: 'added',
+		});
+		const withOutside = {
+			...preview,
+			resources: [...preview.resources, outside],
+			dependencies: [
+				...preview.dependencies,
+				{ workflowKey: reconciliation.key, resourceKey: outside.key, included: true },
+			],
+			check: {
+				...emptyCheck,
+				missingDependencies: [
+					{
+						kind: 'credential' as const,
+						id: 'c7',
+						name: 'Lib key',
+						credentialType: 'httpHeaderAuth',
+						group: 'outside-access' as const,
+						reason: 'not-on-instance' as const,
+						accessible: false,
+						blocking: false,
+						consumers: usedBy(reconciliation),
+					},
+				],
+			},
+		};
+		const applyGraph = buildSelectionGraph(withOutside, 'apply');
+		const selected = new Set([reconciliation.key]);
+		const inclusion = resolveInclusion(applyGraph, selected);
+
+		expect(inclusion.included.has(outside.key)).toBe(false);
+		expect(
+			selectionCheck(applyGraph, outside, {
+				selected,
+				inclusion,
+				disabled: new Set(),
+				locked: false,
+			}),
+		).toEqual({ checked: false, indeterminate: false, disabled: true });
+		// The workflow, the folder rename and the table. Not the credential.
+		expect(includedChangeCount(applyGraph, inclusion)).toBe(3);
+		expect(applyGraph.requiredBy.get(outside.key)).toEqual([reconciliation.key]);
+		expect(applyGraph.outsideAccess).toEqual(new Set([outside.key]));
+
+		// A credential that the user can create still travels with the workflow.
+		const creatable = buildSelectionGraph(
+			{
+				...withOutside,
+				check: {
+					...withOutside.check,
+					missingDependencies: [
+						{
+							...withOutside.check.missingDependencies[0],
+							group: 'needs-action' as const,
+							accessible: true,
+							blocking: true,
+						},
+					],
+				},
+			},
+			'apply',
+		);
+		expect(resolveInclusion(creatable, selected).included.has(outside.key)).toBe(true);
 	});
 
 	it('should keep the user selection on refresh and report workflows that are no longer listed', () => {

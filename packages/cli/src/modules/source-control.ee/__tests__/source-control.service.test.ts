@@ -911,6 +911,7 @@ describe('SourceControlService', () => {
 				{
 					id: 'workflow-1',
 					name: 'workflow-1.json',
+					timeSaved: { mode: 'fixed', nodeModes: { once: 0, perItem: 0 } },
 					publishingError: 'Workflow review is open',
 					publishingErrorDetails: {
 						reason: 'review_pending',
@@ -931,6 +932,24 @@ describe('SourceControlService', () => {
 					workflowReviewRequestId: 'review-1',
 				},
 			});
+		});
+
+		it('rejects a new workflow with an invalid id before importing anything', async () => {
+			mockStatusService.getStatus.mockResolvedValueOnce([
+				mock<SourceControlledFile>({ id: 'wf-1', type: 'workflow', status: 'created' }),
+				mock<SourceControlledFile>({ id: '-bad', type: 'workflow', status: 'created' }),
+				mock<SourceControlledFile>({ id: 'a.b', type: 'workflow', status: 'modified' }),
+			]);
+
+			await expect(
+				sourceControlService.pullWorkfolder(mock<User>({ id: 'user-1' }), {
+					force: true,
+					autoPublish: 'none',
+				}),
+			).rejects.toThrow(/^Invalid workflow ids: -bad$/);
+
+			expect(sourceControlImportService.importTeamProjectsFromWorkFolder).not.toHaveBeenCalled();
+			expect(sourceControlImportService.importWorkflowFromWorkFolder).not.toHaveBeenCalled();
 		});
 
 		it('stores the pulled commit after a successful pull', async () => {
@@ -1000,12 +1019,18 @@ describe('SourceControlService', () => {
 
 		it('announces each pulled workflow, but not one skipped by the content policy', async () => {
 			const user = mock<User>({ id: 'user-1' });
+			const timeSaved = { mode: 'dynamic' as const, nodeModes: { once: 1, perItem: 0 } };
 			mockStatusService.getStatus.mockResolvedValueOnce([
 				mock<SourceControlledFile>({ id: 'workflow-1', type: 'workflow', conflict: false }),
 				mock<SourceControlledFile>({ id: 'workflow-2', type: 'workflow', conflict: false }),
 			]);
 			sourceControlImportService.importWorkflowFromWorkFolder.mockResolvedValue([
-				{ id: 'workflow-1', name: 'workflow-1.json', publishingError: undefined },
+				{
+					id: 'workflow-1',
+					name: 'workflow-1.json',
+					publishingError: undefined,
+					timeSaved,
+				},
 				{
 					id: 'workflow-2',
 					name: 'workflow-2.json',
@@ -1023,10 +1048,13 @@ describe('SourceControlService', () => {
 
 			expect(eventService.emit).toHaveBeenCalledWith('workflow-imported', {
 				workflowId: 'workflow-1',
+				userId: 'user-1',
+				timeSaved,
 			});
-			expect(eventService.emit).not.toHaveBeenCalledWith('workflow-imported', {
-				workflowId: 'workflow-2',
-			});
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'workflow-imported',
+				expect.objectContaining({ workflowId: 'workflow-2' }),
+			);
 		});
 
 		it('adds the reason a skipped workflow was blocked to the pull result', async () => {

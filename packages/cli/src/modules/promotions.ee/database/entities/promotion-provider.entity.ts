@@ -7,8 +7,9 @@ import { JsonColumn, WithTimestampsAndStringId } from '@n8n/db';
 import { Column, Entity } from '@n8n/typeorm';
 
 /**
- * Credentials for a remote, shared by any number of environments. The database
- * limits which {@link type} and {@link authType} values are allowed.
+ * Credentials for a remote. Default environments can share a provider, but a project
+ * environment has its own. The database limits which {@link type} and {@link authType}
+ * values are allowed.
  */
 @Entity('promotion_provider')
 export class PromotionProvider extends WithTimestampsAndStringId {

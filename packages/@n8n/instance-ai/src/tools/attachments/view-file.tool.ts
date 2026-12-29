@@ -16,7 +16,7 @@
 
 import { Tool } from '@n8n/agents';
 import { MAX_AGENT_CHAT_ATTACHMENT_SIZE_BYTES } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { InstanceAiStoredFileReader } from '../../types';
 

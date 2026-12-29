@@ -1,46 +1,85 @@
+import { BaseRepository, type OperationContext, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, Repository } from '@n8n/typeorm';
+import { DataSource } from '@n8n/typeorm';
 import type { PackageDirectoryLoader } from 'n8n-core';
 
 import { InstalledNodesRepository } from './installed-nodes.repository';
 import { InstalledPackages } from './installed-packages.entity';
 
+class InstalledPackagesTable extends BaseRepository<InstalledPackages> {
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		super(InstalledPackages, dataSource.manager, transactionRunner);
+	}
+}
+
 @Service()
-export class InstalledPackagesRepository extends Repository<InstalledPackages> {
+export class InstalledPackagesRepository {
+	private readonly table: InstalledPackagesTable;
+
 	constructor(
 		dataSource: DataSource,
-		private installedNodesRepository: InstalledNodesRepository,
+		private readonly transactionRunner: TransactionRunner,
+		private readonly installedNodesRepository: InstalledNodesRepository,
 	) {
-		super(InstalledPackages, dataSource.manager);
+		this.table = new InstalledPackagesTable(dataSource, transactionRunner);
 	}
 
-	async saveInstalledPackageWithNodes(packageLoader: PackageDirectoryLoader) {
-		return await this.persistPackageWithNodes(packageLoader);
+	async findByPackageNameWithNodes(
+		packageName: string,
+		ctx: OperationContext,
+	): Promise<InstalledPackages | null> {
+		return await this.table.managerFor(ctx).findOne(InstalledPackages, {
+			where: { packageName },
+			relations: ['installedNodes'],
+		});
+	}
+
+	async findAllWithNodes(ctx: OperationContext): Promise<InstalledPackages[]> {
+		return await this.table.managerFor(ctx).find(InstalledPackages, {
+			relations: ['installedNodes'],
+		});
+	}
+
+	async removePackage(
+		installedPackage: InstalledPackages,
+		ctx: OperationContext,
+	): Promise<InstalledPackages> {
+		return await this.table.managerFor(ctx).remove(InstalledPackages, installedPackage);
+	}
+
+	async saveInstalledPackageWithNodes(
+		packageLoader: PackageDirectoryLoader,
+		ctx: OperationContext,
+	): Promise<InstalledPackages> {
+		return await this.persistPackageWithNodes(packageLoader, ctx);
 	}
 
 	async replaceInstalledPackageWithNodes(
 		previousInstalledPackage: InstalledPackages,
 		packageLoader: PackageDirectoryLoader,
-	) {
-		return await this.persistPackageWithNodes(packageLoader, previousInstalledPackage);
+		ctx: OperationContext,
+	): Promise<InstalledPackages> {
+		return await this.persistPackageWithNodes(packageLoader, ctx, previousInstalledPackage);
 	}
 
 	private async persistPackageWithNodes(
 		packageLoader: PackageDirectoryLoader,
+		ctx: OperationContext,
 		previousInstalledPackage?: InstalledPackages,
-	) {
+	): Promise<InstalledPackages> {
 		const { packageJson, nodeTypes, loadedNodes } = packageLoader;
 		const { name: packageName, version: installedVersion, author } = packageJson;
 
-		let installedPackage: InstalledPackages;
+		return await this.transactionRunner.run(ctx, async (txCtx) => {
+			const manager = this.table.managerFor(txCtx);
 
-		await this.manager.transaction(async (manager) => {
 			if (previousInstalledPackage) {
-				await manager.remove(previousInstalledPackage);
+				await manager.remove(InstalledPackages, previousInstalledPackage);
 			}
 
-			installedPackage = await manager.save(
-				this.create({
+			const installedPackage = await manager.save(
+				InstalledPackages,
+				manager.create(InstalledPackages, {
 					packageName,
 					installedVersion,
 					authorName: author?.name,
@@ -51,19 +90,20 @@ export class InstalledPackagesRepository extends Repository<InstalledPackages> {
 			installedPackage.installedNodes = [];
 
 			for (const loadedNode of loadedNodes) {
-				const installedNode = this.installedNodesRepository.create({
-					name: nodeTypes[loadedNode.name].type.description.displayName,
-					type: `${packageName}.${loadedNode.name}`,
-					latestVersion: loadedNode.version,
-					package: { packageName },
-				});
+				const installedNode = await this.installedNodesRepository.saveForPackage(
+					{
+						name: nodeTypes[loadedNode.name].type.description.displayName,
+						type: `${packageName}.${loadedNode.name}`,
+						latestVersion: loadedNode.version,
+						packageName,
+					},
+					txCtx,
+				);
 
 				installedPackage.installedNodes.push(installedNode);
-
-				await manager.save(installedNode);
 			}
-		});
 
-		return installedPackage!;
+			return installedPackage;
+		});
 	}
 }

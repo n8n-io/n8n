@@ -3,6 +3,7 @@ import type { AgentChatResumeDto, AgentJsonConfig, AgentThreadMemoryDto } from '
 import { useI18n } from '@n8n/i18n';
 import type { Component } from 'vue';
 import { computed } from 'vue';
+import type { AgentChatChannel } from '@/features/agents/composables/useAgentApi';
 import type { EventKind, TimelineItem } from '../session-timeline.types';
 import SessionBackgroundTaskItem from './timeline-items/SessionBackgroundTaskItem.vue';
 import SessionBackgroundJobItem from './timeline-items/SessionBackgroundJobItem.vue';
@@ -11,17 +12,20 @@ import SessionExecutionErrorItem from './timeline-items/SessionExecutionErrorIte
 import SessionHitlItem from './timeline-items/SessionHitlItem.vue';
 import SessionMemoryItem from './timeline-items/SessionMemoryItem.vue';
 import SessionMessageItem from './timeline-items/SessionMessageItem.vue';
+import SessionWakeupItem from './timeline-items/SessionWakeupItem.vue';
 
 const props = defineProps<{
 	item: TimelineItem;
 	respondToApproval?: (payload: AgentChatResumeDto) => Promise<void>;
 	pendingApprovalRunIds?: ReadonlySet<string>;
+	pendingWakeupIds?: ReadonlySet<string>;
 	selected: boolean;
 	searchQuery?: string;
 	agentName?: string;
 	projectId?: string;
 	agentId?: string;
 	threadId?: string;
+	channel?: AgentChatChannel;
 	personalisation?: AgentJsonConfig['personalisation'] | null;
 	tools?: AgentJsonConfig['tools'];
 	memory?: AgentThreadMemoryDto;
@@ -43,6 +47,7 @@ const componentByKind: Record<EventKind, Component> = {
 	'hitl-response': SessionHitlItem,
 	'background-task-signal': SessionBackgroundJobItem,
 	'background-task': SessionBackgroundTaskItem,
+	wakeup: SessionWakeupItem,
 };
 
 const timelineItemComponent = computed(function getTimelineItemComponent() {
@@ -99,12 +104,22 @@ const timelineItemProps = computed(function getTimelineItemProps() {
 		};
 	}
 
+	if (kind === 'wakeup') {
+		return {
+			...baseProps,
+			projectId: props.projectId,
+			agentId: props.agentId,
+			channel: props.channel,
+		};
+	}
+
 	if (componentByKind[kind] === SessionCapabilityItem) {
 		return {
 			...baseProps,
 			projectId: props.projectId,
 			agentId: props.agentId,
 			threadId: props.threadId,
+			pendingWakeupIds: props.pendingWakeupIds,
 		};
 	}
 

@@ -36,26 +36,23 @@ const { projects, load: loadProjects } = useProjectPolicies();
 const countsText = computed(() => {
 	const loaded = counts.value;
 	if (!loaded) return null;
-	return (['node', 'credential'] as const)
-		.map((kind) => {
-			const { restricted, optIn, total } = loaded[kind];
-			const suffix = optIn > 0 ? 'CountWithOptIn' : 'Count';
-			return i18n.baseText(`typeAvailabilityPolicies.landing.${kind}${suffix}`, {
-				adjustToNumber: total,
-				interpolate: { restricted, optIn, total },
-			});
-		})
-		.join(' · ');
+	const parts = (['node', 'credential'] as const).map((kind) => {
+		const { restricted, total } = loaded[kind];
+		return i18n.baseText(`typeAvailabilityPolicies.landing.${kind}Count`, {
+			adjustToNumber: total,
+			interpolate: { restricted, total },
+		});
+	});
+	const projectsDecide = loaded.node.optIn + loaded.credential.optIn;
+	if (projectsDecide > 0) {
+		parts.push(
+			i18n.baseText('typeAvailabilityPolicies.landing.projectsDecide', {
+				interpolate: { count: projectsDecide },
+			}),
+		);
+	}
+	return parts.join(' · ');
 });
-
-// With project policies off, the page has no project part, so the description names only the instance.
-const description = computed(() =>
-	i18n.baseText(
-		canManageProjectPolicies.value
-			? 'typeAvailabilityPolicies.landing.description'
-			: 'typeAvailabilityPolicies.landing.description.instanceOnly',
-	),
-);
 
 function onBack() {
 	void router.push({ name: VIEWS.SECURITY_SETTINGS });
@@ -81,13 +78,12 @@ onMounted(() => {
 	<N8nSettingsLayout
 		show-back
 		:back-label="i18n.baseText('typeAvailabilityPolicies.backToPolicies')"
-		:class="$style.layout"
 		data-test-id="policies-landing-view"
 		@back="onBack"
 	>
 		<N8nSettingsPageHeader
 			:title="i18n.baseText('typeAvailabilityPolicies.landing.title')"
-			:description="description"
+			:description="i18n.baseText('typeAvailabilityPolicies.landing.description')"
 			:docs-url="INSTANCE_POLICY_DOCS_URL"
 		>
 			<template #titleTrailing>
@@ -139,11 +135,3 @@ onMounted(() => {
 		/>
 	</N8nSettingsLayout>
 </template>
-
-<style lang="scss" module>
-@use '../settings-subpage';
-
-.layout {
-	@include settings-subpage.layout;
-}
-</style>

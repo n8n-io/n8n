@@ -6,6 +6,10 @@ import { computed } from 'vue';
 const customMcpServersEnabled = () =>
 	capabilityRegistry.tryUse(capabilities.customMcpServersEnabled)?.() === true;
 
+/** The shell provides the Environments settings. No provider means that promotions are off. */
+const promotionsEnabled = () =>
+	capabilityRegistry.tryUse(capabilities.environmentsSettings)?.isPromotionsEnabled() === true;
+
 /** The resource of a scope, for example `mcpServer` for `mcpServer:read`. */
 export const resourceOfScope = (scope: string) => scope.split(':')[0];
 
@@ -17,8 +21,11 @@ export const withoutHiddenScopes = (scopes: readonly string[], hidden: ReadonlyS
  * The resources whose feature is off, so the role editors hide them. A new role and a preset
  * must not get their scopes either: the admin cannot see them, and they apply as soon as the
  * feature turns on. The permission counts leave them out too.
+ *
+ * Only project roles hide `promotions`. On instance roles, "Manage all settings" includes the
+ * Environments setup scopes, and these must stay in the option when promotions is off.
  */
-export function useHiddenRoleResources() {
+export function useHiddenRoleResources(roleType: 'project' | 'instance') {
 	const settingsStore = useSettingsStore();
 
 	return computed(() => {
@@ -29,6 +36,8 @@ export function useHiddenRoleResources() {
 		if (!settingsStore.isModuleActive('mcp-servers') || !customMcpServersEnabled()) {
 			hidden.add('mcpServer');
 		}
+		if (roleType === 'project' && !promotionsEnabled()) hidden.add('promotions');
+		if (settingsStore.moduleSettings['custom-fields']?.enabled !== true) hidden.add('customField');
 		return hidden;
 	});
 }

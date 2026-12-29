@@ -1,12 +1,12 @@
 import { expect } from '@playwright/test';
-import type { Locator } from '@playwright/test';
+import type { Locator, Response } from '@playwright/test';
 
 import { BasePage } from './BasePage';
 import { MessageBox } from './components/messageBoxLocators';
 
 export class DataTableDetails extends BasePage {
-	async goto(datatableId: string) {
-		await this.page.goto(`/datatables/${datatableId}`);
+	async goto(projectId: string, datatableId: string) {
+		await this.page.goto(`/projects/${projectId}/datatables/${datatableId}`);
 	}
 
 	getPageWrapper() {
@@ -98,10 +98,7 @@ export class DataTableDetails extends BasePage {
 			.first();
 		await nameInput.fill(name);
 
-		const typeSelect = this.page
-			.getByTestId('add-column-popover-content')
-			.locator('.n8n-select')
-			.first();
+		const typeSelect = this.getAddColumnPopoverContent().getByTestId('add-column-type-select');
 		await typeSelect.click();
 
 		const typeLabel = type === 'date' ? 'datetime' : type;
@@ -192,9 +189,70 @@ export class DataTableDetails extends BasePage {
 		await confirmButton.click();
 	}
 
+	private parseFilterParam(
+		url: URL,
+	): { filters: Array<{ columnName: string; condition: string; value: unknown }> } | null {
+		const raw = url.searchParams.get('filter');
+		if (!raw) return null;
+		try {
+			const parsed: unknown = JSON.parse(raw);
+			if (
+				typeof parsed === 'object' &&
+				parsed !== null &&
+				'filters' in parsed &&
+				Array.isArray(parsed.filters)
+			) {
+				return parsed as {
+					filters: Array<{ columnName: string; condition: string; value: unknown }>;
+				};
+			}
+			return null;
+		} catch {
+			return null;
+		}
+	}
+
+	private async waitForRowsResponse(predicate: (url: URL) => boolean): Promise<Response> {
+		return await this.page.waitForResponse((response) => {
+			if (response.request().method() !== 'GET' || !response.ok()) return false;
+			const url = new URL(response.url());
+			return url.pathname.endsWith('/rows') && predicate(url);
+		});
+	}
+
+	private async waitForRowsRendered(rowsResponse: Promise<Response>) {
+		const response = await rowsResponse;
+		const body = (await response.json()) as { data: { data: Array<{ id: number | string }> } };
+		const expectedIds = body.data.data.map((row) => String(row.id));
+
+		// The response arrives before the grid renders it, so wait until the grid shows these rows
+		await expect(this.getDataRows()).toHaveCount(expectedIds.length);
+		for (const [rowIndex, id] of expectedIds.entries()) {
+			await expect(this.getCell(rowIndex, 'id')).toHaveText(id);
+		}
+	}
+
+	private mapFilterConditionToBackend(condition: 'equals' | 'greaterThan' | 'lessThan'): string {
+		if (condition === 'greaterThan') return 'gt';
+		if (condition === 'lessThan') return 'lt';
+		return 'eq';
+	}
+
+	private async closeColumnFilterIfOpen() {
+		const filterPanel = this.page.locator('.ag-filter');
+		if (await filterPanel.isVisible()) {
+			// Click empty header padding instead of pressing Escape, which cancels ElDatePickerFilter.
+			await this.getPageWrapper().click({ position: { x: 2, y: 2 } });
+			await filterPanel.waitFor({ state: 'hidden' });
+		}
+	}
+
 	async openColumnFilter(columnName: string) {
+		await this.closeColumnFilterIfOpen();
 		const columnHeader = this.page.getByRole('columnheader').filter({
-			has: this.page.getByTestId('data-table-column-header-text').getByText(columnName),
+			has: this.page.getByTestId('data-table-column-header-text').getByText(columnName, {
+				exact: true,
+			}),
 		});
 		await columnHeader.hover();
 
@@ -209,15 +267,18 @@ export class DataTableDetails extends BasePage {
 		return filterPanel;
 	}
 
-	private async selectPickerOption(label: string) {
-		await this.page.locator('.ag-picker-field-icon').click();
-		await this.page.locator('.ag-select-list-item').filter({ hasText: label }).first().click();
+	private async selectPickerOption(filterPanel: Locator, label: string) {
+		await filterPanel.locator('.ag-picker-field-icon').click();
+		await this.page.locator('.ag-select-list-item').getByText(label, { exact: true }).click();
 	}
 
-	private async selectFilterOperator(condition: 'equals' | 'greaterThan' | 'lessThan') {
+	private async selectFilterOperator(
+		filterPanel: Locator,
+		condition: 'equals' | 'greaterThan' | 'lessThan',
+	) {
 		if (condition === 'equals') return;
 		const label = condition === 'greaterThan' ? 'Greater than' : 'Less than';
-		await this.selectPickerOption(label);
+		await this.selectPickerOption(filterPanel, label);
 	}
 
 	private async fillFilterValue(
@@ -238,21 +299,29 @@ export class DataTableDetails extends BasePage {
 	}
 
 	async clearColumnFilter(columnName: string) {
-		await this.openColumnFilter(columnName);
-		const filterPanel = this.page.locator('.ag-filter');
+		const filterPanel = await this.openFilterPanelAndWait(columnName);
+		const rowsResponse = this.waitForRowsResponse(
+			(url) =>
+				!(this.parseFilterParam(url)?.filters.some((f) => f.columnName === columnName) ?? false),
+		);
 		await filterPanel.locator('[data-ref="resetFilterButton"]').click();
+		await this.waitForRowsRendered(rowsResponse);
+		await this.closeColumnFilterIfOpen();
 	}
 
 	async setTextFilter(columnName: string, value: string) {
-		await this.openColumnFilter(columnName);
-
-		const filterPanel = this.page.locator('.ag-filter');
-		await filterPanel.waitFor({ state: 'visible' });
-
-		const filterInput = filterPanel.locator('input[type="text"]').first();
-		await filterInput.fill(value);
-
-		await this.page.keyboard.press('Enter');
+		const filterPanel = await this.openFilterPanelAndWait(columnName);
+		const rowsResponse = this.waitForRowsResponse(
+			(url) =>
+				this.parseFilterParam(url)?.filters.some(
+					(f) => f.columnName === columnName && f.value === value,
+				) ?? false,
+		);
+		const filterInput = await this.fillFilterValue(filterPanel, value, 'text');
+		await expect(filterInput).toHaveValue(value);
+		await filterInput.press('Enter');
+		await this.waitForRowsRendered(rowsResponse);
+		await this.closeColumnFilterIfOpen();
 	}
 
 	async setNumberFilter(
@@ -261,16 +330,36 @@ export class DataTableDetails extends BasePage {
 		condition: 'equals' | 'greaterThan' | 'lessThan' = 'equals',
 	) {
 		const filterPanel = await this.openFilterPanelAndWait(columnName);
-		await this.selectFilterOperator(condition);
+		await this.selectFilterOperator(filterPanel, condition);
+		const expectedCondition = this.mapFilterConditionToBackend(condition);
+		const rowsResponse = this.waitForRowsResponse(
+			(url) =>
+				this.parseFilterParam(url)?.filters.some(
+					(f) =>
+						f.columnName === columnName &&
+						f.condition === expectedCondition &&
+						String(f.value) === value,
+				) ?? false,
+		);
 		const filterInput = await this.fillFilterValue(filterPanel, value, 'number');
 		// Wait for the value to be set before pressing Enter
 		await expect(filterInput).toHaveValue(value);
-		await this.page.keyboard.press('Enter');
+		await filterInput.press('Enter');
+		await this.waitForRowsRendered(rowsResponse);
+		await this.closeColumnFilterIfOpen();
 	}
 
 	async setBooleanFilter(columnName: string, value: boolean) {
-		await this.openFilterPanelAndWait(columnName);
-		await this.selectPickerOption(value ? 'True' : 'False');
+		const filterPanel = await this.openFilterPanelAndWait(columnName);
+		const rowsResponse = this.waitForRowsResponse(
+			(url) =>
+				this.parseFilterParam(url)?.filters.some(
+					(f) => f.columnName === columnName && f.condition === 'eq' && f.value === value,
+				) ?? false,
+		);
+		await this.selectPickerOption(filterPanel, value ? 'True' : 'False');
+		await this.waitForRowsRendered(rowsResponse);
+		await this.closeColumnFilterIfOpen();
 	}
 
 	async setDateFilter(
@@ -279,9 +368,21 @@ export class DataTableDetails extends BasePage {
 		condition: 'equals' | 'greaterThan' | 'lessThan' = 'equals',
 	) {
 		const filterPanel = await this.openFilterPanelAndWait(columnName);
-		await this.selectFilterOperator(condition);
-		await this.fillFilterValue(filterPanel, value, 'date');
-		await this.page.keyboard.press('Enter');
+		await this.selectFilterOperator(filterPanel, condition);
+		const expectedCondition = this.mapFilterConditionToBackend(condition);
+		const rowsResponse = this.waitForRowsResponse(
+			(url) =>
+				this.parseFilterParam(url)?.filters.some(
+					(f) =>
+						f.columnName === columnName &&
+						f.condition === expectedCondition &&
+						typeof f.value === 'string',
+				) ?? false,
+		);
+		const filterInput = await this.fillFilterValue(filterPanel, value, 'date');
+		await filterInput.press('Enter');
+		await this.waitForRowsRendered(rowsResponse);
+		await this.closeColumnFilterIfOpen();
 	}
 
 	getPagination() {
@@ -291,7 +392,9 @@ export class DataTableDetails extends BasePage {
 	async setPageSize(size: '10' | '20' | '50') {
 		const pagination = this.getPagination();
 		await pagination.getByTestId('pagination-sizes').click();
+		const rowsResponse = this.waitForRowsResponse((url) => url.searchParams.get('take') === size);
 		await this.getVisiblePopoverOption(`${size}/page`, { exact: true }).click();
+		await this.waitForRowsRendered(rowsResponse);
 	}
 
 	getCell(rowIndex: number, columnId: string) {
@@ -399,24 +502,11 @@ export class DataTableDetails extends BasePage {
 		// An unchanged value sends no request, so there is nothing to wait for
 		if ((await searchInput.inputValue()) === query) return;
 
-		const rowsResponse = this.page.waitForResponse((response) => {
-			const url = new URL(response.url());
-			return (
-				response.request().method() === 'GET' &&
-				url.pathname.endsWith('/rows') &&
-				url.searchParams.get('search') === query
-			);
-		});
+		const rowsResponse = this.waitForRowsResponse(
+			(url) => url.searchParams.get('search') === query,
+		);
 		await searchInput.fill(query);
-		const response = await rowsResponse;
-		const body = (await response.json()) as { data: { data: Array<{ id: number | string }> } };
-		const expectedIds = body.data.data.map((row) => String(row.id));
-
-		// The response arrives before the grid renders it, so wait until the grid shows these rows
-		await expect(this.getDataRows()).toHaveCount(expectedIds.length);
-		for (const [rowIndex, id] of expectedIds.entries()) {
-			await expect(this.getCell(rowIndex, 'id')).toHaveText(id);
-		}
+		await this.waitForRowsRendered(rowsResponse);
 	}
 
 	async clearSearch() {

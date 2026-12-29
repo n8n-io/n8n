@@ -140,6 +140,16 @@ You need an n8n instance running with Instance AI enabled, a seeded owner accoun
      -H "Content-Type: application/json" \
      -d '{"owner":{"email":"nathan@n8n.io","password":"PlaywrightTest123","firstName":"Eval","lastName":"Owner"},"admin":{"email":"admin@n8n.io","password":"PlaywrightTest123","firstName":"Admin","lastName":"User"},"members":[],"chat":{"email":"chat@n8n.io","password":"PlaywrightTest123","firstName":"Chat","lastName":"User"}}'
    ```
+   The reset turns off all license features. Turn the project features and the team-project quota back on. CI turns on the same features, except `projectRole:viewer`: only `--build-via-mcp` cases with seeded projects need it, and CI does not run them. Without team projects, the harness builds in a member's personal project, where the owner cannot use the seeded credentials or read execution output:
+   ```bash
+   for feature in sharing folders advancedPermissions projectRole:admin projectRole:editor projectRole:viewer; do
+     curl -sf -X PATCH http://localhost:5678/rest/e2e/feature -H "Content-Type: application/json" \
+       -d "{\"feature\":\"feat:$feature\",\"enabled\":true}"
+   done
+   curl -sf -X PATCH http://localhost:5678/rest/e2e/quota -H "Content-Type: application/json" \
+     -d '{"feature":"quota:maxTeamProjects","value":-1}'
+   ```
+   These settings live in memory. Run the calls again after each reset or server restart.
 
 4. **Run evals** from `packages/@n8n/instance-ai/`:
    ```bash
@@ -167,6 +177,14 @@ docker run -d --name n8n-eval \
 
 # Seed the owner
 curl -sf -X POST http://localhost:5678/rest/e2e/reset -H "Content-Type: application/json" -d '{"owner":{"email":"nathan@n8n.io","password":"PlaywrightTest123","firstName":"Eval","lastName":"Owner"},"admin":{"email":"admin@n8n.io","password":"PlaywrightTest123","firstName":"Admin","lastName":"User"},"members":[],"chat":{"email":"chat@n8n.io","password":"PlaywrightTest123","firstName":"Chat","lastName":"User"}}'
+
+# Turn the project features and the team-project quota back on (the reset turns them off)
+for feature in sharing folders advancedPermissions projectRole:admin projectRole:editor projectRole:viewer; do
+  curl -sf -X PATCH http://localhost:5678/rest/e2e/feature -H "Content-Type: application/json" \
+    -d "{\"feature\":\"feat:$feature\",\"enabled\":true}"
+done
+curl -sf -X PATCH http://localhost:5678/rest/e2e/quota -H "Content-Type: application/json" \
+  -d '{"feature":"quota:maxTeamProjects","value":-1}'
 
 # Run evals against it
 pnpm eval:instance-ai --base-url http://localhost:5678 --verbose
@@ -218,7 +236,7 @@ dotenvx run -f ../../../.env.local -- pnpm eval:instance-ai --iterations 3
 | `--suite` | — | LangTracer suite slug (or numeric id) to pull when `--source langtracer` (required in that mode) |
 | `--build-via-mcp` | `false` | Build each workflow by driving the lane's MCP server with `claude -p`, then verify it on that same lane — see [Building via MCP (`--build-via-mcp`)](#building-via-mcp---build-via-mcp). Works across multiple `--base-url` lanes; requires `LANGSMITH_API_KEY`; mutually exclusive with `--prebuilt-workflows` |
 | `--mcp-server` | `n8n-local` | MCP server name for the staged `claude` config + tool allowlist (`--build-via-mcp`) |
-| `ANTHROPIC_MODEL` (env) | `claude-opus-4-8` | Anthropic model for the `claude` MCP build (`--build-via-mcp`); distinct from the verifier model. Not a flag: it rides `claude`'s native env var, and the CLI pins the default when unset so builds never float with claude-code's bundled default |
+| `ANTHROPIC_MODEL` (env) | `claude-opus-5-5` | Anthropic model for the `claude` MCP build (`--build-via-mcp`); distinct from the verifier model. Not a flag: it rides `claude`'s native env var, and the CLI pins the default when unset so builds never float with claude-code's bundled default |
 | `--build-cwd` | — | Working directory for the `claude` build subprocess (`--build-via-mcp`); loads that project's Claude config/skills. When unset, each build runs isolated (see [Building via MCP](#building-via-mcp---build-via-mcp)) |
 | `--build-max-attempts` | `3` | Retries per workflow when `claude` returns no id (`--build-via-mcp`) |
 | `--build-mcp-timeout-ms` | `120000` | `MCP_TIMEOUT` passed to the `claude` build subprocess — bounds one MCP tool call (`--build-via-mcp`) |
@@ -679,7 +697,7 @@ LangSmith path, whose lane allocator caps builds at 4 per lane globally (the
 keyless direct loop parallelizes iterations, which would multiply concurrent
 `claude` sessions by the iteration count). Plus the `claude` CLI installed and
 authenticated (the build subprocess reads `ANTHROPIC_API_KEY`; set
-`ANTHROPIC_MODEL` to pick the build model, defaulting to `claude-opus-4-8` when
+`ANTHROPIC_MODEL` to pick the build model, defaulting to `claude-opus-5-5` when
 unset); each lane reachable and seeded with the E2E owner. The MCP module is on
 by default, so no server-side config is needed beyond a running instance.
 
@@ -1247,6 +1265,40 @@ its `find_file`, `search_text` and `read_file` tools have something to find:
   pass or a fail.
 - Write the documents yourself. Never copy them from a user's agent.
 
+##### `seed.knowledgeCollections` — shared collections for a knowledge agent
+
+A seed can create shared knowledge collections in the run's project and link
+them to seeded agents. Each linked agent then gets the collection tools, and can
+pick a collection by its name and description:
+
+```json
+"knowledgeCollections": [
+  {
+    "name": "Rooms",
+    "description": "Room types, beds and prices of the hotel",
+    "files": [{ "name": "room-types.md", "content": "# Room types\n\nDouble room: one queen bed, 120 EUR a night." }],
+    "agentIds": ["hotelDesk0001"]
+  },
+  {
+    "name": "Restaurant",
+    "description": "Opening hours and menus of the hotel restaurant",
+    "files": [{ "name": "hours.md", "content": "# Hours\n\nBreakfast is served from 7 am to 10 am." }],
+    "agentIds": ["hotelDesk0001"]
+  }
+]
+```
+
+- `agentIds` are `id`s of agents in the same seed. Two collections may hold a file
+  with the same name.
+- Same limits as `knowledgeFiles` for each file, at most 5 collections, and
+  the 512 KB total includes the collection files.
+- Needs `N8N_KNOWLEDGE_COLLECTIONS_ENABLED=true` on the eval instance and Agents
+  turned on. Do not set `N8N_KNOWLEDGE_COLLECTIONS_MANAGED_BY_ENV`: the restore
+  turns the admin switch on when it is off, and cannot when the environment owns it.
+- The harness deletes the collections with the rest of the run's artifacts.
+  `N8nClient.setKnowledgeCollectionsEnabled(false)` turns the switch off while the
+  instance runs: agents lose the collection tools at once and nothing is deleted.
+
 **Each message must carry the envelope** — `id`, `role` (`user` or `assistant`), `type` (`llm`, `custom`, …), `createdAt` (a parseable timestamp; ordering before the live turn depends on it), and `content` as an array of blocks each with a `type`. Only the envelope is validated: **unknown block types are accepted**, because block shapes belong to the agent's message store rather than to the harness, and unknown keys are preserved rather than stripped. A `type: 'custom'` message is the one exception — it's stored but never rendered, so it may omit `role` and carry any `content` shape. The envelope is checked because a malformed message would otherwise be stored verbatim *and* skipped by `transcriptPrefixFromSeed`, leaving the case graded against a transcript that doesn't match what the agent saw.
 
 ##### `{role, text}` shorthand — a prose prelude
@@ -1503,7 +1555,7 @@ For model A/B experiments, dispatch **Instance AI Evals: Experiments** (`test-ev
 | Experiment | `model` | `model-url` | `model-key` → secret |
 |------------|---------|-------------|----------------------|
 | Anthropic / OpenAI / OpenRouter / xAI | `anthropic/…`, `openai/…`, etc. | empty | (prefix → `EVALS_*`) |
-| Google Vertex | `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, `google-vertex-anthropic/claude-opus-4-8` | empty | (prefix → `EVALS_VERTEX_KEY` + `EVALS_VERTEX_PROJECT_ID`; optional `EVALS_VERTEX_LOCATION`, default `global`) |
+| Google Vertex | `google-vertex/gemini-4-neon`, `google-vertex/claude-opus-5-5`, `google-vertex-anthropic/claude-opus-5-5` | empty | (prefix → `EVALS_VERTEX_KEY` + `EVALS_VERTEX_PROJECT_ID`; optional `EVALS_VERTEX_LOCATION`, default `global`) |
 | Baseten | `custom/<model>` | `https://inference.baseten.co/v1` | `baseten` → `EVALS_BASETEN_KEY` |
 | Fireworks | `custom/accounts/fireworks/models/…` | `https://api.fireworks.ai/inference/v1` | `fireworks` → `EVALS_FIREWORKS_KEY` |
 | Together | `custom/moonshotai/Kimi-K3` | `https://api.together.ai/v1` | `together` → `EVALS_TOGETHER_KEY` |

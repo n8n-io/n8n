@@ -14,9 +14,9 @@ import { useRunWorkflow } from '@/app/composables/useRunWorkflow';
 import {
 	DUPLICATE_MODAL_KEY,
 	EXECUTE_WORKFLOW_NODE_TYPE,
-	VIEWS,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import type { IWorkflowToShare } from '@/Interface';
 import { saveAs } from 'file-saver';

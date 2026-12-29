@@ -32,6 +32,18 @@ type UseWorkflowPreviewOptions = {
 	toolResult: Readonly<ShallowRef<unknown>>;
 };
 
+function isFrameBlocked(app: App, previewUrl: string) {
+	const domains = app.getHostCapabilities()?.sandbox?.csp?.frameDomains;
+	if (!domains) return false;
+
+	// Only skip the iframe for an explicit list of origins. Let the browser resolve wildcards.
+	const { origin } = new URL(previewUrl);
+	return domains.every(
+		(domain) =>
+			isAllowedWorkflowUrl(domain) && !domain.includes('*') && new URL(domain).origin !== origin,
+	);
+}
+
 export function useWorkflowPreview({
 	app,
 	appSlug = WORKFLOW_PREVIEW_APP_SLUG,
@@ -87,6 +99,24 @@ export function useWorkflowPreview({
 		},
 	);
 
+	const collapsed = computed(
+		() =>
+			previewFailureReason.value === WORKFLOW_PREVIEW_RENDER_FAILURE_REASONS.FRAME_BLOCKED ||
+			previewFailureReason.value === WORKFLOW_PREVIEW_RENDER_FAILURE_REASONS.PREVIEW_READY_TIMEOUT,
+	);
+
+	watch(
+		collapsed,
+		(hidden) => {
+			if (!hidden) return;
+			// The host owns the outer frame. A teardown can leave a button that reopens it.
+			void app.value?.sendSizeChanged({ height: 0 }).catch(() => {
+				// Some hosts do not support resizing.
+			});
+		},
+		{ flush: 'post' },
+	);
+
 	const nodeCountLabel = computed(() => {
 		const count = workflowNodeCount.value;
 		if (count === undefined) return undefined;
@@ -100,6 +130,10 @@ export function useWorkflowPreview({
 		[workflowId, app, workflowDetailsRevision],
 		([id, mcpApp]) => {
 			if (!id || !mcpApp) return;
+			if (previewUrl.value && isFrameBlocked(mcpApp, previewUrl.value)) {
+				handleFrameBlocked();
+				return;
+			}
 			void loadPreviewWorkflow(mcpApp, id);
 		},
 		{ immediate: true },
@@ -204,8 +238,15 @@ export function useWorkflowPreview({
 		return 'fallback';
 	}
 
+	function handleFrameBlocked() {
+		setPreviewError(
+			t('workflowPreview.error.previewUnavailable'),
+			WORKFLOW_PREVIEW_RENDER_FAILURE_REASONS.FRAME_BLOCKED,
+		);
+	}
+
 	function handlePreviewError(message: string) {
-		setPreviewError(message, WORKFLOW_PREVIEW_RENDER_FAILURE_REASONS.PREVIEW_NOT_SUPPORTED);
+		setPreviewError(message, WORKFLOW_PREVIEW_RENDER_FAILURE_REASONS.PREVIEW_READY_TIMEOUT);
 	}
 
 	function handlePreviewCrash(message?: string) {
@@ -377,6 +418,7 @@ export function useWorkflowPreview({
 	}
 
 	return {
+		collapsed,
 		workflowUrl,
 		workflowName,
 		previewUrl,
@@ -389,6 +431,7 @@ export function useWorkflowPreview({
 		isPreviewVisible,
 		nodeCountLabel,
 		handlePreviewCrash,
+		handleFrameBlocked,
 		handlePreviewError,
 		handleOpenWorkflow,
 	};

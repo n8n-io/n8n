@@ -11,7 +11,6 @@ import type {
 	PromotionProviderCreatedPublicDto,
 	UpdatePromotionEnvironmentDto,
 } from '@n8n/api-types';
-import type { APIResponse } from '@playwright/test';
 
 import type { ApiHelpers } from './api-helper';
 import { TestError } from '../Types';
@@ -101,17 +100,11 @@ export class PromotionsApiHelper {
 		if (!this.publicApiKey) {
 			throw new TestError('PromotionsApiHelper needs an API key. Call viaPublicApi(apiKey) first.');
 		}
-		const response: APIResponse = await this.api.request.fetch(`${BASE_PATH}${path}`, {
+		return await this.api.publicApi.sendWithApiKey<T>(
+			this.publicApiKey,
 			method,
-			headers: { 'X-N8N-API-KEY': this.publicApiKey },
+			`${BASE_PATH}${path}`,
 			data,
-		});
-		if (!response.ok()) {
-			throw new TestError(
-				`${method} ${BASE_PATH}${path} failed (${response.status()}): ${await response.text()}`,
-			);
-		}
-		// DELETE returns 204 without a body.
-		return response.status() === 204 ? (undefined as T) : ((await response.json()) as T);
+		);
 	}
 }

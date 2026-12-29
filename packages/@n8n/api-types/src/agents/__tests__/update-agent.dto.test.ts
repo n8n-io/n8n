@@ -130,4 +130,28 @@ describe('AgentListItemDto', () => {
 			}).success,
 		).toBe(true);
 	});
+
+	it('accepts a list row with project icon metadata', () => {
+		expect(
+			AgentListItemDto.safeParse({
+				id: 'agent-1',
+				name: 'Support',
+				projectId: 'project-1',
+				project: {
+					id: 'project-1',
+					name: 'Support Team',
+					type: 'team',
+					icon: { type: 'icon', value: 'star' },
+				},
+				availableInMCP: false,
+				isArchived: false,
+				versionId: null,
+				activeVersionId: null,
+				createdAt: '2026-01-01T00:00:00.000Z',
+				updatedAt: '2026-01-02T00:00:00.000Z',
+				personalisation: null,
+				hasConfig: false,
+			}).success,
+		).toBe(true);
+	});
 });

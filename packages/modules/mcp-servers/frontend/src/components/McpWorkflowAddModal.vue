@@ -495,7 +495,6 @@ async function onAdd() {
 							<N8nInput
 								ref="nameInputRef"
 								:model-value="toolName"
-								:class="$style.mono"
 								:maxlength="MCP_SERVER_TOOL_NAME_MAX_LENGTH"
 								:disabled="isGenerating('toolName') || adding"
 								:aria-invalid="nameInvalid || nameTaken ? 'true' : undefined"
@@ -610,9 +609,5 @@ async function onAdd() {
 	justify-content: space-between;
 	gap: var(--spacing--xs);
 	margin-block-start: var(--spacing--4xs);
-}
-
-.mono :global(input) {
-	font-family: var(--font-family--monospace);
 }
 </style>

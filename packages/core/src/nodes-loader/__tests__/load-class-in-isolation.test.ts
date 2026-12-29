@@ -1,20 +1,8 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
 import { loadClassInIsolation } from '../load-class-in-isolation';
-
-class TestClass {
-	getValue(): string {
-		return 'test value';
-	}
-}
-
-const { runInContext, ScriptCtor } = vi.hoisted(() => ({
-	runInContext: vi.fn(),
-	ScriptCtor: vi.fn(),
-}));
-
-vi.mock('vm', () => ({
-	createContext: vi.fn().mockReturnValue({}),
-	Script: ScriptCtor,
-}));
 
 vi.mock('@n8n/backend-common', async (importActual) => {
 	return {
@@ -24,40 +12,58 @@ vi.mock('@n8n/backend-common', async (importActual) => {
 });
 
 describe('loadClassInIsolation', () => {
-	const filePath = '/path/to/TestClass.js';
-	const className = 'TestClass';
+	let tempDir: string;
+
+	const writeClassFile = (directory: string) => {
+		mkdirSync(directory, { recursive: true });
+		const filePath = path.join(directory, 'TestClass.js');
+		writeFileSync(
+			filePath,
+			"exports.TestClass = class TestClass { getValue() { return 'test value'; } };",
+		);
+		return filePath;
+	};
 
 	beforeEach(() => {
-		vi.clearAllMocks();
-		runInContext.mockImplementation(() => new TestClass());
-		ScriptCtor.mockImplementation(function (this: { runInContext: typeof runInContext }) {
-			this.runInContext = runInContext;
-		});
+		tempDir = mkdtempSync(path.join(tmpdir(), 'n8n-load-class-'));
 	});
 
-	it('should create script with correct require statement', () => {
-		const instance = loadClassInIsolation<TestClass>(filePath, className);
+	afterEach(() => {
+		rmSync(tempDir, { recursive: true, force: true });
+	});
 
-		expect(ScriptCtor).toHaveBeenCalledWith(`new (require('${filePath}').${className})()`);
+	it('creates an instance of the exported class', () => {
+		const filePath = writeClassFile(tempDir);
+
+		const instance = loadClassInIsolation<{ getValue(): string }>(filePath, 'TestClass');
+
 		expect(instance.getValue()).toBe('test value');
 	});
 
-	it('should handle Windows-style paths', () => {
+	it('loads a class from a path that contains an apostrophe', () => {
+		const filePath = writeClassFile(path.join(tempDir, "it's a dir"));
+
+		const instance = loadClassInIsolation<{ getValue(): string }>(filePath, 'TestClass');
+
+		expect(instance.getValue()).toBe('test value');
+	});
+
+	it('throws when the class name is not an export of the file', () => {
+		const filePath = writeClassFile(tempDir);
+
+		expect(() => loadClassInIsolation(filePath, 'TestClass)(')).toThrow('is not a constructor');
+	});
+
+	it('converts Windows-style paths to forward slashes', () => {
 		const originalPlatform = process.platform;
 		Object.defineProperty(process, 'platform', { value: 'win32' });
 
-		loadClassInIsolation('/path\\to\\TestClass.js', 'TestClass');
-
-		expect(ScriptCtor).toHaveBeenCalledWith(`new (require('${filePath}').${className})()`);
-
-		Object.defineProperty(process, 'platform', { value: originalPlatform });
-	});
-
-	it('should throw error when script execution fails', () => {
-		runInContext.mockImplementationOnce(() => {
-			throw new Error('Script execution failed');
-		});
-
-		expect(() => loadClassInIsolation(filePath, className)).toThrow('Script execution failed');
+		try {
+			expect(() => loadClassInIsolation('/path\\to\\TestClass.js', 'TestClass')).toThrow(
+				"Cannot find module '/path/to/TestClass.js'",
+			);
+		} finally {
+			Object.defineProperty(process, 'platform', { value: originalPlatform });
+		}
 	});
 });

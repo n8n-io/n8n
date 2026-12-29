@@ -1,5 +1,6 @@
 {
 	"extends": "@n8n/typescript-config/tsconfig.common.json",
+	"contentMappers": [{ "package": "vize", "extensions": [".vue"] }],
 	"compilerOptions": {
 		"noEmit": true,
 		"rootDirs": [".", "../design-system/src"],

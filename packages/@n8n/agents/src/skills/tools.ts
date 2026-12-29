@@ -1,6 +1,6 @@
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { posix } from 'path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { Tool } from '../sdk/tool';
 import type { BuiltTool } from '../types';

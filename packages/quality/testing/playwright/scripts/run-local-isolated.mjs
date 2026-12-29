@@ -25,7 +25,7 @@
  *
  * Usage:
  *   pnpm test:local:isolated [<playwright args>]
- *   pnpm test:local:isolated tests/e2e/credentials/crud.spec.ts
+ *   pnpm test:local:isolated tests/e2e/credentials/credentials.spec.ts
  *   pnpm test:local:isolated --grep "preview"
  *
  * Pass extra n8n env via `N8N_TEST_ENV` (the same convention `test:local`

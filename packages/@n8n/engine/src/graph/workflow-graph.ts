@@ -4,13 +4,7 @@
  * start, immutable for the execution's lifetime.
  */
 
-/**
- * `attached` is a sub-node (for example a chat model or a tool) that links to
- * the node that uses it through an attachment, not an edge. The engine never
- * plans it from edges, never uses it as a trigger and never creates a step for
- * it when the execution starts.
- */
-export type StepType = 'trigger' | 'v1-node' | 'wait' | 'subworkflow' | 'batch' | 'attached';
+export type StepType = 'trigger' | 'v1-node' | 'wait' | 'subworkflow' | 'batch';
 
 /**
  * Per-step configuration. The engine persists it with the graph without
@@ -36,6 +30,28 @@ export function isBatchStepConfig(config: unknown): config is BatchStepConfig {
 	return typeof batchSize === 'number' && Number.isInteger(batchSize) && batchSize >= 1;
 }
 
+/**
+ * When a failed step of the node runs again. The engine reads it each time a
+ * step of the node fails.
+ *
+ * The record is stored with each execution, so a field or value that is added
+ * later must keep the meaning of the records written before it.
+ */
+export interface RetryPolicy {
+	/**
+	 * Which errors the policy retries. `any-error` retries every error of the
+	 * node. Later values name a narrower class, for example the errors that a
+	 * node marks as safe to retry.
+	 */
+	retryOn: 'any-error';
+	stopAfter: {
+		/** How many runs the step gets in total, the first one included. */
+		attempts: number;
+	};
+	/** How long the step waits before each next run. Absent means no wait. */
+	initialDelayMs?: number;
+}
+
 export interface GraphNode {
 	/** Deterministic from the source workflow, so re-converting yields the same graph. */
 	id: string;
@@ -52,26 +68,10 @@ export interface GraphNode {
 	 */
 	idempotent?: boolean;
 	/**
-	 * The attachment kinds that this node accepts as action targets. A node
-	 * that has them can also declare actions. The engine reads them only in
-	 * `findActionTargetPath`. Absent means none.
+	 * When a failed step of the node runs again. Absent means never: the
+	 * failure fails the execution. Only a `v1-node` step can have a policy.
 	 */
-	actionTargetKinds?: string[];
-}
-
-/**
- * Links a sub-node to the node that uses it. It is not an edge: no data flows
- * through it, and no algorithm that follows the edges reads it.
- */
-export interface GraphAttachment {
-	/** The `attached` node. */
-	from: string;
-	/** The node that `from` attaches to. */
-	to: string;
-	/** The v1 connection type, for example `ai_tool`. The engine does not interpret it. */
-	kind: string;
-	/** Which input of `to` of this kind the attachment feeds. */
-	inputIndex: number;
+	retryPolicy?: RetryPolicy;
 }
 
 export interface GraphEdge {
@@ -94,11 +94,6 @@ export interface WorkflowGraph {
 	 */
 	nodes: GraphNode[];
 	edges: GraphEdge[];
-	/**
-	 * The order decides which path `findActionTargetPath` takes when there are
-	 * several. Absent means none, so graphs stored before attachments stay valid.
-	 */
-	attachments?: GraphAttachment[];
 }
 
 /**

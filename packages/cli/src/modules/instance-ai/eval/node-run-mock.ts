@@ -13,7 +13,7 @@ import type { EvalNodeMockHandler } from 'n8n-core';
 import type { IDataObject, IExecuteFunctions, INode, INodeExecutionData } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { OperationalError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { buildDateAnchors } from './date-anchors';
 import { redactSecretKeys, redactSecretValuePatterns, truncateForLlm } from './request-sanitizer';

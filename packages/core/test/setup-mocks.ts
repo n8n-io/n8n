@@ -3,6 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import 'reflect-metadata';
+import { Tournament } from '@n8n/tournament';
+import { Expression } from 'n8n-workflow';
+
+Expression.registerLegacyEvaluator(Tournament);
 
 const originalUserFolder = process.env.N8N_USER_FOLDER;
 const testUserFolder = mkdtempSync(join(tmpdir(), 'n8n-core-test-'));

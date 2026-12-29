@@ -6,9 +6,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AllowAllAdmittance } from '../../admittance';
 import { mintIdentityToken, SharedSecretIdentityVerifier } from '../../auth';
-import { createDataSource, WorkflowExecution, WorkflowStepExecution } from '../../database';
+import {
+	createDataSource,
+	WorkflowExecution,
+	WorkflowStepExecution,
+	WorkflowStepRound,
+} from '../../database';
 import { generateId } from '../../database/generate-id';
-import type { IStepExecutor } from '../../dependencies';
+import type { IStepExecutor, StepExecutionResult } from '../../dependencies';
 import type { WorkflowGraph } from '../../graph';
 import type { LifecycleEvent } from '../../lifecycle-events';
 import { createInMemoryWorkQueueFactory } from '../../queue';
@@ -150,7 +155,7 @@ describe('a step that starts to wait after its execution ended (integration)', (
 		expect(types).not.toContain('step:waiting');
 	}
 
-	it('cancels a step that starts to wait after the execution was cancelled', async () => {
+	async function cancelWhileTheStepRuns(result: StepExecutionResult) {
 		// The cancel request does not go through the step queue, so it ends the
 		// execution while the step still runs.
 		const started = deferred();
@@ -160,13 +165,23 @@ describe('a step that starts to wait after its execution ended (integration)', (
 			execute: async () => {
 				started.resolve();
 				await cancelled.promise;
-				return { wait };
+				return result;
 			},
 		};
 
 		const { runtime, events } = createRuntime({
 			executor,
-			spyOn: (stepStore) => resolveAfterSuspend(stepStore, suspended),
+			spyOn: (stepStore) => {
+				resolveAfterSuspend(stepStore, suspended);
+				const recordRound = stepStore.recordRound.bind(stepStore);
+				vi.spyOn(stepStore, 'recordRound').mockImplementation(async (id, attempt, round) => {
+					try {
+						return await recordRound(id, attempt, round);
+					} finally {
+						suspended.resolve();
+					}
+				});
+			},
 		});
 		const executionId = await runThenStop(runtime, cancelled, async () => {
 			const id = await startExecution(runtime, {
@@ -182,11 +197,28 @@ describe('a step that starts to wait after its execution ended (integration)', (
 			await suspended.promise;
 			return id;
 		});
+		return { executionId, events };
+	}
+
+	it('cancels a step that starts to wait after the execution was cancelled', async () => {
+		const { executionId, events } = await cancelWhileTheStepRuns({ wait });
 
 		expectEndWithoutWait(events, 'execution:cancelled');
 		const { executionStatus, statusOf } = await loadState(executionId);
 		expect(executionStatus).toBe('cancelled');
 		expect(statusOf(nodeA.id)).toBe('cancelled');
+	});
+
+	it('writes no round and cancels a step that declares actions after the execution was cancelled', async () => {
+		const { executionId } = await cancelWhileTheStepRuns({
+			actions: { actions: [], payload: 'p' },
+		});
+
+		const { executionStatus, statusOf } = await loadState(executionId);
+		expect(executionStatus).toBe('cancelled');
+		expect(statusOf(nodeA.id)).toBe('cancelled');
+		const rounds = dataSource.getRepository(WorkflowStepRound);
+		expect(await rounds.count({ where: { executionId } })).toBe(0);
 	});
 
 	it('cancels a step that starts to wait after a sibling branch failed the execution', async () => {

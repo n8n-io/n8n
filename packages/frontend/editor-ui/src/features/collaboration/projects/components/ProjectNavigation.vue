@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
 import { useGlobalEntityCreation } from '@/app/composables/useGlobalEntityCreation';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { sourceControlEventBus } from '@/features/integrations/sourceControl.ee/sourceControl.eventBus';
 import { promotionEventBus } from '@n8n/frontend-module-promotions';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -24,7 +24,7 @@ import {
 } from '@/features/ai/instanceAi/constants';
 import { useInstanceAiAvailable } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import { useInstanceAiStore } from '@/features/ai/instanceAi/instanceAi.store';
-import { INBOX_VIEW } from '@n8n/frontend-module-inbox';
+import { INBOX_VIEW, isInboxRoute, useInboxStore } from '@n8n/frontend-module-inbox';
 import {
 	AGENT_N8N_CHAT_VIEW,
 	AGENT_N8N_CHAT_RECENT_THREADS_LIMIT,
@@ -66,6 +66,7 @@ const route = useRoute();
 const globalEntityCreation = useGlobalEntityCreation();
 
 const projectsStore = useProjectsStore();
+const inboxStore = useInboxStore();
 const settingsStore = useSettingsStore();
 const usersStore = useUsersStore();
 const favoritesStore = useFavoritesStore();
@@ -239,7 +240,15 @@ function onChatItemClick(item: RecentChatItem): void {
 	});
 }
 
-const isInboxVisible = computed(() => settingsStore.settings.inbox?.enabled === true);
+const isInboxVisible = computed(() => inboxStore.enabled);
+
+function refreshInboxCount() {
+	// Inbox manages its own list and counts. A reload would lose the current page.
+	if (isInboxVisible.value && !isInboxRoute(route)) void inboxStore.fetchSummary();
+}
+
+watch(isInboxVisible, refreshInboxCount, { immediate: true });
+onDocumentVisible(refreshInboxCount);
 
 const inbox = computed<IMenuItem>(() => ({
 	id: 'inbox',
@@ -328,6 +337,7 @@ onBeforeUnmount(() => {
 			<N8nMenuItem
 				v-if="isInboxVisible"
 				:item="inbox"
+				:count="inboxStore.openCount ?? undefined"
 				:compact="props.collapsed"
 				:active="sidebarActiveTabId === 'inbox'"
 				data-test-id="project-inbox-menu-item"

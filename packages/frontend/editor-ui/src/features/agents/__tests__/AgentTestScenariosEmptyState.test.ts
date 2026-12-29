@@ -1,4 +1,6 @@
+import type { GenerateAgentTestScenariosResponse } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,12 +15,21 @@ function createDeferred<T>() {
 	return { promise, resolve };
 }
 
-const { generateAgentTestScenariosMock } = vi.hoisted(() => ({
+function scenarioResponse(...prompts: string[]): GenerateAgentTestScenariosResponse {
+	return { scenarios: prompts.map((prompt) => ({ prompt, source: { type: 'chat' } })) };
+}
+
+const { generateAgentTestScenariosMock, trackMock } = vi.hoisted(() => ({
 	generateAgentTestScenariosMock: vi.fn(),
+	trackMock: vi.fn(),
 }));
 
 vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	generateAgentTestScenarios: (...args: unknown[]) => generateAgentTestScenariosMock(...args),
+}));
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track: trackMock }),
 }));
 
 vi.mock('@n8n/i18n', () => ({
@@ -29,6 +40,7 @@ vi.mock('@n8n/i18n', () => ({
 
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({
+		pushRef: 'push-1',
 		restApiContext: { baseUrl: '/rest', pushRef: 'push-1' },
 	}),
 }));
@@ -68,6 +80,7 @@ function mountEmptyState(
 describe('AgentTestScenariosEmptyState', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		trackMock.mockReset();
 	});
 
 	it('renders the initial empty state and waits for user action', () => {
@@ -80,7 +93,7 @@ describe('AgentTestScenariosEmptyState', () => {
 	});
 
 	it('transitions from initial state through loading to selectable scenarios', async () => {
-		const deferred = createDeferred<{ scenarios: string[] }>();
+		const deferred = createDeferred<GenerateAgentTestScenariosResponse>();
 		generateAgentTestScenariosMock.mockReturnValueOnce(deferred.promise);
 		const beforeGenerate = vi.fn().mockResolvedValue(undefined);
 
@@ -90,19 +103,27 @@ describe('AgentTestScenariosEmptyState', () => {
 		await flushPromises();
 
 		expect(beforeGenerate).toHaveBeenCalledTimes(1);
+		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_GENERATED_TEST_SCENARIOS,
+			{
+				agent_id: 'agent-1',
+				is_regenerate: false,
+				push_ref: 'push-1',
+			},
+		);
 		expect(wrapper.find('[data-testid="agent-test-scenarios-loading"]').exists()).toBe(true);
 		expect(wrapper.find('[data-testid="n8n-spinner"]').attributes('aria-hidden')).toBe('true');
 		expect(wrapper.text()).toContain('agents.chat.testScenarios.generating');
 		expect(wrapper.find('[data-testid="agent-test-scenarios-write-btn"]').exists()).toBe(false);
 
-		deferred.resolve({
-			scenarios: [
+		deferred.resolve(
+			scenarioResponse(
 				'Summarise the tickets that came in this morning',
 				'What are people complaining about most this week?',
 				'Post today’s ticket summary to #customer-support',
 				'Which tickets has nobody replied to yet?',
-			],
-		});
+			),
+		);
 		await flushPromises();
 
 		expect(wrapper.text()).toContain('agents.chat.testScenarios.selectPrompt');
@@ -114,12 +135,21 @@ describe('AgentTestScenariosEmptyState', () => {
 		expect(wrapper.emitted('select')).toEqual([
 			['What are people complaining about most this week?'],
 		]);
+		expect(trackMock).toHaveBeenNthCalledWith(
+			2,
+			TELEMETRY_EVENT.AGENTS.USER_SELECTED_TEST_SCENARIO,
+			{
+				agent_id: 'agent-1',
+				scenario_index: 1,
+				push_ref: 'push-1',
+			},
+		);
 	});
 
 	it('requests different scenarios passing previously generated ones', async () => {
 		generateAgentTestScenariosMock
-			.mockResolvedValueOnce({ scenarios: ['Scenario 1', 'Scenario 2'] })
-			.mockResolvedValueOnce({ scenarios: ['Scenario 3', 'Scenario 4'] });
+			.mockResolvedValueOnce(scenarioResponse('Scenario 1', 'Scenario 2'))
+			.mockResolvedValueOnce(scenarioResponse('Scenario 3', 'Scenario 4'));
 
 		const wrapper = mountEmptyState();
 
@@ -129,6 +159,24 @@ describe('AgentTestScenariosEmptyState', () => {
 		await wrapper.get('[data-testid="agent-test-scenarios-different-btn"]').trigger('click');
 		await flushPromises();
 
+		expect(trackMock).toHaveBeenNthCalledWith(
+			1,
+			TELEMETRY_EVENT.AGENTS.USER_GENERATED_TEST_SCENARIOS,
+			{
+				agent_id: 'agent-1',
+				is_regenerate: false,
+				push_ref: 'push-1',
+			},
+		);
+		expect(trackMock).toHaveBeenNthCalledWith(
+			2,
+			TELEMETRY_EVENT.AGENTS.USER_GENERATED_TEST_SCENARIOS,
+			{
+				agent_id: 'agent-1',
+				is_regenerate: true,
+				push_ref: 'push-1',
+			},
+		);
 		expect(generateAgentTestScenariosMock).toHaveBeenNthCalledWith(
 			2,
 			{ baseUrl: '/rest', pushRef: 'push-1' },
@@ -144,7 +192,7 @@ describe('AgentTestScenariosEmptyState', () => {
 	it('shows an error message and allows retrying when generation fails', async () => {
 		generateAgentTestScenariosMock
 			.mockRejectedValueOnce(new ResponseError('Server failure', { httpStatusCode: 500 }))
-			.mockResolvedValueOnce({ scenarios: ['Recovered scenario'] });
+			.mockResolvedValueOnce(scenarioResponse('Recovered scenario'));
 
 		const wrapper = mountEmptyState();
 
@@ -170,7 +218,7 @@ describe('AgentTestScenariosEmptyState', () => {
 					httpStatusCode: 400,
 				}),
 			)
-			.mockResolvedValueOnce({ scenarios: ['Recovered scenario'] });
+			.mockResolvedValueOnce(scenarioResponse('Recovered scenario'));
 
 		const wrapper = mountEmptyState();
 
@@ -190,9 +238,9 @@ describe('AgentTestScenariosEmptyState', () => {
 
 	it('caps accumulated previousScenarios to the latest 20 across repeated regenerations', async () => {
 		for (let batch = 0; batch < 7; batch++) {
-			generateAgentTestScenariosMock.mockResolvedValueOnce({
-				scenarios: [`S-${batch}-1`, `S-${batch}-2`, `S-${batch}-3`, `S-${batch}-4`],
-			});
+			generateAgentTestScenariosMock.mockResolvedValueOnce(
+				scenarioResponse(`S-${batch}-1`, `S-${batch}-2`, `S-${batch}-3`, `S-${batch}-4`),
+			);
 		}
 
 		const wrapper = mountEmptyState();
@@ -213,7 +261,7 @@ describe('AgentTestScenariosEmptyState', () => {
 	});
 
 	it('ignores stale responses if the agent changes while generating', async () => {
-		const deferred = createDeferred<{ scenarios: string[] }>();
+		const deferred = createDeferred<GenerateAgentTestScenariosResponse>();
 		generateAgentTestScenariosMock.mockReturnValueOnce(deferred.promise);
 
 		const wrapper = mountEmptyState();
@@ -221,10 +269,39 @@ describe('AgentTestScenariosEmptyState', () => {
 		await wrapper.get('[data-testid="agent-test-scenarios-write-btn"]').trigger('click');
 		await wrapper.setProps({ agentId: 'agent-2' });
 
-		deferred.resolve({ scenarios: ['Stale scenario'] });
+		deferred.resolve(scenarioResponse('Stale scenario'));
 		await flushPromises();
 
 		expect(wrapper.find('[data-testid="agent-test-scenarios-write-btn"]').exists()).toBe(true);
 		expect(wrapper.find('[data-testid="agent-test-scenarios-list"]').exists()).toBe(false);
+	});
+
+	it('tracks index 0 and still generates and selects scenarios when telemetry throws', async () => {
+		generateAgentTestScenariosMock.mockResolvedValueOnce(
+			scenarioResponse('First scenario', 'Second scenario'),
+		);
+		trackMock.mockImplementation(() => {
+			throw new Error('telemetry unavailable');
+		});
+
+		const wrapper = mountEmptyState();
+
+		await wrapper.get('[data-testid="agent-test-scenarios-write-btn"]').trigger('click');
+		await flushPromises();
+
+		const rows = wrapper.findAll('[data-testid="agent-test-scenario-row"]');
+		expect(rows).toHaveLength(2);
+
+		await rows[0].trigger('click');
+		expect(wrapper.emitted('select')).toEqual([['First scenario']]);
+		expect(trackMock).toHaveBeenNthCalledWith(
+			2,
+			TELEMETRY_EVENT.AGENTS.USER_SELECTED_TEST_SCENARIO,
+			{
+				agent_id: 'agent-1',
+				scenario_index: 0,
+				push_ref: 'push-1',
+			},
+		);
 	});
 });

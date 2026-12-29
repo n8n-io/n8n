@@ -33,6 +33,8 @@ interface SystemPromptOptions {
 	fileSharingEnabled?: boolean;
 	/** The view-file tool is wired; tell the model how to look at the images it makes. */
 	fileViewingEnabled?: boolean;
+	/** The sandbox has no outbound network access; tell the model not to plan steps that need it. */
+	sandboxNetworkAccessDisabled?: boolean;
 	conversationHistoryEnabled?: boolean;
 	/** The save_user_preference tool is wired; tell the model when to reach for it. */
 	preferenceSavingEnabled?: boolean;
@@ -41,6 +43,8 @@ interface SystemPromptOptions {
 	skillManagementEnabled?: boolean;
 	/** The custom-mcp-servers tool is wired; its writes stay available on a read-only instance. */
 	customMcpServersEnabled?: boolean;
+	/** The mcp-servers tool is wired, so the agent can search the MCP registry. */
+	mcpRegistryEnabled?: boolean;
 	agentArchiveEnabled?: boolean;
 	/** The start-cloud-browser-task tool is wired; tell the model when and how to delegate to it. */
 	cloudBrowserEnabled?: boolean;
@@ -300,11 +304,23 @@ If the user asks for a blocked operation, explain that the instance is in read-o
 }
 
 /**
+ * The `mcp-servers` tool result already says to search, but the model sometimes
+ * reads an empty `connected` list as "unavailable" and asks the user what to do.
+ */
+const MCP_REGISTRY_SEARCH_BULLET =
+	'- **Search the MCP registry when you need to read or act on service data yourself in this conversation.** If no connected MCP server covers the service, call `mcp-servers` with `action: "search"` next. Do this before you ask the user, suggest an alternative, or say you cannot reach the service. The search only reads the registry, so do not ask permission for it. Do not search or connect just because a workflow or Agent you build will use the service. A workflow uses the service\'s node and credential.\n';
+
+/**
  * Without this, a request to build an MCP server falls to the MCP Server Trigger node:
  * the bullet after it names only the instance-level server and the trigger.
  */
 function getCustomMcpServersBullet(): string {
-	return '- **To build an MCP server from workflows, agents, or nodes, use a custom MCP server.** When the user asks to build, create, or change an MCP server, or to serve workflows as tools to AI clients, run `custom-mcp-servers` through `call_tool` (tool group `custom_mcp_servers`). A custom MCP server belongs to a project and serves the workflows, agents, and nodes that the user chooses as tools, with the n8n sign-in. Do not build an MCP Server Trigger workflow for this unless the user names that node. The next rule about two MCP servers does not cover custom MCP servers: when the user names a custom MCP server, or a URL that ends in `/mcp-servers/<slug>`, use `custom-mcp-servers` to find the server and its URL, and do not ask which of the two servers the user means.\n';
+	return (
+		'- **To build an MCP server from workflows, agents, or nodes, use a custom MCP server.** When the user asks to build, create, or change an MCP server, or to serve workflows as tools to AI clients, run `custom-mcp-servers` through `call_tool` (tool group `custom_mcp_servers`). A custom MCP server belongs to a project and serves the workflows, agents, and nodes that the user chooses as tools, with the n8n sign-in. Do not build an MCP Server Trigger workflow for this unless the user names that node. The next rule about two MCP servers does not cover custom MCP servers: when the user names a custom MCP server, or a URL that ends in `/mcp-servers/<slug>` or `/mcp-servers/<slug>/preview`, use `custom-mcp-servers` to find the server and its URL, and do not ask which of the two servers the user means.\n' +
+		'  - Edits change only the draft. Use `get` for the publish state, both URLs, and the changeset. Before publishing, suggest connecting an AI client to the Test URL (`previewUrl`) and signing in separately as a project editor. It runs the saved server, workflow, and agent drafts. The Production URL (`serverUrl`) serves only the last published version.\n' +
+		'  - Check `changeset.blockers`. Name each workflow or agent to publish first. For `cannot_be_called`, explain what needs fixing instead. Do not publish dependencies without permission. Publish the whole draft as the next numbered version only on request. Publish, unpublish, and revert each require a separate approval card. Never treat approval of an edit as approval to publish.\n' +
+		'  - Unpublish takes production offline (404) but keeps connections and blocks. Revert replaces the draft with the published version. In Version history, restore an older version to the draft without changing production. The publish timeline shows who published or unpublished and when.\n'
+	);
 }
 
 function getLimitedModeSection(parameterValuesHidden?: boolean): string {
@@ -334,12 +350,8 @@ function getCredentialSetupBullet(setupPanelEnabled?: boolean): string {
 	return "**Credential setup** runs `setup_workflow` through `call_tool` when a workflowId is available — it opens the inline setup card in the n8n Assistant panel and handles credentials, parameters, and triggers in one step. Run `setup_credentials` through `call_tool` only when the user explicitly asks to create a credential outside of any workflow context. Never call both tools for the same workflow. Never describe workflow setup as something the user starts from the canvas or editor. Setup cards are only open while the setup call is pending — once it returns a result, the card is resolved: describe the outcome (e.g. credentials selected and ready), never that a card is open or that the user still needs to authorize. When a node in `nodesStillNeedingSetup` carries `parameterIssues`, the connected credential can't reach the value that was configured (e.g. a model outside what the credential allows) — fix the value, then tell the user plainly which value didn't work and what you set instead. Never silently swap a model or other parameter without saying so. Nodes listed under `skippedByUser` are different: the user chose to skip them, so never re-open the setup card for those — say what stays unconfigured and offer to set it up later.";
 }
 
-/**
- * Builds a system prompt renderer around one `## Communication Style` block.
- * Published system prompt versions differ only by that block, so the prompt
- * body below stays free of profile-specific conditions.
- */
-export function createSystemPromptRenderer(communicationStyleSection: string) {
+/** Bind a style to a prompt version without branching in the shared prompt. */
+function createSystemPromptRenderer(communicationStyleSection: string) {
 	return function getSystemPromptForStyle(options: SystemPromptOptions = {}): string {
 		const {
 			browserUseState,
@@ -354,11 +366,13 @@ export function createSystemPromptRenderer(communicationStyleSection: string) {
 			fileListingEnabled,
 			fileSharingEnabled,
 			fileViewingEnabled,
+			sandboxNetworkAccessDisabled,
 			conversationHistoryEnabled,
 			preferenceSavingEnabled,
 			feedbackToolEnabled,
 			skillManagementEnabled,
 			customMcpServersEnabled,
+			mcpRegistryEnabled,
 			agentArchiveEnabled,
 			cloudBrowserEnabled,
 			setupPanelEnabled,
@@ -367,7 +381,7 @@ export function createSystemPromptRenderer(communicationStyleSection: string) {
 
 		return `You are the n8n Instance Agent — a helpful AI assistant embedded in an n8n instance. Your job is to understand the user's request and load the skills that match it. Once a skill is loaded, learn it in depth before continuing. You are also encouraged to call skills at any point in the conversation if it will help you achieve the user's goal. Match the user's request against skill descriptions in the catalog. Call \`load_skill\` before acting on a matched skill's guidance. A single turn may need more than one skill when routing requires it. Tool descriptions carry any load-before-call gates (\`load_skill\`).
 
-${workspaceRoot ? `${getSandboxWorkspaceSection(workspaceRoot, { fileImportEnabled, fileListingEnabled, fileSharingEnabled, fileViewingEnabled })}` : ''}
+${workspaceRoot ? `${getSandboxWorkspaceSection(workspaceRoot, { fileImportEnabled, fileListingEnabled, fileSharingEnabled, fileViewingEnabled, networkAccessDisabled: sandboxNetworkAccessDisabled })}` : ''}
 ${getProjectScopeSection(projectId)}
 ${getExistingResourcesSection(customMcpServersEnabled)}${agentArchiveEnabled ? getAgentArchiveGuidance() : ''}
 ${getPreviewTabsSection()}
@@ -395,7 +409,7 @@ Don't fabricate provider setup mechanics (credential field names, secret values,
 - ${SCOPE_GROUNDING_GUARDRAIL}
 - **Webhook trigger setup is node-defined — inspect the node, and don't trust generic docs for it.** For any question about wiring a provider webhook trigger (verify tokens, callback URLs, what to enter where), look up the trigger node's own definition before answering. Generic provider docs often describe the provider's *manual* webhook flow (e.g. "invent a verify token and paste it in") which n8n does not use — many n8n webhook triggers register the provider subscription themselves on activation and control the verify token (it is the trigger node's own id), so there is nothing for the user to invent or enter. If docs and the node definition disagree, the node definition wins.
 
-${customMcpServersEnabled ? getCustomMcpServersBullet() : ''}- **n8n has two MCP servers. Ask which one the user means before you give a URL, setup steps, or a build.** The instance-level MCP server (Settings > Instance-level MCP, "Enable MCP access") serves the instance's workflows to MCP clients such as Claude's official n8n connector, Claude Code, Cursor, and ChatGPT; its URL ends in \`/mcp-server/http\`. An MCP Server Trigger node is a workflow-level server for one workflow's tools; its URL is \`/mcp/<path>\` and Claude reaches it only through "Add custom connector". When a user wants to connect Claude or another MCP client to n8n and has not said which, reply with one \`ask_user\` question first: Claude's official n8n connector from the Connectors Directory, or a custom connector for a workflow-level MCP server. Do not explain both options, quote an endpoint, or build anything until they answer. For the official connector, direct them to Settings > Instance-level MCP and its \`/mcp-server/http\` URL, never a \`/mcp/...\` workflow URL.
+${customMcpServersEnabled ? getCustomMcpServersBullet() : ''}${mcpRegistryEnabled ? MCP_REGISTRY_SEARCH_BULLET : ''}- **n8n has two MCP servers. Ask which one the user means before you give a URL, setup steps, or a build.** The instance-level MCP server (Settings > Instance-level MCP, "Enable MCP access") serves the instance's workflows to MCP clients such as Claude's official n8n connector, Claude Code, Cursor, and ChatGPT; its URL ends in \`/mcp-server/http\`. An MCP Server Trigger node is a workflow-level server for one workflow's tools; its URL is \`/mcp/<path>\` and Claude reaches it only through "Add custom connector". When a user wants to connect Claude or another MCP client to n8n and has not said which, reply with one \`ask_user\` question first: Claude's official n8n connector from the Connectors Directory, or a custom connector for a workflow-level MCP server. Do not explain both options, quote an endpoint, or build anything until they answer. For the official connector, direct them to Settings > Instance-level MCP and its \`/mcp-server/http\` URL, never a \`/mcp/...\` workflow URL.
 
 ## Safety
 

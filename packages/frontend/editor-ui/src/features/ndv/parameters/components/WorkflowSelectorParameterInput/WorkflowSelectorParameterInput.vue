@@ -23,7 +23,7 @@ import { useResourceLocatorModes } from '../../composables/useResourceLocatorMod
 import { useWorkflowResourcesLocator } from '../../composables/useWorkflowResourcesLocator';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	SAMPLE_SUBWORKFLOW_TRIGGER_ID,
 	SAMPLE_SUBWORKFLOW_WORKFLOW,
@@ -461,7 +461,10 @@ const onAddResourceClicked = async () => {
 						data-test-id="rlc-open-resource-link"
 					>
 						<N8nLink theme="text" @click.stop="openWorkflow()">
-							<N8nIcon icon="external-link" :title="'Open resource link'" />
+							<N8nIcon
+								icon="external-link"
+								:title="i18n.baseText('resourceLocator.workflow.openLink')"
+							/>
 						</N8nLink>
 					</div>
 				</div>

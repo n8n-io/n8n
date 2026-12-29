@@ -2,6 +2,7 @@
 // call so the normalize + validate contract is unit-testable without a server.
 
 import { isRecord } from '@n8n/utils/is-record';
+import type { z } from 'zod';
 
 import { findLangTracerSuite, LangTracerClient, type ExportedSuite } from './client';
 import { resolveLangTracerConfig } from './config';
@@ -36,7 +37,16 @@ const REMOVED_SEED_KEYS: Record<string, string> = {
 
 /** Zod issue codes a case written for a newer harness produces: a seed key or a seed
  *  mode this one predates. Any other issue is an authoring bug. */
-const NEWER_HARNESS_CODES = new Set(['unrecognized_keys', 'invalid_union_discriminator']);
+const NEWER_HARNESS_CODES = new Set(['unrecognized_keys']);
+
+function isNewerHarnessIssue(issue: z.core.$ZodIssue): boolean {
+	// zod 4 reports an unknown discriminator value as an invalid_union that names the
+	// discriminator and holds no option errors.
+	if (issue.code === 'invalid_union') {
+		return issue.discriminator !== undefined && issue.errors.length === 0;
+	}
+	return NEWER_HARNESS_CODES.has(issue.code);
+}
 
 /** Normalize + validate an `export_suite` payload into n8n test cases (same
  *  filter/exclude/tier selection as the disk loader). A case written for a newer
@@ -77,7 +87,7 @@ export function casesFromExportedFiles(
 			const issues = parsed.error.issues
 				.map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`)
 				.join('\n');
-			const newerHarness = parsed.error.issues.every((i) => NEWER_HARNESS_CODES.has(i.code));
+			const newerHarness = parsed.error.issues.every(isNewerHarnessIssue);
 			(newerHarness ? skipped : errors).push(`${filename}:\n${issues}`);
 			continue;
 		}

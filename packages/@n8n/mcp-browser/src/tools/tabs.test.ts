@@ -36,6 +36,19 @@ describe('createTabTools', () => {
 			it('rejects non-string url', () => {
 				expect(() => getTool().inputSchema.parse({ url: 123 })).toThrow();
 			});
+
+			it.each([
+				'javascript://example.com/%0Adocument.title',
+				'JAVASCRIPT://example.com/%0Adocument.title',
+				' javascript://example.com/%0Adocument.title',
+				'chrome://settings',
+				'file:///etc/passwd',
+				'data:text/html,<p>hi</p>',
+				'about:blank',
+				'not a url',
+			])('rejects %s, which is not an http or https URL', (url) => {
+				expect(() => getTool().inputSchema.parse({ url })).toThrow('Use an http or https URL.');
+			});
 		});
 
 		describe('execute', () => {

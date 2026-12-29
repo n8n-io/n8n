@@ -34,6 +34,7 @@ import {
 
 import set from 'lodash/set';
 import uniqBy from 'lodash/uniqBy';
+import { Expression } from 'n8n-workflow';
 import { mockNodes } from '@/__tests__/mocks';
 
 let externalSecretsStore: ReturnType<typeof useExternalSecretsStore>;
@@ -451,6 +452,26 @@ describe('Resolution-based completions', () => {
 					apply: expect.any(Function),
 				},
 			]);
+		});
+
+		test('should resolve the secrets of a provider in the active engine', async () => {
+			const provider = 'infisical';
+			const withStandaloneResolverSpy = vi.spyOn(Expression, 'withStandaloneResolver');
+			const resolveWithoutWorkflowSpy = vi.spyOn(Expression, 'resolveWithoutWorkflow');
+
+			vi.spyOn(workflowHelpers, 'resolveParameter').mockResolvedValue($input);
+
+			uiStore.modalStateById[CREDENTIAL_EDIT_MODAL_KEY] = { open: true };
+			set(settingsStore.settings, ['enterprise', EnterpriseEditionFeature.ExternalSecrets], true);
+			externalSecretsStore.state.secrets = {
+				[provider]: ['SECRET1'],
+			};
+
+			const result = await completions(`{{ $secrets.${provider}.| }}`);
+
+			expect(withStandaloneResolverSpy).toHaveBeenCalled();
+			expect(resolveWithoutWorkflowSpy).not.toHaveBeenCalled();
+			expect(result).toEqual([expect.objectContaining({ label: 'SECRET1' })]);
 		});
 	});
 

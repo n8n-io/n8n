@@ -49,16 +49,18 @@ jobs:
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
     steps:
-      - name: Checkout release base
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.base-branch }}
-          persist-credentials: false
-
       - name: Resolve base commit
         id: resolve
+        env:
+          BASE_REF: ${{ inputs.base-branch }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          BASE_SHA="$(git rev-parse HEAD)"
+          ENCODED_REF="$(jq -nr --arg ref "$BASE_REF" '$ref | @uri')"
+          BASE_SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/$ENCODED_REF" --jq .sha)"
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Release base did not resolve to a commit SHA.'
+            exit 1
+          fi
           echo "sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
 
   create-release-pr:
@@ -86,6 +88,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           token: ${{ steps.generate_token.outputs.token }}
 
       # Switch to the verified commit in a separate step to keep checkout ref handling safe.

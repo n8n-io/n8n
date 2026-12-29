@@ -11,7 +11,15 @@
  * are *listed*; without the `computeScope` check a global-trigger change makes
  * every scoped package SKIP — running zero tests and reporting a false green.
  */
-export const GLOBAL_TRIGGER_FILES = new Set(['pnpm-lock.yaml', 'package.json']);
+export const GLOBAL_TRIGGER_FILES = new Set([
+	'pnpm-lock.yaml',
+	'package.json',
+	'pnpm-workspace.yaml',
+	'tsconfig.json',
+	'turbo.json',
+	'vitest.workspace.ts',
+	'.github/workflows/test-unit-reusable.yml',
+]);
 
 /**
  * Directory prefixes of packages whose changes force RUN_FULL in the package

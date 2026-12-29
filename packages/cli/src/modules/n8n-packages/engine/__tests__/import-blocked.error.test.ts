@@ -83,8 +83,7 @@ describe('SkillImportFailedError', () => {
 		const cause = toImportBlockedError([folderConflict]);
 		const error = new SkillImportFailedError(cause, [
 			{
-				sourceSkillId: 's',
-				localId: 's',
+				skillId: 's',
 				name: 'Guide',
 				projectId: null,
 				status: 'created',

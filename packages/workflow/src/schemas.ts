@@ -219,7 +219,7 @@ export const IPostReceiveSetSchema: z.ZodType<IPostReceiveSet> = IPostReceiveBas
 export const IPostReceiveSetKeyValueSchema: z.ZodType<IPostReceiveSetKeyValue> =
 	IPostReceiveBaseSchema.extend({
 		type: z.literal('setKeyValue'),
-		properties: z.record(z.union([z.string(), z.number()])),
+		properties: z.record(z.string(), z.union([z.string(), z.number()])),
 	});
 
 export const IPostReceiveSortSchema: z.ZodType<IPostReceiveSort> = IPostReceiveBaseSchema.extend({
@@ -363,7 +363,7 @@ export const ResourceMapperFieldSchema: z.ZodType<ResourceMapperField> = z.objec
 
 export const ResourceMapperValueSchema: z.ZodType<ResourceMapperValue> = z.object({
 	mappingMode: z.string(),
-	value: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])),
+	value: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
 	matchingColumns: z.array(z.string()),
 	schema: z.array(ResourceMapperFieldSchema),
 	attemptToConvertTypes: z.boolean(),

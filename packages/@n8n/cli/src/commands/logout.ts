@@ -11,7 +11,7 @@ export default class Logout extends Command {
 		await this.parse(Logout);
 
 		const existing = readConfig();
-		if (!existing.url && !existing.apiKey) {
+		if (!existing.url && !existing.apiKey && !existing.apiEndpoint) {
 			this.log('No active session found.');
 			return;
 		}

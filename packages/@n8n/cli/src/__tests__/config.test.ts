@@ -10,7 +10,7 @@ const mockedReadFileSync = vi.mocked(fs.readFileSync);
 describe('resolveConnection', () => {
 	const originalEnv = { ...process.env };
 
-	function setConfigFile(config: { url?: string; apiKey?: string }) {
+	function setConfigFile(config: { url?: string; apiKey?: string; apiEndpoint?: string }) {
 		mockedReadFileSync.mockReturnValue(JSON.stringify(config));
 	}
 
@@ -24,6 +24,7 @@ describe('resolveConnection', () => {
 		vi.clearAllMocks();
 		delete process.env.N8N_URL;
 		delete process.env.N8N_API_KEY;
+		delete process.env.N8N_PUBLIC_API_ENDPOINT;
 		setNoConfigFile();
 	});
 
@@ -69,8 +70,12 @@ describe('resolveConnection', () => {
 		expect(result).toEqual({ url: undefined, apiKey: undefined });
 	});
 
-	it('should skip reading config file when both flags are provided', () => {
-		resolveConnection({ url: 'https://flag.example.com', apiKey: 'flag_key' });
+	it('should skip reading config file when all connection flags are provided', () => {
+		resolveConnection({
+			url: 'https://flag.example.com',
+			apiKey: 'flag_key',
+			apiEndpoint: 'custom-api',
+		});
 
 		expect(mockedReadFileSync).not.toHaveBeenCalled();
 	});
@@ -90,5 +95,40 @@ describe('resolveConnection', () => {
 		const result = resolveConnection({ url: 'https://flag.example.com' });
 
 		expect(result).toEqual({ url: 'https://flag.example.com', apiKey: 'env_key' });
+	});
+
+	// CONTEXT-699: the CLI must reach instances that set a custom N8N_PUBLIC_API_ENDPOINT.
+	describe('public API endpoint', () => {
+		it('should read the API endpoint from N8N_PUBLIC_API_ENDPOINT', () => {
+			process.env.N8N_PUBLIC_API_ENDPOINT = 'custom-api';
+
+			const result = resolveConnection({});
+
+			expect(result).toMatchObject({ apiEndpoint: 'custom-api' });
+		});
+
+		it('should read the API endpoint from the config file', () => {
+			setConfigFile({
+				url: 'https://file.example.com',
+				apiKey: 'file_key',
+				apiEndpoint: 'custom-api',
+			});
+
+			const result = resolveConnection({});
+
+			expect(result).toMatchObject({ apiEndpoint: 'custom-api' });
+		});
+
+		it('should keep the saved API endpoint when url and apiKey flags are provided', () => {
+			setConfigFile({ apiEndpoint: 'custom-api' });
+
+			const result = resolveConnection({ url: 'https://flag.example.com', apiKey: 'flag_key' });
+
+			expect(result).toMatchObject({
+				url: 'https://flag.example.com',
+				apiKey: 'flag_key',
+				apiEndpoint: 'custom-api',
+			});
+		});
 	});
 });

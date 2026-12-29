@@ -281,7 +281,7 @@ describe('AppPreviewService', () => {
 		});
 
 		it('uses a same-site cookie on a plain HTTP apps domain', async () => {
-			const { service, res } = setup('http://apps.localhost:5678');
+			const { service, res } = setup('http://apps.example.com:5678');
 
 			await service.complete(previewRequest(), res, appId);
 

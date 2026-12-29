@@ -138,7 +138,7 @@ describe('agent channel platform registry', () => {
 		expect(wrapper.text()).toContain('agents.channels.whatsapp.removed.message');
 		expect(wrapper.get('a').attributes('href')).toBe('https://developers.facebook.com/apps');
 		expect(wrapper.get('a').attributes('target')).toBe('_blank');
-		expect(wrapper.get('a').text()).toBe('agents.channels.whatsapp.removed.link');
+		expect(wrapper.get('a').text()).toBe('agents.channels.whatsapp.removed.link ↗');
 	});
 
 	it('words the WhatsApp removal warning without a number when none is known', () => {

@@ -70,6 +70,7 @@ describe('Telemetry shutdown', () => {
 		for (const userId of userIds) {
 			telemetry.trackPublicApiInvocation({
 				user_id: userId,
+				user_kind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',
@@ -88,6 +89,7 @@ describe('Telemetry shutdown', () => {
 		try {
 			telemetry.trackPublicApiInvocation({
 				user_id: 'user-0',
+				user_kind: 'person',
 				route: 'GET /workflows',
 				result: '2xx',
 				api_version: 'v1',

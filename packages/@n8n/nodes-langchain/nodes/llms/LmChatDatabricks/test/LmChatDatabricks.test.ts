@@ -139,9 +139,10 @@ describe('LmChatDatabricks', () => {
 
 			await node.supplyData.call(ctx, 0);
 
-			expect(mockedCreateRefreshingAuthFetch).toHaveBeenCalledWith(
-				expect.objectContaining({ baseFetch: mockedAiClientFetch }),
-			);
+			// The guarded transport hands the request on to the bounded aiClientFetch
+			const { baseFetch } = mockedCreateRefreshingAuthFetch.mock.calls[0][0];
+			await baseFetch('https://my.databricks.com/x', { headers: { 'X-Test': '1' } });
+			expect(mockedAiClientFetch).toHaveBeenCalledTimes(1);
 		});
 
 		it('should wire the refreshing fetch into ChatOpenAI', async () => {

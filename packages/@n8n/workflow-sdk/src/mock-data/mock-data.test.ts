@@ -163,6 +163,12 @@ describe('Data Table read parameters', () => {
 		expect(prompt).toContain('never the whole table');
 	});
 
+	it('reads the default limit when the node has no limit', () => {
+		const { limit: _, ...parameters } = lookup.parameters as Record<string, unknown>;
+
+		expect(readDataTableReadParameters({ ...lookup, parameters })?.limit).toBe(50);
+	});
+
 	it('reads an expression-filled match type, returnAll or limit as the widest setting', () => {
 		const dynamic = {
 			...lookup,
@@ -842,6 +848,18 @@ describe('ai-root shapes', () => {
 		expect(buildAiRootPlaceholder('@n8n/n8n-nodes-langchain.databricksAiAgent', 'x')).toEqual({
 			output: 'x',
 		});
+	});
+
+	it('describes the Custom Model Endpoint by its `text` item, not as a vendor response', async () => {
+		const { isAiRootNodeType, describeAiRootShape, buildAiRootPlaceholder } = await import(
+			'./ai-root-shapes.js'
+		);
+		const type = '@n8n/n8n-nodes-langchain.customModelEndpoint';
+
+		expect(isAiRootNodeType(type)).toBe(true);
+		expect(describeAiRootShape(type)).toContain('"text"');
+		expect(describeAiRootShape(type)).not.toContain('vendor API response');
+		expect(buildAiRootPlaceholder(type, 'x')).toEqual({ text: 'x' });
 	});
 });
 

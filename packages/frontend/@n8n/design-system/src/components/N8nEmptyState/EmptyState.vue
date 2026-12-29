@@ -4,11 +4,11 @@ import { computed } from 'vue';
 import EmptyStateIconCards from './EmptyStateIconCards.vue';
 import type { EmptyStateIconCards as EmptyStateIconCardsIcon, EmptyStateSize } from './types';
 import type { ButtonVariant } from '../../types/button';
+import type { IconOrEmoji } from '../../utils/iconOrEmoji';
 import N8nButton from '../N8nButton';
 import N8nCallout, { type CalloutTheme } from '../N8nCallout';
 import N8nIcon from '../N8nIcon';
 import { type IconName } from '../N8nIcon/icons';
-import type { IconOrEmoji } from '../N8nIconPicker/types';
 import N8nText from '../N8nText';
 import N8nTooltip from '../N8nTooltip/Tooltip.vue';
 

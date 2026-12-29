@@ -45,6 +45,12 @@ export const AUTH_TELEMETRY = defineTelemetryEvents({
 				.describe(
 					'True when n8n verified an MFA code or a recovery code during this sign-in. False for single sign-on, where the identity provider owns MFA',
 				),
+			sso_login_path: z
+				.enum(['trusted-source', 'settings', 'settings-fallback'])
+				.optional()
+				.describe(
+					'SAML only for now: what decided the sign-in. `trusted-source`: the trusted source that holds the SAML login. `settings`: the SAML settings, because the trusted source does not decide sign-ins on this instance. `settings-fallback`: the SAML settings, because the start could not bring the trusted source in line with them. Absent for other methods',
+				),
 		}),
 	},
 	USER_LOGIN_FAILED: {
@@ -62,10 +68,14 @@ export const AUTH_TELEMETRY = defineTelemetryEvents({
 					'access_denied',
 					'authentication_failed',
 					'provider_error',
+					'invalid_signature',
+					'invalid_audience_or_issuer',
+					'expired',
+					'sso_login_disabled',
 					'other',
 				])
 				.describe(
-					'`access_denied`: the SSO role mapping grants no access, or the account may not sign in through SSO. `authentication_failed`: the SAML response named no user. `provider_error`: the OIDC provider answered the callback with an error. `other`: any other SSO failure',
+					'`email_not_verified`: the identity provider did not verify the email that links the SSO identity to an existing user. `access_denied`: the SSO role mapping grants no access, or the account may not sign in through SSO. `authentication_failed`: the SAML response named no user that n8n has or may create. `provider_error`: the OIDC provider answered the callback with an error. `invalid_signature`: the signature of the SAML response is missing, not valid, or uses an algorithm that n8n does not allow. `invalid_audience_or_issuer`: the SAML response names another issuer, audience or recipient. `expired`: the SAML response or its subject confirmation is outside its validity time. `sso_login_disabled`: the SAML login is off, or no trusted source allows it. `other`: any other SSO failure',
 				),
 		}),
 	},

@@ -18,6 +18,8 @@ export interface EventPayloadAudit extends AbstractEventPayload {
 	lastName?: string;
 	/** Login of the service account that acted. Absent for people. */
 	loginId?: string;
+	/** Trusted source that issued the login. Absent when `loginId` is absent. */
+	loginSourceId?: string;
 	credentialName?: string;
 	credentialType?: string;
 	credentialId?: string | null;

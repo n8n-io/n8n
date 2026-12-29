@@ -1,4 +1,3 @@
-import type { GraphNode } from '@vue-flow/core';
 import { useI18n } from '@n8n/i18n';
 import { getEmptyGroupAnchor, type IWorkflowGroup } from 'n8n-workflow';
 import type { MaybeRefOrGetter } from 'vue';
@@ -12,6 +11,7 @@ import { AddNodeGroupCommand, UpdateNodeGroupCommand } from '@/app/models/histor
 import {
 	isCanvasGroupNode,
 	parseCanvasGroupNodeId,
+	type CanvasNodeOrGroup,
 } from '@/features/workflows/canvas/canvas.types';
 import {
 	deleteGroupWithHistory,
@@ -19,7 +19,7 @@ import {
 } from '@/features/workflows/canvas/nodeGroups.utils';
 
 export function useCanvasNodeGroupActions(
-	selectedNodes: MaybeRefOrGetter<GraphNode[]>,
+	selectedNodes: MaybeRefOrGetter<readonly CanvasNodeOrGroup[]>,
 	options?: { readOnly?: MaybeRefOrGetter<boolean> },
 ) {
 	const i18n = useI18n();

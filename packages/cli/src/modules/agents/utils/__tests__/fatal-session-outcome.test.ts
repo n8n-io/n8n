@@ -1,5 +1,5 @@
 import type { MessageRecord, TimelineEvent } from '../../execution-recorder';
-import { MARK_SESSION_FAILED_TOOL_NAME } from '../../tools/mark-session-failed.tool';
+import { MARK_SESSION_FAILED_TOOL_NAME } from '../../tools/built-in-tool-names';
 import { applyFatalSessionOutcome, MAX_ITERATIONS_STOPPED_MESSAGE } from '../fatal-session-outcome';
 
 function toolCall(

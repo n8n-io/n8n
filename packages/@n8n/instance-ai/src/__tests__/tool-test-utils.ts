@@ -4,7 +4,8 @@ import {
 	type InterruptibleToolContext,
 	type ToolContext,
 } from '@n8n/agents';
-import type { SafeParseReturnType } from 'zod';
+import type { SafeParseReturnType } from 'zod/v3';
+import type { z } from 'zod';
 
 /**
  * Validate raw tool input against the tool's declared input schema, the way the
@@ -17,7 +18,7 @@ import type { SafeParseReturnType } from 'zod';
 export function parseToolInput(
 	tool: BuiltTool,
 	input: unknown,
-): SafeParseReturnType<unknown, unknown> {
+): SafeParseReturnType<unknown, unknown> | z.ZodSafeParseResult<unknown> {
 	const { inputSchema } = tool;
 	if (!isZodSchema(inputSchema)) {
 		throw new Error(`Tool "${tool.name}" has no Zod input schema to validate against`);

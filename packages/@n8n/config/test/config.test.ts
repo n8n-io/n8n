@@ -64,7 +64,10 @@ describe('GlobalConfig', () => {
 			oauthCimdEnabled: false,
 			oauthClientMetadataUrl: '',
 		},
-		defaultLocale: 'en',
+		localization: {
+			defaultLocale: 'en',
+			localesDir: '',
+		},
 		hideUsagePage: false,
 		deployment: {
 			type: 'default',
@@ -220,6 +223,7 @@ describe('GlobalConfig', () => {
 			errorTriggerType: 'n8n-nodes-base.errorTrigger',
 			include: [],
 			exclude: ['n8n-nodes-base.executeCommand', 'n8n-nodes-base.localFileTrigger'],
+			overrideSoftExclude: [],
 			pythonEnabled: true,
 			mergeSqlSandboxMemoryLimitMb: 64,
 			blockDeprecated: true,
@@ -273,6 +277,8 @@ describe('GlobalConfig', () => {
 			autosaveDisabled: false,
 			groupsWithTriggersEnabled: false,
 			groupsWithManyBoundariesEnabled: false,
+			leasedTriggerNodeTypes: [],
+			allowCustomIds: false,
 		},
 		endpoints: {
 			metrics: {
@@ -314,6 +320,7 @@ describe('GlobalConfig', () => {
 				workflowPublicationMetricInterval: 60,
 				includeExecutionLedgerMetrics: false,
 				includeExecutionLimitsMetrics: false,
+				includeLeaseMetrics: false,
 			},
 			additionalNonUIRoutes: '',
 			agentWebhook: 'agent-webhook',
@@ -370,7 +377,7 @@ describe('GlobalConfig', () => {
 		instanceAi: {
 			workflowSuggestionsEnabled: true,
 			assistantAgentEnabled: true,
-			model: 'anthropic/claude-opus-5-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			modelUrl: '',
 			modelRequestLabels: false,
 			modelApiKey: '',
@@ -379,25 +386,39 @@ describe('GlobalConfig', () => {
 			vertexProjectId: '',
 			vertexLocation: '',
 			vertexServiceAccountJson: '',
+			bedrockRegion: '',
+			bedrockAccessKeyId: '',
+			bedrockSecretAccessKey: '',
+			bedrockSessionToken: '',
+			bedrockRoleArn: '',
+			bedrockExternalId: '',
+			bedrockRoleSessionName: 'n8n-session',
+			bedrockEndpoint: '',
+			foundryTenantId: '',
+			foundryClientId: '',
+			foundryClientSecret: '',
 			mcpServers: '',
+			mcpAccessEnabled: true,
+			permissions: '',
 			browserUseEnabled: true,
-			cloudBrowserEnabled: true,
 			observerMessageTokens: 30_000,
 			utilityModel: '',
 			approvalJudgeModel: '',
 			midRunObservation: true,
 			sandboxEnabled: false,
+			sandboxEgressEnabled: true,
 			sandboxProvider: 'n8n-sandbox',
-			sandboxImage: 'daytonaio/sandbox:0.5.0',
+			sandboxImage: 'daytonaio/sandbox:0.11.0',
 			sandboxSnapshot: '',
 			daytonaApiUrl: '',
 			daytonaApiKey: '',
 			n8nSandboxServiceUrl: '',
 			n8nSandboxServiceApiKey: '',
 			sandboxTimeout: 300000,
-			sandboxNamePrefix: '',
 			sandboxEphemeral: false,
 			sandboxSharedVolumeEnabled: false,
+			sandboxSharedVolumeAutoProvisioning: false,
+			sandboxSharedVolumeAutoProvisioningLocation: '',
 			evalInstance: false,
 			sandboxAutoStopMinutes: 15,
 			sandboxAutoArchiveMinutes: 60,
@@ -406,6 +427,8 @@ describe('GlobalConfig', () => {
 			builderSandboxTtlMs: 900_000,
 			braveSearchApiKey: '',
 			searxngUrl: '',
+			defaultTrustedDomainsEnabled: true,
+			trustedDomains: [],
 			threadTtlDays: 30,
 			usageMaxAgeDays: 365,
 			pruneInterval: 3_600_000,
@@ -494,6 +517,8 @@ describe('GlobalConfig', () => {
 				apiKey: '',
 				scope: 'execution',
 				taskTimeoutSeconds: 60,
+				volumePublisherApiKey: '',
+				jsRuntimeVolumeUrl: '',
 			},
 		},
 		sentry: {
@@ -553,8 +578,7 @@ describe('GlobalConfig', () => {
 			taskTimeoutSeconds: 300,
 			misfireGraceSeconds: 60,
 			durableCursorsEnabled: true,
-			enabledForSystemTasks: true,
-			enabledForAgentTasks: false,
+			enabledForAgentTasks: true,
 			ownerReconciliationEnabled: true,
 			ownerReconciliationIntervalSeconds: 900,
 			ownerReconciliationTimeoutSeconds: 300,
@@ -573,6 +597,12 @@ describe('GlobalConfig', () => {
 			heldLeaseCheckTimeoutMs: 4500,
 			backoffBaseSeconds: 5,
 			backoffMaxSeconds: 300,
+			runtimeBackoffSeconds: 5,
+			handoverSeconds: 30,
+			disarmGraceSeconds: 10,
+			shutdownGraceSeconds: 10,
+			syncLockSeconds: 30,
+			fullPassSeconds: 300,
 		},
 		evaluation: {
 			collectionsEnabled: false,
@@ -788,6 +818,7 @@ describe('GlobalConfig', () => {
 			mcpAccessEnabled: false,
 			skillSyncManagedByEnv: false,
 			skillSyncEnabled: false,
+			knowledgeCollectionsManagedByEnv: false,
 			preferencesManagedByEnv: false,
 			preferencesEnabled: false,
 			communityPackagesManagedByEnv: false,
@@ -799,14 +830,15 @@ describe('GlobalConfig', () => {
 			tracingEnabled: true,
 			tracingRecordInputs: true,
 			tracingRecordOutputs: true,
+			tracingRecordAssistant: false,
 			allowReportingTraces: false,
 			modules: [],
 			humanReviewEnabled: false,
 			backgroundTasksEnabled: false,
 			serviceAccountsEnabled: false,
-			simulationBackend: 'llm-mock',
 			sandboxEnabled: false,
-			sandboxImage: 'daytonaio/sandbox:0.5.0',
+			sandboxFilesEnabled: false,
+			sandboxImage: 'daytonaio/sandbox:0.11.0',
 			sandboxSnapshot: 'daytonaio/sandbox:0.8.0',
 			sandboxTimeout: 300000,
 			sandboxEphemeral: false,
@@ -819,6 +851,10 @@ describe('GlobalConfig', () => {
 			channelReconcileIntervalSeconds: 60,
 			webhookChannelRateLimit: 300,
 			whatsAppAllowTemporaryToken: false,
+			runOnWorkers: false,
+			workerConcurrency: 30,
+			mainMaxTurns: 20,
+			turnTimeoutSeconds: 0,
 		},
 	} satisfies GlobalConfigShape;
 
@@ -868,6 +904,15 @@ describe('GlobalConfig', () => {
 		expect(config.agents.tracingRecordOutputs).toBe(false);
 	});
 
+	it('should parse N8N_AGENTS_TRACING_RECORD_ASSISTANT from env variables', () => {
+		process.env = {
+			N8N_AGENTS_TRACING_RECORD_ASSISTANT: 'true',
+		};
+		const config = Container.get(GlobalConfig);
+
+		expect(config.agents.tracingRecordAssistant).toBe(true);
+	});
+
 	it('should parse N8N_AGENTS_ALLOW_REPORTING_TRACES from env variables', () => {
 		process.env = {
 			N8N_AGENTS_ALLOW_REPORTING_TRACES: 'true',
@@ -895,6 +940,14 @@ describe('GlobalConfig', () => {
 		expect(Container.get(GlobalConfig).instanceAi.workflowSuggestionsEnabled).toBe(expected);
 	});
 
+	it.each(['native', 'brave', 'searxng', 'disabled'])(
+		'reads the Assistant search provider %s',
+		(provider) => {
+			process.env = { N8N_INSTANCE_AI_SEARCH_PROVIDER: provider };
+			expect(Container.get(GlobalConfig).instanceAi.searchProvider).toBe(provider);
+		},
+	);
+
 	it.each([
 		['chat', 'chat', 0],
 		['chat-completions', 'auto', 1],
@@ -903,6 +956,16 @@ describe('GlobalConfig', () => {
 
 		expect(Container.get(GlobalConfig).instanceAi.modelApiFormat).toBe(expected);
 		expect(consoleWarnMock).toHaveBeenCalledTimes(warnings);
+	});
+
+	it.each([
+		{ value: 'true', expected: true },
+		{ value: 'false', expected: false },
+		{ value: undefined, expected: undefined },
+	])('reads N8N_MCP_SKILLS_ENABLED=$value without a plan default', ({ value, expected }) => {
+		process.env = { N8N_MCP_MANAGED_BY_ENV: 'true', N8N_MCP_SKILLS_ENABLED: value };
+
+		expect(Container.get(GlobalConfig).instanceSettingsLoader.mcpSkillsEnabled).toBe(expected);
 	});
 
 	it('should parse N8N_MANAGED_OAUTH_SHOW_SCOPES from env variables', () => {
@@ -1309,6 +1372,12 @@ describe('GlobalConfig', () => {
 			['N8N_LEASES_CLAIM_BATCH', 'claimBatch', 25, 1000],
 			['N8N_LEASES_BACKOFF_BASE_SECONDS', 'backoffBaseSeconds', 5, 2_147_483],
 			['N8N_LEASES_BACKOFF_MAX_SECONDS', 'backoffMaxSeconds', 300, 2_147_483],
+			['N8N_LEASES_RUNTIME_BACKOFF_SECONDS', 'runtimeBackoffSeconds', 5, 2_147_483],
+			['N8N_LEASES_HANDOVER_SECONDS', 'handoverSeconds', 30, 2_147_483],
+			['N8N_LEASES_DISARM_GRACE_SECONDS', 'disarmGraceSeconds', 10, 2_147_483],
+			['N8N_LEASES_SHUTDOWN_GRACE_SECONDS', 'shutdownGraceSeconds', 10, 2_147_483],
+			['N8N_LEASES_SYNC_LOCK_SECONDS', 'syncLockSeconds', 30, 2_147_483],
+			['N8N_LEASES_FULL_PASS_SECONDS', 'fullPassSeconds', 300, 2_147_483],
 		] as const;
 
 		describe.each(settings)('%s', (envName, key, defaultValue, bound) => {
@@ -1401,7 +1470,7 @@ describe('GlobalConfig', () => {
 			expect(globalConfig.taskRunners.mode).toEqual('internal');
 			expect(consoleWarnMock).toHaveBeenCalledWith(
 				expect.stringContaining(
-					"Invalid value for N8N_RUNNERS_MODE - Invalid enum value. Expected 'internal' | 'external', received 'non-existing-mode'. Falling back to default value.",
+					'Invalid value for N8N_RUNNERS_MODE - Invalid option: expected one of "internal"|"external". Falling back to default value.',
 				),
 			);
 
@@ -1424,6 +1493,42 @@ describe('GlobalConfig', () => {
 
 			const globalConfig = Container.get(GlobalConfig);
 			expect(globalConfig.security.crossOriginOpenerPolicy).toEqual('same-origin-allow-popups');
+		});
+	});
+
+	describe('leased trigger node types', () => {
+		const parse = (value: string) => {
+			process.env = { N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES: value };
+			return Container.get(GlobalConfig).workflows.leasedTriggerNodeTypes;
+		};
+
+		it('should parse comma-separated entries and ignore whitespace and empty entries', () => {
+			expect(parse(' a@1 , ,b @ 1.1,')).toEqual([
+				{ nodeType: 'a', minVersion: 1 },
+				{ nodeType: 'b', minVersion: 1.1 },
+			]);
+		});
+
+		it('should split a scoped type at the last @', () => {
+			expect(parse('@scope/pkg.node@2')).toEqual([{ nodeType: '@scope/pkg.node', minVersion: 2 }]);
+		});
+
+		it('should return an empty list for a blank value', () => {
+			expect(parse('  , ')).toEqual([]);
+		});
+
+		it.each([
+			['an empty version', 'a@'],
+			['an infinite version', 'a@Infinity'],
+			['a non-numeric version', 'a@x'],
+			['a zero version', 'a@0'],
+			['a duplicate type with different spacing', 'a@1, a @2'],
+			['an empty type', '@1'],
+		])('should warn and fall back to an empty list for %s', (_, value) => {
+			expect(parse(value)).toEqual([]);
+			expect(consoleWarnMock).toHaveBeenCalledWith(
+				expect.stringContaining('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES'),
+			);
 		});
 	});
 

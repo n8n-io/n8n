@@ -1,4 +1,4 @@
-import type { namedTypes } from '@n8n/tournament';
+import type { namedTypes } from '@n8n/tournament/transform';
 import { DateTime } from 'luxon';
 
 import { EXTENSION_OBJECTS } from '../extensions/extend';
@@ -36,6 +36,7 @@ export type SimpleNode =
 	| { kind: 'nodeRef'; ref: 'input' }
 	| { kind: 'nodeRef'; ref: 'node'; name: string }
 	| { kind: 'nodeRef'; ref: 'legacy'; name: string }
+	| { kind: 'items'; nodeName?: string }
 	| { kind: 'timeRoot'; name: TimeRoot }
 	| { kind: 'undefined' }
 	| { kind: 'member'; object: SimpleNode; key: string | number; optional: boolean }
@@ -196,6 +197,7 @@ export const RESERVED_NAMES = new Set<string>([
 	...TIME_ROOTS,
 	'$input',
 	'$node',
+	'$items',
 	'$',
 	'undefined',
 ]);

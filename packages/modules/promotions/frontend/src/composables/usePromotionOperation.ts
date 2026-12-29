@@ -128,9 +128,14 @@ export function usePromotionOperation(
 				interpolate: { projects: deletedProjects.map((name) => `"${name}"`).join(', ') },
 			});
 			const answer = await message.confirm(
-				confirmDestructiveChanges
-					? `${deletion} ${i18n.baseText('promotions.preview.confirmProjectDeletion.dataTables')}`
-					: deletion,
+				[
+					deletion,
+					confirmDestructiveChanges &&
+						i18n.baseText('promotions.preview.confirmProjectDeletion.dataTables'),
+					i18n.baseText('promotions.preview.confirmProjectDeletion.ownEnvironments'),
+				]
+					.filter(Boolean)
+					.join(' '),
 				i18n.baseText('promotions.preview.confirmProjectDeletion.title'),
 				{
 					type: 'warning',
@@ -192,6 +197,12 @@ export function usePromotionOperation(
 			confirmMissingDependencies,
 		}: OperationRequest,
 	) {
+		const target = preview.value
+			? {
+					environmentName: preview.value.environment.name,
+					baseBranchName: preview.value.source.branchName,
+				}
+			: undefined;
 		// Promote what the page shows. A project or branch that changed since is reported, not pushed.
 		const result = await promoteProjectSelection(rootStore.publicApiContext, id, {
 			workflowIds,
@@ -209,7 +220,7 @@ export function usePromotionOperation(
 			await refresh();
 			return;
 		}
-		outcome.showPromoted(id, result);
+		outcome.showPromoted(id, result, target);
 		await leave();
 	}
 

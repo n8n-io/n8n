@@ -3,7 +3,7 @@ tags:
   - Workflow
 summary: Publish a workflow
 description: |-
-  Publish a workflow. In n8n v1, this action was termed activating a workflow.
+  Publish a workflow. In n8n v1, this action was termed activating a workflow. n8n can activate the triggers in the background. To check that the triggers are active, call `GET /workflows/{workflowId}/publication-status`.
 
   Requires the `workflow:activate` API key scope.
 x-required-scope: workflow:activate

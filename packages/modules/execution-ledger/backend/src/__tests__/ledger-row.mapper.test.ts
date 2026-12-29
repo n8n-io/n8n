@@ -149,4 +149,10 @@ describe('entity name', () => {
 
 		expect(nameOf(name)).toBe(`${'a'.repeat(127)}😀`);
 	});
+
+	it('stores an empty name when the run has no workflow name', () => {
+		const facts = { ...startedFacts, workflowName: undefined };
+
+		expect(toStartedRow(facts, 'project-1', 'event-1').entityName).toBe('');
+	});
 });

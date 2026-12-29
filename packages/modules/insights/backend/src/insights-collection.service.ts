@@ -14,12 +14,8 @@ import { InsightsMetadata } from './insights-metadata.entity';
 import { InsightsRaw } from './insights-raw.entity';
 import { InsightsMetadataRepository } from './insights-metadata.repository';
 import { InsightsRawRepository } from './insights-raw.repository';
+import { clampRuntimeMs } from './insights-shared';
 import { InsightsConfig } from './insights.config';
-
-const MIN_RUNTIME = 0;
-
-// PostgreSQL INTEGER max (signed 32-bit)
-const MAX_RUNTIME = 2 ** 31 - 1;
 
 /**
  * `insights_raw.value` is stored as BIGINT in PostgreSQL. Non-integer JavaScript
@@ -149,10 +145,10 @@ export class InsightsCollectionService {
 		// run time event
 		if (ctx.runData.stoppedAt) {
 			const runtimeMs = ctx.runData.stoppedAt.getTime() - ctx.runData.startedAt.getTime();
-			if (runtimeMs < MIN_RUNTIME || runtimeMs > MAX_RUNTIME) {
+			const value = clampRuntimeMs(runtimeMs);
+			if (!Object.is(value, runtimeMs)) {
 				this.logger.warn(`Invalid runtime detected: ${runtimeMs}ms, clamping to safe range`);
 			}
-			const value = Math.min(Math.max(runtimeMs, MIN_RUNTIME), MAX_RUNTIME);
 			this.bufferedInsights.add({
 				...commonWorkflowData,
 				type: 'runtime_ms',
@@ -226,10 +222,11 @@ export class InsightsCollectionService {
 
 		if (metadataToUpsert.length > 0) {
 			this.logger.debug(`Saving ${metadataToUpsert.length} insights metadata for workflows`);
-			await this.insightsMetadataRepository.upsertWorkflowMetadata(metadataToUpsert);
+			await this.insightsMetadataRepository.upsertWorkflowMetadata(metadataToUpsert, {});
 
 			const upsertMetadata = await this.insightsMetadataRepository.findByWorkflowIds(
 				metadataToUpsert.map((metadata) => metadata.workflowId),
+				{},
 			);
 			for (const metadata of upsertMetadata) {
 				this.cachedMetadata.set(metadata.workflowId, metadata);
@@ -266,7 +263,7 @@ export class InsightsCollectionService {
 		if (events.length === 0) return;
 
 		this.logger.debug(`Inserting ${events.length} insights raw`);
-		await this.insightsRawRepository.insert(events);
+		await this.insightsRawRepository.insertEvents(events, {});
 	}
 
 	async flushEvents() {

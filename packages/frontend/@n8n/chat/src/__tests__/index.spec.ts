@@ -369,4 +369,34 @@ describe('createChat()', () => {
 			expect(getChatMessageByText('Error: Failed to receive response')).toBeInTheDocument();
 		});
 	});
+
+	describe('policy refusal', () => {
+		const refusal = {
+			code: 429,
+			message: 'The execution limit of this project is reached.',
+			meta: { code: 'policy_refusal' },
+		};
+
+		it('displays a non-streaming execution limit refusal as an error', async () => {
+			const afterMessageSent = vi.fn();
+			vi.spyOn(window, 'fetch')
+				.mockResolvedValueOnce(Response.json(refusal, { status: 429 }))
+				.mockResolvedValueOnce(Response.json(refusal, { status: 429 }));
+
+			app = createChat({ mode: 'fullscreen', enableStreaming: false, afterMessageSent });
+			await waitFor(() => expect(getChatInputTextarea()).toBeInTheDocument());
+			await fireEvent.update(getChatInputTextarea() as HTMLElement, 'Hello!');
+			await fireEvent.click(getChatInputSendButton() as HTMLElement);
+
+			await waitFor(() => expect(getChatMessageTyping()).not.toBeInTheDocument());
+			expect(getChatMessage(-1)).toHaveTextContent(
+				'Error: The execution limit of this project is reached.',
+			);
+			expect(afterMessageSent).toHaveBeenCalledExactlyOnceWith('Hello!', {
+				code: 429,
+				message: 'Error: The execution limit of this project is reached.',
+				meta: { code: 'policy_refusal' },
+			});
+		});
+	});
 });

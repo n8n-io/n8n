@@ -10,6 +10,7 @@ import {
 import type { Person, Project, User } from '@n8n/db';
 import { SettingsRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import type { InstanceSettings } from 'n8n-core';
 import { jsonParse, type INode } from 'n8n-workflow';
 import { mkdtempSync } from 'node:fs';
@@ -31,10 +32,13 @@ import { createOwnerWithApiKey, createUser } from '@test-integration/db/users';
 import { createVariable } from '@test-integration/db/variables';
 import { initNodeTypes, setupTestServer } from '@test-integration/utils';
 
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
+import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentProjectRepository } from '../database/repositories/promotion-environment-project.repository';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
-import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
 import { PromotionRunRepository } from '../database/repositories/promotion-run.repository';
+import { DerivedPackageReader } from '../derived-package';
+import { commitFileSource } from '../git-commit-package-reader';
 import { PromotionChangeService } from '../promotion-change.service';
 import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
@@ -100,8 +104,8 @@ afterAll(async () => {
 async function disconnectEnvironments() {
 	await Container.get(PromotionRunRepository).delete({});
 	await Container.get(PromotionEnvironmentProjectRepository).delete({});
-	await Container.get(PromotionEnvironmentRepository).delete({});
-	await Container.get(PromotionProviderRepository).delete({});
+	await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
+	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 }
 
 /** Points the instance Promote environment at `main` of a new empty remote. */
@@ -109,14 +113,17 @@ async function connectNewRemote(name: string) {
 	const remoteUrl = path.join(remoteRoot, `${name}.git`);
 	await cp(emptyRemoteSeed, remoteUrl, { recursive: true });
 	const provider = await insertTokenProvider({ name });
-	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name,
-		scope: 'instance',
-		providerId: provider.id,
-		remote: { schemaVersion: 1, remoteUrl },
-		direction: 'promote',
-		settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-	});
+	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name,
+			scope: 'instance',
+			providerId: provider.id,
+			remote: { schemaVersion: 1, remoteUrl },
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+		},
+		{},
+	);
 	await Container.get(PromotionsService).clone(environment.id, owner);
 	return { remoteUrl, environment };
 }
@@ -151,8 +158,21 @@ type RawManifest = {
 	};
 };
 
+/** The package derived from the files on `main`. A promotion commits no `manifest.json`. */
 async function branchManifest(remoteUrl: string): Promise<RawManifest> {
-	return jsonParse<RawManifest>(await branchFile(remoteUrl, 'n8n/manifest.json'));
+	const entries = (
+		await createFixtureGit(remoteUrl).raw(['ls-tree', '-r', '--name-only', 'main', '--', 'n8n/'])
+	)
+		.split('\n')
+		.filter((entry) => entry.length > 0);
+	expect(entries).not.toContain('n8n/manifest.json');
+	const files = new Map<string, Buffer>();
+	for (const entry of entries) {
+		files.set(entry.replace(/^n8n\//, ''), Buffer.from(await branchFile(remoteUrl, entry)));
+	}
+	const derived = await Container.get(DerivedPackageReader).read(commitFileSource(files));
+	if (!derived) throw new Error('No package on the branch');
+	return derived.manifest;
 }
 
 /** The commit, the uncommitted changes and the entries of the checkout of an environment. */
@@ -311,21 +331,13 @@ describe('Missing dependencies of a project Promote', () => {
 			/^projects\/.+\/credentials\//,
 		);
 		expect(reviewedTree).not.toContain(credential.id);
-		// Only the rows of the confirmed entries say why the package does not hold them.
-		expect(manifest.requirements?.credentials).toHaveLength(2);
-		expect(byId(manifest.requirements?.credentials, credential.id)?.reason).toBe(
-			'confirmed-missing',
+		// The rows list what the workflows use.
+		expect(idsOf(manifest.requirements?.credentials)).toEqual(
+			[credential.id, ownCredential.id].sort(),
 		);
-		const ownCredentialRow = byId(manifest.requirements?.credentials, ownCredential.id);
-		expect(ownCredentialRow).toMatchObject({ id: ownCredential.id });
-		expect(ownCredentialRow).not.toHaveProperty('reason');
-		expect(manifest.requirements?.workflows).toHaveLength(2);
-		expect(byId(manifest.requirements?.workflows, subWorkflow.id)?.reason).toBe(
-			'confirmed-missing',
+		expect(idsOf(manifest.requirements?.workflows)).toEqual(
+			[subWorkflow.id, ownSubWorkflow.id].sort(),
 		);
-		const ownSubWorkflowRow = byId(manifest.requirements?.workflows, ownSubWorkflow.id);
-		expect(ownSubWorkflowRow).toMatchObject({ id: ownSubWorkflow.id });
-		expect(ownSubWorkflowRow).not.toHaveProperty('reason');
 		expectNoTraceOf(beta, manifest, await headCommitMessage(direct.remoteUrl));
 	}, 60_000);
 
@@ -382,12 +394,8 @@ describe('Missing dependencies of a project Promote', () => {
 		expect(manifest.credentials).toBeUndefined();
 		expect(await branchTree(remoteUrl)).not.toContain('credential.json');
 		expect(idsOf(manifest.workflows)).toEqual([caller.id, local.id].sort());
-		expect(byId(manifest.requirements?.credentials, credential.id)?.reason).toBe(
-			'confirmed-missing',
-		);
-		expect(byId(manifest.requirements?.workflows, subWorkflow.id)?.reason).toBe(
-			'confirmed-missing',
-		);
+		expect(byId(manifest.requirements?.credentials, credential.id)).toBeDefined();
+		expect(byId(manifest.requirements?.workflows, subWorkflow.id)).toBeDefined();
 		const message = await headCommitMessage(remoteUrl);
 		expect(message.trim()).toBe(
 			[
@@ -455,7 +463,7 @@ describe('Missing dependencies of a project Promote', () => {
 		expect(atRunTime.missingDependencies).toEqual(current.missingDependencies);
 	}, 60_000);
 
-	it('stops listing a dependency when the branch holds it under its project, and a later Promote removes its reason', async () => {
+	it('stops listing a dependency when the branch holds it under its project', async () => {
 		const { credential, subWorkflow, caller } = await seedCrossProjectUse();
 		const { remoteUrl } = await connectNewRemote('branch');
 		expectPushed(
@@ -493,17 +501,6 @@ describe('Missing dependencies of a project Promote', () => {
 				expectedPreviewRevision: before.revision,
 			}),
 		).toMatchObject({ status: 'preview-changed' });
-
-		// The next Promote of the workflow writes its rows again, without a reason.
-		const again = await promoteSelection(owner, alpha.id, { workflowIds: [caller.id] });
-		expectPushed(again);
-		expect(again.missingDependencies).toEqual([]);
-		const { requirements } = await branchManifest(remoteUrl);
-		expect(byId(requirements?.credentials, credential.id)).toBeDefined();
-		expect(byId(requirements?.workflows, subWorkflow.id)).toBeDefined();
-		for (const row of [...(requirements?.credentials ?? []), ...(requirements?.workflows ?? [])]) {
-			expect(row).not.toHaveProperty('reason');
-		}
 	}, 60_000);
 
 	it('stops listing a dependency when the workflow no longer uses it, and changes the revision', async () => {
@@ -617,8 +614,8 @@ describe('Missing dependencies of a project Promote', () => {
 
 		const manifest = await branchManifest(remoteUrl);
 		expect(manifest.credentials).toBeUndefined();
-		expect(idsOf(manifest.requirements?.credentials?.filter((row) => row.reason))).toEqual(
-			[credential.id, hidden.id].sort(),
+		expect(idsOf(manifest.requirements?.credentials)).toEqual(
+			expect.arrayContaining([credential.id, hidden.id]),
 		);
 		const written = [refused, confirmed, manifest, await headCommitMessage(remoteUrl)];
 		expectNoTraceOf(beta, ...written);
@@ -681,8 +678,8 @@ describe('Missing dependencies of a project Promote', () => {
 		expectPushed(result);
 		expect(result.missingDependencies).toEqual([]);
 		const { requirements } = await branchManifest(remoteUrl);
-		expect(byId(requirements?.credentials, deletedCredential.id)?.reason).toBe('missing-on-source');
-		expect(byId(requirements?.workflows, deletedSubWorkflow.id)?.reason).toBe('missing-on-source');
+		expect(byId(requirements?.credentials, deletedCredential.id)).toBeDefined();
+		expect(byId(requirements?.workflows, deletedSubWorkflow.id)).toBeDefined();
 		expect(requirements?.variables?.map(({ name }) => name).sort()).toEqual([
 			'defined_region',
 			'missing_region',
@@ -765,24 +762,25 @@ describe('Missing dependencies of an instance Promote', () => {
 		const written = jsonParse<{ nodes: INode[] }>(
 			await branchFile(remoteUrl, `n8n/${target}/workflow.json`),
 		);
-		// The branch holds the workflow with both references as the author wrote them. The export
-		// keeps only the id of a credential reference.
+		// The branch holds the workflow with both references as the author wrote them.
 		expect(
 			written.nodes.map(({ parameters, credentials }) => ({ parameters, credentials })),
 		).toEqual([
 			{
 				parameters: headerAuthNode(personalCredential).parameters,
-				credentials: { httpHeaderAuth: { id: personalCredential.id } },
+				credentials: {
+					httpHeaderAuth: { id: personalCredential.id, name: personalCredential.name },
+				},
 			},
 			{ parameters: executeWorkflowNode(personalSubWorkflow.id).parameters },
 		]);
 		expect(idsOf(manifest.workflows)).toEqual([caller.id]);
 		expect(manifest.credentials).toBeUndefined();
 		expect(manifest.requirements?.credentials).toEqual([
-			expect.objectContaining({ id: personalCredential.id, reason: 'confirmed-missing' }),
+			expect.objectContaining({ id: personalCredential.id }),
 		]);
 		expect(manifest.requirements?.workflows).toEqual([
-			expect.objectContaining({ id: personalSubWorkflow.id, reason: 'confirmed-missing' }),
+			expect.objectContaining({ id: personalSubWorkflow.id }),
 		]);
 		const message = await headCommitMessage(remoteUrl);
 		expect(message).toContain(
@@ -840,14 +838,14 @@ describe('Missing dependencies of an instance Promote', () => {
 		expect(stale.body).toEqual({ status: 'preview-changed', environmentId: environment.id });
 		expect(await branchHead(remoteUrl)).toBe(head);
 
-		// A warning needs no confirmation. Its row says that the source does not hold the workflow.
+		// A warning needs no confirmation.
 		const withWarning = await agent
 			.post(promotePath(environment.id))
 			.send({ expectedPreviewRevision: afterDelete.body.revision })
 			.expect(200);
 		expect(withWarning.body).toMatchObject({ status: 'promoted', missingDependencies: [] });
 		expect((await branchManifest(remoteUrl)).requirements?.workflows).toEqual([
-			expect.objectContaining({ id: subWorkflow.id, reason: 'missing-on-source' }),
+			expect.objectContaining({ id: subWorkflow.id }),
 		]);
 	}, 60_000);
 
@@ -900,14 +898,17 @@ describe('Missing dependencies of an instance Promote', () => {
 		const { environment } = await connectNewRemote('branch');
 		const projectEnvironment = await Container.get(
 			PromotionEnvironmentRepository,
-		).insertEnvironment({
-			name: 'Project',
-			scope: 'projects',
-			providerId: environment.providerId,
-			remote: environment.remote,
-			direction: 'promote',
-			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-		});
+		).insertEnvironment(
+			{
+				name: 'Project',
+				scope: 'projects',
+				providerId: environment.providerId,
+				remote: environment.remote,
+				direction: 'promote',
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+			},
+			{},
+		);
 
 		await server.publicApiAgentFor(owner).get(checkPath(projectEnvironment.id)).expect(400);
 	}, 60_000);

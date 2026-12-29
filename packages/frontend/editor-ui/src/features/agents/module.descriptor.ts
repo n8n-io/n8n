@@ -1,4 +1,4 @@
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { defineFrontendModule } from '@n8n/frontend-module-sdk';
 import { i18n } from '@n8n/i18n';
 import { hasPermission } from '@/app/utils/rbac/permissions';
@@ -14,7 +14,11 @@ import {
 	AGENT_VIEW,
 	AGENT_SESSIONS_LIST_VIEW,
 	AGENT_SESSION_DETAIL_VIEW,
+	AGENT_MODEL_COMPARISON_LIST_VIEW,
+	AGENT_MODEL_COMPARISON_REPORT_VIEW,
+	COMPARISON_QUERY_PARAM,
 	PROJECT_AGENTS,
+	QUALITY_SECTION_KEY,
 } from '@/features/agents/constants';
 import { isAgentsN8nChatFlagEnabledOnceEvaluated } from '@/features/agents/composables/useAgentsN8nChatFlag';
 import { isAgentsN8nChatVariantCOnceEvaluated } from '@/features/agents/composables/useAgentsN8nChatVariantC';
@@ -116,6 +120,28 @@ export const AgentsModule = defineFrontendModule({
 					path: 'sessions/:threadId',
 					component: AgentSessionTimelineView,
 				},
+				// Comparisons live in the Quality tab now. The old routes redirect there.
+				{
+					name: AGENT_MODEL_COMPARISON_LIST_VIEW,
+					path: 'comparisons',
+					redirect: (to) => ({
+						name: AGENT_BUILDER_VIEW,
+						params: { projectId: to.params.projectId, agentId: to.params.agentId },
+						query: { section: QUALITY_SECTION_KEY },
+					}),
+				},
+				{
+					name: AGENT_MODEL_COMPARISON_REPORT_VIEW,
+					path: 'comparisons/:comparisonId',
+					redirect: (to) => ({
+						name: AGENT_BUILDER_VIEW,
+						params: { projectId: to.params.projectId, agentId: to.params.agentId },
+						query: {
+							section: QUALITY_SECTION_KEY,
+							[COMPARISON_QUERY_PARAM]: String(to.params.comparisonId),
+						},
+					}),
+				},
 			],
 		},
 		{
@@ -149,7 +175,7 @@ export const AgentsModule = defineFrontendModule({
 			{
 				label: 'Agents',
 				value: AGENTS_LIST_VIEW,
-				preview: true,
+				hasPreviewBadge: true,
 				insertAfter: VIEWS.WORKFLOWS,
 				to: {
 					name: AGENTS_LIST_VIEW,
@@ -160,7 +186,7 @@ export const AgentsModule = defineFrontendModule({
 			{
 				label: 'Agents',
 				value: PROJECT_AGENTS,
-				preview: true,
+				hasPreviewBadge: true,
 				insertAfter: VIEWS.PROJECTS_WORKFLOWS,
 				dynamicRoute: {
 					name: PROJECT_AGENTS,
