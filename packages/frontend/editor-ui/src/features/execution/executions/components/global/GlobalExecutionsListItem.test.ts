@@ -68,6 +68,25 @@ describe('GlobalExecutionsListItem', () => {
 		expect(emitted().stop).toBeTruthy();
 	});
 
+	// LIGO-1702
+	it('gives the execution actions button an accessible name', () => {
+		const { getByRole } = renderComponent({
+			global: { stubs: { N8nButton: false } },
+			props: {
+				execution: {
+					id: '123',
+					status: 'success',
+					workflowName: 'Test Workflow',
+					stoppedAt: new Date('2024-01-01T12:00:00Z'),
+				} as ExecutionSummary,
+				workflowPermissions: {},
+				concurrencyCap: 5,
+			},
+		});
+
+		expect(getByRole('button')).toHaveAccessibleName(/\S/);
+	});
+
 	it('should emit retry events on retry original and retry saved dropdown items click', async () => {
 		const { getByTestId, emitted } = renderComponent({
 			props: {
