@@ -17,9 +17,9 @@ import { McpModule } from '@/modules/mcp/mcp.module';
 import type { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
 
 import { BUILT_IN_COLLECTORS } from '../prometheus/built-in-collectors';
-import { PrometheusCacheMetricsService } from '../prometheus/cache-metrics.service';
+import { PrometheusCacheMetricsService } from '../prometheus/collectors/infrastructure/cache-metrics.service';
+import { PrometheusVersionMetricsService } from '../prometheus/collectors/runtime/version-metrics.service';
 import { PrometheusMetricsService } from '../prometheus/prometheus.service';
-import { PrometheusVersionMetricsService } from '../prometheus/version-metrics.service';
 
 @Service()
 class MetricsModule {

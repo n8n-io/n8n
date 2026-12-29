@@ -370,7 +370,7 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		Container.get(RunDataTracker);
 		if (this.globalConfig.endpoints.metrics.enable) {
 			const { PrometheusMemoryGuardMetricsService } = await import(
-				'@/metrics/prometheus/memory-guard-metrics.service.js'
+				'@/metrics/prometheus/collectors/runtime/memory-guard-metrics.service.js'
 			);
 			Container.get(PrometheusMemoryGuardMetricsService).init();
 		}

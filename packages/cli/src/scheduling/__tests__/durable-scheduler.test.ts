@@ -8,7 +8,7 @@ import { createScheduler } from '@n8n/scheduler';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
-import type { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
+import type { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/collectors/scheduling/scheduler-metrics.service';
 
 import { DurableScheduler } from '../durable-scheduler';
 import { POLL_TRIGGER_TASK_TYPE } from '../poll-trigger-node/poll-trigger-task';

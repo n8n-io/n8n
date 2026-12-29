@@ -150,7 +150,7 @@ vi.mock('@/memory-guard/memory-guard.service', () => ({
 	MemoryGuardService: FakeMemoryGuardService,
 }));
 vi.mock('@/memory-guard/memory-guard-journal', () => ({ removeMemoryGuardJournal }));
-vi.mock('@/metrics/prometheus/memory-guard-metrics.service', () => ({
+vi.mock('@/metrics/prometheus/collectors/runtime/memory-guard-metrics.service', () => ({
 	PrometheusMemoryGuardMetricsService: FakeMemoryGuardMetricsService,
 }));
 

@@ -13,7 +13,7 @@ import {
 } from '@n8n/scheduler';
 import { InstanceSettings } from 'n8n-core';
 
-import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
+import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/collectors/scheduling/scheduler-metrics.service';
 
 import { AgentQualityCheckScheduledJobOwner } from './agent-quality-check-scheduled-job-owner';
 import { AgentScheduledJobOwner } from './agent-scheduled-job-owner';

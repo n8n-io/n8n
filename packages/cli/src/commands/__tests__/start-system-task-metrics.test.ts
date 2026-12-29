@@ -19,9 +19,9 @@ import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-rela
 import { CrashLoopRecovery } from '@/crash-loop/crash-loop-recovery';
 import { EnqueuedExecutionRecoveryService } from '@/executions/enqueued-execution-recovery.service';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { PrometheusSystemTaskMetricsService } from '@/metrics/prometheus/collectors/scheduling/system-task-metrics.service';
 import { DatabaseMetricQueryService } from '@/metrics/prometheus/database-metric-query.service';
 import { PrometheusMetricsService } from '@/metrics/prometheus/prometheus.service';
-import { PrometheusSystemTaskMetricsService } from '@/metrics/prometheus/system-task-metrics.service';
 import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
 import { Push } from '@/push';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';

@@ -5,7 +5,7 @@ import { ScheduledJobRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import promClient from 'prom-client';
 
-import { PrometheusSystemTaskMetricsService } from '@/metrics/prometheus/system-task-metrics.service';
+import { PrometheusSystemTaskMetricsService } from '@/metrics/prometheus/collectors/scheduling/system-task-metrics.service';
 import { emitSystemTaskMetric } from '@/scheduling/system-tasks/emit-system-task-metric';
 
 import { createDueJobFactory } from './shared/job-factory';

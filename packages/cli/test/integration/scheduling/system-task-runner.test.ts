@@ -16,7 +16,7 @@ import type { ErrorReporter, InstanceSettings } from 'n8n-core';
 import { Tracing } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
-import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
+import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/collectors/scheduling/scheduler-metrics.service';
 import { AgentScheduledJobOwner } from '@/scheduling/agent-scheduled-job-owner';
 import { AgentSessionScheduledJobOwner } from '@/scheduling/agent-session-scheduled-job-owner';
 import { DurableJobProvisioner } from '@/scheduling/durable-job-provisioner';

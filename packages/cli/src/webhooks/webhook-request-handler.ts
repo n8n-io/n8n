@@ -6,7 +6,7 @@ import { type IHttpRequestMethods } from 'n8n-workflow';
 import { Readable } from 'stream';
 
 import { WebhookNotFoundError } from '@/errors/response-errors/webhook-not-found.error';
-import { PrometheusWebhookAndFormMetricsService } from '@/metrics/prometheus/webhook-and-form-metrics.service';
+import { PrometheusWebhookAndFormMetricsService } from '@/metrics/prometheus/collectors/http/webhook-and-form-metrics.service';
 import * as ResponseHelper from '@/response-helper';
 import type { ExpectedWebhookNodeType } from '@/webhooks/node-type-matcher';
 import type {
