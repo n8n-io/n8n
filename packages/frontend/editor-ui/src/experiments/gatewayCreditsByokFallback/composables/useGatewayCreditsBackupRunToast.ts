@@ -5,6 +5,10 @@ import { useI18n } from '@n8n/i18n';
 import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
 import type { WorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
+import {
+	getGatewayCreditsBackupFailures,
+	FAILURE_REASON_TEXTS,
+} from '../gatewayCreditsBackupFailure';
 
 // Module-level so that consecutive runs replace the toast instead of stacking it.
 let activeToast: NotificationHandle | null = null;
@@ -31,13 +35,15 @@ export function getGatewayCreditsBackupNodes(
 /**
  * Tells the user after a run that a credential failed and the run used Gateway credits.
  * On the canvas the run succeeds, so without this toast the user does not see the failure.
+ * When the backup did not help, the run shows only the error of the credential, so the toast
+ * tells why the backup did not help.
  */
 export function useGatewayCreditsBackupRunToast() {
 	const i18n = useI18n();
 	const toast = useToast();
 
-	/** Shows the toast when the run used Gateway credits as a backup. Returns whether it did. */
-	function showIfBackupUsed(
+	/** Shows the toast when the run used or tried the backup. Returns whether it did. */
+	function showForRun(
 		runData: IRunData | undefined,
 		documentId: WorkflowDocumentId,
 		startedAt?: number,
@@ -45,21 +51,40 @@ export function useGatewayCreditsBackupRunToast() {
 		const nodes = getGatewayCreditsBackupNodes(runData, startedAt);
 		activeToast?.close();
 		activeToast = null;
-		if (nodes.length === 0) return false;
+		const [failure] = getGatewayCreditsBackupFailures(runData, startedAt);
+		if (nodes.length === 0 && !failure) return false;
+
+		const [title, message, nodeToOpen] =
+			nodes.length > 0
+				? [
+						i18n.baseText('experiments.gatewayCreditsByokFallback.runToast.title'),
+						i18n.baseText('experiments.gatewayCreditsByokFallback.runToast.message', {
+							interpolate: { nodes: nodes.map((node) => `"${node}"`).join(', ') },
+						}),
+						nodes[0],
+					]
+				: [
+						i18n.baseText('experiments.gatewayCreditsByokFallback.notUsed.title'),
+						i18n.baseText('experiments.gatewayCreditsByokFallback.notUsed.toast', {
+							interpolate: {
+								node: failure.node,
+								reason: i18n.baseText(FAILURE_REASON_TEXTS[failure.reason]),
+							},
+						}),
+						failure.node,
+					];
 
 		const openNode = () => {
 			activeToast?.close();
-			useNDVStore(documentId).setActiveNodeName(nodes[0], 'other');
+			useNDVStore(documentId).setActiveNodeName(nodeToOpen, 'other');
 		};
 
 		activeToast = toast.showMessage({
 			type: 'warning',
 			duration: 0,
-			title: i18n.baseText('experiments.gatewayCreditsByokFallback.runToast.title'),
+			title,
 			message: h('span', [
-				i18n.baseText('experiments.gatewayCreditsByokFallback.runToast.message', {
-					interpolate: { nodes: nodes.map((node) => `"${node}"`).join(', ') },
-				}),
+				message,
 				' ',
 				h(
 					N8nLink,
@@ -75,5 +100,5 @@ export function useGatewayCreditsBackupRunToast() {
 		return true;
 	}
 
-	return { showIfBackupUsed };
+	return { showForRun };
 }

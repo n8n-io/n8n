@@ -2108,6 +2108,40 @@ describe('WorkflowExecute', () => {
 		});
 	});
 
+	// The editor reads from this metadata why the Gateway credits backup did not help.
+	test('should keep the metadata that a node set before it failed', async () => {
+		const metadata: ITaskMetadata = {
+			gatewayCreditsFallback: { nodes: [], failures: [{ node: 'node', reason: 'noCredits' }] },
+		};
+		const failing: INodeType = {
+			description: passThroughNode.description,
+			async execute() {
+				this.setMetadata(metadata);
+				throw new UserError('Authorization failed');
+			},
+		};
+		const nodeTypes = Helpers.NodeTypes({
+			...nodeTypeArguments,
+			failing: { type: failing, sourcePath: '' },
+		});
+		const trigger = createNodeData({ name: 'trigger', type: types.passThrough });
+		const node = createNodeData({ name: 'node', type: 'failing' });
+		const workflow = new DirectedGraph()
+			.addNodes(trigger, node)
+			.addConnections({ from: trigger, to: node, type: NodeConnectionTypes.Main })
+			.toWorkflow({ name: '', active: false, nodeTypes });
+		const workflowExecute = new WorkflowExecute(
+			Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>()),
+			'manual',
+		);
+
+		const result = await workflowExecute.run({ workflow, startNode: trigger });
+
+		const [task] = result.data.resultData.runData[node.name];
+		expect(task.error?.message).toBe('Authorization failed');
+		expect(task.metadata).toMatchObject(metadata);
+	});
+
 	describe('continueErrorOutput pairedItem', () => {
 		// Runs a node with the error output enabled on two input items. The node
 		// returns `output` without pairing it, like a declarative node or a

@@ -185,9 +185,23 @@ export class BaseExecuteContext extends NodeExecutionContext {
 					hints.push(hint);
 				}
 				// The run of the root node tells the editor once about each node.
-				const nodes = this.executeData.metadata?.gatewayCreditsFallback?.nodes ?? [];
+				const current = this.executeData.metadata?.gatewayCreditsFallback;
+				const nodes = current?.nodes ?? [];
 				if (nodes.includes(this.node.name)) return;
-				this.setMetadata({ gatewayCreditsFallback: { nodes: [...nodes, this.node.name] } });
+				this.setMetadata({
+					gatewayCreditsFallback: { ...current, nodes: [...nodes, this.node.name] },
+				});
+			},
+			markFailed: (reason) => {
+				const current = this.executeData.metadata?.gatewayCreditsFallback;
+				// A node can fail more than once, for example for each item. The last reason stays.
+				const others = (current?.failures ?? []).filter(({ node }) => node !== this.node.name);
+				this.setMetadata({
+					gatewayCreditsFallback: {
+						nodes: current?.nodes ?? [],
+						failures: [...others, { node: this.node.name, reason }],
+					},
+				});
 			},
 		};
 	}

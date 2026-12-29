@@ -2247,7 +2247,11 @@ describe('CredentialsHelper', () => {
 				const { aiGatewayService, run } = setup(own);
 				aiGatewayService.isOwnCredentialBackupEnabled.mockResolvedValue(false);
 
-				await expect(run()).rejects.toThrow('not available on this instance');
+				const error = await run().catch((e: unknown) => e);
+				expect(error).toMatchObject({
+					message: expect.stringContaining('not available on this instance'),
+					reason: undefined,
+				});
 				expect(own).not.toHaveBeenCalled();
 				expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
 			});
@@ -2258,7 +2262,10 @@ describe('CredentialsHelper', () => {
 					url: 'http://localhost:11434/v1',
 				}));
 
-				await expect(run()).rejects.toThrow('custom URL');
+				await expect(run()).rejects.toMatchObject({
+					message: expect.stringContaining('custom URL'),
+					reason: 'customUrl',
+				});
 				expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
 			});
 

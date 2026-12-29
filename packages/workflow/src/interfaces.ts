@@ -3825,6 +3825,19 @@ type SubNodeExecutionDataAction = {
 	response?: object;
 };
 
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+/** Why the Gateway credits backup did not help after the user's own credential failed. */
+export type GatewayCreditsBackupFailureReason =
+	| 'unsupportedType'
+	| 'customUrl'
+	| 'customHeader'
+	| 'region'
+	| 'noCredits'
+	| 'planLimit'
+	| 'unsupportedRequest'
+	| 'requestFailed';
+// EOF Experiment cleanup
+
 export interface ITaskMetadata {
 	/**
 	 * Waiting nodes normally resume by forwarding the child output without running again.
@@ -3838,9 +3851,13 @@ export interface ITaskMetadata {
 	subExecutionsCount?: number;
 	/**
 	 * Nodes whose own credential failed in this run, so the run used Gateway credits
-	 * as a backup. The editor uses it to tell the user after the run.
+	 * as a backup. `failures` has the nodes for which the backup did not help, and why.
+	 * The editor uses it to tell the user after the run.
 	 */
-	gatewayCreditsFallback?: { nodes: string[] };
+	gatewayCreditsFallback?: {
+		nodes: string[];
+		failures?: Array<{ node: string; reason: GatewayCreditsBackupFailureReason }>;
+	};
 	/** Sub-executions whose wait parked this execution; read by the sweep that resumes the parent. */
 	waitingChildExecutionIds?: string[];
 	/**

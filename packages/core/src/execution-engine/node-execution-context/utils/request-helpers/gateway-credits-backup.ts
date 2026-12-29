@@ -19,8 +19,10 @@
  * backup request only on instances in the variant. See `CredentialsHelper.getDecrypted`.
  */
 
+import { UserError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import type {
+	GatewayCreditsBackupFailureReason,
 	ICredentialDataDecryptedObject,
 	IHttpRequestOptions,
 	INode,
@@ -90,6 +92,19 @@ export interface GatewayCreditsBackupContext {
 	getGatewayCredentials(credentialsType: string): Promise<ICredentialDataDecryptedObject>;
 	/** Tells the editor that the node used Gateway credits. */
 	markUsed(): void;
+	/** Tells the editor why the backup did not help, so that the user sees more than the own error. */
+	markFailed(reason: GatewayCreditsBackupFailureReason): void;
+}
+
+/** The CLI refuses Gateway credits for the slot. */
+export class GatewayCreditsBackupRefusedError extends UserError {
+	constructor(
+		message: string,
+		/** Not set when the instance does not have the backup. Then the user gets no message. */
+		readonly reason?: GatewayCreditsBackupFailureReason,
+	) {
+		super(message);
+	}
 }
 
 /** How a request changes to go to the Gateway. */
@@ -225,6 +240,25 @@ async function isBackupResponse(response: Response): Promise<boolean> {
 	return isBackupStatus(response.status, () => body);
 }
 
+const isGatewayError = (error: Record<string, unknown>) =>
+	typeof error.type === 'string' && error.type.startsWith('ai_gateway_');
+
+/**
+ * Why the Gateway did not serve the request. The Gateway also passes on errors of the provider,
+ * so a status code other than 402 has a specific reason only for an error of the Gateway itself.
+ */
+function getGatewayFailureReason(
+	status: number | undefined,
+	details: unknown,
+): GatewayCreditsBackupFailureReason {
+	if (status === 402) return 'noCredits';
+	if (hasMatchingError(details, isGatewayError)) {
+		if (status === 403) return 'planLimit';
+		if (status === 400) return 'unsupportedRequest';
+	}
+	return 'requestFailed';
+}
+
 /**
  * A copy of the request options from before the request is sent. The authentication of the own
  * request adds its headers in place, and these must not go to the Gateway.
@@ -354,6 +388,9 @@ class GatewayCreditsBackup {
 			return buildGatewayRoute(own, gateway);
 		} catch (error) {
 			// For example outside the experiment variant, or for a custom URL. The own error stays.
+			const reason =
+				error instanceof GatewayCreditsBackupRefusedError ? error.reason : 'requestFailed';
+			if (reason) this.context.markFailed(reason);
 			this.log('Gateway credits are not available, so the own error stays', credentialsType, {
 				reason: error instanceof Error ? error.message : String(error),
 			});
@@ -403,12 +440,17 @@ class GatewayCreditsBackup {
 				backupError,
 				resendable,
 			});
-			if (!resendable || !backupError) throw error;
+			if (!backupError) throw error;
+			if (!resendable) {
+				this.context.markFailed('unsupportedRequest');
+				throw error;
+			}
 			const route = await this.getRoute(credentialsType);
 			if (!route) throw error;
 			const sendToGateway = toGateway(route);
 			if (!sendToGateway) {
 				this.log('the request URL is not a URL of the own credential', credentialsType);
+				this.context.markFailed('unsupportedRequest');
 				throw error;
 			}
 			try {
@@ -419,6 +461,7 @@ class GatewayCreditsBackup {
 				this.log('the Gateway request failed, so the own error stays', credentialsType, {
 					status: getStatusCode(gatewayError),
 				});
+				this.context.markFailed(getGatewayFailureReason(getStatusCode(gatewayError), gatewayError));
 				throw error;
 			}
 		}
@@ -448,6 +491,7 @@ class GatewayCreditsBackup {
 			const request = toGatewayFetch(input, init, route);
 			if (!request) {
 				this.log('the request cannot go to the Gateway', credentialsType);
+				this.context.markFailed('unsupportedRequest');
 				return response;
 			}
 
@@ -457,7 +501,8 @@ class GatewayCreditsBackup {
 					this.log('the Gateway request failed, so the own error stays', credentialsType, {
 						status: backup.status,
 					});
-					await backup.body?.cancel();
+					const body = await backup.text().catch(() => undefined);
+					this.context.markFailed(getGatewayFailureReason(backup.status, body));
 					return response;
 				}
 				await response.body?.cancel();
@@ -467,6 +512,7 @@ class GatewayCreditsBackup {
 				this.log('the Gateway request failed, so the own error stays', credentialsType, {
 					reason: gatewayError instanceof Error ? gatewayError.message : String(gatewayError),
 				});
+				this.context.markFailed('requestFailed');
 				return response;
 			}
 		};

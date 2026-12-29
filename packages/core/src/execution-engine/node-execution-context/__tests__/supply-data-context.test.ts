@@ -158,6 +158,47 @@ describe('SupplyDataContext', () => {
 			]);
 		});
 
+		it('keeps the last reason of each node next to the nodes that used the backup', () => {
+			const rootExecuteData: IExecuteData = {
+				node: { ...node, name: 'Agent' },
+				data: {},
+				source: null,
+				metadata: {
+					gatewayCreditsFallback: {
+						nodes: ['Other Model'],
+						failures: [{ node: 'Third Model', reason: 'region' }],
+					},
+				},
+			};
+			const context = new SupplyDataContext(
+				workflow,
+				{ ...node, name: 'OpenAI Chat Model' },
+				additionalData,
+				mode,
+				runExecutionData,
+				runIndex,
+				connectionInputData,
+				inputData,
+				connectionType,
+				rootExecuteData,
+				[closeFn],
+				abortSignal,
+			);
+			const backup = context['getGatewayCreditsBackupContext'](context.hints);
+
+			backup.markFailed('requestFailed');
+			backup.markFailed('noCredits');
+			backup.markUsed();
+
+			expect(rootExecuteData.metadata?.gatewayCreditsFallback).toEqual({
+				nodes: ['Other Model', 'OpenAI Chat Model'],
+				failures: [
+					{ node: 'Third Model', reason: 'region' },
+					{ node: 'OpenAI Chat Model', reason: 'noCredits' },
+				],
+			});
+		});
+
 		it('shows the hint on each parallel run that used the backup', () => {
 			const chatModel = { ...node, name: 'OpenAI Chat Model' };
 			const rootExecuteData = { node: { ...node, name: 'LLM Chain' }, data: {}, source: null };

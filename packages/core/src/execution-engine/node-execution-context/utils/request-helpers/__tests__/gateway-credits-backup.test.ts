@@ -13,6 +13,7 @@ import { mock } from 'vitest-mock-extended';
 import {
 	addGatewayCreditsBackup,
 	buildGatewayRoute,
+	GatewayCreditsBackupRefusedError,
 	type GatewayCreditsBackupContext,
 } from '../gateway-credits-backup';
 
@@ -102,6 +103,7 @@ function setup({
 		getOwnCredentials: vi.fn(async () => ownCredentials),
 		getGatewayCredentials: vi.fn(gatewayCredentials),
 		markUsed: vi.fn(),
+		markFailed: vi.fn(),
 	};
 	const httpRequestWithAuthentication = vi.fn();
 	const requestWithAuthentication = vi.fn();
@@ -674,5 +676,84 @@ describe('addGatewayCreditsBackup: withGatewayCreditsBackup', () => {
 
 		expect(fetchFn.mock.calls[2][0]).toBe('https://custom.example.com/v1/chat/completions');
 		expect(fetchFn.mock.calls[2][1]).toBe(ownRequest[1]);
+	});
+});
+
+describe('addGatewayCreditsBackup: the reason why the backup did not help', () => {
+	const chatUrl = `${OWN_URL}/chat/completions`;
+	const gatewayError = { error: { message: 'No.', type: 'ai_gateway_request_error' } };
+	const providerError = { error: { message: 'No.', type: 'invalid_request_error' } };
+
+	it.each([
+		['no credits are left', 402, gatewayError, 'noCredits'],
+		['the plan does not cover the request', 403, gatewayError, 'planLimit'],
+		['the Gateway does not support the operation', 400, gatewayError, 'unsupportedRequest'],
+		['the provider refuses the request', 400, providerError, 'requestFailed'],
+		['the Gateway is not available', 503, gatewayError, 'requestFailed'],
+	])('gives the reason when %s', async (_, status, body, reason) => {
+		const viaFetch = setup();
+		const fetchFn = vi
+			.fn<(url: string, init?: RequestInit) => Promise<Response>>()
+			.mockResolvedValueOnce(new Response('{}', { status: 401 }))
+			.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+		await viaFetch.helpers.withGatewayCreditsBackup('openAiApi', fetchFn)(chatUrl, {
+			headers: { Authorization: `Bearer ${OWN_KEY}` },
+		});
+		const viaRequest = setup();
+		const ownError = statusError(401);
+		viaRequest.httpRequestWithAuthentication
+			.mockRejectedValueOnce(ownError)
+			.mockRejectedValueOnce(errorWithBody(status, body));
+		await expect(viaRequest.request({ url: chatUrl })).rejects.toBe(ownError);
+
+		for (const { context } of [viaFetch, viaRequest]) {
+			expect(vi.mocked(context.markFailed).mock.calls).toEqual([[reason]]);
+		}
+	});
+
+	it.each([
+		[
+			'the reason of the CLI',
+			new GatewayCreditsBackupRefusedError('No.', 'customUrl'),
+			'customUrl',
+		],
+		['a general reason for another error', new Error('No token.'), 'requestFailed'],
+	])('gives %s when there are no Gateway credentials', async (_, refusal, reason) => {
+		const { request, httpRequestWithAuthentication, context } = setup({
+			gatewayCredentials: async () => {
+				throw refusal;
+			},
+		});
+		httpRequestWithAuthentication.mockRejectedValue(statusError(401));
+
+		await expect(request({ url: chatUrl })).rejects.toThrow();
+
+		expect(vi.mocked(context.markFailed).mock.calls).toEqual([[reason]]);
+	});
+
+	it('gives no reason when the instance does not have the backup', async () => {
+		const { request, httpRequestWithAuthentication, context } = setup({
+			gatewayCredentials: async () => {
+				throw new GatewayCreditsBackupRefusedError('Not available on this instance.');
+			},
+		});
+		httpRequestWithAuthentication.mockRejectedValue(statusError(401));
+
+		await expect(request({ url: chatUrl })).rejects.toThrow();
+
+		expect(context.markFailed).not.toHaveBeenCalled();
+	});
+
+	it('gives a reason when the request cannot go again, but not for an error without a backup', async () => {
+		const { request, httpRequestWithAuthentication, context } = setup();
+		const upload = { url: chatUrl, method: 'POST' as const, body: Readable.from(['file']) };
+
+		httpRequestWithAuthentication.mockRejectedValueOnce(statusError(500));
+		await expect(request(upload)).rejects.toThrow();
+		expect(context.markFailed).not.toHaveBeenCalled();
+
+		httpRequestWithAuthentication.mockRejectedValueOnce(statusError(401));
+		await expect(request(upload)).rejects.toThrow();
+		expect(vi.mocked(context.markFailed).mock.calls).toEqual([['unsupportedRequest']]);
 	});
 });

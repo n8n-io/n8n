@@ -8,7 +8,12 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
-import { Credentials, FULL_ACCESS_NODE_TYPES, getAdditionalKeys } from 'n8n-core';
+import {
+	Credentials,
+	FULL_ACCESS_NODE_TYPES,
+	GatewayCreditsBackupRefusedError,
+	getAdditionalKeys,
+} from 'n8n-core';
 import type {
 	CredentialInformation,
 	ICredentialDataDecryptedObject,
@@ -642,7 +647,9 @@ export class CredentialsHelper extends ICredentialsHelper {
 			// (for example the policy) and use the provider's URL.
 			if (nodeCredentials.__aiGatewayFallback === true && nodeCredentials.id) {
 				if (!(await this.aiGatewayService.isOwnCredentialBackupEnabled())) {
-					throw new UserError('The Gateway credits backup is not available on this instance.');
+					throw new GatewayCreditsBackupRefusedError(
+						'The Gateway credits backup is not available on this instance.',
+					);
 				}
 				const { id, name } = nodeCredentials;
 				const own = await this.getDecrypted(
@@ -661,7 +668,12 @@ export class CredentialsHelper extends ICredentialsHelper {
 					additionalData,
 					mode,
 				);
-				if (reason) throw new UserError(GATEWAY_CREDITS_BACKUP_REFUSALS[reason]);
+				if (reason) {
+					throw new GatewayCreditsBackupRefusedError(
+						GATEWAY_CREDITS_BACKUP_REFUSALS[reason],
+						reason,
+					);
+				}
 			}
 
 			const { userId, workflowId, projectId, executionId } = additionalData;

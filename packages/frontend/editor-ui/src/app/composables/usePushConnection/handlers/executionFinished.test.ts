@@ -1759,6 +1759,27 @@ describe('executionFinished with the Gateway credits backup', () => {
 		expect(fetchWallet).toHaveBeenCalledWith({ force: true });
 	});
 
+	it('tells why the backup did not help, and keeps the wallet', async () => {
+		await finishWith(
+			{
+				'Draft reply': [
+					task({
+						gatewayCreditsFallback: {
+							nodes: [],
+							failures: [{ node: 'OpenAI Chat Model', reason: 'customUrl' }],
+						},
+					}),
+				],
+			},
+			'error',
+		);
+
+		expect(mockShowMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Gateway credits backup not used' }),
+		);
+		expect(fetchWallet).not.toHaveBeenCalled();
+	});
+
 	// A waiting execution has not finished, so the warning waits for its last part.
 	it('shows no backup warning while the execution waits', async () => {
 		await finishWith(

@@ -270,7 +270,7 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 			: suppressExecutionSuccessToasts;
 		// Also called for a run without the backup, so that the toast of an earlier run closes.
 		if (!suppressToasts) {
-			useGatewayCreditsBackupRunToast().showIfBackupUsed(runData, documentId, startedAt);
+			useGatewayCreditsBackupRunToast().showForRun(runData, documentId, startedAt);
 		}
 		if (getGatewayCreditsBackupNodes(runData, startedAt).length > 0 && !walletRefresh) {
 			// The saved nodes keep the user's own credential, so the refresh above skips this run.

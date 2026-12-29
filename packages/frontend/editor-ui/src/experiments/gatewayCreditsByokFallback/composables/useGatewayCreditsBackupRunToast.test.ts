@@ -66,17 +66,42 @@ describe('useGatewayCreditsBackupRunToast', () => {
 	});
 
 	it('shows nothing when no node used the backup', () => {
-		const shown = useGatewayCreditsBackupRunToast().showIfBackupUsed(
-			{ Trigger: [task()] },
-			documentId,
-		);
+		const shown = useGatewayCreditsBackupRunToast().showForRun({ Trigger: [task()] }, documentId);
 
 		expect(shown).toBe(false);
 		expect(showMessage).not.toHaveBeenCalled();
 	});
 
+	it('tells why the backup did not help, and opens the node from the link', async () => {
+		const failedTask: ITaskData = {
+			...task(),
+			metadata: {
+				gatewayCreditsFallback: {
+					nodes: [],
+					failures: [{ node: 'OpenAI Chat Model', reason: 'noCredits' }],
+				},
+			},
+		};
+
+		expect(useGatewayCreditsBackupRunToast().showForRun({ Chain: [failedTask] }, documentId)).toBe(
+			true,
+		);
+		const [[options]] = showMessage.mock.calls as unknown as Array<
+			[{ title: string; message: VNode }]
+		>;
+		expect(options.title).toBe('Gateway credits backup not used');
+		render(defineComponent({ render: () => options.message }));
+		expect(
+			screen.getByText(/"OpenAI Chat Model" failed. You don't have enough Gateway credits left/),
+		).toBeInTheDocument();
+
+		await userEvent.click(screen.getByTestId('gateway-credits-backup-toast-open-node'));
+
+		expect(useNDVStore(documentId).activeNodeName).toBe('OpenAI Chat Model');
+	});
+
 	it('names the node and opens it from the link', async () => {
-		const shown = useGatewayCreditsBackupRunToast().showIfBackupUsed(
+		const shown = useGatewayCreditsBackupRunToast().showForRun(
 			{ Chain: [task(['OpenAI Chat Model'])] },
 			documentId,
 		);
