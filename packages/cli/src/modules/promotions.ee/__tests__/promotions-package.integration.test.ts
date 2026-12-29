@@ -6126,6 +6126,8 @@ describe('Promote a project selection — branch effects', () => {
 	});
 
 	it('pushes a selection to the base branch while reviews are off, also through an API key, and to a new branch again when reviews are on', async () => {
+		// The provider has reviews for both pushes, so only the instance setting changes the target.
+		onTestFinished(giveGenericGitReviews());
 		const remote = await createRemote();
 		// The environment itself pushes to a new branch.
 		const environments = await createInstanceEnvironments(
@@ -6171,8 +6173,6 @@ describe('Promote a project selection — branch effects', () => {
 		expect(direct.counts.workflows).toBe(1);
 
 		// Reviews on again: the environment pushes to a new branch, and the base branch stays.
-		// Only a provider with reviews pushes to a new branch.
-		onTestFinished(giveGenericGitReviews());
 		await settings.update(owner, { reviewsEnabled: true });
 		const w4 = await createWorkflow({ name: 'w4', nodes: [], connections: {} }, project);
 		const reviewed = (await promote(w4.id)).body as PromotePackageResultDto;
@@ -6721,6 +6721,7 @@ describe('Promote from a clean checkout', () => {
 	it.each([false, true])(
 		'commits no untracked file that an earlier selective promote left in the package (branch on promotion: %s)',
 		async (createBranchOnPromotion) => {
+			if (createBranchOnPromotion) onTestFinished(giveGenericGitReviews());
 			const remote = await createRemote();
 			const environments = await createInstanceEnvironments(
 				remote.bareDir,
@@ -6738,6 +6739,9 @@ describe('Promote from a clean checkout', () => {
 			await writeFile(leftover, '{"id":"leftover"}');
 
 			const result = await promoteSelection(project.id, workflows[1].id, 'Add w2');
+			expect(result.git.branchName).toMatch(
+				createBranchOnPromotion ? /^n8n-promotion\// : /^main$/,
+			);
 
 			const paths = await committedPaths(remote.bareDir, result.git.commitSha);
 			expect(paths.some((filePath) => filePath.endsWith('workflow.json'))).toBe(true);
