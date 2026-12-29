@@ -38,7 +38,7 @@ export interface ProjectOwnershipTransferHandler<TTransaction> {
 		toProjectId: string,
 		trx: TTransaction,
 		ctx: OperationContext,
-	): Promise<void | AfterUserDeleted>;
+	): Promise<AfterUserDeleted | undefined>;
 
 	/** Remove all rows owned by the project before the project is deleted. */
 	deleteAll(projectId: string): Promise<void>;
