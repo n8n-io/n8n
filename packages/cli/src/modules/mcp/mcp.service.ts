@@ -1,5 +1,6 @@
 import type { InputRequiredResult, McpServer } from '@modelcontextprotocol/server';
 import {
+	GATEWAY_CREDITS_ADOPTION_NUDGES_FLAG, // Experiment cleanup (171_gateway_credits_adoption_nudges)
 	getMcpClientBrand,
 	getMcpClientType,
 	MIGRATION_REPORT_TARGET_VERSION,
@@ -207,6 +208,7 @@ export type McpFeatureFlags = {
 	skillsExtensionEnabled?: boolean;
 	preferencesNoteVariant?: string;
 	minifiedInstructionsVariant?: string;
+	modelSelectionGuideEnabled?: boolean; // Experiment cleanup (171_gateway_credits_adoption_nudges)
 };
 
 type McpAppTelemetryResolution = {
@@ -382,6 +384,11 @@ export class McpService {
 				typeof preferencesNoteFlag === 'string' ? preferencesNoteFlag : 'unassigned',
 			minifiedInstructionsVariant:
 				typeof minifiedInstructionsFlag === 'string' ? minifiedInstructionsFlag : 'unassigned',
+			// Experiment cleanup (171_gateway_credits_adoption_nudges)
+			...(flags[GATEWAY_CREDITS_ADOPTION_NUDGES_FLAG] === 'variant'
+				? { modelSelectionGuideEnabled: true }
+				: {}),
+			// EOF Experiment cleanup
 		};
 	}
 
@@ -1096,6 +1103,7 @@ export class McpService {
 				readMigrationFindings,
 				clientInfo,
 				ctx,
+				n8nConnectAvailable && featureFlags.modelSelectionGuideEnabled,
 			);
 		}
 
@@ -1263,6 +1271,7 @@ export class McpService {
 		readMigrationFindings: ReadWorkflowMigrationFindings | undefined,
 		clientInfo?: McpClientInfo,
 		ctx: OperationContext = {},
+		modelSelectionGuideEnabled = false,
 	) {
 		await this.nodeCatalogService.initialize();
 
@@ -1296,7 +1305,11 @@ export class McpService {
 		);
 		registerIfAllowed(getNodeTypesTool);
 
-		const bestPracticesTool = createGetWorkflowBestPracticesTool(user, this.telemetry);
+		const bestPracticesTool = createGetWorkflowBestPracticesTool(
+			user,
+			this.telemetry,
+			modelSelectionGuideEnabled,
+		);
 		registerIfAllowed(bestPracticesTool);
 
 		const exploreNodeResourcesTool = createExploreNodeResourcesTool(

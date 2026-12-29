@@ -325,6 +325,7 @@ export class AssistantTurnEnvironmentFactory {
 			workflowsInSkillsEnabled,
 			preferencesNoteVariant,
 			customMcpServersEnabled,
+			gatewayActionsEnabled, // Experiment cleanup (171_gateway_credits_adoption_nudges)
 			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 		} = gates;
 		runtime.turnState.setSetupPanelEnabled(setupPanelEnabled);
@@ -576,7 +577,7 @@ export class AssistantTurnEnvironmentFactory {
 		if (!runtimeWorkspace) context.appService = undefined;
 		const skillScope: InstanceAiSkillScope = {
 			profile: selectedPrompt.profile,
-			flags: { configEvalsEnabled, instanceContextEnabled },
+			flags: { configEvalsEnabled, instanceContextEnabled, gatewayActionsEnabled },
 			// The agent-building skills need the build-agent tool, which needs a builder delegate.
 			agentBuildingEnabled: context.builderDelegate !== undefined,
 			appBuildingEnabled: context.appService !== undefined,

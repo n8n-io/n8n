@@ -31,6 +31,7 @@ export const SKILLS = {
 	suggestAutomations: 'suggest-automations',
 	v3Migration: 'v3-migration',
 	appBuilder: 'app-builder',
+	modelComparison: 'model-comparison', // Experiment cleanup (171_gateway_credits_adoption_nudges)
 } as const;
 
 export type SkillId = (typeof SKILLS)[keyof typeof SKILLS];
@@ -38,7 +39,10 @@ export type SkillId = (typeof SKILLS)[keyof typeof SKILLS];
 /** What decides the active skills of a run. */
 export interface InstanceAiSkillScope {
 	profile: PromptProfile;
-	flags: Pick<InstanceAiFeatureFlags, 'configEvalsEnabled' | 'instanceContextEnabled'>;
+	flags: Pick<
+		InstanceAiFeatureFlags,
+		'configEvalsEnabled' | 'instanceContextEnabled' | 'gatewayActionsEnabled'
+	>;
 	/**
 	 * Whether the host gives the Assistant a builder delegate, so it can build
 	 * agents. This needs the Agents module and the Settings > Agents switch.
@@ -80,6 +84,12 @@ const SKILL_GATES: ReadonlyArray<{
 		skills: [SKILLS.v3Migration],
 		isOpen: () => MIGRATION_REPORT_TARGET_VERSION === 'v3',
 	},
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	{
+		skills: [SKILLS.modelComparison],
+		isOpen: ({ flags }) => flags.gatewayActionsEnabled === true,
+	},
+	// EOF Experiment cleanup
 ];
 
 /** Loads the active skills of Instance AI: the prompt-profile skills that the gates leave on. */

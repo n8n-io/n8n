@@ -14,7 +14,7 @@ import { getGatewayModelPrices } from '@/features/ai/assistant/assistant.api';
 
 const DISMISSED_STORAGE_KEY = 'N8N_BYOK_MODEL_SUGGESTIONS_DISMISSED';
 
-export type ModelSuggestionAction = 'try_model' | 'dismiss' | 'switch_back';
+export type ModelSuggestionAction = 'try_model' | 'compare_models' | 'dismiss' | 'switch_back';
 
 /**
  * BYOK model suggestion, part of the Gateway credits adoption experiment: a chat

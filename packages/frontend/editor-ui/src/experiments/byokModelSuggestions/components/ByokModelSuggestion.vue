@@ -2,6 +2,7 @@
 import { N8nButton, N8nIcon, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { isNodeTypeRestricted } from '@n8n/frontend-module-type-availability-policies';
 import pick from 'lodash/pick';
 import { computed, h, nextTick, watch } from 'vue';
@@ -11,8 +12,11 @@ import { deepCopy } from 'n8n-workflow';
 import type { AddedNode, INodeUi } from '@/Interface';
 import { useAiGateway } from '@/app/composables/useAiGateway';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
+import { useEditorContext } from '@/app/composables/useEditorContext';
+import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { injectCanvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
@@ -49,6 +53,10 @@ const nodeTypesStore = useNodeTypesStore();
 const credentialsStore = useCredentialsStore();
 const canvasOperations = useCanvasOperations();
 const canvasEventBus = injectCanvasEventBus();
+const { instanceAi } = useEditorContext();
+const instanceAiReady = useInstanceAiReady();
+const instanceAiCapability = useInstanceAiEditorCapability();
+const settingsStore = useSettingsStore();
 const store = useByokModelSuggestionsStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 
@@ -117,8 +125,16 @@ const offers = computed<ModelOffer[]>(() =>
 /** Whether the suggestion applies, regardless of the variant. */
 const isEligible = computed(() => offers.value.length > 0);
 
-/** The one model to show. Kimi comes first. */
+/** The one model to show. Kimi comes first; Compare shows all options. */
 const bestOffer = computed<ModelOffer | undefined>(() => offers.value[0]);
+
+const canCompare = computed(
+	() =>
+		instanceAi.value &&
+		instanceAiReady.value &&
+		settingsStore.isAiDataSharingEnabled &&
+		!!instanceAiCapability.openWorkflow,
+);
 
 watch(
 	isEligible,
@@ -221,6 +237,14 @@ async function tryModel(offer: ModelOffer) {
 		]),
 	});
 }
+
+async function compareModels() {
+	store.trackClicked(props.node.type, 'compare_models');
+	await instanceAiCapability.openWorkflow?.('byok_model_suggestion', {
+		message: i18n.baseText('experiments.byokModelSuggestions.compare.message'),
+		prefillType: 'byok_model_comparison',
+	});
+}
 </script>
 
 <template>
@@ -255,6 +279,15 @@ async function tryModel(offer: ModelOffer) {
 			data-test-id="byok-model-suggestion-try"
 			data-attr="byok-model-suggestion-try"
 			@click="tryModel(bestOffer)"
+		/>
+		<N8nButton
+			v-if="canCompare"
+			variant="ghost"
+			size="xsmall"
+			:label="i18n.baseText('experiments.byokModelSuggestions.compare')"
+			data-test-id="byok-model-suggestion-compare"
+			data-attr="byok-model-suggestion-compare"
+			@click="compareModels"
 		/>
 		<N8nIconButton
 			icon="x"

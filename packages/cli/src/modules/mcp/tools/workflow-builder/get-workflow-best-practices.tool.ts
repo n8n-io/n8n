@@ -10,21 +10,31 @@ import { GROUPING_GUIDANCE } from '@n8n/workflow-sdk/prompts/sdk-reference';
 import z from 'zod';
 
 import { MCP_GET_WORKFLOW_BEST_PRACTICES_TOOL } from './constants';
+import {
+	MODEL_SELECTION_DESCRIPTION,
+	MODEL_SELECTION_GUIDE,
+	MODEL_SELECTION_TECHNIQUE,
+} from './model-selection-guide';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
 import { trackAndRethrowToolError } from '../tool-error.utils';
 
 const LIST_SENTINEL = 'list';
 
-const TECHNIQUE_CHOICES = [LIST_SENTINEL, ...Object.values(WorkflowTechnique)] as const;
+type Technique = WorkflowTechniqueType | typeof LIST_SENTINEL | typeof MODEL_SELECTION_TECHNIQUE;
 
-const inputSchema = {
+const TECHNIQUE_CHOICES: readonly Technique[] = [
+	LIST_SENTINEL,
+	...Object.values(WorkflowTechnique),
+];
+
+const buildInputSchema = (choices: readonly Technique[]) => ({
 	technique: z
-		.enum(TECHNIQUE_CHOICES)
+		.enum(choices)
 		.describe(
-			`Workflow technique key to fetch best-practices guidance for. Pass "${LIST_SENTINEL}" to discover all available techniques. One of: ${TECHNIQUE_CHOICES.join(', ')}.`,
+			`Workflow technique key to fetch best-practices guidance for. Pass "${LIST_SENTINEL}" to discover all available techniques. One of: ${choices.join(', ')}.`,
 		),
-} satisfies z.ZodRawShape;
+});
 
 const availableTechniqueSchema = z.object({
 	technique: z.string(),
@@ -53,12 +63,19 @@ const outputSchema = {
 		.describe('Guidance on when and how to group nodes, returned when "list" was requested.'),
 } satisfies z.ZodRawShape;
 
-function buildListResponse() {
+function buildListResponse(withModelSelection: boolean) {
 	const availableTechniques = Object.entries(TechniqueDescription).map(([key, description]) => ({
 		technique: key,
 		description,
 		hasDocumentation: bestPracticesRegistry[key as WorkflowTechniqueType] !== undefined,
 	}));
+	if (withModelSelection) {
+		availableTechniques.push({
+			technique: MODEL_SELECTION_TECHNIQUE,
+			description: MODEL_SELECTION_DESCRIPTION,
+			hasDocumentation: true,
+		});
+	}
 
 	const documentedCount = availableTechniques.filter((t) => t.hasDocumentation).length;
 	const message = `Found ${availableTechniques.length} workflow techniques. ${documentedCount} have detailed best-practices documentation. Call this tool again with a specific technique key to fetch its guidance.`;
@@ -86,11 +103,13 @@ function buildListResponse() {
 	};
 }
 
-function buildTechniqueResponse(technique: WorkflowTechniqueType) {
-	const doc = bestPracticesRegistry[technique];
+function buildTechniqueResponse(technique: Exclude<Technique, typeof LIST_SENTINEL>) {
+	const documentation =
+		technique === MODEL_SELECTION_TECHNIQUE
+			? MODEL_SELECTION_GUIDE
+			: bestPracticesRegistry[technique]?.getDocumentation();
 
-	if (doc) {
-		const documentation = doc.getDocumentation();
+	if (documentation !== undefined) {
 		return {
 			text: documentation,
 			hasDocumentation: true,
@@ -102,7 +121,10 @@ function buildTechniqueResponse(technique: WorkflowTechniqueType) {
 		};
 	}
 
-	const description = TechniqueDescription[technique];
+	const description =
+		technique === MODEL_SELECTION_TECHNIQUE
+			? MODEL_SELECTION_DESCRIPTION
+			: TechniqueDescription[technique];
 	const message = `Technique "${technique}" (${description}) does not have detailed best-practices documentation yet — proceed with general n8n knowledge.`;
 	return { text: message, hasDocumentation: false, structured: { technique, message } };
 }
@@ -114,12 +136,16 @@ function buildTechniqueResponse(technique: WorkflowTechniqueType) {
 export const createGetWorkflowBestPracticesTool = (
 	user: User,
 	telemetry: TelemetryProxy,
-): ToolDefinition<typeof inputSchema> => ({
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	withModelSelection = false,
+): ToolDefinition<ReturnType<typeof buildInputSchema>> => ({
 	name: MCP_GET_WORKFLOW_BEST_PRACTICES_TOOL.toolName,
 	config: {
 		description:
 			'Required planning step when building a workflow, and only then. Get best-practices guidance (recommended nodes, patterns, and common pitfalls) for a specific workflow technique before searching for nodes or writing code. Call once per relevant technique. Use technique="list" first if unsure which techniques apply.',
-		inputSchema,
+		inputSchema: buildInputSchema(
+			withModelSelection ? [...TECHNIQUE_CHOICES, MODEL_SELECTION_TECHNIQUE] : TECHNIQUE_CHOICES,
+		),
 		outputSchema,
 		annotations: {
 			title: MCP_GET_WORKFLOW_BEST_PRACTICES_TOOL.displayTitle,
@@ -129,7 +155,7 @@ export const createGetWorkflowBestPracticesTool = (
 			openWorldHint: false,
 		},
 	},
-	handler: async ({ technique }: { technique: WorkflowTechniqueType | typeof LIST_SENTINEL }) => {
+	handler: async ({ technique }: { technique: Technique }) => {
 		const telemetryPayload: UserCalledMCPToolEventPayload = {
 			user_id: user.id,
 			tool_name: MCP_GET_WORKFLOW_BEST_PRACTICES_TOOL.toolName,
@@ -138,7 +164,9 @@ export const createGetWorkflowBestPracticesTool = (
 
 		try {
 			const response =
-				technique === LIST_SENTINEL ? buildListResponse() : buildTechniqueResponse(technique);
+				technique === LIST_SENTINEL
+					? buildListResponse(withModelSelection)
+					: buildTechniqueResponse(technique);
 
 			telemetryPayload.results = {
 				success: true,

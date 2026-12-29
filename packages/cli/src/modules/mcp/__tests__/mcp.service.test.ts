@@ -529,6 +529,24 @@ describe('McpService', () => {
 			expect(postHogClient.getFeatureFlags).toHaveBeenCalledTimes(1);
 		});
 
+		// Experiment cleanup (171_gateway_credits_adoption_nudges)
+		it.each([
+			['variant', true],
+			['control', undefined],
+			[undefined, undefined],
+		])('turns on the model selection guide only for the variant (%s)', async (flag, expected) => {
+			const postHogClient = mockInstance(PostHogClient);
+			postHogClient.getFeatureFlags.mockResolvedValue(
+				flag ? { '171_gateway_credits_adoption_nudges': flag } : {},
+			);
+			const service = buildResolutionService({ postHogClient });
+
+			const flags = await service.resolveFeatureFlags(user);
+
+			expect(flags.modelSelectionGuideEnabled).toBe(expected);
+		});
+		// EOF Experiment cleanup
+
 		it.each([false, true, undefined])(
 			'labels a %s preferences note flag as unassigned',
 			async (flagValue) => {

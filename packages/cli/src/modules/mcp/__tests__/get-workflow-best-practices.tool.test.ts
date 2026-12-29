@@ -163,4 +163,24 @@ describe('get-workflow-best-practices MCP tool', () => {
 			},
 		);
 	});
+
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	test('offers the model selection guide only when it is on', async () => {
+		const off = createTool();
+		const on = createGetWorkflowBestPracticesTool(user, telemetry, true);
+
+		expect(off.config.inputSchema!.technique.safeParse('model_selection').success).toBe(false);
+		expect(textOf(await off.handler({ technique: 'list' }, {} as never))).not.toContain(
+			'model_selection',
+		);
+
+		expect(on.config.inputSchema!.technique.safeParse('model_selection').success).toBe(true);
+		expect(textOf(await on.handler({ technique: 'list' }, {} as never))).toContain(
+			'model_selection',
+		);
+		expect(textOf(await on.handler({ technique: 'model_selection' }, {} as never))).toContain(
+			'Choosing and Comparing AI Models',
+		);
+	});
+	// EOF Experiment cleanup
 });
