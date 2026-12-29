@@ -123,4 +123,13 @@ describe('parseFlattedAsync', () => {
 
 		expect(asyncResult).toEqual(syncResult);
 	});
+
+	it('should keep emoji intact across chunk boundaries', async () => {
+		const emoji = '😀'.repeat(100_000);
+		const text = `${emoji}a${emoji}`;
+
+		const result = await parseFlattedAsync(stringify({ text }));
+
+		expect(result).toEqual({ text });
+	});
 });

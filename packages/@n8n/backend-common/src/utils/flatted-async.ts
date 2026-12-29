@@ -111,6 +111,8 @@ function prepareFlatted(rawParsed: unknown): unknown[] {
 	return (applyPrimitivesDeep(rawParsed) as unknown[]).map(primitives);
 }
 
+const isHighSurrogate = (codeUnit: number) => codeUnit >= 0xd800 && codeUnit <= 0xdbff;
+
 /**
  * Parse a flatted JSON string asynchronously using stream-json.
  * Streams the string in 64KB chunks, yielding to the event loop between chunks
@@ -125,8 +127,10 @@ export async function parseFlattedAsync(flattedString: string): Promise<unknown>
 					this.push(null);
 					return;
 				}
-				const chunk = flattedString.slice(offset, offset + CHUNK_SIZE);
-				offset += CHUNK_SIZE;
+				let end = offset + CHUNK_SIZE;
+				if (isHighSurrogate(flattedString.charCodeAt(end - 1))) end--;
+				const chunk = flattedString.slice(offset, end);
+				offset = end;
 				setImmediate(() => {
 					this.push(chunk);
 				});
