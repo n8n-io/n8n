@@ -62,7 +62,7 @@ describe('useExecutionHelpers()', () => {
 			});
 			setLanguage('de');
 			const { getUIDetails } = useExecutionHelpers();
-			const uiDetails = getUIDetails({ id: '1', status: undefined } as ExecutionSummary);
+			const uiDetails = getUIDetails({ id: '1', status: undefined } as unknown as ExecutionSummary);
 
 			expect(uiDetails.label).toBe('Status unbekannt');
 		});
