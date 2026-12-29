@@ -329,6 +329,20 @@ describe('LLM mock of one test chat', () => {
 	});
 
 	describe('tells the model how to treat an identifier', () => {
+		it('does not read an uploaded file byte by byte', async () => {
+			const { backend, input, submissions, http } = setup();
+			const world = await backend.openWorld(input);
+			submissions.push({ type: 'json', body: { ok: true } });
+			const file = Buffer.from('made-up file');
+			const entries = vi.spyOn(Object, 'entries');
+
+			await send(world, 'POST', 'https://slack.com/api/files.upload', { channel: 'TODO', file });
+
+			expect(entries).not.toHaveBeenCalledWith(file);
+			entries.mockRestore();
+			expect(http[0]).toContain('channel = \\"TODO\\"');
+		});
+
 		it('plans no failure that the user did not ask for', async () => {
 			const { backend, input, seeds } = setup();
 			await backend.openWorld(input);

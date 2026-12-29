@@ -784,10 +784,10 @@ async function generateMockResponse(
 		'Generate the response for this EXACT endpoint and method.',
 	];
 
+	// Strip raw binary bytes (Buffers, FormData) BEFORE secret redaction so the
+	// LLM prompt always sees a JSON-safe structure even for multipart uploads.
+	const binarySafe = redactBinaryBody(request.body, getContentType(request.headers));
 	if (request.body) {
-		// Strip raw binary bytes (Buffers, FormData) BEFORE secret redaction so the
-		// LLM prompt always sees a JSON-safe structure even for multipart uploads.
-		const binarySafe = redactBinaryBody(request.body, getContentType(request.headers));
 		// A text body has no key names for `redactSecretKeys`, so read it as JSON or as a form first.
 		const sanitized = redactSecretKeys(
 			context.redactSecrets ? redactSecretBodyStrings(binarySafe) : binarySafe,
@@ -860,7 +860,7 @@ async function generateMockResponse(
 	}
 
 	if (context.testChat) {
-		const rules = identifierRules(findPlaceholderIds(request));
+		const rules = identifierRules(findPlaceholderIds({ ...request, body: binarySafe }));
 		sections.push('', '## Identifiers of this request', rules);
 	}
 

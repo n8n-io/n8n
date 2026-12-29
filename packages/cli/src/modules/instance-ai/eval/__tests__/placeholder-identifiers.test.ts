@@ -1,4 +1,6 @@
-import { findPlaceholderIds } from '../placeholder-identifiers';
+import { Readable } from 'node:stream';
+
+import { findPlaceholderIds, findPlaceholderIdsIn } from '../placeholder-identifiers';
 
 const inBody = (field: string, value: unknown) =>
 	findPlaceholderIds({ url: 'https://api.example.com/v1/items', body: { [field]: value } });
@@ -91,5 +93,58 @@ describe('findPlaceholderIds', () => {
 		]) {
 			expect(findPlaceholderIds({ url })).toEqual([]);
 		}
+	});
+
+	describe('does bounded work', () => {
+		it('does not walk binary data or a stream', () => {
+			const entries = vi.spyOn(Object, 'entries');
+			const values = [
+				Buffer.alloc(8),
+				new Uint8Array(8),
+				new Float64Array(8),
+				Readable.from(['x']),
+			];
+
+			for (const value of values) {
+				expect(inBody('channel', value)).toEqual([]);
+				expect(findPlaceholderIds({ url: 'https://api.example.com', body: value })).toEqual([]);
+			}
+
+			for (const value of values) expect(entries).not.toHaveBeenCalledWith(value);
+			entries.mockRestore();
+		});
+
+		it('reads a limited number of fields and levels', () => {
+			const wide = (index: number) => [
+				...Array.from({ length: 5_000 }, (_, i) => ({ id: i === index ? 'TODO' : 'ok' })),
+			];
+			expect(findPlaceholderIdsIn(wide(10))).toHaveLength(1);
+			expect(findPlaceholderIdsIn(wide(4_500))).toEqual([]);
+
+			const cyclic: Record<string, unknown> = { id: 'TODO' };
+			cyclic.self = cyclic;
+			expect(findPlaceholderIdsIn(cyclic).length).toBeLessThan(50);
+		});
+
+		// A form that backtracks does not end on these inputs.
+		it.each([
+			`your-${'a_'.repeat(140)}!`,
+			`your-${'a_'.repeat(100_000)}!`,
+			`${'{ '.repeat(140)}!`,
+			`<${'a -_'.repeat(70)}!`,
+			`${'A_TODO_'.repeat(40)}!`,
+			`YOUR_${'A_'.repeat(140)}!`,
+			`${'id-'.repeat(95)}here!`,
+			`xxx${'-xx'.repeat(95)}!`,
+			' '.repeat(200_000),
+		])('ends on a long input that almost matches (%#)', (value) => {
+			expect(inBody('page_id', value)).toEqual([]);
+			expect(findPlaceholderIds({ url: `https://api.example.com/${value}` })).toEqual([]);
+		});
+
+		it('does not test a text that is too long for an ID', () => {
+			expect(inBody('page_id', `YOUR_${'A'.repeat(200)}`)).toHaveLength(1);
+			expect(inBody('page_id', `YOUR_${'A'.repeat(400)}`)).toEqual([]);
+		});
 	});
 });

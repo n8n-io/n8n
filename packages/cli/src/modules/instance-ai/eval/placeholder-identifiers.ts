@@ -9,19 +9,25 @@ const CALLER_OWN_ID = /^(external|client|correlation|request)(_|-|[A-Z])/;
 const NEVER_EMPTY = new Set(['chat_id', 'channel']);
 const HIDDEN = /redacted/i;
 
+const MAX_ID_CHARS = 300;
+const MAX_BODY_CHARS = 100_000;
+const MAX_FIELDS = 2_000;
+const MAX_DEPTH = 20;
+
 /**
  * Clear forms of a placeholder. A false match would show the user an error that the real service does
  * not give, so a word that can be a real name, such as the channel `#todo`, is not in the list.
+ * The text comes from a user: a repeated group must not match the sign that ends it.
  */
 const PLACEHOLDER_FORMS = [
 	// An expression that n8n did not fill in.
-	/\{\{.*\}\}|\$fromAI\(|^(undefined|\[object Object\])$/,
+	/\{\{|\$fromAI\(|^(undefined|\[object Object\])$/,
 	// `<id>`, `{page_id}`, `[YOUR_ID]`. A Slack mention, such as `<@U123>`, starts with a sign.
 	/^(<[a-z][\w -]*>|\{[a-z][\w -]*\}|\[[a-z][\w -]*\])$/i,
 	// `SUPPORT_CHAT_ID_TODO`, `YOUR_PAGE_ID`, `REPLACE_ME`.
 	/^(?=[A-Z0-9_]*$)(.+_(TODO|TBD|FIXME|PLACEHOLDER|HERE)|(YOUR|INSERT|REPLACE)_.+)$/,
 	// `your-channel`, `#your-channel-name`, `page-id-here`. Not `#your-voice` or `#start-here`.
-	/^[#@]?your[-_ ](\w+[-_ ])*(id|channel|chat|page|database|board)([-_ ](id|name))?$/i,
+	/^[#@]?your[-_ ]([a-z0-9]+[-_ ])*(id|channel|chat|page|database|board)([-_ ](id|name))?$/i,
 	/(^|[-_ ])id[-_ ]here$/i,
 	// `xxx`, `C0XXXXXXXXX`, `xxxx-xxxx`.
 	/^(-?\d{0,4}|[A-Z]{1,3}\d?)[xX]{3,}(-[xX]{2,})*$/,
@@ -29,19 +35,43 @@ const PLACEHOLDER_FORMS = [
 /** Wrong as an ID only. A path can hold such a word: `/project/TODO` is a project key. */
 const PLACEHOLDER_WORDS = /^(TODO|TBD|FIXME|placeholder)$/;
 
-/** The ID fields of a value that hold a placeholder, at each depth, as `field = "value"`. */
-export function findPlaceholderIdsIn(value: unknown, field = ''): string[] {
-	if (Array.isArray(value)) return value.flatMap((item) => findPlaceholderIdsIn(item, field));
-	if (isRecord(value)) {
-		return Object.entries(value).flatMap(([key, entry]) => findPlaceholderIdsIn(entry, key));
-	}
-	if (typeof value !== 'string' || HIDDEN.test(value)) return [];
-	if (!ID_WORDS.has(lastWordOf(field)) || CALLER_OWN_ID.test(field)) return [];
+/** The ID fields of a value that hold a placeholder, as `field = "value"`. It reads a limited part. */
+export function findPlaceholderIdsIn(value: unknown): string[] {
+	const found: string[] = [];
+	let fieldsLeft = MAX_FIELDS;
+	const visit = (field: string, entry: unknown, depth: number) => {
+		if (fieldsLeft-- <= 0) return;
+		if (typeof entry === 'string') {
+			if (isPlaceholderId(field, entry)) {
+				found.push(`${field} = ${JSON.stringify(entry.slice(0, 100))}`);
+			}
+			return;
+		}
+		// Only plain data: a file, a buffer or a stream holds no IDs, and can have an entry for each byte.
+		const isList = Array.isArray(entry);
+		if (depth >= MAX_DEPTH || (!isList && !isPlainObject(entry))) return;
+		for (const [key, child] of Object.entries(entry)) {
+			if (fieldsLeft <= 0) return;
+			visit(isList ? field : key, child, depth + 1);
+		}
+	};
+	visit('', value, 0);
+	return found;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	if (!isRecord(value)) return false;
+	const prototype: unknown = Object.getPrototypeOf(value);
+	return prototype === Object.prototype || prototype === null;
+}
+
+function isPlaceholderId(field: string, value: string): boolean {
+	if (field.length > MAX_ID_CHARS || value.length > MAX_ID_CHARS || HIDDEN.test(value))
+		return false;
+	if (!ID_WORDS.has(lastWordOf(field)) || CALLER_OWN_ID.test(field)) return false;
 	const text = value.trim();
-	const isPlaceholder = text
-		? [...PLACEHOLDER_FORMS, PLACEHOLDER_WORDS].some((form) => form.test(text))
-		: NEVER_EMPTY.has(field);
-	return isPlaceholder ? [`${field} = ${JSON.stringify(value.slice(0, 100))}`] : [];
+	if (text === '') return NEVER_EMPTY.has(field);
+	return [...PLACEHOLDER_FORMS, PLACEHOLDER_WORDS].some((form) => form.test(text));
 }
 
 /** The placeholders in the path, the query and the body of a request. */
@@ -54,10 +84,11 @@ export function findPlaceholderIds(request: {
 		...findPlaceholderIdsIn(readBody(request.body)),
 		...findPlaceholderIdsIn(request.qs),
 	];
-	if (!URL.canParse(request.url)) return found;
+	if (request.url.length > MAX_BODY_CHARS || !URL.canParse(request.url)) return found;
 	const { pathname, searchParams } = new URL(request.url);
 	const segments = pathname
-		.split('/')
+		.split('/', MAX_FIELDS)
+		.filter((segment) => segment.length <= MAX_ID_CHARS)
 		.map((segment) => new URLSearchParams(`v=${segment}`).get('v') ?? '')
 		.filter((segment) => !HIDDEN.test(segment))
 		.filter((segment) => PLACEHOLDER_FORMS.some((form) => form.test(segment)));
@@ -70,6 +101,7 @@ export function findPlaceholderIds(request: {
 
 function readBody(body: unknown): unknown {
 	if (typeof body !== 'string') return body;
+	if (body.length > MAX_BODY_CHARS) return undefined;
 	try {
 		return JSON.parse(body);
 	} catch {
