@@ -1,59 +1,110 @@
-import { mock } from 'vitest-mock-extended';
-import type { FieldValueOption, IExecuteFunctions, INode, INodeExecutionData } from 'n8n-workflow';
+import get from 'lodash/get';
+import { EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, NodeHelpers, Workflow } from 'n8n-workflow';
+import type { IExecuteFunctions, INode, INodeTypes } from 'n8n-workflow';
+import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import { ExecuteWorkflowTrigger } from './ExecuteWorkflowTrigger.node';
-import { WORKFLOW_INPUTS } from '../../../utils/workflowInputsResourceMapping/constants';
-import { getFieldEntries } from '../../../utils/workflowInputsResourceMapping/GenericFunctions';
-import type { Mock } from 'vitest';
-
-vi.mock('../../../utils/workflowInputsResourceMapping/GenericFunctions', () => ({
-	getFieldEntries: vi.fn(),
-	getWorkflowInputData: vi.fn(),
-}));
 
 describe('ExecuteWorkflowTrigger', () => {
-	const mockInputData: INodeExecutionData[] = [
-		{ json: { item: 0, foo: 'bar' }, index: 0 },
-		{ json: { item: 1, foo: 'quz' }, index: 1 },
-	];
-	const mockNode = mock<INode>({ typeVersion: 1 });
-	const executeFns = mock<IExecuteFunctions>({
-		getInputData: () => mockInputData,
-		getNode: () => mockNode,
-		getNodeParameter: vi.fn(),
+	const trigger = new ExecuteWorkflowTrigger();
+	const child: INode = {
+		id: 'trigger',
+		name: 'Child',
+		type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+		typeVersion: 1.1,
+		position: [0, 0],
+		parameters: {},
+	};
+	const workflowOptions = {
+		connections: {},
+		active: false,
+		nodeTypes: mock<INodeTypes>({ getByNameAndVersion: () => trigger }),
+	};
+
+	describe('parameter validation', () => {
+		it('requires at least one field when v1.1 applies the default input mode', () => {
+			const workflow = new Workflow({ ...workflowOptions, nodes: [{ ...child, parameters: {} }] });
+			const { description } = trigger;
+
+			const issues = NodeHelpers.getNodeParametersIssues(
+				description.properties,
+				workflow.nodes.Child,
+				description,
+			);
+
+			expect(issues?.parameters?.workflowInputs).toEqual(['At least 1 field is required.']);
+		});
 	});
 
-	it('should return its input data on V1 or V1.1 passthrough', async () => {
-		// User selection in V1.1, or fallback return value in V1 with dropdown not displayed
-		executeFns.getNodeParameter.mockReturnValueOnce('passthrough');
-		const result = await new ExecuteWorkflowTrigger().execute.call(executeFns);
+	describe('execute', () => {
+		const input = [{ json: { item: 0, foo: 'bar' } }, { json: { item: 1, foo: 'quz' } }];
+		let context: MockProxy<IExecuteFunctions>;
 
-		expect(result).toEqual([mockInputData]);
-	});
+		beforeEach(() => {
+			context = mock<IExecuteFunctions>();
+			context.getInputData.mockReturnValue(structuredClone(input));
+			context.getWorkflow.mockReturnValue({ id: 'child', active: true });
+			context.getNodeParameter.mockImplementation((name: string, _index: number, fallback) =>
+				get(context.getNode().parameters, name, fallback),
+			);
+		});
 
-	it('should filter out parent input in `Using Fields below` mode', async () => {
-		executeFns.getNodeParameter.mockReturnValueOnce(WORKFLOW_INPUTS);
-		const mockNewParams: {
-			fields: FieldValueOption[];
-			noFieldsMessage?: string;
-		} = {
-			fields: [
-				{ name: 'value1', type: 'string' },
-				{ name: 'value2', type: 'number' },
-				{ name: 'foo', type: 'string' },
-			],
-		};
-		const getFieldEntriesMock = (getFieldEntries as Mock).mockReturnValue(mockNewParams);
+		it.each([
+			{ typeVersion: 1, parameters: {} },
+			{ typeVersion: 1.1, parameters: { inputSource: 'passthrough' } },
+		])('passes all parent data through on v$typeVersion', async ({ typeVersion, parameters }) => {
+			const workflow = new Workflow({
+				...workflowOptions,
+				nodes: [{ ...child, typeVersion, parameters }],
+			});
+			context.getNode.mockReturnValue(workflow.nodes.Child);
 
-		const result = await new ExecuteWorkflowTrigger().execute.call(executeFns);
-		const expected = [
-			[
-				{ index: 0, json: { value1: null, value2: null, foo: mockInputData[0].json.foo } },
-				{ index: 1, json: { value1: null, value2: null, foo: mockInputData[1].json.foo } },
-			],
-		];
+			const result = await trigger.execute.call(context);
 
-		expect(result).toEqual(expected);
-		expect(getFieldEntriesMock).toHaveBeenCalledWith(executeFns);
+			expect(result).toEqual([input]);
+		});
+
+		it('keeps only declared fields and sets missing values to null', async () => {
+			context.getNode.mockReturnValue({
+				...child,
+				parameters: {
+					inputSource: 'workflowInputs',
+					workflowInputs: {
+						values: [
+							{ name: 'foo', type: 'string' },
+							{ name: 'count', type: 'number' },
+						],
+					},
+				},
+			});
+
+			const [items] = await trigger.execute.call(context);
+
+			expect(items.map((item) => item.json)).toEqual([
+				{ foo: 'bar', count: null },
+				{ foo: 'quz', count: null },
+			]);
+		});
+
+		it('returns no parent JSON fields for an empty JSON example', async () => {
+			context.getNode.mockReturnValue({
+				...child,
+				parameters: { inputSource: 'jsonExample', jsonExample: '{}' },
+			});
+
+			const [items] = await trigger.execute.call(context);
+
+			expect(items.map((item) => item.json)).toEqual([{}, {}]);
+		});
+
+		it('respects declared fields when the saved trigger omits inputSource', async () => {
+			const parameters = { workflowInputs: { values: [{ name: 'item', type: 'number' }] } };
+			const workflow = new Workflow({ ...workflowOptions, nodes: [{ ...child, parameters }] });
+			context.getNode.mockReturnValue(workflow.nodes.Child);
+
+			const [items] = await trigger.execute.call(context);
+
+			expect(items.map((item) => item.json)).toEqual([{ item: 0 }, { item: 1 }]);
+		});
 	});
 });

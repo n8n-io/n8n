@@ -14,7 +14,7 @@ import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-da
 import { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 
-import { LeasedTriggerPolicy } from './leased-trigger-policy';
+import { LeasedTriggerPolicy, leaseRefusalReason } from './leased-trigger-policy';
 import type { WORKFLOW_TRIGGER_LEASE_KIND } from './workflow-trigger-lease-kind';
 import { NonWebhookTriggerRegistrar } from './non-webhook-trigger-registrar';
 import {
@@ -233,10 +233,8 @@ export class WorkflowTriggerLeaseHolder
 		const workflow = createTriggerWorkflow(dbWorkflow, publishedVersion, this.nodeTypes);
 
 		const node = dbWorkflow.nodes.find((candidate) => candidate.id === nodeId);
-		if (!node) throw notHoldable('Published version has no such trigger node');
-		if (node.disabled) throw notHoldable('Trigger node is disabled in the published version');
-		if (!this.policy.isLeased(node))
-			throw notHoldable('Trigger node is no longer a leased trigger');
+		const refusal = leaseRefusalReason(node, (candidate) => this.policy.isLeased(candidate));
+		if (refusal) throw notHoldable(refusal);
 
 		return { dbWorkflow, workflow, workflowId, nodeId };
 	}

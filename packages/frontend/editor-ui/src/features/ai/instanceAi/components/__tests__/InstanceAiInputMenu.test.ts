@@ -7,10 +7,11 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { getTooltip } from '@/__tests__/utils';
 import InstanceAiInputMenu from '../InstanceAiInputMenu.vue';
 
-const { action, refreshSkills, track } = vi.hoisted(() => ({
+const { action, refreshSkills, track, coachmark } = vi.hoisted(() => ({
 	action: vi.fn(),
 	refreshSkills: vi.fn(),
 	track: vi.fn(),
+	coachmark: { show: false },
 }));
 
 vi.mock('@n8n/composables/useTelemetry', () => ({
@@ -37,7 +38,7 @@ vi.mock('../../composables/useLocalBrowserCoachmark', async (importOriginal) => 
 	return {
 		...(await importOriginal<typeof import('../../composables/useLocalBrowserCoachmark')>()),
 		useLocalBrowserCoachmark: () => ({
-			shouldShowCoachmark: ref(false),
+			shouldShowCoachmark: ref(coachmark.show),
 			onDismissCoachmark: vi.fn(),
 		}),
 	};
@@ -48,6 +49,20 @@ const renderComponent = createComponentRenderer(InstanceAiInputMenu);
 describe('InstanceAiInputMenu', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		coachmark.show = false;
+	});
+
+	it('links the virtual browser hint to its docs page', async () => {
+		coachmark.show = true;
+		const { findByTestId } = renderComponent();
+
+		const link = await findByTestId('instance-ai-local-browser-coachmark-docs');
+
+		expect(link).toHaveAttribute(
+			'href',
+			'https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant/virtual-browser',
+		);
+		expect(link).toHaveAttribute('target', '_blank');
 	});
 
 	it('renders the non-send button as a labeled ghost button', () => {

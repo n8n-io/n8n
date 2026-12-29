@@ -1,11 +1,12 @@
-import { ModuleRegistry } from '@n8n/backend-common';
-import { ModelUsageConfig } from '@n8n/backend-module-model-usage';
 import { EventService } from '@n8n/backend-services';
 import { PrometheusMetricsConfig } from '@n8n/config';
+import type {
+	PrometheusMetricsCollector,
+	PrometheusMetricsCollectorOptions,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import promClient from 'prom-client';
 
-import type { PrometheusMetricsCollector } from './base';
+import { ModelUsageConfig } from './model-usage.config';
 
 /**
  * Health of model usage capture: the model calls that reach the collector, and what happens to
@@ -15,20 +16,16 @@ import type { PrometheusMetricsCollector } from './base';
 export class PrometheusModelUsageMetricsService implements PrometheusMetricsCollector {
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
-		private readonly moduleRegistry: ModuleRegistry,
 		private readonly eventService: EventService,
 		private readonly modelUsageConfig: ModelUsageConfig,
 	) {}
 
-	/**
-	 * On with Prometheus metrics (`N8N_METRICS`) when the module records calls, as its init does.
-	 * Counters of capture that is off would read as healthy capture without traffic.
-	 */
+	/** With capture off, zero counters would look like healthy capture without traffic. */
 	get enabled(): boolean {
-		return this.moduleRegistry.isActive('model-usage') && this.modelUsageConfig.enabled;
+		return this.modelUsageConfig.enabled;
 	}
 
-	init() {
+	init({ promClient }: PrometheusMetricsCollectorOptions) {
 		const prefix = this.config.prefix;
 
 		const callsCaptured = new promClient.Counter({
