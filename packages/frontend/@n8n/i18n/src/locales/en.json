@@ -13435,7 +13435,7 @@
 	"agentImprove.note.none": "All good. We didn't find another model that performs better on your examples.",
 	"agentImprove.note.few": "We need a few more examples before we can compare models.",
 	"agentImprove.tryAnother": "Try another model",
-	"agentImprove.addModel": "Add a model",
+	"agentImprove.addModel": "Test a model",
 	"agentImprove.modelPage.back": "Back to models",
 	"agentImprove.modelPage.against": "Compared with {now} on your examples",
 	"agentImprove.modelPage.tests": "Tests ({count})",

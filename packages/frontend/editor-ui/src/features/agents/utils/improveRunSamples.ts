@@ -88,7 +88,7 @@ export const SUGGESTION_RESULTS: ImproveExampleResult[] = [
 	miss('Gave generic SSO advice and missed the runbook'),
 ];
 
-/** The models that "Add a model" offers in the demo. */
+/** The models that "Test a model" offers in the demo. */
 export const DEMO_CANDIDATES: ImproveCandidateFixture[] = [
 	{
 		name: 'claude-sonnet-4.5',

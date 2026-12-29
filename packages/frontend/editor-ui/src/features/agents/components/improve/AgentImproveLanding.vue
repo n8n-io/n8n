@@ -5,7 +5,7 @@
  * When the background check found one, a suggestion leads the tab: what to switch to and why, with
  * Apply to draft and See the tests. When it found none, a quiet line says so. The table under it is
  * the evidence: the current model first, then the models we and you tried. A click on a row opens
- * the page of the model. Add a model sits over the table, not in it.
+ * the page of the model. Test a model sits over the table, not in it.
  */
 import {
 	N8nButton,
@@ -27,11 +27,11 @@ const props = defineProps<{
 	/** The current model, our suggestion, and the models you added, in this order. */
 	rows: ModelTableRow[];
 	state: ImproveSlotState;
-	/** The user can run the agent: Add a model shows. */
+	/** The user can run the agent: Test a model shows. */
 	canTry: boolean;
 	/** The user can change the agent: Apply to draft shows. */
 	canApply: boolean;
-	/** The models that Add a model offers. Without them, it opens the comparison dialog. */
+	/** The models that Test a model offers. Without them, it opens the comparison dialog. */
 	addOptions?: AddModelOption[];
 	/**
 	 * A design demo. Its intro says that we check the agent all the time. Real data cannot say so
