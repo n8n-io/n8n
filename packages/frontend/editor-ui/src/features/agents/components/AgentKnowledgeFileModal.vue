@@ -58,10 +58,10 @@ let openTracked = false;
 
 const fileName = computed(() => props.file?.fileName ?? '');
 const fileSize = computed(() =>
-	props.file ? formatKnowledgeFileSize(props.file.fileSizeBytes, i18n) : '',
+	props.file ? formatKnowledgeFileSize(props.file.fileSizeBytes) : '',
 );
 const fileKind = computed(() => (props.file ? getKnowledgeFileKind(props.file) : 'other'));
-const fileType = computed(() => (props.file ? getKnowledgeFileTypeLabel(props.file, i18n) : ''));
+const fileType = computed(() => (props.file ? getKnowledgeFileTypeLabel(props.file) : ''));
 /** Agents search a file in the sandbox. A custom MCP server sends the stored text to AI clients. */
 const VIEWER_TEXT_KEYS = {
 	agent: {

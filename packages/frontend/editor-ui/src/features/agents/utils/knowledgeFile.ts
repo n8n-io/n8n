@@ -1,5 +1,5 @@
 import type { AgentFileDto } from '@n8n/api-types';
-import type { BaseTextKey, useI18n } from '@n8n/i18n';
+import { type BaseTextKey, useI18n } from '@n8n/i18n';
 
 /** The fields that agent files and collection files share, so one viewer serves both. */
 export type KnowledgeFileSummary = Pick<
@@ -36,12 +36,12 @@ const KNOWLEDGE_FILE_TYPE_KEYS: Record<KnowledgeFileKind, BaseTextKey> = {
 
 export function getKnowledgeFileTypeLabel(
 	file: Pick<KnowledgeFileSummary, 'fileName' | 'mimeType'>,
-	i18n: ReturnType<typeof useI18n>,
 ): string {
-	return i18n.baseText(KNOWLEDGE_FILE_TYPE_KEYS[getKnowledgeFileKind(file)]);
+	return useI18n().baseText(KNOWLEDGE_FILE_TYPE_KEYS[getKnowledgeFileKind(file)]);
 }
 
-export function formatKnowledgeFileSize(bytes: number, i18n: ReturnType<typeof useI18n>): string {
+export function formatKnowledgeFileSize(bytes: number): string {
+	const i18n = useI18n();
 	if (bytes < 1024) {
 		return i18n.baseText('agents.builder.files.size.bytes', { interpolate: { bytes } });
 	}

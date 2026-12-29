@@ -118,11 +118,11 @@ function getFileIcon(file: T) {
 }
 
 function getFileType(file: T) {
-	return getKnowledgeFileTypeLabel(file, i18n);
+	return getKnowledgeFileTypeLabel(file);
 }
 
 function formatFileSize(bytes: number) {
-	return formatKnowledgeFileSize(bytes, i18n);
+	return formatKnowledgeFileSize(bytes);
 }
 
 function formatDate(fullDate: string) {
