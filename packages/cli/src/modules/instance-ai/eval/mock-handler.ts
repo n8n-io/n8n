@@ -13,7 +13,7 @@ import { Tool } from '@n8n/agents/tool';
 import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
-import { createEvalAgent, extractText } from '@n8n/instance-ai';
+import { createEvalAgent, extractText, isRetryableEvalError } from '@n8n/instance-ai';
 import { isRecord } from '@n8n/utils/is-record';
 import { sleep } from '@n8n/utils/sleep';
 import type { EvalMockHttpResponse, FixtureSizeHint } from 'n8n-core';
@@ -827,6 +827,7 @@ async function generateMockResponse(
 
 	const safeUrl = extractEndpoint(request.url, context.redactSecrets);
 	let lastError = '';
+	let attempts = 0;
 
 	const requestPath = extractEndpointPath(request.url);
 	const requestMethod = request.method ?? 'GET';
@@ -859,6 +860,9 @@ async function generateMockResponse(
 			return response;
 		} catch (error) {
 			lastError = modelErrorText(error, context.model);
+			attempts = attempt + 1;
+			// A key that the provider refused stays refused, and each request can cost the user.
+			if (context.model && !isRetryableEvalError(error)) break;
 			if (attempt < context.maxRetries) {
 				Container.get(Logger).warn(
 					`[EvalMock] Mock generation failed for ${request.method ?? 'GET'} ${safeUrl}, retrying (${attempt + 1}/${context.maxRetries}): ${lastError}`,
@@ -868,7 +872,7 @@ async function generateMockResponse(
 	}
 
 	Container.get(Logger).error(
-		`[EvalMock] Mock generation failed for ${request.method ?? 'GET'} ${safeUrl} after ${context.maxRetries + 1} attempts: ${lastError}`,
+		`[EvalMock] Mock generation failed for ${request.method ?? 'GET'} ${safeUrl} after ${attempts} attempts: ${lastError}`,
 	);
 	return {
 		body: { _evalMockError: true, message: `Mock generation failed: ${lastError}` },
@@ -1099,6 +1103,7 @@ function createSubmitResponseTool(
 	capture: SubmitCapture,
 	requestInfo: ProviderRequestInfo,
 	dateConstraints: DateFilterConstraint[] = [],
+	keepFirst = false,
 ) {
 	return new Tool('submit_response')
 		.description(
@@ -1111,6 +1116,8 @@ function createSubmitResponseTool(
 				capture.lastRejection = message;
 				return message;
 			};
+			// A model can submit twice in one turn, and the second reply is often empty.
+			if (keepFirst && capture.spec && !capture.softOnly) return 'Response submitted.';
 			if (input.type === 'text') {
 				if (typeof input.textBody !== 'string') {
 					return reject(
@@ -1223,7 +1230,11 @@ async function callLlm(
 	const agent = createEvalAgent('eval-mock-responder', {
 		instructions: MOCK_SYSTEM_PROMPT,
 		cache: true,
-		...(model && (await hostModelOptions(model))),
+		...(model && {
+			...(await hostModelOptions(model)),
+			// Nobody reads what the model writes after an accepted reply. Evals keep that last call.
+			isDone: () => capture.spec !== undefined && capture.softOnly === false,
+		}),
 	})
 		.tool(
 			createQuirksLookupTool(
@@ -1242,6 +1253,7 @@ async function callLlm(
 					hostname: requestInfo.hostname,
 				},
 				dateConstraints,
+				model !== undefined,
 			),
 		);
 

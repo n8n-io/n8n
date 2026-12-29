@@ -9,6 +9,7 @@ import {
 	type FetchFn,
 	type GenerateResult,
 	type ModelConfig,
+	type ModelGuardrail,
 } from '@n8n/agents';
 import {
 	getProviderPrefix,
@@ -322,6 +323,13 @@ function requestLabelsEnabled(): boolean {
 	return ['true', '1'].includes(value.toLowerCase());
 }
 
+function stopWhen(isDone: () => boolean): ModelGuardrail {
+	return {
+		before: async () =>
+			await Promise.resolve(isDone() ? { action: 'stop', code: 'done' } : { action: 'allow' }),
+	};
+}
+
 export function createEvalAgent(
 	name: string,
 	options: {
@@ -344,6 +352,8 @@ export function createEvalAgent(
 		telemetry?: BuiltTelemetry;
 		/** Use `N8N_INSTANCE_AI_EVAL_JUDGE_MODEL` / `_JUDGE_EFFORT` instead of the default eval settings. */
 		judge?: boolean;
+		/** Ends the run before the next model call when it returns true, for example after a tool took the answer. */
+		isDone?: () => boolean;
 	},
 ): Agent {
 	const model =
@@ -369,7 +379,9 @@ export function createEvalAgent(
 	// `configuration()` replaces the defaults it was given before: put any other default option in this call.
 	agent.configuration({
 		...usageLogHooks(name, effort),
-		guardrails: { hooks: [evalUsageGuardrail(name)] },
+		guardrails: {
+			hooks: [evalUsageGuardrail(name), ...(options.isDone ? [stopWhen(options.isDone)] : [])],
+		},
 	});
 
 	return agent;
