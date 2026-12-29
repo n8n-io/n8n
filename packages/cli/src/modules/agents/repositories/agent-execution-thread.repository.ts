@@ -63,6 +63,13 @@ export interface TestChatState {
 	hadWorld: boolean;
 }
 
+export interface TestChatMark {
+	/** The simulator that the thread holds after the update. */
+	simulator: TestChatSimulatorChoice;
+	/** True only for the one call, on all mains, that made the thread a test chat. */
+	started: boolean;
+}
+
 export interface AgentExecutionThreadPage {
 	threads: AgentExecutionThread[];
 	nextCursor: string | null;
@@ -819,16 +826,16 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 	/**
 	 * Marks the thread and, in the same statement, saves the simulator of the chat if it has
 	 * none. `hadWorld` also marks that the chat had a simulated world. The update never clears
-	 * that mark. Returns the simulator that the thread holds after the update, which is the earlier
-	 * one when another turn saved first. `undefined` when the thread does not exist.
+	 * that mark. The returned simulator is the earlier one when another turn saved first.
+	 * `undefined` when the thread does not exist.
 	 */
 	async markTestChat(
 		threadId: string,
 		simulator: TestChatSimulatorChoice,
 		hadWorld = false,
-	): Promise<TestChatSimulatorChoice | undefined> {
+	): Promise<TestChatMark | undefined> {
 		const isPostgres = this.manager.connection.options.type === 'postgres';
-		const result = await this.createQueryBuilder()
+		const mark = this.createQueryBuilder()
 			.update()
 			.set({
 				testChat: true,
@@ -838,11 +845,14 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 						? 'COALESCE("testChatSimulator", CAST(:simulator AS json))'
 						: 'COALESCE("testChatSimulator", :simulator)',
 			})
-			.where('id = :threadId', { threadId })
-			.setParameter('simulator', JSON.stringify(simulator))
-			.execute();
-		if ((result.affected ?? 0) === 0) return undefined;
-		return (await this.findTestChatState(threadId))?.simulator ?? undefined;
+			.setParameter('simulator', JSON.stringify(simulator));
+		// The database lets only one update find the thread without the marker.
+		const first = await mark.where({ id: threadId, testChat: false }).execute();
+		if ((first.affected ?? 0) > 0) return { simulator, started: true };
+		const again = await mark.where({ id: threadId }).execute();
+		if ((again.affected ?? 0) === 0) return undefined;
+		const saved = (await this.findTestChatState(threadId))?.simulator;
+		return saved ? { simulator: saved, started: false } : undefined;
 	}
 
 	/** Marks a session of a model comparison. `false` when the session does not exist yet. */

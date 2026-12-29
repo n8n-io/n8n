@@ -1248,6 +1248,52 @@ describe('dataTable filters', () => {
 					]);
 				});
 
+				it.each<[DataTableFilterConditionType, string, string[]]>([
+					['gt', '2024-01-02T05:00:00.000Z', ['Task4']],
+					['gte', '2024-01-02T09:59:00.000Z', ['Task4']],
+					['lt', '2024-01-02T05:00:00.000Z', ['Task1', 'Task2', 'Task3']],
+					['lte', '2024-01-02T05:00:00.000Z', ['Task1', 'Task2', 'Task3']],
+					['eq', '2024-01-02T09:59:00.000Z', ['Task4']],
+					['neq', '2024-01-02T09:59:00.000Z', ['Task1', 'Task2', 'Task3']],
+					['eq', '2024-01-02T11:59:00.000+02:00', ['Task4']],
+				])(
+					"filters dates given as ISO strings with '%s' correctly",
+					async (condition, value, expected) => {
+						// ACT
+						const result = await dataTableService.getManyRowsAndCount(dataTableId, project.id, {
+							filter: {
+								type: 'and',
+								filters: [{ columnName: 'registeredAt', value, condition }],
+							},
+						});
+
+						// ASSERT
+						expect(result.data.map((r) => r.name)).toEqual(expected);
+					},
+				);
+
+				it('filters by system createdAt column given as an ISO string', async () => {
+					// ARRANGE
+					const inserted = await dataTableService.insertRows(
+						dataTableId,
+						project.id,
+						[{ name: 'TestRow' }],
+						'all',
+					);
+					const createdAt = new Date(inserted[0].createdAt).toISOString();
+
+					// ACT
+					const result = await dataTableService.getManyRowsAndCount(dataTableId, project.id, {
+						filter: {
+							type: 'and',
+							filters: [{ columnName: 'createdAt', value: createdAt, condition: 'gte' }],
+						},
+					});
+
+					// ASSERT
+					expect(result.data.map((r) => r.name)).toContain('TestRow');
+				});
+
 				it('filters by system createdAt column correctly', async () => {
 					// ARRANGE
 					const inserted = await dataTableService.insertRows(
@@ -2299,6 +2345,51 @@ describe('dataTable filters', () => {
 						expect.objectContaining({ name: 'OLD' }),
 						expect.objectContaining({ name: 'OLD' }),
 					]);
+				});
+
+				it('updates only rows matching a date filter given as an ISO string', async () => {
+					// ARRANGE
+					await dataTableService.insertRows(dataTableId, project.id, [
+						{ name: 'Task1', registeredAt: new Date('2024-01-02T00:00:00.000Z') },
+						{ name: 'Task2', registeredAt: new Date('2024-01-02T09:59:00.000Z') },
+					]);
+
+					// ACT
+					await dataTableService.updateRows(dataTableId, project.id, {
+						filter: {
+							type: 'and',
+							filters: [
+								{ columnName: 'registeredAt', value: '2024-01-02T05:00:00.000Z', condition: 'lt' },
+							],
+						},
+						data: { name: 'OLD' },
+					});
+
+					// ASSERT
+					const result = await dataTableService.getManyRowsAndCount(dataTableId, project.id, {});
+					expect(result.data.map((r) => r.name)).toEqual(['OLD', 'Task2']);
+				});
+
+				it('deletes only rows matching a date filter given as an ISO string', async () => {
+					// ARRANGE
+					await dataTableService.insertRows(dataTableId, project.id, [
+						{ name: 'Task1', registeredAt: new Date('2024-01-02T00:00:00.000Z') },
+						{ name: 'Task2', registeredAt: new Date('2024-01-02T09:59:00.000Z') },
+					]);
+
+					// ACT
+					await dataTableService.deleteRows(dataTableId, project.id, {
+						filter: {
+							type: 'and',
+							filters: [
+								{ columnName: 'registeredAt', value: '2024-01-02T05:00:00.000Z', condition: 'lt' },
+							],
+						},
+					});
+
+					// ASSERT
+					const result = await dataTableService.getManyRowsAndCount(dataTableId, project.id, {});
+					expect(result.data.map((r) => r.name)).toEqual(['Task2']);
 				});
 			});
 		});

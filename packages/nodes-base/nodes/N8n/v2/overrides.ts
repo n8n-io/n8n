@@ -1,5 +1,9 @@
 import type { INodeProperties } from 'n8n-workflow';
 
+import {
+	LOGSTREAMING_CB_DEFAULT_FAILURE_WINDOW_MS,
+	LOGSTREAMING_CB_DEFAULT_MAX_FAILURES,
+} from '@n8n/constants';
 import { workflowIdLocator } from '../shared/WorkflowLocator';
 
 type Fields = Record<string, Partial<INodeProperties>>;
@@ -26,6 +30,76 @@ const otelSettingsFields: Fields = {
 	startupConnectivityTimeoutMs: { default: 2000 },
 };
 
+const parameterList = (item: string): Partial<INodeProperties> => ({
+	type: 'fixedCollection',
+	typeOptions: { multipleValues: true },
+	placeholder: `Add ${item}`,
+	default: { parameters: [] },
+	options: [
+		{
+			name: 'parameters',
+			displayName: item,
+			values: [
+				{ displayName: 'Name', name: 'name', type: 'string', default: '' },
+				{ displayName: 'Value', name: 'value', type: 'string', default: '' },
+			],
+		},
+	],
+});
+
+const logStreamingDestinationFields: Fields = {
+	subscribedEvents: {
+		hint: 'For example ["*"] for all events, or ["n8n.workflow", "n8n.audit"] for these groups',
+	},
+	maxFailures: { default: LOGSTREAMING_CB_DEFAULT_MAX_FAILURES },
+	failureWindow: { default: LOGSTREAMING_CB_DEFAULT_FAILURE_WINDOW_MS },
+	method: { default: 'POST' },
+	specifyHeaders: { default: 'keypair', displayOptions: { show: { sendHeaders: [true] } } },
+	headerParameters: {
+		...parameterList('Header'),
+		displayOptions: { show: { sendHeaders: [true], specifyHeaders: ['keypair'] } },
+	},
+	jsonHeaders: {
+		displayName: 'JSON Headers',
+		type: 'json',
+		default: '{}',
+		hint: 'For example {"Authorization": "Bearer YOUR_TOKEN"}',
+		displayOptions: { show: { sendHeaders: [true], specifyHeaders: ['json'] } },
+	},
+	specifyQuery: { default: 'keypair', displayOptions: { show: { sendQuery: [true] } } },
+	queryParameters: {
+		...parameterList('Query Parameter'),
+		displayOptions: { show: { sendQuery: [true], specifyQuery: ['keypair'] } },
+	},
+	jsonQuery: {
+		displayName: 'JSON Query',
+		type: 'json',
+		default: '{}',
+		hint: 'For example {"token": "YOUR_TOKEN"}',
+		displayOptions: { show: { sendQuery: [true], specifyQuery: ['json'] } },
+	},
+	options: {
+		displayName: 'HTTP Options',
+		hint: 'For example {"timeout": 5000, "redirect": {"redirect": {"followRedirects": true, "maxRedirects": 3}}}',
+	},
+	port: { default: 514 },
+	protocol: { default: 'udp' },
+	facility: { default: 16 },
+	app_name: { default: 'n8n' },
+	tlsCa: { typeOptions: { rows: 4 } },
+};
+
+const logStreamingTopLevel = [
+	'sendHeaders',
+	'specifyHeaders',
+	'headerParameters',
+	'jsonHeaders',
+	'sendQuery',
+	'specifyQuery',
+	'queryParameters',
+	'jsonQuery',
+];
+
 const globalRoleField: Partial<INodeProperties> = {
 	displayName: 'Role Name or ID',
 	type: 'options',
@@ -45,6 +119,8 @@ interface Overrides {
 				summary?: string;
 				flatten?: string;
 				pagination?: 'offset';
+				splitItems?: true;
+				topLevel?: string[];
 				eslintDisable?: string[];
 				fields?: Fields;
 				omitFields?: string[];
@@ -66,20 +142,15 @@ export const overrides = {
 		},
 	},
 
-	archiveAgent: { exclude: 'Not reviewed yet' },
-	createAgent: { exclude: 'Not reviewed yet' },
-	deleteAgent: { exclude: 'Not reviewed yet' },
-	getAgent: { exclude: 'Not reviewed yet' },
-	getAgentVersion: { exclude: 'Not reviewed yet' },
-	listAgentExecutions: { exclude: 'Not reviewed yet' },
-	listAgentVersions: { exclude: 'Not reviewed yet' },
-	listAgents: { exclude: 'Not reviewed yet' },
-	publishAgent: { exclude: 'Not reviewed yet' },
-	runAgent: { exclude: 'Not reviewed yet' },
-	stopAgentExecution: { exclude: 'Not reviewed yet' },
-	unarchiveAgent: { exclude: 'Not reviewed yet' },
-	unpublishAgent: { exclude: 'Not reviewed yet' },
-	updateAgent: { exclude: 'Not reviewed yet' },
+	listAgentExecutions: { fields: { status: { default: 'success' } } },
+	listAgents: { default: true },
+	updateAgent: {
+		fields: {
+			config: {
+				hint: 'Also add Config Hash from Retrieve an Agent in the options. Without it, the update fails.',
+			},
+		},
+	},
 
 	createAiPreference: { fields: { scope: aiPreferenceWriteScope } },
 	listAiPreferences: { default: true, fields: { scope: { default: 'project' } } },
@@ -156,11 +227,14 @@ export const overrides = {
 	getExecutionLimitPolicy: { exclude: 'Preview API' },
 	getExecutionLimitScopePolicy: { exclude: 'Preview API' },
 	getInstanceExecutionLimit: { exclude: 'Preview API' },
+	getInstanceExecutionLimitStatus: { exclude: 'Preview API' },
 	getInstanceExecutionUsage: { exclude: 'Preview API' },
 	getProjectExecutionLimit: { exclude: 'Preview API' },
+	getProjectExecutionLimitStatus: { exclude: 'Preview API' },
 	getProjectExecutionUsage: { exclude: 'Preview API' },
 	listExecutionLimitPolicies: { exclude: 'Preview API' },
 	listExecutionLimitPolicyProjects: { exclude: 'Preview API' },
+	listProjectExecutionLimitStatus: { exclude: 'Preview API' },
 	listProjectExecutionUsage: { exclude: 'Preview API' },
 	putExecutionLimitScopePolicy: { exclude: 'Preview API' },
 	putInstanceExecutionLimit: { exclude: 'Preview API' },
@@ -180,13 +254,41 @@ export const overrides = {
 
 	getInsightsSummary: { exclude: 'Not reviewed yet' },
 
-	createLogStreamingDestination: { exclude: 'Not reviewed yet' },
-	deleteLogStreamingDestination: { exclude: 'Not reviewed yet' },
-	getLogStreamingDestination: { exclude: 'Not reviewed yet' },
-	getLogStreamingDestinations: { exclude: 'Not reviewed yet' },
-	getLogStreamingEventTypes: { exclude: 'Not reviewed yet' },
-	testLogStreamingDestination: { exclude: 'Not reviewed yet' },
-	updateLogStreamingDestination: { exclude: 'Not reviewed yet' },
+	createLogStreamingDestination: {
+		flatten: 'circuitBreaker',
+		topLevel: logStreamingTopLevel,
+		eslintDisable: ['n8n-nodes-base/node-param-description-miscased-json'],
+		fields: logStreamingDestinationFields,
+	},
+	getLogStreamingDestinations: { default: true, splitItems: true },
+	updateLogStreamingDestination: {
+		flatten: 'circuitBreaker',
+		topLevel: [
+			...logStreamingTopLevel,
+			'label',
+			'enabled',
+			'subscribedEvents',
+			'anonymizeAuditMessages',
+			'maxFailures',
+			'failureWindow',
+			'method',
+			'options',
+			'port',
+			'protocol',
+			'facility',
+			'app_name',
+			'tlsCa',
+		],
+		fields: {
+			...logStreamingDestinationFields,
+			label: { required: true },
+			options: { ...logStreamingDestinationFields.options, name: 'httpOptions' },
+			tlsCa: {
+				...logStreamingDestinationFields.tlsCa,
+				displayOptions: { show: { protocol: ['tls'] } },
+			},
+		},
+	},
 
 	exportPackage: { exclude: 'Beta API' },
 	importPackage: { exclude: 'Beta API' },

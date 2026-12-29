@@ -1,4 +1,6 @@
 import { isRecord } from '@n8n/utils/is-record';
+import path from 'node:path';
+import type { OpenAPIV3 } from 'openapi-types';
 import type { JsonObject } from 'swagger-ui-express';
 
 // GitBook extension reference - https://gitbook.com/docs/create-content/openapi/extensions-reference
@@ -33,4 +35,41 @@ export function stripGitBookParentTags(spec: JsonObject): JsonObject {
 	});
 
 	return { ...spec, tags: swaggerTags };
+}
+
+export function createSwaggerDocument(
+	spec: OpenAPIV3.Document,
+	n8nPath: string,
+	publicApiEndpoint: string,
+	version: string,
+): JsonObject {
+	const [current, ...others] = spec.servers ?? [];
+	const url = path.posix.join('/', n8nPath, publicApiEndpoint, version);
+	return {
+		...stripGitBookParentTags(spec),
+		servers: [{ ...current, url }, ...others],
+	};
+}
+
+type CopyButtonSystem = {
+	React: { createElement(component: unknown, props: unknown): unknown };
+	oas3Selectors: {
+		selectedServer(): string;
+		serverEffectiveValue(server: string): string;
+	};
+};
+
+// swagger-ui-express sends the function source to the browser. Keep it self-contained.
+export function copyEndpointUrlPlugin() {
+	const wrapCopyButton =
+		(original: unknown, { React, oas3Selectors }: CopyButtonSystem) =>
+		(props: { textToCopy: string }) => {
+			const server = oas3Selectors.serverEffectiveValue(oas3Selectors.selectedServer());
+			const baseUrl = server.startsWith('/') ? window.location.origin + server : server;
+			return React.createElement(original, {
+				...props,
+				textToCopy: baseUrl + props.textToCopy,
+			});
+		};
+	return { wrapComponents: { CopyToClipboardBtn: wrapCopyButton } };
 }
