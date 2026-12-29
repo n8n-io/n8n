@@ -127,7 +127,7 @@ export class DeprecatedNodesValidationService {
 		});
 
 		const policyViolations = violations.map((v) => {
-			const canMove = this.hasSupportedNewerVersion(v.nodeType, v.typeVersion);
+			const canMove = this.hasSupportedNewerVersion(v.nodeType, v.typeVersion || 0);
 			return {
 				kind: POLICY_VIOLATION_KIND.nodeTypeDeprecated,
 				checkId: canMove ? DEPRECATED_NODE_VERSION_CHECK_ID : DEPRECATED_NODE_CHECK_ID,
@@ -171,7 +171,10 @@ export class DeprecatedNodesValidationService {
 
 	private deprecatedDescription(node: INode): INodeTypeDescription | undefined {
 		try {
-			const { description } = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+			// A node without a version is checked as version 0, which no node declares, so it is
+			// refused when any version of its node is listed in N8N_DEPRECATED_NODE_VERSIONS. A node
+			// that reads its stored version does not run such a node as the default version.
+			const { description } = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion ?? 0);
 			return description.deprecated === true ? description : undefined;
 		} catch {
 			// Unknown node types can't be deprecated by us; they're handled elsewhere.
@@ -189,6 +192,9 @@ export class DeprecatedNodesValidationService {
 	}
 
 	private formatVersionMessage(v: DeprecatedNodeViolation): string {
+		if (!v.typeVersion) {
+			return `"${v.nodeName}" has no version, and some versions of the ${v.displayName} node are deprecated. Set "${v.nodeName}" to a supported version.`;
+		}
 		return `Version ${v.typeVersion} of the ${v.displayName} node is deprecated. Move "${v.nodeName}" to a supported version.`;
 	}
 
