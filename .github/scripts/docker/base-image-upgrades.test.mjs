@@ -19,6 +19,7 @@ import {
 	renderSection,
 	renderUpgrades,
 	scopeFindings,
+	targetsOf,
 } from './base-image-upgrades.mjs';
 
 const HOUR = 60 * 60 * 1000;
@@ -128,6 +129,38 @@ describe('scopeFindings', () => {
 			scopeFindings(source, basePackages).map((f) => `${f.id} ${f.pkg} ${f.platforms.join('+')}`),
 			['CVE-1 busybox linux/amd64+linux/arm64', 'CVE-1 ssl_client linux/amd64'],
 		);
+	});
+
+	it('takes each finding of the OS image without a pinned base, less the packages that the image removes', () => {
+		const platform = (name) => ({
+			platform: name,
+			removed: [busybox],
+			added: [],
+			remaining: [sslClient, apkTools],
+		});
+		const source = { platforms: [platform('linux/amd64'), platform('linux/arm64')] };
+		assert.deepEqual(
+			scopeFindings(source, null, ['apk-tools']).map(
+				(f) => `${f.id} ${f.pkg} ${f.platforms.join('+')}`,
+			),
+			['CVE-1 ssl_client linux/amd64+linux/arm64', 'CVE-1 busybox linux/amd64+linux/arm64'],
+		);
+	});
+});
+
+describe('targetsOf', () => {
+	it('keeps the list of the runners out of the PR of the bases', () => {
+		const variables = (group) => targetsOf(group).map(({ variable }) => variable);
+		assert.deepEqual(variables('base'), ['ALPINE_UPGRADES', 'DEBIAN_UPGRADES']);
+		assert.deepEqual(variables('runners'), ['PYTHON_ALPINE_UPGRADES']);
+		assert.throws(() => targetsOf('node'), /node is not a group of upgrades: base, runners/);
+	});
+
+	it('names variables that the bake file has, so a plan can write them', () => {
+		for (const { variable } of [...targetsOf('base'), ...targetsOf('runners')]) {
+			const next = setVariable(hcl, variable, 'busybox>=1.38.0-r13');
+			assert.equal(readVariable(next, variable), 'busybox>=1.38.0-r13');
+		}
 	});
 });
 
@@ -441,6 +474,28 @@ describe('renderBody', () => {
 		assert.match(body, /older than the 24-hour package gate/);
 		assert.match(body, /It fixes: CVE-7 \(libc6\), CVE-8 \(git\)\./);
 		assert.match(body, /\| `libc6` \| `=2\.41-12\+deb13u7` \| CVE-7 \(HIGH\) \|/);
+	});
+
+	it('tells that the runners PR needs no pin PR, and when a release branch keeps a package', () => {
+		const section = renderSection({
+			variable: 'PYTHON_ALPINE_UPGRADES',
+			current: parseUpgrades('busybox>=1.38.0-r13 sqlite-libs>=3.54.1-r1'),
+			next: parseUpgrades('busybox>=1.38.0-r13'),
+			findings: [busybox],
+			gateHours: 24,
+		});
+		const body = renderBody([section], { group: 'runners', runUrl });
+		assert.match(
+			body,
+			/^This PR upgrades inherited OS packages of the Alpine `n8nio\/runners` image/,
+		);
+		assert.match(body, /No pin PR is necessary\./);
+		assert.doesNotMatch(body, /the chain PR pins it/);
+		assert.match(body, /these packages leave the list: `sqlite-libs`\./);
+		assert.match(
+			body,
+			/Keep a package in the list of a release branch until the `PYTHON_IMAGE` of that branch has the fix\./,
+		);
 	});
 
 	it('makes the PR not ready for auto-merge when an upgrade adds a package', () => {
