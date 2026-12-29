@@ -8,6 +8,8 @@ import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { isRecord } from '@n8n/utils/is-record';
 
+import { SharedWork } from '@/utils/shared-work';
+
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import {
 	AGENT_MODEL_FAILED_DETAIL,
@@ -70,7 +72,7 @@ interface GymWorld {
 	/** The chat that opened or restored the world. */
 	scope: FallbackScope;
 	/** The world of the LLM mock that answers what the Gym cannot. Opens on the first such call. */
-	fallbackWorld?: Promise<SimulationWorld>;
+	fallbackWorld?: SharedWork<SimulationWorld>;
 	/** The saved world of the LLM mock, for a restored world. The first such call restores it. */
 	savedFallback?: unknown;
 }
@@ -250,7 +252,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		const mock = world.fallbackWorld
 			? await this.saveFallbackWorld(
 					worldId,
-					world.fallbackWorld.then(({ worldId: id }) => id),
+					world.fallbackWorld.result.then(({ worldId: id }) => id),
 					world.savedFallback,
 				)
 			: world.savedFallback === undefined
@@ -488,7 +490,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		const world = this.worlds.get(worldId);
 		this.worlds.delete(worldId);
 		if (!world) return;
-		if (world.fallbackWorld) void this.closeFallbackWorld(world.fallbackWorld);
+		if (world.fallbackWorld) void this.closeFallbackWorld(world.fallbackWorld.result);
 		await beforeDeadline(world.tenant.close());
 	}
 
@@ -722,11 +724,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		try {
 			let mock: SimulationWorld;
 			try {
-				mock = await untilSettled(
-					this.fallbackWorldOf(world, scope, fallback, mockSignal),
-					call.signal,
-					deadline.signal,
-				);
+				mock = await this.fallbackWorldOf(world, scope, fallback, mockSignal);
 			} catch (error) {
 				if (call.signal?.aborted) throw stoppedError();
 				if (deadline.signal.aborted) return timedOut();
@@ -776,23 +774,33 @@ export class GymSimulationBackend implements SimulationBackend {
 		signal: AbortSignal,
 	): Promise<SimulationWorld> {
 		const { savedFallback } = world;
-		// Each restore gets its own LLM mock world ID. An older copy of this world can restore its
-		// LLM mock world after it closed. That late restore and its close must not change the LLM
-		// mock world of this copy.
-		const open = async () =>
-			savedFallback !== undefined && fallback.restoreWorld
-				? await fallback.restoreWorld(
+		world.fallbackWorld ??= new SharedWork(
+			async (stop) => {
+				// Each restore gets its own LLM mock world ID. An older copy of this world can restore its
+				// LLM mock world after it closed. That late restore and its close must not change the LLM
+				// mock world of this copy.
+				if (savedFallback !== undefined && fallback.restoreWorld) {
+					return await fallback.restoreWorld(
 						`${world.tenant.id}-${randomUUID()}`,
 						savedFallback,
 						scope.input,
-					)
-				: await fallback.openWorld({ ...scope.input, signal });
-		world.fallbackWorld ??= open().catch((error: unknown) => {
-			// A later call can try again.
-			world.fallbackWorld = undefined;
-			throw error;
-		});
-		return await world.fallbackWorld;
+					);
+				}
+				const opened = await fallback.openWorld({ ...scope.input, signal: stop });
+				// Each call that waited gave up, so nothing uses this late world.
+				if (stop.aborted) void this.closeFallbackWorld(Promise.resolve(opened));
+				return opened;
+			},
+			(work) => {
+				// A later call can try again.
+				if (world.fallbackWorld === work) world.fallbackWorld = undefined;
+			},
+		);
+		// A restore costs nothing and cannot stop, so it goes on for the next call and for the save.
+		const canStop = savedFallback === undefined || fallback.restoreWorld === undefined;
+		return canStop
+			? await world.fallbackWorld.wait(signal)
+			: await untilSettled(world.fallbackWorld.result, signal);
 	}
 
 	/**
