@@ -464,6 +464,66 @@ describe('WorkflowSettingsVue', () => {
 			);
 		});
 
+		it('should show "No Workflow" while the error workflows load', async () => {
+			searchWorkflowsSpy.mockImplementation(async () => await new Promise(() => {}));
+
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			expect(
+				within(getByTestId('workflow-settings-error-workflow')).getByRole('combobox'),
+			).toHaveValue('- No Workflow -');
+		});
+
+		describe('when the list of error workflows does not contain the selected workflow', () => {
+			const selectedWorkflow = createTestWorkflow({ id: '1', name: 'Test Workflow', active: true });
+			const otherWorkflow = createTestWorkflow({ id: '2', name: 'Other Workflow', active: true });
+
+			beforeEach(() => {
+				workflowDocumentStore.setSettings({ executionOrder: 'v1', errorWorkflow: '1' });
+			});
+
+			const errorWorkflowField = (getByTestId: (id: string) => HTMLElement) =>
+				within(getByTestId('workflow-settings-error-workflow')).getByRole('combobox');
+
+			it('should show the name of the selected workflow when the list arrives first', async () => {
+				let resolveLookup: (workflows: IWorkflowDb[]) => void = () => {};
+				searchWorkflowsSpy.mockImplementation(
+					async ({ ids }) =>
+						await (ids
+							? new Promise<IWorkflowDb[]>((resolve) => {
+									resolveLookup = resolve;
+								})
+							: Promise.resolve([otherWorkflow])),
+				);
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+				resolveLookup([selectedWorkflow]);
+				await flushPromises();
+
+				expect(errorWorkflowField(getByTestId)).toHaveValue('Test Workflow');
+				const items = await getDropdownItems(getByTestId('error-workflow'));
+				expect(Array.from(items).map((item) => item.textContent?.trim())).toEqual([
+					'- No Workflow -',
+					'Test Workflow',
+					'Other Workflow',
+				]);
+			});
+
+			it('should show the name of the selected workflow when the list fails', async () => {
+				searchWorkflowsSpy.mockImplementation(async ({ ids }) => {
+					if (ids) return [selectedWorkflow];
+					throw new Error('Request failed');
+				});
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+
+				expect(errorWorkflowField(getByTestId)).toHaveValue('Test Workflow');
+			});
+		});
+
 		it('should keep the newest list of error workflows', async () => {
 			const firstWorkflow = createTestWorkflow({ id: '2', name: 'First List', active: true });
 			const searchedWorkflow = createTestWorkflow({ id: '3', name: 'Searched', active: true });

@@ -143,8 +143,13 @@ const executionLogicAllOptions = ref<Array<{ key: string; value: string; descrip
 ]);
 const timezones = ref<Array<{ key: string; value: string }>>([]);
 const workflowSettings = ref<IWorkflowSettings>({} as IWorkflowSettings);
-const workflows = ref<IWorkflowShortResponse[]>([]);
-const isLoadingErrorWorkflows = ref(false);
+// Start with the "No Workflow" option, so the field shows its name before the list arrives.
+const workflows = ref<IWorkflowShortResponse[]>([
+	{ id: 'DEFAULT', name: i18n.baseText('workflowSettings.noWorkflow') } as IWorkflowShortResponse,
+]);
+// The selected error workflow. The list or a search result can leave it out, for example
+// before the workflow index has the workflow, so the options always add it.
+const selectedErrorWorkflow = ref<IWorkflowShortResponse | undefined>();
 let errorWorkflowsRequest = 0;
 const credentialResolverSelectRef = ref<InstanceType<typeof N8nSelect> | null>(null);
 const originalBinaryMode = ref<undefined | WorkflowSettingsBinaryMode>(undefined);
@@ -642,17 +647,11 @@ const loadTimezones = async () => {
 
 const loadWorkflows = async (searchTerm?: string) => {
 	const request = ++errorWorkflowsRequest;
-	isLoadingErrorWorkflows.value = true;
-	let workflowsData: IWorkflowShortResponse[];
-	try {
-		workflowsData = (await workflowsListStore.searchWorkflows({
-			query: searchTerm,
-			isArchived: false,
-			triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
-		})) as IWorkflowShortResponse[];
-	} finally {
-		if (request === errorWorkflowsRequest) isLoadingErrorWorkflows.value = false;
-	}
+	const workflowsData = (await workflowsListStore.searchWorkflows({
+		query: searchTerm,
+		isArchived: false,
+		triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+	})) as IWorkflowShortResponse[];
 	// A newer request started while this one ran. Keep the result of the newer request.
 	if (request !== errorWorkflowsRequest) return;
 
@@ -683,15 +682,12 @@ const loadSelectedErrorWorkflow = async (id: string | undefined) => {
 			ids: [id],
 			select: ['id', 'name', 'active'],
 		});
-		// Show it only while the first list loads. The list replaces it when it arrives.
-		if (workflow?.id !== id || errorWorkflowsRequest > 1 || !isLoadingErrorWorkflows.value) return;
-		workflows.value = [
-			{
-				id: 'DEFAULT',
-				name: i18n.baseText('workflowSettings.noWorkflow'),
-			} as IWorkflowShortResponse,
-			{ id: workflow.id, name: workflow.name, active: workflow.active } as IWorkflowShortResponse,
-		];
+		if (workflow?.id !== id || selectedErrorWorkflow.value) return;
+		selectedErrorWorkflow.value = {
+			id: workflow.id,
+			name: workflow.name,
+			active: workflow.active,
+		} as IWorkflowShortResponse;
 	} catch (error) {
 		// The field then shows the raw id, as for a workflow that the user cannot see.
 		console.debug('Failed to load the selected error workflow', error);
@@ -728,6 +724,28 @@ const handleEditResolver = async () => {
 };
 
 const { debounce } = useDebounce();
+const errorWorkflowOptions = computed(() => {
+	const selected = selectedErrorWorkflow.value;
+	if (
+		!selected ||
+		selected.id !== workflowSettings.value.errorWorkflow ||
+		workflows.value.some((item) => item.id === selected.id)
+	) {
+		return workflows.value;
+	}
+	const [noWorkflow, ...others] = workflows.value;
+	return [noWorkflow, selected, ...others];
+});
+
+// Remember the workflow that the user selects, so that a later search keeps it in the options.
+watch(
+	() => workflowSettings.value.errorWorkflow,
+	(id) => {
+		const item = workflows.value.find((workflow) => workflow.id === id);
+		if (item && item.id !== 'DEFAULT') selectedErrorWorkflow.value = item;
+	},
+);
+
 const debouncedLoadWorkflows = debounce(loadWorkflows, { debounceTime: 300, trailing: true });
 
 const convertToHMS = (num: number): ITimeoutHMS => {
@@ -948,7 +966,7 @@ onMounted(async () => {
 	isLoading.value = true;
 
 	// The list of error workflows can be slow on a large instance. Do not make the
-	// dialog wait for it: the field shows its own loading state.
+	// dialog wait for it. `loadSelectedErrorWorkflow` shows the name of the saved workflow meanwhile.
 	void loadWorkflows().catch((error) => {
 		toast.showError(error, i18n.baseText('workflowSettings.showError.loadSettings.title'), {
 			message: i18n.baseText('workflowSettings.showError.loadSettings.message'),
@@ -1212,7 +1230,7 @@ onBeforeUnmount(() => {
 							data-test-id="workflow-settings-error-workflow"
 						>
 							<N8nOption
-								v-for="item in workflows"
+								v-for="item in errorWorkflowOptions"
 								:key="item.id"
 								:label="item.name"
 								:value="item.id"
