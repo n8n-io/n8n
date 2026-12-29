@@ -1,0 +1,18 @@
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-model.service.test.ts
+  h_8a472ace01776f 45-47
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-agent-model.test.ts
+  h_8a472ace01776f 54,70,366-367,379-386,391-392,409
+packages/frontend/editor-ui/src/features/agents/components/AgentToolCallRouteRow.vue
+  h_8a472ace01776f 108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1de676f67ab90e43665bef43d55894ea13d46ea4",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
