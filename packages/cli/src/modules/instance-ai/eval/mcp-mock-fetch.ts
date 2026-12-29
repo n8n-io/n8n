@@ -1,8 +1,10 @@
 import type { FetchFn } from '@n8n/agents';
 import type { Logger } from '@n8n/backend-common';
+import { OperationalError } from '@n8n/errors';
 import { jsonParse } from 'n8n-workflow';
 
 import { buildDateAnchors } from './date-anchors';
+import type { MockModel } from './mock-handler';
 import { generateJson, resolveUrl } from './mock-utils';
 
 // ---------------------------------------------------------------------------
@@ -56,6 +58,11 @@ export interface McpMockFetchOptions {
 	now?: Date;
 	/** The IANA zone whose calendar day is "today" in the date anchors. Omitted: UTC. */
 	timeZone?: string;
+	/**
+	 * A model chosen by the host, for example the model of an agent test chat. Then a failed
+	 * generation is an error that a later request can repeat, and a stopped request stops the model.
+	 */
+	model?: MockModel;
 }
 
 interface McpMockTool {
@@ -185,7 +192,7 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 		}));
 	}
 
-	async function getTools(server: McpMockServerInfo): Promise<McpMockTool[]> {
+	async function getTools(server: McpMockServerInfo, signal?: AbortSignal): Promise<McpMockTool[]> {
 		let cached = toolsByServer.get(server.name);
 		if (!cached) {
 			cached = (async () => {
@@ -212,7 +219,13 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 					sections.join('\n'),
 					validateToolsList,
 					logger,
+					signal,
+					options.model,
 				);
+				if (!tools && options.model) {
+					toolsByServer.delete(server.name);
+					throw new OperationalError('The model could not write the tools of this MCP server.');
+				}
 				// Canonical catalogs (from the MCP registry) are authoritative: the
 				// real server exposes these names, so the mock must too, whatever
 				// the generator returned.
@@ -255,13 +268,14 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 		server: McpMockServerInfo,
 		toolName: string,
 		args: unknown,
+		signal?: AbortSignal,
 	): Promise<{ text: string; isError: boolean }> {
 		const callKey = `${toolName}:${JSON.stringify(args ?? {})}`;
 		const last = lastCallByServer.get(server.name);
 		let cached = last?.key === callKey ? last.result : undefined;
 		if (!cached) {
 			cached = (async () => {
-				const tools = await getTools(server);
+				const tools = await getTools(server, signal);
 				const tool = tools.find((entry) => entry.name === toolName);
 				const prior = priorCallsByServer.get(server.name) ?? [];
 				const sections = [
@@ -288,7 +302,12 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 					sections.join('\n'),
 					validateToolResult,
 					logger,
+					signal,
+					options.model,
 				);
+				if (!generated && options.model) {
+					throw new OperationalError(`The model could not answer the MCP tool "${toolName}".`);
+				}
 				return (
 					generated ?? {
 						text: `${MCP_MOCK_GENERATION_FAILURE_PREFIX} "${toolName}" — treat this scenario failure as a framework issue, not agent behaviour.`,
@@ -298,7 +317,15 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 			})();
 			lastCallByServer.set(server.name, { key: callKey, result: cached });
 		}
-		const result = await cached;
+		let result: { text: string; isError: boolean };
+		try {
+			result = await cached;
+		} catch (error) {
+			// Do not repeat the failure to a later identical call.
+			if (lastCallByServer.get(server.name)?.result === cached)
+				lastCallByServer.delete(server.name);
+			throw error;
+		}
 		const priorEntries = priorCallsByServer.get(server.name) ?? [];
 		const entry = `- ${toolName}(${JSON.stringify(args ?? {}).slice(0, 300)}) -> ${result.text.slice(0, 300)}`;
 		// Repeat (cache-hit) calls add no new information — don't duplicate them.
@@ -337,6 +364,7 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 		// Notifications (no id) get 202 Accepted with no body.
 		if (id === undefined || id === null) return new Response(null, { status: 202 });
 
+		const signal = options.model ? (init?.signal ?? undefined) : undefined;
 		try {
 			switch (rpcMethod) {
 				case 'initialize': {
@@ -359,7 +387,7 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 				case 'ping':
 					return jsonRpcResponse(id, {});
 				case 'tools/list':
-					return jsonRpcResponse(id, { tools: await getTools(server) });
+					return jsonRpcResponse(id, { tools: await getTools(server, signal) });
 				case 'tools/call': {
 					const callParams =
 						params !== null && typeof params === 'object'
@@ -367,7 +395,7 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 							: {};
 					const toolName = typeof callParams.name === 'string' ? callParams.name : 'unknown';
 					const args = callParams.arguments ?? {};
-					const result = await callTool(server, toolName, args);
+					const result = await callTool(server, toolName, args, signal);
 					options.onToolCall({ serverName: server.name, toolName, args, result });
 					return jsonRpcResponse(id, {
 						content: [{ type: 'text', text: result.text }],
