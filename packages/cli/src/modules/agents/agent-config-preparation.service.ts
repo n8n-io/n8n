@@ -327,13 +327,19 @@ export class AgentConfigPreparationService {
 		planned: PlannedAgentDestinations,
 	): Promise<void> {
 		const refs = extractAgentWorkflowRefs(config);
-		const workflows = await findWorkflowToolWorkflows(this.workflowRepository, refs, projectId);
+		const workflows = await findWorkflowToolWorkflows(
+			this.workflowRepository,
+			refs,
+			projectId,
+			true,
+		);
 		const localIds = refs.map(
 			(ref) => workflows.get(ref.workflowId ?? ref.workflow)?.id ?? ref.workflowId,
 		);
 		if (localIds.some((id) => !id))
 			throw new UserError('A workflow tool references a missing workflow.');
-		const ids = new Set(localIds.filter((id): id is string => id !== undefined));
+		const toolRefIds = new Set(localIds.filter((id): id is string => id !== undefined));
+		const ids = new Set(toolRefIds);
 		// Tool guardrails ride the approvals module: while it is off, a stale
 		// check workflow in stored guardrails must not block the save.
 		if (await isHumanReviewEnabled(Container.get(AgentsConfig))) {
@@ -362,9 +368,22 @@ export class AgentConfigPreparationService {
 			['workflow:read'],
 			projectId,
 		);
+
 		const existing = await finder.findExistingWorkflowIds([...ids]);
+		// Workflow tool references may target a workflow in another project when
+		// that workflow has the caller policy "any". These do not need read access.
+		const foreignCallableIds = new Set(
+			(toolRefIds.size > 0
+				? await this.workflowRepository.findIdsWithAnyCallerPolicy([...toolRefIds])
+				: []
+			)
+				.filter((row) => row.ownerProjectId !== projectId)
+				.map((row) => row.id),
+		);
 		for (const id of ids) {
 			if (readable.has(id) && (!projectLocal.has(id) || local.has(id))) continue;
+			// Allow workflow tool references to workflows that are callable from any project, even without explicit read access.
+			if (toolRefIds.has(id) && foreignCallableIds.has(id)) continue;
 			const destination = planned.workflows?.get(id);
 			if (
 				!existing.has(id) &&

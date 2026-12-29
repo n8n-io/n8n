@@ -118,7 +118,7 @@ TASK_REJECTED_REASON_OFFER_EXPIRED = (
 TASK_REJECTED_REASON_AT_CAPACITY = "No open task slots - runner already at capacity"
 
 # Security
-BUILTINS_DENY_DEFAULT = "eval,exec,compile,open,input,breakpoint,getattr,object,type,vars,setattr,delattr,hasattr,dir,memoryview,__build_class__,globals,locals,license,help,credits,copyright"
+BUILTINS_DENY_DEFAULT = "eval,exec,compile,open,input,breakpoint,getattr,object,type,vars,setattr,delattr,hasattr,dir,memoryview,__build_class__,__lazy_import__,globals,locals,license,help,credits,copyright"
 FORMAT_METHOD_NAMES = frozenset(
     {
         "format",
@@ -133,6 +133,7 @@ BLOCKED_NAMES = {
     "__globals__",
     "__spec__",
     "__name__",
+    "__lazy_import__",
     EXECUTOR_SAFE_FORMAT_KEY,
 }
 BLOCKED_ATTRIBUTES = {
@@ -181,6 +182,7 @@ BLOCKED_ATTRIBUTES = {
     "__cached__",
     "__dict__",
     "__import__",
+    "__lazy_import__",
     "__mro__",
     "__init_subclass__",
     "__getattr__",

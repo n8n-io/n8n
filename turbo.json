@@ -101,18 +101,24 @@
 		},
 		// A build can clean dist or restore it from cache. Run the package's check after
 		// its build so that neither task overwrites the other's incremental state.
+		// `TSRS_SHARED_RESULTS` changes which errors `tsrs --fast` finds, so each mode needs its own cache.
+		// A package override replaces this entry, so each one lists the variable too.
 		"typecheck": {
+			"env": ["TSRS_SHARED_RESULTS"],
 			"dependsOn": ["build", "^build", "@n8n/vitest-config#build:test-tooling"]
 		},
 		// The type check reads the editor source without the Vite build output.
 		"n8n-editor-ui#typecheck": {
+			"env": ["TSRS_SHARED_RESULTS"],
 			"dependsOn": ["^build", "@n8n/vitest-config#build:test-tooling"]
 		},
 		// Storybook opts out of the workspace build.
 		"@n8n/storybook#typecheck": {
+			"env": ["TSRS_SHARED_RESULTS"],
 			"dependsOn": ["^build", "@n8n/vitest-config#build:test-tooling"]
 		},
 		"n8n-playwright#typecheck": {
+			"env": ["TSRS_SHARED_RESULTS"],
 			"dependsOn": [
 				"^build",
 				"@n8n/vitest-config#build:test-tooling",
@@ -120,12 +126,15 @@
 			]
 		},
 		"@n8n/oxlint-config#typecheck": {
+			"env": ["TSRS_SHARED_RESULTS"],
 			"dependsOn": ["build:lint-config"]
 		},
 		"@n8n/eslint-config#typecheck": {
+			"env": ["TSRS_SHARED_RESULTS"],
 			"dependsOn": ["build:lint-config"]
 		},
 		"@n8n/eslint-plugin-design-system#typecheck": {
+			"env": ["TSRS_SHARED_RESULTS"],
 			"dependsOn": [
 				"build:lint-config",
 				"^build",
@@ -134,6 +143,7 @@
 			]
 		},
 		"@n8n/playwright-janitor#typecheck": {
+			"env": ["TSRS_SHARED_RESULTS"],
 			"dependsOn": [
 				"build:test-tooling",
 				"^build",

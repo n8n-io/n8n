@@ -10,7 +10,7 @@
   },
   "scripts": {
     "clean": "rimraf .turbo",
-    "typecheck": "tsc --runExternalCode --noEmit -p tsconfig.json",
+    "typecheck": "tsrs --fast --runExternalCode --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:dev": "vitest",
     "lint": "oxlint src --quiet",
@@ -40,7 +40,7 @@
     "@vitejs/plugin-vue": "catalog:frontend",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
-    "@typescript/native": "catalog:typescript-tooling",
+    "tsrs": "catalog:",
     "typescript": "catalog:typescript-tooling",
     "unplugin-icons": "catalog:frontend",
     "vite": "catalog:",

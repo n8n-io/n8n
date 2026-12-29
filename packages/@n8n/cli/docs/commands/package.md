@@ -105,6 +105,11 @@ version include a snapshot of the current saved content. By default, exported Ag
 follow the latest version. When the source exports a pin, the package includes the exact
 snapshot that the Agent uses.
 
+With the Agent and Skill Promotions preview enabled, each exported Skill includes
+its n8n Assistant and MCP client availability in `skill-metadata.json`. If the preview
+is off on the destination, n8n rejects the entire package when it contains these
+settings. A change to these settings alone does not create a Skill version.
+
 Synced and stopped-sync Skills export saved content without contacting the source.
 The destination gets an editable copy. Source connections, credentials, pending
 updates, and check results stay on the source instance. Workflow references inside
@@ -155,6 +160,7 @@ n8n-cli package import --file=export.n8np --conflict-policy=fail --bindings='{"c
 | `--data-table-schema-conflict-policy` | How strictly a matched data table's schema is compared. Under `keep-existing` and `fail`, every package column must exist on the matched target table with the same name and type. A missing column or a type mismatch rejects the import. `keep-existing` (instance default) ignores additional columns the target table has of its own; `fail` is the strict drift-detection choice and rejects those too. `keep-existing` and `fail` never alter the matched target table. `overwrite` changes the matched target table to match the package. It can remove or retype columns. The values in those columns are removed. Rows and other columns are kept. When the package has column ids, a column that is only renamed keeps its values. The changes apply to all workflows that use the table. `overwrite-non-destructive` makes the same changes as `overwrite`, but rejects the import and writes nothing when a change removes or retypes a column. A target-only column counts as removed. |
 | `--variable-missing-mode` | What to do when a referenced variable is absent from both the target project and global scope: `create-with-value` (instance default) creates it with the package value and reports it under `variables.created`, falling back to an empty stub under `variables.stubbed` when the package carries no value for it; `create-stub` always creates an empty value; `do-nothing` reports unresolved names without creating anything; `must-preexist` rejects the import. What happens to a variable that *does* resolve is `--variable-conflict-policy`'s job. Requires a variables-enabled license only when the import creates a variable. |
 | `--variable-conflict-policy` | What to do when a referenced variable resolves in the target project or global scope but the package bundles a different value for it. `keep-existing` (instance default) leaves the target value alone and reports the name under `variables.matched`; `overwrite` silently replaces the value of the existing variable at whichever scope it was found — including a global variable other projects also read — and reports the name under `variables.updated`; `fail` rejects the import. No policy touches a resolved variable when there is nothing to change: either the package bundles no value for it (values excluded at export, or an exported value that was itself empty), or the value it bundles already matches the target's. Under `overwrite`, a project package whose projects hold *different* values for a name they all resolve to one row — a global none of them shadows — is rejected: one row cannot carry both values. Requires a variables-enabled license only when the import overwrites. |
+| `--skill-parent-policy` | Where to import all Skills in a package without projects. Use `project` (default) for the target project or `global` for the instance. Omit this option for project packages. |
 | `--variable-parent-policy` | Where `create-with-value` and `create-stub` place missing variables for workflow/folder packages (`project`, the behaviour when omitted, uses the target project; `global` uses global scope). Must be omitted for project packages, which reject it with a 400 — their placement follows the package layout, so a variable bundled under a project is created in that project and one bundled at the top level is created globally. |
 | `--tag-missing-mode` | What to do when a tag referenced by the package's workflows is absent on the target instance — tags are matched by source id, never by name. `create` (instance default) creates the tag globally with its source id and name; `do-nothing` imports the workflows without the missing tags and lists them under `tags.skipped`. |
 | `--tag-conflict-policy` | What to do when a referenced tag conflicts on the target instance — the same-id target tag carries a different name (rename drift), or the tag's name is held by a different tag (name collision). `skip` (instance default) imports the workflows without the conflicted tags and lists them under `tags.skipped`; `fail` rejects the import; `rename` renames a drifted target tag to the package name and reconciles a name collision by re-keying the existing tag to the package (source) id, keeping its name and taggings; a drifted tag whose package name is held by another tag still rejects the import. |
@@ -258,8 +264,12 @@ bind it with `--bindings`, or import with `--credential-matching-mode=name-and-t
 
 Select Skills independently with `--skill-id`. Whole-project exports include
 all project Skills when `--include-skills` is set. Skills that an exported Agent
-uses remain dependencies. The import preserves Skill IDs, scope, frontmatter,
+uses remain dependencies. The import preserves Skill IDs, frontmatter,
 instructions, and supported reference files.
+
+In a project package, Skills under a project belong to that project. Top-level
+Skills are Global. For packages without projects, use `--skill-parent-policy global`
+to import all Skills as Global. The default is the target project.
 
 Direct Skill imports require the `skill:import` API-key grant. Each change also
 requires its action grant: `skill:create`, `skill:update`, or `skill:delete`.
@@ -273,7 +283,8 @@ Protected instances reject Skill changes during package planning and apply.
   can create a local version even if the content is identical. This requires
   `skill:update` on an existing Skill. Retries reuse the mapping. The import
   does not merge text.
-- Explicit selection rejects an ID in another scope or a duplicate name.
+- The import rejects an ID in another scope or a duplicate name. This rule
+  applies to Skills you select and to Skills that Agents use.
   A sync link on the destination Skill blocks the import before any writes,
   even if the content is identical or the policy is `skip`.
 - New versions update consumers that follow latest. Published and pinned
