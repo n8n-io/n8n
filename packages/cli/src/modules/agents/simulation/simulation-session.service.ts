@@ -7,7 +7,7 @@ import { LockAcquisitionTimeoutError, Logger } from '@n8n/backend-common';
 import { WorkflowRepository, type User } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
+import { NotFoundError, OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import { Time } from '@n8n/constants';
@@ -63,6 +63,8 @@ export interface OpenSimulationInput {
 	 * live even with the flag on, so nothing changes until the panel lets users choose.
 	 */
 	testRunRequested?: boolean;
+	/** Aborts when the turn stops. A test world that still opens then stops too. */
+	signal?: AbortSignal;
 }
 
 /**
@@ -230,8 +232,37 @@ export class SimulationSessionService {
 		return (await this.bindingFor(config, params.user)).digest === cached.bindingDigest;
 	}
 
+	/**
+	 * Call it when a turn ends before its agent started, for example because the user stopped it or
+	 * the runtime did not load. The turn stays in the chat as a finished one, and a chat with a
+	 * finished turn and no marker runs live. So a new test chat gets its marker here. Never throws.
+	 */
+	async keepUnstartedTestChat(owner: SessionOwner): Promise<void> {
+		const key = sessionKey(owner);
+		const cached = this.sessions.get(key);
+		if (!cached || cached.marked) return;
+		try {
+			// Without the mark of a world: no turn used this one, so a later turn cannot lose it.
+			const saved = await this.threadRepository.markTestChat(owner.testChatId, cached.choice);
+			if (saved && sameChoice(saved.simulator, cached.choice)) {
+				cached.marked = true;
+				if (saved.started) cached.trackStart();
+				return;
+			}
+		} catch (error) {
+			this.logger.warn('[SafeTesting] Failed to mark a test chat whose turn did not start', {
+				testChatId: owner.testChatId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return;
+		}
+		// The turn has no thread, or another main saved a different simulator.
+		this.dropSession(key, cached);
+	}
+
 	async openForDraftRun(input: OpenSimulationInput): Promise<SimulationSession | undefined> {
 		const session = await this.openSession(input);
+		session?.startTurn(input.signal);
 		if (session) await this.tellLostSave(input, session);
 		return session;
 	}
@@ -362,7 +393,14 @@ export class SimulationSessionService {
 		// Overlapping turns of a new chat share one open, so the chat gets one world.
 		const opening = this.opening.get(key);
 		if (opening) {
-			const shared = await opening;
+			let shared: SimulationSession | undefined;
+			try {
+				shared = await opening;
+			} catch (error) {
+				// Only the turn that opened the world stopped, so this turn opens its own.
+				if (error instanceof OpenStoppedError) return await this.openForDraftRun(input);
+				throw error;
+			}
 			const opened = this.sessions.get(key);
 			const sharedBound =
 				opened !== undefined &&
@@ -377,7 +415,13 @@ export class SimulationSessionService {
 			cached && !retry ? this.reuseOrReplace(input, key, cached) : this.openNew(input, cached)
 		).finally(() => this.opening.delete(key));
 		this.opening.set(key, open);
-		return await open;
+		try {
+			return await open;
+		} catch (error) {
+			// The reason of the signal tells the caller that this is a stop and not a failure.
+			if (error instanceof OpenStoppedError) input.signal?.throwIfAborted();
+			throw error;
+		}
 	}
 
 	/** Only for a backend whose world depends on the connections of the draft. */
@@ -553,7 +597,18 @@ export class SimulationSessionService {
 			worldless,
 			lostWorld,
 			replaces,
-		);
+		).catch((error: unknown) => {
+			// The reset still has no new world, so the next turn needs its mark too.
+			const key = sessionKey(input);
+			if (
+				error instanceof OpenStoppedError &&
+				seenReset !== undefined &&
+				!this.resetChats.get(key)
+			) {
+				this.resetChats.set(key, seenReset);
+			}
+			throw error;
+		});
 	}
 
 	/**
@@ -652,8 +707,20 @@ export class SimulationSessionService {
 				world = await backend.openWorld({
 					...worldInput(input, described, choice, input.message),
 					...(lostWorld ? { lostWorld } : {}),
+					...(input.signal ? { signal: input.signal } : {}),
 				});
 			} catch (error) {
+				if (input.signal?.aborted) {
+					// `keepUnstartedTestChat` marks a new test chat from this session, without a world.
+					if (!marked && !worldless) {
+						this.cacheSession(
+							input,
+							{ world: undefined, capabilities },
+							{ marked, choice, createdAt: Date.now(), firstMessage: input.message, generation },
+						);
+					}
+					throw new OpenStoppedError('The turn stopped before its test world opened.');
+				}
 				unavailableDetail =
 					error instanceof SimulatorUnavailableError
 						? error.message
@@ -670,6 +737,7 @@ export class SimulationSessionService {
 		// Keep the same session, so the chat keeps its runtime while the world is missing.
 		if (!world && worldless) {
 			worldless.session.updateCapabilities(capabilities);
+			worldless.session.updateUnavailableDetail(unavailableDetail);
 			this.sessions.touch(sessionKey(input));
 			return worldless.session;
 		}
@@ -709,7 +777,7 @@ export class SimulationSessionService {
 			| 'simulatedReviews'
 			| 'lostWorldDetail'
 		>,
-		state: Omit<CachedSession, 'session' | 'key'>,
+		state: Omit<CachedSession, 'session' | 'key' | 'trackStart'>,
 	): SimulationSession {
 		const key = sessionKey(owner);
 		const { choice } = state;
@@ -733,11 +801,16 @@ export class SimulationSessionService {
 					throw new UserError('This test chat changed its simulator. Send the message again.');
 				}
 				// Not `entry.marked`: another main can have started the chat after this session opened.
-				if (saved.started) this.trackTestRunStarted(owner, init.world, init.capabilities);
+				if (saved.started) entry.trackStart();
 			},
 			saveWorld: async () => await this.saveWorld(entry),
 		});
-		const entry: CachedSession = { session, key, ...state };
+		const entry: CachedSession = {
+			session,
+			key,
+			trackStart: () => this.trackTestRunStarted(owner, init.world, init.capabilities),
+			...state,
+		};
 		this.sessions.set(key, entry);
 		return session;
 	}
@@ -1361,6 +1434,9 @@ export class SimulationSessionService {
 	}
 }
 
+/** The turn stopped while its world opened. */
+class OpenStoppedError extends OperationalError {}
+
 interface ConnectionBinding {
 	digest: string;
 	/** MCP servers whose credential the owner can no longer use. They stay out of the world. */
@@ -1413,6 +1489,8 @@ interface CachedSession {
 	bindingDigest?: string;
 	/** True after this session stored the test chat marker of its thread. */
 	marked: boolean;
+	/** Tracks the start of the test chat. Call it once, with the first marker. */
+	trackStart: () => void;
 	/** True after this session stored on its thread that the chat had a world. */
 	worldMarked?: boolean;
 	/** The simulator of the chat. It does not change for the life of the chat. */

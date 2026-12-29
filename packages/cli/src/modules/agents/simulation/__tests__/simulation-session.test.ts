@@ -85,6 +85,35 @@ describe('SimulationSession', () => {
 		expect(session.admittedTurns()).toBe(1);
 	});
 
+	it('stops the tool list of an MCP server with the turn, and not with an earlier turn', async () => {
+		const world = makeWorld({ outcome: 'unsupported' });
+		const session = new SimulationSession({ testChatId: 't', world, capabilities: [] });
+		const listTools = async () =>
+			await session.instrumentation().mcpFetch!('linear')('https://mcp.linear.app/mcp', {
+				method: 'POST',
+				body: '{}',
+			}).catch(() => undefined);
+		const signalOf = (index: number) => vi.mocked(world.handleRequest).mock.calls[index][1].signal;
+		const [earlier, current] = [new AbortController(), new AbortController()];
+		earlier.abort();
+
+		session.startTurn(earlier.signal);
+		await listTools();
+		session.startTurn(current.signal);
+		await listTools();
+
+		expect(signalOf(0)?.aborted).toBe(true);
+		expect(signalOf(1)?.aborted).toBe(false);
+		current.abort();
+		expect(signalOf(1)?.aborted).toBe(true);
+
+		const admitted = session.newTurnController();
+		await listTools();
+		expect(signalOf(2)?.aborted).toBe(false);
+		admitted.abort();
+		expect(signalOf(2)?.aborted).toBe(true);
+	});
+
 	it('runs local built-in tools normally and gives them no route', async () => {
 		const session = new SimulationSession({
 			testChatId: 't',
