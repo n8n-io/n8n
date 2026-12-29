@@ -185,7 +185,7 @@ async function buildWithBake(targets) {
 async function bakeVariable(name) {
 	if (process.env[name]) return process.env[name];
 	const hcl = await fs.readFile(BAKE_FILE, 'utf8');
-	const match = hcl.match(new RegExp(`^variable "${name}" \\{\\s*default = "([^"]+)"`, 'm'));
+	const match = hcl.match(new RegExp(`^variable "${name}" \\{\\s*default = "([^"]*)"`, 'm'));
 	if (!match) throw new Error(`${BAKE_FILE} has no plain string default for ${name}`);
 	return match[1];
 }
@@ -223,6 +223,7 @@ async function buildWithPodman(platform) {
 			args: [
 				['NODE_IMAGE', builderImage],
 				['PYTHON_IMAGE', await bakeVariable('PYTHON_IMAGE')],
+				['PYTHON_ALPINE_UPGRADES', await bakeVariable('PYTHON_ALPINE_UPGRADES')],
 				alpineImage,
 				uvVersion,
 			],
