@@ -182,6 +182,35 @@ describe('AssistantUsageService', () => {
 		});
 	});
 
+	describe('getByTime', () => {
+		it('fills empty UTC days with zero users and token counts', async () => {
+			const { repository, service } = setup();
+			repository.countByDay.mockResolvedValue([]);
+
+			const days = await service.getByTime({
+				startDate: new Date('2026-11-09T23:00:00Z'),
+				endDate: new Date('2026-11-10T01:00:00Z'),
+			});
+
+			const empty = {
+				activeUsers: 0,
+				conversations: 0,
+				messages: 0,
+				workflowsCreated: 0,
+				agentsCreated: 0,
+				dataTablesCreated: 0,
+				inputTokens: 0,
+				outputTokens: 0,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+			};
+			expect(days).toEqual([
+				{ date: '2026-11-09', ...empty },
+				{ date: '2026-11-10', ...empty },
+			]);
+		});
+	});
+
 	describe('getUsage', () => {
 		it('returns every day of the range in the time zone, with zeros for days without usage', async () => {
 			const { repository, service } = setup();
@@ -192,6 +221,10 @@ describe('AssistantUsageService', () => {
 				workflowsCreated: 1,
 				agentsCreated: 0,
 				dataTablesCreated: 0,
+				inputTokens: 1200,
+				outputTokens: 80,
+				cacheReadTokens: 200,
+				cacheWriteTokens: 100,
 			});
 			repository.countByDay.mockResolvedValue([
 				{
@@ -203,6 +236,9 @@ describe('AssistantUsageService', () => {
 					dataTablesCreated: 0,
 					inputTokens: 1200,
 					outputTokens: 80,
+					activeUsers: 1,
+					cacheReadTokens: 200,
+					cacheWriteTokens: 100,
 				},
 			]);
 
@@ -213,6 +249,9 @@ describe('AssistantUsageService', () => {
 				timeZone: 'Europe/Berlin',
 			});
 
+			expect(usage.summary).not.toHaveProperty('inputTokens');
+			expect(usage.byDay[1]).not.toHaveProperty('activeUsers');
+			expect(usage.byDay[1]).not.toHaveProperty('cacheReadTokens');
 			expect(usage.byDay.map((day) => [day.date, day.messages, day.inputTokens])).toEqual([
 				['2026-11-10', 0, 0],
 				['2026-11-11', 2, 1200],
@@ -221,6 +260,66 @@ describe('AssistantUsageService', () => {
 			expect(repository.countByDay).toHaveBeenCalledWith(
 				expect.objectContaining({ projectId: undefined }),
 				'Europe/Berlin',
+				{},
+			);
+		});
+	});
+
+	describe('report pages', () => {
+		const page = {
+			startDate: new Date('2026-11-01T00:00:00Z'),
+			endDate: new Date('2026-11-30T23:59:59Z'),
+			offset: 2,
+			limit: 1,
+		};
+		const counts = {
+			conversations: 1,
+			messages: 2,
+			workflowsCreated: 1,
+			agentsCreated: 0,
+			dataTablesCreated: 0,
+			inputTokens: 1200,
+			outputTokens: 80,
+			cacheReadTokens: 200,
+			cacheWriteTokens: 100,
+		};
+
+		it('returns IDs and last use without user details', async () => {
+			const { repository, service } = setup();
+			const user = { ...counts, userId: 'user-1', lastUsedAt: '2026-11-09T10:00:00Z' };
+			repository.countByUser.mockResolvedValue({
+				count: 3,
+				data: [{ ...user, firstName: 'Alice', lastName: null, email: 'alice@example.com' }],
+			});
+
+			const result = await service.getByUser({
+				...page,
+				projectId: 'p1',
+				sortBy: 'lastUsedAt:asc',
+			});
+
+			expect(result).toEqual({ data: [user], count: 3 });
+			expect(repository.countByUser).toHaveBeenCalledWith(
+				expect.objectContaining({ projectId: 'p1' }),
+				{ skip: 2, take: 1, sortBy: 'lastUsedAt:asc' },
+				{},
+			);
+		});
+
+		it('returns IDs and active users without project details', async () => {
+			const { repository, service } = setup();
+			const project = { ...counts, projectId: 'p1', activeUsers: 1 };
+			repository.countByProject.mockResolvedValue({
+				count: 4,
+				data: [{ ...project, name: 'Personal', type: 'personal' }],
+			});
+
+			const result = await service.getByProject({ ...page, sortBy: 'messages:asc' });
+
+			expect(result).toEqual({ data: [project], count: 4 });
+			expect(repository.countByProject).toHaveBeenCalledWith(
+				{ startDate: page.startDate, endDate: page.endDate },
+				{ skip: 2, take: 1, sortBy: 'messages:asc' },
 				{},
 			);
 		});

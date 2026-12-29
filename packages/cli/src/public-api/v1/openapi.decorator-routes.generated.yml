@@ -57,6 +57,21 @@ paths:
       $ref: ./handlers/ai-preferences/spec/paths/updateAiPreference.generated.yml
     delete:
       $ref: ./handlers/ai-preferences/spec/paths/deleteAiPreference.generated.yml
+  /assistant/credits:
+    get:
+      $ref: ./handlers/assistant/spec/paths/getAssistantCredits.generated.yml
+  /insights/assistant/summary:
+    get:
+      $ref: ./handlers/insights/spec/paths/getAssistantInsightsSummary.generated.yml
+  /insights/assistant/by-time:
+    get:
+      $ref: ./handlers/insights/spec/paths/getAssistantInsightsByTime.generated.yml
+  /insights/assistant/by-user:
+    get:
+      $ref: ./handlers/insights/spec/paths/getAssistantInsightsByUser.generated.yml
+  /insights/assistant/by-project:
+    get:
+      $ref: ./handlers/insights/spec/paths/getAssistantInsightsByProject.generated.yml
   /settings/assistant:
     get:
       $ref: ./handlers/settings/spec/paths/getAssistantSettings.generated.yml

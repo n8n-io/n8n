@@ -1,0 +1,230 @@
+operationId: getAssistantInsightsByUser
+tags:
+  - Insights
+summary: Get Assistant usage by user
+description: |-
+  Return usage by user, with the most messages first by default. Deleted users share one row with a null user ID. The lastUsedAt field shows the last message in the range, if any.
+
+  Requires the `instanceAi:viewUsage` API key scope.
+x-required-scope: instanceAi:viewUsage
+parameters:
+  - $ref: ../../../../shared/spec/parameters/cursor.yml
+  - $ref: ../../../../shared/spec/parameters/limit.yml
+  - schema:
+      type: string
+      format: date-time
+      description: Inclusive start. Defaults to seven days before the end.
+    required: false
+    description: Inclusive start. Defaults to seven days before the end.
+    name: startDate
+    in: query
+  - schema:
+      type: string
+      format: date-time
+      description: Inclusive end. Defaults to now.
+    required: false
+    description: Inclusive end. Defaults to now.
+    name: endDate
+    in: query
+  - schema:
+      type: string
+      minLength: 1
+      maxLength: 36
+      description: Filter by project ID.
+    required: false
+    description: Filter by project ID.
+    name: projectId
+    in: query
+  - schema:
+      type: string
+      enum:
+        - conversations:asc
+        - conversations:desc
+        - messages:asc
+        - messages:desc
+        - workflowsCreated:asc
+        - workflowsCreated:desc
+        - agentsCreated:asc
+        - agentsCreated:desc
+        - dataTablesCreated:asc
+        - dataTablesCreated:desc
+        - tokens:asc
+        - tokens:desc
+        - lastUsedAt:asc
+        - lastUsedAt:desc
+    required: false
+    name: sortBy
+    in: query
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            data:
+              type: array
+              items:
+                type: object
+                properties:
+                  userId:
+                    type: string
+                    nullable: true
+                  lastUsedAt:
+                    type: string
+                    nullable: true
+                    format: date-time
+                  conversations:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - count
+                    required:
+                      - value
+                      - unit
+                    description: Distinct threads in which users sent messages.
+                  messages:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - count
+                    required:
+                      - value
+                      - unit
+                    description: Messages sent by users.
+                  workflowsCreated:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - count
+                    required:
+                      - value
+                      - unit
+                  agentsCreated:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - count
+                    required:
+                      - value
+                      - unit
+                  dataTablesCreated:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - count
+                    required:
+                      - value
+                      - unit
+                  inputTokens:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - token
+                    required:
+                      - value
+                      - unit
+                    description: Total input, including cache reads and writes.
+                  uncachedInputTokens:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - token
+                    required:
+                      - value
+                      - unit
+                    description: Input excluding cache reads and writes.
+                  cacheReadTokens:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - token
+                    required:
+                      - value
+                      - unit
+                  cacheWriteTokens:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - token
+                    required:
+                      - value
+                      - unit
+                  outputTokens:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - token
+                    required:
+                      - value
+                      - unit
+                required:
+                  - userId
+                  - lastUsedAt
+                  - conversations
+                  - messages
+                  - workflowsCreated
+                  - agentsCreated
+                  - dataTablesCreated
+                  - inputTokens
+                  - uncachedInputTokens
+                  - cacheReadTokens
+                  - cacheWriteTokens
+                  - outputTokens
+            nextCursor:
+              type: string
+              nullable: true
+          required:
+            - data
+            - nextCursor
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

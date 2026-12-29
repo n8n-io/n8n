@@ -6,6 +6,8 @@
 import './audit.public.controller';
 import './agents.public.controller';
 import './ai-preferences.public.controller';
+import './assistant-credits.public.controller';
+import './assistant-insights.public.controller';
 import './assistant-settings.public.controller';
 import './community-packages.public.controller';
 import './credential-type-policies.public.controller';

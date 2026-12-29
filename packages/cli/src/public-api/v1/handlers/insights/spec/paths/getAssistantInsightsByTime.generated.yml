@@ -1,0 +1,223 @@
+operationId: getAssistantInsightsByTime
+tags:
+  - Insights
+summary: Get daily Assistant usage
+description: |-
+  Return daily totals in chronological order. Include days without activity. Count users and conversations separately for each day.
+
+  Requires the `instanceAi:viewUsage` API key scope.
+x-required-scope: instanceAi:viewUsage
+parameters:
+  - schema:
+      type: string
+      format: date-time
+      description: Inclusive start. Defaults to seven days before the end.
+    required: false
+    description: Inclusive start. Defaults to seven days before the end.
+    name: startDate
+    in: query
+  - schema:
+      type: string
+      format: date-time
+      description: Inclusive end. Defaults to now.
+    required: false
+    description: Inclusive end. Defaults to now.
+    name: endDate
+    in: query
+  - schema:
+      type: string
+      minLength: 1
+      maxLength: 36
+      description: Filter by project ID.
+    required: false
+    description: Filter by project ID.
+    name: projectId
+    in: query
+  - schema:
+      type: string
+      minLength: 1
+      maxLength: 50
+      pattern: ^[A-Za-z0-9_/+-]+$
+      description: IANA time zone for daily totals. Defaults to UTC.
+    required: false
+    description: IANA time zone for daily totals. Defaults to UTC.
+    name: timeZone
+    in: query
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            data:
+              type: array
+              items:
+                type: object
+                properties:
+                  date:
+                    type: string
+                    format: date
+                  conversations:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - count
+                    required:
+                      - value
+                      - unit
+                    description: Distinct threads in which users sent messages.
+                  messages:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - count
+                    required:
+                      - value
+                      - unit
+                    description: Messages sent by users.
+                  workflowsCreated:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - count
+                    required:
+                      - value
+                      - unit
+                  agentsCreated:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - count
+                    required:
+                      - value
+                      - unit
+                  dataTablesCreated:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - count
+                    required:
+                      - value
+                      - unit
+                  inputTokens:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - token
+                    required:
+                      - value
+                      - unit
+                    description: Total input, including cache reads and writes.
+                  uncachedInputTokens:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - token
+                    required:
+                      - value
+                      - unit
+                    description: Input excluding cache reads and writes.
+                  cacheReadTokens:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - token
+                    required:
+                      - value
+                      - unit
+                  cacheWriteTokens:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - token
+                    required:
+                      - value
+                      - unit
+                  outputTokens:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - token
+                    required:
+                      - value
+                      - unit
+                  activeUsers:
+                    type: object
+                    properties:
+                      value:
+                        type: number
+                      unit:
+                        type: string
+                        enum:
+                          - count
+                    required:
+                      - value
+                      - unit
+                    description: Distinct users who sent a message. Deleted users count as one user.
+                required:
+                  - date
+                  - conversations
+                  - messages
+                  - workflowsCreated
+                  - agentsCreated
+                  - dataTablesCreated
+                  - inputTokens
+                  - uncachedInputTokens
+                  - cacheReadTokens
+                  - cacheWriteTokens
+                  - outputTokens
+                  - activeUsers
+          required:
+            - data
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml
