@@ -9,7 +9,10 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
 import { AgentModalTestStub } from '@/features/agents/__tests__/utils/AgentModalTestStub';
 import AgentKnowledgeFileModal from '@/features/agents/components/AgentKnowledgeFileModal.vue';
-import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
+import type {
+	KnowledgeFileListItem,
+	KnowledgeFileSummary,
+} from '@/features/agents/utils/knowledgeFile';
 
 configure({ testIdAttribute: 'data-testid' });
 
@@ -18,18 +21,22 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track }),
 }));
 
-const readme: KnowledgeFileSummary = {
+const HOUR = 60 * 60 * 1000;
+
+const readme: KnowledgeFileListItem = {
 	id: 'file-1',
 	fileName: 'README.md',
 	mimeType: 'text/markdown',
 	fileSizeBytes: 1331,
+	createdAt: new Date(Date.now() - 23 * HOUR).toISOString(),
 };
 
-const handbook: KnowledgeFileSummary = {
+const handbook: KnowledgeFileListItem = {
 	id: 'file-2',
 	fileName: 'Handbook.pdf',
 	mimeType: 'application/pdf',
 	fileSizeBytes: 2_621_440,
+	createdAt: new Date(Date.now() - 3 * HOUR).toISOString(),
 };
 
 const renderComponent = createComponentRenderer(AgentKnowledgeFileModal, {
@@ -42,7 +49,7 @@ function renderViewer({
 	canDelete = false,
 	source = 'agent',
 }: {
-	file?: KnowledgeFileSummary;
+	file?: KnowledgeFileListItem;
 	loadContent?: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
 	canDelete?: boolean;
 	source?: 'agent' | 'collection' | 'mcp_server';
@@ -64,13 +71,15 @@ describe('AgentKnowledgeFileModal', () => {
 		track.mockClear();
 	});
 
-	it('shows the text of the file under its name and size', async () => {
+	it('shows the text of the file under its name, type, size and creation time', async () => {
 		const { loadContent } = renderViewer();
 
 		expect(await contentText()).toBe('# fractal\n\nOne app.');
 		expect(loadContent).toHaveBeenCalledExactlyOnceWith(readme);
 		expect(screen.getByRole('heading', { name: 'README.md' })).toBeInTheDocument();
-		expect(screen.getByTestId('agent-knowledge-file-size')).toHaveTextContent('1.3 KB');
+		expect(screen.getByTestId('agent-knowledge-file-meta')).toHaveTextContent(
+			/^Markdown·1\.3 KB·Created 23 hours ago$/,
+		);
 		expect(screen.queryByText(/Layout and images/)).not.toBeInTheDocument();
 		expect(screen.queryByText(/Showing the first/)).not.toBeInTheDocument();
 	});

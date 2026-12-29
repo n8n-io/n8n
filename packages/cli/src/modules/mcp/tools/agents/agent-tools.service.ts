@@ -95,6 +95,7 @@ import {
 	AGENT_BUILDER_REFERENCE_URI,
 	AGENT_CONFIG_JSON_SCHEMA,
 } from './agent-reference';
+import { rememberToolError, rememberToolErrorReason } from '../../mcp-tool-error-reason';
 import {
 	MCP_CALL_AGENT_TOOL_NAME,
 	MCP_CREATE_AGENT_TOOL_NAME,
@@ -2393,12 +2394,18 @@ export class McpAgentToolsService {
 			const data = await action();
 			telemetryPayload.results = { success: data.ok !== false };
 			this.telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
-			return toolResult(data, data.ok === false);
+			const result = toolResult(data, data.ok === false);
+			return data.code === 'execution_failed'
+				? rememberToolErrorReason(result, { errorReason: 'run_error' })
+				: result;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			telemetryPayload.results = { success: false, error: message };
 			this.telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
-			return toolResult({ ok: false, code: 'agent_tool_error', error: message }, true);
+			return rememberToolError(
+				toolResult({ ok: false, code: 'agent_tool_error', error: message }, true),
+				error,
+			);
 		}
 	}
 }

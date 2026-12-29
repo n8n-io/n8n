@@ -1,4 +1,4 @@
-import type { User, WorkflowEntity } from '@n8n/db';
+import type { User, WorkflowEntity, WorkflowRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -24,9 +24,11 @@ const noTrigger = { type: 'n8n-nodes-base.set' } as WorkflowEntity['nodes'][numb
 
 function setup() {
 	const workflowFinderService = mock<WorkflowFinderService>();
-	const service = new AttachableWorkflowsService(workflowFinderService);
+	const workflowRepository = mock<WorkflowRepository>();
+	workflowRepository.findManyCallableByAnyProject.mockResolvedValue([]);
+	const service = new AttachableWorkflowsService(workflowFinderService, workflowRepository);
 	const user = mock<User>({ id: 'user-1' });
-	return { service, workflowFinderService, user };
+	return { service, workflowFinderService, workflowRepository, user };
 }
 
 describe('AttachableWorkflowsService', () => {
@@ -183,5 +185,68 @@ describe('AttachableWorkflowsService', () => {
 		expect(result).toHaveLength(10);
 		expect(result.every((w) => w.triggerType === 'executeWorkflow')).toBe(true);
 		expect(result[0].name).toBe('Workflow 9');
+	});
+
+	it('includes workflows from other projects whose caller policy is "any"', async () => {
+		const { service, workflowFinderService, workflowRepository, user } = setup();
+		workflowFinderService.findWorkflowsForUser.mockResolvedValue({ workflows: [], count: 0 });
+		workflowRepository.findManyCallableByAnyProject.mockResolvedValue([
+			wf({ id: 'foreign', name: 'Foreign callable', nodes: [executeWorkflowTrigger] }),
+		]);
+
+		const result = await service.list(user, 'project-1');
+
+		expect(result).toEqual([
+			{
+				id: 'foreign',
+				name: 'Foreign callable',
+				published: false,
+				triggerType: 'executeWorkflow',
+			},
+		]);
+	});
+
+	it('dedupes workflows that are readable and callable from any project', async () => {
+		const { service, workflowFinderService, workflowRepository, user } = setup();
+		workflowFinderService.findWorkflowsForUser.mockResolvedValue({
+			workflows: [wf({ id: 'dup', name: 'Dup', nodes: [executeWorkflowTrigger] })],
+			count: 1,
+		});
+		workflowRepository.findManyCallableByAnyProject.mockResolvedValue([
+			wf({ id: 'dup', name: 'Dup', nodes: [executeWorkflowTrigger] }),
+		]);
+
+		const result = await service.list(user, 'project-1');
+
+		expect(result).toHaveLength(1);
+	});
+
+	it('applies search, trigger filter, and cap to the merged list', async () => {
+		const { service, workflowFinderService, workflowRepository, user } = setup();
+		workflowFinderService.findWorkflowsForUser.mockResolvedValue({
+			workflows: [
+				wf({
+					id: 'local',
+					name: 'Billing local',
+					nodes: [executeWorkflowTrigger],
+					updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+				}),
+			],
+			count: 1,
+		});
+		workflowRepository.findManyCallableByAnyProject.mockResolvedValue([
+			wf({
+				id: 'foreign-newer',
+				name: 'Billing foreign',
+				nodes: [executeWorkflowTrigger],
+				updatedAt: new Date('2026-01-03T00:00:00.000Z'),
+			}),
+			wf({ id: 'foreign-no-trigger', name: 'Billing other', nodes: [noTrigger] }),
+			wf({ id: 'foreign-other-name', name: 'Sales foreign', nodes: [executeWorkflowTrigger] }),
+		]);
+
+		const result = await service.list(user, 'project-1', 'billing');
+
+		expect(result.map((w) => w.id)).toEqual(['foreign-newer', 'local']);
 	});
 });

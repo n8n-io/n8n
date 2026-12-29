@@ -170,6 +170,8 @@ export interface SimulationSessionInit {
 	allowReadThrough?: boolean;
 	/** The held actions of a world that another main saved. */
 	heldActions?: HeldActionDescriptor[];
+	/** The tool calls whose simulated review another main saved, before their results came. */
+	simulatedReviews?: string[];
 	/** Saves the world and the held actions for the other mains. Never throws. */
 	saveWorld?: () => Promise<void>;
 	/** Set when the chat lost the world of its earlier turns. The first tool call shows it. */
@@ -186,7 +188,10 @@ export class SimulationSession {
 
 	private readonly world: SimulationWorld | undefined;
 
-	private readonly unavailableDetail: string;
+	private unavailableDetail: string;
+
+	/** Aborts when the turn that uses this session now stops. */
+	private turnSignal: AbortSignal | undefined;
 
 	private readonly allowReadThrough: boolean;
 
@@ -198,12 +203,17 @@ export class SimulationSession {
 
 	private lostWorldDetail: string | undefined;
 
+	private onLostWorldShown: (() => void) | undefined;
+
 	private readonly activeCalls = new AsyncLocalStorage<ActiveToolCall>();
 
 	private readonly decisions = new Map<string, ToolCallSimulation>();
 
 	/** Calls of built-in local tools, kept apart so a call with no decision is never taken for one. */
 	private readonly localCalls = new Set<string>();
+
+	/** Tool calls whose human review this session simulated, dropped oldest first past the limit. */
+	private readonly simulatedReviews = new Set<string>();
 
 	private readonly heldActions = new Map<string, HeldActionDescriptor>();
 
@@ -223,6 +233,7 @@ export class SimulationSession {
 		this.saveWorldFn = init.saveWorld;
 		this.lostWorldDetail = init.lostWorldDetail;
 		for (const action of init.heldActions ?? []) this.recordHeldAction({ ...action });
+		for (const toolCallId of init.simulatedReviews ?? []) this.recordSimulatedReview(toolCallId);
 	}
 
 	/** Store that this chat is a test chat before the turn runs, so a later turn never runs live. */
@@ -244,6 +255,26 @@ export class SimulationSession {
 		await this.saveWorldFn?.();
 	}
 
+	/**
+	 * A chat keeps its session, so each turn sets its own signal. A request that belongs to no tool
+	 * call, for example the tool list of an MCP server, has no other signal to stop it.
+	 */
+	startTurn(signal: AbortSignal | undefined): void {
+		this.turnSignal = signal;
+	}
+
+	/** The controller of an admitted chat turn. Its signal replaces the one from `startTurn`. */
+	newTurnController(): AbortController {
+		const controller = new AbortController();
+		this.turnSignal = controller.signal;
+		return controller;
+	}
+
+	/** A session without a world tries again on each turn, and the reason can change. */
+	updateUnavailableDetail(detail: string | undefined): void {
+		if (detail) this.unavailableDetail = detail;
+	}
+
 	/** For example after the agent's tools changed mid-chat. */
 	updateCapabilities(capabilities: ToolTestCapability[]): void {
 		this.capabilities = new Map(capabilities.map((tool) => [tool.toolName, tool]));
@@ -258,22 +289,52 @@ export class SimulationSession {
 		}
 	}
 
+	/**
+	 * The next tool call tells the user, then calls `onShown`. A message that already waits stays,
+	 * and `onShown` is then not called, because the user does not see `detail`.
+	 */
+	noteLostWorld(detail: string, onShown: () => void): void {
+		if (this.lostWorldDetail) return;
+		this.lostWorldDetail = detail;
+		this.onLostWorldShown = onShown;
+	}
+
 	/** The first tool call after a lost world tells the user, so the chat never goes on silently. */
 	private withLostWorldDetail(decision: ToolCallSimulation): ToolCallSimulation {
 		const lost = this.lostWorldDetail;
 		if (!lost) return decision;
 		this.lostWorldDetail = undefined;
+		this.onLostWorldShown?.();
+		this.onLostWorldShown = undefined;
 		return { ...decision, detail: decision.detail ? `${lost} ${decision.detail}` : lost };
 	}
 
 	peekDecision(toolCallId: string): ToolCallSimulation | undefined {
-		return this.decisions.get(toolCallId);
+		const decision = this.decisions.get(toolCallId);
+		if (!decision || !this.simulatedReviews.has(toolCallId)) return decision;
+		const detail = decision.detail
+			? `${decision.detail} ${SIMULATED_REVIEW_DETAIL}`
+			: SIMULATED_REVIEW_DETAIL;
+		return { ...decision, detail };
 	}
 
 	takeDecision(toolCallId: string): ToolCallSimulation | undefined {
-		const decision = this.decisions.get(toolCallId);
+		const decision = this.peekDecision(toolCallId);
+		if (decision) this.simulatedReviews.delete(toolCallId);
 		this.decisions.delete(toolCallId);
 		return decision;
+	}
+
+	listSimulatedReviews(): string[] {
+		return [...this.simulatedReviews];
+	}
+
+	private recordSimulatedReview(toolCallId: string): void {
+		this.simulatedReviews.add(toolCallId);
+		if (this.simulatedReviews.size > MAX_PENDING_DECISIONS) {
+			const oldest = this.simulatedReviews.values().next().value;
+			if (oldest !== undefined) this.simulatedReviews.delete(oldest);
+		}
 	}
 
 	private recordLocalCall(toolCallId: string): void {
@@ -423,6 +484,7 @@ export class SimulationSession {
 	instrumentation(): AgentRuntimeInstrumentation {
 		return {
 			toolCallInterceptor: this.interceptor,
+			onReviewSimulated: (toolCallId) => this.recordSimulatedReview(toolCallId),
 			mcpFetch: (serverName) => this.mcpFetch(serverName),
 			// Provider tools (native web search included) would run for real where no seam
 			// sees them. The fallback search tool runs through the interceptor instead.
@@ -452,8 +514,10 @@ export class SimulationSession {
 	 */
 	routeLookup(additionalData: IWorkflowExecuteAdditionalData): {
 		failure: () => string | undefined;
+		served: () => boolean;
 	} {
 		let failure: string | undefined;
+		let served = false;
 		const fail = (detail: string) => {
 			failure ??= detail;
 			return new OperationalError(detail);
@@ -488,6 +552,7 @@ export class SimulationSession {
 				throw fail(reply.detail ?? 'The test world does not support this request yet.');
 			}
 			if (reply.source !== 'world_state') throw fail(MADE_UP_LOOKUP);
+			served = true;
 			return {
 				body: NULL_BODY_STATUSES.has(reply.status) ? null : reply.body,
 				headers: reply.headers ?? {},
@@ -498,7 +563,7 @@ export class SimulationSession {
 		additionalData.nodeRequestGuard = async () => {
 			throw fail('The test world does not answer this request.');
 		};
-		return { failure: () => failure };
+		return { failure: () => failure, served: () => served };
 	}
 
 	private preflight(
@@ -527,8 +592,10 @@ export class SimulationSession {
 		return undefined;
 	}
 
-	private async ask(request: OutboundRequest, nodeType?: string, signal?: AbortSignal) {
+	private async ask(request: OutboundRequest, nodeType?: string, callSignal?: AbortSignal) {
 		const active = this.activeCalls.getStore();
+		const signals = [callSignal, this.turnSignal].filter((entry) => entry !== undefined);
+		const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
 		let reply: SimulatedReply;
 		if (!this.world) {
 			reply = { outcome: 'unavailable', detail: this.unavailableDetail };
@@ -701,6 +768,10 @@ function isToolCallFallbackReason(value: unknown): value is ToolCallFallbackReas
 /** Shown on a call that the LLM mock answered in place of the AI Gym. */
 export const FALLBACK_DETAIL =
 	'The test world cannot answer this call, so an LLM made up the reply. A later read in this chat may not show what this call wrote.';
+
+/** Shown on a call that a human review covers. The test chat never contacts the reviewer. */
+export const SIMULATED_REVIEW_DETAIL =
+	'This call goes to human review. This test chat simulated the review as approved, and no reviewer got a request.';
 
 export function foldSources(
 	sources: ReplySource[],

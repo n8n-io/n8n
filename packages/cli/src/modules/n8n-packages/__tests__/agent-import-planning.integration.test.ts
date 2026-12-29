@@ -708,16 +708,6 @@ async function dependencies(
 	});
 	const skillPlan = await Container.get(PackageSkillSnapshots).plan(
 		request,
-		{
-			packageFormatVersion: '1',
-			sourceId: 'source',
-			sourceN8nVersion: '2.0.0',
-			skills: skills.map(({ id, snapshots }) => ({
-				id,
-				name: snapshots[0].skill.name,
-				target: `skills/${id}`,
-			})),
-		},
 		skills,
 		[],
 		[],
@@ -808,53 +798,31 @@ it.each([
 	expect((await dependencies([request], skills)).skillPlan.issues).toEqual([]);
 });
 
-it('plans a copy of a skill whose ID belongs to another scope', async () => {
-	await createSkill({
-		id: 'skill_shared',
-		projectId: null,
-		content: toSkillContent({ name: 'Other', description: 'Other.', instructions: 'Other.' }),
-	});
-	const request = input([agent('source', { skills: [{ type: 'skill', id: 'skill_shared' }] })]);
-	request.options.conflictPolicy = 'fail';
-	const skills = [sharedSkill('skill_shared', 'project')];
-	const before = await findLatestSkillVersion('skill_shared');
-	const { skillPlan } = await dependencies([request], skills);
-	expect(skillPlan.issues).toEqual([]);
-	expect(skillPlan.outcomes).toMatchObject([
-		{
-			sourceSkillId: 'skill_shared',
-			localId: expect.not.stringMatching('skill_shared'),
-			projectId: project.id,
-		},
-	]);
-	expect(skillPlan.snapshots?.agents[0].bindings).toMatchObject([
-		{ id: skillPlan.outcomes[0].localId },
-	]);
-	expect(await findLatestSkillVersion('skill_shared')).toEqual(before);
-	await deleteSkill('skill_shared');
-});
-
-it('reports a skill when other scopes own its ID and the ID of its copy', async () => {
-	const content = (name: string) =>
-		toSkillContent({ name, description: 'Other.', instructions: 'Other.' });
-	await createSkill({ id: 'skill_shared', projectId: null, content: content('Other') });
-	const request = input([agent('source', { skills: [{ type: 'skill', id: 'skill_shared' }] })]);
-	const skills = [sharedSkill('skill_shared', 'project')];
-	// The first plan gives the ID of the copy.
-	const copyId = (await dependencies([request], skills)).skillPlan.outcomes[0].localId;
-	expect(copyId).not.toBe('');
-	await createSkill({ id: copyId, projectId: otherProject.id, content: content('Copy owner') });
-	const { skillPlan } = await dependencies([request], skills);
-	expect(skillPlan.issues).toContainEqual(
-		expect.objectContaining({
-			type: 'skill-conflict',
-			skillId: 'skill_shared',
-			message: expect.stringContaining('belongs to another'),
-		}),
-	);
-	await deleteSkill('skill_shared');
-	await deleteSkill(copyId);
-});
+it.each(['fail', 'skip', 'new-version'] as const)(
+	'reports a cross-scope Skill dependency during planning (%s)',
+	async (policy) => {
+		await createSkill({
+			id: 'skill_shared',
+			projectId: null,
+			content: toSkillContent({ name: 'Other', description: 'Other.', instructions: 'Other.' }),
+		});
+		try {
+			const request = input([agent('source', { skills: [{ type: 'skill', id: 'skill_shared' }] })]);
+			request.options.conflictPolicy = policy;
+			const { skillPlan } = await dependencies([request], [sharedSkill('skill_shared', 'project')]);
+			expect(skillPlan.issues).toContainEqual(
+				expect.objectContaining({
+					type: 'skill-conflict',
+					skillId: 'skill_shared',
+					message: 'The Skill identity belongs to another scope.',
+				}),
+			);
+			expect(skillPlan.outcomes).toEqual([]);
+		} finally {
+			await deleteSkill('skill_shared');
+		}
+	},
+);
 
 it.each([
 	['another skill with the same name', 'skill_other', 'REVIEW', 'chosen current name'],

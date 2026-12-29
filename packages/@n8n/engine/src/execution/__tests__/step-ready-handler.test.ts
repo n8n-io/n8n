@@ -204,6 +204,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		renewRoundStep: vi.fn(),
 		acknowledgeStartedRound: vi.fn(),
 		failWaitingStep: vi.fn().mockResolvedValue(true),
+		scheduleRetry: vi.fn(),
 		recordRound: vi.fn().mockResolvedValue(0),
 		hasRounds: vi.fn().mockResolvedValue(false),
 		loadRound: vi.fn().mockResolvedValue(null),
@@ -1446,8 +1447,10 @@ describe('StepReadyHandler waits', () => {
 			expect(stepStore.failStep).toHaveBeenCalledWith(
 				'step-a',
 				1,
+				// The engine's own error, so the step never runs again.
 				expect.objectContaining({
 					message: expect.stringContaining('declares a wait that can never resume') as string,
+					origin: 'engine',
 				}),
 			);
 			expect(queue.publish).toHaveBeenCalledWith({
@@ -1720,7 +1723,7 @@ describe('StepReadyHandler sub-executions', () => {
 
 		expect(stepStore.failWaitingStep).toHaveBeenCalledWith(
 			'step-a',
-			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
+			expect.objectContaining({ name: 'Error', message: 'admittance rejected', origin: 'engine' }),
 		);
 		// The orchestrator announces the failure.
 		expect(publisher.publish).not.toHaveBeenCalledWith(
@@ -1878,7 +1881,7 @@ describe('StepReadyHandler sub-executions', () => {
 		expect(stepStore.failStep).toHaveBeenCalledWith(
 			'step-a',
 			1,
-			expect.objectContaining({ name: 'Error', message: 'admittance rejected' }),
+			expect.objectContaining({ name: 'Error', message: 'admittance rejected', origin: 'engine' }),
 		);
 		// The orchestrator announces the failure.
 		expect(publisher.publish).not.toHaveBeenCalledWith(
@@ -2043,6 +2046,12 @@ describe('StepReadyHandler actions', () => {
 			'step-a',
 			1,
 			failedWith('after it declared actions'),
+		);
+		// The engine's own error, so the step never runs again.
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			expect.objectContaining({ origin: 'engine' }),
 		);
 	});
 
@@ -3171,5 +3180,66 @@ describe('StepReadyHandler over loop iterations', () => {
 			/across a loop that has not ended/,
 		);
 		expect(executor.execute).not.toHaveBeenCalled();
+	});
+});
+
+describe('StepReadyHandler retries', () => {
+	it('runs the node again, on fresh inputs, when the deadline of a retry wait dispatches the step', async () => {
+		const stepStore = makeStepStore(
+			{
+				waitDeclaration: { resumeAt: '2020-01-01T00:00:00.000Z', retry: true },
+				resumeCause: { kind: 'deadline' },
+				attempt: 2,
+			},
+			{
+				loadGraphStepsByKeys: vi.fn().mockResolvedValue({
+					[at('trigger')]: stepRow('trigger', 'completed', [{ fresh: true }]),
+				}),
+			},
+		);
+		const queue = makeQueue();
+		const executor = makeExecutor();
+		const handler = makeHandler(makeExecutionStore(), stepStore, queue, {
+			v1StepExecutor: executor,
+		});
+
+		await handler.handle(event);
+
+		expect(executor.execute).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ inputs: [{ fresh: true }] }),
+		);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			2,
+			[[{ json: { ok: true } }]],
+			null,
+		);
+		expect(queue.publish).toHaveBeenCalledWith({
+			type: 'step:settled',
+			executionId: 'exec-1',
+			stepId: 'step-a',
+		});
+	});
+
+	it('fails the step when the executor itself declares a retry wait', async () => {
+		const stepStore = makeStepStore();
+		const handler = makeHandler(makeExecutionStore(), stepStore, makeQueue(), {
+			v1StepExecutor: makeExecutor({
+				wait: { resumeAt: '2099-01-01T00:00:00.000Z', retry: true },
+			}),
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.suspendStep).not.toHaveBeenCalled();
+		// The engine's own error, so the step never runs again.
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			expect.objectContaining({
+				message: expect.stringContaining('retry wait') as string,
+				origin: 'engine',
+			}),
+		);
 	});
 });

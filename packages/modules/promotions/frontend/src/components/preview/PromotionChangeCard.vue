@@ -256,8 +256,16 @@ const tagNote = computed(() => {
 					:class="$style.padded"
 				/>
 				<template v-else>
+					<N8nText
+						v-if="detail?.type === 'dataTable' && detail.columnsHidden"
+						step="2xs"
+						color="text-light"
+						:class="$style.padded"
+					>
+						{{ i18n.baseText('promotions.preview.dataTable.columnsHidden') }}
+					</N8nText>
 					<DataTableChangeDetails
-						v-if="dataTable"
+						v-else-if="dataTable"
 						:class="$style.padded"
 						:description="dataTable"
 					/>

@@ -5,7 +5,12 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'v
 
 import { ExecutionNotFoundError, ParentExecutionEndedError } from '../../execution/execution-store';
 import type { ExecutionWaitSummary, NewExecutionRecord } from '../../execution/execution-store';
-import type { ExecutionStatus, StepStatus, WaitDeclaration } from '../../execution/execution.types';
+import type {
+	ExecutionStatus,
+	ExecutorWaitDeclaration,
+	StepStatus,
+	WaitDeclaration,
+} from '../../execution/execution.types';
 import { createDataSource } from '../data-source';
 import { WorkflowExecution } from '../entities/workflow-execution.entity';
 import { WorkflowSeededStep } from '../entities/workflow-seeded-step.entity';
@@ -474,7 +479,10 @@ describe('workflow_execution table (integration)', () => {
 
 		const soon = new Date(Date.now() + 30_000).toISOString();
 		const later = '2099-01-01T00:00:00.000Z';
-		const deadline = (resumeAt: string): WaitDeclaration => ({ resumeAt, outputsAtDeadline: [] });
+		const deadline = (resumeAt: string): ExecutorWaitDeclaration => ({
+			resumeAt,
+			outputsAtDeadline: [],
+		});
 
 		it.each<[string, SeedStep[], Partial<ExecutionWaitSummary>]>([
 			['a short deadline', [deadline(soon)], { lastDeadline: new Date(soon) }],

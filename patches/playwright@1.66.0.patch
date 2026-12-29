@@ -1,0 +1,193 @@
+diff --git a/lib/runner/index.js b/lib/runner/index.js
+index 4e0058a34713c7cbeffe8808e1bcd8d09b653b9f..4ebae8111fe8e2a5a2970591bd41c8bb86765c8e 100644
+--- a/lib/runner/index.js
++++ b/lib/runner/index.js
+@@ -2453,6 +2453,17 @@ var ReporterTestRunImpl = class {
+     }
+     return "default";
+   }
++  workerKey(test) {
++    if (!this._active)
++      throw new Error("TestRun.workerKey() can only be called from Reporter.preprocess().");
++    return test._workerHash;
++  }
++  setShardProvider(provider) {
++    if (!this._active)
++      throw new Error("TestRun.setShardProvider() can only be called from Reporter.preprocess().");
++    this.skipSharding();
++    this.shardProvider = provider;
++  }
+   skipSharding() {
+     if (!this._active)
+       throw new Error(`TestRun.skipSharding() can only be called from Reporter.preprocess().`);
+@@ -2730,6 +2741,7 @@ async function createRootSuite(testRun, errors, shouldFilterOnly) {
+     testRun: reporterTestRun
+   });
+   reporterTestRun.close();
++  testRun.shardProvider = reporterTestRun.shardProvider;
+   for (const dependencySuite of dependencySuites.values())
+     rootSuite._detach(dependencySuite);
+   if (config2.config.shard && !reporterTestRun.shouldSkipSharding()) {
+@@ -3215,7 +3227,19 @@ var BlobReporter = class extends TeleReporterEmitter {
+     this._config = config2;
+     super.onConfigure(config2);
+   }
++  onBegin(suite) {
++    if (suite.suites.length)
++      super.onBegin(suite);
++    else
++      this._deferredBegin = { suite, index: this._messages.length };
++  }
+   async onEnd(result) {
++    if (this._deferredBegin) {
++      const { suite, index } = this._deferredBegin;
++      const offset = this._messages.length;
++      super.onBegin(suite);
++      this._messages.splice(index, 0, ...this._messages.splice(offset));
++    }
+     await super.onEnd(result);
+     const zipFileName = await this._prepareOutputFile();
+     const zipFile = new yazl.ZipFile();
+@@ -4967,7 +4991,7 @@ var LineReporter = class extends TerminalReporter {
+   }
+   _updateLine(test, result, step) {
+     const retriesPrefix = result.retry ? ` (retries)` : ``;
+-    const prefix = `[${this._current}/${this.totalTestCount}]${retriesPrefix} `;
++    const prefix = `[${this._current}/${this.totalTestCount || "?"}]${retriesPrefix} `;
+     const currentRetrySuffix = result.retry ? this.screen.colors.yellow(` (retry #${result.retry})`) : "";
+     const title = this.formatTestTitle(test, step) + currentRetrySuffix;
+     if (process.env.PW_TEST_DEBUG_REPORTERS)
+@@ -5924,7 +5948,9 @@ var Dispatcher = class {
+     const jobDispatcher = new JobDispatcher(job, this._testRun, this._ignoreMaxFailures ? void 0 : () => this.stop().catch(() => {
+     }));
+     this._workerSlots[workerIndex].jobDispatcher = jobDispatcher;
+-    void this._runJobInWorker(workerIndex, jobDispatcher).then(() => {
++    void this._runJobInWorker(workerIndex, jobDispatcher).then(async () => {
++      if (this._claim && !this._queue.length && !this._isStopped)
++        await this._claim();
+       this._workerSlots[workerIndex].jobDispatcher = void 0;
+       this._checkFinished();
+       this._scheduleJobs();
+@@ -5962,7 +5988,7 @@ var Dispatcher = class {
+         true
+         /* didFail */
+       );
+-    else if (this._isWorkerRedundant(worker))
++    else if (!this._claim && this._isWorkerRedundant(worker))
+       void worker.stop();
+     if (!this._isStopped) {
+       if (result.remainingJob) {
+@@ -5997,15 +6023,51 @@ var Dispatcher = class {
+   }
+   async run(testGroups, extraEnvByProjectId) {
+     this._extraEnvByProjectId = extraEnvByProjectId;
+-    this._queue = testGroups;
+-    for (const group of testGroups)
+-      this._updateCounterForWorkerHash(group.workerHash, 1);
+     this._isStopped = false;
+     this._workerSlots = [];
+     if (!this._ignoreMaxFailures && this._testRun.hasReachedMaxFailures())
+       void this.stop();
+     for (let i = 0; i < this._testRun.config.config.workers; i++)
+       this._workerSlots.push({});
++    const enqueue = (group) => {
++      this._queue.push(group);
++      this._updateCounterForWorkerHash(group.workerHash, 1);
++    };
++    const provider = this._testRun.shardProvider;
++    if (provider && !this._isStopped) {
++      const pending = new Map(testGroups.map((group) => [Object.freeze([...group.tests]), group]));
++      this._claim = async () => {
++        const controller = this._pendingClaim = new AbortController();
++        const { signal } = controller;
++        try {
++          const stopped = new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
++          const worker = this._workerSlots[0].worker;
++          const key = worker && !worker.didSendStop() ? worker.hash() : "";
++          const selected = await Promise.race([provider([...pending.keys()], signal, key), stopped]);
++          if (this._isStopped)
++            return;
++          const selection = new Set(selected);
++          const groups = [...pending].filter(([tests]) => selection.has(tests));
++          if (!Array.isArray(selected) || groups.length !== selected.length)
++            throw new Error("Shard provider returned an unknown or repeated group.");
++          this._testRun.addToShard(groups.map(([, group]) => group));
++          for (const [tests, group] of groups) {
++            pending.delete(tests);
++            enqueue(group);
++          }
++        } catch (error) {
++          if (!signal.aborted) {
++            this._testRun.hasWorkerErrors = true;
++            this._testRun.reporter.onError?.((0, import_util13.serializeError)(error));
++          }
++        } finally {
++          this._pendingClaim = void 0;
++        }
++      };
++      await this._claim();
++    } else if (!provider) {
++      testGroups.forEach(enqueue);
++    }
+     this._scheduleJobs();
+     this._checkFinished();
+     await this._finished;
+@@ -6069,6 +6131,7 @@ var Dispatcher = class {
+     if (this._isStopped)
+       return;
+     this._isStopped = true;
++    this._pendingClaim?.abort();
+     await Promise.all(this._workerSlots.map(({ worker }) => worker?.stop()));
+     this._checkFinished();
+   }
+@@ -6852,6 +6915,8 @@ function createLoadTask(mode, options) {
+         testRun.preOnlyTestFilters.push((test) => changedFiles.has(test.location.file));
+       }
+       await createRootSuite(testRun, options.failOnLoadErrors ? errors : softErrors, !!options.filterOnly);
++      if (testRun.shardProvider && mode === "out-of-process")
++        throw new Error("Dynamic sharding requires the command-line test runner.");
+       const testCount = testRun.config.config.shard ? testRun.testCountBeforeSharding : testRun.rootSuite?.allTests().length;
+       if (options.failOnLoadErrors && !testCount && !testRun.options.passWithNoTests && !testRun.options.onlyChanged && !testRun.options.testList && !testRun.options.testListInvert) {
+         if (testRun.options.locations?.length) {
+@@ -6922,6 +6987,32 @@ function createPhasesTask() {
+           maxConcurrentTestGroups = Math.max(maxConcurrentTestGroups, testGroupsInPhase);
+         }
+       }
++      if (testRun.shardProvider && allProjects.length) {
++        if (testRun.config.config.workers !== 1 || allProjects.length !== 1 || testRun.config.retryStrategy !== "immediate")
++          throw new Error("Dynamic sharding requires one project, one worker and immediate retries.");
++        const entries = /* @__PURE__ */ new Map();
++        const clear = (suite) => {
++          entries.set(suite, suite._entries);
++          suite.suites.forEach(clear);
++          suite._entries = [];
++        };
++        clear(testRun.rootSuite);
++        const claimed = /* @__PURE__ */ new Set();
++        testRun.addToShard = (groups) => {
++          const changed = /* @__PURE__ */ new Set();
++          for (const group of groups) {
++            for (const test of group.tests) {
++              claimed.add(test);
++              for (let suite = test.parent; suite; suite = suite.parent) {
++                changed.add(suite);
++                claimed.add(suite);
++              }
++            }
++          }
++          for (const suite of changed)
++            suite._entries = entries.get(suite).filter((entry) => claimed.has(entry));
++        };
++      }
+       testRun.config.config.metadata.actualWorkers = Math.min(testRun.config.config.workers, maxConcurrentTestGroups);
+       if (testRun.config.configCLIOverrides.shuffle)
+         testRun.config.config.metadata.shuffleSeed = testRun.config.configCLIOverrides.shuffle;
+diff --git a/types/testReporter.d.ts b/types/testReporter.d.ts
+index 1447ae2c2835468fd37928274998517f644ceb83..d914974430580d52b443ad94f42d9e4950aec38f 100644
+--- a/types/testReporter.d.ts
++++ b/types/testReporter.d.ts
+@@ -815,2 +815,4 @@ export interface TestRun {
+   skipSharding(): void;
++  setShardProvider(provider: (groups: ReadonlyArray<ReadonlyArray<TestCase>>, signal: AbortSignal, workerKey: string) => Promise<Array<ReadonlyArray<TestCase>>>): void;
++  workerKey(test: TestCase): string;
+ }

@@ -40,6 +40,7 @@ import { McpService } from '../mcp.service';
 import { McpSettingsService } from '../mcp.settings.service';
 import type { McpAuthenticatedRequest } from '../mcp.types';
 import { McpConnectionTelemetry } from '../mcp-connection-telemetry.service';
+import { traceMcpRequest } from '../mcp-request-trace';
 
 const mockHandleRequest = vi.fn().mockResolvedValue(undefined);
 
@@ -453,6 +454,7 @@ describe('McpController', () => {
 			{ name: 'Claude', version: '1.0.0' },
 			{ caller: undefined, grantedScopes: undefined },
 			{},
+			undefined,
 		);
 	});
 
@@ -492,6 +494,7 @@ describe('McpController', () => {
 			{ name: 'Claude', version: '1.0.0' },
 			{ caller: undefined, grantedScopes: undefined },
 			{},
+			undefined,
 		);
 	});
 
@@ -525,6 +528,7 @@ describe('McpController', () => {
 			undefined,
 			{ caller: undefined, grantedScopes: undefined },
 			{},
+			undefined,
 		);
 		// Non-initialize requests still skip telemetry tracking.
 		expect(telemetry.track).not.toHaveBeenCalled();
@@ -559,6 +563,7 @@ describe('McpController', () => {
 				grantedScopes: ['workflow:read'],
 			},
 			{},
+			undefined,
 		);
 	});
 
@@ -604,7 +609,9 @@ describe('McpController', () => {
 					handlerName,
 				);
 
-				expect(middlewares[0]).toBe(mockEnabledMiddleware);
+				// Only the trace comes first, so that a request to a disabled server gets one too.
+				expect(middlewares[0]).toBe(traceMcpRequest);
+				expect(middlewares[1]).toBe(mockEnabledMiddleware);
 			},
 		);
 	});

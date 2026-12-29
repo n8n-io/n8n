@@ -84,11 +84,10 @@ async function skillWith(
 	return { id, target };
 }
 
-async function exportSkill(id: string, includeSkillAvailability = false) {
+async function exportSkill(id: string) {
 	const exported = await service.exportPackage({
 		user: owner,
 		skillIds: [id],
-		...(includeSkillAvailability ? { includeSkillAvailability } : {}),
 	});
 	return await streamToBuffer(exported.stream);
 }
@@ -103,22 +102,23 @@ async function readPackage(packageBuffer: Buffer) {
 async function importSkill(
 	packageBuffer: Buffer,
 	conflictPolicy: ImportConflictPolicy = 'new-version',
+	scope: 'project' | 'instance' = 'project',
 ) {
 	return await service.importPackage(
-		importPackageRequest({ user: owner, projectId: project.id, conflictPolicy, packageBuffer }),
+		importPackageRequest({
+			user: owner,
+			projectId: project.id,
+			conflictPolicy,
+			packageBuffer,
+			skillParentPolicy: scope === 'instance' ? 'global' : 'project',
+		}),
 	);
 }
 
-it('writes the switches only when the export asks for them', async () => {
+it('writes both switches in the selected Skill metadata', async () => {
 	const { id } = await skillWith({ availableToAssistant: true, availableToMCP: false });
 
-	const plain = await readPackage(await exportSkill(id));
-	expect(plain.manifest.packageFormatVersion).toBe('1');
-	expect(plain.skills[0]).toMatchObject({ id, snapshots: [{ skill: content }] });
-	expect(plain.skills[0]).not.toHaveProperty('availableToAssistant');
-	expect(plain.skills[0]).not.toHaveProperty('availableToMCP');
-
-	const withAvailability = await readPackage(await exportSkill(id, true));
+	const withAvailability = await readPackage(await exportSkill(id));
 	expect(withAvailability.manifest).toMatchObject({
 		packageFormatVersion: '1',
 		selectedSkillIds: [id],
@@ -132,13 +132,13 @@ it('writes the switches only when the export asks for them', async () => {
 });
 
 it.each(['project', 'instance'] as const)(
-	'creates a %s Skill with the exported switches',
+	'transfers both availability switches without an export option (%s scope)',
 	async (scope) => {
 		const { id } = await skillWith({ availableToAssistant: false, availableToMCP: true }, scope);
-		const packageBuffer = await exportSkill(id, true);
+		const packageBuffer = await exportSkill(id);
 		await deleteAllSkills();
 
-		const result = await importSkill(packageBuffer);
+		const result = await importSkill(packageBuffer, 'new-version', scope);
 
 		expect(result.counts.skills).toMatchObject({ created: 1 });
 		expect(await findSkillAvailability(id)).toEqual({
@@ -149,28 +149,63 @@ it.each(['project', 'instance'] as const)(
 );
 
 it.each([
-	{ source: on, destination: off },
-	{ source: off, destination: on },
-])(
-	'changes only the switches when the content is the same ($source.availableToMCP)',
-	async ({ source, destination }) => {
-		const { id, target } = await skillWith(source);
-		const packageBuffer = await exportSkill(id, true);
+	{ scope: 'project', source: on, destination: off },
+	{ scope: 'project', source: off, destination: on },
+	{ scope: 'instance', source: on, destination: off },
+	{ scope: 'instance', source: off, destination: on },
+] as const)(
+	'updates only the switches of a $scope Skill ($source.availableToMCP)',
+	async ({ scope, source, destination }) => {
+		const { id, target } = await skillWith(source, scope);
+		const packageBuffer = await exportSkill(id);
 		await setAvailability(id, target, destination);
 
-		const result = await importSkill(packageBuffer);
+		const result = await importSkill(packageBuffer, 'new-version', scope);
 
 		expect(result.counts.skills).toMatchObject({ created: 0, updated: 1 });
 		expect(await findSkillAvailability(id)).toEqual(source);
 		expect(await findLatestSkillVersion(id)).toMatchObject({ version: 1 });
-		const repeated = await importSkill(packageBuffer);
+		const repeated = await importSkill(packageBuffer, 'new-version', scope);
 		expect(repeated.counts.skills).toMatchObject({ updated: 0, unchanged: 1 });
 	},
 );
 
+it('previews and applies switch changes only for the selected Skill', async () => {
+	const { id, target } = await skillWith(off);
+	const other = await createSkill({
+		projectId: project.id,
+		createdById: owner.id,
+		content: { ...content, name: 'Other guide' },
+	});
+	const exported = await service.exportPackage({
+		user: owner,
+		projectIds: [project.id],
+		includeSkills: true,
+	});
+	const packageBuffer = await streamToBuffer(exported.stream);
+	await setAvailability(id, target, on);
+	await setAvailability(other.id, target, on);
+
+	const plan = await service.planPackageSelection(
+		importPackageRequest({ user: owner, packageBuffer, conflictPolicy: 'new-version' }),
+		new TarPackageReader(packageBuffer, new PackageImportConfig()),
+		{ selectedProjectId: project.id, selectedWorkflowIds: [], selectedSkillIds: [id] },
+		'check',
+	);
+	expect(plan.issues).toEqual([]);
+	expect(plan.skillPlan?.outcomes).toEqual([
+		expect.objectContaining({ skillId: id, status: 'updated' }),
+	]);
+	expect(await findSkillAvailability(id)).toEqual(on);
+
+	await service.applyPackagePlan(plan);
+	expect(await findSkillAvailability(id)).toEqual(off);
+	expect(await findSkillAvailability(other.id)).toEqual(on);
+});
+
 it('keeps the destination switches with the skip policy', async () => {
 	const { id, target } = await skillWith(on);
-	const packageBuffer = await exportSkill(id, true);
+	const packageBuffer = await exportSkill(id);
 	await setAvailability(id, target, off);
 
 	const result = await importSkill(packageBuffer, 'skip');
@@ -181,7 +216,7 @@ it('keeps the destination switches with the skip policy', async () => {
 
 it('refuses a switch change with the fail policy', async () => {
 	const { id, target } = await skillWith(on);
-	const packageBuffer = await exportSkill(id, true);
+	const packageBuffer = await exportSkill(id);
 	await setAvailability(id, target, off);
 
 	await expect(importSkill(packageBuffer, 'fail')).rejects.toMatchObject({
@@ -199,7 +234,7 @@ it('refuses a switch change with the fail policy', async () => {
 
 it('refuses a switch change on a protected instance', async () => {
 	const { id, target } = await skillWith(on);
-	const packageBuffer = await exportSkill(id, true);
+	const packageBuffer = await exportSkill(id);
 	await setAvailability(id, target, off);
 	Container.get(InstanceWriteAccessService).setReadOnly(true);
 
@@ -218,20 +253,19 @@ it('refuses a switch change on a protected instance', async () => {
 });
 
 describe('while the preview flag is off', () => {
-	it('refuses the availability export', async () => {
+	it('exports the Skill without switches', async () => {
 		const { id } = await skillWith(on);
 		delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
 
-		await expect(exportSkill(id, true)).rejects.toThrow(
-			'includeSkillAvailability is not available on this instance.',
-		);
 		const plain = await readPackage(await exportSkill(id));
 		expect(plain.manifest.packageFormatVersion).toBe('1');
+		expect(plain.skills[0]).not.toHaveProperty('availableToAssistant');
+		expect(plain.skills[0]).not.toHaveProperty('availableToMCP');
 	});
 
 	it('refuses a package with Skill availability', async () => {
 		const { id, target } = await skillWith(on);
-		const packageBuffer = await exportSkill(id, true);
+		const packageBuffer = await exportSkill(id);
 		await setAvailability(id, target, off);
 		delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
 

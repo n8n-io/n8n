@@ -6,6 +6,7 @@ import { AgentsInstanceAiBoundaryRule } from './rules/agents-instance-ai-boundar
 import { AdrConventionsRule } from './rules/adr-conventions.rule.js';
 import { CatalogViolationsRule } from './rules/catalog-violations.rule.js';
 import { DockerConventionsRule } from './rules/docker-conventions.rule.js';
+import { EditorFeatureFoldersRule } from './rules/editor-feature-folders.rule.js';
 import { EncryptionBoundaryRule } from './rules/encryption-boundary.rule.js';
 import { EndpointScopeCoverageRule } from './rules/endpoint-scope-coverage.rule.js';
 import { ExperimentalIsolationRule } from './rules/experimental-isolation.rule.js';
@@ -29,6 +30,7 @@ export { AgentsInstanceAiBoundaryRule } from './rules/agents-instance-ai-boundar
 export { AdrConventionsRule } from './rules/adr-conventions.rule.js';
 export { CatalogViolationsRule } from './rules/catalog-violations.rule.js';
 export { DockerConventionsRule } from './rules/docker-conventions.rule.js';
+export { EditorFeatureFoldersRule } from './rules/editor-feature-folders.rule.js';
 export { EncryptionBoundaryRule } from './rules/encryption-boundary.rule.js';
 export { EndpointScopeCoverageRule } from './rules/endpoint-scope-coverage.rule.js';
 export { ExperimentalIsolationRule } from './rules/experimental-isolation.rule.js';
@@ -167,6 +169,11 @@ const defaultRuleSettings: RuleSettingsMap = {
 		severity: 'error',
 		options: {},
 	},
+	'editor-feature-folders': {
+		enabled: true,
+		severity: 'error',
+		options: {},
+	},
 	'subpath-purity': {
 		enabled: true,
 		severity: 'error',
@@ -244,6 +251,7 @@ export function createDefaultRunner(settings?: RuleSettingsMap): RuleRunner<Code
 	runner.registerRule(new MigrationBusyTableRule());
 	runner.registerRule(new SingleInstanceLibsRule());
 	runner.registerRule(new SingleInstanceLockfileRule());
+	runner.registerRule(new EditorFeatureFoldersRule());
 	runner.registerRule(new EncryptionBoundaryRule());
 	runner.registerRule(new TypeormPersistenceBoundaryRule());
 	runner.registerRule(new LintConfigLayeringRule());

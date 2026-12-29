@@ -262,7 +262,7 @@ n8n-cli promotion-environment create --file=promote.json
 | `direction` | `promote` or `apply`. |
 | `settings.branchName` | For `apply`: the branch to import from. |
 | `settings.baseBranchName` | For `promote`: the branch to push to. |
-| `settings.createBranchOnPromotion` | For `promote`: required. Push to a new timestamped branch instead of the base branch. When the `promotion-settings` option `--require-approval` is `alwaysRequired`, every promote pushes a new branch, and the stored value applies again when it goes back to `whenConfigured`. |
+| `settings.createBranchOnPromotion` | For `promote`: required. With a `gitlab` provider, push to a new timestamped branch instead of the base branch, and open a merge request. With a `git` provider, the value is stored but has no effect: every promote pushes to the base branch, and `create` and `update` print a warning to stderr when the value is `true`. When the `promotion-settings` option `--require-approval` is `alwaysRequired`, every promote with a `gitlab` provider pushes a new branch, and the stored value applies again when it goes back to `whenConfigured`. |
 
 ## `promotion-environment list` / `get` / `update` / `delete`
 
@@ -298,8 +298,15 @@ echo '{"settings":{"schemaVersion":1,"baseBranchName":"main","createBranchOnProm
 
 `delete` also removes the project links and the local checkout. It deletes the
 provider and its credentials too, unless another environment uses the provider.
-Nothing in the Git repository changes. The open promotion reviews of the
-environment close in n8n. Their merge requests stay open on the Git host.
+For a Promote environment with a linked project, n8n first removes the project
+from the base branch of its repository with a commit, when the repository holds
+the project. The provider credentials need push access to that base branch.
+When the Git host rejects the push, for example on a protected branch, n8n
+still deletes the environment and prints a warning on stderr: the files of
+the project are still in the repository, so remove them by hand if needed. Other Git errors stop the delete, and nothing changes. `--json` keeps
+the warnings in the output, and `--quiet` prints nothing. For other
+environments, nothing in the Git repository changes. The open promotion reviews
+of the environment close in n8n. Their merge requests stay open on the Git host.
 Open promotion reviews that hold a linked project stop the delete of a Promote
 environment.
 
@@ -381,7 +388,7 @@ These dependencies are in a personal project. Move them to a team project to pro
   Workflow "Notify owner": used by Weekly report
 
 Warnings (1)
-These references point to something that does not exist on the source instance.
+These references point to something that does not exist on the source instance, or that you cannot access.
   Variable "API_URL": used by Weekly report
 
 The Promote needs --confirm-missing-dependencies. To confirm exactly this list, run:
@@ -406,8 +413,8 @@ Use `--json` to get the full check:
   the workflows of the team projects use and that the Promote does not include.
   A dependency can be in another project, outside your access, or in a personal
   project.
-- `warnings`: the references to a credential, workflow, or variable that does
-  not exist on this instance.
+- `warnings`: the references to a credential, workflow, variable, or data table
+  that does not exist on this instance, or to a data table that you can't access.
 - `revision`: a hash of the two lists. It changes when one of them changes.
 
 This command works on an `instance` Promote environment only. The API key needs
@@ -482,7 +489,7 @@ These dependencies are in a personal project. Move them to a team project to pro
   Credential "My token" (httpHeaderAuth): used by Invoices
 
 Warnings (1)
-These references point to something that does not exist on the source instance.
+These references point to something that does not exist on the source instance, or that you cannot access.
   Variable "API_URL": used by Weekly report
 ```
 
@@ -550,13 +557,14 @@ Use `--json` to get the full preview:
 
 ## Missing dependencies
 
-A missing dependency is a credential, variable, sub-workflow, or error workflow
-that a workflow uses and that is not there after the operation. For Promote, the
-branch does not hold it after the Promote. For Apply, the workflow can't use it
-on this instance after the Apply. A warning is a reference to something that
-does not exist on the source instance. A `$vars.NAME` reference in an
-expression is checked. A sub-workflow or an error workflow that is given by an
-expression is not checked.
+A missing dependency is a credential, variable, data table, sub-workflow, or
+error workflow that a workflow uses and that is not there after the operation.
+For Promote, the branch does not hold it after the Promote. For Apply, the
+workflow can't use it on this instance after the Apply. A warning is a reference
+to something that does not exist on the source instance, or to a data table that
+you can't access. A `$vars.NAME` reference in an expression is checked. A
+sub-workflow, an error workflow, or a data table that is given by an expression
+is not checked. A data table that is given by its name is not checked.
 
 These commands list the missing dependencies and the warnings:
 
@@ -595,7 +603,7 @@ Apply has no such line. `Warnings` always keeps its line.
 | `Outside your access` | Apply | You can't add the dependency from here. It is in a project that you can't access, or the branch does not hold it. |
 | `Cannot be promoted` | Promote | The dependency is in a personal project. Move it to a team project to promote it. When you can't access one of the entries, the group says that someone with access must move them. |
 | `Needs your action` | Apply | Resolve the dependency on this instance. An entry that stops the Apply must be resolved before you apply. |
-| `Warnings` | Promote | The reference points to something that does not exist on the source instance. A warning needs no confirmation. |
+| `Warnings` | Promote | The reference points to something that does not exist on the source instance, or to a data table that you can't access. A warning needs no confirmation. |
 | `Other` | Promote, Apply | The server sent a group that this version of the CLI does not know. The group has no description line. Use `--json` for the details. |
 
 Each line shows one entry:
@@ -604,9 +612,9 @@ Each line shows one entry:
   Credential "Billing API" (httpHeaderAuth): not on this instance; stops the Apply; used by Weekly report, Invoices
 ```
 
-- The type: `Credential`, `Variable`, or `Workflow`. A sub-workflow and an error
-  workflow are both `Workflow`. A type that this version of the CLI does not
-  know shows as the server sent it.
+- The type: `Credential`, `Variable`, `Workflow`, or `Data table`. A sub-workflow
+  and an error workflow are both `Workflow`. A type that this version of the CLI
+  does not know shows as the server sent it.
 - The name, and for a credential its credential type. A control character in a
   name, a credential type, or a workflow name shows as its escape, for example
   `\n` for a line break. Thus each entry stays on one line.
@@ -622,6 +630,7 @@ Each line shows one entry:
 | Reason | Meaning |
 |--------|---------|
 | `not on this instance and not on the branch` | This instance does not have the dependency, and Apply can't add it. The branch holds the credential without an owner project, or the branch does not hold the workflow. |
+| `not in this project and not on the branch` | Only for a data table: the project of the workflow does not have it, and the branch does not hold it. |
 | `not on this instance` | The dependency does not exist on this instance. |
 | `this project cannot use it` | The credential exists, but it is not shared with the project of the workflow. |
 | `has another type on this instance` | A credential with this ID exists, but its type is different. |
@@ -860,7 +869,7 @@ You do not have access to these dependencies.
   Workflow "Send alert": used by Weekly report
 
 Warnings (1)
-These references point to something that does not exist on the source instance.
+These references point to something that does not exist on the source instance, or that you cannot access.
   Variable "API_URL": used by Weekly report
 
 To promote without the missing dependencies, run:
@@ -1246,19 +1255,30 @@ and nothing is saved.
 repository of the default Promote environment, when that repository holds the
 project. n8n commits the removal to the base branch and pushes it, without a
 promotion branch or an approval. The provider credentials need push access to
-this base branch. When the Git host rejects the push, for example on a protected
-branch, the link fails and nothing is saved. Other Git errors are those of a
-`promote`. A repeated link and an Apply link make no commit. Open promotion
+this base branch. When the Git host refuses the push, for example on a protected
+branch, n8n still links the project, and the repository of the default Promote
+environment still holds the project. The next Promote of the default
+environment includes its removal. The text output prints the reason as
+`Warning: <message>` on stderr. `--quiet` hides it. The JSON output returns it
+in `warnings`. Other Git errors are those of a `promote`, and nothing is saved.
+A repeated link and an Apply link make no commit. Open promotion
 reviews of the default Promote environment that hold the project stop the
 link. Another operation on the project environment also stops it.
 
-`remove-project` changes nothing in Git. The repository of the project
-environment keeps its last content. n8n refuses the unlink while project
-environments are off, and when you cannot update the project. A project that is
-linked to another environment of that direction stops the unlink. Open
-promotion reviews of a Promote environment that hold the project stop the
-unlink. Close them first. Another operation on a Promote environment also stops
-its unlink: try again when it finishes.
+`remove-project` with a Promote environment first removes the project from the
+base branch of its repository with a commit, when the repository holds the
+project. The provider credentials need push access to that base branch. When
+the Git host rejects the push, for example on a protected branch, n8n still
+unlinks the project and prints a warning on stderr: the files of the
+project are still in the repository, so remove them by hand if needed. Other Git
+errors stop the unlink, and nothing changes. `--json` keeps the warnings in the
+output, and `--quiet` prints nothing. With an Apply environment it changes
+nothing in Git. n8n refuses the unlink while project environments are off, and
+when you cannot update the project. A project that is linked to another
+environment of that direction stops the unlink. Open promotion reviews of a
+Promote environment that hold the project stop the unlink. Close them first.
+Another operation on a Promote environment also stops its unlink: try again when
+it finishes.
 
 ## `promotion-review list` / `get`
 
@@ -1291,11 +1311,14 @@ n8n-cli promotion-settings get
 n8n-cli promotion-settings update --require-approval=alwaysRequired
 ```
 
-`--require-approval` takes one of these values:
+`--require-approval` takes one of these values. They apply only when promotion
+reviews are on:
 
 | Value | What a promote does |
 |-------|---------------------|
-| `whenConfigured` | Each Promote environment uses its own `createBranchOnPromotion` setting (default) |
-| `alwaysRequired` | Every promote pushes a new branch. With a `gitlab` provider, it also opens a merge request. With a `git` provider, n8n cannot see the review and cannot stop direct pushes |
+| `whenConfigured` | Each Promote environment with a `gitlab` provider uses its own `createBranchOnPromotion` setting (default) |
+| `alwaysRequired` | Every promote with a `gitlab` provider pushes a new branch and opens a merge request |
+
+A `git` provider has no reviews. A promote with a `git` provider always pushes to the base branch, with each value.
 
 A setting that you leave out keeps its value.

@@ -247,3 +247,19 @@ export async function initMcpServersSettings(): Promise<boolean> {
 export function mcpServerRequestMetrics() {
 	return Container.get(McpServerRequestMetricsService);
 }
+
+/**
+ * Runs `before` ahead of each tool lookup, so a test can pause a request before the tool runs.
+ * Returns a function that restores the lookup.
+ */
+export function beforeMcpServerToolLookup(before: () => Promise<void>): () => void {
+	const tools = Container.get(McpServerToolRepository);
+	const findByName = tools.findByName.bind(tools);
+	tools.findByName = async (...args) => {
+		await before();
+		return await findByName(...args);
+	};
+	return () => {
+		tools.findByName = findByName;
+	};
+}

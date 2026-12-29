@@ -1,16 +1,23 @@
 import type { Agent as RuntimeAgent, BuiltTool } from '@n8n/agents';
+import type { AgentToolGuardrailConfig } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { TelemetryProxy } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import type { AgentsConfig } from '@n8n/config';
+import type { User, WorkflowEntity } from '@n8n/db';
+import { Container } from '@n8n/di';
 import { ForbiddenError, NotFoundError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { INode, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { userHasScopes } from '@/permissions.ee/check-access';
+import { WorkflowRunner } from '@/workflow-runner';
+import type { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-loader.service';
 
 import type { AgentRuntime, AgentRuntimeLoaderService } from '../../agent-runtime-loader.service';
 import { hashAgentSandboxPrincipal } from '../../agent-sandbox-principal';
+import { ToolGuardrailApprovalService } from '../../guardrail-approval';
+import * as workflowTools from '../../tools/workflow-tool-factory';
 import { draftChatMemoryResourceId } from '../../utils/agent-memory-scope';
 import { HeldActionCommitService } from '../held-action-commit.service';
 import { SimulationSession } from '../simulation-session';
@@ -27,6 +34,10 @@ const user = mock<User>({ id: 'user-1' });
 function sessionsWithClaims() {
 	const sessions = mock<SimulationSessionService>();
 	sessions.claimHeldAction.mockResolvedValue({ token: 'claim-1' });
+	sessions.holdTestChat.mockResolvedValue({
+		signal: new AbortController().signal,
+		release: async () => {},
+	});
 	return sessions;
 }
 const slackNode = mock<INode>({ type: 'n8n-nodes-base.slack', name: 'Slack' });
@@ -697,6 +708,7 @@ describe('HeldActionCommitService', () => {
 		const buildError = new Error('Runtime build failed');
 		runtimeLoader.loadRuntime.mockRejectedValueOnce(buildError);
 		telemetry.track.mockClear();
+		simulationSessions.claimHeldAction.mockClear();
 
 		await expect(
 			service.commitHeldActions({ ...input, actionIds: ['tc-1', 'tc-2', 'tc-3', 'tc-4'] }),
@@ -719,6 +731,7 @@ describe('HeldActionCommitService', () => {
 			},
 		);
 		expect(realSlack).toHaveBeenCalledTimes(1);
+		expect(simulationSessions.claimHeldAction).not.toHaveBeenCalled();
 		// The replay did not start, so the actions are held again and can run later.
 		expect(session.getHeldAction('tc-3')?.failedAt).toBeUndefined();
 		expect(session.beginCommitAction('tc-3').status).toBe('ready');
@@ -768,6 +781,7 @@ describe('HeldActionCommitService', () => {
 		);
 		expect(runtimeLoader.closeRuntime).toHaveBeenCalledWith(agent, 'agent-1');
 		expect(realSlack).not.toHaveBeenCalled();
+		expect(simulationSessions.claimHeldAction).not.toHaveBeenCalled();
 		expect(session.beginCommitAction('tc-1').status).toBe('ready');
 	});
 
@@ -889,6 +903,195 @@ describe('HeldActionCommitService', () => {
 			{ actionId: 'tc-1', toolName: 'slack_post_message', status: 'done' },
 		]);
 		expect(realSlack).toHaveBeenCalledTimes(1);
+	});
+
+	describe('with a guardrail that sends to review', () => {
+		const reviewDeploy: AgentToolGuardrailConfig = {
+			kind: 'keywords',
+			id: 'review-deploy',
+			stage: 'before',
+			keywords: ['deploy'],
+			response: 'approval',
+			approvalConfigurationId: 'review-1',
+		};
+		const blockDeploy: AgentToolGuardrailConfig = {
+			kind: 'keywords',
+			id: 'no-deploy',
+			stage: 'before',
+			keywords: ['deploy'],
+		};
+
+		/** Runs one held action with the real guardrail hooks and the real review routing. */
+		async function runHeldAction(
+			toolGuardrails: AgentToolGuardrailConfig[],
+			prepare?: (sessions: ReturnType<typeof sessionsWithClaims>, lock: AbortController) => void,
+		) {
+			const { session } = createSimulatedSession();
+			// The test chat simulated the review of this call, so nobody got it yet.
+			session.instrumentation().onReviewSimulated?.('tc-1');
+			await captureHeldWrite(session, 'slack_post_message', 'tc-1', { text: 'Deploy' }, vi.fn());
+			const realSlack = vi.fn().mockResolvedValue({ ok: true });
+			const simulationSessions = sessionsWithClaims();
+			simulationSessions.getSession.mockResolvedValue(session);
+			const lock = new AbortController();
+			simulationSessions.holdTestChat.mockResolvedValue({
+				signal: lock.signal,
+				release: async () => {},
+			});
+			const { runtime, runtimeLoader } = makeRuntime([
+				{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
+			]);
+			runtime.toolGuardrails = toolGuardrails;
+			runtime.toolRegistry = new Map();
+			runtime.guardrailApproval = {
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				published: false,
+				integrations: [],
+				configurations: [
+					{ id: 'review-1', name: 'Review', method: 'workflow', workflowId: 'wf-review' },
+				],
+			};
+			const loader = mock<CallableWorkflowLoader>();
+			loader.loadWorkflow.mockResolvedValue({
+				id: 'wf-review',
+				name: 'Review',
+				nodes: [{ name: 'Request from agent', type: 'n8n-nodes-base.agentDecisionTrigger' }],
+				connections: {},
+			} as unknown as WorkflowEntity);
+			const config = mock<AgentsConfig>({ humanReviewEnabled: true });
+			Container.set(
+				ToolGuardrailApprovalService,
+				new ToolGuardrailApprovalService(loader, mock(), mock(), config, mock<Logger>()),
+			);
+			Container.set(WorkflowRunner, mock<WorkflowRunner>());
+			const startReview = vi
+				.spyOn(workflowTools, 'executeWorkflow')
+				.mockResolvedValue({ executionId: 'execution-1', status: 'success' });
+			prepare?.(simulationSessions, lock);
+			const service = new HeldActionCommitService(
+				mock<Logger>(),
+				simulationSessions,
+				runtimeLoader,
+				mock<TelemetryProxy>(),
+			);
+
+			const { results } = await service.commitHeldActions({
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				user,
+				testChatId: 'chat-1',
+				actionIds: ['tc-1'],
+			});
+
+			const reviews = startReview.mock.calls.map(([workflow, , request]) => ({
+				workflowId: workflow.id,
+				toolName: request.toolName,
+			}));
+			const releasedClaims = simulationSessions.releaseHeldAction.mock.calls.map(
+				([, actionId, claim]) => ({ actionId, token: claim.token }),
+			);
+			// `ready` means that this main can run the action again.
+			const nextRun = session.beginCommitAction('tc-1').status;
+			return { results, reviews, realSlack, releasedClaims, nextRun };
+		}
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+			Container.reset();
+		});
+
+		it('sends one real review and makes one real write', async () => {
+			const { results, reviews, realSlack, releasedClaims } = await runHeldAction([reviewDeploy]);
+
+			expect(results).toEqual([
+				{ actionId: 'tc-1', toolName: 'slack_post_message', status: 'done' },
+			]);
+			expect(realSlack).toHaveBeenCalledTimes(1);
+			expect(reviews).toEqual([{ workflowId: 'wf-review', toolName: 'slack_post_message' }]);
+			expect(releasedClaims).toEqual([]);
+		});
+
+		it('sends no review when another main already claimed the action', async () => {
+			const run = await runHeldAction([reviewDeploy], (sessions) => {
+				sessions.claimHeldAction.mockResolvedValue(undefined);
+			});
+
+			expect(run.results).toEqual([
+				{ actionId: 'tc-1', toolName: 'slack_post_message', status: 'already_committed' },
+			]);
+			expect(run.reviews).toEqual([]);
+			expect(run.realSlack).not.toHaveBeenCalled();
+			expect(run.releasedClaims).toEqual([]);
+		});
+
+		// A review cannot be taken back, so a lock that goes during the checks can still send one.
+		it.each([
+			{ when: 'before the claim', reviewCount: 0, releasedClaims: [] },
+			{
+				when: 'during the claim',
+				reviewCount: 0,
+				releasedClaims: [{ actionId: 'tc-1', token: 'claim-1' }],
+			},
+			{
+				when: 'during the guardrails',
+				reviewCount: 1,
+				releasedClaims: [{ actionId: 'tc-1', token: 'claim-1' }],
+			},
+		])(
+			'writes nothing and sends $reviewCount reviews when the lock is lost $when',
+			async ({ when, reviewCount, releasedClaims }) => {
+				const run = await runHeldAction([reviewDeploy], (sessions, lock) => {
+					if (when === 'before the claim') lock.abort();
+					if (when === 'during the claim') {
+						sessions.claimHeldAction.mockImplementation(async () => {
+							lock.abort();
+							return { token: 'claim-1' };
+						});
+					}
+					if (when === 'during the guardrails') {
+						vi.mocked(workflowTools.executeWorkflow).mockImplementation(async () => {
+							lock.abort();
+							return { executionId: 'execution-1', status: 'success' };
+						});
+					}
+				});
+
+				expect(run.results).toMatchObject([
+					{ actionId: 'tc-1', status: 'failed', error: expect.stringContaining('did not run') },
+				]);
+				expect(run.realSlack).not.toHaveBeenCalled();
+				expect(run.reviews).toHaveLength(reviewCount);
+				expect(run.releasedClaims).toEqual(releasedClaims);
+				expect(run.nextRun).toBe('ready');
+			},
+		);
+
+		// Like a live turn: the checks run in order and end at the first stop.
+		it.each([
+			{ order: 'before the review', guardrails: [blockDeploy, reviewDeploy], reviewCount: 0 },
+			{ order: 'after the review', guardrails: [reviewDeploy, blockDeploy], reviewCount: 1 },
+		])(
+			'sends $reviewCount reviews and writes nothing when a check stops the action $order',
+			async ({ guardrails, reviewCount }) => {
+				const { results, reviews, realSlack, releasedClaims, nextRun } =
+					await runHeldAction(guardrails);
+
+				expect(results).toEqual([
+					{
+						actionId: 'tc-1',
+						toolName: 'slack_post_message',
+						status: 'failed',
+						error: 'Tool call stopped by guardrail: guardrail.keywords.no-deploy',
+					},
+				]);
+				expect(realSlack).not.toHaveBeenCalled();
+				expect(reviews).toHaveLength(reviewCount);
+				// Nothing was written, so any main can run the action again.
+				expect(releasedClaims).toEqual([{ actionId: 'tc-1', token: 'claim-1' }]);
+				expect(nextRun).toBe('ready');
+			},
+		);
 	});
 
 	it('reports a policy refusal as failed and keeps the action replayable', async () => {
@@ -1034,6 +1237,40 @@ describe('HeldActionCommitService', () => {
 		expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 	});
 
+	it('holds the lock of the test chat during the Run and gives it back when the Run fails', async () => {
+		const simulationSessions = sessionsWithClaims();
+		const release = vi.fn(async () => {});
+		simulationSessions.holdTestChat.mockResolvedValue({
+			signal: new AbortController().signal,
+			release,
+		});
+		simulationSessions.getSession.mockImplementation(async () => {
+			expect(release).not.toHaveBeenCalled();
+			return undefined;
+		});
+		const service = new HeldActionCommitService(
+			mock<Logger>(),
+			simulationSessions,
+			mock<AgentRuntimeLoaderService>(),
+			mock<TelemetryProxy>(),
+		);
+
+		await expect(
+			service.commitHeldActions({
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				user,
+				testChatId: 'chat-1',
+				actionIds: ['tc-1'],
+			}),
+		).rejects.toThrow(NotFoundError);
+
+		expect(simulationSessions.holdTestChat).toHaveBeenCalledWith(
+			expect.objectContaining({ testChatId: 'chat-1' }),
+		);
+		expect(release).toHaveBeenCalledTimes(1);
+	});
+
 	describe('with the shared claim of the mains', () => {
 		async function heldSession() {
 			const { session } = createSimulatedSession();
@@ -1045,25 +1282,27 @@ describe('HeldActionCommitService', () => {
 			const { runtimeLoader } = makeRuntime([
 				{ name: 'slack_post_message', description: 'Slack', handler: realSlack },
 			]);
+			const telemetry = mock<TelemetryProxy>();
 			const service = new HeldActionCommitService(
 				mock<Logger>(),
 				simulationSessions,
 				runtimeLoader,
-				mock<TelemetryProxy>(),
+				telemetry,
 			);
-			const commit = async () =>
+			const commit = async (actionIds = ['tc-1']) =>
 				await service.commitHeldActions({
 					agentId: 'agent-1',
 					projectId: 'project-1',
 					user,
 					testChatId: 'chat-1',
-					actionIds: ['tc-1'],
+					actionIds,
 				});
-			return { session, realSlack, saveWorld, simulationSessions, commit };
+			return { session, realSlack, saveWorld, simulationSessions, telemetry, commit };
 		}
 
 		it('does not run an action that another main claimed', async () => {
-			const { session, realSlack, simulationSessions, commit } = await heldSession();
+			const { session, realSlack, saveWorld, simulationSessions, telemetry, commit } =
+				await heldSession();
 			simulationSessions.claimHeldAction.mockResolvedValue(undefined);
 
 			await expect(commit()).resolves.toMatchObject({
@@ -1073,6 +1312,68 @@ describe('HeldActionCommitService', () => {
 			});
 			expect(realSlack).not.toHaveBeenCalled();
 			// The claim of this main is given back, so it does not hold the action.
+			expect(session.beginCommitAction('tc-1').status).toBe('ready');
+			expect(simulationSessions.releaseHeldAction).not.toHaveBeenCalled();
+			// This Run changed nothing, so it saves nothing and has no event.
+			expect(saveWorld).not.toHaveBeenCalled();
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		it('counts an action that another main claimed as already committed, not as failed', async () => {
+			const { session, realSlack, simulationSessions, telemetry, commit } = await heldSession();
+			await captureHeldWrite(session, 'slack_post_message', 'tc-2', { text: 'Two' }, realSlack);
+			await captureHeldWrite(session, 'slack_post_message', 'tc-3', { text: 'Three' }, realSlack);
+			simulationSessions.claimHeldAction.mockImplementation(async (_owner, actionId) => {
+				if (actionId === 'tc-1') return undefined;
+				if (actionId === 'tc-2') throw new Error('store down');
+				return { token: 'claim-3' };
+			});
+
+			const { results } = await commit(['tc-1', 'tc-2', 'tc-3']);
+
+			expect(results.map(({ actionId, status }) => [actionId, status])).toEqual([
+				['tc-1', 'already_committed'],
+				['tc-2', 'failed'],
+				['tc-3', 'done'],
+			]);
+			expect(realSlack).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_RAN_HELD_AGENT_ACTIONS,
+				expect.objectContaining({
+					requested_count: 3,
+					done_count: 1,
+					failed_count: 0,
+					already_committed_count: 1,
+					already_failed_count: 0,
+				}),
+			);
+		});
+
+		it('gives the shared claim back when the lock is lost during the claim', async () => {
+			const { session, realSlack, simulationSessions, commit } = await heldSession();
+			const lost = new AbortController();
+			simulationSessions.holdTestChat.mockResolvedValue({
+				signal: lost.signal,
+				release: async () => {},
+			});
+			simulationSessions.claimHeldAction.mockImplementation(async () => {
+				lost.abort();
+				return { token: 'claim-1' };
+			});
+
+			await expect(commit()).resolves.toMatchObject({
+				results: [
+					{ actionId: 'tc-1', status: 'failed', error: expect.stringContaining('did not run') },
+				],
+			});
+
+			expect(realSlack).not.toHaveBeenCalled();
+			expect(simulationSessions.releaseHeldAction).toHaveBeenCalledWith(
+				expect.objectContaining({ testChatId: 'chat-1' }),
+				'tc-1',
+				{ token: 'claim-1' },
+			);
 			expect(session.beginCommitAction('tc-1').status).toBe('ready');
 		});
 
@@ -1102,7 +1403,26 @@ describe('HeldActionCommitService', () => {
 			expect(saveWorld).toHaveBeenCalledTimes(1);
 		});
 
-		it('gives the shared claim back when the tool is gone, as nothing was sent', async () => {
+		it('starts nothing and leaves the saved world alone when the lock is lost before the replay', async () => {
+			const { session, realSlack, saveWorld, simulationSessions, commit } = await heldSession();
+			simulationSessions.holdTestChat.mockResolvedValue({
+				signal: AbortSignal.abort(),
+				release: async () => {},
+			});
+
+			await expect(commit()).resolves.toMatchObject({
+				results: [
+					{ actionId: 'tc-1', status: 'failed', error: expect.stringContaining('did not run') },
+				],
+			});
+
+			expect(realSlack).not.toHaveBeenCalled();
+			expect(saveWorld).not.toHaveBeenCalled();
+			expect(simulationSessions.claimHeldAction).not.toHaveBeenCalled();
+			expect(session.beginCommitAction('tc-1').status).toBe('ready');
+		});
+
+		it('takes no shared claim when the tool is gone, as nothing is sent', async () => {
 			const { session, simulationSessions } = await heldSession();
 			const { runtimeLoader } = makeRuntime([]);
 			const service = new HeldActionCommitService(
@@ -1120,11 +1440,7 @@ describe('HeldActionCommitService', () => {
 				actionIds: ['tc-1'],
 			});
 
-			expect(simulationSessions.releaseHeldAction).toHaveBeenCalledWith(
-				expect.objectContaining({ testChatId: 'chat-1' }),
-				'tc-1',
-				{ token: 'claim-1' },
-			);
+			expect(simulationSessions.claimHeldAction).not.toHaveBeenCalled();
 			expect(session.beginCommitAction('tc-1').status).toBe('ready');
 		});
 	});

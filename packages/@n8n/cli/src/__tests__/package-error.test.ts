@@ -34,7 +34,7 @@ describe('toPackagesError', () => {
 	it('explains Skill conflicts and preserves the original guidance and saved results', () => {
 		const details = {
 			issues: [{ type: 'skill-conflict', skillId: 'guide', message: 'The name is already used.' }],
-			skills: [{ localId: 'saved-skill', status: 'created' }],
+			skills: [{ skillId: 'saved-skill', status: 'created' }],
 			counts: { skills: { created: 1 } },
 		};
 		const result = toPackagesError(
@@ -51,7 +51,7 @@ describe('toPackagesError', () => {
 	it('shows saved Skill IDs, statuses, and counts when no blocking issues exist', () => {
 		const details = {
 			issues: [],
-			skills: [{ localId: 'saved-skill', status: 'created' }],
+			skills: [{ skillId: 'saved-skill', status: 'created' }],
 			counts: { skills: { created: 1 } },
 		};
 		const error = toPackagesError(new ApiError(500, 'Import failed', undefined, details));

@@ -174,7 +174,7 @@ Run these commands from this directory.
 | ---------------- | ---------------------------------------------------------------------- |
 | `pnpm dev`       | It starts Storybook on http://localhost:6006.                          |
 | `pnpm build`     | It builds `dist`. Build the workspace dependencies first — see step 2. |
-| `pnpm typecheck` | It runs `tsc` on `src`. Vize maps the `.vue` files into the program.   |
+| `pnpm typecheck` | It runs `tsrs --fast` on `src`. Vize maps the `.vue` files into it.    |
 | `pnpm test`      | It runs the unit tests one time.                                       |
 | `pnpm lint`      | It lints `src`. `pnpm lint:fix` applies the fixes.                     |
 | `pnpm clean`     | It removes `dist` and `.turbo`.                                        |
@@ -247,16 +247,23 @@ The first line of the job summary tells where the base screenshots come from:
 
 To read the result:
 
-1. Open the `Visual tests / Render screenshots` job and read its summary. It counts the changed
-   and new screenshots and the errors, and lists each one by its story file and name.
-2. Download the `visual-test-diffs` artifact from the summary page of the run. Each changed
+1. Read the "Visual tests" comment on the PR. It counts the changed and new screenshots and the
+   errors. It lists each screenshot by component, with its story, state and theme, and tells how
+   much each one differs. Each run updates the same comment. A PR with no difference has no
+   comment: when the differences are gone, the comment is deleted. A PR from a fork gets none
+   either: read the summary of the `Visual tests / Render screenshots` job, which always has the
+   full list.
+2. Select a story in the comment to see its changed pixels, before and after. The page needs a
+   GitHub login and stays for 14 days. To get the files, download the `visual-test-diffs`
+   artifact with the link in the comment. Each changed
    screenshot has a folder with `base.png` (the base branch), `head.png` (your PR) and
-   `diff.png` (the changed pixels). A new screenshot has only `head.png`.
+   `diff.png` (the changed pixels). A new screenshot has only `head.png`. A screenshot with
+   another size has no `diff.png`.
 3. An error, for example a story that does not render or does not become stable, fails the
    check. Fix it in your PR. The label does not approve errors.
 
-If the summary says "Base render failed", run the job again before you approve. If it warns
-that the PR changes the visual test tooling, review those files with care.
+If the comment or the summary says "Base render failed", run the job again before you approve.
+If it warns that the PR changes the visual test tooling, review those files with care.
 
 To approve the changed and new screenshots, a person with write access adds the
 `visual:approved` label. This can be the PR author. The `Visual tests / Visual tests` job then

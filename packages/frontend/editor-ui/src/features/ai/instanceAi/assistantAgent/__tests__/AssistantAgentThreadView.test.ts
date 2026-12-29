@@ -785,9 +785,18 @@ describe('AssistantAgentThreadView', () => {
 	});
 
 	describe('cloud browser tasks', () => {
+		// The server decides if a browser task can start. The flag in the editor can be out of date.
+		it('loads the background jobs when the cloud browser flag is off in the editor', async () => {
+			mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(false);
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			expect(panelProps.current['background-jobs-active']).toBe(true);
+		});
+
 		it('gives the Browsers card the running browser jobs and shows an opened task in a tab', async () => {
 			if (threadArea.width) threadArea.width.value = 1200;
-			mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
 			getSystemAgentBackgroundJobLiveView.mockResolvedValue({
 				status: 'live',
 				liveViewUrl: 'https://live.example.com/1',

@@ -402,7 +402,14 @@ describe('Synced Skills', () => {
 
 		// Only saved content travels: no source connection, credential, or pending update.
 		const { skills } = await readPackage(packageBuffer);
-		expect(Object.keys(skills[0]).sort()).toEqual(['currentVersionId', 'id', 'scope', 'snapshots']);
+		expect(Object.keys(skills[0]).sort()).toEqual([
+			'availableToAssistant',
+			'availableToMCP',
+			'currentVersionId',
+			'id',
+			'scope',
+			'snapshots',
+		]);
 		await clearAgentsAndSkills();
 
 		await importInto(packageBuffer);
@@ -434,8 +441,7 @@ describe('Synced Skills', () => {
 				issues: expect.arrayContaining([
 					expect.objectContaining({
 						type: 'skill-conflict',
-						message:
-							'The destination Skill is managed by a source. Choose an independent destination copy.',
+						message: 'The destination Skill is managed by a source.',
 					}),
 				]),
 			},

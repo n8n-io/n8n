@@ -8,10 +8,16 @@ export {
 export type { PackageManifest } from './spec/manifest.schema';
 export type { PackageRequirements } from './spec/requirements.schema';
 export { PackageImportConfig } from './n8n-packages.config';
+export { DataTableRequirementsExtractor } from './entities/data-table/data-table-requirements.extractor';
 export {
 	PackageDirectoryInventoryReader,
 	type PackageDirectoryInventory,
 	type PackageFileSource,
 } from './io/directory/package-directory-inventory-reader';
 export { gitBlobSha } from './io/hashing-package-writer';
+export {
+	SKILL_METADATA_FILE_NAME,
+	skillMetadataFilePath,
+} from './io/manifest-entry';
+export { readSkillFiles } from './io/skill-files';
 export { readWorkflowMetadataFile } from './io/workflow-metadata-file';

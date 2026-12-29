@@ -38,6 +38,7 @@ describe('useTestWorldNodeParameterLists', () => {
 	let builder: ReturnType<typeof effectScope>;
 	let form: ReturnType<typeof effectScope>;
 	let hint: Readonly<{ value: string | undefined }>;
+	const onTestWorldList = vi.fn();
 
 	beforeEach(async () => {
 		setActivePinia(createPinia());
@@ -46,7 +47,7 @@ describe('useTestWorldNodeParameterLists', () => {
 		builder = effectScope();
 		builder.run(() => useShownTestChat(shownChat));
 		form = effectScope();
-		hint = form.run(() => useTestWorldNodeParameterLists(() => 'agent-1'))!.hint;
+		hint = form.run(() => useTestWorldNodeParameterLists(() => 'agent-1', onTestWorldList))!.hint;
 		await nextTick();
 	});
 
@@ -72,6 +73,25 @@ describe('useTestWorldNodeParameterLists', () => {
 		);
 		expect(nodeTypesApi.getNodeParameterOptions).not.toHaveBeenCalled();
 		expect(hint.value).toBeUndefined();
+	});
+
+	it('reports the items of a list only when the test world served them', async () => {
+		const store = useNodeTypesStore();
+		const items = [{ name: 'Engineering', value: 'team-1' }];
+		vi.mocked(getAgentTestWorldList)
+			.mockResolvedValueOnce({ result: [{ name: 'Europe/Berlin', value: 'Europe/Berlin' }] })
+			.mockResolvedValueOnce({ result: items, fromTestWorld: true })
+			.mockResolvedValueOnce({ result: { results: items }, fromTestWorld: true });
+
+		await store.getNodeParameterOptions(teams);
+		expect(onTestWorldList).not.toHaveBeenCalled();
+
+		await store.getNodeParameterOptions(teams);
+		await store.getResourceLocatorResults(channels);
+		expect(onTestWorldList.mock.calls).toEqual([
+			['parameters.teamId', items],
+			['parameters.channelId', items],
+		]);
 	});
 
 	it('shows the hint of an empty list', async () => {

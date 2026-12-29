@@ -108,7 +108,12 @@ function setup({
 	threadRepository.findTestChatState.mockResolvedValue(
 		testChat === undefined ? undefined : { testChat, simulator: null, hadWorld: false },
 	);
-	threadRepository.markTestChat.mockImplementation(async (_id, simulator) => simulator);
+	let marked = testChat === true;
+	threadRepository.markTestChat.mockImplementation(async (_id, simulator) => {
+		const started = !marked;
+		marked = true;
+		return { simulator, started };
+	});
 	const executionRepository = mock<AgentExecutionRepository>();
 	executionRepository.hasFinishedByThread.mockResolvedValue(hasEarlierTurns);
 	const workflowRepository = mock<WorkflowRepository>();
@@ -176,6 +181,158 @@ const openInput = {
 };
 
 describe('SimulationSessionService', () => {
+	describe('when a turn ends before its agent started', () => {
+		it.each([
+			['with a world', undefined],
+			['without a world', new Error('no model')],
+		])('keeps a new test chat %s a test chat, with one start event', async (_, failure) => {
+			const backend = llmBackend();
+			if (failure) vi.mocked(backend.openWorld).mockRejectedValueOnce(failure);
+			const { service, threadRepository, telemetry } = setup({ backend });
+			const session = await service.openForDraftRun(openInput);
+
+			await service.keepUnstartedTestChat(openInput);
+
+			// No turn used the world, so a restart must not tell the user that it was lost.
+			expect(threadRepository.markTestChat).toHaveBeenCalledExactlyOnceWith('chat-1', {
+				simulator: 'llm-mock',
+			});
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED,
+				expect.objectContaining({ world_opened: failure === undefined }),
+			);
+
+			await service.keepUnstartedTestChat(openInput);
+			await session?.markTestChat();
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+		});
+
+		it('leaves a chat that runs live alone', async () => {
+			const { service, threadRepository } = setup({ backend: llmBackend() });
+			await service.openForDraftRun({ ...openInput, testRunRequested: false });
+
+			await service.keepUnstartedTestChat(openInput);
+
+			expect(threadRepository.markTestChat).not.toHaveBeenCalled();
+		});
+
+		it('drops the session of a turn that has no thread', async () => {
+			const backend = { ...llmBackend(), closeWorld: vi.fn() };
+			const { service, threadRepository, telemetry } = setup({ backend });
+			await service.openForDraftRun(openInput);
+			threadRepository.markTestChat.mockResolvedValue(undefined);
+
+			await expect(service.keepUnstartedTestChat(openInput)).resolves.toBeUndefined();
+
+			expect(await service.getSession(openInput)).toBeUndefined();
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('when the turn stops while its world opens', () => {
+		function hangingBackend() {
+			const backend = llmBackend();
+			vi.mocked(backend.openWorld).mockImplementationOnce(
+				async ({ signal }) =>
+					await new Promise((_resolve, reject) => {
+						signal?.addEventListener('abort', () => reject(new Error('stopped')), { once: true });
+					}),
+			);
+			return backend;
+		}
+
+		it('ends the turn with the reason of the stop, and the chat stays a test chat', async () => {
+			const backend = hangingBackend();
+			const { service, threadRepository, telemetry } = setup({ backend });
+			const turn = new AbortController();
+
+			const opening = service.openForDraftRun({ ...openInput, signal: turn.signal });
+			await vi.waitFor(() => expect(backend.openWorld).toHaveBeenCalled());
+			turn.abort();
+
+			await expect(opening).rejects.toBe(turn.signal.reason);
+			await service.keepUnstartedTestChat(openInput);
+			// Without the marker, the next message would find a finished turn and refuse to run a test.
+			expect(threadRepository.markTestChat).toHaveBeenCalledWith('chat-1', {
+				simulator: 'llm-mock',
+			});
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED,
+				expect.objectContaining({ world_opened: false }),
+			);
+
+			// The next turn opens a world, and no world was lost.
+			threadRepository.findTestChatState.mockResolvedValue({
+				testChat: true,
+				simulator: { simulator: 'llm-mock' },
+				hadWorld: false,
+			});
+			vi.mocked(backend.openWorld).mockRejectedValueOnce(
+				new SimulatorUnavailableError('Check the model.'),
+			);
+			expect(detailOf(await service.openForDraftRun(openInput))).toBe('Check the model.');
+
+			const next = await service.openForDraftRun(openInput);
+			expect(next?.worldId).toBe('world-1');
+			expect(vi.mocked(backend.openWorld).mock.lastCall?.[0]).not.toHaveProperty('lostWorld');
+		});
+
+		it('ends a turn without a thread as a normal stop, and keeps no session', async () => {
+			const backend = hangingBackend();
+			const { service, threadRepository } = setup({ backend });
+			threadRepository.markTestChat.mockResolvedValue(undefined);
+			const turn = new AbortController();
+
+			const opening = service.openForDraftRun({ ...openInput, signal: turn.signal });
+			await vi.waitFor(() => expect(backend.openWorld).toHaveBeenCalled());
+			turn.abort();
+
+			await expect(opening).rejects.toBe(turn.signal.reason);
+			await service.keepUnstartedTestChat(openInput);
+			expect(await service.getSession(openInput)).toBeUndefined();
+		});
+
+		it('reports no lost world on the turn after a reset and a stop', async () => {
+			const backend = { ...hangingBackend(), saveWorld: vi.fn(async () => undefined) };
+			const { service, threadRepository } = setup({ backend });
+			threadRepository.findTestChatState.mockResolvedValue({
+				testChat: true,
+				simulator: { simulator: 'llm-mock' },
+				hadWorld: true,
+			});
+			service.resetForTestChat({
+				userId: 'user-1',
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				testChatId: 'chat-1',
+			});
+			const turn = new AbortController();
+
+			const opening = service.openForDraftRun({ ...openInput, signal: turn.signal });
+			await vi.waitFor(() => expect(backend.openWorld).toHaveBeenCalled());
+			turn.abort();
+			await expect(opening).rejects.toBe(turn.signal.reason);
+			await service.openForDraftRun(openInput);
+
+			expect(vi.mocked(backend.openWorld).mock.lastCall?.[0]).not.toHaveProperty('lostWorld');
+		});
+
+		it('does not stop another turn of the chat that waits for the same world', async () => {
+			const backend = hangingBackend();
+			const { service } = setup({ backend });
+			const turn = new AbortController();
+
+			const stopped = service.openForDraftRun({ ...openInput, signal: turn.signal });
+			await vi.waitFor(() => expect(backend.openWorld).toHaveBeenCalled());
+			const waiting = service.openForDraftRun(openInput);
+			turn.abort();
+
+			await expect(stopped).rejects.toBe(turn.signal.reason);
+			expect((await waiting)?.worldId).toBe('world-1');
+		});
+	});
+
 	it('keeps a draft run live with the flag on when no test run was asked for', async () => {
 		const backend = llmBackend();
 		const { service, flagGate } = setup({ backend });
@@ -485,6 +642,7 @@ describe('SimulationSessionService', () => {
 			'project-1',
 			[],
 			['Create ticket'],
+			true,
 		);
 		expect(tools).toContainEqual(
 			expect.objectContaining({ toolName: 'create-ticket', testability: 'blocked' }),
@@ -711,7 +869,6 @@ describe('SimulationSessionService', () => {
 				simulator: null,
 				hadWorld: true,
 			});
-			threadRepository.markTestChat.mockImplementation(async (_id, simulator) => simulator);
 			simulatorFlag.pick.mockResolvedValue({ simulator: 'gym' });
 
 			const session = await service.openForDraftRun(openInput);
@@ -730,7 +887,10 @@ describe('SimulationSessionService', () => {
 		it('fails the turn and drops the session when another main saved another simulator', async () => {
 			const llm = llmBackend();
 			const { service, threadRepository } = setup({ backend: llm });
-			threadRepository.markTestChat.mockResolvedValue({ simulator: 'gym' });
+			threadRepository.markTestChat.mockResolvedValue({
+				simulator: { simulator: 'gym' },
+				started: false,
+			});
 			const session = await service.openForDraftRun(openInput);
 
 			await expect(session!.markTestChat()).rejects.toThrow('changed its simulator');
@@ -794,7 +954,10 @@ describe('SimulationSessionService', () => {
 
 	it('does not track the start when another main saved another simulator', async () => {
 		const { service, telemetry, threadRepository } = setup({ backend: llmBackend() });
-		threadRepository.markTestChat.mockResolvedValue({ simulator: 'gym' });
+		threadRepository.markTestChat.mockResolvedValue({
+			simulator: { simulator: 'gym' },
+			started: false,
+		});
 		const session = await service.openForDraftRun(openInput);
 
 		await expect(session!.markTestChat()).rejects.toThrow('changed its simulator');

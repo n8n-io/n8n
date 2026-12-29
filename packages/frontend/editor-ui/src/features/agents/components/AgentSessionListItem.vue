@@ -34,14 +34,9 @@ const props = defineProps<{
 	agentId: string;
 	actions: Array<DropdownMenuItemProps<string>>;
 	reasoningLabel?: BaseTextKey;
-	/** The session is one of the agent's examples. */
-	isExample?: boolean;
-	/** The row shows the example toggle: a thumbs up that marks the session as an example. */
-	canToggleExample?: boolean;
 }>();
 const emit = defineEmits<{
 	action: [actionId: string];
-	toggleExample: [];
 }>();
 const i18n = useI18n();
 const threadTitleOf = useThreadTitle();
@@ -330,27 +325,6 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 				</template>
 			</div>
 			<div v-if="row.thread.status !== 'running'" :class="$style.listEnd">
-				<N8nTooltip
-					v-if="canToggleExample"
-					:content="
-						i18n.baseText(
-							isExample ? 'agentSessions.example.tooltip' : 'agentSessions.example.action.mark',
-						)
-					"
-					placement="top"
-				>
-					<button
-						type="button"
-						:class="[$style.exampleToggle, { [$style.exampleOn]: isExample }]"
-						:aria-pressed="isExample ? 'true' : 'false'"
-						:aria-label="i18n.baseText('agentSessions.example.action.mark')"
-						data-test-id="agent-session-example-toggle"
-						data-attr="agent-session-example-toggle"
-						@click="emit('toggleExample')"
-					>
-						<N8nIcon icon="thumbs-up" size="small" />
-					</button>
-				</N8nTooltip>
 				<N8nBadge
 					:leading-icon="originPresentation(row.thread).icon"
 					data-test-id="agent-session-origin-pill"
@@ -455,42 +429,6 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 	min-width: 0;
 	max-width: 65%;
 	align-self: stretch;
-}
-
-// The example toggle: a quiet outlined circle. Once the session is an example, a light fill, a
-// stronger ring and a dark icon: lighter than a solid disc next to the outlined origin pills.
-.exampleToggle {
-	display: inline-flex;
-	flex-shrink: 0;
-	align-items: center;
-	justify-content: center;
-	width: var(--height--sm);
-	height: var(--height--sm);
-	padding: 0;
-	border: var(--border);
-	border-radius: 50%;
-	background: var(--background--surface);
-	color: var(--text-color--subtle);
-	cursor: pointer;
-	transition-property: background-color, border-color, color;
-	transition-duration: var(--duration--snappy);
-	transition-timing-function: var(--easing--ease-out);
-
-	&:hover {
-		border-color: var(--border-color--strong);
-		color: var(--text-color);
-	}
-
-	&:focus-visible {
-		@include focus.focus-ring-with-border;
-	}
-}
-
-.exampleOn,
-.exampleOn:hover {
-	border-color: var(--border-color--strong);
-	background: var(--background--active);
-	color: var(--text-color);
 }
 
 .sessionTitle {

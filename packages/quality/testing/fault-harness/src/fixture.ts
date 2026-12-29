@@ -6,6 +6,11 @@ type StartScenario = (
 	options: Omit<StackOptions, 'name'>,
 ) => Promise<{ s: Scenario; harness: HarnessStack }>;
 
+/** Type argument for the `extend` call that adds `scenarioFixture`; Playwright cannot infer it. */
+export interface ScenarioFixtures {
+	scenario: StartScenario;
+}
+
 /** Playwright fixture that starts scenarios and, in its teardown, finishes them and stops every stack. */
 export async function scenarioFixture(
 	// eslint-disable-next-line no-empty-pattern

@@ -5,7 +5,8 @@ import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
-import { createAdmin, createMember, createOwner } from '@test-integration/db/users';
+import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
+import { createAdmin, createMember, createOwner, createUser } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 
 // The module registers its routes only with the feature flag on. Set it before the server starts.
@@ -14,6 +15,7 @@ process.env.N8N_ENV_FEAT_CUSTOM_FIELDS = 'true';
 const testServer = utils.setupTestServer({
 	endpointGroups: ['custom-fields'],
 	modules: ['custom-fields'],
+	enabledFeatures: ['feat:sharing', 'feat:customRoles'],
 });
 
 const body = {
@@ -132,6 +134,17 @@ describe('GET /custom-fields', () => {
 
 		expect(response.body.data).toHaveLength(1);
 		expect(response.body.data[0].key).toBe('department');
+	});
+
+	test('a user with an existing custom field read grant can list definitions', async () => {
+		const role = await createCustomRoleWithScopeSlugs(['customField:read'], {
+			roleType: 'global',
+		});
+		const user = await createUser({ role });
+
+		const response = await testServer.authAgentFor(user).get('/custom-fields').expect(200);
+
+		expect(response.body.data).toEqual([]);
 	});
 
 	test('a request without a session gets 401', async () => {

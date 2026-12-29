@@ -2,16 +2,12 @@ import type { ImportedSkillSummary } from '@n8n/api-types';
 import { TransactionRunner, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/errors';
-import { createHash } from 'node:crypto';
 
 import {
-	isSameSkillTarget,
 	SkillAccessService,
 	SkillService,
 	SkillRuntimeService,
 	SkillsGate,
-	type LatestSkill,
-	type SkillTarget,
 } from '@n8n/backend-module-skills';
 
 import type { SkillSelectionPlan } from './skill-import.types';
@@ -72,8 +68,7 @@ export class SkillImporter {
 			}
 			plan.removals.push(row);
 			plan.outcomes.push({
-				sourceSkillId: id,
-				localId: id,
+				skillId: id,
 				name: row.skill.name,
 				projectId: row.target.projectId,
 				status: 'deleted',
@@ -103,47 +98,4 @@ export class SkillImporter {
 		});
 		return plan.outcomes.filter(({ status }) => status === 'deleted');
 	}
-
-	/** Match snapshot dependencies with one lookup for source and prior-copy identities. */
-	async destinationSkills<T extends { id: string }>(
-		selections: Array<{ skill: T; target: SkillTarget }>,
-	) {
-		if (!selections.length) return [];
-		const ids = [
-			...new Set(selections.flatMap(({ skill, target }) => [skill.id, copyIdOf(skill.id, target)])),
-		];
-		const existing = await this.skillService.findLatest(ids);
-		return selections.map(({ skill, target }) =>
-			resolveDestinationSkill(
-				skill,
-				target,
-				existing.get(skill.id),
-				existing.get(copyIdOf(skill.id, target)),
-			),
-		);
-	}
-}
-
-/**
- * The ID of the copy of a skill in a target scope. The ID is the same for each import of
- * the skill into the scope, so a second import finds the copy of the first import.
- */
-function copyIdOf(sourceSkillId: string, target: SkillTarget): string {
-	const hash = createHash('sha256').update(JSON.stringify([sourceSkillId, target.projectId]));
-	return `skill_${hash.digest('hex').slice(0, 16)}`;
-}
-
-function resolveDestinationSkill<T extends { id: string }>(
-	packaged: T,
-	target: SkillTarget,
-	row: LatestSkill | undefined,
-	copy: LatestSkill | undefined,
-): { skill: T; row: LatestSkill | undefined } | undefined {
-	if (row && isSameSkillTarget(row.target, target)) return { skill: packaged, row };
-	const id = copyIdOf(packaged.id, target);
-	if (copy && isSameSkillTarget(copy.target, target))
-		return { skill: { ...packaged, id }, row: copy };
-	if (!row) return { skill: packaged, row: undefined };
-	if (copy) return undefined;
-	return { skill: { ...packaged, id }, row: undefined };
 }
