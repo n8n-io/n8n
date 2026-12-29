@@ -26,7 +26,6 @@ import {
 	AgentKnowledgeService,
 	type AgentKnowledgeCollectionLinkResult,
 } from './agent-knowledge.service';
-import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 
 const knowledgeUploadMiddleware = Container.get(KnowledgeUploadMiddleware);
 const KNOWLEDGE_FILES_FIELD = 'files';
@@ -36,7 +35,6 @@ export class AgentKnowledgeController {
 	constructor(
 		private readonly agentKnowledgeService: AgentKnowledgeService,
 		private readonly knowledgeAvailabilityService: KnowledgeAvailabilityService,
-		private readonly runtimeCacheService: AgentRuntimeCacheService,
 		private readonly telemetry: TelemetryProxy,
 	) {}
 
@@ -89,8 +87,12 @@ export class AgentKnowledgeController {
 				throw new BadRequestError('No files uploaded');
 			}
 
-			const uploadedFiles = await this.agentKnowledgeService.uploadFiles(agentId, projectId, files);
-			this.runtimeCacheService.clearRuntimes(agentId);
+			const uploadedFiles = await this.agentKnowledgeService.uploadFiles(
+				req.user,
+				agentId,
+				projectId,
+				files,
+			);
 			this.trackUploadedFiles(req.user.id, projectId, agentId, uploadedFiles);
 			return uploadedFiles.map(({ file }) => file);
 		} catch (error) {
@@ -129,8 +131,6 @@ export class AgentKnowledgeController {
 
 		const deleted = await this.agentKnowledgeService.deleteFile(agentId, projectId, fileId);
 
-		this.runtimeCacheService.clearRuntimes(agentId);
-
 		if (deleted) {
 			this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_REMOVED_AGENT_KNOWLEDGE, {
 				agent_id: agentId,
@@ -168,7 +168,6 @@ export class AgentKnowledgeController {
 			projectId,
 			collectionId,
 		);
-		this.runtimeCacheService.clearRuntimes(agentId);
 		this.trackCollectionLink(
 			TELEMETRY_EVENT.AGENTS.USER_ADDED_KNOWLEDGE_COLLECTION_TO_AGENT,
 			req.user.id,
@@ -195,7 +194,6 @@ export class AgentKnowledgeController {
 			projectId,
 			collectionId,
 		);
-		this.runtimeCacheService.clearRuntimes(agentId);
 		this.trackCollectionLink(
 			TELEMETRY_EVENT.AGENTS.USER_REMOVED_KNOWLEDGE_COLLECTION_FROM_AGENT,
 			req.user.id,

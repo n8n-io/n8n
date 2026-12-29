@@ -12,6 +12,10 @@ import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schem
 
 import { parsePackageFiles, type PackageFile } from './base-branch-files';
 import { PACKAGE_SUBFOLDER } from './constants';
+import {
+	blobShaWithoutCredentialNames,
+	isWorkflowFile,
+} from './workflow-blob-without-credential-names';
 
 /** The projects as this instance would export them, without writing any file. */
 export type InstancePackage = {
@@ -19,6 +23,8 @@ export type InstancePackage = {
 	manifest: PackageManifest;
 	/** File content by package path, for the files that the caller asked to keep. */
 	contents: ReadonlyMap<string, string>;
+	/** By package path, the SHA of each workflow file without credential names. */
+	workflowShasWithoutCredentialNames: ReadonlyMap<string, string>;
 };
 
 /**
@@ -78,6 +84,7 @@ export async function exportInstancePackage(
 ): Promise<InstancePackage> {
 	const writer = new HashingPackageWriter();
 	const contents = new Map<string, string>();
+	const workflowShasWithoutCredentialNames = new Map<string, string>();
 	const { manifest } = await packagesService.exportPackageToWriter(
 		{
 			user,
@@ -94,6 +101,12 @@ export async function exportInstancePackage(
 				writer.writeFile(path, content);
 				const packagePath = `${PACKAGE_SUBFOLDER}/${path}`;
 				if (keepContent?.(packagePath)) contents.set(packagePath, String(content));
+				if (isWorkflowFile(packagePath)) {
+					workflowShasWithoutCredentialNames.set(
+						packagePath,
+						blobShaWithoutCredentialNames(content),
+					);
+				}
 			},
 		},
 	);
@@ -104,5 +117,15 @@ export async function exportInstancePackage(
 		})),
 		{ exportRoot: PACKAGE_SUBFOLDER, projectIds },
 	);
-	return { files, manifest, contents };
+	return { files, manifest, contents, workflowShasWithoutCredentialNames };
+}
+
+/** By package path, the SHA that the Apply preview and its details compare for each file. */
+export function applyComparisonShas(instance: InstancePackage): Map<string, string> {
+	return new Map(
+		instance.files.map(({ path, blobSha }) => [
+			path,
+			instance.workflowShasWithoutCredentialNames.get(path) ?? blobSha,
+		]),
+	);
 }

@@ -655,18 +655,10 @@ export class CredentialsHelper extends ICredentialsHelper {
 			return this.trackStoredData(decryptedDataOriginal, credentialsEntity);
 		}
 
-		if (
-			this.licenseState.isExternalSecretsLicensed() &&
-			this.externalSecretsConfig.externalSecretsForProjects
-		) {
-			const accessibleProviderKeys =
-				await this.secretsProviderConnectionRepository.findAllAccessibleProviderKeysByCredentialId(
-					credentialsEntity.id,
-				);
-			additionalData.externalSecretProviderKeysAccessibleByCredential = new Set(
-				accessibleProviderKeys,
-			);
-		}
+		await this.limitExternalSecretProvidersToCredentialProject(
+			additionalData,
+			credentialsEntity.id,
+		);
 
 		const decryptedData = await this.applyDefaultsAndOverwrites(
 			additionalData,
@@ -678,6 +670,42 @@ export class CredentialsHelper extends ICredentialsHelper {
 			options?.managedVersion,
 		);
 		return this.trackStoredData(decryptedData, credentialsEntity);
+	}
+
+	/** Call before resolving `$secrets`: `getSecretsProxy` allows every provider when no set is given. */
+	async limitExternalSecretProvidersToCredentialProject(
+		additionalData: IWorkflowExecuteAdditionalData,
+		credentialId: string,
+	) {
+		if (!this.isProjectScopingOfSecretProvidersEnabled()) return;
+		const accessibleProviderKeys =
+			await this.secretsProviderConnectionRepository.findAllAccessibleProviderKeysByCredentialId(
+				credentialId,
+			);
+		additionalData.externalSecretProviderKeysAccessibleByCredential = new Set(
+			accessibleProviderKeys,
+		);
+	}
+
+	async limitExternalSecretProvidersToProject(
+		additionalData: IWorkflowExecuteAdditionalData,
+		projectId: string | null,
+	) {
+		if (!this.isProjectScopingOfSecretProvidersEnabled()) return;
+		const accessibleProviderKeys =
+			await this.secretsProviderConnectionRepository.findAllAccessibleProviderKeysByProjectId(
+				projectId,
+			);
+		additionalData.externalSecretProviderKeysAccessibleByCredential = new Set(
+			accessibleProviderKeys,
+		);
+	}
+
+	private isProjectScopingOfSecretProvidersEnabled() {
+		return (
+			this.licenseState.isExternalSecretsLicensed() &&
+			this.externalSecretsConfig.externalSecretsForProjects
+		);
 	}
 
 	private trackStoredData<T extends ICredentialDataDecryptedObject>(

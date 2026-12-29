@@ -315,6 +315,18 @@ describe('missing tools', () => {
 	);
 });
 
+describe('credential test', () => {
+	it.each([true, false])(
+		'names test_credential only when the tool is registered (builder: %s)',
+		(isBuilderEnabled) => {
+			expect(getMcpInstructions({ isBuilderEnabled, isCredentialTestEnabled: true })).toContain(
+				'call test_credential with the credential ID',
+			);
+			expect(getMcpInstructions({ isBuilderEnabled })).not.toContain('test_credential');
+		},
+	);
+});
+
 describe('minified instructions variant', () => {
 	const CLIENT_INSTRUCTIONS_LIMIT = 2048;
 	const allOptionsEnabled = {

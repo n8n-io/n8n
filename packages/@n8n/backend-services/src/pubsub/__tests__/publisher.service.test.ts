@@ -183,7 +183,6 @@ describe('Publisher', () => {
 			'promotion-environment-changed',
 			// Debounce keys on the command name only, so two agents changed within the
 			// window would lose one invalidation.
-			'agent-config-changed',
 			'agent-tasks-changed',
 			'reload-agents-settings',
 			'agent-queue-available',

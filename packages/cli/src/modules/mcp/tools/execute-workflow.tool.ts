@@ -20,6 +20,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import z from 'zod';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import {
 	SUPPORTED_MCP_TRIGGERS,
 	SUPPORTED_PRODUCTION_MCP_TRIGGERS,
@@ -181,10 +182,13 @@ export const createExecuteWorkflowTool = (
 			};
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
-			return {
-				content: [{ type: 'text', text: jsonStringify(output) }],
-				structuredContent: output,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: jsonStringify(output) }],
+					structuredContent: output,
+				},
+				error,
+			);
 		}
 	},
 });

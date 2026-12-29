@@ -19,8 +19,10 @@ import {
 	nextTick,
 	onBeforeUnmount,
 	ref,
+	shallowRef,
 	useTemplateRef,
 	watch,
+	watchPostEffect,
 	type ComponentPublicInstance,
 } from 'vue';
 
@@ -109,6 +111,7 @@ const settingsStore = useSettingsStore();
 // Read once: the providers are fixed for the life of the picker.
 const includesAgents = settingsStore.isAgentsEnabled;
 const dropdownRef = ref<DropdownMenuExposed>();
+const loadingState = useTemplateRef<HTMLElement>('loadingState');
 const referenceElement = computed(() =>
 	props.reference instanceof HTMLElement ? props.reference : null,
 );
@@ -338,12 +341,27 @@ const sourcesEmptyMenuItems = computed<MentionMenuItem[]>(() => {
 	return [{ id: 'state:sources-empty', label: emptyText.value, disabled: true }];
 });
 
-const menuItems = computed<MentionMenuItem[]>(() => [
+const sourceItems = computed<MentionMenuItem[]>(() => [
 	...mentionMenuItems.value,
 	...sourcesEmptyMenuItems.value,
 	...gatewayMenuItems.value,
 	...sourcesErrorMenuItems.value,
 ]);
+
+// The sources clear their results before each search. Keep the last rendered list while they load.
+const previousResults = shallowRef<{ items: MentionMenuItem[]; query: string }>();
+const menuItems = computed(() =>
+	isSourcesLoading.value ? (previousResults.value?.items ?? []) : sourceItems.value,
+);
+const menuQuery = computed(() =>
+	isSourcesLoading.value ? (previousResults.value?.query ?? '') : props.query.trim(),
+);
+watchPostEffect(() => {
+	if (!props.modelValue) previousResults.value = undefined;
+	else if (!isSourcesLoading.value) {
+		previousResults.value = { items: sourceItems.value, query: props.query.trim() };
+	}
+});
 
 const emptyText = computed(() => {
 	if (props.query.trim()) return i18n.baseText('instanceAi.mentions.noResults');
@@ -384,7 +402,7 @@ function getResultPosition(itemId: string): number | undefined {
 }
 
 function pickMetrics(resultPosition: number): AssistantMentionPickMetrics {
-	const query = props.query.trim();
+	const query = menuQuery.value;
 	return { mode: query ? 'search' : 'browse', resultPosition, queryLength: query.length };
 }
 
@@ -421,11 +439,12 @@ watch(
 
 watch(
 	[() => props.modelValue, () => props.query],
-	([open, query]) => {
+	([open, query], [wasOpen]) => {
 		if (!open) {
 			searchPending.value = false;
 			return;
 		}
+		if (wasOpen) dropdownRef.value?.resetNavigation();
 		highlightedForCurrentOpen = false;
 		const normalizedQuery = query.trim();
 		if (normalizedQuery) {
@@ -576,7 +595,7 @@ function handleExternalKeydown(event: KeyboardEvent): boolean {
  * Rows sharing a visible label are what the user could not tell apart.
  */
 function getOpenMetrics(): AssistantMentionPickerOpenMetrics {
-	const rows = menuItems.value.filter((item) => item.data !== undefined);
+	const rows = loadingState.value ? [] : menuItems.value.filter((item) => item.data !== undefined);
 	const labelCounts = new Map<string, number>();
 	for (const row of rows) labelCounts.set(row.label, (labelCounts.get(row.label) ?? 0) + 1);
 	const query = props.query.trim();
@@ -615,7 +634,7 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 		@submenu:toggle="handleSubmenuToggle"
 	>
 		<template #loading>
-			<div :class="$style.loadingState">
+			<div ref="loadingState" :class="$style.loadingState">
 				<N8nSpinner size="small" />
 			</div>
 		</template>
@@ -683,11 +702,11 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 				:color="item.disabled ? 'text-xlight' : 'text-dark'"
 			>
 				<AssistantMentionBreadcrumbs
-					v-if="query.trim() && item.data?.item"
+					v-if="menuQuery && item.data?.item"
 					:segments="item.data.item.breadcrumbs"
 				/>
 				<AssistantMentionBreadcrumbs
-					v-else-if="query.trim() && item.data?.gatewayAction"
+					v-else-if="menuQuery && item.data?.gatewayAction"
 					:segments="[gatewayCreditsLabel, item.data.gatewayAction.title]"
 				/>
 				<template v-else>{{ item.label }}</template>

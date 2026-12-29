@@ -33,7 +33,6 @@ import { AgentsSettingsService } from '../agents-settings.service';
 import { AgentsModule } from '../agents.module';
 import { AgentDependencyIndexListener } from '../agent-dependency-index.listener';
 import { AgentExecutionService } from '../agent-execution.service';
-import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentTaskService } from '../agent-task.service';
 import { AgentsService } from '../agents.service';
 import { AgentChannelReconciler } from '../integrations/agent-channel-reconciler.service';
@@ -82,7 +81,6 @@ function setUpContainerForInit() {
 	Container.set(AgentInterruptedReplyNotifier, mock<AgentInterruptedReplyNotifier>());
 	Container.set(AgentExecutionLogStore, mock<AgentExecutionLogStore>());
 	Container.set(ExecutionDataJsonStore, mock<ExecutionDataJsonStore>());
-	Container.set(AgentRuntimeCacheService, mock<AgentRuntimeCacheService>());
 	Container.set(AgentHistoryRepository, mock<AgentHistoryRepository>());
 	Container.set(AgentBudgetSpendRepository, mock<AgentBudgetSpendRepository>());
 	Container.set(AgentSecureRuntime, mock<AgentSecureRuntime>());

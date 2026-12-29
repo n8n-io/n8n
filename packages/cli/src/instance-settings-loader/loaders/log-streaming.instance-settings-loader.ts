@@ -1,6 +1,5 @@
 import { Logger } from '@n8n/backend-common';
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
-import type { EntityManager } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { MessageEventBusDestinationOptions } from 'n8n-workflow';
 import {
@@ -13,7 +12,6 @@ import {
 import { v4 as uuid } from 'uuid';
 import { z } from 'zod';
 
-import { EventDestinations } from '@/modules/log-streaming.ee/database/entities';
 import { EventDestinationsRepository } from '@/modules/log-streaming.ee/database/repositories/event-destination.repository';
 
 import { InstanceBootstrappingError } from '../instance-bootstrapping.error';
@@ -106,9 +104,11 @@ export class LogStreamingInstanceSettingsLoader {
 			throw new InstanceBootstrappingError(message);
 		}
 
-		await this.eventDestinationsRepository.manager.transaction(async (tx) => {
-			await this.replace(tx, items);
+		const rows = items.map((item) => {
+			const id = item.id ?? uuid();
+			return { id, destination: toDestinationOptions(item, id) };
 		});
+		await this.eventDestinationsRepository.replaceAll(rows, {});
 
 		return 'created';
 	}
@@ -150,21 +150,5 @@ export class LogStreamingInstanceSettingsLoader {
 		});
 
 		return items;
-	}
-
-	private async replace(tx: EntityManager, items: EnvDestination[]): Promise<void> {
-		await tx.delete(EventDestinations, {});
-
-		if (items.length === 0) return;
-
-		const rows = items.map((item) => {
-			const id = item.id ?? uuid();
-			return {
-				id,
-				destination: toDestinationOptions(item, id),
-			};
-		});
-
-		await tx.insert(EventDestinations, rows);
 	}
 }

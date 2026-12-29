@@ -73,9 +73,7 @@ export class AgentsCredentialProvider
 	) {}
 
 	/**
-	 * A provider for the same scope that serves one run with its own `ctx`. A
-	 * cached runtime keeps the provider of its first build, so a run binds its
-	 * `ctx` here and does not share the first caller's.
+	 * A provider for the same scope that serves one run with its own `ctx`.
 	 */
 	withContext(ctx: OperationContext): AgentsCredentialProvider {
 		return new AgentsCredentialProvider(

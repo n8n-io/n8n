@@ -7,6 +7,7 @@ import type { McpToolCategory, McpToolPermission, McpToolPermissions } from '@n8
 import { MODAL_CANCEL } from '@/app/constants';
 import { useMessage } from '@/app/composables/useMessage';
 
+import { normalizeMcpToolKeys } from './normalizeMcpToolKeys';
 import PermissionDropdown from './PermissionDropdown.vue';
 import type { McpServerTool, ToolConnectionStatus } from './types';
 
@@ -16,6 +17,8 @@ const props = withDefaults(
 		availableTools: McpServerTool[];
 		modelValue: McpToolPermissions;
 		serverTitle: string;
+		/** Name of the server in the Agent config; enables showing rules saved under `<server>_<tool>`. */
+		serverName?: string;
 		status: ToolConnectionStatus;
 		excludePermissions?: McpToolPermission[];
 	}>(),
@@ -32,14 +35,25 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const message = useMessage();
 const categories = ref({ ...props.modelValue.categories });
-const toolPermissions = ref({ ...props.modelValue.tools });
 const expandedCategories = ref<Partial<Record<McpToolCategory, boolean>>>({});
 
+// Rules saved under the server-prefixed tool name are applied at runtime, so show them on the
+// raw tool row where they can be seen and changed.
+function toDisplayedToolPermissions(tools: McpToolPermissions['tools']) {
+	return normalizeMcpToolKeys(
+		tools ?? {},
+		props.availableTools.map((tool) => tool.id),
+		props.serverName,
+	);
+}
+
+const toolPermissions = ref(toDisplayedToolPermissions(props.modelValue.tools));
+
 watch(
-	() => props.modelValue,
-	(settings) => {
+	() => [props.modelValue, props.availableTools] as const,
+	([settings]) => {
 		categories.value = { ...settings.categories };
-		toolPermissions.value = { ...settings.tools };
+		toolPermissions.value = toDisplayedToolPermissions(settings.tools);
 	},
 	{ deep: true },
 );

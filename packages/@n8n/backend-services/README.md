@@ -48,6 +48,9 @@ and infrastructure services that need the persistence layer or that only
   `hasScopes(user, projectId, scopes)`, not `userHasScopes` from `cli`.
   `userHasScopes` stays in `cli` for the route decorators and for checks on
   shared credentials and workflows.
+- `McpObservability` and `InternalMetrics`: spans and metrics about MCP requests
+  for n8n engineers. Import them from `@n8n/backend-services/observability`. The
+  `mcp-servers` module uses them, and the `mcp` module in `cli` is next.
 
 The next PRs move `ProtectedResourceRegistry`, `RoleService` and the finder
 services here, one area at a time.
@@ -103,6 +106,8 @@ Two things do not carry over on purpose:
   keeps the history readable.
 - Add shared exports to `src/index.ts`. Use `@n8n/backend-services/auth` for
   auth registries and provider proxies. This entry point does not load the
-  cache, Redis, or database-backed services. Keep internal file paths private.
+  cache, Redis, or database-backed services. Use
+  `@n8n/backend-services/observability` for internal spans and metrics, for the
+  same reason. Keep internal file paths private.
 - Keep `oxlint.config.mts` and `eslint.config.mjs` in step. A ratchet
   allowlist for a moved TypeORM leak goes into both.

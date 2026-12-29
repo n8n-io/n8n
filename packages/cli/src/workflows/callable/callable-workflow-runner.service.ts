@@ -1,5 +1,6 @@
 import type { SupportedCustomMcpWorkflowTrigger } from '@n8n/api-types';
 import { InstanceWriteAccessService } from '@n8n/backend-services';
+import type { McpNodeRun } from '@n8n/backend-services/observability';
 import { GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import type { OperationContext, WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -30,7 +31,11 @@ import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
 import { WorkflowRunner } from '@/workflow-runner';
 
 import { CallableWorkflowLoader } from './callable-workflow-loader.service';
-import { collectResultData, normaliseExecutionStatus } from './callable-workflow-result';
+import {
+	collectNodeRuns,
+	collectResultData,
+	normaliseExecutionStatus,
+} from './callable-workflow-result';
 import {
 	buildCallableTriggerPinData,
 	checkCallableWorkflowCompatibility,
@@ -109,6 +114,8 @@ export interface CallableWorkflowRunOptions extends CallableWorkflowTriggerOptio
 	 * A manual run does not count as a production execution.
 	 */
 	draft?: { userId: string };
+	/** Also return a summary of each node run, for a trace of the call. */
+	collectTrace?: boolean;
 }
 
 export type CallableWorkflowRunStatus = 'running' | 'waiting' | 'canceled' | 'unknown';
@@ -124,6 +131,8 @@ export type CallableWorkflowStartedRun = {
 	finished: Promise<void>;
 	/** The trigger that the run started with. */
 	trigger?: CallableWorkflowTriggerKind;
+	/** Only with `collectTrace`, and only for a run that ended during the wait. */
+	nodeRuns?: McpNodeRun[];
 } & (
 	| { status: 'success'; output: unknown[] }
 	| {
@@ -300,7 +309,19 @@ export class CallableWorkflowRunner {
 		const started = { executionId, finished, trigger: trigger.triggerType };
 
 		const run = await this.waitForRun(executionId, options.waitMs);
-		if (run === 'running' || run === 'canceled') return { status: run, ...started };
+		if (run === 'running') return { status: run, ...started };
+		if (run === 'canceled') {
+			// The engine of this process writes each finished node run to this object. It stays empty
+			// in queue mode. The node that ran at the stop has no finished run, so it is not here.
+			const finishedRuns = runData.executionData?.resultData.runData ?? {};
+			return {
+				status: run,
+				...started,
+				...(options.collectTrace && {
+					nodeRuns: collectNodeRuns(finishedRuns, workflow.nodes),
+				}),
+			};
+		}
 
 		if (capturedResponseSettled && capturedRead === undefined) {
 			// Flush an already-resolved response microtask without blocking when no response was sent.
@@ -315,12 +336,19 @@ export class CallableWorkflowRunner {
 			}));
 		if (!execution) return { status: 'unknown', ...started };
 
+		const ended = {
+			...started,
+			...(options.collectTrace && {
+				nodeRuns: collectNodeRuns(execution.data?.resultData?.runData ?? {}, workflow.nodes),
+			}),
+		};
+
 		const read = capturedRead ? await capturedRead : undefined;
-		if (read && !read.ok) return { status: 'error', error: { message: read.message }, ...started };
+		if (read && !read.ok) return { status: 'error', error: { message: read.message }, ...ended };
 		const response = read?.ok ? read.response : undefined;
 		return {
 			...toRunOutcome(execution.status, execution.data, workflow.nodes, trigger, response),
-			...started,
+			...ended,
 		};
 	}
 

@@ -86,8 +86,11 @@ describe('supplyModel', () => {
 					model: 'gpt-4',
 					apiKey: 'test-key',
 					configuration: expect.objectContaining({
-						fetch: aiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'https://api.openai.com',
+						organization: '',
+						project: null,
+						adminAPIKey: null,
 					}),
 					onFailedAttempt: expect.any(Function),
 					callbacks: [expect.any(Object)],
@@ -152,6 +155,37 @@ describe('supplyModel', () => {
 				'Bearer token-2',
 			]);
 			expect(sentHeaders[0].get('x-custom')).toBe('value');
+		});
+
+		it('sends the resolved headers and no header that only the host environment supplied', async () => {
+			vi.stubEnv(
+				'OPENAI_CUSTOM_HEADERS',
+				'Authorization: Bearer host-token\nX-Gateway: host-secret',
+			);
+			try {
+				aiClientFetch.mockImplementation(async () => new Response('{}'));
+				supplyModel(mockCtx, {
+					type: 'openai',
+					baseUrl: 'https://gateway.example.com/v1',
+					model: 'gpt-4',
+					apiKey: 'unused',
+					resolveHeaders: async () => ({ Authorization: 'Bearer token-1' }),
+				});
+				const { fetch } = ChatOpenAI.mock.calls[0][0]?.configuration ?? {};
+
+				// The SDK merges the host header over its own auth header
+				await fetch?.('https://gateway.example.com/v1/chat/completions', {
+					method: 'POST',
+					headers: { Authorization: 'Bearer host-token', 'X-Gateway': 'host-secret' },
+					redirect: 'manual',
+				});
+
+				const sent = new Headers(aiClientFetch.mock.calls[0][1]?.headers);
+				expect(sent.get('authorization')).toBe('Bearer token-1');
+				expect(sent.has('x-gateway')).toBe(false);
+			} finally {
+				vi.unstubAllEnvs();
+			}
 		});
 
 		it('includes providerTools in metadata when model has providerTools', () => {

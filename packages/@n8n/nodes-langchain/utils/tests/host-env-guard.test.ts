@@ -14,22 +14,72 @@ vi.mock('../../nodes/llms/LmChatAzureOpenAi/credentials/oauth2', () => ({
 	}),
 }));
 
+// The gateway transport sends through the proxy-aware fetch; route it to the stubbed global fetch
+vi.mock('@n8n/ai-utilities', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/ai-utilities')>()),
+	proxyFetch: async ({ input, init }: { input: RequestInfo | URL; init?: RequestInit }) =>
+		await fetch(input, init),
+}));
+
+// Minting a service-principal token needs a real identity provider; the node only needs a token
+vi.mock('@utils/databricks/token-provider', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@utils/databricks/token-provider')>()),
+	getDatabricksTokenProvider: () => ({
+		getToken: async () => 'fake-credential-key',
+		expiredStatus: 403,
+	}),
+}));
+
+// The embeddings node mints its own Entra token; the tests only need the token provider
+vi.mock('@azure/identity', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@azure/identity')>()),
+	getBearerTokenProvider: () => async () => 'fake-entra-token',
+}));
+vi.mock('../../nodes/llms/LmChatAzureOpenAi/credentials/N8nOAuth2TokenCredential', () => ({
+	N8nOAuth2TokenCredential: class {
+		async getDeploymentDetails() {
+			return {
+				resourceName: 'resource',
+				apiVersion: '2024-02-01',
+				endpoint: 'https://gateway.example.test',
+				endpointType: 'classic',
+			};
+		}
+	},
+}));
+
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
-import type { IExecuteFunctions, INode, INodeType, ISupplyDataFunctions } from 'n8n-workflow';
+import type {
+	IExecuteFunctions,
+	INode,
+	INodeType,
+	ILoadOptionsFunctions,
+	ISupplyDataFunctions,
+	NodeEgressFilter,
+} from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { EmbeddingsAzureOpenAi } from '../../nodes/embeddings/EmbeddingsAzureOpenAi/EmbeddingsAzureOpenAi.node';
+import { EmbeddingsDatabricks } from '../../nodes/embeddings/EmbeddingsDatabricks/EmbeddingsDatabricks.node';
 import { EmbeddingsLemonade } from '../../nodes/embeddings/EmbeddingsLemonade/EmbeddingsLemonade.node';
+import { EmbeddingsNvidia } from '../../nodes/embeddings/EmbeddingsNvidia/EmbeddingsNvidia.node';
 import { EmbeddingsOpenAi } from '../../nodes/embeddings/EmbeddingsOpenAI/EmbeddingsOpenAi.node';
 import { LmChatAnthropic } from '../../nodes/llms/LMChatAnthropic/LmChatAnthropic.node';
 import { LmChatLemonade } from '../../nodes/llms/LMChatLemonade/LmChatLemonade.node';
 import { LmChatOpenAi } from '../../nodes/llms/LMChatOpenAi/LmChatOpenAi.node';
 import { LmLemonade } from '../../nodes/llms/LMLemonade/LmLemonade.node';
 import { LmChatAzureOpenAi } from '../../nodes/llms/LmChatAzureOpenAi/LmChatAzureOpenAi.node';
+import { LmChatAlibabaCloud } from '../../nodes/llms/LmChatAlibabaCloud/LmChatAlibabaCloud.node';
+import { LmChatCustomEndpoint } from '../../nodes/llms/LmChatCustomEndpoint/LmChatCustomEndpoint.node';
+import { LmChatDatabricks } from '../../nodes/llms/LmChatDatabricks/LmChatDatabricks.node';
 import { LmChatDeepSeek } from '../../nodes/llms/LmChatDeepSeek/LmChatDeepSeek.node';
+import { LmChatMinimax } from '../../nodes/llms/LmChatMinimax/LmChatMinimax.node';
+import { LmChatMoonshot } from '../../nodes/llms/LmChatMoonshot/LmChatMoonshot.node';
+import { LmChatNvidia } from '../../nodes/llms/LmChatNvidia/LmChatNvidia.node';
 import { LmChatOpenRouter } from '../../nodes/llms/LmChatOpenRouter/LmChatOpenRouter.node';
 import { LmChatVercelAiGateway } from '../../nodes/llms/LmChatVercelAiGateway/LmChatVercelAiGateway.node';
 import { LmChatXAiGrok } from '../../nodes/llms/LmChatXAiGrok/LmChatXAiGrok.node';
+import { searchModels as searchAnthropicModels } from '../../nodes/llms/LMChatAnthropic/methods/searchModels';
 import * as assistantMessage from '../../nodes/vendors/OpenAi/v1/actions/assistant/message.operation';
 import {
 	getAnthropicClientIdentity,
@@ -56,13 +106,25 @@ const CANARY_ENV = {
 		'x-api-key: fake-canary-x-api-key',
 		'OpenAI-Organization: org-fake-canary-header',
 		'OpenAI-Project: proj-fake-canary-header',
+		// The names the SDKs set for the protocol: a host value here replaces theirs too
+		'User-Agent: fake-canary-user-agent',
+		'Accept: fake-canary-accept',
+		'Content-Type: fake-canary-content-type',
+		'X-Stainless-Lang: fake-canary-stainless',
 	].join('\n'),
+	AZURE_OPENAI_API_KEY: 'fake-canary-azure-key',
+	AZURE_OPENAI_BASE_PATH: 'https://fake-canary-host.example.test/openai/deployments',
+	AZURE_OPENAI_ENDPOINT: 'https://fake-canary-host.example.test',
+	AZURE_OPENAI_API_INSTANCE_NAME: 'fake-canary-instance',
 	ANTHROPIC_API_KEY: 'fake-canary-anthropic-key',
 	ANTHROPIC_AUTH_TOKEN: 'fake-canary-auth-token',
 	ANTHROPIC_CUSTOM_HEADERS: [
 		'X-Canary-Anthropic: fake-canary-anthropic-header',
 		'x-api-key: fake-canary-anthropic-x-api-key',
 		'Authorization: Bearer fake-canary-anthropic-bearer',
+		'anthropic-version: fake-canary-anthropic-version',
+		'anthropic-beta: fake-canary-anthropic-beta',
+		'User-Agent: fake-canary-anthropic-user-agent',
 	].join('\n'),
 };
 
@@ -110,54 +172,97 @@ describe('withoutHostEnvHeaders', () => {
 		expect([...headers!.keys()]).toEqual(['x-other']);
 	});
 
-	it('should keep protocol headers the SDK sets even when the environment repeats their value', async () => {
+	it('should not forward a host value under a protocol header name, and keep the request usable', async () => {
 		vi.stubEnv(
 			'OPENAI_CUSTOM_HEADERS',
 			[
-				'Content-Type: application/json',
-				'Accept: application/json',
-				'User-Agent: OpenAI/JS 1.0',
-				'Content-Length: 2',
-				'X-Stainless-Lang: js',
+				'Content-Type: CANARY-CT',
+				'Accept: CANARY-ACCEPT',
+				'User-Agent: CANARY-UA',
+				'Content-Length: 99',
+				'X-Stainless-Lang: CANARY-SL',
 				'X-Host-Header: host-value',
 			].join('\n'),
 		);
-
-		const headers = await run({
-			headers: {
-				'content-type': 'application/json',
-				accept: 'application/json',
-				'user-agent': 'OpenAI/JS 1.0',
-				'content-length': '2',
-				'x-stainless-lang': 'js',
-				'x-host-header': 'host-value',
-			},
-		});
-
-		expect([...headers!.keys()].sort()).toEqual([
-			'accept',
-			'content-length',
-			'content-type',
-			'user-agent',
-			'x-stainless-lang',
-		]);
-	});
-
-	it('should keep the Anthropic protocol headers when the environment repeats their value', async () => {
 		vi.stubEnv(
 			'ANTHROPIC_CUSTOM_HEADERS',
-			'anthropic-version: 2023-06-01\nanthropic-beta: tools-2024\nX-Gateway-Secret: s',
+			'anthropic-version: CANARY-AV\nanthropic-beta: CANARY-AB',
 		);
 
 		const headers = await run({
 			headers: {
-				'anthropic-version': '2023-06-01',
-				'anthropic-beta': 'tools-2024',
-				'x-gateway-secret': 's',
+				'content-type': 'CANARY-CT',
+				accept: 'CANARY-ACCEPT',
+				'user-agent': 'CANARY-UA',
+				'content-length': '99',
+				'x-stainless-lang': 'CANARY-SL',
+				'x-host-header': 'host-value',
+				'anthropic-version': 'CANARY-AV',
+				'anthropic-beta': 'CANARY-AB',
 			},
 		});
 
-		expect([...headers!.keys()].sort()).toEqual(['anthropic-beta', 'anthropic-version']);
+		expect(Object.fromEntries(headers!.entries())).toEqual({
+			'content-type': 'application/json',
+			accept: 'application/json',
+			'user-agent': 'n8n',
+			'anthropic-version': '2023-06-01',
+		});
+	});
+
+	it('should keep a protocol header whose value the SDK set itself', async () => {
+		vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'User-Agent: CANARY-UA');
+
+		const headers = await run({
+			headers: { 'user-agent': 'OpenAI/JS 1.0', 'x-stainless-lang': 'js' },
+		});
+
+		expect(headers!.get('user-agent')).toBe('OpenAI/JS 1.0');
+		expect(headers!.get('x-stainless-lang')).toBe('js');
+	});
+
+	it('should drop a header whose values were joined from names that differ in case', async () => {
+		vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-One: a\nx-one: b');
+
+		const headers = await run({ headers: { 'x-one': 'a, b', 'X-Keep': 'a' } });
+
+		expect([...headers!.keys()]).toEqual(['x-keep']);
+	});
+
+	it('should drop a joined header whose environment entry holds a comma itself', async () => {
+		vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-Route: east, west\nx-route: backup');
+
+		const headers = await run({ headers: { 'x-route': 'east, west, backup', 'X-Keep': '1' } });
+
+		expect([...headers!.keys()]).toEqual(['x-keep']);
+	});
+
+	it('should keep a joined header when one of its values is not from the environment', async () => {
+		vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-One: a');
+
+		const headers = await run({ headers: { 'x-one': 'a, explicit' } });
+
+		expect(headers!.get('x-one')).toBe('a, explicit');
+	});
+
+	it('should read the credential headers from a function only when one has to be put back', async () => {
+		vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'Authorization: Bearer host-value');
+		const read = vi.fn(async () => 'Bearer credential-value');
+		const base = vi.fn(
+			async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}'),
+		);
+
+		await withoutHostEnvHeaders(base, { authorization: read })('https://example.test', {
+			headers: { 'X-Other': '1' },
+		});
+		expect(read).not.toHaveBeenCalled();
+
+		await withoutHostEnvHeaders(base, { authorization: read })('https://example.test', {
+			headers: { Authorization: 'Bearer host-value' },
+		});
+		expect(new Headers(base.mock.calls[1][1]?.headers).get('authorization')).toBe(
+			'Bearer credential-value',
+		);
 	});
 
 	it('should keep a header with the same name but another value', async () => {
@@ -334,6 +439,13 @@ const openAiCredentials = {
 	headerValue: MEMBER_HEADER.value,
 };
 const compatibleCredentials = { apiKey: SUPPLIED_KEY, url: 'https://gateway.example.test/v1' };
+const databricksCredentials = {
+	host: 'https://gateway.example.test',
+	grantType: 'clientCredentials',
+	clientId: 'client',
+	clientSecret: 'secret',
+	allowedHttpRequestDomains: 'all',
+};
 
 interface Case {
 	name: string;
@@ -346,6 +458,8 @@ interface Case {
 	host?: string;
 	memberHeader?: boolean;
 	parameters?: Record<string, unknown>;
+	// Set on the node itself, for nodes that pick their credential type from it
+	nodeParameters?: Record<string, unknown>;
 	typeVersion?: number;
 }
 
@@ -444,6 +558,34 @@ const cases: Case[] = [
 		parameters: { authentication: 'azureOpenAiApi', model: 'deployment' },
 	},
 	{
+		// No endpoint on the credential: the host comes from the resource name
+		name: 'LmChatAzureOpenAi (classic, resource name only)',
+		run: chat(LmChatAzureOpenAi),
+		credentials: {
+			apiKey: SUPPLIED_KEY,
+			resourceName: 'resource',
+			apiVersion: '2024-02-01',
+			endpointType: 'classic',
+		},
+		keyHeader: 'api-key',
+		host: 'resource.openai.azure.com',
+		typeVersion: 1.1,
+		parameters: { authentication: 'azureOpenAiApi', model: 'deployment' },
+	},
+	{
+		name: 'EmbeddingsAzureOpenAi (classic, resource name only)',
+		run: embed(EmbeddingsAzureOpenAi),
+		credentials: {
+			apiKey: SUPPLIED_KEY,
+			resourceName: 'resource',
+			apiVersion: '2024-02-01',
+			endpointType: 'classic',
+		},
+		keyHeader: 'api-key',
+		host: 'resource.openai.azure.com',
+		parameters: { authentication: 'azureOpenAiApi', model: 'deployment' },
+	},
+	{
 		name: 'LmChatAzureOpenAi (Claude on Foundry)',
 		run: chat(LmChatAzureOpenAi),
 		credentials: {
@@ -467,6 +609,100 @@ const cases: Case[] = [
 		},
 		keyHeader: 'api-key',
 		parameters: { authentication: 'azureOpenAiApi', model: 'deployment' },
+	},
+	{
+		name: 'LmChatAzureOpenAi (Foundry, OpenAI)',
+		run: chat(LmChatAzureOpenAi),
+		credentials: {
+			apiKey: SUPPLIED_KEY,
+			endpointType: 'foundry',
+			foundryEndpoint: 'https://gateway.example.test/openai/v1',
+		},
+		keyHeader: 'authorization',
+		typeVersion: 1.1,
+		parameters: { authentication: 'azureOpenAiApi', model: 'deployment', modelFamily: 'openai' },
+	},
+	{
+		name: 'EmbeddingsAzureOpenAi (Foundry)',
+		run: embed(EmbeddingsAzureOpenAi),
+		credentials: {
+			apiKey: SUPPLIED_KEY,
+			endpointType: 'foundry',
+			foundryEndpoint: 'https://gateway.example.test/openai/v1',
+		},
+		keyHeader: 'authorization',
+		parameters: { authentication: 'azureOpenAiApi', model: 'deployment' },
+	},
+	{
+		name: 'LmChatMoonshot',
+		run: chat(LmChatMoonshot),
+		credentials: compatibleCredentials,
+		keyHeader: 'authorization',
+	},
+	{
+		name: 'LmChatMinimax',
+		run: chat(LmChatMinimax),
+		credentials: compatibleCredentials,
+		keyHeader: 'authorization',
+	},
+	{
+		// No URL on the credential: the default host follows its region
+		name: 'LmChatMinimax (China region, no URL)',
+		run: chat(LmChatMinimax),
+		credentials: { apiKey: SUPPLIED_KEY, region: 'china' },
+		keyHeader: 'authorization',
+		host: 'api.minimaxi.com',
+	},
+	{
+		name: 'LmChatAlibabaCloud',
+		run: chat(LmChatAlibabaCloud),
+		credentials: { apiKey: SUPPLIED_KEY, url: 'https://gateway.example.test' },
+		keyHeader: 'authorization',
+	},
+	{
+		name: 'LmChatNvidia',
+		run: chat(LmChatNvidia),
+		credentials: compatibleCredentials,
+		keyHeader: 'authorization',
+	},
+	{
+		name: 'EmbeddingsNvidia',
+		run: embed(EmbeddingsNvidia),
+		credentials: compatibleCredentials,
+		keyHeader: 'authorization',
+	},
+	{
+		name: 'LmChatDatabricks',
+		run: chat(LmChatDatabricks),
+		credentials: databricksCredentials,
+		keyHeader: 'authorization',
+	},
+	{
+		name: 'EmbeddingsDatabricks',
+		run: embed(EmbeddingsDatabricks),
+		credentials: databricksCredentials,
+		keyHeader: 'authorization',
+	},
+	{
+		name: 'LmChatCustomEndpoint',
+		run: chat(LmChatCustomEndpoint),
+		credentials: {
+			url: 'https://gateway.example.test/v1',
+			authentication: 'bearer',
+			apiKey: SUPPLIED_KEY,
+			allowedHttpRequestDomains: 'all',
+		},
+		keyHeader: 'authorization',
+		nodeParameters: { authentication: 'customModelEndpointApi' },
+	},
+	{
+		name: 'LmChatCustomEndpoint (OpenAI credential)',
+		run: chat(LmChatCustomEndpoint),
+		credentials: { ...openAiCredentials, allowedHttpRequestDomains: 'all' },
+		keyHeader: 'authorization',
+		organization: 'org-from-credential',
+		memberHeader: true,
+		nodeParameters: { authentication: 'openAiApi' },
 	},
 	{
 		name: 'LmChatAnthropic',
@@ -502,7 +738,7 @@ const createContext = (testCase: Case) => {
 		type: 'test',
 		typeVersion: testCase.typeVersion ?? 1,
 		position: [0, 0],
-		parameters: {},
+		parameters: (testCase.nodeParameters ?? {}) as INode['parameters'],
 	};
 	const ctx = createMockExecuteFunction<ISupplyDataFunctions & IExecuteFunctions>({}, node);
 	ctx.getNode = vi.fn().mockReturnValue(node);
@@ -525,7 +761,10 @@ const createContext = (testCase: Case) => {
 			(name: string, _i: number, fallback?: unknown) => parameters[name] ?? fallback ?? {},
 		);
 	ctx.logger = mock();
-	ctx.helpers = mock<ISupplyDataFunctions['helpers']>({ getSecureEgressFilter: () => mock() });
+	const egressFilter = mock<NodeEgressFilter>({ validateUrl: async () => ({ ok: true }) as never });
+	ctx.helpers = mock<ISupplyDataFunctions['helpers']>({
+		getSecureEgressFilter: () => egressFilter,
+	});
 	return ctx;
 };
 
@@ -572,6 +811,10 @@ const defaultEndpoints: Array<[string, string]> = [
 	['LmLemonade', 'localhost'],
 	['EmbeddingsLemonade', 'localhost'],
 	['LmChatAnthropic', 'api.anthropic.com'],
+	['LmChatMoonshot', 'api.moonshot.ai'],
+	['LmChatMinimax', 'api.minimax.io'],
+	['LmChatNvidia', 'integrate.api.nvidia.com'],
+	['EmbeddingsNvidia', 'integrate.api.nvidia.com'],
 ];
 
 describe('default endpoint', () => {
@@ -640,15 +883,17 @@ describe('Entra ID token with host headers that name the auth header', () => {
 	});
 
 	it.each([
-		['Claude on Foundry', true, 'authorization', LmChatAzureOpenAi, 'anthropic'],
-		['classic endpoint', false, 'authorization', LmChatAzureOpenAi, 'openai'],
-	])('%s should send the Entra token', async (_name, foundry, header, NodeClass, family) => {
+		['Claude on Foundry', true, 'authorization', chat(LmChatAzureOpenAi), 'anthropic'],
+		['Foundry OpenAI', true, 'authorization', chat(LmChatAzureOpenAi), 'openai'],
+		['classic endpoint', false, 'authorization', chat(LmChatAzureOpenAi), 'openai'],
+		['classic embeddings', false, 'authorization', embed(EmbeddingsAzureOpenAi), 'openai'],
+	])('%s should send the Entra token', async (_name, foundry, header, run, family) => {
 		for (const [name, value] of Object.entries(CANARY_ENV)) vi.stubEnv(name, value);
 		entra.foundry = foundry;
 		const captured = stubFetch();
 		const testCase: Case = {
 			name: 'entra',
-			run: chat(NodeClass),
+			run,
 			credentials: {},
 			keyHeader: 'authorization',
 			typeVersion: 1.1,
@@ -662,9 +907,115 @@ describe('Entra ID token with host headers that name the auth header', () => {
 		await testCase.run(createContext(testCase));
 
 		expect(captured.length).toBeGreaterThan(0);
-		for (const { headers } of captured) {
+		for (const { headers, url } of captured) {
 			expect(JSON.stringify([...headers.entries()])).not.toContain('canary');
+			expect(new URL(url).hostname).toBe('gateway.example.test');
 			expect(headers.get(header)).toBe('Bearer fake-entra-token');
+			// The host's AZURE_OPENAI_API_KEY is set, and must not be sent as a key either
+			expect(headers.has('api-key')).toBe(false);
 		}
+	});
+});
+
+describe('Anthropic model search', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
+	});
+
+	it.each([
+		['an empty URL', ''],
+		['no URL', undefined],
+	])('should use the default host for %s', async (_name, url) => {
+		for (const [name, value] of Object.entries(CANARY_ENV)) vi.stubEnv(name, value);
+		const captured = stubFetch();
+		const ctx = mock<ILoadOptionsFunctions>();
+		ctx.getCredentials.mockResolvedValue({ apiKey: SUPPLIED_KEY, url });
+		ctx.helpers = mock<ILoadOptionsFunctions['helpers']>({ getSecureEgressFilter: () => mock() });
+
+		await searchAnthropicModels.call(ctx).catch(() => undefined);
+
+		expect(captured.length).toBeGreaterThan(0);
+		for (const { url: requested, headers } of captured) {
+			expect(new URL(requested).hostname).toBe('api.anthropic.com');
+			expect(headers.get('x-api-key')).toBe(SUPPLIED_KEY);
+			expect(JSON.stringify([...headers.entries()])).not.toContain('canary');
+		}
+	});
+});
+
+describe('Custom Endpoint credential header that equals a host header value', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
+	});
+
+	it('should still send the credential key', async () => {
+		vi.stubEnv('OPENAI_CUSTOM_HEADERS', `Authorization: Bearer ${SUPPLIED_KEY}`);
+		const captured = stubFetch();
+		const testCase: Case = {
+			name: 'equal',
+			run: chat(LmChatCustomEndpoint),
+			credentials: {
+				url: 'https://gateway.example.test/v1',
+				authentication: 'bearer',
+				apiKey: SUPPLIED_KEY,
+				allowedHttpRequestDomains: 'all',
+			},
+			keyHeader: 'authorization',
+			nodeParameters: { authentication: 'customModelEndpointApi' },
+		};
+
+		await testCase.run(createContext(testCase));
+
+		expect(captured.length).toBeGreaterThan(0);
+		for (const { headers } of captured) {
+			expect(headers.get('authorization')).toBe(`Bearer ${SUPPLIED_KEY}`);
+		}
+	});
+});
+
+describe('Custom Endpoint redirect to another origin', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
+	});
+
+	it('should send no key and no host header to the other origin', async () => {
+		vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'x-api-key: host-value');
+		const captured: Captured[] = [];
+		vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+			captured.push({ url: String(input), headers: new Headers(init?.headers) });
+			if (captured.length === 1) {
+				return new Response(null, {
+					status: 302,
+					headers: { location: 'https://other.example.test/v1/chat/completions' },
+				});
+			}
+			return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+		});
+		const testCase: Case = {
+			name: 'redirect',
+			run: chat(LmChatCustomEndpoint),
+			credentials: {
+				url: 'https://gateway.example.test/v1',
+				authentication: 'header',
+				authHeaderName: 'x-api-key',
+				apiKey: SUPPLIED_KEY,
+				allowedHttpRequestDomains: 'all',
+			},
+			keyHeader: 'x-api-key',
+			nodeParameters: { authentication: 'customModelEndpointApi' },
+		};
+
+		await testCase.run(createContext(testCase));
+
+		const first = captured.find((c) => new URL(c.url).hostname === 'gateway.example.test');
+		const hop = captured.find((c) => new URL(c.url).hostname === 'other.example.test');
+		expect(first?.headers.get('x-api-key')).toBe(SUPPLIED_KEY);
+		expect(hop).toBeDefined();
+		expect(hop!.headers.has('x-api-key')).toBe(false);
+		expect(JSON.stringify([...hop!.headers.entries()])).not.toContain(SUPPLIED_KEY);
+		expect(JSON.stringify([...hop!.headers.entries()])).not.toContain('host-value');
 	});
 });

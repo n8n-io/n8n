@@ -196,6 +196,7 @@ defineExpose({
 				actor="agent"
 				:available-tools="item.availableTools"
 				:server-title="title"
+				:server-name="data.mcpServer.name"
 				:status="item.status"
 				:exclude-permissions="data.supportsToolApproval === false ? ['require_approval'] : []"
 			>

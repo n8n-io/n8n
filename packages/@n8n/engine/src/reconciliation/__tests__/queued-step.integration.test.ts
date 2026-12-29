@@ -215,7 +215,7 @@ describe('queued step with no event (integration)', () => {
 			declaringStepId: agentStepId,
 			iteration: 0,
 			round: 0,
-			nodeIds: ['tool'],
+			steps: [{ nodeId: 'tool', status: 'queued' }],
 		});
 		const execute = vi.fn<IStepExecutor['execute']>().mockResolvedValue({ outputs: [[]] });
 		const { runtime } = createRuntime({ execute });

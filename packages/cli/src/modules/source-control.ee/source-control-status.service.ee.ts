@@ -5,7 +5,6 @@ import { FolderRepository, TagRepository, type User, WorkflowRepository } from '
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
 import { In } from '@n8n/typeorm';
-import pick from 'lodash/pick';
 
 import { ForbiddenError, UserError } from '@n8n/errors';
 import { ExportableTagEntity } from '@/modules/source-control.ee/types/exportable-tags';
@@ -43,6 +42,39 @@ import type {
 	SourceControlGetStatusVerboseResult,
 } from './types/source-control-get-status';
 import type { SourceControlWorkflowVersionId } from './types/source-control-workflow-version-id';
+
+function checkTransferPermissions(
+	user: User,
+	options: SourceControlGetStatus,
+	type: 'workflow' | 'credential' | 'data table',
+) {
+	// Data tables have no move scope. A transfer changes the project and includes all rows.
+	const scopes =
+		type === 'data table'
+			? (['dataTable:update', 'dataTable:create', 'dataTable:readRow'] as const)
+			: ([`${type}:move`, `${type}:create`] as const);
+	for (const scope of scopes) {
+		if (!hasGlobalScope(user, scope)) {
+			throw new ForbiddenError(`Pull requires ${scope} to move a ${type} to another project`);
+		}
+		const keyScope = scope === 'dataTable:readRow' ? 'dataTableRow:read' : scope;
+		if (options.publicApi && !options.apiKeyScopes?.includes(keyScope)) {
+			throw new ForbiddenError(`Pull requires ${keyScope} to move a ${type} to another project`);
+		}
+	}
+}
+
+function pullTransfer(
+	user: User,
+	options: SourceControlGetStatus,
+	type: 'workflow' | 'credential',
+	local: StatusResourceOwner | undefined,
+	remote: StatusResourceOwner | undefined,
+) {
+	if (options.direction !== 'pull' || !local || !hasOwnerChanged(remote, local)) return {};
+	checkTransferPermissions(user, options, type);
+	return { transferTo: remote?.type === 'team' ? remote.projectName : null };
+}
 
 @Service()
 export class SourceControlStatusService {
@@ -319,17 +351,11 @@ export class SourceControlStatusService {
 			this.sourceControlImportService.getLocalVersionIdsFromDb(context),
 			this.sourceControlImportService.getLocalFoldersAndMappingsFromDb(context),
 		]);
-		const remoteFoldersById = new Map<string, FolderPathNode>(
-			prefetchedRemoteFolders.folders.map((folder) => [
-				folder.id,
-				pick(folder, ['name', 'parentFolderId']),
-			]),
+		const remoteFoldersById = new Map(
+			prefetchedRemoteFolders.folders.map((folder) => [folder.id, folder]),
 		);
-		const localFoldersById = new Map<string, FolderPathNode>(
-			foldersMappingsLocal.folders.map((folder) => [
-				folder.id,
-				pick(folder, ['name', 'parentFolderId']),
-			]),
+		const localFoldersById = new Map<string, FolderPathNode & { homeProjectId?: string }>(
+			foldersMappingsLocal.folders.map((folder) => [folder.id, folder]),
 		);
 		await this.populateMissingLocalFolderPathNodes(localFoldersById, wfLocalVersionIds);
 
@@ -393,7 +419,7 @@ export class SourceControlStatusService {
 		}
 
 		for (const localWorkflow of wfLocalVersionIds) {
-			const remoteWorkflowWithSameId = wfRemoteById.get(localWorkflow.id);
+			let remoteWorkflowWithSameId = wfRemoteById.get(localWorkflow.id);
 
 			if (!remoteWorkflowWithSameId) {
 				if (collectVerbose) {
@@ -415,6 +441,26 @@ export class SourceControlStatusService {
 					owner: localWorkflow.owner,
 				});
 				continue;
+			}
+
+			const { parentFolderId, owner } = remoteWorkflowWithSameId;
+			const localOwner = localWorkflow.owner;
+			if (
+				options.direction === 'pull' &&
+				parentFolderId &&
+				localOwner &&
+				!hasOwnerChanged(owner, localOwner)
+			) {
+				// Import keeps the workflow at the root unless the folder is in or moves to its project.
+				const folderProject = localFoldersById.get(parentFolderId)?.homeProjectId;
+				const incomingProject = remoteFoldersById.get(parentFolderId)?.homeProjectId;
+				if (
+					folderProject &&
+					folderProject !== localOwner.projectId &&
+					incomingProject !== localOwner.projectId
+				) {
+					remoteWorkflowWithSameId = { ...remoteWorkflowWithSameId, parentFolderId: null };
+				}
 			}
 
 			if (!isWorkflowModified(localWorkflow, remoteWorkflowWithSameId, options.direction)) {
@@ -479,6 +525,13 @@ export class SourceControlStatusService {
 				folderPath: preferredFolderPath,
 				remoteFolderPath,
 				owner: wfModified.owner,
+				...pullTransfer(
+					context.user,
+					options,
+					'workflow',
+					localWorkflow.owner,
+					remoteWorkflowWithSameId.owner,
+				),
 			});
 		}
 
@@ -555,6 +608,13 @@ export class SourceControlStatusService {
 					file: modifiedCredential.filename,
 					updatedAt: new Date().toISOString(),
 					owner: modifiedCredential.ownedBy,
+					...pullTransfer(
+						context.user,
+						options,
+						'credential',
+						localCredential.ownedBy,
+						credRemote.ownedBy,
+					),
 				});
 			} else {
 				if (collectVerbose) {
@@ -714,6 +774,7 @@ export class SourceControlStatusService {
 					await this.sourceControlImportService.resolveRemoteDataTableProjectId(
 						candidate.ownedBy,
 						context.user.id,
+						options.direction === 'pull' ? localById.get(candidate.id)?.ownedBy : undefined,
 					);
 				if (candidateProjectId === local.ownedBy.projectId) {
 					nameCollisionByLocalId.set(local.id, candidate);
@@ -757,6 +818,8 @@ export class SourceControlStatusService {
 				const nameCollision = nameCollisionByLocalId.get(local.id);
 				if (nameCollision) {
 					const isPull = options.direction === 'pull';
+					// The incoming table already has its own entry when it moves between projects.
+					if (isPull && localById.has(nameCollision.id)) continue;
 					// On pull the entry carries the incoming table regardless of
 					// preferLocalVersion: its file is what the import consumes, and the
 					// dry-run (which always has preferLocalVersion=true) must preview the
@@ -809,6 +872,10 @@ export class SourceControlStatusService {
 				if (collectVerbose) {
 					dtModifiedInEither.push(modified);
 				}
+				const transfer =
+					options.direction === 'pull' && hasOwnerChanged(remote.ownedBy, local.ownedBy);
+				if (transfer) checkTransferPermissions(context.user, options, 'data table');
+				const team = remote.ownedBy?.type === 'team' ? remote.ownedBy : undefined;
 				sourceControlledFiles.push({
 					id: modified.id,
 					name: modified.name,
@@ -818,7 +885,14 @@ export class SourceControlStatusService {
 					conflict: true,
 					file: getDataTableExportPath(modified.id, this.dataTableExportFolder),
 					updatedAt: new Date().toISOString(),
-					owner: this.convertToStatusResourceOwner(modified.ownedBy),
+					owner: transfer
+						? (local.ownedBy ?? undefined)
+						: this.convertToStatusResourceOwner(modified.ownedBy),
+					...(transfer && {
+						transferTo: team
+							? (context.findAuthorizedProjectByOwner(team)?.name ?? team.teamName)
+							: null,
+					}),
 				});
 			}
 		}

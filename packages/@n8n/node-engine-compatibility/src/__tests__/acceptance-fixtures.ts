@@ -1,4 +1,4 @@
-import type { ExecutionMode, TriggerOutputs, WorkflowGraph } from '@n8n/engine';
+import type { ExecutionMode, SeededSteps, TriggerOutputs, WorkflowGraph } from '@n8n/engine';
 import { WorkflowExecution, WorkflowStepExecution } from '@n8n/engine';
 import { ExecutionLifecycleHooks, UnrecognizedNodeTypeError, WorkflowExecute } from 'n8n-core';
 import { ExecuteWorkflow } from 'n8n-nodes-base/dist/nodes/ExecuteWorkflow/ExecuteWorkflow/ExecuteWorkflow.node';
@@ -13,6 +13,7 @@ import type {
 	IDataObject,
 	INodeType,
 	INodeTypes,
+	IPinData,
 	IVersionedNodeType,
 	IWorkflowBase,
 	IWorkflowExecuteAdditionalData,
@@ -326,13 +327,17 @@ export const selfLoopWorkflow = (...args: Parameters<typeof selfLoopV1Workflow>)
 export const setWorkflow = (...args: Parameters<typeof setV1Workflow>) =>
 	converter.convert(setV1Workflow(...args));
 
-/** Runs the workflow on engine v1 in manual mode, from `TRIGGER` with one empty item. */
+/**
+ * Runs the workflow on engine v1 in manual mode, from `TRIGGER` with one empty item.
+ * `pinData` replaces the output of the named nodes.
+ */
 export async function runOnEngineV1(
 	workflowBase: IWorkflowBase,
 	nodeTypes: INodeTypes,
 	additionalDataFactory: (
 		context: AdditionalDataContext,
 	) => Promise<IWorkflowExecuteAdditionalData>,
+	pinData?: IPinData,
 ) {
 	const workflow = new Workflow({
 		id: workflowBase.id,
@@ -356,6 +361,7 @@ export async function runOnEngineV1(
 	});
 	additionalData.hooks = new ExecutionLifecycleHooks(mode, executionId, workflowBase);
 	const runExecutionData = createRunExecutionData({
+		resultData: { pinData },
 		executionData: {
 			nodeExecutionStack: [{ node: trigger, data: { main: [[{ json: {} }]] }, source: null }],
 		},
@@ -376,6 +382,8 @@ export const acceptanceRuntime = (nodeTypes = realNodeTypes) =>
 type RunOptions = {
 	/** Resolves the sub-workflows the run calls, as the control plane would. */
 	resolveSubWorkflow?: SubWorkflowResolver;
+	/** The outputs of the steps that the run does not run, as for pinned nodes. */
+	seededSteps?: SeededSteps;
 };
 
 export function makeRunWorkflow(getRuntime: () => EngineTestRuntime) {
@@ -401,13 +409,14 @@ export function makeStartWorkflow(getRuntime: () => EngineTestRuntime) {
 		graph: WorkflowGraph,
 		triggerOutputs: TriggerOutputs | null,
 		mode?: ExecutionMode,
-		{ resolveSubWorkflow }: RunOptions = {},
+		{ resolveSubWorkflow, seededSteps }: RunOptions = {},
 	) {
 		const engine = getRuntime();
 		const start = await engine.startExecution({
 			workflowId: 'wf-m1',
 			graph,
 			triggerOutputs,
+			seededSteps,
 			mode,
 			// the v1 mode of an unattended run is `trigger`
 			callerContext: { hostMode: mode === 'manual' ? 'manual' : 'trigger' },

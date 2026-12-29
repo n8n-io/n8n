@@ -30,6 +30,7 @@ import { OtelService } from '../otel.service';
 
 import { N8N_VERSION } from '@/constants';
 import type { ExternalHooks } from '@/external-hooks';
+import type { InternalSentryTraces } from '@/observability/internal-sentry-traces.service';
 import { OtelSdk } from '@/observability/otel-sdk';
 import type { Publisher } from '@n8n/backend-services';
 
@@ -158,6 +159,7 @@ describe('OtelService on the startup OTel setup', () => {
 				microsoftAgent365TracingEnabled: false,
 				microsoftAgent365ExportEnabled: false,
 			}),
+			mock<InternalSentryTraces>({ createProviders: () => new Map() }),
 		);
 		otelSdk.start();
 		publisher = mock<Publisher>();

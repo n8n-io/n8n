@@ -413,9 +413,7 @@ describe('SimulationSessionService', () => {
 		const first = await service.openForDraftRun(openInput);
 		const second = await service.openForDraftRun({ ...openInput, message: 'again' });
 
-		// The same session keeps the same runtime cache key, so no runtime is built again.
 		expect(second).toBe(first);
-		expect(second?.runtimeCacheKey).toBe(first?.runtimeCacheKey);
 		expect(backend.openWorld).toHaveBeenCalledTimes(2);
 	});
 
@@ -487,6 +485,7 @@ describe('SimulationSessionService', () => {
 			'project-1',
 			[],
 			['Create ticket'],
+			true,
 		);
 		expect(tools).toContainEqual(
 			expect.objectContaining({ toolName: 'create-ticket', testability: 'blocked' }),

@@ -85,6 +85,26 @@ describe('InMemorySimulationWorldStore', () => {
 		await expect(store.claimAction('other-chat', 'tc-1', 100)).resolves.toEqual(expect.any(String));
 	});
 
+	it('keeps the mark of a dropped save as long as a later saved world of the chat', async () => {
+		const first = await store.save('chat', 'a', undefined, 100, 0);
+		await store.markSaveLost('chat', 0, 100);
+
+		await store.save('chat', 'b', first, 500, 0);
+		now += 400;
+
+		await expect(store.hasSaveLost('chat', 0)).resolves.toBe(true);
+	});
+
+	it('does not mark a dropped save of a world from before a reset', async () => {
+		await store.reset('chat', 100);
+		await store.markSaveLost('chat', 0, 200);
+
+		// The generation expired, so a new world has the generation of a chat without a reset.
+		now += 150;
+		await expect(store.generation('chat')).resolves.toBe(0);
+		await expect(store.hasSaveLost('chat', 0)).resolves.toBe(false);
+	});
+
 	it('gives a claim again after a release or when it expires', async () => {
 		const token = await store.claimAction('chat', 'tc-1', 100);
 		await store.releaseAction('chat', 'tc-1', token!);

@@ -42,10 +42,18 @@ export type WorkflowReviewActivityPayload =
 	  }
 	| { type: 'workflow.published'; data: WorkflowReviewWorkflowPublishedActivityData };
 
-@Service()
-export class WorkflowReviewActivityRepository extends BaseRepository<WorkflowReviewActivity> {
+class WorkflowReviewActivityTable extends BaseRepository<WorkflowReviewActivity> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(WorkflowReviewActivity, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class WorkflowReviewActivityRepository {
+	private readonly table: WorkflowReviewActivityTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new WorkflowReviewActivityTable(dataSource, transactionRunner);
 	}
 
 	async createActivity(
@@ -55,8 +63,8 @@ export class WorkflowReviewActivityRepository extends BaseRepository<WorkflowRev
 		},
 		ctx: OperationContext,
 	): Promise<WorkflowReviewActivity> {
-		const entity = this.create(input);
-		return await this.managerFor(ctx).save(WorkflowReviewActivity, entity);
+		const entity = this.table.create(input);
+		return await this.table.managerFor(ctx).save(WorkflowReviewActivity, entity);
 	}
 
 	/**
@@ -72,7 +80,7 @@ export class WorkflowReviewActivityRepository extends BaseRepository<WorkflowRev
 		ctx: OperationContext,
 	): Promise<{ entries: WorkflowReviewActivityFeedEntry[]; hasMore: boolean }> {
 		// One row past the page tells us whether an older one exists without a second count.
-		const rows = await this.managerFor(ctx).find(WorkflowReviewActivity, {
+		const rows = await this.table.managerFor(ctx).find(WorkflowReviewActivity, {
 			where: {
 				workflowReviewRequestId: input.workflowReviewRequestId,
 				...(input.beforeId !== undefined ? { id: LessThan(input.beforeId) } : {}),
@@ -120,7 +128,7 @@ export class WorkflowReviewActivityRepository extends BaseRepository<WorkflowRev
 			return [];
 		}
 
-		return await this.managerFor(ctx).find(WorkflowReviewActivityComment, {
+		return await this.table.managerFor(ctx).find(WorkflowReviewActivityComment, {
 			where: { activityId: In(activityIds) },
 			order: { activityId: 'ASC', id: 'ASC' },
 		});

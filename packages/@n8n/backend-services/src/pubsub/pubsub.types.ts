@@ -104,7 +104,6 @@ export namespace PubSub {
 		export type AgentChatSubscriptionChanged = ToCommand<'agent-chat-subscription-changed'>;
 		export type AgentChatLeaderChannelRequest = ToCommand<'agent-chat-leader-channel-request'>;
 		export type AgentChatLeaderChannelResult = ToCommand<'agent-chat-leader-channel-result'>;
-		export type AgentConfigChanged = ToCommand<'agent-config-changed'>;
 		export type AgentTasksChanged = ToCommand<'agent-tasks-changed'>;
 		export type AgentWakeupChanged = ToCommand<'agent-wakeup-changed'>;
 		export type RedactionFloorChanged = ToCommand<'redaction-floor-changed'>;
@@ -176,7 +175,6 @@ export namespace PubSub {
 		| Commands.AgentChatSubscriptionChanged
 		| Commands.AgentChatLeaderChannelRequest
 		| Commands.AgentChatLeaderChannelResult
-		| Commands.AgentConfigChanged
 		| Commands.AgentTasksChanged
 		| Commands.AgentWakeupChanged
 		| Commands.RedactionFloorChanged

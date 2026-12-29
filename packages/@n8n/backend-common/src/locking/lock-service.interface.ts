@@ -8,6 +8,7 @@ import { OperationalError, type OperationalErrorOptions } from '@n8n/errors';
 export const LockNamespace = {
 	KNOWN_LOCKS: 1,
 	CREDENTIALS: 2,
+	AGENT_TEST_CHAT: 3,
 } as const;
 
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];

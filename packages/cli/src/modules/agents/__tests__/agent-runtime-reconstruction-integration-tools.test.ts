@@ -51,7 +51,6 @@ import type { AiService } from '@/services/ai.service';
 import type { TagService } from '@/services/tag.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
-import { AgentChangePublisher } from '../agent-change-publisher.service';
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import { AgentConfigPreparationService } from '../agent-config-preparation.service';
 import { AgentConfigService } from '../agent-config.service';
@@ -71,7 +70,7 @@ import { AgentPublishService } from '../agent-publish.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
 import type { AgentRunTracingService } from '../agent-run-tracing.service';
 import type { AgentGoalBasedFlagGate } from '../agent-goal-based-flag-gate';
-import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
+import { AgentRuntimeLoaderService } from '../agent-runtime-loader.service';
 import { AgentTurnExecutionService } from '../agent-turn-execution.service';
 import type { AgentToolApprovalService } from '../agent-tool-approval.service';
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
@@ -238,7 +237,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 	let agentKnowledgeService: Mocked<AgentKnowledgeService>;
 	let publisher: Mocked<Publisher>;
 	let telemetry: Mocked<TelemetryProxy>;
-	let runtimeCacheService: AgentRuntimeCacheService;
+	let runtimeLoader: AgentRuntimeLoaderService;
 	let agentConfigService: AgentConfigService;
 	let agentExecutionOrchestratorService: AgentExecutionOrchestratorService;
 	let agentIntegrationPersistenceService: AgentIntegrationPersistenceService;
@@ -282,10 +281,9 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			planToolsEnabled: false,
 			backgroundTasksEnabled: false,
 		});
-		runtimeCacheService = new AgentRuntimeCacheService(
+		runtimeLoader = new AgentRuntimeLoaderService(
 			logger,
 			agentRepository,
-			new AgentChangePublisher(publisher, logger),
 			agentRuntimeReconstructionService,
 			credentialsService,
 			agentSandboxRuntimeService,
@@ -295,7 +293,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<AgentCollectionTelemetryService>(),
 			mock<SafeTestingFlagGate>(),
 		);
-		Container.set(AgentRuntimeCacheService, runtimeCacheService);
+		Container.set(AgentRuntimeLoaderService, runtimeLoader);
 		const modificationTelemetry = mock<AgentModificationTelemetryService>();
 		const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 		const agentUpdateBroadcaster = mock<AgentUpdateBroadcaster>();
@@ -357,7 +355,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 				mock<EventService>(),
 			),
 			mock<AgentUsageTelemetryService>(),
-			runtimeCacheService,
+			runtimeLoader,
 			mock<IntegrationMessageContextService>(),
 			mock<AgentRunTracingService>(),
 			mock<ExternalHooks>(),
@@ -374,7 +372,6 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 		);
 		agentIntegrationPersistenceService = new AgentIntegrationPersistenceService(
 			agentRepository,
-			runtimeCacheService,
 			chatIntegrationRegistry,
 			mock<EventService>(),
 			modificationTelemetry,
@@ -404,7 +401,6 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			logger,
 			agentRepository,
 			agentHistoryRepository,
-			runtimeCacheService,
 			agentValidationService,
 			credentialsService,
 			telemetry,
@@ -436,7 +432,6 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<ProjectRepository>(),
 			mock<AgentChatAttachmentService>(),
 			agentKnowledgeService,
-			runtimeCacheService,
 			agentTestChatService,
 			agentTaskRepository,
 			mock<SubAgentCleanupService>(),

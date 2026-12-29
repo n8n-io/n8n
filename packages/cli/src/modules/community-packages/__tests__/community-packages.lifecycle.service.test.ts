@@ -12,7 +12,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { CredentialTypeConflictError } from '@/errors/response-errors/credential-type-conflict.error';
 import { IncompatibleNodesApiVersionError } from '@/errors/response-errors/incompatible-nodes-api-version.error';
-import { BadRequestError } from '@n8n/errors';
+import { BadRequestError, UserError } from '@n8n/errors';
 
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 
@@ -83,6 +83,18 @@ describe('CommunityPackagesLifecycleService', () => {
 	});
 
 	describe('install', () => {
+		it('should reject an install when package changes are not allowed', async () => {
+			communityPackagesService.assertPackageChangesAllowed.mockImplementationOnce(() => {
+				throw new UserError('Community packages are disabled on this instance');
+			});
+
+			await expect(
+				lifecycle.install({ name: 'n8n-nodes-test', version: '1.0.0' }, user, 'ui'),
+			).rejects.toThrow('Community packages are disabled on this instance');
+
+			expect(communityPackagesService.installPackage).not.toHaveBeenCalled();
+		});
+
 		it('should reject an install when unverified packages are disabled and the package is not vetted', async () => {
 			communityPackagesConfig.unverifiedEnabled = false;
 			communityPackagesService.parseNpmPackageName.mockReturnValue({
@@ -546,6 +558,18 @@ describe('CommunityPackagesLifecycleService', () => {
 	});
 
 	describe('update', () => {
+		it('should reject an update when package changes are not allowed', async () => {
+			communityPackagesService.assertPackageChangesAllowed.mockImplementationOnce(() => {
+				throw new UserError('Community packages are disabled on this instance');
+			});
+
+			await expect(
+				lifecycle.update({ name: 'n8n-nodes-test', version: '2.0.0' }, user, 'badRequest'),
+			).rejects.toThrow('Community packages are disabled on this instance');
+
+			expect(communityPackagesService.updatePackage).not.toHaveBeenCalled();
+		});
+
 		it('should update without a checksum when unverified packages are enabled', async () => {
 			const previouslyInstalledPackage = mockPackage('1.0.0');
 			const newInstalledPackage = mockPackage('2.0.0');

@@ -258,6 +258,26 @@ describe('parseAndResolveQueryParameters', () => {
 				items: { $elemMatch: { sku: '$5-OFF' } },
 			});
 		});
+		it('applies a parent-qualified preserved field only directly under its parent', () => {
+			const options = {
+				escapeDollarStrings: true,
+				preserveDollarStringsInFields: ['$graphLookup.restrictSearchWithMatch'],
+			};
+
+			expect(
+				parseAndResolveQueryParameters(
+					'{ "$graphLookup": { "restrictSearchWithMatch": { "owner": "$1" } }, "$addFields": { "restrictSearchWithMatch": "$1" } }',
+					['$owner'],
+					mockNode,
+					0,
+					'Query',
+					options,
+				),
+			).toEqual({
+				$graphLookup: { restrictSearchWithMatch: { owner: '$owner' } },
+				$addFields: { restrictSearchWithMatch: { $literal: '$owner' } },
+			});
+		});
 	});
 
 	describe('null parameters', () => {

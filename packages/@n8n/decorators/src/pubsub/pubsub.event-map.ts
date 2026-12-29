@@ -438,21 +438,6 @@ export type PubSubCommandMap = {
 	};
 
 	/**
-	 * Drop the cached agent runtime in `AgentsService.runtimes` across mains.
-	 * Published by the main that handled an agent mutation (publish, unpublish,
-	 * config update, tool/skill change, delete) after the change is persisted.
-	 * Every main drops its cache entry so the next request rebuilds the runtime
-	 * from the current DB state, picking up the new model/credential/tools/skills.
-	 *
-	 * Without this, peer mains keep serving webhook traffic from a stale
-	 * compiled runtime — including stale embedded credentials — until the
-	 * 30-minute TTL evicts the entry.
-	 */
-	'agent-config-changed': {
-		agentId: string;
-	};
-
-	/**
 	 * Reconcile an agent's scheduled task cron jobs across main instances.
 	 * Published by the main that handled a publish/unpublish/delete after the
 	 * change is persisted. Only the leader owns task crons, so every main runs
