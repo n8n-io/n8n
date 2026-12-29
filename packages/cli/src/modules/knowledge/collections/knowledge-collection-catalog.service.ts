@@ -7,8 +7,10 @@ import type {
 	KnowledgeCollectionTransferPreviewDto,
 	UpdateKnowledgeCollectionDto,
 } from '@n8n/api-types';
+import { KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, ProjectScopeService, TelemetryProxy } from '@n8n/backend-services';
+import type { AfterUserDeleted } from '@n8n/backend-services';
 import {
 	isUniqueConstraintError,
 	ProjectRepository,
@@ -39,6 +41,7 @@ import { KnowledgeStorageUsageService } from '../files/knowledge-storage-usage.s
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
 import type { KnowledgeCollectionAgent } from '../knowledge-collection-usage';
 import { KnowledgeCollectionUsageProxy } from '../knowledge-collection-usage-proxy';
+import type { KnowledgeEventMap } from '../knowledge-events';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
 import {
 	KnowledgeCollectionRepository,
@@ -53,10 +56,39 @@ const MAX_SLUG_ATTEMPTS = 5;
 const MAX_INSERT_ATTEMPTS = 2;
 const randomSlugSuffix = customAlphabet('abcdefghijklmnopqrstuvwxyz0123456789', SLUG_SUFFIX_LENGTH);
 
+type RemovedFromAgentsEvent = KnowledgeEventMap['knowledge-collection-removed-from-agents'];
+
 /** A collection as a route addresses it: by its id and the project in the path. */
 export interface KnowledgeCollectionRef {
 	projectId: string;
 	collectionId: string;
+}
+
+/** Optional changes to a collection when it moves to a different project. */
+interface KnowledgeCollectionMoveChanges {
+	/**
+	 * What to do when the destination project has a collection with the same name.
+	 * If true, the slug is added to the name.
+	 * Example: "Sales docs" becomes "Sales docs (unique_sales_docs_slug)".
+	 * If false, the move fails.
+	 */
+	renameOnClash?: boolean;
+	/** The "last updated" time to save. If it is not set, the current time is used. */
+	updatedAt?: Date;
+}
+
+/** The agents that lost a collection in a move. */
+interface RemovedAgents {
+	collectionId: string;
+	agentIds: string[];
+}
+
+interface TransferAllInProjectOptions {
+	/**
+	 * Set to true only when the source project is already marked as "being deleted".
+	 * With false, the move refuses a project with this mark.
+	 */
+	sourceIsBeingDeleted: boolean;
 }
 
 export interface KnowledgeCollectionLinkCounts {
@@ -366,16 +398,7 @@ export class KnowledgeCollectionCatalogService {
 				{},
 			);
 		} catch (error) {
-			if (isUniqueConstraintError(error)) {
-				// Another collection took the name in the destination after the check.
-				throw this.nameTakenInDestinationError();
-			}
-			if (error instanceof KnowledgeProjectBeingDeletedError) {
-				throw new BadRequestError(
-					"This project is being deleted. Knowledge collections can't be moved to or from it.",
-				);
-			}
-			throw error;
+			throw this.toMoveError(error);
 		}
 
 		// After the commit, so a runtime rebuilt in between does not keep the collection.
@@ -398,12 +421,176 @@ export class KnowledgeCollectionCatalogService {
 		return await this.getDtoOrThrow(collection.id);
 	}
 
+	/**
+	 * Returns true if the project has at least one shared collection.
+	 * Shared collections move with the project.
+	 */
+	async hasSharedCollections(projectId: string): Promise<boolean> {
+		return await this.collectionRepository.existsSharedByProjectId(projectId, {});
+	}
+
+	/**
+	 * Throws an error if collections cannot move into this project.
+	 * This happens when the project does not exist, or when someone is deleting it.
+	 */
+	async assertCanReceiveCollections(projectId: string): Promise<void> {
+		try {
+			await this.projectDeletionRepository.withWritableProject(projectId, async () => {}, {});
+		} catch (error) {
+			throw this.toMoveError(error);
+		}
+	}
+
+	/**
+	 * Moves all shared collections from the source project to the destination project.
+	 * Private collections of agents do not move.
+	 *
+	 * If the destination project already has a collection with the same name, the moved
+	 * collection gets a new name: the old name plus the slug.
+	 * Example: "Sales docs" becomes "Sales docs (unique_sales_docs_slug)".
+	 *
+	 * The "last updated" time of each collection does not change.
+	 *
+	 * An agent in another project cannot use a collection of the destination project.
+	 * So the move removes each moved collection from these agents.
+	 *
+	 * The returned function sends an event about these agents, so that other modules can
+	 * react. For example, the agents module can delete the sandbox of an agent that has
+	 * no files left.
+	 * Call the returned function only after the transaction is saved.
+	 */
+	async transferAllInProject(
+		fromProjectId: string,
+		toProjectId: string,
+		ctx: OperationContext,
+		{ sourceIsBeingDeleted }: TransferAllInProjectOptions,
+	): Promise<AfterUserDeleted> {
+		const collections = await this.collectionRepository.findSharedByProjectId(fromProjectId, ctx);
+		if (collections.length === 0) {
+			return async () => {};
+		}
+
+		let removedAgents: RemovedAgents[];
+		try {
+			// Lock both projects: no one can delete them while the collections move.
+			removedAgents = await this.withSourceProjectLocked(
+				fromProjectId,
+				sourceIsBeingDeleted,
+				async (sourceCtx) =>
+					await this.projectDeletionRepository.withWritableProject(
+						toProjectId,
+						async (moveCtx) =>
+							await this.moveCollections(collections, fromProjectId, toProjectId, moveCtx),
+						sourceCtx,
+					),
+				ctx,
+			);
+		} catch (error) {
+			throw this.toMoveError(error);
+		}
+
+		const events = this.buildEventsWithEachAgentOnce(removedAgents);
+
+		// Send the events only after the move is saved. Before the save, a module that
+		// listens to the event still sees the old data.
+		return async () => {
+			for (const event of events) {
+				this.eventService.emit('knowledge-collection-removed-from-agents', event);
+			}
+		};
+	}
+
+	private async moveCollections(
+		collections: KnowledgeCollection[],
+		fromProjectId: string,
+		toProjectId: string,
+		ctx: OperationContext,
+	): Promise<RemovedAgents[]> {
+		const removedAgents: RemovedAgents[] = [];
+
+		for (const collection of collections) {
+			const agentIds = await this.transferInTransaction(
+				collection,
+				{ projectId: fromProjectId, collectionId: collection.id },
+				toProjectId,
+				ctx,
+				{ renameOnClash: true, updatedAt: collection.updatedAt },
+			);
+			removedAgents.push({ collectionId: collection.id, agentIds });
+		}
+
+		return removedAgents;
+	}
+
+	/** Makes one event for each moved collection that agents lost. Each agent is in one event only. */
+	private buildEventsWithEachAgentOnce(removedAgents: RemovedAgents[]): RemovedFromAgentsEvent[] {
+		// An agent can lose more than one collection. Put it only in the event of the
+		// first collection, so that the listeners react to it only once.
+		// Example: agent a1 lost c1 and c3. Only the event of c1 has a1.
+		const agentIdsWithEvent = new Set<string>();
+		const events: RemovedFromAgentsEvent[] = [];
+
+		for (const { collectionId, agentIds } of removedAgents) {
+			const newAgentIds = agentIds.filter((agentId) => !agentIdsWithEvent.has(agentId));
+			if (newAgentIds.length === 0) {
+				continue;
+			}
+
+			for (const agentId of newAgentIds) {
+				agentIdsWithEvent.add(agentId);
+			}
+
+			events.push({ collectionId, agentIds: newAgentIds, reason: 'moved' });
+		}
+
+		return events;
+	}
+
+	/**
+	 * Runs `write` while no one can delete the source project.
+	 *
+	 * If the caller is already deleting the source project, the normal check refuses the
+	 * project. In this case, the function only locks the project.
+	 */
+	private async withSourceProjectLocked<T>(
+		projectId: string,
+		sourceIsBeingDeleted: boolean,
+		write: (ctx: OperationContext) => Promise<T>,
+		ctx: OperationContext,
+	): Promise<T> {
+		if (!sourceIsBeingDeleted) {
+			return await this.projectDeletionRepository.withWritableProject(projectId, write, ctx);
+		}
+
+		return await this.transactions.run(ctx, async (lockCtx) => {
+			await this.projectDeletionRepository.lockProject(projectId, lockCtx);
+			return await write(lockCtx);
+		});
+	}
+
+	/** Changes the error of a failed move into an error that the user can understand. */
+	private toMoveError(error: unknown): unknown {
+		if (isUniqueConstraintError(error)) {
+			// Another collection got the same name in the destination project after our check.
+			return this.nameTakenInDestinationError();
+		}
+
+		if (error instanceof KnowledgeProjectBeingDeletedError) {
+			return new BadRequestError(
+				"This project is being deleted. Knowledge collections can't be moved to or from it.",
+			);
+		}
+
+		return error;
+	}
+
 	/** Returns the agents that lost the collection. */
 	private async transferInTransaction(
 		collection: KnowledgeCollection,
 		{ projectId }: KnowledgeCollectionRef,
 		destinationProjectId: string,
 		ctx: OperationContext,
+		changes: KnowledgeCollectionMoveChanges = {},
 	): Promise<string[]> {
 		const collectionExists = await this.collectionRepository.lockSharedInProject(
 			collection.id,
@@ -414,14 +601,15 @@ export class KnowledgeCollectionCatalogService {
 			throw new NotFoundError('Knowledge collection not found');
 		}
 
-		// The unique index also holds this rule. The check gives a clear error first.
-		if (
-			await this.collectionRepository.existsByProjectIdAndName(
-				destinationProjectId,
-				collection.name,
-				ctx,
-			)
-		) {
+		// The database also refuses a duplicate name. This check comes first, so the user
+		// gets a clear error message.
+		const nameIsTaken = await this.collectionRepository.existsByProjectIdAndName(
+			destinationProjectId,
+			collection.name,
+			ctx,
+		);
+
+		if (nameIsTaken && !changes.renameOnClash) {
 			throw this.nameTakenInDestinationError();
 		}
 
@@ -431,7 +619,11 @@ export class KnowledgeCollectionCatalogService {
 			ctx,
 		);
 
-		await this.collectionRepository.transferShared(collection.id, destinationProjectId, ctx);
+		await this.collectionRepository.transferShared(collection.id, destinationProjectId, ctx, {
+			name: nameIsTaken ? nameWithSlug(collection) : undefined,
+			updatedAt: changes.updatedAt,
+		});
+
 		await this.collectionRepository.removeAgents(collection.id, agentIds, ctx);
 
 		return agentIds;
@@ -732,6 +924,20 @@ export class KnowledgeCollectionCatalogService {
 			'A collection with this name already exists in the destination project. Rename the collection first.',
 		);
 	}
+}
+
+/**
+ * Returns the name plus the slug, for example "Sales docs (unique_sales_docs_slug)".
+ * If the result is too long, the name is shortened.
+ */
+function nameWithSlug({ name, slug }: KnowledgeCollection): string {
+	const suffix = ` (${slug})`;
+	const nameCharacters = Array.from(name);
+	const cutName = nameCharacters
+		.slice(0, KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH - suffix.length)
+		.join('');
+
+	return `${cutName}${suffix}`;
 }
 
 function toDto(

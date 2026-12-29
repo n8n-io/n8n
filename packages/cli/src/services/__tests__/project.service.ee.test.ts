@@ -33,7 +33,7 @@ import { PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
 import type { SecurityContext } from '@n8n/permissions';
 import type { EntityManager } from '@n8n/typeorm';
 import type { Mocked } from 'vitest';
-import { mock } from 'vitest-mock-extended';
+import { mock, mockReset } from 'vitest-mock-extended';
 
 import type { OwnershipService } from '../ownership.service';
 import { ProjectService } from '../project.service.ee';
@@ -49,6 +49,7 @@ import type { AgentTestChatService } from '@/modules/agents/agent-test-chat.serv
 import type { AgentKnowledgeService } from '@/modules/agents/agent-knowledge.service';
 import type { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import type { KnowledgeProjectDeletionService } from '@/modules/knowledge/collections/knowledge-project-deletion.service';
+import type { KnowledgeCollectionCatalogService } from '@/modules/knowledge/collections/knowledge-collection-catalog.service';
 import type { OwnershipTransferService } from '@/services/ownership-transfer/ownership-transfer.service';
 import type { UserManagementMailer } from '@/user-management/email';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -1764,6 +1765,104 @@ describe('ProjectService', () => {
 
 				expect(workflowFinderService.findWorkflowIdsWithScopeForUser).not.toHaveBeenCalled();
 				expect(credentialsFinderService.findCredentialIdsWithScopeForUser).not.toHaveBeenCalled();
+			});
+
+			describe('knowledge collections', () => {
+				const catalog = mock<KnowledgeCollectionCatalogService>();
+				const knowledgeProjectDeletion = mock<KnowledgeProjectDeletionService>();
+				const afterCollectionsMoved = vi.fn();
+
+				beforeEach(() => {
+					mockReset(catalog);
+					mockReset(knowledgeProjectDeletion);
+					afterCollectionsMoved.mockReset();
+					Object.defineProperty(projectService, 'knowledgeCollectionCatalogService', {
+						configurable: true,
+						get: async () => catalog,
+					});
+					Object.defineProperty(projectService, 'knowledgeProjectDeletionService', {
+						configurable: true,
+						get: async () => knowledgeProjectDeletion,
+					});
+					moduleRegistry.isActive.mockImplementation((moduleName) => moduleName === 'knowledge');
+					knowledgeProjectDeletion.completeProjectDeletion.mockResolvedValue([]);
+					catalog.transferAllInProject.mockResolvedValue(afterCollectionsMoved);
+				});
+
+				it('sends the collection events after the project is deleted', async () => {
+					catalog.hasSharedCollections.mockResolvedValue(true);
+					projectRepository.findOneWithUserRoles.mockResolvedValueOnce(targetProject);
+
+					await projectService.deleteProject(user, project.id, { migrateToProject: 'team-2' });
+
+					const removeOrder =
+						projectRepository.removeProjectForDeletion.mock.invocationCallOrder[0];
+					const sendOrder = afterCollectionsMoved.mock.invocationCallOrder[0];
+					expect(removeOrder).toBeLessThan(sendOrder);
+				});
+
+				it('refuses the transfer when the user cannot edit agents in the target project', async () => {
+					catalog.hasSharedCollections.mockResolvedValue(true);
+					projectRepository.findOneWithUserRoles.mockResolvedValueOnce(null);
+
+					await expect(
+						projectService.deleteProject(user, project.id, { migrateToProject: 'team-2' }),
+					).rejects.toThrow('permission to edit agents in the target project');
+
+					expectNothingMoved();
+					expect(catalog.transferAllInProject).not.toHaveBeenCalled();
+				});
+
+				it('deletes the project without permission to edit agents when there are no collections to move', async () => {
+					catalog.hasSharedCollections.mockResolvedValue(false);
+					// The user cannot edit agents in the target project.
+					projectRepository.findOneWithUserRoles.mockResolvedValue(null);
+
+					await projectService.deleteProject(user, project.id, { migrateToProject: 'team-2' });
+
+					expect(projectRepository.removeProjectForDeletion).toHaveBeenCalled();
+				});
+
+				it('still moves a collection that was created after the checks', async () => {
+					catalog.hasSharedCollections.mockResolvedValue(false);
+
+					await projectService.deleteProject(user, project.id, { migrateToProject: 'team-2' });
+
+					expect(catalog.transferAllInProject).toHaveBeenCalledWith(
+						project.id,
+						'team-2',
+						expect.anything(),
+						{ sourceIsBeingDeleted: true },
+					);
+				});
+
+				it('refuses the delete before anything moves when the target project is being deleted', async () => {
+					catalog.hasSharedCollections.mockResolvedValue(true);
+					projectRepository.findOneWithUserRoles.mockResolvedValueOnce(targetProject);
+					catalog.assertCanReceiveCollections.mockRejectedValue(
+						new BadRequestError('This project is being deleted.'),
+					);
+
+					await expect(
+						projectService.deleteProject(user, project.id, { migrateToProject: 'team-2' }),
+					).rejects.toThrow('This project is being deleted.');
+
+					expectNothingMoved();
+				});
+
+				it('sends the collection events also when other work after the save fails', async () => {
+					catalog.hasSharedCollections.mockResolvedValue(true);
+					projectRepository.findOneWithUserRoles.mockResolvedValueOnce(targetProject);
+					projectMutationHooks.beforeProjectDeleted.mockResolvedValueOnce(async () => {
+						throw new Error('Hook failed');
+					});
+
+					await expect(
+						projectService.deleteProject(user, project.id, { migrateToProject: 'team-2' }),
+					).resolves.toBeUndefined();
+
+					expect(afterCollectionsMoved).toHaveBeenCalledOnce();
+				});
 			});
 		});
 

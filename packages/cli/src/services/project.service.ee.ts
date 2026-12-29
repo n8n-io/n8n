@@ -28,6 +28,7 @@ import {
 } from '@n8n/db';
 import { AgentsConfig } from '@n8n/config';
 import { Container, Service } from '@n8n/di';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	combineScopes,
 	getAuthPrincipalScopes,
@@ -172,6 +173,12 @@ export class ProjectService {
 		);
 	}
 
+	private get knowledgeCollectionCatalogService() {
+		return import('@/modules/knowledge/collections/knowledge-collection-catalog.service.js').then(
+			({ KnowledgeCollectionCatalogService }) => Container.get(KnowledgeCollectionCatalogService),
+		);
+	}
+
 	private get connectionStatusProxy() {
 		return import('@/credentials/credential-connection-status-proxy.js').then(
 			({ CredentialConnectionStatusProxy }) => Container.get(CredentialConnectionStatusProxy),
@@ -220,6 +227,31 @@ export class ProjectService {
 			throw new ForbiddenError(
 				`Can't delete project. Project with ID "${projectId}" is not a team project.`,
 			);
+		}
+
+		// To move knowledge collections, the user needs permission to edit agents in the
+		// target project. We check this only when the project has collections to move.
+		const knowledgeCollectionCatalogService =
+			targetProject && this.moduleRegistry.isActive('knowledge')
+				? await this.knowledgeCollectionCatalogService
+				: undefined;
+		const hasCollectionsToMove = knowledgeCollectionCatalogService
+			? await knowledgeCollectionCatalogService.hasSharedCollections(project.id)
+			: false;
+
+		if (targetProject && hasCollectionsToMove) {
+			const canMoveCollections = await this.getProjectWithScope(user, targetProject.id, [
+				'agent:update',
+			]);
+
+			if (!canMoveCollections) {
+				throw new ForbiddenError(
+					"Can't move the knowledge collections of this project. You need permission to edit agents in the target project.",
+				);
+			}
+
+			// Check this before anything moves. Then step 9 cannot fail after steps 1 to 8 are done.
+			await knowledgeCollectionCatalogService?.assertCanReceiveCollections(targetProject.id);
 		}
 
 		const ownedCredentials = await this.sharedCredentialsRepository.find({
@@ -337,14 +369,25 @@ export class ProjectService {
 
 		// 9. Delete the project and its deletion markers in one transaction.
 		const deletion = { projectId: project.id, userId: user.id, loginId: loginOf(ctx).loginId };
-		const { afterProjectDeleted, knowledgeFilesStoredOutsideDatabase } = await this.txRunner.run(
-			{},
-			async (ctx) => {
+		const { afterProjectDeleted, afterCollectionsMoved, knowledgeFilesStoredOutsideDatabase } =
+			await this.txRunner.run({}, async (ctx) => {
 				// Let the modules act in this transaction. Their callback runs after the commit.
 				const afterProjectDeletedCallback = await this.projectMutationHooks.beforeProjectDeleted(
 					deletion,
 					ctx,
 				);
+
+				// Move the knowledge collections in this transaction. Then the delete below
+				// deletes none of them, also a collection that someone created after the checks above.
+				const afterCollectionsMovedCallback =
+					targetProject && knowledgeCollectionCatalogService
+						? await knowledgeCollectionCatalogService.transferAllInProject(
+								project.id,
+								targetProject.id,
+								ctx,
+								{ sourceIsBeingDeleted: true },
+							)
+						: async () => {};
 
 				// Delete the knowledge content in the database and the upload marker.
 				const knowledgeFilesStoredOutsideDatabase = knowledgeProjectDeletionService
@@ -363,12 +406,22 @@ export class ProjectService {
 				// Give the work that must wait for the commit to the code below.
 				return {
 					afterProjectDeleted: afterProjectDeletedCallback,
+					afterCollectionsMoved: afterCollectionsMovedCallback,
 					knowledgeFilesStoredOutsideDatabase,
 				};
-			},
-		);
+			});
 
-		await afterProjectDeleted();
+		// The delete is already saved. If this work fails, we only log the error.
+		for (const afterCommit of [afterCollectionsMoved, afterProjectDeleted]) {
+			try {
+				await afterCommit();
+			} catch (error) {
+				this.logger.error('Module work after a project delete failed', {
+					projectId,
+					error: ensureError(error),
+				});
+			}
+		}
 
 		// Delete the content on disk, in S3 or in Azure only now, after the commit.
 		// Must be outside the transaction because a failed transaction keeps the file

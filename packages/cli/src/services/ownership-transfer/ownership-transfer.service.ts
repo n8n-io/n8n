@@ -86,12 +86,13 @@ export class OwnershipTransferService {
 	 * Transfer all resources owned by the given projects to the destination
 	 * project. Workflows, credentials, folders and handler-registered module
 	 * resources move in a single transaction; post-commit side effects
-	 * (cache invalidation) follow after the transaction commits.
+	 * (cache invalidation, module callbacks) follow after the transaction commits.
 	 */
 	async transferAllResources(fromProjectIds: string[], toProjectId: string): Promise<void> {
 		const transferredWorkflowIds: string[] = [];
+		const afterCommits: AfterUserDeleted[] = [];
 
-		await this.userRepository.manager.transaction(async (trx) => {
+		await this.userRepository.runInTransaction({}, async (trx, ctx) => {
 			for (const fromProjectId of fromProjectIds) {
 				transferredWorkflowIds.push(
 					...(await this.workflowService.transferAll(fromProjectId, toProjectId, trx)),
@@ -100,7 +101,10 @@ export class OwnershipTransferService {
 				await this.folderService.transferAllFoldersToProject(fromProjectId, toProjectId, trx);
 
 				for (const handler of this.transferHandlers.getAll()) {
-					await handler.transferAll(fromProjectId, toProjectId, trx);
+					const afterCommit = await handler.transferAll(fromProjectId, toProjectId, trx, ctx);
+					if (afterCommit) {
+						afterCommits.push(afterCommit);
+					}
 				}
 			}
 		});
@@ -108,6 +112,18 @@ export class OwnershipTransferService {
 		// The transfer re-homed these workflows, so their cached owner project is
 		// stale; invalidate after commit so ownership lookups re-read the DB.
 		await this.ownershipService.invalidateWorkflowProjectCacheByIds(transferredWorkflowIds);
+
+		// The transfer is already saved. If this work fails, we only log the error.
+		for (const afterCommit of afterCommits) {
+			try {
+				await afterCommit();
+			} catch (error) {
+				this.logger.error('Module work after an ownership transfer failed', {
+					toProjectId,
+					error: ensureError(error),
+				});
+			}
+		}
 	}
 
 	/**

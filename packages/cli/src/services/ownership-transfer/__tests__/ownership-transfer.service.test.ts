@@ -5,6 +5,8 @@ import {
 } from '@n8n/backend-services';
 import type {
 	CredentialsEntity,
+	OperationContext,
+	Transaction,
 	SharedCredentialsRepository,
 	SharedWorkflow,
 	SharedWorkflowRepository,
@@ -27,8 +29,8 @@ import { OwnershipTransferService } from '../ownership-transfer.service';
 
 describe('OwnershipTransferService', () => {
 	const trx = mock<EntityManager>();
-	const manager = mock<EntityManager>();
-	const userRepository = mock<UserRepository>({ manager });
+	const transactionCtx: OperationContext = { trx: mock<Transaction>() };
+	const userRepository = mock<UserRepository>();
 	const workflowService = mock<WorkflowService>();
 	const credentialsService = mock<CredentialsService>();
 	const folderService = mock<FolderService>();
@@ -44,9 +46,8 @@ describe('OwnershipTransferService', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
-		manager.transaction.mockImplementation(
-			async (runInTransaction: unknown) =>
-				await (runInTransaction as (trx: EntityManager) => Promise<unknown>)(trx),
+		userRepository.runInTransaction.mockImplementation(
+			async (_ctx, run) => await run(trx, transactionCtx),
 		);
 		workflowService.transferAll.mockResolvedValue([]);
 
@@ -111,7 +112,7 @@ describe('OwnershipTransferService', () => {
 				{ credential: { id: 'cred-1', type: 'slackApi' }, targetProjectId: 'to' },
 				actor,
 			);
-			expect(manager.transaction).not.toHaveBeenCalled();
+			expect(userRepository.runInTransaction).not.toHaveBeenCalled();
 		});
 
 		it('propagates the first violation and checks nothing after it', async () => {
@@ -140,7 +141,7 @@ describe('OwnershipTransferService', () => {
 	it('should transfer workflows, credentials and folders for each project in one transaction', async () => {
 		await service.transferAllResources(['from-1', 'from-2'], 'to');
 
-		expect(manager.transaction).toHaveBeenCalledTimes(1);
+		expect(userRepository.runInTransaction).toHaveBeenCalledTimes(1);
 		for (const fromProjectId of ['from-1', 'from-2']) {
 			expect(workflowService.transferAll).toHaveBeenCalledWith(fromProjectId, 'to', trx);
 			expect(credentialsService.transferAll).toHaveBeenCalledWith(fromProjectId, 'to', trx);
@@ -169,8 +170,53 @@ describe('OwnershipTransferService', () => {
 	it('should run registered transfer handlers for each project inside the transaction', async () => {
 		await service.transferAllResources(['from-1', 'from-2'], 'to');
 
-		expect(handler.transferAll).toHaveBeenCalledWith('from-1', 'to', trx);
-		expect(handler.transferAll).toHaveBeenCalledWith('from-2', 'to', trx);
+		expect(handler.transferAll).toHaveBeenCalledWith('from-1', 'to', trx, transactionCtx);
+		expect(handler.transferAll).toHaveBeenCalledWith('from-2', 'to', trx, transactionCtx);
+	});
+
+	it('runs the functions that the handlers return only after the save', async () => {
+		const workAfterSave = vi.fn(async () => {});
+		handler.transferAll.mockResolvedValue(workAfterSave);
+		userRepository.runInTransaction.mockImplementation(async (_ctx, run) => {
+			const result = await run(trx, transactionCtx);
+			expect(workAfterSave).not.toHaveBeenCalled();
+			return result;
+		});
+
+		await service.transferAllResources(['from-1'], 'to');
+
+		expect(workAfterSave).toHaveBeenCalledOnce();
+	});
+
+	it('logs a failed function and still runs the next one', async () => {
+		const failingWorkAfterSave = vi.fn(async () => {
+			throw new Error('Event bus is down');
+		});
+		const workAfterSave = vi.fn(async () => {});
+		handler.transferAll
+			.mockResolvedValueOnce(failingWorkAfterSave)
+			.mockResolvedValueOnce(workAfterSave);
+
+		await service.transferAllResources(['from-1', 'from-2'], 'to');
+
+		expect(logger.error).toHaveBeenCalledWith(
+			'Module work after an ownership transfer failed',
+			expect.objectContaining({ toProjectId: 'to' }),
+		);
+		expect(workAfterSave).toHaveBeenCalledOnce();
+	});
+
+	it('does not run the functions that the handlers return when the transaction fails', async () => {
+		const workAfterSave = vi.fn(async () => {});
+		handler.transferAll
+			.mockResolvedValueOnce(workAfterSave)
+			.mockRejectedValueOnce(new Error('Database error'));
+
+		await expect(service.transferAllResources(['from-1', 'from-2'], 'to')).rejects.toThrow(
+			'Database error',
+		);
+
+		expect(workAfterSave).not.toHaveBeenCalled();
 	});
 
 	it('should not invalidate the cache when a transfer handler fails, since the transaction rolls back', async () => {
@@ -187,7 +233,7 @@ describe('OwnershipTransferService', () => {
 
 		expect(handler.deleteAll).toHaveBeenCalledWith('p-1');
 		expect(handler.deleteAll).toHaveBeenCalledWith('p-2');
-		expect(manager.transaction).not.toHaveBeenCalled();
+		expect(userRepository.runInTransaction).not.toHaveBeenCalled();
 	});
 
 	describe('deleteUserOwnedModuleResources', () => {
@@ -224,7 +270,7 @@ describe('OwnershipTransferService', () => {
 			expect(projectOnlyHandler.deleteAll).not.toHaveBeenCalled();
 			expect(projectOnlyHandler.transferAll).not.toHaveBeenCalled();
 			expect(userHandler.deleteAll).not.toHaveBeenCalled();
-			expect(manager.transaction).not.toHaveBeenCalled();
+			expect(userRepository.runInTransaction).not.toHaveBeenCalled();
 		});
 	});
 

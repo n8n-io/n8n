@@ -28,8 +28,17 @@ export interface ProjectOwnershipTransferHandler<TTransaction> {
 	/** Resource name for logs and error messages. */
 	readonly resource: string;
 
-	/** Move all rows from one project to another in the shared transaction. */
-	transferAll(fromProjectId: string, toProjectId: string, trx: TTransaction): Promise<void>;
+	/**
+	 * Moves all rows of the source project to the destination project.
+	 * This runs in the same transaction as the rest of the transfer.
+	 * If it returns a function, the caller runs that function after the transfer is saved.
+	 */
+	transferAll(
+		fromProjectId: string,
+		toProjectId: string,
+		trx: TTransaction,
+		ctx: OperationContext,
+	): Promise<void | AfterUserDeleted>;
 
 	/** Remove all rows owned by the project before the project is deleted. */
 	deleteAll(projectId: string): Promise<void>;
