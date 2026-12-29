@@ -8,6 +8,7 @@ import type {
 } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 
+import { AgentsSettingsService } from './agents-settings.service';
 import { AgentRepository } from './repositories/agent.repository';
 
 /** Reports the live agent count, cached for `activeWorkflowCountInterval`. */
@@ -17,6 +18,7 @@ export class PrometheusLiveAgentMetricsService implements PrometheusMetricsColle
 		private readonly config: PrometheusMetricsConfig,
 		private readonly cachedQueries: CachedMetricQueryFactory,
 		private readonly agentRepository: AgentRepository,
+		private readonly settingsService: AgentsSettingsService,
 	) {}
 
 	get enabled(): boolean {
@@ -27,7 +29,10 @@ export class PrometheusLiveAgentMetricsService implements PrometheusMetricsColle
 		const query = this.cachedQueries.create({
 			cacheKey: 'metrics:live-agent-count:v1',
 			ttlMs: this.config.activeWorkflowCountInterval * Time.seconds.toMilliseconds,
-			query: async () => await this.agentRepository.countLive(),
+			query: async () => {
+				const agentsEnabled = await this.settingsService.getEnabled();
+				return agentsEnabled ? await this.agentRepository.countLive() : 0;
+			},
 		});
 
 		new promClient.Gauge({

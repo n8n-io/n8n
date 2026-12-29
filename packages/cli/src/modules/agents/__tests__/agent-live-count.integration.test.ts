@@ -13,6 +13,7 @@ import request from 'supertest';
 import { PrometheusMetricsService } from '@/metrics/prometheus';
 import { createAgent } from '@test-integration/db/agents';
 
+import { AgentsSettingsService } from '../agents-settings.service';
 import { AgentHistory } from '../entities/agent-history.entity';
 import { AgentTaskSnapshot } from '../entities/agent-task-snapshot.entity';
 import { Agent } from '../entities/agent.entity';
@@ -171,6 +172,19 @@ describe('live agent count metric', () => {
 		const line = await scrapeLiveAgentCount();
 
 		expect(line).toBe('test_live_agent_count 1');
+	});
+
+	it('reports 0 while agents are disabled', async () => {
+		await setUpAgent({ published: true, taskEnabled: true, integrations: [slack] });
+		const settings = Container.get(AgentsSettingsService);
+		await settings.setEnabled(false);
+		try {
+			const line = await scrapeLiveAgentCount();
+
+			expect(line).toBe('test_live_agent_count 0');
+		} finally {
+			await settings.setEnabled(true);
+		}
 	});
 
 	it('reports NaN while the database is disconnected', async () => {
