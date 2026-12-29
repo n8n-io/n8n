@@ -101,9 +101,16 @@ async function readPackage(packageBuffer: Buffer) {
 async function importSkill(
 	packageBuffer: Buffer,
 	conflictPolicy: ImportConflictPolicy = 'new-version',
+	scope: 'project' | 'instance' = 'project',
 ) {
 	return await service.importPackage(
-		importPackageRequest({ user: owner, projectId: project.id, conflictPolicy, packageBuffer }),
+		importPackageRequest({
+			user: owner,
+			projectId: project.id,
+			conflictPolicy,
+			packageBuffer,
+			skillParentPolicy: scope === 'instance' ? 'global' : 'project',
+		}),
 	);
 }
 
@@ -130,7 +137,7 @@ it.each(['project', 'instance'] as const)(
 		const packageBuffer = await exportSkill(id);
 		await deleteAllSkills();
 
-		const result = await importSkill(packageBuffer);
+		const result = await importSkill(packageBuffer, 'new-version', scope);
 
 		expect(result.counts.skills).toMatchObject({ created: 1 });
 		expect(await findSkillAvailability(id)).toEqual({
@@ -152,12 +159,12 @@ it.each([
 		const packageBuffer = await exportSkill(id);
 		await setAvailability(id, target, destination);
 
-		const result = await importSkill(packageBuffer);
+		const result = await importSkill(packageBuffer, 'new-version', scope);
 
 		expect(result.counts.skills).toMatchObject({ created: 0, updated: 1 });
 		expect(await findSkillAvailability(id)).toEqual(source);
 		expect(await findLatestSkillVersion(id)).toMatchObject({ version: 1 });
-		const repeated = await importSkill(packageBuffer);
+		const repeated = await importSkill(packageBuffer, 'new-version', scope);
 		expect(repeated.counts.skills).toMatchObject({ updated: 0, unchanged: 1 });
 	},
 );
@@ -186,7 +193,7 @@ it('previews and applies switch changes only for the selected Skill', async () =
 	);
 	expect(plan.issues).toEqual([]);
 	expect(plan.skillPlan?.outcomes).toEqual([
-		expect.objectContaining({ localId: id, status: 'updated' }),
+		expect.objectContaining({ skillId: id, status: 'updated' }),
 	]);
 	expect(await findSkillAvailability(id)).toEqual(on);
 

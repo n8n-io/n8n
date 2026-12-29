@@ -16,9 +16,9 @@
   ],
   "scripts": {
     "clean": "rimraf dist .turbo",
-    "build": "tsc",
-    "build:unchecked": "tsc --noCheck",
-    "dev": "tsc --watch",
+    "build": "tsrs --fast",
+    "build:unchecked": "tsrs --fast --noCheck",
+    "dev": "tsrs --fast --watch",
     "test": "vitest run",
     "test:unit": "vitest run",
     "test:watch": "vitest",
@@ -27,7 +27,7 @@
     "format:check": "biome ci .",
     "lint": "oxlint --quiet",
     "lint:fix": "oxlint --fix",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsrs --fast --noEmit"
   },
   "keywords": [
     "testing",
@@ -49,7 +49,7 @@
     "fast-check": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   }
 }

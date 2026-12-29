@@ -6,11 +6,9 @@ import promClient from 'prom-client';
 import { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
 
 import { PrometheusActiveWorkflowMetricsService } from './active-workflow-metrics.service';
-import { PrometheusAgentMetricsService } from './agent-metrics.service';
 import { PrometheusAgentQueueMetricsService } from './agent-queue-metrics.service';
 import type { PrometheusMetricsCollector } from './base';
 import { PrometheusCacheMetricsService } from './cache-metrics.service';
-import { PrometheusCodeSandboxMetricsService } from './code-sandbox-metrics.service';
 import { METRICS_PATH } from './constant';
 import { PrometheusDbPoolMetricsService } from './db-pool-metrics.service';
 import { PrometheusDefaultMetricsService } from './default-metrics.service';
@@ -18,12 +16,9 @@ import { PrometheusDnsCacheMetricsService } from './dns-cache-metrics.service';
 import { PrometheusEncryptionMetricsService } from './encryption-metrics.service';
 import { PrometheusEventBusMetricsService } from './event-bus-metrics.service';
 import { PrometheusExecutionDataMetricsService } from './execution-data-metrics.service';
-import { PrometheusExecutionLimitsMetricsService } from './execution-limits-metrics.service';
 import { PrometheusInstanceRoleMetricsService } from './instance-role-metrics.service';
 import { PrometheusLicenseMetricsService } from './license-metrics.service';
-import { PrometheusMcpPostSaveMetricsService } from './mcp-post-save-metrics.service';
 import { PrometheusMemoryGuardMetricsService } from './memory-guard-metrics.service';
-import { PrometheusModelUsageMetricsService } from './model-usage-metrics.service';
 import { PrometheusPollTriggerMetricsService } from './poll-trigger-metrics.service';
 import { PrometheusPssMetricsService } from './pss-metrics.service';
 import { PrometheusQueueMetricsService } from './queue-metrics.service';
@@ -65,8 +60,6 @@ export class PrometheusMetricsService {
 		dnsCache: PrometheusDnsCacheMetricsService,
 		webhook: PrometheusWebhookAndFormMetricsService,
 		workflowInfo: PrometheusWorkflowInfoMetricsService,
-		agent: PrometheusAgentMetricsService,
-		mcpPostSave: PrometheusMcpPostSaveMetricsService,
 		dbPool: PrometheusDbPoolMetricsService,
 		workflowPublication: PrometheusWorkflowPublicationMetricsService,
 		scheduler: PrometheusSchedulerMetricsService,
@@ -74,11 +67,8 @@ export class PrometheusMetricsService {
 		encryption: PrometheusEncryptionMetricsService,
 		systemTask: PrometheusSystemTaskMetricsService,
 		memoryGuard: PrometheusMemoryGuardMetricsService,
-		executionLimits: PrometheusExecutionLimitsMetricsService,
 		license: PrometheusLicenseMetricsService,
 		ssoLogin: PrometheusSsoLoginMetricsService,
-		modelUsage: PrometheusModelUsageMetricsService,
-		codeSandbox: PrometheusCodeSandboxMetricsService,
 		agentQueue: PrometheusAgentQueueMetricsService,
 		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
 		private readonly moduleRegistry: ModuleRegistry,
@@ -102,8 +92,6 @@ export class PrometheusMetricsService {
 			dnsCache,
 			webhook,
 			workflowInfo,
-			agent,
-			mcpPostSave,
 			dbPool,
 			workflowPublication,
 			scheduler,
@@ -111,11 +99,8 @@ export class PrometheusMetricsService {
 			encryption,
 			systemTask,
 			memoryGuard,
-			executionLimits,
 			license,
 			ssoLogin,
-			modelUsage,
-			codeSandbox,
 			agentQueue,
 		];
 	}

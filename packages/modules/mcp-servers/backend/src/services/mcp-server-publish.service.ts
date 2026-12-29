@@ -72,6 +72,9 @@ export class McpServerPublishService {
 		}
 		if (changeset.blockers.length > 0) throw new McpServerPublishBlockedError(changeset.blockers);
 
+		// Count before the publish, so a failed count does not report a published server as failed.
+		const capabilityCount = await this.capabilityCount(dto.draftVersionId);
+
 		let published;
 		try {
 			published = await this.drafts.publish(
@@ -130,7 +133,7 @@ export class McpServerPublishService {
 			serverId,
 			projectId,
 			versionNumber,
-			capabilityCount: await this.capabilityCount(server.versionId),
+			capabilityCount,
 			changedCapabilityCount: changeset.capabilities.length,
 			firstPublish: previous === null,
 		});

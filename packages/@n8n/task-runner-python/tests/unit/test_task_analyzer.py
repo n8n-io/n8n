@@ -203,6 +203,20 @@ class TestDynamicImportDetection(TestTaskAnalyzer):
         for code in allowed_dynamic_imports:
             analyzer.validate(code)
 
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "__lazy_import__('os')",
+            "__lazy_import__('json')",
+            "load = __lazy_import__",
+            "import builtins; builtins.__lazy_import__('os')",
+        ],
+    )
+    def test_lazy_import_builtin_is_blocked(self, analyzer: TaskAnalyzer, code) -> None:
+        with pytest.raises(SecurityViolationError) as exc_info:
+            analyzer.validate(code)
+        assert "'__lazy_import__' is disallowed" in exc_info.value.description
+
 
 class TestFormatStringAttacks(TestTaskAnalyzer):
     def test_dangerous_format_patterns_blocked(self, analyzer: TaskAnalyzer) -> None:

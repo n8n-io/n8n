@@ -16,6 +16,24 @@ on:
         description: 'Commit to compare with: the base branch tip, the first parent of ref.'
         required: true
         type: string
+    # `ci-pull-requests.yml` writes the PR comment from these. They are empty when
+    # the render job stopped before it compared the screenshots.
+    outputs:
+      changed:
+        description: 'Number of changed screenshots.'
+        value: ${{ jobs.render.outputs.changed }}
+      new:
+        description: 'Number of new screenshots.'
+        value: ${{ jobs.render.outputs.new }}
+      errors:
+        description: 'Number of errors.'
+        value: ${{ jobs.render.outputs.errors }}
+      artifact-id:
+        description: 'ID of the `visual-test-diffs` artifact. Empty when there is nothing to show.'
+        value: ${{ jobs.render.outputs.artifact-id }}
+      report-id:
+        description: 'ID of the `visual-test-report.html` artifact. Empty when there is no report.'
+        value: ${{ jobs.render.outputs.report-id }}
 
 permissions: {}
 
@@ -33,6 +51,8 @@ jobs:
       changed: ${{ steps.compare.outputs.changed }}
       new: ${{ steps.compare.outputs.new }}
       errors: ${{ steps.compare.outputs.errors }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      report-id: ${{ steps.upload-report.outputs.artifact-id }}
     steps:
       - name: Checkout
         uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
@@ -89,11 +109,36 @@ jobs:
         run: node .github/scripts/visual/compare-visual.mjs
 
       - name: Upload diff images
+        id: upload
         if: steps.compare.outputs.changed != '0' || steps.compare.outputs.new != '0' || steps.compare.outputs.errors != '0'
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: visual-test-diffs
           path: ${{ runner.temp }}/visual-test-diffs
+          if-no-files-found: error
+          retention-days: 14
+
+      # One page with the images, which the PR comment links to. The report only
+      # helps the reader, so a problem here does not fail the job.
+      - name: Write the report
+        id: report
+        if: steps.compare.outputs.changed != '0' || steps.compare.outputs.new != '0'
+        continue-on-error: true
+        env:
+          DIFF_ARTIFACT_DIR: ${{ runner.temp }}/visual-test-diffs
+          REPORT_FILE: ${{ runner.temp }}/visual-test-report.html
+        run: node .github/scripts/visual/visual-report.mjs
+
+      # Not zipped, so GitHub shows the page in the browser. The file name is then
+      # the artifact name.
+      - name: Upload the report
+        id: upload-report
+        if: steps.report.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          path: ${{ runner.temp }}/visual-test-report.html
+          archive: false
           if-no-files-found: error
           retention-days: 14
 
