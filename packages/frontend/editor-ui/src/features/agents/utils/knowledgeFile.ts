@@ -1,5 +1,5 @@
 import type { AgentFileDto } from '@n8n/api-types';
-import type { useI18n } from '@n8n/i18n';
+import type { BaseTextKey, useI18n } from '@n8n/i18n';
 
 /** The fields that agent files and collection files share, so one viewer serves both. */
 export type KnowledgeFileSummary = Pick<
@@ -24,6 +24,21 @@ export function getKnowledgeFileKind(
 	}
 	if (extension === 'txt' || file.mimeType === 'text/plain') return 'txt';
 	return 'other';
+}
+
+const KNOWLEDGE_FILE_TYPE_KEYS: Record<KnowledgeFileKind, BaseTextKey> = {
+	csv: 'agents.builder.files.type.csv',
+	pdf: 'agents.builder.files.type.pdf',
+	markdown: 'agents.builder.files.type.markdown',
+	txt: 'agents.builder.files.type.txt',
+	other: 'agents.builder.files.type.file',
+};
+
+export function getKnowledgeFileTypeLabel(
+	file: Pick<KnowledgeFileSummary, 'fileName' | 'mimeType'>,
+	i18n: ReturnType<typeof useI18n>,
+): string {
+	return i18n.baseText(KNOWLEDGE_FILE_TYPE_KEYS[getKnowledgeFileKind(file)]);
 }
 
 export function formatKnowledgeFileSize(bytes: number, i18n: ReturnType<typeof useI18n>): string {

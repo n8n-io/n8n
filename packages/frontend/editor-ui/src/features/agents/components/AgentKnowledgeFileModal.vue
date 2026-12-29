@@ -11,19 +11,23 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { formatMbOrGb } from '@n8n/utils/number/bytes';
 import { computed, ref, watch } from 'vue';
+import { I18nT } from 'vue-i18n';
 
+import TimeAgo from '@/app/components/TimeAgo.vue';
 import AgentModal from '@/features/agents/components/modals/AgentModal.vue';
 import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
 import {
 	formatKnowledgeFileSize,
 	getKnowledgeFileKind,
+	getKnowledgeFileTypeLabel,
+	type KnowledgeFileListItem,
 	type KnowledgeFileSummary,
 } from '@/features/agents/utils/knowledgeFile';
 
 const props = withDefaults(
 	defineProps<{
 		open: boolean;
-		file: KnowledgeFileSummary | null;
+		file: KnowledgeFileListItem | null;
 		/** Each open and each retry calls it. */
 		loadContent: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
 		source: 'agent' | 'collection' | 'mcp_server';
@@ -57,6 +61,7 @@ const fileSize = computed(() =>
 	props.file ? formatKnowledgeFileSize(props.file.fileSizeBytes, i18n) : '',
 );
 const fileKind = computed(() => (props.file ? getKnowledgeFileKind(props.file) : 'other'));
+const fileType = computed(() => (props.file ? getKnowledgeFileTypeLabel(props.file, i18n) : ''));
 /** Agents search a file in the sandbox. A custom MCP server sends the stored text to AI clients. */
 const VIEWER_TEXT_KEYS = {
 	agent: {
@@ -129,39 +134,54 @@ watch(
 		:show-cancel="false"
 		:busy="props.deleting"
 		body-tone="subtle"
-		title-suffix-align="baseline"
 		body-max-height="calc(var(--spacing--5xl) * 2)"
 		data-testid="agent-knowledge-file-modal"
 		@update:open="emit('update:open', $event)"
 	>
-		<template #titleSuffix>
-			<N8nText step="xs" color="text-light" data-testid="agent-knowledge-file-size">
-				{{ fileSize }}
+		<template v-if="props.file" #headerNotice>
+			<N8nText
+				tag="p"
+				step="xs"
+				color="text-light"
+				:class="$style.meta"
+				data-testid="agent-knowledge-file-meta"
+			>
+				<span>{{ fileType }}</span>
+				<span aria-hidden="true">·</span>
+				<span data-testid="agent-knowledge-file-size">{{ fileSize }}</span>
+				<span aria-hidden="true">·</span>
+				<I18nT
+					keypath="agents.builder.files.viewer.createdAt"
+					tag="span"
+					scope="global"
+					data-testid="agent-knowledge-file-created-at"
+				>
+					<template #time><TimeAgo :date="props.file.createdAt" /></template>
+				</I18nT>
 			</N8nText>
-		</template>
-
-		<template v-if="content && (fileKind === 'pdf' || content.truncated)" #headerNotice>
-			<!-- A note, not the callout's default alert: the text is not an error. -->
-			<N8nCallout
-				v-if="fileKind === 'pdf'"
-				theme="info"
-				role="note"
-				data-testid="agent-knowledge-file-pdf-note"
-			>
-				{{ i18n.baseText(viewerText.pdfNote) }}
-			</N8nCallout>
-			<N8nCallout
-				v-if="content.truncated"
-				theme="info"
-				role="note"
-				data-testid="agent-knowledge-file-truncated-note"
-			>
-				{{
-					i18n.baseText(viewerText.truncated, {
-						interpolate: { size: formatMbOrGb(KNOWLEDGE_FILE_CONTENT_MAX_BYTES) },
-					})
-				}}
-			</N8nCallout>
+			<template v-if="content">
+				<!-- A note, not the callout's default alert: the text is not an error. -->
+				<N8nCallout
+					v-if="fileKind === 'pdf'"
+					theme="info"
+					role="note"
+					data-testid="agent-knowledge-file-pdf-note"
+				>
+					{{ i18n.baseText(viewerText.pdfNote) }}
+				</N8nCallout>
+				<N8nCallout
+					v-if="content.truncated"
+					theme="info"
+					role="note"
+					data-testid="agent-knowledge-file-truncated-note"
+				>
+					{{
+						i18n.baseText(viewerText.truncated, {
+							interpolate: { size: formatMbOrGb(KNOWLEDGE_FILE_CONTENT_MAX_BYTES) },
+						})
+					}}
+				</N8nCallout>
+			</template>
 		</template>
 
 		<div v-if="loading" role="status" :class="$style.state">
@@ -211,6 +231,13 @@ watch(
 </template>
 
 <style module lang="scss">
+.meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--spacing--4xs);
+	margin: 0;
+}
+
 .state,
 .content {
 	display: flex;
