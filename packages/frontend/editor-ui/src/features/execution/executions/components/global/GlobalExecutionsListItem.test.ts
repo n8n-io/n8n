@@ -84,7 +84,7 @@ describe('GlobalExecutionsListItem', () => {
 			},
 		});
 
-		expect(getByRole('button')).toHaveAccessibleName(/\S/);
+		expect(getByRole('button')).toHaveAccessibleName('More actions for execution 123');
 	});
 
 	it('should emit retry events on retry original and retry saved dropdown items click', async () => {

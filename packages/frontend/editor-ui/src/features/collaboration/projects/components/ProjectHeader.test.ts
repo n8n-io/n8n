@@ -334,8 +334,11 @@ describe('ProjectHeader', () => {
 		});
 		projectsStore.currentProject = project;
 
-		const { getByTestId } = renderComponent();
+		const { getByTestId } = renderComponent({
+			global: { stubs: { ProjectCreateResource: false } },
+		});
 
+		expect(getByTestId('add-resource')).toHaveAccessibleName('More create options');
 		await userEvent.click(getByTestId('add-resource-workflow'));
 
 		expect(mockPush).toHaveBeenCalledWith({

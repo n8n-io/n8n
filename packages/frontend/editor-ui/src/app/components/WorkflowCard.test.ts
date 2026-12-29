@@ -208,7 +208,7 @@ describe('WorkflowCard', () => {
 		expect(cardActions).toBeInTheDocument();
 
 		const cardActionsOpener = within(cardActions).getByRole('button');
-		expect(cardActionsOpener).toBeInTheDocument();
+		expect(cardActionsOpener).toHaveAccessibleName('More actions for My Workflow');
 
 		const controllingId = cardActionsOpener.getAttribute('aria-controls');
 
