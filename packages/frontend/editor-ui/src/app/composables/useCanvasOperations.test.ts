@@ -7140,6 +7140,7 @@ describe('useCanvasOperations', () => {
 			const canvasOperations = useCanvasOperations();
 			const result = await canvasOperations.importWorkflowData({ nodes, connections: {} }, 'paste');
 
+			expect(getAutoSelectedCredentialMock.mock.calls[0][3]).toEqual({ keepAuthentication: true });
 			expect(result.nodes?.[0]?.credentials).toEqual({ cred: { id: '1', name: 'credA' } });
 			expect(toast.showMessage).toHaveBeenCalledWith({
 				type: 'info',
@@ -7147,6 +7148,56 @@ describe('useCanvasOperations', () => {
 				message:
 					'We selected "credA" credentials for the "Set" node. Please check it\'s the right one.',
 			});
+		});
+
+		it('should auto-select credentials against default parameters without changing the imported node', async () => {
+			const nodeTypesStore = useNodeTypesStore();
+			nodeTypesStore.nodeTypes = {
+				[SET_NODE_TYPE]: {
+					1: mockNodeTypeDescription({
+						name: SET_NODE_TYPE,
+						properties: [
+							{
+								displayName: 'Authentication',
+								name: 'authentication',
+								type: 'options',
+								options: [
+									{ name: 'Access Token', value: 'accessToken' },
+									{ name: 'OAuth2', value: 'oAuth2' },
+								],
+								default: 'accessToken',
+								validateType: undefined,
+							},
+						],
+					}),
+				},
+			};
+			const seenAuthentication: unknown[] = [];
+			getAutoSelectedCredentialMock.mockImplementation((node: INodeUi) => {
+				seenAuthentication.push(node.parameters.authentication);
+				return undefined;
+			});
+
+			const nodes = [
+				createTestNode({ id: '1', name: 'Set', type: SET_NODE_TYPE, parameters: {} }),
+				createTestNode({
+					id: '2',
+					name: 'Set 2',
+					type: SET_NODE_TYPE,
+					parameters: { authentication: 'oAuth2' },
+				}),
+			];
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockReturnValue(
+				createTestWorkflowObject({ nodes: structuredClone(nodes), connections: {} }),
+			);
+
+			const canvasOperations = useCanvasOperations();
+			const result = await canvasOperations.importWorkflowData({ nodes, connections: {} }, 'paste');
+
+			expect(seenAuthentication).toEqual(['accessToken', 'oAuth2']);
+			expect(getAutoSelectedCredentialMock.mock.calls[0][0]).not.toBe(result.nodes?.[0]);
+			expect(getAutoSelectedCredentialMock.mock.calls[0][3]).toEqual({ keepAuthentication: true });
+			expect(result.nodes?.[0]?.parameters.authentication).toBeUndefined();
 		});
 
 		it('should show a generic toast when credentials are auto-selected for multiple nodes', async () => {

@@ -1514,7 +1514,12 @@ export function useCanvasOperations() {
 				return [];
 			}
 
-			const selection = getAutoSelectedCredential(node);
+			// Check against the defaults the node gets on the canvas, without changing the node itself
+			const resolved = { ...node };
+			resolveNodeParameters(resolved, requireNodeTypeDescription(node.type, node.typeVersion));
+			const selection = getAutoSelectedCredential(resolved, '', undefined, {
+				keepAuthentication: true,
+			});
 			if (!selection) return [];
 
 			node.credentials = {
