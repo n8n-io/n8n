@@ -1,15 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, useId, useTemplateRef } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import {
-	AVATAR_BACKGROUND_COLORS,
-	N8nButton,
-	N8nEmptyState,
-	N8nSlider,
-	N8nText,
-	type SliderValue,
-	type UserAvatarBackground,
-} from '@n8n/design-system';
+import { N8nButton, N8nEmptyState, N8nSlider, N8nText, type SliderValue } from '@n8n/design-system';
 
 import {
 	AVATAR_ACCEPT_ATTRIBUTE,
@@ -37,10 +29,8 @@ const props = defineProps<{
 	crop: CropState;
 	/** The picture already on the server, when there is one. */
 	existingUrl: string | null;
-	/** The backdrop a see-through picture sits on; dealt by the dialog, not chosen here. */
-	background: UserAvatarBackground;
-	/** Whether the shown picture has see-through pixels, so the backdrop shows. */
-	hasTransparency: boolean;
+	/** The backdrop for a transparent draft upload. */
+	backdropColor?: string;
 	/** Instance setting; when off, an existing picture can still be removed. */
 	uploadsEnabled: boolean;
 	busy: boolean;
@@ -55,15 +45,22 @@ const emit = defineEmits<{
 const i18n = useI18n();
 
 const fileInput = ref<HTMLInputElement | null>(null);
+const browseButton = useTemplateRef<InstanceType<typeof N8nButton>>('browseButton');
+const missingUpload = ref(false);
+const errorId = useId();
 const isDragOver = ref(false);
+
+const showMissingUploadError = async () => {
+	missingUpload.value = true;
+	await nextTick();
+	browseButton.value?.$el.focus();
+};
+
+defineExpose({ showMissingUploadError });
 
 const dropzoneHint = i18n.baseText('auth.avatar.upload.dropzone.hint', {
 	interpolate: { megabytes: Math.round(AVATAR_MAX_SOURCE_BYTES / (1024 * 1024)) },
 });
-
-const backdropColor = computed(() =>
-	props.hasTransparency ? AVATAR_BACKGROUND_COLORS[props.background] : undefined,
-);
 
 const previewStyle = computed(() =>
 	props.source ? cropPreviewStyle(props.source, props.crop) : undefined,
@@ -242,34 +239,43 @@ const onWheel = (event: WheelEvent) => {
 			</div>
 		</div>
 
-		<!--
-			A picture already on the server; the orb above shows it. The drop zone stays,
-			so a new picture replaces it the same way the first one was added.
-		-->
+		<!-- The same drop zone handles the first upload and replacements. -->
 		<N8nEmptyState
-			v-else-if="existingUrl && uploadsEnabled"
+			v-else-if="uploadsEnabled"
 			:class="[$style.dropzone, { [$style.dropzoneActive]: isDragOver }]"
 			size="small"
-			:heading="i18n.baseText('auth.avatar.upload.dropzone.replace')"
+			:heading="
+				existingUrl
+					? i18n.baseText('auth.avatar.upload.dropzone.replace')
+					: i18n.baseText('auth.avatar.upload.dropzone')
+			"
 			:description="dropzoneHint"
-			data-test-id="avatar-existing-upload"
+			:data-test-id="existingUrl ? 'avatar-existing-upload' : 'avatar-dropzone'"
 			@dragover.prevent="onDragOver"
 			@dragleave="isDragOver = false"
 			@drop.prevent="onDrop"
 		>
+			<template v-if="missingUpload" #heading>
+				<N8nText :id="errorId" role="alert" color="danger" step="md">
+					{{ i18n.baseText('auth.avatar.upload.error.required') }}
+				</N8nText>
+			</template>
 			<template #additionalContent>
 				<div :class="$style.actions">
 					<N8nButton
+						ref="browseButton"
 						variant="outline"
 						size="small"
 						icon="upload"
 						:disabled="busy"
-						data-test-id="avatar-replace"
+						:aria-describedby="missingUpload ? errorId : undefined"
+						:data-test-id="existingUrl ? 'avatar-replace' : 'avatar-browse'"
 						@click="openFilePicker"
 					>
 						{{ i18n.baseText('auth.avatar.upload.browse') }}
 					</N8nButton>
 					<N8nButton
+						v-if="existingUrl"
 						variant="ghost"
 						size="small"
 						icon="trash-2"
@@ -285,7 +291,7 @@ const onWheel = (event: WheelEvent) => {
 
 		<!-- Uploads are off: nothing can be dropped, but the old picture can still go. -->
 		<AvatarStageNote
-			v-else-if="existingUrl"
+			v-else
 			:heading="i18n.baseText('auth.avatar.upload.disabled')"
 			:description="i18n.baseText('auth.avatar.upload.disabled.hint')"
 			data-test-id="avatar-existing-upload"
@@ -301,24 +307,6 @@ const onWheel = (event: WheelEvent) => {
 				{{ i18n.baseText('auth.avatar.upload.remove') }}
 			</N8nButton>
 		</AvatarStageNote>
-
-		<!-- Nothing yet: the empty state doubles as the drop zone; its button opens the picker. -->
-		<N8nEmptyState
-			v-else
-			:class="[$style.dropzone, { [$style.dropzoneActive]: isDragOver }]"
-			size="small"
-			:heading="i18n.baseText('auth.avatar.upload.dropzone')"
-			:description="dropzoneHint"
-			:button-text="i18n.baseText('auth.avatar.upload.browse')"
-			button-variant="outline"
-			button-icon="upload"
-			:button-disabled="!uploadsEnabled || busy"
-			data-test-id="avatar-dropzone"
-			@click:button="openFilePicker"
-			@dragover.prevent="onDragOver"
-			@dragleave="isDragOver = false"
-			@drop.prevent="onDrop"
-		/>
 	</div>
 </template>
 
@@ -394,7 +382,7 @@ const onWheel = (event: WheelEvent) => {
 	position: absolute;
 	inset: 0;
 	border-radius: 50%;
-	box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.45);
+	box-shadow: 0 0 0 999px color-mix(in srgb, var(--color--neutral-black) 45%, transparent);
 	pointer-events: none;
 }
 

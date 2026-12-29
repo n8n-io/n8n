@@ -83,6 +83,6 @@ export class UserAvatarController {
 	private async respondWithUser(userId: string): Promise<PublicUser> {
 		const user = await this.userService.findUserWithAuthIdentities(userId);
 		this.eventService.emit('user-updated', { user, fieldsChanged: ['avatar'] });
-		return await this.userService.toPublic(user);
+		return await this.userService.toPublic(user, { viewerId: userId });
 	}
 }

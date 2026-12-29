@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -14,7 +14,7 @@ import {
 	type UserAvatarBackground,
 } from '@n8n/design-system';
 import { useUIStore } from '@/app/stores/ui.store';
-import { AVATAR_EDIT_MODAL_KEY } from '../../auth.constants';
+import { AVATAR_EDIT_MODAL_KEY } from '@/features/core/auth/auth.constants';
 
 import AvatarGeneratorPanel, { type GeneratorInputOptions } from './AvatarGeneratorPanel.vue';
 import AvatarSourcePicker, {
@@ -66,18 +66,20 @@ const busy = ref(false);
 
 // --- Backdrop -------------------------------------------------------------
 
-/**
- * What shows through a see-through picture. There is no control for it: a
- * picture already on the server keeps the backdrop it was given, and a fresh
- * transparent upload is dealt one at random when it is chosen.
- */
+// A draft upload must not change the backdrop of the stored pictures.
+const storedBackdrop = computed(() =>
+	avatar.value ? AVATAR_BACKGROUND_COLORS[avatar.value.background] : undefined,
+);
 const randomBackground = () =>
 	AVATAR_BACKGROUNDS[Math.floor(Math.random() * AVATAR_BACKGROUNDS.length)];
-const background = ref<UserAvatarBackground>(avatar.value?.background ?? randomBackground());
-const backdropColor = computed(() => AVATAR_BACKGROUND_COLORS[background.value]);
+const uploadBackground = ref<UserAvatarBackground>();
+const uploadBackdrop = computed(() =>
+	uploadBackground.value ? AVATAR_BACKGROUND_COLORS[uploadBackground.value] : undefined,
+);
 
 // --- Upload --------------------------------------------------------------
 
+const uploadPanel = useTemplateRef<InstanceType<typeof AvatarUploadPanel>>('uploadPanel');
 const source = ref<DecodedAvatarSource | null>(null);
 const crop = ref<CropState>({ zoom: 1, panX: 0, panY: 0 });
 
@@ -101,10 +103,6 @@ const probeStored = async () => {
 };
 void probeStored();
 
-const uploadHasTransparency = computed(() =>
-	source.value ? source.value.hasTransparency : storedTransparency.value.upload,
-);
-
 const discardSource = () => {
 	source.value?.revoke();
 	source.value = null;
@@ -125,7 +123,7 @@ const onPick = async (file: File) => {
 		discardSource();
 		source.value = decoded;
 		crop.value = { zoom: 1, panX: 0, panY: 0 };
-		if (decoded.hasTransparency) background.value = randomBackground();
+		uploadBackground.value = decoded.hasTransparency ? randomBackground() : undefined;
 	} catch (error) {
 		if (disposed) return;
 		const problem = error instanceof AvatarImageError ? error.problem : 'decode';
@@ -210,7 +208,7 @@ const orbs = computed<AvatarOrbOption[]>(() => {
 			face: {
 				kind: 'image',
 				url: avatar.value.sso.url,
-				backdrop: storedTransparency.value.sso ? backdropColor.value : undefined,
+				backdrop: storedTransparency.value.sso ? storedBackdrop.value : undefined,
 			},
 		});
 	}
@@ -236,13 +234,13 @@ const orbs = computed<AvatarOrbOption[]>(() => {
 				kind: 'crop',
 				url: source.value.previewUrl,
 				style: cropPreviewStyle(source.value, crop.value),
-				backdrop: source.value.hasTransparency ? backdropColor.value : undefined,
+				backdrop: uploadBackdrop.value,
 			};
 		} else if (existingUploadUrl.value) {
 			face = {
 				kind: 'image',
 				url: existingUploadUrl.value,
-				backdrop: storedTransparency.value.upload ? backdropColor.value : undefined,
+				backdrop: storedTransparency.value.upload ? storedBackdrop.value : undefined,
 			};
 		}
 		options.push({ value: 'upload', label: i18n.baseText('auth.avatar.source.upload'), face });
@@ -272,13 +270,7 @@ const removeUpload = () => {
 
 // --- Save ----------------------------------------------------------------
 
-// Only the upload orb can be picked with nothing behind it yet.
-const canSave = computed(
-	() =>
-		!busy.value &&
-		!decoding.value &&
-		(selection.value !== 'upload' || !!source.value || !!storedUpload.value),
-);
+const canSave = computed(() => !busy.value && !decoding.value);
 
 // Saving the picture that is already shown, untouched, is just a way to close.
 const hasChanges = computed(() => {
@@ -306,24 +298,24 @@ const onOpenChange = (open: boolean) => {
 
 const save = async () => {
 	if (!canSave.value) return;
+	if (selection.value === 'upload' && !source.value && !storedUpload.value) {
+		await uploadPanel.value?.showMissingUploadError();
+		return;
+	}
 	if (!hasChanges.value) {
 		close();
 		return;
 	}
 	busy.value = true;
 	try {
-		// A fresh upload replaces the stored picture, so only the other choices need it removed.
-		if (removalPending.value && !(selection.value === 'upload' && source.value)) {
-			await usersStore.deleteCurrentUserAvatar('upload');
-		}
-		removalPending.value = false;
-
+		// A new upload replaces the old one. For other sources, remove it in the same update.
+		const removal = removalPending.value ? { removeUpload: true } : {};
 		if (selection.value === 'upload') {
 			if (source.value) {
 				const rendered = await renderAvatar(source.value, crop.value);
 				await usersStore.uploadCurrentUserAvatar(rendered.blob, {
 					fileName: rendered.fileName,
-					background: source.value.hasTransparency ? background.value : undefined,
+					background: uploadBackground.value,
 				});
 			} else {
 				await usersStore.updateCurrentUserAvatar({ source: 'upload' });
@@ -332,6 +324,7 @@ const save = async () => {
 			const { seed, hue, tone } = generatorInput.value;
 			await usersStore.updateCurrentUserAvatar({
 				source: 'generated',
+				...removal,
 				generated: {
 					variant: GENERATED_AVATAR_VARIANT,
 					seed,
@@ -340,7 +333,7 @@ const save = async () => {
 				},
 			});
 		} else {
-			await usersStore.updateCurrentUserAvatar({ source: 'sso' });
+			await usersStore.updateCurrentUserAvatar({ source: 'sso', ...removal });
 		}
 	} catch (error) {
 		showError(error, i18n.baseText('auth.avatar.error'));
@@ -381,11 +374,11 @@ onBeforeUnmount(() => {
 					<div :key="selection" :class="$style.stageContent">
 						<AvatarUploadPanel
 							v-if="selection === 'upload'"
+							ref="uploadPanel"
 							:source="source"
 							:crop="crop"
 							:existing-url="existingUploadUrl"
-							:background="background"
-							:has-transparency="uploadHasTransparency"
+							:backdrop-color="uploadBackdrop"
 							:uploads-enabled="uploadsEnabled"
 							:busy="busy || decoding"
 							@pick="onPick"

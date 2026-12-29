@@ -194,6 +194,8 @@ export class UserService {
 	async toPublic(
 		user: User,
 		options?: {
+			/** The signed-in user. Omit for hooks and other public responses. */
+			viewerId?: string;
 			posthog?: PostHogClient;
 			withScopes?: boolean;
 			mfaAuthenticated?: boolean;
@@ -201,8 +203,7 @@ export class UserService {
 	) {
 		let publicUser: PublicUser = {
 			...this.publicFields(user),
-			// Storage details stay server-side; clients get URLs.
-			avatar: toPublicAvatar(this.globalConfig, user),
+			avatar: toPublicAvatar(this.globalConfig, user, options?.viewerId),
 			role: user.role?.slug,
 			isOwner: user.role.slug === 'global:owner',
 		};

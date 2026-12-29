@@ -21,6 +21,7 @@ import { DummySystemTask } from '@/scheduling/system-tasks/__tests__/dummy.task'
 import { SystemTaskRunner } from '@/scheduling/system-tasks/system-task-runner';
 import { ShutdownService } from '@/shutdown/shutdown.service';
 import { TelemetryBufferFlushTask } from '@/telemetry/telemetry-buffer-flush.task';
+import { UserAvatarStore } from '@/user-avatar/user-avatar-store';
 
 import { BaseCommand } from '../base-command';
 
@@ -45,6 +46,7 @@ mockInstance(ModuleRegistry);
 mockInstance(ExecutionContextHookRegistry);
 const binaryDataService = mockInstance(BinaryDataService);
 const executionDataJsonStore = mockInstance(ExecutionDataJsonStore);
+const userAvatarStore = mockInstance(UserAvatarStore);
 const azureBlobService = mockInstance(AzureBlobService);
 mockInstance(DatabaseManager);
 const licenseState = mockInstance(LicenseState);
@@ -213,6 +215,10 @@ describe('initBinaryDataService', () => {
 					'az',
 					expect.any(AzureByteStore),
 				);
+				expect(userAvatarStore.registerByteStore).toHaveBeenCalledWith(
+					'az',
+					expect.any(AzureByteStore),
+				);
 				expect(binaryDataService.init).toHaveBeenCalled();
 			},
 		);
@@ -229,6 +235,7 @@ describe('initBinaryDataService', () => {
 			expect(exit).not.toHaveBeenCalled();
 			expect(binaryDataService.setManager).not.toHaveBeenCalledWith('azure', expect.anything());
 			expect(executionDataJsonStore.registerByteStore).not.toHaveBeenCalled();
+			expect(userAvatarStore.registerByteStore).not.toHaveBeenCalled();
 			expect(binaryDataService.init).toHaveBeenCalled();
 		});
 

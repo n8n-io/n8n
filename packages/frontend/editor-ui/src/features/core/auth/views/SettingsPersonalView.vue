@@ -460,9 +460,11 @@ onBeforeUnmount(() => {
 					data-test-id="personal-profile-picture-row"
 				>
 					<template #action>
-						<N8nTooltip :content="i18n.baseText('settings.personal.profilePicture.edit')">
-							<button
-								type="button"
+						<N8nTooltip as-child :content="i18n.baseText('settings.personal.profilePicture.edit')">
+							<N8nButton
+								variant="ghost"
+								size="xlarge"
+								icon-only
 								:class="$style.avatarButton"
 								:aria-label="i18n.baseText('settings.personal.profilePicture.edit')"
 								data-test-id="current-user-avatar-edit"
@@ -478,7 +480,7 @@ onBeforeUnmount(() => {
 								<span :class="$style.avatarOverlay" aria-hidden="true">
 									<N8nIcon icon="pencil" size="small" />
 								</span>
-							</button>
+							</N8nButton>
 						</N8nTooltip>
 					</template>
 				</N8nSettingsRow>
@@ -661,6 +663,7 @@ onBeforeUnmount(() => {
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/focus';
+@use '@n8n/design-system/css/mixins/utils';
 
 /* Collapse the layout's own top inset; the settings shell already pads the page top. */
 .layout {
@@ -670,15 +673,7 @@ onBeforeUnmount(() => {
 /* The avatar is the button; a pencil fades in over it on hover and focus. */
 .avatarButton {
 	position: relative;
-	display: inline-flex;
 	flex: none;
-	min-inline-size: var(--height--xl);
-	justify-content: center;
-	padding: 0;
-	border: none;
-	border-radius: 50%;
-	background: transparent;
-	cursor: pointer;
 
 	&:hover .avatarOverlay,
 	&:focus-visible .avatarOverlay {
@@ -717,11 +712,10 @@ onBeforeUnmount(() => {
 
 /* Read-only value of a locked field; long emails truncate instead of pushing the row wider. */
 .value {
+	@include utils.utils-ellipsis;
+
 	display: block;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 /* Input plus its validation message, filling the row's action width. */

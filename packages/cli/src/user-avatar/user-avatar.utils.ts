@@ -5,11 +5,10 @@ import {
 	type UserAvatarBackground,
 	type UserAvatarMimeType,
 } from '@n8n/api-types';
-import type { GlobalConfig } from '@n8n/config';
 import type { StoredUserAvatarImage, User, UserAvatarRecord } from '@n8n/db';
 import path from 'node:path';
 
-type UrlConfig = Pick<GlobalConfig, 'path' | 'endpoints'>;
+type UrlConfig = { path: string; endpoints: { rest: string } };
 
 /**
  * Root-relative path of the REST API, honoring `N8N_PATH` and
@@ -32,31 +31,32 @@ export function avatarImageUrl(
 }
 
 /**
- * The client-facing view of a user's picture: storage details are replaced
- * with URLs. Returns `undefined` for users without a picture so the field is
- * omitted from the JSON and clients draw the name-based default.
+ * Only the person who owns the picture can see all choices and editor settings.
+ * Other viewers only need the fields that draw the selected picture.
  */
 export function toPublicAvatar(
 	config: UrlConfig,
 	user: Pick<User, 'id' | 'avatar'>,
+	viewerId?: string,
 ): UserAvatar | undefined {
 	const record = user.avatar;
 	if (!record) return undefined;
 
-	return {
-		source: record.source,
-		background: record.background,
-		upload: record.upload
-			? { url: avatarImageUrl(config, user.id, 'upload', record.upload) }
-			: undefined,
-		sso: record.sso
-			? {
-					url: avatarImageUrl(config, user.id, 'sso', record.sso),
-					...(record.sso.provider ? { provider: record.sso.provider } : {}),
-				}
-			: undefined,
-		generated: record.generated,
-	};
+	const isSelf = viewerId !== undefined && viewerId === user.id;
+	const { source, background, upload, sso, generated } = record;
+	const avatar: UserAvatar = { source, background };
+	if (upload && (isSelf || source === 'upload')) {
+		avatar.upload = { url: avatarImageUrl(config, user.id, 'upload', upload) };
+	}
+	if (sso && (isSelf || source === 'sso')) {
+		avatar.sso = { url: avatarImageUrl(config, user.id, 'sso', sso) };
+		if (isSelf && sso.provider) avatar.sso.provider = sso.provider;
+	}
+	if (generated && (isSelf || source === 'generated')) {
+		const { variant, seed, colors } = generated;
+		avatar.generated = isSelf ? generated : { variant, seed, colors };
+	}
+	return avatar;
 }
 
 /** Every stored picture on a record, for cleanup. */

@@ -1,5 +1,5 @@
 import { USER_AVATAR_BACKGROUNDS } from '@n8n/api-types';
-import type { StoredUserAvatarImage } from '@n8n/db';
+import type { StoredUserAvatarImage, UserAvatarRecord } from '@n8n/db';
 
 import {
 	avatarImageUrl,
@@ -18,6 +18,8 @@ const image = (storageKey: string, hash = 'h4sh'): StoredUserAvatarImage => ({
 	hash,
 });
 
+const config = { path: '/', endpoints: { rest: 'rest' } };
+
 describe('restBasePath', () => {
 	it.each([
 		['/', 'rest', '/rest'],
@@ -25,78 +27,74 @@ describe('restBasePath', () => {
 		['/n8n', 'api/rest', '/n8n/api/rest'],
 		['', 'rest', '/rest'],
 	])('joins deploy path %p and rest endpoint %p into %p', (deployPath, rest, expected) => {
-		expect(restBasePath({ path: deployPath, endpoints: { rest } } as never)).toBe(expected);
+		expect(restBasePath({ path: deployPath, endpoints: { rest } })).toBe(expected);
 	});
 });
 
 describe('avatarImageUrl', () => {
 	it('builds a root-relative URL with the content hash as cache buster', () => {
-		const url = avatarImageUrl(
-			{ path: '/', endpoints: { rest: 'rest' } } as never,
-			'user/1',
-			'upload',
-			image('k', 'cafe'),
-		);
+		const url = avatarImageUrl(config, 'user/1', 'upload', image('k', 'cafe'));
 
 		expect(url).toBe('/rest/users/user%2F1/avatar/upload?v=cafe');
 	});
 });
 
 describe('toPublicAvatar', () => {
-	const config = { path: '/', endpoints: { rest: 'rest' } } as never;
+	const generated = {
+		variant: 'ring' as const,
+		seed: 's',
+		colors: ['#000000', '#111111', '#222222', '#333333', '#444444'],
+	};
+	const avatar: UserAvatarRecord = {
+		source: 'sso',
+		background: 'gray',
+		upload: image('up', 'aaaa'),
+		sso: {
+			...image('sso', 'bbbb'),
+			syncedAt: 'now',
+			provider: 'idp.example',
+		},
+		generated: { ...generated, recipe: { hue: 180, tone: 50 } },
+	};
+	const upload = { url: '/rest/users/u/avatar/upload?v=aaaa' };
+	const sso = { url: '/rest/users/u/avatar/sso?v=bbbb' };
 
 	it('omits the field for users without a picture', () => {
 		expect(toPublicAvatar(config, { id: 'u', avatar: null })).toBeUndefined();
 	});
 
-	it('replaces storage details with URLs and keeps the generated avatar', () => {
-		const generated = {
-			variant: 'ring' as const,
-			seed: 's',
-			colors: ['#000000', '#111111', '#222222', '#333333', '#444444'],
-		};
+	it('gives the owner all choices and editor settings without storage details', () => {
+		const result = toPublicAvatar(config, { id: 'u', avatar }, 'u');
 
-		const result = toPublicAvatar(config, {
-			id: 'u',
-			avatar: {
-				source: 'sso',
-				background: 'gray',
-				upload: image('up', 'aaaa'),
-				sso: { ...image('sso', 'bbbb'), sourceUrl: 'https://idp/x', syncedAt: 'now' },
-				generated,
-			},
-		});
-
-		expect(result).toEqual({
+		expect(result).toStrictEqual({
 			source: 'sso',
 			background: 'gray',
-			upload: { url: '/rest/users/u/avatar/upload?v=aaaa' },
-			sso: { url: '/rest/users/u/avatar/sso?v=bbbb' },
-			generated,
+			upload,
+			sso: { ...sso, provider: 'idp.example' },
+			generated: avatar.generated,
 		});
-		expect(JSON.stringify(result)).not.toContain('storageKey');
 	});
 
-	it('tells clients which identity provider a synced picture is from, but never its source URL', () => {
-		const result = toPublicAvatar(config, {
-			id: 'u',
-			avatar: {
-				source: 'sso',
-				background: 'gray',
-				sso: {
-					...image('sso', 'bbbb'),
-					sourceUrl: 'https://lh3.googleusercontent.com/x',
-					syncedAt: 'now',
-					provider: 'accounts.google.com',
-				},
-			},
-		});
+	it.each([
+		{ source: 'upload', expected: { upload } },
+		{ source: 'sso', expected: { sso } },
+		{ source: 'generated', expected: { generated } },
+	] as const)('only gives other users the fields to render $source', ({ source, expected }) => {
+		const user = { id: 'u', avatar: { ...avatar, source } };
 
-		expect(result?.sso).toEqual({
-			url: '/rest/users/u/avatar/sso?v=bbbb',
-			provider: 'accounts.google.com',
+		expect(toPublicAvatar(config, user, 'other')).toStrictEqual({
+			source,
+			background: 'gray',
+			...expected,
 		});
-		expect(JSON.stringify(result)).not.toContain('googleusercontent');
+	});
+
+	it('defaults to the selected picture when the viewer is unknown', () => {
+		expect(toPublicAvatar(config, { id: 'u', avatar })).toStrictEqual({
+			source: 'sso',
+			background: 'gray',
+			sso,
+		});
 	});
 });
 

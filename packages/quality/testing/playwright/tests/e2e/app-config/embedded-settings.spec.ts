@@ -65,6 +65,7 @@ test.describe(
 							showSetupOnFirstLoad: true,
 							smtpSetup: false,
 							authenticationMethod: 'email',
+							avatarUploadsEnabled: true,
 							passwordMinLength: 8,
 						},
 					},

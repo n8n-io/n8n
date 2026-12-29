@@ -5,11 +5,12 @@ import { waitAllPromises, getTooltip, hoverTooltipTrigger } from '@/__tests__/ut
 import SettingsPersonalView from './SettingsPersonalView.vue';
 import { confirmPasswordEventBus, promptMfaCodeBus } from '../auth.eventBus';
 import {
+	AVATAR_EDIT_MODAL_KEY,
 	CONFIRM_PASSWORD_MODAL_KEY,
 	PROMPT_MFA_CODE_MODAL_KEY,
 	type ConfirmPasswordModalData,
 	type PromptMfaCodeModalData,
-} from '../auth.constants';
+} from '@/features/core/auth/auth.constants';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { createComponentRenderer } from '@/__tests__/render';
@@ -171,6 +172,16 @@ describe('SettingsPersonalView', () => {
 		expect(getByTestId('mfa-docs-link')).toHaveAttribute('href', MFA_DOCS_URL);
 		expect(getByTestId('mfa-docs-link')).toHaveAttribute('target', '_blank');
 		expectShownTheme(getByRole('combobox', { name: 'Theme' }), 'System default');
+	});
+
+	it('should open the profile picture editor with the keyboard', async () => {
+		const openModal = vi.spyOn(uiStore, 'openModal');
+		const { getByRole } = renderComponent({ pinia });
+
+		getByRole('button', { name: 'Edit profile picture' }).focus();
+		await userEvent.keyboard('{Enter}');
+
+		expect(openModal).toHaveBeenCalledWith(AVATAR_EDIT_MODAL_KEY);
 	});
 
 	describe('when leaving a name field', () => {

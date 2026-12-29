@@ -1,14 +1,18 @@
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, screen, waitFor } from '@testing-library/vue';
+import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { AVATAR_BACKGROUNDS, type UserAvatarDescriptor } from '@n8n/design-system';
+import {
+	AVATAR_BACKGROUND_COLORS,
+	AVATAR_BACKGROUNDS,
+	type UserAvatarDescriptor,
+} from '@n8n/design-system';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore } from '@/__tests__/utils';
 import { useUIStore } from '@/app/stores/ui.store';
-import { AVATAR_EDIT_MODAL_KEY } from '../../auth.constants';
+import { AVATAR_EDIT_MODAL_KEY } from '@/features/core/auth/auth.constants';
 import AvatarEditDialog from './AvatarEditDialog.vue';
 import { AVATAR_COLOR_PRESETS, GENERATED_AVATAR_VARIANT } from './avatarGenerator';
 import type { DecodedAvatarSource } from './avatarImage';
@@ -21,10 +25,10 @@ const toast = vi.hoisted(() => ({
 
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => toast }));
 
-// jsdom cannot decode or draw pictures, so the two steps that need a canvas are
-// replaceable per test; everything else in the module is the real thing.
+// jsdom cannot fetch, decode, or draw the pictures.
 const avatarImage = vi.hoisted(() => ({
 	decodeAvatarSource: vi.fn(),
+	probeTransparency: vi.fn().mockResolvedValue(false),
 	renderAvatar: vi.fn(),
 }));
 
@@ -86,12 +90,10 @@ const getSaveButton = () => screen.getByRole('button', { name: 'Save' });
 describe('AvatarEditDialog', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		// Transparency probes fetch the stored pictures; there is no server here.
-		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no network in tests')));
 	});
 
 	afterEach(() => {
-		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
 	});
 
 	describe('orbs', () => {
@@ -189,7 +191,8 @@ describe('AvatarEditDialog', () => {
 			expect(getOrb('upload')).toBeChecked();
 			expect(screen.getByTestId('avatar-dropzone')).toBeInTheDocument();
 			expect(screen.queryByTestId('avatar-generator-panel')).not.toBeInTheDocument();
-			expect(getSaveButton()).toBeDisabled();
+			expect(getSaveButton()).toBeEnabled();
+			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 		});
 	});
 
@@ -293,7 +296,7 @@ describe('AvatarEditDialog', () => {
 			);
 			expect(screen.getByTestId('avatar-dropzone')).toBeInTheDocument();
 			expect(getOrb('upload')).toHaveAttribute('data-face-kind', 'empty');
-			expect(getSaveButton()).toBeDisabled();
+			expect(getSaveButton()).toBeEnabled();
 		});
 
 		const decoded = (hasTransparency: boolean): DecodedAvatarSource => ({
@@ -307,7 +310,7 @@ describe('AvatarEditDialog', () => {
 
 		const pickPicture = async (hasTransparency: boolean) => {
 			avatarImage.decodeAvatarSource.mockResolvedValueOnce(decoded(hasTransparency));
-			avatarImage.renderAvatar.mockResolvedValueOnce({
+			avatarImage.renderAvatar.mockResolvedValue({
 				blob: new Blob(['x'], { type: 'image/webp' }),
 				fileName: 'avatar.webp',
 			});
@@ -315,6 +318,37 @@ describe('AvatarEditDialog', () => {
 			await userEvent.upload(screen.getByTestId('avatar-file-input'), file);
 			await screen.findByTestId('avatar-crop-frame');
 		};
+
+		it('focuses the picture chooser and explains a missing upload only on save', async () => {
+			const { usersStore, uiStore } = await renderOpenDialog();
+			await userEvent.click(getOrb('upload'));
+			const browse = screen.getByRole('button', { name: 'Choose a picture' });
+
+			await userEvent.click(getSaveButton());
+
+			const message = 'Choose a picture before saving';
+			expect(screen.getByRole('alert')).toHaveTextContent(message);
+			expect(browse).toHaveAccessibleDescription(message);
+			expect(browse).toHaveFocus();
+			expect(uiStore.closeModal).not.toHaveBeenCalled();
+			expect(usersStore.uploadCurrentUserAvatar).not.toHaveBeenCalled();
+			expect(usersStore.updateCurrentUserAvatar).not.toHaveBeenCalled();
+			expect(usersStore.deleteCurrentUserAvatar).not.toHaveBeenCalled();
+
+			await pickPicture(false);
+			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		});
+
+		it('clears the missing upload error when switching pictures', async () => {
+			await renderOpenDialog();
+			await userEvent.click(getOrb('upload'));
+			await userEvent.click(getSaveButton());
+			expect(screen.getByRole('alert')).toBeInTheDocument();
+
+			await userEvent.click(getOrb('generated'));
+			await userEvent.click(getOrb('upload'));
+			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		});
 
 		it('deals a see-through picture a backdrop, with no control to pick one', async () => {
 			const { usersStore } = await renderOpenDialog();
@@ -328,6 +362,26 @@ describe('AvatarEditDialog', () => {
 			await waitFor(() => expect(usersStore.uploadCurrentUserAvatar).toHaveBeenCalled());
 			const [, options] = usersStore.uploadCurrentUserAvatar.mock.calls[0];
 			expect(AVATAR_BACKGROUNDS).toContain(options?.background);
+		});
+
+		it('keeps the SSO backdrop when a transparent upload gets a new one', async () => {
+			avatarImage.probeTransparency.mockResolvedValueOnce(true);
+			const { usersStore } = await renderOpenDialog({
+				avatar: { source: 'sso', background: 'gray', sso: SSO },
+			});
+			const ssoPicture = within(getOrb('sso')).getByAltText('');
+			expect(ssoPicture).toHaveStyle({ backgroundColor: AVATAR_BACKGROUND_COLORS.gray });
+
+			await userEvent.click(getOrb('upload'));
+			vi.spyOn(Math, 'random').mockReturnValue(0);
+			await pickPicture(true);
+
+			expect(ssoPicture).toHaveStyle({ backgroundColor: AVATAR_BACKGROUND_COLORS.gray });
+			await userEvent.click(getSaveButton());
+			expect(usersStore.uploadCurrentUserAvatar).toHaveBeenCalledWith(
+				expect.any(Blob),
+				expect.objectContaining({ background: AVATAR_BACKGROUNDS[0] }),
+			);
 		});
 
 		it('blocks saving the old upload while decoding and releases a late preview on close', async () => {
@@ -397,14 +451,10 @@ describe('AvatarEditDialog', () => {
 
 			await userEvent.click(getSaveButton());
 
-			await waitFor(() =>
-				expect(usersStore.updateCurrentUserAvatar).toHaveBeenCalledWith(
-					expect.objectContaining({ source: 'generated' }),
-				),
-			);
-			expect(usersStore.deleteCurrentUserAvatar).toHaveBeenCalledWith('upload');
-			expect(usersStore.deleteCurrentUserAvatar.mock.invocationCallOrder[0]).toBeLessThan(
-				usersStore.updateCurrentUserAvatar.mock.invocationCallOrder[0],
+			expect(usersStore.deleteCurrentUserAvatar).not.toHaveBeenCalled();
+			expect(usersStore.updateCurrentUserAvatar).toHaveBeenCalledTimes(1);
+			expect(usersStore.updateCurrentUserAvatar).toHaveBeenCalledWith(
+				expect.objectContaining({ source: 'generated', removeUpload: true }),
 			);
 		});
 
@@ -430,10 +480,34 @@ describe('AvatarEditDialog', () => {
 			expect(getOrb('sso')).toBeChecked();
 			await userEvent.click(getSaveButton());
 
-			await waitFor(() =>
-				expect(usersStore.updateCurrentUserAvatar).toHaveBeenCalledWith({ source: 'sso' }),
-			);
-			expect(usersStore.deleteCurrentUserAvatar).toHaveBeenCalledWith('upload');
+			expect(usersStore.deleteCurrentUserAvatar).not.toHaveBeenCalled();
+			expect(usersStore.updateCurrentUserAvatar).toHaveBeenCalledTimes(1);
+			expect(usersStore.updateCurrentUserAvatar).toHaveBeenCalledWith({
+				source: 'sso',
+				removeUpload: true,
+			});
+		});
+
+		it('retries the removal together with the picture selection after a failed update', async () => {
+			const { usersStore, uiStore } = await renderOpenDialog({
+				avatar: { source: 'sso', background: 'pink', upload: UPLOAD, sso: SSO },
+			});
+			usersStore.updateCurrentUserAvatar.mockRejectedValueOnce(new Error('update failed'));
+			await userEvent.click(getOrb('upload'));
+			await userEvent.click(screen.getByTestId('avatar-remove-upload'));
+			await userEvent.click(getSaveButton());
+
+			expect(toast.showError).toHaveBeenCalledOnce();
+			expect(uiStore.closeModal).not.toHaveBeenCalled();
+			expect(getOrb('upload')).toHaveAttribute('data-face-kind', 'empty');
+			await userEvent.click(getSaveButton());
+
+			expect(usersStore.updateCurrentUserAvatar.mock.calls).toEqual([
+				[{ source: 'sso', removeUpload: true }],
+				[{ source: 'sso', removeUpload: true }],
+			]);
+			expect(usersStore.deleteCurrentUserAvatar).not.toHaveBeenCalled();
+			expect(uiStore.closeModal).toHaveBeenCalledWith(AVATAR_EDIT_MODAL_KEY);
 		});
 
 		it('drops the upload orb once its picture is removed and uploads are off', async () => {
@@ -460,6 +534,32 @@ describe('AvatarEditDialog', () => {
 
 			await waitFor(() => expect(usersStore.uploadCurrentUserAvatar).toHaveBeenCalled());
 			expect(usersStore.deleteCurrentUserAvatar).not.toHaveBeenCalled();
+			expect(usersStore.updateCurrentUserAvatar).not.toHaveBeenCalled();
+		});
+
+		it('keeps the removal when retrying with a generated picture after a failed replacement', async () => {
+			const { usersStore, uiStore } = await renderOpenDialog({
+				avatar: { source: 'upload', background: 'pink', upload: UPLOAD },
+			});
+			usersStore.uploadCurrentUserAvatar.mockRejectedValueOnce(new Error('upload failed'));
+			await userEvent.click(screen.getByTestId('avatar-remove-upload'));
+			await userEvent.click(getOrb('upload'));
+			await pickPicture(false);
+			await userEvent.click(getSaveButton());
+
+			expect(toast.showError).toHaveBeenCalledOnce();
+			expect(uiStore.closeModal).not.toHaveBeenCalled();
+			expect(usersStore.updateCurrentUserAvatar).not.toHaveBeenCalled();
+			await userEvent.click(getOrb('generated'));
+			await userEvent.click(getSaveButton());
+
+			expect(usersStore.uploadCurrentUserAvatar).toHaveBeenCalledOnce();
+			expect(usersStore.updateCurrentUserAvatar).toHaveBeenCalledOnce();
+			expect(usersStore.updateCurrentUserAvatar).toHaveBeenCalledWith(
+				expect.objectContaining({ source: 'generated', removeUpload: true }),
+			);
+			expect(usersStore.deleteCurrentUserAvatar).not.toHaveBeenCalled();
+			expect(uiStore.closeModal).toHaveBeenCalledWith(AVATAR_EDIT_MODAL_KEY);
 		});
 
 		it('switches back to an existing upload from another picture', async () => {

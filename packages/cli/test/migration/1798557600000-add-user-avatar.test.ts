@@ -42,14 +42,14 @@ describe('AddUserAvatar Migration', () => {
 	}
 
 	async function binarySourceTypes() {
-		const rows = await context.runQuery<Array<{ sourceType: string }>>(
+		const rows = await context.runQuery<{ sourceType: string }[]>(
 			`SELECT ${column('sourceType')} FROM ${table('binary_data')} ORDER BY ${column('sourceType')}`,
 		);
 		return rows.map((row) => row.sourceType);
 	}
 
 	async function projectRelationCount(userId: string) {
-		const [{ count }] = await context.runQuery<Array<{ count: number | string }>>(
+		const [{ count }] = await context.runQuery<{ count: number | string }[]>(
 			`SELECT COUNT(*) AS count FROM ${table('project_relation')} WHERE ${column('userId')} = :userId`,
 			{ userId },
 		);
@@ -57,11 +57,16 @@ describe('AddUserAvatar Migration', () => {
 	}
 
 	async function avatarOf(userId: string): Promise<unknown> {
-		const [row] = await context.runQuery<Array<{ avatar: unknown }>>(
+		const [row] = await context.runQuery<{ avatar: unknown }[]>(
 			`SELECT avatar FROM ${table('user')} WHERE id = :userId`,
 			{ userId },
 		);
 		return typeof row.avatar === 'string' ? jsonParse<unknown>(row.avatar) : row.avatar;
+	}
+
+	async function avatarColumn() {
+		const user = await context.queryRunner.getTable(`${context.tablePrefix}user`);
+		return user?.findColumnByName('avatar');
 	}
 
 	beforeAll(async () => {
@@ -92,11 +97,15 @@ describe('AddUserAvatar Migration', () => {
 		await runSingleMigration(MIGRATION_NAME);
 	});
 
-	beforeEach(() => {
+	async function beginTestTransaction() {
 		context = createTestMigrationContext(dataSource);
-	});
+		await context.queryRunner.startTransaction();
+	}
+
+	beforeEach(beginTestTransaction);
 
 	afterEach(async () => {
+		if (context.queryRunner.isTransactionActive) await context.queryRunner.rollbackTransaction();
 		if (!context.queryRunner.isReleased) await context.queryRunner.release();
 	});
 
@@ -133,14 +142,32 @@ describe('AddUserAvatar Migration', () => {
 		await expect(insertBinary('unknown_source')).rejects.toThrow();
 	});
 
-	it('removes the column and the stored pictures on down, and nothing else', async () => {
+	it('removes only avatar data on rollback and accepts avatars again after reapplying', async () => {
+		await insertBinary('user_avatar');
+		expect(await binarySourceTypes()).toEqual([...sourceTypes].sort());
+
+		// The migration runs on a separate connection and must see the avatar.
+		await context.queryRunner.commitTransaction();
 		await context.queryRunner.release();
 		await undoLastSingleMigration();
 		context = createTestMigrationContext(dataSource);
 
-		await expect(avatarOf(existingUserId)).rejects.toThrow();
+		expect(await avatarColumn()).toBeUndefined();
 		expect(await projectRelationCount(existingUserId)).toBe(1);
-		expect(await binarySourceTypes()).not.toContain('user_avatar');
-		expect(new Set(await binarySourceTypes())).toEqual(new Set(previousSourceTypes));
+		expect(await binarySourceTypes()).toEqual([...previousSourceTypes].sort());
+		await expect(insertBinary('user_avatar')).rejects.toThrow();
+
+		await context.queryRunner.release();
+		await runSingleMigration(MIGRATION_NAME);
+		await beginTestTransaction();
+
+		expect(await avatarColumn()).toMatchObject({
+			type: context.isPostgres ? 'json' : 'text',
+			isNullable: true,
+		});
+		expect(await avatarOf(existingUserId)).toBeNull();
+		expect(await projectRelationCount(existingUserId)).toBe(1);
+		await insertBinary('user_avatar');
+		expect(await binarySourceTypes()).toEqual([...sourceTypes].sort());
 	});
 });

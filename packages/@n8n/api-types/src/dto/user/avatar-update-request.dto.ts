@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import {
 	generatedAvatarSchema,
 	userAvatarBackgroundSchema,
@@ -18,4 +20,6 @@ export class AvatarUpdateRequestDto extends Z.class({
 	source: userAvatarSourceSchema.optional(),
 	background: userAvatarBackgroundSchema.optional(),
 	generated: generatedAvatarSchema.optional(),
+	/** Forget the upload in the same change that selects another picture. */
+	removeUpload: z.boolean().optional(),
 }) {}

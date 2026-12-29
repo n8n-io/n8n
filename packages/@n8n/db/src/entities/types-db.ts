@@ -159,8 +159,6 @@ export interface UserAvatarRecord {
 	background: UserAvatarBackground;
 	upload?: StoredUserAvatarImage;
 	sso?: StoredUserAvatarImage & {
-		/** The identity provider URL the picture was fetched from, so re-syncs can skip unchanged pictures. */
-		sourceUrl: string;
 		syncedAt: string;
 		/** Host of the identity provider, e.g. `accounts.google.com`, so the UI can say where the picture is from. */
 		provider?: string;

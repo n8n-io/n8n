@@ -1,3 +1,4 @@
+import { USER_AVATAR_MAX_FILE_SIZE_BYTES } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
 import type { GlobalConfig } from '@n8n/config';
@@ -6,7 +7,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { UserAvatarService } from '../user-avatar.service';
-import type { UserAvatarStore } from '../user-avatar-store';
+import { avatarImageHash, type UserAvatarStore } from '../user-avatar-store';
 
 /** Just enough bytes for `file-type` to recognise the container and for the header to carry a size. */
 const u16be = (n: number) => Buffer.from([n >> 8, n & 0xff]);
@@ -64,9 +65,8 @@ const image = (storageKey: string): StoredUserAvatarImage => ({
 	hash: 'abc',
 });
 
-const ssoImage = (storageKey: string, sourceUrl = 'https://idp.example/me.png') => ({
+const ssoImage = (storageKey: string) => ({
 	...image(storageKey),
-	sourceUrl,
 	syncedAt: '2026-01-01T00:00:00.000Z',
 });
 
@@ -92,7 +92,7 @@ describe('UserAvatarService', () => {
 			storedAt: 'fs',
 			storageKey: `stored/${kind}`,
 			mimeType,
-			hash: data.length.toString(16),
+			hash: avatarImageHash(data),
 		}));
 		service = new UserAvatarService(store, personRepository, globalConfig, outboundHttp, logger);
 	});
@@ -227,6 +227,38 @@ describe('UserAvatarService', () => {
 			expect(record.source).toBe('sso');
 		});
 
+		it('removes an upload and selects the replacement in a single save', async () => {
+			const upload = image('old');
+			const user = userWith({ source: 'upload', background: 'pink', upload });
+			const record = await service.update(user, { generated, removeUpload: true });
+
+			expect(record).toEqual({ source: 'generated', background: 'pink', generated });
+			expect(personRepository.saveAvatar).toHaveBeenCalledExactlyOnceWith(user.id, record);
+			expect(store.delete).toHaveBeenCalledExactlyOnceWith([upload]);
+			expect(personRepository.saveAvatar).toHaveBeenCalledBefore(store.delete);
+		});
+
+		it('retains the upload if saving a different source fails', async () => {
+			const upload = image('old');
+			const user = userWith({ source: 'upload', background: 'pink', upload, sso: ssoImage('sso') });
+			personRepository.saveAvatar.mockRejectedValueOnce(new Error('save failed'));
+
+			await expect(service.update(user, { source: 'sso', removeUpload: true })).rejects.toThrow(
+				'save failed',
+			);
+			expect(user.avatar).toMatchObject({ source: 'upload', upload });
+			expect(store.delete).not.toHaveBeenCalled();
+		});
+
+		it('cannot select and remove the same upload', async () => {
+			const user = userWith({ source: 'upload', background: 'pink', upload: image('old') });
+			await expect(service.update(user, { source: 'upload', removeUpload: true })).rejects.toThrow(
+				BadRequestError,
+			);
+			expect(personRepository.saveAvatar).not.toHaveBeenCalled();
+			expect(store.delete).not.toHaveBeenCalled();
+		});
+
 		it('changes only the backdrop', async () => {
 			const user = userWith({ source: 'upload', background: 'pink', upload: image('up') });
 
@@ -317,7 +349,9 @@ describe('UserAvatarService', () => {
 
 		beforeEach(() => {
 			request.mockReset();
-			outboundHttp.requests.mockReturnValue({ request } as never);
+			outboundHttp.requests.mockReturnValue(
+				mock<ReturnType<OutboundHttp['requests']>>({ request }),
+			);
 		});
 
 		it.each([
@@ -333,12 +367,33 @@ describe('UserAvatarService', () => {
 			expect(store.write).not.toHaveBeenCalled();
 		});
 
-		it('skips a picture it already has', async () => {
-			const user = userWith({ source: 'sso', background: 'pink', sso: ssoImage('sso') });
+		it('checks a stable URL on sign-in but does not rewrite identical bytes', async () => {
+			const user = userWith(null);
+			const url = 'https://idp.example/me.png';
+			request.mockResolvedValue({ statusCode: 200, body: PNG });
+			await service.syncSsoPicture(user, url);
+			await service.syncSsoPicture(user, url);
 
-			await service.syncSsoPicture(user, 'https://idp.example/me.png');
+			expect(request).toHaveBeenCalledTimes(2);
+			expect(request).toHaveBeenCalledWith(
+				expect.objectContaining({ maxResponseBodyBytes: USER_AVATAR_MAX_FILE_SIZE_BYTES }),
+			);
+			expect(store.write).toHaveBeenCalledTimes(1);
+			expect(personRepository.saveAvatar).toHaveBeenCalledTimes(1);
+			expect(store.delete).not.toHaveBeenCalled();
+		});
 
-			expect(outboundHttp.requests).not.toHaveBeenCalled();
+		it('refreshes changed bytes at the same URL', async () => {
+			const user = userWith(null);
+			const url = 'https://idp.example/me.png';
+			request.mockResolvedValueOnce({ statusCode: 200, body: PNG });
+			await service.syncSsoPicture(user, url);
+			const previous = user.avatar?.sso;
+			request.mockResolvedValueOnce({ statusCode: 200, body: png(256) });
+			await service.syncSsoPicture(user, url);
+
+			expect(user.avatar?.sso?.hash).toBe(avatarImageHash(png(256)));
+			expect(store.delete).toHaveBeenCalledExactlyOnceWith([previous]);
 		});
 
 		it('stores the picture and shows it for a user without one', async () => {
@@ -351,7 +406,7 @@ describe('UserAvatarService', () => {
 			expect(store.write).toHaveBeenCalledWith('user-1', 'sso', PNG, 'image/png');
 			expect(user.avatar).toMatchObject({
 				source: 'sso',
-				sso: { storageKey: 'stored/sso', sourceUrl: 'https://idp.example/new.png' },
+				sso: { storageKey: 'stored/sso' },
 			});
 			expect(user.avatar?.sso).not.toHaveProperty('provider');
 		});
@@ -370,13 +425,13 @@ describe('UserAvatarService', () => {
 
 		it('refreshes the picture without overriding what the user chose', async () => {
 			request.mockResolvedValue({ statusCode: 200, body: PNG });
-			const previous = ssoImage('old-sso', 'https://idp.example/old.png');
+			const previous = ssoImage('old-sso');
 			const user = userWith({ source: 'generated', background: 'pink', sso: previous, generated });
 
 			await service.syncSsoPicture(user, 'https://idp.example/new.png');
 
 			expect(user.avatar?.source).toBe('generated');
-			expect(user.avatar?.sso?.sourceUrl).toBe('https://idp.example/new.png');
+			expect(user.avatar?.sso?.hash).toBe(avatarImageHash(PNG));
 			expect(store.delete).toHaveBeenCalledWith([previous]);
 		});
 

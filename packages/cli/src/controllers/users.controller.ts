@@ -109,7 +109,7 @@ export class UsersController {
 
 		const publicUsers = await Promise.all(
 			users.map(async (u) => {
-				const user = await this.userService.toPublic(u);
+				const user = await this.userService.toPublic(u, { viewerId: req.user.id });
 				if (listQueryOptions.select && !listQueryOptions.select?.includes('role')) {
 					delete user.role;
 				}
@@ -132,11 +132,7 @@ export class UsersController {
 		});
 	}
 
-	/**
-	 * The bytes of one of a user's pictures. Any signed-in user may read any
-	 * user's picture: it is shown wherever a name is, such as sharing dialogs.
-	 * URLs carry the content hash, so responses are cached for a year.
-	 */
+	/** Only the person who owns a picture can preview it when it is not selected. */
 	@Get('/:id/avatar/:kind')
 	async getAvatarImage(
 		req: AuthenticatedRequest,
@@ -149,11 +145,15 @@ export class UsersController {
 		}
 
 		const user = await this.personRepository.findById(id);
-		const image = user?.avatar?.[kind];
+		if (!user?.avatar || (req.user.id !== user.id && user.avatar.source !== kind)) {
+			throw new NotFoundError('Picture not found');
+		}
+		const image = user.avatar[kind];
 		if (!image) throw new NotFoundError('Picture not found');
 
+		// The selection or the signed-in user can change while the image hash stays the same.
 		const etag = `"${image.hash}"`;
-		res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+		res.setHeader('Cache-Control', 'private, no-cache');
 		res.setHeader('ETag', etag);
 		if (req.headers['if-none-match'] === etag) {
 			res.status(304).end();

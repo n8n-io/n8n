@@ -106,6 +106,7 @@ export class InvitationController {
 		await this.externalHooks.run('user.password.update', [invitee.email, invitee.password]);
 
 		return await this.userService.toPublic(updatedPerson, {
+			viewerId: updatedPerson.id,
 			posthog: this.postHog,
 			withScopes: true,
 		});

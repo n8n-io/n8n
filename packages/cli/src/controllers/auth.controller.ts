@@ -110,6 +110,7 @@ export class AuthController {
 		});
 
 		return await this.userService.toPublic(person, {
+			viewerId: person.id,
 			posthog: this.postHog,
 			withScopes: true,
 			mfaAuthenticated: person.mfaEnabled,
@@ -215,6 +216,7 @@ export class AuthController {
 		const user = await this.userService.findUserWithAuthIdentities(req.user.id);
 
 		return await this.userService.toPublic(user, {
+			viewerId: req.user.id,
 			posthog: this.postHog,
 			withScopes: true,
 			mfaAuthenticated: req.authInfo?.usedMfa,

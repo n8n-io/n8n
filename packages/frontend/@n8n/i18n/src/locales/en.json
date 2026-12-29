@@ -657,6 +657,7 @@
 	"auth.avatar.upload.chooseAnother": "Choose another",
 	"auth.avatar.upload.remove": "Remove picture",
 	"auth.avatar.upload.error": "That picture can't be used",
+	"auth.avatar.upload.error.required": "Choose a picture before saving",
 	"auth.avatar.upload.error.type": "Use a JPEG, PNG, or WebP. GIFs and animated pictures aren't supported.",
 	"auth.avatar.upload.error.size": "It's larger than {megabytes} MB. Use a smaller file.",
 	"auth.avatar.upload.error.decode": "It couldn't be read. Try a different file.",

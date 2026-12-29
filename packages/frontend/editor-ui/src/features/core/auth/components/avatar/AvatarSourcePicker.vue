@@ -89,6 +89,7 @@ const onKeydown = (event: KeyboardEvent, index: number) => {
 		:class="$style.orbs"
 		data-test-id="avatar-source-picker"
 	>
+		<!-- N8nRadioGroupItem has a fixed indicator, but the live avatar preview must be the radio control. -->
 		<button
 			v-for="(option, index) in options"
 			:key="option.value"
@@ -144,6 +145,7 @@ const onKeydown = (event: KeyboardEvent, index: number) => {
 <style lang="scss" module>
 @use 'sass:math';
 @use '@n8n/design-system/css/mixins/focus';
+@use '@n8n/design-system/css/mixins/utils';
 
 $face: 96px;
 
@@ -288,13 +290,11 @@ $face: 96px;
  * marks the chosen label, so switching orbs never reflows the text.
  */
 .label {
+	@include utils.utils-ellipsis;
+
 	max-width: 100%;
 	padding-inline: var(--spacing--4xs);
 	color: var(--text-color--subtle);
-	/* A company's own provider is shown by host, which can run long. */
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
 	transform: translateY(calc((var(--orb-scale) - 1) * #{math.div($face, 2)}));
 	transition:
 		transform var(--duration--base) var(--easing--ease-out-quint),

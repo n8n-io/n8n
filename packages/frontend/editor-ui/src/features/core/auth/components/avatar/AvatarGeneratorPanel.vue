@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import { N8nButton, N8nIcon } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nTooltip } from '@n8n/design-system';
 
 import AvatarColorField from './AvatarColorField.vue';
 import {
@@ -87,19 +87,27 @@ const onShuffle = () => {
 				:aria-label="i18n.baseText('auth.avatar.generate.presets')"
 				data-test-id="avatar-color-presets"
 			>
-				<button
+				<N8nTooltip
 					v-for="preset in presets"
 					:key="preset.id"
-					type="button"
-					:class="[$style.preset, { [$style.presetActive]: preset.active }]"
-					:style="{ backgroundColor: preset.swatch }"
-					:aria-label="preset.label"
-					:aria-pressed="preset.active"
-					:title="preset.label"
+					as-child
+					:content="preset.label"
 					:disabled="busy"
-					:data-test-id="`avatar-color-preset-${preset.id}`"
-					@click="onColor({ hue: preset.hue, tone: preset.tone }, { discrete: true })"
-				></button>
+				>
+					<N8nButton
+						variant="ghost"
+						size="xsmall"
+						icon-only
+						:class="$style.preset"
+						:aria-label="preset.label"
+						:aria-pressed="preset.active"
+						:disabled="busy"
+						:data-test-id="`avatar-color-preset-${preset.id}`"
+						@click="onColor({ hue: preset.hue, tone: preset.tone }, { discrete: true })"
+					>
+						<span :class="$style.swatch" :style="{ backgroundColor: preset.swatch }" />
+					</N8nButton>
+				</N8nTooltip>
 			</div>
 			<N8nButton
 				variant="outline"
@@ -141,17 +149,17 @@ const onShuffle = () => {
 
 .presets {
 	display: flex;
-	gap: var(--spacing--2xs);
+	gap: var(--spacing--3xs);
 }
 
 .preset {
-	appearance: none;
-	width: 22px;
-	height: 22px;
-	padding: 0;
-	border: none;
-	border-radius: 50%;
-	cursor: pointer;
+	@include focus.focus-visible-ring-offset;
+}
+
+.swatch {
+	width: calc(var(--height--xs) - var(--spacing--5xs));
+	aspect-ratio: 1;
+	border-radius: var(--radius--full);
 	/* A hairline that reads on both themes, so a swatch near the dialog's own color keeps an edge. */
 	box-shadow: inset 0 0 0 1px
 		light-dark(var(--color--black-alpha-100), var(--color--white-alpha-100));
@@ -161,30 +169,24 @@ const onShuffle = () => {
 
 	/* A tap leaves hover stuck on touch screens, so only a real pointer grows a swatch. */
 	@media (hover: hover) and (pointer: fine) {
-		&:hover:not(:disabled) {
+		.preset:hover:not(:disabled) & {
 			transform: scale(1.15);
 		}
 	}
 
-	&:active:not(:disabled) {
+	.preset:active:not(:disabled) & {
 		transform: scale(0.96);
 	}
 
-	&:disabled {
-		cursor: not-allowed;
+	.preset[aria-pressed='true'] & {
+		box-shadow:
+			0 0 0 2px var(--avatar-dialog--surface, var(--background--surface)),
+			0 0 0 3.5px var(--color--primary);
 	}
-
-	@include focus.focus-visible-ring-offset;
 
 	@media (prefers-reduced-motion: reduce) {
 		transition: none;
 	}
-}
-
-.presetActive {
-	box-shadow:
-		0 0 0 2px var(--avatar-dialog--surface, var(--background--surface)),
-		0 0 0 3.5px var(--color--primary);
 }
 
 /*

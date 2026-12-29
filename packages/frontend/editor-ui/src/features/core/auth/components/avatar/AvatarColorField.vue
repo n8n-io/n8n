@@ -97,6 +97,7 @@ const onKeydown = (event: KeyboardEvent) => {
 </script>
 
 <template>
+	<!-- N8nSlider supports one axis, but this handle adjusts both hue and tone. -->
 	<div
 		ref="field"
 		:class="[$style.field, { [$style.dragging]: dragging, [$style.disabled]: disabled }]"
@@ -178,8 +179,13 @@ $grid: 16px;
 		 */
 		mask-image: linear-gradient(
 			180deg,
-			light-dark(rgba(0, 0, 0, 0.45), #000) var(--color-field--inset),
-			light-dark(#000, rgba(0, 0, 0, 0.2)) calc(100% - var(--color-field--inset))
+			light-dark(
+					color-mix(in srgb, var(--color--neutral-black) 45%, transparent),
+					var(--color--neutral-black)
+				)
+				var(--color-field--inset),
+			light-dark(var(--color--neutral-black), var(--color--black-alpha-200))
+				calc(100% - var(--color-field--inset))
 		);
 	}
 
@@ -191,14 +197,22 @@ $grid: 16px;
 		background-image:
 			radial-gradient(
 				circle,
-				light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.3)) 1px,
+				light-dark(var(--color--black-alpha-300), var(--color--white-alpha-300)) 1px,
 				transparent 1.4px
 			),
 			linear-gradient(
 				180deg,
-				light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.04)) var(--color-field--inset),
+				light-dark(
+						var(--color--white-alpha-500),
+						color-mix(in srgb, var(--color--neutral-white) 4%, transparent)
+					)
+					var(--color-field--inset),
 				transparent 50%,
-				light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.18)) calc(100% - var(--color-field--inset))
+				light-dark(
+						color-mix(in srgb, var(--color--neutral-black) 16%, transparent),
+						color-mix(in srgb, var(--color--neutral-black) 18%, transparent)
+					)
+					calc(100% - var(--color-field--inset))
 			);
 		background-size:
 			$grid $grid,

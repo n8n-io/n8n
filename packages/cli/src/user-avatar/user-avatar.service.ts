@@ -17,7 +17,7 @@ import {
 import { Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 
-import { UserAvatarStore } from './user-avatar-store';
+import { avatarImageHash, UserAvatarStore } from './user-avatar-store';
 import {
 	defaultBackgroundFor,
 	imageDimensions,
@@ -100,6 +100,9 @@ export class UserAvatarService {
 		if (background) record.background = background;
 		if (source) record.source = source;
 
+		const removedUpload = payload.removeUpload ? record.upload : undefined;
+		if (removedUpload) delete record.upload;
+
 		if (record.source === 'upload' && !record.upload) {
 			throw new BadRequestError('You have not uploaded a picture');
 		}
@@ -110,7 +113,10 @@ export class UserAvatarService {
 			throw new BadRequestError('You have not saved a generated avatar');
 		}
 
-		return await this.save(user, record);
+		// Persist both changes together. A failed save must leave the old picture intact.
+		await this.save(user, record);
+		if (removedUpload) await this.deleteQuietly([removedUpload]);
+		return record;
 	}
 
 	/**
@@ -156,7 +162,6 @@ export class UserAvatarService {
 		} = {},
 	): Promise<void> {
 		if (typeof pictureUrl !== 'string' || pictureUrl === '') return;
-		if (user.avatar?.sso?.sourceUrl === pictureUrl) return;
 
 		let url: URL;
 		try {
@@ -173,13 +178,20 @@ export class UserAvatarService {
 		try {
 			const data = await this.fetchPicture(url, options.allowHostname);
 			const mimeType = await this.sniffImage(data, SSO_PICTURE_MAX_IMAGE_SIZE);
-			const image = await this.store.write(user.id, 'sso', data, mimeType);
 			const previous = user.avatar?.sso;
+			// Providers can replace the bytes at a stable URL or rotate the URL for the same image.
+			if (
+				previous &&
+				previous.hash === avatarImageHash(data) &&
+				previous.provider === options.provider
+			) {
+				return;
+			}
 
+			const image = await this.store.write(user.id, 'sso', data, mimeType);
 			const record = this.recordFor(user);
 			record.sso = {
 				...image,
-				sourceUrl: pictureUrl,
 				syncedAt: new Date().toISOString(),
 				...(options.provider ? { provider: options.provider } : {}),
 			};
@@ -273,6 +285,7 @@ export class UserAvatarService {
 			method: 'GET',
 			url: url.href,
 			encoding: 'arraybuffer',
+			maxResponseBodyBytes: USER_AVATAR_MAX_FILE_SIZE_BYTES,
 			returnFullResponse: true,
 			ignoreHttpStatusErrors: true,
 			timeout: SSO_PICTURE_TIMEOUT_MS,

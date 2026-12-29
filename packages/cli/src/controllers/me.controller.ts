@@ -106,7 +106,7 @@ export class MeController {
 
 		await this.externalHooks.run('user.profile.update', [currentEmail, publicUser]);
 
-		return publicUser;
+		return await this.userService.toPublic(user, { viewerId: userId });
 	}
 
 	private isUserManagedByEnv(user: User): boolean {

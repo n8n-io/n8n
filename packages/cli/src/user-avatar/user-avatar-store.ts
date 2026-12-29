@@ -12,6 +12,10 @@ import { v4 as uuid } from 'uuid';
 
 import type { UserAvatarMimeType } from '@n8n/api-types';
 
+export function avatarImageHash(data: Buffer) {
+	return createHash('sha256').update(data).digest('hex').slice(0, 16);
+}
+
 /**
  * Stores profile picture bytes wherever the execution data storage mode
  * points, like `AgentKnowledgeFileStore`: in `db` mode the bytes go into the
@@ -46,7 +50,7 @@ export class UserAvatarStore {
 		mimeType: UserAvatarMimeType,
 	): Promise<StoredUserAvatarImage> {
 		const storedAt = this.storageConfig.modeTag;
-		const hash = createHash('sha256').update(data).digest('hex').slice(0, 16);
+		const hash = avatarImageHash(data);
 
 		if (storedAt === 'db') {
 			const storageKey = uuid();
