@@ -30,6 +30,7 @@ import {
 	archivedWorkflow,
 	deletedWorkflowWarning,
 	notOnBranchCredential,
+	notOnBranchDataTable,
 	notOnBranchWorkflow,
 	otherProjectCredential,
 	outsideAccessWorkflow,
@@ -1027,10 +1028,10 @@ describe('PromotionPreviewView', () => {
 			expected: 'This promotes the selected changes to Staging.',
 		},
 		{
-			setup: 'Generic Git creating a new branch',
+			setup: 'Generic Git with a stored review setting',
 			providerType: 'git' as const,
 			createBranchOnPromotion: true,
-			expected: 'This pushes the changes to a new branch. Merge it to get them to Staging.',
+			expected: 'This promotes the selected changes to Staging.',
 		},
 		{
 			setup: 'GitLab opening a merge request',
@@ -1252,6 +1253,31 @@ describe('PromotionPreviewView', () => {
 			expect.stringContaining("can't be restored"),
 			'Apply data table changes?',
 			expect.objectContaining({ confirmButtonText: 'Apply data table changes' }),
+		);
+	});
+
+	it('should let the user confirm a data table change whose columns they cannot see', async () => {
+		vi.mocked(api.getPromotionPreview).mockResolvedValue(
+			previewWithCheck(
+				check({
+					conflicts: [
+						{ ...destructiveChange, id: 't1', changes: [], consumers: consumers('w1', 'w2') },
+					],
+				}),
+			),
+		);
+		vi.mocked(api.continueApplyProjectSelection).mockResolvedValue(applied);
+
+		const { getByTestId } = await renderApply();
+		expect(getByTestId('promotion-preview-blockers')).toHaveTextContent(
+			"You don't have permission to see the columns of this data table.",
+		);
+		await userEvent.click(getByTestId('promotion-preview-submit'));
+
+		expect(api.continueApplyProjectSelection).toHaveBeenCalledWith(
+			expect.anything(),
+			'p1',
+			expect.objectContaining({ confirmDestructiveChanges: true }),
 		);
 	});
 
@@ -2365,6 +2391,21 @@ describe('PromotionPreviewView', () => {
 				outside.queryByTestId('promotion-preview-blocker-disabled-action'),
 			).not.toBeInTheDocument();
 			expect(outside.queryByRole('button', { name: /Add/ })).not.toBeInTheDocument();
+		});
+
+		it('should say why a missing data table is not usable, and offer no action', async () => {
+			const { getAllByTestId } = await renderIssues({
+				missingDependencies: [notOnBranchDataTable],
+			});
+
+			const outside = section(getAllByTestId, 'Outside your access (1)');
+			expect(cells(outside.getByRole('row', { name: /dt9/ }))).toEqual([
+				'dt9This data table is not in this project or on the branch. Workflows that use it will fail.',
+				'Invoice reconciliation',
+				'Data table',
+				'No access',
+				'',
+			]);
 		});
 
 		it('should tell users to create dependencies only when "Needs your action" has one to create', async () => {
