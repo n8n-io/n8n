@@ -10,12 +10,12 @@ import { createTeamProject, createWorkflow, linkUserToProject } from '@n8n/backe
 import type { Project, User, WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
 
-import { createMember, createOwner } from '../shared/db/users';
+import { createMember, createOwnerWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 
 const testServer = utils.setupTestServer({
-	endpointGroups: ['workflowDependencies'],
+	endpointGroups: ['workflowDependencies', 'mcp-servers', 'publicApi'],
 	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp-servers'],
 });
 
@@ -47,13 +47,13 @@ async function serverUsing(
 		published: options.published ?? true,
 		deletedAt: options.deletedAt ?? null,
 	});
-	await createMcpServerTool({
+	const tool = await createMcpServerTool({
 		serverId: server.id,
 		kind: 'workflow',
 		targetId: workflowId,
 		toolName: 'get_numbers',
 	});
-	return server;
+	return { server, tool };
 }
 
 async function serverDependencies(agent: SuperAgentTest) {
@@ -73,7 +73,7 @@ async function serverDependencies(agent: SuperAgentTest) {
 }
 
 beforeAll(async () => {
-	owner = await createOwner();
+	owner = await createOwnerWithApiKey();
 	editor = await createMember();
 	marketing = await createTeamProject('Marketing', owner);
 	sales = await createTeamProject('Sales', owner);
@@ -124,6 +124,30 @@ describe('custom MCP servers in the workflow dependencies', () => {
 			.expect(200);
 
 		expect(response.body.data[workflow.id].mcpServerUsage).toBe(4);
+	});
+
+	it('lists a server whose published version keeps the tool after its draft drops it', async () => {
+		const { server, tool } = await serverUsing(marketing, 'Published only', workflow.id);
+		await ownerAgent
+			.delete(`/projects/${marketing.id}/mcp-servers/${server.id}/tools/${tool.key}`)
+			.expect(200);
+
+		const { servers } = await serverDependencies(ownerAgent);
+
+		expect(servers).toContainEqual({
+			name: 'Published only',
+			projectId: marketing.id,
+			versions: ['published'],
+		});
+	});
+
+	it('leaves the servers out of the public API, which has no API key scope for them yet', async () => {
+		const response = await testServer
+			.publicApiAgentFor(owner)
+			.get(`/workflows/${workflow.id}/dependencies`)
+			.expect(200);
+
+		expect(response.body).toEqual({ data: [], nextCursor: null, inaccessibleCount: 0 });
 	});
 
 	it('lists no server while custom MCP servers are off', async () => {

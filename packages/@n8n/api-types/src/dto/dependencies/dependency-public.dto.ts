@@ -10,21 +10,25 @@ export const dependencyPublicTypes = [
 	'dataTable',
 	'errorWorkflow',
 	'errorWorkflowParent',
-	'mcpServer',
 	'parentWorkflow',
 	'subWorkflow',
 ] as const;
 
 export type DependencyPublicType = (typeof dependencyPublicTypes)[number];
 
+/**
+ * The dependency types that the public API returns. Custom MCP servers have no API key scope yet,
+ * so the public API leaves them out.
+ */
+export type PublicDependencyType = Exclude<DependencyType, 'mcpServerUsage'>;
+
 /** Maps the internal dependency type to the name that external clients see. */
-export const DEPENDENCY_PUBLIC_TYPES: Record<DependencyType, DependencyPublicType> = {
+export const DEPENDENCY_PUBLIC_TYPES: Record<PublicDependencyType, DependencyPublicType> = {
 	agentUsage: 'agent',
 	credentialId: 'credential',
 	dataTableId: 'dataTable',
 	errorWorkflow: 'errorWorkflow',
 	errorWorkflowParent: 'errorWorkflowParent',
-	mcpServerUsage: 'mcpServer',
 	workflowCall: 'subWorkflow',
 	workflowParent: 'parentWorkflow',
 };
@@ -36,8 +40,7 @@ const dependencyPublicSchema = z.object({
 			'`credential`, `dataTable`, `subWorkflow`, `errorWorkflow`: the requested workflow uses this dependency. ' +
 			'`parentWorkflow`: this workflow uses the requested resource. ' +
 			'`errorWorkflowParent`: this workflow uses the requested workflow as its error workflow. ' +
-			'`agent`: this agent uses the requested resource. ' +
-			'`mcpServer`: this custom MCP server uses the requested resource as a tool.',
+			'`agent`: this agent uses the requested resource.',
 	}),
 	id: z.string().meta({ example: '2tUt1wbLX592XDdX' }),
 	name: z.string().meta({ example: 'Sync customers' }),

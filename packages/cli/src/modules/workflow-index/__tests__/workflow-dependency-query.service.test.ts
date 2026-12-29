@@ -232,6 +232,17 @@ describe('WorkflowDependencyQueryService', () => {
 			expect(result['wf-1'].inaccessibleCount).toBe(0);
 		});
 
+		it('leaves the servers out when the caller asks for it, also out of the counts', async () => {
+			const owner = mock<User>({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+
+			const result = await service.getResourceDependencies(['wf-1'], 'workflow', owner, {
+				includeMcpServers: false,
+			});
+
+			expect(result).toEqual({});
+			expect(mcpServerUsageProvider.findMcpServerUsages).not.toHaveBeenCalled();
+		});
+
 		it('drops a server that no longer exists', async () => {
 			const owner = mock<User>({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
 			mcpServerUsageProvider.findMcpServerSummaries.mockResolvedValue([salesTools]);

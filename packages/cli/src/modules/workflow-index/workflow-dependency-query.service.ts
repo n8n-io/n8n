@@ -176,18 +176,26 @@ export class WorkflowDependencyQueryService {
 		return result;
 	}
 
-	/** Return resolved dependencies for each input resource, excluding inaccessible ones. */
+	/**
+	 * Return resolved dependencies for each input resource, excluding inaccessible ones. With
+	 * `includeMcpServers: false`, custom MCP servers stay out of the result, also out of the counts.
+	 */
 	async getResourceDependencies(
 		resourceIds: string[],
 		resourceType: DependencyResourceType,
 		user: User,
-		options: { listUnavailableCredentials?: boolean; includeVersions?: boolean } = {},
+		options: {
+			listUnavailableCredentials?: boolean;
+			includeVersions?: boolean;
+			includeMcpServers?: boolean;
+		} = {},
 	): Promise<DependenciesBatchResponse> {
 		const loaded = await this.loadDepsForResources(
 			resourceIds,
 			resourceType,
 			user,
 			options.includeVersions === true,
+			options.includeMcpServers !== false,
 		);
 		if (!loaded) return {};
 
@@ -377,6 +385,7 @@ export class WorkflowDependencyQueryService {
 		resourceType: DependencyResourceType,
 		user: User,
 		includeVersions = false,
+		includeMcpServers = true,
 	): Promise<{ accessibleInputIds: string[]; maps: RawDepMaps } | null> {
 		const accessibleInputIds = await this.filterByAccess(resourceIds, resourceType, user);
 		if (accessibleInputIds.length === 0) return null;
@@ -389,7 +398,9 @@ export class WorkflowDependencyQueryService {
 				{},
 			),
 			this.agentUsageProvider.findAgentUsages(resourceType, accessibleInputIds),
-			this.mcpServerUsageProvider.findMcpServerUsages(resourceType, accessibleInputIds),
+			includeMcpServers
+				? this.mcpServerUsageProvider.findMcpServerUsages(resourceType, accessibleInputIds)
+				: [],
 		]);
 
 		if (rawDeps.length === 0 && agentDeps.length === 0 && mcpServerDeps.length === 0) return null;

@@ -86,7 +86,9 @@ export function useDependencyMenu() {
 		// Dependencies the user can see but not open go in a disabled group of their own.
 		const unavailable = filtered.filter((dep) => dep.unavailable);
 		for (const dep of filtered) {
-			if (!dep.unavailable) groups[dep.type].push(dep);
+			// During a rollout, a newer backend can send a type that this editor does not know yet.
+			const group = groups[dep.type] as ResolvedDependency[] | undefined;
+			if (!dep.unavailable) group?.push(dep);
 		}
 
 		const items: Array<DropdownMenuItemProps<string>> = [];

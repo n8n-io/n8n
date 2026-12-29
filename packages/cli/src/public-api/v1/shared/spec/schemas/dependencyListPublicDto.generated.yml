@@ -13,10 +13,9 @@ properties:
             - dataTable
             - errorWorkflow
             - errorWorkflowParent
-            - mcpServer
             - parentWorkflow
             - subWorkflow
-          description: 'The relation to the requested resource. `credential`, `dataTable`, `subWorkflow`, `errorWorkflow`: the requested workflow uses this dependency. `parentWorkflow`: this workflow uses the requested resource. `errorWorkflowParent`: this workflow uses the requested workflow as its error workflow. `agent`: this agent uses the requested resource. `mcpServer`: this custom MCP server uses the requested resource as a tool.'
+          description: 'The relation to the requested resource. `credential`, `dataTable`, `subWorkflow`, `errorWorkflow`: the requested workflow uses this dependency. `parentWorkflow`: this workflow uses the requested resource. `errorWorkflowParent`: this workflow uses the requested workflow as its error workflow. `agent`: this agent uses the requested resource.'
         id:
           type: string
           example: 2tUt1wbLX592XDdX

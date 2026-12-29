@@ -112,7 +112,7 @@ const outputSchema = {
 
 /** The output item, with `type` kept narrow inside the tool. The schema leaves it open for clients. */
 type DependencyItem = Omit<z.infer<typeof dependencySchema>, 'type'> & {
-	type: DependencyPublicType;
+	type: DependencyPublicType | 'mcpServer';
 };
 type GetDependenciesOutput = z.infer<z.ZodObject<typeof outputSchema>>;
 
@@ -258,7 +258,10 @@ export const createGetDependenciesTool = (
 					}
 					const versions = toVersionsLabel(dependency.versions);
 					all.push({
-						type: DEPENDENCY_PUBLIC_TYPES[dependency.type],
+						type:
+							dependency.type === 'mcpServerUsage'
+								? 'mcpServer'
+								: DEPENDENCY_PUBLIC_TYPES[dependency.type],
 						id: dependency.id,
 						name: dependency.name,
 						...(dependency.projectId ? { projectId: dependency.projectId } : {}),
