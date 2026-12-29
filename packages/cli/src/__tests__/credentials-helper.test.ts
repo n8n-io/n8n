@@ -2168,7 +2168,10 @@ describe('CredentialsHelper', () => {
 			};
 			const syntheticCred = { apiKey: 'mock-jwt', url: 'http://gateway/v1/gateway/openai' };
 
-			function setup(own: () => Promise<ICredentialDataDecryptedObject>) {
+			function setup(
+				own: () => Promise<ICredentialDataDecryptedObject>,
+				defaultUrl = 'https://api.openai.com/v1',
+			) {
 				const aiGatewayService = mock<AiGatewayService>();
 				const helper = new CredentialsHelper(
 					new CredentialTypes(mockNodesAndCredentials),
@@ -2197,7 +2200,7 @@ describe('CredentialsHelper', () => {
 						displayName: 'Base URL',
 						name: 'url',
 						type: 'string',
-						default: 'https://api.openai.com/v1',
+						default: defaultUrl,
 					},
 				]);
 				// The backup run decrypts the own credential through the normal path first.
@@ -2257,6 +2260,33 @@ describe('CredentialsHelper', () => {
 
 				await expect(run()).rejects.toThrow('custom URL');
 				expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
+			});
+
+			describe('when the default URL is an expression', () => {
+				const regionUrl =
+					'={{ $self.region === "china" ? "https://api.example.cn/v1" : "https://api.example.com/v1" }}';
+
+				it.each([
+					['international', 'https://api.example.com/v1'],
+					['china', 'https://api.example.cn/v1'],
+				])('accepts the default URL of the region %s', async (region, url) => {
+					const { run } = setup(async () => ({ apiKey: 'sk-own', region, url }), regionUrl);
+
+					await expect(run()).resolves.toEqual(syntheticCred);
+				});
+
+				it.each([
+					['a custom URL', 'http://proxy.internal/v1'],
+					['the URL of another region', 'https://api.example.cn/v1'],
+				])('refuses %s', async (_, url) => {
+					const { aiGatewayService, run } = setup(
+						async () => ({ apiKey: 'sk-own', region: 'international', url }),
+						regionUrl,
+					);
+
+					await expect(run()).rejects.toThrow('custom URL');
+					expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
+				});
 			});
 
 			it('refuses an own credential with a custom header', async () => {

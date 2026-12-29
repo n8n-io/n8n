@@ -402,27 +402,73 @@ export class CredentialsHelper extends ICredentialsHelper {
 	 * Gateway credits replace only a credential that uses the provider's default URL. A
 	 * custom URL (for example a self-hosted model) must not send its requests to Gateway.
 	 */
-	private async assertGatewayCanReplace(type: string, own: ICredentialDataDecryptedObject) {
+	private async assertGatewayCanReplace(
+		type: string,
+		own: ICredentialDataDecryptedObject,
+		additionalData: IWorkflowExecuteAdditionalData,
+		mode: WorkflowExecuteMode,
+	) {
 		const { providerConfig } = await this.aiGatewayService.getGatewayConfig();
 		const config = providerConfig[type];
 		if (!config) throw new UserError(`Gateway credits do not support "${type}".`);
 
 		const urlFields = config.routing ? Object.keys(config.routing) : [];
 		if (urlFields.length === 0) urlFields.push(config.urlField);
-		const properties = this.getCredentialsProperties(type);
+		const defaults = await this.resolveDefaults(type, urlFields, own, additionalData, mode);
 		const normalize = (value: unknown) =>
 			typeof value === 'string' ? value.trim().replace(/\/+$/, '') : value;
 
-		const usesCustomUrl = urlFields.some((field) => {
-			const defaultValue = properties.find((property) => property.name === field)?.default;
-			return normalize(own[field]) !== normalize(defaultValue);
-		});
+		const usesCustomUrl = urlFields.some(
+			(field) => normalize(own[field]) !== normalize(defaults[field]),
+		);
 		if (usesCustomUrl) {
 			throw new UserError('Gateway credits cannot replace a credential with a custom URL.');
 		}
 		// The value of a custom header can be a secret, and the Gateway must not get it.
 		if (own.header === true) {
 			throw new UserError('Gateway credits cannot replace a credential with a custom header.');
+		}
+	}
+
+	/**
+	 * The default values of the fields. A default can be an expression that reads the
+	 * credential, for example a URL that follows the region. Only the default of the
+	 * credential type is evaluated, never a value of the credential.
+	 */
+	private async resolveDefaults(
+		type: string,
+		fields: string[],
+		credential: ICredentialDataDecryptedObject,
+		additionalData: IWorkflowExecuteAdditionalData,
+		mode: WorkflowExecuteMode,
+	): Promise<ICredentialDataDecryptedObject> {
+		const properties = this.getCredentialsProperties(type).filter(({ name }) =>
+			fields.includes(name),
+		);
+		const defaults = Object.fromEntries(
+			properties.map((property) => [property.name, property.default]),
+		) as ICredentialDataDecryptedObject;
+		if (!Object.values(defaults).some(isExpression)) return defaults;
+
+		const workflow = new Workflow({
+			nodes: [mockNode],
+			connections: {},
+			active: false,
+			nodeTypes: mockNodeTypes,
+		});
+		const additionalKeys = getAdditionalKeys(additionalData, mode, null, { isCredential: true });
+		await workflow.expression.acquireIsolate();
+		try {
+			return this.resolveCredentialExpressions(
+				workflow,
+				properties,
+				defaults,
+				mode,
+				additionalKeys,
+				credential,
+			);
+		} finally {
+			await workflow.expression.releaseIsolate();
 		}
 	}
 
@@ -597,7 +643,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 					expressionResolveValues,
 					options,
 				);
-				await this.assertGatewayCanReplace(type, own);
+				await this.assertGatewayCanReplace(type, own, additionalData, mode);
 			}
 
 			const { userId, workflowId, projectId, executionId } = additionalData;
