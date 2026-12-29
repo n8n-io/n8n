@@ -1,5 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { TelemetryProxy } from '@n8n/backend-services';
+import { getGlobalState, setGlobalState } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -130,6 +131,50 @@ describe('saving and restoring a Gym world', () => {
 
 	afterAll(async () => {
 		for (const { gym } of mains) await gym.shutdown();
+	});
+
+	it('puts the simulated calendar in the instance time zone, also after a restore', async () => {
+		const calendar = async (world: SimulationWorld, method: string, body?: unknown) => {
+			const reply = await world.handleRequest(
+				{
+					protocol: 'http',
+					method,
+					url: 'https://www.googleapis.com/calendar/v3/calendars/primary/events',
+					headers: { 'content-type': 'application/json' },
+					body,
+				},
+				{ toolName: 'Calendar', nodeType: 'n8n-nodes-base.googleCalendarTool' },
+			);
+			if (reply.outcome !== 'served') throw new Error(`The call was ${reply.outcome}`);
+			return reply.body;
+		};
+		const zone = getGlobalState().defaultTimezone;
+		try {
+			setGlobalState({ defaultTimezone: 'America/New_York' });
+			const mainA = main();
+			const world = await mainA.backend.openWorld(openInput);
+			const event = await calendar(world, 'POST', {
+				start: { dateTime: '2026-12-15T14:00:00Z', timeZone: 'America/New_York' },
+				end: { dateTime: '2026-12-15T15:00:00Z', timeZone: 'America/New_York' },
+			});
+			const start = { dateTime: '2026-12-15T09:00:00-05:00', timeZone: 'America/New_York' };
+			expect(event).toMatchObject({ start });
+			const saved = await mainA.backend.saveWorld(world.worldId);
+
+			// A changed setting changes how the time is written, not the moment.
+			setGlobalState({ defaultTimezone: 'Europe/Berlin' });
+			const restored = await main().backend.restoreWorld(
+				world.worldId,
+				JSON.parse(saved!),
+				openInput,
+			);
+			expect(await calendar(restored, 'GET')).toMatchObject({
+				timeZone: 'Europe/Berlin',
+				items: [{ start: { ...start, dateTime: '2026-12-15T15:00:00+01:00' } }],
+			});
+		} finally {
+			setGlobalState({ defaultTimezone: zone });
+		}
 	});
 
 	it('restores the world of one main on another main, under the same world ID', async () => {
