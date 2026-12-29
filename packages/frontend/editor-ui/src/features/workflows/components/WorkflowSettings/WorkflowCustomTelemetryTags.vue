@@ -197,12 +197,10 @@ const onModalOpenChange = (open: boolean) => {
 </script>
 
 <template>
-	<!-- The rows are direct children of the parent row group, so the group draws their dividers. -->
 	<N8nSettingsRow
 		:layout="layout"
+		size="small"
 		action-fill
-		:show-divider="!validationError"
-		:class="$style.row"
 		data-test-id="workflow-settings-custom-telemetry-tags"
 	>
 		<template #info>
@@ -212,39 +210,43 @@ const onModalOpenChange = (open: boolean) => {
 			/>
 		</template>
 		<template #action>
-			<div :class="$style.summary">
-				<N8nButton
-					variant="outline"
-					size="large"
-					native-type="button"
-					:class="$style.customTelemetryTagsConfigure"
-					:aria-label="configureButtonAriaLabel"
-					data-test-id="workflow-settings-custom-telemetry-tags-configure"
-					@click="openModal"
-				>
-					{{ i18n.baseText('workflowSettings.customSpanAttributes.configure') }}
-				</N8nButton>
-				<span
-					v-if="hasConfiguredTags"
-					:class="$style.customTelemetryTagsCount"
-					data-test-id="workflow-settings-custom-telemetry-tags-count"
-				>
-					{{ configuredTagsCountLabel }}
-				</span>
-			</div>
-		</template>
-	</N8nSettingsRow>
-	<N8nSettingsRow v-if="validationError" :layout="layout" action-fill :class="$style.hintRow">
-		<template #action>
-			<N8nText
-				size="small"
-				color="danger"
-				tag="p"
-				:class="$style.error"
-				data-test-id="workflow-settings-custom-telemetry-tags-error"
+			<div
+				:class="[
+					$style.control,
+					{ [$style.controlWithError]: validationError && layout === 'horizontal' },
+				]"
 			>
-				{{ validationError }}
-			</N8nText>
+				<div :class="$style.summary">
+					<N8nButton
+						variant="outline"
+						size="large"
+						native-type="button"
+						:class="$style.customTelemetryTagsConfigure"
+						:aria-label="configureButtonAriaLabel"
+						data-test-id="workflow-settings-custom-telemetry-tags-configure"
+						@click="openModal"
+					>
+						{{ i18n.baseText('workflowSettings.customSpanAttributes.configure') }}
+					</N8nButton>
+					<span
+						v-if="hasConfiguredTags"
+						:class="$style.customTelemetryTagsCount"
+						data-test-id="workflow-settings-custom-telemetry-tags-count"
+					>
+						{{ configuredTagsCountLabel }}
+					</span>
+				</div>
+				<N8nText
+					v-if="validationError"
+					size="small"
+					color="danger"
+					tag="p"
+					:class="$style.error"
+					data-test-id="workflow-settings-custom-telemetry-tags-error"
+				>
+					{{ validationError }}
+				</N8nText>
+			</div>
 		</template>
 	</N8nSettingsRow>
 	<N8nDialog :open="showModal" size="large" @update:open="onModalOpenChange">
@@ -394,29 +396,29 @@ const onModalOpenChange = (open: boolean) => {
 </template>
 
 <style module lang="scss">
-@use './settingsRow' as *;
-
 .body {
 	max-height: 400px;
 }
 
-.row {
-	@include settings-row;
+.control {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	width: 100%;
+	min-width: 0;
 }
 
-.hintRow {
-	@include settings-hint-row;
+.controlWithError {
+	padding-block: var(--spacing--2xs);
 }
 
 .summary {
-	@include settings-control;
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
 }
 
 .error {
-	@include settings-control;
 	margin: 0;
 }
 

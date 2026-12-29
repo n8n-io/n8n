@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, provide, ref, watch, useId } from 'vue';
 
-import { N8nItem, type ItemGroupElement } from '../N8nItem';
+import { N8nItem, type ItemGroupElement, type ItemSize } from '../N8nItem';
 import { itemGroupContextKey } from '../N8nItem/ItemGroup.context';
 import N8nSettingsRowButton from '../N8nSettingsRowButton';
 import N8nText from '../N8nText';
@@ -15,6 +15,7 @@ export interface SettingsRowProps {
 	description?: string;
 	/** Arrangement of info vs action. `custom` hands the whole row to the default slot. */
 	layout?: SettingsRowLayout;
+	size?: ItemSize;
 	/** Soft default 2; hard clamped to a maximum of 3 lines regardless of the value passed. */
 	maxDescriptionLines?: number;
 	/** Single-line ellipsis title. */
@@ -73,6 +74,7 @@ const props = withDefaults(defineProps<SettingsRowProps>(), {
 	title: undefined,
 	description: undefined,
 	layout: 'horizontal',
+	size: 'medium',
 	maxDescriptionLines: 2,
 	truncateTitle: true,
 	actionMaxWidth: '50%',
@@ -153,6 +155,7 @@ const descriptionLines = computed<1 | 2 | 3>(() => {
 
 const showVisualSlot = computed(() => props.showVisual || Boolean(slots.visual));
 const showDisclosure = computed(() => props.expandable && props.disclosure);
+const isUntitled = computed(() => !props.title && !props.description && !slots.info);
 const hasActions = computed(() => Boolean(slots.action) || showDisclosure.value);
 
 /** Maps the settings action-width props to the N8nItem CSS variables. */
@@ -248,7 +251,8 @@ function onActionClick(event: MouseEvent) {
 		<N8nItem
 			v-else
 			:orientation="layout"
-			size="medium"
+			:size="size"
+			:class="isUntitled ? [$style.untitled, $style[size]] : undefined"
 			:title="title"
 			:description="description"
 			:description-lines="descriptionLines"
@@ -361,6 +365,14 @@ $expand-easing: motion.$blur-motion-easing;
 /* The custom layout keeps the full padding of the old settings row. */
 .custom {
 	padding-block-start: var(--spacing--sm);
+}
+
+.row > .untitled {
+	padding-block: var(--spacing--xs);
+}
+
+.row > .untitled.small[data-orientation='horizontal'] {
+	padding-block: var(--spacing--2xs);
 }
 
 .visual {

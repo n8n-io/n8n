@@ -152,6 +152,11 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 	min-height: var(--height--2xl);
 }
 
+.small.vertical {
+	gap: var(--spacing--3xs);
+	padding-block: var(--spacing--xs);
+}
+
 .media {
 	flex: 0 0 auto;
 	display: flex;
@@ -176,6 +181,10 @@ watch(() => [descriptionRef.value, props.description, descriptionLines.value], m
 
 .vertical .content {
 	flex: 0 0 auto;
+}
+
+.small.vertical .content {
+	padding-block: var(--n8n-item--spacing-block, 0);
 }
 
 .title {

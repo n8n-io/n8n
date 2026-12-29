@@ -82,6 +82,16 @@ describe('WorkflowCustomTelemetryTags', () => {
 			).not.toBeInTheDocument();
 		});
 
+		it('shows the error of invalid saved tags in the row of the configure button', () => {
+			const { getByTestId } = renderComponent({ props: { modelValue: duplicateTags } });
+
+			const row = getByTestId('workflow-settings-custom-telemetry-tags');
+			expect(row).toContainElement(
+				getByTestId('workflow-settings-custom-telemetry-tags-configure'),
+			);
+			expect(row).toHaveTextContent('Duplicate keys are not allowed');
+		});
+
 		it('does not include a hidden zero count in the configure button accessible name', () => {
 			const { getByTestId } = renderComponent();
 

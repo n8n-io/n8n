@@ -17,6 +17,7 @@ const meta = {
 	component: N8nSettingsRow,
 	argTypes: {
 		layout: { control: 'select', options: ['horizontal', 'vertical', 'custom'] },
+		size: { control: 'select', options: ['small', 'medium'] },
 		description: {
 			control: 'text',
 			description:
@@ -215,6 +216,35 @@ export const WithoutDescription: Story = {
 	}),
 	args: {
 		title: 'Compact mode',
+	},
+};
+
+export const Small: Story = {
+	render: () => ({
+		components: { N8nSettingsRow, N8nSettingsRowGroup, N8nInput },
+		template: `
+			<div style="display: flex; flex-direction: column; gap: var(--spacing--lg); max-width: 45rem;">
+				<N8nSettingsRowGroup v-for="layout in ['horizontal', 'vertical']" :key="layout">
+					<N8nSettingsRow size="small" :layout="layout" title="Timezone" action-fill>
+						<template #action><N8nInput aria-label="Timezone" model-value="Europe/Berlin" /></template>
+					</N8nSettingsRow>
+					<N8nSettingsRow size="small" :layout="layout" title="Time saved" action-fill :show-divider="false">
+						<template #action><N8nInput aria-label="Time saved" model-value="Fixed" /></template>
+					</N8nSettingsRow>
+					<N8nSettingsRow size="small" :layout="layout" action-fill>
+						<template #action><N8nInput aria-label="Minutes" model-value="12" /></template>
+					</N8nSettingsRow>
+				</N8nSettingsRowGroup>
+			</div>
+		`,
+	}),
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'Small rows for a dense form in a dialog. The last row of each group has no title. Its control stays in the control column, below the control of the row above.',
+			},
+		},
 	},
 };
 

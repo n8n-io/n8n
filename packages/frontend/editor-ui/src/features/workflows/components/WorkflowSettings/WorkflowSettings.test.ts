@@ -2107,6 +2107,9 @@ describe('WorkflowSettingsVue', () => {
 
 			const productionSelect = getByTestId('workflow-settings-redact-production-select');
 			expectFieldDisabled(productionSelect);
+			expect(getByTestId('workflow-settings-redaction-policy')).toHaveTextContent(
+				'Prod. execution data is always redacted in workflows that use end-user credentials.',
+			);
 		});
 
 		describe('manual requires production', () => {

@@ -117,6 +117,38 @@ describe('N8nSettingsRow', () => {
 		expect(itemStyle(container).getPropertyValue('--n8n-item--actions-width')).toBe('');
 	});
 
+	const itemClasses = (container: Element) =>
+		(container.querySelector('[data-orientation]') as HTMLElement).className;
+
+	it('uses the medium size by default', () => {
+		const { container } = render(N8nSettingsRow, { props: { title: 'Title' } });
+
+		expect(itemClasses(container)).toContain('medium');
+	});
+
+	it('uses the small size when it is set', () => {
+		const { container } = render(N8nSettingsRow, { props: { title: 'Title', size: 'small' } });
+
+		expect(itemClasses(container)).toContain('small');
+		expect(itemClasses(container)).not.toContain('medium');
+	});
+
+	it('pads the row around the action when the row has no text', () => {
+		const { container } = render(N8nSettingsRow, { slots: { action: '<button>Do</button>' } });
+
+		expect(itemClasses(container)).toContain('untitled');
+	});
+
+	it.each([
+		{ text: 'a title', options: { props: { title: 'Title' } } },
+		{ text: 'a description', options: { props: { description: 'Description' } } },
+		{ text: 'an info slot', options: { slots: { info: '<span>Info</span>' } } },
+	])('adds no extra padding when the row has $text', ({ options }) => {
+		const { container } = render(N8nSettingsRow, options);
+
+		expect(itemClasses(container)).not.toContain('untitled');
+	});
+
 	it('shows the visual slot when provided', () => {
 		render(N8nSettingsRow, {
 			props: { title: 'Title' },
