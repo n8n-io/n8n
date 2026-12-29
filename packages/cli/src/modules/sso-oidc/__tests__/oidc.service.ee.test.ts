@@ -46,6 +46,7 @@ import { type ProvisioningService } from '@/modules/provisioning.ee/provisioning
 import { Publisher } from '@n8n/backend-services';
 import type { EventService, JwtService, UrlService } from '@n8n/backend-services';
 import * as ssoHelpers from '@/sso.ee/sso-helpers';
+import type { UserAvatarService } from '@/user-avatar/user-avatar.service';
 
 import { OIDC_PREFERENCES_DB_KEY } from '../constants';
 import type { OidcLoginFallbackReason, OidcLoginPath } from '../oidc-login-path';
@@ -72,6 +73,7 @@ describe('OidcService', () => {
 	let personRepository: PersonRepository;
 	let authIdentityRepository: AuthIdentityRepository;
 	let outboundHttp: Mocked<OutboundHttp>;
+	let userAvatarService: Mocked<UserAvatarService>;
 	let customFetch: Mock;
 	let transactionRunner: TransactionRunner;
 	let moduleRegistry: ModuleRegistry;
@@ -134,6 +136,7 @@ describe('OidcService', () => {
 		authIdentityRepository = mock<AuthIdentityRepository>();
 		customFetch = vi.fn();
 		outboundHttp = mock<OutboundHttp>();
+		userAvatarService = mock<UserAvatarService>();
 		outboundHttp.transport.mockReturnValue(
 			mock<HttpTransport>({ asCustomFetch: () => customFetch }),
 		);
@@ -180,6 +183,7 @@ describe('OidcService', () => {
 			trustedSourceSync,
 			moduleRegistry,
 			eventService,
+			userAvatarService,
 		);
 
 		await oidcService.init();
@@ -1614,6 +1618,7 @@ describe('OidcService', () => {
 				trustedSourceSync,
 				moduleRegistry,
 				eventService,
+				userAvatarService,
 			);
 		});
 
@@ -1890,6 +1895,21 @@ describe('OidcService', () => {
 			// The callback must use the same settings, so the state records the path.
 			expect(JSON.parse(state)).toEqual({ state: expect.any(String), loginPath: 'trusted-source' });
 			expect(fallbacks()).toEqual([]);
+		});
+
+		it('syncs the picture using the provider that handled the login', async () => {
+			useSettingsRow();
+			const picture = `${ISSUER}/picture`;
+			vi.mocked(client.authorizationCodeGrant).mockResolvedValue(
+				tokensWith('id-token', { ...claims, picture }),
+			);
+
+			await callback();
+
+			expect(userAvatarService.syncSsoPicture).toHaveBeenCalledWith(user, picture, {
+				allowHostname: 'source.example.com',
+				provider: 'source.example.com',
+			});
 		});
 
 		it('logs the user in with the settings of the source and one code exchange', async () => {

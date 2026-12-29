@@ -43,6 +43,7 @@ import {
 	setCurrentAuthenticationMethod,
 } from '@/sso.ee/sso-helpers';
 import { isSsoLoginThroughTrustedSourceEnabled } from '@/sso.ee/sso-trusted-source-flag';
+import { UserAvatarService } from '@/user-avatar/user-avatar.service';
 
 import {
 	OIDC_CLIENT_SECRET_REDACTED_VALUE,
@@ -172,6 +173,7 @@ export class OidcService {
 		private readonly trustedSourceSync: OidcTrustedSourceSyncService,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly eventService: EventService,
+		private readonly userAvatarService: UserAvatarService,
 	) {}
 
 	async init() {
@@ -556,6 +558,11 @@ export class OidcService {
 		}
 
 		const user = await this.resolveUser(login.config, claims, userInfo);
+		const { hostname } = login.config.discoveryEndpoint;
+		await this.userAvatarService.syncSsoPicture(user, userInfo.picture, {
+			allowHostname: hostname,
+			provider: hostname,
+		});
 		return { user, idToken: tokens.id_token, loginPath: toLoginPath(login) };
 	}
 

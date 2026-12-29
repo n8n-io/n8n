@@ -82,6 +82,7 @@ describe('Person Entity', () => {
 				lastName: 'Joe',
 				password: '123456789',
 				sessionGeneration: 2,
+				avatar: { sso: { sourceUrl: 'https://example.com/private-picture' } },
 			});
 			expect(JSON.stringify(person)).toEqual(
 				'{"kind":"person","email":"test@example.com","firstName":"Don","lastName":"Joe"}',

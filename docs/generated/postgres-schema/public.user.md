@@ -5,6 +5,7 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | analyticsUserId | uuid |  | true |  |  | Analytics user id (lowercase UUIDv7) that PostHog and the cloud dashboard share. NULL until the application writes it on first use. |
+| avatar | json |  | true |  |  | Profile picture: active source, backdrop, and storage references for each available picture |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | disabled | boolean | false | false |  |  |  |
 | email | varchar(255) |  | true |  |  |  |
@@ -132,6 +133,7 @@ erDiagram
 
 "public.user" {
   uuid analyticsUserId
+  json avatar
   timestamp_3__with_time_zone createdAt
   boolean disabled
   varchar_255_ email

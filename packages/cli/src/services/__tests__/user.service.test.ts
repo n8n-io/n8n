@@ -106,6 +106,7 @@ describe('UserService', () => {
 		transactions,
 		serviceAccountUsageProxy,
 		localesService,
+		mock(),
 	);
 
 	const commonMockPerson = Object.assign(new Person(), {
