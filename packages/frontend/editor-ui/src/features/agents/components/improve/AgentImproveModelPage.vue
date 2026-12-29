@@ -513,7 +513,7 @@ const METRICS = [
 
 .change {
 	display: inline-block;
-	min-width: 4em;
+	width: 3.5rem;
 	margin-inline-start: var(--spacing--3xs);
 
 	&[data-change='better'] {
