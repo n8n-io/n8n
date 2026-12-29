@@ -43,7 +43,7 @@ variable "N8N_BUILDER_IMAGE" {
   default = "n8nio/node-patched:26.15.1-817dda53c83f7904f1f24bc5f33c8bfce9a924b3-dev@sha256:0480e8be0186f2409355dde810e0c0413991b125ef71de3d4bd2740ac40df4c6"
 }
 variable "N8N_DEBIAN_BUILDER_IMAGE" {
-  default = "n8nio/node-patched:26.15.1-debian-817dda53c83f7904f1f24bc5f33c8bfce9a924b3-dev@sha256:870169c2454dd0c0f251f2c511cbfa14262588eaea6a2105189abbb2e2d1375b"
+  default = "n8nio/node-patched:26.15.1-debian-8e9b089a48b827c248127b1c4f818ddd65069583-dev@sha256:9ae24c129f806e240e36a7110a03baa30a05ad5fceb3820be6e2f2de2b48dbe3"
 }
 variable "PC_BUILDER_IMAGE" {
   default = "n8nio/node-pc:26.15.1-817dda53c83f7904f1f24bc5f33c8bfce9a924b3-dev@sha256:21db4e174c75c9f3fbd9ec9b0e7d47198b9e96c29dd1e67d7be0bea94a6cefce"
