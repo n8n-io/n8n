@@ -34,12 +34,12 @@ const updateChecklistAction = z.object({
 
 const cancelTaskAction = z.object({
 	action: z.literal('cancel-task').describe('Cancel a running background task by its task ID'),
-	taskId: z.string().describe('Task ID (e.g. build-XXXXXXXX)'),
+	taskId: z.string().describe('Task ID from the latest <running-tasks> block'),
 });
 
 const correctTaskAction = z.object({
 	action: z.literal('correct-task').describe('Send a correction to a running background task'),
-	taskId: z.string().describe('Task ID (e.g. build-XXXXXXXX)'),
+	taskId: z.string().describe('Task ID from the latest <running-tasks> block'),
 	correction: z
 		.string()
 		.describe("The correction message from the user (e.g. 'use the Projects database')"),
@@ -75,8 +75,19 @@ async function handleCancelTask(
 	if (!context.cancelBackgroundTask) {
 		return { result: 'Error: background task cancellation not available.' };
 	}
-	await context.cancelBackgroundTask(input.taskId);
-	return { result: `Background task ${input.taskId} cancelled.` };
+	const outcome = await context.cancelBackgroundTask(input.taskId);
+	switch (outcome) {
+		case 'cancelled':
+			return { result: `Background task ${input.taskId} cancelled.` };
+		case 'already-settled':
+			return {
+				result: `Background task ${input.taskId} had already ended. Nothing was cancelled.`,
+			};
+		case 'not-found':
+			return {
+				result: `Background task ${input.taskId} not found in this thread. Nothing was cancelled. It may have already ended.`,
+			};
+	}
 }
 
 async function handleCorrectTask(
@@ -110,7 +121,7 @@ export function createTaskControlTool(context: OrchestrationContext) {
 	return new Tool(ORCHESTRATION_TOOL_IDS.TASK_CONTROL)
 		.legacyNames(...getLegacyBuilderToolNames(ORCHESTRATION_TOOL_IDS.TASK_CONTROL))
 		.description(
-			'Manage tasks and background work. Use action="update-checklist" for lightweight visible checklists.',
+			'Manage tasks and background work. Use action="update-checklist" for lightweight visible checklists, and action="cancel-task" to stop a running background task.',
 		)
 		.input(inputSchema)
 		.handler(async (input: Input) => {

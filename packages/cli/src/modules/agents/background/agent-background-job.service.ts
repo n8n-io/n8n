@@ -136,6 +136,9 @@ function latestStopGroup(jobs: AgentBackgroundJob[]): AgentBackgroundJob[] {
 	return latestId ? jobs.filter((job) => job.pauseRequestId === latestId) : [];
 }
 
+/** `already-settled`: the job ended before the cancel request. */
+export type CancelBackgroundJobOutcome = 'cancelled' | 'not-found' | 'already-settled';
+
 /** How a cancel reports the cancelled job to the parent agent. */
 interface CancelOptions {
 	/** Wake the parent agent so it hears about the cancel. A cancel that the user asked for does this. */
@@ -1105,7 +1108,7 @@ export class AgentBackgroundJobService {
 		jobId: string,
 		expected?: ExpectedBackgroundJobState,
 		options: CancelOptions = {},
-	): Promise<'cancelled' | 'not-found' | 'already-settled'> {
+	): Promise<CancelBackgroundJobOutcome> {
 		const [job] = await this.jobRepository.findByParentThread(parentThreadId, [jobId], {});
 		return job ? await this.cancelJob(job, expected, options) : 'not-found';
 	}
@@ -1118,7 +1121,7 @@ export class AgentBackgroundJobService {
 		parentAgentId: string,
 		parentThreadId: string,
 		jobId: string,
-	): Promise<'cancelled' | 'not-found' | 'already-settled'> {
+	): Promise<CancelBackgroundJobOutcome> {
 		const job = await this.findJobOfThread(parentAgentId, parentThreadId, jobId);
 		if (!job) return 'not-found';
 		return await this.cancelJob(job, undefined, { wakeParent: true });
@@ -1138,7 +1141,7 @@ export class AgentBackgroundJobService {
 		parentThreadId: string,
 		jobId: string,
 		requester: AgentReviewRequester | undefined,
-	): Promise<'cancelled' | 'not-found' | 'already-settled'> {
+	): Promise<CancelBackgroundJobOutcome> {
 		const [job] = await this.jobRepository.findByParentThread(parentThreadId, [jobId], {});
 		if (!job) return 'not-found';
 		if (job.kind === 'approval') {

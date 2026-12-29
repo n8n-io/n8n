@@ -1162,8 +1162,13 @@ export class SystemAgentExecutionService {
 		user: User,
 		resourceId: string,
 		turnExecution: TurnExecution,
-	): Pick<SystemAgentStartTurn, 'startBackgroundJob' | 'listRunningBackgroundJobs'> {
+	): Pick<
+		SystemAgentStartTurn,
+		'startBackgroundJob' | 'listRunningBackgroundJobs' | 'cancelBackgroundJob'
+	> {
 		return {
+			cancelBackgroundJob: async (jobId) =>
+				await this.backgroundJobService.cancel(thread.id, jobId),
 			listRunningBackgroundJobs: async () => {
 				try {
 					const jobs = await this.backgroundJobService.listCurrentGroupForThread(

@@ -1297,9 +1297,9 @@ export class InstanceAiService {
 	}
 
 	/** Cancel a single background task by ID. */
-	cancelBackgroundTask(threadId: string, taskId: string): void {
+	cancelBackgroundTask(threadId: string, taskId: string): 'cancelled' | 'not-found' {
 		const task = this.backgroundTasks.cancelTask(threadId, taskId);
-		if (!task) return;
+		if (!task) return 'not-found';
 
 		void this.tracing.finalizeBackgroundTaskTracing(task, 'cancelled');
 		this.eventBus.publish(threadId, {
@@ -1311,6 +1311,7 @@ export class InstanceAiService {
 		});
 
 		void this.terminalOutcome.recordBackgroundTerminalOutcome(task);
+		return 'cancelled';
 	}
 
 	// ── Cross-main task-control routing ───────────────────────────────────────

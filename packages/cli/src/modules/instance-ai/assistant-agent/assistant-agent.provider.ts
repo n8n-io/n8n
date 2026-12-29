@@ -1193,6 +1193,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					role: title,
 					taskId: id,
 				})),
+			cancelBackgroundTask: async (taskId) => await turn.cancelBackgroundJob(taskId),
 			// Keeps the trace open until the observer and reflector of the turn finish.
 			...(trace?.context.onMemoryTaskEvent
 				? { onMemoryTaskEvent: trace.context.onMemoryTaskEvent }

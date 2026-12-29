@@ -773,6 +773,19 @@ describe('SystemAgentExecutionService', () => {
 		});
 	});
 
+	describe('cancelBackgroundJob', () => {
+		it('cancels a job of the thread without a wake, and gives the outcome', async () => {
+			const { service, provider, backgroundJobService } = setup([textChunk]);
+			backgroundJobService.cancel.mockResolvedValue('already-settled');
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(turn.cancelBackgroundJob('job-1')).resolves.toBe('already-settled');
+			// No `wakeParent` option: the agent already has the outcome.
+			expect(backgroundJobService.cancel).toHaveBeenCalledExactlyOnceWith('thread-1', 'job-1');
+		});
+	});
+
 	describe('startBackgroundJob', () => {
 		const request = { subAgentId: 'sub-agent-1', title: 'Find the price', goal: 'Open the page' };
 

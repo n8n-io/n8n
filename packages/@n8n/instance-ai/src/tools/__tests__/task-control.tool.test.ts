@@ -85,18 +85,25 @@ describe('workflow_builder_task_control tool', () => {
 	// ── cancel-task ────────────────────────────────────────────────────────
 
 	describe('cancel-task action', () => {
-		it('should call cancelBackgroundTask and return success message', async () => {
-			const context = createMockContext();
+		it.each([
+			['cancelled', 'Background task job-1 cancelled.'],
+			['already-settled', 'Background task job-1 had already ended. Nothing was cancelled.'],
+			[
+				'not-found',
+				'Background task job-1 not found in this thread. Nothing was cancelled. It may have already ended.',
+			],
+		] as const)('tells the agent what the cancel did when it is %s', async (outcome, message) => {
+			const context = createMockContext({ cancelBackgroundTask: vi.fn(async () => outcome) });
 
 			const tool = createTaskControlTool(context);
 			const result = await executeTool(
 				tool,
-				{ action: 'cancel-task' as const, taskId: 'build-ABC123' },
+				{ action: 'cancel-task' as const, taskId: 'job-1' },
 				{} as never,
 			);
 
-			expect(context.cancelBackgroundTask).toHaveBeenCalledWith('build-ABC123');
-			expect(result).toEqual({ result: 'Background task build-ABC123 cancelled.' });
+			expect(context.cancelBackgroundTask).toHaveBeenCalledWith('job-1');
+			expect(result).toEqual({ result: message });
 		});
 
 		it('should return error when cancelBackgroundTask is not available', async () => {
