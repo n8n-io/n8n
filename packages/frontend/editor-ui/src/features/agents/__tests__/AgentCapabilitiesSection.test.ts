@@ -109,10 +109,14 @@ const blankAgentGatewayChips = ref<Array<{ slug: string; title: string; nodeType
 const addAllBlankAgentGatewayActions = vi.fn();
 const dismissBlankAgentGatewayActions = vi.fn();
 const blankAgentGatewayActionsOptions = vi.hoisted(() => ({
-	current: undefined as { isBlank: () => boolean } | undefined,
+	current: undefined as
+		| { projectId: () => string; agentId: () => string; isBlank: () => boolean }
+		| undefined,
 }));
 vi.mock('../composables/useBlankAgentGatewayActions', () => ({
-	useBlankAgentGatewayActions: (options: { isBlank: () => boolean }) => {
+	useBlankAgentGatewayActions: (
+		options: NonNullable<typeof blankAgentGatewayActionsOptions.current>,
+	) => {
 		blankAgentGatewayActionsOptions.current = options;
 		return {
 			chips: blankAgentGatewayChips,
@@ -1727,6 +1731,17 @@ describe('AgentCapabilitiesSection', () => {
 
 				mountSection([], {}, null, [], [], { offerGatewayActions: true });
 				expect(blankAgentGatewayActionsOptions.current?.isBlank()).toBe(true);
+			});
+
+			it('follows the open Agent, so a dismissed card does not carry over', async () => {
+				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+				await wrapper.setProps({ agentId: 'other-agent', projectId: 'other-project' });
+
+				const options = blankAgentGatewayActionsOptions.current;
+				expect([options?.agentId(), options?.projectId()]).toEqual([
+					'other-agent',
+					'other-project',
+				]);
 			});
 
 			it('does not offer tools in read-only mode', () => {

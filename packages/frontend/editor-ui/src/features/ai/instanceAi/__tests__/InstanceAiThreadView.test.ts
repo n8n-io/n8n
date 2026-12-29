@@ -3644,6 +3644,7 @@ describe('InstanceAiThreadView', () => {
 			expect(options?.isStreaming()).toBe(false);
 			expect(options?.attachedSlugs()).toEqual(['n8n-connect-search-the-web']);
 			expect(options?.hiddenSlugs()).toEqual([readWebPage.slug]);
+			expect(options?.canSend()).toBe(true);
 
 			const creditsStore = useAssistantCreditsStore();
 			creditsStore.creditsQuota = 100;

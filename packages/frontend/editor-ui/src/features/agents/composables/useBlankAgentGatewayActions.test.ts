@@ -114,12 +114,13 @@ describe('useBlankAgentGatewayActions', () => {
 		expect(fetchMcpRegistryCatalog).not.toHaveBeenCalled();
 	});
 
-	it('offers nothing while the balance is empty', async () => {
-		aiGateway.balance = 0;
+	it.each([0, undefined])('offers and counts nothing with a balance of %s', async (balance) => {
+		aiGateway.balance = balance;
 		const { chips } = setup();
 		await flushPromises();
 
 		expect(chips.value).toEqual([]);
+		expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
 	});
 
 	// The control group counts as exposed, but sees no card.

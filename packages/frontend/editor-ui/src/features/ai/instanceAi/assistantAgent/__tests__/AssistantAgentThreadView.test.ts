@@ -642,7 +642,14 @@ const { mentionGatewayActions, gatewayActionsOffer, gatewayActionsOfferOptions }
 		},
 		gatewayActionsOffer: { current: null as unknown },
 		gatewayActionsOfferOptions: {
-			current: undefined as { hiddenSlugs: { value: string[] } } | undefined,
+			current: undefined as
+				| {
+						artifactTurns: () => unknown[];
+						requestText: () => string;
+						canSend: () => boolean;
+						hiddenSlugs: { value: string[] };
+				  }
+				| undefined,
 		},
 	}),
 );
@@ -666,10 +673,11 @@ vi.mock('../../composables/useGatewayActionsOffer', async () => {
 		},
 	});
 	return {
-		useGatewayActionsOffer: (options: {
-			hiddenSlugs: { value: string[] };
-			isStreaming: () => boolean;
-		}) => {
+		useGatewayActionsOffer: (
+			options: NonNullable<typeof gatewayActionsOfferOptions.current> & {
+				isStreaming: () => boolean;
+			},
+		) => {
 			gatewayActionsOfferOptions.current = options;
 			return computed(() => (options.isStreaming() ? null : gatewayActionsOffer.current));
 		},
@@ -3975,6 +3983,35 @@ describe('AssistantAgentThreadView', () => {
 
 			expect(draft()).toBe('');
 			expect(showError).toHaveBeenCalled();
+		});
+
+		it('gives the offer the latest request as plain text, the turns and the send limit', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+			const options = gatewayActionsOfferOptions.current;
+			expect(options?.requestText()).toBe('');
+
+			chatMessages.value = [
+				{ id: 'u-1', role: 'user', content: 'Build it' },
+				buildMessage('tc-1'),
+				{
+					id: 'u-2',
+					role: 'user',
+					content: 'Read the news with [@Uptime monitor](n8n-resource://workflow/wf-1)',
+				},
+			];
+			await flushPromises();
+
+			// The offer matches words, so the link target must not be in the text.
+			expect(options?.requestText()).toContain('Read the news with');
+			expect(options?.requestText()).not.toContain('n8n-resource://');
+			expect(options?.artifactTurns()).toHaveLength(3);
+			expect(options?.canSend()).toBe(true);
+
+			const creditsStore = useAssistantCreditsStore();
+			creditsStore.creditsQuota = 100;
+			creditsStore.creditsClaimed = 100;
+			expect(options?.canSend()).toBe(false);
 		});
 
 		it('sends every offered action in one message past the composer, and hides the card', async () => {

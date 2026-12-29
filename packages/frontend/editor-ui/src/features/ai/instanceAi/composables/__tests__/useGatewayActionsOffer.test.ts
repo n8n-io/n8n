@@ -168,8 +168,8 @@ describe('useGatewayActionsOffer', () => {
 			expect(adoptionNudges.trackExposure).toHaveBeenCalledWith('assistant_offer');
 		});
 
-		it('tracks no exposure without Gateway credits', async () => {
-			aiGateway.balance = 0;
+		it.each([0, undefined])('tracks no exposure with a balance of %s', async (balance) => {
+			aiGateway.balance = balance;
 			setup();
 			await flushPromises();
 
@@ -316,13 +316,16 @@ describe('useGatewayActionsOffer', () => {
 		expect(offer.value).toBeNull();
 	});
 
-	it('keeps the offer of a newer Agent when the load of an older one fails later', async () => {
-		let failOlderLoad: (error: Error) => void = () => {};
-		getAgent.mockReturnValueOnce(
-			new Promise((_resolve, reject) => {
-				failOlderLoad = reject;
-			}),
-		);
+	// The older Agent already has the action, so its data would take the offer away.
+	const olderAgent = agent({
+		mcpServers: [{ name: 'Search', metadata: { nodeTypeName: searchTheWeb.nodeTypeName } }],
+	});
+	it.each<[string, (load: PromiseWithResolvers<unknown>) => void]>([
+		['fails', (load) => load.reject(new Error('gone'))],
+		['completes', (load) => load.resolve(olderAgent)],
+	])('keeps the offer of a newer Agent when an older load %s later', async (_name, settle) => {
+		const olderLoad = Promise.withResolvers<unknown>();
+		getAgent.mockReturnValueOnce(olderLoad.promise);
 		const { offer, artifactTurns } = setup();
 		await flushPromises();
 
@@ -333,7 +336,7 @@ describe('useGatewayActionsOffer', () => {
 		await flushPromises();
 		expect(offer.value?.targetId).toBe('agent-2');
 
-		failOlderLoad(new Error('gone'));
+		settle(olderLoad);
 		await flushPromises();
 
 		expect(offer.value?.targetId).toBe('agent-2');
