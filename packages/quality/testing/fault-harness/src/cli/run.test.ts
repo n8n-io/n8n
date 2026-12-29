@@ -32,6 +32,10 @@ describe('runFailed', () => {
 			false,
 		);
 	});
+
+	it('does not fail on a variant that needs a licence', () => {
+		expect(runFailed([row, { ...row, passed: 0, total: 0, note: 'needs licence' }])).toBe(false);
+	});
 });
 
 describe('formatTable', () => {

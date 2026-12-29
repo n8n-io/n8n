@@ -1,9 +1,9 @@
+import type { DbConnection } from '@n8n/db';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 
-import type { CacheService } from '@n8n/backend-services';
-
-import { CachedMetricQuery, toGaugeValue } from '../cached-metric-query';
+import type { CacheService } from '../cache.service';
+import { CachedMetricQuery, CachedMetricQueryFactory } from '../cached-metric-query';
 
 describe('CachedMetricQuery', () => {
 	let connected: boolean;
@@ -34,21 +34,17 @@ describe('CachedMetricQuery', () => {
 	});
 
 	it('skips database queries during disconnection and resumes after recovery', async () => {
+		const db = mock<DbConnection>({ connectionState: { connected: true, migrated: true } });
+		const factory = new CachedMetricQueryFactory(cacheService, db);
 		const query = vi.fn().mockResolvedValue(7);
-		const cached = new CachedMetricQuery<number>({
-			cacheService,
-			cacheKey: 'key',
-			ttlMs: 1000,
-			query,
-			isDatabaseConnected: () => connected,
-		});
-		connected = false;
+		const cached = factory.create({ cacheKey: 'key', ttlMs: 1000, query });
+		db.connectionState.connected = false;
 		cacheService.get.mockResolvedValue(undefined);
 
 		await expect(cached.get()).resolves.toBeUndefined();
 		expect(query).not.toHaveBeenCalled();
 
-		connected = true;
+		db.connectionState.connected = true;
 		await expect(cached.get()).resolves.toBe(7);
 	});
 
@@ -256,18 +252,5 @@ describe('CachedMetricQuery', () => {
 		await cached.get();
 
 		expect(query).toHaveBeenCalledTimes(2);
-	});
-});
-
-describe('toGaugeValue', () => {
-	it('returns NaN for an unavailable value', () => {
-		const select = vi.fn();
-
-		expect(toGaugeValue<number>(undefined, select)).toBeNaN();
-		expect(select).not.toHaveBeenCalled();
-	});
-
-	it('returns the selected number for an available value', () => {
-		expect(toGaugeValue({ pending: 3 }, (snapshot) => snapshot.pending)).toBe(3);
 	});
 });

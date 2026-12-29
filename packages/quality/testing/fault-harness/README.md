@@ -52,9 +52,9 @@ A scenario is a Playwright spec in the fault-harness directory plus an entry in 
 
 ```ts
 import { test as base } from '@playwright/test';
-import { chain, FILES, is, nodes, scenarioFixture, signal, waitForExit, webhookPath } from '@n8n/fault-harness';
+import { chain, FILES, is, nodes, scenarioFixture, type ScenarioFixtures, signal, waitForExit, webhookPath } from '@n8n/fault-harness';
 
-const test = base.extend({ scenario: scenarioFixture });
+const test = base.extend<ScenarioFixtures>({ scenario: scenarioFixture });
 
 test('worker drain: a running job finishes before the worker exits', async ({ scenario }) => {
 	const { s, harness } = await scenario('drain-example', {
@@ -97,11 +97,19 @@ test('worker drain: a running job finishes before the worker exits', async ({ sc
 
 Always wait on something the product does: a log line that names an execution id, a process exit, a row in Postgres, or a state in Bull. Never wait a fixed time, because Docker timing varies from run to run. Log text can change between versions, so when the line you need differs between the `before` and `after` images, add an `observe` hook on the method instead and wait for its hit.
 
-Checks are plain data. `s.verify` takes `before`, `after` and `always` lists of `[label, value, expectation]` entries, runs the lists for the current variant together with `always`, and returns the labels that failed. The expectations are `is`, `isNot`, `below`, `includes`, `excludes` and `anything`. Use `s.mark`, `s.step` and `s.race` to add steps to the timeline, and `s.set` to record values in the record. After the test, the fixture saves the logs, stops the stack and attaches the record, also when the test timed out. It fails the test when a check failed or the stack did not stop, so a spec needs no assertion on `s.verify`. Do not stop the stack in an `afterEach`, because it runs before the fixture saves the logs. Call `s.collectLogs` to read the logs in a check: it saves the container logs and returns them by container name. It throws when it cannot read or write one.
+Checks are plain data. `s.verify` takes `before`, `after` and `always` lists of `[label, value, expectation]` entries, runs the lists for the current variant together with `always`, and returns the labels that failed. The expectations are `is`, `isNot`, `below`, `atMost`, `includes`, `excludes` and `anything`. Use `s.mark`, `s.step` and `s.race` to add steps to the timeline, and `s.set` to record values in the record. After the test, the fixture saves the logs, stops the stack and attaches the record, also when the test timed out. It fails the test when a check failed or the stack did not stop, so a spec needs no assertion on `s.verify`. Do not stop the stack in an `afterEach`, because it runs before the fixture saves the logs. Call `s.collectLogs` to read the logs in a check: it saves the container logs and returns them by container name. It throws when it cannot read or write one.
 
-To add the scenario to `pnpm scenarios`, give it an entry in `scenarios.json`. The key is the scenario name, in lower case with dashes. The entry names the `spec` file, the released `before` and `after` images (`null` when no release has the fix yet), the `issue` it reproduces, and optionally `env` values whose names start with `FAULT_HARNESS_`. Two entries can share one spec and differ only in `env`; the external runner variants do this with `FAULT_HARNESS_RUNNERS=external`.
+To add the scenario to `pnpm scenarios`, give it an entry in `scenarios.json`. The key is the scenario name, in lower case with dashes. The entry names the `spec` file, the released `before` and `after` images (`null` when no release has the fix yet), the `issue` it reproduces, optionally `env` values whose names start with `FAULT_HARNESS_`, and `needsLicence: true` for a scenario that starts more than one main. Two entries can share one spec and differ only in `env`; the external runner variants do this with `FAULT_HARNESS_RUNNERS=external`.
 
 When a spec hooks a method for the first time, add it to `src/hooks/catalogue.ts`, with `since` if older releases do not have it. A unit test fails when a spec hooks a method the catalogue does not list. The catalogue does not list the engine v2 chaos hooks. The stack start fails when one of them is not installed.
+
+## Multi-main scenarios
+
+A stack with more than one main needs a licence that allows several mains. Set `N8N_LICENSE_ACTIVATION_KEY` or `N8N_LICENSE_CERT` in your shell first; without one the stack fails to start, and `pnpm scenarios` skips the entries with `needsLicence` and shows them as `needs licence`. The stack uses the sandbox licence tenant by default, so use a sandbox key. Never commit a key or a cert.
+
+Each new stack activates the key again. For many runs a cert is faster: start one stack with the key, read `license.cert` from the `settings` table, and export it as `N8N_LICENSE_CERT`.
+
+`LEADER_HOOKS` logs each leader takeover and step-down in the mains. `fastLeaderElection` shortens the leader key TTL and check interval. `currentLeader` waits until exactly one main leads. `oneLeaderAtATime` finds periods in which two mains both led.
 
 ## Chaos runs
 
@@ -177,4 +185,4 @@ pnpm test                                  # unit tests, no Docker
 pnpm --filter @n8n/fault-harness test:docker    # contract tests against real stacks
 ```
 
-The Docker tests start real stacks one at a time. The smoke test runs on `n8nio/n8n:2.42.2`, or on the image in `TEST_IMAGE_N8N`. The network test checks that a delay, a cut and a restore change the link from a main to Postgres. The workload test checks that a healthy stack records one effect for each accepted request.
+The Docker tests start real stacks one at a time. The smoke test runs on `n8nio/n8n:2.42.2`, or on the image in `TEST_IMAGE_N8N`. The install test checks that every method in the catalogue installs in each scenario image you have locally, and lists the other images as skipped. The network test checks that a delay, a cut and a restore change the link from a main to Postgres. The workload test checks that a healthy stack records one effect for each accepted request.
