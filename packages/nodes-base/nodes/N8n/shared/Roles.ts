@@ -96,6 +96,14 @@ export async function getGlobalRoles(this: ILoadOptionsFunctions): Promise<INode
 	return optionsOf((await fetchAssignableRoles(this)).global);
 }
 
+/** The API rejects a deletion that reassigns the users to the deleted role. */
+export async function getReassignmentRoles(
+	this: ILoadOptionsFunctions,
+): Promise<INodePropertyOptions[]> {
+	const roleToDelete = this.getCurrentNodeParameter('roleSlug');
+	return (await getGlobalRoles.call(this)).filter(({ value }) => value !== roleToDelete);
+}
+
 export async function getProjectRoles(
 	this: ILoadOptionsFunctions,
 ): Promise<INodePropertyOptions[]> {

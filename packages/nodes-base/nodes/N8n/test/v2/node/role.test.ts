@@ -31,6 +31,29 @@ describe('N8nV2 role operations', () => {
 
 	harness.setupTest(
 		testData(
+			'should create a role with no scopes',
+			{
+				resource: 'role',
+				operation: 'createRole',
+				displayName: 'Basic access',
+				roleType: 'global',
+				scopes: [],
+			},
+			[
+				{
+					method: 'post',
+					path: '/roles',
+					requestBody: { displayName: 'Basic access', roleType: 'global', scopes: [] },
+					statusCode: 201,
+					responseBody: { slug: 'global:basic-access-1a2b3c' },
+				},
+			],
+			[{ slug: 'global:basic-access-1a2b3c' }],
+		),
+	);
+
+	harness.setupTest(
+		testData(
 			'should send the chosen scopes as a list and an empty description that removes the current one',
 			{
 				resource: 'role',

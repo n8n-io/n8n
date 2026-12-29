@@ -165,7 +165,6 @@ export const properties: INodeProperties[] = [
 				value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
 			}
 		},
-		required: true,
 		displayOptions: {
 			show: {
 				resource: [
@@ -283,7 +282,10 @@ export const properties: INodeProperties[] = [
 				],
 				description: "Choose from the list, or specify an ID using an <a href=\"https://docs.n8n.io/code/expressions/\">expression</a>",
 				typeOptions: {
-					loadOptionsMethod: "getGlobalRoles"
+					loadOptionsMethod: "getReassignmentRoles",
+					loadOptionsDependsOn: [
+						"roleSlug"
+					]
 				},
 				hint: "Only for a global role. The API key also needs the user:changeRole scope.",
 				routing: {

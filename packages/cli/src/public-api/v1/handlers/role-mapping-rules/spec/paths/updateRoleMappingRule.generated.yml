@@ -30,7 +30,7 @@ requestBody:
             minLength: 1
             maxLength: 128
             description: Slug of the role that the rule assigns. An `instance` rule needs a global role. A `project` rule needs a project role.
-            example: global:member
+            example: project:editor
           projectIds:
             type: array
             items:

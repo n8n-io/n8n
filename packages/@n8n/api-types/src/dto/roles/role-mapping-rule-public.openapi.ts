@@ -9,12 +9,12 @@ export const roleMappingRuleFieldDocs = {
 	role: {
 		description:
 			'Slug of the role that the rule assigns. An `instance` rule needs a global role. A `project` rule needs a project role.',
-		example: 'global:member',
+		example: 'project:editor',
 	},
 	type: {
 		description:
 			'Type of the rule. An `instance` rule assigns a global role. A `project` rule assigns a project role in the projects of the rule.',
-		example: 'instance',
+		example: 'project',
 	},
 	order: {
 		description:

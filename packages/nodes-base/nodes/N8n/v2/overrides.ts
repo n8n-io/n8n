@@ -386,13 +386,17 @@ export const overrides = {
 	updatePromotionProvider: { exclude: 'Beta API' },
 	updatePromotionSettings: { exclude: 'Beta API' },
 
-	createRole: { fields: { scopes: roleScopesField('roleType') } },
+	createRole: { fields: { scopes: { ...roleScopesField('roleType'), required: false } } },
 	deleteRole: {
 		fields: {
 			roleSlug: customRoleField,
 			reassignRoleSlug: {
 				...globalRoleField,
 				displayName: 'Reassign Users to Role Name or ID',
+				typeOptions: {
+					loadOptionsMethod: 'getReassignmentRoles',
+					loadOptionsDependsOn: ['roleSlug'],
+				},
 				hint: 'Only for a global role. The API key also needs the user:changeRole scope.',
 			},
 		},
