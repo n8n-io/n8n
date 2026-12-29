@@ -222,12 +222,17 @@ describe('NodeTypes with soft exclude', () => {
 				validator.validateOnUpdate([{ ...stored, typeVersion: 2, disabled: true }], [stored]),
 			).not.toThrow();
 			expect(() => validator.validateOnUpdate([stored], [stored])).not.toThrow();
+			// A node without a version runs on the default version, which is not listed.
 			expect(() =>
 				validator.validateOnUpdate(
-					[stored, { ...withoutVersion, id: '2', name: 'New' } as INode],
+					[
+						stored,
+						{ ...withoutVersion, id: '2', name: 'New' } as INode,
+						{ ...stored, id: '3', name: 'Zero', typeVersion: 0 },
+					],
 					[stored],
 				),
-			).toThrow('Cannot use a "n8n-nodes-base.plain" node ("New")');
+			).not.toThrow();
 		});
 	});
 });

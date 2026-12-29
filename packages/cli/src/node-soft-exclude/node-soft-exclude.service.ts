@@ -152,7 +152,7 @@ export class NodeSoftExcludeService {
 
 		for (const entry of this.unverified) {
 			this.logger.warn(
-				'Ignored an entry of N8N_DEPRECATED_NODE_VERSIONS. No loaded node has this type and version. For a tool variant, list the base node.',
+				'No loaded node matches an entry of N8N_DEPRECATED_NODE_VERSIONS yet. It applies when such a node loads, for example from a community package. For a tool variant, list the base node.',
 				{ entry },
 			);
 		}
