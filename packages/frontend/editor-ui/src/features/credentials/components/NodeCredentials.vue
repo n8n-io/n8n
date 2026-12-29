@@ -1234,6 +1234,17 @@ function showGatewayCreditsBackup(credentialType: string): boolean {
 	);
 }
 
+/** The selected own credential, for the check whether the backup can run. */
+function getBackupCredential(credentialType: string) {
+	const id = selected.value[credentialType]?.id;
+	return id ? credentialsStore.getCredentialById(id) : undefined;
+}
+
+function getBackupUnavailableReason(credentialType: string) {
+	const credential = getBackupCredential(credentialType);
+	return credential ? gatewayCreditsByokFallbackStore.getUnavailableReason(credential) : null;
+}
+
 /** The backup is on by default for a newly selected own credential. */
 function withDefaultGatewayCreditsBackup(
 	credentialType: string,
@@ -1286,6 +1297,19 @@ function onGatewayCreditsBackupToggled(credentialType: string, enabled: boolean)
 		},
 	});
 }
+
+watch(
+	() =>
+		credentialTypesNodeDescriptionDisplayed.value
+			.filter(({ type }) => showGatewayCreditsBackup(type.name))
+			.map(({ type }) => getBackupCredential(type.name)),
+	(credentials) => {
+		for (const credential of credentials) {
+			if (credential) void gatewayCreditsByokFallbackStore.checkAvailability(credential);
+		}
+	},
+	{ immediate: true },
+);
 
 // Exposure counts the control group too, which sees no option.
 watch(
@@ -2225,6 +2249,7 @@ async function onQuickConnectSignIn(credentialTypeName: string) {
 					v-if="showGatewayCreditsBackup(type.name)"
 					:model-value="selected[type.name]?.__aiGatewayFallback === true"
 					:disabled="readonly"
+					:unavailable-reason="getBackupUnavailableReason(type.name)"
 					@update:model-value="onGatewayCreditsBackupToggled(type.name, $event)"
 				/>
 				<!-- EOF Experiment cleanup -->

@@ -2266,13 +2266,27 @@ describe('CredentialsHelper', () => {
 				const regionUrl =
 					'={{ $self.region === "china" ? "https://api.example.cn/v1" : "https://api.example.com/v1" }}';
 
-				it.each([
-					['international', 'https://api.example.com/v1'],
-					['china', 'https://api.example.cn/v1'],
-				])('accepts the default URL of the region %s', async (region, url) => {
-					const { run } = setup(async () => ({ apiKey: 'sk-own', region, url }), regionUrl);
+				it('accepts the default URL of the region', async () => {
+					const { run } = setup(
+						async () => ({
+							apiKey: 'sk-own',
+							region: 'international',
+							url: 'https://api.example.com/v1',
+						}),
+						regionUrl,
+					);
 
 					await expect(run()).resolves.toEqual(syntheticCred);
+				});
+
+				it('refuses a region in China, also with its default URL', async () => {
+					const { aiGatewayService, run } = setup(
+						async () => ({ apiKey: 'sk-own', region: 'china', url: 'https://api.example.cn/v1' }),
+						regionUrl,
+					);
+
+					await expect(run()).rejects.toThrow('region in China');
+					expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
 				});
 
 				it.each([

@@ -11,6 +11,12 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: trackMock }),
 }));
 
+const getAvailabilityMock = vi.hoisted(() => vi.fn());
+
+vi.mock('@/features/credentials/credentials.api', () => ({
+	getGatewayCreditsBackupAvailability: getAvailabilityMock,
+}));
+
 const context = { nodeType: '@n8n/n8n-nodes-langchain.lmChatOpenAi', credentialType: 'openAiApi' };
 
 describe('useGatewayCreditsByokFallbackStore', () => {
@@ -80,4 +86,35 @@ describe('useGatewayCreditsByokFallbackStore', () => {
 			expect(trackMock).not.toHaveBeenCalled();
 		},
 	);
+
+	describe('availability', () => {
+		const credential = { id: 'cred-1', updatedAt: '2026-01-01' };
+
+		it('asks the server once for each version of a credential', async () => {
+			getAvailabilityMock.mockResolvedValueOnce({ unavailableReason: 'customUrl' });
+			getAvailabilityMock.mockResolvedValueOnce({ unavailableReason: null });
+			const store = useGatewayCreditsByokFallbackStore();
+
+			await store.checkAvailability(credential);
+			await store.checkAvailability(credential);
+			expect(store.getUnavailableReason(credential)).toBe('customUrl');
+
+			const edited = { ...credential, updatedAt: '2026-01-02' };
+			await store.checkAvailability(edited);
+			expect(store.getUnavailableReason(edited)).toBeNull();
+			expect(getAvailabilityMock).toHaveBeenCalledTimes(2);
+		});
+
+		it('keeps the option usable when the check fails, and checks again later', async () => {
+			getAvailabilityMock.mockRejectedValueOnce(new Error('offline'));
+			getAvailabilityMock.mockResolvedValueOnce({ unavailableReason: 'customHeader' });
+			const store = useGatewayCreditsByokFallbackStore();
+
+			await store.checkAvailability(credential);
+			expect(store.getUnavailableReason(credential)).toBeNull();
+
+			await store.checkAvailability(credential);
+			expect(store.getUnavailableReason(credential)).toBe('customHeader');
+		});
+	});
 });

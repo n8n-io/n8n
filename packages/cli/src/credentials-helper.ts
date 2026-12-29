@@ -1,4 +1,4 @@
-import { SYSTEM_RESOLVER_ID } from '@n8n/api-types';
+import { SYSTEM_RESOLVER_ID, type GatewayCreditsBackupUnavailableReason } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
 import type { CredentialsEntity, ICredentialsDb } from '@n8n/db';
 import {
@@ -54,6 +54,18 @@ import { createMockNodeTypes } from './credentials/mock-node-types';
 import { CredentialMissingIdError } from './errors/credential-missing-id.error';
 import { CredentialNotFoundError } from './errors/credential-not-found.error';
 import { UnsupportedEndUserCredentialTriggerError } from './errors/unsupported-end-user-credential-trigger.error';
+
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+/** The regions in China of the credentials that Gateway credits support (Moonshot, MiniMax, Alibaba Cloud). */
+const CHINA_REGIONS = new Set(['china', 'cn-beijing', 'cn-hongkong']);
+
+const GATEWAY_CREDITS_BACKUP_REFUSALS: Record<GatewayCreditsBackupUnavailableReason, string> = {
+	unsupportedType: 'Gateway credits do not support this credential type.',
+	customUrl: 'Gateway credits cannot replace a credential with a custom URL.',
+	customHeader: 'Gateway credits cannot replace a credential with a custom header.',
+	region: 'Gateway credits cannot replace a credential for a region in China.',
+};
+// EOF Experiment cleanup
 
 /**
  * Applies the credential's allowlist to the requests its `preAuthentication` hook issues.
@@ -399,18 +411,19 @@ export class CredentialsHelper extends ICredentialsHelper {
 	}
 
 	/**
-	 * Gateway credits replace only a credential that uses the provider's default URL. A
-	 * custom URL (for example a self-hosted model) must not send its requests to Gateway.
+	 * Why Gateway credits cannot replace the credential, or null when they can. They replace
+	 * only a credential that uses the provider's default URL. A custom URL (for example a
+	 * self-hosted model) must not send its requests to the Gateway.
 	 */
-	private async assertGatewayCanReplace(
+	async getGatewayCreditsBackupUnavailableReason(
 		type: string,
 		own: ICredentialDataDecryptedObject,
 		additionalData: IWorkflowExecuteAdditionalData,
 		mode: WorkflowExecuteMode,
-	) {
+	): Promise<GatewayCreditsBackupUnavailableReason | null> {
 		const { providerConfig } = await this.aiGatewayService.getGatewayConfig();
 		const config = providerConfig[type];
-		if (!config) throw new UserError(`Gateway credits do not support "${type}".`);
+		if (!config) return 'unsupportedType';
 
 		const urlFields = config.routing ? Object.keys(config.routing) : [];
 		if (urlFields.length === 0) urlFields.push(config.urlField);
@@ -421,13 +434,12 @@ export class CredentialsHelper extends ICredentialsHelper {
 		const usesCustomUrl = urlFields.some(
 			(field) => normalize(own[field]) !== normalize(defaults[field]),
 		);
-		if (usesCustomUrl) {
-			throw new UserError('Gateway credits cannot replace a credential with a custom URL.');
-		}
+		if (usesCustomUrl) return 'customUrl';
 		// The value of a custom header can be a secret, and the Gateway must not get it.
-		if (own.header === true) {
-			throw new UserError('Gateway credits cannot replace a credential with a custom header.');
-		}
+		if (own.header === true) return 'customHeader';
+		// The Gateway is outside China, so the requests of these regions must not go there.
+		if (typeof own.region === 'string' && CHINA_REGIONS.has(own.region)) return 'region';
+		return null;
 	}
 
 	/**
@@ -643,7 +655,13 @@ export class CredentialsHelper extends ICredentialsHelper {
 					expressionResolveValues,
 					options,
 				);
-				await this.assertGatewayCanReplace(type, own, additionalData, mode);
+				const reason = await this.getGatewayCreditsBackupUnavailableReason(
+					type,
+					own,
+					additionalData,
+					mode,
+				);
+				if (reason) throw new UserError(GATEWAY_CREDITS_BACKUP_REFUSALS[reason]);
 			}
 
 			const { userId, workflowId, projectId, executionId } = additionalData;

@@ -59,6 +59,14 @@ vi.mock('../composables/useCredentialOAuth', async (importOriginal) => {
 	};
 });
 
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+const getBackupAvailabilityMock = vi.hoisted(() => vi.fn());
+vi.mock('../credentials.api', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../credentials.api')>()),
+	getGatewayCreditsBackupAvailability: getBackupAvailabilityMock,
+}));
+// EOF Experiment cleanup
+
 vi.mock('@/app/composables/useAiGateway', () => ({
 	useAiGateway: vi.fn(() => ({
 		isEnabled: ref(false),
@@ -2584,6 +2592,7 @@ describe('NodeCredentials', () => {
 			}
 
 			beforeEach(() => {
+				getBackupAvailabilityMock.mockReset().mockResolvedValue({ unavailableReason: null });
 				credentialsStore.state.credentials = { 'cred-1': ownCred, 'cred-2': otherCred };
 				credentialsStore.getCredentialById = vi.fn(
 					(id: string) => credentialsStore.state.credentials[id],
@@ -2620,6 +2629,31 @@ describe('NodeCredentials', () => {
 				]);
 			});
 
+			it('turns the toggle off and shows why when the backup cannot run for the credential', async () => {
+				setVariant('variant');
+				getBackupAvailabilityMock.mockResolvedValueOnce({ unavailableReason: 'customUrl' });
+				const nodeWithBackup: INodeUi = {
+					...nodeWithCred,
+					credentials: {
+						googlePalmApi: { id: 'cred-1', name: 'My Google Key', __aiGatewayFallback: true },
+					},
+				};
+				renderComponent({ props: { node: nodeWithBackup, overrideCredType: '' } });
+
+				expect(await screen.findByTestId('gateway-credits-backup-unavailable')).toHaveTextContent(
+					'custom URL',
+				);
+				const toggle = within(screen.getByTestId('gateway-credits-backup-toggle')).getByRole(
+					'switch',
+				);
+				expect(toggle).toHaveAttribute('aria-checked', 'false');
+				expect(toggle).toBeDisabled();
+				expect(getBackupAvailabilityMock).toHaveBeenCalledExactlyOnceWith(
+					expect.anything(),
+					'cred-1',
+				);
+			});
+
 			it('hides the backup toggle in a setup panel, which saves only the credential id', () => {
 				setVariant('variant');
 				renderComponent({ props: { node: nodeWithCred, overrideCredType: 'googlePalmApi' } });
@@ -2632,6 +2666,7 @@ describe('NodeCredentials', () => {
 				renderComponent({ props: { node: nodeWithCred, overrideCredType: '' } });
 
 				expect(screen.queryByTestId('gateway-credits-backup-toggle')).not.toBeInTheDocument();
+				expect(getBackupAvailabilityMock).not.toHaveBeenCalled();
 			});
 
 			it('hides the backup toggle when the slot uses Gateway credits', () => {

@@ -1,17 +1,24 @@
+import type { GatewayCreditsBackupUnavailableReason } from '@n8n/api-types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { STORES } from '@n8n/stores';
+import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { defineStore } from 'pinia';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 import { GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT } from '@/app/constants/experiments';
 import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
 import { getExperimentTelemetryPayload } from '@/experiments/utils';
+import { getGatewayCreditsBackupAvailability } from '@/features/credentials/credentials.api';
 
 export interface BackupContext {
 	nodeType: string;
 	credentialType: string;
 }
+
+/** `updatedAt` is part of the key, so an edited credential is checked again. */
+type CredentialVersion = { id: string; updatedAt: string };
+const toKey = ({ id, updatedAt }: CredentialVersion) => `${id}:${updatedAt}`;
 
 /**
  * BYOK backup, part of the Gateway credits adoption experiment: on nodes that
@@ -23,6 +30,11 @@ export const useGatewayCreditsByokFallbackStore = defineStore(
 	() => {
 		const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
 		const telemetry = useTelemetry();
+		const rootStore = useRootStore();
+
+		const unavailableReasons = ref<Record<string, GatewayCreditsBackupUnavailableReason | null>>(
+			{},
+		);
 
 		const shouldShowBackupOption = computed(() => adoptionNudgesStore.shouldShowNudges);
 
@@ -52,8 +64,31 @@ export const useGatewayCreditsByokFallbackStore = defineStore(
 			);
 		}
 
+		/** Asks the server, because the editor does not have the URL and headers of the credential. */
+		async function checkAvailability(credential: CredentialVersion) {
+			const key = toKey(credential);
+			if (key in unavailableReasons.value) return;
+			unavailableReasons.value[key] = null;
+			try {
+				const { unavailableReason } = await getGatewayCreditsBackupAvailability(
+					rootStore.restApiContext,
+					credential.id,
+				);
+				unavailableReasons.value[key] = unavailableReason;
+			} catch {
+				// Keep the option usable. The server checks again when the workflow runs.
+				delete unavailableReasons.value[key];
+			}
+		}
+
+		function getUnavailableReason(credential: CredentialVersion) {
+			return unavailableReasons.value[toKey(credential)] ?? null;
+		}
+
 		return {
 			shouldShowBackupOption,
+			checkAvailability,
+			getUnavailableReason,
 			trackExposure,
 			trackToggled,
 		};
