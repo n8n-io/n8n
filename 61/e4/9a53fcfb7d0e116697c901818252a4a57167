@@ -1,0 +1,19 @@
+packages/@n8n/backend-services/src/credentials/credentials-finder.service.ts
+  s_e6bf957dae2e40::t_3ed05c524c689d 53-73,76-78,82-92,345,355-378,380,383-384,386-387,389-400,402-403
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "61e49a53fcfb7d0e116697c901818252a4a57167",
+  "prompts": {},
+  "sessions": {
+    "s_e6bf957dae2e40": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "582d9301-0fb2-4216-a030-68d91c0ce9df",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}

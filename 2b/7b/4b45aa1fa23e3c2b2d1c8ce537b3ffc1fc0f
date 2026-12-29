@@ -1,0 +1,14 @@
+packages/@n8n/cli/src/__tests__/promotion-command-wiring.test.ts
+  h_9b272a633435fb 41,47-74,242,248-316
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2b7b4b45aa1fa23e3c2b2d1c8ce537b3ffc1fc0f",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

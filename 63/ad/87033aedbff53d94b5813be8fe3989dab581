@@ -1,0 +1,389 @@
+.github/WORKFLOWS.md
+  s_e47184e8600139::t_09e7420da7de92 904,1082,1084-1089
+.github/scripts/docker/base-image-alerts.mjs
+  s_e47184e8600139::t_0d773523515604 9-17,31,34,40,42-43,58,62-68,75,79-81,126-132,145-148,184-187,209-235,238,328,365-370,375-376,380-392,400-414,419-422,424
+.github/scripts/docker/base-image-alerts.test.mjs
+  s_e47184e8600139::t_1ca6e12c9b4039 9,140-141,324-386,432-446,547-552,554-573,576-585
+.github/scripts/docker/base-image-automerge.mjs
+  s_e47184e8600139::t_a2b6f9337b4939 1-180
+.github/scripts/docker/base-image-automerge.test.mjs
+  s_e47184e8600139::t_d3b891c8fcb47a 1-168
+.github/scripts/docker/base-image-candidates.mjs
+  s_e47184e8600139::t_732ea27e6bb697 10-11,17-19,28-29,189-193,199-209,211-212,243-308,310-329,333,339-341,387-418,430-462,467-468,470-475,480,485,487-488,490-494,496-501,504-505,507-508,510-513,553,555,560,567,570-571,580,587-592,595-596,616-633,733-740,742,746-747,752,755,757,763-778,780,806,825-826,835,839-840,848,862-863,866,870,887-890,923,940-983,999-1020,1022-1025,1029-1033,1040
+.github/scripts/docker/base-image-candidates.test.mjs
+  s_e47184e8600139::t_54ae9b850d1b05 9-13,15-16,18-20,25,27-28,32-34,36,38-39,171-190,478-601,636-640,654-683,709-747,784-800,904-913,930,937,971-978,981-986,1076-1099
+.github/scripts/docker/base-image-chain-pr.mjs
+  s_e47184e8600139::t_f7c46cce70cd63 12-14,52-82,85,117-132,168-220,321-337,353-361,366,379-384,399
+.github/scripts/docker/base-image-chain-pr.test.mjs
+  s_e47184e8600139::t_d6ee0f07e94c7a 4,6,9-10,14,17,62-172,331-447
+.github/scripts/docker/base-image-pin-pr.mjs
+  s_e47184e8600139::t_c0adec2ad9c479 8-10,13-14,16-18,27,33,40,43-45,54,56-57,63-64,66-67,92-107,130-134,137,150-174,194-204,221,224,226,230,244-245,247-248,263,271-277,292
+.github/scripts/docker/base-image-pin-pr.test.mjs
+  s_e47184e8600139::t_e7e0923c74baad 7,15,134-205,274-303,330-358
+.github/scripts/docker/base-image-rebuild.mjs
+  s_e47184e8600139::t_9e120f778332af 10-11,21-23,45-47,52-53,57,64,69,74,78-79,83-87,186-189,273-274,284,290,299-300,344-346,350,364,367-369,470-471,500,538
+.github/scripts/docker/base-image-rebuild.test.mjs
+  s_e47184e8600139::t_c4aa6b49509eca 82-83,361-379,428-450,471-478
+.github/scripts/docker/base-image-report.mjs
+  s_e47184e8600139::t_5a349e236c41f7 35,39-49,60-61,109-111,118-119,124-129,131,145-148,157-158,163-204,357-360,400
+.github/scripts/docker/base-image-report.test.mjs
+  s_e47184e8600139::t_3ffe2f5d03622c 4-5,10,40,89-103,109-110,152-205,247-310
+.github/workflows/build-windows.yml
+  s_e47184e8600139::t_a3d5dc1bac924e 46
+.github/workflows/ci-pull-requests.yml
+  s_e47184e8600139::t_6af94ba38a5688 273-275
+.github/workflows/ci-python.yml
+  s_e47184e8600139::t_2381cd5bee2280 34,36
+.github/workflows/sec-base-image-refresh-automerge.yml
+  s_e47184e8600139::t_d901ea829e16a3 1-86
+.github/workflows/sec-base-image-refresh.yml
+  s_e47184e8600139::t_ee80b505bf990a 31-36,39-44,46-52,114,222-251,262,440
+.github/workflows/test-e2e-coverage-nightly.yml
+  s_e47184e8600139::t_831e2b92874236 163-164,166
+CONTRIBUTING.md
+  s_e47184e8600139::t_e98a095260f472 254-258
+docker/AGENTS.md
+  s_e47184e8600139::t_2e0efde7d2d086 73-75,105-106,111-116,125
+package.json
+  s_e47184e8600139::t_d1da627ea33793 127
+packages/@n8n/agents/package.json
+  s_e47184e8600139::t_8b7020351be038 77-79,84,190
+packages/@n8n/ai-gym-ts/package.json
+  s_e47184e8600139::t_eb283fc1871102 8-10,15,33
+packages/@n8n/ai-node-sdk/package.json
+  s_e47184e8600139::t_32a65677582212 19-21,26,44
+packages/@n8n/ai-utilities/package.json
+  s_e47184e8600139::t_7c14fdc301f0a4 167,169-170,175,199
+packages/@n8n/ai-workflow-builder.ee/package.json
+  s_e47184e8600139::t_2df628a8548a7c 6-8,26,102
+packages/@n8n/api-types/package.json
+  s_e47184e8600139::t_8b212c0bcc0bec 7-9,14,32
+packages/@n8n/api-types/src/dto/otel/otel-settings-public.openapi.ts
+  s_e47184e8600139::t_c8886c6e5d3680 11,38,52,64,84,89-90
+packages/@n8n/api-types/src/dto/otel/otel-test-trace-public.openapi.ts
+  s_e47184e8600139::t_5daa960abd76c6 23,28
+packages/@n8n/api-types/src/dto/public-api-rate-limit-settings/rate-limit-settings-public.dto.ts
+  s_e47184e8600139::t_402e73e5ded8ab 9,14,20,26,32
+packages/@n8n/api-types/src/dto/security-settings/security-policy-public.openapi.ts
+  s_e47184e8600139::t_c2a965b1e7bc40 5,9,29,44
+packages/@n8n/app-sdk/package.json
+  s_e47184e8600139::t_20f2842b58ce7a 10-12,17,41
+packages/@n8n/backend-common/package.json
+  s_e47184e8600139::t_d1ca6410a85510 7-9,14,59
+packages/@n8n/backend-network/package.json
+  s_e47184e8600139::t_666a828d82404e 7-9,14,106
+packages/@n8n/backend-services/package.json
+  s_e47184e8600139::t_1dbaf3a8885161 7-9,14,86
+packages/@n8n/backend-test-utils/package.json
+  s_e47184e8600139::t_b22863b1c4fd53 7-9,14,68
+packages/@n8n/blob-storage/package.json
+  s_e47184e8600139::t_affa06dc923b28 8-10,15,64
+packages/@n8n/chat-hub/package.json
+  s_e47184e8600139::t_d33e91d0347c35 7-9,14,32
+packages/@n8n/cli/package.json
+  s_e47184e8600139::t_0005249ba57fc5 19-21,26,103
+packages/@n8n/client-oauth2/package.json
+  s_e47184e8600139::t_6a34cc5e5ddb5b 7-9,14,40
+packages/@n8n/code-runtime-js/package.json
+  s_e47184e8600139::t_956ecb2c4270ab 9-11,16,40
+packages/@n8n/code-task-contract/package.json
+  s_e47184e8600139::t_369dd63cc7c5e3 8-10,15,40
+packages/@n8n/codemirror-lang-sql/package.json
+  s_e47184e8600139::t_ef6c058d2169ff 10-11,17,56
+packages/@n8n/codemirror-lang/package.json
+  s_e47184e8600139::t_6c66743c889153 30,33-34,54
+packages/@n8n/config/package.json
+  s_e47184e8600139::t_2bb6dc7588e234 7-9,14,39
+packages/@n8n/constants/package.json
+  s_e47184e8600139::t_a14c88ee8a909e 7-9,14,28
+packages/@n8n/crdt/package.json
+  s_e47184e8600139::t_db28daa46b6d63 8-10,15,43
+packages/@n8n/db/package.json
+  s_e47184e8600139::t_204e12469c90bc 8-10,15,69
+packages/@n8n/decorators/package.json
+  s_e47184e8600139::t_2a68f2c980a157 7-9,14,46
+packages/@n8n/di/package.json
+  s_e47184e8600139::t_b32febe88ccf0b 7-9,14,35
+packages/@n8n/engine/package.json
+  s_e47184e8600139::t_25050950ff288b 7-9,20,57
+packages/@n8n/errors/package.json
+  s_e47184e8600139::t_0b51f9a2fe2a6a 7-9,14,33
+packages/@n8n/eslint-config/package.json
+  s_e47184e8600139::t_98ed3cc42dd87e 33,41-42,63
+packages/@n8n/eslint-plugin-community-nodes/package.json
+  s_e47184e8600139::t_af0fa8803a9444 14-15,27-28,56
+packages/@n8n/expression-runtime/package.json
+  s_e47184e8600139::t_86edcad5baf5ba 31-32,41,80
+packages/@n8n/extension-sdk/package.json
+  s_e47184e8600139::t_5cdbd3f7d2fac4 37-38,57
+packages/@n8n/hooks-api/package.json
+  s_e47184e8600139::t_c314131939da1b 8-10,15,32
+packages/@n8n/hooks-api/scripts/check-api.mjs
+  s_e47184e8600139::t_ea5ecc34ecdd74 32-33,35,53,55,59
+packages/@n8n/imap/package.json
+  s_e47184e8600139::t_a05117f83662d7 7-9,14,38
+packages/@n8n/inbound-auth/package.json
+  s_e47184e8600139::t_3ae5a416818aa3 7-9,14,40
+packages/@n8n/instance-ai/package.json
+  s_e47184e8600139::t_8c8a398b7fbf11 6-8,132
+packages/@n8n/json-schema-to-zod/package.json
+  s_e47184e8600139::t_3b7d979caf339a 20-21,26-28,30,75
+packages/@n8n/leases/package.json
+  s_e47184e8600139::t_5c04cee6092591 8-10,15,35
+packages/@n8n/mcp-apps/README.md
+  s_e47184e8600139::t_9913648f55bde0 171
+packages/@n8n/mcp-apps/package.json
+  s_e47184e8600139::t_c0792aa87cb2ae 27,29-30,55
+packages/@n8n/mcp-browser-extension/package.json
+  s_e47184e8600139::t_f6ab33d1caf159 11,35
+packages/@n8n/mcp-browser/package.json
+  s_e47184e8600139::t_22cc9dbf73fce5 14-16,21,53
+packages/@n8n/module-cli/frontend-module-guide.md
+  s_e47184e8600139::t_01e71f7d24a999 653-657,686,688,919-920
+packages/@n8n/module-cli/src/frontend.test.mjs
+  s_e47184e8600139::t_4be257c3c9f15d 170,177
+packages/@n8n/module-cli/src/templates/backend/package.json.template
+  s_e47184e8600139::t_7095651191a32e 25-27,32,47
+packages/@n8n/module-cli/src/templates/frontend/package.json.template
+  s_e47184e8600139::t_898077c058647d 12,50
+packages/@n8n/n8n-node-codegen/package.json
+  s_e47184e8600139::t_09609ace2e1ded 9,34
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_e47184e8600139::t_6fec6e3e74169b 116-135,366-422
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_e47184e8600139::t_a39d8349d4879f 70-75,304-311,323-327
+packages/@n8n/n8n-node-codegen/src/types.ts
+  s_e47184e8600139::t_fa269414e77894 11
+packages/@n8n/node-cli/package.json
+  s_e47184e8600139::t_d5fe0505535cc4 20,22,27-28,75
+packages/@n8n/node-engine-compatibility/package.json
+  s_e47184e8600139::t_550af8ca09b090 7-9,18,57
+packages/@n8n/nodes-langchain/package.json
+  s_e47184e8600139::t_d03ccf3aff645c 39,41-42,47,229
+packages/@n8n/oxlint-config/package.json
+  s_e47184e8600139::t_906f382fed36b4 37,43-46,51,62-63
+packages/@n8n/oxlint-config/src/configs/base.test.ts
+  s_e47184e8600139::t_50ec4e62b1d828 1-16
+packages/@n8n/oxlint-config/src/configs/base.ts
+  s_e47184e8600139::t_9b90d934506c44 5-15
+packages/@n8n/permissions/package.json
+  s_e47184e8600139::t_5043161a356606 7-9,14,35
+packages/@n8n/scan-community-package/package.json
+  s_e47184e8600139::t_e292ce259e45aa 9-10,36
+packages/@n8n/scheduler/package.json
+  s_e47184e8600139::t_ae1e2df6a0993c 7-9,15,51
+packages/@n8n/stylelint-config/package.json
+  s_e47184e8600139::t_05e1e4cda39e1a 21,29-30,39
+packages/@n8n/syslog-client/package.json
+  s_e47184e8600139::t_e88c5762cce442 7-9,14,36
+packages/@n8n/task-runner/package.json
+  s_e47184e8600139::t_c94701ac97a4f8 9-11,19,66
+packages/@n8n/telemetry/package.json
+  s_e47184e8600139::t_e0fb060b42e9c4 7-9,14,38
+packages/@n8n/tournament/package.json
+  s_e47184e8600139::t_2706859d681ffd 23-25,54
+packages/@n8n/typeorm/package.json
+  s_e47184e8600139::t_2e9749c6bc3b0a 84,122-123,125,127-129
+packages/@n8n/utils/package.json
+  s_e47184e8600139::t_6e455132da8228 33,58
+packages/@n8n/vitest-config/package.json
+  s_e47184e8600139::t_f7016403c0b19f 27,70-71,74
+packages/@n8n/workflow-engine-check/package.json
+  s_e47184e8600139::t_8e2b05a8174a0f 8-10,15,35
+packages/@n8n/workflow-sdk/package.json
+  s_e47184e8600139::t_9207ebfb74ae36 45-47,52,107
+packages/cli/package.json
+  s_e47184e8600139::t_15a8fc25422e17 10-12,47,134
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/testOtelTrace.generated.yml
+  s_e47184e8600139::t_14681267be9c5a 38,47
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/updateOtelSettings.generated.yml
+  s_e47184e8600139::t_e96ebbc0f7985c 19,42,52,61,75,79
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/updateRateLimitSettings.generated.yml
+  s_e47184e8600139::t_cbf2786247c3ef 19,28,37,46,55
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/updateSecurityPolicy.generated.yml
+  s_e47184e8600139::t_5d7b05703f7a52 19,23,34,41,45,49
+packages/cli/src/public-api/v1/shared/spec/schemas/otelSettingsPublicDto.generated.yml
+  s_e47184e8600139::t_b27a25e76ed14a 5,27,37,46,58,62
+packages/cli/src/public-api/v1/shared/spec/schemas/rateLimitSettingsPublicDto.generated.yml
+  s_e47184e8600139::t_c91bf65f838299 5,14,23,32,41
+packages/cli/src/public-api/v1/shared/spec/schemas/securityPolicyPublicDto.generated.yml
+  s_e47184e8600139::t_c8083bbd01e500 5,9,35
+packages/core/package.json
+  s_e47184e8600139::t_0a370bdfc194e6 15-17,23,56
+packages/frontend/@n8n/chat/package.json
+  s_e47184e8600139::t_f24d785fe1f996 15,70
+packages/frontend/@n8n/composables/package.json
+  s_e47184e8600139::t_981f6d0bca616b 21,57
+packages/frontend/@n8n/design-system/README.md
+  s_e47184e8600139::t_31650d529c3585 177
+packages/frontend/@n8n/design-system/package.json
+  s_e47184e8600139::t_a2b56f39b54793 49,93
+packages/frontend/@n8n/eslint-plugin-design-system/package.json
+  s_e47184e8600139::t_aa903ba34eed76 15,24,38
+packages/frontend/@n8n/frontend-constants/package.json
+  s_e47184e8600139::t_9874b320b4e4a7 21,36
+packages/frontend/@n8n/frontend-module-sdk/package.json
+  s_e47184e8600139::t_9c67cf7f13eb0c 12,36
+packages/frontend/@n8n/frontend-test-utils/package.json
+  s_e47184e8600139::t_2893f77d9f0e2f 13,43
+packages/frontend/@n8n/frontend-utils/package.json
+  s_e47184e8600139::t_e5f0f25eaa5267 21,42
+packages/frontend/@n8n/frontend-vite-config/package.json
+  s_e47184e8600139::t_69f5cbd4db1dc5 17,27
+packages/frontend/@n8n/i18n/package.json
+  s_e47184e8600139::t_3fdd4796d10c2b 29,53
+packages/frontend/@n8n/rest-api-client/package.json
+  s_e47184e8600139::t_63d682b4374fae 29,57
+packages/frontend/@n8n/stores/package.json
+  s_e47184e8600139::t_3a037102ee1d94 29,63
+packages/frontend/@n8n/storybook/package.json
+  s_e47184e8600139::t_006c2b69c158d5 11,52
+packages/frontend/editor-ui/package.json
+  s_e47184e8600139::t_03bdf8f51737cd 12,167
+packages/frontend/editor-ui/src/features/feature-folders.txt
+  s_e47184e8600139::t_9fd00283ddbde1 1-64
+packages/modules/api-keys/frontend/package.json
+  s_e47184e8600139::t_6f403fb25553e7 12,59
+packages/modules/apps/backend/package.json
+  s_e47184e8600139::t_fd7327709fd350 31-33,38,85
+packages/modules/apps/frontend/package.json
+  s_e47184e8600139::t_3681f4e395d406 12,54
+packages/modules/code-sandbox/backend/package.json
+  s_e47184e8600139::t_04748144aed867 20-22,27,58
+packages/modules/custom-fields/backend/package.json
+  s_e47184e8600139::t_2a5f0919001733 25-27,32,56
+packages/modules/data-table/backend/package.json
+  s_e47184e8600139::t_79851134eb7bfc 40-42,47,82
+packages/modules/durable-leases/backend/package.json
+  s_e47184e8600139::t_09a8a4d337007b 25-27,32,60
+packages/modules/durable-leases/backend/test/chaos/global-setup.ts
+  s_e47184e8600139::t_da85cc41a1fa7f 49
+packages/modules/engine-v2/frontend/package.json
+  s_e47184e8600139::t_8d9aa5ef6bd955 13,46
+packages/modules/execution-ledger/backend/package.json
+  s_e47184e8600139::t_d524c9bf61521c 30-32,37,69
+packages/modules/execution-limits/backend/package.json
+  s_e47184e8600139::t_e8d0ec9cef3c31 25-27,32,64
+packages/modules/execution-limits/frontend/package.json
+  s_e47184e8600139::t_b62ef0b1939a38 12,54
+packages/modules/html-display-mode/frontend/package.json
+  s_e47184e8600139::t_ab30a35fc434a9 12,43
+packages/modules/inbox/frontend/package.json
+  s_e47184e8600139::t_92053b3e31f752 12,55
+packages/modules/insights/backend/package.json
+  s_e47184e8600139::t_4ee69165f28cbf 48-50,55,90
+packages/modules/insights/frontend/package.json
+  s_e47184e8600139::t_7f568451d8bd15 12,61
+packages/modules/instance-registry/frontend/package.json
+  s_e47184e8600139::t_fa59973317d7b7 12,40
+packages/modules/log-streaming.ee/frontend/package.json
+  s_e47184e8600139::t_45c94b109bd73c 12,57
+packages/modules/mcp-servers/backend/package.json
+  s_e47184e8600139::t_d19eff20946b2c 30-32,37,67
+packages/modules/mcp-servers/frontend/package.json
+  s_e47184e8600139::t_af32b99fa5276f 12,54
+packages/modules/mcp-servers/frontend/src/components/McpServerClientSetup.test.ts
+  s_e47184e8600139::t_aecf3f94fbdf6e 60,63,75,80,99,265,290,301
+packages/modules/mcp-servers/frontend/src/components/McpServerClientSetup.vue
+  s_e47184e8600139::t_7d71d337306816 82
+packages/modules/mcp-servers/frontend/src/views/McpServerShareView.test.ts
+  s_e47184e8600139::t_5c85d3b5031867 99,243,266
+packages/modules/mcp-servers/frontend/src/views/McpServerView.test.ts
+  s_e47184e8600139::t_d3e9e7ffdcf54c 849
+packages/modules/mcp/frontend/package.json
+  s_e47184e8600139::t_ed3c9dd841159e 12,62
+packages/modules/mcp/frontend/src/components/McpConnectClientDialog.test.ts
+  s_e47184e8600139::t_90ff2cb17e369d 86,88,98,100-102,209,412
+packages/modules/mcp/frontend/src/components/McpConnectClientDialog.vue
+  s_e47184e8600139::t_f08f9010df3caa 55
+packages/modules/model-catalog/backend/package.json
+  s_e47184e8600139::t_5c079558e2e939 25-27,32,53
+packages/modules/model-usage/backend/package.json
+  s_e47184e8600139::t_36e26abcf54a0f 25-27,32,64
+packages/modules/model-usage/frontend/package.json
+  s_e47184e8600139::t_07b494beeff786 12,52
+packages/modules/otel/frontend/package.json
+  s_e47184e8600139::t_c90d05bc3bcb44 12,51
+packages/modules/promotions/frontend/package.json
+  s_e47184e8600139::t_1b96cc5b7fd753 12,62
+packages/modules/quick-connect/backend/package.json
+  s_e47184e8600139::t_80e07db7507296 32-34,39,66
+packages/modules/roles/frontend/package.json
+  s_e47184e8600139::t_7b2ca68a2470ee 12,58
+packages/modules/self-healing/frontend/package.json
+  s_e47184e8600139::t_012ddb3ac1ac23 11,49
+packages/modules/type-availability-policies/frontend/package.json
+  s_e47184e8600139::t_43074bb8a9dacb 13,58
+packages/modules/workflow-builder/backend/package.json
+  s_e47184e8600139::t_aeea5693e2b035 25-27,32,58
+packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+  s_e47184e8600139::t_8816f3a4961d9f 75-86
+packages/nodes-base/nodes/N8n/v2/generated/securityPolicy.generated.ts
+  s_e47184e8600139::t_861b50da5ad42b 3-128
+packages/nodes-base/nodes/N8n/v2/generated/settingsOtel.generated.ts
+  s_e47184e8600139::t_addda105c0491e 1,4-532
+packages/nodes-base/nodes/N8n/v2/generated/settingsRateLimit.generated.ts
+  s_e47184e8600139::t_0f579f4c884786 3-282
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_e47184e8600139::t_f05e6df5dcc0fc 23-28,249-257,264-277,279-291
+packages/nodes-base/package.json
+  s_e47184e8600139::t_ac6be3b7655624 20-22,27,943
+packages/quality/efficiency/microbenchmarks/package.json
+  s_e47184e8600139::t_2eec9a36b3ef80 9,23
+packages/quality/efficiency/package.json
+  s_e47184e8600139::t_146f0bdb85d52c 10,23
+packages/quality/efficiency/scale/benchmark/package.json
+  s_e47184e8600139::t_6834c812f3cb87 8-9,17,23,51
+packages/quality/environments/containers/package.json
+  s_e47184e8600139::t_bfabcca58f3d4f 28,60
+packages/quality/policy/code-health/README.md
+  s_e47184e8600139::t_9da1a1aa82a87b 20
+packages/quality/policy/code-health/package.json
+  s_e47184e8600139::t_dc3f1f00e2c66d 17-19,28,50
+packages/quality/policy/code-health/src/index.ts
+  s_e47184e8600139::t_52e3728d3274b6 9,35,186-190,269
+packages/quality/policy/code-health/src/rules/editor-feature-folders.rule.test.ts
+  s_e47184e8600139::t_eb2e17b7eb615d 1-108
+packages/quality/policy/code-health/src/rules/editor-feature-folders.rule.ts
+  s_e47184e8600139::t_4885f603a42ce3 1-102
+packages/quality/policy/rules-engine/package.json
+  s_e47184e8600139::t_1a2c994c972ca8 23-25,33,47
+packages/quality/testing/engine-parity/package.json
+  s_e47184e8600139::t_3e5b3fd9bf2ed4 8,40
+packages/quality/testing/fault-harness/package.json
+  s_e47184e8600139::t_80da6946f35028 14,36
+packages/quality/testing/janitor/package.json
+  s_e47184e8600139::t_f4c19a842b599f 17-18,27,56
+packages/quality/testing/playwright/package.json
+  s_e47184e8600139::t_1218f601355ed1 66,118
+packages/quality/testing/test-impact/package.json
+  s_e47184e8600139::t_c96770feeb29fe 19-21,30,52
+packages/workflow/package.json
+  s_e47184e8600139::t_7410c05539167a 35,37-38,43,75
+pnpm-lock.yaml
+  s_e47184e8600139::t_d5e39e1e75f056 873-875,1177,1306-1307,1492-1494,1506,1531-1533,1562-1564,1677-1679,1691,1809,1816-1818,1830,1883-1885,1913-1915,1992-1994,2000,2104-2106,2112,2231-2233,2239,2281,2298-2300,2368-2370,2379,2405-2407,2447-2450,2497-2499,2543-2545,2583-2585,2626-2628,2739-2741,2782-2784,2806-2808,2834-2836,2956-2958,2967,3020-3022,3054-3056,3145-3147,3179-3181,3252-3254,3343-3345,3434-3436,3470-3473,3507-3509,3544-3546,3584-3586,3720-3722,3765-3767,3799-3801,3851-3853,3954-3956,4000-4002,4077-4079,4168-4170,4244-4246,4557-4559,4586,4592,4595,4598,4602-4604,4612-4614,4640-4642,4698-4700,4756-4758,4767,4779,4782,4793-4795,4830-4832,4915-4917,4926,4961-4963,5001-5003,5125-5127,5172-5175,5204-5206,5235-5237,5311-5313,5382,6040-6043,6055,6237-6239,6248,6334-6336,6430-6433,6657-6659,6721-6723,6759-6762,6815-6817,6894-6896,6945-6948,6966,6972,6977-6979,7022-7025,7086-7089,7168-7171,7287-7289,7735-7737,7925-7927,8058-8060,8069,8161-8163,8246-8248,8254,8310-8312,8321,8410-8412,8421,8483-8485,8494,8556-8558,8641-8643,8652,8720-8722,8731,8823-8825,8899-8901,9023-9025,9117-9119,9128,9241-9243,9314-9316,9432-9434,9458,9523-9525,9534,9626-9628,9759-9761,9817-9819,9890-9892,9901,9987-9989,10087-10089,10220-10222,10296-10298,10307,10411-10413,10508-10510,10626-10628,10693-10695,10704,11120-11122,11131,11155-11157,11182-11184,11225-11227,11289-11291,11350-11352,11384-11386,11445-11447,11482-11484,11537-11539,11560,11563,11684-11686,11727-11729,11875-11877,11886,11942-11944,13628,14614,17337-17388,21660-21661,26420-26424,29992,29994,30664,30666-30668,30674,30685,30692,30703,30709,30716,30727,30729-30730,30736,30769,30922,30924,30927,30931,30941,33435-33458,34097-34113,34126-34138,34157,34159,34162,34193,34195,34209-34221,34254,34256-34257,34264-34265,34280,34285,34287,34476,34480,37468,37473,37538,37546,37553-37554,37610,37612,37639,37642,37676,37679-37680,38814,40071,40086,42878,42882,43360,43369,43374,43383,44319,44329,44419,44428,44782,44784,44794-44797,44847,44868,44878,44894,44904,44922-44932,45429,45432,45481,45483-45484,45494-45506,45722,45730
+pnpm-workspace.yaml
+  s_e47184e8600139::t_d8c9ed103cafc0 299,398,401-402,526
+scripts/experimental/rig/package.json
+  s_e47184e8600139::t_b952cb4c291857 13,41
+scripts/lint-parity/OXLINT_MIGRATION_BLOCKERS.md
+  s_e47184e8600139::t_878dd362b5478c 108,117
+turbo.json
+  s_e47184e8600139::t_207b361d6839cc 104-105,107,112,117,121,129,133,137,146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "63ad87033aedbff53d94b5813be8fe3989dab581",
+  "prompts": {},
+  "sessions": {
+    "s_e47184e8600139": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2a1b3ba9-89e9-4a0a-bb49-55a37e9e2ac6",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

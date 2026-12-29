@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/agents/zznew/a.ts
+  h_425f570cc35a09 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9190daab63d8c47df03cd8eaa6ff10ebdea7c6fc",
+  "prompts": {},
+  "humans": {
+    "h_425f570cc35a09": {
+      "author": "alex <alex@n8n.io>"
+    }
+  }
+}

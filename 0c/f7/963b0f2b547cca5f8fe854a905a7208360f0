@@ -1,0 +1,21 @@
+packages/cli/src/modules/agents/__tests__/agent-live-count.integration.test.ts
+  s_dbe67a054fef8b::t_17d91ebe2883f2 16,177-189
+packages/cli/src/modules/agents/live-agent-metrics.service.ts
+  s_dbe67a054fef8b::t_998fc05b4140b5 11,21,32-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0cf7963b0f2b547cca5f8fe854a905a7208360f0",
+  "prompts": {},
+  "sessions": {
+    "s_dbe67a054fef8b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b017f2ed-2742-41b1-b4f8-aed4b6cfcea0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

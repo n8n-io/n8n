@@ -1,0 +1,21 @@
+.github/scripts/visual/comment-visual.mjs
+  s_777f9b30054cee::t_a77ca2178afbb1 93-94
+.github/scripts/visual/comment-visual.test.mjs
+  s_777f9b30054cee::t_b8739484c4c109 220-225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5654e425dde7b39bd68e8557cc7b02085b6fa21f",
+  "prompts": {},
+  "sessions": {
+    "s_777f9b30054cee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f1656cc3-2090-412d-910b-140a2039fd83",
+        "model": "unknown"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
