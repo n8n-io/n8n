@@ -1,6 +1,6 @@
 {
   "name": "@n8n/db",
-  "version": "0.34.66",
+  "version": "0.34.67",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",

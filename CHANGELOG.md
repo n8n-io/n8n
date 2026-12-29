@@ -1,3 +1,11 @@
+## [1.123.113](https://github.com/n8n-io/n8n/compare/n8n@1.123.112...n8n@1.123.113) (2026-12-29)
+
+
+### Bug Fixes
+
+* Bump axios, undici, vue-i18n, vite and other dependencies on 1.x ([#48026](https://github.com/n8n-io/n8n/issues/48026)) ([fa529d1](https://github.com/n8n-io/n8n/commit/fa529d1bfa95441388874255391508ae2dbb8a72))
+
+
 ## [1.123.112](https://github.com/n8n-io/n8n/compare/n8n@1.123.111...n8n@1.123.112) (2026-12-23)
 
 
