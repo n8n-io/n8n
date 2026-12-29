@@ -40,12 +40,16 @@ import type {
 	NodeLoader,
 } from 'n8n-workflow';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { injectDomainRestrictionFields, NodeHelpers } from 'n8n-workflow';
+import {
+	injectCustomApiCallOptions,
+	injectDomainRestrictionFields,
+	NodeHelpers,
+} from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import path from 'path';
 import picocolors from 'picocolors';
 
-import { CUSTOM_API_CALL_KEY, CUSTOM_API_CALL_NAME, CLI_DIR, inE2ETests } from '@/constants';
+import { CLI_DIR, inE2ETests } from '@/constants';
 import {
 	CredentialTypeConflictError,
 	formatCredentialTypeConflicts,
@@ -447,70 +451,14 @@ export class LoadNodesAndCredentials {
 	}
 
 	/**
-	 * Whether any of the node's credential types may be used to
-	 * make a request from a node other than itself.
-	 */
-	private supportsProxyAuth(description: INodeTypeDescription) {
-		if (!description.credentials) return false;
-
-		return description.credentials.some(({ name }) => {
-			const credType = this.types.credentials.find((t) => t.name === name);
-			if (!credType) {
-				this.logger.warn(
-					`Failed to load Custom API options for the node "${description.name}": Unknown credential name "${name}"`,
-				);
-				return false;
-			}
-			if (credType.authenticate !== undefined) return true;
-
-			return this.extendsProxyAuthBaseType(credType);
-		});
-	}
-
-	/**
-	 * Whether a credential type reaches one of the OAuth base types through its
-	 * `extends` chain. Walks the chain transitively (cycle-guarded), since OAuth
-	 * credentials often extend a vendor intermediate (e.g. `atlassianOAuth2Api`)
-	 * rather than a base type directly.
-	 */
-	private extendsProxyAuthBaseType(credType: ICredentialType, seen = new Set<string>()): boolean {
-		if (!Array.isArray(credType.extends)) return false;
-
-		return credType.extends.some((parentName) => {
-			if (['oAuth2Api', 'googleOAuth2Api', 'oAuth1Api'].includes(parentName)) return true;
-			if (seen.has(parentName)) return false;
-			seen.add(parentName);
-
-			const parent = this.types.credentials.find((t) => t.name === parentName);
-			return parent !== undefined && this.extendsProxyAuthBaseType(parent, seen);
-		});
-	}
-
-	/**
 	 * Inject a `Custom API Call` option into `resource` and `operation`
 	 * parameters in a latest-version node that supports proxy auth.
 	 */
 	private injectCustomApiCallOptions() {
-		this.types.nodes.forEach((node: INodeTypeDescription) => {
-			const isLatestVersion =
-				node.defaultVersion === undefined || node.defaultVersion === node.version;
-
-			if (isLatestVersion) {
-				if (!this.supportsProxyAuth(node)) return;
-
-				node.properties.forEach((p) => {
-					if (
-						['resource', 'operation'].includes(p.name) &&
-						Array.isArray(p.options) &&
-						p.options[p.options.length - 1].name !== CUSTOM_API_CALL_NAME
-					) {
-						p.options.push({
-							name: CUSTOM_API_CALL_NAME,
-							value: CUSTOM_API_CALL_KEY,
-						});
-					}
-				});
-			}
+		injectCustomApiCallOptions(this.types.nodes, this.types.credentials, (node, name) => {
+			this.logger.warn(
+				`Failed to load Custom API options for the node "${node.name}": Unknown credential name "${name}"`,
+			);
 		});
 	}
 

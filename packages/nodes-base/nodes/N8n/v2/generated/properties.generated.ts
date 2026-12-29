@@ -70,6 +70,10 @@ export const properties: INodeProperties[] = [
 				value: "folder"
 			},
 			{
+				name: "Log Streaming",
+				value: "logStreaming"
+			},
+			{
 				name: "Project",
 				value: "project"
 			},

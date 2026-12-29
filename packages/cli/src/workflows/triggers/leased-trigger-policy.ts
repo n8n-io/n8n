@@ -14,6 +14,18 @@ const REFUSED_NODE_TYPES = new Set<string>([
 	CRON_NODE_TYPE,
 ]);
 
+/** Returns why no lease can hold the trigger node, or `undefined` if a lease can hold it. */
+export function leaseRefusalReason(
+	node: INode | undefined,
+	isLeased: (node: INode) => boolean,
+): string | undefined {
+	let reason: string | undefined;
+	if (!node) reason = 'Published version has no such trigger node';
+	else if (node.disabled) reason = 'Trigger node is disabled in the published version';
+	else if (!isLeased(node)) reason = 'Trigger node is no longer a leased trigger';
+	return reason;
+}
+
 @Service()
 export class LeasedTriggerPolicy {
 	constructor(

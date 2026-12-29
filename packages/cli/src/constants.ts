@@ -14,8 +14,7 @@ import { resolve, join, dirname } from 'path';
 const { E2E_TESTS } = process.env;
 export const inE2ETests = E2E_TESTS === 'true';
 
-export const CUSTOM_API_CALL_NAME = 'Custom API Call';
-export const CUSTOM_API_CALL_KEY = '__CUSTOM_API_CALL__';
+export { CUSTOM_API_CALL_KEY, CUSTOM_API_CALL_NAME } from 'n8n-workflow';
 
 export const CLI_DIR = resolve(__dirname, '..');
 export const AI_ASSISTANT_SDK_DIR = dirname(dirname(require.resolve('@n8n_io/ai-assistant-sdk')));

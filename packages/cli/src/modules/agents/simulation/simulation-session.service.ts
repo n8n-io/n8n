@@ -721,15 +721,14 @@ export class SimulationSessionService {
 					throw new UnexpectedError('Could not mark the test chat, so this test run cannot start.');
 				}
 				if (markWorld) entry.worldMarked = true;
-				const firstMark = !entry.marked;
 				entry.marked = true;
 				// Another main saved a different simulator first. The next turn opens a session on it.
-				if (!sameChoice(saved, choice)) {
+				if (!sameChoice(saved.simulator, choice)) {
 					this.dropSession(key, entry);
 					throw new UserError('This test chat changed its simulator. Send the message again.');
 				}
-				// After the check: the main that saved the simulator tracks the start, with its world.
-				if (firstMark) this.trackTestRunStarted(owner, init.world, init.capabilities);
+				// Not `entry.marked`: another main can have started the chat after this session opened.
+				if (saved.started) this.trackTestRunStarted(owner, init.world, init.capabilities);
 			},
 			saveWorld: async () => await this.saveWorld(entry),
 		});
