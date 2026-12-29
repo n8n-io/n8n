@@ -5,6 +5,7 @@ import ProjectSharing from './ProjectSharing.vue';
 import { useAvailableProjectSearch } from '../projects.utils';
 import type { ProjectSearchFn } from '../projects.utils';
 import { useI18n } from '@n8n/i18n';
+import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useCollectionsAvailability';
 import type { ResourceCounts } from '../projects.store';
 
 import {
@@ -36,6 +37,20 @@ const emit = defineEmits<{
 }>();
 
 const locale = useI18n();
+const isCollectionsEnabled = useIsCollectionsEnabled();
+
+// The message for an empty project joins the resources with "or", not "and".
+// So it needs its own texts.
+const resources = computed(() =>
+	isCollectionsEnabled.value
+		? locale.baseText('generic.ownedResources.withCollections')
+		: locale.baseText('generic.ownedResources.withoutCollections'),
+);
+const emptyMessageResources = computed(() =>
+	isCollectionsEnabled.value
+		? locale.baseText('projects.settings.delete.message.empty.resources.withCollections')
+		: locale.baseText('projects.settings.delete.message.empty.resources.withoutCollections'),
+);
 
 const selectedProject = ref<ProjectSharingData | null>(null);
 const operation = ref<'transfer' | 'wipe' | null>(null);
@@ -44,7 +59,8 @@ const hasMovableResources = computed(
 	() =>
 		props.resourceCounts.credentials +
 			props.resourceCounts.workflows +
-			props.resourceCounts.dataTables >
+			props.resourceCounts.dataTables +
+			(props.resourceCounts.collections ?? 0) >
 		0,
 );
 const isValid = computed(() => {
@@ -89,18 +105,24 @@ function onOperation(value: string | undefined) {
 	>
 		<N8nDialogBody>
 			<N8nText v-if="!hasMovableResources" color="text-base">{{
-				locale.baseText('projects.settings.delete.message.empty')
+				locale.baseText('projects.settings.delete.message.empty', {
+					interpolate: { resources: emptyMessageResources },
+				})
 			}}</N8nText>
 			<div v-else-if="hasMovableResources">
 				<N8nText color="text-base">{{
-					locale.baseText('projects.settings.delete.message')
+					locale.baseText('projects.settings.delete.message', {
+						interpolate: { resources },
+					})
 				}}</N8nText>
 				<div class="pt-l">
 					<N8nRadioGroup :model-value="operation ?? undefined" @update:model-value="onOperation">
 						<N8nRadioGroupItem value="transfer">
 							<template #label>
 								<N8nText color="text-dark">{{
-									locale.baseText('projects.settings.delete.question.transfer.label')
+									locale.baseText('projects.settings.delete.question.transfer.label', {
+										interpolate: { resources },
+									})
 								}}</N8nText>
 							</template>
 							<template #content>
@@ -122,7 +144,9 @@ function onOperation(value: string | undefined) {
 						<N8nRadioGroupItem value="wipe">
 							<template #label>
 								<N8nText color="text-dark">{{
-									locale.baseText('projects.settings.delete.question.wipe.label')
+									locale.baseText('projects.settings.delete.question.wipe.label', {
+										interpolate: { resources },
+									})
 								}}</N8nText>
 							</template>
 							<template #content>

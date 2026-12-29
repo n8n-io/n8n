@@ -6,6 +6,13 @@ import ProjectDeleteDialog from './ProjectDeleteDialog.vue';
 import { createTestProject } from '../__tests__/utils';
 import { useProjectsStore } from '../projects.store';
 
+const collections = vi.hoisted(() => ({ enabled: false }));
+
+vi.mock('@/features/shared/knowledge/useCollectionsAvailability', async () => {
+	const { computed } = await import('vue');
+	return { useIsCollectionsEnabled: () => computed(() => collections.enabled) };
+});
+
 const renderComponent = createComponentRenderer(ProjectDeleteDialog);
 
 const currentProject = createTestProject({
@@ -17,6 +24,7 @@ describe('ProjectDeleteDialog', () => {
 	let user: ReturnType<typeof userEvent.setup>;
 
 	beforeEach(() => {
+		collections.enabled = false;
 		user = userEvent.setup();
 
 		createTestingPinia();
@@ -81,5 +89,82 @@ describe('ProjectDeleteDialog', () => {
 
 		await user.click(getByRole('button', { name: 'Delete this project' }));
 		expect(emitted()).toHaveProperty('confirmDelete');
+	});
+
+	it.each([
+		{
+			enabled: true,
+			message: 'What should we do with its workflows, credentials, data tables and collections?',
+			transfer:
+				'Transfer its workflows, credentials, data tables and collections to another project or user',
+			wipe: 'Delete its workflows, credentials, data tables and collections',
+		},
+		{
+			enabled: false,
+			message: 'What should we do with its workflows, credentials and data tables?',
+			transfer: 'Transfer its workflows, credentials and data tables to another project or user',
+			wipe: 'Delete its workflows, credentials and data tables',
+		},
+	])(
+		'should list collections in the texts only when collections are on (enabled: $enabled)',
+		async (testCase) => {
+			collections.enabled = testCase.enabled;
+
+			const { findByText, getByText } = renderComponent({
+				props: {
+					currentProject,
+					modelValue: true,
+					resourceCounts: { credentials: 0, workflows: 1, dataTables: 0 },
+				},
+			});
+
+			expect(await findByText(testCase.message, { exact: false })).toBeInTheDocument();
+			expect(getByText(testCase.transfer)).toBeInTheDocument();
+			expect(getByText(testCase.wipe)).toBeInTheDocument();
+		},
+	);
+
+	it.each([
+		{
+			enabled: true,
+			message: 'There are no workflows, credentials, data tables, or collections in this project.',
+		},
+		{
+			enabled: false,
+			message: 'There are no workflows, credentials, or data tables in this project.',
+		},
+	])(
+		'should list collections in the empty message only when collections are on (enabled: $enabled)',
+		async (testCase) => {
+			collections.enabled = testCase.enabled;
+
+			const { findByText } = renderComponent({
+				props: {
+					currentProject,
+					modelValue: true,
+					resourceCounts: { credentials: 0, workflows: 0, dataTables: 0 },
+				},
+			});
+
+			expect(await findByText(testCase.message, { exact: false })).toBeInTheDocument();
+		},
+	);
+
+	it('should offer the transfer when the project has only collections', async () => {
+		collections.enabled = true;
+
+		const { findByText } = renderComponent({
+			props: {
+				currentProject,
+				modelValue: true,
+				resourceCounts: { credentials: 0, workflows: 0, dataTables: 0, collections: 1 },
+			},
+		});
+
+		expect(
+			await findByText(
+				'Transfer its workflows, credentials, data tables and collections to another project or user',
+			),
+		).toBeInTheDocument();
 	});
 });

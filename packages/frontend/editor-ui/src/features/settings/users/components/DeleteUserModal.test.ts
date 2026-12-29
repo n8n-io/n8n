@@ -12,6 +12,13 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { ROLE, type UsersList, type User } from '@n8n/api-types';
 
+const collections = vi.hoisted(() => ({ enabled: false }));
+
+vi.mock('@/features/shared/knowledge/useCollectionsAvailability', async () => {
+	const { computed } = await import('vue');
+	return { useIsCollectionsEnabled: () => computed(() => collections.enabled) };
+});
+
 const DialogStub = {
 	props: ['header', 'description'],
 	template: `
@@ -97,6 +104,7 @@ let usersStore: MockedStore<typeof useUsersStore>;
 
 describe('DeleteUserModal', () => {
 	beforeEach(() => {
+		collections.enabled = false;
 		pinia = createTestingPinia({ initialState });
 		usersStore = mockedStore(useUsersStore);
 
@@ -196,4 +204,37 @@ describe('DeleteUserModal', () => {
 			id: user.id,
 		});
 	});
+
+	it.each([
+		{
+			enabled: true,
+			transfer:
+				'Transfer their workflows, credentials, data tables and collections to another user or project',
+			remove: 'Delete their workflows, credentials, data tables and collections',
+		},
+		{
+			enabled: false,
+			transfer: 'Transfer their workflows, credentials and data tables to another user or project',
+			remove: 'Delete their workflows, credentials and data tables',
+		},
+	])(
+		'should list collections in the texts only when collections are on (enabled: $enabled)',
+		(testCase) => {
+			collections.enabled = testCase.enabled;
+
+			const { getByText } = renderModal({
+				props: {
+					modalName: DELETE_USER_MODAL_KEY,
+					data: {
+						userId: user.id,
+					},
+				},
+				global,
+				pinia,
+			});
+
+			expect(getByText(testCase.transfer)).toBeInTheDocument();
+			expect(getByText(testCase.remove)).toBeInTheDocument();
+		},
+	);
 });
