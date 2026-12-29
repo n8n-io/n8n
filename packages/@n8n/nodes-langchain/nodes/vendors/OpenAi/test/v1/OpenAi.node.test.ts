@@ -2,6 +2,7 @@ import FormData from 'form-data';
 import get from 'lodash/get';
 import type { IDataObject, IExecuteFunctions } from 'n8n-workflow';
 import { requestPath } from 'n8n-workflow';
+import { Readable } from 'node:stream';
 
 import * as assistant from '../../v1/actions/assistant';
 import * as audio from '../../v1/actions/audio';
@@ -478,6 +479,75 @@ describe('OpenAi', () => {
 					}),
 				}),
 			);
+		});
+
+		describe('upload with a binary stream', () => {
+			const createStreamingContext = (stream: Readable) => {
+				const context = createExecuteFunctionsMock({
+					binaryPropertyName: 'data',
+					options: { purpose: 'assistants' },
+				});
+				context.helpers.assertBinaryData = () => ({
+					id: 'bin-1',
+					data: '',
+					fileName: 'data.jsonl',
+					mimeType: 'application/json',
+				});
+				context.helpers.getBinaryStream = vi.fn(async () => stream);
+				return context;
+			};
+
+			it('upload => should call apiRequest with correct parameters and send the binary stream', async () => {
+				const stream = Readable.from([Buffer.from('{"a":1}\n'), Buffer.from('{"b":2}\n')]);
+				let formPayload = '';
+				apiRequestMock.mockImplementationOnce(
+					async (
+						_method: string,
+						_endpoint: unknown,
+						params: { option: { formData: FormData } },
+					) => {
+						const chunks: Buffer[] = [];
+						await new Promise<void>((resolve, reject) => {
+							params.option.formData.on('data', (chunk: Buffer | string) => {
+								chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+							});
+							params.option.formData.on('end', resolve);
+							params.option.formData.on('error', reject);
+							params.option.formData.resume();
+						});
+						formPayload = Buffer.concat(chunks).toString();
+						return { success: true };
+					},
+				);
+
+				const returnData = await file.upload.execute.call(createStreamingContext(stream), 0);
+
+				expect(returnData).toEqual([{ json: { success: true }, pairedItem: { item: 0 } }]);
+				expect(formPayload).toContain('{"a":1}\n{"b":2}\n');
+				expect(apiRequestMock).toHaveBeenCalledWith(
+					'POST',
+					requestPath`/files`,
+					expect.objectContaining({
+						headers: expect.objectContaining({
+							'content-type': expect.stringMatching(/^multipart\/form-data; boundary=/),
+						}),
+						option: expect.objectContaining({
+							formData: expect.any(FormData),
+						}),
+					}),
+				);
+			});
+
+			it('upload => should destroy the binary stream when apiRequest fails', async () => {
+				const stream = Readable.from([Buffer.from('{"a":1}\n')]);
+				apiRequestMock.mockRejectedValueOnce(new Error('OpenAI request failed'));
+
+				await expect(file.upload.execute.call(createStreamingContext(stream), 0)).rejects.toThrow(
+					'OpenAI request failed',
+				);
+
+				expect(stream.destroyed).toBe(true);
+			});
 		});
 	});
 

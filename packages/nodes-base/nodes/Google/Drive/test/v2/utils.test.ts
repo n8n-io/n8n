@@ -1,4 +1,9 @@
+import type { IExecuteFunctions } from 'n8n-workflow';
+import { Readable } from 'stream';
+import { mockDeep } from 'vitest-mock-extended';
+
 import {
+	getItemBinaryData,
 	prepareQueryString,
 	setFileProperties,
 	setUpdateCommonParams,
@@ -120,6 +125,33 @@ describe('test GoogleDriveV2, setUpdateCommonParams', () => {
 			useContentAsIndexableText: true,
 			keepRevisionForever: true,
 			ocrLanguage: 'en',
+		});
+	});
+});
+
+describe('test GoogleDriveV2, getItemBinaryData', () => {
+	it('should return the stream and the metadata', async () => {
+		const context = mockDeep<IExecuteFunctions>();
+		const stream = Readable.from([Buffer.from('hello')]);
+		context.helpers.assertBinaryData.mockReturnValue({
+			id: 'binary-id',
+			data: '',
+			mimeType: 'text/plain',
+		});
+		context.helpers.getBinaryMetadata.mockResolvedValueOnce({
+			fileSize: 5,
+			fileName: 'hello.txt',
+			mimeType: 'text/plain',
+		});
+		context.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+
+		const result = await getItemBinaryData.call(context, 'data', 0);
+
+		expect(result).toEqual({
+			contentLength: 5,
+			fileContent: stream,
+			originalFilename: 'hello.txt',
+			mimeType: 'text/plain',
 		});
 	});
 });

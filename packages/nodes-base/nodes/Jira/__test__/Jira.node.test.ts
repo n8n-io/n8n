@@ -8,6 +8,7 @@ import type {
 	INodePropertyCollection,
 } from 'n8n-workflow';
 import { requestPath } from 'n8n-workflow';
+import { Readable } from 'stream';
 
 import * as GenericFunctions from '../GenericFunctions';
 import { Jira } from '../Jira.node';
@@ -654,6 +655,66 @@ describe('Jira Node', () => {
 			expect(result[0][0].json).toEqual({ id: '1', key: 'TEST-1' });
 			expect(result[0][1].json).toEqual({ error: errorMessage });
 			expect(result[0][2].json).toEqual({ id: '3', key: 'TEST-3' });
+		});
+	});
+
+	describe('issueAttachment add', () => {
+		const setupAttachmentParams = () => {
+			executeFunctionsMock.getNodeParameter.mockImplementation((parameterName: string) => {
+				const params: Record<string, unknown> = {
+					resource: 'issueAttachment',
+					operation: 'add',
+					jiraVersion: 'cloud',
+					binaryPropertyName: 'data',
+					issueKey: 'TEST-1',
+				};
+				return params[parameterName] as never;
+			});
+			executeFunctionsMock.helpers.assertBinaryData.mockReturnValue({
+				id: 'bin-1',
+				data: '',
+				fileName: 'attach.txt',
+				mimeType: 'text/plain',
+			});
+			executeFunctionsMock.helpers.returnJsonArray.mockImplementation(
+				(data) => [{ json: data as IDataObject }] as INodeExecutionData[],
+			);
+			executeFunctionsMock.helpers.constructExecutionMetaData.mockImplementation(
+				(data) => data as never,
+			);
+		};
+
+		it('should upload the attachment and send the binary stream', async () => {
+			setupAttachmentParams();
+			const stream = Readable.from([Buffer.from('jira-'), Buffer.from('file')]);
+			executeFunctionsMock.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			const received: Buffer[] = [];
+			jiraSoftwareCloudApiRequestMock.mockImplementationOnce(
+				async (_ep, _m, _b, _qs, _uri, option) => {
+					const fileStream = (option as { formData: { file: { value: Readable } } }).formData.file
+						.value;
+					for await (const chunk of fileStream) {
+						received.push(Buffer.from(chunk as Buffer));
+					}
+					return [{ id: '100', filename: 'attach.txt' }];
+				},
+			);
+
+			const result = await jiraNode.execute.call(executeFunctionsMock);
+
+			expect(Buffer.concat(received).toString()).toBe('jira-file');
+			expect(result[0][0].json).toEqual([{ id: '100', filename: 'attach.txt' }]);
+		});
+
+		it('should destroy the binary stream when attachment upload fails', async () => {
+			setupAttachmentParams();
+			const stream = Readable.from([Buffer.from('attachment')]);
+			executeFunctionsMock.helpers.getBinaryStream.mockResolvedValueOnce(stream);
+			jiraSoftwareCloudApiRequestMock.mockRejectedValueOnce(new Error('Credential error'));
+
+			await expect(jiraNode.execute.call(executeFunctionsMock)).rejects.toThrow('Credential error');
+
+			expect(stream.destroyed).toBe(true);
 		});
 	});
 });

@@ -322,21 +322,43 @@ const streamOfFormDataValue = (value: unknown) => {
 };
 
 /**
- * Destroys the streams in a request body: a stream, a `FormData`, or form fields that hold
- * streams. A request that fails leaves an unread file stream open until garbage collection.
+ * Lists the streams in a request body: a stream, a `FormData`, or form fields that hold streams.
+ * Call it before the request starts. A `FormData` forgets its streams as it reads them.
  */
-export const destroyRequestBody = (body: unknown) => {
-	if (body instanceof Readable) {
-		body.destroy();
-	} else if (isFormDataInstance(body)) {
-		// `isFormDataInstance` matches on `getHeaders` and `append` only.
-		if (typeof body.destroy === 'function') body.destroy();
-	} else if (isRecord(body) && !ArrayBuffer.isView(body)) {
-		for (const field of Object.values(body)) {
-			const values: unknown[] = Array.isArray(field) ? field : [field];
-			values.forEach((value) => streamOfFormDataValue(value)?.destroy());
-		}
+export const getRequestBodyStreams = (body: unknown): Readable[] => {
+	if (body instanceof Readable) return [body];
+	if (isFormDataInstance(body)) {
+		// `form-data` keeps the appended streams in `_streams`, each wrapped in a `DelayedStream`
+		// that holds the stream as `source`. It has no public way to list them.
+		const entries: unknown = (body as { _streams?: unknown })._streams;
+		if (!Array.isArray(entries)) return [];
+		return entries.flatMap((entry: unknown) => {
+			const stream = isRecord(entry) && !(entry instanceof Readable) ? entry.source : entry;
+			return stream instanceof Readable ? [stream] : [];
+		});
 	}
+	if (isRecord(body) && !ArrayBuffer.isView(body)) {
+		return Object.values(body)
+			.flatMap((field: unknown): unknown[] => (Array.isArray(field) ? field : [field]))
+			.flatMap((value) => streamOfFormDataValue(value) ?? []);
+	}
+	return [];
+};
+
+/**
+ * Destroys the streams in a request body. A request that fails or closes early leaves an unread
+ * file stream open until garbage collection. `FormData.destroy()` drops its streams without
+ * destroying them, so a `FormData` body needs its streams destroyed as well.
+ *
+ * @param streams The streams that `getRequestBodyStreams` listed before the request started.
+ */
+export const destroyRequestBody = (
+	body: unknown,
+	streams: Readable[] = getRequestBodyStreams(body),
+) => {
+	// `isFormDataInstance` matches on `getHeaders` and `append` only.
+	if (isFormDataInstance(body) && typeof body.destroy === 'function') body.destroy();
+	for (const stream of streams) stream.destroy();
 };
 
 /** Converts a plain object into a `FormData` instance, handling arrays and option objects. */

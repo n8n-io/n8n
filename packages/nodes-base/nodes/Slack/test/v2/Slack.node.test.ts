@@ -9,6 +9,7 @@ import type {
 	INodeParameterResourceLocator,
 } from 'n8n-workflow';
 import { displayParameter, NodeOperationError, requestPath } from 'n8n-workflow';
+import { Readable } from 'stream';
 
 import { SlackV2 } from '../../V2/SlackV2.node';
 import * as GenericFunctions from '../../V2/GenericFunctions';
@@ -1241,7 +1242,7 @@ describe('SlackV2', () => {
 			]);
 		});
 
-		it('should upload file with external upload (node version > 2.1)', async () => {
+		it('should upload file with external upload and send the binary stream (node version > 2.1)', async () => {
 			mockExecuteFunctions.getNode.mockReturnValue({
 				...mockNode,
 				typeVersion: 2.2,
@@ -1253,7 +1254,8 @@ describe('SlackV2', () => {
 				mimeType: 'text/plain',
 			};
 
-			const mockStream = Buffer.from('file content');
+			const mockStream = Readable.from([Buffer.from('file '), Buffer.from('content')]);
+			const received: Buffer[] = [];
 			const mockMetadata = { fileSize: 12 };
 
 			(mockExecuteFunctions.helpers.assertBinaryData as Mock).mockReturnValue(mockBinaryData);
@@ -1267,7 +1269,15 @@ describe('SlackV2', () => {
 			};
 			slackApiRequestSpy
 				.mockResolvedValueOnce(mockUploadUrlResponse) // getUploadURLExternal
-				.mockResolvedValueOnce({ ok: true }) // upload to external URL
+				.mockImplementationOnce(async (_m, _e, _b, _qs, _h, option) => {
+					// upload to external URL: read the whole stream
+					const fileStream = (option as { formData: { file: { value: Readable } } }).formData.file
+						.value;
+					for await (const chunk of fileStream) {
+						received.push(Buffer.from(chunk as Buffer));
+					}
+					return { ok: true };
+				})
 				.mockResolvedValueOnce({
 					// completeUploadExternal
 					files: [
@@ -1281,6 +1291,7 @@ describe('SlackV2', () => {
 			const result = await node.execute.call(mockExecuteFunctions);
 
 			expect(slackApiRequestSpy).toHaveBeenCalledTimes(3);
+			expect(Buffer.concat(received).toString()).toBe('file content');
 
 			// Check getUploadURLExternal call
 			expect(slackApiRequestSpy).toHaveBeenNthCalledWith(
@@ -1491,6 +1502,43 @@ describe('SlackV2', () => {
 					length: 4,
 				},
 			);
+		});
+
+		const setupFileUploadParams = () => {
+			mockExecuteFunctions.getNode.mockReturnValue({ ...mockNode, typeVersion: 2.2 });
+			mockExecuteFunctions.getNodeParameter.mockImplementation(
+				(paramName: string, _idx: number, fallback?: unknown) => {
+					const params: Record<string, unknown> = {
+						authentication: 'accessToken',
+						resource: 'file',
+						operation: 'upload',
+						binaryData: true,
+						binaryPropertyName: 'data',
+						options: { fileName: 'report.txt', title: 'Report' },
+					};
+					return (paramName in params ? params[paramName] : fallback) as never;
+				},
+			);
+			(mockExecuteFunctions.helpers.assertBinaryData as Mock).mockReturnValue({
+				id: 'bin-1',
+				data: '',
+				fileName: 'report.txt',
+				mimeType: 'text/plain',
+			});
+		};
+
+		it('should destroy the stream when files.getUploadURLExternal rejects', async () => {
+			setupFileUploadParams();
+			const stream = Readable.from([Buffer.from('slack-file')]);
+			(mockExecuteFunctions.helpers.getBinaryMetadata as Mock).mockResolvedValueOnce({
+				fileSize: 10,
+			});
+			(mockExecuteFunctions.helpers.getBinaryStream as Mock).mockResolvedValueOnce(stream);
+			slackApiRequestSpy.mockRejectedValueOnce(new Error('missing_scope'));
+
+			await expect(node.execute.call(mockExecuteFunctions)).rejects.toThrow('missing_scope');
+
+			expect(stream.destroyed).toBe(true);
 		});
 	});
 
