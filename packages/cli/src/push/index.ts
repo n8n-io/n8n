@@ -55,6 +55,8 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 
 	private backend = this.useWebSockets ? Container.get(WebSocketPush) : Container.get(SSEPush);
 
+	private isSessionRecheckPending = false;
+
 	constructor(
 		private readonly config: PushConfig,
 		private readonly instanceSettings: InstanceSettings,
@@ -67,6 +69,11 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 		this.logger = this.logger.scoped('push');
 
 		if (this.useWebSockets) this.backend.on('message', (msg) => this.emit('message', msg));
+
+		this.backend.on('ping', async () => {
+			if (this.isSessionRecheckPending)
+				await this.closeConnectionsOfSessionsEndedWhileDisconnected();
+		});
 
 		eventService.on('user-logged-out', async ({ user }) => await this.onUserLoggedOut(user.id));
 	}
@@ -267,13 +274,15 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 
 	@OnPubSubEvent('pubsub-reconnected', { instanceType: 'main' })
 	async closeConnectionsOfSessionsEndedWhileDisconnected() {
+		this.isSessionRecheckPending = false;
 		if (!this.instanceSettings.isMultiMain) return;
 
 		try {
 			await this.backend.closeConnectionsOfEndedSessions(
-				async (sessionToken) => await this.authService.hasSessionEnded(sessionToken),
+				async (sessionTokens) => await this.authService.findEndedSessions(sessionTokens),
 			);
 		} catch (error) {
+			this.isSessionRecheckPending = true;
 			this.logger.warn('Could not recheck the sessions of the open push connections', {
 				error: ensureError(error).message,
 			});

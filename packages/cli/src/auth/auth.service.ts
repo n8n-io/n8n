@@ -352,6 +352,10 @@ export class AuthService {
 		return token !== undefined && (await this.invalidAuthTokenRepository.existsByToken(token, {}));
 	}
 
+	async findEndedSessions(tokens: string[]): Promise<string[]> {
+		return await this.invalidAuthTokenRepository.findInvalidTokens(tokens, {});
+	}
+
 	async invalidateToken(req: AuthenticatedRequest) {
 		const token = req.cookies[AUTH_COOKIE_NAME];
 		if (!token) return;

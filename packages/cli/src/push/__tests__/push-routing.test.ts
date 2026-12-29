@@ -36,6 +36,7 @@ describe('Push routing', () => {
 	const USER_A = 'user-a';
 	const USER_B = 'user-b';
 	const RELAY_COMMAND = 'relay-execution-lifecycle-event';
+	const PING_INTERVAL_MS = 60_000;
 	const pushMessage: PushMessage = { type: 'executionRecovered', data: { executionId: 'exec-1' } };
 	const expectedFrame = JSON.stringify(pushMessage);
 
@@ -124,7 +125,32 @@ describe('Push routing', () => {
 
 		await push.closeConnectionsOfSessionsEndedWhileDisconnected();
 
-		expect(authService.hasSessionEnded).not.toHaveBeenCalled();
+		expect(authService.findEndedSessions).not.toHaveBeenCalled();
+	});
+
+	it('repeats a failed recheck at the next ping until it succeeds', async () => {
+		const endedSocket = createMockWebSocket();
+		const activeSocket = createMockWebSocket();
+		backend.add('ref-1', USER_A, endedSocket, undefined, 'ended-session');
+		backend.add('ref-2', USER_A, activeSocket, undefined, 'active-session');
+		authService.findEndedSessions
+			.mockRejectedValueOnce(new Error('Database is not available'))
+			.mockResolvedValueOnce(['ended-session']);
+		const push = createPush({ isWorker: false, isMultiMain: true });
+
+		await push.closeConnectionsOfSessionsEndedWhileDisconnected();
+
+		expect(endedSocket.close).not.toHaveBeenCalled();
+		expect(activeSocket.close).not.toHaveBeenCalled();
+
+		await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
+
+		expect(endedSocket.close).toHaveBeenCalledTimes(1);
+		expect(activeSocket.close).not.toHaveBeenCalled();
+
+		await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
+
+		expect(authService.findEndedSessions).toHaveBeenCalledTimes(2);
 	});
 
 	it.each([

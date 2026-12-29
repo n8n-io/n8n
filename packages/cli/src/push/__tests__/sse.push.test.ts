@@ -85,8 +85,8 @@ describe('SSEPush', () => {
 		freshPush.add(pushRef, userId, ended, undefined, 'ended-session');
 		freshPush.add(pushRef2, userId, active, undefined, 'active-session');
 
-		await freshPush.closeConnectionsOfEndedSessions(
-			async (sessionToken) => sessionToken === 'ended-session',
+		await freshPush.closeConnectionsOfEndedSessions(async (sessionTokens) =>
+			sessionTokens.filter((sessionToken) => sessionToken === 'ended-session'),
 		);
 
 		expect(ended.res.end).toHaveBeenCalledTimes(1);

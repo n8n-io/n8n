@@ -1,9 +1,10 @@
 import { Service } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, In } from '@n8n/typeorm';
 
 import { BaseRepository } from './base-repository';
 import { InvalidAuthToken } from '../entities';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
+import { chunkIds } from '../utils/chunk-ids';
 
 class InvalidAuthTokenTable extends BaseRepository<InvalidAuthToken> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -21,6 +22,16 @@ export class InvalidAuthTokenRepository {
 
 	async existsByToken(token: string, ctx: OperationContext): Promise<boolean> {
 		return await this.table.managerFor(ctx).existsBy(InvalidAuthToken, { token });
+	}
+
+	async findInvalidTokens(tokens: string[], ctx: OperationContext): Promise<string[]> {
+		const rows: InvalidAuthToken[] = [];
+		for (const chunk of chunkIds(tokens)) {
+			rows.push(
+				...(await this.table.managerFor(ctx).findBy(InvalidAuthToken, { token: In(chunk) })),
+			);
+		}
+		return rows.map(({ token }) => token);
 	}
 
 	async insertToken(token: string, expiresAt: Date, ctx: OperationContext): Promise<void> {

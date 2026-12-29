@@ -126,20 +126,6 @@ describe('Push connection lifecycle', () => {
 		expect(push.hasPushRef('other-browser')).toBe(true);
 	});
 
-	it('keeps the open connections when the session check fails after the pubsub subscription is back', async () => {
-		runAsMultiMain();
-		const tab = await connect('tab', await issueToken(owner, BROWSER_ID));
-		const hasSessionEnded = vi
-			.spyOn(Container.get(AuthService), 'hasSessionEnded')
-			.mockRejectedValueOnce(new Error('Database is not available'));
-
-		await push.closeConnectionsOfSessionsEndedWhileDisconnected();
-
-		expect(hasSessionEnded).toHaveBeenCalledTimes(1);
-		expect(push.hasPushRef('tab')).toBe(true);
-		expect(tab.readyState).toBe(WebSocket.OPEN);
-	});
-
 	it('closes a new connection when the check for an ended session fails', async () => {
 		vi.spyOn(Container.get(AuthService), 'hasSessionEnded').mockRejectedValueOnce(
 			new Error('Database is not available'),

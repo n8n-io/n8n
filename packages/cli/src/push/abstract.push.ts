@@ -9,6 +9,7 @@ import type { OnPushMessage } from '@/push/types';
 
 export interface AbstractPushEvents {
 	message: OnPushMessage;
+	ping: never;
 }
 
 type PushTarget<Connection> = {
@@ -82,10 +83,15 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 	}
 
 	async closeConnectionsOfEndedSessions(
-		hasSessionEnded: (sessionToken?: string) => Promise<boolean>,
+		findEndedSessions: (sessionTokens: string[]) => Promise<string[]>,
 	): Promise<void> {
-		for (const { pushRef, userId, connection, sessionToken } of [...this.connections.values()]) {
-			if (await hasSessionEnded(sessionToken)) this.closeConnection(pushRef, userId, connection);
+		const sessionTokens = new Set(
+			[...this.connections.values()].flatMap(({ sessionToken }) => sessionToken ?? []),
+		);
+		const endedSessions = new Set(await findEndedSessions([...sessionTokens]));
+
+		for (const target of [...this.connections.values()]) {
+			if (target.sessionToken && endedSessions.has(target.sessionToken)) this.disconnect(target);
 		}
 	}
 
@@ -139,6 +145,8 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 				this.ping(target.connection);
 			}
 		}
+
+		this.emit('ping');
 	}
 
 	sendToAll(pushMsg: PushMessage): void {
