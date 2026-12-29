@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/agents/components/session-details/AgentSessionUsageBreakdown.vue
+  s_4702d6028ab030::t_97742a777d22f8 136-137,140-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "069f5555588ea5fe8820c7d6f4b8b716b81f7e9a",
+  "prompts": {},
+  "sessions": {
+    "s_4702d6028ab030": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2a349-9879-757f-9ae2-2513f115d323",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+packages/@n8n/ai-gym-ts/PROVIDERS.md
+  h_8a472ace01776f 37-39
+packages/@n8n/ai-gym-ts/src/core/gym.ts
+  h_8a472ace01776f 10,23-27,72,231,277-287,314-316
+packages/@n8n/ai-gym-ts/src/core/service.ts
+  h_8a472ace01776f 30-35,60
+packages/@n8n/ai-gym-ts/src/index.ts
+  h_8a472ace01776f 23
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/__tests__/google-calendar.test.ts
+  h_8a472ace01776f 501-651
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/__tests__/model.test.ts
+  h_8a472ace01776f 1,6-8,53-66
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/events.ts
+  h_8a472ace01776f 21-22,78-79,91-92,231-234,241-242,244,284,288,366-367,369-370,390-395,397-398,410
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/model.ts
+  h_8a472ace01776f 124-125,127,132,135,137-139,142,144,147-148,150-153,165-166,170-192,194
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/world.ts
+  h_8a472ace01776f 1,7-8,18-21
+packages/cli/src/modules/agents/simulation/__tests__/gym-world-save-restore.test.ts
+  h_8a472ace01776f 3,136-179
+packages/cli/src/modules/agents/simulation/gym/ts-ai-gym.ts
+  h_8a472ace01776f 6,168-169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "72c8873540957f5b89717563b0a8d810ebda8eba",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+packages/cli/src/__tests__/license.test.ts
+  s_d3a9687a188bee::t_3ffd7722be5fe3 881,895-901,909,915,921
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "88334dde738df22c4ca388162bdca6461dce09e4",
+  "prompts": {},
+  "sessions": {
+    "s_d3a9687a188bee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d60d68a1-60ee-426b-93ac-e08e7ddda320",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jessie Auguste <jessie.auguste@n8n.io>"
+    }
+  }
+}

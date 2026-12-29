@@ -1,0 +1,16 @@
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  h_9b272a633435fb 28,64-68,414
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  h_9b272a633435fb 6129-6130,6724,6742-6744
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0ea3e8e39dc26823bae54d9662e1238c97b09bb8",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

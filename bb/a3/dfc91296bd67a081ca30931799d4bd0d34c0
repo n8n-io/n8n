@@ -1,0 +1,22 @@
+packages/@n8n/code-runtime-js/src/__tests__/run-task.test.ts
+  h_8fb27e0cdf6d1e 17-22,36,130-161
+packages/@n8n/code-runtime-js/src/run-task.ts
+  h_8fb27e0cdf6d1e 29-37,58-61
+packages/@n8n/code-runtime-js/src/task-context.ts
+  h_8fb27e0cdf6d1e 29-32,38
+packages/@n8n/code-runtime-js/src/task-data.ts
+  h_8fb27e0cdf6d1e 108
+packages/@n8n/code-runtime-js/src/unsupported-helpers.ts
+  h_8fb27e0cdf6d1e 6-13,20-23,28-31,37,45,49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bba3dfc91296bd67a081ca30931799d4bd0d34c0",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

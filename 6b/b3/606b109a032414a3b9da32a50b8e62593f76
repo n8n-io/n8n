@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionTurnUsage.vue
+  s_61a53afce4a22b::t_cef3c04cf32f9b 58,90-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6bb3606b109a032414a3b9da32a50b8e62593f76",
+  "prompts": {},
+  "sessions": {
+    "s_61a53afce4a22b": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2a335-83a0-757f-9ae2-250e93aeec8d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

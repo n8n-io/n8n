@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/feature-folders.txt
+  h_425f570cc35a09 65
+packages/frontend/editor-ui/src/features/settings/billing/billing.ts
+  h_425f570cc35a09 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7eb1289d519c0b73ef13fffef9984f2c70f15e65",
+  "prompts": {},
+  "humans": {
+    "h_425f570cc35a09": {
+      "author": "alex <alex@n8n.io>"
+    }
+  }
+}

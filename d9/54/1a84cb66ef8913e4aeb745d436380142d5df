@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/billing/deep/x/a.vue
+  h_425f570cc35a09 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d9541a84cb66ef8913e4aeb745d436380142d5df",
+  "prompts": {},
+  "humans": {
+    "h_425f570cc35a09": {
+      "author": "alex <alex@n8n.io>"
+    }
+  }
+}

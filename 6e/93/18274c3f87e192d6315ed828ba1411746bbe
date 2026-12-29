@@ -1,0 +1,21 @@
+.github/scripts/quality/cubic-config.schema.json
+  s_5e5936cf6eb8e0::t_ea9d04ac0fd2f7 8-10,36-40,81-85,90-95,107-111,116-120,194-197,265-271,321-323,326-328,331-333
+turbo.json
+  s_5e5936cf6eb8e0::t_ca74cdddf3f585 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6e9318274c3f87e192d6315ed828ba1411746bbe",
+  "prompts": {},
+  "sessions": {
+    "s_5e5936cf6eb8e0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a6f283d8ff6692bac",
+        "model": "unknown"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

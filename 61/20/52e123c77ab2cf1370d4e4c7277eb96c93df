@@ -1,0 +1,32 @@
+packages/quality/policy/code-health/src/index.ts
+  s_0715e626e79555::t_c0ef9167c2fd21 9,34,179-183,262
+packages/frontend/editor-ui/src/features/feature-folders.txt
+  s_0715e626e79555::t_c0ef9167c2fd21 1-64
+packages/quality/policy/code-health/README.md
+  s_0715e626e79555::t_c0ef9167c2fd21 19
+packages/@n8n/module-cli/frontend-module-guide.md
+  s_0715e626e79555::t_c0ef9167c2fd21 907-908
+packages/quality/policy/code-health/src/rules/editor-feature-folders.rule.ts
+  s_0715e626e79555::t_c0ef9167c2fd21 1-102
+packages/quality/policy/code-health/src/rules/editor-feature-folders.rule.test.ts
+  s_0715e626e79555::t_c0ef9167c2fd21 46-49
+  s_0715e626e79555::t_4fbc853c09437e 43-45
+  s_0715e626e79555::t_3fefecadd93328 50-52
+  s_0715e626e79555::t_0caa2d98e9037b 1-42,53-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "612052e123c77ab2cf1370d4e4c7277eb96c93df",
+  "prompts": {},
+  "sessions": {
+    "s_0715e626e79555": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1c498e4-6a2e-4aac-a9b2-d6cb29cec9ff",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

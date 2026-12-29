@@ -1,0 +1,27 @@
+packages/@n8n/module-cli/frontend-module-guide.md
+  s_e47184e8600139::t_f64602c29aa2db 466-468,479-480
+  s_e47184e8600139::t_7b17f2818444a1 481-482
+packages/quality/policy/code-health/README.md
+  s_e47184e8600139::t_f64602c29aa2db 19
+packages/quality/policy/code-health/src/rules/frontend-module-boundary.rule.ts
+  s_e47184e8600139::t_f64602c29aa2db 3-4,18-22,44-57,62-69
+  s_e47184e8600139::t_72a826a569f27b 70-71
+packages/quality/policy/code-health/src/rules/frontend-module-boundary.rule.test.ts
+  s_e47184e8600139::t_f64602c29aa2db 6,60-82,109-115,132-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d804dfc89f67dc4071a0bf64bfb23af967a1dba8",
+  "prompts": {},
+  "sessions": {
+    "s_e47184e8600139": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2a1b3ba9-89e9-4a0a-bb49-55a37e9e2ac6",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

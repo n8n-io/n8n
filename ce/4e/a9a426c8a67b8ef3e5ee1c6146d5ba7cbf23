@@ -1,0 +1,20 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionDetails.test.ts
+  s_4702d6028ab030::t_181f0cddf4329c 91,94-99,149
+  s_4702d6028ab030::t_b52e0698cf15d3 152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ce4ea9a426c8a67b8ef3e5ee1c6146d5ba7cbf23",
+  "prompts": {},
+  "sessions": {
+    "s_4702d6028ab030": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2a349-9879-757f-9ae2-2513f115d323",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
