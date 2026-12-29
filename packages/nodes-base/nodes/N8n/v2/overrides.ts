@@ -35,6 +35,8 @@ const globalRoleField: Partial<INodeProperties> = {
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
 
+const customFieldsExclude = 'Custom fields are behind a feature flag; node support comes later';
+
 interface Overrides {
 	'*'?: { fields: Fields };
 	[operationId: string]:
@@ -45,6 +47,7 @@ interface Overrides {
 				pagination?: 'offset';
 				eslintDisable?: string[];
 				fields?: Fields;
+				omitFields?: string[];
 				default?: true;
 		  }
 		| undefined;
@@ -114,6 +117,12 @@ export const overrides = {
 	putCredentialTypeProjectPolicy: { exclude: 'Preview API' },
 	replaceCredentialTypePolicyAttachments: { exclude: 'Preview API' },
 	updateCredentialTypePolicyDocument: { exclude: 'Preview API' },
+
+	createCustomField: { exclude: customFieldsExclude },
+	deleteCustomField: { exclude: customFieldsExclude },
+	getCustomField: { exclude: customFieldsExclude },
+	listCustomFields: { exclude: customFieldsExclude },
+	updateCustomField: { exclude: customFieldsExclude },
 
 	listDataTables: { default: true },
 
@@ -332,9 +341,11 @@ export const overrides = {
 	getVariables: { default: true, fields: { state: { default: 'empty' } } },
 
 	activateWorkflow: { exclude: 'Deprecated. publishWorkflow replaces it.' },
+	createWorkflow: { omitFields: ['customFields'] },
 	deactivateWorkflow: { exclude: 'Deprecated. unpublishWorkflow replaces it.' },
 	getDeprecatedWorkflowVersion: { exclude: 'Deprecated. getWorkflowVersion replaces it.' },
-	getWorkflows: { default: true },
+	getWorkflows: { default: true, omitFields: ['customFields'] },
+	updateWorkflow: { omitFields: ['customFields'] },
 	updateWorkflowTags: {
 		fields: {
 			body: {

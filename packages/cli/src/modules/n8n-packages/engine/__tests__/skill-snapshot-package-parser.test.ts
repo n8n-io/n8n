@@ -86,7 +86,7 @@ it('resolves shared pins and followers without changing their binding mode', asy
 	manifest.agents?.push({ id: 'shared-pin', name: 'Shared pin', target: 'agents/shared-pin' });
 	files['agents/shared-pin/agent.json'] = { ...agent, id: 'shared-pin' };
 	const parsed = await parseSkillSnapshotPackage(reader);
-	expect(parsed.skills).toEqual([{ ...skill, scope: 'instance' }]);
+	expect(parsed.skills).toEqual([{ ...skill, scope: 'project' }]);
 	expect(parsed.agents.map(({ config }) => config?.skills)).toEqual([
 		agent.config?.skills,
 		[{ type: 'skill', id: skill.id }],
@@ -143,7 +143,7 @@ it('accepts a historical-only export without the source current snapshot', async
 	delete skill.currentVersionId;
 	skill.snapshots.pop();
 	expect((await parseSkillSnapshotPackage(reader)).skills).toEqual([
-		{ ...skill, scope: 'instance' },
+		{ ...skill, scope: 'project' },
 	]);
 });
 
@@ -153,7 +153,7 @@ it('accepts a directly selected Skill with its current snapshot', async () => {
 	delete manifest.agents;
 	expect(await parseSkillSnapshotPackage(reader)).toEqual({
 		manifest,
-		skills: [{ ...skill, scope: 'instance' }],
+		skills: [{ ...skill, scope: 'project' }],
 		agents: [],
 	});
 });

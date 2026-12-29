@@ -17,6 +17,7 @@ import {
 } from './workflow-public.openapi';
 import { nullableObjectGuardSchema, objectGuardSchema } from '../../schemas/object-guard.schema';
 import { Z } from '../../zod-class';
+import { customFieldValuesPublicSchema } from '../custom-fields/custom-field-public.dto';
 import { projectPublicSchema } from '../project/project-public.dto';
 import { tagPublicSchema } from '../tag/tag-public.dto';
 
@@ -107,6 +108,7 @@ export const workflowPublicSchema = z.object({
 	tags: z.array(tagPublicSchema).optional(),
 	shared: z.array(sharedWorkflowPublicSchema),
 	activeVersion: activeWorkflowVersionPublicSchema.nullable(),
+	customFields: customFieldValuesPublicSchema.optional(),
 });
 
 export class WorkflowPublicDto extends Z.class(workflowPublicSchema.shape) {}
