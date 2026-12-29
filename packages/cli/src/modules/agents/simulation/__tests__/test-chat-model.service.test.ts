@@ -42,7 +42,9 @@ function setup() {
 		async (_input: unknown, _init?: RequestInit) => await Promise.resolve(new Response('{}')),
 	);
 	const outboundHttp = mock<OutboundHttp>();
-	outboundHttp.transport.mockReturnValue({ asCustomFetch: () => send } as never);
+	outboundHttp.transport.mockReturnValue(
+		mock<ReturnType<OutboundHttp['transport']>>({ asCustomFetch: () => send }),
+	);
 	const model = new TestChatModelService(agents, users, credentials, gateway, outboundHttp).forChat(
 		owner,
 	);

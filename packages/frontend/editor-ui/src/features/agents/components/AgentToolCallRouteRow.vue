@@ -105,7 +105,7 @@ const nextStep = computed(() =>
 					<template v-if="showRouteIcon" #suffix>
 						<N8nText
 							v-if="showsModelUse"
-							size="xsmall"
+							step="3xs"
 							color="text-light"
 							data-test-id="agent-tool-call-route-model-use"
 						>

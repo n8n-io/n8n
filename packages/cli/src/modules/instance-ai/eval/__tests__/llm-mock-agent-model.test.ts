@@ -51,7 +51,7 @@ interface ModelRequest {
 /** Answers as Anthropic Messages, OpenAI Responses or OpenAI Chat Completions, by path. */
 function fakeProvider() {
 	const requests: ModelRequest[] = [];
-	const failing = new Map<Part, () => Promise<Response>>();
+	const failing = new Map<Part, (signal?: AbortSignal | null) => Promise<Response>>();
 	const fetch: FetchFn = async (input, init) => {
 		const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 		// The model layer also reads the public price catalog, with no key.
@@ -67,7 +67,7 @@ function fakeProvider() {
 			signal: init?.signal,
 		});
 		const failure = failing.get(part);
-		if (failure) return await failure();
+		if (failure) return await failure(init?.signal);
 
 		const submitted = /tool_result|function_call_output|"role":"tool"/.test(body);
 		const args = { type: 'json', body: { ok: true, title: 'Made up' } };
@@ -363,6 +363,8 @@ describe('LLM mock on the model of the agent', () => {
 	});
 
 	describe('when the model does not answer the scenario call', () => {
+		afterEach(() => vi.useRealTimers());
+
 		it('opens the world before an MCP client gives up on the tools of a server', () => {
 			expect(SCENARIO_TIMEOUT_MS).toBeLessThan(DEFAULT_REQUEST_TIMEOUT_MSEC);
 		});
@@ -374,11 +376,20 @@ describe('LLM mock on the model of the agent', () => {
 				const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
 				const turn = new AbortController();
 				const { backend, input, requests, failing } = setup();
-				failing.set('seed', async () => await new Promise(() => {}));
+				// Like a real fetch: no answer, and a rejection when the call is aborted.
+				failing.set(
+					'seed',
+					async (signal) =>
+						await new Promise((_, reject) => {
+							signal?.addEventListener('abort', () => reject(signal.reason as Error));
+						}),
+				);
 
 				const opening = backend.openWorld({ ...input, signal: turn.signal });
 				await vi.waitFor(() => expect(requests).toHaveLength(1));
 				expect(timeout).toHaveBeenCalledWith(SCENARIO_TIMEOUT_MS);
+				// Fake from here, so a retry that waits before it starts shows too.
+				vi.useFakeTimers({ shouldAdvanceTime: true });
 				if (end === 'the run stops') {
 					turn.abort();
 					await expect(opening).rejects.toThrow('stopped');
@@ -395,7 +406,7 @@ describe('LLM mock on the model of the agent', () => {
 				}
 				timeout.mockRestore();
 				expect(requests[0].signal?.aborted).toBe(true);
-				await new Promise((resolve) => setTimeout(resolve, 20));
+				await vi.advanceTimersByTimeAsync(SCENARIO_TIMEOUT_MS);
 				expect(requests.filter(({ part }) => part === 'seed')).toHaveLength(1);
 			},
 		);
