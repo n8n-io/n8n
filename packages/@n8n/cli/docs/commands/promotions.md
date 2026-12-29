@@ -24,7 +24,8 @@ Requires the Promotions feature to be licensed. The API key scopes are:
 - `promotions:readProviders`: list and get providers
 - `promotions:manageEnvironments`: create, update and delete environments,
   connect and disconnect them, link projects, and get and update the
-  promotion settings
+  promotion settings. Deleting the last environment of a provider also deletes
+  the provider
 - `promotions:readEnvironments`: list and get environments, their projects and
   their missing projects
 - `promotions:promote`: preview and promote. Every member can add it to a key.
@@ -256,7 +257,7 @@ n8n-cli promotion-environment create --file=promote.json
 |-------|-------------|
 | `name` | Display name. |
 | `scope` | `instance` covers the whole instance. `projects` covers the linked projects. The instance can have one environment for each direction. |
-| `providerId` | The provider to use. |
+| `providerId` | The provider to use. The two `instance` environments can share a provider. A `projects` environment needs its own provider, which no other environment can use. |
 | `remote.remoteUrl` | The SSH or HTTP(S) remote URL. Do not put credentials in the URL. For `gitlab`, use a `remoteUrl` from `promotion-provider list-repositories`. |
 | `direction` | `promote` or `apply`. |
 | `settings.branchName` | For `apply`: the branch to import from. |
@@ -284,6 +285,9 @@ n8n-cli promotion-environment delete env-1
 `update` takes `name`, `providerId`, `remote`, `settings`, or a combination. The
 direction and the scope cannot change. `settings` replaces the whole saved
 settings and must match the direction, so send every setting you want to keep.
+No environment can change to the provider of a `projects` environment, and a
+`projects` environment cannot change to a provider that another environment
+uses.
 A new provider type or repository closes the open promotion reviews of the
 environment in n8n. Their merge requests stay open on the Git host.
 
@@ -292,9 +296,17 @@ echo '{"settings":{"schemaVersion":1,"baseBranchName":"main","createBranchOnProm
   | n8n-cli promotion-environment update env-1 --stdin
 ```
 
-`delete` also removes the project links and the local checkout. The provider
-stays. Nothing in the Git repository changes. The open promotion reviews of the
-environment close in n8n. Their merge requests stay open on the Git host.
+`delete` also removes the project links and the local checkout. It deletes the
+provider and its credentials too, unless another environment uses the provider.
+For a Promote environment with a linked project, n8n first removes the project
+from the base branch of its repository with a commit, when the repository holds
+the project. The provider credentials need push access to that base branch.
+When the Git host rejects the push, for example on a protected branch, n8n
+still deletes the environment and prints a warning on stderr: the files of
+the project are still in the repository, so remove them by hand if needed. Other Git errors stop the delete, and nothing changes. `--json` keeps
+the warnings in the output, and `--quiet` prints nothing. For other
+environments, nothing in the Git repository changes. The open promotion reviews
+of the environment close in n8n. Their merge requests stay open on the Git host.
 Open promotion reviews that hold a linked project stop the delete of a Promote
 environment.
 
@@ -1241,19 +1253,30 @@ and nothing is saved.
 repository of the default Promote environment, when that repository holds the
 project. n8n commits the removal to the base branch and pushes it, without a
 promotion branch or an approval. The provider credentials need push access to
-this base branch. When the Git host rejects the push, for example on a protected
-branch, the link fails and nothing is saved. Other Git errors are those of a
-`promote`. A repeated link and an Apply link make no commit. Open promotion
+this base branch. When the Git host refuses the push, for example on a protected
+branch, n8n still links the project, and the repository of the default Promote
+environment still holds the project. The next Promote of the default
+environment includes its removal. The text output prints the reason as
+`Warning: <message>` on stderr. `--quiet` hides it. The JSON output returns it
+in `warnings`. Other Git errors are those of a `promote`, and nothing is saved.
+A repeated link and an Apply link make no commit. Open promotion
 reviews of the default Promote environment that hold the project stop the
 link. Another operation on the project environment also stops it.
 
-`remove-project` changes nothing in Git. The repository of the project
-environment keeps its last content. n8n refuses the unlink while project
-environments are off, and when you cannot update the project. A project that is
-linked to another environment of that direction stops the unlink. Open
-promotion reviews of a Promote environment that hold the project stop the
-unlink. Close them first. Another operation on a Promote environment also stops
-its unlink: try again when it finishes.
+`remove-project` with a Promote environment first removes the project from the
+base branch of its repository with a commit, when the repository holds the
+project. The provider credentials need push access to that base branch. When
+the Git host rejects the push, for example on a protected branch, n8n still
+unlinks the project and prints a warning on stderr: the files of the
+project are still in the repository, so remove them by hand if needed. Other Git
+errors stop the unlink, and nothing changes. `--json` keeps the warnings in the
+output, and `--quiet` prints nothing. With an Apply environment it changes
+nothing in Git. n8n refuses the unlink while project environments are off, and
+when you cannot update the project. A project that is linked to another
+environment of that direction stops the unlink. Open promotion reviews of a
+Promote environment that hold the project stop the unlink. Close them first.
+Another operation on a Promote environment also stops its unlink: try again when
+it finishes.
 
 ## `promotion-review list` / `get`
 

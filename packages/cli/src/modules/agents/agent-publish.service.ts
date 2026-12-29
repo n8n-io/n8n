@@ -51,7 +51,6 @@ import {
 	type AgentMutationTelemetryContext,
 } from './agent-modification-telemetry.service';
 import { AgentPolicyService } from './agent-policy.service';
-import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentSetupCompletionService } from './agent-setup-completion.service';
 import { AgentUpdateBroadcaster } from './agent-update-broadcaster';
 import { AgentValidationService } from './agent-validation.service';
@@ -152,7 +151,6 @@ export class AgentPublishService {
 		private readonly logger: Logger,
 		private readonly agentRepository: AgentRepository,
 		private readonly agentHistoryRepository: AgentHistoryRepository,
-		private readonly runtimeCacheService: AgentRuntimeCacheService,
 		private readonly agentValidationService: AgentValidationService,
 		private readonly credentialsService: CredentialsService,
 		private readonly telemetry: TelemetryProxy,
@@ -233,8 +231,6 @@ export class AgentPublishService {
 		await this.commitPublication(agent, expectedPublicationRevision, user, targetHistory, metadata);
 		this.eventService.emit('agent-saved', { agentId });
 		this.agentUpdateBroadcaster.notify({ projectId, agentId, source: emitter.by }, pushRef);
-
-		this.runtimeCacheService.clearRuntimes(agentId);
 
 		this.trackPublished(
 			agent,
@@ -350,8 +346,6 @@ export class AgentPublishService {
 		await this.commitUnpublication(agent, expectedPublicationRevision, user, archive);
 		this.eventService.emit('agent-saved', { agentId });
 		this.agentUpdateBroadcaster.notify({ projectId, agentId, source: by }, pushRef);
-
-		this.runtimeCacheService.clearRuntimes(agentId);
 
 		this.trackUnpublished(agentId, projectId, user, by);
 
@@ -475,7 +469,6 @@ export class AgentPublishService {
 		if (!(await this.agentRepository.setArchived(agentId, isArchived))) {
 			throw new ConflictError('Agent was modified concurrently; please retry');
 		}
-		this.runtimeCacheService.clearRuntimes(agentId);
 		this.agentUpdateBroadcaster.notify({ projectId, agentId, source: by }, pushRef);
 	}
 

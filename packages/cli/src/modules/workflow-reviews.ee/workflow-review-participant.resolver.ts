@@ -42,8 +42,8 @@ export class WorkflowReviewParticipantResolver {
 	async resolve(requests: WorkflowReviewRequest[]): Promise<WorkflowReviewParticipantLookup> {
 		const requestIds = requests.map((request) => request.id);
 		const [reviewerRows, authorRows] = await Promise.all([
-			this.workflowReviewRequestReviewerRepository.findByRequestIds(requestIds),
-			this.workflowReviewRequestAuthorRepository.findByRequestIds(requestIds),
+			this.workflowReviewRequestReviewerRepository.findByRequestIds(requestIds, {}),
+			this.workflowReviewRequestAuthorRepository.findByRequestIds(requestIds, {}),
 		]);
 
 		const reviewerIdsByRequestId = groupUserIdsByRequestId(reviewerRows);

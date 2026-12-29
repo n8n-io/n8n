@@ -32,6 +32,19 @@ function getAgentOptions(agent: http.Agent | https.Agent): { keepAlive?: boolean
 	return (agent as unknown as { options?: { keepAlive?: boolean } }).options ?? {};
 }
 
+// Searches the agent and the objects it holds (for example a proxy's connect options
+// or an inner agent) for an own property with the given name.
+function agentHasOption(agent: http.Agent | https.Agent, name: string): boolean {
+	const seen = new Set<object>();
+	const search = (value: unknown, depth: number): boolean => {
+		if (typeof value !== 'object' || value === null || seen.has(value) || depth > 4) return false;
+		seen.add(value);
+		if (Object.hasOwn(value, name)) return true;
+		return Object.values(value).some((child) => search(child, depth + 1));
+	};
+	return search(agent, 0);
+}
+
 function withSocketPath(socketPath: string): NodeAgentOptions {
 	return { socketPath } as unknown as NodeAgentOptions;
 }
@@ -95,6 +108,100 @@ describe('buildNodeAgents', () => {
 				expect(connectOpts).not.toHaveProperty('ca');
 				expect(connectOpts).not.toHaveProperty('rejectUnauthorized');
 			}
+		});
+	});
+
+	describe('accepts only the supported agentOptions', () => {
+		const proxyModes: Array<[string, false | 'env' | ProxyUrl]> = [
+			['direct', false],
+			['env proxy', 'env'],
+			['explicit proxy', 'http://proxy.internal:3128'],
+		];
+
+		const unsupportedOptions = [
+			'enableTrace',
+			'proxyEnv',
+			'privateKeyEngine',
+			'privateKeyIdentifier',
+			'clientCertEngine',
+			'secureContext',
+		];
+
+		it.each(
+			proxyModes.flatMap(([label, proxy]) =>
+				unsupportedOptions.map((key) => [key, label, proxy] as const),
+			),
+		)('throws on %s, an option outside the supported set (%s)', (key, _label, proxy) => {
+			const agentOptions = { [key]: 'value' } as NodeAgentOptions;
+
+			expect(() => buildNodeAgents(proxy, 'disabled', agentOptions)).toThrow(
+				`\`agentOptions.${key}\` is not supported`,
+			);
+		});
+
+		it.each(proxyModes)('accepts the connection and TLS options n8n sets (%s)', (_label, proxy) => {
+			const agentOptions: NodeAgentOptions = {
+				keepAlive: true,
+				keepAliveMsecs: 30_000,
+				maxSockets: 50,
+				maxFreeSockets: 10,
+				maxTotalSockets: 100,
+				timeout: 5_000,
+				ca: 'CA',
+				cert: 'CERT',
+				key: 'KEY',
+				passphrase: 'PASSPHRASE',
+				servername: 'target.example.com',
+				rejectUnauthorized: false,
+				secureOptions: 4,
+			};
+
+			expect(() => buildNodeAgents(proxy, 'disabled', agentOptions)).not.toThrow();
+		});
+
+		it.each(proxyModes)('accepts the TLS options community nodes set (%s)', (_label, proxy) => {
+			const agentOptions: NodeAgentOptions = {
+				pfx: Buffer.from('PFX'),
+				checkServerIdentity: () => undefined,
+				minVersion: 'TLSv1.2',
+				ciphers: 'DEFAULT',
+				crl: 'CRL',
+			};
+
+			expect(() => buildNodeAgents(proxy, 'disabled', agentOptions)).not.toThrow();
+		});
+
+		it.each(proxyModes)('gives the agents only the values it checked (%s)', (_label, proxy) => {
+			let reads = 0;
+			const agentOptions = { keepAlive: true } as NodeAgentOptions;
+			Object.defineProperty(agentOptions, 'enableTrace', {
+				enumerable: true,
+				get: () => (++reads === 1 ? undefined : true),
+			});
+
+			const agents = buildNodeAgents(proxy, 'disabled', agentOptions);
+
+			expect(agentHasOption(agents.httpAgent, 'enableTrace')).toBe(false);
+			expect(agentHasOption(agents.httpsAgent, 'enableTrace')).toBe(false);
+		});
+
+		it.each(proxyModes)('gives the agents no inherited option (%s)', (_label, proxy) => {
+			const agentOptions = Object.assign(Object.create({ enableTrace: true }) as object, {
+				keepAlive: true,
+			}) as NodeAgentOptions;
+
+			const agents = buildNodeAgents(proxy, 'disabled', agentOptions);
+
+			expect(agentHasOption(agents.httpAgent, 'enableTrace')).toBe(false);
+			expect(agentHasOption(agents.httpsAgent, 'enableTrace')).toBe(false);
+		});
+
+		it('ignores an unsupported option that is undefined', () => {
+			const agentOptions = { keepAlive: true, enableTrace: undefined } as NodeAgentOptions;
+
+			const { httpsAgent } = buildNodeAgents(false, 'disabled', agentOptions);
+
+			expect(getAgentOptions(httpsAgent).keepAlive).toBe(true);
 		});
 	});
 

@@ -5,6 +5,7 @@ import InlineAskAssistantButton from './InlineAskAssistantButton.vue';
 
 export default {
 	title: 'Areas/Assistant/InlineAskAssistantButton',
+	tags: ['visual'],
 	component: InlineAskAssistantButton,
 	argTypes: {},
 };
@@ -24,6 +25,14 @@ const Template: StoryFn = (args, { argTypes }) => ({
 });
 
 export const Default = Template.bind({});
+Default.parameters = {
+	visual: {
+		states: [
+			{ name: 'hover', action: 'hover', selector: 'button' },
+			{ name: 'focus', action: 'focus', selector: 'button' },
+		],
+	},
+};
 
 export const AskedButton = Template.bind({});
 AskedButton.args = {

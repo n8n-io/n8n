@@ -1,13 +1,24 @@
 import type { EventService } from '@n8n/backend-services';
 import type { GlobalConfig, TaskRunnersConfig } from '@n8n/config';
 import { UserError } from '@n8n/errors';
+import type { BrokerMessage } from '@n8n/task-runner';
 import get from 'lodash/get';
 import set from 'lodash/set';
 import type { ErrorReporter } from 'n8n-core';
+import type {
+	EnvProviderState,
+	IExecuteFunctions,
+	INode,
+	IRunExecutionData,
+	IWorkflowExecuteAdditionalData,
+	Workflow,
+} from 'n8n-workflow';
+import assert from 'node:assert/strict';
 import { mock } from 'vitest-mock-extended';
 
 import type { NodeTypes } from '@/node-types';
 import { TaskCancelledError } from '@/task-runners/errors/task-cancelled.error';
+import { TaskRequestTimeoutError } from '@/task-runners/errors/task-request-timeout.error';
 import type { Task } from '@/task-runners/task-managers/task-requester';
 import { TaskRequester } from '@/task-runners/task-managers/task-requester';
 
@@ -279,6 +290,101 @@ describe('TaskRequester', () => {
 
 			await expect(pending).rejects.toBeInstanceOf(TaskCancelledError);
 			expect(capturedRejection).toBeInstanceOf(TaskCancelledError);
+		});
+	});
+
+	describe('request expiry', () => {
+		const expireRequest = async (
+			reason: BrokerMessage.ToRequester.RequestExpired['reason'],
+			{ taskType = 'javascript', deploymentType = 'default' } = {},
+		) => {
+			const requester = new TestTaskRequester(
+				mockNodeTypes,
+				mockEventService,
+				mock<TaskRunnersConfig>({ taskRequestTimeout: 60 }),
+				mock<GlobalConfig>({ deployment: { type: deploymentType } }),
+				mockErrorReporter,
+			);
+			const task = requester.startTask(
+				mock<IWorkflowExecuteAdditionalData>(),
+				taskType,
+				{},
+				mock<IExecuteFunctions>(),
+				{},
+				mock<INode>(),
+				mock<Workflow>(),
+				mock<IRunExecutionData>(),
+				0,
+				0,
+				'Code',
+				[],
+				{},
+				'manual',
+				mock<EnvProviderState>(),
+			);
+			const [{ requestId }] = requester.sentMessages as Array<{ requestId: string }>;
+
+			requester.onMessage({ type: 'broker:requestexpired', requestId, reason });
+
+			return await task.then(
+				() => assert.fail('Expected the task to be rejected'),
+				(error: TaskRequestTimeoutError) => error,
+			);
+		};
+
+		const TIMEOUT_HINT = 'N8N_RUNNERS_TASK_REQUEST_TIMEOUT';
+
+		it.each([
+			{ reason: 'draining', cause: 'n8n is shutting down', hasTimeoutHint: false },
+			{
+				reason: 'no-runner',
+				cause: 'No JavaScript task runner is connected',
+				hasTimeoutHint: false,
+			},
+			{
+				reason: 'runner-not-started',
+				cause: "JavaScript task runner was starting for this task, but it wasn't ready in time",
+				hasTimeoutHint: true,
+			},
+			{
+				reason: 'at-capacity',
+				cause: 'All connected JavaScript task runners were running other tasks',
+				hasTimeoutHint: true,
+			},
+			{
+				reason: 'not-picked-up',
+				cause: "JavaScript task runner was connected, but it didn't take the task",
+				hasTimeoutHint: true,
+			},
+		] as const)(
+			'rejects the task with the cause of a `$reason` expiry',
+			async ({ reason, cause, hasTimeoutHint }) => {
+				const error = await expireRequest(reason);
+
+				expect(error).toBeInstanceOf(TaskRequestTimeoutError);
+				expect(error.message).toBe('Task request timed out');
+				expect(error.description).toContain(cause);
+				expect(error.description.includes(TIMEOUT_HINT)).toBe(hasTimeoutHint);
+				expect(error.description.includes('space them out')).toBe(reason === 'at-capacity');
+				expect(mockErrorReporter.error).toHaveBeenLastCalledWith(
+					'Task request timed out',
+					expect.objectContaining({ tags: { issue: 'task-runners-timeouts', reason } }),
+				);
+			},
+		);
+
+		it('names the language of the missing runner', async () => {
+			const error = await expireRequest('no-runner', { taskType: 'python' });
+
+			expect(error.description).toContain('No Python task runner is connected');
+		});
+
+		it('does not tell cloud users to change the instance', async () => {
+			const error = await expireRequest('runner-not-started', { deploymentType: 'cloud' });
+
+			expect(error.description).not.toContain(TIMEOUT_HINT);
+			expect(error.description).not.toContain('logs');
+			expect(error.description).toContain('contact support');
 		});
 	});
 });

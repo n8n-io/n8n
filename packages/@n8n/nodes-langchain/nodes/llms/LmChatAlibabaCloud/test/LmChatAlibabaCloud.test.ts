@@ -7,6 +7,7 @@ import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 import { LmChatAlibabaCloud } from '../LmChatAlibabaCloud.node';
 
 vi.mock('@langchain/openai');
@@ -15,7 +16,6 @@ vi.mock('@n8n/ai-utilities');
 const MockedChatOpenAI = vi.mocked(ChatOpenAI);
 const mockedMakeN8nLlmFailedAttemptHandler = vi.mocked(makeN8nLlmFailedAttemptHandler);
 const mockedGetProxyAgent = vi.mocked(getProxyAgent);
-const mockedAiClientFetch = vi.mocked(aiClientFetch);
 
 describe('LmChatAlibabaCloud', () => {
 	let node: LmChatAlibabaCloud;
@@ -79,6 +79,12 @@ describe('LmChatAlibabaCloud', () => {
 	});
 
 	describe('supplyData', () => {
+		it('should wire the guarded, bounded aiClientFetch into ChatOpenAI', async () => {
+			await node.supplyData.call(setupMockContext(), 0);
+
+			await expectFetchReachesBoundedFetch(MockedChatOpenAI, vi.mocked(aiClientFetch));
+		});
+
 		it('should create ChatOpenAI with DashScope base URL', async () => {
 			const ctx = setupMockContext();
 
@@ -93,7 +99,7 @@ describe('LmChatAlibabaCloud', () => {
 					callbacks: expect.arrayContaining([expect.any(Object)]),
 					onFailedAttempt: expect.any(Function),
 					configuration: expect.objectContaining({
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
 					}),
 				}),
@@ -211,7 +217,7 @@ describe('LmChatAlibabaCloud', () => {
 			expect(MockedChatOpenAI).toHaveBeenCalledWith(
 				expect.objectContaining({
 					configuration: expect.objectContaining({
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'https://dashscope-us.aliyuncs.com/compatible-mode/v1',
 					}),
 				}),
@@ -232,7 +238,7 @@ describe('LmChatAlibabaCloud', () => {
 			expect(MockedChatOpenAI).toHaveBeenCalledWith(
 				expect.objectContaining({
 					configuration: expect.objectContaining({
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'https://ws-abc123.eu-central-1.maas.aliyuncs.com/compatible-mode/v1',
 					}),
 				}),
@@ -252,7 +258,7 @@ describe('LmChatAlibabaCloud', () => {
 			expect(MockedChatOpenAI).toHaveBeenCalledWith(
 				expect.objectContaining({
 					configuration: expect.objectContaining({
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
 					}),
 				}),
@@ -272,7 +278,7 @@ describe('LmChatAlibabaCloud', () => {
 			expect(MockedChatOpenAI).toHaveBeenCalledWith(
 				expect.objectContaining({
 					configuration: expect.objectContaining({
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1',
 					}),
 				}),
@@ -292,7 +298,7 @@ describe('LmChatAlibabaCloud', () => {
 				expect.objectContaining({
 					apiKey: 'gateway-jwt-token',
 					configuration: expect.objectContaining({
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'https://gateway.example.com/v1/gateway/alibaba/compatible-mode/v1',
 					}),
 				}),

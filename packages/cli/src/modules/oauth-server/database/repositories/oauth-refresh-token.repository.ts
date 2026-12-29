@@ -1,6 +1,6 @@
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, MoreThanOrEqual } from '@n8n/typeorm';
+import { DataSource, IsNull, LessThan, MoreThanOrEqual } from '@n8n/typeorm';
 
 import { RefreshToken } from '../entities/oauth-refresh-token.entity';
 
@@ -36,21 +36,59 @@ export class RefreshTokenRepository {
 		return await this.table.managerFor(ctx).findOne(RefreshToken, { where: { token, clientId } });
 	}
 
-	/** Delete a still-valid (unexpired at `now`) refresh token. Returns the rows affected. */
-	async deleteValidByToken(
+	/**
+	 * Marks an unused, unexpired (at `now`) refresh token as consumed. The row is
+	 * kept so a later use of the same token can be recognized. Returns the rows
+	 * affected, so a concurrent consumer of the same token sees 0.
+	 */
+	async consumeValidByToken(
 		token: string,
 		clientId: string,
 		now: number,
 		ctx: OperationContext,
 	): Promise<number> {
-		const result = await this.table.managerFor(ctx).delete(RefreshToken, {
-			token,
-			clientId,
-			expiresAt: MoreThanOrEqual(now),
-		});
+		const result = await this.table
+			.managerFor(ctx)
+			.update(
+				RefreshToken,
+				{ token, clientId, consumedAt: IsNull(), expiresAt: MoreThanOrEqual(now) },
+				{ consumedAt: now },
+			);
 		return result.affected ?? 0;
 	}
 
+	/** Finds the unused, unexpired (at `now`) refresh token of one family. */
+	async findCurrentInFamily(
+		clientId: string,
+		familyId: string,
+		now: number,
+		ctx: OperationContext,
+	): Promise<RefreshToken | null> {
+		return await this.table.managerFor(ctx).findOne(RefreshToken, {
+			where: { clientId, familyId, consumedAt: IsNull(), expiresAt: MoreThanOrEqual(now) },
+		});
+	}
+
+	/** Deletes the expired refresh tokens, consumed or not, that a user holds for a client. */
+	async deleteExpiredForGrant(
+		clientId: string,
+		userId: string,
+		now: number,
+		ctx: OperationContext,
+	): Promise<void> {
+		await this.table.managerFor(ctx).delete(RefreshToken, {
+			clientId,
+			userId,
+			expiresAt: LessThan(now),
+		});
+	}
+
+	/** Deletes every refresh token, consumed or not, of one family. */
+	async deleteFamily(clientId: string, familyId: string, ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).delete(RefreshToken, { clientId, familyId });
+	}
+
+	/** Deletes every refresh token, consumed or not, that a user holds for a client. */
 	async deleteByClientAndUser(
 		clientId: string,
 		userId: string,

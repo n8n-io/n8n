@@ -20,7 +20,19 @@ describe('sanitizeAgentJsonConfig', () => {
 		const config = {
 			...baseConfig,
 			integrations: [{ type: 'slack', credentialId: 'cred-slack' }],
-			tools: [{ type: 'custom', id: 'my_tool' }],
+			tools: [
+				{ type: 'custom', id: 'my_tool' },
+				{
+					type: 'node',
+					name: 'Slack',
+					node: {
+						nodeType: 'n8n-nodes-base.slackTool',
+						nodeTypeVersion: 2.3,
+						nodeParameters: { channelId: 'C1' },
+						testWorldValues: [{ path: 'channelId', value: 'C1', name: 'general' }],
+					},
+				},
+			],
 		};
 
 		expect(sanitizeAgentJsonConfig(config)).toEqual(config);

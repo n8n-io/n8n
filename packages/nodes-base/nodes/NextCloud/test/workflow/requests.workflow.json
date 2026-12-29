@@ -14,7 +14,7 @@
 				"resource": "user",
 				"operation": "create",
 				"userId": "alice",
-				"email": "alice@example.com",
+				"email": "alice+news@example.com",
 				"additionalFields": {}
 			},
 			"id": "nextcloud-0",
@@ -92,7 +92,7 @@
 				"updateFields": {
 					"field": {
 						"key": "email",
-						"value": "carol@example.com"
+						"value": "carol+a&b@example.com"
 					}
 				}
 			},

@@ -116,5 +116,6 @@ declare module 'vue-router' {
 		readOnlyCanvas?: boolean;
 		layout?: 'default' | 'auth' | 'workflow' | 'settings' | 'demo' | 'chat' | 'instanceAi';
 		layoutProps?: Record<string, unknown>;
+		waitForFeatureFlags?: boolean;
 	}
 }

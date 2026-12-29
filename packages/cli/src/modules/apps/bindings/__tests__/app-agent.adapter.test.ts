@@ -5,12 +5,20 @@ import type { AppCallContext } from '@n8n/backend-module-apps';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 
+import {
+	AgentAppTurnService,
+	APP_MAX_BUFFERED_EVENTS,
+	APP_VISITOR_TOO_SLOW_MESSAGE,
+} from '@/modules/agents/agent-app-turn.service';
 import { AgentExecutionOrchestratorService } from '@/modules/agents/agent-execution-orchestrator.service';
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
 import { AgentsService } from '@/modules/agents/agents.service';
 import { N8NCheckpointStorage } from '@/modules/agents/integrations/n8n-checkpoint-storage';
+import { testTurns } from '@/modules/agents/__tests__/test-utils/turns';
+import type { AgentTurnGate } from '@/modules/agents/queue/agent-turn-gate.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AppAgentAdapter } from '../app-agent.adapter';
@@ -43,7 +51,7 @@ async function collect(events: AsyncIterable<AgentSseEvent>) {
 	return result;
 }
 
-function setup({ active = true, published = true } = {}) {
+function setup({ active = true, published = true, busy = false } = {}) {
 	const agents = mock<AgentsService>();
 	agents.findById.mockResolvedValue(
 		mock({ id: 'agent-1', name: 'Support', activeVersionId: published ? 'v1' : null }),
@@ -54,9 +62,31 @@ function setup({ active = true, published = true } = {}) {
 	Container.set(AgentsService, agents);
 	Container.set(AgentExecutionOrchestratorService, orchestrator);
 	Container.set(N8NCheckpointStorage, checkpoints);
+	const turns = testTurns(
+		busy
+			? {
+					gate: mock<AgentTurnGate>({
+						waitForRoom: async () => ({
+							admitted: false,
+							reason: 'main-at-limit',
+							retryAfterSeconds: 10,
+						}),
+					}),
+				}
+			: {},
+	);
+	Container.set(
+		AgentAppTurnService,
+		new AgentAppTurnService(
+			mock<Logger>({ scoped: () => mock<Logger>() }),
+			orchestrator,
+			turns.dispatcher,
+			turns.handlers,
+		),
+	);
 	const moduleRegistry = mock<ModuleRegistry>();
 	moduleRegistry.isActive.mockReturnValue(active);
-	const adapter = new AppAgentAdapter(moduleRegistry, mock<Logger>());
+	const adapter = new AppAgentAdapter(moduleRegistry);
 	return { adapter, agents, orchestrator, checkpoints };
 }
 
@@ -65,8 +95,7 @@ describe('AppAgentAdapter', () => {
 	beforeAll(async () => {
 		await Promise.all([
 			import('@n8n/agents'),
-			import('@/modules/agents/agent-sandbox-principal.js'),
-			import('@/modules/agents/agent-sse-stream.js'),
+			import('@/modules/agents/agent-app-turn.service.js'),
 			import('@/modules/agents/utils/messages-envelope.js'),
 		]);
 	}, 60_000);
@@ -445,18 +474,15 @@ describe('AppAgentAdapter', () => {
 		orchestrator.executeForChatPublished.mockImplementation(async function* () {});
 		const other: AppCallContext = { ...userCtx, userId: 'user-2' };
 
-		await adapter.chat(
-			userCtx,
-			'agent-1',
-			{ message: 'Hi', sessionId: SESSION },
-			new AbortController().signal,
-		);
-		await adapter.chat(
-			other,
-			'agent-1',
-			{ message: 'Hi', sessionId: SESSION },
-			new AbortController().signal,
-		);
+		for (const ctx of [userCtx, other]) {
+			const turn = await adapter.chat(
+				ctx,
+				'agent-1',
+				{ message: 'Hi', sessionId: SESSION },
+				new AbortController().signal,
+			);
+			await collect(turn.events);
+		}
 
 		const [first, second] = orchestrator.executeForChatPublished.mock.calls.map(
 			([config]) => config,
@@ -760,5 +786,108 @@ describe('AppAgentAdapter', () => {
 				},
 			},
 		]);
+	});
+
+	it('reports a turn that n8n refused for lack of room, so the visitor gets it back', async () => {
+		const { adapter, orchestrator } = setup({ busy: true });
+
+		const turn = await adapter.chat(
+			userCtx,
+			'agent-1',
+			{ message: 'Hi', sessionId: SESSION },
+			new AbortController().signal,
+		);
+		const events = await collect(turn.events);
+
+		expect(events).toEqual([expect.objectContaining({ type: 'error', retryAfterSeconds: 10 })]);
+		expect(turn.refused?.()).toBe(true);
+		expect(orchestrator.executeForChatPublished).not.toHaveBeenCalled();
+	});
+
+	it('ends the events of a visitor that left only once the turn stopped, so the slot stays held', async () => {
+		const { adapter, orchestrator } = setup();
+		const toolsStopped = createDeferredPromise();
+		let stopping = false;
+		orchestrator.executeForChatPublished.mockImplementation(async function* ({ abortSignal }) {
+			yield { type: 'text-delta', id: '1', delta: 'Hi' };
+			await new Promise<void>((resolve) => abortSignal?.addEventListener('abort', () => resolve()));
+			// The turn and its tools take a while to stop after the visitor left.
+			stopping = true;
+			await toolsStopped.promise;
+		});
+		const visitor = new AbortController();
+
+		const turn = await adapter.chat(
+			userCtx,
+			'agent-1',
+			{ message: 'Hi', sessionId: SESSION },
+			visitor.signal,
+		);
+		const iterator = turn.events[Symbol.asyncIterator]();
+		await iterator.next();
+		visitor.abort();
+		let ended = false;
+		const drained = (async () => {
+			for (let next = await iterator.next(); !next.done; next = await iterator.next());
+			ended = true;
+		})();
+
+		await vi.waitFor(() => expect(stopping).toBe(true));
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		// The controller frees the slot when the events end: not while the turn still runs.
+		expect(ended).toBe(false);
+
+		toolsStopped.resolve();
+		await drained;
+		expect(ended).toBe(true);
+	});
+
+	it('does not report a turn that ran as refused', async () => {
+		const { adapter, orchestrator } = setup();
+		orchestrator.executeForChatPublished.mockImplementation(async function* () {
+			yield { type: 'text-delta', id: '1', delta: 'Hi' };
+		});
+
+		const turn = await adapter.chat(
+			userCtx,
+			'agent-1',
+			{ message: 'Hi', sessionId: SESSION },
+			new AbortController().signal,
+		);
+		await collect(turn.events);
+
+		expect(turn.refused?.()).toBe(false);
+	});
+
+	it('stops the turn when the visitor reads its events too slowly', async () => {
+		const { adapter, orchestrator } = setup();
+		let stopped = false;
+		orchestrator.executeForChatPublished.mockImplementation(async function* ({ abortSignal }) {
+			for (let i = 0; i <= APP_MAX_BUFFERED_EVENTS + 10; i++) {
+				if (abortSignal?.aborted) {
+					stopped = true;
+					return;
+				}
+				yield { type: 'text-delta', id: '1', delta: 'x' };
+			}
+		});
+
+		const turn = await adapter.chat(
+			userCtx,
+			'agent-1',
+			{ message: 'Hi', sessionId: SESSION },
+			new AbortController().signal,
+		);
+		const iterator = turn.events[Symbol.asyncIterator]();
+		// The visitor reads one event, then stops to read until the turn fills the buffer.
+		await iterator.next();
+		await vi.waitFor(() => expect(stopped).toBe(true));
+		const rest: unknown[] = [];
+		for (let next = await iterator.next(); !next.done; next = await iterator.next()) {
+			rest.push(next.value);
+		}
+
+		expect(rest).toContainEqual({ type: 'error', message: APP_VISITOR_TOO_SLOW_MESSAGE });
+		expect(rest.length).toBeLessThanOrEqual(APP_MAX_BUFFERED_EVENTS + 1);
 	});
 });

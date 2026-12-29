@@ -11,9 +11,11 @@ const jsonSchemaCache = new WeakMap<z.ZodRawShape, Record<string, unknown>>();
  * requires. The SDK only uses `~standard.validate` (argument checking) and
  * `~standard.jsonSchema` (the shape advertised in tools/list); validation stays
  * on the exact zod object we validate with, so tool semantics don't change.
+ * `onInvalid` runs for a value that the shape refuses, because the SDK then never calls the tool.
  */
 export function shapeToStandardSchema<Shape extends z.ZodRawShape>(
 	shape: Shape,
+	onInvalid?: (value: unknown, message: string) => void,
 ): StandardSchemaWithJSON<z.input<z.ZodObject<Shape>>, z.output<z.ZodObject<Shape>>> {
 	const schema = z.object(shape);
 
@@ -48,6 +50,7 @@ export function shapeToStandardSchema<Shape extends z.ZodRawShape>(
 			vendor: 'n8n-zod',
 			validate: (value) => {
 				const result = schema.safeParse(value);
+				if (!result.success) onInvalid?.(value, result.error.message);
 				return result.success
 					? { value: result.data }
 					: {

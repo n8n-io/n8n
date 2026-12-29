@@ -14,6 +14,7 @@ import N8nAiActivityStepGroup from './AiActivityStepGroup.vue';
 
 export default {
 	title: 'Areas/Assistant/AiActivityStep',
+	tags: ['visual'],
 	component: N8nAiActivityStepGroup,
 	parameters: {
 		docs: {

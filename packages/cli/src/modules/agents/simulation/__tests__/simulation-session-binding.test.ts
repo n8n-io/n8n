@@ -246,7 +246,6 @@ describe('SimulationSessionService connection binding', () => {
 				'world-3',
 			]);
 			expect(new Set([first, second, third]).size).toBe(3);
-			expect(new Set([first, second, third].map((s) => s?.runtimeCacheKey)).size).toBe(3);
 		});
 
 		it.each([

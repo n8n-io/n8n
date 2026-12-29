@@ -1,1 +1,4 @@
-export type { PrometheusMetricsCollector } from '@n8n/decorators';
+export type {
+	PrometheusMetricsCollector,
+	PrometheusMetricsCollectorOptions,
+} from '@n8n/decorators';

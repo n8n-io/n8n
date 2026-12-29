@@ -1,7 +1,13 @@
 import { EventService } from '@n8n/backend-services';
 import { GlobalConfig, TaskRunnersConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
-import type { TaskResultData, RequesterMessage, BrokerMessage, TaskData } from '@n8n/task-runner';
+import type {
+	TaskResultData,
+	RequesterMessage,
+	BrokerMessage,
+	RequestExpiredReason,
+	TaskData,
+} from '@n8n/task-runner';
 import { AVAILABLE_RPC_METHODS } from '@n8n/task-runner';
 import { isSerializedBuffer, serializeBuffer, toBuffer, ErrorReporter } from 'n8n-core';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -58,7 +64,7 @@ export type RunnerStatus = { available: true } | { available: false; reason?: st
 export abstract class TaskRequester {
 	requestAcceptRejects: Map<
 		string,
-		{ accept: RequestAccept; reject: RequestReject; requestedAt: number }
+		{ accept: RequestAccept; reject: RequestReject; requestedAt: number; taskType: string }
 	> = new Map();
 
 	taskAcceptRejects: Map<string, { accept: TaskAccept; reject: TaskReject }> = new Map();
@@ -141,6 +147,7 @@ export abstract class TaskRequester {
 				accept: resolve,
 				reject,
 				requestedAt: Date.now(),
+				taskType,
 			});
 		});
 
@@ -274,7 +281,7 @@ export abstract class TaskRequester {
 				this.taskError(message.taskId, message.error);
 				break;
 			case 'broker:requestexpired':
-				this.requestExpired(message.requestId);
+				this.requestExpired(message.requestId, message.reason);
 				break;
 			case 'broker:taskdatarequest':
 				this.sendTaskData(message.taskId, message.requestId, message.requestParams);
@@ -302,13 +309,15 @@ export abstract class TaskRequester {
 		this.requestAcceptRejects.delete(requestId);
 	}
 
-	requestExpired(requestId: string) {
+	requestExpired(requestId: string, reason: RequestExpiredReason) {
 		const acceptReject = this.requestAcceptRejects.get(requestId);
 		if (!acceptReject) return;
 
 		const elapsedSeconds = Math.round((Date.now() - acceptReject.requestedAt) / 1000);
 
 		const error = new TaskRequestTimeoutError({
+			reason,
+			taskType: acceptReject.taskType,
 			elapsedSeconds,
 			isSelfHosted: this.globalConfig.deployment.type !== 'cloud',
 		});
@@ -322,6 +331,7 @@ export abstract class TaskRequester {
 			},
 			tags: {
 				issue: 'task-runners-timeouts',
+				reason,
 			},
 		});
 

@@ -64,6 +64,11 @@ export class WorkflowPackageImporter {
 		reader: PackageReader,
 		manifest: PackageManifest,
 	): Promise<ImportOutcome> {
+		const { agents, skills } = await this.packageParser.getAgentsAndSkills(
+			reader,
+			manifest,
+			request.skillParentPolicy === 'global' ? 'instance' : 'project',
+		);
 		const preferencePlan =
 			manifest.preferences !== undefined || request.deletedPreferenceIds?.length
 				? await this.preferenceImporter.plan(request, reader, manifest)
@@ -75,7 +80,6 @@ export class WorkflowPackageImporter {
 			return { result: emptyImportResult(manifest, preferences), scopes: [], agentOutcomes: [] };
 		}
 		if (isSkillsOnlyPackage(manifest)) {
-			const skills = await this.packageParser.getSkills(reader);
 			let projectId = request.projectId;
 			if (
 				projectId === undefined &&
@@ -118,7 +122,6 @@ export class WorkflowPackageImporter {
 		};
 
 		const workflows = await this.packageParser.getWorkflows(reader);
-		const { agents, skills } = await this.packageParser.getAgentsAndSkills(reader, manifest);
 		const credentialRequirements = identifyRequirements(
 			manifest.requirements?.credentials,
 			workflows,
@@ -187,8 +190,6 @@ export class WorkflowPackageImporter {
 			workflows,
 			credentialRequest,
 			agents,
-			skills,
-			packageFormatVersion: manifest.packageFormatVersion,
 			skipEmptyWorkflowPublishing:
 				!manifest.workflows?.length && !manifest.agents?.length && !!manifest.skills,
 			agentRequirements: identifyRequirements(manifest.requirements?.agents, workflows, agents),
@@ -204,13 +205,9 @@ export class WorkflowPackageImporter {
 			checkRootPlacement: false,
 		});
 
-		const skillPlan = await planSelectedSkills(
-			request,
-			manifest,
-			draftPlan.input.skills ?? [],
-			[draftPlan],
-			{ destinationProjectId: context.projectId },
-		);
+		const skillPlan = await planSelectedSkills(request, manifest, skills, [draftPlan], {
+			destinationProjectId: context.projectId,
+		});
 		const [plan] = await this.importPreflight.prepare(
 			[draftPlan],
 			reader,
@@ -318,7 +315,7 @@ export class WorkflowPackageImporter {
 			projectId = personalProject.id;
 		}
 
-		// Skill-only imports check permissions for each planned action in SkillImporter.
+		// Skill-only imports check permissions for each planned action in the Skill plan.
 		const project = scopes.length
 			? await this.projectService.getProjectWithScope(user, projectId, scopes)
 			: await this.projectService.findProject(projectId);

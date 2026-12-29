@@ -54,16 +54,16 @@ const snapshot = (versionId: string, name: string) => ({
 	frontmatter: null,
 });
 
-function request(localId: string): SnapshotPlanRequest {
+function request(skillId: string): SnapshotPlanRequest {
 	const skill = {
-		id: 'source',
+		id: skillId,
 		scope: 'project' as const,
 		currentVersionId: newId,
 		snapshots: [snapshot(oldId, 'Archive'), snapshot(newId, 'Current')],
 	};
 	return {
-		skills: [{ localId, target: { projectId }, skill }],
-		agents: [{ id: 'imported', projectId, refs: [{ id: 'source', versionId: oldId }] }],
+		skills: [{ target: { projectId }, skill }],
+		agents: [{ id: 'imported', projectId, refs: [{ id: skillId, versionId: oldId }] }],
 		conflictPolicy: 'skip',
 	};
 }
@@ -102,7 +102,7 @@ it.each([false, true])(
 		const input = request(skill.id);
 		input.skills[0].target = { projectId: null };
 		input.skills[0].skill.scope = 'instance';
-		input.agents = follower ? [{ id: 'imported', projectId, refs: [{ id: 'source' }] }] : [];
+		input.agents = follower ? [{ id: 'imported', projectId, refs: [{ id: skill.id }] }] : [];
 		const member = await createUser();
 		const before = await readSkillTables();
 		Container.get(InstanceWriteAccessService).setReadOnly(true);
@@ -116,7 +116,7 @@ it.each([false, true])(
 it('keeps the source current snapshot when an Agent pins it', async () => {
 	const skill = await createSkill({ projectId, content: { name: 'Production' } });
 	const input = request(skill.id);
-	input.agents.push({ id: 'current-pin', projectId, refs: [{ id: 'source', versionId: newId }] });
+	input.agents.push({ id: 'current-pin', projectId, refs: [{ id: skill.id, versionId: newId }] });
 	const plan = await planner.plan(owner, input);
 	expect(plan.issues).toEqual([]);
 	expect(plan.items[0].preview.addedSnapshots).toEqual([
@@ -145,10 +145,9 @@ it('validates affected followers in the planned write order', async () => {
 		'The chosen current name conflicts with another Skill used by a destination follower.',
 	);
 	input.skills.push({
-		localId: second.id,
 		target: { projectId: null },
 		skill: {
-			id: 'second',
+			id: second.id,
 			scope: 'instance',
 			currentVersionId: newId,
 			snapshots: [snapshot(newId, 'Renamed')],
@@ -167,16 +166,15 @@ it('applies a rename chain in the order accepted by the plan', async () => {
 	const input = request(first.id);
 	input.conflictPolicy = 'new-version';
 	input.skills.push({
-		localId: second.id,
 		target: { projectId },
 		skill: {
-			id: 'second',
+			id: second.id,
 			scope: 'project',
 			currentVersionId: newId,
 			snapshots: [snapshot(newId, 'Renamed')],
 		},
 	});
-	expect((await planner.plan(owner, input)).issues).toMatchObject([{ skillId: 'source' }]);
+	expect((await planner.plan(owner, input)).issues).toMatchObject([{ skillId: first.id }]);
 	input.skills.reverse();
 	const plan = await planner.plan(owner, input);
 	expect(plan.issues).toEqual([]);

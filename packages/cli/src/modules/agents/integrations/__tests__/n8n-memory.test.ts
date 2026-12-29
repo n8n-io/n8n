@@ -23,7 +23,7 @@ import type { AgentMessageRepository } from '../../repositories/agent-message.re
 import type { AgentObservationCursorRepository } from '../../repositories/agent-observation-cursor.repository';
 import type { AgentObservationLockRepository } from '../../repositories/agent-observation-lock.repository';
 import type { AgentObservationRepository } from '../../repositories/agent-observation.repository';
-import { AgentResourceRepository } from '../../repositories/agent-resource.repository';
+import type { AgentResourceRepository } from '../../repositories/agent-resource.repository';
 import type { AgentThreadRepository } from '../../repositories/agent-thread.repository';
 import { N8nMemory } from '../n8n-memory';
 
@@ -41,13 +41,6 @@ describe('N8nMemory', () => {
 	let messageRepository: Mocked<AgentMessageRepository>;
 	let threadRepository: Mocked<AgentThreadRepository>;
 	let resourceRepository: Mocked<AgentResourceRepository>;
-	let resourceInsertQueryBuilder: {
-		insert: Mock;
-		into: Mock;
-		values: Mock;
-		orIgnore: Mock;
-		execute: Mock;
-	};
 	let observationRepository: Mocked<AgentObservationRepository>;
 	let observationCursorRepository: Mocked<AgentObservationCursorRepository>;
 	let observationLockRepository: Mocked<AgentObservationLockRepository>;
@@ -79,17 +72,6 @@ describe('N8nMemory', () => {
 		memoryEntryCandidateRepository = mock<AgentMemoryEntryCandidateRepository>();
 		memoryEntryLockRepository = mock<AgentMemoryEntryLockRepository>();
 		memoryEntrySourceRepository = mock<AgentMemoryEntrySourceRepository>();
-		resourceInsertQueryBuilder = {
-			insert: vi.fn().mockReturnThis(),
-			into: vi.fn().mockReturnThis(),
-			values: vi.fn().mockReturnThis(),
-			orIgnore: vi.fn().mockReturnThis(),
-			execute: vi.fn().mockResolvedValue({ raw: {}, generatedMaps: [], identifiers: [] }),
-		};
-		resourceRepository.createQueryBuilder.mockReturnValue(resourceInsertQueryBuilder as never);
-		resourceRepository.ensureExists.mockImplementation(
-			AgentResourceRepository.prototype.ensureExists.bind(resourceRepository),
-		);
 		transactionDelete = vi.fn().mockResolvedValue({ affected: 1, raw: {} });
 		transactionObservationCreate = vi.fn((input) => ({ ...input }) as AgentObservationEntity);
 		transactionObservationFind = vi.fn().mockResolvedValue([]);
@@ -283,11 +265,7 @@ describe('N8nMemory', () => {
 				metadata: undefined,
 			});
 
-			expect(resourceInsertQueryBuilder.values).toHaveBeenCalledWith({
-				id: 'different-user',
-				metadata: null,
-			});
-			expect(resourceInsertQueryBuilder.orIgnore).toHaveBeenCalled();
+			expect(resourceRepository.ensureExists).toHaveBeenCalledWith('different-user', {});
 		});
 
 		it('merges metadata updates into the locked row instead of replacing it', async () => {
@@ -1319,10 +1297,7 @@ describe('N8nMemory', () => {
 				[{ candidateId: 'candidate-1', threadId: 'thread-1', evidenceText: 'Use three eggs.' }],
 				{},
 			);
-			expect(resourceInsertQueryBuilder.values).toHaveBeenCalledWith({
-				id: 'thread:thread-1',
-				metadata: null,
-			});
+			expect(resourceRepository.ensureExists).toHaveBeenCalledWith('thread:thread-1', {});
 			expect(result).toMatchObject({ id: 'memory-1', resourceId: 'thread:thread-1' });
 		});
 

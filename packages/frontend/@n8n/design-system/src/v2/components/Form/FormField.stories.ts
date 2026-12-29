@@ -14,6 +14,7 @@ import N8nText from '../../../components/N8nText';
 
 const meta = {
 	title: 'Core/Form/FormField',
+	tags: ['visual'],
 	component: FormField,
 	parameters: {
 		docs: {

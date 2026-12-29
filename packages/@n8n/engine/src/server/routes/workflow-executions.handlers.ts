@@ -16,10 +16,25 @@ import type {
 	ExecutionProgressSnapshot,
 	ExecutionSnapshot,
 	StepDetail,
+	StepJournalResponse,
 } from '../api.types';
 import { fail } from '../error-response';
 
 const ExecutionIdParams = z.object({ id: z.string().uuid() });
+
+const StepIdParams = z.object({ id: z.string().uuid(), stepId: z.string().uuid() });
+
+/** A query value of decimal digits only, as a number up to the Postgres `int` maximum. */
+const intQueryValue = () =>
+	z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().max(2_147_483_647));
+
+/** `strict` for the same reason as `GetExecutionQuery`. */
+const GetStepJournalQuery = z
+	.object({
+		attempt: intQueryValue().pipe(z.number().positive()),
+		round: intQueryValue().optional(),
+	})
+	.strict();
 
 /**
  * `strict`, because `z.object` strips an unknown key. A misspelled flag would
@@ -164,6 +179,7 @@ function toStepDetail(record: StepView): StepDetail {
 		position: record.position,
 		actionContext: record.actionContext,
 		status: record.status,
+		awaitsActions: record.awaitsActions,
 		outputs: record.outputs,
 		outputSources: record.outputSources,
 		error: record.error,
@@ -200,6 +216,38 @@ export function createGetExecutionHandler(executionQuery: ExecutionQueryService)
 		}
 
 		res.status(200).json(toExecutionSnapshot(execution));
+	};
+}
+
+/** The validated `:id` and `:stepId`, or `null` once the 400 has been sent. */
+function parseStepIds(req: Request, res: Response): { id: string; stepId: string } | null {
+	const parsed = StepIdParams.safeParse(req.params);
+	if (parsed.success) return parsed.data;
+	fail(res, 400, { error: 'invalid_request', details: parsed.error.flatten() });
+	return null;
+}
+
+/**
+ * The journal entries of one step for one attempt, and for one round when the
+ * query sets it. An empty list when none match, also for an unknown step.
+ */
+export function createGetStepJournalHandler(executionQuery: ExecutionQueryService): RequestHandler {
+	return async (req, res) => {
+		const ids = parseStepIds(req, res);
+		if (ids === null) return;
+
+		const query = GetStepJournalQuery.safeParse(req.query);
+		if (!query.success) {
+			fail(res, 400, { error: 'invalid_request', details: query.error.flatten() });
+			return;
+		}
+
+		const entries = await executionQuery.getStepJournal(ids.id, ids.stepId, {
+			attempt: query.data.attempt,
+			...(query.data.round !== undefined ? { round: query.data.round } : {}),
+		});
+		const body: StepJournalResponse = { entries };
+		res.status(200).json(body);
 	};
 }
 

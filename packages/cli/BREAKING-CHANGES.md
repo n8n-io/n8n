@@ -62,6 +62,10 @@ n8n accepts each SAML assertion only once.
 
 ## n8n Packages (preview)
 
+The `/api/v1/n8n-packages/import` and `/api/v1/n8n-packages/import-selection` endpoints now keep the original Skill ID.
+In each `skills` entry, `skillId` replaces `sourceSkillId` and `localId`.
+Update API clients to read `skillId` in both successful responses and error responses that include completed Skill changes.
+
 Package manifest requirements now use `usedBy: [{ "kind": "workflow", "id": "workflow-id" }]`.
 The `usedByWorkflows` field is no longer supported.
 Re-export packages after upgrading.
@@ -151,6 +155,15 @@ A Promote or an Apply with missing dependencies now stops, returns the list and 
 To continue without them, send `confirmMissingDependencies: true` with the Promote or with the Apply Continue.
 In the CLI, use `--confirm-missing-dependencies`.
 The instance Promote now returns a `status`, as the selective Promote does.
+
+A Promote no longer commits `n8n/manifest.json` to the promotion branch.
+n8n now reads the package from the entity files on the branch.
+The next Promote with changes removes an old `manifest.json` from the branch.
+Apply ignores a `manifest.json` that is still on a branch.
+An older n8n version cannot Apply a branch that a Promote of this version wrote, because it requires `manifest.json`.
+Upgrade all instances that use the same promotion repository to this version, and upgrade the instances that Apply first.
+If your scripts or CI checks read `manifest.json` on a promotion branch, change them to read the entity files in `n8n/`.
+A plain package export still writes `manifest.json`.
 
 # 3.0.0
 

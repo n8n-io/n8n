@@ -1,5 +1,6 @@
 import type { CredentialProvider } from '@n8n/agents';
 import {
+	findUnmatchedMcpToolKeys,
 	rejectIfDynamicSelectorUsesFromAi,
 	rejectIfEmptyInstructions,
 	rejectIfUnsupportedNativeWebSearch,
@@ -17,6 +18,7 @@ import {
 	AgentWebhookSettingsSchema,
 	McpAuthenticationSchemaTypes,
 	McpOAuth2CredentialTypeSchema,
+	mcpToolPermissionsSchema,
 	agentSkillSchema,
 	agentTaskSchema,
 	projectSkillDetailsForModel,
@@ -93,6 +95,7 @@ import {
 	AGENT_BUILDER_REFERENCE_URI,
 	AGENT_CONFIG_JSON_SCHEMA,
 } from './agent-reference';
+import { rememberToolError, rememberToolErrorReason } from '../../mcp-tool-error-reason';
 import {
 	MCP_CALL_AGENT_TOOL_NAME,
 	MCP_CREATE_AGENT_TOOL_NAME,
@@ -447,6 +450,11 @@ const verifyMcpServerInput = {
 		.describe('Accessible credential ID; required when authentication is not none'),
 	metadata: z.object({ nodeTypeName: z.string().optional() }).optional(),
 	connectionTimeoutMs: z.number().int().min(1).max(120_000).optional(),
+	toolPermissions: mcpToolPermissionsSchema
+		.optional()
+		.describe(
+			'toolPermissions planned for this server entry. Verification fails when a toolPermissions.tools key matches no tool of the server. Keys are the raw tool names of the result.',
+		),
 } satisfies z.ZodRawShape;
 
 const updateIntegrationInput = {
@@ -2110,6 +2118,16 @@ export class McpAgentToolsService {
 						await this.mcpRegistryService.getConnection(nodeTypeName),
 				},
 			);
+			const unmatchedKeys = input.toolPermissions
+				? findUnmatchedMcpToolKeys([input.toolPermissions], tools, { serverName: input.name })
+				: [];
+			if (unmatchedKeys.length > 0) {
+				return {
+					ok: false,
+					error: `toolPermissions.tools keys match no tool of the server: ${unmatchedKeys.join(', ')}. Valid tool names: ${tools.map((t) => t.name).join(', ')}.`,
+					tools,
+				};
+			}
 			return { ok: true, tools };
 		} catch (error) {
 			if (error instanceof OperationalError) {
@@ -2376,12 +2394,18 @@ export class McpAgentToolsService {
 			const data = await action();
 			telemetryPayload.results = { success: data.ok !== false };
 			this.telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
-			return toolResult(data, data.ok === false);
+			const result = toolResult(data, data.ok === false);
+			return data.code === 'execution_failed'
+				? rememberToolErrorReason(result, { errorReason: 'run_error' })
+				: result;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			telemetryPayload.results = { success: false, error: message };
 			this.telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
-			return toolResult({ ok: false, code: 'agent_tool_error', error: message }, true);
+			return rememberToolError(
+				toolResult({ ok: false, code: 'agent_tool_error', error: message }, true),
+				error,
+			);
 		}
 	}
 }

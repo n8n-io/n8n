@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { McpToolCategory, McpToolPermission, McpToolPermissions } from '@n8n/api-types';
 
 export interface McpToolAnnotations {
@@ -87,15 +89,101 @@ export function classifyMcpTool(tool: McpToolDescriptor): McpToolCategory {
 	return segments.some((segment) => READ_SEGMENTS.has(segment)) ? 'read' : 'write';
 }
 
+export interface McpToolPermissionOptions {
+	/**
+	 * Name of the MCP server the tools belong to. Per-tool keys are matched by raw tool name and
+	 * by the server-prefixed model-facing name (`<server>_<tool>`), because the latter was handed
+	 * out to builders as the tool name. When both keys exist the stricter permission wins.
+	 */
+	serverName?: string;
+}
+
+const MAX_TOOL_NAME_LENGTH = 64;
+
+/** Same normalisation as the agents runtime applies to the model-facing MCP tool name. */
+function sanitizeToolKey(name: string): string {
+	let key = name.replace(/[^a-zA-Z0-9_-]+/g, '_');
+	if (key.length > MAX_TOOL_NAME_LENGTH) {
+		key = key.slice(0, MAX_TOOL_NAME_LENGTH).replace(/[_-]+$/, '');
+	}
+	return key;
+}
+
+const TOOL_NAME_HASH_LENGTH = 8;
+
+/**
+ * Model-facing name of a tool whose prefixed name collides with another tool's. Mirrors the
+ * agents runtime, which appends a stable hash of the server and raw tool name. Only the first
+ * attempt is covered; later attempts need a further collision of the suffixed name itself.
+ */
+function collisionSuffixedToolKey(toolName: string, serverName: string): string {
+	const normalized = sanitizeToolKey(`${serverName}_${toolName}`);
+	const suffix = createHash('sha256')
+		.update(JSON.stringify([serverName, toolName]))
+		.digest('hex')
+		.slice(0, TOOL_NAME_HASH_LENGTH);
+	const prefix = normalized
+		.slice(0, MAX_TOOL_NAME_LENGTH - TOOL_NAME_HASH_LENGTH - 1)
+		.replace(/[_-]+$/, '');
+	return `${prefix}_${suffix}`;
+}
+
+/**
+ * Every per-tool key that refers to this tool: the raw name and the model-facing names
+ * (server-prefixed, sanitized, and the collision-suffixed form).
+ */
+function toolKeys(toolName: string, serverName: string | undefined): string[] {
+	if (serverName === undefined) return [toolName];
+	return [
+		...new Set([
+			toolName,
+			`${serverName}_${toolName}`,
+			sanitizeToolKey(`${serverName}_${toolName}`),
+			collisionSuffixedToolKey(toolName, serverName),
+		]),
+	];
+}
+
 export function resolveMcpToolPermission(
 	policy: McpToolPermissions,
 	tool: McpToolDescriptor,
+	options: McpToolPermissionOptions & {
+		/** All raw names on this server. A raw name belongs only to its listed tool. */
+		rawToolNames?: ReadonlySet<string>;
+	} = {},
 ): McpToolPermission {
-	if (policy.tools && Object.hasOwn(policy.tools, tool.name)) {
-		return policy.tools[tool.name];
+	const overrides = policy.tools;
+	if (overrides) {
+		const matched = toolKeys(tool.name, options.serverName)
+			.filter((key) => key === tool.name || !options.rawToolNames?.has(key))
+			.filter((key) => Object.hasOwn(overrides, key))
+			.map((key) => overrides[key]);
+		if (matched.length > 0) {
+			return matched.reduce<McpToolPermission>(stricterMcpToolPermission, 'always_allow');
+		}
 	}
 
 	return policy.categories[classifyMcpTool(tool)];
+}
+
+/**
+ * Per-tool keys that match none of the server's tools (typo, renamed or removed tool). Such a key
+ * has no effect, so the tool falls back to its category permission. Needs the server name to
+ * recognise prefixed keys.
+ */
+export function findUnmatchedMcpToolKeys(
+	policies: readonly McpToolPermissions[],
+	tools: McpToolDescriptor[],
+	options: McpToolPermissionOptions = {},
+): string[] {
+	const known = new Set(tools.flatMap((tool) => toolKeys(tool.name, options.serverName)));
+	const unmatched = new Set<string>();
+	for (const policy of policies) {
+		for (const key of Object.keys(policy.tools ?? {})) {
+			if (!known.has(key)) unmatched.add(key);
+		}
+	}
+	return [...unmatched];
 }
 
 const PERMISSION_STRICTNESS: Record<McpToolPermission, number> = {
@@ -115,8 +203,9 @@ export function stricterMcpToolPermission(
 export function compileMcpToolPermissions(
 	policy: McpToolPermissions,
 	tools: McpToolDescriptor[],
+	options: McpToolPermissionOptions = {},
 ): CompiledMcpToolPermissions {
-	return compileStricterMcpToolPermissions([policy], tools);
+	return compileStricterMcpToolPermissions([policy], tools, options);
 }
 
 /**
@@ -126,12 +215,14 @@ export function compileMcpToolPermissions(
 export function compileStricterMcpToolPermissions(
 	policies: readonly McpToolPermissions[],
 	tools: McpToolDescriptor[],
+	options: McpToolPermissionOptions = {},
 ): CompiledMcpToolPermissions {
 	const blockedTools: string[] = [];
 	const approvalTools: string[] = [];
+	const resolveOptions = { ...options, rawToolNames: new Set(tools.map((tool) => tool.name)) };
 	for (const tool of tools) {
 		const permission = policies
-			.map((policy) => resolveMcpToolPermission(policy, tool))
+			.map((policy) => resolveMcpToolPermission(policy, tool, resolveOptions))
 			.reduce<McpToolPermission>(stricterMcpToolPermission, 'always_allow');
 		if (permission === 'blocked') {
 			blockedTools.push(tool.name);

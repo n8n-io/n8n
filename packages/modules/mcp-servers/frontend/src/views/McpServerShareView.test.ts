@@ -96,7 +96,7 @@ describe('McpServerShareView', () => {
 			expect(screen.getByTestId('mcp-share-who').querySelector('strong')).toHaveTextContent(
 				'Marketing',
 			);
-			expect(screen.getByTestId('mcp-client-setup')).toBeInTheDocument();
+			expect(screen.getByTestId('mcp-client-setup-picker-trigger')).toHaveTextContent('Claude.ai');
 			expect(screen.queryByTestId('mcp-share-tools')).not.toBeInTheDocument();
 			expect(screen.queryByText('Pipeline numbers for the sales team.')).not.toBeInTheDocument();
 		});
@@ -240,7 +240,7 @@ describe('McpServerShareView', () => {
 				expect.anything(),
 				publicShare.slug,
 				{
-					client: 'n8n-werk',
+					client: 'claude-ai',
 					method: 'copy_url',
 				},
 			);
@@ -263,7 +263,7 @@ describe('McpServerShareView', () => {
 				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE,
 				{
 					server_id: detailShare.id,
-					client: 'n8n-werk',
+					client: 'claude-ai',
 					method: 'copy_url',
 					signed_in: true,
 				},

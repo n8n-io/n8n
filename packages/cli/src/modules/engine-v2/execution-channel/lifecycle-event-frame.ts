@@ -43,8 +43,9 @@ function serializeLifecycleEvent(
 	if (bytes <= maxFrameBytes) return { ok: true, frame: serialized.result };
 
 	// An event over the limit sheds what the host can read from the data plane
-	// instead: a completed step's outputs, or a failed step's details, then its
-	// stack. An event that is still over the limit without them is dropped.
+	// instead: a spawned step's action, a completed step's outputs, or a failed
+	// step's details, then its stack. An event that is still over the limit
+	// without them is dropped.
 	for (const slimmer of slimmerForms(event)) {
 		const frame = JSON.stringify(slimmer);
 		if (Buffer.byteLength(frame) > maxFrameBytes) continue;
@@ -69,6 +70,12 @@ function serializeLifecycleEvent(
 function* slimmerForms(
 	event: LifecycleEvent,
 ): Generator<Extract<LifecycleEvent, { stepId: string }>> {
+	if (event.type === 'step:started') {
+		if (event.actionContext === undefined) return;
+		const { actionContext: _actionContext, ...withoutAction } = event;
+		yield withoutAction;
+		return;
+	}
 	if (event.type === 'step:completed') {
 		if (event.outputs === undefined) return;
 		const { outputs: _outputs, ...withoutOutputs } = event;
