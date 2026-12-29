@@ -13,16 +13,14 @@ export type ServiceIdentifier<T = unknown> = Constructable<T> | AbstractConstruc
 
 type Factory<T = unknown> = (...args: unknown[]) => T;
 
-interface Metadata<T = unknown> {
-	instance?: T;
-	factory?: Factory<T>;
-}
-
 interface Options<T> {
 	factory?: Factory<T>;
 }
 
-const instances = new Map<ServiceIdentifier, Metadata>();
+/** Weak keys, so that a class that nothing uses any more can be collected. */
+const registrations = new WeakMap<ServiceIdentifier, Options<unknown>>();
+
+const instances = new Map<ServiceIdentifier, unknown>();
 
 /**
  * Decorator that marks a class as available for dependency injection.
@@ -36,7 +34,8 @@ export function Service(): Function;
 export function Service<T = unknown>(options: Options<T>): Function;
 export function Service<T>({ factory }: Options<T> = {}) {
 	return function (target: Constructable<T>) {
-		instances.set(target, { factory });
+		registrations.set(target, { factory });
+		instances.delete(target);
 		return target;
 	};
 }
@@ -58,7 +57,7 @@ class ContainerClass {
 	 * @returns True if the type is registered (has metadata), false otherwise
 	 */
 	has<T>(type: ServiceIdentifier<T>): boolean {
-		return instances.has(type);
+		return registrations.has(type) || instances.has(type);
 	}
 
 	/**
@@ -77,15 +76,16 @@ class ContainerClass {
 			);
 		}
 
-		const metadata = instances.get(type) as Metadata<T>;
-		if (!metadata) {
+		const existing = instances.get(type) as T | undefined;
+		if (existing) return existing;
+
+		const registration = registrations.get(type) as Options<T> | undefined;
+		if (!registration && !instances.has(type)) {
 			// Special case: Allow undefined returns for non-decorated constructor params
 			// when resolving a dependency chain (i.e., resolutionStack not empty)
 			if (resolutionStack.length) return undefined as T;
 			throw new DIError(`${type.name} is not decorated with ${Service.name}`);
 		}
-
-		if (metadata?.instance) return metadata.instance;
 
 		// Add current type to resolution stack before resolving dependencies
 		resolutionStack.push(type);
@@ -106,14 +106,14 @@ class ContainerClass {
 				return this.get(paramType);
 			});
 
-			if (metadata?.factory) {
-				instance = metadata.factory(...dependencies);
+			if (registration?.factory) {
+				instance = registration.factory(...dependencies);
 			} else {
 				// Create new instance with resolved dependencies
 				instance = new (type as Constructable)(...dependencies) as T;
 			}
 
-			instances.set(type, { ...metadata, instance });
+			instances.set(type, instance);
 			return instance;
 		} catch (error) {
 			if (error instanceof TypeError && error.message.toLowerCase().includes('abstract')) {
@@ -132,16 +132,12 @@ class ContainerClass {
 	 * @param instance The instance to store in the container
 	 */
 	set<T>(type: ServiceIdentifier<T>, instance: T): void {
-		// Preserve any existing metadata (like factory) when setting new instance
-		const metadata = instances.get(type) ?? {};
-		instances.set(type, { ...metadata, instance });
+		instances.set(type, instance);
 	}
 
 	/** Clears all instantiated instances from the container while preserving type registrations */
 	reset(): void {
-		for (const metadata of instances.values()) {
-			delete metadata.instance;
-		}
+		instances.clear();
 	}
 }
 

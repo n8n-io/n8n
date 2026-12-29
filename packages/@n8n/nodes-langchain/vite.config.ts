@@ -1,9 +1,12 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
-import { vitestConfig } from '@n8n/vitest-config/node';
+import { createVitestConfig, sharedWorkerProjects } from '@n8n/vitest-config/node';
 import path from 'node:path';
 
 export default mergeConfig(
-	vitestConfig,
+	createVitestConfig(
+		{ projects: sharedWorkerProjects({ cwd: __dirname, include: ['**/*.{test,spec}.ts'] }) },
+		{ sharedWorkers: true },
+	),
 	defineConfig({
 		test: {
 			setupFiles: ['./test/setup.ts'],

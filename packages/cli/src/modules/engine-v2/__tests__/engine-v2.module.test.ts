@@ -60,7 +60,10 @@ describe('EngineV2Module', () => {
 		webhookResponseRegistry = mockInstance(EngineV2WebhookResponseRegistry);
 		lifecycleSubscriptions = mockInstance(EngineV2LifecycleSubscriptions);
 		subscriber = mock<RedisChannelSubscriber>();
-		mockInstance(GlobalConfig, { redis: mock<GlobalConfig['redis']>({ prefix: 'n8n' }) });
+		mockInstance(GlobalConfig, {
+			logging: { level: 'silent' },
+			redis: mock<GlobalConfig['redis']>({ prefix: 'n8n' }),
+		});
 		redisClientService = mockInstance(RedisClientService, {
 			toValidPrefix: (prefix: string) => prefix,
 			createClient: vi.fn(() => subscriber) as unknown as RedisClientService['createClient'],

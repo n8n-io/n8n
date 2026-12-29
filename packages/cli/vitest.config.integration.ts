@@ -1,10 +1,13 @@
+import { sharedWorkerProjects } from '@n8n/vitest-config/node';
 import { mergeConfig } from 'vite';
 
 import { baseConfig } from './vitest.config.base';
 
 export default mergeConfig(baseConfig, {
 	test: {
-		include: ['test/integration/**/*.test.ts', 'src/**/*.integration.test.ts'],
+		projects: sharedWorkerProjects({
+			include: ['test/integration/**/*.test.ts', 'src/**/*.integration.test.ts'],
+		}),
 		testTimeout: 10_000,
 		// Loading modules and building the entity schema in `beforeAll` routinely
 		// runs past Vitest's 10s hook default, which reads as broken coverage
