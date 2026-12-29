@@ -99,7 +99,7 @@ catalog:
   '@codemirror/lint': 6.9.2
   '@codemirror/search': 6.5.11
   '@codemirror/state': 6.5.3
-  '@codemirror/view': 6.39.8
+  '@codemirror/view': 6.39.17
   '@confluentinc/kafka-javascript': 1.9.1
   '@daytona/sdk': 0.205.1
   '@e965/xlsx': 0.20.3
