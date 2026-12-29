@@ -10,6 +10,7 @@ export const dependencyPublicTypes = [
 	'dataTable',
 	'errorWorkflow',
 	'errorWorkflowParent',
+	'mcpServer',
 	'parentWorkflow',
 	'subWorkflow',
 ] as const;
@@ -23,6 +24,7 @@ export const DEPENDENCY_PUBLIC_TYPES: Record<DependencyType, DependencyPublicTyp
 	dataTableId: 'dataTable',
 	errorWorkflow: 'errorWorkflow',
 	errorWorkflowParent: 'errorWorkflowParent',
+	mcpServerUsage: 'mcpServer',
 	workflowCall: 'subWorkflow',
 	workflowParent: 'parentWorkflow',
 };
@@ -34,7 +36,8 @@ const dependencyPublicSchema = z.object({
 			'`credential`, `dataTable`, `subWorkflow`, `errorWorkflow`: the requested workflow uses this dependency. ' +
 			'`parentWorkflow`: this workflow uses the requested resource. ' +
 			'`errorWorkflowParent`: this workflow uses the requested workflow as its error workflow. ' +
-			'`agent`: this agent uses the requested resource.',
+			'`agent`: this agent uses the requested resource. ' +
+			'`mcpServer`: this custom MCP server uses the requested resource as a tool.',
 	}),
 	id: z.string().meta({ example: '2tUt1wbLX592XDdX' }),
 	name: z.string().meta({ example: 'Sync customers' }),

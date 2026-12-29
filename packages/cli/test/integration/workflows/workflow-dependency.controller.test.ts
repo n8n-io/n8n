@@ -750,6 +750,7 @@ describe('Workflow and credential ID collisions', () => {
 			dataTableId: 0,
 			errorWorkflow: 0,
 			errorWorkflowParent: 0,
+			mcpServerUsage: 0,
 			workflowCall: 0,
 			workflowParent: 2,
 		});

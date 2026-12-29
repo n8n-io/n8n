@@ -1,3 +1,4 @@
+import { GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE } from '@n8n/db';
 import type {
 	CredentialsRepository,
 	ProjectRelationRepository,
@@ -8,7 +9,11 @@ import type {
 } from '@n8n/db';
 import { chunkIds } from '@n8n/db';
 import type { DataTableRepository } from '@n8n/backend-module-data-table';
-import { type CredentialsFinderService, type RoleService } from '@n8n/backend-services';
+import {
+	type CredentialsFinderService,
+	type McpServerUsageProviderProxy,
+	type RoleService,
+} from '@n8n/backend-services';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { mock } from 'vitest-mock-extended';
 
@@ -25,6 +30,7 @@ describe('WorkflowDependencyQueryService', () => {
 	const projectRelationRepository = mock<ProjectRelationRepository>();
 	const roleService = mock<RoleService>();
 	const agentUsageProvider = mock<AgentUsageProviderProxy>();
+	const mcpServerUsageProvider = mock<McpServerUsageProviderProxy>();
 
 	const service = new WorkflowDependencyQueryService(
 		dependencyRepository,
@@ -36,6 +42,7 @@ describe('WorkflowDependencyQueryService', () => {
 		projectRelationRepository,
 		roleService,
 		agentUsageProvider,
+		mcpServerUsageProvider,
 	);
 
 	const user = mock<User>({ id: 'user-1' });
@@ -43,6 +50,7 @@ describe('WorkflowDependencyQueryService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		agentUsageProvider.findAgentUsages.mockResolvedValue([]);
+		mcpServerUsageProvider.findMcpServerUsages.mockResolvedValue([]);
 	});
 
 	describe('getWorkflowsCallingAgent', () => {
@@ -153,6 +161,71 @@ describe('WorkflowDependencyQueryService', () => {
 			expect(workflowRepository.find).not.toHaveBeenCalledWith(
 				expect.objectContaining({ relations: expect.anything() }),
 			);
+		});
+	});
+
+	describe('custom MCP servers that use a workflow', () => {
+		const salesTools = { id: 'server-1', name: 'Sales tools', projectId: 'project-1' };
+		const supportDesk = { id: 'server-2', name: 'Support desk', projectId: 'project-2' };
+
+		beforeEach(() => {
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['wf-1']));
+			dependencyRepository.findDependenciesForResources.mockResolvedValue([]);
+			mcpServerUsageProvider.findMcpServerUsages.mockResolvedValue([
+				{ serverId: 'server-1', resourceId: 'wf-1' },
+				{ serverId: 'server-2', resourceId: 'wf-1' },
+			]);
+			mcpServerUsageProvider.findMcpServerSummaries.mockResolvedValue([salesTools, supportDesk]);
+		});
+
+		it('counts the servers that use each workflow', async () => {
+			const result = await service.getDependencyCounts(['wf-1'], 'workflow', user);
+
+			expect(result['wf-1'].mcpServerUsage).toBe(2);
+			expect(mcpServerUsageProvider.findMcpServerUsages).toHaveBeenCalledWith('workflow', ['wf-1']);
+		});
+
+		it('names the servers in projects where the user can read servers, and counts the others', async () => {
+			const member = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			roleService.rolesWithScope.mockResolvedValue(['project:editor']);
+			projectRelationRepository.getAccessibleProjectsByRoles.mockResolvedValue(['project-1']);
+
+			const result = await service.getResourceDependencies(['wf-1'], 'workflow', member);
+
+			expect(result['wf-1']).toEqual({
+				dependencies: [
+					{ id: 'server-1', name: 'Sales tools', type: 'mcpServerUsage', projectId: 'project-1' },
+				],
+				inaccessibleCount: 1,
+				inaccessibleAffectedCount: 1,
+			});
+			expect(roleService.rolesWithScope).toHaveBeenCalledWith('project', ['mcpServer:read']);
+		});
+
+		it('names every server for a global scope', async () => {
+			const owner = mock<User>({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+
+			const result = await service.getResourceDependencies(['wf-1'], 'workflow', owner);
+
+			expect(result['wf-1'].dependencies).toEqual([
+				{ id: 'server-1', name: 'Sales tools', type: 'mcpServerUsage', projectId: 'project-1' },
+				{ id: 'server-2', name: 'Support desk', type: 'mcpServerUsage', projectId: 'project-2' },
+			]);
+			expect(result['wf-1'].inaccessibleCount).toBe(0);
+		});
+
+		it('drops a server that no longer exists', async () => {
+			const owner = mock<User>({ id: 'owner-1', role: GLOBAL_OWNER_ROLE });
+			mcpServerUsageProvider.findMcpServerSummaries.mockResolvedValue([salesTools]);
+
+			const result = await service.getResourceDependencies(['wf-1'], 'workflow', owner);
+
+			expect(result['wf-1']).toEqual({
+				dependencies: [
+					{ id: 'server-1', name: 'Sales tools', type: 'mcpServerUsage', projectId: 'project-1' },
+				],
+				inaccessibleCount: 0,
+			});
 		});
 	});
 

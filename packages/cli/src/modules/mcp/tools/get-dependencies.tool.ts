@@ -123,13 +123,14 @@ type GetDependenciesParams = {
 
 /**
  * What this session may read. A scoped OAuth token can carry `workflow:read` without the scopes
- * for credentials, data tables or agents, so the tool withholds those items, as the activity
+ * for credentials, data tables, agents or custom MCP servers, so the tool withholds those items, as the activity
  * tools do for credentials.
  */
 export type GetDependenciesToolOptions = {
 	credentialGranted: boolean;
 	dataTableGranted: boolean;
 	agentGranted: boolean;
+	mcpServerGranted: boolean;
 };
 
 class InvalidCursorError extends UserError {
@@ -178,7 +179,8 @@ export const createGetDependenciesTool = (
 	const isWithheld = (type: ResolvedDependency['type']) =>
 		(type === 'credentialId' && !options.credentialGranted) ||
 		(type === 'dataTableId' && !options.dataTableGranted) ||
-		(type === 'agentUsage' && !options.agentGranted);
+		(type === 'agentUsage' && !options.agentGranted) ||
+		(type === 'mcpServerUsage' && !options.mcpServerGranted);
 
 	const assertCanRead = async (resourceType: DependencyResourceType, resourceId: string) => {
 		if (resourceType === 'workflow') {

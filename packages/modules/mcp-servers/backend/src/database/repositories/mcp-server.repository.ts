@@ -1,4 +1,4 @@
-import type { McpServerPreviewAccess, ProjectType } from '@n8n/api-types';
+import type { McpServerPreviewAccess, McpServerToolKind, ProjectType } from '@n8n/api-types';
 import {
 	BaseRepository,
 	isUniqueConstraintError,
@@ -309,6 +309,49 @@ export class McpServerRepository {
 			const project = byId.get(server.projectId);
 			return project ? [{ server, project: { name: project.name, type: project.type } }] : [];
 		});
+	}
+
+	/**
+	 * The links from servers to the targets: each server that is not deleted and whose draft or
+	 * published version has a tool of `kind` for one of `targetIds`.
+	 */
+	async findUsages(
+		kind: McpServerToolKind,
+		targetIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Array<{ serverId: string; targetId: string }>> {
+		if (targetIds.length === 0) return [];
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerTool, 'tool')
+			.innerJoin(McpServer, 'server', 'server.id = tool.serverId')
+			.select('tool.serverId', 'serverId')
+			.addSelect('tool.targetId', 'targetId')
+			.distinct(true)
+			.where('tool.kind = :kind AND tool.targetId IN (:...targetIds)', { kind, targetIds })
+			.andWhere('server.deletedAt IS NULL')
+			.andWhere(
+				'(tool.versionId = server.draftVersionId OR tool.versionId = server.publishedVersionId)',
+			)
+			.getRawMany<{ serverId: string; targetId: string }>();
+	}
+
+	/** The draft name and the project of each server that is not deleted. */
+	async findSummaries(
+		serverIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Array<{ id: string; name: string; projectId: string }>> {
+		if (serverIds.length === 0) return [];
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServer, 'server')
+			.innerJoin(McpServerVersion, 'draft', 'draft.id = server.draftVersionId')
+			.select('server.id', 'id')
+			.addSelect('draft.name', 'name')
+			.addSelect('server.projectId', 'projectId')
+			.where('server.id IN (:...serverIds)', { serverIds })
+			.andWhere('server.deletedAt IS NULL')
+			.getRawMany<{ id: string; name: string; projectId: string }>();
 	}
 
 	/** With `forServerId`, a slug that this server reserved counts as free. */

@@ -84,6 +84,10 @@ export {
 	AgentNameLookupProxy,
 	type AgentNameLookup,
 } from './services/agent-name-lookup-proxy.service';
+export {
+	McpServerUsageProviderProxy,
+	type McpServerUsageProvider,
+} from './services/mcp-server-usage-provider-proxy.service';
 export { WorkflowProjectService } from './services/workflow-project.service';
 export {
 	OwnershipTransferHandlerRegistry,

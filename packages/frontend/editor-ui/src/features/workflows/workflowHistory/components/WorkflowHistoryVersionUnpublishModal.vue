@@ -10,6 +10,7 @@ import { useDependencies } from '@/app/composables/useDependencies';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
+import { MCP_SERVER_VIEW } from '@n8n/frontend-module-mcp-servers';
 import type { EventBus } from '@n8n/utils/event-bus';
 
 import { N8nAlertDialog, N8nIcon, N8nLink, N8nScrollArea, N8nText } from '@n8n/design-system';
@@ -20,7 +21,12 @@ export type WorkflowHistoryVersionUnpublishModalEventBusEvents = {
 };
 
 /** Dependents that run the published version, so they break when it goes away. */
-const AFFECTED_TYPES: DependencyType[] = ['workflowParent', 'errorWorkflowParent', 'agentUsage'];
+const AFFECTED_TYPES: DependencyType[] = [
+	'workflowParent',
+	'errorWorkflowParent',
+	'agentUsage',
+	'mcpServerUsage',
+];
 
 const props = defineProps<{
 	modalName: string;
@@ -52,6 +58,13 @@ const hrefFor = (dep: ResolvedDependency): string | undefined => {
 			params: { projectId: dep.projectId, agentId: dep.id },
 		}).href;
 	}
+	if (dep.type === 'mcpServerUsage') {
+		if (!dep.projectId) return undefined;
+		return router.resolve({
+			name: MCP_SERVER_VIEW,
+			params: { projectId: dep.projectId, serverId: dep.id },
+		}).href;
+	}
 	return router.resolve({ name: VIEWS.WORKFLOW, params: { workflowId: dep.id } }).href;
 };
 
@@ -60,10 +73,12 @@ const affectedDependencies = computed(() => {
 	const affected = AFFECTED_TYPES.flatMap((type) =>
 		dependencies.filter((dep) => dep.type === type),
 	);
-	const uniqueAffected = uniqBy(affected, (dep) => {
-		const resourceType = dep.type === 'agentUsage' ? 'agent' : 'workflow';
-		return `${resourceType}:${dep.id}`;
-	});
+	// A workflow can be a parent and an error workflow parent at once. Other types do not repeat.
+	const uniqueAffected = uniqBy(affected, (dep) =>
+		dep.type === 'workflowParent' || dep.type === 'errorWorkflowParent'
+			? `workflow:${dep.id}`
+			: `${dep.type}:${dep.id}`,
+	);
 	return uniqueAffected.map((dep) => ({ ...dep, href: hrefFor(dep) }));
 });
 

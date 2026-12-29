@@ -8190,6 +8190,7 @@
 	"workflows.dependencies.type.subWorkflows": "Sub-workflows",
 	"workflows.dependencies.type.parentWorkflows": "Used by workflows",
 	"workflows.dependencies.type.agents": "Used by agents",
+	"workflows.dependencies.type.mcpServers": "Used by MCP servers",
 	"workflows.dependencies.search.placeholder": "Search...",
 	"workflows.dependencies.search.empty": "No matching dependencies",
 	"workflows.dependencies.unavailable.header": "Not available to you",

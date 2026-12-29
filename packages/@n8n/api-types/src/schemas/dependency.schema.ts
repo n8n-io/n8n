@@ -4,6 +4,7 @@ export type DependencyType =
 	| 'dataTableId'
 	| 'errorWorkflow'
 	| 'errorWorkflowParent'
+	| 'mcpServerUsage'
 	| 'workflowCall'
 	| 'workflowParent';
 
@@ -16,7 +17,7 @@ export interface ResolvedDependency {
 	type: DependencyType;
 	id: string;
 	name: string;
-	/** Project ID — included for agents and data tables so the frontend can build a direct link */
+	/** Project ID — included for agents, custom MCP servers and data tables so the frontend can build a direct link */
 	projectId?: string;
 	unavailable?: boolean;
 	/**
@@ -32,7 +33,7 @@ export interface ResolvedDependenciesResult {
 	dependencies: ResolvedDependency[];
 	/** Number of dependencies the user does not have access to view */
 	inaccessibleCount: number;
-	/** Unique inaccessible workflow parents and agents affected by unpublishing */
+	/** Unique inaccessible workflow parents, agents and custom MCP servers affected by unpublishing */
 	inaccessibleAffectedCount?: number;
 }
 
