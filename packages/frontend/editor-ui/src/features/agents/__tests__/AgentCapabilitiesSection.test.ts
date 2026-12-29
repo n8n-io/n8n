@@ -1851,7 +1851,9 @@ describe('AgentCapabilitiesSection', () => {
 				await flushPromises();
 
 				expect(wrapper.emitted('update:config')).toEqual([[{ mcpServers: [server] }]]);
-				expect(showMessageSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+				expect(showMessageSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ type: 'warning', duration: 0 }),
+				);
 				expect(baseTextSpy).toHaveBeenCalledWith(
 					'agents.builder.gatewayActions.addPartlyFailed.message',
 					{ interpolate: { tools: 'Read web page, Find images' } },

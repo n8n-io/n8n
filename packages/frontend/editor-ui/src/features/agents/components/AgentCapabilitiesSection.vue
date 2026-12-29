@@ -223,6 +223,7 @@ async function addBlankAgentGatewayActions(): Promise<void> {
 			message: i18n.baseText('agents.builder.gatewayActions.addPartlyFailed.message', {
 				interpolate: { tools: failed.join(', ') },
 			}),
+			duration: 0,
 		});
 	}
 }
