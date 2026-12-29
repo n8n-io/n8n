@@ -440,8 +440,7 @@ describe('Synced Skills', () => {
 				issues: expect.arrayContaining([
 					expect.objectContaining({
 						type: 'skill-conflict',
-						message:
-							'The destination Skill is managed by a source. Choose an independent destination copy.',
+						message: 'The destination Skill is managed by a source.',
 					}),
 				]),
 			},

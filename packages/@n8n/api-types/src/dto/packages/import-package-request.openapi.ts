@@ -250,6 +250,11 @@ export const importPackageRequestFieldDocs = {
 			'layout, where a variable bundled under a project is created in that project and one ' +
 			'bundled at the top level is created globally.',
 	},
+	skillParentPolicy: {
+		description:
+			'For packages without projects, import all Skills into the target project (`project`, default) or the instance (`global`). ' +
+			'Omit this field for project packages. The package layout determines the scope of each Skill.',
+	},
 	tagMissingMode: {
 		description:
 			"What to do when a tag referenced by the package's workflows has no tag with the same id " +

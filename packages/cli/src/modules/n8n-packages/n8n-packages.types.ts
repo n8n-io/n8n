@@ -325,6 +325,7 @@ export interface ExportPackageRequest {
 export type PackageImportSource = 'package-import' | 'git-pull';
 
 export type ImportRequest = {
+	skillParentPolicy?: 'project' | 'global';
 	preferenceConflictPolicy?: PreferenceConflictPolicy;
 	deletedPreferenceIds?: string[];
 	user: User;
