@@ -1,4 +1,4 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseSchema } from './parse-schema';
 import type { JsonSchemaObject, JsonSchema, Refs } from '../types';
@@ -25,7 +25,7 @@ export const parseIfThenElse = (
 		const result = $if.safeParse(value).success ? $then.safeParse(value) : $else.safeParse(value);
 
 		if (!result.success) {
-			result.error.errors.forEach((error) => ctx.addIssue(error));
+			result.error.issues.forEach((issue) => ctx.addIssue(issue as z.core.$ZodRawIssue));
 		}
 	});
 };

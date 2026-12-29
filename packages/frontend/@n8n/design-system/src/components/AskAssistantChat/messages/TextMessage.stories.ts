@@ -4,6 +4,7 @@ import TextMessage from './TextMessage.vue';
 
 export default {
 	title: 'Areas/Assistant/TextMessage',
+	tags: ['visual'],
 	component: TextMessage,
 	parameters: {
 		docs: {

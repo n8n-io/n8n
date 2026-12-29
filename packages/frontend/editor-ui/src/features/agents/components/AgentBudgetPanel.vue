@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch, type ComponentPublicInstance } from 'vue';
+import type { AgentHitlConfiguration } from '@n8n/api-types';
 import { I18nT } from 'vue-i18n';
 import {
 	N8nCallout,
@@ -31,8 +32,17 @@ const props = withDefaults(
 		disabled?: boolean;
 		/** Render the body and modals only, without the panel wrapper. */
 		embedded?: boolean;
+		/** Open the usage disclosure and scroll to it; a nonce, so repeats re-focus. */
+		focus?: number;
+		/** The agent's human-review configurations. Workflow entries fill the monthly alert picker. */
+		approvalConfigurations?: AgentHitlConfiguration[];
 	}>(),
-	{ disabled: false, embedded: false },
+	{
+		disabled: false,
+		embedded: false,
+		focus: 0,
+		approvalConfigurations: () => [],
+	},
 );
 
 const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] }>();
@@ -43,6 +53,21 @@ const { dismissed: coverageCaptionDismissed, dismiss: dismissCoverageCaption } =
 	useBudgetCoverageCalloutDismissal();
 const monthlyOpen = ref(false);
 const sessionOpen = ref(false);
+const rootEl = ref<ComponentPublicInstance | null>(null);
+function scrollIntoView() {
+	const el = rootEl.value?.$el as HTMLElement | undefined;
+	el?.scrollIntoView({ block: 'start' });
+}
+onMounted(() => {
+	if (props.focus) scrollIntoView();
+});
+// Later requests (the notice link clicked while the builder is open) re-scroll.
+watch(
+	() => props.focus,
+	(value, previous) => {
+		if (value && value !== previous) scrollIntoView();
+	},
+);
 const spentUsd = ref<number | undefined>();
 const spendState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle');
 let spendRequest = 0;
@@ -132,12 +157,13 @@ const sessionValue = computed(() => {
 <template>
 	<component
 		:is="embedded ? AgentPanelDisclosure : AgentPanel"
+		ref="rootEl"
 		v-bind="
 			embedded
 				? {
 						title: i18n.baseText('agents.builder.budget.usage.label'),
 						description: usageDescription,
-						defaultOpen: monthlyBudget !== undefined || sessionCap !== undefined,
+						defaultOpen: focus > 0 || monthlyBudget !== undefined || sessionCap !== undefined,
 					}
 				: {
 						header: i18n.baseText('agents.builder.budget.title'),
@@ -295,7 +321,9 @@ const sessionValue = computed(() => {
 		<AgentBudgetMonthlyModal
 			:open="monthlyOpen"
 			:config="config"
+			:project-id="projectId"
 			:disabled="disabled"
+			:approval-configurations="approvalConfigurations"
 			@update:open="monthlyOpen = $event"
 			@save="emit('update:config', $event)"
 		/>
@@ -330,7 +358,7 @@ const sessionValue = computed(() => {
 	display: flex;
 	align-items: flex-start;
 	justify-content: space-between;
-	gap: var(--spacing--sm);
+	gap: var(--spacing--4xs);
 }
 
 .usageHeader > :last-child {

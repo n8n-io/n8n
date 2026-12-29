@@ -1,3 +1,4 @@
+import { useUsersStore } from '@n8n/stores/users.store';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { nextTick, ref } from 'vue';
@@ -22,32 +23,44 @@ describe('useGatewayCreditsAdoptionNudgesStore', () => {
 		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
 		const store = useGatewayCreditsAdoptionNudgesStore();
 
-		store.trackExposure('node_credential_backup');
-		store.trackExposure('node_credential_backup');
+		store.trackExposure('assistant_mention_picker');
+		store.trackExposure('assistant_mention_picker');
+		store.trackExposure('agent_tools_modal');
 
 		expect(store.shouldShowNudges).toBe(true);
 		expect(store.isInExperiment).toBe(true);
-		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+		expect(trackMock).toHaveBeenCalledTimes(2);
+		expect(trackMock).toHaveBeenCalledWith(
 			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
 			{
-				placement: 'node_credential_backup',
+				placement: 'assistant_mention_picker',
 				variant: 'variant',
 				'$feature/171_gateway_credits_adoption_nudges': 'variant',
 			},
 		);
 	});
 
+	it('counts another user in the same tab separately', async () => {
+		mockedStore(usePostHog).getVariant.mockReturnValue('variant');
+		const store = useGatewayCreditsAdoptionNudgesStore();
+		store.trackExposure('assistant_mention_picker');
+		mockedStore(useUsersStore).currentUserId = 'second-user';
+		await nextTick();
+		store.trackExposure('assistant_mention_picker');
+		expect(trackMock).toHaveBeenCalledTimes(2);
+	});
+
 	it('shows no nudges to the control group, but tracks its exposure', () => {
 		mockedStore(usePostHog).getVariant.mockReturnValue('control');
 		const store = useGatewayCreditsAdoptionNudgesStore();
 
-		store.trackExposure('node_credential_backup');
+		store.trackExposure('assistant_offer');
 
 		expect(store.shouldShowNudges).toBe(false);
 		expect(store.isInExperiment).toBe(true);
 		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
 			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
-			expect.objectContaining({ placement: 'node_credential_backup', variant: 'control' }),
+			expect.objectContaining({ placement: 'assistant_offer', variant: 'control' }),
 		);
 	});
 
@@ -56,7 +69,7 @@ describe('useGatewayCreditsAdoptionNudgesStore', () => {
 		mockedStore(usePostHog).getVariant.mockImplementation(() => flagValue.value);
 		const store = useGatewayCreditsAdoptionNudgesStore();
 
-		store.trackExposure('node_credential_backup');
+		store.trackExposure('agent_tools_modal');
 		expect(trackMock).not.toHaveBeenCalled();
 
 		flagValue.value = 'variant';
@@ -64,7 +77,7 @@ describe('useGatewayCreditsAdoptionNudgesStore', () => {
 
 		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
 			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
-			expect.objectContaining({ placement: 'node_credential_backup', variant: 'variant' }),
+			expect.objectContaining({ placement: 'agent_tools_modal', variant: 'variant' }),
 		);
 	});
 
@@ -74,7 +87,7 @@ describe('useGatewayCreditsAdoptionNudgesStore', () => {
 			mockedStore(usePostHog).getVariant.mockReturnValue(flagValue);
 			const store = useGatewayCreditsAdoptionNudgesStore();
 
-			store.trackExposure('node_credential_backup');
+			store.trackExposure('assistant_offer');
 
 			expect(store.shouldShowNudges).toBe(false);
 			expect(store.isInExperiment).toBe(false);

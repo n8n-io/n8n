@@ -404,7 +404,7 @@ it('lists context for credential changes the review viewer can read', async () =
 	const sales = await createTeamProject('Sales', owner);
 	const support = await createTeamProject('Support', owner);
 	const credential = await saveCredential(
-		{ name: 'Helpdesk API', type: 'httpHeaderAuth', data: {} },
+		{ name: 'Helpdesk API', type: 'httpHeaderAuth', data: { name: '={{ "X-Test" }}' } },
 		{ project: support, role: 'credential:owner' },
 	);
 	const workflow = await buildWorkflowReferencingCredential({
@@ -440,6 +440,25 @@ it('lists context for credential changes the review viewer can read', async () =
 		resources: [],
 		dependencies: [],
 	});
+
+	await linkUserToProject(salesAdmin, support, 'project:viewer');
+	const { body } = await server
+		.authAgentFor(salesAdmin)
+		.post(`/promotions/reviews/${review.reviewId}/changes/details`)
+		.send({
+			baselineCommitSha: ownerChanges.baselineCommitSha,
+			headCommitSha: ownerChanges.headCommitSha,
+			keys: [`credential:${credential.id}`],
+		})
+		.expect(200);
+	const metadata = { id: credential.id, name: credential.name, type: credential.type };
+	expect(body.data.details).toEqual([
+		expect.objectContaining({
+			key: `credential:${credential.id}`,
+			before: { ...metadata, description: null },
+			after: { ...metadata, description: 'Opens helpdesk tickets' },
+		}),
+	]);
 }, 60_000);
 
 it('lists the missing dependencies that the head uses, as each reviewer sees them now', async () => {

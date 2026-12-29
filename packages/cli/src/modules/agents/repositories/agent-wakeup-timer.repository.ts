@@ -62,10 +62,7 @@ const DEFAULT_FIRED_TIMELINE_LIMIT = 100;
 export class AgentWakeupTimerRepository {
 	private readonly table: AgentWakeupTimerTable;
 
-	constructor(
-		dataSource: DataSource,
-		private readonly transactionRunner: TransactionRunner,
-	) {
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		this.table = new AgentWakeupTimerTable(dataSource, transactionRunner);
 	}
 
@@ -265,6 +262,39 @@ export class AgentWakeupTimerRepository {
 		return (update.affected ?? 0) > 0;
 	}
 
+	async releaseFireClaim(id: string, ctx: OperationContext = {}): Promise<void> {
+		await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.update(AgentWakeupTimer)
+			.set({ status: 'pending', firedAt: null })
+			.where('id = :id', { id })
+			.andWhere('status = :status', { status: 'fired' })
+			.execute();
+	}
+
+	async findPendingByAgent(
+		agentId: string,
+		options?: { publishedOnly?: boolean },
+		ctx: OperationContext = {},
+	): Promise<CancelledWakeupRow[]> {
+		const qb = this.table
+			.managerFor(ctx)
+			.createQueryBuilder(AgentWakeupTimer, 'timer')
+			.select([
+				'timer.id',
+				'timer.threadId',
+				'timer.projectId',
+				'timer.agentId',
+				'timer.executionId',
+			])
+			.where('timer.agentId = :agentId AND timer.status = :status', { agentId, status: 'pending' });
+		if (options?.publishedOnly) {
+			qb.andWhere('timer.resourceId NOT LIKE :draftPrefix', { draftPrefix: 'draft-chat:%' });
+		}
+		return await qb.getMany();
+	}
+
 	async cancelById(
 		id: string,
 		threadId: string | null,
@@ -305,83 +335,5 @@ export class AgentWakeupTimerRepository {
 			.andWhere('status = :status', { status: 'pending' })
 			.execute();
 		return (update.affected ?? 0) > 0;
-	}
-
-	/**
-	 * Cancels all pending wakeup timers for a thread and returns only the timer
-	 * ids that were actually transitioned from `pending` to `cancelled`.
-	 */
-	async cancelAllPendingForThread(
-		threadId: string,
-		now: Date,
-		ctx: OperationContext = {},
-	): Promise<string[]> {
-		return await this.transactionRunner.run(ctx, async (txCtx) => {
-			const pending = await this.findPendingByThread(threadId, txCtx);
-			const cancelled = await this.cancelPendingRows(pending, now, txCtx);
-			return cancelled.map((timer) => timer.id);
-		});
-	}
-
-	/**
-	 * Cancels pending wakeup timers for an agent (optionally only published/non-draft ones)
-	 * and returns the rows that transitioned from `pending` to `cancelled`.
-	 */
-	async cancelAllPendingForAgent(
-		agentId: string,
-		now: Date,
-		options?: { publishedOnly?: boolean },
-		ctx: OperationContext = {},
-	): Promise<CancelledWakeupRow[]> {
-		return await this.transactionRunner.run(ctx, async (txCtx) => {
-			const qb = this.table
-				.managerFor(txCtx)
-				.createQueryBuilder(AgentWakeupTimer, 'timer')
-				.select([
-					'timer.id',
-					'timer.threadId',
-					'timer.projectId',
-					'timer.agentId',
-					'timer.executionId',
-				])
-				.where('timer.agentId = :agentId', { agentId })
-				.andWhere('timer.status = :status', { status: 'pending' });
-			if (options?.publishedOnly) {
-				qb.andWhere('timer.resourceId NOT LIKE :draftPrefix', { draftPrefix: 'draft-chat:%' });
-			}
-			const pending = await qb.getMany();
-			return await this.cancelPendingRows(pending, now, txCtx);
-		});
-	}
-
-	private async cancelPendingRows<T extends CancelledWakeupRow>(
-		pending: T[],
-		now: Date,
-		txCtx: OperationContext,
-	): Promise<T[]> {
-		if (pending.length === 0) return [];
-		const ids = pending.map((timer) => timer.id);
-		const update = await this.table
-			.managerFor(txCtx)
-			.createQueryBuilder()
-			.update(AgentWakeupTimer)
-			.set({ status: 'cancelled', cancelledAt: now })
-			.where('id IN (:...ids)', { ids })
-			.andWhere('status = :status', { status: 'pending' })
-			.execute();
-
-		const affected = update.affected ?? 0;
-		if (affected === 0) return [];
-		if (affected === ids.length) return pending;
-
-		const cancelledIds = new Set(
-			(
-				await this.table.managerFor(txCtx).find(AgentWakeupTimer, {
-					where: { id: In(ids), status: 'cancelled', cancelledAt: now },
-					select: { id: true },
-				})
-			).map((row) => row.id),
-		);
-		return pending.filter((row) => cancelledIds.has(row.id));
 	}
 }

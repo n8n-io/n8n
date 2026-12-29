@@ -2691,6 +2691,8 @@ export interface ExecuteAgentWorkflowContext {
 	nodes: Array<{ name: string; type: string }>;
 	/** The calling execution's run data (read-only by convention). */
 	runExecutionData: IRunExecutionData;
+	/** Aborts when the calling workflow execution stops. */
+	abortSignal?: AbortSignal;
 }
 
 export interface ExecuteAgentInvocationContext {

@@ -17,6 +17,7 @@ import type { AgentsSettingsService } from '../../agents-settings.service';
 import type { AgentExecution } from '../../entities/agent-execution.entity';
 import type { AgentExecutionThread } from '../../entities/agent-execution-thread.entity';
 import type { ProjectAgent } from '../../entities/agent.entity';
+import { testTurns } from '../../__tests__/test-utils/turns';
 import type { AgentRepository } from '../../repositories/agent.repository';
 import type { AgentCredentialLookupService } from '../agent-credential-lookup.service';
 import type { N8NCheckpointStorage } from '../n8n-checkpoint-storage';
@@ -77,6 +78,9 @@ function makeService(agent: ProjectAgent | null = makeAgent()) {
 		(agentId) => `https://n8n.example.com/agent-webhook/${agentId}`,
 	);
 	const logger = mock<Logger>();
+	const turns = testTurns();
+	// Runs the turn in this process unless a test sets what the dispatcher returns.
+	const dispatchResult = vi.spyOn(turns.dispatcher, 'result');
 	const service = new WebhookChannelService(
 		agentRepository,
 		settings,
@@ -88,6 +92,8 @@ function makeService(agent: ProjectAgent | null = makeAgent()) {
 		checkpointStorage,
 		urlService,
 		logger,
+		turns.dispatcher,
+		turns.handlers,
 	);
 	const respond = async (
 		body: unknown = { input: 'Hi' },
@@ -114,6 +120,8 @@ function makeService(agent: ProjectAgent | null = makeAgent()) {
 		credentials,
 		checkpointStorage,
 		logger,
+		dispatchResult,
+		handlers: turns.handlers,
 	};
 }
 
@@ -374,6 +382,25 @@ describe('WebhookChannelService', () => {
 
 		await expect(respond()).resolves.toMatchObject({
 			body: { output: [{ content: [{ text: 'It is sunny.' }] }] },
+		});
+	});
+
+	it('stops the run and returns 500 when the reply text is too large', async () => {
+		const { respond, orchestrator } = makeService();
+		const chunk = 'x'.repeat(400_000);
+		orchestrator.executeForChatPublished.mockReturnValue(
+			streamOf(
+				...Array.from({ length: 3 }, () => ({
+					type: 'text-delta' as const,
+					id: 't1',
+					delta: chunk,
+				})),
+			),
+		);
+
+		await expect(respond()).resolves.toMatchObject({
+			status: 500,
+			body: { error: { code: 'reply_too_large' } },
 		});
 	});
 
@@ -821,5 +848,92 @@ describe('WebhookChannelService', () => {
 		await respond({ input: 'Hi' }, {}, abort.signal);
 
 		expect(logger.error).not.toHaveBeenCalled();
+	});
+
+	describe('in agent queue mode', () => {
+		it('sends the checked message to a worker and returns its reply', async () => {
+			const { respond, dispatchResult, orchestrator } = makeService();
+			dispatchResult.mockResolvedValue({
+				outcome: 'done',
+				result: { status: 200, body: { id: 'resp-1' } },
+			});
+
+			await expect(respond({ input: 'Hi', conversation: 'c-1' })).resolves.toEqual({
+				status: 200,
+				body: { id: 'resp-1' },
+			});
+			expect(dispatchResult).toHaveBeenCalledWith(
+				{
+					kind: 'webhook-respond',
+					agentId: 'agent-1',
+					input: 'Hi',
+					conversationId: 'c-1',
+					approvalBaseUrl: 'https://n8n.example.com/agent-webhook/agent-1',
+				},
+				expect.any(AbortSignal),
+			);
+			expect(orchestrator.executeForChatPublished).not.toHaveBeenCalled();
+		});
+
+		it('sends nothing to a worker when the caller fails authentication', async () => {
+			const { respond, credentials, dispatchResult } = makeService(
+				makeAgent({ integrations: [webhook('headerAuth')] }),
+			);
+			credentials.decryptForProject.mockResolvedValue({ name: 'X-Api-Key', value: 'key-1' });
+
+			await expect(respond({ input: 'Hi' }, { 'x-api-key': 'key-2' })).resolves.toMatchObject({
+				status: 403,
+			});
+			expect(dispatchResult).not.toHaveBeenCalled();
+		});
+
+		it('returns 503 and does not run the turn again when the worker is lost', async () => {
+			const { respond, dispatchResult, orchestrator } = makeService();
+			dispatchResult.mockResolvedValue({ outcome: 'lost' });
+
+			const reply = await respond();
+
+			expect(reply.status).toBe(503);
+			expect(reply.body).toMatchObject({ error: { code: 'agent_unavailable' } });
+			expect(orchestrator.executeForChatPublished).not.toHaveBeenCalled();
+		});
+
+		it('sends the decision to a worker', async () => {
+			const { decide, dispatchResult } = makeService();
+			dispatchResult.mockResolvedValue({ outcome: 'done', result: { status: 200, body: {} } });
+
+			await decide({ approved: true });
+
+			expect(dispatchResult).toHaveBeenCalledWith(
+				expect.objectContaining({
+					kind: 'webhook-decide',
+					conversationId: 'c-1',
+					runId: 'run-1',
+					toolCallId: 'call-1',
+					decision: expect.objectContaining({ approved: true }),
+				}),
+				expect.any(AbortSignal),
+			);
+		});
+
+		it('runs a message on the worker and stores the reply as JSON', async () => {
+			const { handlers, orchestrator } = makeService();
+
+			const end = await handlers.run(
+				{
+					kind: 'webhook-respond',
+					agentId: 'agent-1',
+					input: 'Hi',
+					approvalBaseUrl: 'https://n8n.example.com/agent-webhook/agent-1',
+				} as never,
+				{ turnId: 'turn-1', abortSignal: new AbortController().signal },
+				() => {},
+			);
+
+			expect(orchestrator.executeForChatPublished).toHaveBeenCalledOnce();
+			if (end.outcome !== 'done' || !end.result) throw new Error('No result');
+			expect(end.result).toMatchObject({ status: 200 });
+			expect(JSON.stringify(end.result.body)).toContain('"text":"Hello"');
+		});
 	});
 });

@@ -6,6 +6,7 @@ import { RoutingNode, UnrecognizedNodeTypeError } from 'n8n-core';
 import type { ErrorReporter, ExecuteContext } from 'n8n-core';
 import { ServiceNowBasicApi } from 'n8n-nodes-base/dist/credentials/ServiceNowBasicApi.credentials';
 import type {
+	ICredentialDataDecryptedObject,
 	ICredentialsHelper,
 	ICredentialTestFunctions,
 	ICredentialType,
@@ -19,12 +20,14 @@ import { NodeApiError } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
+import { RESPONSE_ERROR_MESSAGES } from '@/constants';
 import type { CredentialTypes } from '@/credential-types';
 import type { CredentialsHelper } from '@/credentials-helper';
 import { ManagedAppUnavailableError } from '@/errors/managed-app-unavailable.error';
 import type { NodeTypes } from '@/node-types';
 import {
 	AUTH_PROBE_ACCEPTED_MESSAGE,
+	type ConnectionTestOutcome,
 	CredentialsTester,
 } from '@/services/credentials-tester.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
@@ -51,6 +54,20 @@ describe('CredentialsTester', () => {
 		vi.clearAllMocks();
 	});
 
+	function captureSecretProvidersSeenOnResolve() {
+		credentialsHelper.limitExternalSecretProvidersToCredentialProject.mockImplementation(
+			async (additionalData) => {
+				additionalData.externalSecretProviderKeysAccessibleByCredential = new Set(['projectVault']);
+			},
+		);
+		const seen: Array<Set<string> | undefined> = [];
+		credentialsHelper.applyDefaultsAndOverwrites.mockImplementation(async (base, data) => {
+			seen.push(base.externalSecretProviderKeysAccessibleByCredential);
+			return data;
+		});
+		return seen;
+	}
+
 	function setupRequestTest() {
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue({
 			credentialsHelper: {},
@@ -73,6 +90,98 @@ describe('CredentialsTester', () => {
 			};
 		});
 	}
+
+	describe('testConnection', () => {
+		const setupCredentialType = (type: string, credentialTest?: ICredentialType['test']) => {
+			setupRequestTest();
+			credentialTypes.getByName.mockReturnValue(mock<ICredentialType>({ test: credentialTest }));
+			credentialTypes.getSupportedNodes.mockReturnValue(['someNode']);
+			credentialTypes.getParentTypes.mockReturnValue(type === 'someOAuth2Api' ? ['oAuth2Api'] : []);
+			nodeTypes.getByName.mockReturnValue(
+				mock<INodeType>({ description: { credentials: [{ name: type, testedBy: undefined }] } }),
+			);
+		};
+
+		const testConnection = async (type: string, data: ICredentialDataDecryptedObject) =>
+			await credentialsTester.testConnection('user-1', type, {
+				id: 'cred-1',
+				name: 'Account',
+				type,
+				data,
+			});
+
+		it.each<{
+			name: string;
+			data: ICredentialDataDecryptedObject;
+			expected: ConnectionTestOutcome;
+		}>([
+			{
+				name: 'a stored token',
+				data: { grantType: 'authorizationCode', oauthTokenData: { access_token: 'token' } },
+				expected: { status: 'token_stored' },
+			},
+			{
+				name: 'no token for a grant that needs a sign-in',
+				data: { grantType: 'authorizationCode' },
+				expected: {
+					status: 'failed',
+					message: RESPONSE_ERROR_MESSAGES.OAUTH2_CREDENTIAL_TEST_FAILED,
+				},
+			},
+			{
+				name: 'no token for a grant that gets its token on first use',
+				data: { grantType: 'clientCredentials' },
+				expected: { status: 'untestable', reason: 'token_on_first_use' },
+			},
+		])('reports an OAuth2 credential with $name', async ({ data, expected }) => {
+			setupCredentialType('someOAuth2Api');
+
+			expect(await testConnection('someOAuth2Api', data)).toEqual(expected);
+		});
+
+		it('uses the default grant type when the stored data has none', async () => {
+			setupCredentialType('someOAuth2Api');
+			credentialsHelper.applyDefaultsAndOverwrites.mockImplementation(async (_base, data) => ({
+				grantType: 'clientCredentials',
+				...data,
+			}));
+
+			expect(await testConnection('someOAuth2Api', {})).toEqual({
+				status: 'untestable',
+				reason: 'token_on_first_use',
+			});
+		});
+
+		it('reports a credential that n8n cannot resolve as failed', async () => {
+			setupCredentialType('someOAuth2Api');
+			credentialsHelper.applyDefaultsAndOverwrites.mockRejectedValue(
+				new UserError('Could not resolve the secret'),
+			);
+
+			expect(await testConnection('someOAuth2Api', { grantType: 'clientCredentials' })).toEqual({
+				status: 'failed',
+				message: 'Could not resolve the secret',
+			});
+		});
+
+		it.each([
+			{ result: { status: 'OK', message: 'Connected' }, status: 'passed' },
+			{ result: { status: 'Error', message: 'Invalid API key' }, status: 'failed' },
+		] as const)('reports a live test as $status', async ({ result, status }) => {
+			setupCredentialType('someApi', async () => result);
+
+			expect(await testConnection('someApi', {})).toEqual({ status, message: result.message });
+		});
+
+		it('reports a credential type without a test as untestable', async () => {
+			setupCredentialType('someApi');
+
+			expect(await testConnection('someApi', {})).toEqual({
+				status: 'untestable',
+				reason: 'no_test',
+			});
+		});
+	});
 
 	it('should find the OAuth2 credential test for a generic OAuth2 API credential', () => {
 		credentialTypes.getByName.mockReturnValue(mock<ICredentialType>({ test: undefined }));
@@ -172,6 +281,23 @@ describe('CredentialsTester', () => {
 
 			expect(result).toEqual({ status: 'Error', message: 'Reconnect the credential to continue.' });
 			expect(mockTestFunction).not.toHaveBeenCalled();
+		});
+
+		it("resolves secrets only from the providers of the credential's project", async () => {
+			mockTestFunction.mockResolvedValue({ status: 'OK', message: 'ok' });
+			const seenProviders = captureSecretProvidersSeenOnResolve();
+
+			await credentialsTester.testCredentials('user-id', 'testCredentials', {
+				id: 'credential-id',
+				name: 'credential-name',
+				type: 'testCredentials',
+				data: { apiKey: '={{ $secrets.otherVault.apiKey }}' },
+			});
+
+			expect(
+				credentialsHelper.limitExternalSecretProvidersToCredentialProject,
+			).toHaveBeenCalledWith(expect.anything(), 'credential-id');
+			expect(seenProviders).toEqual([new Set(['projectVault'])]);
 		});
 
 		it('should redact secrets in error messages', async () => {
@@ -718,6 +844,26 @@ describe('CredentialsTester', () => {
 				url: targetUrl,
 				method: 'GET',
 			});
+		});
+
+		it("resolves secrets only from the providers of the credential's project", async () => {
+			mockRoutingNodeResult({ resolve: [[{ json: {} }]] });
+			const seenProviders = captureSecretProvidersSeenOnResolve();
+
+			await credentialsTester.probeCredentialAuth(
+				'user-id',
+				'httpHeaderAuth',
+				{
+					...credentials(),
+					data: { name: 'Authorization', value: '={{ $secrets.otherVault.key }}' },
+				},
+				targetUrl,
+			);
+
+			expect(
+				credentialsHelper.limitExternalSecretProvidersToCredentialProject,
+			).toHaveBeenCalledWith(expect.anything(), 'credential-id');
+			expect(seenProviders).toEqual([new Set(['projectVault'])]);
 		});
 
 		it('pins the probe request to the target host', async () => {

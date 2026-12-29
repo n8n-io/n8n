@@ -2,7 +2,8 @@ import { testDb, createTeamProject, linkUserToProject } from '@n8n/backend-test-
 import type { Person, Project } from '@n8n/db';
 import { ProjectRelationRepository, ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { DATA_TABLE_SYSTEM_COLUMNS } from 'n8n-workflow';
+import { Settings } from 'luxon';
+import { DATA_TABLE_SYSTEM_COLUMNS, getGlobalState, setGlobalState } from 'n8n-workflow';
 
 import { DataTableSizeValidator, type DataTable } from '@n8n/backend-module-data-table';
 
@@ -1217,6 +1218,34 @@ describe('POST /data-tables/:dataTableId/rows', () => {
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body).toEqual({ insertedRows: 2, success: true });
+	});
+
+	test('should read dates without an offset in the instance timezone', async () => {
+		const previousGlobalState = getGlobalState();
+		const previousZone = Settings.defaultZone;
+		setGlobalState({ ...previousGlobalState, defaultTimezone: 'America/New_York' });
+		try {
+			const dataTable = await createDataTable(ownerPersonalProject, {
+				columns: [{ name: 'startsAt', type: 'date' }],
+			});
+
+			for (const zone of ['Asia/Kolkata', 'UTC']) {
+				Settings.defaultZone = zone;
+				await authOwnerAgent
+					.post(`/data-tables/${dataTable.id}/rows`)
+					.send({ data: [{ startsAt: '2026-02-01 09:00' }] })
+					.expect(200);
+			}
+
+			const response = await authOwnerAgent.get(`/data-tables/${dataTable.id}/rows`).expect(200);
+			const instants = response.body.data.map((row: { startsAt: string }) =>
+				new Date(row.startsAt).toISOString(),
+			);
+			expect(instants).toEqual(['2026-02-01T14:00:00.000Z', '2026-02-01T14:00:00.000Z']);
+		} finally {
+			setGlobalState(previousGlobalState);
+			Settings.defaultZone = previousZone;
+		}
 	});
 
 	test('should insert rows with returnType id', async () => {

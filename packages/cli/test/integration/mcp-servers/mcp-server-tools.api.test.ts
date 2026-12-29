@@ -32,6 +32,7 @@ import type { INode } from 'n8n-workflow';
 import { v7 as uuidv7 } from 'uuid';
 
 import { createExecution } from '../shared/db/executions';
+import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createMember, createOwner } from '../shared/db/users';
 import * as utils from '../shared/utils/';
 
@@ -1243,5 +1244,93 @@ describe('Workflows with other supported triggers', () => {
 				.expect(200)
 		).body.data;
 		expect(scheduleDetail.inputs).toEqual([]);
+	});
+});
+
+describe('workflow tool route permissions', () => {
+	it.each([
+		['without workflow scopes', ['mcpServer:read', 'mcpServer:update'] as const],
+		[
+			'without workflow:execute',
+			['mcpServer:read', 'mcpServer:update', 'workflow:list', 'workflow:read'] as const,
+		],
+		[
+			'without workflow:read',
+			['mcpServer:read', 'mcpServer:update', 'workflow:list', 'workflow:execute'] as const,
+		],
+		[
+			'without workflow:list',
+			['mcpServer:read', 'mcpServer:update', 'workflow:read', 'workflow:execute'] as const,
+		],
+	])(
+		'returns 403 for workflow tool endpoints when a custom role has mcpServer:update %s',
+		async (_label, scopeSlugs) => {
+			const serverId = await createServer();
+			const workflow = await createToolWorkflow('Project workflow');
+			const existingTool = await createMcpServerTool({
+				serverId,
+				targetId: workflow.id,
+				toolName: 'existing_tool',
+				description: 'Initial description',
+			});
+			const otherWorkflow = await createToolWorkflow('Another workflow');
+
+			const role = await createCustomRoleWithScopeSlugs([...scopeSlugs], { roleType: 'project' });
+			const customUser = await createMember();
+			await linkUserToProject(customUser, project, role.slug);
+
+			const agent = testServer.authAgentFor(customUser);
+
+			await agent.get(`${base(serverId)}/tool-candidates`).expect(403);
+			await agent
+				.post(`${base(serverId)}/tools`)
+				.send({ workflowIds: [otherWorkflow.id] })
+				.expect(403);
+			await agent
+				.post(`${base(serverId)}/tool-draft`)
+				.send({ workflowId: otherWorkflow.id })
+				.expect(403);
+			await agent
+				.post(`${base(serverId)}/tools/${existingTool.id}/draft`)
+				.send({})
+				.expect(403);
+			await agent
+				.patch(`${base(serverId)}/tools/${existingTool.id}`)
+				.send({ inputs: { email: { mode: 'fixed', value: 'user@example.com' } } })
+				.expect(403);
+
+			// Text edits on existing tools remain governed by mcpServer:update.
+			await agent
+				.patch(`${base(serverId)}/tools/${existingTool.id}`)
+				.send({ description: 'Updated description' })
+				.expect(200);
+
+			const tools = await findMcpServerTools(serverId);
+			expect(tools.map((t) => t.targetId)).toEqual([workflow.id]);
+		},
+	);
+
+	it('allows workflow tool endpoints when a custom role has mcpServer:update and workflow list, read, and execute', async () => {
+		const serverId = await createServer();
+		const workflow = await createToolWorkflow('Project workflow');
+		const role = await createCustomRoleWithScopeSlugs(
+			['mcpServer:read', 'mcpServer:update', 'workflow:list', 'workflow:read', 'workflow:execute'],
+			{ roleType: 'project' },
+		);
+		const customUser = await createMember();
+		await linkUserToProject(customUser, project, role.slug);
+
+		const agent = testServer.authAgentFor(customUser);
+
+		const candidates = await agent.get(`${base(serverId)}/tool-candidates`).expect(200);
+		expect(candidates.body.data).toEqual(
+			expect.arrayContaining([expect.objectContaining({ workflowId: workflow.id, reason: null })]),
+		);
+
+		const added = await agent
+			.post(`${base(serverId)}/tools`)
+			.send({ workflowIds: [workflow.id] })
+			.expect(200);
+		expect(added.body.data).toHaveLength(1);
 	});
 });

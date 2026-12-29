@@ -36,6 +36,8 @@ export type McpServerBuilderAction =
 	| 'update_server'
 	| 'change_url'
 	| 'delete_server'
+	| 'publish_server'
+	| 'unpublish_server'
 	| 'add_tool'
 	| 'update_tool'
 	| 'remove_tool';
@@ -52,6 +54,7 @@ export type McpServerBuilderErrorReason =
 export type McpServerToolDraftStatus =
 	| 'drafted'
 	| 'invalid_answer'
+	| 'save_failed'
 	| 'model_failed'
 	| 'no_credits'
 	| 'not_available';

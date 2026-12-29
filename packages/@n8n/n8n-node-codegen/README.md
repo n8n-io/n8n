@@ -51,6 +51,7 @@ flowchart LR
     See [Turn off a lint rule](#turn-off-a-lint-rule).
   - `fields`: changes to the fields of the operation. See
     [Change a field](#change-a-field).
+  - `omitFields`: the optional fields that the node does not show or send.
   - `default: true`: the operation is the default operation of its resource.
 
   The entry `'*'` has only `fields`. These fields apply to all operations.

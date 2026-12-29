@@ -1,5 +1,6 @@
 import type { ModuleInterface } from '@n8n/decorators';
 import { BackendModule } from '@n8n/decorators';
+import { Container } from '@n8n/di';
 
 import { isCustomFieldsFeatureEnabled } from './custom-fields-flag';
 
@@ -9,8 +10,16 @@ import { isCustomFieldsFeatureEnabled } from './custom-fields-flag';
  */
 @BackendModule({ name: 'custom-fields', instanceTypes: ['main'] })
 export class CustomFieldsModule implements ModuleInterface {
-	// No `init()` yet. When routes and services come, `init()` must return first
-	// when `isCustomFieldsFeatureEnabled()` is false, like the service accounts module.
+	async init() {
+		if (!isCustomFieldsFeatureEnabled()) return;
+
+		await import('./custom-fields.controller.js');
+
+		const { CustomFieldsTelemetryEventRelay } = await import(
+			'./custom-fields-telemetry.event-relay.js'
+		);
+		Container.get(CustomFieldsTelemetryEventRelay).init();
+	}
 
 	async settings() {
 		return { enabled: isCustomFieldsFeatureEnabled() };

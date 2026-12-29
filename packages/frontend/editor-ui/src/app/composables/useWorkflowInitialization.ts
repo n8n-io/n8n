@@ -34,6 +34,7 @@ import {
 	createWorkflowDocumentId,
 	disposeWorkflowDocumentStore,
 	deriveHomeProject,
+	type WorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
 import { useNDVStore, disposeNDVStore } from '@/features/ndv/shared/ndv.store';
 import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
@@ -84,15 +85,20 @@ export function useWorkflowInitialization(
 
 	const isLoading = ref(true);
 	const initializedWorkflowId = ref<string | undefined>();
+	let latestInitializationRun = 0;
 
 	const { fetchParentFolder } = useParentFolder();
+
+	function disposeWorkflowDocument(workflowDocumentStore: WorkflowDocumentStore) {
+		disposeNDVStore(useNDVStore(workflowDocumentStore.documentId));
+		disposeWorkflowDocumentStore(workflowDocumentStore);
+	}
 
 	function disposeCurrentWorkflowDocumentStore() {
 		const workflowDocumentStore = currentWorkflowDocumentStore.value;
 
 		if (workflowDocumentStore) {
-			disposeNDVStore(useNDVStore(workflowDocumentStore.documentId));
-			disposeWorkflowDocumentStore(workflowDocumentStore);
+			disposeWorkflowDocument(workflowDocumentStore);
 		}
 
 		currentWorkflowDocumentStore.value = null;
@@ -269,7 +275,11 @@ export function useWorkflowInitialization(
 		}
 	}
 
-	async function openWorkflow(data: IWorkflowDb, isSaved?: boolean) {
+	async function openWorkflow(
+		data: IWorkflowDb,
+		isSaved?: boolean,
+		isSuperseded: () => boolean = () => false,
+	) {
 		const validationResult = safeParseWorkflowStructure({
 			nodes: data.nodes,
 			connections: data.connections,
@@ -297,8 +307,15 @@ export function useWorkflowInitialization(
 
 		try {
 			const { workflowDocumentStore } = await initializeWorkspace(data, isSaved);
+			if (isSuperseded()) {
+				if (workflowDocumentStore.workflowId !== workflowId.value) {
+					disposeWorkflowDocument(workflowDocumentStore);
+				}
+				return;
+			}
 			currentWorkflowDocumentStore.value = workflowDocumentStore;
 		} catch (error) {
+			if (isSuperseded()) return;
 			// Using error instead of warn so that unexpected errors are captured by Sentry
 			console.error('Failed to initialize workspace for workflow', {
 				workflowId: data.id,
@@ -324,7 +341,7 @@ export function useWorkflowInitialization(
 		fitView();
 	}
 
-	async function initializeWorkspaceForNewWorkflow() {
+	async function initializeWorkspaceForNewWorkflow(isSuperseded: () => boolean = () => false) {
 		// Capture the outgoing workflow id before disposal nulls the current document
 		// store, so teardown targets the workflow being left (not the route's next one).
 		const outgoingWorkflowId = currentWorkflowDocumentStore.value?.workflowId;
@@ -335,12 +352,13 @@ export function useWorkflowInitialization(
 
 		workflowsStore.setWorkflowId(workflowId.value);
 
-		const workflowDocumentId = createWorkflowDocumentId(workflowId.value);
-		currentWorkflowDocumentStore.value = useWorkflowDocumentStore(workflowDocumentId);
+		const newWorkflowId = workflowId.value;
+		const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId(newWorkflowId));
+		currentWorkflowDocumentStore.value = workflowDocumentStore;
 
 		// Sync document store name → list cache (mirrors initializeWorkflowDocument)
-		currentWorkflowDocumentStore.value.onNameChange(({ payload }) => {
-			workflowsListStore.updateWorkflowInCache(workflowId.value, { name: payload.name });
+		workflowDocumentStore.onNameChange(({ payload }) => {
+			workflowsListStore.updateWorkflowInCache(newWorkflowId, { name: payload.name });
 		});
 
 		const workflowData = await workflowsApi.getNewWorkflowData(
@@ -349,30 +367,34 @@ export function useWorkflowInitialization(
 			projectsStore.currentProjectId,
 			parentFolderId,
 		);
-		currentWorkflowDocumentStore.value.setName(workflowData.name);
+		if (isSuperseded()) return;
+		workflowDocumentStore.setName(workflowData.name);
 		documentTitle.setDocumentTitle(workflowData.name, 'IDLE');
 
 		await projectsStore.refreshCurrentProject();
+		if (isSuperseded()) return;
 
 		const { currentProject, personalProject } = projectsStore;
 		// Must read the project after the refresh: a `?projectId=` deep link isn't fetched
 		// into the store until then, so an earlier read stamps personal as the owner.
-		currentWorkflowDocumentStore.value.setHomeProject(currentProject ?? personalProject ?? null);
-		currentWorkflowDocumentStore.value.setScopes(
-			currentProject?.scopes ?? personalProject?.scopes ?? [],
-		);
+		workflowDocumentStore.setHomeProject(currentProject ?? personalProject ?? null);
+		workflowDocumentStore.setScopes(currentProject?.scopes ?? personalProject?.scopes ?? []);
 
 		const parentFolder = await fetchParentFolder(parentFolderId);
-		currentWorkflowDocumentStore.value?.setParentFolder(parentFolder);
-		currentWorkflowDocumentStore.value.setHydrated(true);
+		if (isSuperseded()) return;
+		workflowDocumentStore.setParentFolder(parentFolder);
+		workflowDocumentStore.setHydrated(true);
 
 		uiStore.nodeViewInitialized = true;
-		initializedWorkflowId.value = workflowId.value;
+		initializedWorkflowId.value = newWorkflowId;
 
 		fitView();
 	}
 
-	async function initializeWorkspaceForExistingWorkflow(id: string) {
+	async function initializeWorkspaceForExistingWorkflow(
+		id: string,
+		isSuperseded: () => boolean = () => false,
+	) {
 		try {
 			// Before the load: a route change resets the project navigation.
 			if (hasNewWorkflowQuery(route.query)) {
@@ -384,8 +406,10 @@ export function useWorkflowInitialization(
 			}
 
 			const workflowData = await workflowsListStore.fetchWorkflow(id);
+			if (isSuperseded()) return;
 
-			await openWorkflow(workflowData);
+			await openWorkflow(workflowData, undefined, isSuperseded);
+			if (isSuperseded()) return;
 
 			// Track telemetry for onboarding and experiment workflows
 			if (workflowData.meta?.onboardingId) {
@@ -413,6 +437,7 @@ export function useWorkflowInitialization(
 			);
 			void workflowsStore.fetchLastSuccessfulExecution();
 		} catch (error) {
+			if (isSuperseded()) return;
 			if (options.onLoadError) {
 				options.onLoadError(error, id);
 				return;
@@ -435,19 +460,22 @@ export function useWorkflowInitialization(
 				name: VIEWS.NEW_WORKFLOW,
 			});
 		} finally {
-			uiStore.nodeViewInitialized = true;
-			initializedWorkflowId.value = workflowId.value;
+			if (!isSuperseded()) {
+				uiStore.nodeViewInitialized = true;
+				initializedWorkflowId.value = workflowId.value;
+			}
 		}
 	}
 
-	async function initializeWorkflow(force = false) {
+	async function initializeWorkflow(force = false): Promise<boolean> {
 		// Handle blank redirect (used by template import to prevent double initialization)
 		// The flag is set by openWorkflowTemplate before navigation. We clear it here
 		// when detected, ensuring WorkflowLayout doesn't interfere with template import.
 		if (uiStore.isBlankRedirect) {
+			latestInitializationRun++;
 			uiStore.isBlankRedirect = false;
 			isLoading.value = false;
-			return;
+			return true;
 		}
 
 		// Handle template import route first - this has its own navigation flow
@@ -455,13 +483,13 @@ export function useWorkflowInitialization(
 		const handledTemplate = await handleTemplateImportRoute();
 		if (handledTemplate) {
 			isLoading.value = false;
-			return;
+			return true;
 		}
 
 		// Skip if no workflowId (shouldn't happen for non-template routes in WorkflowLayout)
 		if (!workflowId.value) {
 			isLoading.value = false;
-			return;
+			return true;
 		}
 
 		const isAlreadyInitialized =
@@ -472,8 +500,11 @@ export function useWorkflowInitialization(
 			// even if the workflow is already initialized (e.g., from executions tab)
 			await handleDebugModeRoute();
 			isLoading.value = false;
-			return;
+			return true;
 		}
+
+		const run = ++latestInitializationRun;
+		const isSuperseded = () => run !== latestInitializationRun;
 
 		isLoading.value = true;
 
@@ -481,24 +512,27 @@ export function useWorkflowInitialization(
 			historyStore.reset();
 
 			if (isDemoRoute.value) {
-				await initializeWorkspaceForNewWorkflow();
-				return;
+				await initializeWorkspaceForNewWorkflow(isSuperseded);
+				return !isSuperseded();
 			}
 
 			if (isNewWorkflowRoute.value) {
 				const exists = await workflowsListStore.checkWorkflowExists(workflowId.value);
+				if (isSuperseded()) return false;
 				if (!exists && route.meta?.nodeView === true) {
-					await initializeWorkspaceForNewWorkflow();
-					return;
+					await initializeWorkspaceForNewWorkflow(isSuperseded);
+					return !isSuperseded();
 				}
 			}
 
-			await initializeWorkspaceForExistingWorkflow(workflowId.value);
+			await initializeWorkspaceForExistingWorkflow(workflowId.value, isSuperseded);
+			if (isSuperseded()) return false;
 
 			// Handle debug mode after workflow is loaded
 			await handleDebugModeRoute();
+			return !isSuperseded();
 		} finally {
-			isLoading.value = false;
+			if (!isSuperseded()) isLoading.value = false;
 		}
 	}
 

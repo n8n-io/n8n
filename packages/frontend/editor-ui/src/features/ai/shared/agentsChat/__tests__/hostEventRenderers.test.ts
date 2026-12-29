@@ -113,7 +113,6 @@ describe('getHostEventItems', () => {
 	it('sorts events by placement in arrival order, with transient events last, and drops unknown events', () => {
 		const items = getHostEventItems(events, testHostEventExtensions, {
 			showTransient: true,
-			hasThinkingBlock: true,
 		});
 
 		expect(ids(items.start)).toEqual(['start-1', 'start-2']);
@@ -122,21 +121,18 @@ describe('getHostEventItems', () => {
 		expect(items.start[0]).toMatchObject({ message, component: TestHostEvent, placement: 'start' });
 	});
 
-	it('shows thinking events at the start when the message has no thinking block', () => {
+	it('keeps thinking events in the thinking slot, also when the message has no reasoning yet', () => {
 		const items = getHostEventItems(events, testHostEventExtensions, {
 			showTransient: true,
-			hasThinkingBlock: false,
 		});
 
-		expect(ids(items.start)).toEqual(['start-1', 'start-2', 'thinking-1']);
-		expect(items.thinking).toEqual([]);
-		expect(items.start[2]).toMatchObject({ placement: 'start' });
+		expect(ids(items.start)).toEqual(['start-1', 'start-2']);
+		expect(ids(items.thinking)).toEqual(['thinking-1']);
 	});
 
 	it('drops transient events when showTransient is false', () => {
 		const items = getHostEventItems(events, testHostEventExtensions, {
 			showTransient: false,
-			hasThinkingBlock: true,
 		});
 
 		expect(ids(items.start)).toEqual(['start-1', 'start-2']);
@@ -144,7 +140,7 @@ describe('getHostEventItems', () => {
 	});
 
 	it('returns no items without extensions', () => {
-		expect(getHostEventItems(events, [], { showTransient: true, hasThinkingBlock: true })).toEqual({
+		expect(getHostEventItems(events, [], { showTransient: true })).toEqual({
 			start: [],
 			end: [],
 			thinking: [],
@@ -167,7 +163,7 @@ describe('getHostEventItems', () => {
 				toolCallEvent('no-call'),
 			),
 			testHostEventExtensions,
-			{ showTransient: true, hasThinkingBlock: true, stepToolCallIds: new Set(['tc-1']) },
+			{ showTransient: true, stepToolCallIds: new Set(['tc-1']) },
 		);
 
 		expect([...items.toolCalls.keys()]).toEqual(['tc-1']);

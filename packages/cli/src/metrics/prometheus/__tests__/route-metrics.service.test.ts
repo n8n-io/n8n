@@ -65,7 +65,7 @@ describe('PrometheusRouteMetricsService', () => {
 
 	describe('init', () => {
 		it('should create last_activity gauge', () => {
-			service.init(app);
+			service.init({ app, promClient });
 
 			expect(promClient.Gauge).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -77,7 +77,7 @@ describe('PrometheusRouteMetricsService', () => {
 
 		it('should apply custom prefix to metric names', () => {
 			config.prefix = 'custom_';
-			service.init(app);
+			service.init({ app, promClient });
 
 			expect(promClient.Gauge).toHaveBeenCalledWith(
 				expect.objectContaining({ name: 'custom_last_activity' }),
@@ -85,7 +85,7 @@ describe('PrometheusRouteMetricsService', () => {
 		});
 
 		it('should call promBundle with correct options', () => {
-			service.init(app);
+			service.init({ app, promClient });
 
 			expect(promBundle).toHaveBeenCalledWith({
 				autoregister: false,
@@ -99,7 +99,7 @@ describe('PrometheusRouteMetricsService', () => {
 
 		it('should pass custom prefix to httpDurationMetricName', () => {
 			config.prefix = 'custom_';
-			service.init(app);
+			service.init({ app, promClient });
 
 			expect(promBundle).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -110,27 +110,27 @@ describe('PrometheusRouteMetricsService', () => {
 
 		it('should pass includeApiPathLabel to promBundle', () => {
 			config.includeApiPathLabel = true;
-			service.init(app);
+			service.init({ app, promClient });
 
 			expect(promBundle).toHaveBeenCalledWith(expect.objectContaining({ includePath: true }));
 		});
 
 		it('should pass includeApiMethodLabel to promBundle', () => {
 			config.includeApiMethodLabel = true;
-			service.init(app);
+			service.init({ app, promClient });
 
 			expect(promBundle).toHaveBeenCalledWith(expect.objectContaining({ includeMethod: true }));
 		});
 
 		it('should pass includeApiStatusCodeLabel to promBundle', () => {
 			config.includeApiStatusCodeLabel = true;
-			service.init(app);
+			service.init({ app, promClient });
 
 			expect(promBundle).toHaveBeenCalledWith(expect.objectContaining({ includeStatusCode: true }));
 		});
 
 		it('should register app.use with the correct route paths', () => {
-			service.init(app);
+			service.init({ app, promClient });
 
 			expect(app.use).toHaveBeenCalledWith(
 				[
@@ -148,7 +148,7 @@ describe('PrometheusRouteMetricsService', () => {
 		});
 
 		it('should update last_activity gauge when the registered middleware is called', async () => {
-			service.init(app);
+			service.init({ app, promClient });
 
 			const middleware = vi.mocked(app.use).mock.calls[0][1];
 			const req = mock<express.Request>();

@@ -450,6 +450,7 @@ export class AgentValidationService {
 		if (toolGuardrailsEnabled) {
 			this.collectGuardrailWorkflowIssues(config, guardrailWorkflowsById, issues, scope);
 			await this.collectGuardrailReviewIssues(ctx, issues, scope);
+			await this.collectBudgetAlertReviewIssues(ctx, issues, scope);
 		}
 		await this.collectMcpServerIssues(config, findCredential, issues);
 		await this.collectHumanReviewIssues(ctx, findCredential, issues, scope);
@@ -532,12 +533,13 @@ export class AgentValidationService {
 		guardrailWorkflowsById: Map<string, WorkflowEntity>;
 	}> {
 		const subAgentIds = new Set<string>();
-		const workflowRefs = [
-			...extractAgentWorkflowRefs(ctx.config).filter(
-				(ref) => (ref.enabled !== false || skillWorkflowTools.length > 0) && ref.workflow,
-			),
-			...skillWorkflowTools.map(({ tool }) => tool),
-		];
+		// Direct workflow tools may target a workflow in another project when that
+		// workflow has the caller policy "any". Skill workflow tools stay
+		// project-scoped, so they resolve without the cross-project union.
+		const directWorkflowRefs = extractAgentWorkflowRefs(ctx.config).filter(
+			(ref) => (ref.enabled !== false || skillWorkflowTools.length > 0) && ref.workflow,
+		);
+		const skillWorkflowRefs = skillWorkflowTools.map(({ tool }) => tool);
 		const guardrailCheckWorkflowIds = extractGuardrailCheckWorkflowIds(ctx.config);
 
 		for (const ref of ctx.config.subAgents?.agents ?? []) {
@@ -547,9 +549,10 @@ export class AgentValidationService {
 			}
 		}
 
-		const [agents, workflowsByReference, guardrailCheckWorkflows] = await Promise.all([
+		const [agents, directWorkflows, skillWorkflows, guardrailCheckWorkflows] = await Promise.all([
 			this.agentRepository.findByIdsAndProjectId([...subAgentIds], ctx.projectId),
-			findWorkflowToolWorkflows(this.workflowRepository, workflowRefs, ctx.projectId),
+			findWorkflowToolWorkflows(this.workflowRepository, directWorkflowRefs, ctx.projectId, true),
+			findWorkflowToolWorkflows(this.workflowRepository, skillWorkflowRefs, ctx.projectId),
 			guardrailCheckWorkflowIds.length > 0
 				? this.workflowRepository.findManyByAgentToolReferences(
 						ctx.projectId,
@@ -560,7 +563,7 @@ export class AgentValidationService {
 		]);
 		return {
 			agentsById: new Map(agents.map((agent) => [agent.id, agent])),
-			workflowsByReference,
+			workflowsByReference: new Map([...directWorkflows, ...skillWorkflows]),
 			guardrailWorkflowsById: new Map(
 				guardrailCheckWorkflows.map((workflow) => [workflow.id, workflow]),
 			),
@@ -1138,6 +1141,59 @@ export class AgentValidationService {
 					);
 				}
 			}
+		}
+	}
+
+	/**
+	 * The monthly budget alert's review destination must be able to receive the
+	 * alert, mirroring `collectGuardrailReviewIssues`. A missing or channel
+	 * configuration is reported; a workflow configuration must be usable. The
+	 * alert informs only, so a dangling reference does not block saving the
+	 * draft, but it blocks publish and preview like the guardrail review does.
+	 */
+	private async collectBudgetAlertReviewIssues(
+		ctx: ConfigurationValidationContext,
+		issues: AgentConfigValidationIssue[],
+		scope: AgentValidationScope,
+	): Promise<void> {
+		const budget = ctx.config.config?.guardrails?.budget;
+		const configurationId = budget?.alertConfigurationId;
+		// A disabled budget does not fire the alert, so a leftover review
+		// reference must not block publish.
+		if (
+			budget?.enabled !== true ||
+			budget.alertThresholdPercent === undefined ||
+			configurationId === undefined
+		) {
+			return;
+		}
+
+		const path = 'config.guardrails.budget.alertConfigurationId';
+		const capability: AgentConfigValidationIssue['capability'] = {
+			kind: 'guardrail',
+			id: 'budget',
+		};
+		const configuration = (ctx.config.hitlConfigurations ?? []).find(
+			(entry) => entry.id === configurationId,
+		);
+		if (!configuration) {
+			issues.push(issue('missing_reference', path, capability));
+			return;
+		}
+		if (configuration.method === 'channel') {
+			issues.push(issue('incompatible_reference', path, capability, 'review_channel_unsupported'));
+			return;
+		}
+		const problem = await this.findReviewWorkflowProblem(ctx.projectId, configuration, scope);
+		if (problem) {
+			issues.push(
+				issue(
+					problem.code,
+					path,
+					capability,
+					problem.reason === undefined ? undefined : `review_${problem.reason}`,
+				),
+			);
 		}
 	}
 

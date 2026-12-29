@@ -34,7 +34,6 @@ vi.mock('@n8n/composables/useToast', () => ({
 }));
 
 const stored: PromotionSettings = {
-	whoCanApprove: 'instanceAdmins',
 	reviewsEnabled: true,
 	requireApproval: 'whenConfigured',
 	projectEnvironments: false,

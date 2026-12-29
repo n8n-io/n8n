@@ -5,7 +5,7 @@ summary: 'Beta: Get the promotion settings'
 description: |-
   **Beta** — breaking changes may still occur without major version bump.
 
-  Returns who can approve promotion reviews in their own projects, whether every promote needs a review, and whether project environments are on. Instance owners and admins can always approve. Project admins and project editors can always promote and apply in their own projects.
+  Returns whether promotion reviews are on, whether every promote needs a review, and whether project environments are on. Instance owners and admins can always approve. Project admins and project editors can promote and apply in their own projects, and approve the reviews of their projects in which they made no promotion run.
 
   Requires the `promotions:manageEnvironments` API key scope.
 x-required-scope: promotions:manageEnvironments

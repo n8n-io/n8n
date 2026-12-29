@@ -39,6 +39,7 @@ import type { ExternalHooks } from '@/external-hooks';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 import {
@@ -89,6 +90,8 @@ const nodeTypes = mockInstance(NodeTypes);
 const webhookServiceMock = mockInstance(WebhookService);
 const workflowPublishGuard = mock<WorkflowPublishGuardProxy>();
 const workflowPublicationNotifier = mock<WorkflowPublicationNotifier>();
+const workflowCustomFields = mock<CustomFieldValuesProxyService>();
+workflowCustomFields.listFilter.mockImplementation(async (filter) => filter);
 const externalHooks = mock<ExternalHooks>();
 mockInstance(MessageEventBus);
 mockInstance(Telemetry);
@@ -151,6 +154,7 @@ beforeAll(async () => {
 		Container.get(ProjectScopeService), // projectScopeService
 		mock(),
 		Container.get(WorkflowVersionedSettingsService), // WorkflowVersionedSettingsService
+		workflowCustomFields,
 	);
 });
 

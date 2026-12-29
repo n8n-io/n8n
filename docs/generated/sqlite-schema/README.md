@@ -23,31 +23,33 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_eval_rating](agent_eval_rating.md) | 8 |  | table |
 | [agent_eval_result](agent_eval_result.md) | 16 |  | table |
 | [agent_eval_run](agent_eval_run.md) | 14 |  | table |
-| [agent_execution](agent_execution.md) | 28 |  | table |
+| [agent_execution](agent_execution.md) | 30 |  | table |
 | [agent_execution_message_links](agent_execution_message_links.md) | 5 |  | table |
 | [agent_execution_statistics](agent_execution_statistics.md) | 2 |  | table |
-| [agent_execution_threads](agent_execution_threads.md) | 24 |  | table |
+| [agent_execution_threads](agent_execution_threads.md) | 25 |  | table |
 | [agent_file_grants](agent_file_grants.md) | 4 |  | table |
 | [agent_files](agent_files.md) | 10 |  | table |
 | [agent_gold_case](agent_gold_case.md) | 9 |  | table |
 | [agent_history](agent_history.md) | 11 |  | table |
 | [agent_knowledge_dependency](agent_knowledge_dependency.md) | 3 |  | table |
 | [agent_message_queue](agent_message_queue.md) | 10 |  | table |
-| [agent_model_comparison](agent_model_comparison.md) | 13 |  | table |
+| [agent_model_comparison](agent_model_comparison.md) | 16 |  | table |
 | [agent_model_comparison_recording](agent_model_comparison_recording.md) | 5 |  | table |
 | [agent_model_comparison_run](agent_model_comparison_run.md) | 29 |  | table |
 | [agent_plan](agent_plan.md) | 8 |  | table |
 | [agent_plan_history](agent_plan_history.md) | 6 |  | table |
 | [agent_publish_history](agent_publish_history.md) | 8 |  | table |
+| [agent_quality_check_schedule](agent_quality_check_schedule.md) | 11 |  | table |
 | [agent_skill_dependency](agent_skill_dependency.md) | 4 |  | table |
 | [agent_task_definition](agent_task_definition.md) | 8 |  | table |
 | [agent_task_run_lock](agent_task_run_lock.md) | 6 |  | table |
 | [agent_task_snapshot](agent_task_snapshot.md) | 9 |  | table |
 | [agent_thread_grants](agent_thread_grants.md) | 4 |  | table |
+| [agent_turn_request](agent_turn_request.md) | 6 |  | table |
 | [agent_version_skill_dependency](agent_version_skill_dependency.md) | 4 |  | table |
 | [agent_wakeup_timer](agent_wakeup_timer.md) | 16 |  | table |
 | [agent_workflow_dependency](agent_workflow_dependency.md) | 3 |  | table |
-| [agents](agents.md) | 21 |  | table |
+| [agents](agents.md) | 22 |  | table |
 | [agents_memory_entries](agents_memory_entries.md) | 13 |  | table |
 | [agents_memory_entry_candidates](agents_memory_entry_candidates.md) | 14 |  | table |
 | [agents_memory_entry_locks](agents_memory_entry_locks.md) | 6 |  | table |
@@ -278,8 +280,8 @@ erDiagram
 "agent_message_queue" }o--|| "agent_execution_threads" : "FOREIGN KEY (threadId) REFERENCES agent_execution_threads (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_message_queue" }o--|| "agents_messages" : "FOREIGN KEY (messageId) REFERENCES agents_messages (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_message_queue" }o--o| "agent_execution" : "FOREIGN KEY (steeringExecutionId) REFERENCES agent_execution (id) ON UPDATE NO ACTION ON DELETE NO ACTION MATCH NONE"
-"agent_model_comparison" }o--o| "user" : "FOREIGN KEY (createdBy) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_model_comparison" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_model_comparison" }o--o| "user" : "FOREIGN KEY (createdBy) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_model_comparison_recording" |o--|| "agent_gold_case" : "FOREIGN KEY (goldCaseId) REFERENCES agent_gold_case (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_model_comparison_recording" |o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_model_comparison_run" }o--o| "agent_gold_case" : "FOREIGN KEY (goldCaseId) REFERENCES agent_gold_case (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -289,6 +291,8 @@ erDiagram
 "agent_publish_history" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_publish_history" }o--o| "agent_history" : "FOREIGN KEY (versionId) REFERENCES agent_history (versionId) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_publish_history" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_quality_check_schedule" }o--o| "user" : "FOREIGN KEY (runAsUserId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"agent_quality_check_schedule" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_skill_dependency" }o--o| "skill_version" : "FOREIGN KEY (skillVersionId) REFERENCES skill_version (id) ON UPDATE NO ACTION ON DELETE NO ACTION MATCH NONE"
 "agent_skill_dependency" |o--|| "skill" : "FOREIGN KEY (skillId) REFERENCES skill (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_skill_dependency" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -423,7 +427,7 @@ erDiagram
 "instance_credential_assignment" }o--|| "credentials_entity" : "FOREIGN KEY (credentialId) REFERENCES credentials_entity (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 "knowledge_collection" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "knowledge_collection" }o--o| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"knowledge_collection" }o--o| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"knowledge_collection" }o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "knowledge_file" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "knowledge_file" }o--|| "knowledge_collection" : "FOREIGN KEY (knowledgeCollectionId) REFERENCES knowledge_collection (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "knowledge_mcp_server_file" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -791,11 +795,13 @@ erDiagram
   varchar_16_ hitlStatus
   varchar_36_ id PK
   varchar_255_ model
+  varchar_64_ ownerKey
   varchar_36_ parentExecutionId FK
   INTEGER promptTokens
   varchar_32_ source
   datetime_3_ startedAt
   varchar_16_ status
+  varchar_16_ stopRequest
   datetime_3_ stoppedAt
   varchar_2_ storedAt
   varchar_128_ threadId FK
@@ -832,6 +838,7 @@ erDiagram
   varchar_32_ taskId
   TEXT taskStop
   varchar_36_ taskVersionId FK
+  boolean testChatHadWorld
   TEXT testChatSimulator
   VARCHAR_32_ testTaskId
   varchar_255_ title
@@ -910,9 +917,12 @@ erDiagram
   varchar id PK
   TEXT models
   INTEGER repeats
+  datetime_3_ replayedAt
   TEXT skipped
+  REAL spendCapUsd
   datetime_3_ startedAt
   varchar_16_ status
+  varchar_16_ trigger
   datetime_3_ updatedAt
 }
 "agent_model_comparison_recording" {
@@ -981,6 +991,19 @@ erDiagram
   varchar userId FK
   varchar_36_ versionId FK
 }
+"agent_quality_check_schedule" {
+  varchar_36_ agentId PK
+  varchar_16_ cadence
+  datetime_3_ createdAt
+  varchar lastComparisonId
+  TEXT lastError
+  varchar_32_ lastOutcome
+  datetime_3_ lastRunAt
+  varchar_36_ projectId
+  varchar runAsUserId FK
+  REAL spendCapUsd
+  datetime_3_ updatedAt
+}
 "agent_skill_dependency" {
   varchar_36_ agentId PK
   datetime_3_ createdAt
@@ -1020,6 +1043,14 @@ erDiagram
   datetime_3_ createdAt
   varchar_512_ grantKey PK
   varchar_128_ threadId PK
+  datetime_3_ updatedAt
+}
+"agent_turn_request" {
+  varchar_64_ claimedBy
+  datetime_3_ createdAt
+  varchar_36_ id PK
+  varchar_32_ kind
+  TEXT payload
   datetime_3_ updatedAt
 }
 "agent_version_skill_dependency" {
@@ -1066,6 +1097,7 @@ erDiagram
   varchar_255_ projectId FK
   INTEGER publicationRevision
   INTEGER revision
+  INTEGER runtimeRevision
   TEXT schema
   varchar_16_ scope
   datetime_3_ setupCompletedAt

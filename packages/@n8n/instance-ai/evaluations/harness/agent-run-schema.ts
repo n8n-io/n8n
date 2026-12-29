@@ -302,6 +302,21 @@ function assistantOnlyIssues(c: AgentRunCaseView): CaseIssue[] {
 	}));
 }
 
+/** Make sure a case without `agentRun` does not declare collections, which only a direct Agent run restores. */
+function agentRunOnlyIssues(c: AgentRunCaseView): CaseIssue[] {
+	if (!isPresent(c.seed?.knowledgeCollections)) {
+		return [];
+	}
+
+	return [
+		{
+			path: ['seed', 'knowledgeCollections'],
+			message:
+				'seed.knowledgeCollections works only in agentRun cases for now: add agentRun, or remove it',
+		},
+	];
+}
+
 function seedIssues(c: AgentRunCaseView): CaseIssue[] {
 	const seed = c.seed;
 	if (seed?.mode !== 'inline' || (seed.agents ?? []).length === 0) {
@@ -474,7 +489,10 @@ function successCriteriaIssues(c: AgentRunCaseView): CaseIssue[] {
 /** Every way a case breaks the agent runtime contract. Empty when it holds. */
 export function findAgentRunIssues(c: AgentRunCaseView): CaseIssue[] {
 	const turnIssues = scenarioTurnIssues(c);
-	if (c.agentRun === undefined) return [...successCriteriaIssues(c), ...turnIssues];
+	if (c.agentRun === undefined) {
+		return [...successCriteriaIssues(c), ...agentRunOnlyIssues(c), ...turnIssues];
+	}
+
 	return [
 		...assistantOnlyIssues(c),
 		...seedIssues(c),

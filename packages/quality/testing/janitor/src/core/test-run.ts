@@ -142,6 +142,7 @@ interface TestCommands {
 export interface TestRunDeps extends TestCommands {
 	coverage?: {
 		fallback: TestCommands;
+		withoutCoverage: TestCommands;
 		forPackage(task: DryRunTask): TestCommands | undefined;
 	};
 	decide(task: DryRunTask): ScopeResult;
@@ -162,7 +163,11 @@ function applyCoveragePlan(
 	const reports = new Map<string, TestCommands>();
 	for (const entry of fullTasks) {
 		const commands = coverage.forPackage(entry);
-		if (!commands) continue;
+		if (!commands) {
+			// Replay a full master result on a hit. On a miss, there is no source to measure.
+			if (entry.cache.status !== 'HIT') reports.set(entry.package, coverage.withoutCoverage);
+			continue;
+		}
 		const filters = [`--filter=${entry.package}`];
 		const tasks = commands.dryRun(args.fullTask, flags, filters, args.taskArgs);
 		const covered = tasksFor(args.fullTask, tasks).find((task) => task.package === entry.package);
@@ -251,8 +256,9 @@ export function testCommands(
 	changedFiles: string[] | null,
 	env: NodeJS.ProcessEnv = process.env,
 ): Pick<TestRunDeps, 'dryRun' | 'run' | 'coverage'> {
-	const commands = (files?: string): TestCommands => {
-		const taskEnv = (task: string) => (task === fullTask ? { ...env, CHANGED_FILES: files } : env);
+	const commands = (files?: string, overrides?: NodeJS.ProcessEnv): TestCommands => {
+		const fullEnv = { ...env, ...overrides, CHANGED_FILES: files };
+		const taskEnv = (task: string) => (task === fullTask ? fullEnv : env);
 		return { dryRun: spawnDryRun(cwd, taskEnv), run: spawnRun(cwd, taskEnv) };
 	};
 	if (env.COVERAGE_ENABLED !== 'true' || env.COVERAGE_SCOPE !== 'changed-files' || !changedFiles) {
@@ -260,8 +266,9 @@ export function testCommands(
 	}
 	const files = [...new Set(changedFiles)].sort();
 	return {
-		...commands('.github/cache-warm'),
+		...commands(undefined, { COVERAGE_SCOPE: 'all' }),
 		coverage: {
+			withoutCoverage: commands(undefined, { COVERAGE_SCOPE: 'all', COVERAGE_ENABLED: 'false' }),
 			fallback: commands(files.join('\n')),
 			forPackage(entry) {
 				const sources = files.filter(

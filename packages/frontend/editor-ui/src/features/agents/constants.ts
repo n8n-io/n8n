@@ -127,5 +127,11 @@ export const PENDING_AGENT_STARTER_STATE = 'instanceAiPendingAgentStarter';
 
 export const PENDING_ASSISTANT_HANDOFF_STATE = 'agentBuilderPendingAssistantHandoff';
 
+/**
+ * History-state key that asks the builder to open and scroll to the budget
+ * ("Monthly usage") disclosure, for deep links from budget notices.
+ */
+export const PENDING_BUDGET_FOCUS_STATE = 'agentBuilderPendingBudgetFocus';
+
 /** The channel modal row and view type of scheduled tasks. It is not a channel platform. */
 export const AGENT_SCHEDULE_VIEW_TYPE = 'schedule';

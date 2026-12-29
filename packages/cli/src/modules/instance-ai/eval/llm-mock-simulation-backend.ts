@@ -49,6 +49,11 @@ async function loadMocks() {
 
 type Mocks = Awaited<ReturnType<typeof loadMocks>>;
 
+const LOOKUP_UNSUPPORTED: SimulatedReply = {
+	outcome: 'unsupported',
+	detail: 'The test world does not have this list yet.',
+};
+
 /** Tool kinds the LLM mock can answer. n8n blocks the other kinds before they get here. */
 const SERVED_KINDS = new Set<ToolTestCapability['kind']>(['node', 'workflow', 'mcp', 'web_search']);
 
@@ -200,6 +205,9 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 				// The mock writes nothing, but a held send or change shows as held in the test chat.
 				const evidence = heldWriteEvidence(call);
 				if (signal?.aborted) throw stoppedError();
+				// A lookup takes only the state of a world, and every reply here is made up. So the
+				// mock does not pay for a reply that n8n would not use.
+				if (call.lookup) return LOOKUP_UNSUPPORTED;
 				if (request.protocol === 'web_search') {
 					const body = await untilStopped(webSearch(request.args, { signal }), signal);
 					if (body.note === WEB_SEARCH_MOCK_FAILURE_NOTE) {

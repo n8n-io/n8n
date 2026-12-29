@@ -130,6 +130,18 @@ Use the first option that works:
 
 Always mock the network, the clock and randomness.
 
+## Keep tests deterministic
+
+- Await asynchronous actions and assertions. For a pending request, control when
+  the promise resolves. For a timer, use a fake clock and restore it after the test.
+  Do not sleep, add retries or increase a timeout to make a test pass.
+- Use stable fixture values. Give items distinct IDs and labels if a test selects
+  one of them. Set dates and sort keys explicitly when order matters.
+- Mock external requests. Use an integration test for a real server, socket or
+  database. Use a browser test for layout, not a theme build inside a unit test.
+- When a test flakes, check the shared setup and other uses of the fixture first.
+  Fix the cause where it starts. Verify that the original failure no longer occurs.
+
 ## Bug fix
 
 1. Write down the entry point and the bug: "Entry point: `useAgentPublish`.

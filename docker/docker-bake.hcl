@@ -11,15 +11,15 @@ variable "BUILDER_IMAGE" {
   default = "node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33"
 }
 variable "DEBIAN_BUILDER_IMAGE" {
-  default = "node:26.15.1-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b"
+  default = "node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e"
 }
 
 # Published by build-base-image.yml on master.
 variable "RUNTIME_IMAGE" {
-  default = "n8nio/base:26.15.1-817dda53c83f7904f1f24bc5f33c8bfce9a924b3@sha256:c5f904acc44e520d43213816b7ac12fa4419761151cba4f478a2865e163100d3"
+  default = "n8nio/base:26.15.1-ee398f874dcfec3f7fe324ca138b0954d5349d95@sha256:07c08a86a0ab8e523b0537e8984c5e6f7d30477e3101501048092f10da76bfb3"
 }
 variable "DEBIAN_RUNTIME_IMAGE" {
-  default = "n8nio/base:26.15.1-debian-817dda53c83f7904f1f24bc5f33c8bfce9a924b3@sha256:0281bdfbe48d876a0f0d0304c0930e33c94c993eb1c7ce516571de2f903d59e1"
+  default = "n8nio/base:26.15.1-debian-ee398f874dcfec3f7fe324ca138b0954d5349d95@sha256:9bb55b6a933ec7709f95413fbb571b1cb7bc640b6794485ebccdf37e10ed83b7"
 }
 
 # Published by build-node-pc-image.yml on master. The n8n image compiles native
@@ -45,15 +45,26 @@ variable "UV_VERSION" { default = "0.13.15" }
 variable "ALPINE_IMAGE" {
   default = "alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
 }
+# The inherited Alpine packages that n8nio/base upgrades, as pkg>=version, when
+# Alpine has a fix that is older than the package gate. sec-base-image-refresh.yml
+# writes this list (see docker/AGENTS.md). An empty list upgrades nothing.
+variable "ALPINE_UPGRADES" { default = "" }
 variable "DEBIAN_IMAGE" {
-  default = "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+  default = "debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979"
 }
+# Every apt command of the Debian base reads snapshot.debian.org at this time, so
+# the same commit always installs the same packages. It is older than the
+# package gate, and never older than the build time of DEBIAN_IMAGE.
+# sec-base-image-refresh.yml moves it when a fix passes the gate.
+variable "DEBIAN_SNAPSHOT" { default = "20261224T000000Z" }
+# The inherited Debian packages that the base upgrades, as pkg=version from DEBIAN_SNAPSHOT.
+variable "DEBIAN_UPGRADES" { default = "" }
 variable "PYTHON_IMAGE" {
   default = "python:3.13.18-alpine3.25@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d"
 }
 # Match Debian 13 in distroless. The runtime keeps the distroless loader and libc.
 variable "DEBIAN_PYTHON_IMAGE" {
-  default = "python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
+  default = "python:3.13.18-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f"
 }
 variable "DISTROLESS_BASE_IMAGE" {
   default = "gcr.io/distroless/cc-debian13:latest@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a"
@@ -191,14 +202,20 @@ target "base" {
   inherits   = ["_context"]
   dockerfile = "docker/images/n8n-base/Dockerfile"
   target     = "alpine"
-  args       = { ALPINE_IMAGE = ALPINE_IMAGE, NODE_VERSION = NODE_VERSION }
+  args       = { ALPINE_IMAGE = ALPINE_IMAGE, ALPINE_UPGRADES = ALPINE_UPGRADES, NODE_VERSION = NODE_VERSION }
   tags       = tags(BASE_TAGS, "n8nio/base:${NODE_VERSION}")
 }
 
 target "base-debian" {
   inherits = ["base"]
   target   = "debian"
-  args     = { DEBIAN_IMAGE = DEBIAN_IMAGE }
+  # The Debian base takes only the fonts from Alpine, so an Alpine upgrade does not rebuild it.
+  args = {
+    DEBIAN_IMAGE    = DEBIAN_IMAGE
+    DEBIAN_SNAPSHOT = DEBIAN_SNAPSHOT
+    DEBIAN_UPGRADES = DEBIAN_UPGRADES
+    ALPINE_UPGRADES = ""
+  }
   tags     = tags(BASE_DEBIAN_TAGS, "n8nio/base:${NODE_VERSION}-debian")
 }
 

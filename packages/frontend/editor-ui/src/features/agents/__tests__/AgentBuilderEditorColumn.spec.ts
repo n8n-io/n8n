@@ -8,6 +8,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
 import type { AgentJsonConfig, AgentResource } from '../types';
+import type { KnowledgeStorageSummary } from '@/features/shared/knowledge/knowledgeStorage';
 import AgentTestButton from '../components/AgentTestButton.vue';
 
 const track = vi.fn();
@@ -78,11 +79,6 @@ vi.mock('@n8n/design-system', async (importOriginal) => ({
 			'<button :disabled="disabled" :data-variant="variant" :data-icon="icon" @click="$emit(\'click\', $event)">{{ label }}<slot /></button>',
 		props: ['disabled', 'variant', 'icon', 'label'],
 		emits: ['click'],
-	},
-	N8nCard: {
-		name: 'N8nCard',
-		template: '<div v-bind="$attrs"><slot /></div>',
-		props: ['hoverable'],
 	},
 	N8nDialog: {
 		template: '<div v-if="open"><slot /></div>',
@@ -173,7 +169,15 @@ vi.mock('../components/AgentFilesPanel.vue', () => ({
 	default: {
 		name: 'AgentFilesPanel',
 		template: '<div data-testid="agent-files-panel" />',
-		props: ['agentId', 'files', 'disabled', 'loading', 'uploading', 'deletingFileId'],
+		props: [
+			'agentId',
+			'files',
+			'disabled',
+			'loading',
+			'uploading',
+			'deletingFileId',
+			'uploadDisabledReason',
+		],
 		emits: ['upload-files', 'delete-file'],
 	},
 }));
@@ -192,10 +196,19 @@ vi.mock('../components/AgentKnowledgeCollectionsPanel.vue', () => ({
 			'projectId',
 			'agentId',
 			'agentName',
-			'agentUnsaved',
-			'ensureAgentPersisted',
+			'collections',
+			'loading',
 			'disabled',
+			'addDisabledReason',
 		],
+	},
+}));
+
+vi.mock('../components/AgentKnowledgeStorageNotice.vue', () => ({
+	default: {
+		name: 'AgentKnowledgeStorageNotice',
+		props: ['state', 'ownBytes', 'collectionsBytes', 'usedBytes', 'limitBytes', 'filesOnly'],
+		template: '<div :data-test-id="`agent-storage-${state}`" />',
 	},
 }));
 
@@ -299,6 +312,7 @@ async function mountColumn(
 		ensureAgentPersisted: () => Promise<void>;
 		humanReviewEnabled: boolean;
 		traceCollectionAllowed: boolean;
+		knowledgeStorage: KnowledgeStorageSummary;
 	}> = {},
 ) {
 	const { default: AgentBuilderEditorColumn } = await import(
@@ -340,6 +354,16 @@ async function mountColumn(
 			agentFiles: [],
 			agentFilesLoading: false,
 			agentFilesUploading: false,
+			agentCollections: [],
+			agentCollectionsLoading: false,
+			knowledgeStorage: overrides.knowledgeStorage ?? {
+				state: 'ok',
+				ownBytes: 0,
+				collectionsBytes: 0,
+				usedBytes: 0,
+				limitBytes: 100,
+				availableBytes: 100,
+			},
 			loadAgentFileContent: vi.fn(),
 			knowledgeBaseEnabled: overrides.knowledgeBaseEnabled ?? true,
 			appliedSkills: [],
@@ -608,7 +632,7 @@ describe('AgentBuilderEditorColumn', () => {
 		});
 		const previewButton = wrapper.find('[data-testid="agent-header-preview-btn"]');
 
-		expect(previewButton.attributes('disabled')).toBeDefined();
+		expect(previewButton.element).toBeDisabled();
 		expect(wrapper.find('[data-testid="stub-tooltip"]').attributes('data-disabled')).toBe('false');
 		expect(wrapper.find('[data-testid="stub-tooltip"]').attributes('data-content')).toBe(
 			'agents.builder.preview.disabledTooltip',
@@ -821,26 +845,90 @@ describe('AgentBuilderEditorColumn', () => {
 		).toBe('agents.builder.files.titleTooltip');
 	});
 
+	it('leaves Files and Collections open while the agent has storage left', async () => {
+		collectionsEnabled.value = true;
+		const wrapper = await mountColumn({ activeMainTab: 'knowledge' });
+
+		expect(wrapper.find('[data-test-id="agent-storage-ok"]').exists()).toBe(true);
+		expect(wrapper.findComponent({ name: 'AgentFilesPanel' }).props('uploadDisabledReason')).toBe(
+			undefined,
+		);
+		expect(
+			wrapper.findComponent({ name: 'AgentKnowledgeCollectionsPanel' }).props('addDisabledReason'),
+		).toBe(undefined);
+	});
+
+	it('shows the warning but leaves adding open when the agent is near its limit', async () => {
+		collectionsEnabled.value = true;
+		const wrapper = await mountColumn({
+			activeMainTab: 'knowledge',
+			knowledgeStorage: {
+				state: 'near',
+				ownBytes: 0,
+				collectionsBytes: 0,
+				usedBytes: 95,
+				limitBytes: 100,
+				availableBytes: 5,
+			},
+		});
+
+		expect(wrapper.find('[data-test-id="agent-storage-near"]').exists()).toBe(true);
+		expect(wrapper.findComponent({ name: 'AgentFilesPanel' }).props('uploadDisabledReason')).toBe(
+			undefined,
+		);
+		expect(
+			wrapper.findComponent({ name: 'AgentKnowledgeCollectionsPanel' }).props('addDisabledReason'),
+		).toBe(undefined);
+	});
+
 	it.each([
-		{ agentUnsaved: false, ensureAgentPersisted: undefined },
-		{ agentUnsaved: true, ensureAgentPersisted: vi.fn(async () => {}) },
+		{ state: 'near' as const, usedBytes: 100 },
+		{ state: 'over' as const, usedBytes: 101 },
 	])(
+		'disables adding files and collections, and shows the notice, at $usedBytes of 100 bytes',
+		async ({ state, usedBytes }) => {
+			collectionsEnabled.value = true;
+			const wrapper = await mountColumn({
+				activeMainTab: 'knowledge',
+				knowledgeStorage: {
+					state,
+					ownBytes: 0,
+					collectionsBytes: 0,
+					usedBytes,
+					limitBytes: 100,
+					availableBytes: Math.max(0, 100 - usedBytes),
+				},
+			});
+
+			expect(wrapper.find(`[data-test-id="agent-storage-${state}"]`).exists()).toBe(true);
+			expect(wrapper.findComponent({ name: 'AgentFilesPanel' }).props('uploadDisabledReason')).toBe(
+				'agents.builder.storage.addDisabled',
+			);
+			expect(
+				wrapper
+					.findComponent({ name: 'AgentKnowledgeCollectionsPanel' })
+					.props('addDisabledReason'),
+			).toBe('agents.builder.storage.addDisabled');
+		},
+	);
+
+	it.each([{ agentUnsaved: false }, { agentUnsaved: true }])(
 		'shows the collections panel on the Knowledge tab when agentUnsaved is $agentUnsaved',
-		async ({ agentUnsaved, ensureAgentPersisted }) => {
+		async ({ agentUnsaved }) => {
 			collectionsEnabled.value = true;
 			const wrapper = await mountColumn({
 				activeMainTab: 'knowledge',
 				agentUnsaved,
-				ensureAgentPersisted,
 			});
 
 			expect(wrapper.findComponent({ name: 'AgentKnowledgeCollectionsPanel' }).props()).toEqual({
 				projectId: 'project-1',
 				agentId: 'agent-1',
 				agentName: 'Agent',
-				agentUnsaved,
-				ensureAgentPersisted,
+				collections: [],
+				loading: false,
 				disabled: false,
+				addDisabledReason: undefined,
 			});
 		},
 	);
@@ -1064,8 +1152,9 @@ describe('AgentBuilderEditorColumn', () => {
 		});
 		await flushPromises();
 
-		const panel = wrapper.findComponent({ name: 'AgentTraceCollectionPanel' });
-		expect(panel.exists()).toBe(true);
+		const group = wrapper.get('[data-testid="agent-settings-card"]');
+		const panel = group.getComponent({ name: 'AgentTraceCollectionPanel' });
+		expect(panel.attributes('data-testid')).toBe('agent-trace-collection-card');
 		expect(panel.props()).toMatchObject({
 			projectId: 'project-1',
 			agentId: 'agent-1',
@@ -1081,6 +1170,7 @@ describe('AgentBuilderEditorColumn', () => {
 		const wrapper = await mountColumn({ activeMainTab: 'settings' });
 		await flushPromises();
 
+		expect(wrapper.find('[data-testid="agent-settings-card"]').exists()).toBe(false);
 		expect(wrapper.findComponent({ name: 'AgentTraceCollectionPanel' }).exists()).toBe(false);
 	});
 

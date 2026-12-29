@@ -44,13 +44,13 @@ describe('NextCloud > Workflows', () => {
 		const api = nock('https://nextcloud.example.com');
 
 		api
-			.post('/ocs/v1.php/cloud/users', 'userid=alice&email=alice@example.com')
+			.post('/ocs/v1.php/cloud/users', 'userid=alice&email=alice%2Bnews%40example.com')
 			.reply(200, ocsSuccessResponse);
 		api.delete('/ocs/v1.php/cloud/users/bob').reply(200, ocsSuccessResponse);
 		api.get('/ocs/v1.php/cloud/users/alice').reply(200, ocsUserResponse);
 		api.get('/ocs/v1.php/cloud/users').reply(200, ocsUserListResponse);
 		api
-			.put('/ocs/v1.php/cloud/users/carol', 'key=email&value=carol@example.com')
+			.put('/ocs/v1.php/cloud/users/carol', 'key=email&value=carol%2Ba%26b%40example.com')
 			.reply(200, ocsSuccessResponse);
 		api
 			.post(

@@ -11,6 +11,7 @@ const entrySchema = z
 		pagination: z.literal('offset').optional(),
 		eslintDisable: z.array(z.string()).optional(),
 		fields: fieldsSchema.optional(),
+		omitFields: z.array(z.string()).optional(),
 		default: z.literal(true).optional(),
 	})
 	.strict();

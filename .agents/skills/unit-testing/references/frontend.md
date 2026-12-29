@@ -39,6 +39,11 @@ browser API.
 - A composable that uses `onMounted` or `inject` needs a small host component.
   Example: `editor-ui/src/app/views/useSourceControlPullReload.test.ts`.
 - A composable that subscribes on mount needs a test that unmount stops it.
+- Await each user action once, outside `waitFor`. Use `findByRole` for an element
+  that appears later. Otherwise wait for one observable result, then check the rest.
+- For a debounce or a delayed close, use `userEvent.setup(useUserEventTimers())`
+  inside the test. Import `useUserEventTimers` from `@n8n/frontend-test-utils`.
+  Advance the fake clock to the event under test. The helper restores real time.
 - An event bus does not await its handlers. Call `await flushPromises()` after
   `bus.emit(...)`.
 

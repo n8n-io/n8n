@@ -160,12 +160,20 @@ async function nodeExecution() {
 }
 
 async function fromAiHelpers() {
-	const [{ createZodSchemaFromArgs, extractFromAIParameters }, { zodToJsonSchema }] =
-		await Promise.all([
-			import('@n8n/ai-utilities/fromai-helpers'),
-			import('@n8n/ai-utilities/json-schema'),
-		]);
-	return { createZodSchemaFromArgs, extractFromAIParameters, zodToJsonSchema };
+	const [
+		{ createZodSchemaFromArgs, extractFromAIParameters },
+		{ isZodSchema, toolSchemaToJsonSchema, zodToJsonSchema },
+	] = await Promise.all([
+		import('@n8n/ai-utilities/fromai-helpers'),
+		import('@n8n/ai-utilities/json-schema'),
+	]);
+	return {
+		createZodSchemaFromArgs,
+		extractFromAIParameters,
+		isZodSchema,
+		toolSchemaToJsonSchema,
+		zodToJsonSchema,
+	};
 }
 
 @Service()
@@ -258,7 +266,7 @@ export class NodeToolAdapter extends NodeToolPort {
 		projectId: string,
 		node: McpServerNodeTool,
 		input: Record<string, unknown>,
-		{ waitMs }: NodeToolRunOptions,
+		{ waitMs, collectTrace }: NodeToolRunOptions,
 	): Promise<NodeToolRunResult> {
 		const prepared = await this.prepare(node);
 		if (!prepared.ok) return { status: 'refused', reason: 'node_unavailable' };
@@ -315,7 +323,8 @@ export class NodeToolAdapter extends NodeToolPort {
 			.then((): NodeToolRunResult => ({ status: 'running', finished }));
 		const result = await Promise.race([outcome, waited]);
 		timer.abort();
-		return result;
+		if (!collectTrace || !('finished' in result)) return result;
+		return { ...result, nodeAction: this.nodeAction(node, prepared) };
 	}
 
 	private async callInput(
@@ -349,7 +358,7 @@ export class NodeToolAdapter extends NodeToolPort {
 		node: McpServerNodeTool,
 		prepared: ReadyNode,
 	): Promise<WorkflowToolInputSchema> {
-		const { zodToJsonSchema } = await fromAiHelpers();
+		const { isZodSchema, toolSchemaToJsonSchema, zodToJsonSchema } = await fromAiHelpers();
 		const { executor } = await nodeExecution();
 		const introspected = await executor.introspectSupplyDataToolSchema({
 			projectId,
@@ -358,10 +367,10 @@ export class NodeToolAdapter extends NodeToolPort {
 			nodeParameters: prepared.parameters,
 			credentials: toExecutorCredentials(node) ?? null,
 		});
-		return (
-			toInputSchema(zodToJsonSchema(introspected)) ??
-			stringInput(prepared.type.description.description)
-		);
+		const jsonSchema = isZodSchema(introspected)
+			? toolSchemaToJsonSchema(introspected)
+			: zodToJsonSchema(introspected);
+		return toInputSchema(jsonSchema) ?? stringInput(prepared.type.description.description);
 	}
 
 	private async policyViolation(projectId: string, inode: INode): Promise<string | null> {
@@ -433,6 +442,18 @@ export class NodeToolAdapter extends NodeToolPort {
 			return refused;
 		}
 		return { ok: true, parameters, name, type };
+	}
+
+	/** The builder does not store a parameter that has its default value. */
+	private nodeAction(node: McpServerNodeTool, { name, parameters, type }: ReadyNode) {
+		const { resource, operation } = withDefaults(this.toNode(node, name, parameters), type);
+		// An expression can hold data of the customer.
+		const isFixed = (value: unknown): value is string =>
+			typeof value === 'string' && !value.startsWith('=');
+		return {
+			...(isFixed(resource) && { resource }),
+			...(isFixed(operation) && { operation }),
+		};
 	}
 
 	private async missingProjectCredential(

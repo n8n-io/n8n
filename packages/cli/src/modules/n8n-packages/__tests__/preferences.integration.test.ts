@@ -88,7 +88,7 @@ async function bundle(
 ) {
 	const writer = new TarPackageWriter();
 	const manifest: PackageManifest = {
-		packageFormatVersion: includeCollection ? '2' : '1',
+		packageFormatVersion: '1',
 		sourceId: 'source-instance',
 		sourceN8nVersion: '2.50.0',
 		...(includeCollection ? { preferences: [] } : {}),
@@ -168,7 +168,7 @@ it('exports project Preferences and creates the same identities in a destination
 	const buffer = await streamToBuffer(exported.stream);
 	const files = await unpackTar(buffer);
 	const manifestFile = files.find(({ name }) => name === 'manifest.json')!;
-	expect(JSON.parse(manifestFile.content.toString())).toMatchObject({ packageFormatVersion: '2' });
+	expect(JSON.parse(manifestFile.content.toString())).toMatchObject({ packageFormatVersion: '1' });
 	const preferenceFile = files.find(({ name }) => name.endsWith('/preference.json'))!;
 	expect(JSON.parse(preferenceFile.content.toString())).toEqual({
 		id: row.id,
@@ -216,7 +216,7 @@ it('transfers personal-project Preferences to a selected personal project', asyn
 	const buffer = await streamToBuffer(exported.stream);
 	const files = await unpackTar(buffer);
 	const manifestFile = files.find(({ name }) => name === 'manifest.json')!;
-	expect(JSON.parse(manifestFile.content.toString())).toMatchObject({ packageFormatVersion: '2' });
+	expect(JSON.parse(manifestFile.content.toString())).toMatchObject({ packageFormatVersion: '1' });
 	const file = files.find(({ name }) => name.endsWith('/preference.json'))!;
 	expect(JSON.parse(file.content.toString())).toEqual({
 		id: row.id,
@@ -442,9 +442,9 @@ it('checks permissions and actual API key actions before writing', async () => {
 });
 
 it.each([
-	['format 1 with Preferences', { packageFormatVersion: '1' }],
+	['format 3 with Preferences', { packageFormatVersion: '3' }],
 	['an unsupported future format', { packageFormatVersion: '4' }],
-	['an unknown format 2 field', { unknownEntities: [] }],
+	['an unknown manifest field', { unknownEntities: [] }],
 	[
 		'a Skill selection absent from the package',
 		{
@@ -521,7 +521,7 @@ it('round-trips personal Preferences to the importing user and supports repeat i
 	const buffer = await streamToBuffer(exported.stream);
 	const files = await unpackTar(buffer);
 	const manifestFile = files.find(({ name }) => name === 'manifest.json')!;
-	expect(JSON.parse(manifestFile.content.toString())).toMatchObject({ packageFormatVersion: '2' });
+	expect(JSON.parse(manifestFile.content.toString())).toMatchObject({ packageFormatVersion: '1' });
 	const file = files.find(({ name }) => name.endsWith('/preference.json'))!;
 	expect(JSON.parse(file.content.toString())).toEqual({
 		id: row.id,

@@ -1,4 +1,9 @@
-import type { ModelComparisonStatus, ModelRef, SkippedCase } from '@n8n/api-types';
+import type {
+	ModelComparisonStatus,
+	ModelComparisonTrigger,
+	ModelRef,
+	SkippedCase,
+} from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In, LessThan, Not, type EntityManager } from '@n8n/typeorm';
@@ -24,10 +29,14 @@ export interface NewComparison {
 	models: ModelRef[];
 	repeats: number;
 	skipped: SkippedCase[];
+	/** Defaults to `manual`. */
+	trigger?: ModelComparisonTrigger;
+	/** The cap of a scheduled check. Defaults to `null`: no cap. */
+	spendCapUsd?: number | null;
 }
 
 export type ComparisonPatch = Partial<
-	Pick<ComparisonRow, 'status' | 'error' | 'startedAt' | 'finishedAt' | 'skipped'>
+	Pick<ComparisonRow, 'status' | 'error' | 'startedAt' | 'finishedAt' | 'skipped' | 'replayedAt'>
 >;
 
 /** A comparison that has no result yet. Its job runs in one instance, and a restart ends it. */
@@ -47,6 +56,8 @@ export class ModelComparisonRepository {
 		await manager.insert(AgentModelComparison, {
 			id,
 			...input,
+			trigger: input.trigger ?? 'manual',
+			spendCapUsd: input.spendCapUsd ?? null,
 			status: 'queued',
 			error: null,
 			startedAt: null,
@@ -126,6 +137,19 @@ export class ModelComparisonRepository {
 			.exists(AgentModelComparison, { where: { agentId, status: In(UNFINISHED) } });
 	}
 
+	/** The ended scheduled comparisons of the agent, other than `keepId`. A new check replaces them. */
+	async listScheduledIdsBefore(
+		agentId: string,
+		keepId: string,
+		ctx: OperationContext = {},
+	): Promise<string[]> {
+		const rows = await this.table.managerFor(ctx).find(AgentModelComparison, {
+			select: { id: true },
+			where: { agentId, trigger: 'schedule', id: Not(keepId), status: Not(In(UNFINISHED)) },
+		});
+		return rows.map(({ id }) => id);
+	}
+
 	/**
 	 * Stores a new `queued` comparison when the agent has no unfinished one. `null` when it has one.
 	 * The check and the insert hold the lock of the agent, so two mains cannot both start one.
@@ -164,7 +188,14 @@ export class ModelComparisonRepository {
 			const result = await manager.update(
 				AgentModelComparison,
 				{ id, agentId, status: Not(In(UNFINISHED)) },
-				{ status: 'running', error: null, startedAt: now, finishedAt: null, updatedAt: now },
+				{
+					status: 'running',
+					error: null,
+					startedAt: now,
+					finishedAt: null,
+					replayedAt: now,
+					updatedAt: now,
+				},
 			);
 			return (result.affected ?? 0) > 0;
 		});
@@ -196,6 +227,22 @@ export class ModelComparisonRepository {
 		return await manager.exists(AgentModelComparison, {
 			where: { agentId, status: In(UNFINISHED) },
 		});
+	}
+
+	/**
+	 * Removes a comparison that is over. `false` when it is unfinished (a replay claimed it) or gone, so
+	 * a delete cannot remove a comparison that runs. The runs and the recordings go with it.
+	 */
+	async removeIfFinished(
+		agentId: string,
+		id: string,
+		ctx: OperationContext = {},
+	): Promise<boolean> {
+		if (!isUuid(id)) return false;
+		const result = await this.table
+			.managerFor(ctx)
+			.delete(AgentModelComparison, { id, agentId, status: Not(In(UNFINISHED)) });
+		return (result.affected ?? 0) > 0;
 	}
 
 	/** The runs and the recordings go with it (foreign key cascade). */

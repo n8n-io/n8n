@@ -32,6 +32,7 @@ import {
 
 import { DataTableAggregateService } from './data-table-aggregate.service';
 import { assertSchemaWriteAccess } from './data-table-permissions';
+import { changedRowCount, traceDataTableOperation } from './data-table-trace';
 import { DataTableService } from './data-table.service';
 import { DataTableNotFoundError } from './errors/data-table-not-found.error';
 
@@ -135,20 +136,29 @@ export class DataTableProxyService implements DataTableProxyProvider {
 		return {
 			// dataTable:listProject
 			async getManyAndCount(options: ListDataTableQueryDto) {
-				return await dataTableAggregateService.getManyAndCount(user, options);
+				return await traceDataTableOperation(
+					{ operation: 'list_tables' },
+					async () => await dataTableAggregateService.getManyAndCount(user, options),
+				);
 			},
 
 			// dataTable:create
 			async createDataTable(projectId: string, options: CreateDataTableOptions) {
 				assertSchemaWriteAccess(instanceWriteAccess);
 				await requireScope('dataTable:create', projectId);
-				return await dataTableService.createDataTable(projectId, options);
+				return await traceDataTableOperation(
+					{ operation: 'create_table', resultTableId: ({ id }) => id },
+					async () => await dataTableService.createDataTable(projectId, options),
+				);
 			},
 
 			// dataTable:read
 			async getColumns(dataTableId: string, projectId: string) {
 				await requireScope('dataTable:read', projectId);
-				return await dataTableService.getColumns(dataTableId, projectId);
+				return await traceDataTableOperation(
+					{ operation: 'get_columns', dataTableId },
+					async () => await dataTableService.getColumns(dataTableId, projectId),
+				);
 			},
 
 			// dataTable:update
@@ -159,19 +169,28 @@ export class DataTableProxyService implements DataTableProxyProvider {
 			) {
 				assertSchemaWriteAccess(instanceWriteAccess);
 				await requireScope('dataTable:update', projectId);
-				return await dataTableService.updateDataTable(dataTableId, projectId, options);
+				return await traceDataTableOperation(
+					{ operation: 'update_table', dataTableId },
+					async () => await dataTableService.updateDataTable(dataTableId, projectId, options),
+				);
 			},
 
 			async addColumn(dataTableId: string, projectId: string, options: AddDataTableColumnOptions) {
 				assertSchemaWriteAccess(instanceWriteAccess);
 				await requireScope('dataTable:update', projectId);
-				return await dataTableService.addColumn(dataTableId, projectId, options);
+				return await traceDataTableOperation(
+					{ operation: 'add_column', dataTableId },
+					async () => await dataTableService.addColumn(dataTableId, projectId, options),
+				);
 			},
 
 			async deleteColumn(dataTableId: string, projectId: string, columnId: string) {
 				assertSchemaWriteAccess(instanceWriteAccess);
 				await requireScope('dataTable:update', projectId);
-				return await dataTableService.deleteColumn(dataTableId, projectId, columnId);
+				return await traceDataTableOperation(
+					{ operation: 'delete_column', dataTableId },
+					async () => await dataTableService.deleteColumn(dataTableId, projectId, columnId),
+				);
 			},
 
 			async renameColumn(
@@ -182,14 +201,21 @@ export class DataTableProxyService implements DataTableProxyProvider {
 			) {
 				assertSchemaWriteAccess(instanceWriteAccess);
 				await requireScope('dataTable:update', projectId);
-				return await dataTableService.renameColumn(dataTableId, projectId, columnId, options);
+				return await traceDataTableOperation(
+					{ operation: 'rename_column', dataTableId },
+					async () =>
+						await dataTableService.renameColumn(dataTableId, projectId, columnId, options),
+				);
 			},
 
 			// dataTable:delete
 			async deleteDataTable(dataTableId: string, projectId: string) {
 				assertSchemaWriteAccess(instanceWriteAccess);
 				await requireScope('dataTable:delete', projectId);
-				return await dataTableService.deleteDataTable(dataTableId, projectId);
+				return await traceDataTableOperation(
+					{ operation: 'delete_table', dataTableId },
+					async () => await dataTableService.deleteDataTable(dataTableId, projectId),
+				);
 			},
 
 			// dataTable:readRow
@@ -199,7 +225,10 @@ export class DataTableProxyService implements DataTableProxyProvider {
 				options: Partial<ListDataTableRowsOptions>,
 			) {
 				await requireScope('dataTable:readRow', projectId);
-				return await dataTableService.getManyRowsAndCount(dataTableId, projectId, options);
+				return await traceDataTableOperation(
+					{ operation: 'get_rows', dataTableId, rowCount: ({ data }) => data.length },
+					async () => await dataTableService.getManyRowsAndCount(dataTableId, projectId, options),
+				);
 			},
 
 			// dataTable:writeRow
@@ -210,19 +239,26 @@ export class DataTableProxyService implements DataTableProxyProvider {
 				returnType: T,
 			) {
 				await requireScope('dataTable:writeRow', projectId);
-				return await dataTableService.insertRows(dataTableId, projectId, rows, returnType);
+				return await traceDataTableOperation(
+					{ operation: 'insert_rows', dataTableId, rowCount: () => rows.length },
+					async () => await dataTableService.insertRows(dataTableId, projectId, rows, returnType),
+				);
 			},
 
 			async updateRows(dataTableId: string, projectId: string, options: UpdateDataTableRowOptions) {
 				await requireScope('dataTable:writeRow', projectId);
 				// unconditional because this proxy always returns the affected rows
 				await requireScope('dataTable:readRow', projectId);
-				return await dataTableService.updateRows(
-					dataTableId,
-					projectId,
-					{ filter: options.filter, data: options.data },
-					true,
-					options.dryRun,
+				return await traceDataTableOperation(
+					{ operation: 'update_rows', dataTableId, rowCount: changedRowCount(options.dryRun) },
+					async () =>
+						await dataTableService.updateRows(
+							dataTableId,
+							projectId,
+							{ filter: options.filter, data: options.data },
+							true,
+							options.dryRun,
+						),
 				);
 			},
 
@@ -234,18 +270,25 @@ export class DataTableProxyService implements DataTableProxyProvider {
 				await requireScope('dataTable:writeRow', projectId);
 				// unconditional because this proxy always returns the affected rows
 				await requireScope('dataTable:readRow', projectId);
-				return await dataTableService.deleteRows(
-					dataTableId,
-					projectId,
-					{ filter: options.filter },
-					true,
-					options.dryRun,
+				return await traceDataTableOperation(
+					{ operation: 'delete_rows', dataTableId, rowCount: changedRowCount(options.dryRun) },
+					async () =>
+						await dataTableService.deleteRows(
+							dataTableId,
+							projectId,
+							{ filter: options.filter },
+							true,
+							options.dryRun,
+						),
 				);
 			},
 
 			async clearRows(dataTableId: string, projectId: string) {
 				await requireScope('dataTable:writeRow', projectId);
-				return await dataTableService.clearRows(dataTableId, projectId);
+				return await traceDataTableOperation(
+					{ operation: 'clear_rows', dataTableId, rowCount: ({ deletedCount }) => deletedCount },
+					async () => await dataTableService.clearRows(dataTableId, projectId),
+				);
 			},
 		};
 	}
@@ -264,15 +307,24 @@ export class DataTableProxyService implements DataTableProxyProvider {
 					...options,
 					filter: { ...(options.filter ?? {}), projectId },
 				};
-				return await dataTableService.getManyAndCount(serviceOptions);
+				return await traceDataTableOperation(
+					{ operation: 'list_tables' },
+					async () => await dataTableService.getManyAndCount(serviceOptions),
+				);
 			},
 
 			async createDataTable(options: CreateDataTableOptions): Promise<DataTable> {
-				return await dataTableService.createDataTable(projectId, options);
+				return await traceDataTableOperation(
+					{ operation: 'create_table', resultTableId: ({ id }) => id },
+					async () => await dataTableService.createDataTable(projectId, options),
+				);
 			},
 
 			async deleteDataTableAll(): Promise<boolean> {
-				return await dataTableService.deleteDataTableByProjectId(projectId);
+				return await traceDataTableOperation(
+					{ operation: 'delete_all_tables' },
+					async () => await dataTableService.deleteDataTableByProjectId(projectId),
+				);
 			},
 		};
 	}
@@ -287,74 +339,107 @@ export class DataTableProxyService implements DataTableProxyProvider {
 		return {
 			// DataTable management
 			async updateDataTable(options: UpdateDataTableOptions): Promise<boolean> {
-				return await dataTableService.updateDataTable(dataTableId, projectId, options);
+				return await traceDataTableOperation(
+					{ operation: 'update_table', dataTableId },
+					async () => await dataTableService.updateDataTable(dataTableId, projectId, options),
+				);
 			},
 
 			async deleteDataTable(): Promise<boolean> {
-				return await dataTableService.deleteDataTable(dataTableId, projectId);
+				return await traceDataTableOperation(
+					{ operation: 'delete_table', dataTableId },
+					async () => await dataTableService.deleteDataTable(dataTableId, projectId),
+				);
 			},
 
 			// Column operations
 			async getColumns(): Promise<DataTableColumn[]> {
-				return await dataTableService.getColumns(dataTableId, projectId);
+				return await traceDataTableOperation(
+					{ operation: 'get_columns', dataTableId },
+					async () => await dataTableService.getColumns(dataTableId, projectId),
+				);
 			},
 
 			async addColumn(options: AddDataTableColumnOptions): Promise<DataTableColumn> {
-				return await dataTableService.addColumn(dataTableId, projectId, options);
+				return await traceDataTableOperation(
+					{ operation: 'add_column', dataTableId },
+					async () => await dataTableService.addColumn(dataTableId, projectId, options),
+				);
 			},
 
 			async moveColumn(columnId: string, options: MoveDataTableColumnOptions): Promise<boolean> {
-				return await dataTableService.moveColumn(dataTableId, projectId, columnId, options);
+				return await traceDataTableOperation(
+					{ operation: 'move_column', dataTableId },
+					async () => await dataTableService.moveColumn(dataTableId, projectId, columnId, options),
+				);
 			},
 
 			async deleteColumn(columnId: string): Promise<boolean> {
-				return await dataTableService.deleteColumn(dataTableId, projectId, columnId);
+				return await traceDataTableOperation(
+					{ operation: 'delete_column', dataTableId },
+					async () => await dataTableService.deleteColumn(dataTableId, projectId, columnId),
+				);
 			},
 
 			// Row operations
 			async getManyRowsAndCount(options: Partial<ListDataTableRowsOptions>) {
-				return await dataTableService.getManyRowsAndCount(dataTableId, projectId, options);
+				return await traceDataTableOperation(
+					{ operation: 'get_rows', dataTableId, rowCount: ({ data }) => data.length },
+					async () => await dataTableService.getManyRowsAndCount(dataTableId, projectId, options),
+				);
 			},
 
 			async insertRows<T extends DataTableInsertRowsReturnType>(
 				rows: DataTableRows,
 				returnType: T,
 			) {
-				return await dataTableService.insertRows(dataTableId, projectId, rows, returnType);
+				return await traceDataTableOperation(
+					{ operation: 'insert_rows', dataTableId, rowCount: () => rows.length },
+					async () => await dataTableService.insertRows(dataTableId, projectId, rows, returnType),
+				);
 			},
 
 			async updateRows(options: UpdateDataTableRowOptions) {
-				return await dataTableService.updateRows(
-					dataTableId,
-					projectId,
-					{ filter: options.filter, data: options.data },
-					true,
-					options.dryRun,
+				return await traceDataTableOperation(
+					{ operation: 'update_rows', dataTableId, rowCount: changedRowCount(options.dryRun) },
+					async () =>
+						await dataTableService.updateRows(
+							dataTableId,
+							projectId,
+							{ filter: options.filter, data: options.data },
+							true,
+							options.dryRun,
+						),
 				);
 			},
 
 			async upsertRow(options: UpsertDataTableRowOptions) {
-				return await dataTableService.upsertRow(
-					dataTableId,
-					projectId,
-					options,
-					true,
-					options.dryRun,
+				return await traceDataTableOperation(
+					{ operation: 'upsert_row', dataTableId, rowCount: changedRowCount(options.dryRun) },
+					async () =>
+						await dataTableService.upsertRow(dataTableId, projectId, options, true, options.dryRun),
 				);
 			},
 
 			async deleteRows(options: DeleteDataTableRowsOptions) {
-				return await dataTableService.deleteRows(
-					dataTableId,
-					projectId,
-					{ filter: options.filter },
-					true,
-					options.dryRun,
+				return await traceDataTableOperation(
+					{ operation: 'delete_rows', dataTableId, rowCount: changedRowCount(options.dryRun) },
+					async () =>
+						await dataTableService.deleteRows(
+							dataTableId,
+							projectId,
+							{ filter: options.filter },
+							true,
+							options.dryRun,
+						),
 				);
 			},
 
 			async clearRows() {
-				return await dataTableService.clearRows(dataTableId, projectId);
+				return await traceDataTableOperation(
+					{ operation: 'clear_rows', dataTableId, rowCount: ({ deletedCount }) => deletedCount },
+					async () => await dataTableService.clearRows(dataTableId, projectId),
+				);
 			},
 		};
 	}

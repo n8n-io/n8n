@@ -22,9 +22,11 @@ import {
 import { getRequiredApiKey } from '@utils/helpers';
 import {
 	azureAuthHeaders,
+	foundryAuthHeaders,
 	getOpenAiClientIdentity,
 	withoutHostEnvHeaders,
 } from '@utils/host-env-guard';
+import { createEntraAzureClient } from '@utils/azure-entra-client';
 
 import { N8nOAuth2TokenCredential } from '../../llms/LmChatAzureOpenAi/credentials/N8nOAuth2TokenCredential';
 import {
@@ -298,7 +300,11 @@ export class EmbeddingsAzureOpenAi implements INodeType {
 				model: modelName,
 				configuration: {
 					baseURL: foundryURL,
-					fetch: aiClientFetch,
+					fetch: withoutHostEnvHeaders(
+						aiClientFetch,
+						foundryAuthHeaders({ apiKey, tokenProvider }),
+					),
+					...getOpenAiClientIdentity(),
 					fetchOptions: {
 						dispatcher: getProxyAgent(foundryURL, {}, this.helpers.getSecureEgressFilter()),
 					},
@@ -330,6 +336,14 @@ export class EmbeddingsAzureOpenAi implements INodeType {
 		const dialledHost = target.endpoint || `https://${target.resourceName}.openai.azure.com`;
 		assertCredentialAllowsHost(this.getNode(), credentialData, dialledHost);
 
+		const configuration = {
+			fetch: withoutHostEnvHeaders(aiClientFetch, azureAuthHeaders({ apiKey, tokenProvider })),
+			...getOpenAiClientIdentity(),
+			fetchOptions: {
+				// Resolve the proxy against the host LangChain dials so NO_PROXY applies to it.
+				dispatcher: getProxyAgent(dialledHost, {}, this.helpers.getSecureEgressFilter()),
+			},
+		};
 		const embeddings = new AzureOpenAIEmbeddings({
 			azureOpenAIApiDeploymentName: modelName,
 			// instance name only needed to set base url
@@ -337,21 +351,26 @@ export class EmbeddingsAzureOpenAi implements INodeType {
 			azureADTokenProvider: tokenProvider,
 			azureOpenAIApiVersion: target.apiVersion,
 			// azureOpenAIEndpoint and configuration.baseURL are both ignored here
-			// only setting azureOpenAIBasePath worked
-			azureOpenAIBasePath: target.endpoint ? `${target.endpoint}/openai/deployments` : undefined,
-			configuration: {
-				fetch: withoutHostEnvHeaders(aiClientFetch, azureAuthHeaders({ apiKey, tokenProvider })),
-				...getOpenAiClientIdentity(),
-				fetchOptions: {
-					// Resolve the proxy against the host LangChain dials so NO_PROXY applies to it.
-					dispatcher: getProxyAgent(dialledHost, {}, this.helpers.getSecureEgressFilter()),
-				},
-			},
+			// only setting azureOpenAIBasePath worked. Always set from the host dialled above, so
+			// AZURE_OPENAI_BASE_PATH in the host environment is never used.
+			azureOpenAIBasePath: `${dialledHost.replace(/\/+$/, '')}/openai/deployments`,
+			configuration,
 			...options,
 			// Set after options so nothing can unset it. An explicit '' keeps LangChain from
 			// reading AZURE_OPENAI_API_KEY when Entra ID is used
 			azureOpenAIApiKey: apiKey ?? '',
 		});
+		if (tokenProvider) {
+			// Built here so the client gets no API key, not the one in AZURE_OPENAI_API_KEY
+			(embeddings as unknown as { client: unknown }).client = createEntraAzureClient({
+				endpoint: dialledHost,
+				deployment: modelName,
+				apiVersion: target.apiVersion,
+				tokenProvider,
+				timeout: options.timeout,
+				configuration,
+			});
+		}
 
 		return {
 			response: logWrapper(embeddings, this),

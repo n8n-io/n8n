@@ -1,4 +1,5 @@
 import type { CredentialProvider, McpClient } from '@n8n/agents';
+import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import type { CustomFetch } from '@n8n/backend-network';
 import { mock } from 'vitest-mock-extended';
 
@@ -176,6 +177,46 @@ describe('buildVerifyMcpServerTool', () => {
 			ok: true,
 			tools: [{ name: 'list_issues', description: 'List issues', category: 'read' }],
 		});
+	});
+
+	it('rejects toolPermissions keys that match no tool of the server', async () => {
+		buildMcpClientForServerMock.mockResolvedValue(
+			makeMcpClient({
+				listTools: vi
+					.fn()
+					.mockResolvedValue([
+						{ name: 'Linear_Prod_list_issues', mcpToolName: 'list_issues', description: 'd' },
+					]),
+			}),
+		);
+		const tool = buildVerifyMcpServerTool(makeDeps());
+		const permissions = (tools: Record<string, 'blocked'>) => ({
+			categories: { read: 'always_allow' as const, write: 'always_allow' as const },
+			tools,
+		});
+
+		const rejected = await tool.handler!(
+			{
+				name: 'Linear Prod',
+				url: 'https://example.test/mcp',
+				toolPermissions: permissions({ list_isues: 'blocked' }),
+			},
+			{} as never,
+		);
+		const accepted = await tool.handler!(
+			{
+				name: 'Linear Prod',
+				url: 'https://example.test/mcp',
+				toolPermissions: permissions({ Linear_Prod_list_issues: 'blocked' }),
+			},
+			{} as never,
+		);
+
+		expect(rejected).toMatchObject({ ok: false, error: expect.stringContaining('list_isues') });
+		expect(rejected).toMatchObject({
+			error: expect.stringContaining('Valid tool names: list_issues'),
+		});
+		expect(accepted).toMatchObject({ ok: true });
 	});
 
 	it('uses an empty string when a tool has no description', async () => {
@@ -467,7 +508,11 @@ describe('buildVerifyMcpServerTool', () => {
 			{} as never,
 		);
 
-		expect(applyCredentialToMcpServer).toHaveBeenCalledWith('notion', 'cred-42');
+		expect(applyCredentialToMcpServer).toHaveBeenCalledWith(
+			'notion',
+			'cred-42',
+			expect.objectContaining({ url: 'https://example.test/mcp' }),
+		);
 		expect(result).toEqual({
 			ok: true,
 			tools: [{ name: 'echo', description: 'Echo the input', category: 'write' }],
@@ -577,6 +622,110 @@ describe('buildVerifyMcpServerTool', () => {
 		await tool.handler!({ name: 'notion', url: 'https://example.test/mcp' }, {} as never);
 
 		expect(applyCredentialToMcpServer).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ nodeTypeName: '@n8n/mcp-registry.example', shouldApply: true },
+		{ nodeTypeName: undefined, shouldApply: false },
+	])(
+		'saves the Gateway marker only for a verified registry entry ($nodeTypeName)',
+		async ({ nodeTypeName, shouldApply }) => {
+			const applyCredentialToMcpServer = vi.fn().mockResolvedValue({
+				applied: true,
+				config: {},
+				configHash: 'config-hash',
+			});
+			buildMcpClientForServerMock.mockResolvedValue(makeMcpClient());
+			const tool = buildVerifyMcpServerTool(
+				makeDeps({ agentId: 'agent-1', applyCredentialToMcpServer }),
+			);
+			const input = {
+				name: 'docs',
+				url: 'https://example.test/mcp',
+				transport: 'sse',
+				authentication: 'none',
+				credential: AI_GATEWAY_MANAGED_TAG,
+				metadata: { nodeTypeName },
+			};
+
+			const result = await tool.handler!(input, {} as never);
+
+			if (shouldApply) {
+				expect(result).toMatchObject({ ok: true, credentialApplied: true });
+				expect(applyCredentialToMcpServer).toHaveBeenCalledWith('docs', AI_GATEWAY_MANAGED_TAG, {
+					url: input.url,
+					transport: 'sse',
+					authentication: 'none',
+					nodeTypeName,
+				});
+			} else {
+				expect(result).toEqual({ ok: true, tools: [] });
+				expect(applyCredentialToMcpServer).not.toHaveBeenCalled();
+			}
+		},
+	);
+
+	it('does not call the credential callback when authentication is none', async () => {
+		const applyCredentialToMcpServer = vi.fn();
+		const mcpClient = makeMcpClient({
+			listTools: vi.fn().mockResolvedValue([{ name: 'echo', description: 'Echo the input' }]),
+		});
+		buildMcpClientForServerMock.mockResolvedValue(mcpClient);
+
+		const tool = buildVerifyMcpServerTool(
+			makeDeps({
+				agentId: 'agent-1',
+				applyCredentialToMcpServer,
+			}),
+		);
+		const result = await tool.handler!(
+			{
+				name: 'notion',
+				url: 'https://example.test/mcp',
+				authentication: 'none',
+				credential: 'cred-42',
+			},
+			{} as never,
+		);
+
+		expect(applyCredentialToMcpServer).not.toHaveBeenCalled();
+		expect(result).toEqual({
+			ok: true,
+			tools: [{ name: 'echo', description: 'Echo the input', category: 'write' }],
+		});
+	});
+
+	it('passes the full verified endpoint to the credential callback', async () => {
+		const applyCredentialToMcpServer = vi.fn().mockResolvedValue({ applied: false });
+		const mcpClient = makeMcpClient({
+			listTools: vi.fn().mockResolvedValue([{ name: 'echo', description: 'Echo the input' }]),
+		});
+		buildMcpClientForServerMock.mockResolvedValue(mcpClient);
+
+		const tool = buildVerifyMcpServerTool(
+			makeDeps({
+				agentId: 'agent-1',
+				applyCredentialToMcpServer,
+			}),
+		);
+		await tool.handler!(
+			{
+				name: 'notion',
+				url: 'https://example.test/mcp',
+				transport: 'sse',
+				authentication: 'bearerAuth',
+				credential: 'cred-42',
+				metadata: { nodeTypeName: 'registry.node' },
+			},
+			{} as never,
+		);
+
+		expect(applyCredentialToMcpServer).toHaveBeenCalledWith('notion', 'cred-42', {
+			url: 'https://example.test/mcp',
+			transport: 'sse',
+			authentication: 'bearerAuth',
+			nodeTypeName: 'registry.node',
+		});
 	});
 });
 

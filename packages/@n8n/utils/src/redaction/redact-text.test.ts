@@ -2,6 +2,12 @@ import { SUPPORTED_PII_CATEGORIES } from './pii-patterns';
 import { categorizedPlaceholder, redactDeep, redactText, redactUrlPath } from './redact-text';
 
 describe('redactText', () => {
+	it('keeps a long text without an email address unchanged', () => {
+		const long = 'a1'.repeat(50_000);
+
+		expect(redactText(long, { secrets: false, detect: ['email'] }).text).toBe(long);
+	});
+
 	it('redacts secrets and PII while keeping URL structure', () => {
 		const { text } = redactText(
 			'mail jane@example.com from https://api.example.com/v1/orders?token=abc123xyz',

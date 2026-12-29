@@ -1,5 +1,6 @@
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { STORES } from '@n8n/stores';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { defineStore } from 'pinia';
 import { computed, watch } from 'vue';
@@ -12,13 +13,19 @@ type ExperimentVariant =
 	| typeof GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.control
 	| typeof GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.variant;
 
-export type AdoptionNudgePlacement = 'node_credential_backup';
+export type AdoptionNudgePlacement =
+	| 'assistant_offer'
+	| 'assistant_mention_picker'
+	| 'agent_tools_modal'
+	| 'blank_agent'
+	| 'node_credential_backup';
 
 export const useGatewayCreditsAdoptionNudgesStore = defineStore(
 	STORES.EXPERIMENT_GATEWAY_CREDITS_ADOPTION_NUDGES,
 	() => {
 		const posthogStore = usePostHog();
 		const telemetry = useTelemetry();
+		const usersStore = useUsersStore();
 
 		// One exposure per placement per page load is enough for the analysis.
 		const exposedPlacements = new Set<AdoptionNudgePlacement>();
@@ -33,13 +40,13 @@ export const useGatewayCreditsAdoptionNudgesStore = defineStore(
 				: null;
 		});
 
-		/** True only in the variant group. The control group and users outside the experiment see no nudges. */
+		/** True only in the variant group. The control group and users outside the experiment see no actions. */
 		const shouldShowNudges = computed(
 			() => experimentVariant.value === GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.variant,
 		);
 
 		/**
-		 * Call when a nudge applies, before the variant decides whether
+		 * Call when Gateway credits actions apply, before the variant decides whether
 		 * to show them, so that the control group is counted too.
 		 */
 		function trackExposure(placement: AdoptionNudgePlacement) {
@@ -58,6 +65,15 @@ export const useGatewayCreditsAdoptionNudgesStore = defineStore(
 				}),
 			);
 		}
+
+		// Another user in the same tab is a new exposure. Drop what the previous user queued or sent.
+		watch(
+			() => usersStore.currentUserId,
+			() => {
+				exposedPlacements.clear();
+				pendingPlacements.clear();
+			},
+		);
 
 		watch(experimentVariant, () => {
 			const placements = [...pendingPlacements];

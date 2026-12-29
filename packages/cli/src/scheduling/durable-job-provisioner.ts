@@ -29,6 +29,7 @@ import type {
 } from '@n8n/scheduler';
 import { UserError } from '@n8n/errors';
 
+import { AgentQualityCheckScheduledJobOwner } from './agent-quality-check-scheduled-job-owner';
 import { AgentScheduledJobOwner } from './agent-scheduled-job-owner';
 import { AgentSessionScheduledJobOwner } from './agent-session-scheduled-job-owner';
 import { rowSchedule, scheduleColumns } from './schedule-columns';
@@ -135,6 +136,7 @@ export class DurableJobProvisioner {
 		workflowOwner: WorkflowScheduledJobOwner,
 		agentOwner: AgentScheduledJobOwner,
 		systemTaskOwner: SystemTaskScheduledJobOwner,
+		qualityCheckOwner: AgentQualityCheckScheduledJobOwner,
 		agentSessionOwner: AgentSessionScheduledJobOwner,
 	) {
 		this.logger = this.logger.scoped('scheduler');
@@ -145,6 +147,7 @@ export class DurableJobProvisioner {
 				workflowOwner,
 				agentOwner,
 				systemTaskOwner,
+				qualityCheckOwner,
 				agentSessionOwner,
 			),
 			materializer: {

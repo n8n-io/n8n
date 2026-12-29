@@ -708,6 +708,7 @@ describe('ExecuteContext', () => {
 						{ name: 'Webhook', type: 'n8n-nodes-base.webhook' },
 					],
 					runExecutionData,
+					abortSignal,
 				},
 				{
 					nodeId: node.id,

@@ -143,6 +143,15 @@ function toggleScope(scope: string) {
 		toggleScope('workflow:read');
 	}
 
+	// Approving needs the review in the Inbox, which only `readReviews` shows.
+	if (
+		scope === 'promotions:approveReviews' &&
+		isBeingAdded &&
+		!form.value.scopes.includes('promotions:readReviews')
+	) {
+		toggleScope('promotions:readReviews');
+	}
+
 	// Dependency: workflow:publish and workflow:unpublish are coupled
 	if (scope === 'workflow:publish') {
 		if (isBeingAdded && !form.value.scopes.includes('workflow:unpublish')) {

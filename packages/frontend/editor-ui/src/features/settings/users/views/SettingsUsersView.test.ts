@@ -1267,7 +1267,6 @@ describe('SettingsUsersView', () => {
 			await userEvent.type(searchInput, 'c');
 
 			await waitFor(() => {
-				expect(usersStore.usersList.execute).toHaveBeenCalledTimes(2); // Once on mount, once on search because of debounce
 				expect(usersStore.usersList.execute).toHaveBeenCalledWith(0, {
 					skip: 0,
 					take: 10,
@@ -1278,6 +1277,8 @@ describe('SettingsUsersView', () => {
 					},
 				});
 			});
+			// One request on mount and one after the search debounce.
+			expect(usersStore.usersList.execute).toHaveBeenCalledTimes(2);
 		});
 	});
 

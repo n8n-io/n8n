@@ -8,6 +8,7 @@ import {
 	createCustomModelEndpointTokenSource,
 	createEndpointBaseFetch,
 } from './auth-fetch';
+import { getOpenAiClientIdentity } from '../host-env-guard';
 import { readCustomModelEndpointCredential, readOpenAiCredential } from './credential-data';
 import type { AccessTokenSource } from './oauth2';
 import type { EndpointCredential } from './types';
@@ -107,6 +108,7 @@ export function createCustomModelEndpointConfig(
 		configuration: {
 			baseURL: endpoint.baseUrl,
 			fetch: authFetch,
+			...getOpenAiClientIdentity(),
 		},
 	};
 }

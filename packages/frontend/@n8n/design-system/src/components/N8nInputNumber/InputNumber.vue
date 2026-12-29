@@ -363,7 +363,7 @@ const sizeClass = computed(() => sizes[props.size ?? 'medium']);
 	border: none;
 	background: transparent;
 	cursor: pointer;
-	color: var(--icon-color);
+	color: var(--text-color--subtler);
 
 	&:hover:not(:disabled) {
 		color: var(--icon-color--strong);

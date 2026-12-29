@@ -20,8 +20,10 @@ import { UnexpectedError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 
 import type { AgentChatSurface, AgentSessionMode } from './utils/agent-thread-access';
+import { isAgentExecutionInterrupted } from './agent-execution-interrupted.error';
 import { AgentExecutionRecordingError } from './agent-execution-recording.error';
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
+import { AgentTurnTimeoutError } from './agent-turn-timeout.error';
 import { AgentChatExecutionService } from './agent-chat-execution.service';
 import { SESSION_STOPPED_REASON } from './agent-session-stop-reason';
 import { AgentKnowledgeUsageTracker } from './agent-knowledge-usage-tracker';
@@ -229,11 +231,17 @@ export class AgentTurnExecutionService {
 				return;
 			}
 
-			state.executionError = error;
-			const formatted = await config.formatError?.(error);
-			recorder.record({ type: 'error', error: formatted?.message ?? error });
+			// The runtime throws a plain abort error when this process interrupts the
+			// turn, for example at shutdown. Throw the reason instead, so callers can
+			// tell the user that the turn was interrupted, also from a worker.
+			const reason: unknown = turn?.options.abortSignal?.reason;
+			const thrown =
+				isAgentExecutionInterrupted(reason) && !isAgentExecutionInterrupted(error) ? reason : error;
+			state.executionError = thrown;
+			const formatted = await config.formatError?.(thrown);
+			recorder.record({ type: 'error', error: formatted?.message ?? thrown });
 			recorder.record({ type: 'finish', finishReason: 'error' });
-			throw error;
+			throw thrown;
 		} finally {
 			this.sandboxFiles.untrackRun(threadId, activeRun);
 			chatControl?.dispose();
@@ -378,6 +386,20 @@ export class AgentTurnExecutionService {
 				continue;
 			}
 
+			// The runtime reports an abort mid-stream as a plain abort error chunk. When
+			// shutdown or a lost heartbeat interrupted the turn, report that reason
+			// instead, so the chat replies show the "send it again" text.
+			const abortReason = turn.options.abortSignal?.reason;
+			if (
+				chunk.type === 'error' &&
+				turn.options.abortSignal?.aborted &&
+				isAgentExecutionInterrupted(abortReason) &&
+				!isAgentExecutionInterrupted(chunk.error)
+			) {
+				const { isAbortError } = await import('@n8n/agents');
+				if (isAbortError(chunk.error)) chunk = { ...chunk, error: abortReason };
+			}
+
 			// Report requested stops consistently across chat and integration streams.
 			if (
 				(chunk.type === 'error' || chunk.type === 'finish') &&
@@ -503,12 +525,20 @@ export class AgentTurnExecutionService {
 	): Promise<boolean> {
 		if (state.executionError !== undefined) {
 			const { isAbortError } = await import('@n8n/agents');
-			if (!isAbortError(state.executionError)) return false;
+			// An interrupted turn reports the interrupt reason in place of its abort
+			// error, for the reply text only. It still ends as cancelled.
+			if (!isAbortError(state.executionError) && !isAgentExecutionInterrupted(state.executionError))
+				return false;
 		}
-		return (
-			turn.options.abortSignal?.aborted === true ||
-			(!state.receivedFinish && !recorder.suspended && recorder.getMessageRecord().error === null)
-		);
+		const signal = turn.options.abortSignal;
+		const completedOrSuspended = state.receivedFinish || recorder.suspended;
+		if (
+			signal?.aborted === true &&
+			!(completedOrSuspended && signal.reason instanceof AgentTurnTimeoutError)
+		) {
+			return true;
+		}
+		return !completedOrSuspended && recorder.getMessageRecord().error === null;
 	}
 
 	/** Store the new files of the sandbox `outputs/` before the turn ends, for each status. */
@@ -594,6 +624,11 @@ export class AgentTurnExecutionService {
 			if (cause instanceof AgentTurnAlreadyRunningError) throw cause;
 			throw new AgentExecutionRecordingError({ phase: 'create', cause, executionError });
 		}
+	}
+
+	/** Aborts when the execution is stopped or runs longer than the turn time limit. */
+	getAbortSignal(executionId: string): AbortSignal {
+		return this.agentExecutionService.getAbortSignal(executionId);
 	}
 
 	async finalizeExecution(args: {

@@ -2,7 +2,7 @@ import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { N8nStructuredOutputParser } from './N8nStructuredOutputParser';
 

@@ -99,7 +99,10 @@ const CONFIG_SETTINGS: Array<{
 	},
 	{
 		name: 'budget_alert',
-		select: (config) => config?.config?.guardrails?.budget?.alertThresholdPercent,
+		select: (config) => [
+			config?.config?.guardrails?.budget?.alertThresholdPercent,
+			config?.config?.guardrails?.budget?.alertConfigurationId,
+		],
 	},
 	{
 		name: 'session_cost_cap',

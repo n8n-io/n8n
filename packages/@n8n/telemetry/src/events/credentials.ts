@@ -29,11 +29,18 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 	GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED: {
 		name: 'Gateway credits adoption nudge exposed',
 		description:
-			'A user in either group of the Gateway credits adoption experiment reached a point where a nudge applies, such as the starter prompts of the Assistant or the backup option of a node credential. Fires for the control variant too, which sees no nudge.',
+			'A user in either group of the Gateway credits adoption experiment reached a point where the experiment applies, such as the Assistant starter prompts, the @ menu or the backup option of a node credential. Fires for the control group too, which sees no change.',
 		properties: z.object({
 			placement: z
-				.enum(['assistant_starter_prompts', 'node_credential_backup'])
-				.describe('Where the nudge applies'),
+				.enum([
+					'assistant_starter_prompts',
+					'assistant_offer',
+					'assistant_mention_picker',
+					'agent_tools_modal',
+					'blank_agent',
+					'node_credential_backup',
+				])
+				.describe('Where the experiment applies'),
 			variant: adoptionNudgesVariant,
 			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
 		}),

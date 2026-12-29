@@ -12,7 +12,9 @@ directly in the n8n editor. Emoji in these labels render inconsistently across
 platforms, break alphabetical sorting and search, and clash with the editor's
 visual language. This rule flags any emoji character (pictographs such as 🚀 or
 ✅, and regional-indicator flag emoji such as 🇺🇸) found in a `name` or
-`displayName` string within a node's `description`.
+`displayName` string within a node's `description`. It also checks arrays
+typed as `INodeProperties[]` in any file, so properties that a node imports
+from other files are checked too.
 
 Accented and non-Latin characters (e.g. `Café`, `日本語`) are allowed — only
 emoji are reported.

@@ -153,6 +153,12 @@ export default class PackageImport extends BaseCommand {
 			options: ['project', 'global'] as const,
 			aliases: ['variable-parent-policy'],
 		})(),
+		skillParentPolicy: Flags.option({
+			description:
+				'Import all Skills into the target project (project, default) or the instance (global). Omit this flag for project packages',
+			options: ['project', 'global'] as const,
+			aliases: ['skill-parent-policy'],
+		})(),
 		tagMissingMode: Flags.option({
 			description:
 				'What to do when a tag referenced by the package is absent on the target instance — tags are matched by source id, never by name (default on the instance: create). create creates the tag globally with its source id and name, and needs an API key with the tag:create scope when the import would create a tag; do-nothing imports the workflows without the missing tags and lists them under tags.skipped',
@@ -208,6 +214,7 @@ export default class PackageImport extends BaseCommand {
 						variableMissingMode: flags.variableMissingMode,
 						variableConflictPolicy: flags.variableConflictPolicy,
 						variableParentPolicy: flags.variableParentPolicy,
+						skillParentPolicy: flags.skillParentPolicy,
 						tagMissingMode: flags.tagMissingMode,
 						tagConflictPolicy: flags.tagConflictPolicy,
 						bindings: flags.bindings,

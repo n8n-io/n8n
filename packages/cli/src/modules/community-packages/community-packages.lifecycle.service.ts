@@ -145,6 +145,7 @@ export class CommunityPackagesLifecycleService {
 		presentation: CommunityPackageInstallPresentation,
 		ctx: OperationContext = {},
 	): Promise<InstalledPackages> {
+		this.communityPackagesService.assertPackageChangesAllowed();
 		this.assertNotManagedByEnv();
 		const { name } = args;
 
@@ -297,6 +298,7 @@ export class CommunityPackagesLifecycleService {
 		whenMissing: MissingInstalledPackageBehavior,
 		ctx: OperationContext = {},
 	): Promise<InstalledPackages> {
+		this.communityPackagesService.assertPackageChangesAllowed();
 		this.assertNotManagedByEnv();
 		const { name } = args;
 
