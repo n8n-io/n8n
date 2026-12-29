@@ -36,6 +36,18 @@ const hostsPage2 = `<?xml version="1.0" encoding="UTF-8" ?>
 	</RESPONSE>
 </HOST_LIST_OUTPUT>`;
 
+const hostIds = `<?xml version="1.0" encoding="UTF-8" ?>
+<HOST_LIST_OUTPUT>
+	<RESPONSE>
+		<DATETIME>2026-12-29T08:00:00Z</DATETIME>
+		<ID_SET>
+			<ID>101</ID>
+			<ID_RANGE>103-105</ID_RANGE>
+			<ID>110</ID>
+		</ID_SET>
+	</RESPONSE>
+</HOST_LIST_OUTPUT>`;
+
 const detections = `<?xml version="1.0" encoding="UTF-8" ?>
 <HOST_LIST_VM_DETECTION_OUTPUT>
 	<RESPONSE>
@@ -89,14 +101,18 @@ describe('Qualys > VMDR workflows', () => {
 	beforeAll(() => {
 		const api = nock('https://qualysapi.qualys.com');
 
+		api
+			.get('/api/5.0/fo/asset/host/')
+			.query({ action: 'list', details: 'None', truncation_limit: '4' })
+			.reply(200, hostIds, { 'Content-Type': 'application/xml' });
 		// The stored token is expired, so n8n sends the first request again.
 		api
 			.get('/api/5.0/fo/asset/host/')
-			.query((query) => query.action === 'list' && query.id_min === undefined)
+			.query((query) => query.truncation_limit === '1000' && query.id_min === undefined)
 			.reply(401, tokenExpired, { 'Content-Type': 'application/xml' });
 		api
 			.get('/api/5.0/fo/asset/host/')
-			.query((query) => query.action === 'list' && query.id_min === undefined)
+			.query((query) => query.truncation_limit === '1000' && query.id_min === undefined)
 			.reply(200, hostsPage1, { 'Content-Type': 'application/xml' });
 		api
 			.get('/api/5.0/fo/asset/host/')

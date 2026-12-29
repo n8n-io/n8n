@@ -218,7 +218,7 @@ export const filterProperties: INodeProperties[] = [
 				{ name: 'All With Asset Groups', value: 'All/AGs' },
 				{ name: 'Basic', value: 'Basic' },
 				{ name: 'Basic With Asset Groups', value: 'Basic/AGs' },
-				{ name: 'None', value: 'None' },
+				{ name: 'None', value: 'None', description: 'Only the host IDs' },
 			],
 			description: 'How much host information to return',
 		},

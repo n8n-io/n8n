@@ -1,6 +1,6 @@
 import { NodeOperationError, type IDataObject, type IExecuteFunctions } from 'n8n-workflow';
 
-import type { OPERATIONS } from './operations';
+import type { Operation } from './operations';
 
 const DEFAULT_BATCH_SIZE = 1000;
 
@@ -121,7 +121,7 @@ export function validateParameters(qs: IDataObject): string | undefined {
 /** Query parameters for the first request. Later requests follow the link from Qualys. */
 export function buildQuery(
 	this: IExecuteFunctions,
-	operation: (typeof OPERATIONS)[string],
+	operation: Operation,
 	limit: number,
 	itemIndex: number,
 ): IDataObject {

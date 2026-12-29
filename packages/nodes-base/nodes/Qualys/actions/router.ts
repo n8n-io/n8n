@@ -92,7 +92,7 @@ async function executeList(
 		// Keep the page bodies only when they are the output.
 		pages.push({ body: options.outputMode === 'raw' ? body : {}, metadata });
 
-		const pageRecords = extractRecords(body, operation.recordPath);
+		const pageRecords = extractRecords(body, operation);
 		for (const record of oneItemPerDetection ? flattenDetections(pageRecords) : pageRecords) {
 			records.push(record);
 		}

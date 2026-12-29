@@ -1,11 +1,32 @@
 import type { IDataObject } from 'n8n-workflow';
 
+import type { Operation } from './operations';
 import { pluck, type QualysApiResponse } from '../transport';
 
 /** The records at the declared path. A path that finds nothing means no records. */
-export function extractRecords(body: IDataObject, recordPath: string): IDataObject[] {
+export function extractRecords(
+	body: IDataObject,
+	{ recordPath, idSetPath }: Pick<Operation, 'recordPath' | 'idSetPath'>,
+): IDataObject[] {
 	const found = pluck(body, recordPath);
-	return Array.isArray(found) ? found : [];
+	if (Array.isArray(found)) {
+		return found;
+	}
+	return idSetPath ? expandIdSet(pluck(body, idSetPath)) : [];
+}
+
+/** Qualys sends consecutive IDs as a range, such as `190-400`. Emit one record per ID. */
+function expandIdSet(idSet: unknown): IDataObject[] {
+	const ids = [pluck(idSet, 'ID') ?? []].flat().map(Number);
+
+	for (const range of [pluck(idSet, 'ID_RANGE') ?? []].flat()) {
+		const [first, last] = String(range).split('-').map(Number);
+		for (let id = first; id <= last; id++) {
+			ids.push(id);
+		}
+	}
+
+	return ids.sort((a, b) => a - b).map((ID) => ({ ID }));
 }
 
 /**

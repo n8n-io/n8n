@@ -79,6 +79,32 @@
 					"name": "Qualys username and password"
 				}
 			}
+		},
+		{
+			"parameters": {
+				"authentication": "basicAuth",
+				"pod": "us1",
+				"resource": "vmdr",
+				"operation": "listHosts",
+				"limit": 4,
+				"hostOptions": {
+					"details": "None"
+				}
+			},
+			"type": "n8n-nodes-base.qualys",
+			"typeVersion": 1,
+			"position": [
+				300,
+				600
+			],
+			"id": "8a1f0c52-6f1e-4c55-9d64-2b3f6d1e0a05",
+			"name": "List Host IDs",
+			"credentials": {
+				"qualysApi": {
+					"id": "2",
+					"name": "Qualys username and password"
+				}
+			}
 		}
 	],
 	"pinData": {
@@ -131,6 +157,28 @@
 					}
 				}
 			}
+		],
+		"List Host IDs": [
+			{
+				"json": {
+					"ID": 101
+				}
+			},
+			{
+				"json": {
+					"ID": 103
+				}
+			},
+			{
+				"json": {
+					"ID": 104
+				}
+			},
+			{
+				"json": {
+					"ID": 105
+				}
+			}
 		]
 	},
 	"connections": {
@@ -149,6 +197,11 @@
 					},
 					{
 						"node": "List Scans",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "List Host IDs",
 						"type": "main",
 						"index": 0
 					}

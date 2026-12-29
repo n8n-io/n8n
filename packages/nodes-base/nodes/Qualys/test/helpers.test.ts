@@ -109,8 +109,22 @@ describe('Qualys records', () => {
 	it('should read records at the declared path, and nothing when the path is missing', () => {
 		const body = { OUT: { HOST_LIST: { HOST: [{ ID: 1 }] } } };
 
-		expect(extractRecords(body, 'OUT.HOST_LIST.HOST')).toEqual([{ ID: 1 }]);
-		expect(extractRecords(body, 'OUT.MISSING')).toEqual([]);
+		expect(extractRecords(body, { recordPath: 'OUT.HOST_LIST.HOST' })).toEqual([{ ID: 1 }]);
+		expect(extractRecords(body, { recordPath: 'OUT.MISSING' })).toEqual([]);
+	});
+
+	it.each([
+		{ idSet: { ID: 7 }, ids: [7] },
+		{ idSet: { ID: [1, 9], ID_RANGE: ['3-5'] }, ids: [1, 3, 4, 5, 9] },
+		{ idSet: { ID_RANGE: ['3-4', '8-9'] }, ids: [3, 4, 8, 9] },
+		{ idSet: null, ids: [] },
+	])('should emit one item per ID in the ID set $idSet', ({ idSet, ids }) => {
+		const records = extractRecords(
+			{ OUT: { ID_SET: idSet } },
+			{ recordPath: 'OUT.HOST_LIST.HOST', idSetPath: 'OUT.ID_SET' },
+		);
+
+		expect(records).toEqual(ids.map((ID) => ({ ID })));
 	});
 
 	it('should emit one item per detection with the host fields', () => {
