@@ -347,7 +347,15 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 						lastCallByServer.delete(server.name);
 				},
 			);
-			lastCallByServer.set(server.name, { key: callKey, result: cached });
+			const call = { key: callKey, result: cached };
+			lastCallByServer.set(server.name, call);
+			if (testChat) {
+				// Only calls at the same time share a result. A later identical call can make a new object.
+				const forget = () => {
+					if (lastCallByServer.get(server.name) === call) lastCallByServer.delete(server.name);
+				};
+				void cached.result.then(forget, forget);
+			}
 		}
 		const result = await cached.wait(signal);
 		if (testChat) return result;

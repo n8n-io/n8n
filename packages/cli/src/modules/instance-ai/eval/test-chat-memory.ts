@@ -15,6 +15,8 @@ const MAX_REPLY_CHARS = 600;
 /** A longer value is left out. A part of an ID or of a URL would be a wrong one. */
 const MAX_VALUE_CHARS = 200;
 const MAX_VISITED_FIELDS = 2_000;
+/** Read past the end of a short copy, so that a secret at its end is still found. */
+const SECRET_WINDOW_CHARS = 2_000;
 
 /** The last word of a field name that identifies an object or a moment. */
 const IDENTIFYING_WORDS = new Set(
@@ -27,7 +29,7 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-\d+$/;
 
 /** Drops the oldest lines of the service and the services used longest ago when there are too many. */
 export function rememberCall(memory: CallMemory, service: string, call: string): void {
-	const line = redactSecretValuePatterns(call).slice(0, MAX_CHARS_PER_SERVICE);
+	const line = redactSecretValuePatterns(call.slice(0, MAX_CHARS_PER_SERVICE));
 	const lines = [...(memory.get(service) ?? []).filter((earlier) => earlier !== line), line];
 	while (lines.join('\n').length > MAX_CHARS_PER_SERVICE) lines.shift();
 	memory.delete(service);
@@ -55,40 +57,64 @@ export function lastWordOf(field: string): string {
  */
 export function digest(value: unknown, max = MAX_REPLY_CHARS): string {
 	const source = typeof value === 'string' ? (parseJson(value) ?? value) : value;
-	if (typeof source === 'string') return redactSecretValuePatterns(source).slice(0, max);
-	const text = redactSecretValuePatterns(
-		JSON.stringify(source, (key, entry: unknown) =>
-			isSecretKey(key) && !(typeof entry === 'string' && ISSUE_KEY.test(entry))
-				? '<redacted>'
-				: entry,
-		) ?? '',
-	);
-	if (text.length <= max) return text;
+	if (typeof source === 'string') {
+		return redactSecretValuePatterns(source.slice(0, max + SECRET_WINDOW_CHARS)).slice(0, max);
+	}
+	const json = toSafeJson(source);
+	if (json.length <= max) return redactSecretValuePatterns(json).slice(0, max);
 
 	const identifying: string[] = [];
 	const others: string[] = [];
-	const queue: Array<[path: string, field: string, value: unknown]> = [['', '', parseJson(text)]];
-	for (let i = 0; i < queue.length && i < MAX_VISITED_FIELDS; i++) {
+	const queue: Array<[path: string, field: string, value: unknown]> = [['', '', parseJson(json)]];
+	for (let i = 0; i < queue.length; i++) {
 		const [path, field, entry] = queue[i];
 		if (typeof entry === 'object' && entry !== null) {
+			// A deep or long path tells nothing useful, and each child would copy it.
+			if (path.length > MAX_VALUE_CHARS) continue;
 			for (const [key, child] of Object.entries(entry)) {
+				if (queue.length >= MAX_VISITED_FIELDS) break;
 				queue.push([path ? `${path}.${key}` : key, isRecord(entry) ? key : field, child]);
 			}
-		} else if (entry !== null && entry !== '' && String(entry).length <= MAX_VALUE_CHARS) {
+		} else if (
+			entry !== null &&
+			entry !== '' &&
+			`${path}${String(entry)}`.length <= MAX_VALUE_CHARS
+		) {
 			const group = IDENTIFYING_WORDS.has(lastWordOf(field)) ? identifying : others;
 			group.push(`${path}: ${String(entry)}`);
 		}
 	}
 	let result = '';
-	for (const part of [...identifying, ...others]) {
+	for (const field of [...identifying, ...others]) {
+		const part = redactSecretValuePatterns(field);
 		if (result.length + part.length + 2 <= max) result += result ? `, ${part}` : part;
 	}
 	return result;
 }
 
+function toSafeJson(value: unknown): string {
+	try {
+		return (
+			JSON.stringify(value, (key, entry: unknown) =>
+				isSecretKey(key) && !(typeof entry === 'string' && ISSUE_KEY.test(entry))
+					? '<redacted>'
+					: entry,
+			) ?? ''
+		);
+	} catch {
+		return '(not serializable)';
+	}
+}
+
+/** Keeps an integer that a number cannot hold, such as a long chat ID, as its text. */
+function keepLargeInteger(_key: string, value: unknown, context?: { source?: string }): unknown {
+	const isLarge = Number.isInteger(value) && !Number.isSafeInteger(value);
+	return isLarge ? (context?.source ?? value) : value;
+}
+
 function parseJson(text: string): unknown {
 	try {
-		const parsed: unknown = JSON.parse(text);
+		const parsed: unknown = JSON.parse(text, keepLargeInteger);
 		return typeof parsed === 'object' && parsed !== null ? parsed : undefined;
 	} catch {
 		return undefined;
