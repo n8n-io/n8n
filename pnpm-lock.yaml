@@ -682,8 +682,8 @@ catalogs:
       specifier: 3.3.3
       version: 3.3.3
     fast-json-patch:
-      specifier: ^3.1.1
-      version: 3.1.1
+      specifier: ^3.1.3
+      version: 3.2.1
     fastest-levenshtein:
       specifier: 1.0.16
       version: 1.0.16
@@ -5661,7 +5661,7 @@ importers:
         version: 3.3.3
       fast-json-patch:
         specifier: 'catalog:'
-        version: 3.1.1
+        version: 3.2.1
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
@@ -21065,8 +21065,8 @@ packages:
     resolution: {integrity: sha512-7MptL8U0cqcFdzIzwOTHoilX9x5BrNqye7Z/LuC7kCMRio1EMSyqRK3BEAUD7sXRq4iT4AzTVuZdhgQ2TCvYLg==}
     engines: {node: '>=8.6.0'}
 
-  fast-json-patch@3.1.1:
-    resolution: {integrity: sha512-vf6IHUX2SBcA+5/+4883dsIjpBTqmfBjmYiWK1savxQmFk4JfBMLa7ynTYOs1Rolp/T1betJxHiGD3g1Mn8lUQ==}
+  fast-json-patch@3.2.1:
+    resolution: {integrity: sha512-Brt3h3grOafqydLKpK7TClnIHFE9ScO0oLiaic+m3N+3eVDh5JVmpWgusp1HhDOx0P31SfCpXug0syv75zlzCQ==}
 
   fast-json-stable-stringify@2.1.0:
     resolution: {integrity: sha512-lhd/wF+Lk98HZoTCtlVraHtfh5XYijIjalXck7saUtuanSDyLMxnHhSXEDJqHxD7msR8D0uCmqlkwjCV8xvwHw==}
@@ -38045,7 +38045,7 @@ snapshots:
       merge2: 1.4.1
       micromatch: 4.0.8
 
-  fast-json-patch@3.1.1: {}
+  fast-json-patch@3.2.1: {}
 
   fast-json-stable-stringify@2.1.0: {}
 
