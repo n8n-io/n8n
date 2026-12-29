@@ -1446,6 +1446,52 @@ describe('LoadNodesAndCredentials', () => {
 			},
 		);
 
+		it('marks the generated tool variant of a version that N8N_DEPRECATED_NODE_VERSIONS lists', async () => {
+			const nodesConfig = new NodesConfig();
+			nodesConfig.deprecatedNodeVersions = ['test-package.testNode@1'];
+			instance = new LoadNodesAndCredentials(
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				new NodeSoftExcludeService(mock(), nodesConfig),
+			);
+			instance.excludeNodes = [];
+			const actual = await vi.importActual<typeof import('@/tool-generation')>('@/tool-generation');
+			createAiTools.mockImplementationOnce(actual.createAiTools);
+			// A plain object: `mock()` adds a `toJSON` to nested objects, which breaks the deep copy.
+			instance.loaders = {
+				'test-package': {
+					packageName: 'test-package',
+					known: { nodes: {}, credentials: {} },
+					types: {
+						nodes: [
+							{
+								name: 'testNode',
+								displayName: 'Test Node',
+								group: ['input'],
+								description: 'A test node',
+								usableAsTool: true,
+								properties: [],
+								version: [1, 2],
+							},
+						],
+						credentials: [],
+					},
+					ensureTypesLoaded: vi.fn().mockResolvedValue(undefined),
+				} as unknown as NodeLoader,
+			};
+
+			await instance.postProcessLoaders();
+
+			const tools = instance.types.nodes
+				.filter(({ name }) => name === 'test-package.testNodeTool')
+				.map(({ version, deprecated }) => ({ version, deprecated }));
+			expect(tools).toEqual([{ version: [2] }, { version: [1], deprecated: true }]);
+		});
+
 		it('lists the nodes of a custom extension as supported nodes of its credential', async () => {
 			const customLoader = mock<CustomDirectoryLoader>({
 				packageName: 'CUSTOM',

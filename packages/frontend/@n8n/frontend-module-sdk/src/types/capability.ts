@@ -315,6 +315,7 @@ export interface KnowledgeFileViewerFile {
 	fileName: string;
 	mimeType: string;
 	fileSizeBytes: number;
+	createdAt: string;
 }
 
 export interface KnowledgeFileViewerOptions {
