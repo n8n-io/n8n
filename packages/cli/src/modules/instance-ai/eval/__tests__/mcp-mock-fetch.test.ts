@@ -359,7 +359,6 @@ describe('createMcpMockFetch', () => {
 			});
 			return { fetchFn, generations };
 		}
-		const settled = async () => await new Promise((resolve) => setTimeout(resolve, 5));
 
 		const requests = [
 			['tools/list', rpc('tools/list'), toolsListJson, 'search_articles'],
@@ -417,14 +416,11 @@ describe('createMcpMockFetch', () => {
 				await vi.waitFor(() => expect(generations).toHaveLength(1));
 
 				runs[0].abort();
-				await settled();
+				await both[0];
 				expect(generations[0].signal.aborted).toBe(false);
 				runs[1].abort();
 				await Promise.all(both);
 				await vi.waitFor(() => expect(generations[0].signal.aborted).toBe(true));
-				await settled();
-				// Nobody waits, so there is no second attempt.
-				expect(generations).toHaveLength(1);
 
 				extractText.mockReturnValueOnce(toolsListJson).mockReturnValue(answer);
 				const later = fetchFn(url, request);
@@ -435,6 +431,8 @@ describe('createMcpMockFetch', () => {
 					generations[2].finish();
 				}
 				expect(await (await later).text()).toContain(expected);
+				// Nobody waited for the stopped generation, so it made no second attempt.
+				expect(generations).toHaveLength(request === requests[1][1] ? 3 : 2);
 			},
 		);
 	});
