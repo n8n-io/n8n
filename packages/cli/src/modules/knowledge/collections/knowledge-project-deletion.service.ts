@@ -35,9 +35,14 @@ export class KnowledgeProjectDeletionService {
 		];
 	}
 
-	/** From now on, uploads to the collections of the project are refused. */
+	/** From now on, uploads to the collections of the project and new collections are refused. */
 	async beginProjectDeletion(projectId: string): Promise<void> {
 		await this.projectDeletionRepository.beginDeletion(projectId);
+	}
+
+	/** Accepts uploads and new collections again, when the delete stops before anything moved. */
+	async cancelProjectDeletion(projectId: string): Promise<void> {
+		await this.projectDeletionRepository.completeDeletion(projectId, {});
 	}
 
 	/**

@@ -176,19 +176,31 @@ export class KnowledgeCollectionCatalogService {
 			const slug = await this.findFreeSlug(trimmedName);
 
 			try {
-				const collection = await this.collectionRepository.insertShared(
-					{
-						name: trimmedName,
-						description: trimmedDescription,
-						slug,
-						projectId,
-						createdById: user.id,
-					},
+				// A project delete that moves the collections refuses new ones.
+				const collection = await this.projectDeletionRepository.withWritableProject(
+					projectId,
+					async (ctx) =>
+						await this.collectionRepository.insertShared(
+							{
+								name: trimmedName,
+								description: trimmedDescription,
+								slug,
+								projectId,
+								createdById: user.id,
+							},
+							ctx,
+						),
 					{},
 				);
 
 				return await this.getDtoOrThrow(collection.id);
 			} catch (error) {
+				if (error instanceof KnowledgeProjectBeingDeletedError) {
+					throw new BadRequestError(
+						"This project is being deleted. Knowledge collections can't be created in it.",
+					);
+				}
+
 				if (!isUniqueConstraintError(error)) {
 					throw error;
 				}
@@ -619,14 +631,38 @@ export class KnowledgeCollectionCatalogService {
 			ctx,
 		);
 
+		const newName = nameIsTaken
+			? await this.findFreeNameWithSlug(collection, destinationProjectId, ctx)
+			: undefined;
+
 		await this.collectionRepository.transferShared(collection.id, destinationProjectId, ctx, {
-			name: nameIsTaken ? nameWithSlug(collection) : undefined,
+			name: newName,
 			updatedAt: changes.updatedAt,
 		});
 
 		await this.collectionRepository.removeAgents(collection.id, agentIds, ctx);
 
 		return agentIds;
+	}
+
+	/** `<name> (<slug>)`. If the destination project has this name, `<name> (<slug>) 2`, then 3, and so on. */
+	private async findFreeNameWithSlug(
+		collection: KnowledgeCollection,
+		destinationProjectId: string,
+		ctx: OperationContext,
+	): Promise<string> {
+		for (let copyNumber = 1; ; copyNumber++) {
+			const name = nameWithSlug(collection, copyNumber);
+			const nameIsTaken = await this.collectionRepository.existsByProjectIdAndName(
+				destinationProjectId,
+				name,
+				ctx,
+			);
+
+			if (!nameIsTaken) {
+				return name;
+			}
+		}
 	}
 
 	/**
@@ -928,10 +964,11 @@ export class KnowledgeCollectionCatalogService {
 
 /**
  * Returns the name plus the slug, for example "Sales docs (unique_sales_docs_slug)".
+ * A number above 1 goes at the end: "Sales docs (unique_sales_docs_slug) 2".
  * If the result is too long, the name is shortened.
  */
-function nameWithSlug({ name, slug }: KnowledgeCollection): string {
-	const suffix = ` (${slug})`;
+function nameWithSlug({ name, slug }: KnowledgeCollection, copyNumber = 1): string {
+	const suffix = copyNumber === 1 ? ` (${slug})` : ` (${slug}) ${copyNumber}`;
 	const nameCharacters = Array.from(name);
 	const cutName = nameCharacters
 		.slice(0, KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH - suffix.length)

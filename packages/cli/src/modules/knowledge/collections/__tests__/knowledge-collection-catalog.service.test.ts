@@ -212,7 +212,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 					projectId: 'project-1',
 					createdById: 'user-1',
 				},
-				{},
+				expect.anything(),
 			);
 			expect(result).toEqual({
 				id: 'collection-1',
@@ -247,7 +247,7 @@ describe('KnowledgeCollectionCatalogService', () => {
 					description: 'How we handle returns and refunds',
 					slug: 'returns_playbook',
 				}),
-				{},
+				expect.anything(),
 			);
 		});
 
@@ -1131,7 +1131,9 @@ describe('KnowledgeCollectionCatalogService', () => {
 			collectionRepository.findSharedByProjectId.mockResolvedValue([
 				sharedCollection('c1', 'HR policies', 'hr_policies_slug'),
 			]);
-			collectionRepository.existsByProjectIdAndName.mockResolvedValue(true);
+			collectionRepository.existsByProjectIdAndName.mockImplementation(
+				async (_projectId, name) => name === 'HR policies',
+			);
 
 			await service.transferAllInProject(sourceId, targetId, transactionCtx, {
 				sourceIsBeingDeleted: false,
@@ -1146,7 +1148,9 @@ describe('KnowledgeCollectionCatalogService', () => {
 			collectionRepository.findSharedByProjectId.mockResolvedValue([
 				sharedCollection('c1', '😀'.repeat(130), 'hr_policies_slug'),
 			]);
-			collectionRepository.existsByProjectIdAndName.mockResolvedValue(true);
+			collectionRepository.existsByProjectIdAndName.mockImplementation(
+				async (_projectId, name) => name === '😀'.repeat(130),
+			);
 
 			await service.transferAllInProject(sourceId, targetId, transactionCtx, {
 				sourceIsBeingDeleted: false,

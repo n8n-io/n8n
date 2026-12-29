@@ -229,30 +229,12 @@ export class ProjectService {
 			);
 		}
 
-		// To move knowledge collections, the user needs permission to edit agents in the
-		// target project. We check this only when the project has collections to move.
+		const isKnowledgeActive = this.moduleRegistry.isActive('knowledge');
+		const knowledgeProjectDeletionService = isKnowledgeActive
+			? await this.knowledgeProjectDeletionService
+			: undefined;
 		const knowledgeCollectionCatalogService =
-			targetProject && this.moduleRegistry.isActive('knowledge')
-				? await this.knowledgeCollectionCatalogService
-				: undefined;
-		const hasCollectionsToMove = knowledgeCollectionCatalogService
-			? await knowledgeCollectionCatalogService.hasSharedCollections(project.id)
-			: false;
-
-		if (targetProject && hasCollectionsToMove) {
-			const canMoveCollections = await this.getProjectWithScope(user, targetProject.id, [
-				'agent:update',
-			]);
-
-			if (!canMoveCollections) {
-				throw new ForbiddenError(
-					"Can't move the knowledge collections of this project. You need permission to edit agents in the target project.",
-				);
-			}
-
-			// Check this before anything moves. Then step 9 cannot fail after steps 1 to 8 are done.
-			await knowledgeCollectionCatalogService?.assertCanReceiveCollections(targetProject.id);
-		}
+			targetProject && isKnowledgeActive ? await this.knowledgeCollectionCatalogService : undefined;
 
 		const ownedCredentials = await this.sharedCredentialsRepository.find({
 			where: { projectId: project.id, role: 'credential:owner' },
@@ -291,6 +273,25 @@ export class ProjectService {
 				workflowIds,
 				ownedCredentials.map((sc) => sc.credentialsId),
 			);
+		}
+
+		if (targetProject && knowledgeCollectionCatalogService && knowledgeProjectDeletionService) {
+			// Refuse new collections before the check. Then a collection that someone creates
+			// during the delete cannot move without the check.
+			await knowledgeProjectDeletionService.beginProjectDeletion(project.id);
+
+			try {
+				await this.assertCanMoveCollections(
+					user,
+					project.id,
+					targetProject.id,
+					knowledgeCollectionCatalogService,
+				);
+			} catch (error) {
+				// Nothing moved yet, so accept new collections and uploads again.
+				await knowledgeProjectDeletionService.cancelProjectDeletion(project.id);
+				throw error;
+			}
 		}
 
 		// 1. delete or migrate workflows owned by this project
@@ -353,11 +354,7 @@ export class ProjectService {
 
 		// 8b. From now on, refuse uploads to the knowledge collections of the project. After the
 		// agents step, so that a failed agents cleanup does not leave uploads refused.
-		const isKnowledgeActive = this.moduleRegistry.isActive('knowledge');
-		const knowledgeProjectDeletionService = isKnowledgeActive
-			? await this.knowledgeProjectDeletionService
-			: undefined;
-
+		// A delete that moves the collections started this before step 1.
 		if (knowledgeProjectDeletionService) {
 			await knowledgeProjectDeletionService.beginProjectDeletion(project.id);
 		}
@@ -471,6 +468,36 @@ export class ProjectService {
 			removalType: migrateToProject !== undefined ? 'transfer' : 'delete',
 			targetProjectId: migrateToProject,
 		});
+	}
+
+	/**
+	 * To move knowledge collections, the user needs permission to edit agents in the
+	 * target project. We check this only when the project has collections to move.
+	 */
+	private async assertCanMoveCollections(
+		user: User,
+		projectId: string,
+		targetProjectId: string,
+		catalogService: Awaited<ProjectService['knowledgeCollectionCatalogService']>,
+	) {
+		const hasCollectionsToMove = await catalogService.hasSharedCollections(projectId);
+
+		if (!hasCollectionsToMove) {
+			return;
+		}
+
+		const canMoveCollections = await this.getProjectWithScope(user, targetProjectId, [
+			'agent:update',
+		]);
+
+		if (!canMoveCollections) {
+			throw new ForbiddenError(
+				"Can't move the knowledge collections of this project. You need permission to edit agents in the target project.",
+			);
+		}
+
+		// Check this before anything moves. Then step 9 cannot fail after steps 1 to 8 are done.
+		await catalogService.assertCanReceiveCollections(targetProjectId);
 	}
 
 	/** A transfer moves every owned workflow and credential, so the user needs the move scope on each. */

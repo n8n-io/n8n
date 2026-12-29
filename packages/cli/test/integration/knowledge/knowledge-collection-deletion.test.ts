@@ -152,6 +152,36 @@ describe('stored content of collection files when a project or a user is deleted
 			expect(await hasDeletionMarker(project.id)).toBe(false);
 		});
 
+		it('adds a number to the name when the target project has the name with the slug too', async () => {
+			const refunds = await createCollection(project.id, 'Refunds');
+			const target = await createTeamProject('Sales', owner);
+			await createCollection(target.id, 'Refunds', owner);
+			await createCollection(target.id, `Refunds (${refunds.slug})`, owner);
+
+			await Container.get(ProjectService).deleteProject(owner, project.id, {
+				migrateToProject: target.id,
+			});
+
+			expect(await findCollection(refunds.id)).toMatchObject({
+				projectId: target.id,
+				name: `Refunds (${refunds.slug}) 2`,
+			});
+		});
+
+		it('refuses a new collection while the project is being deleted', async () => {
+			await Container.get(KnowledgeProjectDeletionRepository).beginDeletion(project.id);
+
+			const response = await server
+				.authAgentFor(editor)
+				.post(`/projects/${project.id}/knowledge/collections`)
+				.send({ name: 'Late', description: 'Late documents' });
+
+			expect(response.status).toBe(400);
+			expect(response.body.message).toBe(
+				"This project is being deleted. Knowledge collections can't be created in it.",
+			);
+		});
+
 		it('refuses the transfer before anything moves when the target project is being deleted', async () => {
 			const refunds = await createCollection(project.id, 'Refunds');
 			const target = await createTeamProject('Sales', owner);
