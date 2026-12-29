@@ -682,6 +682,164 @@ describe('refreshOAuth2Token', () => {
 		).rejects.toThrow('The credential of type "test-credentials-type" needs to be reconnected.');
 	});
 
+	describe('parallel refresh of the same credential', () => {
+		const storedNewCredential = {
+			oauthTokenData: { access_token: 'new-token', refresh_token: 'new-refresh-token' },
+		} as unknown as ICredentialDataDecryptedObject;
+		const reconnectMessage = 'The credential "test-credentials-name" needs to be reconnected.';
+
+		const refresh = async () =>
+			await refreshOAuth2Token.call(
+				mockThis,
+				'test-credentials-type',
+				mockNode,
+				mockAdditionalData,
+			);
+
+		const loseLease = (duringLockWait?: () => void) =>
+			vi
+				.spyOn(Container.get(LockService), 'withLease')
+				.mockRejectedValueOnce(new LockAcquisitionTimeoutError('Timed out waiting for lock'))
+				.mockImplementationOnce(async (_ns, _key, fn) => {
+					duringLockWait?.();
+					return await fn(new AbortController().signal);
+				});
+
+		const storeNewToken = () =>
+			mockAdditionalData.credentialsHelper.getDecrypted.mockResolvedValue(storedNewCredential);
+
+		beforeEach(() => {
+			mockThis.getCredentials.mockResolvedValue(mockCredentialData);
+		});
+
+		test('should use the stored token when a parallel refresh rotated it before invalid_grant', async () => {
+			const withLeaseSpy = loseLease(storeNewToken);
+			nock(baseUrl).post('/token').reply(400, { error: 'invalid_grant' });
+
+			await expect(refresh()).resolves.toEqual(storedNewCredential.oauthTokenData);
+
+			expect(withLeaseSpy).toHaveBeenNthCalledWith(
+				2,
+				LockNamespace.CREDENTIALS,
+				'test-credentials-id',
+				expect.any(Function),
+				{ waitTimeoutMs: 5_000 },
+			);
+			expect(
+				mockAdditionalData.credentialsHelper.discardRejectedOauthTokenData,
+			).not.toHaveBeenCalled();
+			expect(
+				mockAdditionalData.credentialsHelper.updateCredentialsOauthTokenData,
+			).not.toHaveBeenCalled();
+		});
+
+		test('should use the stored token when a refresh without the lock fails and a parallel refresh finished', async () => {
+			loseLease(storeNewToken);
+			nock(baseUrl).post('/token').reply(429, { error: 'temporarily_unavailable' });
+
+			await expect(refresh()).resolves.toEqual(storedNewCredential.oauthTokenData);
+
+			expect(
+				mockAdditionalData.credentialsHelper.updateCredentialsOauthTokenData,
+			).not.toHaveBeenCalled();
+		});
+
+		test('should rethrow the original error when a refresh without the lock fails and the stored token did not change', async () => {
+			const withLeaseSpy = loseLease();
+			nock(baseUrl).post('/token').reply(429, { error: 'temporarily_unavailable' });
+
+			await expect(refresh()).rejects.toMatchObject({
+				body: { error: 'temporarily_unavailable' },
+			});
+
+			expect(withLeaseSpy).toHaveBeenCalledTimes(2);
+			expect(
+				mockAdditionalData.credentialsHelper.discardRejectedOauthTokenData,
+			).not.toHaveBeenCalled();
+			expect(
+				mockAdditionalData.credentialsHelper.updateCredentialsOauthTokenData,
+			).not.toHaveBeenCalled();
+		});
+
+		test.each([
+			['timed out', async () => await Promise.reject(new LockAcquisitionTimeoutError('Timed out'))],
+			['succeeded', async () => await Promise.resolve()],
+		])(
+			'should ask to reconnect without a discard after a lost lease when the stored token did not change (lock wait %s)',
+			async (_outcome, lockWait) => {
+				const withLeaseSpy = vi
+					.spyOn(Container.get(LockService), 'withLease')
+					.mockRejectedValueOnce(new LockAcquisitionTimeoutError('Timed out waiting for lock'))
+					.mockImplementationOnce(lockWait);
+				nock(baseUrl).post('/token').reply(400, { error: 'invalid_grant' });
+
+				await expect(refresh()).rejects.toMatchObject({
+					message: reconnectMessage,
+					failure: { cause: 'credential-invalid' },
+				});
+
+				expect(withLeaseSpy).toHaveBeenCalledTimes(2);
+				expect(mockAdditionalData.credentialsHelper.getDecrypted).toHaveBeenCalledTimes(2);
+				expect(
+					mockAdditionalData.credentialsHelper.discardRejectedOauthTokenData,
+				).not.toHaveBeenCalled();
+			},
+		);
+
+		test('should use the stored token when it changed after invalid_grant while this run holds the lock', async () => {
+			const withLeaseSpy = vi.spyOn(Container.get(LockService), 'withLease');
+			mockAdditionalData.credentialsHelper.getDecrypted
+				.mockResolvedValueOnce({
+					oauthTokenData: { access_token: 'old-token' },
+				} as unknown as ICredentialDataDecryptedObject)
+				.mockResolvedValueOnce(storedNewCredential);
+			nock(baseUrl).post('/token').reply(400, { error: 'invalid_grant' });
+
+			await expect(refresh()).resolves.toEqual(storedNewCredential.oauthTokenData);
+
+			expect(withLeaseSpy).toHaveBeenCalledTimes(1);
+			expect(
+				mockAdditionalData.credentialsHelper.discardRejectedOauthTokenData,
+			).not.toHaveBeenCalled();
+		});
+
+		test('should not wait for the refresh lock when no other holder was seen', async () => {
+			const withLeaseSpy = vi
+				.spyOn(Container.get(LockService), 'withLease')
+				.mockRejectedValueOnce(
+					new LockAcquisitionTimeoutError('Timed out waiting for lock', { sawContention: false }),
+				);
+			nock(baseUrl).post('/token').reply(400, { error: 'invalid_grant' });
+
+			await expect(refresh()).rejects.toThrow(reconnectMessage);
+
+			expect(withLeaseSpy).toHaveBeenCalledTimes(1);
+			expect(
+				mockAdditionalData.credentialsHelper.discardRejectedOauthTokenData,
+			).toHaveBeenCalledWith(
+				{ id: 'test-credentials-id', name: 'test-credentials-name' },
+				'test-credentials-type',
+				'old-refresh-token',
+				mockAdditionalData,
+			);
+		});
+
+		test('should keep the reconnect error when the second stored read fails', async () => {
+			mockAdditionalData.credentialsHelper.getDecrypted
+				.mockResolvedValueOnce({
+					oauthTokenData: { access_token: 'old-token' },
+				} as unknown as ICredentialDataDecryptedObject)
+				.mockRejectedValueOnce(new Error('storage unavailable'));
+			nock(baseUrl).post('/token').reply(400, { error: 'invalid_grant' });
+
+			await expect(refresh()).rejects.toMatchObject({
+				message: reconnectMessage,
+				failure: { cause: 'credential-invalid' },
+			});
+			expect(mockAdditionalData.credentialsHelper.getDecrypted).toHaveBeenCalledTimes(2);
+		});
+	});
+
 	describe('JWE decryption via oauth-jwe proxy', () => {
 		beforeEach(() => {
 			nock.cleanAll();
