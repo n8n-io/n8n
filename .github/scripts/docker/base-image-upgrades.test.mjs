@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readVariable, setVariable } from './base-image-candidates.mjs';
 import {
 	ALPINE_NEW_PACKAGES,
@@ -504,6 +505,58 @@ describe('renderBody', () => {
 			body,
 			/\*\*Ready for auto-merge: no\.\*\* .* Reasons: an upgrade adds packages to the image \(libfoo\)\./,
 		);
+	});
+});
+
+describe('the upgrades of a run', () => {
+	const script = fileURLToPath(new URL('./base-image-upgrades.mjs', import.meta.url));
+
+	/** Runs the script for the runners in a new directory, and returns its outputs. */
+	function runRunners(bake, platforms) {
+		const dir = mkdtempSync(path.join(tmpdir(), 'upgrades-run-'));
+		try {
+			mkdirSync(path.join(dir, 'docker'));
+			writeFileSync(path.join(dir, 'docker/docker-bake.hcl'), bake);
+			writeFileSync(
+				path.join(dir, 'candidates.json'),
+				JSON.stringify([{ source: 'PYTHON_IMAGE', status: 'unverified', platforms }]),
+			);
+			const args = ['--group', 'runners', '--candidates', 'candidates.json', '--body', 'body.md'];
+			execFileSync(process.execPath, [script, ...args, '--plan', 'plan.json'], {
+				cwd: dir,
+				env: { ...process.env, GITHUB_OUTPUT: path.join(dir, 'output'), GITHUB_STEP_SUMMARY: '' },
+				stdio: 'ignore',
+			});
+			return {
+				bake: readFileSync(path.join(dir, 'docker/docker-bake.hcl'), 'utf8'),
+				output: readFileSync(path.join(dir, 'output'), 'utf8'),
+				plan: JSON.parse(readFileSync(path.join(dir, 'plan.json'), 'utf8')),
+			};
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	const amd64 = { platform: 'linux/amd64', removed: [], added: [], remaining: [] };
+	const arm64 = { ...amd64, platform: 'linux/arm64' };
+	const listed = setVariable(hcl, 'PYTHON_ALPINE_UPGRADES', 'busybox>=1.38.0-r13');
+
+	it('keeps the list when a platform of the OS image has no scan', () => {
+		// A Python update that fails the publisher check has no scans.
+		for (const platforms of [[], [amd64]]) {
+			const run = runRunners(listed, platforms);
+			assert.equal(run.bake, listed);
+			assert.match(run.output, /^changed=false$/m);
+			assert.deepEqual(run.plan, [
+				{ source: 'PYTHON_IMAGE', pr: [], gate: [], listed: ['busybox'] },
+			]);
+		}
+	});
+
+	it('empties the list when the scans of both platforms have no finding', () => {
+		const run = runRunners(listed, [amd64, arm64]);
+		assert.equal(readVariable(run.bake, 'PYTHON_ALPINE_UPGRADES'), '');
+		assert.match(run.output, /^changed=true$/m);
 	});
 });
 

@@ -486,6 +486,10 @@ function runIn(ref, platform, script, { input, args = [] } = {}) {
 	);
 }
 
+/** Whether a candidates result has the scans of each platform. */
+const hasScans = (source) =>
+	PLATFORMS.every((platform) => source.platforms.some((entry) => entry.platform === platform));
+
 /** Scans the pinned base of a target on each platform. */
 async function scanBase(hcl, target, workDir) {
 	const pin = readPin(hcl, target.pin);
@@ -526,12 +530,21 @@ async function main() {
 		for (const target of targets) {
 			const source = results.find((result) => result.source === target.source);
 			if (!source) throw new Error(`The candidates have no ${target.source}`);
+			const current = parseUpgrades(readVariable(hcl, target.variable), target.op);
+			// Without a scan of each platform, no finding does not mean that the image has the fix.
+			// For example, a Python update that fails the publisher check has no scans.
+			if (!hasScans(source)) {
+				summary.push(
+					`- \`${target.variable}\`: no change, because \`${target.source}\` has no scan of each platform.`,
+				);
+				states.push(upgradeState({ source: target.source, current, next: current, findings: [] }));
+				continue;
+			}
 			const scans = target.pin ? await scanBase(hcl, target, workDir) : null;
 			const basePackages =
 				scans &&
 				new Map([...scans].map(([platform, result]) => [platform, new Set(result.packages)]));
 			const findings = scopeFindings(source, basePackages, target.removes);
-			const current = parseUpgrades(readVariable(hcl, target.variable), target.op);
 			const lines = (list) =>
 				[...new Set(list.map((finding) => `${finding.pkg} ${fixedOf(finding)}\n`))].join('');
 			const candidatesIn = (script, input, args = []) =>
