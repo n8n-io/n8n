@@ -4,6 +4,8 @@ import { Container } from '@n8n/di';
 import { DataSource, type ObjectLiteral, type QueryRunner } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
 
+import { getMigrationSnapshots } from './migration-snapshots';
+
 async function reinitializeDataConnection(): Promise<void> {
 	const dbConnection = Container.get(DbConnection);
 	await dbConnection.close();
@@ -23,6 +25,24 @@ function getMigrationsTableName(): string {
 		return `${schema}."${tablePrefix}migrations"`;
 	}
 	return `"${tablePrefix}migrations"`;
+}
+
+/** SQLite only: moves the WAL content into the database file. False when a reader prevents it. */
+async function isDatabaseFileComplete(dataSource: DataSource): Promise<boolean> {
+	if (Container.get(GlobalConfig).database.type !== 'sqlite') return true;
+	const [{ busy }] = await dataSource.query<Array<{ busy: number }>>(
+		'PRAGMA wal_checkpoint(TRUNCATE)',
+	);
+	return busy === 0;
+}
+
+async function isDatabaseEmpty(dataSource: DataSource): Promise<boolean> {
+	const queryRunner = dataSource.createQueryRunner();
+	try {
+		return !(await queryRunner.hasTable(getMigrationsTableName().replaceAll('"', '')));
+	} finally {
+		await queryRunner.release();
+	}
 }
 
 /**
@@ -118,10 +138,23 @@ export async function initDbUpToMigration(beforeMigrationName: string): Promise<
 	(dataSource.options as { migrations: Migration[] }).migrations = migrationsToRun;
 
 	try {
+		const dbConnection = Container.get(DbConnection);
 		// Need to reinitialize the data source to rebuild the migrations
 		await reinitializeDataConnection();
+		const snapshots = getMigrationSnapshots();
+		// Only an empty database can start from a snapshot.
+		const useSnapshots = snapshots !== undefined && (await isDatabaseEmpty(dataSource));
+		if (useSnapshots) {
+			await dbConnection.close();
+			await snapshots.restore(targetIndex);
+			await dbConnection.init();
+		}
 		// Run migrations
-		await Container.get(DbConnection).migrate();
+		await dbConnection.migrate();
+		if (useSnapshots && (await isDatabaseFileComplete(dataSource))) {
+			await dbConnection.close();
+			await snapshots.save(targetIndex);
+		}
 	} finally {
 		// Restore full migrations array
 		(dataSource.options as { migrations: Migration[] }).migrations = allMigrations;
