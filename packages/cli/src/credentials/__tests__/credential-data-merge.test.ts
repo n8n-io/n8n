@@ -355,6 +355,16 @@ describe('omitBlankFieldsWithDefault', () => {
 		expect(result).toEqual({ server: 'https://github.example.com', apiKey: EXPRESSION });
 	});
 
+	it('keeps a local blank that the incoming data does not carry', () => {
+		const result = omitBlankFieldsWithDefault(
+			{ database: '', server: '' },
+			new Set(['database', 'server']),
+			{ server: '' },
+		);
+
+		expect(result).toEqual({ database: '' });
+	});
+
 	it('does not change the input', () => {
 		const data = { server: '' };
 

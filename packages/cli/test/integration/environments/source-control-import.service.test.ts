@@ -151,8 +151,14 @@ describe('SourceControlImportService', () => {
 			async (context, actor) =>
 				await Container.get(PolicyEnforcementService).enforceContentImport(context, actor),
 		);
-		service = createService(mock());
+		service = createService(credentialsServiceMock());
 	});
+
+	const credentialsServiceMock = () => {
+		const credentialsService = mock<CredentialsService>();
+		credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([]);
+		return credentialsService;
+	};
 
 	const createService = (
 		credentialsService: CredentialsService,
@@ -2884,7 +2890,7 @@ describe('SourceControlImportService', () => {
 						'n8n-nodes-base.noOp',
 					]),
 				);
-				pullService = createService(mock(), Container.get(WorkflowService));
+				pullService = createService(credentialsServiceMock(), Container.get(WorkflowService));
 			});
 
 			// Clear activeVersionId and publication outbox rows before the shared afterEach

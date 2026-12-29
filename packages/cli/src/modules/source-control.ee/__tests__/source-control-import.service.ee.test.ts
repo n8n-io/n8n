@@ -2507,6 +2507,27 @@ describe('SourceControlImportService', () => {
 				expect(setData).toHaveBeenCalledWith({ appId: '' });
 				setData.mockRestore();
 			});
+
+			it('should not add a blank value when pulling over an existing credential', async () => {
+				const getData = vi
+					.spyOn(Credentials.prototype, 'getData')
+					.mockResolvedValue({ appId: '12345' });
+				const setData = vi.spyOn(Credentials.prototype, 'setData');
+				credentialsRepository.find.mockResolvedValue([
+					mock<CredentialsEntity>({
+						id: 'cred1',
+						name: 'GitHub App',
+						type: 'githubAppApi',
+						data: 'encrypted',
+					}),
+				]);
+
+				await service.importCredentialsFromWorkFolder(candidates, mockUserId);
+
+				expect(setData).toHaveBeenCalledWith({ appId: '12345' });
+				getData.mockRestore();
+				setData.mockRestore();
+			});
 		});
 
 		it('should carry resolvable credential fields across environments', async () => {

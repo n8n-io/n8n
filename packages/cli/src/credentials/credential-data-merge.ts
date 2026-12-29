@@ -123,7 +123,9 @@ export function getFieldsWithStringDefault(properties: INodeProperties[]): Set<s
 }
 
 /**
- * Leaves out blank strings for fields that have a default value.
+ * Leaves out blank strings for fields that have a default value. A field is left out
+ * only when it is also blank in `incoming`, so that a blank value the incoming data
+ * does not carry stays as it is.
  *
  * A field left at its default is not stored, and a source control stub carries it as `''`.
  * Stored as `''`, it would win over the default at runtime, because defaults only fill in
@@ -132,10 +134,13 @@ export function getFieldsWithStringDefault(properties: INodeProperties[]): Set<s
 export function omitBlankFieldsWithDefault(
 	data: ICredentialDataDecryptedObject,
 	fieldsWithDefault: ReadonlySet<string>,
+	incoming: ICredentialDataDecryptedObject = data,
 ): ICredentialDataDecryptedObject {
 	if (fieldsWithDefault.size === 0) return data;
 
 	return Object.fromEntries(
-		Object.entries(data).filter(([key, value]) => !(value === '' && fieldsWithDefault.has(key))),
+		Object.entries(data).filter(
+			([key, value]) => !(value === '' && incoming[key] === '' && fieldsWithDefault.has(key)),
+		),
 	) as ICredentialDataDecryptedObject;
 }

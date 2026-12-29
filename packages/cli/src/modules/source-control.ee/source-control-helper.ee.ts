@@ -19,7 +19,10 @@ import { ok } from 'node:assert/strict';
 import { readFile as fsReadFile } from 'node:fs/promises';
 import path from 'path';
 
-import { mergeCredentialData } from '@/credentials/credential-data-merge';
+import {
+	mergeCredentialData,
+	omitBlankFieldsWithDefault,
+} from '@/credentials/credential-data-merge';
 import { License } from '@/license';
 import { generateSshKeyPair as generateGitSshKeyPair } from '@/modules/promotions.ee/promotions-git.utils';
 
@@ -451,6 +454,7 @@ export function isValidDataTableColumnType(type: string): type is DataTableColum
 export function areSameCredentials(
 	credA: StatusExportableCredential,
 	credB: StatusExportableCredential,
+	fieldsWithDefault: ReadonlySet<string> = new Set(),
 ): boolean {
 	return (
 		credA.name === credB.name &&
@@ -459,19 +463,27 @@ export function areSameCredentials(
 		Boolean(credA.isGlobal) === Boolean(credB.isGlobal) &&
 		Boolean(credA.isResolvable) === Boolean(credB.isResolvable) &&
 		Boolean(credA.resolvableAllowFallback) === Boolean(credB.resolvableAllowFallback) &&
-		!hasSynchableCredentialDataChanged(credA.data, credB.data)
+		!hasSynchableCredentialDataChanged(credA.data, credB.data, fieldsWithDefault)
 	);
 }
 
 function hasSynchableCredentialDataChanged(
 	data1: ICredentialDataDecryptedObject | undefined,
 	data2: ICredentialDataDecryptedObject | undefined,
+	fieldsWithDefault: ReadonlySet<string>,
 ): boolean {
 	if (!data1 && !data2) return false;
 	if (!data1 || !data2) return true;
 
-	const sanitizedData1 = sanitizeCredentialData(data1);
-	const sanitizedData2 = sanitizeCredentialData(data2);
+	// For a field with a default, a blank value and a missing key mean the same.
+	const sanitizedData1 = omitBlankFieldsWithDefault(
+		sanitizeCredentialData(data1),
+		fieldsWithDefault,
+	);
+	const sanitizedData2 = omitBlankFieldsWithDefault(
+		sanitizeCredentialData(data2),
+		fieldsWithDefault,
+	);
 	return !isEqual(sanitizedData1, sanitizedData2);
 }
 

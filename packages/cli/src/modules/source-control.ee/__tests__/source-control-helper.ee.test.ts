@@ -720,6 +720,21 @@ describe('Source Control Helper', () => {
 			};
 		};
 
+		it('should treat a blank and a missing key as equal for a field with a default', () => {
+			const pulled = mockCredential({ data: { appId: '' } });
+			const stub = mockCredential({ data: { appId: '', server: '' } });
+
+			expect(areSameCredentials(pulled, stub, new Set(['server']))).toBe(true);
+			expect(areSameCredentials(stub, pulled, new Set(['server']))).toBe(true);
+		});
+
+		it('should report a missing key without a default as a change', () => {
+			const local = mockCredential({ data: {} });
+			const remote = mockCredential({ data: { appId: '' } });
+
+			expect(areSameCredentials(local, remote, new Set(['server']))).toBe(false);
+		});
+
 		it('should return true when credentials are the same', () => {
 			const creds1 = mockCredential();
 			const creds2 = mockCredential();

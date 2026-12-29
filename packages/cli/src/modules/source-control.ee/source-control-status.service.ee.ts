@@ -8,6 +8,8 @@ import { In } from '@n8n/typeorm';
 import pick from 'lodash/pick';
 
 import { ForbiddenError, UserError } from '@n8n/errors';
+import { getFieldsWithStringDefault } from '@/credentials/credential-data-merge';
+import { CredentialsService } from '@/credentials/credentials.service';
 import { ExportableTagEntity } from '@/modules/source-control.ee/types/exportable-tags';
 
 import { SOURCE_CONTROL_DATATABLES_EXPORT_FOLDER } from './constants';
@@ -56,6 +58,7 @@ export class SourceControlStatusService {
 		private readonly folderRepository: FolderRepository,
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly eventService: EventService,
+		private readonly credentialsService: CredentialsService,
 	) {}
 
 	private get gitFolder(): string {
@@ -534,7 +537,10 @@ export class SourceControlStatusService {
 			const credRemote = credRemoteById.get(localCredential.id);
 			if (credRemote) {
 				// Compare name, type, owner and isGlobal since those are the synced properties for credentials
-				if (areSameCredentials(localCredential, credRemote)) {
+				const fieldsWithDefault = getFieldsWithStringDefault(
+					this.credentialsService.getCredentialTypePropertiesWithParents(credRemote.type),
+				);
+				if (areSameCredentials(localCredential, credRemote, fieldsWithDefault)) {
 					continue;
 				}
 

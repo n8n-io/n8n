@@ -1408,7 +1408,9 @@ export class SourceControlImportService {
 						local: localData,
 						remote: data,
 					});
-					await newCredentialObject.setData(omitBlankFieldsWithDefault(mergedData, fieldsWithDefault));
+					await newCredentialObject.setData(
+						omitBlankFieldsWithDefault(mergedData, fieldsWithDefault, data),
+					);
 				} else {
 					// This is a safe guard, in principle remote data should already be sanitized
 					// This prevents importing invalid data that should have not been synched in the first place

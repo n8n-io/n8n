@@ -17,6 +17,8 @@ import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
+import type { CredentialsService } from '@/credentials/credentials.service';
+
 import { ForbiddenError } from '@n8n/errors';
 
 import type { SourceControlContextFactory } from '../source-control-context.factory';
@@ -52,6 +54,7 @@ describe('getStatus', () => {
 	);
 	const sourceControlContextFactory = mock<SourceControlContextFactory>();
 	const eventService = mock<EventService>();
+	const credentialsService = mock<CredentialsService>();
 	const sourceControlStatusService = new SourceControlStatusService(
 		mockLogger(),
 		gitService,
@@ -62,10 +65,13 @@ describe('getStatus', () => {
 		folderRepository,
 		workflowRepository,
 		eventService,
+		credentialsService,
 	);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+
+		credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([]);
 
 		sourceControlContextFactory.createContext.mockImplementation(
 			async (user) => new SourceControlContext(user, [], []),
@@ -3052,5 +3058,39 @@ describe('getStatus', () => {
 				);
 			});
 		});
+	});
+
+	it('should report a pulled credential as in sync when a default field is missing locally', async () => {
+		const credential: StatusExportableCredential = {
+			id: 'cred1',
+			name: 'GitHub App',
+			type: 'githubAppApi',
+			filename: 'credential_stubs/cred1.json',
+			data: { appId: '' },
+			ownedBy: null,
+			isGlobal: false,
+		};
+		credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([
+			{
+				displayName: 'GitHub Server',
+				name: 'server',
+				type: 'string',
+				default: 'https://api.github.com',
+			},
+		]);
+		sourceControlImportService.getLocalCredentialsFromDb.mockResolvedValue([credential]);
+		sourceControlImportService.getRemoteCredentialsFromFiles.mockResolvedValue([
+			{ ...credential, data: { appId: '', server: '' } },
+		]);
+
+		const result = await sourceControlStatusService.getStatus(globalAdminUser, {
+			direction: 'pull',
+			verbose: false,
+			preferLocalVersion: false,
+		});
+
+		expect(result).not.toEqual(
+			expect.arrayContaining([expect.objectContaining({ type: 'credential' })]),
+		);
 	});
 });
