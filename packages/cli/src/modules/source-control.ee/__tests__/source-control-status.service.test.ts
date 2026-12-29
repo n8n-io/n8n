@@ -3067,7 +3067,13 @@ describe('getStatus', () => {
 			type: 'githubAppApi',
 			filename: 'credential_stubs/cred1.json',
 			data: { appId: '' },
-			ownedBy: null,
+			ownedBy: {
+				type: 'team',
+				projectId: 'project1',
+				projectName: 'Project 1',
+				teamId: 'team1',
+				teamName: 'Team 1',
+			},
 			isGlobal: false,
 		};
 		credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([
