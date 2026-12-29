@@ -266,6 +266,30 @@ describe('ExecutionRepository', () => {
 		});
 	});
 
+	describe('reportRemovedExecutionData', () => {
+		test('should report the executions to Sentry as a warning with a fingerprint of its own', () => {
+			const execution = Object.assign(new ExecutionEntity(), {
+				id: '42',
+				storedAt: 'fs',
+				status: 'success',
+				jsonSizeBytes: 1024,
+			});
+
+			executionRepository.reportRemovedExecutionData([execution]);
+
+			const [error, options] = errorReporter.error.mock.calls[0];
+			expect(error).toMatchObject({
+				message: 'Found executions whose data a process outside n8n removed',
+				extra: {
+					executionIds: ['42'],
+					executions: [{ id: '42', storedAt: 'fs', status: 'success', jsonSizeBytes: 1024 }],
+				},
+			});
+			expect(shouldReportError(error)).toBe(true);
+			expect(options).toEqual({ level: 'warning', fingerprint: ['executions-without-fs-bundle'] });
+		});
+	});
+
 	describe('reportMissingObjectStoreData', () => {
 		test('should report the executions to Sentry as a warning with a fingerprint of its own', () => {
 			const execution = Object.assign(new ExecutionEntity(), {

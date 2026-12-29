@@ -9,7 +9,7 @@ import {
 	type ExecutionDataJsonStore,
 	type ExecutionDataPayload,
 } from '@n8n/backend-services';
-import type { DatabaseConfig, ExecutionsConfig } from '@n8n/config';
+import type { DatabaseConfig, DeploymentConfig, ExecutionsConfig } from '@n8n/config';
 import {
 	ExecutionEntity,
 	In,
@@ -107,6 +107,7 @@ describe('ExecutionPersistence', () => {
 		dbType: DatabaseConfig['type'] = 'postgresdb',
 		ledger = disabledLedger,
 		retention = new ExecutionRetentionService(),
+		deploymentType = 'default',
 	) =>
 		new ExecutionPersistence(
 			executionRepository,
@@ -120,6 +121,7 @@ describe('ExecutionPersistence', () => {
 			errorReporter,
 			eventService,
 			ledger,
+			mock<DeploymentConfig>({ type: deploymentType }),
 		);
 
 	it('keeps retained execution payloads when deletion is requested', async () => {
@@ -2054,8 +2056,14 @@ describe('ExecutionPersistence', () => {
 			expect(result.map((e) => e.id)).toEqual(['a', 'b', 'c']);
 		});
 
-		it('should log removed fs data, warn about object store data, report lost data, and drop all', async () => {
-			const executionPersistence = createPersistenceService('db');
+		it('should log removed fs data on Cloud, warn about object store data, report lost data, and drop all', async () => {
+			const executionPersistence = createPersistenceService(
+				'db',
+				'postgresdb',
+				disabledLedger,
+				new ExecutionRetentionService(),
+				'cloud',
+			);
 			const dbA = makeEntity('a', 'db');
 			const dbB = makeEntity('b', 'db'); // missing in the database
 			const fsC = { ...makeEntity('c', 'fs'), status: 'waiting' } as ExecutionEntity; // folder kept
@@ -2084,7 +2092,23 @@ describe('ExecutionPersistence', () => {
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledTimes(2);
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([dbB]);
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([fsD]);
+			expect(executionRepository.reportRemovedExecutionData).not.toHaveBeenCalled();
 			expect(result.map((e) => e.id)).toEqual(['a']);
+		});
+
+		it('should warn about removed fs data when the deployment is not Cloud', async () => {
+			const executionPersistence = createPersistenceService('db');
+			const fsA = makeEntity('a', 'fs'); // folder kept
+			executionRepository.find.mockResolvedValue([fsA]);
+			jsonStore.readMany.mockResolvedValue(new Map());
+			jsonStore.hasBundleFolder.mockResolvedValueOnce(true);
+
+			const result = await executionPersistence.findMultipleExecutions({}, { includeData: true });
+
+			expect(executionRepository.reportRemovedExecutionData).toHaveBeenCalledExactlyOnceWith([fsA]);
+			expect(executionRepository.logRemovedExecutionData).not.toHaveBeenCalled();
+			expect(executionRepository.reportInvalidExecutions).not.toHaveBeenCalled();
+			expect(result).toEqual([]);
 		});
 
 		it('should add metadata relation (not executionData) when none was supplied', async () => {

@@ -1,6 +1,6 @@
 import { createWorkflow, testDb } from '@n8n/backend-test-utils';
 import { ExecutionDataJsonStore } from '@n8n/backend-services';
-import { ExecutionsConfig } from '@n8n/config';
+import { DeploymentConfig, ExecutionsConfig } from '@n8n/config';
 import { ExecutionData, ExecutionRepository } from '@n8n/db';
 import type { IExecutionResponse } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -58,18 +58,46 @@ describe('ExecutionPersistence', () => {
 				{ includeData: true },
 			);
 
-		it('should only log when a process outside n8n removed the bundle and kept its folder', async () => {
+		it('should only log on Cloud when a process outside n8n removed the bundle and kept its folder', async () => {
+			const deploymentConfig = Container.get(DeploymentConfig);
+			const originalType = deploymentConfig.type;
+			deploymentConfig.type = 'cloud';
 			const executionRepository = Container.get(ExecutionRepository);
 			const reportSpy = vi.spyOn(executionRepository, 'reportInvalidExecutions');
+			const warnSpy = vi.spyOn(executionRepository, 'reportRemovedExecutionData');
+			const logSpy = vi.spyOn(executionRepository, 'logRemovedExecutionData');
+			const { executionId, bundlePath } = await createFsExecution();
+			await rm(bundlePath);
+
+			try {
+				expect(await findWithData(executionId)).toEqual([]);
+
+				expect(logSpy).toHaveBeenCalledWith([expect.objectContaining({ id: executionId })]);
+				expect(warnSpy).not.toHaveBeenCalled();
+				expect(reportSpy).not.toHaveBeenCalled();
+			} finally {
+				deploymentConfig.type = originalType;
+				reportSpy.mockRestore();
+				warnSpy.mockRestore();
+				logSpy.mockRestore();
+			}
+		});
+
+		it('should warn when not on Cloud and a process outside n8n removed the bundle and kept its folder', async () => {
+			const executionRepository = Container.get(ExecutionRepository);
+			const reportSpy = vi.spyOn(executionRepository, 'reportInvalidExecutions');
+			const warnSpy = vi.spyOn(executionRepository, 'reportRemovedExecutionData');
 			const logSpy = vi.spyOn(executionRepository, 'logRemovedExecutionData');
 			const { executionId, bundlePath } = await createFsExecution();
 			await rm(bundlePath);
 
 			expect(await findWithData(executionId)).toEqual([]);
 
-			expect(logSpy).toHaveBeenCalledWith([expect.objectContaining({ id: executionId })]);
+			expect(warnSpy).toHaveBeenCalledWith([expect.objectContaining({ id: executionId })]);
+			expect(logSpy).not.toHaveBeenCalled();
 			expect(reportSpy).not.toHaveBeenCalled();
 			reportSpy.mockRestore();
+			warnSpy.mockRestore();
 			logSpy.mockRestore();
 		});
 
