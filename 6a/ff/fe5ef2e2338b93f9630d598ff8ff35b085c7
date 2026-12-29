@@ -1,0 +1,21 @@
+packages/nodes-base/nodes/N8n/v2/generated/agent.generated.ts
+  ai_agent 289-301,535,590,656-668,1035,1097-1108
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_6cb803b2649b94::t_4508e4eea91dde 69,71-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "6afffe5ef2e2338b93f9630d598ff8ff35b085c7",
+  "prompts": {},
+  "sessions": {
+    "s_6cb803b2649b94": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5ae70ba1-2035-49e8-ac56-8f366072c3a3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}
