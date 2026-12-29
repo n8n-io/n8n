@@ -1,0 +1,20 @@
+.github/scripts/workflow-validation.test.mjs
+  h_8fb27e0cdf6d1e 311-315
+.github/workflows/ci-pull-requests.yml
+  h_8fb27e0cdf6d1e 31-35,570,599
+.github/workflows/test-sandbox-contracts-reusable.yml
+  h_8fb27e0cdf6d1e 1-100
+packages/modules/code-sandbox/contract-tests/README.md
+  h_8fb27e0cdf6d1e 8-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d6a50b7f2c5c6ea6dc3576aa640fab5d5b5cdab7",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
