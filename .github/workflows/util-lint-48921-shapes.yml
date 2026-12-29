@@ -1,0 +1,90 @@
+name: 'Lint 48921 runner benchmark'
+
+on:
+  push:
+    branches: ['tmp/lint-48921-shapes-5e9cd5d']
+    paths: ['.github/workflows/util-lint-48921-shapes.yml']
+
+permissions:
+  contents: read
+
+env:
+  NODE_OPTIONS: --max-old-space-size=6144
+
+jobs:
+  measure:
+    name: L48921 r${{ matrix.trial }} ${{ matrix.shard.layout }} ${{ matrix.shard.part }}
+    runs-on: ${{ matrix.shard.runner }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        trial: [1, 2, 3]
+        shard:
+          - layout: '8-4'
+            part: backend
+            runner: blacksmith-8vcpu-bmi-n8n
+            command: 'pnpm turbo run lint --concurrency=2 --filter=!./packages/frontend/** --filter=!./packages/modules/*/frontend --filter=!./packages/extensions/** --cache=remote:r'
+          - layout: '8-4'
+            part: frontend
+            runner: blacksmith-4vcpu-bmi-n8n
+            command: 'pnpm turbo run lint lint:styles --concurrency=2 --filter=./packages/frontend/** --filter=./packages/modules/*/frontend --filter=./packages/extensions/** --cache=remote:r'
+          - layout: '4-2'
+            part: backend
+            runner: blacksmith-4vcpu-bmi-n8n
+            command: 'pnpm turbo run lint --concurrency=2 --filter=!./packages/frontend/** --filter=!./packages/modules/*/frontend --filter=!./packages/extensions/** --cache=remote:r'
+          - layout: '4-2'
+            part: frontend
+            runner: blacksmith-2vcpu-bmi-n8n
+            command: 'pnpm turbo run lint lint:styles --concurrency=2 --filter=./packages/frontend/** --filter=./packages/modules/*/frontend --filter=./packages/extensions/** --cache=remote:r'
+          - layout: '2-2-2'
+            part: backend-a
+            runner: blacksmith-2vcpu-bmi-n8n
+            command: 'pnpm turbo run lint --concurrency=2 --filter=!./packages/frontend/** --filter=!./packages/modules/*/frontend --filter=!./packages/extensions/** --filter=!n8n-nodes-base --filter=!@n8n/oxlint-config --filter=!@n8n/hooks-api --filter=!@n8n/ai-node-sdk --filter=!@n8n/codemirror-lang --filter=!@n8n/chat-hub --filter=!@n8n/extension-sdk --filter=!@n8n/efficiency --filter=!@n8n/app-sdk --filter=!@n8n/constants --filter=!@n8n/backend-module-workflow-builder --filter=!@n8n/errors --filter=!@n8n/workflow-engine-check --filter=!@n8n/di --filter=!@n8n/backend-test-utils --filter=!@n8n/backend-module-quick-connect --filter=!@n8n/leases --filter=!@n8n/expression-runtime --filter=!@n8n/rules-engine --filter=!@n8n/n8n-benchmark --filter=!@n8n/syslog-client --filter=!@n8n/tournament --filter=!@n8n/code-runtime-js --filter=!@n8n/json-schema-to-zod --filter=!@n8n/code-task-contract --filter=!@n8n/mcp-browser-extension --filter=!@n8n/codemirror-lang-sql --filter=!@n8n/inbound-auth --filter=!@n8n/client-oauth2 --filter=!@n8n/backend-module-custom-fields --filter=!@n8n/backend-module-model-catalog --filter=!@n8n/imap --filter=!@n8n/n8n-node-codegen --filter=!@n8n/permissions --filter=!@n8n/test-impact --filter=!@n8n/backend-common --filter=!@n8n/config --filter=!@n8n/backend-module-model-usage --filter=!@n8n/engine-parity --filter=!@n8n/utils --filter=!@n8n/fault-harness --filter=!@n8n/backend-module-durable-leases --filter=!@n8n/blob-storage --filter=!@n8n/backend-module-code-sandbox --filter=!@n8n/backend-module-execution-ledger --filter=!@n8n/telemetry --filter=!@n8n/crdt --filter=!@n8n/node-cli --cache=remote:r'
+          - layout: '2-2-2'
+            part: backend-b
+            runner: blacksmith-2vcpu-bmi-n8n
+            command: 'pnpm turbo run lint --concurrency=2 --filter=n8n-nodes-base --filter=@n8n/oxlint-config --filter=@n8n/hooks-api --filter=@n8n/ai-node-sdk --filter=@n8n/codemirror-lang --filter=@n8n/chat-hub --filter=@n8n/extension-sdk --filter=@n8n/efficiency --filter=@n8n/app-sdk --filter=@n8n/constants --filter=@n8n/backend-module-workflow-builder --filter=@n8n/errors --filter=@n8n/workflow-engine-check --filter=@n8n/di --filter=@n8n/backend-test-utils --filter=@n8n/backend-module-quick-connect --filter=@n8n/leases --filter=@n8n/expression-runtime --filter=@n8n/rules-engine --filter=@n8n/n8n-benchmark --filter=@n8n/syslog-client --filter=@n8n/tournament --filter=@n8n/code-runtime-js --filter=@n8n/json-schema-to-zod --filter=@n8n/code-task-contract --filter=@n8n/mcp-browser-extension --filter=@n8n/codemirror-lang-sql --filter=@n8n/inbound-auth --filter=@n8n/client-oauth2 --filter=@n8n/backend-module-custom-fields --filter=@n8n/backend-module-model-catalog --filter=@n8n/imap --filter=@n8n/n8n-node-codegen --filter=@n8n/permissions --filter=@n8n/test-impact --filter=@n8n/backend-common --filter=@n8n/config --filter=@n8n/backend-module-model-usage --filter=@n8n/engine-parity --filter=@n8n/utils --filter=@n8n/fault-harness --filter=@n8n/backend-module-durable-leases --filter=@n8n/blob-storage --filter=@n8n/backend-module-code-sandbox --filter=@n8n/backend-module-execution-ledger --filter=@n8n/telemetry --filter=@n8n/crdt --filter=@n8n/node-cli --cache=remote:r'
+          - layout: '2-2-2'
+            part: frontend
+            runner: blacksmith-2vcpu-bmi-n8n
+            command: 'pnpm turbo run lint lint:styles --concurrency=2 --filter=./packages/frontend/** --filter=./packages/modules/*/frontend --filter=./packages/extensions/** --cache=remote:r'
+          - layout: '4-2-2'
+            part: backend-a
+            runner: blacksmith-4vcpu-bmi-n8n
+            command: 'pnpm turbo run lint --concurrency=2 --filter=!./packages/frontend/** --filter=!./packages/modules/*/frontend --filter=!./packages/extensions/** --filter=!n8n-nodes-base --filter=!@n8n/oxlint-config --filter=!@n8n/hooks-api --filter=!@n8n/ai-node-sdk --filter=!@n8n/codemirror-lang --filter=!@n8n/chat-hub --filter=!@n8n/extension-sdk --filter=!@n8n/efficiency --filter=!@n8n/app-sdk --filter=!@n8n/constants --filter=!@n8n/backend-module-workflow-builder --filter=!@n8n/errors --filter=!@n8n/workflow-engine-check --cache=remote:r'
+          - layout: '4-2-2'
+            part: backend-b
+            runner: blacksmith-2vcpu-bmi-n8n
+            command: 'pnpm turbo run lint --concurrency=2 --filter=n8n-nodes-base --filter=@n8n/oxlint-config --filter=@n8n/hooks-api --filter=@n8n/ai-node-sdk --filter=@n8n/codemirror-lang --filter=@n8n/chat-hub --filter=@n8n/extension-sdk --filter=@n8n/efficiency --filter=@n8n/app-sdk --filter=@n8n/constants --filter=@n8n/backend-module-workflow-builder --filter=@n8n/errors --filter=@n8n/workflow-engine-check --cache=remote:r'
+          - layout: '4-2-2'
+            part: frontend
+            runner: blacksmith-2vcpu-bmi-n8n
+            command: 'pnpm turbo run lint lint:styles --concurrency=2 --filter=./packages/frontend/** --filter=./packages/modules/*/frontend --filter=./packages/extensions/** --cache=remote:r'
+    steps:
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        with:
+          ref: 5e9cd5d167759ec96cd010c176b19748cb16d595
+          persist-credentials: false
+
+      # Only change the runner copy. Leave dependency builds eligible for cache hits.
+      - name: Disable cache for all four lint task definitions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          path = Path('turbo.json')
+          text, count = re.subn(r'^(\t\t"([^"]+#)?lint(:styles)?": \{)$', r'\1' + '\n            "cache": false,', path.read_text(), flags=re.M)
+          assert count == 4, count
+          path.write_text(text)
+          PY
+
+      - name: Build and Test
+        uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: ${{ matrix.shard.command }}
+
+      - name: Run global lint checks
+        if: matrix.shard.part == 'backend' || matrix.shard.part == 'backend-a'
+        run: pnpm boundaries:check && pnpm check:workspace-private-deps
