@@ -1,0 +1,21 @@
+packages/cli/src/metrics/prometheus/__tests__/route-metrics.service.test.ts
+  s_10dbbb8a0e1928::t_2b668e6169016f 1,55-63,172-197
+packages/cli/src/metrics/prometheus/route-metrics.service.ts
+  s_10dbbb8a0e1928::t_7bbbc5118a5645 30-33,36,58,62-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0ade130b257e9712b573783844df6aa3eda19be0",
+  "prompts": {},
+  "sessions": {
+    "s_10dbbb8a0e1928": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e920daa0-9fc1-4345-8a0e-c11570bab213",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
