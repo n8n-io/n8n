@@ -16,6 +16,7 @@ import {
 	Not,
 	type CreateExecutionPayload,
 	type EntityManager,
+	type ExecutionDataStorageLocation,
 	type ExecutionRepository,
 	type OperationContext,
 	type Transaction,
@@ -1969,7 +1970,7 @@ describe('ExecutionPersistence', () => {
 			version: 1 as const,
 		});
 
-		const makeEntity = (id: string, storedAt: 'db' | 'fs') =>
+		const makeEntity = (id: string, storedAt: ExecutionDataStorageLocation) =>
 			({
 				id,
 				workflowId: wf,
@@ -2053,22 +2054,36 @@ describe('ExecutionPersistence', () => {
 			expect(result.map((e) => e.id)).toEqual(['a', 'b', 'c']);
 		});
 
-		it('should report lost data, only log finished blob executions without data, and drop both', async () => {
+		it('should log removed fs data, warn about object store data, report lost data, and drop all', async () => {
 			const executionPersistence = createPersistenceService('db');
 			const dbA = makeEntity('a', 'db');
 			const dbB = makeEntity('b', 'db'); // missing in the database
-			const fsC = makeEntity('c', 'fs'); // missing, finished
-			const fsD = { ...makeEntity('d', 'fs'), status: 'waiting' } as ExecutionEntity; // missing, not finished
-			executionRepository.find.mockResolvedValue([dbA, dbB, fsC, fsD]);
+			const fsC = { ...makeEntity('c', 'fs'), status: 'waiting' } as ExecutionEntity; // folder kept
+			const fsD = makeEntity('d', 'fs'); // folder gone
+			const azE = makeEntity('e', 'az'); // missing in the object store
+			executionRepository.find.mockResolvedValue([dbA, dbB, fsC, fsD, azE]);
 			dbStore.readMany.mockResolvedValue(new Map([['a', makeBundle('a')]]));
 			jsonStore.readMany.mockResolvedValue(new Map());
+			jsonStore.hasBundleFolder.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 
 			const result = await executionPersistence.findMultipleExecutions({}, { includeData: true });
 
+			expect(jsonStore.hasBundleFolder).toHaveBeenCalledTimes(2);
+			expect(jsonStore.hasBundleFolder).toHaveBeenNthCalledWith(1, {
+				workflowId: wf,
+				executionId: 'c',
+			});
+			expect(jsonStore.hasBundleFolder).toHaveBeenNthCalledWith(2, {
+				workflowId: wf,
+				executionId: 'd',
+			});
+			expect(executionRepository.logRemovedExecutionData).toHaveBeenCalledExactlyOnceWith([fsC]);
+			expect(executionRepository.reportMissingObjectStoreData).toHaveBeenCalledExactlyOnceWith([
+				azE,
+			]);
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledTimes(2);
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([dbB]);
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([fsD]);
-			expect(executionRepository.logRemovedExecutionData).toHaveBeenCalledWith([fsC]);
 			expect(result.map((e) => e.id)).toEqual(['a']);
 		});
 

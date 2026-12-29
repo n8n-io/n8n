@@ -625,7 +625,7 @@ export class ExecutionPersistence {
 
 		// A narrowing `select` must still include the fields we route and read by: `storedAt` (else
 		// every execution defaults to the fs store) and `id`/`workflowId` (else no bundle resolves).
-		// `status` tells an expected missing bundle from lost data (see `reportMissingBundles`).
+		// `status` goes into the report of a missing bundle (see `reportMissingBundles`).
 		// With the guard active also `jsonSizeBytes` (to decide) and `workflowVersionId` (for the
 		// skipped response). An undefined `select` loads all columns, so no action.
 		if (queryParams.select) {
@@ -669,7 +669,7 @@ export class ExecutionPersistence {
 							? await this.dbStore.readMany(refs)
 							: await this.jsonStore.readMany(refs.map((ref) => ({ ...ref, storedAt: location })));
 					const missing = group.filter((e) => !bundles.has(e.id));
-					this.reportMissingBundles(missing);
+					await this.reportMissingBundles(missing);
 					unreadableBundles = missing.length;
 
 					const settled = await Promise.allSettled(
@@ -729,17 +729,34 @@ export class ExecutionPersistence {
 	}
 
 	/**
-	 * A blob store can remove the bundle of a finished execution without n8n, for example when
-	 * the store is over its quota. This loss is expected, so it goes to the log only. A missing
-	 * bundle in the database, or of an execution that did not finish, is real data loss, so it
-	 * goes to the error reporter.
+	 * Sorts executions with a missing bundle by what n8n can tell about the loss:
+	 * - `fs` with the bundle folder still on disk: a process outside n8n removed the file, for
+	 *   example a pruner that deletes old files but keeps folders. This goes to the log only.
+	 * - `s3` or `az`: n8n cannot tell a removal by the store from data loss. This goes to the
+	 *   error reporter at warning level.
+	 * - `db`, or `fs` without the bundle folder: real data loss. This goes to the error reporter.
 	 */
-	private reportMissingBundles(missing: ExecutionEntity[]) {
-		const removedByStore = missing.filter(
-			(e) => e.storedAt !== 'db' && isTerminalExecutionStatus(e.status),
+	private async reportMissingBundles(missing: ExecutionEntity[]) {
+		if (missing.length === 0) return;
+
+		const folderKept = await Promise.all(
+			missing.map(
+				async (e) =>
+					e.storedAt === 'fs' &&
+					(await this.jsonStore.hasBundleFolder({ workflowId: e.workflowId, executionId: e.id })),
+			),
 		);
-		const lost = missing.filter((e) => !removedByStore.includes(e));
-		if (removedByStore.length > 0) this.executionRepository.logRemovedExecutionData(removedByStore);
+		const isInObjectStore = (e: ExecutionEntity) => e.storedAt === 's3' || e.storedAt === 'az';
+
+		const removedOutsideN8n = missing.filter((_, i) => folderKept[i]);
+		const inObjectStore = missing.filter(isInObjectStore);
+		const lost = missing.filter((e, i) => !folderKept[i] && !isInObjectStore(e));
+
+		if (removedOutsideN8n.length > 0) {
+			this.executionRepository.logRemovedExecutionData(removedOutsideN8n);
+		}
+		if (inObjectStore.length > 0)
+			this.executionRepository.reportMissingObjectStoreData(inObjectStore);
 		if (lost.length > 0) this.executionRepository.reportInvalidExecutions(lost);
 	}
 

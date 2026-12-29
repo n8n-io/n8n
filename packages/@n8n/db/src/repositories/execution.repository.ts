@@ -322,17 +322,36 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	}
 
 	/**
-	 * Logs finished executions whose data a blob store no longer has, for example because the
-	 * store removed old blobs when it was over its quota. n8n expects this loss, so it does not
-	 * go to the error reporter.
+	 * Logs executions whose data a process outside n8n removed from the filesystem, for example a
+	 * pruner that deletes old files when the disk is over its quota. This loss is expected, so it
+	 * does not go to the error reporter.
 	 */
 	logRemovedExecutionData(executions: ExecutionEntity[]) {
 		if (executions.length === 0) return;
 
-		this.logger.warn('Found finished executions whose data the blob store no longer has', {
+		this.logger.info('Found executions whose data a process outside n8n removed', {
 			executionIds: executions.map(({ id }) => id),
 			executions: executions.slice(0, MAX_REPORTED_INVALID_EXECUTIONS).map(toReportedRow),
 		});
+	}
+
+	/**
+	 * Reports executions whose data an object store (S3 or Azure) no longer has. n8n cannot tell
+	 * if the store removed the data on purpose, for example when it was over its quota, or if the
+	 * data was lost. Thus this goes to the error reporter at warning level, in an issue of its own.
+	 */
+	reportMissingObjectStoreData(executions: ExecutionEntity[]) {
+		if (executions.length === 0) return;
+
+		this.errorReporter.error(
+			new UnexpectedError('Found executions whose data the object store no longer has', {
+				extra: {
+					executionIds: executions.map(({ id }) => id),
+					executions: executions.slice(0, MAX_REPORTED_INVALID_EXECUTIONS).map(toReportedRow),
+				},
+			}),
+			{ level: 'warning', fingerprint: ['executions-without-object-store-data'] },
+		);
 	}
 
 	private serializeAnnotation(annotation: ExecutionEntity['annotation']) {
