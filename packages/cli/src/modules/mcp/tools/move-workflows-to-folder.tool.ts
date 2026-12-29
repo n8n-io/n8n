@@ -150,7 +150,7 @@ export const createMoveWorkflowsToFolderTool = (
 				...(anyMoved ? {} : { isError: true }),
 			};
 		} catch (error) {
-			return fail(describeFolderError(error));
+			return fail(describeFolderError(error), error);
 		}
 	},
 });

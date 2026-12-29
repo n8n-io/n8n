@@ -24,6 +24,7 @@ export const scenarioSchema = z
 		before: image.nullable(),
 		after: image.nullable(),
 		env: z.record(z.string().regex(/^FAULT_HARNESS_[A-Z_]+$/), z.string()).optional(),
+		needsLicence: z.boolean().optional(),
 	})
 	.strict();
 

@@ -5,6 +5,7 @@ import N8nFormBox from './FormBox.vue';
 
 export default {
 	title: 'Core/FormBox',
+	tags: ['visual'],
 	component: N8nFormBox,
 	argTypes: {},
 	parameters: {
@@ -33,6 +34,14 @@ const Template: StoryFn = (args) => ({
 });
 
 export const FramedForm = Template.bind({});
+FramedForm.parameters = {
+	visual: {
+		states: [
+			{ name: 'hover', action: 'hover', selector: 'button' },
+			{ name: 'focus', action: 'focus', selector: 'input' },
+		],
+	},
+};
 FramedForm.args = {
 	title: 'Form title',
 	inputs: [

@@ -508,8 +508,6 @@ export default defineConfig(
 								'!@/modules/agents/agent-execution-probe',
 								'!@/modules/agents/queue/',
 								'!@/modules/agents/queue/agent-queue-metrics',
-								'!@/modules/instance-ai/',
-								'!@/modules/instance-ai/instance-ai-run-probe',
 								'!@/services/',
 								'!@/services/database-independent-routes.service',
 							],

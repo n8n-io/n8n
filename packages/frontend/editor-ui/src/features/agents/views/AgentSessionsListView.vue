@@ -687,10 +687,7 @@ async function onFiltersChange(value: AgentSessionFilters) {
 				:agent-id="row.thread.agentId"
 				:actions="rowActions(row.thread)"
 				:reasoning-label="reasoningLabels.get(row.thread.id)"
-				:is-example="isExample(row.thread)"
-				:can-toggle-example="exampleEnabled && row.thread.status !== 'error'"
 				@action="onAction($event, row.thread)"
-				@toggle-example="toggleExample(row.thread)"
 			/>
 			<li v-if="sessionsStore.nextCursor" :class="$style.loadMore">
 				<N8nButton

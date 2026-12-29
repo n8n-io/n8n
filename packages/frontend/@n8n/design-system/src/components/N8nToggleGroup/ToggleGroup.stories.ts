@@ -12,6 +12,7 @@ const playgroundItemCounts = [3, 4, 5, 6] as const;
 const meta = {
 	title: 'Core/ToggleGroup',
 	component: N8nToggleGroup,
+	tags: ['visual'],
 	argTypes: {
 		type: {
 			control: 'select',
@@ -46,6 +47,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'button[data-state="off"]' },
+				{ name: 'focus', action: 'focus', selector: 'button[data-state="on"]' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { N8nToggleGroup, N8nToggle },
 		setup() {

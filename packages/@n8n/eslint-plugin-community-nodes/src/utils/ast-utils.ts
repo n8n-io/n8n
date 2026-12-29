@@ -55,6 +55,13 @@ export function isTriggerNode(
 	return hasTriggerGroup(descriptionValue) || isTriggerNodeClass(node);
 }
 
+/** `NodeConnectionTypes`, or `n8n_workflow_1.NodeConnectionTypes` as CommonJS compiles it */
+function isNodeConnectionTypes(node: TSESTree.Expression): boolean {
+	const name =
+		node.type === AST_NODE_TYPES.MemberExpression && !node.computed ? node.property : node;
+	return name.type === AST_NODE_TYPES.Identifier && name.name === 'NodeConnectionTypes';
+}
+
 /**
  * Returns whether a connection entry is `main`, or null when it is only known at
  * runtime. The entry can be a string, `NodeConnectionTypes.X`, or `{ type: … }`.
@@ -69,8 +76,7 @@ export function isMainConnection(element: TSESTree.Node | null | undefined): boo
 
 	if (
 		connection?.type === AST_NODE_TYPES.MemberExpression &&
-		connection.object.type === AST_NODE_TYPES.Identifier &&
-		connection.object.name === 'NodeConnectionTypes'
+		isNodeConnectionTypes(connection.object)
 	) {
 		const key =
 			!connection.computed && connection.property.type === AST_NODE_TYPES.Identifier

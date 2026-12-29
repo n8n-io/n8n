@@ -160,7 +160,9 @@ describe('WorkflowDependencyRepository', () => {
 			//
 			// ARRANGE
 			//
-			const workflow = await createWorkflow({ versionId: 'v2' });
+			// The stored counter is 2, so a write for version 1 is really old. With a counter
+			// of 1, the version 2 rows are stale rows from an older import, which a write replaces.
+			const workflow = await createWorkflow({ versionId: 'v2', versionCounter: 2, nodes: [] });
 
 			// Insert dependencies with version 2
 			const newerDeps = new WorkflowDependencies(workflow.id, 2);
@@ -387,14 +389,74 @@ describe('WorkflowDependencyRepository', () => {
 			expect(savedDependencies[0].workflowVersionId).toBe(2);
 			expect(savedDependencies[0].dependencyKey).toBe('cred-2');
 		});
+
+		it('should not replace the rows of the live version with a delayed write for a replaced version', async () => {
+			const workflow = await createActiveWorkflow({ nodes: [] });
+			const live = new WorkflowDependencies(workflow.id, 1, workflow.activeVersionId);
+			live.add({ dependencyType: 'nodeType', dependencyKey: 'live-trigger', dependencyInfo: null });
+			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, live, {});
+
+			// A write for a version that was replaced arrives late, with a higher draft counter.
+			const delayed = new WorkflowDependencies(workflow.id, 2, 'replaced-version');
+			delayed.add({
+				dependencyType: 'nodeType',
+				dependencyKey: 'replaced-trigger',
+				dependencyInfo: null,
+			});
+			const result = await workflowDependencyRepository.updateDependenciesForWorkflow(
+				workflow.id,
+				delayed,
+				{},
+			);
+
+			expect(result).toBe(false);
+			const rows = await rawRepository.find({ where: { workflowId: workflow.id } });
+			expect(rows).toHaveLength(1);
+			expect(rows[0]).toMatchObject({
+				dependencyKey: 'live-trigger',
+				publishedVersionId: workflow.activeVersionId,
+			});
+		});
+
+		it('should write one set of rows when it replaces rows of a version above the version counter', async () => {
+			const workflow = await createWorkflow({ versionId: 'v2', versionCounter: 2, nodes: [] });
+			// An older import lowered the counter to 2. Rows for version 5 are stale, and rows for
+			// version 2 also exist.
+			await rawRepository.insert(
+				[5, 2].map((workflowVersionId) => ({
+					workflowId: workflow.id,
+					workflowVersionId,
+					publishedVersionId: null,
+					dependencyType: 'nodeType' as const,
+					dependencyKey: `old-v${workflowVersionId}`,
+					dependencyInfo: null,
+					indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+				})),
+			);
+			const dependencies = new WorkflowDependencies(workflow.id, 2);
+			dependencies.add({ dependencyType: 'nodeType', dependencyKey: 'new', dependencyInfo: null });
+
+			const result = await workflowDependencyRepository.updateDependenciesForWorkflow(
+				workflow.id,
+				dependencies,
+				{},
+			);
+
+			expect(result).toBe(true);
+			const rows = await rawRepository.find({ where: { workflowId: workflow.id } });
+			expect(rows.map((row) => row.dependencyKey)).toEqual(['new']);
+		});
 	});
 
 	describe('findWorkflowCalls()', () => {
 		it('should return the workflow calls of the given callers only', async () => {
 			const caller = await createActiveWorkflow({ nodes: [] });
 			const other = await createActiveWorkflow({ nodes: [] });
-			const add = async (workflow: typeof caller, dependencyKey: string) => {
-				const dependencies = new WorkflowDependencies(workflow.id, 1, workflow.versionId);
+			const add = async (
+				{ id: workflowId, activeVersionId }: typeof caller,
+				dependencyKey: string,
+			) => {
+				const dependencies = new WorkflowDependencies(workflowId, 1, activeVersionId);
 				dependencies.add({ dependencyType: 'workflowCall', dependencyKey, dependencyInfo: null });
 				dependencies.add({
 					dependencyType: 'credentialId',
@@ -402,7 +464,7 @@ describe('WorkflowDependencyRepository', () => {
 					dependencyInfo: null,
 				});
 				await workflowDependencyRepository.updateDependenciesForWorkflow(
-					workflow.id,
+					workflowId,
 					dependencies,
 					{},
 				);
@@ -548,35 +610,43 @@ describe('WorkflowDependencyRepository', () => {
 
 	describe('isCalledBy()', () => {
 		it('should match workflow calls of the given published versions only', async () => {
-			const workflow = await createWorkflow({ versionId: 'v1', nodes: [] });
-			// Seed all three versions directly because indexing removes old publications.
+			const workflow = await createActiveWorkflow({ nodes: [] });
+			const currentVersion = workflow.activeVersionId!;
 			const add = async (dependencyKey: string, publishedVersionId: string | null) => {
-				await rawRepository.insert({
-					workflowId: workflow.id,
-					workflowVersionId: 1,
-					publishedVersionId,
-					dependencyType: 'workflowCall',
-					dependencyKey,
-					indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
-				});
+				const dependencies = new WorkflowDependencies(workflow.id, 1, publishedVersionId);
+				dependencies.add({ dependencyType: 'workflowCall', dependencyKey, dependencyInfo: null });
+				await workflowDependencyRepository.updateDependenciesForWorkflow(
+					workflow.id,
+					dependencies,
+					{},
+				);
 			};
-			await add('old-child', 'old-version');
 			await add('draft-child', null);
-			await add('child', 'current-version');
+			await add('child', currentVersion);
+			// The write accepts only rows of the active version, so seed rows of an older one directly.
+			await rawRepository.insert({
+				workflowId: workflow.id,
+				workflowVersionId: 1,
+				publishedVersionId: 'old-version',
+				dependencyType: 'workflowCall',
+				dependencyKey: 'old-child',
+				dependencyInfo: null,
+				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+			});
 
-			expect(await workflowDependencyRepository.isCalledBy('child', ['current-version'], {})).toBe(
+			expect(await workflowDependencyRepository.isCalledBy('child', [currentVersion], {})).toBe(
 				true,
 			);
+			expect(await workflowDependencyRepository.isCalledBy('old-child', [currentVersion], {})).toBe(
+				false,
+			);
 			expect(
-				await workflowDependencyRepository.isCalledBy('old-child', ['current-version'], {}),
-			).toBe(false);
-			expect(
-				await workflowDependencyRepository.isCalledBy('draft-child', ['current-version'], {}),
+				await workflowDependencyRepository.isCalledBy('draft-child', [currentVersion], {}),
 			).toBe(false);
 		});
 
 		it('should skip other dependency types', async () => {
-			const workflow = await createActiveWorkflow({ versionId: 'current-version', nodes: [] });
+			const workflow = await createWorkflow({ versionId: 'v1', nodes: [] });
 			const dependencies = new WorkflowDependencies(workflow.id, 1, 'current-version');
 			dependencies.add({
 				dependencyType: 'credentialId',
@@ -597,22 +667,25 @@ describe('WorkflowDependencyRepository', () => {
 
 	describe('removePublishedDependenciesForUnpublishedWorkflow()', () => {
 		it('should remove the published rows of an unpublished workflow and keep its draft rows', async () => {
-			const workflow = await createActiveWorkflow({ versionId: 'v1', nodes: [] });
+			const workflow = await createWorkflow({ versionId: 'v1', nodes: [] });
 			const draft = new WorkflowDependencies(workflow.id, 1);
 			draft.add({
 				dependencyType: 'credentialId',
 				dependencyKey: 'cred-draft',
 				dependencyInfo: null,
 			});
-			const published = new WorkflowDependencies(workflow.id, 1, 'v1');
-			published.add({
+			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, draft, {});
+			// Published rows left behind after the workflow was unpublished. The write accepts only
+			// rows of the active version, so seed them directly.
+			await rawRepository.insert({
+				workflowId: workflow.id,
+				workflowVersionId: 1,
+				publishedVersionId: 'v1',
 				dependencyType: 'credentialId',
 				dependencyKey: 'cred-published',
 				dependencyInfo: null,
+				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
 			});
-			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, draft, {});
-			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, published, {});
-			await Container.get(WorkflowRepository).updateActiveState(workflow.id, false);
 
 			const result =
 				await workflowDependencyRepository.removePublishedDependenciesForUnpublishedWorkflow(
@@ -661,19 +734,19 @@ describe('WorkflowDependencyRepository', () => {
 			it('should wait for the update instead of deadlocking', async () => {
 				const dataSource = Container.get(DataSource);
 				const table = dataSource.driver.escape(rawRepository.metadata.tableName);
-				const workflow = await createActiveWorkflow({ versionId: 'v1', nodes: [] });
+				const workflow = await createActiveWorkflow({ nodes: [] });
 
-				const oldPublished = new WorkflowDependencies(workflow.id, 1, 'v1');
-				oldPublished.add({
+				// Rows of the version that was published before. The write accepts only rows of the
+				// active version, so seed them directly.
+				await rawRepository.insert({
+					workflowId: workflow.id,
+					workflowVersionId: 1,
+					publishedVersionId: 'v1',
 					dependencyType: 'credentialId',
 					dependencyKey: 'cred-y',
 					dependencyInfo: null,
+					indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
 				});
-				await workflowDependencyRepository.updateDependenciesForWorkflow(
-					workflow.id,
-					oldPublished,
-					{},
-				);
 
 				await dataSource.query(`CREATE FUNCTION pause_dependency_writer() RETURNS trigger LANGUAGE plpgsql AS $$
 						BEGIN
@@ -694,8 +767,7 @@ describe('WorkflowDependencyRepository', () => {
 						)
 						.toBeGreaterThanOrEqual(1);
 
-				// Cleanup must wait for the writer, then leave the active publication intact.
-				const newPublished = new WorkflowDependencies(workflow.id, 2, workflow.versionId);
+				const newPublished = new WorkflowDependencies(workflow.id, 2, workflow.activeVersionId);
 				newPublished.add({
 					dependencyType: 'credentialId',
 					dependencyKey: 'cred-z',
@@ -732,6 +804,7 @@ describe('WorkflowDependencyRepository', () => {
 
 					const [writerResult, cleanupResult] = await Promise.allSettled([writer, cleanup]);
 					expect(writerResult).toEqual({ status: 'fulfilled', value: true });
+					// The workflow is still published, so the cleanup keeps the rows of the live version.
 					expect(cleanupResult).toEqual({ status: 'fulfilled', value: false });
 				} finally {
 					await barrier.query('SELECT pg_advisory_unlock_all()');
@@ -744,7 +817,11 @@ describe('WorkflowDependencyRepository', () => {
 				const remaining = await rawRepository.find({
 					where: { workflowId: workflow.id },
 				});
-				expect(remaining).toMatchObject([{ dependencyKey: 'cred-z', publishedVersionId: 'v1' }]);
+				expect(remaining).toHaveLength(1);
+				expect(remaining[0]).toMatchObject({
+					dependencyKey: 'cred-z',
+					publishedVersionId: workflow.activeVersionId,
+				});
 			}, 20_000);
 		});
 	});
@@ -814,8 +891,9 @@ describe('WorkflowDependencyRepository', () => {
 	describe('transaction participation', () => {
 		it('should share an active TransactionRunner transaction across writes and reads', async () => {
 			const transactionRunner = Container.get(TransactionRunner);
-			const workflow = await createActiveWorkflow({ versionId: 'pub-v1', nodes: [] });
-			const dependencies = new WorkflowDependencies(workflow.id, 1, 'pub-v1');
+			const workflow = await createActiveWorkflow({ nodes: [] });
+			const publishedVersionId = workflow.activeVersionId!;
+			const dependencies = new WorkflowDependencies(workflow.id, 1, publishedVersionId);
 			dependencies.add({
 				dependencyType: 'workflowCall',
 				dependencyKey: 'child-wf',
@@ -834,9 +912,9 @@ describe('WorkflowDependencyRepository', () => {
 					expect(await workflowDependencyRepository.findWorkflowCalls([workflow.id], ctx)).toEqual([
 						{ callerWorkflowId: workflow.id, calledWorkflowId: 'child-wf' },
 					]);
-					expect(await workflowDependencyRepository.isCalledBy('child-wf', ['pub-v1'], ctx)).toBe(
-						true,
-					);
+					expect(
+						await workflowDependencyRepository.isCalledBy('child-wf', [publishedVersionId], ctx),
+					).toBe(true);
 
 					throw abortError;
 				}),

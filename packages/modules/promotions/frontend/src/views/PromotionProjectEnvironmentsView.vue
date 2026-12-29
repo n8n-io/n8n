@@ -51,7 +51,11 @@ import {
 	linkProjectToPromotionEnvironment,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
-import { promotionEnvironmentBranch, promotionRepositoryLabel } from '../promotionsSettings.utils';
+import {
+	promotionDirectionIcon,
+	promotionEnvironmentBranch,
+	promotionRepositoryLabel,
+} from '../promotionsSettings.utils';
 
 const i18n = useI18n();
 const toast = useToast();
@@ -96,8 +100,17 @@ const directionItems = computed(() =>
 		label: i18n.baseText(`settings.promotions.projectEnvironments.direction.${value}`),
 	})),
 );
+// The same arrows as the Direction column, so each choice shows which way the changes move.
 const addItems = computed(() =>
-	directionItems.value.map(({ value, label }) => ({ id: value, label })),
+	directionItems.value.map(({ value, label }, index) => ({
+		id: value,
+		label,
+		icon: promotionDirectionIcon[value],
+		description: i18n.baseText(
+			`settings.promotions.projectEnvironments.direction.${value}.description`,
+		),
+		divided: index > 0,
+	})),
 );
 
 /** Only the projects that use an environment, because a filter on any other project shows nothing. */
@@ -347,43 +360,75 @@ async function onChangeOutdated() {
 	await focusRowMenu();
 }
 
-async function onProjectChanged() {
+async function onProjectChanged(
+	stillInEnvironmentRepository: boolean,
+	stillInDefaultRepository: boolean,
+) {
 	const change = projectChange.value;
 	projectChange.value = undefined;
 	await reloadEnvironments();
-	if (change?.to) showAddedToast(change.environment, change.to);
-	else if (change?.from) showRemovedToast(change.environment, change.from);
+	if (change?.to) {
+		showChangeToast(change.environment, [
+			addedMessage(change.environment, change.to),
+			stillInDefaultRepository && keptInDefaultMessage(change.environment.direction),
+			stillInEnvironmentRepository &&
+				change.from &&
+				i18n.baseText('settings.promotions.projectEnvironments.toast.removed.notRemoved', {
+					interpolate: { project: change.from.name, environment: change.environment.name },
+				}),
+		]);
+	} else if (change?.from) {
+		showChangeToast(change.environment, [
+			i18n.baseText('settings.promotions.projectEnvironments.project.toast.removed', {
+				interpolate: { project: change.from.name, environment: change.environment.name },
+			}),
+			stillInEnvironmentRepository &&
+				i18n.baseText('settings.promotions.projectEnvironments.project.toast.removed.notRemoved', {
+					interpolate: { environment: change.environment.name },
+				}),
+		]);
+	}
 	await focusRowMenu();
 }
 
-function showChangeToast(environment: PromotionEnvironmentSummary, message: string) {
+function showChangeToast(
+	environment: PromotionEnvironmentSummary,
+	[message, ...warnings]: [string, ...Array<string | false | undefined>],
+) {
+	const warning = warnings.filter(Boolean).join(' ');
 	toast.showMessage({
 		title: i18n.baseText('settings.promotions.projectEnvironments.project.toast.title', {
 			interpolate: { environment: environment.name },
 		}),
-		message: `${message} ${i18n.baseText('settings.promotions.projectEnvironments.project.toast.reminder')}`,
-		type: 'success',
+		message: [
+			message,
+			warning,
+			i18n.baseText('settings.promotions.projectEnvironments.project.toast.reminder'),
+		]
+			.filter(Boolean)
+			.join(' '),
+		type: warning ? 'warning' : 'success',
+		...(warning && { duration: 0 }),
 	});
 }
 
-function showAddedToast(environment: PromotionEnvironmentSummary, project: { name: string }) {
-	showChangeToast(
-		environment,
-		i18n.baseText(
-			environment.direction === 'promote'
-				? 'settings.promotions.projectEnvironments.project.toast.added.promote'
-				: 'settings.promotions.projectEnvironments.project.toast.added.apply',
-			{ interpolate: { project: project.name, environment: environment.name } },
-		),
-	);
+function keptInDefaultMessage(direction: PromotionEnvironmentSummary['direction']) {
+	const defaultName = defaultEnvironmentNames.value[direction];
+	return defaultName
+		? i18n.baseText('settings.promotions.projectEnvironments.project.toast.added.notRemoved', {
+				interpolate: { default: defaultName },
+			})
+		: i18n.baseText(
+				'settings.promotions.projectEnvironments.project.toast.added.notRemovedWithoutName',
+			);
 }
 
-function showRemovedToast(environment: PromotionEnvironmentSummary, project: { name: string }) {
-	showChangeToast(
-		environment,
-		i18n.baseText('settings.promotions.projectEnvironments.project.toast.removed', {
-			interpolate: { project: project.name, environment: environment.name },
-		}),
+function addedMessage(environment: PromotionEnvironmentSummary, project: { name: string }) {
+	return i18n.baseText(
+		environment.direction === 'promote'
+			? 'settings.promotions.projectEnvironments.project.toast.added.promote'
+			: 'settings.promotions.projectEnvironments.project.toast.added.apply',
+		{ interpolate: { project: project.name, environment: environment.name } },
 	);
 }
 
@@ -407,7 +452,7 @@ async function linkApply(
 	}
 	applyLinkingId.value = undefined;
 	await reloadEnvironments();
-	showAddedToast(environment, project);
+	showChangeToast(environment, [addedMessage(environment, project)]);
 	await focusRowMenu();
 }
 
@@ -444,7 +489,7 @@ async function onRemoveDialogOutdated() {
 	await focusRowMenu();
 }
 
-async function onRemoved() {
+async function onRemoved(stillInRepository: boolean) {
 	const environment = removal.value;
 	removal.value = undefined;
 	dialogTriggerEnvironmentId = undefined;
@@ -456,8 +501,20 @@ async function onRemoved() {
 		title: i18n.baseText('settings.promotions.projectEnvironments.toast.removed', {
 			interpolate: { name: environment.name },
 		}),
-		message: i18n.baseText('settings.promotions.projectEnvironments.toast.linkedInstances'),
-		type: 'success',
+		message: [
+			stillInRepository &&
+				i18n.baseText(
+					'settings.promotions.projectEnvironments.toast.environmentRemoved.notRemoved',
+					{
+						interpolate: { environment: environment.name },
+					},
+				),
+			i18n.baseText('settings.promotions.projectEnvironments.toast.linkedInstances'),
+		]
+			.filter(Boolean)
+			.join(' '),
+		type: stillInRepository ? 'warning' : 'success',
+		...(stillInRepository && { duration: 0 }),
 	});
 	await focusAddButton();
 }
@@ -571,6 +628,8 @@ async function onRemoved() {
 			<div :class="$style.spacer" />
 			<N8nActionDropdown
 				:items="addItems"
+				icon-size="small"
+				width="15rem"
 				placement="bottom-end"
 				data-test-id="promotion-project-environments-add"
 				@select="add"
@@ -600,6 +659,8 @@ async function onRemoved() {
 			<template #additionalContent>
 				<N8nActionDropdown
 					:items="addItems"
+					icon-size="small"
+					width="15rem"
 					placement="bottom"
 					data-test-id="promotion-project-environments-empty-add"
 					@select="add"

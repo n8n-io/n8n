@@ -5,7 +5,7 @@ import {
 	LifecycleEventPublisherFactory,
 	type LifecycleEventPublisher,
 } from '../../lifecycle-events';
-import type { StepMessage } from '../../queue';
+import type { OrchestrationMessage, StepMessage } from '../../queue';
 import { fakeWorkQueuePublisher } from '../../queue/__tests__/fake-work-queue';
 import {
 	ExecutionNotFoundError,
@@ -13,6 +13,7 @@ import {
 	type ExecutionStore,
 	type ExecutionWaitSummary,
 } from '../execution-store';
+import { stepKeyId } from '../execution.types';
 import { RoundRecordedHandler } from '../round-recorded-handler';
 import {
 	StepNotFoundError,
@@ -140,6 +141,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		acknowledgeStartedRound: vi.fn(),
 		failStep: vi.fn(),
 		failWaitingStep: vi.fn(),
+		scheduleRetry: vi.fn(),
 		cancelStep: vi.fn(),
 		cancelPendingSteps: vi.fn(),
 		loadGraphStepsByKeys: vi.fn(),
@@ -156,33 +158,40 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 
 function makeHandler(stepStore: StepStore, executionStore: ExecutionStore = makeExecutionStore()) {
 	const stepQueue = fakeWorkQueuePublisher<StepMessage>();
+	const orchestrationQueue = fakeWorkQueuePublisher<OrchestrationMessage>();
 	const lifecycleEventPublisher: LifecycleEventPublisher = { publish: vi.fn(), stop: vi.fn() };
 	const handler = new RoundRecordedHandler(
 		executionStore,
 		stepStore,
 		stepQueue,
+		orchestrationQueue,
 		new LifecycleEventPublisherFactory(lifecycleEventPublisher),
 	);
-	return { handler, stepQueue, lifecycleEventPublisher };
+	return { handler, stepQueue, orchestrationQueue, lifecycleEventPublisher };
 }
 
 describe('RoundRecordedHandler', () => {
 	it('creates one queued spawned step for each action of the round, announces each, then acknowledges the started round', async () => {
 		const stepStore = makeStepStore();
 		const executionStore = makeExecutionStore();
-		const { handler, stepQueue } = makeHandler(stepStore, executionStore);
+		const { handler, stepQueue, orchestrationQueue } = makeHandler(stepStore, executionStore);
 
 		await handler.handle(event);
 
 		expect(stepStore.loadRound).toHaveBeenCalledExactlyOnceWith('step-agent', 1);
 		expect(stepStore.resumeAfterRound).not.toHaveBeenCalled();
+		expect(executionStore.loadSeededOutputs).not.toHaveBeenCalled();
 		expect(stepStore.createSpawnedSteps).toHaveBeenCalledExactlyOnceWith({
 			executionId: 'exec-1',
 			declaringStepId: 'step-agent',
 			iteration: 3,
 			round: 1,
-			nodeIds: ['tool', 'search'],
+			steps: [
+				{ nodeId: 'tool', status: 'queued' },
+				{ nodeId: 'search', status: 'queued' },
+			],
 		});
+		expect(orchestrationQueue.publish).not.toHaveBeenCalled();
 		expect(stepQueue.publish.mock.calls).toEqual([
 			[{ type: 'step:ready', executionId: 'exec-1', stepId: 'step-s0' }],
 			[{ type: 'step:ready', executionId: 'exec-1', stepId: 'step-s1' }],
@@ -195,6 +204,85 @@ describe('RoundRecordedHandler', () => {
 		expect(stepQueue.publish.mock.invocationCallOrder[1]).toBeLessThan(
 			vi.mocked(executionStore.refreshLiveStatus).mock.invocationCallOrder[0],
 		);
+	});
+
+	it('creates a spawned step of a seeded node completed with the seeded pass at iteration 0, announces it with step:settled, and queues the other step', async () => {
+		const seeded = [[{ json: { seeded: 1 } }]];
+		const stepStore = makeStepStore();
+		const executionStore = makeExecutionStore(
+			{ graph: { ...graph, seeded: ['tool'] } },
+			{
+				loadSeededOutputs: vi
+					.fn()
+					.mockResolvedValue(new Map([[stepKeyId({ nodeId: 'tool', iteration: 0 }), seeded]])),
+			},
+		);
+		const { handler, stepQueue, orchestrationQueue } = makeHandler(stepStore, executionStore);
+
+		await handler.handle(event);
+
+		expect(executionStore.loadSeededOutputs).toHaveBeenCalledExactlyOnceWith('exec-1', [
+			{ nodeId: 'tool', iteration: 0 },
+		]);
+		expect(stepStore.createSpawnedSteps).toHaveBeenCalledExactlyOnceWith({
+			executionId: 'exec-1',
+			declaringStepId: 'step-agent',
+			iteration: 3,
+			round: 1,
+			steps: [
+				{ nodeId: 'tool', status: 'completed', outputs: seeded },
+				{ nodeId: 'search', status: 'queued' },
+			],
+		});
+		expect(orchestrationQueue.publish).toHaveBeenCalledExactlyOnceWith({
+			type: 'step:settled',
+			executionId: 'exec-1',
+			stepId: 'step-s0',
+		});
+		expect(stepQueue.publish).toHaveBeenCalledExactlyOnceWith({
+			type: 'step:ready',
+			executionId: 'exec-1',
+			stepId: 'step-s1',
+		});
+		expect(executionStore.refreshLiveStatus).toHaveBeenCalledExactlyOnceWith('exec-1');
+	});
+
+	it('does not refresh the execution status when every spawned step is seeded', async () => {
+		const seeded = [[{ json: { seeded: 1 } }]];
+		const stepStore = makeStepStore();
+		const executionStore = makeExecutionStore(
+			{ graph: { ...graph, seeded: ['tool', 'search'] } },
+			{
+				loadSeededOutputs: vi.fn().mockResolvedValue(
+					new Map([
+						[stepKeyId({ nodeId: 'tool', iteration: 0 }), seeded],
+						[stepKeyId({ nodeId: 'search', iteration: 0 }), seeded],
+					]),
+				),
+			},
+		);
+		const { handler, stepQueue, orchestrationQueue } = makeHandler(stepStore, executionStore);
+
+		await handler.handle(event);
+
+		expect(stepQueue.publish).not.toHaveBeenCalled();
+		expect(orchestrationQueue.publish).toHaveBeenCalledTimes(2);
+		expect(executionStore.refreshLiveStatus).not.toHaveBeenCalled();
+	});
+
+	it('throws, creating nothing, when an action targets a seeded node without a seeded pass at iteration 0', async () => {
+		const stepStore = makeStepStore();
+		const executionStore = makeExecutionStore(
+			{ graph: { ...graph, seeded: ['tool'] } },
+			{ loadSeededOutputs: vi.fn().mockResolvedValue(new Map()) },
+		);
+		const { handler } = makeHandler(stepStore, executionStore);
+
+		await expect(handler.handle(event)).rejects.toThrow(
+			'step step-agent of node "Agent" declared an action on seeded node "Tool", which has no seeded outputs at iteration 0',
+		);
+
+		expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
 	});
 
 	it.each<[string, boolean, string[]]>([

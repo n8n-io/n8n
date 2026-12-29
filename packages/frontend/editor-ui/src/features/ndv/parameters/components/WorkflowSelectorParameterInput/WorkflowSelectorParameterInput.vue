@@ -461,7 +461,10 @@ const onAddResourceClicked = async () => {
 						data-test-id="rlc-open-resource-link"
 					>
 						<N8nLink theme="text" @click.stop="openWorkflow()">
-							<N8nIcon icon="external-link" :title="'Open resource link'" />
+							<N8nIcon
+								icon="external-link"
+								:title="i18n.baseText('resourceLocator.workflow.openLink')"
+							/>
 						</N8nLink>
 					</div>
 				</div>

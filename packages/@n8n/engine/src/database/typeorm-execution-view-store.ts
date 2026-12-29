@@ -13,6 +13,8 @@ import type {
 	ExecutionListQuery,
 	ExecutionListItemView,
 	ExecutionProgressView,
+	StepJournalEntryView,
+	StepJournalFilter,
 } from '../execution/execution-view-store';
 import { LIVE_EXECUTION_STATUSES, type LiveExecutionStatus } from '../execution/execution.types';
 
@@ -37,6 +39,23 @@ const ACTION_CONTEXT_OF_STEP = `(
 )`;
 
 /**
+ * True when the step waits for the actions of its round, such as the tool calls
+ * of an agent. Such a step still runs. A step with `wait_declaration.round`
+ * waits only for its actions, while other waits declare no round.
+ */
+const AWAITS_ACTIONS = "(step.status = 'waiting' AND step.wait_declaration -> 'round' IS NOT NULL)";
+
+/** One row of `entry` in `workflow_step_journal` as a `StepJournalEntryView`. */
+const JOURNAL_ENTRY_VIEW = `json_build_object(
+	'id', entry.id,
+	'stepId', entry.step_id,
+	'attempt', entry.attempt,
+	'round', entry.round,
+	'payload', entry.payload,
+	'createdAt', entry.created_at
+)`;
+
+/**
  * The journal entries of `execution`, in the order of `id`. The ids are
  * uuidv7, so this is the order of the writes. Served by the index on
  * `(execution_id, id)`.
@@ -44,14 +63,7 @@ const ACTION_CONTEXT_OF_STEP = `(
 const JOURNAL_OF_EXECUTION = `COALESCE(
 	(
 		SELECT json_agg(
-			json_build_object(
-				'id', entry.id,
-				'stepId', entry.step_id,
-				'attempt', entry.attempt,
-				'round', entry.round,
-				'payload', entry.payload,
-				'createdAt', entry.created_at
-			)
+			${JOURNAL_ENTRY_VIEW}
 			ORDER BY entry.id ASC
 		)
 		FROM workflow_step_journal entry
@@ -251,6 +263,7 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 							'nodeId', step.node_id,
 							'iteration', step.iteration,
 							'status', step.status,
+							'awaitsActions', ${AWAITS_ACTIONS},
 							'createdAt', step.created_at,
 							'updatedAt', step.updated_at
 						)
@@ -266,6 +279,29 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 			.getRawOne();
 		if (!row) throw new ExecutionNotFoundError(id);
 		return row;
+	}
+
+	/**
+	 * Served by the index on `(execution_id, id)`. The other conditions filter
+	 * the entries of the execution.
+	 */
+	async loadStepJournal(
+		executionId: string,
+		stepId: string,
+		{ attempt, round }: StepJournalFilter,
+	): Promise<StepJournalEntryView[]> {
+		const qb = this.steps.manager
+			.createQueryBuilder()
+			.select(JOURNAL_ENTRY_VIEW, 'entry')
+			.from('workflow_step_journal', 'entry')
+			.where('entry.execution_id = :executionId', { executionId })
+			.andWhere('entry.step_id = :stepId', { stepId })
+			.andWhere('entry.attempt = :attempt', { attempt });
+		if (round !== undefined) qb.andWhere('entry.round = :round', { round });
+		const rows: Array<{ entry: StepJournalEntryView }> = await qb
+			.orderBy('entry.id', 'ASC')
+			.getRawMany();
+		return rows.map(({ entry }) => entry);
 	}
 
 	private selectExecution(id: string): SelectQueryBuilder<WorkflowExecution> {
@@ -329,6 +365,7 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 							'position', step.position,
 							'actionContext', ${ACTION_CONTEXT_OF_STEP},
 							'status', step.status,
+							'awaitsActions', ${AWAITS_ACTIONS},
 							'outputs', step.outputs,
 							'outputSources', step.output_sources,
 							'error', step.error,

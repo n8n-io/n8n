@@ -167,6 +167,7 @@ export class TestWorldNodeParametersService {
 			return { result: empty, hint: `${CANNOT_FILL} ${failure}` };
 		}
 		if ('error' in outcome) throw outcome.error;
-		return { result: outcome.result };
+		// A node can have a list itself, for example time zones. Its values are real.
+		return { result: outcome.result, ...(lookup.served() ? { fromTestWorld: true } : {}) };
 	}
 }

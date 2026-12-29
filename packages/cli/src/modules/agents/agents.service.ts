@@ -97,7 +97,6 @@ import { createAgentCredentialProvider } from './utils/agent-credential-provider
 import type {
 	CompleteAgentDefinition,
 	AgentDefinitionMetadata,
-	AgentSkillWriter,
 	PlannedAgentDestinations,
 } from './utils/agent-definition';
 import {
@@ -115,7 +114,6 @@ type CreateAgentOptions =
 			user: User;
 			metadata?: AgentDefinitionMetadata;
 			plannedDestinations?: PlannedAgentDestinations;
-			writeSkills?: AgentSkillWriter;
 			/** Context of the request, for the audit event. */
 			ctx?: OperationContext;
 	  };
@@ -554,7 +552,6 @@ export class AgentsService {
 				if (isUniqueConstraintError(error)) throw new ConflictError('Agent already exists');
 				throw error;
 			}
-			await options.writeSkills?.(ctx);
 			const savedRefs = await this.agentSkillRefs.replaceAllDraftRefs(agent, skillRefs, ctx);
 			await this.agentTaskRepository.replaceForAgent(id, definition.tasks, ctx);
 			await this.definitionService.captureVersion(agent, user, ctx);
@@ -906,15 +903,21 @@ export class AgentsService {
 	 * Also lists every agent in the projects the user is a member of with
 	 * `agent:update` and `agent:publish`, published to n8n Chat or not, so the
 	 * page can offer to make it available. That audience may read the config.
+	 *
+	 * A custom field filter keeps only the agents in projects where the user
+	 * holds `agent:list`. A chat-only member cannot read custom field values,
+	 * so the filter must not tell them which agents have a value.
 	 */
 	async findChatReachableByUserPaginated(
 		user: User,
 		options: ListAgentsOptions,
 	): Promise<AgentChatListResponse> {
 		if (!(await this.settingsService.getEnabled())) return { count: 0, data: [] };
-		const [projectIds, ownedProjectIds] = await Promise.all([
+		const hasCustomFieldsFilter = Object.keys(options.filter?.customFields ?? {}).length > 0;
+		const [projectIds, ownedProjectIds, listableProjectIds] = await Promise.all([
 			this.projectScopeService.getProjectIds(user, ['agent:execute']),
 			this.projectScopeService.getMemberProjectIds(user, ['agent:update', 'agent:publish']),
+			hasCustomFieldsFilter ? this.projectScopeService.getProjectIds(user, ['agent:list']) : null,
 		]);
 		// Usage counts are only meaningful (and only needed) for the usage sort.
 		const usageCounts =
@@ -922,8 +925,8 @@ export class AgentsService {
 				? await this.agentExecutionService.countN8nChatThreadsByAgent(user.id, projectIds)
 				: undefined;
 		const { count, data } = await this.agentRepository.findN8nChatListPaginated(
-			projectIds,
-			ownedProjectIds,
+			intersectProjectIds(projectIds, listableProjectIds),
+			intersectProjectIds(ownedProjectIds, listableProjectIds),
 			options,
 			usageCounts,
 		);
@@ -1339,4 +1342,18 @@ function toChatListItem(agent: ProjectAgent): AgentChatListItem {
 		project: { id: agent.projectId, name: agent.project.name },
 		attachments: getProviderAttachmentCapabilities(schema?.model),
 	};
+}
+
+/**
+ * The project ids in both lists. `null` means all projects, so the other list
+ * is the result.
+ */
+function intersectProjectIds<T extends string[] | null>(
+	projectIds: T,
+	otherProjectIds: string[] | null,
+): T | string[] {
+	if (otherProjectIds === null) return projectIds;
+	if (projectIds === null) return otherProjectIds;
+	const other = new Set(otherProjectIds);
+	return projectIds.filter((id) => other.has(id));
 }

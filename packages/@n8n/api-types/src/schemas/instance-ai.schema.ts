@@ -33,6 +33,10 @@ import {
 import { agentSkillSchema } from '../agents/agent-skill.schema';
 import type { AgentBackgroundJobDto } from '../agents/background-job';
 import { clientMintedAgentIdSchema } from '../agents/dto';
+import {
+	KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH,
+	KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH,
+} from '../knowledge/collections/create-knowledge-collection.dto';
 import type { McpToolPermissions } from './mcp-tool-permissions.schema';
 import { threadTitleSearchSchema } from './thread-title-search.schema';
 import { Z } from '../zod-class';
@@ -4196,7 +4200,7 @@ const isControlCharacter = (character: string) => {
 const isPlainFileName = (name: string) =>
 	!/[\\/]/.test(name) && ![...name].some(isControlCharacter);
 
-const utf8ByteLength = (value: string) => new TextEncoder().encode(value).length;
+export const utf8ByteLength = (value: string) => new TextEncoder().encode(value).length;
 
 /** A synthetic document attached to a seeded agent as an uploaded knowledge
  *  file. Text only: a seed carries no binary, so a PDF cannot be seeded. */
@@ -4302,6 +4306,35 @@ export const instanceAiEvalSeedAgentSchema = z
 
 export type InstanceAiEvalSeedAgent = z.infer<typeof instanceAiEvalSeedAgentSchema>;
 
+/** The most knowledge collections one seed can declare. */
+export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT = 5;
+
+/** The most seed agents one knowledge collection can link to. */
+export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_AGENT_COUNT = 5;
+
+/** A shared knowledge collection a seed creates in the thread's project, fills
+ *  with text documents, and links to the seed agents named in `agentIds`.
+ *  Restoring it needs the collections feature, the knowledge module and the
+ *  agent sandbox. */
+export const instanceAiEvalSeedKnowledgeCollectionSchema = z
+	.object({
+		/** The collection name. Unique within the seed, as it is within a project. */
+		name: z.string().trim().min(1).max(KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH),
+		/** What the agents read to decide when to search the collection. */
+		description: z.string().trim().min(1).max(KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH),
+		files: instanceAiEvalSeedKnowledgeFilesSchema,
+		/** Ids of seed agents that get the collection. An empty list leaves it unlinked. */
+		agentIds: z
+			.array(instanceAiEvalSeedArtifactIdSchema)
+			.max(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_AGENT_COUNT)
+			.prefault([]),
+	})
+	.strict();
+
+export type InstanceAiEvalSeedKnowledgeCollection = z.infer<
+	typeof instanceAiEvalSeedKnowledgeCollectionSchema
+>;
+
 /** Cross-agent, so the agent schema can't own it: the total size of the seeded
  *  knowledge files. Empty when the seed is within the limit. */
 export function findSeedKnowledgeFileIssues(
@@ -4385,6 +4418,15 @@ export class InstanceAiEvalRestoreThreadRequest extends Z.class({
 				}
 			}
 		}),
+
+	/** Shared knowledge collections created in the thread's project and linked to
+	 *  the seed agents. Names are unique and every `agentIds` entry is a seed agent
+	 *  id; the endpoint runs `findSeedKnowledgeCollectionIssues` on the whole payload. */
+	knowledgeCollections: z
+		.array(instanceAiEvalSeedKnowledgeCollectionSchema)
+		.max(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT)
+		.optional(),
+
 	/** Append a unique suffix to each seed data table's name (default true — safe
 	 *  for id-remapped seed workflows). False keeps the EXACT declared name so a
 	 *  freshly-built workflow's by-name references resolve. */

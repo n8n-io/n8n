@@ -282,11 +282,6 @@ export interface ExportPackageRequest {
 	skillIds?: string[];
 	/** Include every Skill owned by the selected projects. */
 	includeSkills?: boolean;
-	/**
-	 * Writes the n8n Assistant and MCP client availability of each exported Skill. The Skills then
-	 * use the versioned shape, so the package is format 3.
-	 */
-	includeSkillAvailability?: boolean;
 	/** The caller's operation context. Audit events read the login of a service account from it. */
 	ctx?: OperationContext;
 	agentIds?: string[];
@@ -330,6 +325,7 @@ export interface ExportPackageRequest {
 export type PackageImportSource = 'package-import' | 'git-pull';
 
 export type ImportRequest = {
+	skillParentPolicy?: 'project' | 'global';
 	preferenceConflictPolicy?: PreferenceConflictPolicy;
 	deletedPreferenceIds?: string[];
 	user: User;

@@ -32,7 +32,7 @@ const CALLBACK_PATH = 'mcp-oauth-e2e-callback';
 test.describe(
 	'MCP OAuth',
 	{
-		annotation: [{ type: 'owner', description: 'Context' }],
+		annotation: [{ type: 'owner', description: 'AI Surfaces' }],
 	},
 	() => {
 		test.describe.configure({ mode: 'serial' });

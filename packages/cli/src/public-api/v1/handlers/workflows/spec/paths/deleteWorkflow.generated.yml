@@ -618,6 +618,21 @@ responses:
                 - createdAt
                 - updatedAt
                 - workflowPublishHistory
+            customFields:
+              type: object
+              additionalProperties:
+                oneOf:
+                  - $ref: ../../../../shared/spec/schemas/customFieldSingleSelectValue.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/customFieldMultiSelectValue.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/customFieldUserValue.generated.yml
+                discriminator:
+                  propertyName: type
+                  mapping:
+                    single-select: ../../../../shared/spec/schemas/customFieldSingleSelectValue.generated.yml
+                    multi-select: ../../../../shared/spec/schemas/customFieldMultiSelectValue.generated.yml
+                    user: ../../../../shared/spec/schemas/customFieldUserValue.generated.yml
+                type: object
+              description: Custom field values, keyed by custom field key. Present only when custom fields are enabled.
           required:
             - id
             - name

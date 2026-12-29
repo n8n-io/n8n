@@ -134,4 +134,15 @@ export class AgentDraftService {
 		const stored = await this.knowledge.uploadTextFiles(agentId, projectId, files);
 		return stored.length;
 	}
+
+	/** Link a shared knowledge collection to the agent. The collection service
+	 *  checks the `agent:update` scope. */
+	async addKnowledgeCollection(
+		user: User,
+		projectId: string,
+		agentId: string,
+		collectionId: string,
+	): Promise<void> {
+		await this.knowledge.addCollection(user, agentId, projectId, collectionId);
+	}
 }

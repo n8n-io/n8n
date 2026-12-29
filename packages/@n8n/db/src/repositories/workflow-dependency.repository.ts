@@ -2,10 +2,12 @@ import { DatabaseConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import {
 	DataSource,
+	Equal,
 	In,
 	IsNull,
 	LessThan,
 	LessThanOrEqual,
+	MoreThan,
 	Not,
 	type EntityManager,
 } from '@n8n/typeorm';
@@ -354,23 +356,32 @@ export class WorkflowDependencyRepository {
 		dependencies: WorkflowDependencies,
 		tx: EntityManager,
 	): Promise<boolean> {
+		// NOTE: this relies on the fact that we only want to track the latest published version or draft dependencies.
+		// If we're updating published dependencies, checking for Not Null works because we don't actually
+		// care about the specific previous published version id.
+		const publishedVersionCondition = dependencies.publishedVersionId ? Not(IsNull()) : IsNull();
+
 		await this.lockWorkflowRow(workflowId, tx);
+
+		// Read the workflow after the lock, so that a publish that commits before this
+		// point is visible here.
 		const workflow = await tx.findOne(WorkflowEntity, {
 			select: { id: true, versionCounter: true, activeVersionId: true },
 			where: { id: workflowId },
 		});
 
-		// Publishing can change the active version without increasing the draft counter.
-		if (dependencies.publishedVersionId) {
-			if (dependencies.publishedVersionId !== workflow?.activeVersionId) return false;
+		// Published index writes run after the publish transaction. Reject a write for a
+		// version that is no longer active: a delayed write for a replaced version must not
+		// remove the rows of the live version.
+		if (dependencies.publishedVersionId !== null) {
+			if (workflow?.activeVersionId !== dependencies.publishedVersionId) return false;
 
+			// Publishing can change the active version without increasing the draft counter.
 			await tx.delete(WorkflowDependency, {
 				workflowId,
-				publishedVersionId: Not(workflow.activeVersionId),
+				publishedVersionId: Not(dependencies.publishedVersionId),
 			});
 		}
-
-		const publishedVersionCondition = dependencies.publishedVersionId ? Not(IsNull()) : IsNull();
 
 		// Replace rows from an older workflow version, and rows an older indexer
 		// version wrote for the current workflow version.
@@ -390,8 +401,26 @@ export class WorkflowDependencyRepository {
 			indexVersionId: LessThan(WORKFLOW_DEPENDENCY_INDEX_VERSION),
 			publishedVersionId: publishedVersionCondition,
 		});
-		const deletedCount =
-			(outdatedVersionResult.affected ?? 0) + (outdatedIndexResult.affected ?? 0);
+		let deletedCount = (outdatedVersionResult.affected ?? 0) + (outdatedIndexResult.affected ?? 0);
+
+		// Rows for a version above the current version are stale: an older import lowered the
+		// version counter. Replace them, and the rows of the current version with them, so that
+		// the insert below does not add a second set.
+		if (isCurrentVersion) {
+			const staleNewerResult = await tx.delete(WorkflowDependency, {
+				workflowId,
+				workflowVersionId: MoreThan(dependencies.workflowVersionId),
+				publishedVersionId: publishedVersionCondition,
+			});
+			if ((staleNewerResult.affected ?? 0) > 0) {
+				const currentResult = await tx.delete(WorkflowDependency, {
+					workflowId,
+					workflowVersionId: Equal(dependencies.workflowVersionId),
+					publishedVersionId: publishedVersionCondition,
+				});
+				deletedCount += (staleNewerResult.affected ?? 0) + (currentResult.affected ?? 0);
+			}
+		}
 
 		// If we deleted something, the incoming rows are newer - proceed with insert
 		if (deletedCount > 0) {

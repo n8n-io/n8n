@@ -6,7 +6,6 @@ import type {
 import { Logger } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { NotFoundError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import {
@@ -20,11 +19,16 @@ import {
 	type KnowledgeFileUploadResult,
 	type KnowledgeTextFile,
 } from '@/modules/knowledge/files/knowledge-file.service';
+import {
+	KnowledgeOwnFilesService,
+	type KnowledgeOwnFiles,
+} from '@/modules/knowledge/files/knowledge-own-files.service';
 import { cleanupUploadedTempFiles } from '@/modules/knowledge/files/knowledge-upload.middleware';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
 import { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 
+import type { ProjectAgent } from './entities/agent.entity';
 import { AgentProjectDeletionRepository } from './repositories/agent-project-deletion.repository';
 import { AgentRepository } from './repositories/agent.repository';
 import { assertAgentNotArchived } from './utils/agent-draft.utils';
@@ -50,26 +54,35 @@ export class AgentKnowledgeService {
 		private readonly projectDeletion: AgentProjectDeletionRepository,
 		private readonly knowledgeFileCleanupService: KnowledgeFileCleanupService,
 		private readonly collectionCatalogService: KnowledgeCollectionCatalogService,
+		private readonly ownFilesService: KnowledgeOwnFilesService,
 		private readonly logger: Logger,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
 
 	async uploadFiles(
+		user: User,
 		agentId: string,
 		projectId: string,
 		files: Express.Multer.File[],
 	): Promise<KnowledgeFileUploadResult[]> {
-		let scope: KnowledgeConsumerScope;
+		let ownFiles: KnowledgeOwnFiles;
+		let agent: ProjectAgent;
 		try {
-			scope = await this.scopeFor(agentId, projectId, { forWrite: true });
+			const checked = await this.scopeWithAgentFor(agentId, projectId, { forWrite: true });
+			agent = checked.agent;
+			ownFiles = await this.ownFilesService.ownFiles(checked.scope);
 		} catch (error) {
 			// The knowledge module removes the temp files it receives; these never reach it.
 			await cleanupUploadedTempFiles(files);
 			throw error;
 		}
 
-		return await this.knowledgeFileService.uploadFiles(scope, files, this.writeFence(projectId));
+		return await ownFiles.upload(
+			files,
+			{ identityId: agent.identityId, agentName: agent.name, createdById: user.id },
+			this.writeFence(projectId),
+		);
 	}
 
 	/** Attaches text documents without a multer request, through the checks of an upload. */
@@ -88,7 +101,8 @@ export class AgentKnowledgeService {
 
 	async listFiles(agentId: string, projectId: string): Promise<AgentFileDto[]> {
 		const scope = await this.scopeFor(agentId, projectId);
-		return await this.knowledgeFileService.listFiles(scope);
+		const files = await this.ownFilesService.ownFiles(scope);
+		return await files.list();
 	}
 
 	/** An archived agent's files stay readable, like its file list. */
@@ -98,12 +112,8 @@ export class AgentKnowledgeService {
 		fileId: string,
 	): Promise<KnowledgeFileContentDto> {
 		const scope = await this.scopeFor(agentId, projectId);
-		const content = await this.knowledgeFileService.readFileContent(scope, fileId);
-		if (!content) {
-			throw new NotFoundError('Knowledge file not found');
-		}
-
-		return content;
+		const files = await this.ownFilesService.ownFiles(scope);
+		return await files.readContent(fileId);
 	}
 
 	async warmKnowledgeSandbox(agentId: string, projectId: string): Promise<void> {
@@ -114,8 +124,8 @@ export class AgentKnowledgeService {
 	/** Returns false when the agent has no file with this id, so nothing was deleted. */
 	async deleteFile(agentId: string, projectId: string, fileId: string): Promise<boolean> {
 		const scope = await this.scopeFor(agentId, projectId, { forWrite: true });
-
-		return await this.knowledgeFileService.deleteFile(scope, fileId, this.writeFence(projectId));
+		const ownFiles = await this.ownFilesService.ownFiles(scope);
+		return await ownFiles.delete(fileId, this.writeFence(projectId));
 	}
 
 	async listCollections(
@@ -182,7 +192,7 @@ export class AgentKnowledgeService {
 			return;
 		}
 
-		await this.knowledgeFileService.deleteAll(scope);
+		await this.ownFilesService.deleteAll(scope);
 	}
 
 	/** Best-effort passthrough for agent/project deletion; never throws. */
@@ -204,18 +214,19 @@ export class AgentKnowledgeService {
 		return (await this.scopeWithAgentFor(agentId, projectId, options)).scope;
 	}
 
-	/** Same checks as `scopeFor`. Also tells whether the agent has a published version. */
+	/** Same checks as `scopeFor`. Set `forWrite` for a call that changes the knowledge: it refuses an archived agent. */
 	private async scopeWithAgentFor(
 		agentId: string,
 		projectId: string,
 		{ forWrite = false }: { forWrite?: boolean } = {},
-	): Promise<{ scope: KnowledgeConsumerScope; agentPublished: boolean }> {
+	): Promise<{ scope: KnowledgeConsumerScope; agentPublished: boolean; agent: ProjectAgent }> {
 		this.knowledgeAvailabilityService.assertModuleActive();
 		const agent = await getAgentOrThrow(this.agentRepository, agentId, projectId);
 		if (forWrite) assertAgentNotArchived(agent);
 		return {
 			scope: { kind: 'agent', projectId, agentId },
 			agentPublished: agent.activeVersionId !== null,
+			agent,
 		};
 	}
 }

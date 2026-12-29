@@ -36,6 +36,7 @@ export const MCP_EMPTY_PREFERENCES_NOTE_MAX_IMPRESSIONS = 3;
 export const MCP_EMPTY_PREFERENCES_NOTE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export const MCP_MINIFIED_INSTRUCTIONS_FLAG = '166_minified_mcp_server_instructions';
+export const MCP_WORKFLOW_PREVIEW_FLAG = '179_mcp_workflow_preview';
 
 /**
  * Message constants
@@ -55,6 +56,7 @@ export const MISSING_PROTOCOL_VERSION_ERROR_MESSAGE =
  * Tool name constants
  */
 export const LIST_N8N_GATEWAY_SERVICES_TOOL_NAME = 'list_n8n_gateway_services';
+export const MCP_TEST_CREDENTIAL_TOOL_NAME = 'test_credential';
 export const MCP_GET_USER_PREFERENCES_TOOL_NAME = 'get_user_preferences';
 export const MCP_SAVE_USER_PREFERENCE_TOOL_NAME = 'save_user_preference';
 export const MCP_UPDATE_USER_PREFERENCE_TOOL_NAME = 'update_user_preference';
