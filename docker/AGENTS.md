@@ -104,6 +104,12 @@ Pin `alpine:<major>.<minor>` by digest so the refresh can find patch releases.
 Automatic updates require a verified publisher and a digest at least 72 hours old.
 This hold applies to upstream images, not to packages from live OS repositories.
 
+The Alpine runners image builds on `PYTHON_IMAGE`, not on `n8nio/base`. A person
+writes its list, `PYTHON_ALPINE_UPGRADES`, with the same format and the same
+package gate. Remove a package when a new digest of `PYTHON_IMAGE` has the fix.
+The next build of the runners image takes a change of the list. No pin PR is
+necessary.
+
 Update Python and distroless pins in one PR. The refresh checks the distroless
 signature and the SLSA provenance of Docker Official Images on both platforms.
 
