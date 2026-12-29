@@ -683,11 +683,11 @@ describe('ExecutionPersistence', () => {
 			const executionPersistence = Container.get(ExecutionPersistence);
 			const { workflow } = await createSizedExecution(2 * ONE_MB);
 
-			const executions = (await executionPersistence.findManyInWorkflows(
+			const { executions } = (await executionPersistence.findManyInWorkflows(
 				[workflow.id],
 				{ limit: 10, includeData: true },
 				ONE_MB,
-			)) as IExecutionResponse[];
+			)) as { executions: IExecutionResponse[] };
 
 			expect(executions[0]?.dataTooLargeToDisplay).toBe(true);
 			expect(executions[0]?.data?.resultData?.runData).toEqual({});

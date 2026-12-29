@@ -8,7 +8,14 @@ import {
 	shareWorkflowWithUsers,
 	testDb,
 } from '@n8n/backend-test-utils';
-import { type ExecutionEntity, type IExecutionResponse, type User } from '@n8n/db';
+import {
+	ExecutionData,
+	In,
+	type ExecutionEntity,
+	type IExecutionResponse,
+	type User,
+} from '@n8n/db';
+import { DataSource } from '@n8n/typeorm';
 import { Container } from '@n8n/di';
 import { stringify } from 'flatted';
 import { InstanceSettings } from 'n8n-core';
@@ -891,6 +898,32 @@ describe('GET /executions', () => {
 			expect(waitTill).toBeNull();
 			expect(status).toBe(successfulExecutions[i].status);
 		}
+	});
+
+	test('should page past executions whose data is gone', async () => {
+		const workflow = await createWorkflow({}, owner);
+		const oldest = await createSuccessfulExecution(workflow);
+		const middle = await createSuccessfulExecution(workflow);
+		const newest = await createSuccessfulExecution(workflow);
+		await Container.get(DataSource)
+			.getRepository(ExecutionData)
+			.delete({ executionId: In([middle.id, newest.id]) });
+
+		const firstPage = await authOwnerAgent
+			.get('/executions')
+			.query({ includeData: true, limit: 2 });
+
+		expect(firstPage.statusCode).toBe(200);
+		expect(firstPage.body.data).toEqual([]);
+		expect(firstPage.body.nextCursor).toEqual(expect.any(String));
+
+		const secondPage = await authOwnerAgent
+			.get('/executions')
+			.query({ includeData: true, limit: 2, cursor: firstPage.body.nextCursor });
+
+		expect(secondPage.statusCode).toBe(200);
+		expect(secondPage.body.data.map(({ id }: { id: string }) => id)).toEqual([oldest.id]);
+		expect(secondPage.body.nextCursor).toBeNull();
 	});
 
 	test('should bound a forged cursor limit instead of querying with it', async () => {

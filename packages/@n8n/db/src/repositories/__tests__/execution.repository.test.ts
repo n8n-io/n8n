@@ -244,6 +244,28 @@ describe('ExecutionRepository', () => {
 		});
 	});
 
+	describe('logRemovedExecutionData', () => {
+		test('should log the executions as a warning and not report them', () => {
+			const execution = Object.assign(new ExecutionEntity(), {
+				id: '42',
+				storedAt: 'az',
+				status: 'success',
+				jsonSizeBytes: 1024,
+			});
+
+			executionRepository.logRemovedExecutionData([execution]);
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Found finished executions whose data the blob store no longer has',
+				{
+					executionIds: ['42'],
+					executions: [{ id: '42', storedAt: 'az', status: 'success', jsonSizeBytes: 1024 }],
+				},
+			);
+			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('reportInvalidExecutions', () => {
 		test('should report the loaded row fields of each execution without data', () => {
 			const execution = Object.assign(new ExecutionEntity(), {

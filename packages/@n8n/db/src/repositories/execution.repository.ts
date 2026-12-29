@@ -321,6 +321,20 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		);
 	}
 
+	/**
+	 * Logs finished executions whose data a blob store no longer has, for example because the
+	 * store removed old blobs when it was over its quota. n8n expects this loss, so it does not
+	 * go to the error reporter.
+	 */
+	logRemovedExecutionData(executions: ExecutionEntity[]) {
+		if (executions.length === 0) return;
+
+		this.logger.warn('Found finished executions whose data the blob store no longer has', {
+			executionIds: executions.map(({ id }) => id),
+			executions: executions.slice(0, MAX_REPORTED_INVALID_EXECUTIONS).map(toReportedRow),
+		});
+	}
+
 	private serializeAnnotation(annotation: ExecutionEntity['annotation']) {
 		if (!annotation) return null;
 

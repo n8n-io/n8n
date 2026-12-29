@@ -2053,19 +2053,22 @@ describe('ExecutionPersistence', () => {
 			expect(result.map((e) => e.id)).toEqual(['a', 'b', 'c']);
 		});
 
-		it('should report missing bundles from both stores and drop them from the result', async () => {
+		it('should report lost data, only log finished blob executions without data, and drop both', async () => {
 			const executionPersistence = createPersistenceService('db');
 			const dbA = makeEntity('a', 'db');
-			const dbB = makeEntity('b', 'db'); // missing
-			const fsC = makeEntity('c', 'fs'); // missing
-			executionRepository.find.mockResolvedValue([dbA, dbB, fsC]);
+			const dbB = makeEntity('b', 'db'); // missing in the database
+			const fsC = makeEntity('c', 'fs'); // missing, finished
+			const fsD = { ...makeEntity('d', 'fs'), status: 'waiting' } as ExecutionEntity; // missing, not finished
+			executionRepository.find.mockResolvedValue([dbA, dbB, fsC, fsD]);
 			dbStore.readMany.mockResolvedValue(new Map([['a', makeBundle('a')]]));
 			jsonStore.readMany.mockResolvedValue(new Map());
 
 			const result = await executionPersistence.findMultipleExecutions({}, { includeData: true });
 
+			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledTimes(2);
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([dbB]);
-			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([fsC]);
+			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([fsD]);
+			expect(executionRepository.logRemovedExecutionData).toHaveBeenCalledWith([fsC]);
 			expect(result.map((e) => e.id)).toEqual(['a']);
 		});
 
@@ -2133,7 +2136,7 @@ describe('ExecutionPersistence', () => {
 			);
 
 			const findArg = executionRepository.find.mock.calls[0][0];
-			expect(findArg?.select).toEqual(['id', 'mode', 'workflowId', 'storedAt']);
+			expect(findArg?.select).toEqual(['id', 'mode', 'workflowId', 'storedAt', 'status']);
 		});
 
 		it('should force-select routing fields when a caller-provided object `select` omits them', async () => {
@@ -2146,7 +2149,13 @@ describe('ExecutionPersistence', () => {
 			);
 
 			const findArg = executionRepository.find.mock.calls[0][0];
-			expect(findArg?.select).toEqual({ mode: true, id: true, workflowId: true, storedAt: true });
+			expect(findArg?.select).toEqual({
+				mode: true,
+				id: true,
+				workflowId: true,
+				storedAt: true,
+				status: true,
+			});
 		});
 
 		it('should not touch `select` when the caller did not narrow columns', async () => {
@@ -2220,7 +2229,9 @@ describe('ExecutionPersistence', () => {
 			executionRepository.findMultipleExecutions.mockResolvedValue([]);
 			const options = { limit: 10 };
 
-			await executionPersistence.findManyInWorkflows([wf], options);
+			const result = await executionPersistence.findManyInWorkflows([wf], options);
+
+			expect(result).toEqual({ executions: [], lastReadId: undefined });
 
 			expect(executionRepository.getFindManyInWorkflowsCondition).toHaveBeenCalledWith(
 				[wf],
@@ -2265,8 +2276,42 @@ describe('ExecutionPersistence', () => {
 			expect(jsonStore.readMany).toHaveBeenCalledWith([
 				{ workflowId: wf, executionId: 'exec-1', storedAt: 's3' },
 			]);
-			expect(result).toHaveLength(1);
-			expect(result[0].id).toBe('exec-1');
+			expect(result.executions.map((e) => e.id)).toEqual(['exec-1']);
+			expect(result.lastReadId).toBe('exec-1');
+		});
+
+		it('should return the id of the last row read when the data of that row is gone', async () => {
+			const executionPersistence = createPersistenceService('db');
+			const entity = (id: string) =>
+				({
+					id,
+					workflowId: wf,
+					storedAt: 'fs',
+					metadata: [],
+					status: 'success',
+				}) as unknown as ExecutionEntity;
+			executionRepository.find.mockResolvedValue([entity('exec-3'), entity('exec-2')]);
+			jsonStore.readMany.mockResolvedValue(
+				new Map([
+					[
+						'exec-3',
+						{
+							data: '[{},{}]',
+							workflowData: { id: wf, name: 'wf', nodes: [], connections: {} },
+							workflowVersionId: 'v1',
+							version: 1 as const,
+						},
+					],
+				]),
+			);
+
+			const result = await executionPersistence.findManyInWorkflows([wf], {
+				limit: 2,
+				includeData: true,
+			});
+
+			expect(result.executions.map((e) => e.id)).toEqual(['exec-3']);
+			expect(result.lastReadId).toBe('exec-2');
 		});
 	});
 
