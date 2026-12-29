@@ -7,6 +7,7 @@ import {
 	evaluateRules,
 	evaluateType,
 	firstMatchIndex,
+	orderedAttachments,
 	type PackageResolver,
 	type PolicedType,
 	type ScopePolicy,
@@ -82,12 +83,22 @@ export function applyProjectAccessChanges(
 			.map(({ type }) => type)
 			.filter((typeName) => instanceVerdictOf(typeName).action === 'deny'),
 	);
+	// The instance rule that decides the type, or `undefined` for the default action. Rule ids are
+	// unique only in one document, so this returns the rule itself and not its id.
+	const instanceRuleOf = (typeName: string) => {
+		const type = resolvers.policedType(typeName);
+		for (const { rules } of orderedAttachments(instance.attachments)) {
+			const rule = rules[firstMatchIndex(rules, type, resolvers.resolvePackage)];
+			if (rule) return rule;
+		}
+		return undefined;
+	};
 	// The instance delegates the tool node with another rule than its base node, so a project rule
 	// for the base node must not satisfy that delegation.
 	const instanceSetsApart = (tool: string) => {
-		const verdict = instanceVerdictOf(tool);
-		const baseVerdict = instanceVerdictOf(resolvers.policedType(tool).baseName);
-		return verdict.action === 'delegate' && verdict.matchedRuleId !== baseVerdict.matchedRuleId;
+		const rule = instanceRuleOf(tool);
+		const action = rule?.action ?? instance.defaultAction;
+		return action === 'delegate' && rule !== instanceRuleOf(resolvers.policedType(tool).baseName);
 	};
 
 	return placeFewestRules(

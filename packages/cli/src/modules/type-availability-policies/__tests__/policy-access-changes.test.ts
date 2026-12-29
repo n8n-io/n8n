@@ -994,6 +994,35 @@ describe('applyProjectAccessChanges', () => {
 			);
 		});
 
+		it('allow of Code keeps Code Tool restricted when two instance documents delegate them with the same rule id', () => {
+			// Rule ids are unique only in one document, so the two `r1` rules are different rules.
+			const instance: ScopePolicy = {
+				attachments: [
+					{
+						policyId: 'first',
+						rules: [rule('r1', 'delegate', { kind: 'name', value: CODE_TOOL_LANGCHAIN_NODE_TYPE })],
+						priority: 0,
+						isFloor: false,
+					},
+					{
+						policyId: 'second',
+						rules: [rule('r1', 'delegate', { kind: 'name', value: CODE })],
+						priority: 1,
+						isFloor: false,
+					},
+				],
+				defaultAction: 'allow',
+			};
+			const changes: TypeAccessChange[] = [{ type: CODE, access: 'allow' }];
+
+			const once = applyProjectAccessChanges(projectOf([]), instance, changes, nodeResolvers());
+			const twice = applyProjectAccessChanges(projectOf(once), instance, changes, nodeResolvers());
+
+			expect(composedOf(instance, once, CODE)).toBe('allow');
+			expect(composedOf(instance, once, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('deny');
+			expect(twice).toEqual(once);
+		});
+
 		it('allow of Code also allows a Code Tool that the instance allows with its own rule', () => {
 			// Only a delegation sets a tool node apart: an instance allow leaves the project to decide.
 			const instance = scopeOf([
