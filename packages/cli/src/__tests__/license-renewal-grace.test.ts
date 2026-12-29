@@ -21,11 +21,32 @@ const INSTANCE_ID = 'a'.repeat(32);
 function createInMemorySettingsRepo() {
 	const store = new Map<string, string>();
 	const repo = mock<SettingsRepository>();
+	let lockTail: Promise<void> = Promise.resolve();
 	repo.findByKey.mockImplementation(async (key: string) => {
 		const value = store.get(key);
 		return value !== undefined ? mock<Settings>({ key, value, loadOnStartup: false }) : null;
 	});
 	repo.findOne.mockResolvedValue(null);
+	repo.runInTransaction.mockImplementation(async (ctx, fn) => {
+		const prev = lockTail;
+		let release!: () => void;
+		lockTail = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await prev;
+		try {
+			return await fn(mock(), ctx);
+		} finally {
+			release();
+		}
+	});
+	repo.getOrCreateWithWriteLock.mockImplementation(async (key, defaultValue, loadOnStartup) => {
+		if (!store.has(key)) store.set(key, defaultValue);
+		return mock<Settings>({ key, value: store.get(key)!, loadOnStartup });
+	});
+	repo.upsertByKey.mockImplementation(async (key, value) => {
+		store.set(key, value);
+	});
 	repo.upsert.mockImplementation(async (entity) => {
 		if (
 			!Array.isArray(entity) &&
@@ -358,21 +379,22 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 				const onFailure = vi.fn();
 				slowMain.onRenewalFailure(onFailure);
 
-				const slow = expect(slowMain[method]()).rejects.toThrow('Forbidden');
+				const slow = expect(slowMain[method]()).rejects.toThrow('Connection Error');
 				const slowRequest = await server.nextRequest();
 				const manual = otherMain.renew();
 				succeed(await server.nextRequest());
 				await manual;
 				const afterSuccess = readHealth(store);
-				refuse(slowRequest);
+				slowRequest.destroy();
 				await slow;
 
 				expect(readHealth(store)).toEqual(afterSuccess);
+				expect(slowMain.isCertValid()).toBe(false);
 				expect(onFailure).not.toHaveBeenCalled();
 			},
 		);
 
-		/** An older in-flight scheduled renewal failing transiently must not overwrite a newer manual refusal that revoked grace. */
+		/** An older in-flight scheduled renewal failing transiently must not overwrite a newer manual refusal or restore grace on the slow instance. */
 		it.each(['the same', 'another'])(
 			'keeps a manual refusal from %s instance when an older scheduled renewal then fails',
 			async (instance) => {
@@ -385,12 +407,55 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 				const manual = expect(manualMain.renew()).rejects.toThrow('Forbidden');
 				refuse(await server.nextRequest());
 				await manual;
+				if (instance === 'another') {
+					vi.spyOn(LicenseManager.prototype, 'reloadStoredCert').mockResolvedValue(undefined);
+					await slowMain.reload();
+				}
 				slowRequest.destroy();
 				await slow;
 
 				expect(readHealth(store)).toMatchObject({ lastRenewalErrorKind: 'refused' });
+				expect(slowMain.isCertValid()).toBe(false);
 			},
 		);
+
+		/** The staleness check and health write share one row lock, so a peer refusal that commits before the first write acquires the lock is not overwritten. */
+		it('keeps a peer refusal when the first failure write pauses before acquiring the health row lock', async () => {
+			const { repo, store } = createInMemorySettingsRepo();
+			const slowMain = await startLeader(repo);
+			const peerMain = await startLeader(repo);
+
+			// Pause slowMain's first transaction entry until peerMain commits its refusal.
+			const baseRunInTransaction = repo.runInTransaction.getMockImplementation()!;
+			let slowReachedWrite!: () => void;
+			const slowAtWrite = new Promise<void>((resolve) => {
+				slowReachedWrite = resolve;
+			});
+			let releaseSlowWrite!: () => void;
+			const allowSlowWrite = new Promise<void>((resolve) => {
+				releaseSlowWrite = resolve;
+			});
+			repo.runInTransaction.mockImplementationOnce(async (ctx, fn) => {
+				slowReachedWrite();
+				await allowSlowWrite;
+				return await baseRunInTransaction(ctx, fn);
+			});
+
+			const slow = expect(slowMain.renewIfDue()).rejects.toThrow('Connection Error');
+			const slowRequest = await server.nextRequest();
+			slowRequest.destroy();
+			await slowAtWrite;
+
+			const peer = expect(peerMain.renew()).rejects.toThrow('Forbidden');
+			refuse(await server.nextRequest());
+			await peer;
+
+			releaseSlowWrite();
+			await slow;
+
+			expect(readHealth(store)).toMatchObject({ lastRenewalErrorKind: 'refused' });
+			expect(slowMain.isCertValid()).toBe(false);
+		});
 
 		/** Clearing the license resets renewal health, so an already in-flight renewal that fails afterward must not re-populate it. */
 		it('ignores a scheduled failure that arrives after the license was cleared', async () => {
@@ -436,14 +501,14 @@ describe('License renewal grace synchronization with real LicenseManager', () =>
 			const { repo, store } = createInMemorySettingsRepo();
 			seedRenewalHealth(store, 'refused');
 			const leader = await startLeader(repo);
-			repo.upsert.mockClear();
+			repo.upsertByKey.mockClear();
 
 			const renewal = expect(leader.renew()).rejects.toThrow('Forbidden');
 			refuse(await server.nextRequest());
 			await renewal;
 			await new Promise(setImmediate);
 
-			expect(repo.upsert).not.toHaveBeenCalled();
+			expect(repo.upsertByKey).not.toHaveBeenCalled();
 			expect(publisher.publishCommand).not.toHaveBeenCalled();
 		});
 

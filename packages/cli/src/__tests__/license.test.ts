@@ -571,11 +571,12 @@ describe('License', () => {
 			const { Publisher } = await import('@n8n/backend-services');
 			const publisher = mockInstance(Publisher, { publishCommand: vi.fn() });
 			const repo = mock<SettingsRepository>();
-			repo.findByKey.mockResolvedValue(
-				mock<Settings>({
-					value: JSON.stringify({ lastRenewalErrorKind: 'network' }),
-				}),
-			);
+			const persisted = mock<Settings>({
+				value: JSON.stringify({ lastRenewalErrorKind: 'network' }),
+			});
+			repo.findByKey.mockResolvedValue(persisted);
+			repo.runInTransaction.mockImplementation(async (ctx, fn) => await fn(mock(), ctx));
+			repo.getOrCreateWithWriteLock.mockResolvedValue(persisted);
 			const leader = new License(
 				mockLogger(),
 				instanceSettings,
@@ -602,11 +603,12 @@ describe('License', () => {
 			const { Publisher } = await import('@n8n/backend-services');
 			const publisher = mockInstance(Publisher, { publishCommand: vi.fn() });
 			const repo = mock<SettingsRepository>();
-			repo.findByKey.mockResolvedValue(
-				mock<Settings>({
-					value: JSON.stringify({ lastRenewalErrorKind: 'network' }),
-				}),
-			);
+			const persisted = mock<Settings>({
+				value: JSON.stringify({ lastRenewalErrorKind: 'network' }),
+			});
+			repo.findByKey.mockResolvedValue(persisted);
+			repo.runInTransaction.mockImplementation(async (ctx, fn) => await fn(mock(), ctx));
+			repo.getOrCreateWithWriteLock.mockResolvedValue(persisted);
 			const leader = new License(
 				mockLogger(),
 				instanceSettings,
@@ -759,6 +761,23 @@ describe('License', () => {
 				const value = store.get(key);
 				return value !== undefined ? mock<Settings>({ key, value, loadOnStartup: false }) : null;
 			});
+			repo.runInTransaction.mockImplementation(async (ctx, fn) => {
+				const snapshot = new Map(store);
+				try {
+					return await fn(mock(), ctx);
+				} catch (error) {
+					store.clear();
+					for (const [k, v] of snapshot) store.set(k, v);
+					throw error;
+				}
+			});
+			repo.getOrCreateWithWriteLock.mockImplementation(async (key, defaultValue, loadOnStartup) => {
+				if (!store.has(key)) store.set(key, defaultValue);
+				return mock<Settings>({ key, value: store.get(key)!, loadOnStartup });
+			});
+			repo.upsertByKey.mockImplementation(async (key, value) => {
+				store.set(key, value);
+			});
 			repo.upsert.mockImplementation(async (entity) => {
 				if (
 					!Array.isArray(entity) &&
@@ -833,7 +852,7 @@ describe('License', () => {
 			});
 
 			const { license: leader, manager } = await createLicenseInstance(repo);
-			expect(repo.upsert).toHaveBeenCalledTimes(1);
+			expect(repo.upsertByKey).toHaveBeenCalledTimes(1);
 			expect(readHealth()).toMatchObject({
 				lastRenewalAttemptAt: BASE_TIME.toISOString(),
 				renewalFailingSince: BASE_TIME.toISOString(),
@@ -848,7 +867,7 @@ describe('License', () => {
 				throw error;
 			});
 			await expect(leader.renewIfDue()).rejects.toThrow('unavailable');
-			expect(repo.upsert).toHaveBeenCalledTimes(2);
+			expect(repo.upsertByKey).toHaveBeenCalledTimes(2);
 			expect(readHealth()).toMatchObject({
 				lastRenewalAttemptAt: '2026-12-14T13:00:00.000Z',
 				renewalFailingSince: BASE_TIME.toISOString(),
@@ -1022,12 +1041,11 @@ describe('License', () => {
 
 			await expect(leader.license.renewIfDue()).rejects.toThrow('ECONNREFUSED');
 			const firstFailureIso = BASE_TIME.toISOString();
-			expect(repo.upsert).toHaveBeenCalledWith(
-				expect.objectContaining({
-					key: SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
-					loadOnStartup: false,
-				}),
-				['key'],
+			expect(repo.upsertByKey).toHaveBeenCalledWith(
+				SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
+				expect.any(String),
+				false,
+				expect.any(Object),
 			);
 
 			// Follower reads the same persisted failure status
@@ -1091,7 +1109,7 @@ describe('License', () => {
 				lastRenewalError: null,
 				renewalFailingSince: null,
 			});
-			expect(repo.upsert).not.toHaveBeenCalled();
+			expect(repo.upsertByKey).not.toHaveBeenCalled();
 			expect(logger.warn).not.toHaveBeenCalled();
 		});
 
@@ -1329,7 +1347,7 @@ describe('License', () => {
 			);
 
 			await expect(uninitializedLicense.renewIfDue()).resolves.toBeUndefined();
-			expect(repo.upsert).not.toHaveBeenCalled();
+			expect(repo.upsertByKey).not.toHaveBeenCalled();
 			expect(await uninitializedLicense.getRenewalHealth()).toEqual({
 				expiresAt: null,
 				lastRenewalAttemptAt: null,
@@ -1397,7 +1415,7 @@ describe('License', () => {
 			vi.mocked(manager.renewIfDue).mockImplementationOnce(
 				reportAndThrow(new Error('upstream timeout')),
 			);
-			repo.upsert.mockRejectedValueOnce(new Error('db write error'));
+			repo.upsertByKey.mockRejectedValueOnce(new Error('db write error'));
 
 			await expect(lic.renewIfDue()).rejects.toThrow('upstream timeout');
 
