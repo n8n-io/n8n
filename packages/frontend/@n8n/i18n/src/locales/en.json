@@ -3080,7 +3080,6 @@
 	"mcpServers.usage.skill.one": "AI clients will no longer be able to use this skill from the MCP server \"{name}\".",
 	"mcpServers.usage.skill.many": "AI clients will no longer be able to use this skill from {count} MCP server: | AI clients will no longer be able to use this skill from {count} MCP servers:",
 	"mcpServers.usage.more": "and {count} more",
-	"mcpServers.usage.hiddenOnly": "{count} that you cannot see",
 	"mcpServers.tools.broken.badge.not_published": "Not published",
 	"mcpServers.tools.broken.badge.deleted": "Workflow deleted",
 	"mcpServers.tools.broken.badge.missing_trigger": "Trigger missing",

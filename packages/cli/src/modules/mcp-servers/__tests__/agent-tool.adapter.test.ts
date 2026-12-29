@@ -136,43 +136,6 @@ describe('AgentToolAdapter', () => {
 		});
 	});
 
-	describe('canDelete', () => {
-		it('allows the archive or delete of an agent with agent:delete in its project', async () => {
-			const { adapter, agents } = setup();
-			const user = mock<User>();
-			agents.findById.mockResolvedValue(agent({ projectId: 'project-2' }));
-			vi.mocked(userHasScopes).mockResolvedValue(true);
-
-			await expect(adapter.canDelete(user, 'agent-1')).resolves.toBe(true);
-			expect(agents.findById).toHaveBeenCalledWith('agent-1');
-			expect(userHasScopes).toHaveBeenCalledWith(user, ['agent:delete'], false, {
-				projectId: 'project-2',
-			});
-		});
-
-		it('refuses without agent:delete in the project of the agent', async () => {
-			const { adapter, agents } = setup();
-			agents.findById.mockResolvedValue(agent());
-			vi.mocked(userHasScopes).mockResolvedValue(false);
-
-			await expect(adapter.canDelete(mock<User>(), 'agent-1')).resolves.toBe(false);
-		});
-
-		it('refuses for an agent that does not exist', async () => {
-			const { adapter, agents } = setup();
-			agents.findById.mockResolvedValue(null);
-
-			await expect(adapter.canDelete(mock<User>(), 'agent-1')).resolves.toBe(false);
-		});
-
-		it('refuses while Agents is inactive, without a lookup', async () => {
-			const { adapter, agents } = setup({ active: false });
-
-			await expect(adapter.canDelete(mock<User>(), 'agent-1')).resolves.toBe(false);
-			expect(agents.findById).not.toHaveBeenCalled();
-		});
-	});
-
 	describe('the trace of a run', () => {
 		const exporter = new InMemorySpanExporter();
 

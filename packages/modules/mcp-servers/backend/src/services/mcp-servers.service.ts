@@ -118,39 +118,25 @@ export class McpServersService {
 
 	/** The servers of each project in which the user has the scope `mcpServer:list`. */
 	async listForUser(user: User): Promise<McpServerListItem[]> {
-		const [projectIds, canRead] = await Promise.all([
+		const [projectIds, readableProjectIds] = await Promise.all([
 			this.projectScopeService.getProjectIds(user, ['mcpServer:list']),
-			this.canReadProjectCheck(user),
+			this.projectScopeService.getProjectIds(user, ['mcpServer:read']),
 		]);
-		return await this.toListItems(await this.servers.listInProjects(projectIds), canRead);
-	}
-
-	/** Whether `user` has `mcpServer:read` in a project, from one scope lookup. */
-	private async canReadProjectCheck(user: User): Promise<(projectId: string) => boolean> {
-		const projectIds = await this.projectScopeService.getProjectIds(user, ['mcpServer:read']);
 		// `null` means a global scope: the user can read the servers of every project.
-		if (projectIds === null) return () => true;
-		const readable = new Set(projectIds);
-		return (projectId) => readable.has(projectId);
+		const readable = readableProjectIds === null ? null : new Set(readableProjectIds);
+		return await this.toListItems(
+			await this.servers.listInProjects(projectIds),
+			(projectId) => readable === null || readable.has(projectId),
+		);
 	}
 
 	/**
-	 * The servers whose draft or published version uses the workflow, agent, or skill. It names the
-	 * servers that `user` can read. It counts the others only for a user who can archive or delete
-	 * the resource: the person who sees the warning before that action. For all other users the
-	 * count stays 0.
+	 * The servers whose draft or published version uses the workflow, agent, or skill, in the
+	 * projects where `user` can read servers. Servers in other projects stay out of the answer.
 	 */
 	async listUsing(user: User, kind: McpServerUsageKind, targetId: string): Promise<McpServerUsage> {
-		const servers = await this.servers.listUsing(kind, targetId);
-		if (servers.length === 0) return { servers: [], hiddenCount: 0 };
-		const canRead = await this.canReadProjectCheck(user);
-		const visible = servers.filter((server) => canRead(server.projectId));
-		const hidden = servers.length - visible.length;
-		const canCount = hidden > 0 && (await this.toolsService.canDeleteTarget(user, kind, targetId));
-		return {
-			servers: visible,
-			hiddenCount: canCount ? hidden : 0,
-		};
+		const projectIds = await this.projectScopeService.getProjectIds(user, ['mcpServer:read']);
+		return { servers: await this.servers.listUsing(kind, targetId, projectIds) };
 	}
 
 	async get(projectId: string, serverId: string): Promise<McpServerResponse> {

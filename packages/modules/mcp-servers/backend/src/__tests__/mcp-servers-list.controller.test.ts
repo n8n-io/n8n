@@ -20,7 +20,7 @@ describe('McpServersListController.usedBy', () => {
 	});
 
 	it('lists the servers that use the resource, for the user', async () => {
-		const usage = { servers: [], hiddenCount: 1 };
+		const usage = { servers: [{ id: 'server-1', name: 'Sales tools', projectId: 'project-1' }] };
 		service.listUsing.mockResolvedValue(usage);
 
 		await expect(

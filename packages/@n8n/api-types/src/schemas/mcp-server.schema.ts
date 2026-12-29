@@ -409,13 +409,11 @@ export const mcpServerUsageKindSchema = mcpServerToolKindSchema.extract([
 export type McpServerUsageKind = z.infer<typeof mcpServerUsageKindSchema>;
 
 /**
- * The servers whose draft or published version uses one workflow, agent, or skill. `servers` has
- * the servers that the person can read. `hiddenCount` counts the other servers. It is 0 when the
- * person cannot archive or delete the resource.
+ * The servers whose draft or published version uses one workflow, agent, or skill, in the
+ * projects where the person can read servers. It tells nothing about servers in other projects.
  */
 export const mcpServerUsageSchema = z.object({
 	servers: z.array(z.object({ id: z.string(), name: z.string(), projectId: z.string() })),
-	hiddenCount: z.number().int().nonnegative(),
 });
 export type McpServerUsage = z.infer<typeof mcpServerUsageSchema>;
 

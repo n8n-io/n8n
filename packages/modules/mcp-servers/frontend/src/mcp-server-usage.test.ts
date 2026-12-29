@@ -1,5 +1,6 @@
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { ResponseError } from '@n8n/rest-api-client';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { VNode } from 'vue';
 
@@ -10,7 +11,6 @@ vi.mock('./mcp-servers.api', () => api);
 
 const usage = {
 	servers: [{ id: 'server-1', name: 'Sales tools', projectId: 'project-1' }],
-	hiddenCount: 0,
 };
 
 function setUp({ active = true, flag = true, enabled = true } = {}) {
@@ -39,14 +39,20 @@ describe('mcpServerUsageNotice', () => {
 
 	it('gives nothing when no server uses the resource', async () => {
 		setUp();
-		api.getMcpServerUsage.mockResolvedValue({ servers: [], hiddenCount: 0 });
+		api.getMcpServerUsage.mockResolvedValue({ servers: [] });
 
 		await expect(mcpServerUsageNotice('agent', 'agent-1')).resolves.toBeNull();
 	});
 
-	it('gives nothing when the lookup fails, so the archive or the delete goes on', async () => {
+	it.each([
+		['the request fails', new Error('Network error')],
+		[
+			'an older backend has no usage route',
+			new ResponseError('Not found', { httpStatusCode: 404 }),
+		],
+	])('gives nothing when %s, so the archive or the delete goes on', async (_case, error) => {
 		setUp();
-		api.getMcpServerUsage.mockRejectedValue(new Error('Network error'));
+		api.getMcpServerUsage.mockRejectedValue(error);
 
 		await expect(mcpServerUsageNotice('skill', 'skill-1')).resolves.toBeNull();
 	});

@@ -16,7 +16,6 @@ import {
 	type McpServerToolDraftResponse,
 	type McpServerToolKind,
 	type McpServerToolResponse,
-	type McpServerUsageKind,
 	type McpServerWorkflowToolDraftResponse,
 	type McpServerWorkflowUnavailableReason,
 	type UpdateMcpServerToolDto,
@@ -263,18 +262,6 @@ export class McpServerToolsService {
 	/** Whether the n8n Assistant can write tool drafts for the user. */
 	async draftsAvailable(user: User): Promise<boolean> {
 		return await this.textDrafts.isAvailable(user);
-	}
-
-	/** Whether `user` can archive or delete the workflow, the agent, or the skill. */
-	async canDeleteTarget(user: User, kind: McpServerUsageKind, targetId: string): Promise<boolean> {
-		switch (kind) {
-			case 'workflow':
-				return await this.workflows.canDelete(user, targetId);
-			case 'agent':
-				return await this.agents.canDelete(user, targetId);
-			case 'skill':
-				return await this.skills.canDelete(user, targetId);
-		}
 	}
 
 	/**

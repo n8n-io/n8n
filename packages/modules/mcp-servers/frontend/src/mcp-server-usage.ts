@@ -20,7 +20,7 @@ export async function mcpServerUsageNotice(
 	}
 	try {
 		const usage = await getMcpServerUsage(useRootStore().restApiContext, kind, targetId);
-		if (usage.servers.length === 0 && usage.hiddenCount === 0) return null;
+		if (usage.servers.length === 0) return null;
 		const Notice = (await import('./components/McpServerUsageNotice.vue')).default;
 		return h(Notice, { kind, usage });
 	} catch {

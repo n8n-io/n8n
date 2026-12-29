@@ -39,10 +39,9 @@ function setFlag(on: boolean) {
 async function usedBy(agent: SuperAgentTest, kind: string, targetId: string) {
 	const response = await agent.get('/mcp-servers/used-by').query({ kind, targetId }).expect(200);
 	const usage = response.body.data as McpServerUsage;
-	return {
-		names: usage.servers.map((server) => server.name).sort(),
-		hiddenCount: usage.hiddenCount,
-	};
+	// The answer has only the readable servers: nothing about the servers of other projects.
+	expect(Object.keys(usage)).toEqual(['servers']);
+	return usage.servers.map((server) => server.name).sort();
 }
 
 /** A published server whose draft and published version have one tool for `targetId`. */
@@ -50,7 +49,7 @@ async function serverUsing(
 	project: Project,
 	name: string,
 	targetId: string,
-	options: { kind?: 'workflow' | 'agent'; published?: boolean; deletedAt?: Date } = {},
+	options: { kind?: 'workflow' | 'agent' | 'skill'; published?: boolean; deletedAt?: Date } = {},
 ) {
 	const server = await createMcpServer({
 		projectId: project.id,
@@ -111,45 +110,51 @@ describe('GET /mcp-servers/used-by', () => {
 	});
 
 	it('names every server whose draft or published version uses the workflow, for a global scope', async () => {
-		await expect(usedBy(ownerAgent, 'workflow', workflow.id)).resolves.toEqual({
-			names: ['Campaigns', 'Drafts', 'Published only', 'Sales tools'],
-			hiddenCount: 0,
-		});
+		await expect(usedBy(ownerAgent, 'workflow', workflow.id)).resolves.toEqual([
+			'Campaigns',
+			'Drafts',
+			'Published only',
+			'Sales tools',
+		]);
 	});
 
-	it.each([
-		['project:admin', 1],
-		['project:editor', 1],
-		['project:viewer', 0],
-	] as const)(
-		'names the servers of the project for the role %s, and counts %i servers of other projects',
-		async (role, hiddenCount) => {
+	it.each(['project:admin', 'project:editor', 'project:viewer'] as const)(
+		'names only the servers of the project for the role %s',
+		async (role) => {
 			const agent = testServer.authAgentFor(marketingUsers[role]);
 
-			await expect(usedBy(agent, 'workflow', workflow.id)).resolves.toEqual({
-				names: ['Campaigns', 'Drafts', 'Published only'],
-				hiddenCount,
-			});
+			await expect(usedBy(agent, 'workflow', workflow.id)).resolves.toEqual([
+				'Campaigns',
+				'Drafts',
+				'Published only',
+			]);
+		},
+	);
+
+	it.each(['agent', 'skill'] as const)(
+		'names only the servers of readable projects for a %s',
+		async (kind) => {
+			await serverUsing(marketing, `Marketing ${kind}s`, 'target-1', { kind });
+			await serverUsing(sales, `Sales ${kind}s`, 'target-1', { kind });
+			const agent = testServer.authAgentFor(marketingUsers['project:viewer']);
+
+			await expect(usedBy(agent, kind, 'target-1')).resolves.toEqual([`Marketing ${kind}s`]);
 		},
 	);
 
 	it.each([
 		['a chat user of the project', () => marketingUsers['project:chatUser']],
 		['a member of no project', () => outsider],
-	])('names and counts nothing for %s, who cannot archive the workflow', async (_case, user) => {
+	])('names nothing for %s, who cannot read the servers of any project', async (_case, user) => {
 		const agent = testServer.authAgentFor(user());
 
-		await expect(usedBy(agent, 'workflow', workflow.id)).resolves.toEqual({
-			names: [],
-			hiddenCount: 0,
-		});
+		await expect(usedBy(agent, 'workflow', workflow.id)).resolves.toEqual([]);
 	});
 
 	it('matches the kind of the tool', async () => {
-		await expect(usedBy(ownerAgent, 'agent', workflow.id)).resolves.toEqual({
-			names: ['Agent with the same id'],
-			hiddenCount: 0,
-		});
+		await expect(usedBy(ownerAgent, 'agent', workflow.id)).resolves.toEqual([
+			'Agent with the same id',
+		]);
 	});
 
 	it('refuses a kind that a person cannot archive or delete', async () => {

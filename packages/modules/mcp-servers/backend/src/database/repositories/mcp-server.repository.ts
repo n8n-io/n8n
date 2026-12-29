@@ -296,14 +296,17 @@ export class McpServerRepository {
 	}
 
 	/**
-	 * The servers that are not deleted and whose draft or published version has a tool of `kind`
-	 * for `targetId`, with the name of each draft. Newest change first.
+	 * The servers in `projectIds` (`null` for every project) that are not deleted and whose draft
+	 * or published version has a tool of `kind` for `targetId`, with the name of each draft. Newest
+	 * change first.
 	 */
 	async listUsing(
 		kind: McpServerToolKind,
 		targetId: string,
+		projectIds: string[] | null,
 		ctx: OperationContext = {},
 	): Promise<Array<Pick<McpServerRecord, 'id' | 'name' | 'projectId'>>> {
+		if (projectIds?.length === 0) return [];
 		const query = this.table.managerFor(ctx).createQueryBuilder(McpServer, 'server');
 		const usesTarget = query
 			.subQuery()
@@ -312,13 +315,15 @@ export class McpServerRepository {
 			.where('tool.versionId IN (server.draftVersionId, server.publishedVersionId)')
 			.andWhere('tool.kind = :kind AND tool.targetId = :targetId')
 			.getQuery();
-		return await query
+		query
 			.innerJoin(McpServerVersion, 'draft', 'draft.id = server.draftVersionId')
 			.select('server.id', 'id')
 			.addSelect('server.projectId', 'projectId')
 			.addSelect('draft.name', 'name')
 			.where('server.deletedAt IS NULL')
-			.andWhere(`EXISTS ${usesTarget}`, { kind, targetId })
+			.andWhere(`EXISTS ${usesTarget}`, { kind, targetId });
+		if (projectIds !== null) query.andWhere('server.projectId IN (:...projectIds)', { projectIds });
+		return await query
 			.orderBy('server.updatedAt', 'DESC')
 			.addOrderBy('server.id', 'ASC')
 			.getRawMany<Pick<McpServerRecord, 'id' | 'name' | 'projectId'>>();

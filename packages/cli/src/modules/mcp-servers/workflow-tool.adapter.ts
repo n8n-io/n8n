@@ -39,7 +39,6 @@ import {
 	listCallableTriggerInputFields,
 } from '@/workflows/callable/callable-workflow-triggers';
 import { CallableWorkflowUnavailableError } from '@/workflows/callable/callable-workflow-unavailable.error';
-import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 function normalizeInputFieldType(type: string | undefined): McpServerToolFieldType {
 	switch (type) {
@@ -110,16 +109,8 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly workflowLoader: CallableWorkflowLoader,
 		private readonly executionService: ExecutionService,
-		private readonly workflowFinder: WorkflowFinderService,
 	) {
 		super();
-	}
-
-	async canDelete(user: User, workflowId: string): Promise<boolean> {
-		const workflow = await this.workflowFinder.findWorkflowHeadForUser(workflowId, user, [
-			'workflow:delete',
-		]);
-		return workflow !== null;
 	}
 
 	async canAddWorkflows(user: User, projectId: string): Promise<boolean> {

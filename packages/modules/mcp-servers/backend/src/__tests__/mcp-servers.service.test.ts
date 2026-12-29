@@ -19,7 +19,6 @@ import type { RefreshTokenPort } from '../ports/refresh-token.port';
 import type { McpServerDraftsService } from '../services/mcp-server-drafts.service';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 import type { McpServerPublishService } from '../services/mcp-server-publish.service';
-import type { McpServerToolsService } from '../services/mcp-server-tools.service';
 import { McpServersService } from '../services/mcp-servers.service';
 
 const PROJECT_ID = 'project-1';
@@ -58,7 +57,6 @@ function setup() {
 	const drafts = mock<McpServerDraftsService>();
 	const publishing = mock<McpServerPublishService>();
 	const files = mock<McpServerFilePort>();
-	const toolsService = mock<McpServerToolsService>();
 	files.countByServers.mockResolvedValue(new Map());
 
 	servers.findInProject.mockResolvedValue(serverRow());
@@ -100,7 +98,7 @@ function setup() {
 		drafts,
 		publishing,
 		files,
-		toolsService,
+		mock(),
 		mock<McpObservability>(),
 	);
 	return {
@@ -114,7 +112,6 @@ function setup() {
 		files,
 		publishing,
 		projectScopeService,
-		toolsService,
 	};
 }
 
@@ -466,49 +463,19 @@ describe('McpServersService telemetry', () => {
 describe('listUsing', () => {
 	const user = mock<User>();
 	const salesTools = { id: 'server-a', name: 'Sales tools', projectId: 'project-1' };
-	const support = { id: 'server-b', name: 'Support', projectId: 'project-2' };
 
-	it.each([
-		[true, 1],
-		[false, 0],
-	])(
-		'names the servers that the user can read, and counts the others only for a user who can delete the resource (%s)',
-		async (canDelete, hiddenCount) => {
-			const { service, servers, projectScopeService, toolsService } = setup();
-			servers.listUsing.mockResolvedValue([salesTools, support]);
-			projectScopeService.getProjectIds.mockResolvedValue(['project-1']);
-			toolsService.canDeleteTarget.mockResolvedValue(canDelete);
-
-			await expect(service.listUsing(user, 'workflow', 'wf-1')).resolves.toEqual({
-				servers: [salesTools],
-				hiddenCount,
-			});
-			expect(servers.listUsing).toHaveBeenCalledWith('workflow', 'wf-1');
-			expect(projectScopeService.getProjectIds).toHaveBeenCalledWith(user, ['mcpServer:read']);
-			expect(toolsService.canDeleteTarget).toHaveBeenCalledWith(user, 'workflow', 'wf-1');
-		},
-	);
-
-	it('names every server for a global scope, without a check of the resource', async () => {
-		const { service, servers, projectScopeService, toolsService } = setup();
-		servers.listUsing.mockResolvedValue([salesTools, support]);
-		projectScopeService.getProjectIds.mockResolvedValue(null);
-
-		await expect(service.listUsing(user, 'agent', 'agent-1')).resolves.toEqual({
-			servers: [salesTools, support],
-			hiddenCount: 0,
-		});
-		expect(toolsService.canDeleteTarget).not.toHaveBeenCalled();
-	});
-
-	it('returns no servers, and reads no scopes, when no server uses the resource', async () => {
+	it.each<[string, string[] | null]>([
+		['the projects where the user can read servers', ['project-1']],
+		['every project for a global scope', null],
+	])('looks for the servers that use the resource in %s', async (_case, projectIds) => {
 		const { service, servers, projectScopeService } = setup();
-		servers.listUsing.mockResolvedValue([]);
+		projectScopeService.getProjectIds.mockResolvedValue(projectIds);
+		servers.listUsing.mockResolvedValue([salesTools]);
 
 		await expect(service.listUsing(user, 'workflow', 'wf-1')).resolves.toEqual({
-			servers: [],
-			hiddenCount: 0,
+			servers: [salesTools],
 		});
-		expect(projectScopeService.getProjectIds).not.toHaveBeenCalled();
+		expect(projectScopeService.getProjectIds).toHaveBeenCalledWith(user, ['mcpServer:read']);
+		expect(servers.listUsing).toHaveBeenCalledWith('workflow', 'wf-1', projectIds);
 	});
 });

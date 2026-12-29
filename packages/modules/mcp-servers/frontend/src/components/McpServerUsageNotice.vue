@@ -14,11 +14,9 @@ const props = defineProps<{
 
 const i18n = useI18n();
 
-const total = computed(() => props.usage.servers.length + props.usage.hiddenCount);
-/** One server that the person can see: the sentence names it, with no list. */
-const onlyServer = computed(() =>
-	total.value === 1 && props.usage.servers.length === 1 ? props.usage.servers[0] : null,
-);
+const total = computed(() => props.usage.servers.length);
+/** One server: the sentence names it, with no list. */
+const onlyServer = computed(() => (total.value === 1 ? props.usage.servers[0] : null));
 const shown = computed(() => props.usage.servers.slice(0, MAX_NAMES));
 const more = computed(() => total.value - shown.value.length);
 </script>
@@ -44,14 +42,7 @@ const more = computed(() => total.value - shown.value.length);
 					{{ server.name }}
 				</li>
 				<li v-if="more > 0" data-test-id="mcp-server-usage-more">
-					{{
-						i18n.baseText(
-							shown.length > 0 ? 'mcpServers.usage.more' : 'mcpServers.usage.hiddenOnly',
-							{
-								interpolate: { count: String(more) },
-							},
-						)
-					}}
+					{{ i18n.baseText('mcpServers.usage.more', { interpolate: { count: String(more) } }) }}
 				</li>
 			</ul>
 		</template>
