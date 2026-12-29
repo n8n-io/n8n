@@ -1,5 +1,6 @@
 import type { JSONObject, SerializableAgentState } from '@n8n/agents';
 import {
+	cloudBrowserApprovalSchema,
 	resolveModelCapabilities,
 	type AgentBackgroundJobSignal,
 	type AgentExecutionUsage,
@@ -27,7 +28,10 @@ import { AgentExecutionService, type StartExecutionParams } from '../agent-execu
 import { AgentFormattedTurnError } from '../agent-formatted-turn.error';
 import { AgentRunTracingService, modelIdFromSnapshot } from '../agent-run-tracing.service';
 import { CloudBrowserAvailabilityService } from '../cloud-browser/cloud-browser-availability.service';
-import { CloudBrowserSessionManager } from '../cloud-browser/cloud-browser-session-manager';
+import {
+	type CloudBrowserJobState,
+	CloudBrowserSessionManager,
+} from '../cloud-browser/cloud-browser-session-manager';
 import type { ClaimedAgentMessage } from '../agent-message-queue.service';
 import { AgentMessageQueueService } from '../agent-message-queue.service';
 import { AgentFileBridge, attachmentToBinaryData } from '../agent-file-bridge.service';
@@ -35,7 +39,10 @@ import { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import { chatErrorCode, emitChunkEvents } from '../agent-sse-stream';
 import { AgentTurnExecutionService, type AgentTurnRequest } from '../agent-turn-execution.service';
-import { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import {
+	AgentBackgroundJobService,
+	type BackgroundJobWithSuspension,
+} from '../background/agent-background-job.service';
 import {
 	type BackgroundSubAgentRunContext,
 	SubAgentBackgroundRunner,
@@ -1173,7 +1180,11 @@ export class SystemAgentExecutionService {
 					);
 					return jobs
 						.filter(({ status }) => ['running', 'suspended', 'paused'].includes(status))
-						.map(({ id, title }) => ({ id, title }));
+						.map((job) => ({
+							id: job.id,
+							title: job.title,
+							cloudBrowserState: this.cloudBrowserStateOf(job),
+						}));
 				} catch (error) {
 					// The list only informs the agent, so the turn continues without it.
 					this.logger.warn('Failed to list the running background jobs of a system agent thread', {
@@ -1234,6 +1245,34 @@ export class SystemAgentExecutionService {
 				}
 				return receipt;
 			},
+		};
+	}
+
+	/**
+	 * What a job with an open cloud browser, or with an open approval for one, does now. Nothing for
+	 * any other job. The job status is not enough: a suspended job waits for an approval or for the
+	 * user, and a job still runs when the user takes over the browser.
+	 */
+	private cloudBrowserStateOf({
+		updatedAt,
+		childThreadId,
+		approval,
+	}: BackgroundJobWithSuspension): CloudBrowserJobState | undefined {
+		if (!childThreadId) return undefined;
+
+		const controlState = this.cloudBrowserSessions.getControlState(childThreadId);
+		const browserApproval = cloudBrowserApprovalSchema.safeParse(approval?.suspendPayload).data;
+
+		// The first site approval comes before the browser opens, so there is no control state yet.
+		const isBrowserJob = controlState !== undefined || browserApproval !== undefined;
+		if (!isBrowserJob) return undefined;
+
+		if (!approval) return controlState;
+
+		return {
+			status: 'waitingForApproval',
+			statusChangedAt: updatedAt,
+			hostname: browserApproval?.hostname ?? controlState?.hostname,
 		};
 	}
 

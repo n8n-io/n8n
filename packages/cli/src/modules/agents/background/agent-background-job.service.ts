@@ -86,6 +86,10 @@ export type BackgroundJobView = Pick<
 	| 'planTaskId'
 >;
 
+/** A job of a thread, with the approval or the user action that it waits for, if any. */
+export type BackgroundJobWithSuspension = BackgroundJobGroupItem &
+	Pick<AgentBackgroundJobDto, 'approval' | 'userAction'>;
+
 type JobOutputFiles = Required<Pick<AgentBackgroundJobSettlement, 'files' | 'skippedFiles'>>;
 
 const NO_OUTPUT_FILES: JobOutputFiles = { files: null, skippedFiles: null };
@@ -1020,7 +1024,7 @@ export class AgentBackgroundJobService {
 		parentAgentId: string,
 		parentThreadId: string,
 		options: { includePaused?: boolean } = {},
-	): Promise<(BackgroundJobGroupItem & Pick<AgentBackgroundJobDto, 'approval' | 'userAction'>)[]> {
+	): Promise<BackgroundJobWithSuspension[]> {
 		const candidates = await this.jobRepository.findGroupCandidates(
 			parentAgentId,
 			parentThreadId,

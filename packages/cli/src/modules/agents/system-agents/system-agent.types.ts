@@ -28,6 +28,7 @@ import type {
 	CloudBrowserSiteApprovalPolicy,
 } from '../cloud-browser/cloud-browser-session-provider';
 import type {
+	CloudBrowserJobState,
 	CloudBrowserLoginSaveResult,
 	CloudBrowserSessionEvent,
 } from '../cloud-browser/cloud-browser-session-manager';
@@ -172,6 +173,8 @@ interface SystemAgentTurnBase<TLease> {
 export interface SystemAgentRunningBackgroundJob {
 	id: string;
 	title: string;
+	/** Set while the job has an open cloud browser, or waits for the approval to open one. */
+	cloudBrowserState?: CloudBrowserJobState;
 }
 
 /** The sandbox files feature of project agents, as a system-agent turn uses it. */
