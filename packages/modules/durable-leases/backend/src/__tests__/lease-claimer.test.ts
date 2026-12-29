@@ -878,6 +878,24 @@ describe('LeaseClaimer', () => {
 			expect(releasesOf('b')).toHaveLength(2);
 		});
 
+		it('logs one warning for each retry run with the number of releases that failed again', async () => {
+			leases.lockAndFetchClaimable.mockReset();
+			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a'), row('b'), row('c')]);
+			leases.lockAndFetchClaimable.mockResolvedValue([]);
+			leases.releaseIfStillHeld.mockRejectedValue(new Error('database unavailable'));
+			await startAndPoll();
+			logger.warn.mockClear();
+
+			await beat();
+
+			expect(logger.warn.mock.calls).toEqual([
+				[
+					'Failed to send failed lease releases again',
+					{ kind: 'test-kind', failedAgain: 3, error: new Error('database unavailable') },
+				],
+			]);
+		});
+
 		it('sends one failed release at a time, also when the next beat comes during the run', async () => {
 			leases.lockAndFetchClaimable.mockReset();
 			leases.lockAndFetchClaimable.mockResolvedValueOnce([row('a'), row('b')]);

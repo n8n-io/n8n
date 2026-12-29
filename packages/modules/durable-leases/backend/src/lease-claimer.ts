@@ -190,7 +190,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		await this.retryRun;
 		let databaseAnswers = true;
 		for (const { lease, ending } of this.failedReleases.splice(0)) {
-			if (databaseAnswers) databaseAnswers = await this.release(lease, ending);
+			if (databaseAnswers) databaseAnswers = await this.releaseOrWarn(lease, ending);
 		}
 		const sessionId = session.currentSessionId;
 		if (sessionId !== undefined) {
@@ -208,29 +208,57 @@ export class LeaseClaimer implements LeaseSessionListener {
 		}
 	}
 
-	/** Keeps a release that throws or times out, so the next renewal sends it again, and returns false for it. */
-	private async release(lease: HeldLease, ending: LeaseHoldEnding): Promise<boolean> {
-		const { kind, config, leases, logger, metrics } = this.deps;
+	/** Keeps a release that throws or times out, so the next renewal sends it again, and returns its error. */
+	private async releaseError(lease: HeldLease, ending: LeaseHoldEnding): Promise<unknown> {
+		const { kind, config, leases, metrics } = this.deps;
 		const timeoutMs = config.heldLeaseCheckTimeoutMs;
-		let released = true;
+		let releaseError: unknown;
 		try {
 			const write = leases.releaseIfStillHeld(lease.fence, ending, timeoutMs, {});
 			// The database timeout cannot end a write on a dead connection, so the release also gives up on its own.
 			await withTimeout(write, timeoutMs, () => new OperationalError('Lease release timed out'));
 		} catch (error) {
-			released = false;
-			logger.warn('Failed to release lease', { kind, key: lease.key, error });
+			releaseError = error ?? new OperationalError('Lease release failed');
 			metrics.recordError(kind, 'release');
 			this.failedReleases.push({ lease, ending });
 		}
-		return released;
+		return releaseError;
+	}
+
+	/** Returns false if the release failed. */
+	private async releaseOrWarn(lease: HeldLease, ending: LeaseHoldEnding): Promise<boolean> {
+		const error = await this.releaseError(lease, ending);
+		if (error !== undefined) {
+			this.deps.logger.warn('Failed to release lease', {
+				kind: this.deps.kind,
+				key: lease.key,
+				error,
+			});
+		}
+		return error === undefined;
 	}
 
 	private async retryFailedReleases(): Promise<void> {
+		let failedAgain = 0;
+		let lastError: unknown;
 		for (const failed of this.failedReleases.splice(0)) {
 			// Kept for the shutdown pass in `releaseSession`.
 			if (this.stopped) this.failedReleases.push(failed);
-			else await this.release(failed.lease, failed.ending);
+			else {
+				const error = await this.releaseError(failed.lease, failed.ending);
+				if (error !== undefined) {
+					failedAgain++;
+					lastError = error;
+				}
+			}
+		}
+		if (failedAgain > 0) {
+			const { kind, logger } = this.deps;
+			logger.warn('Failed to send failed lease releases again', {
+				kind,
+				failedAgain,
+				error: lastError,
+			});
 		}
 	}
 
@@ -556,7 +584,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 		if (ending.type === 'start-failed' && failedStartAttempts === maxFailedStarts) {
 			metrics.recordParked(kind);
 		}
-		await this.release(lease, ending);
+		await this.releaseOrWarn(lease, ending);
 		lease.finish();
 		const canonicalKey = canonicalLeaseKey(lease.key);
 		// Guards against a claim that returns a key whose holder has not finished.
