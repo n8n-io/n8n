@@ -75,6 +75,11 @@ export const OWNER_API_KEY_SCOPES: ApiKeyScope[] = [
 	'tag:update',
 	'tag:delete',
 	'tag:list',
+	'customField:create',
+	'customField:read',
+	'customField:update',
+	'customField:delete',
+	'customField:list',
 	'workflowTags:update',
 	'workflowTags:list',
 	'executionTags:update',
@@ -168,6 +173,8 @@ export const MEMBER_API_KEY_SCOPES: ApiKeyScope[] = [
 	'tag:read',
 	'tag:update',
 	'tag:list',
+	'customField:read',
+	'customField:list',
 	'workflowTags:update',
 	'workflowTags:list',
 	'executionTags:update',
@@ -296,8 +303,8 @@ export const API_KEY_SCOPES_FOR_IMPLICIT_PERSONAL_PROJECT: ApiKeyScope[] = [
 	'variable:create',
 	'variable:delete',
 	'variable:update',
-	// Each request checks the role in the target project. "Who can promote" and "Who can apply"
-	// decide which project roles hold each scope.
+	// Each request checks the role in the target project. Project admins and editors hold
+	// these scopes by default. A custom project role needs them added.
 	'promotions:promote',
 	'promotions:apply',
 	// Each request checks the role. The key reads the reviews that the Inbox of its owner shows.

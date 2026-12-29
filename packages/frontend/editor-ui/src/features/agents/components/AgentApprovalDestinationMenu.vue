@@ -66,6 +66,8 @@ const workflows = useWorkflowsListStore();
 const createWorkflow = useCreateApprovalWorkflow();
 
 const PAGE_SIZE = 20;
+/** Long recipient lists (for example a Slack workspace) scroll in the sub-menu. */
+const SUB_MENU_MAX_HEIGHT = 'calc(var(--spacing--5xl) * 1.25)';
 const WORKFLOW_SOURCE_ID = 'source:workflow';
 const searchDebounceMs = getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH);
 
@@ -901,6 +903,7 @@ async function create() {
 		:disabled="disabled || busy"
 		:teleported="teleported ?? false"
 		:placement="placement"
+		:sub-menu-max-height="SUB_MENU_MAX_HEIGHT"
 		searchable
 		:search-placeholder="i18n.baseText('agents.hitl.searchDestinations')"
 		:search-debounce="searchDebounceMs"

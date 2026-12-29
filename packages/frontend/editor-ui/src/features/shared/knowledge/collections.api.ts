@@ -1,7 +1,7 @@
 import type {
 	AgentKnowledgeCollectionDto,
 	CreateKnowledgeCollectionDto,
-	KnowledgeCollectionAgentDto,
+	KnowledgeCollectionAgentUsageDto,
 	KnowledgeCollectionDto,
 	KnowledgeCollectionFileDto,
 	KnowledgeCollectionFileListResponse,
@@ -209,8 +209,8 @@ export async function listCollectionAgents(
 	context: IRestApiContext,
 	projectId: string,
 	collectionId: string,
-): Promise<KnowledgeCollectionAgentDto[]> {
-	return await makeRestApiRequest<KnowledgeCollectionAgentDto[]>(
+): Promise<KnowledgeCollectionAgentUsageDto[]> {
+	return await makeRestApiRequest<KnowledgeCollectionAgentUsageDto[]>(
 		context,
 		'GET',
 		`/projects/${projectId}/knowledge/collections/${collectionId}/agents`,

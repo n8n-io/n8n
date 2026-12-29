@@ -63,6 +63,16 @@ describe('InstanceAiOnboardingIntro', () => {
 		expect(getByText('instanceAi.onboarding.connectModel')).toBeVisible();
 	});
 
+	it('shows environment search as a read-only checklist item', () => {
+		const { getByText, queryByRole } = renderIntro({
+			props: { incomplete: true, searchLocked: true, searchValue: 'Disabled' },
+		});
+
+		expect(getByText('Disabled')).toBeVisible();
+		expect(getByText('instanceAi.onboarding.env.title')).toBeVisible();
+		expect(queryByRole('button', { name: 'instanceAi.onboarding.search.label' })).toBeNull();
+	});
+
 	it('renders setup progress and opens the selected checklist step', async () => {
 		const { emitted, getByRole, getByTestId, getByText } = renderIntro({
 			props: {

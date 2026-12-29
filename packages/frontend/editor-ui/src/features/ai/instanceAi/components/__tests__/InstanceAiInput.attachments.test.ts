@@ -425,7 +425,12 @@ const MentionPickerStub = defineComponent({
 						'button',
 						{
 							'data-test-id': 'mention-picker-select-gateway-action',
-							onClick: () => emit('select-gateway-action', props.gatewayActions[0]),
+							onClick: () =>
+								emit('select-gateway-action', props.gatewayActions[0], {
+									mode: 'search',
+									resultPosition: 1,
+									queryLength: 3,
+								}),
 						},
 						'Select Gateway credits action',
 					),
@@ -669,6 +674,7 @@ describe('InstanceAiInput — mention attachments', () => {
 			node: 0,
 			group: 0,
 			agent: 0,
+			gateway_action: 0,
 		});
 		expect(firstSubmit[6]).toEqual(['w1']);
 
@@ -1059,27 +1065,77 @@ describe('InstanceAiInput — Gateway credits actions in the mention menu', () =
 		mentionGatewayActions.value = [];
 	});
 
-	it('removes the typed query and sends the selected action once', async () => {
-		const { container, emitted, findByTestId, getByTestId } = renderMentionsInput({
-			props: { inlineMentions: true },
-		});
-		await waitFor(() => expect(container.querySelector('[contenteditable]')).not.toBeNull());
-		const editor = container.querySelector<HTMLElement>('[contenteditable]');
+	async function typeInlineMention() {
+		const view = renderMentionsInput({ props: { inlineMentions: true } });
+		await waitFor(() => expect(view.container.querySelector('[contenteditable]')).not.toBeNull());
+		const editor = view.container.querySelector<HTMLElement>('[contenteditable]');
 		if (!editor) throw new Error('No editor');
-		await userEvent.type(editor, 'Find @web');
+		await userEvent.type(editor, 'Build me an agent that uses @web');
 		await waitFor(() =>
-			expect(getByTestId('mention-picker-stub')).toHaveAttribute('data-query', 'web'),
+			expect(view.getByTestId('mention-picker-stub')).toHaveAttribute('data-query', 'web'),
 		);
-		await userEvent.click(getByTestId('mention-picker-select-gateway-action'));
-		await findByTestId('attachment-preview-gateway-action');
-		expect(editor).toHaveTextContent('Find');
-		expect(editor).not.toHaveTextContent('@web');
+		await userEvent.click(view.getByTestId('mention-picker-select-gateway-action'));
+		expect(await view.findByTestId('chat-token')).toHaveTextContent('Search the web');
+		return view;
+	}
+
+	const inlineMessage =
+		'Build me an agent that uses [@Search the web](n8n-resource://gateway-action/n8n-connect-search-the-web)';
+
+	it('keeps a picked action in the text and sends it once', async () => {
+		const { emitted, findByTestId, queryByTestId } = await typeInlineMention();
+		expect(queryByTestId('attachment-preview-gateway-action')).toBeNull();
+		expect(toValue(mentionGatewayActionsOptions?.attachedSlugs)).toEqual([searchTheWeb.slug]);
+
 		await userEvent.click(await findByTestId('instance-ai-send-button'));
+
 		await waitFor(() => expect(emitted().submit?.[0]).toBeDefined());
-		const [, attachments] = emitted().submit[0] as [string, unknown[]];
+		const [message, attachments, , , , counts] = emitted().submit[0] as unknown[];
+		expect(message).toBe(inlineMessage);
 		expect(attachments).toEqual([
 			expect.objectContaining({ type: 'gateway-action', slug: searchTheWeb.slug }),
 		]);
+		expect(counts).toEqual(expect.objectContaining({ total: 1, gateway_action: 1 }));
+	});
+
+	// An action belongs to no project, unlike the workflows and Agents.
+	it('keeps a picked action when the project changes', async () => {
+		const { emitted, findByTestId, rerender } = await typeInlineMention();
+
+		await rerender({ mentionProjectId: 'project-2' });
+		await userEvent.click(await findByTestId('instance-ai-send-button'));
+
+		await waitFor(() => expect(emitted().submit?.[0]).toBeDefined());
+		const [message, attachments] = emitted().submit[0] as [string, unknown[]];
+		expect(message).toBe(inlineMessage);
+		expect(attachments).toHaveLength(1);
+	});
+
+	it('reports a pick and its removal, and counts the action in the sent message', async () => {
+		const { getByRole, getByTestId, findByTestId, emitted } = renderMentionsInput();
+		const pick = async () => {
+			await userEvent.type(getByRole('textbox'), '@sea');
+			await userEvent.click(getByTestId('mention-picker-select-gateway-action'));
+			return await findByTestId('attachment-preview-gateway-action');
+		};
+
+		const chip = await pick();
+		expect(telemetryTrack).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_AI_ASSISTANT_MENTION,
+			expect.objectContaining({ kind: 'gateway_action', source: 'gateway_actions' }),
+		);
+		await userEvent.click(within(chip).getByTestId('nodes-chip-remove'));
+		expect(telemetryTrack).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.INSTANCE_AI.USER_REMOVED_AI_ASSISTANT_MENTION,
+			expect.objectContaining({ kind: 'gateway_action' }),
+		);
+
+		await pick();
+		await userEvent.click(getByTestId('instance-ai-send-button'));
+		await waitFor(() => expect(emitted().submit?.[0]).toBeDefined());
+		expect((emitted().submit[0] as unknown[])[5]).toEqual(
+			expect.objectContaining({ total: 1, gateway_action: 1 }),
+		);
 	});
 
 	it('gives the mention menu the actions to offer', () => {

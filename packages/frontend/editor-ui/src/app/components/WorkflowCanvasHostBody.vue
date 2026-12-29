@@ -122,7 +122,8 @@ async function loadWorkflow(force: boolean) {
 		// stays in its loading state forever.
 		isLoading.value = false;
 	} else {
-		await initializeWorkflow(force);
+		const completed = await initializeWorkflow(force);
+		if (!completed) return;
 	}
 	if (!loadError.value && currentWorkflowDocumentStore.value) {
 		emit('workflow-loaded', props.workflowId);

@@ -167,10 +167,6 @@ export function isSsoCurrentAuthenticationMethod(): boolean {
 	);
 }
 
-export function isEmailCurrentAuthenticationMethod(): boolean {
-	return getCurrentAuthenticationMethod() === 'email';
-}
-
 /** Only one authentication method (`email` or a single SSO method) can be active at a time. */
 export function assertAuthenticationMethodCanBeEnabled(
 	method: Extract<AuthProviderType, 'ldap' | 'saml' | 'oidc'>,
@@ -185,8 +181,4 @@ export function assertAuthenticationMethodCanBeEnabled(
 
 export function isSsoJustInTimeProvisioningEnabled(): boolean {
 	return Container.get(GlobalConfig).sso.justInTimeProvisioning;
-}
-
-export function doRedirectUsersFromLoginToSsoFlow(): boolean {
-	return Container.get(GlobalConfig).sso.redirectLoginToSso;
 }

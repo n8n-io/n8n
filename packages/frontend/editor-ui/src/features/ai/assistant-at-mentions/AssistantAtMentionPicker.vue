@@ -19,8 +19,10 @@ import {
 	nextTick,
 	onBeforeUnmount,
 	ref,
+	shallowRef,
 	useTemplateRef,
 	watch,
+	watchPostEffect,
 	type ComponentPublicInstance,
 } from 'vue';
 
@@ -33,6 +35,7 @@ import AssistantMentionBreadcrumbs from './AssistantMentionBreadcrumbs.vue';
 import type {
 	AssistantMentionItem,
 	AssistantMentionPickerOpenMetrics,
+	AssistantMentionPickMetrics,
 	AssistantMentionSelection,
 	WorkflowArtifactReference,
 } from './assistantAtMentions.types';
@@ -58,7 +61,6 @@ const RETRY_SOURCES_ITEM_ID = 'retry-sources';
 const ERROR_ITEM_PREFIX = 'error:';
 const LOADING_ITEM_PREFIX = 'loading:';
 const GATEWAY_SECTION_ID = 'gateway-credits';
-const SOURCES_LOADING_ITEM_ID = 'state:sources-loading';
 const GATEWAY_ACTION_ITEM_PREFIX = 'gateway-action:';
 
 type MentionMenuItem = DropdownMenuItemProps<string, MentionMenuData>;
@@ -76,7 +78,7 @@ const props = withDefaults(
 		/** The element the menu opens over, at its width, or a place such as the typed `@`. */
 		reference?: HTMLElement | { getBoundingClientRect: () => DOMRect } | null;
 		disabled?: boolean;
-		/** Gateway credits actions to offer. They are not mentions: a pick adds the action. */
+		/** Gateway credits actions to offer, after the resources of the instance. */
 		gatewayActions?: readonly GatewayActionChip[];
 	}>(),
 	{
@@ -100,7 +102,7 @@ const emit = defineEmits<{
 	 * settled, or the picker closed on it. Once per distinct query per open.
 	 */
 	'empty-search': [query: string];
-	'select-gateway-action': [action: GatewayActionChip];
+	'select-gateway-action': [action: GatewayActionChip, metrics: AssistantMentionPickMetrics];
 }>();
 
 const i18n = useI18n();
@@ -109,6 +111,7 @@ const settingsStore = useSettingsStore();
 // Read once: the providers are fixed for the life of the picker.
 const includesAgents = settingsStore.isAgentsEnabled;
 const dropdownRef = ref<DropdownMenuExposed>();
+const loadingState = useTemplateRef<HTMLElement>('loadingState');
 const referenceElement = computed(() =>
 	props.reference instanceof HTMLElement ? props.reference : null,
 );
@@ -270,11 +273,10 @@ const isSourcesLoading = computed(
 
 /** Browse: one section row with the actions as its sub-menu. Search: the matching actions. */
 const gatewayMenuItems = computed<MentionMenuItem[]>(() => {
-	if (props.gatewayActions.length === 0) return [];
+	// Keep the spinner until mentions can take the initial keyboard highlight.
+	if (props.gatewayActions.length === 0 || isSourcesLoading.value) return [];
 	const query = props.query.trim();
 	if (query) {
-		// Keep the spinner until mentions can take the initial keyboard highlight.
-		if (isSourcesLoading.value) return [];
 		return props.gatewayActions
 			.filter((action) => matchesGatewayActionQuery(action, query))
 			.map((action) => toGatewayActionMenuItem(action, true));
@@ -330,32 +332,36 @@ const sourcesErrorMenuItems = computed<MentionMenuItem[]>(() => {
 });
 
 /**
- * The menu shows its loading and empty states only while it is empty, and the
- * Gateway credits section keeps it from being empty, so these states need rows.
+ * The menu shows its empty state only while it is empty, and the Gateway credits
+ * section keeps it from being empty, so this state needs a row.
  */
-const sourcesStateMenuItems = computed<MentionMenuItem[]>(() => {
+const sourcesEmptyMenuItems = computed<MentionMenuItem[]>(() => {
 	if (props.query.trim() || gatewayMenuItems.value.length === 0) return [];
-	if (isSourcesLoading.value) {
-		return [
-			{
-				id: SOURCES_LOADING_ITEM_ID,
-				label: i18n.baseText('generic.loadingEllipsis'),
-				disabled: true,
-			},
-		];
-	}
 	if (mentionMenuItems.value.length > 0 || sources.providerErrors.value.size > 0) return [];
 	return [{ id: 'state:sources-empty', label: emptyText.value, disabled: true }];
 });
 
-const menuItems = computed<MentionMenuItem[]>(() => {
-	const mentions = mentionMenuItems.value;
-	const gateway = gatewayMenuItems.value;
-	const rows = props.query.trim() ? [...mentions, ...gateway] : [...gateway, ...mentions];
-	return [...rows, ...sourcesErrorMenuItems.value, ...sourcesStateMenuItems.value];
-});
+const sourceItems = computed<MentionMenuItem[]>(() => [
+	...mentionMenuItems.value,
+	...sourcesEmptyMenuItems.value,
+	...gatewayMenuItems.value,
+	...sourcesErrorMenuItems.value,
+]);
 
-const isLoading = computed(() => gatewayMenuItems.value.length === 0 && isSourcesLoading.value);
+// The sources clear their results before each search. Keep the last rendered list while they load.
+const previousResults = shallowRef<{ items: MentionMenuItem[]; query: string }>();
+const menuItems = computed(() =>
+	isSourcesLoading.value ? (previousResults.value?.items ?? []) : sourceItems.value,
+);
+const menuQuery = computed(() =>
+	isSourcesLoading.value ? (previousResults.value?.query ?? '') : props.query.trim(),
+);
+watchPostEffect(() => {
+	if (!props.modelValue) previousResults.value = undefined;
+	else if (!isSourcesLoading.value) {
+		previousResults.value = { items: sourceItems.value, query: props.query.trim() };
+	}
+});
 
 const emptyText = computed(() => {
 	if (props.query.trim()) return i18n.baseText('instanceAi.mentions.noResults');
@@ -392,8 +398,12 @@ function getResultPosition(itemId: string): number | undefined {
 		return undefined;
 	}
 
-	// Mention rows only: the Gateway credits rows are not mention results.
-	return find(mentionMenuItems.value);
+	return find(menuItems.value);
+}
+
+function pickMetrics(resultPosition: number): AssistantMentionPickMetrics {
+	const query = menuQuery.value;
+	return { mode: query ? 'search' : 'browse', resultPosition, queryLength: query.length };
 }
 
 const itemsById = computed(() => {
@@ -429,11 +439,12 @@ watch(
 
 watch(
 	[() => props.modelValue, () => props.query],
-	([open, query]) => {
+	([open, query], [wasOpen]) => {
 		if (!open) {
 			searchPending.value = false;
 			return;
 		}
+		if (wasOpen) dropdownRef.value?.resetNavigation();
 		highlightedForCurrentOpen = false;
 		const normalizedQuery = query.trim();
 		if (normalizedQuery) {
@@ -467,7 +478,7 @@ const isEmptySearchShown = computed(
 	() =>
 		props.modelValue &&
 		props.query.trim().length > 0 &&
-		!isLoading.value &&
+		!isSourcesLoading.value &&
 		menuItems.value.length === 0 &&
 		sources.providerErrors.value.size === 0,
 );
@@ -533,7 +544,10 @@ function handleSelect(itemId: string): void {
 	if (itemId.startsWith(GATEWAY_ACTION_ITEM_PREFIX)) {
 		const slug = itemId.slice(GATEWAY_ACTION_ITEM_PREFIX.length);
 		const action = props.gatewayActions.find((candidate) => candidate.slug === slug);
-		if (action) emit('select-gateway-action', action);
+		const resultPosition = getResultPosition(itemId);
+		if (action && resultPosition !== undefined) {
+			emit('select-gateway-action', action, pickMetrics(resultPosition));
+		}
 		return;
 	}
 	const item = itemsById.value.get(itemId);
@@ -546,15 +560,7 @@ function handleSelect(itemId: string): void {
 		const resultPosition = getResultPosition(itemId);
 		emit('select', {
 			...selection,
-			...(resultPosition !== undefined
-				? {
-						telemetry: {
-							mode: props.query.trim() ? ('search' as const) : ('browse' as const),
-							resultPosition,
-							queryLength: props.query.trim().length,
-						},
-					}
-				: {}),
+			...(resultPosition !== undefined ? { telemetry: pickMetrics(resultPosition) } : {}),
 		});
 	}
 }
@@ -589,7 +595,7 @@ function handleExternalKeydown(event: KeyboardEvent): boolean {
  * Rows sharing a visible label are what the user could not tell apart.
  */
 function getOpenMetrics(): AssistantMentionPickerOpenMetrics {
-	const rows = mentionMenuItems.value.filter((item) => item.data !== undefined);
+	const rows = loadingState.value ? [] : menuItems.value.filter((item) => item.data !== undefined);
 	const labelCounts = new Map<string, number>();
 	for (const row of rows) labelCounts.set(row.label, (labelCounts.get(row.label) ?? 0) + 1);
 	const query = props.query.trim();
@@ -615,7 +621,7 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 		:width="menuWidth"
 		:extra-popper-class="$style.menuContent"
 		:disabled="disabled"
-		:loading="isLoading"
+		:loading="isSourcesLoading"
 		:empty-text="emptyText"
 		:search-placeholder="searchPlaceholder"
 		placement="top-start"
@@ -628,7 +634,7 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 		@submenu:toggle="handleSubmenuToggle"
 	>
 		<template #loading>
-			<div :class="$style.loadingState">
+			<div ref="loadingState" :class="$style.loadingState">
 				<N8nSpinner size="small" />
 			</div>
 		</template>
@@ -657,7 +663,6 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 		</template>
 		<template #item-leading="{ item, ui }">
 			<N8nIcon v-if="item.id === GATEWAY_SECTION_ID" icon="wallet" size="large" :class="ui.class" />
-			<N8nSpinner v-else-if="item.id === SOURCES_LOADING_ITEM_ID" size="small" :class="ui.class" />
 			<NodeIcon
 				v-else-if="item.data?.gatewayAction"
 				:node-type="item.data.nodeType"
@@ -697,11 +702,11 @@ defineExpose({ handleExternalKeydown, getOpenMetrics, flushEmptySearch });
 				:color="item.disabled ? 'text-xlight' : 'text-dark'"
 			>
 				<AssistantMentionBreadcrumbs
-					v-if="query.trim() && item.data?.item"
+					v-if="menuQuery && item.data?.item"
 					:segments="item.data.item.breadcrumbs"
 				/>
 				<AssistantMentionBreadcrumbs
-					v-else-if="query.trim() && item.data?.gatewayAction"
+					v-else-if="menuQuery && item.data?.gatewayAction"
 					:segments="[gatewayCreditsLabel, item.data.gatewayAction.title]"
 				/>
 				<template v-else>{{ item.label }}</template>

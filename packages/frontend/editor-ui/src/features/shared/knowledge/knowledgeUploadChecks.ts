@@ -19,6 +19,8 @@ export const DEFAULT_KNOWLEDGE_UPLOAD_LIMITS: KnowledgeUploadLimits = {
 export interface KnowledgeUploadCheck {
 	/** The files that pass the checks of each file. */
 	accepted: File[];
+	/** The size of the accepted files together. */
+	acceptedBytes: number;
 	wrongType: File[];
 	tooLarge: File[];
 	/** Set when the accepted files together break a limit, so none of them can upload. */
@@ -33,6 +35,12 @@ function hasAllowedExtension(fileName: string) {
 	return dot > 0 && allowedExtensions.has(fileName.slice(dot).toLowerCase());
 }
 
+/** What the files go into: the size it has, and the size of a file that the upload replaces. */
+export interface KnowledgeUploadTarget {
+	existingSizeBytes: number;
+	replacedSizeBytes?: number;
+}
+
 /**
  * Applies the upload checks of the server before the request, because the server
  * applies them only after it receives the whole file.
@@ -40,9 +48,14 @@ function hasAllowedExtension(fileName: string) {
 export function checkKnowledgeUpload(
 	files: File[],
 	limits: KnowledgeUploadLimits,
-	existingSizeBytes: number,
+	{ existingSizeBytes, replacedSizeBytes = 0 }: KnowledgeUploadTarget,
 ): KnowledgeUploadCheck {
-	const result: KnowledgeUploadCheck = { accepted: [], wrongType: [], tooLarge: [] };
+	const result: KnowledgeUploadCheck = {
+		accepted: [],
+		acceptedBytes: 0,
+		wrongType: [],
+		tooLarge: [],
+	};
 	for (const file of files) {
 		if (!hasAllowedExtension(file.name)) {
 			result.wrongType.push(file);
@@ -50,19 +63,20 @@ export function checkKnowledgeUpload(
 			result.tooLarge.push(file);
 		} else {
 			result.accepted.push(file);
+			result.acceptedBytes += file.size;
 		}
 	}
 
+	// Like the server, a replace that does not grow makes no new use of the limit.
+	const growthBytes = result.acceptedBytes - replacedSizeBytes;
 	if (result.accepted.length > limits.maxFilesPerUpload) {
 		result.rejection = 'too_many_files';
-	} else {
-		const selectionSizeBytes = result.accepted.reduce((total, file) => total + file.size, 0);
-		if (
-			result.accepted.length > 0 &&
-			existingSizeBytes + selectionSizeBytes > limits.maxTotalSizeBytes
-		) {
-			result.rejection = 'total_limit';
-		}
+	} else if (
+		result.accepted.length > 0 &&
+		growthBytes > 0 &&
+		existingSizeBytes + growthBytes > limits.maxTotalSizeBytes
+	) {
+		result.rejection = 'total_limit';
 	}
 
 	return result;

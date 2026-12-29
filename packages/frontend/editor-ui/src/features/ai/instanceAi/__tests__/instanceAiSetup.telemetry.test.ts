@@ -73,6 +73,20 @@ describe('buildSetupSnapshot', () => {
 		},
 	);
 
+	it.each([
+		{ searchEnvConfigured: false, source: 'native' },
+		{ searchEnvConfigured: true, source: 'env' },
+	])('reports native search with source $source', ({ searchEnvConfigured, source }) => {
+		const snapshot = buildSetupSnapshot(
+			{ ...baseSettings, searchEnvConfigured, searchNative: true },
+			[],
+			[],
+		);
+
+		expect(snapshot.web_search_source).toBe(source);
+		expect(snapshot.web_search_provider).toBe('native');
+	});
+
 	it('reports env-configured components, with the search provider from env flags', () => {
 		const snapshot = buildSetupSnapshot(
 			{

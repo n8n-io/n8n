@@ -16,8 +16,8 @@ describe('ExecutionMetadataService', () => {
 
 		await Container.get(ExecutionMetadataService).save(executionId, toSave);
 
-		expect(repository.upsert).toHaveBeenCalledTimes(1);
-		expect(repository.upsert.mock.calls[0]).toEqual([
+		expect(repository.upsertMetadata).toHaveBeenCalledTimes(1);
+		expect(repository.upsertMetadata.mock.calls[0]).toEqual([
 			[
 				{
 					executionId,
@@ -30,12 +30,7 @@ describe('ExecutionMetadataService', () => {
 					value: 'value2',
 				},
 			],
-			{
-				conflictPaths: {
-					executionId: true,
-					key: true,
-				},
-			},
+			{},
 		]);
 	});
 });

@@ -64,6 +64,20 @@ describe('N8nChatInput with tokens', () => {
 		wrapper.unmount();
 	});
 
+	it('shows the logo that the host gives for a token', async () => {
+		const logos = ref<Record<string, string>>({});
+		const wrapper = await mountTokenInput(WORKFLOW, true, {
+			tokens: { icon: () => 'workflow', iconUrl: (href: string) => logos.value[href] },
+		});
+		await waitFor(() => expect(wrapper.find('[data-icon="workflow"]').exists()).toBe(true));
+
+		// A logo can load after the token shows.
+		logos.value = { 'n8n-resource://workflow/1': '/logo.svg' };
+		await waitFor(() => expect(wrapper.find('img').attributes('src')).toBe('/logo.svg'));
+		expect(wrapper.find('[data-icon="workflow"]').exists()).toBe(false);
+		wrapper.unmount();
+	});
+
 	it('leaves an image in the strip on an empty draft and inserts later images at the selection', async () => {
 		const images = [
 			{ label: 'Image 1', thumbnail: 'blob:first' },
@@ -162,29 +176,6 @@ describe('N8nChatInput with tokens', () => {
 		expect(tokenEditor?.removeEmptyTrigger()).toBe(true);
 		await nextTick();
 		expect(lastModelValue(wrapper)).toBe('');
-		wrapper.unmount();
-	});
-
-	it('removes just the active query when a pick creates an attachment', async () => {
-		const wrapper = await mountTokenInput('');
-		const editor = wrapper.vm.getTokenEditor();
-		editor?.insertText('Find @web');
-		await nextTick();
-		expect(editor?.removeEmptyTrigger()).toBe(false);
-		expect(editor?.removeTrigger()).toBe(true);
-		await nextTick();
-		expect(lastModelValue(wrapper)).toBe('Find ');
-		wrapper.unmount();
-	});
-
-	it('removes nothing when no query is open', async () => {
-		const wrapper = await mountTokenInput('');
-		const editor = wrapper.vm.getTokenEditor();
-		editor?.insertText('Find the news');
-		await nextTick();
-		expect(editor?.removeTrigger()).toBe(false);
-		await nextTick();
-		expect(lastModelValue(wrapper)).toBe('Find the news');
 		wrapper.unmount();
 	});
 

@@ -1579,14 +1579,14 @@ describe('WorkflowSettingsVue', () => {
 			await userEvent.keyboard('{Enter}');
 			await flushPromises();
 
-			await waitFor(() => {
-				const combobox = within(getByTestId('workflow-settings-credential-resolver')).getByRole(
-					'combobox',
-				);
-				expect(combobox).toHaveValue('N8n Resolver');
-				expect(combobox).toHaveFocus();
-				expect(combobox).toHaveAttribute('aria-expanded', 'false');
+			const combobox = await waitFor(() => {
+				const resolver = within(getByTestId('workflow-settings-credential-resolver'));
+				const input = resolver.getByRole('combobox', { expanded: false });
+				expect(input).toHaveFocus();
+				return input;
 			});
+			expect(combobox).toHaveValue('N8n Resolver');
+			expect(combobox).toHaveAttribute('aria-expanded', 'false');
 		});
 
 		it('should save with empty credentialResolverId when switching back to the system resolver', async () => {

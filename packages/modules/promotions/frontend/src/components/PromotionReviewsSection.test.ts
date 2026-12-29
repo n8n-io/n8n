@@ -34,9 +34,6 @@ vi.mock('@n8n/composables/useToast', () => ({
 }));
 
 const stored: PromotionSettings = {
-	whoCanPromote: 'instanceAdmins',
-	whoCanApprove: 'instanceAdmins',
-	whoCanApply: 'instanceAdmins',
 	reviewsEnabled: true,
 	requireApproval: 'whenConfigured',
 	projectEnvironments: false,
@@ -75,7 +72,7 @@ it('shows the approval rows only while reviews are on', async () => {
 		reviewsEnabled: true,
 	});
 	expect(await screen.findByRole('combobox', { name: 'Require approval' })).toBeVisible();
-	// Who can approve is left out on purpose until roles decide it.
+	// Who can approve has no UI row. It is set through the API or CLI.
 	expect(screen.getAllByRole('combobox')).toHaveLength(1);
 });
 

@@ -13,6 +13,7 @@ describe('isReservedToolName', () => {
 		'chat_context',
 		'chat_action',
 		'browser_request_user_action',
+		'wakeup_timers',
 	])('reserves the built-in tool name %s', (name) => {
 		expect(isReservedToolName(name)).toBe(true);
 	});

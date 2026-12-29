@@ -3,12 +3,14 @@ import { ref, useTemplateRef } from 'vue';
 
 import N8nChatInput from '../../N8nChatInput/ChatInput.vue';
 
+import { previewImage } from '../Attachment/Attachment.stories.utils';
 import type { AttachmentProps } from '../Attachment/Attachment.types';
 import N8nAttachment from '../Attachment/Attachment.vue';
 import N8nAttachmentGroup from './AttachmentGroup.vue';
 
 const meta = {
 	title: 'Experimental/AttachmentGroup',
+	tags: ['visual'],
 	component: N8nAttachmentGroup,
 } satisfies Meta<typeof N8nAttachmentGroup>;
 
@@ -28,8 +30,8 @@ function useAttachments(initialAttachments: AttachmentProps[]) {
 const attachments: AttachmentProps[] = Array.from({ length: 8 }, (_, index) => ({
 	fileName: `image-${index + 1}.jpg`,
 	mimeType: 'image/jpeg',
-	src: `https://picsum.photos/seed/attachment-${index + 1}/300/300`,
-	href: `https://picsum.photos/seed/attachment-${index + 1}/300/300`,
+	src: previewImage(index),
+	href: previewImage(index),
 }));
 
 attachments.splice(2, 0, {
@@ -62,6 +64,8 @@ attachments.push(
 );
 
 export const Placeholders: Story = {
+	// Not in the visual tests: the video preview loads a remote video, so its first frame depends on the network.
+	tags: ['!visual'],
 	render: function renderAttachments() {
 		return {
 			components: { N8nAttachment, N8nAttachmentGroup },

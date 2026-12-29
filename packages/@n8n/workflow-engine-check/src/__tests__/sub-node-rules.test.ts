@@ -78,12 +78,65 @@ describe('sub-node rules', () => {
 			],
 		],
 		[
-			'tools that are not on the sub-node denylist',
+			'a memory sub-node that keeps its state in Postgres, Redis or MongoDB',
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Postgres Memory', '@n8n/n8n-nodes-langchain.memoryPostgresChat'), 'ai_memory'],
+				[node('Redis Memory', '@n8n/n8n-nodes-langchain.memoryRedisChat'), 'ai_memory'],
+				[node('MongoDB Memory', '@n8n/n8n-nodes-langchain.memoryMongoDbChat'), 'ai_memory'],
+			],
+		],
+		[
+			'the Structured Output Parser',
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Parser', '@n8n/n8n-nodes-langchain.outputParserStructured'), 'ai_outputParser'],
+			],
+		],
+		[
+			'the Item List Output Parser',
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Parser', '@n8n/n8n-nodes-langchain.outputParserItemList'), 'ai_outputParser'],
+			],
+		],
+		[
+			'the Code Tool and the Date & Time node as a tool',
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Code Tool', '@n8n/n8n-nodes-langchain.toolCode'), 'ai_tool'],
+				[node('Date & Time', 'n8n-nodes-base.dateTimeTool', { typeVersion: 2 }), 'ai_tool'],
+			],
+		],
+		[
+			'the Think, Wikipedia, SearXNG, Wolfram|Alpha and MCP Client tools',
 			[
 				[chatModel(), 'ai_languageModel'],
 				[node('Think', '@n8n/n8n-nodes-langchain.toolThink'), 'ai_tool'],
-				[node('MCP Client', '@n8n/n8n-nodes-langchain.mcpClientTool'), 'ai_tool'],
-				[node('Slack', 'n8n-nodes-base.slackTool'), 'ai_tool'],
+				[node('Wikipedia', '@n8n/n8n-nodes-langchain.toolWikipedia'), 'ai_tool'],
+				[node('SearXNG', '@n8n/n8n-nodes-langchain.toolSearXng'), 'ai_tool'],
+				[node('Wolfram', '@n8n/n8n-nodes-langchain.toolWolframAlpha'), 'ai_tool'],
+				[
+					node('MCP Client', '@n8n/n8n-nodes-langchain.mcpClientTool', { typeVersion: 1.4 }),
+					'ai_tool',
+				],
+			],
+		],
+		[
+			'app nodes as tools',
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Slack', 'n8n-nodes-base.slackTool', { typeVersion: 2.3 }), 'ai_tool'],
+				[node('Gmail', 'n8n-nodes-base.gmailTool', { typeVersion: 2.1 }), 'ai_tool'],
+			],
+		],
+		[
+			'AI vendor nodes as tools',
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Anthropic', '@n8n/n8n-nodes-langchain.anthropicTool'), 'ai_tool'],
+				[node('Gemini', '@n8n/n8n-nodes-langchain.googleGeminiTool'), 'ai_tool'],
+				[node('Ollama', '@n8n/n8n-nodes-langchain.ollamaTool'), 'ai_tool'],
 			],
 		],
 		[
@@ -114,6 +167,30 @@ describe('sub-node rules', () => {
 		expect(checkEngineV2Eligibility(workflow)).toEqual({ eligible: true, reasons: [] });
 	});
 
+	it('reports an AI Agent v3 with output parsers that have their own chat model and output parser as eligible', () => {
+		const autofixing = node('Auto-fixing', '@n8n/n8n-nodes-langchain.outputParserAutofixing');
+		const structured = node('Structured', '@n8n/n8n-nodes-langchain.outputParserStructured', {
+			typeVersion: 1.3,
+			parameters: { autoFix: true },
+		});
+		const workflow = agentWorkflow(
+			[
+				[chatModel(), 'ai_languageModel'],
+				[autofixing, 'ai_outputParser'],
+			],
+			{
+				connections: {
+					'Fix Model': to('Auto-fixing', 'ai_languageModel'),
+					Structured: to('Auto-fixing', 'ai_outputParser'),
+					'Structured Fix Model': to('Structured', 'ai_languageModel'),
+				},
+			},
+		);
+		workflow.nodes.push(structured, chatModel('Fix Model'), chatModel('Structured Fix Model'));
+
+		expect(checkEngineV2Eligibility(workflow)).toEqual({ eligible: true, reasons: [] });
+	});
+
 	it('reports an AI Agent v3 with an AI Agent Tool v3 that has its own chat model and tool as eligible', () => {
 		const workflow = agentWorkflow([
 			[chatModel(), 'ai_languageModel'],
@@ -122,6 +199,32 @@ describe('sub-node rules', () => {
 		workflow.nodes.push(chatModel('Inner Model'), calculator());
 		workflow.connections['Inner Model'] = to('Research Agent', 'ai_languageModel');
 		workflow.connections.Calculator = to('Research Agent', 'ai_tool');
+
+		expect(checkEngineV2Eligibility(workflow)).toEqual({ eligible: true, reasons: [] });
+	});
+
+	it('reports an AI Agent v3 with vector stores as tools, with their own embeddings, as eligible', () => {
+		const workflow = agentWorkflow(
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Knowledge Base', '@n8n/n8n-nodes-langchain.vectorStorePGVector'), 'ai_tool'],
+				[node('Ask', '@n8n/n8n-nodes-langchain.toolVectorStore', { typeVersion: 1.1 }), 'ai_tool'],
+			],
+			{
+				connections: {
+					Embeddings: to('Knowledge Base', 'ai_embedding'),
+					'Vector Store': to('Ask', 'ai_vectorStore'),
+					'Store Embeddings': to('Vector Store', 'ai_embedding'),
+					'Ask Model': to('Ask', 'ai_languageModel'),
+				},
+			},
+		);
+		workflow.nodes.push(
+			node('Embeddings', '@n8n/n8n-nodes-langchain.embeddingsOpenAi'),
+			node('Vector Store', '@n8n/n8n-nodes-langchain.vectorStorePinecone'),
+			node('Store Embeddings', '@n8n/n8n-nodes-langchain.embeddingsOpenAi'),
+			chatModel('Ask Model'),
+		);
 
 		expect(checkEngineV2Eligibility(workflow)).toEqual({ eligible: true, reasons: [] });
 	});
@@ -150,6 +253,21 @@ describe('sub-node rules', () => {
 		]);
 	});
 
+	it('refuses an output parser with its own model when engine v2 does not run that model', () => {
+		const workflow = agentWorkflow(
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Auto-fixing', '@n8n/n8n-nodes-langchain.outputParserAutofixing'), 'ai_outputParser'],
+			],
+			{ connections: { Completion: to('Auto-fixing', 'ai_languageModel') } },
+		);
+		workflow.nodes.push(node('Completion', '@n8n/n8n-nodes-langchain.lmOpenAi'));
+
+		expect(blocking(workflow)).toEqual([
+			{ code: 'AI_NODE', kind: 'temporary', nodeName: 'Completion' },
+		]);
+	});
+
 	it('refuses an AI Agent before version 3', () => {
 		expect(
 			blocking(
@@ -160,16 +278,16 @@ describe('sub-node rules', () => {
 
 	it.each<[string, INode, string, EngineV2Reason['code']]>([
 		[
-			'a memory sub-node',
+			'Simple Memory',
 			node('Memory', '@n8n/n8n-nodes-langchain.memoryBufferWindow'),
 			'ai_memory',
 			'AI_MEMORY_NODE',
 		],
 		[
-			'an output parser',
-			node('Parser', '@n8n/n8n-nodes-langchain.outputParserStructured'),
-			'ai_outputParser',
-			'AI_OUTPUT_PARSER',
+			'a memory sub-node that no test covers',
+			node('Memory', '@n8n/n8n-nodes-langchain.memoryXata'),
+			'ai_memory',
+			'AI_MEMORY_NODE',
 		],
 		[
 			'a tool of a node that engine v2 does not run',
@@ -190,14 +308,8 @@ describe('sub-node rules', () => {
 			'AI_TOOL_NOT_SUPPORTED',
 		],
 		[
-			'an AI vendor node as a tool',
-			node('Anthropic', '@n8n/n8n-nodes-langchain.anthropicTool'),
-			'ai_tool',
-			'AI_TOOL_NOT_SUPPORTED',
-		],
-		[
-			'a vector store as a tool',
-			node('Vector Store', '@n8n/n8n-nodes-langchain.vectorStorePGVector'),
+			'the Simple Vector Store as a tool',
+			node('Vector Store', '@n8n/n8n-nodes-langchain.vectorStoreInMemory'),
 			'ai_tool',
 			'AI_TOOL_NOT_SUPPORTED',
 		],
@@ -320,15 +432,40 @@ describe('sub-node rules', () => {
 	it('reads the sub-nodes of a sub-node', () => {
 		const workflow = agentWorkflow([
 			[chatModel(), 'ai_languageModel'],
-			[node('Vector Store', '@n8n/n8n-nodes-langchain.toolVectorStore'), 'ai_tool'],
+			[node('Ask', '@n8n/n8n-nodes-langchain.toolVectorStore', { typeVersion: 1.1 }), 'ai_tool'],
 		]);
-		workflow.nodes.push(node('Memory', '@n8n/n8n-nodes-langchain.memoryBufferWindow'));
-		workflow.connections.Memory = to('Vector Store', 'ai_memory');
+		workflow.nodes.push(
+			node('Vector Store', '@n8n/n8n-nodes-langchain.vectorStoreInMemory'),
+			node('Embeddings', 'n8n-nodes-custom.embeddingsCustom'),
+		);
+		workflow.connections['Vector Store'] = to('Ask', 'ai_vectorStore');
+		workflow.connections.Embeddings = to('Vector Store', 'ai_embedding');
 
 		expect(blocking(workflow)).toEqual([
-			{ code: 'AI_TOOL_NOT_SUPPORTED', kind: 'temporary', nodeName: 'Vector Store' },
-			{ code: 'AI_MEMORY_NODE', kind: 'temporary', nodeName: 'Memory' },
+			{ code: 'AI_NODE', kind: 'temporary', nodeName: 'Vector Store' },
+			{ code: 'COMMUNITY_NODE', kind: 'temporary', nodeName: 'Embeddings' },
 		]);
+	});
+
+	it('accepts a vector store tool with a reranker', () => {
+		const workflow = agentWorkflow([
+			[chatModel(), 'ai_languageModel'],
+			[
+				node('Knowledge Base', '@n8n/n8n-nodes-langchain.vectorStorePGVector', {
+					typeVersion: 1.3,
+					parameters: { mode: 'retrieve-as-tool', useReranker: true },
+				}),
+				'ai_tool',
+			],
+		]);
+		workflow.nodes.push(
+			node('Embeddings', '@n8n/n8n-nodes-langchain.embeddingsOpenAi'),
+			node('Reranker', '@n8n/n8n-nodes-langchain.rerankerCohere'),
+		);
+		workflow.connections.Embeddings = to('Knowledge Base', 'ai_embedding');
+		workflow.connections.Reranker = to('Knowledge Base', 'ai_reranker');
+
+		expect(blocking(workflow)).toEqual([]);
 	});
 
 	it('reports a sub-node that connects to two agents once', () => {

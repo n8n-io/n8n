@@ -716,6 +716,7 @@ export class ScalingService {
 						metadata: msg.metadata,
 						triggerNodeType: msg.triggerNodeType,
 						...(msg.failedBeforeStart && { failedBeforeStart: msg.failedBeforeStart }),
+						...(msg.errorTraceUsed && { errorTraceUsed: true }),
 						startedAt: new Date(msg.startedAt),
 						stoppedAt: new Date(msg.stoppedAt),
 						// Dropping `waitTill` here makes the caller mistake a waiting execution

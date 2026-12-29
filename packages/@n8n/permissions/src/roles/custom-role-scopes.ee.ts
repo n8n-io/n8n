@@ -220,6 +220,18 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 		View: ['tag:read', 'tag:list'],
 		Manage: ['tag:read', 'tag:list', 'tag:create', 'tag:update', 'tag:delete'],
 	},
+	customField: {
+		// These scopes gate the custom field definitions only. Values on a workflow or agent use
+		// the scopes of that resource.
+		View: ['customField:read', 'customField:list'],
+		Manage: [
+			'customField:read',
+			'customField:list',
+			'customField:create',
+			'customField:update',
+			'customField:delete',
+		],
+	},
 	variable: {
 		// Global (instance-level) variables only; project variables are granted per
 		// project via `projectVariable:*` on a project role. View mirrors

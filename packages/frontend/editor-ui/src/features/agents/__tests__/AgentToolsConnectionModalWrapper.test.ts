@@ -3,6 +3,8 @@ import { defineComponent, nextTick, onMounted, watchEffect } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises } from '@vue/test-utils';
 import { AI_GATEWAY_MANAGED_TAG, type McpRegistryServerResponse } from '@n8n/api-types';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { NodeConnectionTypes, type INodeTypeDescription } from 'n8n-workflow';
 
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
@@ -1437,7 +1439,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 				typeof mockedStore<typeof useGatewayCreditsAdoptionNudgesStore>
 			>;
 
-			// The catalog lists actions only in the variant group of the adoption experiment.
+			// The catalog lists actions for all users. The modal offers them only to the variant group.
 			beforeEach(() => {
 				adoptionNudgesStore = mockedStore(useGatewayCreditsAdoptionNudgesStore);
 				adoptionNudgesStore.isInExperiment = true;
@@ -1446,15 +1448,6 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			});
 
 			describe('adoption experiment', () => {
-				it('counts eligible control users even when the server omits actions', async () => {
-					adoptionNudgesStore.shouldShowNudges = false;
-					fetchMcpRegistryCatalogMock.mockResolvedValue([]);
-					render();
-					await flushPromises();
-
-					expect(adoptionNudgesStore.trackExposure).toHaveBeenCalledWith('agent_tools_modal');
-				});
-
 				it('lists no action for the control group, but tracks the exposure', async () => {
 					adoptionNudgesStore.shouldShowNudges = false;
 					fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
@@ -1490,6 +1483,22 @@ describe('AgentToolsConnectionModalWrapper', () => {
 
 					expect(adoptionNudgesStore.trackExposure).not.toHaveBeenCalled();
 				});
+			});
+
+			it('reports that the user started adding an action', async () => {
+				const track = vi.spyOn(useTelemetry(), 'track');
+				fetchMcpRegistryCatalogMock.mockResolvedValue([readWebPage]);
+				render([], vi.fn());
+				await flushPromises();
+
+				const item = getItems().find(({ id }) => id === `registry:${readWebPage.slug}`);
+				emitSelectCredential(item!, 'n8nConnectReadWebPageMcpAiGatewayApi', AI_GATEWAY_MANAGED_TAG);
+				await flushPromises();
+
+				expect(track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.AGENTS.USER_STARTED_ADDING_AGENT_TOOL,
+					expect.objectContaining({ tool_type: 'gateway_action', source: 'manual' }),
+				);
 			});
 
 			// No own tab: the action sits in the Gateway credits tab, after its nodes.

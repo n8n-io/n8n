@@ -37,7 +37,8 @@ export const ENTITY_SET_FIELD: INodeProperties = {
 			type: 'string',
 			placeholder: 'https://sap-system.com/sap/opu/odata/sap/SERVICE/EntitySet',
 			// The node extracts the entity set from the last path segment at run time
-			// (StrategyHelpers.parseEntityUrl); requests go to the credential host
+			// (StrategyHelpers.parseEntityUrl); requests go to the credential host and
+			// the selected service, so a URL of another service or client is refused
 			validation: [
 				{
 					type: 'regex',

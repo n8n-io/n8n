@@ -13,7 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
-import { defineComponent, h, inject, ref, type Ref } from 'vue';
+import { defineComponent, h, inject, ref, toValue, type MaybeRefOrGetter, type Ref } from 'vue';
 
 import { formatChatToken } from '@n8n/utils/chat-tokens';
 
@@ -221,7 +221,6 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 					update?.(`${current}${formatChatToken(token)} `);
 				},
 				removeEmptyTrigger: () => false,
-				removeTrigger: () => true,
 				dismissTrigger: () => {},
 				getTriggerRect: () => new DOMRect(40, 300, 0, 20),
 			};
@@ -637,7 +636,9 @@ const { mentionGatewayActions, gatewayActionsOffer, gatewayActionsOfferOptions }
 	() => ({
 		mentionGatewayActions: {
 			current: [] as unknown[],
-			options: undefined as { menuOpen: () => boolean } | undefined,
+			options: undefined as
+				| { menuOpen: () => boolean; attachedSlugs: MaybeRefOrGetter<readonly string[]> }
+				| undefined,
 		},
 		gatewayActionsOffer: { current: null as unknown },
 		gatewayActionsOfferOptions: {
@@ -648,7 +649,7 @@ const { mentionGatewayActions, gatewayActionsOffer, gatewayActionsOfferOptions }
 vi.mock('../../composables/useMentionGatewayActions', async () => {
 	const { computed } = await import('vue');
 	return {
-		useMentionGatewayActions: (options: { menuOpen: () => boolean }) => {
+		useMentionGatewayActions: (options: typeof mentionGatewayActions.options) => {
 			mentionGatewayActions.options = options;
 			return computed(() => mentionGatewayActions.current);
 		},
@@ -1091,6 +1092,7 @@ describe('AssistantAgentThreadView', () => {
 			expect.objectContaining({ key: 'assistant_answered_questions' }),
 			expect.objectContaining({ key: 'assistant_auto_approval' }),
 			expect.objectContaining({ key: 'assistant_preference_card' }),
+			expect.objectContaining({ key: 'assistant_web_sources' }),
 			expect.objectContaining({ key: 'assistant_instance_context' }),
 			expect.objectContaining({ key: 'assistant_status' }),
 			expect.objectContaining({ key: 'assistant_tool_result_table' }),
@@ -3773,7 +3775,7 @@ describe('AssistantAgentThreadView', () => {
 			expect(telemetryTrack).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE,
 				expect.objectContaining({
-					mention_counts: { total: 2, workflow: 1, node: 0, group: 0, agent: 1 },
+					mention_counts: { total: 2, workflow: 1, node: 0, group: 0, agent: 1, gateway_action: 0 },
 				}),
 			);
 			expect(getByTestId('workflow-preview-stub')).toBeInTheDocument();
@@ -3909,79 +3911,55 @@ describe('AssistantAgentThreadView', () => {
 			expect(mentionGatewayActions.options?.menuOpen()).toBe(true);
 		});
 
-		// Picking an action the draft already has adds nothing, so it cannot hit the limit.
-		it('accepts a pick of a staged action in a full draft without a limit error', async () => {
-			composerAttachments.value = [
-				...Array.from({ length: 9 }, (_, index) => ({
-					chip: { id: `workflow:w${index}`, label: `W${index}` },
-					clientContextPatch: { attachments: [{ type: 'workflow', id: `w${index}` }] },
-				})),
-				{
-					chip: { id: `gateway-action:${readWebPage.slug}`, label: 'Read web page' },
-					clientContextPatch: { attachments: [readWebPageAttachment] },
-				},
-			];
+		function pickAction() {
+			const onSelect = mentionPickerProps.current?.onSelectGatewayAction as (
+				action: typeof readWebPage,
+				metrics: { mode: string; resultPosition: number; queryLength: number },
+			) => void;
+			onSelect(readWebPage, { mode: 'browse', resultPosition: 2, queryLength: 0 });
+		}
+
+		it('puts a picked action in the text, sends it, and reports the pick', async () => {
 			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
 			await flushPromises();
 
-			const onSelect = mentionPickerProps.current?.onSelectGatewayAction as (
-				action: typeof readWebPage,
-			) => void;
-			onSelect(readWebPage);
+			pickAction();
 			await flushPromises();
 
-			expect(composerAttachments.value).toHaveLength(10);
-			expect(showError).not.toHaveBeenCalled();
-		});
-
-		// The same chip as an offer chip makes, so the message carries the same attachment.
-		it('adds an action picked in the @ menu as a chip, and keeps it out of the offer', async () => {
-			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
-			await flushPromises();
-
-			const onSelect = mentionPickerProps.current?.onSelectGatewayAction as (
-				action: typeof readWebPage,
-			) => void;
-			onSelect(readWebPage);
-			await flushPromises();
-
-			expect(composerAttachments.value).toEqual([
-				{
-					chip: {
-						id: `gateway-action:${readWebPage.slug}`,
-						label: 'Read web page',
-						icon: 'wallet',
-						hostRendered: true,
-					},
-					clientContextPatch: { attachments: [readWebPageAttachment] },
-				},
-			]);
-			expect(gatewayActionsOfferOptions.current?.hiddenSlugs.value).toEqual([readWebPage.slug]);
-		});
-
-		// The same pill as in the sent message, not a file card.
-		it('shows a staged action as a removable pill', async () => {
-			composerAttachments.value = [
-				{
-					chip: {
-						id: `gateway-action:${readWebPage.slug}`,
-						label: 'Read web page',
-						hostRendered: true,
-					},
-					clientContextPatch: { attachments: [readWebPageAttachment] },
-				},
-			];
-			const { findByTestId } = renderView({
-				props: { threadId: 'thread-1', projectId: 'project-1' },
-			});
-			await flushPromises();
-
-			const pill = await findByTestId('attachment-preview-gateway-action');
-			expect(pill).toHaveTextContent('Read web page');
-
-			await userEvent.click(within(pill).getByTestId('nodes-chip-remove'));
-
+			const text = draft();
+			expect(text).toBe(
+				'[@Read web page](n8n-resource://gateway-action/n8n-connect-read-web-page) ',
+			);
 			expect(composerAttachments.value).toEqual([]);
+			expect(hostClientContext(text).attachments).toEqual([readWebPageAttachment]);
+			expect(toValue(mentionGatewayActions.options?.attachedSlugs)).toEqual([readWebPage.slug]);
+			expect(gatewayActionsOfferOptions.current?.hiddenSlugs.value).toEqual([readWebPage.slug]);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_AI_ASSISTANT_MENTION,
+				expect.objectContaining({
+					kind: 'gateway_action',
+					source: 'gateway_actions',
+					mode: 'browse',
+					result_position: 2,
+				}),
+			);
+		});
+
+		it('sends no action after the user deletes it from the text, and offers it again', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+			pickAction();
+			await flushPromises();
+
+			(panelProps.current['onUpdate:inputDraft'] as (value: string) => void)('Hello');
+			await flushPromises();
+
+			expect(hostClientContext('Hello').attachments).toBeUndefined();
+			expect(toValue(mentionGatewayActions.options?.attachedSlugs)).toEqual([]);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_REMOVED_AI_ASSISTANT_MENTION,
+				expect.objectContaining({ kind: 'gateway_action' }),
+			);
 		});
 
 		it('does not add an action to a draft that is at the attachment limit', async () => {
@@ -3992,13 +3970,10 @@ describe('AssistantAgentThreadView', () => {
 			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
 			await flushPromises();
 
-			const onSelect = mentionPickerProps.current?.onSelectGatewayAction as (
-				action: typeof readWebPage,
-			) => void;
-			onSelect(readWebPage);
+			pickAction();
 			await flushPromises();
 
-			expect(composerAttachments.value).toHaveLength(10);
+			expect(draft()).toBe('');
 			expect(showError).toHaveBeenCalled();
 		});
 

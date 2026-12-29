@@ -1,4 +1,5 @@
 import type { McpServerAgentToolCandidate, McpServerAgentUnavailableReason } from '@n8n/api-types';
+import type { McpAgentRun } from '@n8n/backend-services/observability';
 import type { OperationContext, User } from '@n8n/db';
 
 export type AgentToolRefusal = 'not_published' | 'not_found' | 'moved' | 'agents_disabled';
@@ -44,9 +45,16 @@ export interface AgentToolRunOptions {
 	 * The preview URL of a server uses it. Without it, n8n calls the published agent.
 	 */
 	draft?: boolean;
+	/** Also return the trace of the agent, for the internal trace of the call. */
+	collectTrace?: boolean;
 }
 
-type AgentToolStartedRun = { finished: Promise<void>; sessionId: string } & (
+type AgentToolStartedRun = {
+	finished: Promise<void>;
+	sessionId: string;
+	/** Only with `collectTrace`, and only when agent tracing is on. */
+	spanContext?: McpAgentRun['spanContext'];
+} & (
 	| { status: 'success'; text: string }
 	| { status: 'error'; message: string | null }
 	| { status: 'running' }

@@ -34,6 +34,7 @@ import { useAssistantMentionAvailability } from '@/features/ai/assistant-at-ment
 import { useAssistantAtMentionsTelemetry } from '@/features/ai/assistant-at-mentions/assistantAtMentions.telemetry';
 import type {
 	AssistantMentionCounts,
+	AssistantMentionPickMetrics,
 	AssistantMentionSelection,
 	WorkflowArtifactReference,
 } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
@@ -393,6 +394,7 @@ const mentionAvailability = useAssistantMentionAvailability({
 	enabled: shouldShowStagedMentions,
 	projectId: () => props.mentionProjectId,
 	artifacts: () => props.mentionArtifacts,
+	offersGatewayActions: true,
 });
 const canUseStagedMentions = computed(
 	() =>
@@ -460,6 +462,7 @@ const inlineMentions = useAssistantAgentMentions({
 	threadId: () => props.currentThreadId || undefined,
 	projectId: () => props.mentionProjectId,
 	enabled: () => props.inlineMentions && shouldShowMentions.value,
+	offersGatewayActions: true,
 	draft: inputText,
 	composer: () => ({
 		getInputElement: () => chatInputRef.value?.getEditorElement(),
@@ -494,6 +497,8 @@ interface ComposerMentionMode {
 	handleTextChange: (text: string, caret?: number) => void;
 	handleMenuOpenChange: (open: boolean) => void;
 	handleSelect: (selection: AssistantMentionSelection) => void;
+	/** Returns false for a refused pick. */
+	selectGatewayAction: (action: GatewayActionChip, metrics: AssistantMentionPickMetrics) => boolean;
 	saveSelection: () => void;
 	handleCaretMove: () => void;
 	/** Keys while the picker is open: arrows and Enter move through it, so Enter does not send. */
@@ -520,6 +525,7 @@ const stagedMentionMode: ComposerMentionMode = {
 	handleSelect: (selection) => {
 		void selectStagedMention(selection);
 	},
+	selectGatewayAction: selectStagedGatewayAction,
 	saveSelection: stagedMentions.saveSelection,
 	handleCaretMove: () => {
 		void stagedMentions.handleCaretMove();
@@ -532,11 +538,15 @@ const stagedMentionMode: ComposerMentionMode = {
 		event.preventDefault();
 		event.stopPropagation();
 	},
-	submission: () => ({
-		attachments: [],
-		counts: mentionAttachments.snapshotCounts(),
-		workflowIds: [...mentionAttachments.snapshotMentionedWorkflowIds()],
-	}),
+	submission: (_text, staged) => {
+		const counts = mentionAttachments.snapshotCounts();
+		const actionCount = staged.filter(({ type }) => type === 'gateway-action').length;
+		return {
+			attachments: [],
+			counts: { ...counts, gateway_action: actionCount, total: counts.total + actionCount },
+			workflowIds: [...mentionAttachments.snapshotMentionedWorkflowIds()],
+		};
+	},
 	handleSent: () => {},
 };
 
@@ -556,6 +566,7 @@ const inlineMentionMode: ComposerMentionMode = {
 	},
 	handleMenuOpenChange: inlineMentions.handleMenuOpenChange,
 	handleSelect: inlineMentions.handleSelect,
+	selectGatewayAction: inlineMentions.handleGatewayActionSelect,
 	saveSelection: () => {},
 	handleCaretMove: () => {},
 	// Only keys from the editor go to the picker, so a focused button keeps its own Enter.
@@ -580,47 +591,47 @@ const inlineMentionMode: ComposerMentionMode = {
 const mentionMode = computed(() => (props.inlineMentions ? inlineMentionMode : stagedMentionMode));
 const mentionPicker = computed(() => mentionMode.value.picker());
 
-const gatewayActionSlugs = computed(() =>
+const stagedGatewayActionSlugs = computed(() =>
 	attachedResources.value.flatMap((a) => (a.type === 'gateway-action' ? [a.slug] : [])),
 );
+const gatewayActionSlugs = computed(() => [
+	...stagedGatewayActionSlugs.value,
+	...inlineMentions.gatewayActionSlugs.value,
+]);
 const mentionGatewayActions = useMentionGatewayActions({
 	menuOpen: () => mentionPicker.value.open,
 	attachedSlugs: gatewayActionSlugs,
 });
 
-async function handleGatewayActionMention(action: GatewayActionChip): Promise<void> {
-	if (gatewayActionSlugs.value.includes(action.slug)) {
-		await clearGatewayActionQuery();
-		return;
+function selectStagedGatewayAction(
+	action: GatewayActionChip,
+	metrics: AssistantMentionPickMetrics,
+): boolean {
+	if (!stagedGatewayActionSlugs.value.includes(action.slug)) {
+		const attachmentCount =
+			attachedFiles.value.length + attachedResources.value.length + props.reservedAttachmentCount;
+		if (attachmentCount >= MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE) {
+			showAttachmentLimitError();
+			return false;
+		}
+		attachedResources.value = [...attachedResources.value, toGatewayActionAttachment(action)];
 	}
-	if (isAtAttachmentLimit()) {
-		showAttachmentLimitError();
-		return;
-	}
-	attachedResources.value = [...attachedResources.value, toGatewayActionAttachment(action)];
+	mentionTelemetry.trackGatewayActionSelected(metrics);
+	void stagedMentions.clearActiveRange();
+	return true;
+}
+
+function handleGatewayActionMention(
+	action: GatewayActionChip,
+	metrics: AssistantMentionPickMetrics,
+): void {
+	if (!mentionMode.value.selectGatewayAction(action, metrics)) return;
 	if (!instanceAiStore.menuGatewayActionSlugs.includes(action.slug)) {
 		instanceAiStore.setMenuGatewayActionSlugs([
 			...instanceAiStore.menuGatewayActionSlugs,
 			action.slug,
 		]);
 	}
-	await clearGatewayActionQuery();
-}
-
-async function clearGatewayActionQuery(): Promise<void> {
-	if (props.inlineMentions) {
-		inlineMentions.clearPickedQuery();
-		return;
-	}
-	await stagedMentions.clearActiveRange();
-}
-
-function isAtAttachmentLimit(): boolean {
-	if (props.inlineMentions) return inlineMentions.atAttachmentLimit();
-	return (
-		attachedFiles.value.length + attachedResources.value.length + props.reservedAttachmentCount >=
-		MAX_INSTANCE_AI_ATTACHMENTS_PER_MESSAGE
-	);
 }
 
 function showAttachmentLimitError(): void {
@@ -893,6 +904,9 @@ async function handleSubmit() {
 }
 
 function removeResource(index: number) {
+	if (attachedResources.value[index]?.type === 'gateway-action') {
+		mentionTelemetry.trackMentionRemoved('gateway_action');
+	}
 	mentionAttachments.removeResource(index);
 }
 

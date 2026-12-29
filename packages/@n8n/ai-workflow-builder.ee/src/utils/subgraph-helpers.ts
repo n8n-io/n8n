@@ -145,7 +145,6 @@ function buildStateUpdate(collected: CollectedToolResults): SubgraphToolStateUpd
 /**
  * Execute tools in a subgraph node
  *
- * Adapts the executeToolsInParallel pattern for subgraph use.
  * Executes all tool calls from the last AI message in parallel.
  *
  * Tools that call interrupt() (like submit_questions) are handled naturally:

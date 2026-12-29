@@ -334,6 +334,8 @@ type ValidateFieldTypeOptions = Partial<{
 	valueOptions: INodePropertyOptions[];
 	strict: boolean;
 	parseStrings: boolean;
+	/** Zone for dates without an offset, so the result does not depend on Luxon's global zone. */
+	defaultZone: string;
 }>;
 
 // Validates field against the schema and tries to parse it to the correct type
@@ -401,7 +403,7 @@ export function validateFieldType(
 		}
 		case 'datetime': {
 			try {
-				return { valid: true, newValue: tryToParseDateTime(value) };
+				return { valid: true, newValue: tryToParseDateTime(value, options.defaultZone) };
 			} catch (e) {
 				const luxonDocsURL =
 					'https://moment.github.io/luxon/api-docs/index.html#datetimefromformat';

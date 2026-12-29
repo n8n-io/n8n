@@ -71,6 +71,7 @@ describe('execution start (integration)', () => {
 			executionStore,
 			stepStore,
 			stepQueue,
+			orchestrationQueue,
 			lifecycleEventPublisherFactory,
 		);
 		const worker = new OrchestrationWorker(

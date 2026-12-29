@@ -29,6 +29,7 @@ describe('ScopeGroupSelector', () => {
 	beforeEach(() => {
 		createTestingPinia({ stubActions: false });
 		useSettingsStore().settings.activeModules = ['apps', 'mcp-servers'];
+		useSettingsStore().moduleSettings['custom-fields'] = { enabled: true };
 		customMcpServersEnabled.mockReturnValue(true);
 	});
 
@@ -79,6 +80,13 @@ describe('ScopeGroupSelector', () => {
 
 		expect(getByTestId('scope-option-mcpServer-view')).toBeInTheDocument();
 		expect(getByTestId('scope-option-mcpServer-manage')).toBeInTheDocument();
+	});
+
+	it('hides custom field options when the flag is off', () => {
+		useSettingsStore().moduleSettings['custom-fields'] = { enabled: false };
+		const { container } = renderComponent(ScopeGroupSelector, { props: { modelValue: [] } });
+
+		expect(container.querySelector('[data-test-id^="scope-option-customField-"]')).toBeNull();
 	});
 
 	it('hides App options when the module is inactive', () => {

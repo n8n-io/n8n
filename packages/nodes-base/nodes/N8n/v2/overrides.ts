@@ -20,6 +20,12 @@ const aiPreferenceWriteScope: Partial<INodeProperties> = {
 	noDataExpression: true,
 };
 
+const otelSettingsFields: Fields = {
+	exporterTracingPath: { default: '/v1/traces' },
+	exporterHeaders: { required: false },
+	startupConnectivityTimeoutMs: { default: 2000 },
+};
+
 const globalRoleField: Partial<INodeProperties> = {
 	displayName: 'Role Name or ID',
 	type: 'options',
@@ -28,6 +34,8 @@ const globalRoleField: Partial<INodeProperties> = {
 	description:
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
+
+const customFieldsExclude = 'Custom fields are behind a feature flag; node support comes later';
 
 interface Overrides {
 	'*'?: { fields: Fields };
@@ -39,6 +47,7 @@ interface Overrides {
 				pagination?: 'offset';
 				eslintDisable?: string[];
 				fields?: Fields;
+				omitFields?: string[];
 				default?: true;
 		  }
 		| undefined;
@@ -108,6 +117,12 @@ export const overrides = {
 	putCredentialTypeProjectPolicy: { exclude: 'Preview API' },
 	replaceCredentialTypePolicyAttachments: { exclude: 'Preview API' },
 	updateCredentialTypePolicyDocument: { exclude: 'Preview API' },
+
+	createCustomField: { exclude: customFieldsExclude },
+	deleteCustomField: { exclude: customFieldsExclude },
+	getCustomField: { exclude: customFieldsExclude },
+	listCustomFields: { exclude: customFieldsExclude },
+	updateCustomField: { exclude: customFieldsExclude },
 
 	listDataTables: { default: true },
 
@@ -240,20 +255,49 @@ export const overrides = {
 	moveRoleMappingRule: { exclude: 'Not reviewed yet' },
 	updateRoleMappingRule: { exclude: 'Not reviewed yet' },
 
-	getSecurityPolicy: { exclude: 'Not reviewed yet' },
-	updateSecurityPolicy: { exclude: 'Not reviewed yet' },
+	getSecurityPolicy: { default: true },
+	updateSecurityPolicy: {
+		flatten: 'redactionEnforcement',
+		fields: {
+			personalSpacePublishing: { default: true },
+			personalSpaceSharing: { default: true },
+			floor: { displayName: 'Redaction Enforcement Floor' },
+		},
+	},
 
 	getLdapConfiguration: { exclude: 'Not reviewed yet' },
 	getLdapSync: { exclude: 'Not reviewed yet' },
 	runLdapSync: { exclude: 'Not reviewed yet' },
 	updateLdapConfiguration: { exclude: 'Not reviewed yet' },
 
-	getOtelSettings: { exclude: 'Not reviewed yet' },
-	testOtelTrace: { exclude: 'Not reviewed yet' },
-	updateOtelSettings: { exclude: 'Not reviewed yet' },
+	getOtelSettings: {
+		default: true,
+		eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id'],
+	},
+	testOtelTrace: { fields: otelSettingsFields },
+	updateOtelSettings: {
+		fields: {
+			...otelSettingsFields,
+			tracesSampleRate: { default: 1 },
+			includeNodeSpans: { default: true },
+			injectOutbound: { default: true },
+			productionExecutionsOnly: { default: true },
+		},
+	},
 
-	getRateLimitSettings: { exclude: 'Not reviewed yet' },
-	updateRateLimitSettings: { exclude: 'Not reviewed yet' },
+	getRateLimitSettings: { default: true },
+	updateRateLimitSettings: {
+		fields: {
+			globalReadLimit: { default: 1200 },
+			globalReadWindowSeconds: { default: 60 },
+			globalWriteLimit: { default: 600 },
+			globalWriteWindowSeconds: { default: 60 },
+			endpointReadLimit: { default: 1000 },
+			endpointReadWindowSeconds: { default: 60 },
+			endpointWriteLimit: { default: 500 },
+			endpointWriteWindowSeconds: { default: 60 },
+		},
+	},
 
 	getOidcConfiguration: { exclude: 'Not reviewed yet' },
 	setOidcConfiguration: { exclude: 'Not reviewed yet' },
@@ -297,9 +341,11 @@ export const overrides = {
 	getVariables: { default: true, fields: { state: { default: 'empty' } } },
 
 	activateWorkflow: { exclude: 'Deprecated. publishWorkflow replaces it.' },
+	createWorkflow: { omitFields: ['customFields'] },
 	deactivateWorkflow: { exclude: 'Deprecated. unpublishWorkflow replaces it.' },
 	getDeprecatedWorkflowVersion: { exclude: 'Deprecated. getWorkflowVersion replaces it.' },
-	getWorkflows: { default: true },
+	getWorkflows: { default: true, omitFields: ['customFields'] },
+	updateWorkflow: { omitFields: ['customFields'] },
 	updateWorkflowTags: {
 		fields: {
 			body: {

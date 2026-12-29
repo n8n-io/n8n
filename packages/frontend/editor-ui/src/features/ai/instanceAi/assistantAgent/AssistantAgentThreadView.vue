@@ -50,7 +50,10 @@ import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 import { useOnboardingPromptEdits } from '@/features/ai/instanceAi/onboardingPromptTelemetry'; // Experiment cleanup (162_onboarding_builds_prompt)
 import { useN8nAssistantIdentity } from '@/features/agents/n8nChatPage/composables/useN8nAssistantIdentity';
 import AssistantAtMentionPicker from '@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue';
-import type { WorkflowArtifactReference } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
+import type {
+	AssistantMentionPickMetrics,
+	WorkflowArtifactReference,
+} from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 
 import { provideArtifactAgentTargets } from '../artifactAgentTargets';
 import { provideArtifactThread } from '../artifactThread';
@@ -146,10 +149,6 @@ import { useGatewayActionsOffer } from '../composables/useGatewayActionsOffer';
 import { useMentionGatewayActions } from '@/features/ai/instanceAi/composables/useMentionGatewayActions';
 import { useGatewayActionsCard } from '../composables/useGatewayActionsCard';
 import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
-import {
-	stagedGatewayActions,
-	toGatewayActionComposerAttachment,
-} from './assistantGatewayActionAttachments';
 import {
 	fetchAssistantAgentThreadTabs,
 	saveAssistantAgentThreadTabs,
@@ -839,6 +838,7 @@ const mentions = useAssistantAgentMentions({
 	composer: () => panel.value,
 	picker: () => mentionPicker.value,
 	artifacts: () => mentionArtifacts.value,
+	offersGatewayActions: true,
 	reservedAttachmentCount: () => reservedResources().length,
 	reservedResources,
 	// An answer to an open card is sent without the client context, so it cannot carry a mention.
@@ -850,15 +850,11 @@ const mentionInput = computed(() =>
 );
 
 // --- Gateway credits actions: the @ menu section and the offer under the reply ---
-const stagedActions = computed(() => stagedGatewayActions(panel.value?.composerAttachments ?? []));
-const gatewayActionSlugs = computed(() =>
-	stagedActions.value.map(({ attachment }) => attachment.slug),
-);
 // An action picked in the @ menu stays out of the offer until the draft is sent.
 const menuGatewayActionSlugs = ref<string[]>([]);
 const mentionGatewayActions = useMentionGatewayActions({
 	menuOpen: () => mentions.menuOpen.value,
-	attachedSlugs: gatewayActionSlugs,
+	attachedSlugs: mentions.gatewayActionSlugs,
 });
 const gatewayActionsOffer = useGatewayActionsOffer({
 	artifactTurns: () => thread.artifactTurns,
@@ -868,24 +864,9 @@ const gatewayActionsOffer = useGatewayActionsOffer({
 		),
 	isStreaming: () => panel.value?.isBusy ?? true,
 	canSend: () => !creditsStore.isOutOfCredits,
-	attachedSlugs: gatewayActionSlugs,
+	attachedSlugs: mentions.gatewayActionSlugs,
 	hiddenSlugs: menuGatewayActionSlugs,
 });
-
-/** Adds the action as a composer chip. Returns false when the draft has no room for it. */
-function stageGatewayAction(action: GatewayActionChip): boolean {
-	if (gatewayActionSlugs.value.includes(action.slug)) return true;
-	if (mentions.atAttachmentLimit()) {
-		toast.showError(
-			new Error(i18n.baseText('instanceAi.mentions.attachmentLimitMessage')),
-			i18n.baseText('instanceAi.mentions.attachmentLimitTitle'),
-		);
-		return false;
-	}
-	const { chip, clientContextPatch } = toGatewayActionComposerAttachment(action);
-	panel.value?.addComposerAttachment(chip, clientContextPatch);
-	return true;
-}
 
 const {
 	active: activeGatewayActionsOffer,
@@ -907,13 +888,14 @@ function openGatewayActionsMenu(): void {
 	mentions.handleMenuOpenChange(true);
 }
 
-/** A refused pick keeps the menu open, so the user sees why nothing was added. */
-function handleGatewayActionMention(action: GatewayActionChip): void {
-	if (!stageGatewayAction(action)) return;
+function handleGatewayActionMention(
+	action: GatewayActionChip,
+	metrics: AssistantMentionPickMetrics,
+): void {
+	if (!mentions.handleGatewayActionSelect(action, metrics)) return;
 	if (!menuGatewayActionSlugs.value.includes(action.slug)) {
 		menuGatewayActionSlugs.value = [...menuGatewayActionSlugs.value, action.slug];
 	}
-	mentions.clearPickedQuery();
 }
 
 watch(
@@ -1519,10 +1501,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							/>
 						</template>
 						<!-- Nodes chips can drop single nodes, so they are not cards. -->
-						<template
-							v-if="stagedNodes.length > 0 || stagedActions.length > 0"
-							#composer-attachments
-						>
+						<template v-if="stagedNodes.length > 0" #composer-attachments>
 							<NodesAttachmentChips
 								v-for="{ id, nodes } in stagedNodes"
 								:key="id"
@@ -1530,13 +1509,6 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								is-removable
 								@update:attachment="updateStagedNodes"
 								@remove-all="panel?.removeComposerAttachment(id)"
-							/>
-							<AttachmentPreview
-								v-for="{ id, attachment } in stagedActions"
-								:key="id"
-								:attachment="attachment"
-								is-removable
-								@remove-resource="panel?.removeComposerAttachment(id)"
 							/>
 						</template>
 						<template #user-message-references="{ message }">

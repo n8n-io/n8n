@@ -30,6 +30,8 @@ export interface CredentialExportRequest {
 	requirements: CredentialRequirement[];
 	writer: PackageWriter;
 	credentialExportPolicy: CredentialExportPolicy;
+	/** An internal promotion transfers data without returning it to the caller. */
+	allowCredentialValueTransfer?: boolean;
 	/** Target directory of each exported project (`projects/<slug>-<id>`), keyed by project id. */
 	projectTargetsById?: Map<string, string>;
 	/**
@@ -60,10 +62,13 @@ export class CredentialExporter {
 	async export(request: CredentialExportRequest): Promise<CredentialExportResult> {
 		const entries: ManifestEntry[] = [];
 		const requirements: PackageCredentialRequirement[] = [];
+		const grouped = this.groupByCredentialId(request.requirements);
+		const idsWithValues = await this.findIdsWithValues(request, [
+			...grouped.keys(),
+			...(request.additionalCredentialIds ?? []),
+		]);
 
-		for (const [credentialId, { fallback, usedBy }] of this.groupByCredentialId(
-			request.requirements,
-		)) {
+		for (const [credentialId, { fallback, usedBy }] of grouped) {
 			const credential = await this.credentialsFinder.findCredentialForUser(
 				credentialId,
 				request.user,
@@ -78,7 +83,7 @@ export class CredentialExporter {
 			};
 
 			if (credential && this.isWritten(credential, request)) {
-				entries.push(await this.writeCredential(credential, request));
+				entries.push(await this.writeCredential(credential, request, idsWithValues));
 			}
 
 			requirements.push({
@@ -102,29 +107,45 @@ export class CredentialExporter {
 			if (!credential) {
 				throw new ForbiddenError(`You cannot read the credential "${credentialId}"`);
 			}
-			entries.push(await this.writeCredential(credential, request));
+			entries.push(await this.writeCredential(credential, request, idsWithValues));
 		}
 
 		return { entries, requirements };
 	}
 
+	/** Promote can transfer values for each credential that passes the read and ownership checks. */
+	private async findIdsWithValues(
+		request: CredentialExportRequest,
+		credentialIds: string[],
+	): Promise<Set<string>> {
+		if (request.credentialExportPolicy === 'no-values' || credentialIds.length === 0) {
+			return new Set();
+		}
+		if (request.allowCredentialValueTransfer) return new Set(credentialIds);
+
+		return await this.credentialsFinder.findCredentialIdsWithScopeForUser(
+			[...new Set(credentialIds)],
+			request.user,
+			['credential:read', 'credential:update'],
+		);
+	}
+
 	private async writeCredential(
 		credential: CredentialsEntity,
 		request: CredentialExportRequest,
+		idsWithValues: Set<string>,
 	): Promise<ManifestEntry> {
+		const policy = idsWithValues.has(credential.id) ? request.credentialExportPolicy : 'no-values';
 		let decryptedData: ICredentialDataDecryptedObject | undefined;
-		const expressionData = await selectCredentialDataForExport(
-			request.credentialExportPolicy,
-			async () => {
-				decryptedData = await new Credentials(
-					{ id: credential.id, name: credential.name },
-					credential.type,
-					credential.data,
-				).getData();
-				return decryptedData;
-			},
-		);
-		const shape = shapeCredentialFile(request.credentialExportPolicy, {
+		const expressionData = await selectCredentialDataForExport(policy, async () => {
+			decryptedData = await new Credentials(
+				{ id: credential.id, name: credential.name },
+				credential.type,
+				credential.data,
+			).getData();
+			return decryptedData;
+		});
+		const shape = shapeCredentialFile(policy, {
 			credentialId: credential.id,
 			expressionData,
 			decryptedData,

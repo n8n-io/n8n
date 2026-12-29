@@ -48,6 +48,7 @@ import { License } from '@/license';
 import { listQueryMiddleware } from '@/middlewares';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import * as ResponseHelper from '@/response-helper';
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 import { NamingService } from '@/services/naming.service';
 import { ProjectService } from '@/services/project.service.ee';
 import { UserManagementMailer } from '@/user-management/email';
@@ -85,6 +86,7 @@ export class WorkflowsController {
 		private readonly executionService: ExecutionService,
 		private readonly collaborationService: CollaborationService,
 		private readonly workflowPublicationStatusService: WorkflowPublicationStatusService,
+		private readonly customFieldValues: CustomFieldValuesProxyService,
 	) {}
 
 	@Post('/')
@@ -104,10 +106,12 @@ export class WorkflowsController {
 			projectId: body.projectId,
 			autosaved: body.autosaved,
 			uiContext: body.uiContext,
+			customFields: body.customFields,
 		});
 
-		const savedWorkflowWithMetaData =
-			this.enterpriseWorkflowService.addOwnerAndSharings(savedWorkflow);
+		const [savedWorkflowWithMetaData] = await this.customFieldValues.addTo('workflow', [
+			this.enterpriseWorkflowService.addOwnerAndSharings(savedWorkflow),
+		]);
 
 		const scopes = await this.workflowService.getWorkflowScopes(req.user, savedWorkflow.id);
 
@@ -136,6 +140,7 @@ export class WorkflowsController {
 				onlySharedWithMe: !!req.query.onlySharedWithMe,
 				// The list UI renders the publication badge
 				includePublicationStatus: true,
+				includeCustomFields: true,
 			});
 
 			res.json({ count, data, ...(executionBlockedCounts && { executionBlockedCounts }) });
@@ -194,8 +199,11 @@ export class WorkflowsController {
 
 			const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
 			const checksum = await calculateWorkflowChecksum(workflow);
+			const [withCustomFields] = await this.customFieldValues.addTo('workflow', [
+				workflowWithMetaData,
+			]);
 
-			return { ...workflowWithMetaData, scopes, checksum };
+			return { ...withCustomFields, scopes, checksum };
 		}
 
 		// sharing disabled
@@ -225,7 +233,9 @@ export class WorkflowsController {
 		const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
 		const checksum = await calculateWorkflowChecksum(workflow);
 
-		const workflowWithMetaData = this.enterpriseWorkflowService.addOwnerAndSharings(workflow);
+		const [workflowWithMetaData] = await this.customFieldValues.addTo('workflow', [
+			this.enterpriseWorkflowService.addOwnerAndSharings(workflow),
+		]);
 
 		return { ...workflowWithMetaData, scopes, checksum };
 	}
@@ -262,6 +272,7 @@ export class WorkflowsController {
 			expectedChecksum,
 			autosaved,
 			restoredFromVersionId,
+			customFields,
 			...rest
 		} = body;
 
@@ -286,6 +297,7 @@ export class WorkflowsController {
 			aiBuilderAssisted,
 			autosaved,
 			restoredFromVersionId,
+			customFields,
 		});
 
 		const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
@@ -293,7 +305,8 @@ export class WorkflowsController {
 
 		await this.collaborationService.broadcastWorkflowUpdate(workflowId, req.user.id);
 
-		return { ...updatedWorkflow, scopes, checksum };
+		const [withCustomFields] = await this.customFieldValues.addTo('workflow', [updatedWorkflow]);
+		return { ...withCustomFields, scopes, checksum };
 	}
 
 	@Get('/:workflowId/collaboration/write-lock')

@@ -3,7 +3,10 @@ import { z } from 'zod/v4';
 
 import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env } from '../decorators';
-import { nonnegativeIntSchema } from '../schemas';
+import { nonnegativeIntSchema, positiveIntSchema } from '../schemas';
+
+/** A Node.js timer fires at once for a delay above 2^31 - 1 ms. */
+const MAX_TIMER_SECONDS = Math.floor((2 ** 31 - 1) / 1000);
 
 export const AGENT_SANDBOX_EGRESS_POLICIES = ['disabled', 'opt-in', 'opt-out'] as const;
 export type AgentSandboxEgressPolicy = (typeof AGENT_SANDBOX_EGRESS_POLICIES)[number];
@@ -144,6 +147,15 @@ export class AgentsConfig {
 	sandboxEnabled: boolean = false;
 
 	/**
+	 * Whether agents can store files from their sandbox in a conversation.
+	 * Set to true on instances without PostHog connectivity to turn on agent
+	 * sandbox files. Cannot force-disable: setting this to `false` falls back
+	 * to PostHog.
+	 */
+	@Env('N8N_AGENTS_SANDBOX_FILES_ENABLED')
+	sandboxFilesEnabled: boolean = false;
+
+	/**
 	 * Outbound internet access policy for Agent sandboxes. One of `disabled`, `opt-in`, or `opt-out`.
 	 * Use `disabled` to block outbound internet access for all Agent sandboxes, `opt-in` to require enabling it per Agent in Advanced settings, or `opt-out` to allow it by default. Doesn't affect n8n Assistant.
 	 */
@@ -229,4 +241,48 @@ export class AgentsConfig {
 	 */
 	@Env('N8N_AGENTS_WHATSAPP_ALLOW_TEMPORARY_TOKEN')
 	whatsAppAllowTemporaryToken: boolean = false;
+
+	/**
+	 * Temporary. In queue mode, lets agent turns run on workers. Set it on main
+	 * instances and on workers. A main sends turns to workers only while it has
+	 * this set and a worker with this set can take them. Otherwise main
+	 * instances run every agent turn, as before. This setting will be removed
+	 * once agent turns on workers is the default.
+	 */
+	@Env('N8N_AGENTS_RUN_ON_WORKERS')
+	runOnWorkers: boolean = false;
+
+	/**
+	 * Maximum number of agent turns that this worker runs at the same time. Only
+	 * applies when `N8N_AGENTS_RUN_ON_WORKERS` is set. Background sub-agents that
+	 * run on the worker count toward this limit. A turn spends most of its time
+	 * waiting for the model, so a worker with one CPU core and 1 GB of memory
+	 * runs 30 turns with room to spare for tools. Set to 0 so that this worker
+	 * runs no agent turns.
+	 *
+	 * Turns from n8n Assistant, Discord, and WhatsApp always run on main
+	 * instances. Use database or S3 binary data storage so that workers can read
+	 * agent files.
+	 */
+	@Env('N8N_AGENTS_WORKER_CONCURRENCY', nonnegativeIntSchema)
+	workerConcurrency: number = 30;
+
+	/**
+	 * Maximum number of agent turns that one main instance runs at the same time.
+	 * Turns over the limit wait until the main instance has room. When they wait
+	 * longer than 60 seconds, n8n rejects them with a busy error. Turns that run
+	 * on workers don't count. The same number limits how many chat messages one
+	 * main instance accepts at the same time.
+	 */
+	@Env('N8N_AGENTS_MAIN_MAX_TURNS', positiveIntSchema)
+	mainMaxTurns: number = 20;
+
+	/**
+	 * Maximum time, in seconds, that one agent turn can run. n8n stops a turn that
+	 * runs longer and marks it as failed. A turn that waits for a tool approval
+	 * ends while it waits, so the wait doesn't count. Set to `0` for no limit.
+	 * The maximum is 2147483 (about 24 days).
+	 */
+	@Env('N8N_AGENTS_TURN_TIMEOUT', nonnegativeIntSchema.max(MAX_TIMER_SECONDS))
+	turnTimeoutSeconds: number = 0;
 }

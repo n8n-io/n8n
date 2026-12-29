@@ -451,6 +451,64 @@ describe('N8nClient.restoreThread — folder seeding contract', () => {
 	});
 });
 
+describe('N8nClient.restoreThread — knowledge collection seeding contract', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	const COLLECTION = {
+		name: 'Rooms',
+		description: 'Room types of the hotel',
+		files: [{ name: 'room-types.md', content: '# Room types' }],
+		agentIds: ['agentSeed0001'],
+	};
+
+	function restoreBody(over: Record<string, unknown> = {}) {
+		return {
+			data: {
+				ok: true,
+				threadId: 'thread-1',
+				restored: 0,
+				workflowIds: [],
+				...over,
+			},
+		};
+	}
+
+	it('fails when collections were requested but the response carries none', async () => {
+		stubFetch(restoreBody());
+		const client = new N8nClient(BASE_URL);
+
+		await expect(
+			client.restoreThread('thread-1', [], [], [], [], { knowledgeCollections: [COLLECTION] }),
+		).rejects.toThrow(/Expected 1 knowledge collections after the restore, but n8n created 0/);
+	});
+
+	it('sends the collections and accepts the created ids', async () => {
+		const fetchMock = stubFetch(restoreBody({ knowledgeCollectionIds: ['col-1'] }));
+		const client = new N8nClient(BASE_URL);
+
+		await expect(
+			client.restoreThread('thread-1', [], [], [], [], { knowledgeCollections: [COLLECTION] }),
+		).resolves.toMatchObject({ knowledgeCollectionIds: ['col-1'] });
+
+		const [, init] = fetchMock.mock.calls[0] as [string, { body: string }];
+		expect(JSON.parse(init.body)).toMatchObject({ knowledgeCollections: [COLLECTION] });
+	});
+
+	it('turns the collections admin switch off with PUT', async () => {
+		const fetchMock = stubFetch({ data: { enabled: false } });
+		const client = new N8nClient(BASE_URL);
+
+		await client.setKnowledgeCollectionsEnabled(false);
+
+		const [url, init] = fetchMock.mock.calls[0] as [string, { method: string; body: string }];
+		expect(url).toContain('/rest/knowledge/collections/settings');
+		expect(init.method).toBe('PUT');
+		expect(JSON.parse(init.body)).toEqual({ enabled: false });
+	});
+});
+
 describe('N8nClient.restoreThread — knowledge file seeding contract', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();

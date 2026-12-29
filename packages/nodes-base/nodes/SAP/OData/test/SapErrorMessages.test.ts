@@ -1,7 +1,14 @@
-import type { INode } from 'n8n-workflow';
+import type { Mock } from 'vitest';
+import type { IExecuteFunctions, INode } from 'n8n-workflow';
 import { NodeApiError } from 'n8n-workflow';
 import { normalizeHttpError } from '../helpers/HttpStatus';
 import { ODataErrorHandler } from '../helpers/ErrorHandler';
+import { MetadataSchemaCache } from '../helpers/MetadataSchema';
+import { SapOData } from '../SapOData.node';
+
+vi.mock('@n8n/utils/sleep', () => ({
+	sleep: vi.fn().mockResolvedValue(undefined),
+}));
 
 // SAP error containers with several messages and the title and hints
 // of errors with a SAP code
@@ -259,5 +266,200 @@ describe('title and hints of errors with a SAP code', () => {
 			{ code: 'D/1', message: 'detail', severity: null, target: null },
 		]);
 		expect(error.description).toContain('- D/1: detail');
+	});
+});
+
+type OnError = 'continueErrorOutput' | 'continueRegularOutput' | undefined;
+
+function contextFor(
+	request: Mock,
+	parameters: Record<string, unknown>,
+	onError: OnError,
+	continueOnFail: boolean,
+) {
+	const data: Record<string, Record<string, unknown>> = {};
+	const all: Record<string, unknown> = {
+		resource: 'entity',
+		operation: 'create',
+		servicePath: '/sap/opu/odata/sap/ZMOCK_SRV',
+		entitySet: 'Customers',
+		data: '{"ID":"ZZ032"}',
+		options: {},
+		advancedOptions: { odataVersion: 'v2' },
+		authentication: 'sapODataApi',
+		...parameters,
+	};
+	return {
+		getInputData: () => [{ json: { key: 'a' } }],
+		getCredentials: vi.fn().mockResolvedValue({
+			host: 'https://sap.example.com',
+			authentication: 'basicAuth',
+			username: 'test-user',
+			password: 'test-password',
+		}),
+		getNode: () => ({ ...node, parameters: all, onError }),
+		getNodeParameter: (name: string, _index: number, fallback: unknown) => all[name] ?? fallback,
+		getWorkflowStaticData: (scope: string) => (data[scope] ??= {}),
+		continueOnFail: () => continueOnFail,
+		helpers: {
+			httpRequestWithAuthentication: (_type: string, options: unknown) => request(options),
+		},
+		logger: { warn: vi.fn(), debug: vi.fn() },
+	} as unknown as IExecuteFunctions;
+}
+
+// CSRF token fetch succeeds; the business request fails with the given body
+const failingWrite = (
+	status: number,
+	body: unknown,
+	match: (url: string, method: string) => boolean,
+	metadata?: string,
+) =>
+	vi.fn(async (options: { url: string; method: string }) => {
+		if (options.method === 'GET' && /\/$/.test(options.url.split('?')[0])) {
+			return { headers: { 'x-csrf-token': 'tok' }, body: {} };
+		}
+		if (metadata && options.url.includes('$metadata') && !match(options.url, options.method)) {
+			return metadata;
+		}
+		return match(options.url, options.method)
+			? await Promise.reject(httpError(status, body))
+			: await Promise.resolve({ d: {} });
+	});
+
+describe('error items and error view of the node', () => {
+	// A write reads $metadata too; no test may see the lookup result of another
+	beforeEach(() => MetadataSchemaCache.clear());
+	const create = () => failingWrite(400, v2Body, (_url, method) => method === 'POST');
+	const EXPECTED = [
+		{ code: 'ZMOCK_MSG/034', message: MAIN, severity: 'error', target: '' },
+		{ code: 'ZMOCK_MSG/033', message: CAUSE, severity: 'error', target: 'CustomerID' },
+		{ code: 'ZMOCK_MSG/010', message: WARNING, severity: 'warning', target: '' },
+	];
+
+	it('puts the list flat into the Continue on Fail item and leaves error unchanged', async () => {
+		const [items] = await new SapOData().execute.call(
+			contextFor(create(), {}, 'continueRegularOutput', true),
+		);
+		expect(items[0].json).toMatchObject({
+			statusCode: 400,
+			sapErrorCode: 'ZMOCK_MSG/034',
+			sapMessages: EXPECTED,
+		});
+		expect(items[0].json.error).toBe(`SAP Error (ZMOCK_MSG/034): ${MAIN}`);
+	});
+
+	it('puts the list under details on the error output', async () => {
+		const [items] = await new SapOData().execute.call(
+			contextFor(create(), {}, 'continueErrorOutput', true),
+		);
+		expect(items[0].json.sapMessages).toBeUndefined();
+		expect(items[0].json.details).toMatchObject({ statusCode: 400, sapMessages: EXPECTED });
+		expect(Object.keys(items[0].json).sort()).toEqual(['details', 'error']);
+	});
+
+	it('passes hints and further messages to the n8n error view and keeps the message', async () => {
+		const error = (await new SapOData().execute
+			.call(contextFor(create(), {}, undefined, false))
+			.catch((e: unknown) => e)) as NodeApiError;
+		expect(error).toBeInstanceOf(NodeApiError);
+		expect(error.message).toBe(`Item 0: entity/create - SAP Error (ZMOCK_MSG/034): ${MAIN}`);
+		expect(error.description).toContain(CAUSE);
+		expect(error.description).toContain(WARNING);
+		expect(error.description).toContain('Common causes:');
+		expect(error.description).not.toMatch(/function import/i);
+	});
+
+	it('adds function import hints when the function call itself fails', async () => {
+		const request = failingWrite(
+			400,
+			{ error: { code: '/IWBEP/CM_V4S_RUN/000', message: 'Unspecified provider error occurred.' } },
+			(url) => url.includes('GetCustomerCount'),
+			'<Schema Namespace="X"><EntityContainer><FunctionImport Name="GetCustomerCount" m:HttpMethod="GET"/></EntityContainer></Schema>',
+		);
+		const error = (await new SapOData().execute
+			.call(
+				contextFor(
+					request,
+					{
+						resource: 'functionImport',
+						operation: 'functionImport',
+						functionName: 'GetCustomerCount',
+						functionParameters: '{"country":"DE"}',
+					},
+					undefined,
+					false,
+				),
+			)
+			.catch((e: unknown) => e)) as NodeApiError;
+		expect(error.message).toBe(
+			'Item 0: functionImport/functionImport - SAP Error (/IWBEP/CM_V4S_RUN/000): Unspecified provider error occurred.',
+		);
+		expect(error.description).toMatch(/Function import or action call/);
+	});
+
+	// The node takes the HTTP method from $metadata, and the call hints help
+	// with a 400 or 404 only
+	it.each([
+		[400, true],
+		[404, true],
+		[401, false],
+		[428, false],
+	])('gives a failed call with status %i the call hints: %s', async (status, hinted) => {
+		const request = failingWrite(
+			status,
+			{ error: { code: 'ZMOCK/001', message: 'Call failed' } },
+			(url) => url.includes('GetCustomerCount'),
+			'<Schema Namespace="X"><EntityContainer><FunctionImport Name="GetCustomerCount" m:HttpMethod="GET"/></EntityContainer></Schema>',
+		);
+		const error = (await new SapOData().execute
+			.call(
+				contextFor(
+					request,
+					{
+						resource: 'functionImport',
+						operation: 'functionImport',
+						functionName: 'GetCustomerCount',
+						functionParameters: '{"country":"DE"}',
+					},
+					undefined,
+					false,
+				),
+			)
+			.catch((e: unknown) => e)) as NodeApiError;
+		expect(/Function import or action call/.test(String(error.description))).toBe(hinted);
+		expect(error.description).not.toMatch(/HTTP method/);
+	});
+
+	// The metadata lookup before the call keeps the status and the SAP error
+	// code of SAP's answer, as the Metadata operations do
+	const functionImportCall = {
+		resource: 'functionImport',
+		operation: 'functionImport',
+		functionName: 'GetCustomerCount',
+		functionParameters: '{}',
+	};
+	const metadataForbidden = () =>
+		failingWrite(
+			403,
+			{ error: { code: '/IWFND/CM_MGW/005', message: 'No authorization' } },
+			(url) => url.includes('$metadata'),
+		);
+
+	it('gives no function import hints when the metadata lookup before the call fails', async () => {
+		const error = (await new SapOData().execute
+			.call(contextFor(metadataForbidden(), functionImportCall, undefined, false))
+			.catch((e: unknown) => e)) as NodeApiError;
+		expect(error).toMatchObject({ httpCode: '403' });
+		expect(error.message).toContain('SAP Error (/IWFND/CM_MGW/005)');
+		expect(error.description).toContain('/IWFND/CM_MGW/005');
+		expect(error.description).not.toMatch(/Function import or action call/);
+	});
+
+	it('keeps the status of a failed metadata lookup on the Continue On Fail item', async () => {
+		const [items] = await new SapOData().execute.call(
+			contextFor(metadataForbidden(), functionImportCall, undefined, true),
+		);
+		expect(items[0].json).toMatchObject({ statusCode: 403, sapErrorCode: '/IWFND/CM_MGW/005' });
 	});
 });

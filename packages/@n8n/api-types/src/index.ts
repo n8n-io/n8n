@@ -8,6 +8,7 @@ export type * from './process-internals';
 export * from './frontend-settings';
 export type * from './user';
 export type * from './service-accounts';
+export type * from './custom-fields';
 export * from './consent';
 export type * from './api-keys';
 export type * from './community-node-types';
@@ -201,6 +202,7 @@ export {
 	roleMappingRuleIdParamSchema,
 	roleSlugParamSchema,
 	tagIdParamSchema,
+	customFieldIdParamSchema,
 	testRunIdParamSchema,
 	userIdParamSchema,
 	userIdentifierParamSchema,
@@ -274,6 +276,7 @@ export {
 	POLICY_VIOLATION_KIND,
 	POLICY_VIOLATION_MANAGED_BY,
 	POLICY_VIOLATION_SUBJECT_TYPE,
+	DEPRECATED_NODE_VERSION_CHECK_ID,
 } from './schemas/policy-violation.schema';
 export { publicApiUploadedFileSchema } from './schemas/public-api-uploaded-file.schema';
 
@@ -638,6 +641,8 @@ export {
 	instanceAiEvalAgentApprovalPolicySchema,
 	instanceAiEvalSeedAgentSchema,
 	instanceAiEvalSeedKnowledgeFileSchema,
+	instanceAiEvalSeedKnowledgeCollectionSchema,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES,
@@ -673,6 +678,8 @@ export {
 	type InstanceAiEvalAgentTurnTiming,
 	type InstanceAiEvalAgentUsage,
 } from './schemas/instance-ai-eval-agent-usage.schema';
+
+export { findSeedKnowledgeCollectionIssues } from './schemas/instance-ai-eval-seed-knowledge-collection-issues';
 
 export type {
 	InstanceAiPromptConfiguration,
@@ -881,6 +888,7 @@ export type {
 	InstanceAiEvalSeedDataTable,
 	InstanceAiEvalSeedAgent,
 	InstanceAiEvalSeedKnowledgeFile,
+	InstanceAiEvalSeedKnowledgeCollection,
 	InstanceAiEvalSeedFolder,
 } from './schemas/instance-ai.schema';
 
@@ -1136,7 +1144,12 @@ export {
 	MODEL_COMPARISON_MAX_RUNS,
 	MODEL_COMPARISON_MIN_REPEATS,
 	StartModelComparisonDto,
+	ReplayModelComparisonDto,
 	modelComparisonStatusSchema,
+	modelComparisonTriggerSchema,
+	qualityCheckCadenceSchema,
+	QUALITY_CHECK_MAX_SPEND_CAP_USD,
+	SaveQualityCheckScheduleDto,
 	modelComparisonRunStatusSchema,
 	modelComparisonRunVerdictSchema,
 } from './schemas/agent-model-comparison.schema';
@@ -1155,6 +1168,10 @@ export type {
 	ModelComparisonCaseRow,
 	ModelComparisonReport,
 	ModelComparisonSummary,
+	ModelComparisonTrigger,
+	QualityCheckCadence,
+	QualityCheckOutcome,
+	QualityCheckSchedule,
 } from './schemas/agent-model-comparison.schema';
 
 export {
@@ -1197,6 +1214,7 @@ export {
 	findCustomModelDefaults,
 	hasCustomModelDefaults,
 	isMoonshotaiKimiK3ModelId,
+	supportsInstanceAiNativeSearch,
 } from './constants/instance-ai-models';
 export {
 	BLOCK_ACCESS_ASSIGNMENT,
@@ -1321,6 +1339,7 @@ export type {
 	ToolTestKind,
 	ToolTestCapability,
 	AgentTestRunResetResponse,
+	AgentTestWorldLookupResponse,
 	AgentTestRunToolsResponse,
 	AgentTestRunCommitRequest,
 	AgentTestRunCommitActionStatus,

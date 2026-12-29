@@ -20,6 +20,7 @@ import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/
 import type { User, WorkflowRepository } from '@n8n/db';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import type { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import { AgentTraceCollectionService } from '../agent-trace-collection.service';
@@ -97,6 +98,7 @@ function makeService(sandboxFilesEnabled = false) {
 			isEnabled: vi.fn().mockResolvedValue(sandboxFilesEnabled),
 		}),
 		mock<WorkflowsInSkillsFlagGate>(),
+		mock<KnowledgeStorageUsageService>(),
 	);
 
 	return { service, workspaceService };

@@ -1,13 +1,17 @@
 import { z } from 'zod/v4';
 
 import { Config, Env } from '../decorators';
+import { isValidTimeZone } from '../schemas';
 
 const releaseChannelSchema = z.enum(['stable', 'beta', 'nightly', 'dev', 'rc']);
 type ReleaseChannel = z.infer<typeof releaseChannelSchema>;
 
 @Config
 export class GenericConfig {
-	/** Default timezone for the instance. Can be overridden per workflow. */
+	/**
+	 * Default timezone for the instance, as an IANA timezone name, for example `Europe/Berlin`. You can override it per workflow.
+	 * If the value isn't a valid timezone, n8n logs a warning at startup and keeps the value, so schedules and date expressions may fail.
+	 */
 	@Env('GENERIC_TIMEZONE')
 	timezone: string = 'America/New_York';
 
@@ -22,4 +26,13 @@ export class GenericConfig {
 	 */
 	@Env('N8N_GRACEFUL_SHUTDOWN_TIMEOUT')
 	gracefulShutdownTimeout: number = 30;
+
+	sanitize() {
+		if (isValidTimeZone(this.timezone)) return;
+
+		// Keep the value: with the default timezone, schedules would run at the wrong time.
+		console.warn(
+			`Warning: Invalid timezone for GENERIC_TIMEZONE: ${JSON.stringify(this.timezone)}. Schedules and date expressions may fail or use an unexpected timezone. Use an IANA timezone, for example "Europe/Berlin".`,
+		);
+	}
 }

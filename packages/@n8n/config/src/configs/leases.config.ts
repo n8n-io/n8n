@@ -85,6 +85,12 @@ export class LeasesConfig {
 	disarmGraceSeconds: number = 10;
 
 	/**
+	 * How long n8n waits for the lease holders of one lease kind to stop when n8n shuts down, in seconds, as a whole number from 1 to 2147483. After this time, n8n logs a warning for each holder that is still running and releases the leases of the instance.
+	 */
+	@Env('N8N_LEASES_SHUTDOWN_GRACE_SECONDS', leaseSecondsSchema)
+	shutdownGraceSeconds: number = 10;
+
+	/**
 	 * How long one sync round of a lease kind may hold that kind's sync lock before another round may take it, in seconds, as a whole number from 1 to 2147483.
 	 */
 	@Env('N8N_LEASES_SYNC_LOCK_SECONDS', leaseSecondsSchema)

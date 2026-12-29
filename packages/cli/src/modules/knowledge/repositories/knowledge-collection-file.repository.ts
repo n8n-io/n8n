@@ -31,6 +31,12 @@ export class KnowledgeCollectionFileRepository {
 		});
 	}
 
+	async existsByCollectionId(collectionId: string, ctx: OperationContext): Promise<boolean> {
+		return await this.table
+			.managerFor(ctx)
+			.existsBy(KnowledgeFile, { knowledgeCollectionId: collectionId });
+	}
+
 	/** The files of the collections, grouped by collection and in upload order. */
 	async findByCollectionIds(
 		collectionIds: string[],

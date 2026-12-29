@@ -7,7 +7,7 @@ import {
 } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
-import type { User, UserRepository } from '@n8n/db';
+import type { Project, ProjectRepository, User, UserRepository } from '@n8n/db';
 import { hasGlobalScope } from '@n8n/permissions';
 import { UnexpectedError, UserError } from '@n8n/errors';
 
@@ -140,6 +140,10 @@ function setup() {
 	const eventService = mock<EventService>();
 	const postHogClient = mock<PostHogClient>();
 	const cloudBrowserTelemetry = mock<AssistantCloudBrowserTelemetryService>();
+	const projectRepository = mock<ProjectRepository>();
+	projectRepository.findOneBy.mockResolvedValue(
+		mock<Project>({ id: 'project-1', type: 'team', name: 'Marketing' }),
+	);
 	const provider = new AssistantAgentProvider(
 		logger,
 		globalConfig,
@@ -162,9 +166,11 @@ function setup() {
 		eventService,
 		postHogClient,
 		cloudBrowserTelemetry,
+		projectRepository,
 	);
 	return {
 		cloudBrowserTelemetry,
+		projectRepository,
 		postHogClient,
 		globalConfig,
 		eventService,
@@ -945,8 +951,14 @@ describe('AssistantAgentProvider', () => {
 				createCredential?: InstanceAiPermissions['createCredential'];
 			} = {},
 		) {
-			const { provider, turnEnvironment, settingsService, postHogClient, cloudBrowserTelemetry } =
-				setup();
+			const {
+				provider,
+				turnEnvironment,
+				settingsService,
+				postHogClient,
+				cloudBrowserTelemetry,
+				projectRepository,
+			} = setup();
 			settingsService.isCloudBrowserEnabled.mockReturnValue(enabled);
 			settingsService.getPermissions.mockReturnValue({
 				fetchUrl,
@@ -957,7 +969,12 @@ describe('AssistantAgentProvider', () => {
 			await provider.prepareTurn(turn);
 			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
 			if (!runtime.cloudBrowser) throw new Error('The turn runtime has no cloud browser');
-			return { provider, cloudBrowserTelemetry, cloudBrowser: runtime.cloudBrowser };
+			return {
+				provider,
+				cloudBrowserTelemetry,
+				projectRepository,
+				cloudBrowser: runtime.cloudBrowser,
+			};
 		}
 
 		async function cloudBrowserOf(
@@ -1121,6 +1138,7 @@ describe('AssistantAgentProvider', () => {
 					vi.mocked(turn.startBackgroundJob).mock.calls[0][0].cloudBrowserAllowedCredentials,
 				).toEqual({
 					projectId: 'project-1',
+					projectLabel: 'the "Marketing" project',
 					credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
 				});
 			});
@@ -1146,6 +1164,7 @@ describe('AssistantAgentProvider', () => {
 				expect(job.context).toContain('  - json (JSON, json, required, secret)');
 				expect(job.cloudBrowserAllowedCredentials).toEqual({
 					projectId: 'project-1',
+					projectLabel: 'the "Marketing" project',
 					credentials: [{ type: 'httpCustomAuth', name: 'Custom', secretFields: ['json'] }],
 				});
 			});
@@ -1159,6 +1178,54 @@ describe('AssistantAgentProvider', () => {
 				expect(vi.mocked(turn.startBackgroundJob).mock.calls[0][0]).not.toHaveProperty(
 					'cloudBrowserAllowedCredentials',
 				);
+			});
+
+			it.each([
+				{
+					owner: 'the user',
+					personalProjectOfUser: 'project-1',
+					projectLabel: 'your personal project',
+				},
+				{
+					owner: 'another user',
+					personalProjectOfUser: 'project-2',
+					projectLabel: 'the "Jane Doe <jane@example.com>" project',
+				},
+			])(
+				'names a personal project of $owner on the credential card as "$projectLabel"',
+				async ({ personalProjectOfUser, projectLabel }) => {
+					const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
+					const { cloudBrowser, projectRepository } = await setupCloudBrowser(turn);
+					projectRepository.findOneBy.mockResolvedValue(
+						mock<Project>({
+							id: 'project-1',
+							type: 'personal',
+							name: 'Jane Doe <jane@example.com>',
+						}),
+					);
+					projectRepository.getPersonalProjectForUser.mockResolvedValue(
+						mock<Project>({ id: personalProjectOfUser }),
+					);
+
+					await cloudBrowser.startTask(credentialTask, runOptions());
+
+					expect(projectRepository.getPersonalProjectForUser).toHaveBeenCalledWith('user-1');
+					expect(
+						vi.mocked(turn.startBackgroundJob).mock.calls[0][0].cloudBrowserAllowedCredentials,
+					).toMatchObject({ projectId: 'project-1', projectLabel });
+				},
+			);
+
+			it('refuses the task, and starts no job, when the project of the thread does not exist', async () => {
+				const turn = startTurn();
+				const { cloudBrowser, projectRepository } = await setupCloudBrowser(turn);
+				projectRepository.findOneBy.mockResolvedValue(null);
+
+				await expect(cloudBrowser.startTask(credentialTask, runOptions())).resolves.toEqual({
+					status: 'rejected',
+					message: 'The project of this conversation does not exist.',
+				});
+				expect(turn.startBackgroundJob).not.toHaveBeenCalled();
 			});
 
 			it.each([
@@ -2193,6 +2260,31 @@ describe('AssistantAgentProvider', () => {
 				expect.any(Array),
 				'completed',
 			);
+		});
+
+		it('leaves source handling off for the existing research tool', async () => {
+			const { provider } = setup();
+			const handle = await provider.prepareTurn(startTurn());
+			expect(handle.runOptions?.onWebSources).toBeUndefined();
+		});
+
+		it('stores one list of web sources for the reply across model calls', async () => {
+			const { provider, environment } = setup();
+			environment.context.nativeWebSearch = true;
+			const turn = startTurn();
+			const handle = await provider.prepareTurn(turn);
+			handle.runOptions?.onWebSources?.([{ url: 'https://example.org/docs' }]);
+			handle.runOptions?.onWebSources?.([
+				{ url: 'https://example.org/docs', title: 'Guide' },
+				{ url: 'http://example.net/help' },
+			]);
+			await handle.onSettled?.({ executionId: 'exec-1', status: 'completed' });
+			expect(turn.emitHostEvent).toHaveBeenCalledWith('web-sources', {
+				sources: [
+					{ url: 'https://example.org/docs', title: 'Guide' },
+					{ url: 'http://example.net/help' },
+				],
+			});
 		});
 
 		describe('settled turn telemetry', () => {

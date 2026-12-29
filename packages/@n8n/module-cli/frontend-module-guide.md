@@ -103,12 +103,11 @@ Read `docs/backend/how-to/build-a-backend-module.md` before you add backend beha
 ```sh
 packages/modules/my-feature/frontend/
 ├── package.json               # source-only; deps are L0-L2 only; exports `.` and the descriptor
-├── tsconfig.json              # extends the shared module base
+├── tsconfig.json              # extends the shared module base; adds the Vize content mapper
 ├── tsconfig.vite.json         # type-checks vite.config.ts in a program of its own
 ├── vite.config.ts             # vitest config + the shared source aliases
 ├── oxlint.config.mts          # lints the TypeScript and the SFC scripts
 ├── vize-lint.config.mjs       # lints the Vue templates
-├── vize-check.config.mjs      # type-checks src with `vize check`
 ├── biome.jsonc
 ├── README.md
 └── src/
@@ -336,6 +335,17 @@ routes: [
 
 If `meta.middleware` has no `'custom'` entry, the route resolves. The state of the module then
 makes no difference.
+
+### Routes that read a feature flag
+
+A `beforeEnter` guard that reads a PostHog flag can run before the flags arrive. When the login
+response has no flags, the PostHog SDK sends them later, and until then each flag reads as off.
+Set `meta.waitForFeatureFlags: true` on the route. The global guard of the shell then waits for
+pending flags, at most 3 seconds, before `beforeEnter` runs.
+
+Do not wait in `beforeEnter` itself. Vue Router does not cancel the redirect of a guard when a
+newer navigation starts during the wait, so a late redirect can replace the page that the person
+opened since. After the global guard, Vue Router cancels the old navigation as it should.
 
 ### Placeholder page for licensed features
 
@@ -587,8 +597,8 @@ resolver:
 
 - **#1** is the Vite alias. It makes the dev server and the production bundle read your module
   from `src`. A person maintains this table by hand. It does not appear without that edit.
-- **#2** makes a bare import resolve outside Vite, for `vize check` and for node.
-- **#3** makes `vize check` resolve the same `src` that Vite resolves.
+- **#2** makes a bare import resolve outside Vite, for the type check and for node.
+- **#3** makes the type check resolve the same `src` that Vite resolves.
 
 **Note:** the list came from the file system in the past. It does not now. Commit `fae4c98` made
 that change on purpose, and gave a table that you read and edit. If you read an older description
@@ -636,21 +646,20 @@ disagree.
 
 The `typecheck` script of each module runs two programs:
 
-1. `vize check -c vize-check.config.mjs` checks `src` with `tsconfig.json`, which extends
-   `@n8n/typescript-config/tsconfig.frontend-module.json`. `vize-check.config.mjs` exports
-   `vizeCheckConfig()` from `@n8n/oxlint-config/vize-check`, which gives Vize the path of the
-   TypeScript 7 checker.
-2. `tsc --noEmit -p tsconfig.vite.json` checks `vite.config.ts`. `tsconfig.vite.json` extends
+1. `tsrs --fast --runExternalCode --noEmit -p tsconfig.json` checks `src` with `tsconfig.json`,
+   which extends `@n8n/typescript-config/tsconfig.frontend-module.json`. `tsrs` is a port of the
+   TypeScript 7 compiler. The `contentMappers` entry of `tsconfig.json` gives the `.vue` files to
+   Vize, which maps them to TypeScript. `--runExternalCode` lets `tsrs` load Vize.
+2. `tsrs --fast --noEmit -p tsconfig.vite.json` checks `vite.config.ts`. `tsconfig.vite.json` extends
    `@n8n/typescript-config/tsconfig.frontend-module-vite.json`, which extends the first base.
 
-`vize check` reads some workspace packages, such as `n8n-workflow`, from their `dist`. If a
-dependency is not built, it reports `TS2307: Cannot find module '<package>'` in many files. If
-`@n8n/oxlint-config` is not built, it stops with `failed to parse vize-check.config.mjs`. Run
+The type check reads some workspace packages, such as `n8n-workflow`, from their `dist`. If a
+dependency is not built, it reports `TS2307: Cannot find module '<package>'` in many files. Run
 `pnpm turbo typecheck --filter=@n8n/frontend-module-<name>`. Turbo builds the dependencies first.
 
 Learn these facts about the two base files first.
 
-### A module inherits the base, and adds only `include`
+### A module inherits the base, and adds only `contentMappers`
 
 A relative path in the base resolves against the directory of the base file. `paths`, `files` and
 the design-system entry of `rootDirs` use such paths. For this reason one shared base can serve a
@@ -661,17 +670,18 @@ consumes the base, also when the base declares it. The base uses it in `include`
 `rootDirs` entry. `tsconfig.frontend-module-vite.json` uses it in its `include` entry,
 `${configDir}/vite.config.ts`. So the `tsconfig.vite.json` of each module only extends that base.
 
-The `tsconfig.json` of a module also declares `include`, with relative paths:
+The `tsconfig.json` of a module also declares the content mapper:
 
 ```jsonc
 {
 	"extends": "@n8n/typescript-config/tsconfig.frontend-module.json",
-	"include": ["src/**/*.ts", "src/**/*.vue"]
+	"contentMappers": [{ "package": "vize", "extensions": [".vue"] }]
 }
 ```
 
-`vize check` (0.715) does not expand `${configDir}`. With only the `include` of the base, it checks
-the two shim files and reports no errors. Keep this `include` until Vize expands `${configDir}`.
+`tsrs` resolves the mapper package from the directory of the config file that declares it. The base
+cannot declare it, because `@n8n/typescript-config` does not depend on `vize`. If `vize` does not
+resolve, `tsrs` reports `TS18075`.
 
 ### The base adds the ambient `.d.ts` shims
 
@@ -685,9 +695,6 @@ the two shim files and reports no errors. Keep this `include` until Vize expands
 Your module never imports these ambient declarations, so no import adds them to the program. The
 base adds them because your module reads `@n8n/design-system` and `@n8n/stores` **from source**.
 A built `dist` carries its own declarations. Source does not, so the consumer must add them.
-
-The shims are in `files`, not in `types`. `vize check` cannot resolve a relative path in `types`.
-It reports TS2688 and then no other error.
 
 ### The base sets `types`
 
@@ -908,6 +915,8 @@ frontend half.
 - **Must every new feature be a module?** Yes, after the wave-1 pilots prove the pattern. Each new
   feature then starts as a package. The editor core — canvas, NDV and the node creator — stays in
   the shell for now. See the modularization roadmap on CAT-3680.
+  The code-health rule `editor-feature-folders` fails a PR that adds a feature folder that is not in
+  `editor-ui/src/features/feature-folders.txt`.
 - **Does a module PR need a special PR-title scope?** No. A module PR keeps the `editor` scope.
 - **How do I remove a module?** Do these five steps:
   1. Find the files that import the module.

@@ -59,7 +59,7 @@ index 6fa8ee47b39fe294075a37a4b9760a076496e141..94850b416c1e2139787a272324dedf50
  			if (!el) return;
  			highlightedElement.value = el;
 -			if (focusable.value) highlightedElement.value.focus();
-+			if (focus ?? focusable.value) highlightedElement.value.focus();
++			if (focus ?? focusable.value) highlightedElement.value.focus({ preventScroll: !scrollIntoView });
  			if (scrollIntoView) highlightedElement.value.scrollIntoView({ block: "nearest" });
  			const highlightedItem = getItems().find((i) => i.ref === el);
  			emits("highlight", highlightedItem);
@@ -109,7 +109,7 @@ index 704e2089dc284acc31de882d54276f2e7c822d8d..6e8063ba61aacae7979c839230b57cae
  			if (!el) return;
  			highlightedElement.value = el;
 -			if (focusable.value) highlightedElement.value.focus();
-+			if (focus ?? focusable.value) highlightedElement.value.focus();
++			if (focus ?? focusable.value) highlightedElement.value.focus({ preventScroll: !scrollIntoView });
  			if (scrollIntoView) highlightedElement.value.scrollIntoView({ block: "nearest" });
  			const highlightedItem = getItems().find((i) => i.ref === el);
  			emits("highlight", highlightedItem);

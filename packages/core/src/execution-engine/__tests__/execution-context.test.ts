@@ -1767,4 +1767,145 @@ describe('establishExecutionContext', () => {
 			expect(await pathOf(runExecutionData.executionData!.runtimeData)).toEqual([]);
 		});
 	});
+
+	// A trigger that establishes the caller's identity from inside its webhook gets a
+	// context before it produces items. The hooks must still process the real items.
+	describe('context established before the trigger items exist', () => {
+		let mockExecutionContextService: ReturnType<typeof mock<ExecutionContextService>>;
+		const triggerNode = mock<INode>({ name: 'Webhook', type: 'n8n-nodes-base.webhook' });
+
+		const buildSeededRunData = () =>
+			createRunExecutionData({
+				startData: {},
+				resultData: { runData: {} },
+				executionData: {
+					contextData: {},
+					nodeExecutionStack: [{ node: triggerNode, data: { main: [] }, source: null }],
+					metadata: {},
+					waitingExecution: {},
+					waitingExecutionSource: {},
+				},
+			});
+
+		const realItems = () => [{ json: { headers: { authorization: 'secret-value' } } }];
+
+		beforeEach(() => {
+			mockExecutionContextService = mock<ExecutionContextService>();
+			// Behaves like a field-stripping hook: it removes the header from the items it
+			// gets and records that it saw one.
+			mockExecutionContextService.augmentExecutionContextWithHooks.mockImplementation(
+				async (_workflow, startItem, context) => {
+					const items = startItem.data.main[0];
+					if (!items) return { context, triggerItems: [] };
+					let found = false;
+					for (const item of items) {
+						const headers = item.json.headers as Record<string, unknown>;
+						if (headers.authorization !== undefined) found = true;
+						headers.authorization = undefined;
+					}
+					return {
+						context: found ? { ...context, secureArtifacts: 'encrypted-artifacts' } : context,
+						triggerItems: items,
+					};
+				},
+			);
+			mockExecutionContextService.maybeBindExecutionId.mockImplementation(
+				async (context) => context,
+			);
+			Container.set(ExecutionContextService, mockExecutionContextService);
+		});
+
+		afterEach(() => {
+			Container.reset();
+		});
+
+		const additionalData = () =>
+			mock<IWorkflowExecuteAdditionalData>({
+				encryptedRunnerIdentity: 'sealed-identity',
+				executionId: undefined,
+			});
+
+		it('should run the hooks and mark the context as pending when the start item has no items', async () => {
+			const runExecutionData = buildSeededRunData();
+
+			await establishExecutionContext(mockWorkflow, runExecutionData, additionalData(), 'webhook');
+
+			const context = runExecutionData.executionData!.runtimeData!;
+			expect(mockExecutionContextService.augmentExecutionContextWithHooks).toHaveBeenCalledTimes(1);
+			expect(context.triggerItemHooksPending).toBe(true);
+			expect(context.credentials).toBe('sealed-identity');
+		});
+
+		it('should run the hooks against the real items once they replace the placeholder', async () => {
+			const runExecutionData = buildSeededRunData();
+			await establishExecutionContext(mockWorkflow, runExecutionData, additionalData(), 'webhook');
+
+			const items = realItems();
+			runExecutionData.executionData!.nodeExecutionStack = [
+				{ node: triggerNode, data: { main: [items] }, source: null },
+			];
+			await establishExecutionContext(mockWorkflow, runExecutionData, undefined, 'webhook');
+
+			const context = runExecutionData.executionData!.runtimeData!;
+			expect(mockExecutionContextService.augmentExecutionContextWithHooks).toHaveBeenCalledTimes(2);
+			expect(items[0].json.headers.authorization).toBeUndefined();
+			expect(context.secureArtifacts).toBe('encrypted-artifacts');
+			expect(context.credentials).toBe('sealed-identity');
+			expect(context.triggerItemHooksPending).toBeUndefined();
+		});
+
+		it('should not run the hooks again after the pending items were processed', async () => {
+			const runExecutionData = buildSeededRunData();
+			await establishExecutionContext(mockWorkflow, runExecutionData, additionalData(), 'webhook');
+			runExecutionData.executionData!.nodeExecutionStack = [
+				{ node: triggerNode, data: { main: [realItems()] }, source: null },
+			];
+			await establishExecutionContext(mockWorkflow, runExecutionData, undefined, 'webhook');
+
+			await establishExecutionContext(mockWorkflow, runExecutionData, undefined, 'webhook');
+
+			expect(mockExecutionContextService.augmentExecutionContextWithHooks).toHaveBeenCalledTimes(2);
+		});
+
+		it('should keep the context pending while the start item still has no items', async () => {
+			const runExecutionData = buildSeededRunData();
+			await establishExecutionContext(mockWorkflow, runExecutionData, additionalData(), 'webhook');
+			runExecutionData.executionData!.nodeExecutionStack = [
+				{ node: triggerNode, data: { main: [] }, source: null },
+			];
+
+			await establishExecutionContext(mockWorkflow, runExecutionData, undefined, 'webhook');
+
+			expect(mockExecutionContextService.augmentExecutionContextWithHooks).toHaveBeenCalledTimes(1);
+			expect(runExecutionData.executionData!.runtimeData!.triggerItemHooksPending).toBe(true);
+		});
+
+		it('should not run the hooks for an existing context that is not pending', async () => {
+			const runExecutionData = createRunExecutionData({
+				startData: {},
+				resultData: { runData: {} },
+				executionData: {
+					contextData: {},
+					nodeExecutionStack: [{ node: triggerNode, data: { main: [realItems()] }, source: null }],
+					metadata: {},
+					waitingExecution: {},
+					waitingExecutionSource: {},
+					runtimeData: { version: 1, establishedAt: 1, source: 'webhook' },
+				},
+			});
+
+			await establishExecutionContext(mockWorkflow, runExecutionData, undefined, 'webhook');
+
+			expect(mockExecutionContextService.augmentExecutionContextWithHooks).not.toHaveBeenCalled();
+		});
+
+		it('should not mark the context as pending when the start item has items', async () => {
+			const runExecutionData = buildSeededRunData();
+			runExecutionData.executionData!.nodeExecutionStack[0].data.main = [realItems()];
+
+			await establishExecutionContext(mockWorkflow, runExecutionData, additionalData(), 'webhook');
+
+			expect(runExecutionData.executionData!.runtimeData!.triggerItemHooksPending).toBeUndefined();
+		});
+	});
 });

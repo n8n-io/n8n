@@ -102,7 +102,12 @@ import type {
 } from './interactive/finish-setup.tool';
 import type { ModelLookup } from './interactive/resolve-llm.tool';
 import { objectiveTemplateGaps } from './task-objective-template';
-import { buildVerifyMcpServerTool, type McpCredentialApplyResult } from './verify-mcp-server.tool';
+import {
+	buildVerifyMcpServerTool,
+	isVerifiedMcpEndpoint,
+	type McpCredentialApplyResult,
+	type VerifiedMcpEndpoint,
+} from './verify-mcp-server.tool';
 import { AgentSkillRefsService } from '../agent-skill-refs.service';
 import { composeJsonConfig } from '../json-config/agent-config-composition';
 import {
@@ -823,8 +828,15 @@ export class AgentsBuilderToolsService {
 					throw new UserError('Credential not found or not accessible');
 				}
 			},
-			applyCredentialToMcpServer: async (serverName, credentialId) =>
-				await this.applyCredentialToMcpServer(agentId, projectId, serverName, credentialId, user),
+			applyCredentialToMcpServer: async (serverName, credentialId, verified) =>
+				await this.applyCredentialToMcpServer(
+					agentId,
+					projectId,
+					serverName,
+					credentialId,
+					user,
+					verified,
+				),
 		});
 	}
 
@@ -1737,6 +1749,7 @@ export class AgentsBuilderToolsService {
 		serverName: string,
 		credentialId: string,
 		user: User,
+		verified: VerifiedMcpEndpoint,
 	): Promise<McpCredentialApplyResult> {
 		// agent_builder_verify_mcp_server still reports a successful verification; the
 		// credential just is not written while a user is editing the agent.
@@ -1750,7 +1763,11 @@ export class AgentsBuilderToolsService {
 			return { applied: false };
 		}
 
-		const serverIndex = servers.findIndex((server) => server.name === serverName);
+		// The name alone is not enough: the stored entry must point to the endpoint that was
+		// verified, or the credential would be sent to an endpoint nobody checked.
+		const serverIndex = servers.findIndex(
+			(server) => server.name === serverName && isVerifiedMcpEndpoint(server, verified),
+		);
 		if (serverIndex === -1) {
 			return { applied: false };
 		}

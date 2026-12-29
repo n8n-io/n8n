@@ -9,6 +9,8 @@ import {
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	RECOMMENDED_SKILLS_FLAG,
 	RECOMMENDED_SKILLS_VARIANTS,
+	SKILLS_DISCOVER_ENABLED_VARIANT,
+	SKILLS_DISCOVER_FLAG,
 	WORKFLOWS_IN_SKILLS_FLAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
 } from '@n8n/api-types';
@@ -171,10 +173,6 @@ export const INSTANCE_AI_CLOUD_BROWSER_EXPERIMENT = createExperiment(
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
 );
 
-export const SURFACE_ASSISTANT_ON_WORKFLOW_ERROR_EXPERIMENT = createExperiment(
-	'119_surface_assistant_on_workflow_error',
-);
-
 export const WORKFLOW_PREVIEWS_ABOVE_ASSISTANT_EXPERIMENT = createExperiment(
 	'124_workflow_previews_above_assistant',
 );
@@ -206,6 +204,11 @@ export const PREFERENCES_EMPTY_STATE_EXPERIMENT = createExperiment('127_preferen
 	control: 'control',
 	examples: 'examples',
 	assistant: 'assistant',
+});
+
+export const SKILLS_DISCOVER_EXPERIMENT = createExperiment(SKILLS_DISCOVER_FLAG, {
+	control: 'control',
+	variant: SKILLS_DISCOVER_ENABLED_VARIANT,
 });
 
 export const RECOMMENDED_SKILLS_EXPERIMENT = createExperiment(
@@ -379,6 +382,7 @@ export const EXPERIMENTS_TO_TRACK = [
 	TRIAL_INTRO_MODAL_EXPERIMENT.name,
 	PREFERENCES_EMPTY_STATE_EXPERIMENT.name,
 	RECOMMENDED_SKILLS_EXPERIMENT.name,
+	SKILLS_DISCOVER_EXPERIMENT.name,
 	MCP_PREFERENCES_ENTRY_POINTS_EXPERIMENT.name,
 	INLINE_AGENTS_EXPERIMENT.name,
 	INSTANCE_AI_FREE_NUDGE_EXPERIMENT.name,

@@ -364,14 +364,14 @@ describe('WorkflowHistory', () => {
 				await userEvent.click(await findByTestId('action-toggle-button'));
 				await userEvent.click(await findByText(label));
 
+				await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
 				await waitFor(() => {
-					expect(spy).toHaveBeenCalledTimes(1);
-					const pendingButton = getByTestId('action-toggle-button');
-					expect(pendingButton).toHaveTextContent('Actions');
-					expect(pendingButton).toBeDisabled();
-					expect(pendingButton).toHaveAttribute('aria-busy', 'true');
-					expect(pendingButton.querySelector('.n8n-spinner')).toBeInTheDocument();
+					expect(getByTestId('action-toggle-button')).toHaveAttribute('aria-busy', 'true');
 				});
+				const pendingButton = getByTestId('action-toggle-button');
+				expect(pendingButton).toHaveTextContent('Actions');
+				expect(pendingButton).toBeDisabled();
+				expect(pendingButton.querySelector('.n8n-spinner')).toBeInTheDocument();
 				const pendingActions = await openListActions(getAllByTestId, 2);
 				for (const action of slowActions) {
 					expect(pendingActions.getByTestId(`action-${action}`)).toHaveAttribute('data-disabled');
@@ -405,13 +405,14 @@ describe('WorkflowHistory', () => {
 				await findAllByTestId('workflow-history-list-item');
 				const initialActions = await openListActions(getAllByTestId, 2);
 				await userEvent.click(initialActions.getByTestId(`action-${action}`));
-				await waitFor(() => {
-					expect(spy).toHaveBeenCalledTimes(1);
+				await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+				const spinner = await waitFor(() => {
 					const pendingRow = getAllByTestId('workflow-history-list-item')[2];
-					const spinner = within(pendingRow).getByTestId('workflow-history-list-item-pending');
-					expect(spinner).toBeDisabled();
-					expect(spinner).toHaveAttribute('aria-busy', 'true');
+					const button = within(pendingRow).getByTestId('workflow-history-list-item-pending');
+					expect(button).toHaveAttribute('aria-busy', 'true');
+					return button;
 				});
+				expect(spinner).toBeDisabled();
 
 				for (const index of [1, 3]) {
 					const pendingActions = await openListActions(getAllByTestId, index);

@@ -16,8 +16,6 @@ export class ExecutionMetadataService {
 			});
 		}
 
-		await this.executionMetadataRepository.upsert(metadataRows, {
-			conflictPaths: { executionId: true, key: true },
-		});
+		await this.executionMetadataRepository.upsertMetadata(metadataRows, {});
 	}
 }
