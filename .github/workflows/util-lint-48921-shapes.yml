@@ -1,4 +1,4 @@
-name: 'Lint 48921 runner benchmark'
+name: 'Lint 48921 warm benchmark'
 
 on:
   push:
@@ -12,13 +12,29 @@ env:
   NODE_OPTIONS: --max-old-space-size=6144
 
 jobs:
+  warm:
+    name: W48921 prime builds
+    runs-on: blacksmith-8vcpu-bmi-n8n
+    timeout-minutes: 12
+    steps:
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        with:
+          ref: 5e9cd5d167759ec96cd010c176b19748cb16d595
+          persist-credentials: false
+
+      - name: Populate build cache as in pull request CI
+        uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: pnpm build
+
   measure:
-    name: L48921 r${{ matrix.trial }} ${{ matrix.shard.layout }} ${{ matrix.shard.part }}
+    needs: warm
+    name: W48921 r${{ matrix.trial }} ${{ matrix.shard.layout }} ${{ matrix.shard.part }}
     runs-on: ${{ matrix.shard.runner }}
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      max-parallel: 10
+      max-parallel: 12
       matrix:
         trial: [1, 2, 3]
         shard:
@@ -29,6 +45,14 @@ jobs:
           - layout: '8-4'
             part: frontend
             runner: blacksmith-4vcpu-bmi-n8n
+            command: 'pnpm turbo run lint lint:styles --concurrency=2 --filter=./packages/frontend/** --filter=./packages/modules/*/frontend --filter=./packages/extensions/** --cache=remote:r'
+          - layout: '8-2'
+            part: backend
+            runner: blacksmith-8vcpu-bmi-n8n
+            command: 'pnpm turbo run lint --concurrency=2 --filter=!./packages/frontend/** --filter=!./packages/modules/*/frontend --filter=!./packages/extensions/** --cache=remote:r'
+          - layout: '8-2'
+            part: frontend
+            runner: blacksmith-2vcpu-bmi-n8n
             command: 'pnpm turbo run lint lint:styles --concurrency=2 --filter=./packages/frontend/** --filter=./packages/modules/*/frontend --filter=./packages/extensions/** --cache=remote:r'
           - layout: '4-2'
             part: backend
