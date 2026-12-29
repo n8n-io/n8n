@@ -6,6 +6,7 @@ import { In } from '@n8n/typeorm';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { FULL_ACCESS_NODE_TYPES } from 'n8n-core';
 import {
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	validateWorkflowHasTriggerLikeNode,
 	NodeHelpers,
 	Workflow,
@@ -198,7 +199,15 @@ export class WorkflowValidationService {
 
 			if (nodeIssues?.parameters) {
 				const paramNames = Object.keys(nodeIssues.parameters);
-				if (paramNames.length > 0) {
+				if (
+					node.type === EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE &&
+					paramNames.length === 1 &&
+					paramNames[0] === 'workflowInputs'
+				) {
+					issues.push(
+						'Define at least one field in workflowInputs.values or set inputSource to "passthrough" to accept all data from the calling workflow.',
+					);
+				} else if (paramNames.length > 0) {
 					issues.push(`Missing or invalid required parameters: ${paramNames.join(', ')}`);
 				}
 			}
