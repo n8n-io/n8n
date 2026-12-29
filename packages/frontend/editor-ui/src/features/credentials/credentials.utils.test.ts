@@ -301,7 +301,7 @@ describe('getAutoSelectedCredential', () => {
 		});
 	});
 
-	it('with keepAuthentication, picks the same credential for a node without an auth field', () => {
+	it('with keepAuthentication, still picks the most recent credential for a node without an auth field', () => {
 		credentialsStore.usableCredentials = {
 			older: createCredential({
 				id: 'older',

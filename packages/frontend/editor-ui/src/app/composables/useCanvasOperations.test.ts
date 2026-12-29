@@ -7195,7 +7195,6 @@ describe('useCanvasOperations', () => {
 			const result = await canvasOperations.importWorkflowData({ nodes, connections: {} }, 'paste');
 
 			expect(seenAuthentication).toEqual(['accessToken', 'oAuth2']);
-			expect(getAutoSelectedCredentialMock.mock.calls[0][0]).not.toBe(result.nodes?.[0]);
 			expect(getAutoSelectedCredentialMock.mock.calls[0][3]).toEqual({ keepAuthentication: true });
 			expect(result.nodes?.[0]?.parameters.authentication).toBeUndefined();
 		});

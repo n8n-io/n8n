@@ -1514,7 +1514,8 @@ export function useCanvasOperations() {
 				return [];
 			}
 
-			// Check against the defaults the node gets on the canvas, without changing the node itself
+			// Pasted nodes may omit default parameters (such as the authentication), which decide
+			// the credentials the node shows. Resolve them on a copy, so the node itself is unchanged.
 			const resolved = { ...node };
 			resolveNodeParameters(resolved, requireNodeTypeDescription(node.type, node.typeVersion));
 			const selection = getAutoSelectedCredential(resolved, '', undefined, {
