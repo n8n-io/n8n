@@ -1,3 +1,5 @@
+import { shouldReportError } from 'n8n-core';
+
 import { TaskRunnerDisconnectedError } from '../task-runner-disconnected-error';
 
 describe('TaskRunnerDisconnectedError', () => {
@@ -7,10 +9,10 @@ describe('TaskRunnerDisconnectedError', () => {
 		expect(error.message).toBe('Node execution failed');
 	});
 
-	it('should have the error level set to "error"', () => {
+	it('is not reported to Sentry, because a runner disconnect is not a code defect', () => {
 		const error = new TaskRunnerDisconnectedError('test-runner-id', false);
 
-		expect(error.level).toBe('error');
+		expect(shouldReportError(error)).toBe(false);
 	});
 
 	it('should set the correct description for non-cloud deployments', () => {
