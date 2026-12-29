@@ -1561,6 +1561,24 @@ describe('PATCH /workflows/:workflowId', () => {
 			expect(reloaded.body.data.usedCredentials).toEqual([]);
 		});
 
+		test('relinks a deleted credential by name when the user can use its replacement', async () => {
+			const credential = await saveHttpHeaderCredential(member);
+			const workflow = await createWorkflow({ nodes: [nodeWith(credential)] }, member);
+			await Container.get(CredentialsRepository).delete(credential.id);
+			const replacement = await saveCredential(
+				{ ...randomCredentialPayload(), type: 'httpHeaderAuth', name: credential.name },
+				{ user: member },
+			);
+
+			await authMemberAgent
+				.patch(`/workflows/${workflow.id}`)
+				.send({ versionId: workflow.versionId, nodes: [nodeWith(credential, 'https://v2.test')] })
+				.expect(200);
+
+			const saved = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			expect(saved.nodes).toEqual([nodeWith(replacement, 'https://v2.test')]);
+		});
+
 		test('saves edits to another node when the owner reuses a deleted credential name', async () => {
 			const credential = await saveHttpHeaderCredential(owner);
 			const call = nodeWith(credential);

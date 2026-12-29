@@ -79,6 +79,7 @@ import { OwnershipService } from '@/services/ownership.service';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { ProjectService } from '@/services/project.service.ee';
 import { stripToolSuffix } from '@/utils';
+import { replaceInvalidCredentials } from '@/workflow-helpers';
 
 import { WorkflowPublicationNotifier } from './publication/workflow-publication-notifier';
 import { WorkflowFinderService } from './workflow-finder.service';
@@ -96,6 +97,15 @@ const FREELY_EDITABLE_NODE_FIELDS = ['name', 'position', 'disabled', 'color', 'i
 function isWorkflowSelectorNode(node: INode): boolean {
 	if (typeof node.type !== 'string') return false;
 	return isNodeWithWorkflowSelector({ ...node, type: stripToolSuffix(node.type) });
+}
+
+// If stored data repeats a node ID, use the first node for all credential checks.
+function firstNodesById(nodes: INode[]) {
+	const byId = new Map<string, INode>();
+	for (const node of nodes) {
+		if (!byId.has(node.id)) byId.set(node.id, node);
+	}
+	return byId;
 }
 
 type CredentialReferences = {
@@ -345,11 +355,12 @@ export class EnterpriseWorkflowService {
 		restoredNodes: INode[] = [],
 		{
 			allowMissingCredentialIds,
+			credentialProjectId,
 			...guardOptions
 		}: Pick<
 			CredentialGuardOptions,
 			'readOnlyNodeEdits' | 'unsentNodeFields' | 'allowMissingCredentialIds'
-		> = {},
+		> & { credentialProjectId?: string } = {},
 	) {
 		const previousVersion = await this.workflowRepository.get({ id: workflowId });
 
@@ -362,10 +373,25 @@ export class EnterpriseWorkflowService {
 			{ workflowId },
 		);
 		const usableIds = new Set(usableCredentials.map(({ id }) => id));
+		const storedNodesById = firstNodesById(previousVersion.nodes);
+		if (credentialProjectId) {
+			// Resolve submitted and restored references with the same project and access rules.
+			for (const nodes of [workflow.nodes, restoredNodes]) {
+				if (!nodes?.length) continue;
+				await replaceInvalidCredentials(
+					{ nodes },
+					credentialProjectId,
+					undefined,
+					allowMissingCredentialIds,
+					{ storedNodesById, usableIds },
+				);
+			}
+		}
+
 		const candidates = new Set(allowMissingCredentialIds);
 		const submittedIdCounts = this.countNodeIds(workflow.nodes);
 		const storedIdsByNode = new Map<string, string[]>();
-		for (const node of previousVersion.nodes) {
+		for (const node of storedNodesById.values()) {
 			if (!node.id || submittedIdCounts.get(node.id) !== 1) continue;
 			const ids = this.getNodeCredentialRefs(node).ids.filter((id) => !usableIds.has(id));
 			if (ids.length === 0) continue;
@@ -531,19 +557,9 @@ export class EnterpriseWorkflowService {
 			).map((node) => node.id),
 		);
 
-		// Node ids are meant to be unique. Edge case: where stored data still repeats one, match the
-		// first node.
-		const previousNodesById = new Map<string, INode>();
-		for (const node of previousWorkflowVersion.nodes) {
-			if (!previousNodesById.has(node.id)) previousNodesById.set(node.id, node);
-		}
-
+		const previousNodesById = firstNodesById(previousWorkflowVersion.nodes);
 		const submittedIdCounts = this.countNodeIds(newWorkflowVersion.nodes);
-
-		const historyNodesById = new Map<string, INode>();
-		for (const node of historyNodes) {
-			if (!historyNodesById.has(node.id)) historyNodesById.set(node.id, node);
-		}
+		const historyNodesById = firstNodesById(historyNodes);
 
 		newWorkflowVersion.nodes = newWorkflowVersion.nodes.map((node) => {
 			if (!nodesWithCredentialsUserDoesNotHaveAccessTo.has(node)) return node;

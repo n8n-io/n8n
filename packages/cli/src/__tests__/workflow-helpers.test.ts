@@ -321,7 +321,10 @@ describe('replaceInvalidCredentials', () => {
 			};
 			workflow.nodes = order === 'first' ? [original, added] : [added, original];
 
-			await replaceInvalidCredentials(workflow, 'project-1', undefined, undefined, stored.nodes);
+			await replaceInvalidCredentials(workflow, 'project-1', undefined, undefined, {
+				storedNodesById: new Map([['node-1', stored.nodes[0]]]),
+				usableIds: new Set(),
+			});
 
 			expect(original.credentials?.httpHeaderAuth.id).toBe('deleted');
 			expect(added.credentials.httpHeaderAuth.id).toBe('replacement');

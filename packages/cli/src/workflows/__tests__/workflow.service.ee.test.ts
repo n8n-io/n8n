@@ -1297,6 +1297,17 @@ describe('EnterpriseWorkflowService', () => {
 			});
 		});
 
+		it('keeps edits to the first stored node when another node has the same ID', async () => {
+			workflowRepository.get.mockResolvedValue({
+				nodes: [httpNode('deleted'), { ...httpNode('foreign-cred'), name: 'Other' }],
+			} as WorkflowEntity);
+			const edited = httpNode('deleted', 'https://v2.test');
+
+			const result = await service.preventTampering({ nodes: [edited] }, 'w1', user);
+
+			expect(result.nodes).toEqual([edited]);
+		});
+
 		it.each(['node-2', 'node-1'])(
 			'rejects a second node (%s) with a deleted credential',
 			async (id) => {

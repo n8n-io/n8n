@@ -777,22 +777,12 @@ export class WorkflowService {
 			await this._detectConflicts(workflow, expectedChecksum);
 		}
 
-		// check credentials for old format - scope to the workflow's owner project
 		const ownerProject = await this.ownershipService.getWorkflowProjectCached(workflowId);
-		await WorkflowHelpers.replaceInvalidCredentials(
-			workflowUpdateData,
-			ownerProject.id,
-			undefined,
-			allowMissingCredentialIds,
-			workflow.nodes,
-		);
 
 		// Central credential guard for every workflow write path. With sharing
 		// enabled, reject new nodes that reference credentials the acting user
 		// cannot access and revert edits to existing read-only credential nodes. A caller that
 		// sets `readOnlyNodeEdits` to `reject` fails the save instead, because it cannot see the restore.
-		// Runs after replaceInvalidCredentials so old-format/name references are
-		// already resolved to IDs before the check.
 		// Loaded lazily to avoid a circular import (workflow.service.ee pulls in
 		// folder/project services which import this module).
 		if (this.licenseState.isSharingLicensed()) {
@@ -807,16 +797,7 @@ export class WorkflowService {
 				if (!restoredVersion) {
 					throw new BadRequestError("The version to restore is not in this workflow's history.");
 				}
-				// Normalize the stored nodes the way the submitted ones were above, so a
-				// credential renamed since that version still matches.
-				const normalizedVersion = await WorkflowHelpers.replaceInvalidCredentials(
-					{ ...workflowUpdateData, nodes: structuredClone(restoredVersion.nodes) },
-					ownerProject.id,
-					undefined,
-					allowMissingCredentialIds,
-					workflow.nodes,
-				);
-				restoredNodes = normalizedVersion.nodes;
+				restoredNodes = structuredClone(restoredVersion.nodes);
 			}
 
 			const { EnterpriseWorkflowService } = await import('./workflow.service.ee.js');
@@ -825,7 +806,19 @@ export class WorkflowService {
 				workflowId,
 				user,
 				restoredNodes,
-				{ readOnlyNodeEdits, unsentNodeFields, allowMissingCredentialIds },
+				{
+					readOnlyNodeEdits,
+					unsentNodeFields,
+					allowMissingCredentialIds,
+					credentialProjectId: ownerProject.id,
+				},
+			);
+		} else {
+			await WorkflowHelpers.replaceInvalidCredentials(
+				workflowUpdateData,
+				ownerProject.id,
+				undefined,
+				allowMissingCredentialIds,
 			);
 		}
 
