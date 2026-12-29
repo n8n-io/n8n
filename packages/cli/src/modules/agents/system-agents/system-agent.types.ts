@@ -712,6 +712,8 @@ export type SystemAgentCloudBrowserLoginResult = CloudBrowserLoginSaveResult;
 
 export type SystemAgentCloudBrowserSessionEvent = CloudBrowserSessionEvent;
 
+export type SystemAgentCloudBrowserJobState = CloudBrowserJobState;
+
 /** A background job that ended: it completed, failed, timed out or was cancelled. */
 export type SystemAgentEndedBackgroundJob = Pick<
 	AgentBackgroundJob,
