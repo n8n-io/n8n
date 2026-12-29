@@ -64,8 +64,8 @@ describe('ExecutionPersistence', () => {
 			deploymentConfig.type = 'cloud';
 			const executionRepository = Container.get(ExecutionRepository);
 			const reportSpy = vi.spyOn(executionRepository, 'reportInvalidExecutions');
-			const warnSpy = vi.spyOn(executionRepository, 'reportRemovedExecutionData');
-			const logSpy = vi.spyOn(executionRepository, 'logRemovedExecutionData');
+			const warnSpy = vi.spyOn(executionRepository, 'reportMissingFilesystemData');
+			const logSpy = vi.spyOn(executionRepository, 'logMissingFilesystemData');
 			const { executionId, bundlePath } = await createFsExecution();
 			await rm(bundlePath);
 
@@ -86,8 +86,8 @@ describe('ExecutionPersistence', () => {
 		it('should warn when not on Cloud and the bundle is missing and its folder is retained', async () => {
 			const executionRepository = Container.get(ExecutionRepository);
 			const reportSpy = vi.spyOn(executionRepository, 'reportInvalidExecutions');
-			const warnSpy = vi.spyOn(executionRepository, 'reportRemovedExecutionData');
-			const logSpy = vi.spyOn(executionRepository, 'logRemovedExecutionData');
+			const warnSpy = vi.spyOn(executionRepository, 'reportMissingFilesystemData');
+			const logSpy = vi.spyOn(executionRepository, 'logMissingFilesystemData');
 			const { executionId, bundlePath } = await createFsExecution();
 			await rm(bundlePath);
 
@@ -104,7 +104,7 @@ describe('ExecutionPersistence', () => {
 		it('should report the execution when its bundle folder is gone too', async () => {
 			const executionRepository = Container.get(ExecutionRepository);
 			const reportSpy = vi.spyOn(executionRepository, 'reportInvalidExecutions');
-			const logSpy = vi.spyOn(executionRepository, 'logRemovedExecutionData');
+			const logSpy = vi.spyOn(executionRepository, 'logMissingFilesystemData');
 			const { executionId, bundlePath } = await createFsExecution();
 			await rm(nodePath.dirname(bundlePath), { recursive: true });
 

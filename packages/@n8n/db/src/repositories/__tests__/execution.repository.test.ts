@@ -244,7 +244,7 @@ describe('ExecutionRepository', () => {
 		});
 	});
 
-	describe('logRemovedExecutionData', () => {
+	describe('logMissingFilesystemData', () => {
 		test('should log the executions and not report them', () => {
 			const execution = Object.assign(new ExecutionEntity(), {
 				id: '42',
@@ -253,7 +253,7 @@ describe('ExecutionRepository', () => {
 				jsonSizeBytes: 1024,
 			});
 
-			executionRepository.logRemovedExecutionData([execution]);
+			executionRepository.logMissingFilesystemData([execution]);
 
 			expect(logger.info).toHaveBeenCalledWith(
 				'Found executions with missing filesystem data and retained bundle folders',
@@ -266,7 +266,7 @@ describe('ExecutionRepository', () => {
 		});
 	});
 
-	describe('reportRemovedExecutionData', () => {
+	describe('reportMissingFilesystemData', () => {
 		test('should report the executions to Sentry as a warning with a fingerprint of its own', () => {
 			const execution = Object.assign(new ExecutionEntity(), {
 				id: '42',
@@ -275,7 +275,7 @@ describe('ExecutionRepository', () => {
 				jsonSizeBytes: 1024,
 			});
 
-			executionRepository.reportRemovedExecutionData([execution]);
+			executionRepository.reportMissingFilesystemData([execution]);
 
 			const [error, options] = errorReporter.error.mock.calls[0];
 			expect(error).toMatchObject({

@@ -2063,14 +2063,15 @@ describe('ExecutionPersistence', () => {
 			expect(result.map((e) => e.id)).toEqual(['a', 'b', 'c']);
 		});
 
-		it('should log removed fs data and object store data on Cloud, report lost data, and drop all', async () => {
+		it('should log fs and Azure data on Cloud, warn about S3 data, report lost data, and drop all', async () => {
 			const executionPersistence = createPersistenceService('db', { deploymentType: 'cloud' });
 			const dbA = makeEntity('a', 'db');
 			const dbB = makeEntity('b', 'db'); // missing in the database
 			const fsC = { ...makeEntity('c', 'fs'), status: 'waiting' } as ExecutionEntity; // folder kept
 			const fsD = makeEntity('d', 'fs'); // folder gone
 			const azE = makeEntity('e', 'az'); // missing in the object store
-			executionRepository.find.mockResolvedValue([dbA, dbB, fsC, fsD, azE]);
+			const s3F = makeEntity('f', 's3'); // missing in the object store, no pruner on Cloud
+			executionRepository.find.mockResolvedValue([dbA, dbB, fsC, fsD, azE, s3F]);
 			dbStore.readMany.mockResolvedValue(new Map([['a', makeBundle('a')]]));
 			jsonStore.readMany.mockResolvedValue(new Map());
 			jsonStore.hasBundleFolder.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
@@ -2086,17 +2087,19 @@ describe('ExecutionPersistence', () => {
 				workflowId: wf,
 				executionId: 'd',
 			});
-			expect(executionRepository.logRemovedExecutionData).toHaveBeenCalledExactlyOnceWith([fsC]);
+			expect(executionRepository.logMissingFilesystemData).toHaveBeenCalledExactlyOnceWith([fsC]);
 			expect(executionRepository.logMissingObjectStoreData).toHaveBeenCalledExactlyOnceWith([azE]);
-			expect(executionRepository.reportMissingObjectStoreData).not.toHaveBeenCalled();
+			expect(executionRepository.reportMissingObjectStoreData).toHaveBeenCalledExactlyOnceWith([
+				s3F,
+			]);
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledTimes(2);
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([dbB]);
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([fsD]);
-			expect(executionRepository.reportRemovedExecutionData).not.toHaveBeenCalled();
+			expect(executionRepository.reportMissingFilesystemData).not.toHaveBeenCalled();
 			expect(result.map((e) => e.id)).toEqual(['a']);
 		});
 
-		it('should warn about removed fs data and object store data when the deployment is not Cloud', async () => {
+		it('should warn about missing fs data and object store data when the deployment is not Cloud', async () => {
 			const executionPersistence = createPersistenceService('db');
 			const fsA = makeEntity('a', 'fs'); // folder kept
 			const azB = makeEntity('b', 'az'); // missing in the object store
@@ -2106,11 +2109,13 @@ describe('ExecutionPersistence', () => {
 
 			const result = await executionPersistence.findMultipleExecutions({}, { includeData: true });
 
-			expect(executionRepository.reportRemovedExecutionData).toHaveBeenCalledExactlyOnceWith([fsA]);
+			expect(executionRepository.reportMissingFilesystemData).toHaveBeenCalledExactlyOnceWith([
+				fsA,
+			]);
 			expect(executionRepository.reportMissingObjectStoreData).toHaveBeenCalledExactlyOnceWith([
 				azB,
 			]);
-			expect(executionRepository.logRemovedExecutionData).not.toHaveBeenCalled();
+			expect(executionRepository.logMissingFilesystemData).not.toHaveBeenCalled();
 			expect(executionRepository.logMissingObjectStoreData).not.toHaveBeenCalled();
 			expect(executionRepository.reportInvalidExecutions).not.toHaveBeenCalled();
 			expect(result).toEqual([]);

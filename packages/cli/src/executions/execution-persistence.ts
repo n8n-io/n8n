@@ -734,9 +734,9 @@ export class ExecutionPersistence {
 	 * - `fs` with the bundle folder still on disk: a process outside n8n possibly removed the
 	 *   file, for example a pruner that deletes old files but keeps folders.
 	 * - `s3` or `az`: n8n cannot tell a removal by the store from data loss.
-	 * For these two, on Cloud, a pruner runs, so the usual cause is pruning. This goes to the log
-	 * only. On other deployments, no pruner is known to run, so this goes to the error reporter at
-	 * warning level.
+	 * On Cloud, pruners run on `fs` and `az` storage, so the usual cause there is pruning. This goes
+	 * to the log only. Cloud does not use `s3`. In all other cases of these two, no pruner is known
+	 * to run, so this goes to the error reporter at warning level.
 	 * - `db`, or `fs` without the bundle folder: real data loss. This goes to the error reporter.
 	 */
 	private async reportMissingBundles(missing: ExecutionEntity[]) {
@@ -751,25 +751,24 @@ export class ExecutionPersistence {
 		);
 		const isInObjectStore = (e: ExecutionEntity) => e.storedAt === 's3' || e.storedAt === 'az';
 
-		const removedOutsideN8n = missing.filter((_, i) => folderKept[i]);
-		const inObjectStore = missing.filter(isInObjectStore);
-		const lost = missing.filter((e, i) => !folderKept[i] && !isInObjectStore(e));
-
 		const isCloud = this.deploymentConfig.type === 'cloud';
 
-		if (removedOutsideN8n.length > 0) {
+		const missingWithFolder = missing.filter((_, i) => folderKept[i]);
+		const prunedOnCloud = (e: ExecutionEntity) => isCloud && e.storedAt === 'az';
+		const azureOnCloud = missing.filter(prunedOnCloud);
+		const otherObjectStore = missing.filter((e) => isInObjectStore(e) && !prunedOnCloud(e));
+		const lost = missing.filter((e, i) => !folderKept[i] && !isInObjectStore(e));
+
+		if (missingWithFolder.length > 0) {
 			if (isCloud) {
-				this.executionRepository.logRemovedExecutionData(removedOutsideN8n);
+				this.executionRepository.logMissingFilesystemData(missingWithFolder);
 			} else {
-				this.executionRepository.reportRemovedExecutionData(removedOutsideN8n);
+				this.executionRepository.reportMissingFilesystemData(missingWithFolder);
 			}
 		}
-		if (inObjectStore.length > 0) {
-			if (isCloud) {
-				this.executionRepository.logMissingObjectStoreData(inObjectStore);
-			} else {
-				this.executionRepository.reportMissingObjectStoreData(inObjectStore);
-			}
+		if (azureOnCloud.length > 0) this.executionRepository.logMissingObjectStoreData(azureOnCloud);
+		if (otherObjectStore.length > 0) {
+			this.executionRepository.reportMissingObjectStoreData(otherObjectStore);
 		}
 		if (lost.length > 0) this.executionRepository.reportInvalidExecutions(lost);
 	}

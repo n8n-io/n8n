@@ -326,7 +326,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	 * usual cause is the pruner that deletes old files, and keeps folders, when the disk is over
 	 * its quota. This loss is expected, so it does not go to the error reporter.
 	 */
-	logRemovedExecutionData(executions: ExecutionEntity[]) {
+	logMissingFilesystemData(executions: ExecutionEntity[]) {
 		if (executions.length === 0) return;
 
 		this.logger.info('Found executions with missing filesystem data and retained bundle folders', {
@@ -341,7 +341,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	 * file outside n8n, but it does not prove it. Thus this goes to the error reporter at warning
 	 * level, in an issue of its own.
 	 */
-	reportRemovedExecutionData(executions: ExecutionEntity[]) {
+	reportMissingFilesystemData(executions: ExecutionEntity[]) {
 		if (executions.length === 0) return;
 
 		this.errorReporter.error(
@@ -359,9 +359,9 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	}
 
 	/**
-	 * Logs executions whose data an object store (S3 or Azure) no longer has. On Cloud, the usual
-	 * cause is the pruner that deletes old blobs when the store is over its quota. This loss is
-	 * expected, so it does not go to the error reporter.
+	 * Logs executions whose data an object store no longer has. On Cloud with Azure storage, the
+	 * usual cause is the pruner that deletes old blobs when the store is over its quota. This loss
+	 * is expected, so it does not go to the error reporter.
 	 */
 	logMissingObjectStoreData(executions: ExecutionEntity[]) {
 		if (executions.length === 0) return;
@@ -373,8 +373,8 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	}
 
 	/**
-	 * Reports executions whose data an object store (S3 or Azure) no longer has, on a deployment
-	 * where no pruner is known to run. n8n cannot tell if the store removed the data on purpose or
+	 * Reports executions whose data an object store (S3 or Azure) no longer has, where no pruner is
+	 * known to run. n8n cannot tell if the store removed the data on purpose or
 	 * if the data was lost. Thus this goes to the error reporter at warning level, in an issue of
 	 * its own.
 	 */
