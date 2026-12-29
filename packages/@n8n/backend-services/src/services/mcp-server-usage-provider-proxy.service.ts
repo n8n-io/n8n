@@ -1,12 +1,19 @@
-import type { DependencyResourceType } from '@n8n/api-types';
+import type { DependencyResourceType, DependencyVersion } from '@n8n/api-types';
 import { Service } from '@n8n/di';
+
+/** A custom MCP server that uses a resource, and the server versions that have the tool for it. */
+export interface McpServerUsage {
+	serverId: string;
+	resourceId: string;
+	versions: DependencyVersion[];
+}
 
 export interface McpServerUsageProvider {
 	/** The custom MCP servers whose draft or published version has a tool for one of the resources. */
 	findMcpServerUsages(
 		resourceType: DependencyResourceType,
 		resourceIds: string[],
-	): Promise<Array<{ serverId: string; resourceId: string }>>;
+	): Promise<McpServerUsage[]>;
 
 	/** The name and project of each server that is not deleted. */
 	findMcpServerSummaries(
@@ -30,7 +37,7 @@ export class McpServerUsageProviderProxy implements McpServerUsageProvider {
 	async findMcpServerUsages(
 		resourceType: DependencyResourceType,
 		resourceIds: string[],
-	): Promise<Array<{ serverId: string; resourceId: string }>> {
+	): Promise<McpServerUsage[]> {
 		return (await this.provider?.findMcpServerUsages(resourceType, resourceIds)) ?? [];
 	}
 

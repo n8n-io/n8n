@@ -1,4 +1,4 @@
-import type { McpServerUsageProvider } from '@n8n/backend-services';
+import type { McpServerUsage, McpServerUsageProvider } from '@n8n/backend-services';
 import type { DependencyResourceType } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 
@@ -19,12 +19,16 @@ export class McpServerUsageProviderService implements McpServerUsageProvider {
 	async findMcpServerUsages(
 		resourceType: DependencyResourceType,
 		resourceIds: string[],
-	): Promise<Array<{ serverId: string; resourceId: string }>> {
+	): Promise<McpServerUsage[]> {
 		// A server tool can run a workflow, but no tool uses a credential or a data table directly.
 		if (resourceType !== 'workflow' || resourceIds.length === 0) return [];
 		if (!(await this.gate.isEnabled())) return [];
 		const usages = await this.servers.findUsages('workflow', resourceIds);
-		return usages.map(({ serverId, targetId }) => ({ serverId, resourceId: targetId }));
+		return usages.map(({ serverId, targetId, versions }) => ({
+			serverId,
+			resourceId: targetId,
+			versions,
+		}));
 	}
 
 	async findMcpServerSummaries(

@@ -66,6 +66,8 @@ export interface NodeTypeUsage {
 interface RawDepMaps {
 	agentUsageMap: Map<string, Set<string>>;
 	mcpServerUsageMap: Map<string, Set<string>>;
+	/** The server versions that have the tool for each link, keyed by `${resourceId}:${serverId}`. */
+	mcpServerVersions: Map<string, DependencyVersion[]>;
 	credMap: Map<string, Set<string>>;
 	dtMap: Map<string, Set<string>>;
 	subMap: Map<string, Set<string>>;
@@ -406,12 +408,13 @@ export class WorkflowDependencyQueryService {
 			>
 		>,
 		agentDeps: Array<{ agentId: string; resourceId: string }>,
-		mcpServerDeps: Array<{ serverId: string; resourceId: string }>,
+		mcpServerDeps: Array<{ serverId: string; resourceId: string; versions: DependencyVersion[] }>,
 		resourceType: DependencyResourceType,
 		includeVersions: boolean,
 	): RawDepMaps {
 		const agentUsageMap = new Map<string, Set<string>>();
 		const mcpServerUsageMap = new Map<string, Set<string>>();
+		const mcpServerVersions = new Map<string, DependencyVersion[]>();
 		const credMap = new Map<string, Set<string>>();
 		const dtMap = new Map<string, Set<string>>();
 		const subMap = new Map<string, Set<string>>();
@@ -480,12 +483,14 @@ export class WorkflowDependencyQueryService {
 		}
 		for (const dep of mcpServerDeps) {
 			addToSet(mcpServerUsageMap, dep.resourceId, dep.serverId);
+			mcpServerVersions.set(`${dep.resourceId}:${dep.serverId}`, dep.versions);
 			allMcpServerIds.add(dep.serverId);
 		}
 
 		return {
 			agentUsageMap,
 			mcpServerUsageMap,
+			mcpServerVersions,
 			credMap,
 			dtMap,
 			subMap,
@@ -539,21 +544,32 @@ export class WorkflowDependencyQueryService {
 					: {};
 			};
 
-			// Agents and published servers run the published workflow, so an unpublish affects them.
+			// Agents run the published workflow, so an unpublish affects them. A server is affected only
+			// when its published version has the tool: the preview of a draft runs the saved workflow.
 			const resolveProjectResource = (
 				ids: Set<string> | undefined,
 				access: ProjectResourceAccess,
 				type: 'agentUsage' | 'mcpServerUsage',
 				affectedKey: 'agent' | 'mcpServer',
+				versionsOf: (id: string) => DependencyVersion[] | undefined = () => undefined,
 			) => {
 				for (const id of ids ?? []) {
 					if (!access.existingIds.has(id)) continue;
+					const versions = versionsOf(id);
 					const resource = access.names.get(id);
 					if (resource) {
-						dependencies.push({ id, name: resource.name, type, projectId: resource.projectId });
+						dependencies.push({
+							id,
+							name: resource.name,
+							type,
+							projectId: resource.projectId,
+							...(versions ? { versions } : {}),
+						});
 					} else {
 						inaccessibleCount++;
-						inaccessibleAffectedIds.add(`${affectedKey}:${id}`);
+						if (!versions || versions.includes('published')) {
+							inaccessibleAffectedIds.add(`${affectedKey}:${id}`);
+						}
 					}
 				}
 			};
@@ -569,6 +585,7 @@ export class WorkflowDependencyQueryService {
 				accessMaps.mcpServers,
 				'mcpServerUsage',
 				'mcpServer',
+				(id) => maps.mcpServerVersions.get(`${resourceId}:${id}`),
 			);
 
 			const resolve = (

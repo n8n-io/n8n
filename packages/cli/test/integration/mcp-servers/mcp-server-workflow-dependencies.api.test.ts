@@ -65,7 +65,7 @@ async function serverDependencies(agent: SuperAgentTest) {
 	return {
 		servers: (result?.dependencies ?? [])
 			.filter((dependency) => dependency.type === 'mcpServerUsage')
-			.map(({ name, projectId }) => ({ name, projectId }))
+			.map(({ name, projectId, versions }) => ({ name, projectId, versions }))
 			.sort((a, b) => a.name.localeCompare(b.name)),
 		inaccessibleCount: result?.inaccessibleCount ?? 0,
 		inaccessibleAffectedCount: result?.inaccessibleAffectedCount ?? 0,
@@ -88,6 +88,7 @@ beforeEach(async () => {
 	await serverUsing(marketing, 'Campaigns', workflow.id);
 	await serverUsing(marketing, 'Drafts', workflow.id, { published: false });
 	await serverUsing(sales, 'Sales tools', workflow.id);
+	await serverUsing(sales, 'Sales drafts', workflow.id, { published: false });
 	await serverUsing(marketing, 'Gone', workflow.id, { deletedAt: new Date() });
 });
 
@@ -95,22 +96,23 @@ describe('custom MCP servers in the workflow dependencies', () => {
 	it('lists every server that uses the workflow, for a global scope', async () => {
 		await expect(serverDependencies(ownerAgent)).resolves.toEqual({
 			servers: [
-				{ name: 'Campaigns', projectId: marketing.id },
-				{ name: 'Drafts', projectId: marketing.id },
-				{ name: 'Sales tools', projectId: sales.id },
+				{ name: 'Campaigns', projectId: marketing.id, versions: ['draft', 'published'] },
+				{ name: 'Drafts', projectId: marketing.id, versions: ['draft'] },
+				{ name: 'Sales drafts', projectId: sales.id, versions: ['draft'] },
+				{ name: 'Sales tools', projectId: sales.id, versions: ['draft', 'published'] },
 			],
 			inaccessibleCount: 0,
 			inaccessibleAffectedCount: 0,
 		});
 	});
 
-	it('names the servers of readable projects and counts the others as not accessible', async () => {
+	it('names the servers of readable projects, and counts only the published others as affected by an unpublish', async () => {
 		await expect(serverDependencies(testServer.authAgentFor(editor))).resolves.toEqual({
 			servers: [
-				{ name: 'Campaigns', projectId: marketing.id },
-				{ name: 'Drafts', projectId: marketing.id },
+				{ name: 'Campaigns', projectId: marketing.id, versions: ['draft', 'published'] },
+				{ name: 'Drafts', projectId: marketing.id, versions: ['draft'] },
 			],
-			inaccessibleCount: 1,
+			inaccessibleCount: 2,
 			inaccessibleAffectedCount: 1,
 		});
 	});
@@ -121,7 +123,7 @@ describe('custom MCP servers in the workflow dependencies', () => {
 			.send({ resourceIds: [workflow.id], resourceType: 'workflow' })
 			.expect(200);
 
-		expect(response.body.data[workflow.id].mcpServerUsage).toBe(3);
+		expect(response.body.data[workflow.id].mcpServerUsage).toBe(4);
 	});
 
 	it('lists no server while custom MCP servers are off', async () => {

@@ -68,10 +68,14 @@ const hrefFor = (dep: ResolvedDependency): string | undefined => {
 	return router.resolve({ name: VIEWS.WORKFLOW, params: { workflowId: dep.id } }).href;
 };
 
+/** A server runs the published workflow only from its own published version. Its preview runs the draft. */
+const runsPublishedWorkflow = (dep: ResolvedDependency) =>
+	dep.type !== 'mcpServerUsage' || (dep.versions?.includes('published') ?? true);
+
 const affectedDependencies = computed(() => {
 	const dependencies = getDependencies(props.data.workflowId, 'workflow')?.dependencies ?? [];
 	const affected = AFFECTED_TYPES.flatMap((type) =>
-		dependencies.filter((dep) => dep.type === type),
+		dependencies.filter((dep) => dep.type === type && runsPublishedWorkflow(dep)),
 	);
 	// A workflow can be a parent and an error workflow parent at once. Other types do not repeat.
 	const uniqueAffected = uniqBy(affected, (dep) =>

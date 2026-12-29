@@ -15,13 +15,13 @@ describe('McpServerUsageProviderService', () => {
 	it('lists the servers that use each workflow', async () => {
 		const { servers, provider } = setup();
 		servers.findUsages.mockResolvedValue([
-			{ serverId: 'server-1', targetId: 'wf-1' },
-			{ serverId: 'server-2', targetId: 'wf-1' },
+			{ serverId: 'server-1', targetId: 'wf-1', versions: ['draft', 'published'] },
+			{ serverId: 'server-2', targetId: 'wf-1', versions: ['draft'] },
 		]);
 
 		await expect(provider.findMcpServerUsages('workflow', ['wf-1', 'wf-2'])).resolves.toEqual([
-			{ serverId: 'server-1', resourceId: 'wf-1' },
-			{ serverId: 'server-2', resourceId: 'wf-1' },
+			{ serverId: 'server-1', resourceId: 'wf-1', versions: ['draft', 'published'] },
+			{ serverId: 'server-2', resourceId: 'wf-1', versions: ['draft'] },
 		]);
 		expect(servers.findUsages).toHaveBeenCalledWith('workflow', ['wf-1', 'wf-2']);
 	});

@@ -56,7 +56,21 @@ describe('WorkflowHistoryVersionUnpublishModal', () => {
 					{ type: 'workflowParent', id: 'parent-1', name: 'Order intake' },
 					{ type: 'errorWorkflowParent', id: 'wf-9', name: 'Billing sync' },
 					{ type: 'agentUsage', id: 'agent-1', name: 'Support agent', projectId: 'proj-1' },
-					{ type: 'mcpServerUsage', id: 'server-1', name: 'Sales tools', projectId: 'proj-1' },
+					{
+						type: 'mcpServerUsage',
+						id: 'server-1',
+						name: 'Sales tools',
+						projectId: 'proj-1',
+						versions: ['draft', 'published'],
+					},
+					// Only the server draft has the tool, and its preview runs the saved workflow.
+					{
+						type: 'mcpServerUsage',
+						id: 'server-2',
+						name: 'Draft assistant',
+						projectId: 'proj-1',
+						versions: ['draft'],
+					},
 				],
 				inaccessibleCount: 4,
 				inaccessibleAffectedCount: 2,
@@ -79,6 +93,7 @@ describe('WorkflowHistoryVersionUnpublishModal', () => {
 			'href',
 			`/${MCP_SERVER_VIEW}/proj-1/server-1`,
 		);
+		expect(queryByText('Draft assistant')).not.toBeInTheDocument();
 		// This workflow's own dependencies keep working, so they stay out of the list
 		expect(queryByText('Slack account')).not.toBeInTheDocument();
 		expect(queryByText('Sub-workflow')).not.toBeInTheDocument();

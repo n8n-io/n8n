@@ -22,7 +22,9 @@ export interface ResolvedDependency {
 	unavailable?: boolean;
 	/**
 	 * The workflow versions that hold the link. Set only when the caller asks for it, and only on
-	 * links read from the workflow dependency index (not on agent usage).
+	 * links read from the workflow dependency index (not on agent usage). On a custom MCP server
+	 * item it is always set: the server versions that have a tool for the resource. An unpublish
+	 * affects only a server whose published version has the tool.
 	 */
 	versions?: DependencyVersion[];
 	/** Set only on a workflow item whose workflow is archived. */
