@@ -58,7 +58,7 @@ describe('ExecutionPersistence', () => {
 				{ includeData: true },
 			);
 
-		it('should only log on Cloud when a process outside n8n removed the bundle and kept its folder', async () => {
+		it('should only log on Cloud when the bundle is missing and its folder is retained', async () => {
 			const deploymentConfig = Container.get(DeploymentConfig);
 			const originalType = deploymentConfig.type;
 			deploymentConfig.type = 'cloud';
@@ -83,7 +83,7 @@ describe('ExecutionPersistence', () => {
 			}
 		});
 
-		it('should warn when not on Cloud and a process outside n8n removed the bundle and kept its folder', async () => {
+		it('should warn when not on Cloud and the bundle is missing and its folder is retained', async () => {
 			const executionRepository = Container.get(ExecutionRepository);
 			const reportSpy = vi.spyOn(executionRepository, 'reportInvalidExecutions');
 			const warnSpy = vi.spyOn(executionRepository, 'reportRemovedExecutionData');

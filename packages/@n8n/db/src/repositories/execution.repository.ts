@@ -322,34 +322,38 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	}
 
 	/**
-	 * Logs executions whose data a process outside n8n removed from the filesystem, for example the
-	 * Cloud pruner that deletes old files when the disk is over its quota. This loss is expected, so
-	 * it does not go to the error reporter.
+	 * Logs executions with missing filesystem data and a retained bundle folder. On Cloud, the
+	 * usual cause is the pruner that deletes old files, and keeps folders, when the disk is over
+	 * its quota. This loss is expected, so it does not go to the error reporter.
 	 */
 	logRemovedExecutionData(executions: ExecutionEntity[]) {
 		if (executions.length === 0) return;
 
-		this.logger.info('Found executions whose data a process outside n8n removed', {
+		this.logger.info('Found executions with missing filesystem data and retained bundle folders', {
 			executionIds: executions.map(({ id }) => id),
 			executions: executions.slice(0, MAX_REPORTED_INVALID_EXECUTIONS).map(toReportedRow),
 		});
 	}
 
 	/**
-	 * Reports executions whose data a process outside n8n removed from the filesystem, on a
-	 * deployment where no pruner is known to run. The removal can be on purpose or by mistake.
-	 * Thus this goes to the error reporter at warning level, in an issue of its own.
+	 * Reports executions with missing filesystem data and a retained bundle folder, on a
+	 * deployment where no pruner is known to run. A retained folder agrees with a removal of the
+	 * file outside n8n, but it does not prove it. Thus this goes to the error reporter at warning
+	 * level, in an issue of its own.
 	 */
 	reportRemovedExecutionData(executions: ExecutionEntity[]) {
 		if (executions.length === 0) return;
 
 		this.errorReporter.error(
-			new UnexpectedError('Found executions whose data a process outside n8n removed', {
-				extra: {
-					executionIds: executions.map(({ id }) => id),
-					executions: executions.slice(0, MAX_REPORTED_INVALID_EXECUTIONS).map(toReportedRow),
+			new UnexpectedError(
+				'Found executions with missing filesystem data and retained bundle folders',
+				{
+					extra: {
+						executionIds: executions.map(({ id }) => id),
+						executions: executions.slice(0, MAX_REPORTED_INVALID_EXECUTIONS).map(toReportedRow),
+					},
 				},
-			}),
+			),
 			{ level: 'warning', fingerprint: ['executions-without-fs-bundle'] },
 		);
 	}

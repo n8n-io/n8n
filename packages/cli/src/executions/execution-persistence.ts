@@ -731,9 +731,9 @@ export class ExecutionPersistence {
 
 	/**
 	 * Sorts executions with a missing bundle by what n8n can tell about the loss:
-	 * - `fs` with the bundle folder still on disk: a process outside n8n removed the file, for
-	 *   example a pruner that deletes old files but keeps folders. On Cloud, such a pruner runs,
-	 *   so this goes to the log only. On other deployments, no pruner is known to run, so this goes
+	 * - `fs` with the bundle folder still on disk: a process outside n8n possibly removed the
+	 *   file, for example a pruner that deletes old files but keeps folders. On Cloud, such a
+	 *   pruner runs, so this goes to the log only. On other deployments, no pruner is known to run, so this goes
 	 *   to the error reporter at warning level.
 	 * - `s3` or `az`: n8n cannot tell a removal by the store from data loss. This goes to the
 	 *   error reporter at warning level.

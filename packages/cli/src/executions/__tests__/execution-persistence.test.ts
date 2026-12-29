@@ -104,10 +104,17 @@ describe('ExecutionPersistence', () => {
 
 	const createPersistenceService = (
 		modeTag: 'db' | 'fs' | 's3' | 'az',
-		dbType: DatabaseConfig['type'] = 'postgresdb',
-		ledger = disabledLedger,
-		retention = new ExecutionRetentionService(),
-		deploymentType = 'default',
+		{
+			dbType = 'postgresdb',
+			ledger = disabledLedger,
+			retention = new ExecutionRetentionService(),
+			deploymentType = 'default',
+		}: {
+			dbType?: DatabaseConfig['type'];
+			ledger?: ExecutionLedger;
+			retention?: ExecutionRetentionService;
+			deploymentType?: string;
+		} = {},
 	) =>
 		new ExecutionPersistence(
 			executionRepository,
@@ -127,7 +134,7 @@ describe('ExecutionPersistence', () => {
 	it('keeps retained execution payloads when deletion is requested', async () => {
 		const retention = new ExecutionRetentionService();
 		retention.register('consumer', async () => ['123']);
-		const service = createPersistenceService('fs', 'postgresdb', disabledLedger, retention);
+		const service = createPersistenceService('fs', { retention });
 		await expect(
 			service.hardDelete({ executionId: '123', workflowId: 'workflow', storedAt: 'fs' }),
 		).rejects.toThrow('required by pending work');
@@ -139,7 +146,7 @@ describe('ExecutionPersistence', () => {
 	it('checks retention for every target before the first batch of a criteria delete', async () => {
 		const retention = new ExecutionRetentionService();
 		retention.register('consumer', async () => ['exec-2']);
-		const service = createPersistenceService('db', 'postgresdb', disabledLedger, retention);
+		const service = createPersistenceService('db', { retention });
 		const { hardDeletionBatchSize } = executionRepository;
 		Object.assign(executionRepository, { hardDeletionBatchSize: 1 });
 		onTestFinished(() => {
@@ -163,7 +170,7 @@ describe('ExecutionPersistence', () => {
 	it('checks retention for the workflow before the first batch of a workflow delete', async () => {
 		const retention = new ExecutionRetentionService();
 		retention.register('consumer', async () => ['exec-2']);
-		const service = createPersistenceService('db', 'postgresdb', disabledLedger, retention);
+		const service = createPersistenceService('db', { retention });
 		executionRepository.hasWorkflowExecutionAmong.mockResolvedValue(true);
 
 		await expect(service.hardDeleteByWorkflowId('wf-1')).rejects.toThrow(
@@ -491,7 +498,7 @@ describe('ExecutionPersistence', () => {
 			])(
 				'converts SQLite unique-violation ($name) into DuplicateExecutionError',
 				async ({ code, message }) => {
-					const sqlitePersistence = createPersistenceService('db', 'sqlite');
+					const sqlitePersistence = createPersistenceService('db', { dbType: 'sqlite' });
 					const sqliteError = new QueryFailedError(
 						'Query',
 						[],
@@ -653,7 +660,7 @@ describe('ExecutionPersistence', () => {
 		});
 
 		describe('execution ledger', () => {
-			const persistence = createPersistenceService('db', 'postgresdb', executionLedger);
+			const persistence = createPersistenceService('db', { ledger: executionLedger });
 			let mockTx: ReturnType<typeof createMockTransaction>;
 
 			beforeEach(() => {
@@ -1465,7 +1472,7 @@ describe('ExecutionPersistence', () => {
 			});
 
 			it('should take a pessimistic row lock to re-verify conditions on the data-only path (postgres)', async () => {
-				const executionPersistence = createPersistenceService('fs', 'postgresdb');
+				const executionPersistence = createPersistenceService('fs');
 				mockEntity('fs');
 				jsonStore.read.mockResolvedValue(existingBundle);
 
@@ -1487,7 +1494,7 @@ describe('ExecutionPersistence', () => {
 			});
 
 			it('should not take a lock on the data-only path under sqlite', async () => {
-				const executionPersistence = createPersistenceService('fs', 'sqlite');
+				const executionPersistence = createPersistenceService('fs', { dbType: 'sqlite' });
 				mockEntity('fs');
 				jsonStore.read.mockResolvedValue(existingBundle);
 
@@ -2057,13 +2064,7 @@ describe('ExecutionPersistence', () => {
 		});
 
 		it('should log removed fs data on Cloud, warn about object store data, report lost data, and drop all', async () => {
-			const executionPersistence = createPersistenceService(
-				'db',
-				'postgresdb',
-				disabledLedger,
-				new ExecutionRetentionService(),
-				'cloud',
-			);
+			const executionPersistence = createPersistenceService('db', { deploymentType: 'cloud' });
 			const dbA = makeEntity('a', 'db');
 			const dbB = makeEntity('b', 'db'); // missing in the database
 			const fsC = { ...makeEntity('c', 'fs'), status: 'waiting' } as ExecutionEntity; // folder kept
@@ -2604,7 +2605,7 @@ describe('ExecutionPersistence', () => {
 		});
 
 		it('should throw instead of looping on when executions keep being added', async () => {
-			const sqlitePersistence = createPersistenceService('db', 'sqlite');
+			const sqlitePersistence = createPersistenceService('db', { dbType: 'sqlite' });
 			executionRepository.findForDeletionByWorkflowId.mockResolvedValue([executionRow('exec-1')]);
 
 			await expect(sqlitePersistence.hardDeleteByWorkflowId('wf-1')).rejects.toThrow(
@@ -2617,7 +2618,7 @@ describe('ExecutionPersistence', () => {
 		});
 
 		it('should succeed when the deletion converges exactly on the last allowed batch', async () => {
-			const sqlitePersistence = createPersistenceService('db', 'sqlite');
+			const sqlitePersistence = createPersistenceService('db', { dbType: 'sqlite' });
 			for (let i = 0; i < 20_000; i++) {
 				executionRepository.findForDeletionByWorkflowId.mockResolvedValueOnce([
 					executionRow('exec-1'),

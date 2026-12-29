@@ -256,7 +256,7 @@ describe('ExecutionRepository', () => {
 			executionRepository.logRemovedExecutionData([execution]);
 
 			expect(logger.info).toHaveBeenCalledWith(
-				'Found executions whose data a process outside n8n removed',
+				'Found executions with missing filesystem data and retained bundle folders',
 				{
 					executionIds: ['42'],
 					executions: [{ id: '42', storedAt: 'fs', status: 'success', jsonSizeBytes: 1024 }],
@@ -279,7 +279,7 @@ describe('ExecutionRepository', () => {
 
 			const [error, options] = errorReporter.error.mock.calls[0];
 			expect(error).toMatchObject({
-				message: 'Found executions whose data a process outside n8n removed',
+				message: 'Found executions with missing filesystem data and retained bundle folders',
 				extra: {
 					executionIds: ['42'],
 					executions: [{ id: '42', storedAt: 'fs', status: 'success', jsonSizeBytes: 1024 }],
