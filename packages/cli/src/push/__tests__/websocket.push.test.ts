@@ -1,7 +1,7 @@
 import { createHeartbeatMessage, type PushMessage } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
-import type { User } from '@n8n/db';
+import type { AuthSession, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import { EventEmitter } from 'events';
@@ -33,6 +33,7 @@ describe('WebSocketPush', () => {
 	const pushRef2 = 'test-session2';
 	const userId: User['id'] = 'test-user';
 	const otherUserId: User['id'] = 'other-user';
+	const session: AuthSession = { token: 'session-token', expiresAt: new Date('2099-01-01') };
 	const pushMessage: PushMessage = {
 		type: 'executionRecovered',
 		data: {
@@ -58,7 +59,7 @@ describe('WebSocketPush', () => {
 	});
 
 	it('can add a connection', () => {
-		webSocketPush.add(pushRef1, userId, mockWebSocket1);
+		webSocketPush.add(pushRef1, userId, mockWebSocket1, session);
 
 		expect(mockWebSocket1.listenerCount('close')).toBe(1);
 		expect(mockWebSocket1.listenerCount('pong')).toBe(1);
@@ -73,7 +74,7 @@ describe('WebSocketPush', () => {
 			const socket = createMockWebSocket();
 			const onMessage = vi.fn();
 			push.on('message', onMessage);
-			push.add(pushRef1, userId, socket, inSeconds(90));
+			push.add(pushRef1, userId, socket, { ...session, expiresAt: inSeconds(90) });
 
 			await vi.advanceTimersByTimeAsync(60 * 1000);
 			expect(socket.ping).toHaveBeenCalledTimes(1);
@@ -93,8 +94,8 @@ describe('WebSocketPush', () => {
 		it('keeps a newer connection with the same push ref when the older session expires', () => {
 			const push = new WebSocketPush(mock<Logger>(), mock<ErrorReporter>());
 			const newSocket = createMockWebSocket();
-			push.add(pushRef1, userId, createMockWebSocket(), inSeconds(30));
-			push.add(pushRef1, userId, newSocket, inSeconds(90));
+			push.add(pushRef1, userId, createMockWebSocket(), { ...session, expiresAt: inSeconds(30) });
+			push.add(pushRef1, userId, newSocket, { ...session, expiresAt: inSeconds(90) });
 
 			vi.advanceTimersByTime(60 * 1000);
 
@@ -104,7 +105,7 @@ describe('WebSocketPush', () => {
 	});
 
 	it('closes a connection', () => {
-		webSocketPush.add(pushRef1, userId, mockWebSocket1);
+		webSocketPush.add(pushRef1, userId, mockWebSocket1, session);
 
 		mockWebSocket1.emit('close');
 
@@ -114,8 +115,8 @@ describe('WebSocketPush', () => {
 	});
 
 	it('sends data to one connection', () => {
-		webSocketPush.add(pushRef1, userId, mockWebSocket1);
-		webSocketPush.add(pushRef2, userId, mockWebSocket2);
+		webSocketPush.add(pushRef1, userId, mockWebSocket1, session);
+		webSocketPush.add(pushRef2, userId, mockWebSocket2, session);
 		webSocketPush.sendToOne(pushMessage, pushRef1, userId);
 
 		expect(mockWebSocket1.send).toHaveBeenCalledWith(expectedMsg, { binary: false });
@@ -125,8 +126,8 @@ describe('WebSocketPush', () => {
 	it('sends to one connection only when the connection belongs to the given user', () => {
 		const userSocket = createMockWebSocket();
 		const otherUserSocket = createMockWebSocket();
-		webSocketPush.add(pushRef1, userId, userSocket);
-		webSocketPush.add(pushRef1, otherUserId, otherUserSocket);
+		webSocketPush.add(pushRef1, userId, userSocket, session);
+		webSocketPush.add(pushRef1, otherUserId, otherUserSocket, session);
 
 		webSocketPush.sendToOne(pushMessage, pushRef1, userId);
 
@@ -134,8 +135,8 @@ describe('WebSocketPush', () => {
 	});
 
 	it('sends data to all connections', () => {
-		webSocketPush.add(pushRef1, userId, mockWebSocket1);
-		webSocketPush.add(pushRef2, userId, mockWebSocket2);
+		webSocketPush.add(pushRef1, userId, mockWebSocket1, session);
+		webSocketPush.add(pushRef2, userId, mockWebSocket2, session);
 		webSocketPush.sendToAll(pushMessage);
 
 		expect(mockWebSocket1.send).toHaveBeenCalledWith(expectedMsg, { binary: false });
@@ -143,8 +144,8 @@ describe('WebSocketPush', () => {
 	});
 
 	it('pings all connections', () => {
-		webSocketPush.add(pushRef1, userId, mockWebSocket1);
-		webSocketPush.add(pushRef2, userId, mockWebSocket2);
+		webSocketPush.add(pushRef1, userId, mockWebSocket1, session);
+		webSocketPush.add(pushRef2, userId, mockWebSocket2, session);
 
 		vi.runOnlyPendingTimers();
 
@@ -153,8 +154,8 @@ describe('WebSocketPush', () => {
 	});
 
 	it('sends data to all users connections', () => {
-		webSocketPush.add(pushRef1, userId, mockWebSocket1);
-		webSocketPush.add(pushRef2, userId, mockWebSocket2);
+		webSocketPush.add(pushRef1, userId, mockWebSocket1, session);
+		webSocketPush.add(pushRef2, userId, mockWebSocket2, session);
 		webSocketPush.sendToUsers(pushMessage, [userId]);
 
 		expect(mockWebSocket1.send).toHaveBeenCalledWith(expectedMsg, { binary: false });
@@ -162,8 +163,8 @@ describe('WebSocketPush', () => {
 	});
 
 	it('excludes one connection when sending to a user', () => {
-		webSocketPush.add(pushRef1, userId, mockWebSocket1);
-		webSocketPush.add(pushRef2, userId, mockWebSocket2);
+		webSocketPush.add(pushRef1, userId, mockWebSocket1, session);
+		webSocketPush.add(pushRef2, userId, mockWebSocket2, session);
 		webSocketPush.sendToUsers(pushMessage, [userId], { excludePushRef: pushRef1 });
 
 		expect(mockWebSocket1.send).not.toHaveBeenCalled();
@@ -171,7 +172,7 @@ describe('WebSocketPush', () => {
 	});
 
 	it('skips sending when user has no connections', () => {
-		webSocketPush.add(pushRef1, userId, mockWebSocket1);
+		webSocketPush.add(pushRef1, userId, mockWebSocket1, session);
 		webSocketPush.sendToUsers(pushMessage, ['nonexistent-user']);
 
 		expect(mockWebSocket1.send).not.toHaveBeenCalled();
@@ -181,11 +182,11 @@ describe('WebSocketPush', () => {
 		const oldSocket = createMockWebSocket();
 		const newSocket = createMockWebSocket();
 
-		webSocketPush.add(pushRef1, userId, oldSocket);
+		webSocketPush.add(pushRef1, userId, oldSocket, session);
 		expect(webSocketPush.hasPushRef(pushRef1)).toBe(true);
 
 		// Second add with same pushRef replaces the connection and closes old one
-		webSocketPush.add(pushRef1, userId, newSocket);
+		webSocketPush.add(pushRef1, userId, newSocket, session);
 
 		// Old connection's close event fires — should NOT remove the new connection
 		oldSocket.emit('close');
@@ -200,9 +201,9 @@ describe('WebSocketPush', () => {
 	it('closes the old connection when the same user connects again with the same push ref', () => {
 		const push = new WebSocketPush(mock(), mock());
 		const oldSocket = createMockWebSocket();
-		push.add(pushRef1, userId, oldSocket);
+		push.add(pushRef1, userId, oldSocket, session);
 
-		push.add(pushRef1, userId, createMockWebSocket());
+		push.add(pushRef1, userId, createMockWebSocket(), session);
 
 		expect(oldSocket.close).toHaveBeenCalled();
 	});
@@ -211,8 +212,8 @@ describe('WebSocketPush', () => {
 		vi.useRealTimers();
 		const mockOnMessageReceived = vi.fn();
 		webSocketPush.on('message', mockOnMessageReceived);
-		webSocketPush.add(pushRef1, userId, mockWebSocket1);
-		webSocketPush.add(pushRef2, userId, mockWebSocket2);
+		webSocketPush.add(pushRef1, userId, mockWebSocket1, session);
+		webSocketPush.add(pushRef2, userId, mockWebSocket2, session);
 
 		const data = { test: 'data' };
 		const buffer = Buffer.from(JSON.stringify(data));
@@ -232,8 +233,8 @@ describe('WebSocketPush', () => {
 	it("emits doesn' emit message for client heartbeat", async () => {
 		const mockOnMessageReceived = vi.fn();
 		webSocketPush.on('message', mockOnMessageReceived);
-		webSocketPush.add(pushRef1, userId, mockWebSocket1);
-		webSocketPush.add(pushRef2, userId, mockWebSocket2);
+		webSocketPush.add(pushRef1, userId, mockWebSocket1, session);
+		webSocketPush.add(pushRef2, userId, mockWebSocket2, session);
 
 		const data = createHeartbeatMessage();
 		const buffer = Buffer.from(JSON.stringify(data));
@@ -255,8 +256,8 @@ describe('WebSocketPush', () => {
 			push = new WebSocketPush(mock(), mock());
 			userSocket = createMockWebSocket();
 			otherUserSocket = createMockWebSocket();
-			push.add(pushRef1, userId, userSocket);
-			push.add(pushRef1, otherUserId, otherUserSocket);
+			push.add(pushRef1, userId, userSocket, session);
+			push.add(pushRef1, otherUserId, otherUserSocket, session);
 		});
 
 		it('keeps the connection of the first user open', () => {
@@ -296,7 +297,7 @@ describe('WebSocketPush', () => {
 			const errorReporter = mock<ErrorReporter>();
 			const push = new WebSocketPush(logger, errorReporter);
 			const socket = createMockWebSocket();
-			push.add(pushRef1, userId, socket);
+			push.add(pushRef1, userId, socket, session);
 
 			const rawPayload = Buffer.from('alice@example.com secret-token');
 			socket.emit('message', rawPayload);
@@ -329,7 +330,7 @@ describe('WebSocketPush', () => {
 			const errorReporter = mock<ErrorReporter>();
 			const push = new WebSocketPush(mock<Logger>(), errorReporter);
 			const socket = createMockWebSocket();
-			push.add(pushRef1, userId, socket);
+			push.add(pushRef1, userId, socket, session);
 
 			const chunks = [Buffer.from('{"secret":"part1"'), Buffer.from(' invalid')];
 			socket.emit('message', chunks);
@@ -349,7 +350,7 @@ describe('WebSocketPush', () => {
 			const errorReporter = mock<ErrorReporter>();
 			const push = new WebSocketPush(mock<Logger>(), errorReporter);
 			const socket = createMockWebSocket();
-			push.add(pushRef1, userId, socket);
+			push.add(pushRef1, userId, socket, session);
 
 			const encoded = new TextEncoder().encode('secret-array-buffer');
 			const arrayBuffer = encoded.buffer.slice(
@@ -377,7 +378,7 @@ describe('WebSocketPush', () => {
 			push.on('message', () => {
 				throw internalError;
 			});
-			push.add(pushRef1, userId, socket);
+			push.add(pushRef1, userId, socket, session);
 
 			const payload = Buffer.from(JSON.stringify({ type: 'workflowOpened', secret: 'pii' }));
 			socket.emit('message', payload);

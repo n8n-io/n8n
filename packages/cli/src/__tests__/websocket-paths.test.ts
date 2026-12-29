@@ -88,6 +88,7 @@ function signedInAuthService(): AuthService {
 	authService.createAuthMiddleware.mockReturnValue(
 		async (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
 			req.user = mock<User>({ id: 'user-id' });
+			req.authSession = { token: 'session-token', expiresAt: new Date('2099-01-01') };
 			next();
 		},
 	);

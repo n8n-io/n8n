@@ -5,7 +5,7 @@ import type { PushRequest, PushResponse, SSEPushRequest, WebSocketPushRequest } 
 import { WebSocketPush } from './websocket.push';
 
 export function isPushRequest(req: Request): req is PushRequest {
-	return 'pushRef' in req.query && typeof req.query.pushRef === 'string';
+	return 'authSession' in req && 'pushRef' in req.query && typeof req.query.pushRef === 'string';
 }
 
 export function isSSEPushRequest(req: Request): req is SSEPushRequest {

@@ -1,5 +1,5 @@
 import { heartbeatMessageSchema } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import type { AuthSession, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import type WebSocket from 'ws';
@@ -12,17 +12,11 @@ function heartbeat(this: WebSocket) {
 
 @Service()
 export class WebSocketPush extends AbstractPush<WebSocket> {
-	add(
-		pushRef: string,
-		userId: User['id'],
-		connection: WebSocket,
-		expiresAt?: Date,
-		sessionToken?: string,
-	) {
+	add(pushRef: string, userId: User['id'], connection: WebSocket, session: AuthSession) {
 		connection.isAlive = true;
 		connection.on('pong', heartbeat);
 
-		super.add(pushRef, userId, connection, expiresAt, sessionToken);
+		super.add(pushRef, userId, connection, session);
 
 		const onMessage = async (data: WebSocket.RawData) => {
 			try {

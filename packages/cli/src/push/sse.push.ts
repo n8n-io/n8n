@@ -1,4 +1,4 @@
-import type { User } from '@n8n/db';
+import type { AuthSession, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { AbstractPush } from './abstract.push';
@@ -8,13 +8,7 @@ type Connection = { req: PushRequest; res: PushResponse };
 
 @Service()
 export class SSEPush extends AbstractPush<Connection> {
-	add(
-		pushRef: string,
-		userId: User['id'],
-		connection: Connection,
-		expiresAt?: Date,
-		sessionToken?: string,
-	) {
+	add(pushRef: string, userId: User['id'], connection: Connection, session: AuthSession) {
 		const { req, res } = connection;
 
 		// Initialize the connection
@@ -30,7 +24,7 @@ export class SSEPush extends AbstractPush<Connection> {
 		res.write(':ok\n\n');
 		res.flush();
 
-		super.add(pushRef, userId, connection, expiresAt, sessionToken);
+		super.add(pushRef, userId, connection, session);
 
 		// When the client disconnects, remove the client.
 		// Only remove if this connection is still the active one for this pushRef and user —

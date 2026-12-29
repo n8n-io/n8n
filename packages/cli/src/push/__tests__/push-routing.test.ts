@@ -1,6 +1,7 @@
 import type { PushMessage } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import { EventService, type Publisher } from '@n8n/backend-services';
+import type { AuthSession } from '@n8n/db';
 import { PubSubMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { EventEmitter } from 'events';
@@ -30,6 +31,11 @@ class MockWebSocket extends EventEmitter {
 }
 
 const createMockWebSocket = () => new MockWebSocket() as unknown as Mocked<WebSocket>;
+
+const createSession = (token = 'session-token'): AuthSession => ({
+	token,
+	expiresAt: new Date('2099-01-01'),
+});
 
 describe('Push routing', () => {
 	const PUSH_REF = 'push-ref';
@@ -106,9 +112,9 @@ describe('Push routing', () => {
 		const firstSocket = createMockWebSocket();
 		const secondSocket = createMockWebSocket();
 		const otherUserSocket = createMockWebSocket();
-		backend.add('ref-1', USER_A, firstSocket);
-		backend.add('ref-2', USER_A, secondSocket);
-		backend.add('ref-3', USER_B, otherUserSocket);
+		backend.add('ref-1', USER_A, firstSocket, createSession());
+		backend.add('ref-2', USER_A, secondSocket, createSession());
+		backend.add('ref-3', USER_B, otherUserSocket, createSession());
 		const push = createPush({ isWorker: false, isMultiMain: true });
 
 		push.handleClosePushConnections({ userId: USER_A });
@@ -120,7 +126,7 @@ describe('Push routing', () => {
 	});
 
 	it('does not recheck the open connections on a single main', async () => {
-		backend.add(PUSH_REF, USER_A, createMockWebSocket(), undefined, 'session-token');
+		backend.add(PUSH_REF, USER_A, createMockWebSocket(), createSession('session-token'));
 		const push = createPush({ isWorker: false, isMultiMain: false });
 
 		await push.closeConnectionsOfSessionsEndedWhileDisconnected();
@@ -131,8 +137,8 @@ describe('Push routing', () => {
 	it('repeats a failed recheck at the next ping until it succeeds', async () => {
 		const endedSocket = createMockWebSocket();
 		const activeSocket = createMockWebSocket();
-		backend.add('ref-1', USER_A, endedSocket, undefined, 'ended-session');
-		backend.add('ref-2', USER_A, activeSocket, undefined, 'active-session');
+		backend.add('ref-1', USER_A, endedSocket, createSession('ended-session'));
+		backend.add('ref-2', USER_A, activeSocket, createSession('active-session'));
 		authService.findEndedSessions
 			.mockRejectedValueOnce(new Error('Database is not available'))
 			.mockResolvedValueOnce(['ended-session']);
@@ -153,6 +159,30 @@ describe('Push routing', () => {
 		expect(authService.findEndedSessions).toHaveBeenCalledTimes(2);
 	});
 
+	it('repeats the recheck at the next ping when another one starts during a running recheck', async () => {
+		const socket = createMockWebSocket();
+		backend.add(PUSH_REF, USER_A, socket, createSession('ended-session'));
+		let finishFirstLookup!: (endedSessions: string[]) => void;
+		authService.findEndedSessions
+			.mockReturnValueOnce(new Promise((resolve) => (finishFirstLookup = resolve)))
+			.mockResolvedValueOnce(['ended-session']);
+		const push = createPush({ isWorker: false, isMultiMain: true });
+
+		const firstRecheck = push.closeConnectionsOfSessionsEndedWhileDisconnected();
+		const secondRecheck = push.closeConnectionsOfSessionsEndedWhileDisconnected();
+
+		expect(authService.findEndedSessions).toHaveBeenCalledTimes(1);
+
+		finishFirstLookup([]);
+		await Promise.all([firstRecheck, secondRecheck]);
+		expect(socket.close).not.toHaveBeenCalled();
+
+		await vi.advanceTimersByTimeAsync(PING_INTERVAL_MS);
+
+		expect(socket.close).toHaveBeenCalledTimes(1);
+		expect(authService.findEndedSessions).toHaveBeenCalledTimes(2);
+	});
+
 	it.each([
 		['close-push-connections', 'handleClosePushConnections'],
 		['pubsub-reconnected', 'closeConnectionsOfSessionsEndedWhileDisconnected'],
@@ -168,7 +198,7 @@ describe('Push routing', () => {
 
 	it('relays every message on a worker', () => {
 		const socket = createMockWebSocket();
-		backend.add(PUSH_REF, USER_A, socket);
+		backend.add(PUSH_REF, USER_A, socket, createSession());
 		const push = createPush({ isWorker: true, isMultiMain: false });
 
 		push.send(pushMessage, PUSH_REF, USER_A);
@@ -181,7 +211,7 @@ describe('Push routing', () => {
 
 	it('delivers a relayed message to the local socket of its user', () => {
 		const socket = createMockWebSocket();
-		backend.add(PUSH_REF, USER_A, socket);
+		backend.add(PUSH_REF, USER_A, socket, createSession());
 		const push = createPush({ isWorker: false, isMultiMain: true });
 
 		push.handleRelayExecutionLifecycleEvent({
@@ -195,7 +225,7 @@ describe('Push routing', () => {
 	});
 
 	it('relays when the local socket for the pushRef belongs to another user', () => {
-		backend.add(PUSH_REF, USER_B, createMockWebSocket());
+		backend.add(PUSH_REF, USER_B, createMockWebSocket(), createSession());
 		const push = createPush({ isWorker: false, isMultiMain: true });
 
 		push.send(pushMessage, PUSH_REF, USER_A);
@@ -210,7 +240,7 @@ describe('Push routing', () => {
 
 	it('drops a relayed message when the local socket for the pushRef belongs to another user', () => {
 		const otherUserSocket = createMockWebSocket();
-		backend.add(PUSH_REF, USER_B, otherUserSocket);
+		backend.add(PUSH_REF, USER_B, otherUserSocket, createSession());
 		const push = createPush({ isWorker: false, isMultiMain: true });
 
 		push.handleRelayExecutionLifecycleEvent({
@@ -225,7 +255,7 @@ describe('Push routing', () => {
 
 	it('drops a relayed message without a user id', () => {
 		const socket = createMockWebSocket();
-		backend.add(PUSH_REF, USER_A, socket);
+		backend.add(PUSH_REF, USER_A, socket, createSession());
 		const push = createPush({ isWorker: false, isMultiMain: true });
 
 		push.handleRelayExecutionLifecycleEvent({ ...pushMessage, pushRef: PUSH_REF, asBinary: false });

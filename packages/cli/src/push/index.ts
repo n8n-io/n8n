@@ -55,6 +55,8 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 
 	private backend = this.useWebSockets ? Container.get(WebSocketPush) : Container.get(SSEPush);
 
+	private isSessionRecheckRunning = false;
+
 	private isSessionRecheckPending = false;
 
 	constructor(
@@ -133,6 +135,7 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 			ws,
 			query: { pushRef },
 			user,
+			authSession,
 			headers,
 		} = req;
 
@@ -172,22 +175,20 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 		}
 
 		const { backend } = this;
-		const expiresAt = this.authService.getSessionExpiry(req);
-		const sessionToken = this.authService.getCookieToken(req);
 
 		if (isWebSocketPush(backend)) {
 			if (!ws) {
 				res.status(401).send('Unauthorized');
 				return;
 			}
-			backend.add(pushRef, user.id, ws, expiresAt, sessionToken);
-			void this.closeIfSessionEnded(sessionToken, () =>
+			backend.add(pushRef, user.id, ws, authSession);
+			void this.closeIfSessionEnded(authSession.token, () =>
 				backend.closeConnection(pushRef, user.id, ws),
 			);
 		} else {
 			const connection = { req, res };
-			backend.add(pushRef, user.id, connection, expiresAt, sessionToken);
-			void this.closeIfSessionEnded(sessionToken, () =>
+			backend.add(pushRef, user.id, connection, authSession);
+			void this.closeIfSessionEnded(authSession.token, () =>
 				backend.closeConnection(pushRef, user.id, connection),
 			);
 		}
@@ -239,7 +240,7 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 		this.backend.closeAllConnections();
 	}
 
-	private async closeIfSessionEnded(sessionToken: string | undefined, close: () => void) {
+	private async closeIfSessionEnded(sessionToken: string, close: () => void) {
 		try {
 			if (await this.authService.hasSessionEnded(sessionToken)) close();
 		} catch (error) {
@@ -274,9 +275,15 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 
 	@OnPubSubEvent('pubsub-reconnected', { instanceType: 'main' })
 	async closeConnectionsOfSessionsEndedWhileDisconnected() {
-		this.isSessionRecheckPending = false;
 		if (!this.instanceSettings.isMultiMain) return;
 
+		if (this.isSessionRecheckRunning) {
+			this.isSessionRecheckPending = true;
+			return;
+		}
+
+		this.isSessionRecheckRunning = true;
+		this.isSessionRecheckPending = false;
 		try {
 			await this.backend.closeConnectionsOfEndedSessions(
 				async (sessionTokens) => await this.authService.findEndedSessions(sessionTokens),
@@ -286,6 +293,8 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 			this.logger.warn('Could not recheck the sessions of the open push connections', {
 				error: ensureError(error).message,
 			});
+		} finally {
+			this.isSessionRecheckRunning = false;
 		}
 	}
 

@@ -25,13 +25,12 @@ export class InvalidAuthTokenRepository {
 	}
 
 	async findInvalidTokens(tokens: string[], ctx: OperationContext): Promise<string[]> {
-		const rows: InvalidAuthToken[] = [];
+		const invalidTokens: string[] = [];
 		for (const chunk of chunkIds(tokens)) {
-			rows.push(
-				...(await this.table.managerFor(ctx).findBy(InvalidAuthToken, { token: In(chunk) })),
-			);
+			const rows = await this.table.managerFor(ctx).findBy(InvalidAuthToken, { token: In(chunk) });
+			invalidTokens.push(...rows.map(({ token }) => token));
 		}
-		return rows.map(({ token }) => token);
+		return invalidTokens;
 	}
 
 	async insertToken(token: string, expiresAt: Date, ctx: OperationContext): Promise<void> {

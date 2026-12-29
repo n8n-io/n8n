@@ -303,6 +303,21 @@ describe('AuthService', () => {
 			);
 		});
 
+		it('should set the user and the session of the cookie on the request', async () => {
+			const req = mockReq();
+			req.cookies[AUTH_COOKIE_NAME] = validToken;
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
+			personRepository.findByIdWithRole.mockResolvedValue(person);
+
+			await authService.createAuthMiddleware({ allowSkipMFA: false })(req, res, next);
+
+			expect(req.user).toBe(person);
+			expect(req.authSession).toEqual({
+				token: validToken,
+				expiresAt: new Date('2024-02-08T01:23:45.000Z'),
+			});
+		});
+
 		it('should refresh the cookie before it expires', async () => {
 			const req = mockReq();
 			req.cookies[AUTH_COOKIE_NAME] = validToken;
@@ -991,6 +1006,7 @@ describe('AuthService', () => {
 			browserId,
 		});
 		const res = mock<Response>();
+		const authSession = { token: validToken, expiresAt: new Date('2024-02-08T01:23:45.000Z') };
 		let originalSkipBrowserIdCheckEndpoints: string[];
 
 		beforeEach(() => {
@@ -1090,7 +1106,7 @@ describe('AuthService', () => {
 
 			// Should not throw even though browserId is different
 			const result = await authService.resolveJwt(validToken, req, res);
-			expect(result).toEqual([person, { usedMfa: false }]);
+			expect(result).toEqual([person, { usedMfa: false }, authSession]);
 			expect(res.cookie).not.toHaveBeenCalled();
 		});
 
@@ -1106,7 +1122,7 @@ describe('AuthService', () => {
 			});
 
 			const result = await authService.resolveJwt(validToken, req, res);
-			expect(result).toEqual([person, { usedMfa: false }]);
+			expect(result).toEqual([person, { usedMfa: false }, authSession]);
 			expect(res.cookie).not.toHaveBeenCalled();
 		});
 
@@ -1120,7 +1136,7 @@ describe('AuthService', () => {
 			});
 
 			const result = await authService.resolveJwt(validToken, req, res);
-			expect(result).toEqual([person, { usedMfa: false }]);
+			expect(result).toEqual([person, { usedMfa: false }, authSession]);
 			expect(res.cookie).not.toHaveBeenCalled();
 		});
 
@@ -1134,7 +1150,7 @@ describe('AuthService', () => {
 			});
 
 			const result = await authService.resolveJwt(validToken, req, res);
-			expect(result).toEqual([person, { usedMfa: false }]);
+			expect(result).toEqual([person, { usedMfa: false }, authSession]);
 			expect(res.cookie).not.toHaveBeenCalled();
 		});
 
@@ -1207,6 +1223,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).not.toHaveBeenCalled();
 
@@ -1214,6 +1231,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).toHaveBeenCalledWith('n8n-auth', expect.any(String), {
 				httpOnly: true,
@@ -1230,6 +1248,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(newToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				{ token: newToken, expiresAt: new Date('2024-02-14T01:23:45.000Z') },
 			]);
 			expect((jwt.decode(newToken) as jwt.JwtPayload).browserId).toEqual(
 				(jwt.decode(validToken) as jwt.JwtPayload).browserId,
@@ -1241,6 +1260,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).not.toHaveBeenCalled();
 
@@ -1248,6 +1268,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).not.toHaveBeenCalled();
 
@@ -1255,6 +1276,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).toHaveBeenCalled();
 		});
@@ -1288,6 +1310,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).not.toHaveBeenCalled();
 
@@ -1295,6 +1318,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).not.toHaveBeenCalled();
 		});
@@ -1481,15 +1505,6 @@ describe('AuthService', () => {
 				new Date('2024-02-08T01:23:45.000Z'),
 				{},
 			);
-		});
-	});
-
-	describe('getSessionExpiry', () => {
-		it('returns the date on which an issued session expires', () => {
-			const token = authService.issueJWT(person, false, browserId);
-			const req = mock<AuthenticatedRequest>({ cookies: { [AUTH_COOKIE_NAME]: token } });
-
-			expect(authService.getSessionExpiry(req)).toEqual(new Date('2024-02-08T01:23:45.000Z'));
 		});
 	});
 

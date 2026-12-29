@@ -1,6 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
-import type { User } from '@n8n/db';
+import type { AuthSession, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { Application } from 'express';
 import type { Server, ServerResponse } from 'node:http';
@@ -37,8 +37,7 @@ describe('Push', () => {
 	const config = mock<PushConfig>();
 	const logger = mock<Logger>();
 	const authService = mock<AuthService>();
-	const expiresAt = new Date('2030-01-01');
-	const sessionToken = 'session-token';
+	const authSession: AuthSession = { token: 'session-token', expiresAt: new Date('2099-01-01') };
 
 	let push: Push;
 	const sseBackend = mockInstance(SSEPush);
@@ -48,8 +47,6 @@ describe('Push', () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
 		logger.scoped.mockReturnValue(logger);
-		authService.getSessionExpiry.mockReturnValue(expiresAt);
-		authService.getCookieToken.mockReturnValue(sessionToken);
 	});
 
 	describe('setupPushServer', () => {
@@ -155,6 +152,7 @@ describe('Push', () => {
 			req.headers.host = host;
 			req.headers.origin = `https://${host}`;
 			req.query = { pushRef };
+			req.authSession = authSession;
 		});
 
 		describe.each(backendNames)('%s backend', (backendName) => {
@@ -214,13 +212,7 @@ describe('Push', () => {
 				push.handleRequest(req, res);
 
 				if (backendName === 'sse') {
-					expect(backend.add).toHaveBeenCalledWith(
-						pushRef,
-						user.id,
-						{ req, res },
-						expiresAt,
-						sessionToken,
-					);
+					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, { req, res }, authSession);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				} else {
 					expect(ws.send).toHaveBeenCalledWith('Invalid origin!');
@@ -263,13 +255,7 @@ describe('Push', () => {
 					push.handleRequest(req, res);
 
 					// ASSERT
-					expect(backend.add).toHaveBeenCalledWith(
-						pushRef,
-						user.id,
-						connection,
-						expiresAt,
-						sessionToken,
-					);
+					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, authSession);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 			});
@@ -314,13 +300,7 @@ describe('Push', () => {
 						push.handleRequest(req, res);
 
 						// ASSERT
-						expect(backend.add).toHaveBeenCalledWith(
-							pushRef,
-							user.id,
-							connection,
-							expiresAt,
-							sessionToken,
-						);
+						expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, authSession);
 						expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 					} else {
 						// Expected behavior: connection should be rejected
@@ -359,13 +339,7 @@ describe('Push', () => {
 				push.handleRequest(req, res);
 
 				const connection = backendName === 'sse' ? { req, res } : ws;
-				expect(backend.add).toHaveBeenCalledWith(
-					pushRef,
-					user.id,
-					connection,
-					expiresAt,
-					sessionToken,
-				);
+				expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, authSession);
 				expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 			});
 
@@ -391,13 +365,7 @@ describe('Push', () => {
 
 					push.handleRequest(req, res);
 
-					expect(backend.add).toHaveBeenCalledWith(
-						pushRef,
-						user.id,
-						connection,
-						expiresAt,
-						sessionToken,
-					);
+					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, authSession);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 
@@ -411,13 +379,7 @@ describe('Push', () => {
 
 					push.handleRequest(req, res);
 
-					expect(backend.add).toHaveBeenCalledWith(
-						pushRef,
-						user.id,
-						connection,
-						expiresAt,
-						sessionToken,
-					);
+					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, authSession);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 
@@ -430,13 +392,7 @@ describe('Push', () => {
 
 					push.handleRequest(req, res);
 
-					expect(backend.add).toHaveBeenCalledWith(
-						pushRef,
-						user.id,
-						connection,
-						expiresAt,
-						sessionToken,
-					);
+					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, authSession);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 
@@ -449,13 +405,7 @@ describe('Push', () => {
 
 					push.handleRequest(req, res);
 
-					expect(backend.add).toHaveBeenCalledWith(
-						pushRef,
-						user.id,
-						connection,
-						expiresAt,
-						sessionToken,
-					);
+					expect(backend.add).toHaveBeenCalledWith(pushRef, user.id, connection, authSession);
 					expect(emitSpy).toHaveBeenCalledWith('editorUiConnected', pushRef);
 				});
 			});

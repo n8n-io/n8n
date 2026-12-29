@@ -1,4 +1,4 @@
-import type { DataSource, EntityManager } from '@n8n/typeorm';
+import { In, type DataSource, type EntityManager } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
 
 import { InvalidAuthToken } from '../../entities';
@@ -35,6 +35,24 @@ describe('InvalidAuthTokenRepository', () => {
 			await expect(repository.existsByToken('active-jwt', ctx)).resolves.toBe(false);
 			expect(txManager.existsBy).toHaveBeenCalledWith(InvalidAuthToken, { token: 'active-jwt' });
 			expect(entityManager.existsBy).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('findInvalidTokens', () => {
+		it('returns the revoked tokens of every batch', async () => {
+			const { repository, entityManager } = createFixture();
+			const tokens = Array.from({ length: 10_001 }, (_, index) => `jwt-${index}`);
+			entityManager.findBy
+				.mockResolvedValueOnce([{ token: 'jwt-0' }])
+				.mockResolvedValueOnce([{ token: 'jwt-10000' }]);
+
+			await expect(repository.findInvalidTokens(tokens, {})).resolves.toEqual([
+				'jwt-0',
+				'jwt-10000',
+			]);
+			expect(entityManager.findBy).toHaveBeenLastCalledWith(InvalidAuthToken, {
+				token: In(['jwt-10000']),
+			});
 		});
 	});
 
