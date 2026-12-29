@@ -33,19 +33,24 @@ export function getGatewayCreditsBackupFailures(
 
 /**
  * Why the backup did not help in one run of a node. The task of the root node has the failures
- * of its sub-nodes. Thus a sub-node, which has its own task, shows them only when it failed.
+ * of its sub-nodes, so a sub-node that failed looks for them in the runs that it is part of.
  */
 export function getGatewayCreditsBackupFailureReason(
 	runData: IRunData | null,
 	nodeName: string,
 	runIndex: number,
 ): GatewayCreditsBackupFailureReason | undefined {
-	const task = runData?.[nodeName]?.[runIndex];
-	if (!runData || !task) return undefined;
+	let task = runData?.[nodeName]?.[runIndex];
+	const failed = !!task?.error || !!task?.redactedError;
+	const visited = new Set<ITaskData>();
 
-	const isThisNode = ({ node }: BackupFailure) => node === nodeName;
-	const own = failuresOf(task).find(isThisNode);
-	if (own) return own.reason;
-	if (!task.error && !task.redactedError) return undefined;
-	return getGatewayCreditsBackupFailures(runData).findLast(isThisNode)?.reason;
+	while (task && !visited.has(task)) {
+		const failure = failuresOf(task).find(({ node }) => node === nodeName);
+		if (failure) return failure.reason;
+		if (!failed) return undefined;
+		visited.add(task);
+		const parent = task.source[0];
+		task = parent ? runData?.[parent.previousNode]?.[parent.previousNodeRun ?? 0] : undefined;
+	}
+	return undefined;
 }
