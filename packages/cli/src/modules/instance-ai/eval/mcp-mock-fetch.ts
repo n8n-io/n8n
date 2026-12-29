@@ -8,6 +8,7 @@ import { SharedWork } from '@/utils/shared-work';
 import { buildDateAnchors } from './date-anchors';
 import type { MockModel } from './mock-handler';
 import { generateJson, resolveUrl } from './mock-utils';
+import { findPlaceholderIdsIn, identifierRules } from './placeholder-identifiers';
 import { type CallMemory, digest, rememberCall } from './test-chat-memory';
 
 // ---------------------------------------------------------------------------
@@ -311,6 +312,14 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 							? [
 									'',
 									'The IDs, links and creation times in these results belong to their objects from then on. Use them character by character when this call reads, changes or deletes an object.',
+								]
+							: []),
+						...(testChat
+							? [
+									'',
+									'## Identifiers of this request',
+									'',
+									identifierRules(findPlaceholderIdsIn(args)),
 								]
 							: []),
 						'',

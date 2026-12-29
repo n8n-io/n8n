@@ -89,6 +89,10 @@ function buildUserPrompt(options: GenerateAgentScenarioSeedOptions): string {
 	if (options.tools.length > 3) sections.push('    ...');
 	sections.push('  }', '}', '```');
 
+	if (options.model) {
+		sections.push('', '## Success and failure', TEST_CHAT_OUTCOME_RULE);
+	}
+
 	// Anchors go last so they are the freshest context before generation.
 	sections.push(
 		'',
@@ -98,6 +102,10 @@ function buildUserPrompt(options: GenerateAgentScenarioSeedOptions): string {
 
 	return sections.join('\n');
 }
+
+/** The scenario of a test chat is the message of a user, not a test case, so it hides no failure to test. */
+const TEST_CHAT_OUTCOME_RULE =
+	'The Test Scenario is the message of a user who tries the agent. Each object that it names exists, with exactly that name or ID, and each tool call succeeds. Plan no error and no missing object, unless the message asks for one in words.';
 
 const MAX_SEED_ATTEMPTS = 2;
 // Generous stall guard, matching Phase-1 hint generation: aborting
