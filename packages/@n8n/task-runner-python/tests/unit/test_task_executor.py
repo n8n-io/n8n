@@ -300,6 +300,7 @@ class TestFilterBuiltins:
         monkeypatch.setattr(builtins, "__lazy_import__", object(), raising=False)
         monkeypatch.setenv("N8N_RUNNERS_GRANT_TOKEN", "test-token")
         monkeypatch.delenv("N8N_RUNNERS_BUILTINS_DENY", raising=False)
+        monkeypatch.delenv("N8N_RUNNERS_BUILTINS_DENY_FILE", raising=False)
         config = SecurityConfig(
             stdlib_allow=set(),
             external_allow=set(),
