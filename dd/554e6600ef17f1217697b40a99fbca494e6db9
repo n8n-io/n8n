@@ -1,0 +1,20 @@
+packages/@n8n/instance-ai/src/utils/__tests__/eval-usage.test.ts
+  h_8a472ace01776f 6,8,162-201
+packages/@n8n/instance-ai/src/utils/eval-agents.ts
+  h_8a472ace01776f 12,326-332,355-356,382-384
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-test-chat.test.ts
+  h_8a472ace01776f 327-351
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  h_8a472ace01776f 1401-1405
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dd554e6600ef17f1217697b40a99fbca494e6db9",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
