@@ -1010,6 +1010,7 @@ export class OauthService {
 
 		let lostLeaseToHolder = false;
 
+		// Never throws: a failure here must not hide the refresh error, so it is only logged.
 		const readNewerStoredTokenData = async (): Promise<ClientOAuth2TokenData | undefined> => {
 			try {
 				if (lostLeaseToHolder) {
@@ -1084,11 +1085,13 @@ export class OauthService {
 						? await token.client.credentials.getToken()
 						: await token.refresh();
 			} catch (error) {
-				if (lostLeaseToHolder || this.isRevokedOAuth2GrantError(error)) {
+				const isRevoked = this.isRevokedOAuth2GrantError(error);
+				if (lostLeaseToHolder || isRevoked) {
 					const storedTokenData = await readNewerStoredTokenData();
-					if (storedTokenData) return this.buildOAuth2RefreshResult(storedTokenData);
+					const result = storedTokenData && this.buildOAuth2RefreshResult(storedTokenData);
+					if (result) return result;
 				}
-				if (this.isRevokedOAuth2GrantError(error)) {
+				if (isRevoked) {
 					throw new UserError('This credential needs to be reconnected.', { cause: error });
 				}
 				this.logger.warn('Failed to refresh OAuth2 token for credential', {

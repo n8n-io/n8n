@@ -683,6 +683,9 @@ describe('refreshOAuth2Token', () => {
 	});
 
 	describe('parallel refresh of the same credential', () => {
+		const storedOldCredential = {
+			oauthTokenData: { access_token: 'old-token' },
+		} as unknown as ICredentialDataDecryptedObject;
 		const storedNewCredential = {
 			oauthTokenData: { access_token: 'new-token', refresh_token: 'new-refresh-token' },
 		} as unknown as ICredentialDataDecryptedObject;
@@ -789,9 +792,7 @@ describe('refreshOAuth2Token', () => {
 		test('should use the stored token when it changed after invalid_grant while this run holds the lock', async () => {
 			const withLeaseSpy = vi.spyOn(Container.get(LockService), 'withLease');
 			mockAdditionalData.credentialsHelper.getDecrypted
-				.mockResolvedValueOnce({
-					oauthTokenData: { access_token: 'old-token' },
-				} as unknown as ICredentialDataDecryptedObject)
+				.mockResolvedValueOnce(storedOldCredential)
 				.mockResolvedValueOnce(storedNewCredential);
 			nock(baseUrl).post('/token').reply(400, { error: 'invalid_grant' });
 
@@ -826,9 +827,7 @@ describe('refreshOAuth2Token', () => {
 
 		test('should keep the reconnect error when the second stored read fails', async () => {
 			mockAdditionalData.credentialsHelper.getDecrypted
-				.mockResolvedValueOnce({
-					oauthTokenData: { access_token: 'old-token' },
-				} as unknown as ICredentialDataDecryptedObject)
+				.mockResolvedValueOnce(storedOldCredential)
 				.mockRejectedValueOnce(new Error('storage unavailable'));
 			nock(baseUrl).post('/token').reply(400, { error: 'invalid_grant' });
 

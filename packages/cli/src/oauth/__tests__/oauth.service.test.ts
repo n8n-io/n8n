@@ -7247,6 +7247,41 @@ describe('OauthService', () => {
 				await expect(service.refreshOAuth2CredentialById(credentialId, projectId)).rejects.toThrow(
 					reconnectMessage,
 				);
+
+				expect(credentialsRepository.findOne).toHaveBeenCalledTimes(3);
+				expect(getOAuthCredentials).toHaveBeenCalledTimes(2);
+			});
+
+			it('asks the user to reconnect when the changed stored token data has no access token', async () => {
+				await failRefreshWith(invalidGrant());
+				getOAuthCredentials
+					.mockResolvedValueOnce(staleCredentials)
+					.mockResolvedValueOnce(staleCredentials)
+					.mockResolvedValueOnce({
+						...staleCredentials,
+						oauthTokenData: { refresh_token: 'new-refresh-token' },
+					} as unknown as OAuth2CredentialData);
+
+				await expect(service.refreshOAuth2CredentialById(credentialId, projectId)).rejects.toThrow(
+					reconnectMessage,
+				);
+
+				expect(getOAuthCredentials).toHaveBeenCalledTimes(3);
+			});
+
+			it('does not wait for the lock or read again when no other holder was seen', async () => {
+				await failRefreshWith(unavailable());
+				lockService.withLease.mockRejectedValueOnce(
+					new LockAcquisitionTimeoutError('Timed out waiting for the credential lock', {
+						sawContention: false,
+					}),
+				);
+
+				const result = await service.refreshOAuth2CredentialById(credentialId, projectId);
+
+				expect(result).toBeNull();
+				expect(lockService.withLease).toHaveBeenCalledTimes(1);
+				expect(getOAuthCredentials).toHaveBeenCalledTimes(2);
 			});
 		});
 

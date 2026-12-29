@@ -231,6 +231,7 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 			return undefined;
 		};
 
+		// Never throws: a failure here must not hide the refresh error, so it is only logged.
 		const readNewerStoredToken = async () => {
 			try {
 				if (lostLeaseToHolder) {
