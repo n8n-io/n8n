@@ -275,81 +275,90 @@ export class ProjectService {
 			);
 		}
 
-		if (targetProject && knowledgeCollectionCatalogService && knowledgeProjectDeletionService) {
+		const startsDeletionEarly =
+			targetProject && knowledgeCollectionCatalogService && knowledgeProjectDeletionService;
+
+		if (startsDeletionEarly) {
 			// Refuse new collections before the check. Then a collection that someone creates
 			// during the delete cannot move without the check.
 			await knowledgeProjectDeletionService.beginProjectDeletion(project.id);
+		}
 
-			try {
+		try {
+			if (startsDeletionEarly && targetProject) {
 				await this.assertCanMoveCollections(
 					user,
 					project.id,
 					targetProject.id,
 					knowledgeCollectionCatalogService,
 				);
-			} catch (error) {
-				// Nothing moved yet, so accept new collections and uploads again.
-				await knowledgeProjectDeletionService.cancelProjectDeletion(project.id);
-				throw error;
 			}
-		}
 
-		// 1. delete or migrate workflows owned by this project
-		if (targetProject) {
-			await this.sharedWorkflowRepository.makeOwner(workflowIds, targetProject.id);
-		} else {
-			for (const sharedWorkflow of ownedSharedWorkflows) {
-				await workflowService.delete(user, sharedWorkflow.workflowId, true, { publicApi }, ctx);
-			}
-		}
-
-		// 2. delete credentials owned by this project
-		if (targetProject) {
-			await this.sharedCredentialsRepository.makeOwner(
-				ownedCredentials.map((sc) => sc.credentialsId),
-				targetProject.id,
-			);
-		} else {
-			for (const sharedCredential of ownedCredentials) {
-				await credentialsService.delete(user, sharedCredential.credentials.id, {}, ctx);
-			}
-		}
-
-		// 3. Move folders over to the target project, before deleting the project else cascading will delete workflows
-		if (targetProject) {
-			await this.folderRepository.transferAllFoldersToProject(project.id, targetProject.id);
-		}
-
-		// 4. delete shared credentials into this project
-		// Cascading deletes take care of this.
-
-		// 5. delete shared workflows into this project
-		// Cascading deletes take care of this.
-
-		// 6. delete or migrate associated data tables
-		if (this.moduleRegistry.isActive('data-table')) {
-			const dataTableService = await this.dataTableService;
-
+			// 1. delete or migrate workflows owned by this project
 			if (targetProject) {
-				await dataTableService.transferDataTablesByProjectId(project.id, targetProject.id);
+				await this.sharedWorkflowRepository.makeOwner(workflowIds, targetProject.id);
 			} else {
-				await dataTableService.deleteDataTableByProjectId(project.id);
+				for (const sharedWorkflow of ownedSharedWorkflows) {
+					await workflowService.delete(user, sharedWorkflow.workflowId, true, { publicApi }, ctx);
+				}
 			}
-		}
 
-		// 7. delete secrets providers connections that are owned by this project
-		if (this.moduleRegistry.isActive('external-secrets')) {
-			const secretsProvidersConnectionsService = await this.secretsProvidersConnectionsService;
-			await secretsProvidersConnectionsService.cleanupConnectionsForProjectDeletion(project.id);
-		}
+			// 2. delete credentials owned by this project
+			if (targetProject) {
+				await this.sharedCredentialsRepository.makeOwner(
+					ownedCredentials.map((sc) => sc.credentialsId),
+					targetProject.id,
+				);
+			} else {
+				for (const sharedCredential of ownedCredentials) {
+					await credentialsService.delete(user, sharedCredential.credentials.id, {}, ctx);
+				}
+			}
 
-		// 8. Remove agent data before project removal cascades delete its records.
-		if (this.moduleRegistry.isActive('agents')) {
-			await (await this.agentProjectCleanupService).cleanupProject(project.id, {
-				actor: user,
-				transferId: targetProject?.id,
-				ctx,
-			});
+			// 3. Move folders over to the target project, before deleting the project else cascading will delete workflows
+			if (targetProject) {
+				await this.folderRepository.transferAllFoldersToProject(project.id, targetProject.id);
+			}
+
+			// 4. delete shared credentials into this project
+			// Cascading deletes take care of this.
+
+			// 5. delete shared workflows into this project
+			// Cascading deletes take care of this.
+
+			// 6. delete or migrate associated data tables
+			if (this.moduleRegistry.isActive('data-table')) {
+				const dataTableService = await this.dataTableService;
+
+				if (targetProject) {
+					await dataTableService.transferDataTablesByProjectId(project.id, targetProject.id);
+				} else {
+					await dataTableService.deleteDataTableByProjectId(project.id);
+				}
+			}
+
+			// 7. delete secrets providers connections that are owned by this project
+			if (this.moduleRegistry.isActive('external-secrets')) {
+				const secretsProvidersConnectionsService = await this.secretsProvidersConnectionsService;
+				await secretsProvidersConnectionsService.cleanupConnectionsForProjectDeletion(project.id);
+			}
+
+			// 8. Remove agent data before project removal cascades delete its records.
+			if (this.moduleRegistry.isActive('agents')) {
+				await (await this.agentProjectCleanupService).cleanupProject(project.id, {
+					actor: user,
+					transferId: targetProject?.id,
+					ctx,
+				});
+			}
+		} catch (error) {
+			// The project stays when a step before step 9 fails, so accept new collections
+			// and uploads again.
+			if (startsDeletionEarly) {
+				await knowledgeProjectDeletionService.cancelProjectDeletion(project.id);
+			}
+
+			throw error;
 		}
 
 		// 8b. From now on, refuse uploads to the knowledge collections of the project. After the

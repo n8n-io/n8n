@@ -168,6 +168,22 @@ describe('stored content of collection files when a project or a user is deleted
 			});
 		});
 
+		it('accepts new collections again when a move to the target project fails', async () => {
+			await createCollection(project.id, 'Refunds');
+			const target = await createTeamProject('Sales', owner);
+			vi.spyOn(Container.get(SharedWorkflowRepository), 'makeOwner').mockRejectedValueOnce(
+				new Error('Database is not available'),
+			);
+
+			await expect(
+				Container.get(ProjectService).deleteProject(owner, project.id, {
+					migrateToProject: target.id,
+				}),
+			).rejects.toThrow('Database is not available');
+
+			await createCollection(project.id, 'Pricing');
+		});
+
 		it('refuses a new collection while the project is being deleted', async () => {
 			await Container.get(KnowledgeProjectDeletionRepository).beginDeletion(project.id);
 
