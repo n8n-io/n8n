@@ -82,6 +82,35 @@ describe('useByokModelSuggestionsStore', () => {
 		);
 	});
 
+	it('tracks a click in the control group as control', () => {
+		mockedStore(usePostHog).getVariant.mockReturnValue('control');
+
+		useByokModelSuggestionsStore().trackClicked(nodeType, 'try_model');
+
+		expect(trackMock).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.CREDENTIALS.USER_CLICKED_BYOK_MODEL_SUGGESTION,
+			expect.objectContaining({ variant: 'control' }),
+		);
+	});
+
+	it('does not track a click outside the experiment', () => {
+		mockedStore(usePostHog).getVariant.mockReturnValue(undefined);
+
+		useByokModelSuggestionsStore().trackClicked(nodeType, 'try_model');
+
+		expect(trackMock).not.toHaveBeenCalled();
+	});
+
+	it('sends no request when all prices are loaded', async () => {
+		getGatewayModelPrices.mockResolvedValue({ 'openai/gpt-4.1': { input: 2, output: 8 } });
+		const store = useByokModelSuggestionsStore();
+
+		await store.loadPrices(['openai/gpt-4.1']);
+		await store.loadPrices(['openai/gpt-4.1']);
+
+		expect(getGatewayModelPrices).toHaveBeenCalledTimes(1);
+	});
+
 	it('loads only the prices that are not loaded yet', async () => {
 		getGatewayModelPrices.mockResolvedValueOnce({
 			'openai/gpt-4.1': { input: 2, output: 8 },

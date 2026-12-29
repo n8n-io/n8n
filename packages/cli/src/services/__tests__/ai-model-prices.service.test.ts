@@ -63,6 +63,39 @@ describe('AiModelPricesService', () => {
 		});
 	});
 
+	it('ignores catalog entries without a usable price', async () => {
+		respondWith({
+			openai: {
+				models: {
+					'no-family': { cost: { input: 1, output: 2 } },
+					'not-an-object': 'gpt',
+					'no-output': { cost: { input: 1 } },
+					'not-finite': { cost: { input: 1, output: Infinity } },
+				},
+			},
+		});
+
+		expect(
+			await service.getPrices([
+				'openai/no-family',
+				'openai/not-an-object',
+				'openai/no-output',
+				'openai/not-finite',
+			]),
+		).toEqual({
+			'openai/no-family': { input: 1, output: 2 },
+			'openai/not-an-object': null,
+			'openai/no-output': null,
+			'openai/not-finite': null,
+		});
+	});
+
+	it('throws when the catalog is not an object', async () => {
+		respondWith(['not', 'a', 'catalog']);
+
+		await expect(service.getPrices(['openai/gpt-4.1'])).rejects.toThrow(ServiceUnavailableError);
+	});
+
 	it('fetches the catalog once for many requests', async () => {
 		respondWith(catalog);
 
