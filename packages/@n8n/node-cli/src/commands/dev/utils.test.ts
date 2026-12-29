@@ -6,6 +6,7 @@ import {
 	createSpinner,
 	openUrl,
 	runCommands,
+	runOneAtATime,
 	sleep,
 	triggerReload,
 	waitForN8n,
@@ -531,6 +532,37 @@ describe('dev utils', () => {
 
 			listenerFor(path.join(process.cwd(), 'nodes'))('change', 'Example/Example.node.json');
 			expect(onChange).toHaveBeenCalledTimes(2);
+		});
+	});
+
+	describe('runOneAtATime', () => {
+		it('runs one task at a time, and once more for the calls during a run', async () => {
+			const finishers: Array<() => void> = [];
+			let running = 0;
+			let maxRunning = 0;
+			const task = vi.fn(async () => {
+				running++;
+				maxRunning = Math.max(maxRunning, running);
+				await new Promise<void>((resolve) => finishers.push(resolve));
+				running--;
+			});
+			const run = runOneAtATime(task);
+
+			run();
+			run();
+			run();
+			expect(task).toHaveBeenCalledTimes(1);
+
+			finishers[0]();
+			await vi.waitFor(() => expect(task).toHaveBeenCalledTimes(2));
+
+			finishers[1]();
+			await vi.waitFor(() => expect(running).toBe(0));
+			expect(task).toHaveBeenCalledTimes(2);
+			expect(maxRunning).toBe(1);
+
+			run();
+			expect(task).toHaveBeenCalledTimes(3);
 		});
 	});
 });

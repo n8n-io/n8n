@@ -1,3 +1,4 @@
+import { createResultError } from '@n8n/utils/result';
 import { Command, Flags } from '@oclif/core';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +11,7 @@ import {
 	createSpinner,
 	readPackageName,
 	runCommands,
+	runOneAtATime,
 	type ReloadStatus,
 	triggerReload,
 	waitForN8n,
@@ -193,9 +195,21 @@ export default class Dev extends Command {
 			if (ready) await reload();
 		});
 
-		watchStaticFiles(() => {
-			void copyStaticFiles().then(reload);
-		});
+		watchStaticFiles(
+			runOneAtATime(async () => {
+				try {
+					await copyStaticFiles();
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error);
+					lastReload = {
+						at: new Date(),
+						result: createResultError(`cannot copy static files: ${message}`),
+					};
+					return;
+				}
+				await reload();
+			}),
+		);
 
 		const headerText = [await getCommandHeader('n8n-node dev'), ...notes].join('\n');
 
