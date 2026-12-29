@@ -170,12 +170,6 @@ const METRICS = [
 					<N8nText tag="h2" step="lg" bold>{{ row.model ?? row.label }}</N8nText>
 					<span v-if="row.tag" :class="$style.tag">{{ row.tag }}</span>
 				</span>
-				<N8nText step="sm" color="text-light" data-test-id="agent-improve-model-page-summary">{{
-					row.applied
-						? i18n.baseText('agentImprove.models.applied')
-						: (row.summary ??
-							i18n.baseText('agentImprove.modelPage.against', { interpolate: { now: nowName } }))
-				}}</N8nText>
 			</div>
 			<div :class="$style.actions">
 				<N8nTooltip v-if="canTest" :content="testDisabledReason" :disabled="!testDisabledReason">
@@ -243,9 +237,6 @@ const METRICS = [
 					<N8nText step="2xs" bold color="text-base">{{
 						i18n.baseText('agentImprove.modelPage.changed', { interpolate: { count: String(changed.length) } })
 					}}</N8nText>
-					<N8nText v-if="true" step="2xs" color="text-light" :class="$style.legend"
-						>{{ nowName }} → {{ modelName }}</N8nText
-					>
 				</li>
 				<li v-for="test in changed" :key="test.id">
 					<button
@@ -260,14 +251,9 @@ const METRICS = [
 							<N8nText v-if="test.goal" step="xs" color="text-light">{{ test.goal }}</N8nText>
 						</span>
 						<span :class="$style.results">
-							<N8nTooltip
-								v-for="(cell, index) in [test.now, test.model]"
-								:key="index"
-								:content="`${index === 0 ? nowName : modelName}: ${cell.text}`"
-							>
-								<span :class="$style.result" :data-tone="cell.tone">
-									<N8nIcon :icon="cell.icon" :size="16" :class="$style.verdict" />
-									<N8nIcon v-if="index === 0" icon="arrow-right" :size="12" :class="$style.arrow" />
+							<N8nTooltip :content="test.model.text">
+								<span :class="$style.result" :data-tone="test.model.tone">
+									<N8nIcon :icon="test.model.icon" :size="16" :class="$style.verdict" />
 								</span>
 							</N8nTooltip>
 							<span v-if="!test.change" :class="$style.change" />
@@ -288,9 +274,6 @@ const METRICS = [
 					<N8nText step="2xs" bold color="text-base">{{
 						i18n.baseText('agentImprove.modelPage.unchanged', { interpolate: { count: String(unchanged.length) } })
 					}}</N8nText>
-					<N8nText v-if="!changed.length" step="2xs" color="text-light" :class="$style.legend"
-						>{{ nowName }} → {{ modelName }}</N8nText
-					>
 				</li>
 				<li v-for="test in unchanged" :key="test.id">
 					<button
@@ -305,14 +288,9 @@ const METRICS = [
 							<N8nText v-if="test.goal" step="xs" color="text-light">{{ test.goal }}</N8nText>
 						</span>
 						<span :class="$style.results">
-							<N8nTooltip
-								v-for="(cell, index) in [test.now, test.model]"
-								:key="index"
-								:content="`${index === 0 ? nowName : modelName}: ${cell.text}`"
-							>
-								<span :class="$style.result" :data-tone="cell.tone">
-									<N8nIcon :icon="cell.icon" :size="16" :class="$style.verdict" />
-									<N8nIcon v-if="index === 0" icon="arrow-right" :size="12" :class="$style.arrow" />
+							<N8nTooltip :content="test.model.text">
+								<span :class="$style.result" :data-tone="test.model.tone">
+									<N8nIcon :icon="test.model.icon" :size="16" :class="$style.verdict" />
 								</span>
 							</N8nTooltip>
 							<span v-if="!test.change" :class="$style.change" />
@@ -449,10 +427,6 @@ const METRICS = [
 	background: var(--background--subtle);
 }
 
-.legend {
-	font-variant-numeric: tabular-nums;
-}
-
 // The whole row is the button: a click opens the test in the test pane.
 .example {
 	display: grid;
@@ -517,10 +491,6 @@ const METRICS = [
 	gap: var(--spacing--3xs);
 }
 
-.arrow {
-	color: var(--icon-color--subtle);
-}
-
 .verdict {
 	flex: none;
 
@@ -542,6 +512,7 @@ const METRICS = [
 }
 
 .change {
+	display: inline-block;
 	min-width: 4em;
 	margin-inline-start: var(--spacing--3xs);
 

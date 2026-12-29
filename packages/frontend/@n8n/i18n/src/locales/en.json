@@ -13439,7 +13439,7 @@
 	"agentImprove.modelPage.back": "Back to models",
 	"agentImprove.modelPage.against": "Compared with {now} on your examples",
 	"agentImprove.modelPage.tests": "Tests ({count})",
-	"agentImprove.modelPage.testByHand": "Chat with {model}",
+	"agentImprove.modelPage.testByHand": "Try it yourself",
 	"agentImprove.modelPage.changed": "Changed ({count})",
 	"agentImprove.modelPage.unchanged": "Same result ({count})",
 	"agentImprove.modelPage.vsCurrent": "vs. {model}",
