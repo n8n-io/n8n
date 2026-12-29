@@ -8,6 +8,7 @@ import { SharedWork } from '@/utils/shared-work';
 import { buildDateAnchors } from './date-anchors';
 import type { MockModel } from './mock-handler';
 import { generateJson, resolveUrl } from './mock-utils';
+import { type CallMemory, digest, rememberCall } from './test-chat-memory';
 
 // ---------------------------------------------------------------------------
 // Mock MCP server, served straight through the agent runtime's injectable MCP
@@ -65,6 +66,11 @@ export interface McpMockFetchOptions {
 	 * generation is an error that a later request can repeat, and a stopped request stops the model.
 	 */
 	model?: MockModel;
+	/**
+	 * Set for the test chat of an agent. The host owns the calls and can save them. A call keeps the
+	 * IDs and links of its result also when the result is long.
+	 */
+	testChat?: { calls: CallMemory };
 }
 
 interface McpMockTool {
@@ -146,7 +152,7 @@ function jsonRpcError(id: unknown, code: number, message: string): Response {
 }
 
 export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
-	const { logger } = options;
+	const { logger, testChat } = options;
 	const toolsByServer = new Map<string, SharedWork<McpMockTool[]>>();
 	// The last call per server and its result. Only a repeat of that call, with
 	// nothing in between, reuses it: any other call may have changed the data,
@@ -284,7 +290,9 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 				async (stop) => {
 					const tools = await getTools(server, options.model && stop);
 					const tool = tools.find((entry) => entry.name === toolName);
-					const prior = priorCallsByServer.get(server.name) ?? [];
+					const prior = testChat
+						? (testChat.calls.get(server.name) ?? []).map((call) => `- ${call}`)
+						: (priorCallsByServer.get(server.name) ?? []);
 					const sections = [
 						`Simulate the MCP tool "${toolName}" on server "${server.name}".`,
 						'',
@@ -298,6 +306,12 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 						...scenarioSections(server),
 						...(prior.length > 0
 							? ['', '## Prior calls this run (stay consistent with these)', '', ...prior]
+							: []),
+						...(testChat && prior.length > 0
+							? [
+									'',
+									'The IDs, links and creation times in these results belong to their objects from then on. Use them character by character when this call reads, changes or deletes an object.',
+								]
 							: []),
 						'',
 						'## Date anchors',
@@ -315,6 +329,11 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 					if (!generated && options.model) {
 						throw new OperationalError(`The model could not answer the MCP tool "${toolName}".`);
 					}
+					// One entry for each generation, also when several requests wait for it.
+					if (generated && testChat && !stop.aborted) {
+						const call = `${toolName}(${digest(args ?? {}, 300)}) -> ${digest(generated.text)}`;
+						rememberCall(testChat.calls, server.name, call);
+					}
 					return (
 						generated ?? {
 							text: `${MCP_MOCK_GENERATION_FAILURE_PREFIX} "${toolName}" — treat this scenario failure as a framework issue, not agent behaviour.`,
@@ -331,6 +350,7 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 			lastCallByServer.set(server.name, { key: callKey, result: cached });
 		}
 		const result = await cached.wait(signal);
+		if (testChat) return result;
 		const priorEntries = priorCallsByServer.get(server.name) ?? [];
 		const entry = `- ${toolName}(${JSON.stringify(args ?? {}).slice(0, 300)}) -> ${result.text.slice(0, 300)}`;
 		// Repeat (cache-hit) calls add no new information — don't duplicate them.

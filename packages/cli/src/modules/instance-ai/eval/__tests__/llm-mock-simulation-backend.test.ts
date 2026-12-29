@@ -232,6 +232,7 @@ describe('LlmMockSimulationBackend', () => {
 			nodeHints: seed.toolHints,
 			model,
 			redactSecrets: true,
+			testChat: { calls: new Map() },
 		});
 		await expect(onB.saveWorld(world.worldId)).resolves.toBe(JSON.stringify(saved));
 		await onB.closeWorld(world.worldId);

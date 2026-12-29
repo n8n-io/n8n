@@ -1,0 +1,96 @@
+import { isRecord } from '@n8n/utils/is-record';
+import { z } from 'zod/v3';
+
+import { isSecretKey, redactSecretValuePatterns } from './request-sanitizer';
+
+/**
+ * What the mocks answered in one test chat: one line for each generated reply, oldest first, by HTTP
+ * host or by MCP server. A later call then gets the IDs, times and links that the mock made up.
+ */
+export type CallMemory = Map<string, string[]>;
+
+const MAX_CHARS_PER_SERVICE = 6_000;
+const MAX_SERVICES = 20;
+const MAX_REPLY_CHARS = 600;
+/** A longer value is left out. A part of an ID or of a URL would be a wrong one. */
+const MAX_VALUE_CHARS = 200;
+const MAX_VISITED_FIELDS = 2_000;
+
+/** The last word of a field name that identifies an object or a moment. */
+const IDENTIFYING_WORDS = new Set(
+	'id ids uuid guid gid sid iid key ts timestamp url uri href link permalink number slug version at time date created updated'.split(
+		' ',
+	),
+);
+/** Such as `OPS-12` of Jira. Its field is `key`, but it is an ID and no secret. */
+const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-\d+$/;
+
+/** Drops the oldest lines of the service and the services used longest ago when there are too many. */
+export function rememberCall(memory: CallMemory, service: string, call: string): void {
+	const line = redactSecretValuePatterns(call).slice(0, MAX_CHARS_PER_SERVICE);
+	const lines = [...(memory.get(service) ?? []).filter((earlier) => earlier !== line), line];
+	while (lines.join('\n').length > MAX_CHARS_PER_SERVICE) lines.shift();
+	memory.delete(service);
+	memory.set(service, lines);
+	for (const oldest of memory.keys()) {
+		if (memory.size <= MAX_SERVICES) return;
+		memory.delete(oldest);
+	}
+}
+
+/** The memory of a saved test chat. It is empty for a chat saved without one. */
+export function readCallMemory(saved: unknown): CallMemory {
+	const parsed = z.array(z.tuple([z.string(), z.array(z.string())])).safeParse(saved);
+	return new Map(parsed.success ? parsed.data : []);
+}
+
+export function lastWordOf(field: string): string {
+	const words = field.replace(/([a-z0-9])([A-Z])/g, '$1_$2').split(/[^A-Za-z0-9]+/);
+	return (words.at(-1) ?? '').toLowerCase();
+}
+
+/**
+ * A short copy of a value, with its secrets hidden. A value that is too long becomes a list of its
+ * fields by path: first the IDs, times and links, then the other short values. Long texts go.
+ */
+export function digest(value: unknown, max = MAX_REPLY_CHARS): string {
+	const source = typeof value === 'string' ? (parseJson(value) ?? value) : value;
+	if (typeof source === 'string') return redactSecretValuePatterns(source).slice(0, max);
+	const text = redactSecretValuePatterns(
+		JSON.stringify(source, (key, entry: unknown) =>
+			isSecretKey(key) && !(typeof entry === 'string' && ISSUE_KEY.test(entry))
+				? '<redacted>'
+				: entry,
+		) ?? '',
+	);
+	if (text.length <= max) return text;
+
+	const identifying: string[] = [];
+	const others: string[] = [];
+	const queue: Array<[path: string, field: string, value: unknown]> = [['', '', parseJson(text)]];
+	for (let i = 0; i < queue.length && i < MAX_VISITED_FIELDS; i++) {
+		const [path, field, entry] = queue[i];
+		if (typeof entry === 'object' && entry !== null) {
+			for (const [key, child] of Object.entries(entry)) {
+				queue.push([path ? `${path}.${key}` : key, isRecord(entry) ? key : field, child]);
+			}
+		} else if (entry !== null && entry !== '' && String(entry).length <= MAX_VALUE_CHARS) {
+			const group = IDENTIFYING_WORDS.has(lastWordOf(field)) ? identifying : others;
+			group.push(`${path}: ${String(entry)}`);
+		}
+	}
+	let result = '';
+	for (const part of [...identifying, ...others]) {
+		if (result.length + part.length + 2 <= max) result += result ? `, ${part}` : part;
+	}
+	return result;
+}
+
+function parseJson(text: string): unknown {
+	try {
+		const parsed: unknown = JSON.parse(text);
+		return typeof parsed === 'object' && parsed !== null ? parsed : undefined;
+	} catch {
+		return undefined;
+	}
+}

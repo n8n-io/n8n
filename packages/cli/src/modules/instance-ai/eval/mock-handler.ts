@@ -42,6 +42,7 @@ import {
 	redactSecretValuePatterns,
 	truncateForLlm,
 } from './request-sanitizer';
+import { type CallMemory, digest, rememberCall } from './test-chat-memory';
 
 // Re-export: existing consumers/tests import buildDateAnchors from this module.
 export { buildDateAnchors } from './date-anchors';
@@ -185,6 +186,11 @@ export interface MockHandlerOptions {
 	/** Remove secrets from the URL, the node parameters and the whole prompt. Set it when the data is not synthetic. */
 	redactSecrets?: boolean;
 	/**
+	 * Set for the test chat of an agent. The host owns the calls and can save them. Each write keeps a
+	 * short copy of its reply, so a later request gets the IDs that the mock made up.
+	 */
+	testChat?: { calls: CallMemory };
+	/**
 	 * The handler serves one long chat, not one execution. An identical write then gets a new answer,
 	 * as the service would give it. The node config is read again for each call, and the response cache
 	 * and the write ledger have a size limit.
@@ -309,14 +315,13 @@ function isInBandFailure(body: unknown): boolean {
 	return hasErrors && (body.data === null || body.data === undefined);
 }
 
-/** Record a write the node received a success for: a failed write changed nothing. */
-function recordWrite(
-	ledger: WriteLedgerEntry[],
+/** The write the node received a success for. Undefined for a read and a failed write: they changed nothing. */
+function writeEntryOf(
 	request: MockRequest,
 	nodeName: string,
 	response: EvalMockHttpResponse,
 	redact = false,
-): void {
+): WriteLedgerEntry | undefined {
 	if (!request.url || !isWriteRequest(request)) return;
 	if (response.statusCode >= 400 || isMockErrorSentinel(response)) return;
 	if (isInBandFailure(response.body)) return;
@@ -328,7 +333,7 @@ function recordWrite(
 	if (isModelInferenceRequest({ method, pathname: extractEndpointPath(request.url), hostname })) {
 		return;
 	}
-	ledger.push({
+	return {
 		hostname,
 		method,
 		endpoint: redactSecretSearchParams(extractEndpoint(request.url, redact)),
@@ -342,7 +347,7 @@ function recordWrite(
 			request.qs && Object.keys(request.qs).length > 0
 				? ledgerSnapshot(request.qs, redact)
 				: undefined,
-	});
+	};
 }
 
 /**
@@ -465,6 +470,7 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 	// Successful writes of this execution (one handler per execution), shown to
 	// later requests to the same service so a read returns what was written.
 	const writeLedger: WriteLedgerEntry[] = [];
+	const testChat = options?.testChat;
 	// Writes of this handler for each service. It counts up for ever, also when the ledger drops old entries.
 	const writeVersions = new Map<string, number>();
 	// The request each node sent last, and how many times in a row it was repeated.
@@ -480,11 +486,20 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 		nodeName: string,
 		response: EvalMockHttpResponse,
 	) => {
-		const before = writeLedger.length;
-		recordWrite(writeLedger, requestOptions, nodeName, response, options?.redactSecrets);
-		if (writeLedger.length === before) return;
-		const host = requestOptions.url ? extractHostname(requestOptions.url) : undefined;
-		if (host) writeVersions.set(host, (writeVersions.get(host) ?? 0) + 1);
+		const entry = writeEntryOf(requestOptions, nodeName, response, options?.redactSecrets);
+		if (!entry) return;
+		const { hostname } = entry;
+		writeVersions.set(hostname, (writeVersions.get(hostname) ?? 0) + 1);
+		if (testChat) {
+			const { method, endpoint, qs, body } = entry;
+			let line = `${method} ${endpoint.slice(0, LEDGER_BODY_MAX)} ("${nodeName}")`;
+			if (!Buffer.isBuffer(response.body)) line += ` reply: ${digest(response.body)}`;
+			if (qs !== undefined) line += ` query: ${qs}`;
+			if (body !== undefined) line += ` body: ${body}`;
+			rememberCall(testChat.calls, hostname, line);
+			return;
+		}
+		writeLedger.push(entry);
 		if (options?.chat) trimOldest(writeLedger, CHAT_MAX_LEDGER_ENTRIES);
 	};
 
@@ -540,7 +555,7 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				);
 				const response = cloneMockResponse(await awaitGeneration(cached, signal));
 				if (signal?.aborted) return buildCancelledResponse();
-				record(requestOptions, node.name, response);
+				if (!testChat) record(requestOptions, node.name, response);
 				return response;
 			}
 
@@ -551,7 +566,13 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				globalContext: options?.globalContext,
 				nodeHint: options?.nodeHints?.[node.name],
 				pinnedOutputs: options?.pinnedOutputs,
-				priorWrites: formatWriteLedger(writeLedger, hostname),
+				priorWrites: testChat
+					? testChat.calls
+							.get(hostname ?? '')
+							?.map((call) => `- ${call}`)
+							.join('\n')
+					: formatWriteLedger(writeLedger, hostname),
+				testChat,
 				nodeConfig: nodeConfigCache.get(node.name) ?? '',
 				maxRetries: options?.maxRetries ?? DEFAULT_MAX_RETRIES,
 				model: options?.model,
@@ -559,6 +580,10 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				signal: controller.signal,
 				now: options?.now,
 				timeZone: options?.timeZone,
+			}).then((response) => {
+				// One entry for each generation, also when several calls wait for it.
+				if (testChat && !controller.signal.aborted) record(requestOptions, node.name, response);
+				return response;
 			});
 			const generation: Generation = { promise: pending, controller, waiters: 0, settled: false };
 			const markSettled = () => {
@@ -587,7 +612,7 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 			// generation when no caller waits for it any more.
 			if (controller.signal.aborted && cacheKey) dropGeneration(cacheKey, generation);
 			if (signal?.aborted) return buildCancelledResponse();
-			record(requestOptions, node.name, response);
+			if (!testChat) record(requestOptions, node.name, response);
 			return response;
 		} catch (error) {
 			return buildPipelineErrorResponse(error, requestOptions, node.name, options?.redactSecrets);
@@ -706,6 +731,7 @@ interface MockResponseContext {
 	maxRetries: number;
 	model?: MockModel;
 	redactSecrets?: boolean;
+	testChat?: MockHandlerOptions['testChat'];
 	signal?: AbortSignal;
 	now?: Date;
 	timeZone?: string;
@@ -814,6 +840,11 @@ async function generateMockResponse(
 		sections.push(
 			'The service accepted these requests earlier in this run, in this order. When THIS request reads data they changed, return that data as it is after them: appended rows are present with the values written, updated cells carry the new values, deleted records are gone. Do not invent other values for those records.',
 		);
+		if (context.testChat) {
+			sections.push(
+				'"reply" is a short copy of the answer that the service gave. Its IDs, times and links belong to that object from then on. Use them character by character when THIS request reads, changes or deletes the object, and never give the object another ID or creation time.',
+			);
+		}
 		sections.push(context.priorWrites);
 	}
 

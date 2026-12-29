@@ -26,6 +26,7 @@ import {
 } from '@/modules/agents/simulation/tool-simulation.contracts';
 
 import type { AgentSeedToolSummary } from './agent-scenario-seed';
+import type { CallMemory } from './test-chat-memory';
 
 const MAX_SCENARIO_HINT_CHARS = 2_000;
 
@@ -52,6 +53,7 @@ async function loadMocks() {
 		mockHandler,
 		mockUtils,
 		sanitizer,
+		testChatMemory,
 		webSearchMock,
 	] = await Promise.all([
 		import('./agent-execution.service.js'),
@@ -60,6 +62,7 @@ async function loadMocks() {
 		import('./mock-handler.js'),
 		import('./mock-utils.js'),
 		import('./request-sanitizer.js'),
+		import('./test-chat-memory.js'),
 		import('./web-search-mock.js'),
 	]);
 	return {
@@ -69,6 +72,7 @@ async function loadMocks() {
 		...mockHandler,
 		...mockUtils,
 		...sanitizer,
+		...testChatMemory,
 		...webSearchMock,
 	};
 }
@@ -86,14 +90,14 @@ const SERVED_KINDS = new Set<ToolTestCapability['kind']>(['node', 'workflow', 'm
 /**
  * Simulation backend on the agent eval LLM mock: every reply is `made_up`. A world is a scenario
  * seed from the chat's first message, so later replies stay coherent. A saved world holds the
- * seed and the scenario hints, so another main restores the same scenario.
+ * seed, the scenario hints and the earlier replies, so another main goes on with the same scenario.
  */
 @Service()
 export class LlmMockSimulationBackend implements SimulationBackend {
 	readonly id = 'llm-mock' as const;
 
 	/** The scenario of each open world, by world ID. */
-	private readonly scenarios = new Map<string, SavedLlmMockWorld>();
+	private readonly scenarios = new Map<string, SavedLlmMockWorld & Memory>();
 
 	constructor(
 		private readonly logger: Logger,
@@ -188,7 +192,9 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 
 	async saveWorld(worldId: string): Promise<string | undefined> {
 		const scenario = this.scenarios.get(worldId);
-		return await Promise.resolve(scenario ? JSON.stringify(scenario) : undefined);
+		if (!scenario) return await Promise.resolve(undefined);
+		const { httpCalls, mcpCalls } = scenario;
+		return JSON.stringify({ ...scenario, httpCalls: [...httpCalls], mcpCalls: [...mcpCalls] });
 	}
 
 	/** Builds the world again from the saved seed and hints, not from the chat input of the turn. */
@@ -214,7 +220,7 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 		worldId: string,
 		agent: SimulatedAgent,
 		model: SimulatorModel,
-		{ seed, scenarioHints }: Pick<SavedLlmMockWorld, 'seed' | 'scenarioHints'>,
+		{ seed, scenarioHints, ...saved }: Omit<SavedLlmMockWorld, 'format'>,
 	): Promise<SimulationWorld> {
 		const {
 			createLlmMockHandler,
@@ -224,6 +230,11 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 			MCP_MOCK_GENERATION_FAILURE_PREFIX,
 			WEB_SEARCH_MOCK_FAILURE_NOTE,
 		} = mocks;
+		// The mocks add their replies here, and `saveWorld` saves them.
+		const memory: Memory = {
+			httpCalls: mocks.readCallMemory(saved.httpCalls),
+			mcpCalls: mocks.readCallMemory(saved.mcpCalls),
+		};
 		const agentInstructions = mocks.redactSecretValuePatterns(agent.instructions);
 		const httpMock = createLlmMockHandler({
 			scenarioHints,
@@ -231,6 +242,7 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 			nodeHints: seed.toolHints,
 			model,
 			redactSecrets: true,
+			testChat: { calls: memory.httpCalls },
 		});
 		// The mock tells servers apart by URL. The simulator never gets the real one, so each
 		// server gets a URL made from its name, under its origin for a registry catalog match.
@@ -264,6 +276,7 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 			logger: this.logger,
 			onToolCall: () => {},
 			model,
+			testChat: { calls: memory.mcpCalls },
 		});
 		const webSearch = createWebSearchMock({
 			agentInstructions,
@@ -275,7 +288,7 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 			model,
 		});
 
-		this.scenarios.set(worldId, { format: SAVED_WORLD_FORMAT, seed, scenarioHints });
+		this.scenarios.set(worldId, { format: SAVED_WORLD_FORMAT, seed, scenarioHints, ...memory });
 		const world: SimulationWorld = {
 			worldId,
 			backend: this.id,
@@ -405,6 +418,15 @@ interface SavedLlmMockWorld {
 	format: typeof SAVED_WORLD_FORMAT;
 	seed: InstanceAiEvalAgentScenarioSeed;
 	scenarioHints: string;
+	/** The saved form of `Memory`. A world of an older version does not have it. */
+	httpCalls?: unknown;
+	mcpCalls?: unknown;
+}
+
+/** The earlier replies of the mocks, by HTTP host and by MCP server. */
+interface Memory {
+	httpCalls: CallMemory;
+	mcpCalls: CallMemory;
 }
 
 function isSavedLlmMockWorld(value: unknown): value is SavedLlmMockWorld {
