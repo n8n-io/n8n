@@ -79,10 +79,10 @@ export class NodeTypes implements INodeTypes {
 		// A given version is checked as it is, so a version that the node does not declare is
 		// deprecated when the node declares a listed version. Deliberate: a node class that holds
 		// several versions runs any version, so an undeclared one could slip past the list.
-		// No version, or version 0, runs on the default version, so it is checked as the default.
+		// Version 0 is such a version, because a node on it does not run as the default version.
 		return this.nodeSoftExclude.isVersionDeprecatedByAdmin(
 			nodeTypeName,
-			version || resolvedVersion,
+			version ?? resolvedVersion,
 			allVersions(type),
 		)
 			? { deprecated: true }

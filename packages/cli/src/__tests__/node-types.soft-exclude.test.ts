@@ -222,16 +222,21 @@ describe('NodeTypes with soft exclude', () => {
 				validator.validateOnUpdate([{ ...stored, typeVersion: 2, disabled: true }], [stored]),
 			).not.toThrow();
 			expect(() => validator.validateOnUpdate([stored], [stored])).not.toThrow();
-			// A node without a version runs on the default version, which is not listed.
+			// A node class that holds several versions does not run such a node as the default version.
 			expect(() =>
 				validator.validateOnUpdate(
-					[
-						stored,
-						{ ...withoutVersion, id: '2', name: 'New' } as INode,
-						{ ...stored, id: '3', name: 'Zero', typeVersion: 0 },
-					],
+					[stored, { ...withoutVersion, id: '2', name: 'New' } as INode],
 					[stored],
 				),
+			).toThrow(
+				'"New" has no version, and some versions of the Plain node are deprecated. Set "New" to a supported version.',
+			);
+			expect(() =>
+				validator.validateOnUpdate([stored, { ...stored, id: '3', typeVersion: 0 }], [stored]),
+			).toThrow('has no version');
+			// A node with no listed version is not affected.
+			expect(() =>
+				validator.validateOnCreate([{ ...withoutVersion, type: 'n8n-nodes-base.risky' } as INode]),
 			).not.toThrow();
 		});
 	});
