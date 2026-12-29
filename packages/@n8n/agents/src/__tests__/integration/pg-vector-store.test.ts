@@ -66,6 +66,43 @@ describe.skipIf(!PG_URL)('PgVectorStore', () => {
 		expect(results.find((r) => r.id === 'far')).toBeUndefined();
 	});
 
+	it('uses the schema-qualified table for writes, searches, and deletes', async () => {
+		const schemaName = `Support_${tableName}`;
+		const qualifiedStore = new PgVectorStore('pg-integration-qualified', {
+			connectionString: PG_URL!,
+			tableName: `${schemaName}.${tableName}`,
+		});
+		await adminPool.query(`CREATE SCHEMA "${schemaName}";`);
+
+		try {
+			await adminPool.query(
+				`CREATE TABLE "${schemaName}"."${tableName}" (LIKE "${tableName}" INCLUDING ALL);`,
+			);
+			await qualifiedStore.upsert([
+				{ id: 'faq', content: 'Support FAQ', vector: [1, 0, 0], metadata: { topic: 'faq' } },
+			]);
+
+			const searchOptions = {
+				topK: 1,
+				filter: { conditions: [{ key: 'topic', operator: 'eq' as const, value: 'faq' }] },
+			};
+			await expect(qualifiedStore.query([1, 0, 0], { topK: 1 })).resolves.toMatchObject([
+				{ id: 'faq', content: 'Support FAQ' },
+			]);
+			await expect(qualifiedStore.query([1, 0, 0], searchOptions)).resolves.toMatchObject([
+				{ id: 'faq' },
+			]);
+			await expect(store.query([1, 0, 0], searchOptions)).resolves.toEqual([]);
+
+			await qualifiedStore.delete({ ids: ['faq'] });
+
+			await expect(qualifiedStore.query([1, 0, 0], { topK: 1 })).resolves.toEqual([]);
+		} finally {
+			await qualifiedStore.close();
+			await adminPool.query(`DROP SCHEMA "${schemaName}" CASCADE;`);
+		}
+	});
+
 	it('round-trips through the VectorStore orchestrator with a mock embedding model', async () => {
 		const roundTripTable = `${tableName}_roundtrip`;
 		await createPgVectorTable(adminPool, roundTripTable, { dimensions: 3 });
