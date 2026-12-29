@@ -60,11 +60,11 @@ variable "DEBIAN_SNAPSHOT" { default = "20261224T000000Z" }
 # The inherited Debian packages that the base upgrades, as pkg=version from DEBIAN_SNAPSHOT.
 variable "DEBIAN_UPGRADES" { default = "" }
 variable "PYTHON_IMAGE" {
-  default = "python:3.13.18-alpine3.25@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d"
+  default = "python:3.15.3-alpine3.25@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b"
 }
 # Match Debian 13 in distroless. The runtime keeps the distroless loader and libc.
 variable "DEBIAN_PYTHON_IMAGE" {
-  default = "python:3.13.18-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f"
+  default = "python:3.15.3-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a"
 }
 variable "DISTROLESS_BASE_IMAGE" {
   default = "gcr.io/distroless/cc-debian13:latest@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a"
