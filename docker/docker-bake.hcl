@@ -66,11 +66,7 @@ variable "PYTHON_IMAGE" {
 # Debian 13, the release of the distroless runtime. That image runs the glibc
 # of this Python image.
 variable "DEBIAN_PYTHON_IMAGE" {
-<<<<<<< HEAD
-  default = "python:3.13.18-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50"
-=======
   default = "python:3.13.18-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f"
->>>>>>> 8e9b089a4 (build: Update base image digests with fewer OS findings (#48572))
 }
 variable "DISTROLESS_BASE_IMAGE" {
   default = "gcr.io/distroless/cc-debian13:latest@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a"
