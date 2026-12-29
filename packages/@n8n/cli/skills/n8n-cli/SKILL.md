@@ -359,7 +359,9 @@ Key points:
   (`acme/flows`), `id`, or an environment's `remote.repositoryPath`. Do not URL-encode it.
   Read `remoteUrl`, `fullPath` and branch names from `--json` output: the table
   shortens values longer than 60 characters to `...`.
-- `createBranchOnPromotion` is always required in promote settings.
+- `createBranchOnPromotion` is always required in promote settings. It has an
+  effect only with a `gitlab` provider. A `git` provider always pushes to the
+  base branch.
 - `promote` and `apply` work on an `instance` environment of their direction
   only.
 - `connect` is optional. The other commands prepare the environment when they

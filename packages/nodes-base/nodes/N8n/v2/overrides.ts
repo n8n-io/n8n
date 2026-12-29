@@ -181,20 +181,15 @@ export const overrides = {
 		},
 	},
 
-	archiveAgent: { exclude: 'Not reviewed yet' },
-	createAgent: { exclude: 'Not reviewed yet' },
-	deleteAgent: { exclude: 'Not reviewed yet' },
-	getAgent: { exclude: 'Not reviewed yet' },
-	getAgentVersion: { exclude: 'Not reviewed yet' },
-	listAgentExecutions: { exclude: 'Not reviewed yet' },
-	listAgentVersions: { exclude: 'Not reviewed yet' },
-	listAgents: { exclude: 'Not reviewed yet' },
-	publishAgent: { exclude: 'Not reviewed yet' },
-	runAgent: { exclude: 'Not reviewed yet' },
-	stopAgentExecution: { exclude: 'Not reviewed yet' },
-	unarchiveAgent: { exclude: 'Not reviewed yet' },
-	unpublishAgent: { exclude: 'Not reviewed yet' },
-	updateAgent: { exclude: 'Not reviewed yet' },
+	listAgentExecutions: { fields: { status: { default: 'success' } } },
+	listAgents: { default: true },
+	updateAgent: {
+		fields: {
+			config: {
+				hint: 'Also add Config Hash from Retrieve an Agent in the options. Without it, the update fails.',
+			},
+		},
+	},
 
 	createAiPreference: { fields: { scope: aiPreferenceWriteScope } },
 	listAiPreferences: { default: true, fields: { scope: { default: 'project' } } },
