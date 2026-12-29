@@ -5,9 +5,15 @@ import { makeRestApiRequest } from '@n8n/rest-api-client';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { createPinia } from 'pinia';
+import { EXECUTION_LIMITS_POLICY_VIEW } from '../execution-limits.constants';
 import ProjectPoliciesSection from './ProjectPoliciesSection.vue';
 
-const { track } = vi.hoisted(() => ({ track: vi.fn() }));
+const { track, push } = vi.hoisted(() => ({ track: vi.fn(), push: vi.fn() }));
+
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRouter: () => ({ push }),
+}));
 
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/rest-api-client')>()),
@@ -76,6 +82,18 @@ describe('ProjectPoliciesSection', () => {
 		expect(cards[1]).toHaveTextContent('Large team');
 		expect(cards[1]).toHaveTextContent('4 projects');
 		expect(cards[1]).toHaveTextContent('1.5k/wk');
+	});
+
+	it('opens the page of a policy on a click on its card', async () => {
+		respondWith(firstPage);
+		const { findAllByTestId } = render();
+
+		await fireEvent.click((await findAllByTestId('limit-policy-card'))[1]);
+
+		expect(push).toHaveBeenCalledExactlyOnceWith({
+			name: EXECUTION_LIMITS_POLICY_VIEW,
+			params: { policyId: 'p2' },
+		});
 	});
 
 	it('shows No limits yet for a policy with no maximum', async () => {

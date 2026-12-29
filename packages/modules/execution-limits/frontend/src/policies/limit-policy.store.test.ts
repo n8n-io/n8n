@@ -143,4 +143,99 @@ describe('useLimitPolicyStore', () => {
 		expect(makeRestApiRequest).toHaveBeenCalledTimes(2);
 		expect(store.policies).toEqual(firstPage.data);
 	});
+
+	describe('fetchPolicy', () => {
+		it('reads one policy and sets it as the current policy', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce(policy('1'));
+			const store = useLimitPolicyStore();
+
+			await store.fetchPolicy('1');
+
+			expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+				useRootStore().restApiContext,
+				'GET',
+				'/execution-limits/policies/1',
+			);
+			expect(store.currentPolicy).toEqual(policy('1'));
+		});
+
+		it('clears the previous policy at the start and throws when the request fails', async () => {
+			const error = new Error('Request failed');
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce(policy('1')).mockRejectedValueOnce(error);
+			const store = useLimitPolicyStore();
+			await store.fetchPolicy('1');
+
+			await expect(store.fetchPolicy('2')).rejects.toBe(error);
+
+			expect(store.currentPolicy).toBeNull();
+		});
+
+		it('drops a policy that arrives after a fetch of another policy started', async () => {
+			let resolveFirst: (value: ExecutionLimitPolicyDto) => void = () => {};
+			vi.mocked(makeRestApiRequest)
+				.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
+				.mockResolvedValueOnce(policy('2'));
+			const store = useLimitPolicyStore();
+
+			const first = store.fetchPolicy('1');
+			await store.fetchPolicy('2');
+			resolveFirst(policy('1'));
+			await first;
+
+			expect(store.currentPolicy).toEqual(policy('2'));
+		});
+	});
+
+	describe('updatePolicy', () => {
+		const updated = { ...policy('2'), periodUnit: 'week' as const, maxExecutions: 500 };
+
+		it('sends the changes and replaces the current policy and the policy in the list', async () => {
+			vi.mocked(makeRestApiRequest)
+				.mockResolvedValueOnce(firstPage)
+				.mockResolvedValueOnce(policy('2'))
+				.mockResolvedValueOnce(updated);
+			const store = useLimitPolicyStore();
+			await store.fetchPolicies();
+			await store.fetchPolicy('2');
+
+			await store.updatePolicy('2', { periodUnit: 'week', maxExecutions: 500 });
+
+			expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+				useRootStore().restApiContext,
+				'PATCH',
+				'/execution-limits/policies/2',
+				{ periodUnit: 'week', maxExecutions: 500 },
+			);
+			expect(store.currentPolicy).toEqual(updated);
+			expect(store.policies).toEqual([policy('1'), updated]);
+		});
+
+		it('keeps the list unloaded when the list was never read', async () => {
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce(updated);
+			const store = useLimitPolicyStore();
+
+			await store.updatePolicy('2', { periodUnit: 'week', maxExecutions: 500 });
+
+			expect(store.policies).toBeNull();
+			expect(store.currentPolicy).toEqual(updated);
+		});
+
+		it('throws and keeps the current policy and the list when the request fails', async () => {
+			const error = new Error('Request failed');
+			vi.mocked(makeRestApiRequest)
+				.mockResolvedValueOnce(firstPage)
+				.mockResolvedValueOnce(policy('2'))
+				.mockRejectedValueOnce(error);
+			const store = useLimitPolicyStore();
+			await store.fetchPolicies();
+			await store.fetchPolicy('2');
+
+			await expect(
+				store.updatePolicy('2', { periodUnit: 'week', maxExecutions: 500 }),
+			).rejects.toBe(error);
+
+			expect(store.currentPolicy).toEqual(policy('2'));
+			expect(store.policies).toEqual(firstPage.data);
+		});
+	});
 });
