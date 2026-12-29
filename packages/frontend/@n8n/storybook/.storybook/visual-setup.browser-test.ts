@@ -6,16 +6,17 @@
  * would then also run this file in jsdom.
  */
 import { N8nIcon } from '@n8n/design-system';
+import { IconBodyLoaderKey } from '@n8n/design-system/icons/lucide';
 import { getBucketIndex } from '@n8n/design-system/icons/lucide/bucket';
+import { sleep } from '@n8n/utils/sleep';
 import { composeStory } from '@storybook/vue3';
 import bucketLoaders from 'virtual:lucide-icons';
 import { afterAll, describe, expect, onTestFinished, test, vi, type TestContext } from 'vitest';
-import { ref } from 'vue';
+import { inject, nextTick, ref } from 'vue';
 
 import * as preview from './preview';
 
 const SLOW_LOAD_MS = 500;
-const delay = async (ms: number) => await new Promise((resolve) => setTimeout(resolve, ms));
 
 /** For each screenshot of the current test: was the icon in the page? */
 let iconInScreenshots: boolean[] = [];
@@ -28,7 +29,7 @@ expect.extend({
 });
 
 vi.mock(import('@n8n/design-system/components/N8nIcon/node-icons'), async (importOriginal) => {
-	await delay(SLOW_LOAD_MS);
+	await sleep(SLOW_LOAD_MS);
 	return await importOriginal();
 });
 
@@ -43,21 +44,21 @@ function mockIconLoad(icon: string, load: (typeof bucketLoaders)[number]) {
 function slowDownIconLoad(icon: string) {
 	const loadBucket = bucketLoaders[getBucketIndex(icon)];
 	mockIconLoad(icon, async () => {
-		await delay(SLOW_LOAD_MS);
+		await sleep(SLOW_LOAD_MS);
 		return await loadBucket();
 	});
 }
 
 /** Renders the template as a story, in the way that the Storybook test runner does. */
-async function runStory(context: TestContext, template: string, visual?: unknown) {
+async function runStory(
+	context: TestContext,
+	template: string,
+	{ setup, visual }: { setup?: () => object; visual?: unknown } = {},
+) {
 	iconInScreenshots = [];
 	const story = composeStory(
 		{
-			render: () => ({
-				components: { N8nIcon },
-				setup: () => ({ isHovered: ref(false) }),
-				template,
-			}),
+			render: () => ({ components: { N8nIcon }, setup, template }),
 			parameters: { visual },
 		},
 		{ title: 'Visual setup' },
@@ -86,11 +87,21 @@ describe('an icon that loads slowly', () => {
 		await runStory(context, '<N8nIcon icon="node:ai-agent" />');
 	});
 
-	test('is in the screenshot when its load starts after another load', async (context) => {
+	test('is in the screenshot when its load starts some renders after another load', async (context) => {
 		slowDownIconLoad('rocket');
+		slowDownIconLoad('sailboat');
 		expectIconInScreenshots([true]);
 
-		await runStory(context, '<N8nIcon icon="not-an-icon" fallback-icon="rocket" />');
+		await runStory(context, '<div><N8nIcon v-if="isShown" icon="sailboat" /></div>', {
+			setup: () => {
+				const isShown = ref(false);
+				void inject(IconBodyLoaderKey)?.('rocket').then(async () => {
+					for (let render = 0; render < 10; render++) await nextTick();
+					isShown.value = true;
+				});
+				return { isShown };
+			},
+		});
 	});
 
 	test('is in the screenshot of the state that shows it', async (context) => {
@@ -100,7 +111,10 @@ describe('an icon that loads slowly', () => {
 		await runStory(
 			context,
 			'<button @mouseenter="isHovered = true">Hover<N8nIcon v-if="isHovered" icon="ship" /></button>',
-			{ states: [{ name: 'hover', action: 'hover', selector: 'button' }] },
+			{
+				setup: () => ({ isHovered: ref(false) }),
+				visual: { states: [{ name: 'hover', action: 'hover', selector: 'button' }] },
+			},
 		);
 	});
 });

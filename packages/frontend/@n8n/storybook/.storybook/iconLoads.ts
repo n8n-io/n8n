@@ -1,4 +1,5 @@
 import type { IconBodyLoader } from '@n8n/design-system/icons/lucide';
+import { sleep } from '@n8n/utils/sleep';
 
 /** Shorter than Vitest's 30 s hook timeout, whose message does not name the icon. */
 const ICON_LOAD_TIMEOUT_MS = 10_000;
@@ -43,9 +44,6 @@ export function resetIconLoads() {
 	openLoads.clear();
 }
 
-/** A new task starts after Vue renders, because Vue renders in a microtask. */
-const nextTask = async () => await new Promise<void>((resolve) => setTimeout(resolve));
-
 /** Waits until all icons of the story are in the page. Throws if one fails or takes too long. */
 export async function waitForIconLoads(storyId: string) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -67,7 +65,8 @@ export async function waitForIconLoads(storyId: string) {
 					});
 				}
 			}
-			await nextTask();
+			// Let Vue render the icons. It renders in microtasks, which run before a timer.
+			await sleep(0);
 		}
 	} finally {
 		clearTimeout(timer);
