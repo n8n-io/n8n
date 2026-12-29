@@ -61,6 +61,7 @@ function mountPanel(
 				N8nActionDropdown: actionDropdownStub,
 				ActionDropdown: actionDropdownStub,
 				AgentModal: AgentModalTestStub,
+				I18nT: { template: '<span><slot name="time" /></span>' },
 			},
 		},
 		...options,
