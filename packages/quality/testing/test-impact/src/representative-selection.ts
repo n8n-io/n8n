@@ -48,7 +48,9 @@ export function selectRepresentatives(
 	return specs.filter(({ path }) => keep.has(path));
 }
 
-// One new file always meets the threshold. Repeated hits have less weight.
+// Give the first hit the full threshold so each group keeps coverage of every file.
+// To limit overlap, a second hit counts for only a quarter as much. A spec
+// needs four such hits to match one new file. Later hits count for even less.
 const WEIGHTS = [16, 4, 2, 1];
 const MIN_GAIN = 16;
 
