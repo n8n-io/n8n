@@ -29,6 +29,10 @@ describe('NodeSoftExcludeService', () => {
 		service = new NodeSoftExcludeService(mock<Logger>(), new NodesConfig());
 	});
 
+	// The two passes in the order that the node registry runs them.
+	const applySoftExclude = (descriptions: INodeTypeDescription[]) =>
+		service.markBlockedVersions(service.removeExcludedVersions(descriptions));
+
 	const loadEntries = async (entries: SoftExcludeEntry[]) => {
 		service.registerSource(source(entries));
 		await service.load();
@@ -131,7 +135,7 @@ describe('NodeSoftExcludeService', () => {
 			expect(service.isNodeExcluded('n8n-nodes-base.git')).toBe(false);
 			expect(service.isNodeExcluded('n8n-nodes-base.gitTool')).toBe(false);
 			expect(service.isVersionExcluded('n8n-nodes-base.git', 1)).toBe(false);
-			expect(service.applyToDescriptions([description('n8n-nodes-base.git', 1)])).toEqual([
+			expect(applySoftExclude([description('n8n-nodes-base.git', 1)])).toEqual([
 				description('n8n-nodes-base.git', 1),
 			]);
 		});
@@ -312,11 +316,11 @@ describe('NodeSoftExcludeService', () => {
 		});
 	});
 
-	describe('applyToDescriptions', () => {
+	describe('removeExcludedVersions and markBlockedVersions', () => {
 		it('removes the descriptions of an excluded node and its tool variant', async () => {
 			await loadEntries([{ nodeType: 'n8n-nodes-base.git', mode: 'excluded', reason }]);
 
-			const result = service.applyToDescriptions([
+			const result = applySoftExclude([
 				description('n8n-nodes-base.git', 1),
 				description('n8n-nodes-base.gitTool', 1),
 				description('n8n-nodes-base.set', 3),
@@ -328,7 +332,7 @@ describe('NodeSoftExcludeService', () => {
 		it('removes an excluded version from a description that covers several versions', async () => {
 			await loadEntries([{ nodeType: 'n8n-nodes-base.git', version: 1, mode: 'excluded', reason }]);
 
-			const result = service.applyToDescriptions([description('n8n-nodes-base.git', [1, 1.1])]);
+			const result = applySoftExclude([description('n8n-nodes-base.git', [1, 1.1])]);
 
 			expect(result).toEqual([expect.objectContaining({ version: [1.1] })]);
 		});
@@ -336,7 +340,7 @@ describe('NodeSoftExcludeService', () => {
 		it('removes a description whose only version is excluded', async () => {
 			await loadEntries([{ nodeType: 'n8n-nodes-base.git', version: 1, mode: 'excluded', reason }]);
 
-			const result = service.applyToDescriptions([
+			const result = applySoftExclude([
 				description('n8n-nodes-base.git', 1),
 				description('n8n-nodes-base.git', 2),
 			]);
@@ -347,7 +351,7 @@ describe('NodeSoftExcludeService', () => {
 		it('marks a blocked node as deprecated and hidden', async () => {
 			await loadEntries([{ nodeType: 'n8n-nodes-base.git', mode: 'blocked', reason }]);
 
-			const [result] = service.applyToDescriptions([description('n8n-nodes-base.git', 1)]);
+			const [result] = applySoftExclude([description('n8n-nodes-base.git', 1)]);
 
 			expect(result).toEqual(expect.objectContaining({ deprecated: true, hidden: true }));
 		});
@@ -355,7 +359,7 @@ describe('NodeSoftExcludeService', () => {
 		it('splits a description when only one of its versions is blocked', async () => {
 			await loadEntries([{ nodeType: 'n8n-nodes-base.git', version: 1, mode: 'blocked', reason }]);
 
-			const result = service.applyToDescriptions([description('n8n-nodes-base.git', [1, 1.1])]);
+			const result = applySoftExclude([description('n8n-nodes-base.git', [1, 1.1])]);
 
 			expect(result).toEqual([
 				expect.objectContaining({ version: [1.1] }),
@@ -368,7 +372,7 @@ describe('NodeSoftExcludeService', () => {
 			await loadEntries([]);
 			const descriptions = [description('n8n-nodes-base.git', 1)];
 
-			expect(service.applyToDescriptions(descriptions)).toEqual(descriptions);
+			expect(applySoftExclude(descriptions)).toEqual(descriptions);
 		});
 	});
 

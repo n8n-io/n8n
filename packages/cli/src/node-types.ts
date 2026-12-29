@@ -13,6 +13,7 @@ import { join, dirname } from 'path';
 
 import { LoadNodesAndCredentials } from './load-nodes-and-credentials';
 import { NodeSoftExcludeService } from './node-soft-exclude/node-soft-exclude.service';
+import type { VersionMarks } from './node-soft-exclude/node-soft-exclude.types';
 import { convertNodeToAiTool, convertNodeToHitlTool } from './tool-generation';
 import { satisfiesToolCapability, shouldAssignExecuteMethod, stripToolSuffix } from './utils';
 
@@ -21,8 +22,6 @@ function allVersions(type: INodeType | IVersionedNodeType): number[] {
 	const { version } = type.description;
 	return Array.isArray(version) ? [...version] : [version];
 }
-
-type VersionMarks = { deprecated: true; hidden?: true };
 
 /**
  * Returns the node type as it is when there are no marks, else a copy whose description has the

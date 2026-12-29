@@ -784,7 +784,8 @@ export class LoadNodesAndCredentials {
 		const isExcluded = (name: string) =>
 			this.excludeNodes.includes(name) || this.nodeSoftExclude.isNodeExcluded(name);
 		this.types.nodes = this.types.nodes.filter(({ name }) => !isExcluded(name));
-		this.types.nodes = this.nodeSoftExclude.applyToDescriptions(this.types.nodes);
+		this.types.nodes = this.nodeSoftExclude.removeExcludedVersions(this.types.nodes);
+		this.types.nodes = this.nodeSoftExclude.markBlockedVersions(this.types.nodes);
 		this.known.nodes = Object.fromEntries(
 			Object.entries(this.known.nodes).filter(([name]) => !isExcluded(name)),
 		);
