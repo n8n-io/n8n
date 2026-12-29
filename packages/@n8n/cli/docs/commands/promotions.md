@@ -1291,7 +1291,8 @@ n8n-cli promotion-settings get
 n8n-cli promotion-settings update --require-approval=alwaysRequired
 ```
 
-`--require-approval` takes one of these values:
+`--require-approval` takes one of these values. They apply only when promotion
+reviews are on:
 
 | Value | What a promote does |
 |-------|---------------------|
