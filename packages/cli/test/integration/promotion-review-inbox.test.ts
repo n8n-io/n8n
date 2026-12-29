@@ -134,7 +134,6 @@ function gitlabWrites(
 
 describe('Promotion reviews in the Inbox', () => {
 	const testServer = setupTestServer({
-		reuseServer: true,
 		endpointGroups: ['promotions', 'publicApi', 'apiKeys'],
 		enabledFeatures: ['feat:promotions'],
 		modules: ['inbox', 'promotions'],
