@@ -51,6 +51,11 @@ variable "DEBIAN_IMAGE" {
 variable "PYTHON_IMAGE" {
   default = "python:3.13.18-alpine3.25@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d"
 }
+# As ALPINE_UPGRADES, for the packages that the Alpine runners image inherits from
+# PYTHON_IMAGE. A person writes this list (see docker/AGENTS.md).
+variable "PYTHON_ALPINE_UPGRADES" {
+  default = "busybox>=1.38.0-r13 busybox-binsh>=1.38.0-r13 sqlite-libs>=3.54.1-r1 ssl_client>=1.38.0-r13"
+}
 # Match Debian 13 in distroless. The runtime keeps the distroless loader and libc.
 variable "DEBIAN_PYTHON_IMAGE" {
   default = "python:3.13.18-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f"
@@ -160,6 +165,8 @@ target "runners" {
     NODE_IMAGE   = BUILDER_IMAGE
     PYTHON_IMAGE = PYTHON_IMAGE
     ALPINE_IMAGE = ALPINE_IMAGE
+
+    PYTHON_ALPINE_UPGRADES = PYTHON_ALPINE_UPGRADES
   }
 }
 
