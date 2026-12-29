@@ -106,42 +106,43 @@ describe('an icon that loads slowly', () => {
 });
 
 describe('an icon that does not load', () => {
-	const results: Array<{ errors: string[]; screenshots: number }> = [];
+	interface Outcome {
+		errors: string[];
+		screenshots: number;
+	}
+	const outcomes: Array<{ actual: Outcome; expected: Outcome }> = [];
 
-	/** `test.fails` accepts every error, so keep the errors for `afterAll`. */
-	function keepResult({ task }: TestContext) {
+	/** `test.fails` accepts every error, so `afterAll` compares the errors. */
+	function expectStoryError({ task }: TestContext, message: string) {
 		onTestFinished(() => {
-			results.push({
-				errors: (task.result?.errors ?? []).map(({ message }) => message),
-				screenshots: iconInScreenshots.length,
+			outcomes.push({
+				actual: {
+					errors: (task.result?.errors ?? []).map((error) => error.message),
+					screenshots: iconInScreenshots.length,
+				},
+				expected: { errors: [message], screenshots: 0 },
 			});
 		});
 	}
 
 	test.fails('fails the story when the load is rejected', async (context) => {
 		mockIconLoad('anchor', async () => await Promise.reject(new Error('no network')));
-		keepResult(context);
+		expectStoryError(context, 'Story "visual-setup--icon": icon "anchor" failed: no network');
 
 		await runStory(context, '<N8nIcon icon="anchor" />');
 	});
 
 	test.fails('fails the story when the load does not end', async (context) => {
 		mockIconLoad('cake', async () => await new Promise(() => {}));
-		keepResult(context);
+		expectStoryError(
+			context,
+			'Story "visual-setup--icon": icon "cake" failed: did not load in 10 s',
+		);
 
 		await runStory(context, '<N8nIcon icon="cake" />');
 	});
 
 	afterAll(() => {
-		expect(results).toEqual([
-			{
-				errors: ['Story "visual-setup--icon": icon "anchor" failed: no network'],
-				screenshots: 0,
-			},
-			{
-				errors: ['Story "visual-setup--icon": icon "cake" failed: did not load in 10 s'],
-				screenshots: 0,
-			},
-		]);
+		expect(outcomes.map(({ actual }) => actual)).toEqual(outcomes.map(({ expected }) => expected));
 	});
 });
