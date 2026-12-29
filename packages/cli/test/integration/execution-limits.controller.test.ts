@@ -932,6 +932,11 @@ describe('Internal API /rest/execution-limits/policies', () => {
 		{ method: 'delete', path: `${POLICIES_PATH}/${id}` },
 		{ method: 'post', path: `${POLICIES_PATH}/${id}/duplicate`, body: { name: 'Copy' } },
 	];
+	const policyProjectsRoutes = (id: string, projectId: string): PolicyRoute[] => [
+		{ method: 'get', path: `${POLICIES_PATH}/${id}/projects` },
+		{ method: 'post', path: `${POLICIES_PATH}/${id}/projects`, body: { projectIds: [projectId] } },
+		{ method: 'delete', path: `${POLICIES_PATH}/${id}/projects?projectIds=${projectId}` },
+	];
 
 	const call = async (
 		agent: ReturnType<typeof testServer.authAgentFor>,
@@ -963,6 +968,132 @@ describe('Internal API /rest/execution-limits/policies', () => {
 					action,
 					policy_scope: 'shared',
 					policy_id: savesNewPolicy ? response.body.data.id : id,
+					public_api: false,
+				}),
+			);
+		},
+	);
+
+	test('assigns, lists and removes the projects of a policy', async () => {
+		const [alpha, bravo, charlie] = await Promise.all([
+			createTeamProject('Alpha', owner),
+			createTeamProject('Bravo', owner),
+			createTeamProject('Charlie', owner),
+		]);
+		const { id } = await createPolicy({ name: 'Standard' });
+		const agent = testServer.authAgentFor(owner);
+		const projectsPath = `${POLICIES_PATH}/${id}/projects`;
+
+		const assigned = await agent
+			.post(projectsPath)
+			.send({ projectIds: [charlie.id, alpha.id, bravo.id, alpha.id] });
+		expect(assigned.statusCode).toBe(204);
+		expect(assigned.body).toEqual({});
+
+		const first = await agent.get(projectsPath).query({ limit: 2 });
+		expect(first.statusCode).toBe(200);
+		expect(first.body.data.data).toEqual([
+			{ id: alpha.id, name: 'Alpha' },
+			{ id: bravo.id, name: 'Bravo' },
+		]);
+		expect(first.body.data.nextCursor).toEqual(expect.any(String));
+		const second = await agent.get(projectsPath).query({ cursor: first.body.data.nextCursor });
+		expect(second.body.data).toEqual({
+			data: [{ id: charlie.id, name: 'Charlie' }],
+			nextCursor: null,
+		});
+
+		const removed = await agent
+			.delete(projectsPath)
+			.query({ projectIds: `${alpha.id}, ${charlie.id}` });
+		expect(removed.statusCode).toBe(204);
+		expect(removed.body).toEqual({});
+		expect((await agent.get(projectsPath)).body.data).toEqual({
+			data: [{ id: bravo.id, name: 'Bravo' }],
+			nextCursor: null,
+		});
+	});
+
+	test('fails the full request for an unknown project with 404 and a personal project with 400', async () => {
+		const team = await createTeamProject('Team', owner);
+		const personal = await getPersonalProject(owner);
+		const { id } = await createPolicy({ name: 'Standard' });
+		const agent = testServer.authAgentFor(owner);
+		const projectsPath = `${POLICIES_PATH}/${id}/projects`;
+		const projectIdsOfPolicy = async () =>
+			(await agent.get(projectsPath)).body.data.data.map(({ id }: { id: string }) => id);
+
+		expect(
+			(await agent.post(projectsPath).send({ projectIds: [team.id, 'unknown-project'] }))
+				.statusCode,
+		).toBe(404);
+		expect(
+			(await agent.post(projectsPath).send({ projectIds: [team.id, personal.id] })).statusCode,
+		).toBe(400);
+		expect(await projectIdsOfPolicy()).toEqual([]);
+
+		await agent
+			.post(projectsPath)
+			.send({ projectIds: [team.id] })
+			.expect(204);
+		expect(
+			(await agent.delete(projectsPath).query({ projectIds: `${team.id},unknown-project` }))
+				.statusCode,
+		).toBe(404);
+		expect(
+			(await agent.delete(projectsPath).query({ projectIds: `${team.id},${personal.id}` }))
+				.statusCode,
+		).toBe(400);
+		expect(await projectIdsOfPolicy()).toEqual([team.id]);
+	});
+
+	test('rejects more than 100 projects with 400', async () => {
+		const { id } = await createPolicy({ name: 'Standard' });
+		const agent = testServer.authAgentFor(owner);
+		const projectsPath = `${POLICIES_PATH}/${id}/projects`;
+		const projectIds = Array.from({ length: 101 }, (_, i) => `project-${i}`);
+
+		const assign = await agent.post(projectsPath).send({ projectIds });
+		expect(assign.statusCode).toBe(400);
+		expect(assign.body.message).toContain('at most 100 projects');
+
+		const remove = await agent.delete(projectsPath).query({ projectIds: projectIds.join(',') });
+		expect(remove.statusCode).toBe(400);
+		expect(remove.body.message).toContain('at most 100 projects');
+	});
+
+	test.each([
+		{ action: 'assigned', routeIndex: 1, assignFirst: false },
+		{ action: 'unassigned', routeIndex: 2, assignFirst: true },
+	])(
+		'reports $action projects with target projects and public_api false',
+		async ({ action, routeIndex, assignFirst }) => {
+			const project = await createTeamProject('Team', owner);
+			const { id } = await createPolicy({ name: 'Standard' });
+			if (assignFirst) {
+				await Container.get(ExecutionLimitAssignmentService).assignPolicyToProjects(
+					id,
+					[project.id],
+					{ userId: owner.id, publicApi: false },
+				);
+			}
+			const track = vi.mocked(Container.get(Telemetry).track);
+			track.mockClear();
+
+			const response = await call(
+				testServer.authAgentFor(owner),
+				policyProjectsRoutes(id, project.id)[routeIndex],
+			);
+
+			expect(response.statusCode).toBe(204);
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS,
+				expect.objectContaining({
+					user_id: owner.id,
+					action,
+					target: 'projects',
+					policy_id: id,
+					project_count: 1,
 					public_api: false,
 				}),
 			);
@@ -1014,7 +1145,12 @@ describe('Internal API /rest/execution-limits/policies', () => {
 		);
 		const agent = testServer.authAgentFor(owner);
 
-		for (const route of [...policyIdRoutes(randomUUID()), ...policyIdRoutes(policy.id)]) {
+		for (const route of [
+			...policyIdRoutes(randomUUID()),
+			...policyIdRoutes(policy.id),
+			...policyProjectsRoutes(randomUUID(), project.id),
+			...policyProjectsRoutes(policy.id, project.id),
+		]) {
 			expect((await call(agent, route)).statusCode, `${route.method} ${route.path}`).toBe(404);
 		}
 	});
@@ -1033,13 +1169,21 @@ describe('Internal API /rest/execution-limits/policies', () => {
 	test('rejects a policy id that is not a uuid with 400', async () => {
 		const agent = testServer.authAgentFor(owner);
 
-		for (const route of policyIdRoutes('not-a-uuid')) {
+		for (const route of [
+			...policyIdRoutes('not-a-uuid'),
+			...policyProjectsRoutes('not-a-uuid', randomUUID()),
+		]) {
 			expect((await call(agent, route)).statusCode, `${route.method} ${route.path}`).toBe(400);
 		}
 	});
 
 	describe('access', () => {
-		const routes = [listRoute, createRoute, ...policyIdRoutes(randomUUID())];
+		const routes = [
+			listRoute,
+			createRoute,
+			...policyIdRoutes(randomUUID()),
+			...policyProjectsRoutes(randomUUID(), randomUUID()),
+		];
 		const writeRoutes = routes.filter(({ method }) => method !== 'get');
 
 		test('rejects each route without a session with 401', async () => {
@@ -1083,6 +1227,7 @@ describe('Internal API /rest/execution-limits/policies', () => {
 				const agent = testServer.authAgentFor(user);
 				expect((await agent.get(POLICIES_PATH)).statusCode).toBe(200);
 				expect((await agent.get(`${POLICIES_PATH}/${id}`)).statusCode).toBe(200);
+				expect((await agent.get(`${POLICIES_PATH}/${id}/projects`)).statusCode).toBe(200);
 			}
 		});
 	});
