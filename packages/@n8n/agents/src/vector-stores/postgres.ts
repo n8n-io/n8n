@@ -156,7 +156,11 @@ export class PgVectorStore extends BaseVectorStore<PgVectorStoreOptions> {
 		this.pool = undefined;
 	}
 
-	/** Keys and values are always bind parameters. */
+	/**
+	 * Bind filter keys and values as query parameters. The table reference is the
+	 * only input interpolated into the SQL. Each part must match the identifier
+	 * regex and is quoted separately.
+	 */
 	private buildFilterClause(
 		filter: VectorFilter,
 		paramOffset: number,

@@ -68,13 +68,14 @@ describe.skipIf(!PG_URL)('PgVectorStore', () => {
 
 	it('uses the schema-qualified table for writes, searches, and deletes', async () => {
 		const schemaName = `Support_${tableName}`;
-		const qualifiedStore = new PgVectorStore('pg-integration-qualified', {
-			connectionString: PG_URL!,
-			tableName: `${schemaName}.${tableName}`,
-		});
+		let qualifiedStore: PgVectorStore | undefined;
 		await adminPool.query(`CREATE SCHEMA "${schemaName}";`);
 
 		try {
+			qualifiedStore = new PgVectorStore('pg-integration-qualified', {
+				connectionString: PG_URL!,
+				tableName: `${schemaName}.${tableName}`,
+			});
 			await adminPool.query(
 				`CREATE TABLE "${schemaName}"."${tableName}" (LIKE "${tableName}" INCLUDING ALL);`,
 			);
@@ -98,8 +99,11 @@ describe.skipIf(!PG_URL)('PgVectorStore', () => {
 
 			await expect(qualifiedStore.query([1, 0, 0], { topK: 1 })).resolves.toEqual([]);
 		} finally {
-			await qualifiedStore.close();
-			await adminPool.query(`DROP SCHEMA "${schemaName}" CASCADE;`);
+			try {
+				await qualifiedStore?.close();
+			} finally {
+				await adminPool.query(`DROP SCHEMA "${schemaName}" CASCADE;`);
+			}
 		}
 	});
 
