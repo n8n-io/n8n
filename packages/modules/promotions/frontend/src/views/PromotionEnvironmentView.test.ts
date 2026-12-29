@@ -494,11 +494,11 @@ describe('PromotionEnvironmentView', () => {
 		api.updatePromotionEnvironment.mockResolvedValue(applyEnvironment());
 		await renderAt('/edit/environment-apply');
 
-		await screen.findByTestId('promotion-environment-branch-input');
+		const saveButton = await screen.findByRole('button', { name: 'Save' });
 		await waitFor(() => expect(getPromotionSettings).toHaveBeenCalled());
-		expect(screen.queryByTestId('promotion-environment-create-branch')).toBeNull();
+		expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
 
-		await userEvent.click(screen.getByTestId('promotion-environment-save'));
+		await userEvent.click(saveButton);
 		await waitFor(() =>
 			expect(api.updatePromotionEnvironment).toHaveBeenCalledWith(
 				expect.anything(),
@@ -519,15 +519,21 @@ describe('PromotionEnvironmentView', () => {
 		api.fetchPromotionEnvironment.mockResolvedValue(
 			applyEnvironment({
 				direction: 'promote',
+				provider: { ...gitProvider, id: 'provider-gitlab', type: 'gitlab' as const },
+				remote: {
+					schemaVersion: 1,
+					remoteUrl: repository.remoteUrl,
+					repositoryPath: repository.fullPath,
+				},
 				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
 			}),
 		);
+		api.fetchPromotionRepositories.mockResolvedValue({ data: [repository], nextCursor: null });
+		api.fetchPromotionBranches.mockResolvedValue({ data: [], nextCursor: null });
 		await renderAt('/edit/environment-apply');
 
-		await screen.findByTestId('promotion-environment-branch-input');
-		await waitFor(() =>
-			expect(screen.queryByTestId('promotion-environment-create-branch')).toBeNull(),
-		);
+		expect(await screen.findByRole('button', { name: 'Save' })).toBeVisible();
+		await waitFor(() => expect(screen.queryByRole('checkbox')).not.toBeInTheDocument());
 	});
 
 	it("keeps the review setting editable when the instance setting can't be loaded", async () => {
@@ -714,8 +720,9 @@ describe('PromotionEnvironmentView', () => {
 				'git@git.example.com:team/billing.git',
 			);
 			await fillInput('promotion-environment-name-input', 'Billing');
-			expect(screen.queryByTestId('promotion-environment-create-branch')).toBeNull();
-			await userEvent.click(screen.getByTestId('promotion-environment-save'));
+			const addButton = await screen.findByRole('button', { name: 'Add environment' });
+			expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+			await userEvent.click(addButton);
 
 			await waitFor(() =>
 				expect(api.createPromotionEnvironment).toHaveBeenCalledWith(
