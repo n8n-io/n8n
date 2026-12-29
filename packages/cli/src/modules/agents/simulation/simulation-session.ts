@@ -186,7 +186,10 @@ export class SimulationSession {
 
 	private readonly world: SimulationWorld | undefined;
 
-	private readonly unavailableDetail: string;
+	private unavailableDetail: string;
+
+	/** Aborts when the turn that uses this session now stops. */
+	private turnSignal: AbortSignal | undefined;
 
 	private readonly allowReadThrough: boolean;
 
@@ -244,6 +247,26 @@ export class SimulationSession {
 	 */
 	async saveWorld(): Promise<void> {
 		await this.saveWorldFn?.();
+	}
+
+	/**
+	 * A chat keeps its session, so each turn sets its own signal. A request that belongs to no tool
+	 * call, for example the tool list of an MCP server, has no other signal to stop it.
+	 */
+	startTurn(signal: AbortSignal | undefined): void {
+		this.turnSignal = signal;
+	}
+
+	/** The controller of an admitted chat turn. Its signal replaces the one from `startTurn`. */
+	newTurnController(): AbortController {
+		const controller = new AbortController();
+		this.turnSignal = controller.signal;
+		return controller;
+	}
+
+	/** A session without a world tries again on each turn, and the reason can change. */
+	updateUnavailableDetail(detail: string | undefined): void {
+		if (detail) this.unavailableDetail = detail;
 	}
 
 	/** For example after the agent's tools changed mid-chat. */
@@ -544,8 +567,10 @@ export class SimulationSession {
 		return undefined;
 	}
 
-	private async ask(request: OutboundRequest, nodeType?: string, signal?: AbortSignal) {
+	private async ask(request: OutboundRequest, nodeType?: string, callSignal?: AbortSignal) {
 		const active = this.activeCalls.getStore();
+		const signals = [callSignal, this.turnSignal].filter((entry) => entry !== undefined);
+		const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
 		let reply: SimulatedReply;
 		if (!this.world) {
 			reply = { outcome: 'unavailable', detail: this.unavailableDetail };

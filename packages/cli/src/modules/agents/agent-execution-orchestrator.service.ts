@@ -1685,6 +1685,7 @@ export class AgentExecutionOrchestratorService {
 			backgroundJobSignal: config.backgroundJobSignal,
 			onExecutionRecorded: config.onExecutionRecorded,
 			chatSurface: config.chatSurface,
+			...simulationChatController(config),
 			acceptsSteering: !config.pauseReport,
 			onExecutionStarted: config.onExecutionStarted,
 			onSettled:
@@ -1871,6 +1872,7 @@ export class AgentExecutionOrchestratorService {
 			mcpServerAttributions: runtime.mcpServerAttributions,
 			context: { projectId: config.projectId, agentId: config.agentId, threadId },
 			chatSurface: config.chatSurface,
+			...simulationChatController(config),
 			automaticPreviewContinuation: config.automaticPreviewContinuation,
 			onAdmitted: async () => await config.simulationSession?.markTestChat(),
 			onExecutionStarted: config.onExecutionStarted,
@@ -2678,6 +2680,19 @@ export class AgentExecutionOrchestratorService {
 			onRuntimeStarted: config.onRuntimeStarted,
 		});
 	}
+}
+
+/** Stop aborts the controller of a chat turn, so the requests of its test world need it too. */
+function simulationChatController({
+	chatSurface,
+	simulationSession,
+}: {
+	chatSurface?: AgentChatSurface;
+	simulationSession?: SimulationSession;
+}) {
+	return chatSurface !== undefined && simulationSession
+		? { chatController: simulationSession.newTurnController() }
+		: {};
 }
 
 // No background jobs in a test run: a job would outlive the turn and run unsimulated.

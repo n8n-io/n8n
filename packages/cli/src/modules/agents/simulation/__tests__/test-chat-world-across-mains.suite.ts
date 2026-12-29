@@ -1597,6 +1597,20 @@ export function describeTestChatAcrossMains(
 				expect(startEvents(mainA, mainB)).toEqual(['main-a']);
 			});
 
+			it('is sent once when a first turn stops before its agent starts and another main continues', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const input = inputOf(testChatId);
+				// Both mains open the new chat before one of them marks it.
+				await mainA.sessions.openForDraftRun(input);
+				const onB = await mainB.sessions.openForDraftRun(input);
+
+				await onB!.markTestChat();
+				await mainA.sessions.keepUnstartedTestChat(input);
+
+				expect(startEvents(mainA, mainB)).toEqual(['main-b']);
+			});
+
 			it('is not sent again after a reset, on another main, or after a restart', async () => {
 				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
 				const testChatId = newTestChat();

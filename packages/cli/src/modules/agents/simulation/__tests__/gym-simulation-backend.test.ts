@@ -1075,7 +1075,10 @@ describe('GymSimulationBackend', () => {
 			const reply = await world.handleRequest(request, toolCall);
 
 			expect(reply).toEqual(madeUp(reason));
-			expect(fallback.backend.openWorld).toHaveBeenCalledWith(openInput);
+			expect(fallback.backend.openWorld).toHaveBeenCalledWith({
+				...openInput,
+				signal: expect.any(AbortSignal),
+			});
 			expect(fallback.world.handleRequest).toHaveBeenCalledWith(request, {
 				...toolCall,
 				signal: expect.any(AbortSignal),
@@ -1254,6 +1257,8 @@ describe('GymSimulationBackend', () => {
 				);
 				expect(telemetry.track).not.toHaveBeenCalled();
 				expect(vi.getTimerCount()).toBe(0);
+				// The user does not pay for a world that no call waits for.
+				expect(fallback.backend.openWorld.mock.calls[0][0].signal?.aborted).toBe(true);
 			});
 
 			it('reports the call as unavailable and stops the LLM mock when its reply never comes', async () => {
