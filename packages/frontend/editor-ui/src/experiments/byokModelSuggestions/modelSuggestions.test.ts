@@ -7,6 +7,7 @@ import {
 	getModelTier,
 	getOwnCredentialType,
 	isSuggestibleChatModel,
+	refersToNode,
 } from './modelSuggestions';
 
 // List prices and families from models.dev, in USD per million tokens.
@@ -188,5 +189,16 @@ describe('modelSuggestions', () => {
 				(offer) => `${offer.candidate.model} ${offer.savingsPercent}%`,
 			),
 		).toEqual(expected);
+	});
+
+	it.each([
+		["={{ $('My Model').params.model }}", true],
+		['={{ $node["My Model"].json.a }}', true],
+		["={{ $items('My Model') }}", true],
+		["return $('My Model').first();", true],
+		["={{ $('My Model 2').params.model }}", false],
+		['Use My Model', false],
+	])('refersToNode finds a reference by name in %s: %s', (text, expected) => {
+		expect(refersToNode({ rows: [{ text, count: 1, empty: null }] }, 'My Model')).toBe(expected);
 	});
 });
