@@ -25,7 +25,7 @@ import { cp, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { v7 as uuidv7 } from 'uuid';
-import type { MockInstance } from 'vitest';
+import { onTestFinished, type MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
@@ -61,7 +61,11 @@ import { PromotionsGitService } from '../promotions-git.service';
 import { PromotionsService } from '../promotions.service';
 import { holdEnvironmentLock } from './utils/environment-lock';
 import { createFixtureGit } from './utils/git-remote-fixture';
-import { createProjectEnvironment, insertTokenProvider } from './utils/promotion-fixtures';
+import {
+	createProjectEnvironment,
+	giveGenericGitReviews,
+	insertTokenProvider,
+} from './utils/promotion-fixtures';
 
 const instanceFolder = mkdtempSync(path.join(tmpdir(), 'promote-project-removal-'));
 const emptyRemoteSeed = path.join(instanceFolder, 'empty-remote.git');
@@ -415,6 +419,7 @@ describe('Linking a project to its own Promote environment', () => {
 	}, 30_000);
 
 	it('commits to the base branch when promotions use a new branch and approval is always required', async () => {
+		onTestFinished(giveGenericGitReviews());
 		await environmentRows().update(defaultEnvironment.id, {
 			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
 		});

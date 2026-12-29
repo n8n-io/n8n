@@ -2,7 +2,7 @@ import type { Logger } from '@n8n/backend-common';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import type { GlobalConfig } from '@n8n/config';
 import type { Settings, SettingsRepository } from '@n8n/db';
-import type { InvalidCertReason, TEntitlement } from '@n8n_io/license-sdk';
+import type { InvalidCertReason, RenewalErrorKind, TEntitlement } from '@n8n_io/license-sdk';
 import { LicenseManager } from '@n8n_io/license-sdk';
 import type { InstanceSettings } from 'n8n-core';
 import type { MockedClass } from 'vitest';
@@ -566,6 +566,70 @@ describe('License', () => {
 			return calls[calls.length - 1][0];
 		};
 
+		/** Changing the failure kind changes whether peers grant expiry grace, so peers must reload. */
+		it('tells other instances to reload when a refusal replaces a transient failure', async () => {
+			const { Publisher } = await import('@n8n/backend-services');
+			const publisher = mockInstance(Publisher, { publishCommand: vi.fn() });
+			const repo = mock<SettingsRepository>();
+			const persisted = mock<Settings>({
+				value: JSON.stringify({ lastRenewalErrorKind: 'network' }),
+			});
+			repo.findByKey.mockResolvedValue(persisted);
+			repo.runInTransaction.mockImplementation(async (ctx, fn) => await fn(mock(), ctx));
+			repo.getOrCreateWithWriteLock.mockResolvedValue(persisted);
+			const leader = new License(
+				mockLogger(),
+				instanceSettings,
+				repo,
+				mock(),
+				mock<GlobalConfig>({ license: licenseConfig, executions: { mode: 'queue' } }),
+			);
+			await leader.init();
+			const error = Object.assign(new Error('Forbidden'), { kind: 'refused' });
+			const { onRenewalFailure } = vi.mocked(LicenseManager).mock.lastCall![0];
+			vi.mocked(LicenseManager.prototype.renewIfDue).mockImplementationOnce(async () => {
+				await onRenewalFailure?.(error, 'refused');
+				throw error;
+			});
+
+			await expect(leader.renewIfDue()).rejects.toThrow('Forbidden');
+			await new Promise(setImmediate);
+
+			expect(publisher.publishCommand).toHaveBeenCalledWith({ command: 'reload-license' });
+		});
+
+		/** Repeated failures of the same kind do not change peer grace state and must not spam pub/sub reloads. */
+		it('does not broadcast reload-license when a scheduled renewal fails with the same kind', async () => {
+			const { Publisher } = await import('@n8n/backend-services');
+			const publisher = mockInstance(Publisher, { publishCommand: vi.fn() });
+			const repo = mock<SettingsRepository>();
+			const persisted = mock<Settings>({
+				value: JSON.stringify({ lastRenewalErrorKind: 'network' }),
+			});
+			repo.findByKey.mockResolvedValue(persisted);
+			repo.runInTransaction.mockImplementation(async (ctx, fn) => await fn(mock(), ctx));
+			repo.getOrCreateWithWriteLock.mockResolvedValue(persisted);
+			const leader = new License(
+				mockLogger(),
+				instanceSettings,
+				repo,
+				mock(),
+				mock<GlobalConfig>({ license: licenseConfig, executions: { mode: 'queue' } }),
+			);
+			await leader.init();
+			const error = Object.assign(new Error('timeout'), { kind: 'network' });
+			const { onRenewalFailure } = vi.mocked(LicenseManager).mock.lastCall![0];
+			vi.mocked(LicenseManager.prototype.renewIfDue).mockImplementationOnce(async () => {
+				await onRenewalFailure?.(error, 'network');
+				throw error;
+			});
+
+			await expect(leader.renewIfDue()).rejects.toThrow('timeout');
+			await new Promise(setImmediate);
+
+			expect(publisher.publishCommand).not.toHaveBeenCalled();
+		});
+
 		it.each([
 			{ hook: 'onLicenseRenewed', isLeader: false, mode: 'queue', publishes: true },
 			{ hook: 'onLicenseRenewed', isLeader: true, mode: 'queue', publishes: true },
@@ -697,6 +761,23 @@ describe('License', () => {
 				const value = store.get(key);
 				return value !== undefined ? mock<Settings>({ key, value, loadOnStartup: false }) : null;
 			});
+			repo.runInTransaction.mockImplementation(async (ctx, fn) => {
+				const snapshot = new Map(store);
+				try {
+					return await fn(mock(), ctx);
+				} catch (error) {
+					store.clear();
+					for (const [k, v] of snapshot) store.set(k, v);
+					throw error;
+				}
+			});
+			repo.getOrCreateWithWriteLock.mockImplementation(async (key, defaultValue, loadOnStartup) => {
+				if (!store.has(key)) store.set(key, defaultValue);
+				return mock<Settings>({ key, value: store.get(key)!, loadOnStartup });
+			});
+			repo.upsertByKey.mockImplementation(async (key, value) => {
+				store.set(key, value);
+			});
 			repo.upsert.mockImplementation(async (entity) => {
 				if (
 					!Array.isArray(entity) &&
@@ -707,7 +788,9 @@ describe('License', () => {
 				}
 				return await Promise.resolve(mock());
 			});
-			return { repo, store };
+			const readHealth = (): unknown =>
+				JSON.parse(store.get(SETTINGS_LICENSE_RENEWAL_HEALTH_KEY) ?? '');
+			return { repo, store, readHealth };
 		}
 
 		async function createLicenseInstance(
@@ -735,13 +818,18 @@ describe('License', () => {
 			);
 			await instance.init();
 			const { instances, calls } = (LicenseManager as MockedClass<typeof LicenseManager>).mock;
-			const { onLicenseRenewed } = calls[calls.length - 1][0];
+			const { onLicenseRenewed, onRenewalFailure } = calls[calls.length - 1][0];
 			return {
 				license: instance,
 				logger: scopedLogger,
 				manager: instances[instances.length - 1],
 				/** Stands in for the SDK, which calls `onLicenseRenewed` after every successful renewal. */
 				renewSuccessfully: async () => await Promise.resolve(onLicenseRenewed?.()),
+				/** Stands in for the SDK, which reports a failed renewal before it throws. */
+				reportAndThrow: (error: Error) => async () => {
+					await onRenewalFailure?.(error, (error as { kind?: RenewalErrorKind }).kind);
+					throw error;
+				},
 			};
 		}
 
@@ -754,6 +842,39 @@ describe('License', () => {
 			vi.useRealTimers();
 		});
 
+		/** Leader renewOnInit failures are swallowed by the SDK, while renewIfDue failures rethrow; each must persist exactly once. */
+		it('records each failed renewal once, including the renewal during leader startup', async () => {
+			const { repo, readHealth } = createInMemorySettingsRepo();
+			const config = () => vi.mocked(LicenseManager).mock.lastCall![0];
+			vi.mocked(LicenseManager.prototype.initialize).mockImplementationOnce(async () => {
+				const { renewOnInit, onRenewalFailure } = config();
+				if (renewOnInit) await onRenewalFailure?.(new Error('timeout'), 'network');
+			});
+
+			const { license: leader, manager } = await createLicenseInstance(repo);
+			expect(repo.upsertByKey).toHaveBeenCalledTimes(1);
+			expect(readHealth()).toMatchObject({
+				lastRenewalAttemptAt: BASE_TIME.toISOString(),
+				renewalFailingSince: BASE_TIME.toISOString(),
+				lastRenewalErrorKind: 'network',
+				lastRenewalError: 'timeout',
+			});
+
+			vi.advanceTimersByTime(HOUR_MS);
+			const error = Object.assign(new Error('unavailable'), { kind: 'server' });
+			vi.mocked(manager.renewIfDue).mockImplementationOnce(async () => {
+				await config().onRenewalFailure?.(error, 'server');
+				throw error;
+			});
+			await expect(leader.renewIfDue()).rejects.toThrow('unavailable');
+			expect(repo.upsertByKey).toHaveBeenCalledTimes(2);
+			expect(readHealth()).toMatchObject({
+				lastRenewalAttemptAt: '2026-12-14T13:00:00.000Z',
+				renewalFailingSince: BASE_TIME.toISOString(),
+				lastRenewalErrorKind: 'server',
+			});
+		});
+
 		it('records failure state, rethrows errors, and logs ERROR once after >24h and daily thereafter', async () => {
 			const { repo } = createInMemorySettingsRepo();
 			const {
@@ -761,6 +882,7 @@ describe('License', () => {
 				logger,
 				manager,
 				renewSuccessfully,
+				reportAndThrow,
 			} = await createLicenseInstance(repo);
 			vi.mocked(manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
@@ -776,7 +898,9 @@ describe('License', () => {
 			const failureCallbacks = vi.fn();
 			lic.onRenewalFailure(failureCallbacks);
 
-			vi.mocked(manager.renewIfDue).mockRejectedValue(new Error('license server timeout'));
+			vi.mocked(manager.renewIfDue).mockImplementation(
+				reportAndThrow(new Error('license server timeout')),
+			);
 			await expect(lic.renewIfDue()).rejects.toThrow('license server timeout');
 
 			expect(logger.error).not.toHaveBeenCalled();
@@ -815,7 +939,9 @@ describe('License', () => {
 
 			// 15 minutes later (24h after the first ERROR log): logs again daily
 			vi.advanceTimersByTime(15 * 60 * 1000);
-			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('503 Service Unavailable'));
+			vi.mocked(manager.renewIfDue).mockImplementationOnce(
+				reportAndThrow(new Error('503 Service Unavailable')),
+			);
 			await expect(lic.renewIfDue()).rejects.toThrow('503 Service Unavailable');
 			expect(logger.error).toHaveBeenCalledTimes(2);
 			expect(logger.error).toHaveBeenLastCalledWith(
@@ -832,7 +958,9 @@ describe('License', () => {
 			// while the daily ERROR log retains the full error message
 			vi.advanceTimersByTime(24 * HOUR_MS);
 			const longErrorMessage = 'e'.repeat(1200);
-			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error(longErrorMessage));
+			vi.mocked(manager.renewIfDue).mockImplementationOnce(
+				reportAndThrow(new Error(longErrorMessage)),
+			);
 			await expect(lic.renewIfDue()).rejects.toThrow(longErrorMessage);
 			expect((await lic.getRenewalHealth()).lastRenewalError).toBe('e'.repeat(1000));
 			expect(logger.error).toHaveBeenCalledTimes(3);
@@ -883,17 +1011,20 @@ describe('License', () => {
 				expectedKind: undefined,
 			},
 		])(
-			'passes $expectedKind to renewal failure callbacks for $description',
+			'persists the failure kind and notifies listeners for $description',
 			async ({ error, expectedKind }) => {
-				const { repo } = createInMemorySettingsRepo();
-				const { license: lic, manager } = await createLicenseInstance(repo);
+				const { repo, readHealth } = createInMemorySettingsRepo();
+				const { license: lic, manager, reportAndThrow } = await createLicenseInstance(repo);
 				vi.mocked(manager.isRenewalDue).mockReturnValue(true);
 				const onFailure = vi.fn();
 				lic.onRenewalFailure(onFailure);
 
-				vi.mocked(manager.renewIfDue).mockRejectedValueOnce(error);
+				vi.mocked(manager.renewIfDue).mockImplementationOnce(reportAndThrow(error));
 				await expect(lic.renewIfDue()).rejects.toThrow(error.message);
 
+				expect(readHealth()).toMatchObject({
+					lastRenewalErrorKind: expectedKind ?? null,
+				});
 				expect(onFailure).toHaveBeenCalledTimes(1);
 				expect(onFailure).toHaveBeenCalledWith(expectedKind);
 			},
@@ -904,16 +1035,17 @@ describe('License', () => {
 			const leader = await createLicenseInstance(repo, undefined, true);
 			vi.mocked(leader.manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
 			vi.mocked(leader.manager.isRenewalDue).mockReturnValue(true);
-			vi.mocked(leader.manager.renewIfDue).mockRejectedValueOnce(new Error('ECONNREFUSED'));
+			vi.mocked(leader.manager.renewIfDue).mockImplementationOnce(
+				leader.reportAndThrow(new Error('ECONNREFUSED')),
+			);
 
 			await expect(leader.license.renewIfDue()).rejects.toThrow('ECONNREFUSED');
 			const firstFailureIso = BASE_TIME.toISOString();
-			expect(repo.upsert).toHaveBeenCalledWith(
-				expect.objectContaining({
-					key: SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
-					loadOnStartup: false,
-				}),
-				['key'],
+			expect(repo.upsertByKey).toHaveBeenCalledWith(
+				SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
+				expect.any(String),
+				false,
+				expect.any(Object),
 			);
 
 			// Follower reads the same persisted failure status
@@ -932,7 +1064,9 @@ describe('License', () => {
 			const restarted = await createLicenseInstance(repo, undefined, true);
 			vi.mocked(restarted.manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
 			vi.mocked(restarted.manager.isRenewalDue).mockReturnValue(true);
-			vi.mocked(restarted.manager.renewIfDue).mockRejectedValueOnce(new Error('ECONNREFUSED'));
+			vi.mocked(restarted.manager.renewIfDue).mockImplementationOnce(
+				restarted.reportAndThrow(new Error('ECONNREFUSED')),
+			);
 
 			await expect(restarted.license.renewIfDue()).rejects.toThrow('ECONNREFUSED');
 			expect(restarted.logger.error).toHaveBeenCalledTimes(1);
@@ -951,7 +1085,9 @@ describe('License', () => {
 			const restartedAgain = await createLicenseInstance(repo, undefined, true);
 			vi.mocked(restartedAgain.manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
 			vi.mocked(restartedAgain.manager.isRenewalDue).mockReturnValue(true);
-			vi.mocked(restartedAgain.manager.renewIfDue).mockRejectedValueOnce(new Error('ECONNREFUSED'));
+			vi.mocked(restartedAgain.manager.renewIfDue).mockImplementationOnce(
+				restartedAgain.reportAndThrow(new Error('ECONNREFUSED')),
+			);
 
 			await expect(restartedAgain.license.renewIfDue()).rejects.toThrow('ECONNREFUSED');
 			expect(restartedAgain.logger.error).not.toHaveBeenCalled();
@@ -973,17 +1109,19 @@ describe('License', () => {
 				lastRenewalError: null,
 				renewalFailingSince: null,
 			});
-			expect(repo.upsert).not.toHaveBeenCalled();
+			expect(repo.upsertByKey).not.toHaveBeenCalled();
 			expect(logger.warn).not.toHaveBeenCalled();
 		});
 
 		it('ends the failure streak and its daily ERROR window when renewal stops being due without a success', async () => {
 			const { repo } = createInMemorySettingsRepo();
-			const { license: lic, logger, manager } = await createLicenseInstance(repo);
+			const { license: lic, logger, manager, reportAndThrow } = await createLicenseInstance(repo);
 			vi.mocked(manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
 
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
-			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('ECONNREFUSED'));
+			vi.mocked(manager.renewIfDue).mockImplementationOnce(
+				reportAndThrow(new Error('ECONNREFUSED')),
+			);
 			await expect(lic.renewIfDue()).rejects.toThrow('ECONNREFUSED');
 
 			// While renewal is still due, a pass that resolves without renewing keeps the failure streak
@@ -994,7 +1132,9 @@ describe('License', () => {
 			// The streak passes 24h and logs its ERROR before the window closes
 			vi.advanceTimersByTime(25 * HOUR_MS);
 			const lastFailureIso = new Date().toISOString();
-			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('ECONNREFUSED'));
+			vi.mocked(manager.renewIfDue).mockImplementationOnce(
+				reportAndThrow(new Error('ECONNREFUSED')),
+			);
 			await expect(lic.renewIfDue()).rejects.toThrow('ECONNREFUSED');
 			expect(logger.error).toHaveBeenCalledTimes(1);
 
@@ -1014,7 +1154,9 @@ describe('License', () => {
 			// The next failure, over 24h after that ERROR, starts a new streak and does not log at once
 			vi.advanceTimersByTime(48 * HOUR_MS);
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
-			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('ECONNREFUSED'));
+			vi.mocked(manager.renewIfDue).mockImplementationOnce(
+				reportAndThrow(new Error('ECONNREFUSED')),
+			);
 			await expect(lic.renewIfDue()).rejects.toThrow('ECONNREFUSED');
 
 			expect(logger.error).toHaveBeenCalledTimes(1);
@@ -1023,13 +1165,18 @@ describe('License', () => {
 
 		it('ignores manual renewal failures and clears failure state on manual renewal success', async () => {
 			const { repo } = createInMemorySettingsRepo();
-			const { license: lic, manager, renewSuccessfully } = await createLicenseInstance(repo);
+			const {
+				license: lic,
+				manager,
+				renewSuccessfully,
+				reportAndThrow,
+			} = await createLicenseInstance(repo);
 			vi.mocked(manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
 			const failureCallbacks = vi.fn();
 			lic.onRenewalFailure(failureCallbacks);
 
 			// Manual renewal failure does not start a failure streak or increment failure callbacks
-			vi.mocked(manager.renew).mockRejectedValueOnce(new Error('manual error'));
+			vi.mocked(manager.renew).mockImplementationOnce(reportAndThrow(new Error('manual error')));
 			await expect(lic.renew()).rejects.toThrow('manual error');
 			expect(failureCallbacks).not.toHaveBeenCalled();
 			expect(await lic.getRenewalHealth()).toEqual({
@@ -1042,7 +1189,9 @@ describe('License', () => {
 
 			// Background failure records failure state
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
-			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('background error'));
+			vi.mocked(manager.renewIfDue).mockImplementationOnce(
+				reportAndThrow(new Error('background error')),
+			);
 			await expect(lic.renewIfDue()).rejects.toThrow('background error');
 			expect(failureCallbacks).toHaveBeenCalledTimes(1);
 
@@ -1062,19 +1211,27 @@ describe('License', () => {
 		});
 
 		it('clears failure state on background renewal success, activation, and license clear', async () => {
-			const { repo, store } = createInMemorySettingsRepo();
-			const { license: lic, manager, renewSuccessfully } = await createLicenseInstance(repo);
+			const { repo, readHealth } = createInMemorySettingsRepo();
+			const {
+				license: lic,
+				manager,
+				renewSuccessfully,
+				reportAndThrow,
+			} = await createLicenseInstance(repo);
 			vi.mocked(manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
 
+			const error = Object.assign(new Error('timeout'), { kind: 'network' });
+			vi.mocked(manager.renewIfDue).mockImplementation(reportAndThrow(error));
+
 			// 1. Background success clears failure state
-			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('boom'));
-			await expect(lic.renewIfDue()).rejects.toThrow('boom');
+			await expect(lic.renewIfDue()).rejects.toThrow('timeout');
 
 			vi.advanceTimersByTime(HOUR_MS);
 			const bgSuccessIso = new Date().toISOString();
 			vi.mocked(manager.renewIfDue).mockImplementationOnce(renewSuccessfully);
 			await lic.renewIfDue();
+			expect(readHealth()).toMatchObject({ lastRenewalErrorKind: null });
 			expect(await lic.getRenewalHealth()).toEqual({
 				expiresAt: EXPIRY_ISO,
 				lastRenewalAttemptAt: bgSuccessIso,
@@ -1084,15 +1241,15 @@ describe('License', () => {
 			});
 
 			// 2. Activation resets failure state
-			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('boom 2'));
-			await expect(lic.renewIfDue()).rejects.toThrow('boom 2');
+			await expect(lic.renewIfDue()).rejects.toThrow('timeout');
 			vi.mocked(manager.activate).mockResolvedValueOnce(undefined);
 			await lic.activate('new-key');
-			expect(JSON.parse(store.get(SETTINGS_LICENSE_RENEWAL_HEALTH_KEY) ?? '')).toEqual({
+			expect(readHealth()).toEqual({
 				lastRenewalAttemptAt: null,
 				lastRenewalSuccessAt: null,
 				lastRenewalError: null,
 				renewalFailingSince: null,
+				lastRenewalErrorKind: null,
 				lastErrorLoggedAt: null,
 			});
 			expect(await lic.getRenewalHealth()).toEqual({
@@ -1104,13 +1261,13 @@ describe('License', () => {
 			});
 
 			// 3. Clear resets failure state
-			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('boom 3'));
-			await expect(lic.renewIfDue()).rejects.toThrow('boom 3');
+			await expect(lic.renewIfDue()).rejects.toThrow('timeout');
 			vi.mocked(manager.clear).mockResolvedValueOnce(undefined);
 			vi.mocked(manager.getExpiryDate).mockImplementation(() => {
 				throw new Error('Cert is not initialized');
 			});
 			await lic.clear();
+			expect(readHealth()).toMatchObject({ lastRenewalErrorKind: null });
 			expect(await lic.getRenewalHealth()).toEqual({
 				expiresAt: null,
 				lastRenewalAttemptAt: null,
@@ -1122,9 +1279,9 @@ describe('License', () => {
 
 		it('stops notifying an unsubscribed renewal failure callback without removing other listeners', async () => {
 			const { repo } = createInMemorySettingsRepo();
-			const { license: lic, manager } = await createLicenseInstance(repo);
+			const { license: lic, manager, reportAndThrow } = await createLicenseInstance(repo);
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
-			vi.mocked(manager.renewIfDue).mockRejectedValue(new Error('network error'));
+			vi.mocked(manager.renewIfDue).mockImplementation(reportAndThrow(new Error('network error')));
 
 			const first = vi.fn();
 			const second = vi.fn();
@@ -1146,9 +1303,11 @@ describe('License', () => {
 
 		it('logs an error and still notifies remaining callbacks when a renewal failure callback throws', async () => {
 			const { repo } = createInMemorySettingsRepo();
-			const { license: lic, logger, manager } = await createLicenseInstance(repo);
+			const { license: lic, logger, manager, reportAndThrow } = await createLicenseInstance(repo);
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
-			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('network error'));
+			vi.mocked(manager.renewIfDue).mockImplementationOnce(
+				reportAndThrow(new Error('network error')),
+			);
 
 			const callbackError = new Error('metrics callback failed');
 			const throwingCallback = vi.fn().mockImplementation(() => {
@@ -1188,7 +1347,7 @@ describe('License', () => {
 			);
 
 			await expect(uninitializedLicense.renewIfDue()).resolves.toBeUndefined();
-			expect(repo.upsert).not.toHaveBeenCalled();
+			expect(repo.upsertByKey).not.toHaveBeenCalled();
 			expect(await uninitializedLicense.getRenewalHealth()).toEqual({
 				expiresAt: null,
 				lastRenewalAttemptAt: null,
@@ -1200,10 +1359,10 @@ describe('License', () => {
 
 		it('logs unknown expiry in the >24h ERROR log when the license has no expiry date', async () => {
 			const { repo } = createInMemorySettingsRepo();
-			const { license: lic, logger, manager } = await createLicenseInstance(repo);
+			const { license: lic, logger, manager, reportAndThrow } = await createLicenseInstance(repo);
 			vi.mocked(manager.getExpiryDate).mockReturnValue(undefined as unknown as Date);
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
-			vi.mocked(manager.renewIfDue).mockRejectedValue(new Error('ETIMEDOUT'));
+			vi.mocked(manager.renewIfDue).mockImplementation(reportAndThrow(new Error('ETIMEDOUT')));
 
 			const firstFailureIso = BASE_TIME.toISOString();
 			await expect(lic.renewIfDue()).rejects.toThrow('ETIMEDOUT');
@@ -1224,10 +1383,12 @@ describe('License', () => {
 
 		it('warns and falls back to in-memory renewal health when loading persisted state fails', async () => {
 			const { repo } = createInMemorySettingsRepo();
-			const { license: lic, logger, manager } = await createLicenseInstance(repo);
+			const { license: lic, logger, manager, reportAndThrow } = await createLicenseInstance(repo);
 			vi.mocked(manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
-			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('initial failure'));
+			vi.mocked(manager.renewIfDue).mockImplementationOnce(
+				reportAndThrow(new Error('initial failure')),
+			);
 
 			await expect(lic.renewIfDue()).rejects.toThrow('initial failure');
 			const firstFailureIso = BASE_TIME.toISOString();
@@ -1248,11 +1409,13 @@ describe('License', () => {
 
 		it('warns and keeps in-memory renewal health when persisting state fails', async () => {
 			const { repo } = createInMemorySettingsRepo();
-			const { license: lic, logger, manager } = await createLicenseInstance(repo);
+			const { license: lic, logger, manager, reportAndThrow } = await createLicenseInstance(repo);
 			vi.mocked(manager.getExpiryDate).mockReturnValue(new Date(EXPIRY_ISO));
 			vi.mocked(manager.isRenewalDue).mockReturnValue(true);
-			vi.mocked(manager.renewIfDue).mockRejectedValueOnce(new Error('upstream timeout'));
-			repo.upsert.mockRejectedValueOnce(new Error('db write error'));
+			vi.mocked(manager.renewIfDue).mockImplementationOnce(
+				reportAndThrow(new Error('upstream timeout')),
+			);
+			repo.upsertByKey.mockRejectedValueOnce(new Error('db write error'));
 
 			await expect(lic.renewIfDue()).rejects.toThrow('upstream timeout');
 
