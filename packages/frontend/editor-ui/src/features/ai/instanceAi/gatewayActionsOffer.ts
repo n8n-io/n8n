@@ -37,7 +37,6 @@ export interface GatewayActionsOfferInput {
 	 * only answers, the built text would match every time, so only the question counts.
 	 */
 	replyBuilt: boolean;
-	lastRunSucceeded: boolean;
 	isAiGatewayEnabled: boolean;
 	/** `undefined` until the wallet is loaded. */
 	balance: number | undefined;
@@ -168,16 +167,16 @@ function buildText(requestText: string, nodes: readonly GatewayActionsOfferNode[
 }
 
 /**
- * The offer under the latest reply, or `null`. It needs an Agent whose last
- * test did not fail and a reply that is over, so it never delays or replaces the
- * answer. It offers only actions that fit, and only while Gateway credits can
- * pay for them.
+ * The offer under the latest reply, or `null`. It needs an Agent and a reply that
+ * is over, so it never delays or replaces the answer. A test of the Agent does not
+ * matter: test runs can be unavailable, and a missing tool can make one fail. It
+ * offers only actions that fit, and only while Gateway credits can pay for them.
  */
 export function getGatewayActionsOffer(
 	input: GatewayActionsOfferInput,
 ): GatewayActionsOffer | null {
 	const targetId = input.latestBuildId;
-	if (!input.isRunSettled || !targetId || !input.lastRunSucceeded) return null;
+	if (!input.isRunSettled || !targetId) return null;
 	if (!input.isAiGatewayEnabled || input.balance === undefined || input.balance <= 0) return null;
 	if (!input.builtNodes) return null;
 

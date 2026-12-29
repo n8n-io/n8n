@@ -39,7 +39,6 @@ function input(overrides: Partial<GatewayActionsOfferInput> = {}): GatewayAction
 	return {
 		isRunSettled: true,
 		latestBuildId: 'wf-1',
-		lastRunSucceeded: true,
 		isAiGatewayEnabled: true,
 		balance: 5,
 		actions: [searchTheWeb, readWebPage],
@@ -280,7 +279,6 @@ describe('getGatewayActionsOffer', () => {
 	it.each<[string, Partial<GatewayActionsOfferInput>]>([
 		['while the run is still going', { isRunSettled: false }],
 		['without a build in the thread', { latestBuildId: null }],
-		['when the test run did not work', { lastRunSucceeded: false }],
 		['when Gateway credits are off', { isAiGatewayEnabled: false }],
 		['when the balance is empty', { balance: 0 }],
 		['before the balance is known', { balance: undefined }],

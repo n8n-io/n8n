@@ -255,24 +255,27 @@ describe('useGatewayActionsOffer', () => {
 	});
 
 	it.each([
-		{ toolName: 'agent_builder_call_agent', error: 'The model refused' },
-		{ toolName: 'agent_builder_call_agent', result: { status: 'error' } },
-		{ toolName: 'call_agent', result: { status: 'error' } },
-	])('skips an offer after a failed test %o', async (failure) => {
-		const failedCall: ArtifactToolCall = {
+		{ status: 'error', code: 'test_run_unavailable' },
+		{ status: 'error' },
+		{ status: 'success' },
+	])('offers and counts the actions after a test that returned %o', async (result) => {
+		const testCall: ArtifactToolCall = {
 			toolCallId: 'call',
-			...failure,
+			toolName: 'agent_builder_call_agent',
 			args: {},
+			result,
 			isLoading: false,
 		};
-		const { offer, artifactTurns } = setup();
+		const { offer, artifactTurns, isStreaming } = setup({ isStreaming: true });
 		artifactTurns.value = [
 			turn('user'),
-			turn('assistant', 'agent-reply', [agentChange(), failedCall]),
+			turn('assistant', 'agent-reply', [agentChange(), testCall]),
 		];
+		isStreaming.value = false;
 		await flushPromises();
 
-		expect(offer.value).toBeNull();
+		expect(offer.value?.chips.map(({ slug }) => slug)).toEqual([searchTheWeb.slug]);
+		expect(adoptionNudges.trackExposure).toHaveBeenCalledWith('assistant_offer');
 	});
 
 	// The send of the draft adds the attached action, so the card has nothing left to add.
@@ -374,30 +377,6 @@ describe('useGatewayActionsOffer', () => {
 				turn('user', 'question'),
 				turn('assistant', 'reply', [call]),
 			];
-			isStreaming.value = false;
-			await flushPromises();
-
-			expect(offer.value).toBeNull();
-			expect(getAgent).not.toHaveBeenCalled();
-			expect(adoptionNudges.trackExposure).not.toHaveBeenCalled();
-		});
-
-		it('offers nothing when the test of the previous Agent failed', async () => {
-			const failedTest: ArtifactToolCall = {
-				toolCallId: 'agent-test',
-				toolName: 'agent_builder_call_agent',
-				args: {},
-				result: { status: 'error' },
-				isLoading: false,
-			};
-			const { offer, artifactTurns, requestText, isStreaming } = setup({ isStreaming: true });
-			artifactTurns.value = [
-				turn('user'),
-				turn('assistant', 'agent-reply', [agentChange(), failedTest]),
-				turn('user', 'question'),
-				turn('assistant', 'answer'),
-			];
-			requestText.value = 'What is the best way to get the news too?';
 			isStreaming.value = false;
 			await flushPromises();
 

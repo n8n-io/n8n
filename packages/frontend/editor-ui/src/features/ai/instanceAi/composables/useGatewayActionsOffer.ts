@@ -1,6 +1,4 @@
 import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
-import { AGENT_BUILDER_TOOL_NAMES, resolveBuilderToolName } from '@n8n/api-types';
-import { isRecord } from '@n8n/utils/is-record';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
@@ -58,17 +56,6 @@ function latestTargetIn(turns: readonly ArtifactTurn[]): OfferTarget | null {
 	return null;
 }
 
-function hasFailedAgentCall(turns: readonly ArtifactTurn[]): boolean {
-	return turns.some(({ toolCalls }) =>
-		toolCalls.some(
-			(toolCall) =>
-				resolveBuilderToolName(toolCall.toolName) === AGENT_BUILDER_TOOL_NAMES.CALL_AGENT &&
-				(toolCall.error !== undefined ||
-					(isRecord(toolCall.result) && toolCall.result.status === 'error')),
-		),
-	);
-}
-
 /**
  * The offer of Gateway credits actions under the latest reply: one that built or
  * changed an Agent, or one that answers a question that names a fitting task.
@@ -97,23 +84,12 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 	});
 	/** The latest reply built or changed the Agent, so it does not only refer back to one. */
 	const replyBuilt = computed(() => !!target.value && target.value.turnIndex >= replyStart.value);
-	// An Agent build has no run of its own, so it counts unless a test call of the
-	// Agent failed. A text-only reply can refer back to an earlier change, so check
-	// every turn from the reply that made the change.
-	const targetWorks = computed(() => {
-		const current = target.value;
-		if (!current) return false;
-		const turns = toValue(options.artifactTurns);
-		const changeReplyStart =
-			turns.findLastIndex((turn, index) => index < current.turnIndex && turn.role === 'user') + 1;
-		return !hasFailedAgentCall(turns.slice(changeReplyStart));
-	});
 	const isCandidate = computed(
 		() =>
 			adoptionNudgesStore.isInExperiment &&
 			!toValue(options.isStreaming) &&
 			toValue(options.canSend) &&
-			targetWorks.value &&
+			target.value !== null &&
 			settingsStore.isAiGatewayEnabled,
 	);
 
@@ -156,7 +132,6 @@ export function useGatewayActionsOffer(options: UseGatewayActionsOfferOptions) {
 			isRunSettled: !toValue(options.isStreaming),
 			latestBuildId: target.value?.id ?? null,
 			replyBuilt: replyBuilt.value,
-			lastRunSucceeded: targetWorks.value,
 			isAiGatewayEnabled: settingsStore.isAiGatewayEnabled,
 			balance: aiGatewayStore.balance,
 			actions: actions.value,
