@@ -165,42 +165,32 @@ export function derivePlatformUrl(gatewayUrl: string): string {
 	);
 }
 
-/** The gateway that issues API client tokens. It does not need the platform URL. */
-export function resolveGateway(credentials: { pod?: string; baseUrl?: string }): string {
-	const pod = (credentials.pod ?? 'custom') as QualysPod;
+export type PlatformFields = { pod?: string; baseUrl?: string; platformUrl?: string };
 
-	if (pod !== 'custom' && POD_HOSTS[pod]) {
-		return `https://${POD_HOSTS[pod].gateway}`;
-	}
-
-	return buildBaseUrl(credentials.baseUrl ?? '');
+function findPodHosts(pod = 'custom'): PodHosts | undefined {
+	return POD_HOSTS[pod as keyof typeof POD_HOSTS];
 }
 
-export function resolveHosts(credentials: {
-	pod?: string;
-	baseUrl?: string;
-	platformUrl?: string;
-}): { gateway: string; platform: string } {
-	const pod = (credentials.pod ?? 'custom') as QualysPod;
+/** The gateway that issues API client tokens. */
+export function resolveGateway({ pod, baseUrl }: PlatformFields): string {
+	const hosts = findPodHosts(pod);
+	return hosts ? `https://${hosts.gateway}` : buildBaseUrl(baseUrl ?? '');
+}
 
-	if (pod !== 'custom' && POD_HOSTS[pod]) {
-		return {
-			gateway: `https://${POD_HOSTS[pod].gateway}`,
-			platform: `https://${POD_HOSTS[pod].platform}`,
-		};
+/** The host of the VMDR platform API. */
+export function resolvePlatform({ pod, baseUrl, platformUrl }: PlatformFields): string {
+	const hosts = findPodHosts(pod);
+	if (hosts) {
+		return `https://${hosts.platform}`;
 	}
 
-	// The username and password method has no gateway field, only the platform URL.
-	if (credentials.platformUrl?.trim()) {
-		const platform = buildBaseUrl(credentials.platformUrl);
-		const gateway = credentials.baseUrl?.trim() ? buildBaseUrl(credentials.baseUrl) : '';
-		return { gateway, platform };
+	if (platformUrl?.trim()) {
+		return buildBaseUrl(platformUrl);
 	}
 
-	if (!credentials.baseUrl?.trim()) {
+	if (!baseUrl?.trim()) {
 		throw new UserError('Enter the Qualys Platform API Base URL for a custom platform.');
 	}
 
-	const gateway = buildBaseUrl(credentials.baseUrl);
-	return { gateway, platform: derivePlatformUrl(gateway) };
+	return derivePlatformUrl(baseUrl);
 }

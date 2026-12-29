@@ -1,30 +1,20 @@
-import type { INodeProperties } from 'n8n-workflow';
-
-import { properties } from '../actions/description';
-import { getCollectionEntries } from '../actions/shared/collections';
+import { OPERATIONS } from '../actions/operations';
+import { buildParameters, resolveBatchSize, validateParameters } from '../actions/query';
+import { extractRecords, flattenDetections } from '../actions/records';
+import { Qualys } from '../Qualys.node';
+import { redactSecrets } from '../transport/errors';
 import {
-	extractRecords,
-	flattenDetections,
-	resolveRecordLimit,
-	takeRecordsFromPage,
-} from '../actions/shared/records';
-import { describeTokenFailure } from '../transport/token';
-import {
-	REDACTED,
 	buildBaseUrl,
 	derivePlatformUrl,
-	redactSecretsInText,
-	resolveHosts,
-	sanitizeForError,
-} from '../transport';
-import { resolveGateway } from '../transport/hosts';
+	resolveGateway,
+	resolvePlatform,
+} from '../transport/hosts';
+import { describeTokenFailure } from '../transport/token';
 
 describe('Qualys hosts', () => {
 	it('should resolve both hosts from a known platform', () => {
-		expect(resolveHosts({ pod: 'eu2' })).toEqual({
-			gateway: 'https://gateway.qg2.apps.qualys.eu',
-			platform: 'https://qualysapi.qg2.apps.qualys.eu',
-		});
+		expect(resolveGateway({ pod: 'eu2' })).toBe('https://gateway.qg2.apps.qualys.eu');
+		expect(resolvePlatform({ pod: 'eu2' })).toBe('https://qualysapi.qg2.apps.qualys.eu');
 	});
 
 	it('should assume HTTPS for a bare custom host', () => {
@@ -34,7 +24,7 @@ describe('Qualys hosts', () => {
 	it('should refuse a custom URL that does not use HTTPS', () => {
 		expect(() => buildBaseUrl('http://gateway.example.com')).toThrow('must use HTTPS');
 		expect(() =>
-			resolveHosts({ pod: 'custom', platformUrl: 'http://qualysapi.example.com' }),
+			resolvePlatform({ pod: 'custom', platformUrl: 'http://qualysapi.example.com' }),
 		).toThrow('must use HTTPS');
 	});
 
@@ -47,14 +37,13 @@ describe('Qualys hosts', () => {
 
 	it('should ask for the platform URL when it cannot be derived', () => {
 		expect(() => derivePlatformUrl('api.example.com')).toThrow('Enter the Platform API Base URL');
-		expect(() => resolveHosts({ pod: 'custom' })).toThrow('Platform API Base URL');
+		expect(() => resolvePlatform({ pod: 'custom' })).toThrow('Platform API Base URL');
 	});
 
 	it('should use a custom platform URL without a gateway', () => {
-		expect(resolveHosts({ pod: 'custom', platformUrl: 'qualysapi.example.com' })).toEqual({
-			gateway: '',
-			platform: 'https://qualysapi.example.com',
-		});
+		expect(resolvePlatform({ pod: 'custom', platformUrl: 'qualysapi.example.com' })).toBe(
+			'https://qualysapi.example.com',
+		);
 	});
 
 	it('should resolve the token gateway without the platform URL', () => {
@@ -66,40 +55,59 @@ describe('Qualys hosts', () => {
 
 describe('Qualys error redaction', () => {
 	it('should mask credentials in free text', () => {
-		const text = redactSecretsInText(
-			'Authorization: Bearer abc.def body client_secret=s3cret&password=pw token=eyJa.eyJb.c',
+		expect(
+			redactSecrets('Bearer abc.def client_secret=s3cret&password=pw token=x eyJa.eyJb.c'),
+		).toBe(
+			'Bearer [redacted] client_secret=[redacted]&password=[redacted] token=[redacted] [redacted]',
 		);
-
-		expect(text).not.toContain('abc.def');
-		expect(text).not.toContain('s3cret');
-		expect(text).not.toContain('pw');
-		expect(text).toContain(`client_secret=${REDACTED}`);
+		expect(redactSecrets('x'.repeat(3000))).toHaveLength(2001);
 	});
 
-	it('should keep a shared object that is not circular', () => {
-		const shared = { code: 'X' };
-		const cyclic: Record<string, unknown> = { name: 'loop' };
-		cyclic.self = cyclic;
+	it('should describe a rejected token request without the client secret', () => {
+		expect(describeTokenFailure('Rejected top-secret', 401, 'top-secret')).toBe(
+			'Rejected [redacted]',
+		);
+		expect(describeTokenFailure({ message: 'No access' }, 401, '')).toBe('No access');
+		expect(describeTokenFailure('', 503, 'top-secret')).toBe('HTTP 503');
+	});
+});
 
-		expect(sanitizeForError({ a: shared, b: shared, cyclic })).toEqual({
-			a: { code: 'X' },
-			b: { code: 'X' },
-			cyclic: { name: 'loop', self: '[circular]' },
-		});
+describe('Qualys query', () => {
+	it.each([
+		{ batchSize: 1000, limit: 50, expected: 50 },
+		{ batchSize: 10, limit: 50, expected: 10 },
+		{ batchSize: 0, limit: 50, expected: 50 },
+		{ batchSize: 1000, limit: Number.POSITIVE_INFINITY, expected: 1000 },
+		{ batchSize: 0, limit: Number.POSITIVE_INFINITY, expected: 0 },
+	])(
+		'should request $expected records for Batch Size $batchSize and Limit $limit',
+		({ batchSize, limit, expected }) => {
+			expect(resolveBatchSize(batchSize, limit)).toBe(expected);
+		},
+	);
+
+	it('should drop empty fields, convert booleans and add extra parameters', () => {
+		expect(
+			buildParameters({
+				ids: '',
+				ips: '10.0.0.1',
+				show_tags: true,
+				show_igs: false,
+				extraParameters: { extraParameters: [{ name: 'Param', value: '1' }, { name: '' }] },
+			}),
+		).toEqual({ ips: '10.0.0.1', show_tags: 1, show_igs: 0, Param: '1' });
 	});
 
-	it('should mask the client secret in a token endpoint failure', () => {
-		expect(describeTokenFailure('Rejected secret top-secret', 401, 'top-secret')).toBe(
-			`Rejected secret ${REDACTED}`,
-		);
-		expect(describeTokenFailure('', 503)).toBe('HTTP 503');
-		expect(describeTokenFailure('x'.repeat(600), 400)).toHaveLength(501);
+	it('should report parameters that Qualys does not accept together', () => {
+		expect(validateParameters({ ag_ids: '1', ag_titles: 'A' })).toContain('does not accept');
+		expect(validateParameters({ qds_min: '5' })).toContain('"show_qds"');
+		expect(validateParameters({ ag_ids: '1' })).toBeUndefined();
 	});
 });
 
 describe('Qualys records', () => {
 	it('should read records at the declared path, and nothing when the path is missing', () => {
-		const body = { OUT: { HOST_LIST: { HOST: { ID: 1 } } }, data: [{ ID: 2 }] };
+		const body = { OUT: { HOST_LIST: { HOST: [{ ID: 1 }] } } };
 
 		expect(extractRecords(body, 'OUT.HOST_LIST.HOST')).toEqual([{ ID: 1 }]);
 		expect(extractRecords(body, 'OUT.MISSING')).toEqual([]);
@@ -108,60 +116,30 @@ describe('Qualys records', () => {
 	it('should emit one item per detection with the host fields', () => {
 		const hosts = [
 			{ ID: 1, DETECTION_LIST: { DETECTION: [{ QID: 10 }, { QID: 11 }] } },
-			{ ID: 2, DETECTION_LIST: { DETECTION: { QID: 12 } } },
+			{ ID: 2, DETECTION_LIST: null },
 			{ ID: 3 },
 		];
 
 		expect(flattenDetections(hosts)).toEqual([
 			{ ID: 1, QID: 10 },
 			{ ID: 1, QID: 11 },
-			{ ID: 2, QID: 12 },
+			{ ID: 2 },
 			{ ID: 3 },
 		]);
-	});
-
-	it('should apply the limit across pages', () => {
-		expect(resolveRecordLimit(0, false)).toBeNull();
-		expect(resolveRecordLimit(5, true)).toBe(Number.POSITIVE_INFINITY);
-
-		const first = takeRecordsFromPage([1, 2, 3], 5);
-		expect(first).toEqual({ records: [1, 2, 3], nextCount: 2 });
-		expect(takeRecordsFromPage([4, 5, 6], first.nextCount)).toEqual({
-			records: [4, 5],
-			nextCount: 0,
-		});
-	});
-});
-
-describe('Qualys collections', () => {
-	const rows = [{ name: 'Param', value: '1' }];
-
-	it.each([
-		['an array', { extraParameters: rows }],
-		['a nested object', { extraParameters: { extraParameters: rows } }],
-		['an object with another key', { extraParameters: { other: rows } }],
-	])('should read the entries from %s', (_shape, value) => {
-		expect(getCollectionEntries(value, 'extraParameters')).toEqual(rows);
-	});
-
-	it('should return no entries when the collection is empty', () => {
-		expect(getCollectionEntries({}, 'extraParameters')).toEqual([]);
-		expect(getCollectionEntries(undefined, 'extraParameters')).toEqual([]);
 	});
 });
 
 describe('Qualys node description', () => {
-	it('should default every operation dropdown to an operation it offers', () => {
-		const dropdowns = properties.filter(
-			(property: INodeProperties) => property.name === 'operation',
-		);
+	it('should have an endpoint and an Additional Fields collection for each operation', () => {
+		const { properties } = new Qualys().description;
+		const operations = properties.find(({ name }) => name === 'operation')?.options ?? [];
 
-		expect(dropdowns.length).toBeGreaterThan(0);
-		for (const dropdown of dropdowns) {
-			const values = (dropdown.options ?? []).map((option) =>
-				'value' in option ? option.value : undefined,
-			);
-			expect(values).toContain(dropdown.default);
+		expect(operations.map((option) => 'value' in option && option.value)).toEqual(
+			Object.keys(OPERATIONS),
+		);
+		for (const [operation, { optionsProperty }] of Object.entries(OPERATIONS)) {
+			const collection = properties.find(({ name }) => name === optionsProperty);
+			expect(collection?.displayOptions?.show?.operation).toEqual([operation]);
 		}
 	});
 });

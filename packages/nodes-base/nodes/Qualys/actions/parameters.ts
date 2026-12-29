@@ -1,12 +1,5 @@
 import type { INodeProperties } from 'n8n-workflow';
 
-import { TRUNCATABLE_OPS, usingOptions } from '../../shared/operationScopes';
-
-/**
- * Platform API (qualysapi) parameters. This plane takes Qualys' documented named
- * parameters directly, so each operation gets its own Additional Fields
- * collection. The node-wide Options collection is for how output is shaped.
- */
 const truncationProperty: INodeProperties = {
 	displayName: 'Batch Size',
 	name: 'truncationLimit',
@@ -14,8 +7,10 @@ const truncationProperty: INodeProperties = {
 	default: 1000,
 	typeOptions: { minValue: 0, numberPrecision: 0 },
 	description:
-		'Records fetched per API call. 0 removes the limit, which Qualys advises against unless the request is narrowed by an ID or IP range.',
-	displayOptions: { show: { operation: TRUNCATABLE_OPS } },
+		'Records fetched per API call. When Return All is off, the node never asks for more than Limit. 0 removes the limit, which Qualys advises against unless the request is narrowed by an ID or IP range.',
+	displayOptions: {
+		show: { resource: ['vmdr'], operation: ['listDetections', 'listHosts'] },
+	},
 };
 
 const commonHostFilters: NonNullable<INodeProperties['options']> = [
@@ -96,7 +91,7 @@ const commonHostFilters: NonNullable<INodeProperties['options']> = [
 		name: 'show_asset_id',
 		type: 'boolean',
 		default: true,
-		description: 'Whether to include the asset ID, which is the join key to IT Asset records',
+		description: 'Whether to include the asset ID',
 	},
 	{
 		displayName: 'Show Tags',
@@ -195,12 +190,9 @@ const extraParameters: NonNullable<INodeProperties['options']>[number] = {
 	],
 };
 
-/**
- * Additional Fields collections bind to whichever operations name them in the endpoint
- * table, so moving an endpoint between resources cannot orphan its UI.
- */
 const optionsCollection = (
 	name: string,
+	operation: string,
 	options: NonNullable<INodeProperties['options']>,
 ): INodeProperties => ({
 	displayName: 'Additional Fields',
@@ -208,13 +200,13 @@ const optionsCollection = (
 	type: 'collection',
 	placeholder: 'Add Field',
 	default: {},
-	displayOptions: { show: { operation: usingOptions(name) } },
+	displayOptions: { show: { resource: ['vmdr'], operation: [operation] } },
 	options,
 });
 
-export const foProperties: INodeProperties[] = [
+export const filterProperties: INodeProperties[] = [
 	truncationProperty,
-	optionsCollection('hostOptions', [
+	optionsCollection('hostOptions', 'listHosts', [
 		...commonHostFilters,
 		{
 			displayName: 'Detail Level',
@@ -274,7 +266,7 @@ export const foProperties: INodeProperties[] = [
 		...tagFilters,
 		extraParameters,
 	]),
-	optionsCollection('detectionOptions', [
+	optionsCollection('detectionOptions', 'listDetections', [
 		...commonHostFilters,
 		{
 			displayName: 'QIDs',
@@ -399,7 +391,7 @@ export const foProperties: INodeProperties[] = [
 		...tagFilters,
 		extraParameters,
 	]),
-	optionsCollection('scanOptions', [
+	optionsCollection('scanOptions', 'listScans', [
 		{
 			displayName: 'Scan Reference',
 			name: 'scan_ref',

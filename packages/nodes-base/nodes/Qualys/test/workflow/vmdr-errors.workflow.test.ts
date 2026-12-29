@@ -2,6 +2,7 @@ import { NodeTestHarness } from '@nodes-testing/node-test-harness';
 import nock from 'nock';
 
 const loginRejected = `<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE SIMPLE_RETURN SYSTEM "https://qualysapi.qualys.com/api/4.0/simple_return.dtd">
 <SIMPLE_RETURN>
 	<RESPONSE>
 		<DATETIME>2026-11-30T08:00:00Z</DATETIME>
@@ -24,7 +25,6 @@ describe('Qualys > VMDR error workflows', () => {
 		qualysApiClientApi: {
 			accessToken: 'revoked-token',
 			pod: 'us1',
-			clientGrant: 'oidc',
 			clientId: 'test-client-id',
 			clientSecret: 'test-client-secret',
 			requestedWith: 'n8n application',
@@ -39,8 +39,8 @@ describe('Qualys > VMDR error workflows', () => {
 	beforeAll(() => {
 		const api = nock('https://qualysapi.qualys.com');
 
-		// VMDR rejects the API client token. The node resends once with a new
-		// token, and the second 401 becomes the node's error.
+		// n8n sends a rejected request once more for every credential type. The
+		// second 401 becomes the node's error.
 		api
 			.get('/api/5.0/fo/asset/host/')
 			.query(true)
@@ -50,6 +50,7 @@ describe('Qualys > VMDR error workflows', () => {
 		api
 			.get('/api/5.0/fo/asset/host/vm/detection/')
 			.query(true)
+			.times(2)
 			.reply(401, loginRejected, { 'Content-Type': 'application/xml' });
 
 		// The wait is longer than the node waits for, so it fails at once.

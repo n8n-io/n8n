@@ -116,21 +116,21 @@
 		"Token Rejected": [
 			{
 				"json": {
-					"error": "Bad Login/Password. Authentication (client) was rejected; check the credential and that SSO is disabled for the account."
+					"error": "Bad Login/Password. Authentication was rejected; check the credential and that SSO is disabled for the account."
 				}
 			}
 		],
 		"Login Rejected": [
 			{
 				"json": {
-					"error": "Bad Login/Password. Authentication (basic) was rejected; check the credential and that SSO is disabled for the account."
+					"error": "Bad Login/Password. Authentication was rejected; check the credential and that SSO is disabled for the account."
 				}
 			}
 		],
 		"Rate Limited": [
 			{
 				"json": {
-					"error": "This API cannot be run again for another 3600 seconds. The API rate limit for this subscription is exhausted; Qualys reports the remaining wait in the X-RateLimit-ToWait-Sec header."
+					"error": "This API cannot be run again for another 3600 seconds. The API rate limit for this subscription is exhausted."
 				}
 			}
 		],

@@ -26,7 +26,6 @@ describe('QualysApiClientApi Credential', () => {
 			'pod',
 			'baseUrl',
 			'platformUrl',
-			'clientGrant',
 			'clientId',
 			'clientSecret',
 			'requestedWith',
@@ -40,7 +39,6 @@ describe('QualysApiClientApi Credential', () => {
 
 		const result = await credential.preAuthentication.call(helper, {
 			pod: 'eu2',
-			clientGrant: 'oidc',
 			clientId: ' id ',
 			clientSecret: 'secret',
 		});
@@ -87,7 +85,7 @@ describe('QualysApiClientApi Credential', () => {
 
 	it('should test the credential against the client token endpoint', () => {
 		expect(credential.test.request.method).toBe('POST');
-		expect(credential.test.request.url).toBe("={{ '/auth/' + $credentials.clientGrant }}");
+		expect(credential.test.request.url).toBe('/auth/oidc');
 		expect(credential.test.request.headers).toMatchObject({
 			clientId: '={{ $credentials.clientId }}',
 			clientSecret: '={{ $credentials.clientSecret }}',
@@ -116,7 +114,7 @@ describe('QualysApiClientApi Credential', () => {
 
 			await expression.withIsolate(async () => {
 				const data = mock<IWorkflowDataProxyData>({
-					$credentials: { clientGrant: 'oidc', ...credentials },
+					$credentials: credentials,
 				});
 				const baseURL = expression.resolveSimpleParameterValue(
 					credential.test.request.baseURL,

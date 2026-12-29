@@ -10,7 +10,7 @@ import {
 } from 'n8n-workflow';
 
 import { PLATFORM_PROPERTIES, POD_HOSTS, resolveGateway } from '../nodes/Qualys/transport/hosts';
-import { describeTokenFailure, extractToken } from '../nodes/Qualys/transport/token';
+import { describeTokenFailure } from '../nodes/Qualys/transport/token';
 
 /** `pod` -> gateway host, inlined into the credential test's URL expression. */
 const GATEWAY_BY_POD = JSON.stringify(
@@ -58,15 +58,6 @@ export class QualysApiClientApi implements ICredentialType {
 		},
 		...PLATFORM_PROPERTIES,
 		{
-			displayName: 'Client Type',
-			name: 'clientGrant',
-			type: 'options',
-			default: 'oidc',
-			description:
-				'Which kind of client this is, which decides the token endpoint. Auth ID Client Management in the Qualys UI shows which one you created.',
-			options: [{ name: 'User Level (/auth/oidc)', value: 'oidc' }],
-		},
-		{
 			displayName: 'Client ID',
 			name: 'clientId',
 			type: 'string',
@@ -98,12 +89,10 @@ export class QualysApiClientApi implements ICredentialType {
 			pod: credentials.pod as string | undefined,
 			baseUrl: credentials.baseUrl as string | undefined,
 		});
-		const grant = credentials.clientGrant === 'oauth' ? 'oauth' : 'oidc';
-
 		const clientSecret = String(credentials.clientSecret ?? '').trim();
 		const response = (await this.helpers.httpRequest({
 			method: 'POST',
-			url: requestUrl`${gateway}/auth/${grant}`,
+			url: requestUrl`${gateway}/auth/oidc`,
 			headers: {
 				clientId: String(credentials.clientId ?? '').trim(),
 				clientSecret,
@@ -122,7 +111,7 @@ export class QualysApiClientApi implements ICredentialType {
 			);
 		}
 
-		const accessToken = extractToken(response.body);
+		const accessToken = String(response.body ?? '').trim();
 		if (!accessToken) {
 			throw new OperationalError('Qualys authentication returned no token');
 		}
@@ -141,14 +130,14 @@ export class QualysApiClientApi implements ICredentialType {
 	};
 
 	/**
-	 * n8n gets a new token before it runs the test, so a wrong client type or a
-	 * bad secret fails in the credential dialog. The test calls the token
+	 * n8n gets a new token before it runs the test, so a bad client
+	 * ID or secret fails in the credential dialog. The test calls the token
 	 * endpoint because it needs no module entitlement.
 	 */
 	test: ICredentialTestRequest = {
 		request: {
 			baseURL: GATEWAY_URL,
-			url: "={{ '/auth/' + $credentials.clientGrant }}",
+			url: '/auth/oidc',
 			method: 'POST',
 			headers: {
 				clientId: '={{ $credentials.clientId }}',

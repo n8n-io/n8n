@@ -1,60 +1,52 @@
 import type { INodeProperties } from 'n8n-workflow';
 
-import { LIST_OPS } from './shared/operationScopes';
-import { foProperties } from './planes/fo/parameters';
-import { RESOURCES } from './resources';
+import { filterProperties } from './parameters';
 
-/** n8n's linter wants dropdown entries in alphabetical order. */
-const byName = <T extends { name: string }>(entries: T[]): T[] =>
-	[...entries].sort((a, b) => a.name.localeCompare(b.name));
+const ALL_OPERATIONS = ['listDetections', 'listHosts', 'listScans'];
 
 const resourceProperty: INodeProperties = {
 	displayName: 'Resource',
 	name: 'resource',
 	type: 'options',
 	noDataExpression: true,
-	options: byName(
-		Object.entries(RESOURCES).map(([value, definition]) => ({
-			name: definition.name,
-			value,
-			description: definition.description,
-		})),
-	),
+	options: [
+		{
+			name: 'VMDR',
+			value: 'vmdr',
+			description: 'Vulnerability Management, Detection and Response: detections, hosts and scans',
+		},
+	],
 	default: 'vmdr',
 };
 
-/**
- * One dropdown per resource, naming the records that resource can read.
- *
- * Each defaults to the first operation its table declares. A test asserts every
- * dropdown defaults to an operation it actually offers - a stronger check than
- * `node-param-default-missing` can perform, since that rule reads defaults out
- * of the syntax tree and cannot evaluate one computed per resource.
- */
-const operationProperties: INodeProperties[] = Object.entries(RESOURCES).map(
-	([resource, definition]) => {
-		const [firstOperation] = Object.keys(definition.operations);
-
-		return {
-			displayName: 'Operation',
-			name: 'operation',
-			type: 'options',
-			noDataExpression: true,
-			options: byName(
-				Object.entries(definition.operations).map(([value, operation]) => ({
-					name: operation.name,
-					value,
-					description: operation.description,
-					action: operation.action,
-				})),
-			),
-			default: firstOperation,
-			displayOptions: { show: { resource: [resource] } },
-		};
-	},
-);
-
-// ------------------------------------------------------------ shared paging UI
+const operationProperty: INodeProperties = {
+	displayName: 'Operation',
+	name: 'operation',
+	type: 'options',
+	noDataExpression: true,
+	options: [
+		{
+			name: 'List Detections',
+			value: 'listDetections',
+			description: 'Per-host detections with Qualys Detection Scores',
+			action: 'List vulnerability detections',
+		},
+		{
+			name: 'List Hosts',
+			value: 'listHosts',
+			description: 'Scanned hosts with TruRisk scores',
+			action: 'List scanned hosts',
+		},
+		{
+			name: 'List Scans',
+			value: 'listScans',
+			description: 'Scan history and status',
+			action: 'List scans',
+		},
+	],
+	default: 'listDetections',
+	displayOptions: { show: { resource: ['vmdr'] } },
+};
 
 const pagingProperties: INodeProperties[] = [
 	{
@@ -63,7 +55,7 @@ const pagingProperties: INodeProperties[] = [
 		type: 'boolean',
 		default: false,
 		description: 'Whether to return all results or only up to a given limit',
-		displayOptions: { show: { operation: LIST_OPS } },
+		displayOptions: { show: { resource: ['vmdr'], operation: ALL_OPERATIONS } },
 	},
 	{
 		displayName: 'Limit',
@@ -72,11 +64,9 @@ const pagingProperties: INodeProperties[] = [
 		default: 50,
 		typeOptions: { minValue: 1 },
 		description: 'Max number of results to return',
-		displayOptions: { show: { operation: LIST_OPS, returnAll: [false] } },
+		displayOptions: { show: { resource: ['vmdr'], operation: ALL_OPERATIONS, returnAll: [false] } },
 	},
 ];
-
-// ------------------------------------------------------------------- output
 
 const outputProperties: INodeProperties[] = [
 	{
@@ -93,7 +83,7 @@ const outputProperties: INodeProperties[] = [
 			{ name: 'Host', value: 'host', description: 'One item per host, with detections nested' },
 		],
 		description: 'How detections are split into items',
-		displayOptions: { show: { operation: ['listDetections'] } },
+		displayOptions: { show: { resource: ['vmdr'], operation: ['listDetections'] } },
 	},
 	{
 		displayName: 'Options',
@@ -101,7 +91,7 @@ const outputProperties: INodeProperties[] = [
 		type: 'collection',
 		placeholder: 'Add option',
 		default: {},
-		displayOptions: { show: { operation: LIST_OPS } },
+		displayOptions: { show: { resource: ['vmdr'], operation: ALL_OPERATIONS } },
 		options: [
 			{
 				displayName: 'Add Response Metadata',
@@ -109,7 +99,7 @@ const outputProperties: INodeProperties[] = [
 				type: 'boolean',
 				default: false,
 				description:
-					'Whether to attach a _qualys object carrying endpoint, paging and rate limit details. Ignored when Output Mode is Raw Response.',
+					'Whether to attach a _qualys object with endpoint, paging and rate limit details. Ignored when Output Mode is Raw Response.',
 			},
 			{
 				displayName: 'Output Mode',
@@ -131,15 +121,11 @@ const outputProperties: INodeProperties[] = [
 	},
 ];
 
-const listProperties: INodeProperties[] = [
-	...pagingProperties,
-	...foProperties,
-	...outputProperties,
-];
-
 /** Every parameter the node shows, in panel order. */
 export const properties: INodeProperties[] = [
 	resourceProperty,
-	...operationProperties,
-	...listProperties,
+	operationProperty,
+	...pagingProperties,
+	...filterProperties,
+	...outputProperties,
 ];

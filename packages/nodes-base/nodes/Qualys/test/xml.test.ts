@@ -39,11 +39,11 @@ describe('Qualys XML parsing', () => {
 	it('should return listed elements as arrays when only one is present', async () => {
 		const parsed = await parseQualysXml(
 			'<R><HOST_LIST><HOST><ID>1</ID><IP>10.0.0.1</IP></HOST></HOST_LIST>' +
-				'<IP_SET><IP>10.0.0.2</IP></IP_SET></R>',
+				'<WARNING><CODE>1980</CODE></WARNING></R>',
 		);
 
 		expect(pluck(parsed, 'R.HOST_LIST.HOST')).toEqual([{ ID: 1, IP: '10.0.0.1' }]);
-		expect(pluck(parsed, 'R.IP_SET.IP')).toEqual(['10.0.0.2']);
+		expect(pluck(parsed, 'R.WARNING')).toEqual([{ CODE: 1980 }]);
 	});
 
 	it('should flatten attribute-keyed lists and hoist their container', async () => {
@@ -60,18 +60,20 @@ describe('Qualys XML parsing', () => {
 		await expect(parseQualysXml('<R><A>1</B></R>')).rejects.toThrow();
 	});
 
-	it('should find a next-batch URL wherever it is nested', async () => {
-		expect(
-			findNextBatchUrl(
-				await parseQualysXml('<A><B><WARNING><URL>https://x/1</URL></WARNING></B></A>'),
-			),
-		).toBe('https://x/1');
-		expect(
-			findNextBatchUrl(await parseQualysXml('<A><WARNING><URL>   </URL></WARNING></A>')),
-		).toBeUndefined();
-		expect(findNextBatchUrl({ WARNING: [{ CODE: 1 }, { URL: 'https://x/3' }] })).toBe(
-			'https://x/3',
+	it('should keep name fields as strings', async () => {
+		const parsed = await parseQualysXml(
+			'<R><ID>12345</ID><DNS>12345</DNS><NETBIOS><![CDATA[678]]></NETBIOS></R>',
 		);
-		expect(findNextBatchUrl({ nothing: true })).toBeUndefined();
+
+		expect(parsed.R).toEqual({ ID: 12345, DNS: '12345', NETBIOS: '678' });
+	});
+
+	it('should find the next-batch URL in the response warning', async () => {
+		const parse = async (warning: string) =>
+			findNextBatchUrl(await parseQualysXml(`<A><RESPONSE>${warning}</RESPONSE></A>`));
+
+		expect(await parse('<WARNING><URL>https://x/1</URL></WARNING>')).toBe('https://x/1');
+		expect(await parse('<WARNING><URL> </URL></WARNING>')).toBeUndefined();
+		expect(await parse('<DATETIME/>')).toBeUndefined();
 	});
 });

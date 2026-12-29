@@ -1,52 +1,44 @@
-/**
- * The VMDR platform API (`qualysapi`).
- *
- * Filtering is a flat set of query parameters with rules about which may appear
- * together, so they are validated before the request leaves. Paging follows the
- * next-batch URL Qualys puts in a WARNING element.
- */
 import { NodeOperationError, type IDataObject, type IExecuteFunctions } from 'n8n-workflow';
 
-import { findNextBatchUrl } from '../../../transport';
-import { FO_DEFAULT_TRUNCATION, type Operation } from '../../resources';
-import { getCollectionEntries } from '../../shared/collections';
-import type { Pager } from '../../shared/paging';
+import type { OPERATIONS } from './operations';
 
-// ------------------------------------------------- flat query parameters (FO)
+const DEFAULT_BATCH_SIZE = 1000;
 
 /**
- * The platform API takes a fixed set of named parameters rather than a filter
- * expression. Empty values are dropped so an untouched collection field does
- * not narrow the result set.
+ * Turn the Additional Fields into query parameters. Empty values are dropped so
+ * that an untouched field does not narrow the result set.
  */
-export function buildFoParameters(options: IDataObject): IDataObject {
+export function buildParameters({ extraParameters, ...fields }: IDataObject): IDataObject {
 	const qs: IDataObject = {};
 
-	for (const [key, value] of Object.entries(options ?? {})) {
+	for (const [key, value] of Object.entries(fields)) {
 		if (value === undefined || value === null || value === '') {
 			continue;
 		}
-
-		if (typeof value === 'boolean') {
-			qs[key] = value ? 1 : 0;
-			continue;
-		}
-
-		qs[key] = value as IDataObject['value'];
+		qs[key] = typeof value === 'boolean' ? Number(value) : value;
 	}
 
-	const extras = getCollectionEntries(options, 'extraParameters') as Array<Record<string, unknown>>;
-	delete qs.extraParameters;
-
-	for (const extra of extras) {
-		const name = String(extra.name ?? '').trim();
-		if (!name) {
-			continue;
+	const extras = (extraParameters as IDataObject | undefined)?.extraParameters;
+	for (const { name, value } of (extras ?? []) as IDataObject[]) {
+		const key = String(name ?? '').trim();
+		if (key) {
+			qs[key] = String(value ?? '');
 		}
-		qs[name] = String(extra.value ?? '');
 	}
 
 	return qs;
+}
+
+/**
+ * The records to ask for in one request. Every host gives at least one item, so
+ * a request never needs more hosts than Limit. A Batch Size of 0 means no limit.
+ */
+export function resolveBatchSize(batchSize: number, limit: number): number {
+	const requested = Number.isFinite(batchSize) ? Math.max(0, batchSize) : DEFAULT_BATCH_SIZE;
+	if (!Number.isFinite(limit)) {
+		return requested;
+	}
+	return requested === 0 ? limit : Math.min(requested, limit);
 }
 
 /** Parameter pairs Qualys refuses to accept together. */
@@ -119,71 +111,32 @@ function findRangeProblem(qs: IDataObject, has: Predicate): string | undefined {
  * Qualys rejects several parameter combinations with an opaque 400. Catching
  * them here turns that into an actionable message.
  */
-export function validateFoParameters(qs: IDataObject): string | undefined {
+export function validateParameters(qs: IDataObject): string | undefined {
 	const has: Predicate = (key) =>
 		qs[key] !== undefined && qs[key] !== null && qs[key] !== '' && qs[key] !== 0;
 
 	return findExclusiveClash(has) ?? findTargetClash(has) ?? findRangeProblem(qs, has);
 }
 
-/** Query-string parameters for the first platform API call. */
-function buildFoQuery(
+/** Query parameters for the first request. Later requests follow the link from Qualys. */
+export function buildQuery(
 	this: IExecuteFunctions,
-	definition: Operation,
+	operation: (typeof OPERATIONS)[string],
+	limit: number,
 	itemIndex: number,
 ): IDataObject {
-	const options = definition.optionsProperty
-		? (this.getNodeParameter(definition.optionsProperty, itemIndex, {}) as IDataObject)
-		: {};
-	const qs = buildFoParameters(options);
-	qs.action = definition.apiAction ?? 'list';
+	const fields = this.getNodeParameter(operation.optionsProperty, itemIndex, {}) as IDataObject;
+	const qs: IDataObject = { ...buildParameters(fields), action: 'list' };
 
-	if (definition.truncatable) {
-		const requested = Number(
-			this.getNodeParameter('truncationLimit', itemIndex, FO_DEFAULT_TRUNCATION),
-		);
-		qs.truncation_limit = Number.isFinite(requested)
-			? Math.max(0, requested)
-			: FO_DEFAULT_TRUNCATION;
+	if (operation.truncatable) {
+		const batchSize = this.getNodeParameter('truncationLimit', itemIndex, DEFAULT_BATCH_SIZE);
+		qs.truncation_limit = resolveBatchSize(Number(batchSize), limit);
 	}
 
-	const problem = validateFoParameters(qs);
+	const problem = validateParameters(qs);
 	if (problem) {
 		throw new NodeOperationError(this.getNode(), problem, { itemIndex });
 	}
 
 	return qs;
-}
-
-/**
- * Platform API: the first call is built from parameters, every later call
- * follows the URL Qualys hands back in the WARNING element.
- */
-export function foPager(this: IExecuteFunctions, definition: Operation, itemIndex: number): Pager {
-	const qs = buildFoQuery.call(this, definition, itemIndex);
-
-	let nextUrl: string | undefined;
-	let first = true;
-
-	return {
-		next: () => {
-			if (first) {
-				return {
-					plane: 'fo' as const,
-					endpoint: definition.endpoint,
-					method: 'GET' as const,
-					qs,
-					xml: definition.xml,
-				};
-			}
-
-			return nextUrl
-				? { plane: 'fo' as const, endpoint: nextUrl, method: 'GET' as const, xml: definition.xml }
-				: undefined;
-		},
-		advance: (body) => {
-			first = false;
-			nextUrl = findNextBatchUrl(body);
-		},
-	};
 }

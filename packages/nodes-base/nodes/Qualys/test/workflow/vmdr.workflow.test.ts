@@ -1,6 +1,16 @@
 import { NodeTestHarness } from '@nodes-testing/node-test-harness';
 import nock from 'nock';
 
+const tokenExpired = `<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE SIMPLE_RETURN SYSTEM "https://qualysapi.qualys.com/api/4.0/simple_return.dtd">
+<SIMPLE_RETURN>
+	<RESPONSE>
+		<DATETIME>2026-12-29T08:00:00Z</DATETIME>
+		<CODE>401</CODE>
+		<TEXT>Token is not in valid timeframe.</TEXT>
+	</RESPONSE>
+</SIMPLE_RETURN>`;
+
 const hostsPage1 = `<?xml version="1.0" encoding="UTF-8" ?>
 <HOST_LIST_OUTPUT>
 	<RESPONSE>
@@ -65,7 +75,6 @@ describe('Qualys > VMDR workflows', () => {
 		qualysApiClientApi: {
 			accessToken: 'test-token',
 			pod: 'us1',
-			clientGrant: 'oidc',
 			clientId: 'test-client-id',
 			clientSecret: 'test-client-secret',
 			requestedWith: 'n8n application',
@@ -80,6 +89,11 @@ describe('Qualys > VMDR workflows', () => {
 	beforeAll(() => {
 		const api = nock('https://qualysapi.qualys.com');
 
+		// The stored token is expired, so n8n sends the first request again.
+		api
+			.get('/api/5.0/fo/asset/host/')
+			.query((query) => query.action === 'list' && query.id_min === undefined)
+			.reply(401, tokenExpired, { 'Content-Type': 'application/xml' });
 		api
 			.get('/api/5.0/fo/asset/host/')
 			.query((query) => query.action === 'list' && query.id_min === undefined)
@@ -90,7 +104,8 @@ describe('Qualys > VMDR workflows', () => {
 			.reply(200, hostsPage2, { 'Content-Type': 'application/xml' });
 		api
 			.get('/api/5.0/fo/asset/host/vm/detection/')
-			.query((query) => query.action === 'list')
+			// The Limit of the node is 10, which is lower than the default Batch Size.
+			.query({ action: 'list', truncation_limit: '10' })
 			.reply(200, detections, { 'Content-Type': 'application/xml' });
 		api
 			.get('/api/2.0/fo/scan/')
