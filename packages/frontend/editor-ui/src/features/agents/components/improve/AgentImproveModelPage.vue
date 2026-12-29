@@ -505,7 +505,6 @@ const METRICS = [
 
 .exampleOpen {
 	background: var(--background--selected);
-	box-shadow: inset 2px 0 0 var(--color--secondary);
 
 	&:hover {
 		background: var(--background--selected);
