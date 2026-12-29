@@ -1,4 +1,5 @@
 import type { User, WorkflowHistory } from '@n8n/db';
+import { UserError } from '@n8n/errors';
 
 import { WorkflowHistoryVersionNotFoundError } from '@/errors/workflow-history-version-not-found.error';
 import type { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
@@ -22,7 +23,7 @@ export async function getMcpWorkflowVersion(
 		});
 	} catch (error) {
 		if (error instanceof WorkflowHistoryVersionNotFoundError) {
-			throw new Error(
+			throw new UserError(
 				`Version '${versionId}' was not found for this workflow. It may have been pruned by workflow history retention.`,
 			);
 		}

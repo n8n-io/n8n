@@ -3,6 +3,7 @@ import {
 	DEFAULT_AGENTS_LIST_LIMIT,
 	N8N_CHAT_INTEGRATION_TYPE,
 	isCredentialAgentIntegration,
+	isDraftIntegration,
 	resolveAgentPersonalisation,
 } from '@n8n/api-types';
 import type {
@@ -16,6 +17,7 @@ import type {
 } from '@n8n/api-types';
 import {
 	AgentTagMapping,
+	applyCustomFieldsFilter,
 	BaseRepository,
 	FolderRepository,
 	chunkIds,
@@ -41,6 +43,7 @@ import {
 	type ProjectScoped,
 } from '../entities/agent.entity';
 import { AgentBackgroundJob } from '../entities/agent-background-job.entity';
+import { AgentTaskSnapshot } from '../entities/agent-task-snapshot.entity';
 import type { AgentDefinitionMetadata } from '../utils/agent-definition';
 
 export interface AgentListResult {
@@ -594,6 +597,9 @@ export class AgentRepository extends BaseRepository<Agent> {
 		}
 		if (filter?.projectId) {
 			query.andWhere('agent.projectId = :filterProjectId', { filterProjectId: filter.projectId });
+		}
+		if (filter?.customFields) {
+			applyCustomFieldsFilter(query, 'agent', 'agent.id', filter.customFields);
 		}
 	}
 
@@ -1321,6 +1327,37 @@ export class AgentRepository extends BaseRepository<Agent> {
 			})
 			.getMany();
 		return agents.filter((agent) => (agent.integrations ?? []).some((i) => i.type === type));
+	}
+
+	/** Counts published project agents that have an enabled task or a connected channel. */
+	async countLive(): Promise<number> {
+		const query = this.createQueryBuilder('agent');
+		const enabledTask = query
+			.subQuery()
+			.select('1')
+			.from(AgentTaskSnapshot, 'snapshot')
+			.where('snapshot.versionId = agent.activeVersionId')
+			.andWhere('snapshot.enabled = :enabled')
+			.getQuery();
+		const { entities, raw } = await query
+			.select(['agent.id', 'agent.integrations'])
+			.addSelect(`CASE WHEN EXISTS ${enabledTask} THEN 1 ELSE 0 END`, 'has_enabled_task')
+			.where(projectScopeSql)
+			.andWhere('agent.activeVersionId IS NOT NULL')
+			.setParameter('enabled', true)
+			.getRawAndEntities<{ has_enabled_task: number }>();
+
+		return entities.filter(
+			(agent, index) =>
+				raw[index].has_enabled_task === 1 ||
+				(agent.integrations ?? []).some(
+					(integration) =>
+						isCredentialAgentIntegration(integration) &&
+						// Legacy `schedule` entries have no `credentialId`, and `isDraftIntegration` throws on them.
+						typeof integration.credentialId === 'string' &&
+						!isDraftIntegration(integration),
+				),
+		).length;
 	}
 
 	/**

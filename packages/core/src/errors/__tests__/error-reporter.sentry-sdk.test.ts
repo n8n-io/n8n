@@ -9,6 +9,7 @@ import {
 	flush,
 	getClient,
 	getIsolationScope,
+	startInactiveSpan,
 	startSpan,
 } from '@sentry/node';
 import { AxiosError } from 'axios';
@@ -126,6 +127,28 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		const [transaction] = transactions;
 		expect(transaction.spans?.map(({ op, parent_span_id }) => ({ op, parent_span_id }))).toEqual([
 			{ op: 'function', parent_span_id: transaction.contexts?.trace?.span_id },
+		]);
+	});
+
+	it('sends no span of a replaced transaction, also when the span ends after the transaction', async () => {
+		const reporter = await initSentry(1, { slowSpanThresholdMs: 0 });
+		const transactions = collectTransactions();
+		const requestWithLateCall = async (name: string, onStart: () => void) => {
+			const lateCall = startSpan({ name, op: 'http.server', forceTransaction: true }, () => {
+				onStart();
+				return startInactiveSpan({ name: `late call of ${name}`, op: 'http.client' });
+			});
+			await flush(1000);
+			lateCall.end();
+			await flush(1000);
+		};
+
+		await requestWithLateCall('replaced', () => reporter.skipActiveTransaction());
+		await requestWithLateCall('normal', () => {});
+
+		expect(transactions.map(({ transaction }) => transaction)).toEqual([
+			'normal',
+			'late call of normal',
 		]);
 	});
 

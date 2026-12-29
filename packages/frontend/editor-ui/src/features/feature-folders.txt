@@ -1,0 +1,64 @@
+# Feature folders of the editor shell. The code-health rule `editor-feature-folders` reads this list.
+# This list only shrinks: remove the entry when you move or delete its folder.
+# Do not add an entry for a new feature. Create a frontend module instead:
+#   pnpm n8n-module-sdk create
+# See packages/@n8n/module-cli/frontend-module-guide.md. @n8n-io/frontend owns this list and its exceptions.
+agents
+ai/assistant
+ai/assistant-at-mentions
+ai/chatHub
+ai/components
+ai/evaluation.ee
+ai/gateway
+ai/instanceAi
+ai/shared
+collaboration/collaboration
+collaboration/projects
+core/auth
+core/dataTable
+core/folders
+credentials
+execution/executions
+execution/logs
+integrations/externalSecrets.ee
+integrations/secretsProviders.ee
+integrations/sourceControl.ee
+ndv/agents
+ndv/panel
+ndv/parameters
+ndv/runData
+ndv/settings
+ndv/shared
+resolvers
+settings/communityNodes
+settings/context
+settings/encryption-keys
+settings/environments.ee
+settings/migrationReport
+settings/orchestration.ee
+settings/security
+settings/sso
+settings/usage
+settings/users
+setupPanel
+shared/banners
+shared/commandBar
+shared/contextMenu
+shared/editors
+shared/envFeatureFlag
+shared/knowledge
+shared/nodeCreator
+shared/promotions
+shared/selfHealing
+shared/skills
+shared/tags
+shared/toolConfig
+shared/toolsConnection
+workflow-reviews
+workflows/canvas
+workflows/components
+workflows/composables
+workflows/readyToRun
+workflows/templates
+workflows/workflowDiff
+workflows/workflowHistory

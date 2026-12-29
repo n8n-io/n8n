@@ -1,3 +1,4 @@
+import type { McpObservability } from '@n8n/backend-services/observability';
 import { EventService, type TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { InstanceSettings } from 'n8n-core';
@@ -28,7 +29,13 @@ describe('McpConnectionTelemetry', () => {
 		telemetry.isEnabled.mockReturnValue(true);
 		settings = mock<InstanceSettings>({ isMultiMain: false });
 		resource.getResourceUrls.mockReturnValue([url, alias]);
-		service = new McpConnectionTelemetry(events, telemetry, resource, settings);
+		service = new McpConnectionTelemetry(
+			events,
+			telemetry,
+			resource,
+			settings,
+			mock<McpObservability>(),
+		);
 		flush = telemetry.addBufferFlusher.mock.calls[0][0];
 		return service.subscribe();
 	});

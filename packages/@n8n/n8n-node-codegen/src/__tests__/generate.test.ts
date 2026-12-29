@@ -16,6 +16,17 @@ describe('generate', () => {
 		);
 	}, 60_000);
 
+	it('should omit custom fields from workflow node options and pagination', async () => {
+		const { errors, files } = await generate(N8N_NODE_CONFIG);
+		const workflow = files.get('workflow.generated.ts');
+
+		expect(errors).toEqual([]);
+		expect(workflow).toContain('value: "createWorkflow"');
+		expect(workflow).toContain('value: "updateWorkflow"');
+		expect(workflow).toContain('value: "getWorkflows"');
+		expect(workflow).not.toContain('customFields');
+	}, 60_000);
+
 	it('should match the committed generated files', async () => {
 		const { properties, files } = await generate(N8N_NODE_CONFIG);
 

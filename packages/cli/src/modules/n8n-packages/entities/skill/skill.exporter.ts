@@ -1,3 +1,4 @@
+import { skillNameKey } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
@@ -10,14 +11,11 @@ import {
 } from '@/modules/skills';
 
 import { isAgentSkillPromotionsEnabled } from '../../agent-skill-promotions-flag';
-import {
-	LOOSE_PROJECT_SKILLS,
-	projectScopedDirectory,
-	writeSkillManifestEntry,
-} from '../../io/manifest-entry';
+import { projectScopedDirectory, writeSkillManifestEntry } from '../../io/manifest-entry';
 import type { PackageWriter } from '../../io/package-writer';
 import type { ManifestEntry } from '../../spec/manifest.schema';
 import {
+	packageSkillName,
 	serializedVersionedSkillSchema,
 	type SerializedSkillSnapshot,
 } from '../../spec/serialized/skill-snapshot.schema';
@@ -30,7 +28,7 @@ export interface SkillExportRequest {
 	agents: Array<{ projectId: string; skills: SkillRef[] }>;
 	/** Skills selected without an Agent. */
 	skillIds?: string[];
-	/** Project package targets. Without them, project Skills go to `project/skills/`. */
+	/** Project package targets. Without them, all Skills go to `skills/`. */
 	projectTargetsById?: Map<string, string>;
 }
 
@@ -109,8 +107,20 @@ export class SkillExporter {
 			snapshotIds.set(row.versionId, row.snapshotId);
 			skills.set(id, skill);
 		}
-		for (const [id, skill] of skills) {
+		const looseNames = new Map<string, string>();
+		const files = Array.from(skills, ([id, skill]) => {
 			const serialized = serializeSkill(id, skill, includeAvailability);
+			if (!request.projectTargetsById?.size) {
+				const name = packageSkillName(serialized);
+				const key = skillNameKey(name);
+				const previous = looseNames.get(key);
+				if (previous) {
+					throw new PackageExportBlockedError(
+						`Skills "${previous}" and "${id}" have the same name "${name}". Rename one Skill or export them separately.`,
+					);
+				}
+				looseNames.set(key, id);
+			}
 			const ownerProjectId = skill.target.projectId ?? undefined;
 			if (
 				ownerProjectId &&
@@ -121,10 +131,14 @@ export class SkillExporter {
 					'A selected Skill belongs to a project outside this export.',
 				);
 			}
-			const directory =
-				ownerProjectId && !request.projectTargetsById?.size
-					? LOOSE_PROJECT_SKILLS
-					: projectScopedDirectory('skills', ownerProjectId, request.projectTargetsById);
+			const directory = projectScopedDirectory(
+				'skills',
+				ownerProjectId,
+				request.projectTargetsById,
+			);
+			return { directory, serialized };
+		});
+		for (const { directory, serialized } of files) {
 			entries.push(await writeSkillManifestEntry(request.writer, directory, serialized));
 		}
 		return { entries, snapshotIds };
