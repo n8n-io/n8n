@@ -326,7 +326,7 @@ describe('AssistantConfirmationCard', () => {
 			},
 		});
 
-		await fireEvent.click(getByText('Use destination'));
+		await fireEvent.click(getByText('Allow'));
 
 		expect(sent(emitted().submit)).toEqual([
 			[{ kind: 'credentialDestination', approved: true, origin: 'https://api.example.com' }],

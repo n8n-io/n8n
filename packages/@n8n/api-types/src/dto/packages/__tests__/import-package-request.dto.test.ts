@@ -135,6 +135,24 @@ describe('ImportPackageRequestDto', () => {
 		).toBe(false);
 	});
 
+	it('rejects the promotion-only allowUnresolvedCredentialIds field', () => {
+		const result = ImportPackageRequestDto.safeParse(
+			withPackageFile({
+				conflictPolicy: 'skip',
+				allowUnresolvedCredentialIds: '["credential-1"]',
+			}),
+		);
+
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toEqual([
+			expect.objectContaining({
+				code: 'unrecognized_keys',
+				keys: ['allowUnresolvedCredentialIds'],
+			}),
+		]);
+		expect(IMPORT_PACKAGE_REQUEST_FORM_FIELDS).not.toContain('allowUnresolvedCredentialIds');
+	});
+
 	it('requires conflictPolicy (no default)', () => {
 		expect(ImportPackageRequestDto.safeParse(withPackageFile({})).success).toBe(false);
 	});
@@ -317,7 +335,7 @@ describe('ImportPackageRequestDto', () => {
 
 		expect(result.success).toBe(false);
 		if (!result.success) {
-			const message = result.error.errors.map((issue) => issue.message).join('; ');
+			const message = result.error.issues.map((issue) => issue.message).join('; ');
 			expect(message).toContain('Unrecognized key');
 			expect(message).toContain('credential');
 		}
@@ -758,43 +776,26 @@ describe('ImportPackageRequestDto', () => {
 		});
 	});
 
-	describe('variableParentPolicy', () => {
-		it.each([
-			withPackageFile({ conflictPolicy: 'fail' }),
-			withPackageFile({ conflictPolicy: 'fail', variableParentPolicy: '  ' }),
-		])('leaves variableParentPolicy undefined rather than defaulting it: %o', (input) => {
-			const result = ImportPackageRequestDto.safeParse(input);
-			expect(result.success).toBe(true);
-			if (result.success) {
-				expect(result.data.variableParentPolicy).toBeUndefined();
-			}
+	describe.each(['variableParentPolicy', 'skillParentPolicy'] as const)('%s', (field) => {
+		it('is accepted as a multipart form field', () => {
+			expect(IMPORT_PACKAGE_REQUEST_FORM_FIELDS).toContain(field);
 		});
 
-		it.each(['project', 'global'] as const)(
-			'accepts %s as a variableParentPolicy value',
-			(variableParentPolicy) => {
-				const result = ImportPackageRequestDto.safeParse(
-					withPackageFile({
-						variableParentPolicy,
-						conflictPolicy: 'fail',
-					}),
-				);
-				expect(result.success).toBe(true);
-				if (result.success) {
-					expect(result.data.variableParentPolicy).toBe(variableParentPolicy);
-				}
-			},
-		);
+		it.each([
+			withPackageFile({ conflictPolicy: 'fail' }),
+			withPackageFile({ conflictPolicy: 'fail', [field]: '  ' }),
+		])('leaves the default to the import engine: %o', (input) => {
+			expect(ImportPackageRequestDto.parse(input)[field]).toBeUndefined();
+		});
 
-		it('rejects unsupported variableParentPolicy values', () => {
-			expect(
-				ImportPackageRequestDto.safeParse(
-					withPackageFile({
-						variableParentPolicy: 'owner-project',
-						conflictPolicy: 'fail',
-					}),
-				).success,
-			).toBe(false);
+		it.each(['project', 'global'] as const)('accepts %s', (policy) => {
+			const input = withPackageFile({ conflictPolicy: 'fail', [field]: policy });
+			expect(ImportPackageRequestDto.parse(input)[field]).toBe(policy);
+		});
+
+		it('rejects unsupported values', () => {
+			const input = withPackageFile({ conflictPolicy: 'fail', [field]: 'owner-project' });
+			expect(ImportPackageRequestDto.safeParse(input).success).toBe(false);
 		});
 	});
 });
@@ -820,4 +821,25 @@ it('still requires UUIDs in a large Preference removal selection', () => {
 			}),
 		).success,
 	).toBe(false);
+});
+
+describe('Skill selection', () => {
+	it('parses explicit IDs and preserves empty selection', () => {
+		expect(
+			ImportPackageRequestDto.parse(
+				withPackageFile({
+					conflictPolicy: 'new-version',
+					skillIds: '[]',
+					deletedSkillIds: '["one"]',
+				}),
+			),
+		).toMatchObject({ skillIds: [], deletedSkillIds: ['one'] });
+	});
+	it.each(['one', '{}', '[42]'])('rejects malformed IDs: %s', (skillIds) => {
+		expect(
+			ImportPackageRequestDto.safeParse(
+				withPackageFile({ conflictPolicy: 'new-version', skillIds }),
+			).success,
+		).toBe(false);
+	});
 });

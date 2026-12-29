@@ -33,6 +33,7 @@ import {
 	withChunkIdleTimeout,
 } from '../streaming/stream-stall';
 import type { StreamWriterGuard } from '../streaming/stream-writer-guard';
+import { WebSources } from '../streaming/web-sources';
 import type { ToolCallBatchResult } from '../../types/runtime/tool-execution';
 
 /**
@@ -90,6 +91,11 @@ export class StreamSink implements RunOutputSink<void> {
 	// Text streamed for the in-flight turn, retained so a stop landing mid-response
 	// can still persist what the user already saw. Cleared once the turn is folded.
 	private partialText = '';
+	// When an after-model guardrail is configured, text chunks are held
+	// instead of written through, so the guardrail can block or redact them
+	// before the user sees anything. `partialText` still accumulates so the
+	// full text is available to flush once the check passes.
+	private buffering = false;
 	// Reads provider failure signals (e.g. a prompt safety block) from raw
 	// chunks, so an output-less rejected request can report why. Per-provider
 	// implementations live behind `RawErrorReader`; undefined when the run's
@@ -121,6 +127,40 @@ export class StreamSink implements RunOutputSink<void> {
 		this.partialText = '';
 	}
 
+	async emitModelCheck(stage: 'input' | 'output', status: 'start' | 'end'): Promise<void> {
+		await this.guard.write({ type: `model-${stage}-check-${status}` });
+	}
+
+	setModelOutputBuffering(enabled: boolean): void {
+		this.buffering = enabled;
+	}
+
+	async releaseBufferedModelOutput(
+		outcome: { action: 'allow' } | { action: 'block' } | { action: 'redact'; value: unknown },
+	): Promise<void> {
+		this.buffering = false;
+		if (outcome.action === 'block') {
+			// The user never saw this text; an abort snapshot must not save it.
+			this.partialText = '';
+			return;
+		}
+		const text =
+			outcome.action === 'redact'
+				? typeof outcome.value === 'string'
+					? outcome.value
+					: ''
+				: this.partialText;
+		if (outcome.action === 'redact') {
+			// Keep the snapshot consistent with what the user saw.
+			this.partialText = text;
+		}
+		// `partialText` is the accumulated text the guard never saw while
+		// buffering. Emit it as one delta so a redact replaces it cleanly.
+		if (text) {
+			await this.guard.write({ type: 'text-delta', id: 'guardrail-model-output', delta: text });
+		}
+	}
+
 	/**
 	 * Cost-applied usage + model to stamp on the terminal finish chunk of an
 	 * aborted or failed run, so a run cut short still bills the tokens consumed
@@ -145,10 +185,11 @@ export class StreamSink implements RunOutputSink<void> {
 	 * the user already saw is persisted (and rendered on reload) rather than lost — the
 	 * turn's `newMessages` are only built once the stream completes, which an abort skips.
 	 * Text only: an unfinished tool call has no result and would render as stuck-loading
-	 * or be stripped on load. Undefined between turns / when nothing streamed yet.
+	 * or be stripped on load. Undefined between turns, when nothing streamed yet, or
+	 * while an after-model check still holds the text. That text has not been shown.
 	 */
 	getAbortSnapshot(): AgentMessage | undefined {
-		if (!this.partialText) return undefined;
+		if (this.buffering || !this.partialText) return undefined;
 		return { role: 'assistant', content: [{ type: 'text', text: this.partialText }] };
 	}
 
@@ -282,6 +323,8 @@ export class StreamSink implements RunOutputSink<void> {
 					)
 				: result.stream;
 
+		// Do not expose links when an output check can still block or change the reply.
+		const sources = this.options?.onWebSources && !this.buffering ? new WebSources() : undefined;
 		for await (const rawChunk of chunkStream) {
 			const chunk =
 				rawChunk.type === 'error'
@@ -301,9 +344,16 @@ export class StreamSink implements RunOutputSink<void> {
 			if (!this.captureStreamChunk(chunk, attemptState)) continue;
 			// Before the write, so preparation is not held up by a slow consumer.
 			if (chunk.type === 'tool-input-start') ctx.onToolInputStart?.(chunk.toolName);
+			if (sources && chunk.type === 'source') sources.addResult(chunk);
+			if (sources && chunk.type === 'text-end' && chunk.citations?.length) {
+				const delta = sources.links(this.partialText, chunk.citations);
+				if (delta) await this.guard.write({ type: 'text-delta', id: chunk.id, delta });
+			}
 			await this.writeStreamChunk(chunk);
 		}
 
+		const links = sources?.list();
+		if (links?.length) this.options?.onWebSources?.(links);
 		return await this.resolveModelTurn(result, ctx, idleMs, turnAbort);
 	}
 
@@ -384,6 +434,20 @@ export class StreamSink implements RunOutputSink<void> {
 		}
 
 		const converted = convertChunk(chunk);
+
+		// Hold text chunks when an after-model guardrail may block or redact
+		// the output. The buffer is flushed or dropped once the check completes.
+		// `partialText` still accumulates (in filterChunk) so a redact or allow
+		// can emit the full text from releaseBufferedModelOutput.
+		if (
+			this.buffering &&
+			converted &&
+			(converted.type === 'text-delta' ||
+				converted.type === 'text-start' ||
+				converted.type === 'text-end')
+		) {
+			return;
+		}
 		if (converted) await this.guard.write(converted);
 
 		if (chunk.type === 'tool-call' && chunk.providerExecuted) {
@@ -419,6 +483,7 @@ export class StreamSink implements RunOutputSink<void> {
 			aiFinishReason,
 			newMessages,
 			providerError: this.rawErrorReader?.getError(),
+			outputLimit: ctx.outputLimit,
 		});
 
 		return {

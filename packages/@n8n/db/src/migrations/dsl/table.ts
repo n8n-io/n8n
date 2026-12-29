@@ -94,19 +94,19 @@ export class CreateTable extends TableOperation {
 	}
 
 	withForeignKey(
-		columnName: string,
+		columnName: string | string[],
 		ref: {
 			tableName: string;
-			columnName: string;
+			columnName: string | string[];
 			onDelete?: 'RESTRICT' | 'CASCADE' | 'NO ACTION' | 'SET NULL';
 			onUpdate?: 'RESTRICT' | 'CASCADE' | 'NO ACTION' | 'SET NULL';
 			name?: string;
 		},
 	) {
 		const foreignKey: TableForeignKeyOptions = {
-			columnNames: [columnName],
+			columnNames: Array.isArray(columnName) ? columnName : [columnName],
 			referencedTableName: `${this.prefix}${ref.tableName}`,
-			referencedColumnNames: [ref.columnName],
+			referencedColumnNames: Array.isArray(ref.columnName) ? ref.columnName : [ref.columnName],
 		};
 		if (ref.onDelete) foreignKey.onDelete = ref.onDelete;
 		if (ref.onUpdate) foreignKey.onUpdate = ref.onUpdate;

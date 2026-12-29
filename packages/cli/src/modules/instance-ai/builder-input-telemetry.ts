@@ -19,7 +19,7 @@ export interface BuilderAskedForInput {
 	payload: Record<string, unknown>;
 	/** The Assistant runtime that showed the card. */
 	runtime: AssistantRuntime;
-	/** The approval mode of the run. Absent while approval modes are off. */
+	/** The approval mode of the run. */
 	approvalMode?: InstanceAiApprovalMode;
 }
 
@@ -89,7 +89,7 @@ export function trackBuilderAskedForInput(
 		...(typeof payload.toolCallId === 'string' ? { tool_call_id: payload.toolCallId } : {}),
 		...(typeof payload.toolName === 'string' ? { tool_name: payload.toolName } : {}),
 		...(severity ? { severity } : {}),
-		approval_mode: approvalMode ?? 'unavailable',
+		...(approvalMode ? { approval_mode: approvalMode } : {}),
 		runtime,
 	});
 

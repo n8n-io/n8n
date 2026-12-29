@@ -1,45 +1,5 @@
-import type { Readable } from 'node:stream';
-import { Parser, type ReadEntry } from 'tar';
-
+import { streamToBuffer, unpackTar } from '../../__tests__/utils/tar-support';
 import { TarPackageWriter } from '../tar/tar-package-writer';
-
-async function streamToBuffer(stream: Readable): Promise<Buffer> {
-	const chunks: Buffer[] = [];
-	for await (const chunk of stream) {
-		chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as ArrayBuffer));
-	}
-	return Buffer.concat(chunks);
-}
-
-interface UnpackedEntry {
-	name: string;
-	type: string;
-	mtime: Date | undefined;
-	content: Buffer;
-}
-
-async function unpackTar(buffer: Buffer): Promise<UnpackedEntry[]> {
-	const entries: UnpackedEntry[] = [];
-	return await new Promise((resolve, reject) => {
-		const parser = new Parser();
-		parser.on('entry', (entry: ReadEntry) => {
-			const chunks: Buffer[] = [];
-			entry.on('data', (c: Buffer) => chunks.push(c));
-			entry.on('end', () => {
-				entries.push({
-					name: entry.path,
-					type: entry.type,
-					mtime: entry.mtime,
-					content: Buffer.concat(chunks),
-				});
-			});
-			entry.resume();
-		});
-		parser.on('error', reject);
-		parser.on('end', () => resolve(entries));
-		parser.end(buffer);
-	});
-}
 
 describe('TarPackageWriter', () => {
 	it('emits manifest.json as the first entry regardless of write order', async () => {
@@ -71,6 +31,8 @@ describe('TarPackageWriter', () => {
 		const second = await build();
 
 		expect(first.equals(second)).toBe(true);
+		// RFC 1952: OS 255 makes the gzip header independent of the host.
+		expect(first[9]).toBe(255);
 
 		const entries = await unpackTar(first);
 		for (const entry of entries) {

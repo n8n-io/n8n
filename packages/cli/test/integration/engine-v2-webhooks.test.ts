@@ -80,12 +80,14 @@ beforeAll(async () => {
 	Container.get(EngineDataPlaneProxyService).registerProvider({
 		startExecution,
 		getExecution,
+		getExecutionProgress: vi.fn(),
 		searchExecutions: vi.fn().mockResolvedValue({ items: [], nextCursor: null, total: 0 }),
 		findLatestExecution: vi.fn(),
 		cancelExecution: vi.fn(),
 		locateResume: vi.fn(),
 		resolveStep: vi.fn(),
 		readApprovalCallback: vi.fn(),
+		getStepJournal: vi.fn(),
 	});
 	// The host hands the response registry its receiver at boot (`EngineV2Module.init`).
 	// This test drives the webhook route directly, without the module, so it

@@ -1,0 +1,43 @@
+type: object
+properties:
+  mappings:
+    type: array
+    items:
+      type: object
+      properties:
+        originVersionId:
+          type: string
+          format: uuid
+        versionId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 0
+          exclusiveMinimum: true
+      required:
+        - originVersionId
+        - versionId
+        - version
+  addedVersionIds:
+    type: array
+    items:
+      type: string
+      format: uuid
+  preservationVersionId:
+    type: string
+    nullable: true
+    format: uuid
+  currentVersionId:
+    type: string
+    format: uuid
+  copyPolicy:
+    type: string
+    enum:
+      - independent-unsynced
+required:
+  - mappings
+  - addedVersionIds
+  - preservationVersionId
+  - currentVersionId
+  - copyPolicy

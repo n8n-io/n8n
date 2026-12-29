@@ -1,0 +1,70 @@
+operationId: getInstanceExecutionUsage
+tags:
+  - ExecutionLimits
+summary: 'Preview: Retrieve the instance execution usage'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Returns the instance execution usage for the current period: the period unit, the start date of the period, the time of the next reset, the instance execution limit, the workflow executions counted, and the executions that remain. Executions that the limit blocked are not counted. When the instance has no limit, `maxExecutions` and `remaining` are `null`.
+
+  Requires the `executionLimit:read` API key scope.
+x-required-scope: executionLimit:read
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            periodUnit:
+              type: string
+              enum:
+                - day
+                - week
+                - month
+              description: The period over which executions are counted.
+              example: month
+            periodStart:
+              type: string
+              format: date
+              description: The first UTC day of the current period.
+              example: 2026-11-01
+            resetsAt:
+              type: string
+              format: date-time
+              description: Start of the next period, at 00:00 UTC.
+              example: 2026-12-01T00:00:00.000Z
+            maxExecutions:
+              type: integer
+              nullable: true
+              minimum: 1
+              maximum: 2147483647
+              description: Maximum executions allowed for the scope per period, or null when the scope has no limit.
+              example: 100000
+            workflowExecutions:
+              type: integer
+              minimum: 0
+              description: Workflow executions counted in the current period.
+              example: 42500
+            remaining:
+              type: integer
+              nullable: true
+              minimum: 0
+              description: Executions left before the limit is reached, never below 0, or null when the scope has no limit.
+              example: 57500
+          required:
+            - periodUnit
+            - periodStart
+            - resetsAt
+            - maxExecutions
+            - workflowExecutions
+            - remaining
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

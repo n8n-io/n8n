@@ -24,7 +24,7 @@ import { getNewEmails } from './utils';
 const versionDescription: INodeTypeDescription = {
 	displayName: 'Email Trigger (IMAP)',
 	name: 'emailReadImap',
-	icon: 'fa:inbox',
+	icon: 'node:email-trigger',
 	iconColor: 'green',
 	group: ['trigger'],
 	version: [2, 2.1, 2.2],
@@ -32,7 +32,6 @@ const versionDescription: INodeTypeDescription = {
 	eventTriggerDescription: 'Waiting for you to receive an email',
 	defaults: {
 		name: 'Email Trigger (IMAP)',
-		color: '#44AA22',
 	},
 	triggerPanel: {
 		header: '',

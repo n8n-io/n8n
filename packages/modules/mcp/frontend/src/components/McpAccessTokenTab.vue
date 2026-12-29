@@ -4,7 +4,8 @@ import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useMCPStore } from '../mcp.store';
 import { LOADING_INDICATOR_TIMEOUT, MCP_TOOLTIP_DELAY } from '../mcp.constants';
-import { N8nLoading, N8nTooltip, N8nButton, N8nNotice } from '@n8n/design-system';
+import { N8nTooltip, N8nButton, N8nNotice } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import ConnectionParameter from './ConnectionParameter.vue';
 import McpConfigSnippet from './McpConfigSnippet.vue';
 

@@ -7,6 +7,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 
 import { GymAdmin } from './gym-admin';
 import type { HydrationModel } from './hydration-llm';
+import { ReplayStore } from './replay-store';
 import { RunRegistry } from './runs';
 import { GUARD_PROFILES, type GuardServiceProfile } from './services';
 
@@ -17,7 +18,7 @@ function bearer(req: Request): string | undefined {
 
 // Env per service: AI_GYM_<NAME>_URL, GYM_<NAME>_MCP_URL and <NAME>_MCP_URL. Linear also keeps the
 // old names AI_GYM_URL, GYM_MCP_URL and LINEAR_MCP_URL.
-function runConfig(profile: GuardServiceProfile) {
+function runConfig(profile: GuardServiceProfile, replay?: ReplayStore) {
 	const key = profile.name.toUpperCase();
 	const legacy = profile.name === 'linear';
 	return {
@@ -32,17 +33,40 @@ function runConfig(profile: GuardServiceProfile) {
 			process.env[`GYM_${key}_MCP_URL`] ??
 			(legacy ? process.env.GYM_MCP_URL : undefined) ??
 			profile.defaultGymMcpUrl,
+		replay,
 	};
 }
 
 @Service()
 export class McpGuardService {
 	// One registry per service. Each service can use its own gym process.
-	private readonly registries = new Map<string, RunRegistry>(
-		GUARD_PROFILES.map((profile) => [profile.host, new RunRegistry(runConfig(profile))]),
-	);
+	private readonly registries: Map<string, RunRegistry>;
 
-	constructor(private readonly logger: Logger) {}
+	constructor(
+		private readonly logger: Logger,
+		replay?: ReplayStore,
+	) {
+		this.registries = new Map(
+			GUARD_PROFILES.map((profile) => [profile.host, new RunRegistry(runConfig(profile, replay))]),
+		);
+	}
+
+	/**
+	 * Ends a run and deletes its gym tenant. A model comparison calls it when a replay is over: without it
+	 * the tenant stays until the idle sweep. A run that does not exist, or a gym that fails, is ignored.
+	 */
+	async endRun(runId: string): Promise<void> {
+		await Promise.all(
+			[...this.registries.values()].map(
+				async (registry) =>
+					// The error can hold the address of the gym, so the log has no error text.
+					await registry.delete(runId).catch(() => {
+						this.logger.warn('mcp-guard could not end a run');
+						return false;
+					}),
+			),
+		);
+	}
 
 	// In-process: takes the MCP Request from the test-run fetch wrapper and returns the Response.
 	async handleMcp(

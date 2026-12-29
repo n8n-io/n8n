@@ -81,7 +81,14 @@ function dataPropsOf(
 function hiddenCauseOf(error: Error, encodeChild: Encode): Pick<ErrorValueSentinel, '__cause'> {
 	const descriptor = getOwnPropertyDescriptor(error, 'cause');
 	if (descriptor !== undefined && !descriptor.enumerable) {
-		return { __cause: encodeChild(reflectGet(error, 'cause')) };
+		let cause: unknown;
+		try {
+			cause = reflectGet(error, 'cause');
+		} catch {
+			// A custom getter must not replace the original Error.
+			return {};
+		}
+		return { __cause: encodeChild(cause) };
 	}
 	return {};
 }

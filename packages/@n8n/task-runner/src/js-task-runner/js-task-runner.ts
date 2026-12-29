@@ -1,3 +1,4 @@
+import { Tournament } from '@n8n/tournament';
 import isObject from 'lodash/isObject';
 import set from 'lodash/set';
 import { DateTime, Duration, Interval } from 'luxon';
@@ -134,6 +135,9 @@ export class JsTaskRunner extends TaskRunner {
 			...config.baseRunnerConfig,
 		});
 		const { jsRunnerConfig } = config;
+
+		// The data proxy evaluates a node parameter that holds an expression.
+		Expression.registerLegacyEvaluator(Tournament);
 
 		const parseModuleAllowList = (moduleList: string) =>
 			moduleList === '*'
@@ -511,7 +515,10 @@ export class JsTaskRunner extends TaskRunner {
 			// We assign the available built-ins to the execution context, which
 			// means we run the getter for '$json', and by default $json throws
 			// if there is no data available.
-		).getDataProxy({ throwOnMissingExecutionData: false });
+		).getDataProxy({
+			throwOnMissingExecutionData: false,
+			throwOnEvaluateExpression: true,
+		});
 	}
 
 	private extractJsonData(result: INodeExecutionData) {

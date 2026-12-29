@@ -16,12 +16,15 @@ import { groupActivityItems, hasToolBody, isToolGroupLoading } from './groupActi
 import type {
 	AiActivityItem,
 	AiActivityRenderItem,
+	AiActivityTextItem,
 	AiActivityThinkingItem,
 	AiActivityToolItem,
 } from './types';
 
 const props = defineProps<{
 	items: Array<AiActivityItem<TTool>>;
+	/** Puts a single tool call in a collapsed group too. */
+	groupSingleTool?: boolean;
 }>();
 
 /**
@@ -29,19 +32,38 @@ const props = defineProps<{
  * shared presentation itself.
  */
 defineSlots<{
-	/** Shows before the segments of a thinking step. */
-	'thinking-prepend'?: (props: { item: AiActivityThinkingItem }) => unknown;
+	/** Shows as the first rows of the trace, with the same spacing as the steps. */
+	prepend?: () => unknown;
 	/** Shows before the row of a tool call. */
 	'before-tool'?: (props: { item: AiActivityToolItem<TTool> }) => unknown;
 	/** Shows after the row of a tool call. */
 	'after-tool'?: (props: { item: AiActivityToolItem<TTool> }) => unknown;
 	/** Error callout of a tool call with `customErrorCallout`. */
 	'tool-error-callout'?: (props: { item: AiActivityToolItem<TTool> }) => unknown;
+	/** Replaces the default markdown of a text item. */
+	text?: (props: { item: AiActivityTextItem }) => unknown;
 }>();
 
 const i18n = useI18n();
 
-const renderItems = computed(() => groupActivityItems(props.items));
+const renderItems = computed(() => {
+	const settledText = new Map<AiActivityThinkingItem, string>();
+	const items = props.items.filter((item) => {
+		if (item.kind !== 'thinking' || item.active) return true;
+		const content = item.segments
+			.map((segment) => segment.content.trim())
+			.filter(Boolean)
+			.join('\n\n');
+		settledText.set(item, content);
+		return Boolean(content);
+	});
+	return groupActivityItems(items, { minGroupSize: props.groupSingleTool ? 1 : 2 }).map((item) => {
+		if (item.kind !== 'thinking') return item;
+		const content = settledText.get(item);
+		if (content === undefined) return item;
+		return { kind: 'settled-thinking' as const, id: item.id, thinking: item, content };
+	});
+});
 
 /** Renders the rows of a single call without a group around them. */
 const PassThrough: FunctionalComponent = (_, { slots }) => slots.default?.();
@@ -74,22 +96,24 @@ function toolArgs(tool: AiActivityToolItem<TTool>): Record<string, unknown> | un
 
 <template>
 	<div :class="$style.trace" data-test-id="ai-activity-trace">
+		<slot name="prepend" />
 		<template v-for="item in renderItems" :key="item.id">
+			<template v-if="item.kind === 'settled-thinking'">
+				<div :class="$style.text" data-test-id="ai-activity-text">
+					<slot name="text" :item="{ kind: 'text', id: item.id, content: item.content }">
+						<ChatMarkdown :content="item.content" />
+					</slot>
+				</div>
+			</template>
 			<AiActivityThinkingStep
-				v-if="item.kind === 'thinking'"
+				v-else-if="item.kind === 'thinking'"
 				:segments="item.segments"
 				:active="item.active"
 				:awaiting-input="item.awaitingInput"
-				:duration-sec="item.durationSec"
 				:activity-label="item.activityLabel"
 				:idle-label="item.idleLabel"
-				:settled-label="item.settledLabel"
 				:test-id="item.testId"
-			>
-				<template v-if="$slots['thinking-prepend']" #prepend>
-					<slot name="thinking-prepend" :item="item" />
-				</template>
-			</AiActivityThinkingStep>
+			/>
 
 			<component
 				:is="wrapperFor(item)"
@@ -103,6 +127,7 @@ function toolArgs(tool: AiActivityToolItem<TTool>): Record<string, unknown> | un
 						:loading="tool.loading"
 						:error="tool.error"
 						:error-icon="tool.errorIcon"
+						:error-icon-color="tool.errorIconColor"
 						:hide-error-callout="tool.hideErrorCallout"
 						:has-content="tool.hasContent ?? hasToolBody(tool)"
 						data-test-id="ai-activity-tool"
@@ -114,6 +139,7 @@ function toolArgs(tool: AiActivityToolItem<TTool>): Record<string, unknown> | un
 							<AiActivityTrace
 								v-if="tool.children?.length"
 								:items="tool.children"
+								:group-single-tool="groupSingleTool"
 								:class="$style.children"
 								data-test-id="ai-activity-tool-children"
 							/>
@@ -150,6 +176,12 @@ function toolArgs(tool: AiActivityToolItem<TTool>): Record<string, unknown> | un
 					{{ item.description }}
 				</N8nText>
 			</N8nAiActivityStep>
+
+			<div v-else-if="item.kind === 'text'" :class="$style.text" data-test-id="ai-activity-text">
+				<slot name="text" :item="item">
+					<ChatMarkdown :content="item.content" :streaming="item.streaming" />
+				</slot>
+			</div>
 		</template>
 	</div>
 </template>
@@ -171,6 +203,11 @@ function toolArgs(tool: AiActivityToolItem<TTool>): Record<string, unknown> | un
 
 .children {
 	margin-left: var(--spacing--xs);
+}
+
+.text {
+	margin-block: var(--spacing--2xs);
+	min-width: 0;
 }
 
 .description {

@@ -3,7 +3,7 @@ import { CredentialsRepository, UserRepository } from '@n8n/db';
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BaseCommand } from '@/commands/base-command';
 import { CredentialsService } from '@/credentials/credentials.service';
@@ -148,9 +148,7 @@ export class CommunityNode extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	async deleteCommunityNode(node: InstalledNodes) {
-		return await Container.get(InstalledNodesRepository).delete({
-			type: node.type,
-		});
+		await Container.get(InstalledNodesRepository).deleteByType(node.type, {});
 	}
 
 	async removeCommunityPackage(packageName: string, communityPackage: InstalledPackages) {

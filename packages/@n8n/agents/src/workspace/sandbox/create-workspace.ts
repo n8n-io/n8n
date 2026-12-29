@@ -64,6 +64,7 @@ function buildSandbox(
 			id: config.id,
 			egress: config.egress,
 			...(config.ephemeral !== undefined ? { ephemeral: config.ephemeral } : {}),
+			...(config.volumes?.length ? { volumes: config.volumes } : {}),
 			apiKey: config.apiKey,
 			serviceUrl: config.serviceUrl,
 			timeout: config.timeout ?? 300_000,

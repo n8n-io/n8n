@@ -16,7 +16,7 @@ export const jsonRequestBody: RequestBodyHandler = {
 		return req.body;
 	},
 
-	formatValidationError(error: ZodError) {
-		return formatValidationError('body', error);
+	formatValidationError(error: ZodError, input: unknown) {
+		return formatValidationError('body', error, input);
 	},
 };

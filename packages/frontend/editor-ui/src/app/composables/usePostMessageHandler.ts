@@ -1,7 +1,7 @@
 import { nextTick, ref, type ShallowRef } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { useRoute } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { ExecutionStatus, ExecutionSummary } from 'n8n-workflow';
 import { useToast } from '@n8n/composables/useToast';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';

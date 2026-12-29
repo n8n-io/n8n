@@ -1,19 +1,23 @@
 import { isValidTimeZone } from '@n8n/api-types';
 import { GlobalConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import {
+	BaseRepository,
 	DbLock,
 	DbLockService,
 	parseListQuerySortBy,
 	sql,
 	SharedWorkflowRepository,
+	toDialectQuery,
+	toSqliteDbTime,
+	TransactionRunner,
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
-import type { SelectQueryBuilder } from '@n8n/typeorm';
-import { DataSource, LessThanOrEqual, Repository } from '@n8n/typeorm';
+import type { EntityManager, SelectQueryBuilder } from '@n8n/typeorm';
+import { DataSource, LessThanOrEqual } from '@n8n/typeorm';
 import { DateTime } from 'luxon';
 import { UnexpectedError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	getDateRangesCommonTableExpressionQuery,
@@ -22,8 +26,9 @@ import {
 	type UtcOffsetSegment,
 } from './insights-by-period-query.helper';
 import { InsightsByPeriod } from './insights-by-period.entity';
-import type { PeriodUnit, TypeUnitNumber, ByTimeInsightType } from './insights-shared';
-import { PeriodUnitToNumber, TypeToNumber } from './insights-shared';
+import { InsightsRaw } from './insights-raw.entity';
+import type { HourlyDelta, PeriodUnit, TypeUnitNumber, ByTimeInsightType } from './insights-shared';
+import { foldBatches, PeriodUnitToNumber, TypeToNumber } from './insights-shared';
 
 const dbType = Container.get(GlobalConfig).database.type;
 const displayTypeName = {
@@ -123,20 +128,57 @@ export type InsightsAccessFilter = {
 	workflowRoles: string[];
 };
 
+// File-private. Never exported, never registered with DI.
+class InsightsByPeriodTable extends BaseRepository<InsightsByPeriod> {
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		super(InsightsByPeriod, dataSource.manager, transactionRunner);
+	}
+}
+
 @Service()
-export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
+export class InsightsByPeriodRepository {
+	private readonly table: InsightsByPeriodTable;
+
 	private isRunningCompaction = false;
 
 	constructor(
 		dataSource: DataSource,
+		transactionRunner: TransactionRunner,
 		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 		private readonly dbLockService: DbLockService,
 	) {
-		super(InsightsByPeriod, dataSource.manager);
+		this.table = new InsightsByPeriodTable(dataSource, transactionRunner);
 	}
 
-	private escapeField(fieldName: string) {
-		return this.manager.connection.driver.escape(fieldName);
+	/** Each key occurs once. Add to prior batches and any rows from raw compaction. */
+	async addHourlyDeltas(deltas: readonly HourlyDelta[], ctx: OperationContext): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		const isPostgres = dbType === 'postgresdb';
+		for (const batch of foldBatches(deltas)) {
+			const params: Array<string | number | Date> = [];
+			const values = batch.map(({ metaId, type, periodStart, value }) => {
+				const hour = isPostgres ? periodStart : toSqliteDbTime(periodStart);
+				const first = params.length + 1;
+				params.push(metaId, TypeToNumber[type], hour, value.toString());
+				return `($${first}, $${first + 1}, ${PeriodUnitToNumber.hour}, $${first + 2}, $${first + 3})`;
+			});
+			const upsert = this.getPeriodUpsertSql(`VALUES ${values.join(', ')}`, manager);
+			const query = toDialectQuery(isPostgres, upsert, params);
+			await manager.query(query.sql, query.params);
+		}
+	}
+
+	private getPeriodUpsertSql(source: string, manager: EntityManager) {
+		const table = this.escapeField(this.table.metadata.tableName, manager);
+		const key = '"metaId", "type", "periodUnit", "periodStart"';
+		return sql`
+			INSERT INTO ${table} (${key}, "value")
+			${source}
+			ON CONFLICT (${key}) DO UPDATE SET "value" = ${table}."value" + EXCLUDED."value"`;
+	}
+
+	private escapeField(fieldName: string, manager: EntityManager) {
+		return manager.connection.driver.escape(fieldName);
 	}
 
 	/**
@@ -186,14 +228,18 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 	 * On SQLite with a caller timezone, the expression yields the bucket start as a local wall-clock
 	 * datetime. Parse it with `makePeriodStartParser(callerTimeZone.name)`.
 	 */
-	private getPeriodStartExpr(periodUnitToCompactInto: PeriodUnit, callerTimeZone?: CallerTimeZone) {
+	private getPeriodStartExpr(
+		periodUnitToCompactInto: PeriodUnit,
+		manager: EntityManager,
+		callerTimeZone?: CallerTimeZone,
+	) {
 		// A bare DATE_TRUNC on timestamptz truncates in the session time zone, so always name one.
 		// Postgres resolves the offset per row, so buckets stay exact across DST transitions.
 		if (dbType === 'postgresdb') {
 			// Re-check the zone so it cannot break out of the string literal
 			const zone =
 				callerTimeZone && isValidTimeZone(callerTimeZone.name) ? callerTimeZone.name : 'UTC';
-			const periodField = this.escapeField('periodStart');
+			const periodField = this.escapeField('periodStart', manager);
 			return `DATE_TRUNC('${periodUnitToCompactInto}', ${periodField} AT TIME ZONE '${zone}') AT TIME ZONE '${zone}'`;
 		}
 
@@ -233,81 +279,160 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 		return `CASE ${whenClauses.join(' ')} ELSE ${firstModifier} END`;
 	}
 
-	getPeriodInsightsBatchQuery({
-		periodUnitToCompactFrom,
-		compactionBatchSize,
-		maxAgeInDays,
-	}: { periodUnitToCompactFrom: PeriodUnit; compactionBatchSize: number; maxAgeInDays: number }) {
-		// Build the query to gather period insights data for the batch
-		const batchQuery = this.createQueryBuilder()
+	private getPeriodInsightsBatchQuery(
+		{
+			periodUnitToCompactFrom,
+			compactionBatchSize,
+			maxAgeInDays,
+		}: { periodUnitToCompactFrom: PeriodUnit; compactionBatchSize: number; maxAgeInDays: number },
+		manager: EntityManager,
+	) {
+		const batchQuery = manager
+			.createQueryBuilder(InsightsByPeriod, 'insightsByPeriod')
 			.select(
 				['id', 'metaId', 'type', 'periodStart', 'value'].map((fieldName) =>
-					this.escapeField(fieldName),
+					this.escapeField(fieldName, manager),
 				),
 			)
-			.where(`${this.escapeField('periodUnit')} = ${PeriodUnitToNumber[periodUnitToCompactFrom]}`)
-			.andWhere(`${this.escapeField('periodStart')} < ${this.getPeriodFilterExpr(maxAgeInDays)}`)
-			.orderBy(this.escapeField('periodStart'), 'ASC')
+			.where(
+				`${this.escapeField('periodUnit', manager)} = ${PeriodUnitToNumber[periodUnitToCompactFrom]}`,
+			)
+			.andWhere(
+				`${this.escapeField('periodStart', manager)} < ${this.getPeriodFilterExpr(maxAgeInDays)}`,
+			)
+			.orderBy(this.escapeField('periodStart', manager), 'ASC')
 			.limit(compactionBatchSize);
 
-		return batchQuery as SelectQueryBuilder<{
-			id: number;
-			metaId: number;
-			type: string;
-			value: number;
-			periodStart: Date;
-		}>;
+		// Lock each hour until we delete it to prevent loss of late increments.
+		// Leave hours that another writer has locked for the next batch.
+		if (dbType === 'postgresdb' && periodUnitToCompactFrom === 'hour') {
+			batchQuery.setLock('pessimistic_write').setOnLocked('skip_locked');
+		}
+
+		return batchQuery;
 	}
 
-	private getAggregationQuery(periodUnit: PeriodUnit) {
+	private getAggregationQuery(periodUnit: PeriodUnit, manager: EntityManager) {
 		// Get the start period expression depending on the period unit and database type
-		const periodStartExpr = this.getPeriodStartExpr(periodUnit);
+		const periodStartExpr = this.getPeriodStartExpr(periodUnit, manager);
 
 		// Function to get the aggregation query
-		const aggregationQuery = this.manager
+		const aggregationQuery = manager
 			.createQueryBuilder()
-			.select(this.escapeField('metaId'))
-			.addSelect(this.escapeField('type'))
+			.select(this.escapeField('metaId', manager))
+			.addSelect(this.escapeField('type', manager))
 			.addSelect(PeriodUnitToNumber[periodUnit].toString(), 'periodUnit')
 			.addSelect(periodStartExpr, 'periodStart')
-			.addSelect(`SUM(${this.escapeField('value')})`, 'value')
+			.addSelect(`SUM(${this.escapeField('value', manager)})`, 'value')
 			.from('rows_to_compact', 'rtc')
-			.groupBy(this.escapeField('metaId'))
-			.addGroupBy(this.escapeField('type'))
+			.groupBy(this.escapeField('metaId', manager))
+			.addGroupBy(this.escapeField('type', manager))
 			.addGroupBy(periodStartExpr);
+
+		// After cutover, residual raw rows can update the same hours as the fold. Lock keys in fold order.
+		if (dbType === 'postgresdb' && periodUnit === 'hour') {
+			aggregationQuery
+				.orderBy(this.escapeField('metaId', manager))
+				.addOrderBy(this.escapeField('type', manager))
+				.addOrderBy(periodStartExpr);
+		}
 
 		return aggregationQuery;
 	}
 
 	/**
+	 * Compacts a batch of raw insights into hourly aggregates.
+	 */
+	// ponytail: compaction uses dbLockService.withLock instead of joining ctx.trx,
+	// add when DbLockService joins an existing TransactionRunner context.
+	async compactRawDataIntoHour(
+		compactionBatchSize: number,
+		ctx: OperationContext,
+	): Promise<number> {
+		const manager = this.table.managerFor(ctx);
+		// ponytail: duplicate 10-line raw batch SELECT builder while InsightsRawRepository still keeps
+		// its temporary getRawInsightsBatchQuery and getTableName; remove those copies in cleanup.
+		const batchQuery = manager
+			.createQueryBuilder(InsightsRaw, 'insightsRaw')
+			.select(
+				['id', 'metaId', 'type', 'value'].map((fieldName) => this.escapeField(fieldName, manager)),
+			)
+			.addSelect('timestamp', 'periodStart')
+			.orderBy('timestamp', 'ASC')
+			.addOrderBy('id', 'ASC')
+			.limit(compactionBatchSize);
+
+		return await this.compactSourceDataIntoInsightPeriod(
+			{
+				sourceBatchSql: batchQuery.getSql(),
+				sourceTableName: manager.connection.getMetadata(InsightsRaw).tableName,
+				periodUnitToCompactInto: 'hour',
+			},
+			manager,
+		);
+	}
+
+	/**
+	 * Compacts a batch of lower-granularity period insights into the target period unit.
+	 */
+	// ponytail: compaction uses dbLockService.withLock instead of joining ctx.trx,
+	// add when DbLockService joins an existing TransactionRunner context.
+	async compactPeriodDataIntoPeriod(
+		{
+			periodUnitToCompactFrom,
+			periodUnitToCompactInto,
+			compactionBatchSize,
+			maxAgeInDays,
+		}: {
+			periodUnitToCompactFrom: PeriodUnit;
+			periodUnitToCompactInto: PeriodUnit;
+			compactionBatchSize: number;
+			maxAgeInDays: number;
+		},
+		ctx: OperationContext,
+	): Promise<number> {
+		const manager = this.table.managerFor(ctx);
+		const sourceBatchSql = this.getPeriodInsightsBatchQuery(
+			{ periodUnitToCompactFrom, compactionBatchSize, maxAgeInDays },
+			manager,
+		).getSql();
+
+		return await this.compactSourceDataIntoInsightPeriod(
+			{
+				sourceBatchSql,
+				sourceTableName: manager.connection.getMetadata(InsightsByPeriod).tableName,
+				periodUnitToCompactInto,
+			},
+			manager,
+		);
+	}
+
+	/**
 	 * Compacts source data into the target period unit
 	 */
-	async compactSourceDataIntoInsightPeriod({
-		sourceBatchQuery,
-		sourceTableName = this.metadata.tableName,
-		periodUnitToCompactInto,
-	}: {
-		/**
-		 * Query builder to get batch source data. Must return these fields: 'id', 'metaId', 'type', 'periodStart', 'value'.
-		 */
-		sourceBatchQuery: SelectQueryBuilder<{
-			id: number;
-			metaId: number;
-			type: string;
-			value: number;
-			periodStart: Date;
-		}>;
+	private async compactSourceDataIntoInsightPeriod(
+		{
+			sourceBatchSql,
+			sourceTableName,
+			periodUnitToCompactInto,
+		}: {
+			/**
+			 * SQL query to get batch source data. Must return these fields: 'id', 'metaId', 'type', 'periodStart', 'value'.
+			 */
+			sourceBatchSql: string;
 
-		/**
-		 * The source table name to get source data from.
-		 */
-		sourceTableName?: string;
+			/**
+			 * The source table name to get source data from.
+			 */
+			sourceTableName: string;
 
-		/**
-		 * The new period unit to compact the data into.
-		 */
-		periodUnitToCompactInto: PeriodUnit;
-	}): Promise<number> {
+			/**
+			 * The new period unit to compact the data into.
+			 */
+			periodUnitToCompactInto: PeriodUnit;
+		},
+		manager: EntityManager,
+	): Promise<number> {
 		// Skip compaction if the process is already running
 		if (this.isRunningCompaction) {
 			return 0;
@@ -318,44 +443,21 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 			// Create temp table that only exists in this transaction for rows to compact
 			const getBatchAndStoreInTemporaryTable = sql`
 				CREATE TEMPORARY TABLE rows_to_compact AS
-				${sourceBatchQuery.getSql()};
+				${sourceBatchSql};
 			`;
 
 			const countBatch = sql`
-				SELECT COUNT(*) ${this.escapeField('rowsInBatch')} FROM rows_to_compact;
+				SELECT COUNT(*) ${this.escapeField('rowsInBatch', manager)} FROM rows_to_compact;
 			`;
 
-			const targetColumnNamesStr = ['metaId', 'type', 'periodUnit', 'periodStart']
-				.map((param) => this.escapeField(param))
-				.join(', ');
-			const targetColumnNamesWithValue = `${targetColumnNamesStr}, value`;
+			const aggregation = this.getAggregationQuery(periodUnitToCompactInto, manager);
+			const upsertEvents = this.getPeriodUpsertSql(aggregation.getSql(), manager);
 
-			// Function to get the aggregation query
-			const aggregationQuery = this.getAggregationQuery(periodUnitToCompactInto);
-
-			// Insert or update aggregated data
-			const insertQueryBase = sql`
-				INSERT INTO ${this.metadata.tableName}
-					(${targetColumnNamesWithValue})
-				${aggregationQuery.getSql()}
-			`;
-
-			// Database-specific duplicate key logic
-			const deduplicateQuery = sql`
-				ON CONFLICT(${targetColumnNamesStr})
-				DO UPDATE SET value = ${this.metadata.tableName}.value + excluded.value
-				RETURNING *`;
-
-			const upsertEvents = sql`
-				${insertQueryBase}
-				${deduplicateQuery}
-			`;
-
-			// Delete the processed rows
-			const deleteBatch = sql`
-				DELETE FROM ${sourceTableName}
-				WHERE id IN (SELECT id FROM rows_to_compact);
-			`;
+			// Postgres can scan the primary index once for the batch instead of once per locked row.
+			const deleteBatch =
+				dbType === 'postgresdb'
+					? sql`DELETE FROM ${sourceTableName} WHERE id = ANY(ARRAY(SELECT id FROM rows_to_compact));`
+					: sql`DELETE FROM ${sourceTableName} WHERE id IN (SELECT id FROM rows_to_compact);`;
 
 			// Clean up
 			const dropTemporaryTable = sql`
@@ -366,7 +468,7 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 			const result = await this.dbLockService.withLock(DbLock.INSIGHTS_COMPACTION, async (trx) => {
 				await trx.query(getBatchAndStoreInTemporaryTable);
 
-				await trx.query<Array<{ type: unknown; value: number }>>(upsertEvents);
+				await trx.query(upsertEvents);
 
 				const rowsInBatch = await trx.query<[{ rowsInBatch: number | string }]>(countBatch);
 
@@ -382,19 +484,22 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 		}
 	}
 
-	async getPreviousAndCurrentPeriodTypeAggregates({
-		startDate,
-		endDate,
-		projectId,
-		timeZone,
-		accessFilter,
-	}: {
-		projectId?: string;
-		startDate: Date;
-		endDate: Date;
-		accessFilter?: InsightsAccessFilter;
-		timeZone?: string;
-	}): Promise<
+	async getPreviousAndCurrentPeriodTypeAggregates(
+		{
+			startDate,
+			endDate,
+			projectId,
+			timeZone,
+			accessFilter,
+		}: {
+			projectId?: string;
+			startDate: Date;
+			endDate: Date;
+			accessFilter?: InsightsAccessFilter;
+			timeZone?: string;
+		},
+		ctx: OperationContext,
+	): Promise<
 		Array<{
 			period: 'previous' | 'current';
 			type: TypeUnitNumber;
@@ -403,7 +508,9 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 	> {
 		const cte = getDateRangesCommonTableExpressionQuery({ dbType, startDate, endDate, timeZone });
 
-		const rawRowsQuery = this.createQueryBuilder('insights')
+		const rawRowsQuery = this.table
+			.managerFor(ctx)
+			.createQueryBuilder(InsightsByPeriod, 'insights')
 			.addCommonTableExpression(cte, 'date_ranges')
 			.select(
 				sql`
@@ -445,8 +552,9 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 
 	private async countInsightsByWorkflowGroups(
 		rawRowsQuery: SelectQueryBuilder<InsightsByPeriod>,
+		manager: EntityManager,
 	): Promise<number> {
-		const resultRow = await this.manager
+		const resultRow = await manager
 			.createQueryBuilder()
 			.select('COUNT(*)', 'count')
 			.from(`(${rawRowsQuery.getQuery()})`, 'workflow_groups')
@@ -456,31 +564,36 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 		return Number(resultRow?.count ?? 0);
 	}
 
-	async getInsightsByWorkflow({
-		startDate,
-		endDate,
-		skip = 0,
-		take = 20,
-		sortBy = 'total:desc',
-		projectId,
-		timeZone,
-		accessFilter,
-	}: {
-		skip?: number;
-		take?: number;
-		sortBy?: string;
-		projectId?: string;
-		startDate: Date;
-		endDate: Date;
-		timeZone?: string;
-		accessFilter?: InsightsAccessFilter;
-	}) {
+	async getInsightsByWorkflow(
+		{
+			startDate,
+			endDate,
+			skip = 0,
+			take = 20,
+			sortBy = 'total:desc',
+			projectId,
+			timeZone,
+			accessFilter,
+		}: {
+			skip?: number;
+			take?: number;
+			sortBy?: string;
+			projectId?: string;
+			startDate: Date;
+			endDate: Date;
+			timeZone?: string;
+			accessFilter?: InsightsAccessFilter;
+		},
+		ctx: OperationContext,
+	) {
 		const { column: sortField, direction: sortOrder } = parseListQuerySortBy(sortBy);
 		const sumOfExecutions = sql`SUM(CASE WHEN insights.type IN (${TypeToNumber.success.toString()}, ${TypeToNumber.failure.toString()}) THEN value ELSE 0 END)`;
 
 		const cte = getDateRangesCommonTableExpressionQuery({ dbType, startDate, endDate, timeZone });
+		const manager = this.table.managerFor(ctx);
 
-		const rawRowsQuery = this.createQueryBuilder('insights')
+		const rawRowsQuery = manager
+			.createQueryBuilder(InsightsByPeriod, 'insights')
 			.addCommonTableExpression(cte, 'date_ranges')
 			.select([
 				'metadata.workflowId AS "workflowId"',
@@ -521,35 +634,38 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 
 		const paginatedQuery = rawRowsQuery
 			.clone()
-			.orderBy(this.escapeField(sortField), sortOrder)
+			.orderBy(this.escapeField(sortField, manager), sortOrder)
 			.offset(skip)
 			.limit(take);
 
 		const [count, rawRows] = await Promise.all([
-			this.countInsightsByWorkflowGroups(rawRowsQuery),
+			this.countInsightsByWorkflowGroups(rawRowsQuery, manager),
 			paginatedQuery.getRawMany(),
 		]);
 
 		return { count, rows: aggregatedInsightsByWorkflowParser.parse(rawRows) };
 	}
 
-	async getInsightsByTime({
-		periodUnit,
-		insightTypes,
-		projectId,
-		startDate,
-		endDate,
-		timeZone,
-		accessFilter,
-	}: {
-		periodUnit: PeriodUnit;
-		insightTypes: ByTimeInsightType[];
-		projectId?: string;
-		startDate: Date;
-		endDate: Date;
-		timeZone?: string;
-		accessFilter?: InsightsAccessFilter;
-	}) {
+	async getInsightsByTime(
+		{
+			periodUnit,
+			insightTypes,
+			projectId,
+			startDate,
+			endDate,
+			timeZone,
+			accessFilter,
+		}: {
+			periodUnit: PeriodUnit;
+			insightTypes: ByTimeInsightType[];
+			projectId?: string;
+			startDate: Date;
+			endDate: Date;
+			timeZone?: string;
+			accessFilter?: InsightsAccessFilter;
+		},
+		ctx: OperationContext,
+	) {
 		const cte = getDateRangesCommonTableExpressionQuery({ dbType, startDate, endDate, timeZone });
 
 		const typesAggregation = insightTypes.map((type) => {
@@ -564,14 +680,16 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 						offsetSegments: getUtcOffsetSegments({ startDate, endDate, timeZone }),
 					}
 				: undefined;
-		const periodStartExpr = this.getPeriodStartExpr(periodUnit, callerTimeZone);
+		const manager = this.table.managerFor(ctx);
+		const periodStartExpr = this.getPeriodStartExpr(periodUnit, manager, callerTimeZone);
 
-		const rawRowsQuery = this.createQueryBuilder('insights')
+		const rawRowsQuery = manager
+			.createQueryBuilder(InsightsByPeriod, 'insights')
 			.addCommonTableExpression(cte, 'date_ranges')
 			.select([`${periodStartExpr} as "periodStart"`, ...typesAggregation])
 			.innerJoin('date_ranges', 'date_ranges', '1=1')
-			.where(`${this.escapeField('periodStart')} >= date_ranges.start_date`)
-			.andWhere(`${this.escapeField('periodStart')} < date_ranges.end_date`)
+			.where(`${this.escapeField('periodStart', manager)} >= date_ranges.start_date`)
+			.andWhere(`${this.escapeField('periodStart', manager)} < date_ranges.end_date`)
 			.groupBy(periodStartExpr)
 			.orderBy(periodStartExpr, 'ASC');
 
@@ -592,13 +710,16 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 		return makeAggregatedInsightsByTimeParser(callerTimeZone?.name).parse(rawRows);
 	}
 
-	async getDailyBillableExecutions({
-		startDate,
-		endDate,
-	}: {
-		startDate: Date;
-		endDate: Date;
-	}): Promise<Array<{ day: string; billable: number }>> {
+	async getDailyBillableExecutions(
+		{
+			startDate,
+			endDate,
+		}: {
+			startDate: Date;
+			endDate: Date;
+		},
+		ctx: OperationContext,
+	): Promise<Array<{ day: string; billable: number }>> {
 		const firstDay = DateTime.fromJSDate(startDate, { zone: 'utc' }).startOf('day');
 		const cte = getDateRangesSelectQuery({
 			dbType,
@@ -606,14 +727,16 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 			startDateTime: firstDay,
 			endDateTime: DateTime.fromJSDate(endDate, { zone: 'utc' }).plus({ days: 1 }).startOf('day'),
 		});
-		const periodStartExpr = this.getPeriodStartExpr('day');
+		const manager = this.table.managerFor(ctx);
+		const periodStartExpr = this.getPeriodStartExpr('day', manager);
 
-		const rawRows = await this.createQueryBuilder('insights')
+		const rawRows = await manager
+			.createQueryBuilder(InsightsByPeriod, 'insights')
 			.addCommonTableExpression(cte, 'date_ranges')
 			.select([`${periodStartExpr} as "periodStart"`, 'SUM(value) AS "billable"'])
 			.innerJoin('date_ranges', 'date_ranges', '1=1')
-			.where(`${this.escapeField('periodStart')} >= date_ranges.start_date`)
-			.andWhere(`${this.escapeField('periodStart')} < date_ranges.end_date`)
+			.where(`${this.escapeField('periodStart', manager)} >= date_ranges.start_date`)
+			.andWhere(`${this.escapeField('periodStart', manager)} < date_ranges.end_date`)
 			.andWhere(`insights.type = ${TypeToNumber.billable}`)
 			.groupBy(periodStartExpr)
 			.orderBy(periodStartExpr, 'ASC')
@@ -622,9 +745,11 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 		return dailyBillableExecutionsParser.parse(rawRows);
 	}
 
-	async getFirstBillableDay(): Promise<string | null> {
-		const result = await this.createQueryBuilder('insights')
-			.select(`MIN(${this.escapeField('periodStart')})`, 'first')
+	async getFirstBillableDay(ctx: OperationContext): Promise<string | null> {
+		const manager = this.table.managerFor(ctx);
+		const result = await manager
+			.createQueryBuilder(InsightsByPeriod, 'insights')
+			.select(`MIN(${this.escapeField('periodStart', manager)})`, 'first')
 			.where(`insights.type = ${TypeToNumber.billable}`)
 			.getRawOne<{ first: Date | string | null }>();
 
@@ -635,21 +760,48 @@ export class InsightsByPeriodRepository extends Repository<InsightsByPeriod> {
 		return periodStartParser.parse(result.first).slice(0, 10);
 	}
 
-	async pruneOldData(maxAgeInDays: number): Promise<{ affected: number | null | undefined }> {
+	async pruneOldData(
+		maxAgeInDays: number,
+		ctx: OperationContext,
+	): Promise<{ affected: number | null | undefined }> {
 		const thresholdDate = DateTime.now().minus({ days: maxAgeInDays }).startOf('day').toJSDate();
-		const result = await this.delete({
+		const result = await this.table.managerFor(ctx).delete(InsightsByPeriod, {
 			periodStart: LessThanOrEqual(thresholdDate),
 		});
 
 		return { affected: result.affected };
 	}
 
-	async getEarliestDataDate(): Promise<Date | null> {
-		const result = await this.createQueryBuilder('ibp')
+	async getEarliestDataDate(ctx: OperationContext): Promise<Date | null> {
+		const result = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(InsightsByPeriod, 'ibp')
 			.select('MIN(ibp.periodStart)', 'minDate')
 			.getRawOne<{ minDate: Date | string | null }>();
 		// SQLite returns a UTC datetime string without a zone, which `new Date()`
 		// would read as local time.
 		return result?.minDate ? new Date(periodStartParser.parse(result.minDate)) : null;
+	}
+
+	/**
+	 * Returns all compacted insight rows for a workflow with metadata loaded.
+	 * Unscoped (bypasses access filtering); for test fixtures only.
+	 */
+	async findFixtureByWorkflowIdWithMetadata(
+		workflowId: string,
+		ctx: OperationContext,
+	): Promise<InsightsByPeriod[]> {
+		return await this.table.managerFor(ctx).find(InsightsByPeriod, {
+			where: { metadata: { workflowId } },
+			relations: ['metadata'],
+		});
+	}
+
+	/** Persists a compacted insight row and returns it with its generated id. For test fixtures only. */
+	async saveFixtureEvent(
+		event: InsightsByPeriod,
+		ctx: OperationContext,
+	): Promise<InsightsByPeriod> {
+		return await this.table.managerFor(ctx).save(InsightsByPeriod, event);
 	}
 }

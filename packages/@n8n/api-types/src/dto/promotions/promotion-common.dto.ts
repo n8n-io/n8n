@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import { n8nIdSchema } from '../../schemas/id.schema';
@@ -7,12 +5,19 @@ import { n8nIdSchema } from '../../schemas/id.schema';
 /** Prefix for timestamped branches created when createBranchOnPromotion is enabled. */
 export const PROMOTION_BRANCH_PREFIX = 'n8n-promotion/';
 
+/** The longest display name that a provider or environment accepts. */
+export const PROMOTION_DISPLAY_NAME_MAX_LENGTH = 128;
+
 /**
  * Display name of a provider or environment. Both are `varchar(128)`, so cap
  * the length here to reject over-long text with a 400 instead of a 500.
  * Names do not have to be unique.
  */
-export const promotionDisplayNameSchema = z.string().trim().min(1).max(128);
+export const promotionDisplayNameSchema = z
+	.string()
+	.trim()
+	.min(1)
+	.max(PROMOTION_DISPLAY_NAME_MAX_LENGTH);
 
 /** The longest commit message that Promote accepts. */
 export const PROMOTION_COMMIT_MESSAGE_MAX_LENGTH = 1000;
@@ -39,8 +44,18 @@ export const expectedPreviewRevisionSchema = z
 	.string()
 	.regex(/^[0-9a-f]{64}$/)
 	.optional()
-	.openapi({
+	.meta({
 		description:
 			'The `revision` of the reviewed preview. The operation builds the preview again. ' +
 			'When it differs, the operation returns status `preview-changed` and changes nothing.',
+	});
+
+export const confirmPromoteMissingDependenciesSchema = z
+	.boolean()
+	.optional()
+	.meta({
+		description:
+			'Promotes without the dependencies in `missingDependencies`. ' +
+			'Without it, a Promote that has missing dependencies returns status `missing-dependencies` and pushes nothing. ' +
+			'Without `expectedPreviewRevision`, it covers every missing dependency when the Promote runs, including those that are not in the reviewed result.',
 	});

@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import {
@@ -10,34 +8,34 @@ import { redactionFloorSchema } from '../../redaction-enforcement-floor';
 import { Z } from '../../zod-class';
 
 const redactionEnforcementShape = {
-	floor: redactionFloorSchema.openapi(securityPolicyFieldDocs.redactionEnforcementFloor),
+	floor: redactionFloorSchema.meta(securityPolicyFieldDocs.redactionEnforcementFloor),
 };
 
 const redactionEnforcementPublicSchema = z
 	.object(redactionEnforcementShape)
-	.openapi({ additionalProperties: false });
+	.meta({ additionalProperties: false });
 
 const redactionEnforcementUpdateSchema = z.object(redactionEnforcementShape).strict();
 
 export const securityPolicyPublicSchema = z
 	.object({
-		personalSpacePublishing: z.boolean().openapi(securityPolicyFieldDocs.personalSpacePublishing),
-		personalSpaceSharing: z.boolean().openapi(securityPolicyFieldDocs.personalSpaceSharing),
+		personalSpacePublishing: z.boolean().meta(securityPolicyFieldDocs.personalSpacePublishing),
+		personalSpaceSharing: z.boolean().meta(securityPolicyFieldDocs.personalSpaceSharing),
 		publishedPersonalWorkflowsCount: z
 			.number()
 			.int()
-			.openapi(securityPolicyFieldDocs.publishedPersonalWorkflowsCount),
+			.meta(securityPolicyFieldDocs.publishedPersonalWorkflowsCount),
 		sharedPersonalWorkflowsCount: z
 			.number()
 			.int()
-			.openapi(securityPolicyFieldDocs.sharedPersonalWorkflowsCount),
+			.meta(securityPolicyFieldDocs.sharedPersonalWorkflowsCount),
 		sharedPersonalCredentialsCount: z
 			.number()
 			.int()
-			.openapi(securityPolicyFieldDocs.sharedPersonalCredentialsCount),
+			.meta(securityPolicyFieldDocs.sharedPersonalCredentialsCount),
 		redactionEnforcement: redactionEnforcementPublicSchema,
 	})
-	.openapi({ additionalProperties: false });
+	.meta({ additionalProperties: false });
 
 export class SecurityPolicyPublicDto extends Z.class(securityPolicyPublicSchema.shape) {
 	static schema = securityPolicyPublicSchema;
@@ -47,21 +45,21 @@ const usageCountUpdateSchema = z
 	.number()
 	.int()
 	.optional()
-	.openapi(securityPolicyUpdateFieldDocs.usageCount);
+	.meta(securityPolicyUpdateFieldDocs.usageCount);
 
 const updateSecurityPolicySchema = z
 	.object({
 		personalSpacePublishing: z
 			.boolean()
-			.openapi(securityPolicyUpdateFieldDocs.personalSpacePublishing),
-		personalSpaceSharing: z.boolean().openapi(securityPolicyUpdateFieldDocs.personalSpaceSharing),
+			.meta(securityPolicyUpdateFieldDocs.personalSpacePublishing),
+		personalSpaceSharing: z.boolean().meta(securityPolicyUpdateFieldDocs.personalSpaceSharing),
 		redactionEnforcement: redactionEnforcementUpdateSchema,
 		publishedPersonalWorkflowsCount: usageCountUpdateSchema,
 		sharedPersonalWorkflowsCount: usageCountUpdateSchema,
 		sharedPersonalCredentialsCount: usageCountUpdateSchema,
 	})
 	.strict()
-	.openapi({
+	.meta({
 		description:
 			'Full security policy. All writable fields must be provided; partial updates are not supported.',
 	});

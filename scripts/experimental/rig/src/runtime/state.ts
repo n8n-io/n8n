@@ -9,7 +9,7 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { dirname } from 'node:path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { EnvPaths } from '../config/paths';
 

@@ -1,0 +1,30 @@
+import { parseGoogleScopes } from './scopes';
+
+describe('parseGoogleScopes', () => {
+	it('should split scopes on commas, whitespace, and newlines', () => {
+		expect(
+			parseGoogleScopes(
+				'https://www.googleapis.com/auth/calendar.readonly,\nhttps://www.googleapis.com/auth/gmail.readonly ',
+			),
+		).toEqual([
+			'https://www.googleapis.com/auth/calendar.readonly',
+			'https://www.googleapis.com/auth/gmail.readonly',
+		]);
+	});
+
+	it('should unescape literal \\n sequences before splitting', () => {
+		expect(
+			parseGoogleScopes(
+				'https://www.googleapis.com/auth/calendar.readonly\\nhttps://www.googleapis.com/auth/gmail.readonly',
+			),
+		).toEqual([
+			'https://www.googleapis.com/auth/calendar.readonly',
+			'https://www.googleapis.com/auth/gmail.readonly',
+		]);
+	});
+
+	it('should return an empty array for blank input', () => {
+		expect(parseGoogleScopes('')).toEqual([]);
+		expect(parseGoogleScopes('   ')).toEqual([]);
+	});
+});

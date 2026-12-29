@@ -1,4 +1,5 @@
-import { EDITABLE_CANVAS_VIEWS, VIEWS } from '@/app/constants';
+import { EDITABLE_CANVAS_VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 /**
  * Views where the Assistant chat panel can be shown

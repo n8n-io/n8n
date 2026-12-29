@@ -9,15 +9,23 @@ import {
 	EXPRESSION_METRICS,
 	HostCallError,
 	MemoryLimitError,
+	RuntimeRestartingError,
 	SecurityViolationError,
 	TimeoutError,
 } from '@n8n/expression-runtime';
 import { DateTime, Duration, Interval } from 'luxon';
 
-import { UnexpectedError, UserError } from './errors';
+import { IsolateError, UserError } from './errors';
+import { ExpressionEngineError } from './errors/expression-engine.error';
 import { ExpressionExtensionError } from './errors/expression-extension.error';
 import { ExpressionError } from './errors/expression.error';
-import { evaluateExpression, setErrorHandler } from './expression-evaluator-proxy';
+import {
+	assertLegacyEvaluatorRegistered,
+	evaluateExpression,
+	registerLegacyEvaluator,
+	setErrorHandler,
+	type LegacyEvaluatorClass,
+} from './expression-evaluator-proxy';
 import { expressionSandboxHooks, sanitizer, sanitizerName } from './expression-sandboxing';
 import { isExpression } from './expressions/expression-helpers';
 import {
@@ -325,6 +333,34 @@ const createSafeErrorSubclass = <T extends ErrorConstructor>(ErrorClass: T): T =
 	});
 };
 
+/** Resolves an expression against the data it receives, with no workflow. */
+export type StandaloneResolver = (expression: string, data?: IDataObject) => Promise<unknown>;
+
+/** Whether the engine stopped the evaluation, or was not available for it. */
+const isEngineFailure = (error: unknown) =>
+	error instanceof TimeoutError ||
+	error instanceof MemoryLimitError ||
+	error instanceof HostCallError ||
+	error instanceof RuntimeRestartingError ||
+	error instanceof IsolateError;
+
+/** An isolate that the first `enter` acquires and that `exit` releases. */
+const createLazyIsolateScope = (evaluator: IExpressionEvaluator, caller: object) => {
+	let acquisition: Promise<boolean> | undefined;
+
+	return {
+		enter: async () => {
+			await (acquisition ??= evaluator.acquire(caller));
+		},
+		exit: async () => {
+			const acquired = await acquisition?.catch(() => false);
+			if (acquired) {
+				await evaluator.release(caller);
+			}
+		},
+	};
+};
+
 export class Expression {
 	private static expressionEngine: 'legacy' | 'vm' | 'quickjs' = 'legacy';
 
@@ -364,6 +400,19 @@ export class Expression {
 	private static isVmEngineSelected(): boolean {
 		if (this.expressionEngine === 'quickjs') return true;
 		return this.expressionEngine === 'vm' && !IS_FRONTEND;
+	}
+
+	/**
+	 * Registers the evaluator of the legacy engine. Until this call, a legacy
+	 * evaluation throws an `ExpressionEngineError`.
+	 *
+	 * `n8n-workflow` does not import the evaluator. A host that does not register
+	 * it can keep `new Function` out of its bundle.
+	 *
+	 * @param {LegacyEvaluatorClass} TournamentClass - The `Tournament` class of `@n8n/tournament`
+	 */
+	static registerLegacyEvaluator(TournamentClass: LegacyEvaluatorClass): void {
+		registerLegacyEvaluator(TournamentClass);
 	}
 
 	/**
@@ -436,8 +485,7 @@ export class Expression {
 
 			// Publish the evaluator only once it is usable. A half-started one
 			// would leave `shouldUseVm` reporting the engine as active while no
-			// bridge is acquired, so callers could neither retry the start nor
-			// fall back to the legacy evaluator.
+			// bridge is acquired, so callers could not retry the start.
 			try {
 				await evaluator.initialize();
 				// Requested explicitly rather than inferred from `runtimeBundle`.
@@ -835,6 +883,67 @@ export class Expression {
 	}
 
 	/**
+	 * Runs `fn` with a resolver that evaluates in the selected expression engine.
+	 * All evaluations of one call share one isolate. The first evaluation
+	 * acquires it, and it is released when `fn` settles.
+	 *
+	 * The resolver rejects with an `ExpressionEngineError` when the engine does
+	 * not complete the evaluation: the engine is selected but not started, no
+	 * isolate is available, or the evaluation reaches a time or memory limit.
+	 * Any other rejection comes from the expression, with one exception: a
+	 * bridge can report an engine failure as a generic `Error`. The resolver
+	 * cannot tell that error from an expression error, and rejects with it
+	 * unchanged.
+	 */
+	static async withStandaloneResolver<T>(
+		fn: (resolve: StandaloneResolver) => Promise<T>,
+	): Promise<T> {
+		const evaluator = this.vmEvaluator;
+		if (!evaluator || !this.isVmEngineSelected()) {
+			return await fn(async (expression, data = {}) =>
+				this.resolveInLegacyEngine(expression, data),
+			);
+		}
+
+		const caller = this.useSharedCaller ? Expression.BROWSER_CALLER : {};
+		const isolate = createLazyIsolateScope(evaluator, caller);
+		try {
+			return await fn(async (expression, data = {}) => {
+				await isolate.enter().catch((cause: unknown) => {
+					throw new ExpressionEngineError({ cause });
+				});
+				try {
+					return evaluator.evaluate(expression, data, caller);
+				} catch (error) {
+					throw isEngineFailure(error)
+						? new ExpressionEngineError({ cause: error })
+						: mapVmError(error);
+				}
+			});
+		} finally {
+			await isolate.exit().catch((error: unknown) => {
+				LoggerProxy.error('Failed to release expression isolate', { error });
+			});
+		}
+	}
+
+	/**
+	 * Evaluates with the legacy engine.
+	 *
+	 * @throws {ExpressionEngineError} when an isolated engine is selected but not started
+	 */
+	private static resolveInLegacyEngine(expression: string, data: IDataObject) {
+		if (this.isVmEngineSelected()) {
+			throw new ExpressionEngineError({
+				level: 'error',
+				extra: { engine: this.expressionEngine },
+				reason: 'not_started',
+			});
+		}
+		return evaluateExpression(expression, data);
+	}
+
+	/**
 	 * Converts an object to a string in a way to make it clear that
 	 * the value comes from an object
 	 *
@@ -1037,16 +1146,23 @@ export class Expression {
 			}
 		}
 
-		// A host that recorded an engine but started none must not evaluate through
-		// `new Function` without saying so: the backend does this on purpose for
-		// commands that should never evaluate an expression. The editor is the
-		// exception — it falls back to legacy below, so a policy that blocks WASM
-		// leaves expression previews working instead of breaking the editor.
-		if (!evaluator && Expression.isVmEngineSelected() && !IS_FRONTEND) {
-			throw new UnexpectedError(
+		// A host that selected an engine but started none must not fall back to
+		// `new Function`. Both backend commands without an engine and an editor
+		// whose engine did not start throw here instead of running legacy eval.
+		if (!evaluator && Expression.isVmEngineSelected()) {
+			throw new ExpressionEngineError(
 				`The ${Expression.expressionEngine} expression engine has not been initialized. Call Expression.initExpressionEngine() during application startup.`,
+				{
+					level: 'error',
+					extra: { engine: Expression.expressionEngine },
+					reason: 'not_started',
+				},
 			);
 		}
+
+		// `evaluateLegacy` turns an unknown error into `null`, so the check is here.
+		// It is also before the shadow run, which must not start without a legacy run.
+		assertLegacyEvaluatorRegistered();
 
 		// Fall back to current implementation
 		const finishShadow = Expression.startShadow({

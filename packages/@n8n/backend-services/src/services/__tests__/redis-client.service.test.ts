@@ -1,6 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
 import Redis from 'ioredis';
+import { EventEmitter } from 'node:events';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -17,12 +18,18 @@ const enableExitOnRedisUnreachable = (service: RedisClientService) => {
 };
 
 vi.mock('ioredis', () => {
+	const RedisMock = vi.fn().mockImplementation(function () {
+		return {
+			on: vi.fn(),
+		};
+	});
+	const ClusterMock = vi.fn().mockImplementation(function () {
+		return {
+			on: vi.fn(),
+		};
+	});
 	return {
-		default: vi.fn().mockImplementation(function () {
-			return {
-				on: vi.fn(),
-			};
-		}),
+		default: Object.assign(RedisMock, { Cluster: ClusterMock }),
 	};
 });
 
@@ -39,13 +46,14 @@ describe('RedisClientService', () => {
 					db: 0,
 					timeoutThreshold: 10000,
 					clusterNodes: '',
+					dualStack: false,
 					keepAlive: undefined,
 				},
 			},
 		},
 	});
 
-	const mockedRedis = Redis as unknown as Mock;
+	const mockedRedis = Redis as unknown as Mock & { Cluster: Mock };
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -60,13 +68,57 @@ describe('RedisClientService', () => {
 				host: 'localhost',
 				port: 6379,
 				db: 0,
+				protocol: 2,
+				family: 4,
+				keepAlive: 0,
 				enableReadyCheck: false,
 				maxRetriesPerRequest: null,
 			}),
 		);
 
 		const callArgs = mockedRedis.mock.calls[0][0];
-		expect(callArgs).not.toHaveProperty('keepAlive');
+		expect(callArgs).not.toHaveProperty('keepAliveInterval');
+	});
+
+	it('should set family to 0 when dualStack is enabled and 4 when disabled', () => {
+		globalConfig.queue.bull.redis.dualStack = true;
+		try {
+			const service = new RedisClientService(logger, globalConfig);
+			service.createClient({ type: 'client(bull)' });
+
+			expect(Redis).toHaveBeenCalledWith(expect.objectContaining({ family: 0 }));
+
+			vi.clearAllMocks();
+			globalConfig.queue.bull.redis.dualStack = false;
+			service.createClient({ type: 'client(bull)' });
+
+			expect(Redis).toHaveBeenCalledWith(expect.objectContaining({ family: 4 }));
+		} finally {
+			globalConfig.queue.bull.redis.dualStack = false;
+		}
+	});
+
+	it('should pass protocol 2 and family 4 to cluster client redisOptions', () => {
+		globalConfig.queue.bull.redis.clusterNodes = 'node1:6379,node2:6380';
+		try {
+			const service = new RedisClientService(logger, globalConfig);
+			service.createClient({ type: 'client(bull)' });
+
+			expect(mockedRedis.Cluster).toHaveBeenCalledWith(
+				[
+					{ host: 'node1', port: 6379 },
+					{ host: 'node2', port: 6380 },
+				],
+				expect.objectContaining({
+					redisOptions: expect.objectContaining({
+						protocol: 2,
+						family: 4,
+					}),
+				}),
+			);
+		} finally {
+			globalConfig.queue.bull.redis.clusterNodes = '';
+		}
 	});
 
 	it('should set tls options with servername when tls and serverName are configured', () => {
@@ -140,6 +192,33 @@ describe('RedisClientService', () => {
 			expect.objectContaining({
 				reconnectOnError: expect.any(Function),
 			}),
+		);
+	});
+
+	describe('dead connections', () => {
+		it.each([
+			['bclient(bull)', 30_000, 0],
+			['work-queue-consumer(n8n)', undefined, 1],
+			['client(bull)', undefined, 1],
+			['subscriber(bull)', undefined, 1],
+			['cache(n8n)', undefined, 1],
+			['publisher(n8n)', undefined, 1],
+		] as const)(
+			'should give %s a socket timeout of %s and check it %s times in 30 seconds',
+			async (type, socketTimeout, checks) => {
+				vi.useFakeTimers();
+				const ping = vi.fn().mockResolvedValue('PONG');
+				mockedRedis.mockImplementationOnce(function () {
+					return { on: vi.fn(), status: 'ready', stream: new EventEmitter(), ping };
+				});
+
+				new RedisClientService(logger, globalConfig).createClient({ type });
+				await vi.advanceTimersByTimeAsync(30_000);
+				vi.useRealTimers();
+
+				expect(mockedRedis.mock.calls[0][0].socketTimeout).toBe(socketTimeout);
+				expect(ping).toHaveBeenCalledTimes(checks);
+			},
 		);
 	});
 

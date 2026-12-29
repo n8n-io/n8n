@@ -29,7 +29,6 @@ describe('DatabaseMetricQueryService', () => {
 		outboxRepository,
 		taskRepository,
 		jobRepository,
-		mock(),
 	);
 
 	beforeEach(() => {
@@ -37,6 +36,10 @@ describe('DatabaseMetricQueryService', () => {
 		dbConnection.connectionState.connected = false;
 		cacheService.get.mockResolvedValue(undefined);
 		workflowRepository.getActiveCount.mockResolvedValue(5);
+		workflowRepository.getCountByEngine.mockResolvedValue({
+			total: { v1: 5, v2: 0 },
+			active: { v1: 5, v2: 0 },
+		});
 		workflowRepository.getWorkflowInfo.mockResolvedValue([]);
 		licenseMetricsRepository.getLicenseRenewalMetrics.mockResolvedValue({
 			enabledUsers: 1,
@@ -64,6 +67,11 @@ describe('DatabaseMetricQueryService', () => {
 			name: 'active workflows',
 			create: () => service.activeWorkflowCount(1000),
 			read: workflowRepository.getActiveCount,
+		},
+		{
+			name: 'workflow count by engine',
+			create: () => service.workflowCountByEngine(1000),
+			read: workflowRepository.getCountByEngine,
 		},
 		{
 			name: 'workflow info',

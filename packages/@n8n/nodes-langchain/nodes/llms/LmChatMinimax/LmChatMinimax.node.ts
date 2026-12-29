@@ -15,6 +15,11 @@ import {
 } from 'n8n-workflow';
 
 import { getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
 import { MODEL_SELECTION_HINT } from '@utils/model-builder-hints';
 
 import type { OpenAICompatibleCredential } from '../../../types/types';
@@ -197,7 +202,9 @@ export class LmChatMinimax implements INodeType {
 	};
 
 	async supplyData(this: ISupplyDataFunctions, itemIndex: number): Promise<SupplyData> {
-		const credentials = await this.getCredentials<OpenAICompatibleCredential>('minimaxApi');
+		const credentials = await this.getCredentials<OpenAICompatibleCredential & { region?: string }>(
+			'minimaxApi',
+		);
 
 		const modelName = this.getNodeParameter('model', itemIndex, '', {
 			extractValue: true,
@@ -215,12 +222,20 @@ export class LmChatMinimax implements INodeType {
 		const hideThinking = options.hideThinking ?? true;
 
 		const timeout = options.timeout;
+		// Explicit, so the client does not read a base URL from the host environment. The default
+		// follows the credential's region, as the credential's own URL field does.
+		const baseURL =
+			credentials.url ||
+			(credentials.region === 'china'
+				? 'https://api.minimaxi.com/v1'
+				: 'https://api.minimax.io/v1');
 		const configuration: ClientOptions = {
-			baseURL: credentials.url,
-			fetch: aiClientFetch,
+			baseURL,
+			fetch: withoutHostEnvHeaders(aiClientFetch, bearerAuthHeaders(credentials.apiKey)),
+			...getOpenAiClientIdentity(),
 			fetchOptions: {
 				dispatcher: getProxyAgent(
-					credentials.url,
+					baseURL,
 					{
 						headersTimeout: timeout,
 						bodyTimeout: timeout,

@@ -9,7 +9,7 @@
 import { AGENT_BUILDER_TOOL_NAMES, resolveBuilderToolName } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	AGENT_PREVIEW_SESSION_METADATA_KEY,

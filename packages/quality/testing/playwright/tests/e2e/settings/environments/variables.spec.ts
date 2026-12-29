@@ -114,6 +114,19 @@ test.describe(
 				await expect(n8n.variables.getVariableRow(key)).toBeHidden();
 			});
 
+			test('should let a member create a variable in their personal space', async ({ n8n }) => {
+				const memberN8n = await n8n.start.withNewUser();
+				const memberProject = await memberN8n.api.projects.getMyPersonalProject();
+				await memberN8n.navigate.toVariables(memberProject.id);
+
+				const key = `PERSONAL_VAR_${generateValidId()}`;
+				await memberN8n.variables.createVariableFromEmptyState(key, 'personal_value');
+				await expect(memberN8n.variables.getVariableRow(key)).toBeVisible();
+				await memberN8n.page.reload();
+
+				await expect(memberN8n.variables.getVariableRow(key)).toContainText('personal_value');
+			});
+
 			test('should search for a variable', async ({ n8n }) => {
 				const uniqueId = generateValidId();
 

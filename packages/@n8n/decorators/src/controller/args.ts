@@ -1,5 +1,5 @@
 import { Container } from '@n8n/di';
-import type { ZodTypeAny } from 'zod';
+import type { ZodType } from 'zod';
 
 import { ControllerRegistryMetadata } from './controller-registry-metadata';
 import type { Arg, Controller, RequestBodyMedia } from './types';
@@ -64,5 +64,5 @@ export const Query = ArgDecorator({ type: 'query' });
  *
  * `schema` only takes effect on public API routes; internal routes ignore it.
  */
-export const Param = (key: string, schema?: ZodTypeAny) =>
+export const Param = (key: string, schema?: ZodType) =>
 	ArgDecorator({ type: 'param', key, ...(schema && { schema }) });

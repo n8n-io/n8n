@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-// Pin the experimental API. Verify its contract before upgrading.
-export const SANDBOX_TYPESCRIPT_VERSION = '7.0.2';
+// Keep the sandbox compiler in sync with the diagnostics integration test.
+export const SANDBOX_TYPESCRIPT_VERSION = '7.1.2';
 
 const TSCONFIG = {
 	compilerOptions: {

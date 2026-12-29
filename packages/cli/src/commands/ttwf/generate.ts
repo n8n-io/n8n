@@ -1,5 +1,5 @@
 import { Command } from '@n8n/decorators';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BaseCommand } from '../base-command';
 

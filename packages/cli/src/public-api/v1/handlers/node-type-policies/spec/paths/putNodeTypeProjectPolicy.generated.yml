@@ -13,7 +13,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the project.
+    description: The ID of the project
     name: projectId
     in: path
 requestBody:
@@ -38,30 +38,13 @@ requestBody:
                     - deny
                 selector:
                   oneOf:
-                    - type: object
-                      properties:
-                        kind:
-                          type: string
-                          enum:
-                            - name
-                        value:
-                          type: string
-                          minLength: 1
-                      required:
-                        - kind
-                        - value
-                    - type: object
-                      properties:
-                        kind:
-                          type: string
-                          enum:
-                            - package
-                        value:
-                          type: string
-                          minLength: 1
-                      required:
-                        - kind
-                        - value
+                    - $ref: ../../../../shared/spec/schemas/policyNameSelector.generated.yml
+                    - $ref: ../../../../shared/spec/schemas/policyPackageSelector.generated.yml
+                  discriminator:
+                    propertyName: kind
+                    mapping:
+                      name: ../../../../shared/spec/schemas/policyNameSelector.generated.yml
+                      package: ../../../../shared/spec/schemas/policyPackageSelector.generated.yml
                   type: object
               required:
                 - id
@@ -85,7 +68,7 @@ responses:
     content:
       application/json:
         schema:
-          $ref: ../../../../shared/spec/schemas/policyEffectiveWriteResultPublicDto.generated.yml
+          $ref: ../../../../shared/spec/schemas/policyEffectivePublicDto.generated.yml
   '400':
     $ref: ../../../../shared/spec/responses/badRequest.yml
   '401':

@@ -1,4 +1,3 @@
-import '../../openapi-extend';
 import { z } from 'zod';
 
 import {
@@ -19,39 +18,39 @@ const tracingContextSchema = z
 	.nullable();
 
 const executionBaseShape = {
-	finished: z.boolean().openapi(executionFieldDocs.finished),
-	mode: z.string().openapi(executionFieldDocs.mode),
-	retryOf: z.string().nullable().openapi(executionFieldDocs.retryOf),
-	retrySuccessId: z.string().nullable().openapi(executionFieldDocs.retrySuccessId),
-	status: z.string().openapi(executionFieldDocs.status),
-	createdAt: z.string().openapi(executionFieldDocs.createdAt),
-	startedAt: z.string().nullable().openapi(executionFieldDocs.startedAt),
-	stoppedAt: z.string().nullable().openapi(executionFieldDocs.stoppedAt),
-	deletedAt: z.string().nullable().openapi(executionFieldDocs.deletedAt),
-	workflowId: z.string().openapi(executionFieldDocs.workflowId),
-	waitTill: z.string().nullable().openapi(executionFieldDocs.waitTill),
-	storedAt: z.string().openapi(executionFieldDocs.storedAt),
-	tracingContext: tracingContextSchema.openapi(tracingContextOpenApi),
-	deduplicationKey: z.string().nullable().openapi(executionFieldDocs.deduplicationKey),
-	jsonSizeBytes: z.number().openapi(executionFieldDocs.jsonSizeBytes),
-	binaryDataSizeBytes: z.number().openapi(executionFieldDocs.binaryDataSizeBytes),
-	workflowVersionId: z.string().nullable().openapi(executionFieldDocs.workflowVersionId),
-	usedPrivateCredentials: z.boolean().openapi(executionFieldDocs.usedPrivateCredentials),
+	finished: z.boolean().meta(executionFieldDocs.finished),
+	mode: z.string().meta(executionFieldDocs.mode),
+	retryOf: z.string().nullable().meta(executionFieldDocs.retryOf),
+	retrySuccessId: z.string().nullable().meta(executionFieldDocs.retrySuccessId),
+	status: z.string().meta(executionFieldDocs.status),
+	createdAt: z.string().meta(executionFieldDocs.createdAt),
+	startedAt: z.string().nullable().meta(executionFieldDocs.startedAt),
+	stoppedAt: z.string().nullable().meta(executionFieldDocs.stoppedAt),
+	deletedAt: z.string().nullable().meta(executionFieldDocs.deletedAt),
+	workflowId: z.string().meta(executionFieldDocs.workflowId),
+	waitTill: z.string().nullable().meta(executionFieldDocs.waitTill),
+	storedAt: z.string().meta(executionFieldDocs.storedAt),
+	tracingContext: tracingContextSchema.meta(tracingContextOpenApi),
+	deduplicationKey: z.string().nullable().meta(executionFieldDocs.deduplicationKey),
+	jsonSizeBytes: z.number().meta(executionFieldDocs.jsonSizeBytes),
+	binaryDataSizeBytes: z.number().meta(executionFieldDocs.binaryDataSizeBytes),
+	workflowVersionId: z.string().nullable().meta(executionFieldDocs.workflowVersionId),
+	usedPrivateCredentials: z.boolean().meta(executionFieldDocs.usedPrivateCredentials),
 };
 
 export const executionPublicSchema = z.object({
-	id: z.string().openapi(executionFieldDocs.id),
+	id: z.string().meta(executionFieldDocs.id),
 	...executionBaseShape,
-	data: anyObjectSchema.optional().openapi(dataOpenApi),
-	customData: z.record(z.string()).optional().openapi(customDataOpenApi),
-	workflowData: anyObjectSchema.optional().openapi(workflowDataOpenApi),
-	dataTooLargeToDisplay: z.boolean().optional().openapi(executionFieldDocs.dataTooLargeToDisplay),
+	data: anyObjectSchema.optional().meta(dataOpenApi),
+	customData: z.record(z.string(), z.string()).optional().meta(customDataOpenApi),
+	workflowData: anyObjectSchema.optional().meta(workflowDataOpenApi),
+	dataTooLargeToDisplay: z.boolean().optional().meta(executionFieldDocs.dataTooLargeToDisplay),
 });
 
 export class ExecutionPublicDto extends Z.class(executionPublicSchema.shape) {}
 
 export const deletedExecutionPublicSchema = z.object({
-	id: z.number().openapi(deletedExecutionIdOpenApi),
+	id: z.number().meta(deletedExecutionIdOpenApi),
 	...executionBaseShape,
 });
 
@@ -85,7 +84,7 @@ export class ExecutionListPublicDto extends Z.class({
 	nextCursor: z
 		.string()
 		.nullable()
-		.openapi({
+		.meta({
 			description:
 				'Paginate through executions by setting the cursor parameter to a nextCursor attribute ' +
 				'returned by a previous request. Default value fetches the first "page" of the collection.',

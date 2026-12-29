@@ -58,17 +58,17 @@ const steps = computed(() => [
 	{
 		id: 'credential',
 		title: i18n.baseText('agents.channels.telegram.setup.credential.title'),
-		description: i18n.baseText('agents.builder.addTrigger.helpText.telegram'),
+		description: i18n.baseText('agents.channels.telegram.setup.credential.description'),
 	},
 	{
 		id: 'access',
 		title: i18n.baseText('agents.channels.telegram.setup.access.title'),
-		description: i18n.baseText('agents.builder.addTrigger.helpText.telegram'),
+		description: i18n.baseText('agents.channels.telegram.setup.access.description'),
 	},
 	{
 		id: 'connect',
 		title: i18n.baseText('agents.channels.telegram.setup.connect.title'),
-		description: i18n.baseText('agents.builder.addTrigger.helpText.telegram'),
+		description: i18n.baseText('agents.channels.telegram.setup.connect.description'),
 	},
 ]);
 

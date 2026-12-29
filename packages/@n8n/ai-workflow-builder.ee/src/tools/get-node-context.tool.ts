@@ -3,7 +3,7 @@ import type { Logger } from '@n8n/backend-common';
 import { isRecord } from '@n8n/utils/is-record';
 import type { IConnections, NodeConnectionType } from 'n8n-workflow';
 import { isNodeConnectionType, mapConnectionsByDestination } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ValidationError, ToolExecutionError } from '../errors';
 import type { SimpleWorkflow } from '../types/workflow';

@@ -17,7 +17,7 @@ export class InstanceAiThreadTabsService {
 	) {}
 
 	async getState(threadId: string, userId: string): Promise<AssistantThreadTabsState | null> {
-		const stored = await this.threadTabsRepository.findState(threadId, userId);
+		const stored = await this.threadTabsRepository.findState(threadId, userId, {});
 		return this.parseStored(threadId, stored);
 	}
 
@@ -26,7 +26,7 @@ export class InstanceAiThreadTabsService {
 		userId: string,
 		state: AssistantThreadTabsState,
 	): Promise<void> {
-		await this.threadTabsRepository.saveState(threadId, userId, state);
+		await this.threadTabsRepository.saveState(threadId, userId, state, {});
 	}
 
 	/**
@@ -40,8 +40,11 @@ export class InstanceAiThreadTabsService {
 		artifact: InstanceAiChangedArtifact,
 	): Promise<void> {
 		const tab = await this.artifactNames.withCurrentName(artifact);
-		await this.threadTabsRepository.updateState(threadId, userId, (stored) =>
-			withShownTab(this.parseStored(threadId, stored), tab),
+		await this.threadTabsRepository.updateState(
+			threadId,
+			userId,
+			(stored) => withShownTab(this.parseStored(threadId, stored), tab),
+			{},
 		);
 	}
 

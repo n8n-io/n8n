@@ -16,7 +16,6 @@ import {
 	N8nDialogBody,
 	N8nDialogHeader,
 	N8nDialogTitle,
-	N8nHeading,
 	N8nIcon,
 	N8nLink,
 	N8nMarkdown,
@@ -130,9 +129,9 @@ function onDialogOpenUpdate(open: boolean) {
 		</N8nDialogHeader>
 		<N8nDialogBody :class="$style.container">
 			<div :class="$style.meta">
-				<N8nHeading size="medium" color="text-light">{{
+				<N8nText step="md" color="text-light">{{
 					dateformat(versionsStore.latestVersion.createdAt, `d mmmm, yyyy`)
-				}}</N8nHeading>
+				}}</N8nText>
 				<template v-if="versionsStore.hasVersionUpdates">
 					<N8nText :size="'medium'" :class="$style.text" :color="'text-base'">•</N8nText>
 					<N8nLink
@@ -190,9 +189,9 @@ function onDialogOpenUpdate(open: boolean) {
 				:class="$style.article"
 				:data-test-id="`whats-new-item-${item.id}`"
 			>
-				<N8nHeading bold tag="h2" size="xlarge">
+				<N8nText bold tag="h2" step="xl">
 					{{ item.title }}
-				</N8nHeading>
+				</N8nText>
 				<N8nMarkdown
 					:content="item.content"
 					:class="$style.markdown"

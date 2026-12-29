@@ -265,6 +265,170 @@ describe('wrapLangChainParserError', () => {
 			expect(wrapped).toBeInstanceOf(NodeOperationError);
 			expect(wrapped.message).toBe(MODEL_OUTPUT_PARSER_ERROR_MESSAGE);
 		});
+
+		describe('provider overload and rate-limit status levels', () => {
+			const geminiOverloadMessage =
+				'[GoogleGenerativeAI Error]: Error fetching from https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent: [503 ] This model is currently experiencing high demand';
+
+			it.each([503, 429, 504])(
+				'sets level to warning for an error with numeric status %i without changing message or description',
+				(status) => {
+					const err = Object.assign(new Error(geminiOverloadMessage), { status });
+
+					const result = wrapLangChainParserError(err, node, 0, {
+						enrichNonParserErrors: true,
+					}) as NodeOperationError;
+
+					expect(result).toBeInstanceOf(NodeOperationError);
+					expect(result.level).toBe('warning');
+					expect(result.message).toBe(err.message);
+					expect(result.description).toBe('Original error: Error');
+					expect(result.context.itemIndex).toBe(0);
+				},
+			);
+
+			// AGENT-1826: Upstream HTTP 524 timeouts should be classified as warnings, not errors.
+			it('sets level to warning for an upstream 524 timeout error', () => {
+				const err = Object.assign(new Error('524 status code (no body)'), { status: 524 });
+
+				const result = wrapLangChainParserError(err, node, 0, {
+					enrichNonParserErrors: true,
+					fallbackMessage: 'Model execution failed',
+				}) as NodeOperationError;
+
+				expect(result).toBeInstanceOf(NodeOperationError);
+				expect(result.level).toBe('warning');
+				expect(result.message).toBe(err.message);
+				expect(result.description).toBe('Original error: Error');
+				expect(result.context.itemIndex).toBe(0);
+			});
+
+			// AGENT-1889: LangChain includes the provider timeout only in the error message.
+			it('treats a 504 timeout in an empty chat model response as a warning', () => {
+				const err = new Error(
+					'Received empty response from chat model call (no choices). Response body: {"id":"gen-test","error":{"message":"The operation was aborted","code":504,"metadata":{"error_type":"timeout"}}}',
+				);
+
+				const result = wrapLangChainParserError(err, node, 0, {
+					enrichNonParserErrors: true,
+				}) as NodeOperationError;
+
+				expect(result.level).toBe('warning');
+			});
+
+			it.each([
+				'Received empty response from chat model call (no choices). Response body: {"error":{"code":500}}',
+				'Received empty response from chat model call (no choices). Response body: {"error":{"code":504',
+				'Tool failed. Response body: {"error":{"code":504}}',
+			])('keeps the error reportable for %s', (message) => {
+				const result = wrapLangChainParserError(new Error(message), node, 0, {
+					enrichNonParserErrors: true,
+				}) as NodeOperationError;
+
+				expect(result.level).toBe('error');
+				expect(result.message).toBe(message);
+			});
+
+			it.each([503, 429, 504, 524])(
+				'sets level to warning for an error with numeric statusCode %i',
+				(statusCode) => {
+					const err = Object.assign(new Error('Provider unavailable'), { statusCode });
+
+					const result = wrapLangChainParserError(err, node, 0, {
+						enrichNonParserErrors: true,
+					}) as NodeOperationError;
+
+					expect(result).toBeInstanceOf(NodeOperationError);
+					expect(result.level).toBe('warning');
+					expect(result.message).toBe('Provider unavailable');
+					expect(result.description).toBe('Original error: Error');
+				},
+			);
+
+			it('keeps level as error for a 500 internal server error', () => {
+				const err = Object.assign(new Error('Internal server error'), { status: 500 });
+
+				const result = wrapLangChainParserError(err, node, 0, {
+					enrichNonParserErrors: true,
+				}) as NodeOperationError;
+
+				expect(result).toBeInstanceOf(NodeOperationError);
+				expect(result.level).toBe('error');
+				expect(result.message).toBe('Internal server error');
+			});
+
+			it('keeps level as error for a runtime TypeError', () => {
+				const err = new TypeError("Cannot read properties of undefined (reading 'x')");
+
+				const result = wrapLangChainParserError(err, node, 0, {
+					enrichNonParserErrors: true,
+				}) as NodeOperationError;
+
+				expect(result).toBeInstanceOf(NodeOperationError);
+				expect(result.level).toBe('error');
+				expect(result.message).toBe(err.message);
+			});
+
+			it('sets level to warning when a status 500 wrapper wraps a status 503 root cause', () => {
+				// Rule: either the original error or the deepest error in its cause chain (getRootCause)
+				// carrying a provider overload status classifies the wrapped error as a warning.
+				const rootCause = Object.assign(new Error('Service unavailable'), { status: 503 });
+				const wrapper = Object.assign(new Error('Wrapper failed', { cause: rootCause }), {
+					status: 500,
+				});
+
+				const result = wrapLangChainParserError(wrapper, node, 0, {
+					enrichNonParserErrors: true,
+				}) as NodeOperationError;
+
+				expect(result).toBeInstanceOf(NodeOperationError);
+				expect(result.level).toBe('warning');
+				expect(result.message).toBe('Wrapper failed');
+				expect(result.description).toBe('Original error: Error. Cause: Service unavailable');
+			});
+
+			it('sets level to warning when the deepest error in a multi-level cause chain has statusCode 429', () => {
+				const deepest = Object.assign(new Error('Too many requests'), { statusCode: 429 });
+				const middle = new Error('Upstream request failed', { cause: deepest });
+				const outer = new Error('Model call failed', { cause: middle });
+
+				const result = wrapLangChainParserError(outer, node, 0, {
+					enrichNonParserErrors: true,
+				}) as NodeOperationError;
+
+				expect(result).toBeInstanceOf(NodeOperationError);
+				expect(result.level).toBe('warning');
+			});
+
+			it('keeps level as error when status or statusCode is non-numeric or not a provider overload code', () => {
+				const cases = [
+					Object.assign(new Error('string status'), { status: '503' }),
+					Object.assign(new Error('string statusCode'), { statusCode: '429' }),
+					Object.assign(new Error('string timeout status'), { status: '524' }),
+					Object.assign(new Error('bad gateway'), { status: 502 }),
+					Object.assign(new Error('server error'), { statusCode: 500 }),
+				];
+
+				for (const err of cases) {
+					const result = wrapLangChainParserError(err, node, 0, {
+						enrichNonParserErrors: true,
+					}) as NodeOperationError;
+
+					expect(result.level).toBe('error');
+				}
+			});
+
+			it('keeps level as error for non-object throws', () => {
+				for (const err of ['service unavailable', null, 503]) {
+					const result = wrapLangChainParserError(err, node, 0, {
+						enrichNonParserErrors: true,
+					}) as NodeOperationError;
+
+					expect(result).toBeInstanceOf(NodeOperationError);
+					expect(result.level).toBe('error');
+				}
+			});
+		});
 	});
 });
 

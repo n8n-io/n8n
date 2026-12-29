@@ -1,26 +1,39 @@
-import { computed, ref, type ComputedRef, type Ref } from 'vue';
-import {
-	MAX_AGENT_FILE_SIZE_BYTES,
-	MAX_AGENT_FILES_PER_UPLOAD,
-	MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
-	type AgentFileDto,
-	type FrontendModuleSettings,
+import { computed, ref, watch, type ComputedRef, type Ref } from 'vue';
+import type {
+	AgentFileDto,
+	AgentKnowledgeCollectionDto,
+	KnowledgeFileContentDto,
 } from '@n8n/api-types';
-import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { useI18n } from '@n8n/i18n';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useToast } from '@n8n/composables/useToast';
-import { formatMbOrGb, toMb } from '@n8n/utils/number/bytes';
 import { MODAL_CONFIRM } from '@/app/constants';
+import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
+import {
+	getKnowledgeStorageState,
+	type KnowledgeStorageSummary,
+} from '@/features/shared/knowledge/knowledgeStorage';
+import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
+import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
+import { fetchProjectCollections } from '@/features/shared/knowledge/collections.api';
+import { useKnowledgeStorageLimitError } from '@/features/shared/knowledge/useKnowledgeStorageLimitError';
 import { useAgentConfirmationModal } from './useAgentConfirmationModal';
 import type { KnowledgeUploadClientFailureReason } from './useAgentTelemetry';
 import {
+	addAgentKnowledgeCollection,
+	listAgentKnowledgeCollections,
+	removeAgentKnowledgeCollection,
+} from './useAgentApi';
+import {
 	deleteAgentFile,
+	getAgentFileContent,
 	listAgentFiles,
 	uploadAgentFiles,
 	warmAgentKnowledgeSandbox,
 } from './useKnowledgeApi';
 import type { AgentResource } from '../types';
+import type { KnowledgeFileSummary } from '../utils/knowledgeFile';
 
 /**
  * Telemetry seam for the knowledge file actions.
@@ -29,19 +42,6 @@ export interface AgentKnowledgeTelemetry {
 	trackStartedFileUpload: (fileCount: number) => void;
 	trackRejectedFileUpload: (reason: KnowledgeUploadClientFailureReason, fileCount: number) => void;
 }
-
-export type KnowledgeUploadLimits = NonNullable<FrontendModuleSettings['knowledge']>['limits'];
-
-/**
- * The limits the backend enforces at default configuration. Used when the
- * module settings carry no `knowledge` entry, which only happens while the
- * knowledge module is off, so no upload reaches these checks then.
- */
-const DEFAULT_UPLOAD_LIMITS: KnowledgeUploadLimits = {
-	maxFileSizeBytes: MAX_AGENT_FILE_SIZE_BYTES,
-	maxFilesPerUpload: MAX_AGENT_FILES_PER_UPLOAD,
-	maxTotalSizeBytes: MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
-};
 
 export interface UseAgentKnowledgeDeps {
 	projectId: Ref<string> | ComputedRef<string>;
@@ -54,6 +54,8 @@ export interface UseAgentKnowledgeDeps {
 	isUnsaved: Ref<boolean>;
 	/** Whether the backend offers the file knowledge base. */
 	isKnowledgeBaseEnabled: ComputedRef<boolean>;
+	/** Whether the collections of the knowledge base are on. */
+	isCollectionsEnabled: ComputedRef<boolean>;
 	/**
 	 * The host's stale-target guard. A call captures its target at call time;
 	 * the user may have switched agents before it resolves, and the result must
@@ -66,27 +68,36 @@ export interface UseAgentKnowledgeDeps {
 }
 
 /**
- * The knowledge files of the agent open in the builder: the list, the upload
- * with its client-side checks, the deletion and the sandbox warm-up. The host
+ * The knowledge of the agent open in the builder: the file list, the upload
+ * with its client-side checks, the deletion, the sandbox warm-up and the
+ * collections of the agent. The host
  * owns the agent and project identity and hands over its guards.
  */
 export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 	const locale = useI18n();
 	const rootStore = useRootStore();
-	const settingsStore = useSettingsStore();
 	const { showError, showMessage } = useToast();
 	const { openAgentConfirmationModal } = useAgentConfirmationModal();
-
-	/** The upload limits the backend enforces, so the client rejects the same uploads first. */
-	const uploadLimits = computed<KnowledgeUploadLimits>(
-		() => settingsStore.moduleSettings.knowledge?.limits ?? DEFAULT_UPLOAD_LIMITS,
-	);
+	const { checkUpload, limits } = useKnowledgeUploadChecks();
+	const { showStorageLimitError } = useKnowledgeStorageLimitError();
 
 	const agentFiles = ref<AgentFileDto[]>([]);
 	const agentFilesLoading = ref(false);
 	const agentFilesUploading = ref(false);
 	const deletingAgentFileId = ref<string | null>(null);
 	const lastKnowledgeSandboxWarmupKey = ref<string | null>(null);
+
+	const agentCollections = ref<AgentKnowledgeCollectionDto[]>([]);
+	const agentCollectionsLoading = ref(false);
+	/**
+	 * The add and remove requests that still run, keyed by agent and collection. An agent switch
+	 * makes a new set, so a request from an earlier visit cannot change the current one.
+	 */
+	let busyCollectionIds = new Set<string>();
+	const agentKey = (projectId: string, agentId: string) => `${projectId}/${agentId}/`;
+	const isAgentBusy = (projectId: string, agentId: string) =>
+		[...busyCollectionIds].some((key) => key.startsWith(agentKey(projectId, agentId)));
+	const { next: nextCollectionsRead, invalidate: invalidateCollectionsRead } = useLatestFetch();
 
 	async function fetchAgentFiles(
 		targetProjectId: string = deps.projectId.value,
@@ -107,63 +118,139 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		}
 	}
 
+	/**
+	 * A read that returns while a request runs is dropped, because the server can answer before it
+	 * applies the request. The last request to finish reads the list again.
+	 */
+	async function fetchAgentCollections(
+		targetProjectId: string = deps.projectId.value,
+		targetAgentId: string = deps.agentId.value,
+	) {
+		if (!deps.isCollectionsEnabled.value) return;
+		const isLatest = nextCollectionsRead();
+		agentCollectionsLoading.value = true;
+		try {
+			// The agent route answers 404 for a new agent, so the project route lists its collections.
+			const list = deps.isUnsaved.value
+				? await fetchProjectCollections(rootStore.restApiContext, targetProjectId)
+				: await listAgentKnowledgeCollections(
+						rootStore.restApiContext,
+						targetProjectId,
+						targetAgentId,
+					);
+			if (isLatest() && !isAgentBusy(targetProjectId, targetAgentId)) {
+				agentCollections.value = list;
+			}
+		} catch (error) {
+			if (isLatest()) {
+				showError(error, locale.baseText('settings.context.collections.error.load'));
+			}
+		} finally {
+			if (isLatest()) {
+				agentCollectionsLoading.value = false;
+			}
+		}
+	}
+
+	function setCollectionUsedByAgent(collectionId: string, usedByAgent: boolean) {
+		agentCollections.value = agentCollections.value.map((collection) =>
+			collection.id === collectionId ? { ...collection, usedByAgent } : collection,
+		);
+	}
+
+	/**
+	 * The change shows at once, and a failed request puts the previous state back. A second click
+	 * on the same collection waits for the first request. The first add saves a new agent, as the
+	 * first file upload does.
+	 */
+	async function setCollectionMembership(collectionId: string, added: boolean) {
+		const targetProjectId = deps.projectId.value;
+		const targetAgentId = deps.agentId.value;
+		const busyKey = agentKey(targetProjectId, targetAgentId) + collectionId;
+		if (busyCollectionIds.has(busyKey)) return;
+		const busy = busyCollectionIds;
+		// A switch that a later load supersedes skips the reset, so the target is checked too.
+		const isStale = () =>
+			busy !== busyCollectionIds || deps.isStaleAgentTarget(targetProjectId, targetAgentId);
+		busy.add(busyKey);
+		setCollectionUsedByAgent(collectionId, added);
+		try {
+			if (deps.isUnsaved.value) {
+				await deps.ensureAgentPersisted();
+			}
+			const request = added ? addAgentKnowledgeCollection : removeAgentKnowledgeCollection;
+			await request(rootStore.restApiContext, targetProjectId, targetAgentId, collectionId);
+		} catch (error) {
+			if (isStale()) return;
+			setCollectionUsedByAgent(collectionId, !added);
+			showStorageLimitError(
+				error,
+				locale.baseText(
+					added ? 'agents.builder.collections.addError' : 'agents.builder.collections.removeError',
+				),
+				{ subject: 'collection' },
+			);
+		} finally {
+			// Reads of this agent were dropped while it was busy, so its list is read again while it is open.
+			if (busy === busyCollectionIds) {
+				busy.delete(busyKey);
+				if (!isStale() && !isAgentBusy(targetProjectId, targetAgentId)) {
+					void fetchAgentCollections(targetProjectId, targetAgentId);
+				}
+			}
+		}
+	}
+
+	const ownBytes = computed(() =>
+		agentFiles.value.reduce((total, file) => total + file.fileSizeBytes, 0),
+	);
+	// Retrieval ignores collections while they are off, so they do not count then.
+	const collectionsBytes = computed(() =>
+		deps.isCollectionsEnabled.value
+			? agentCollections.value
+					.filter(({ usedByAgent }) => usedByAgent)
+					.reduce((total, { totalSizeBytes }) => total + totalSizeBytes, 0)
+			: 0,
+	);
+	const usedBytes = computed(() => ownBytes.value + collectionsBytes.value);
+	const limitBytes = computed(() => limits.value.maxTotalSizeBytes);
+	const availableBytes = computed(() => Math.max(0, limitBytes.value - usedBytes.value));
+	const storageState = computed(() => getKnowledgeStorageState(usedBytes.value, limitBytes.value));
+	const storage = computed<KnowledgeStorageSummary>(() => ({
+		state: storageState.value,
+		ownBytes: ownBytes.value,
+		collectionsBytes: collectionsBytes.value,
+		usedBytes: usedBytes.value,
+		limitBytes: limitBytes.value,
+		availableBytes: availableBytes.value,
+	}));
+
+	// The collections flag can resolve after the page loads, so the list is read once it turns on.
+	watch(deps.isCollectionsEnabled, (enabled) => {
+		if (enabled && deps.initialized.value) void fetchAgentCollections();
+	});
+
+	// Another tab can free or fill storage, so returning to this tab reads the total again.
+	useDocumentVisibility().onDocumentVisible(() => {
+		if (!deps.initialized.value) return;
+		if (!deps.isUnsaved.value && !agentFilesLoading.value) void fetchAgentFiles();
+		if (!agentCollectionsLoading.value) void fetchAgentCollections();
+	});
+
 	async function uploadFiles(files: File[]) {
 		if (files.length === 0) return;
 		deps.telemetry.trackStartedFileUpload(files.length);
 
-		const { maxFileSizeBytes, maxFilesPerUpload, maxTotalSizeBytes } = uploadLimits.value;
-		const oversizedFiles = files.filter((file) => file.size > maxFileSizeBytes);
-		if (oversizedFiles.length > 0) {
-			showError(
-				new Error(
-					locale.baseText('agents.builder.files.uploadFileTooLarge.message', {
-						interpolate: { name: oversizedFiles[0].name, size: String(toMb(maxFileSizeBytes)) },
-					}),
-				),
-				locale.baseText('agents.builder.files.uploadFileTooLarge.title'),
-			);
+		const check = checkUpload(files, 'agent', { existingSizeBytes: usedBytes.value });
+		const { accepted, rejection } = check;
+		for (const { reason, fileCount } of uploadRejectionReports(check)) {
+			deps.telemetry.trackRejectedFileUpload(reason, fileCount);
 		}
-		// Make sure each upload reports one client rejection at most: report the oversized files
-		// only when no later check rejects the upload.
-		const filesWithinLimit = files.filter((file) => file.size <= maxFileSizeBytes);
-		if (filesWithinLimit.length === 0) {
-			deps.telemetry.trackRejectedFileUpload('file_size', oversizedFiles.length);
+		if (rejection) {
 			return;
 		}
-
-		if (filesWithinLimit.length > maxFilesPerUpload) {
-			deps.telemetry.trackRejectedFileUpload('too_many_files', filesWithinLimit.length);
-			showError(
-				new Error(
-					locale.baseText('agents.builder.files.uploadTooManyFiles.message' as BaseTextKey, {
-						interpolate: { max: String(maxFilesPerUpload) },
-					}),
-				),
-				locale.baseText('agents.builder.files.uploadTooManyFiles.title' as BaseTextKey),
-			);
+		if (accepted.length === 0) {
 			return;
-		}
-
-		const existingTotalSizeBytes = agentFiles.value.reduce(
-			(total, file) => total + file.fileSizeBytes,
-			0,
-		);
-		const uploadTotalSizeBytes = filesWithinLimit.reduce((total, file) => total + file.size, 0);
-		if (existingTotalSizeBytes + uploadTotalSizeBytes > maxTotalSizeBytes) {
-			deps.telemetry.trackRejectedFileUpload('total_limit', filesWithinLimit.length);
-			showError(
-				new Error(
-					locale.baseText('agents.builder.files.uploadTotalTooLarge.message' as BaseTextKey, {
-						interpolate: { size: formatMbOrGb(maxTotalSizeBytes) },
-					}),
-				),
-				locale.baseText('agents.builder.files.uploadTotalTooLarge.title' as BaseTextKey),
-			);
-			return;
-		}
-
-		if (oversizedFiles.length > 0) {
-			deps.telemetry.trackRejectedFileUpload('file_size', oversizedFiles.length);
 		}
 
 		const targetProjectId = deps.projectId.value;
@@ -175,7 +262,7 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 				rootStore.restApiContext,
 				targetProjectId,
 				targetAgentId,
-				filesWithinLimit,
+				accepted,
 			);
 			if (deps.isStaleAgentTarget(targetProjectId, targetAgentId)) return;
 			const existingById = new Map(agentFiles.value.map((file) => [file.id, file]));
@@ -190,7 +277,9 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 				type: 'success',
 			});
 		} catch (error) {
-			showError(error, locale.baseText('agents.builder.files.uploadError'));
+			showStorageLimitError(error, locale.baseText('agents.builder.files.uploadError'), {
+				subject: 'files',
+			});
 		} finally {
 			if (!deps.isStaleAgentTarget(targetProjectId, targetAgentId)) {
 				agentFilesUploading.value = false;
@@ -201,7 +290,10 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 	async function deleteFile(file: AgentFileDto) {
 		if (deletingAgentFileId.value !== null) return;
 
-		const confirmed = await openAgentConfirmationModal({
+		// The confirmation stays open when the route changes, so delete from the agent that the user saw.
+		const targetProjectId = deps.projectId.value;
+		const targetAgentId = deps.agentId.value;
+		const confirmation = await openAgentConfirmationModal({
 			title: locale.baseText('agents.builder.files.deleteModal.title', {
 				interpolate: { name: file.fileName },
 			}),
@@ -211,10 +303,8 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 			confirmButtonText: locale.baseText('agents.builder.files.deleteModal.button.delete'),
 			cancelButtonText: locale.baseText('generic.cancel'),
 		});
-		if (confirmed !== MODAL_CONFIRM) return;
+		if (confirmation !== MODAL_CONFIRM) return;
 
-		const targetProjectId = deps.projectId.value;
-		const targetAgentId = deps.agentId.value;
 		deletingAgentFileId.value = file.id;
 		try {
 			await deleteAgentFile(rootStore.restApiContext, targetProjectId, targetAgentId, file.id);
@@ -253,23 +343,41 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		);
 	}
 
+	async function loadFileContent(file: KnowledgeFileSummary): Promise<KnowledgeFileContentDto> {
+		return await getAgentFileContent(
+			rootStore.restApiContext,
+			deps.projectId.value,
+			deps.agentId.value,
+			file.id,
+		);
+	}
+
 	/** Clears the files state when the host switches to another agent. */
 	function reset() {
 		agentFiles.value = [];
 		agentFilesLoading.value = false;
 		agentFilesUploading.value = false;
 		deletingAgentFileId.value = null;
+		agentCollections.value = [];
+		agentCollectionsLoading.value = false;
+		busyCollectionIds = new Set();
+		invalidateCollectionsRead();
 	}
 
 	return {
-		uploadLimits,
 		agentFiles,
 		agentFilesLoading,
 		agentFilesUploading,
 		deletingAgentFileId,
+		agentCollections,
+		agentCollectionsLoading,
+		storage,
 		fetchAgentFiles,
+		fetchAgentCollections,
+		setCollectionMembership,
 		uploadFiles,
 		deleteFile,
+		loadFileContent,
 		warmKnowledgeSandbox,
 		reset,
 	};

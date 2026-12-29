@@ -1,5 +1,5 @@
 import { describe as _describe } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	Agent,

@@ -1,5 +1,5 @@
 import { createComponentRenderer } from '@/__tests__/render';
-import { fireEvent, screen, waitFor } from '@testing-library/vue';
+import { createEvent, fireEvent, screen, waitFor } from '@testing-library/vue';
 import { vi } from 'vitest';
 import ResourceLocatorDropdown from './ResourceLocatorDropdown.vue';
 import type { INodeParameterResourceLocator } from 'n8n-workflow';
@@ -51,6 +51,19 @@ describe('ResourceLocatorDropdown', () => {
 		});
 
 		expect(screen.getByText('Enter a search term to show results')).toBeInTheDocument();
+	});
+
+	it('prevents the default Enter action when adding a resource from the search field', async () => {
+		const { emitted } = renderComponent({
+			props: { filterable: true, allowNewResources: { label: 'Add resource' } },
+		});
+		const search = screen.getByTestId('rlc-search');
+		const event = createEvent.keyDown(search, { key: 'Enter' });
+
+		await fireEvent(search, event);
+
+		expect(event.defaultPrevented).toBe(true);
+		expect(emitted('addResourceClick')).toEqual([[]]);
 	});
 
 	describe('slow loading hint', () => {

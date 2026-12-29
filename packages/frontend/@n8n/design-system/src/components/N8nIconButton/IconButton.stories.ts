@@ -4,6 +4,7 @@ import N8nIconButton from './IconButton.vue';
 
 const meta = {
 	title: 'Core/IconButton',
+	tags: ['visual'],
 	component: N8nIconButton,
 	argTypes: {
 		icon: {
@@ -39,6 +40,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'button' },
+				{ name: 'focus', action: 'focus', selector: 'button' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { N8nIconButton },
 		setup() {
@@ -104,4 +113,28 @@ export const States: Story = {
 	args: {
 		icon: 'plus',
 	},
+};
+
+export const CustomIconSlot: Story = {
+	render: () => ({
+		components: { N8nIconButton },
+		template: `
+			<div style="display: flex; gap: var(--spacing--xs); align-items: center; flex-wrap: wrap;">
+				<N8nIconButton variant="ghost" size="small" aria-label="Custom icon">
+					<template #icon>
+						<svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" aria-hidden="true">
+							<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5" />
+						</svg>
+					</template>
+				</N8nIconButton>
+				<N8nIconButton variant="outline" size="medium" aria-label="Custom icon filled">
+					<template #icon>
+						<svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" aria-hidden="true">
+							<circle cx="8" cy="8" r="6" fill="currentColor" />
+						</svg>
+					</template>
+				</N8nIconButton>
+			</div>
+		`,
+	}),
 };

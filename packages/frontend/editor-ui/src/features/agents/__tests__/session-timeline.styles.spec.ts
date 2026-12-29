@@ -45,6 +45,13 @@ describe('timelineColors', () => {
 		});
 	});
 
+	it('colors the guardrail status blue', () => {
+		expect(timelineColors('guardrail').pill).toEqual({
+			backgroundColor: 'var(--color--blue-200)',
+			color: 'var(--color--blue-950)',
+		});
+	});
+
 	it('keeps idle and sub-agent pill colors', () => {
 		expect(timelineColors('idle').pill).toEqual({
 			backgroundColor: 'var(--color--yellow-200)',

@@ -11,7 +11,7 @@ in the [Code Node](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes
 
 For official documentation, please see [here](https://docs.n8n.io/hosting/configuration/task-runners/).
 
-For a distroless variant of this image, see [here](./Dockerfile.distroless).
+The `runners`, `runners-debian` and `runners-distroless` Bake targets use the same [Dockerfile](./Dockerfile). The distroless image uses the Debian builders but does not include a shell or package managers.
 
 Tags with a `-debian` suffix (for example `n8nio/runners:2.41.0-debian`) use Debian (glibc) instead of Alpine (musl). Use them when a Code node loads a vendor library that needs glibc, for example `oracledb` in Thick mode or `ibm_db`. Add the library and the driver in a derived image, the same way as for the n8n image (see its README). This example adds Oracle Instant Client and the `oracledb` driver:
 

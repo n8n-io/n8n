@@ -104,7 +104,7 @@ describe('AppAuthService', () => {
 		req.cookies = { '__Host-n8n-app-session': 'app-token' };
 
 		await expect(service.admit(req)).resolves.toMatchObject({ ok: true, token: 'app-token' });
-		expect(apps.findByNamespace).toHaveBeenCalledExactlyOnceWith('sales');
+		expect(apps.findByNamespace).toHaveBeenCalledExactlyOnceWith('sales', {});
 		expect(hosts.previewNamespace).not.toHaveBeenCalled();
 	});
 
@@ -131,7 +131,7 @@ describe('AppAuthService', () => {
 				token: 'app-token',
 			});
 
-			expect(apps.findByNamespace).toHaveBeenCalledExactlyOnceWith('sales');
+			expect(apps.findByNamespace).toHaveBeenCalledExactlyOnceWith('sales', {});
 			expect(hosts.namespace).not.toHaveBeenCalled();
 			expect(resources.forApp).toHaveBeenCalledWith(app, { kind: 'preview', revalidate: false });
 			expect(admission.admitBearer).toHaveBeenCalledWith(
@@ -346,6 +346,21 @@ describe('AppAuthService', () => {
 			advance(30_001);
 			await service.admit(req);
 
+			expect(admission.admitBearer).toHaveBeenCalledTimes(2);
+		});
+
+		it('drops a cached admission as soon as the namespace is revoked', async () => {
+			const { service, req, admission } = setup();
+			req.cookies = sessionCookie;
+			await service.admit(req);
+			service.forgetNamespaces(['sales']);
+			admission.admitBearer.mockResolvedValue({
+				ok: false,
+				reason: 'revoked',
+				advertised: mock(),
+			});
+
+			expect((await service.admit(req)).ok).toBe(false);
 			expect(admission.admitBearer).toHaveBeenCalledTimes(2);
 		});
 

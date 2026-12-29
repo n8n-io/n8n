@@ -1,4 +1,5 @@
 import type { ChannelHitlDefinition } from './channel-hitl';
+import type { ChatAccessConversation } from './channel-chat-access';
 import {
 	AgentIntegrationConfig,
 	type AgentIntegrationAccountResponse,
@@ -78,8 +79,10 @@ export interface EpisodicScopeContext {
 }
 
 /** Per-connection context handed to AgentChatIntegration hooks. */
-export interface AgentChatIntegrationContext extends AgentChannelPreconditionContext {
-	integration: AgentIntegrationConfig;
+export interface AgentChatIntegrationContext<
+	Config extends AgentIntegrationConfig = AgentIntegrationConfig,
+> extends AgentChannelPreconditionContext {
+	integration: Config;
 	credential: Record<string, unknown>;
 	/** Whether this connection may receive events from the external platform. */
 	ingressEnabled: boolean;
@@ -132,6 +135,12 @@ export interface AgentChatIntegrationBuilderGuidance {
 	capabilities: string[];
 	useIntegrationWhen: string[];
 	useNodeToolWhen: string[];
+	/**
+	 * What the user needs and does to connect this channel, in plain words, for
+	 * the Agent Builder to relay. Only the Agent Builder gets these: they
+	 * describe n8n's channel setup, not the MCP connect flow.
+	 */
+	setupSteps?: string[];
 }
 
 /** One send posts at most this many messages of files, so a runaway call cannot flood the conversation. */
@@ -232,13 +241,15 @@ export type BridgeResumeExecutionContext = Pick<
 	'forceBuffered' | 'statusHandle'
 >;
 
-export interface BridgeMessageContextParams {
+export interface BridgeMessageContextParams<
+	Config extends AgentIntegrationConfig = AgentIntegrationConfig,
+> {
 	/** Capture durable input without showing processing status while it waits. */
 	startStatus?: boolean;
 	chat: ChatInstance;
 	thread: Thread<unknown, unknown>;
 	message: Message<unknown>;
-	integration: AgentIntegrationConfig;
+	integration: Config;
 	logger: Logger;
 	agentId: string;
 	statusRetry?: AbortController;
@@ -443,6 +454,13 @@ export abstract class AgentChatIntegration {
 	readonly maxMessageLength: number | undefined = undefined;
 
 	/**
+	 * How long a message from another bot must go without an edit before the
+	 * agent answers it, for platforms where bots stream by post-and-edit and the
+	 * first post holds only the first chunk. `undefined` (default) answers at once.
+	 */
+	readonly botMessageSettleMs: number | undefined = undefined;
+
+	/**
 	 * True when this integration is an internal channel (e.g. the in-app n8n
 	 * chat) that must not appear in the public integrations catalog or the
 	 * add-trigger UI.
@@ -454,6 +472,12 @@ export abstract class AgentChatIntegration {
 	 * inbound webhooks carry nothing that tells two connections apart.
 	 */
 	readonly singleConnectionPerAgent: boolean = false;
+
+	/**
+	 * True when the platform sends its events to this instance's webhook URL,
+	 * so the channel gets no messages unless that URL is public HTTPS.
+	 */
+	readonly needsPublicWebhookUrl: boolean = false;
 
 	/**
 	 * True when this integration needs a platform Chat SDK instance (adapter +
@@ -724,6 +748,7 @@ export abstract class AgentChatIntegration {
 		author: Author,
 		settings: AgentIntegrationConfig | undefined,
 		sender?: VerifiedSender,
+		conversation?: ChatAccessConversation,
 	): boolean;
 
 	/**
@@ -732,6 +757,14 @@ export abstract class AgentChatIntegration {
 	 * individual user as its sender.
 	 */
 	verifiedSender?(raw: unknown): VerifiedSender | undefined;
+
+	/** Controls how the bridge reads and enforces the channel's chat access settings. */
+	chatAccess?: {
+		refreshSettings?: boolean;
+		notifyOnDenial?: boolean;
+		/** True only if the source thread is a one-to-one conversation with the sender. */
+		isOneToOneThread?: (threadId: string) => boolean;
+	};
 
 	/**
 	 * Optional platform context needed by the bridge before execution. Slack uses
@@ -801,6 +834,7 @@ export abstract class AgentChatIntegration {
 	shouldSubscribeToNewMention?(params: {
 		thread: Thread<unknown, unknown>;
 		message: Message<unknown>;
+		integration?: AgentIntegrationConfig;
 	}): boolean;
 
 	/**

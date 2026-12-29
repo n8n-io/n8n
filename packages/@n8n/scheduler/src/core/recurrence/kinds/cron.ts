@@ -13,6 +13,8 @@ import { required } from '../field';
  */
 const MIN_CRON_FIELD_COUNT = 5;
 const MAX_CRON_FIELD_COUNT = 6;
+/** Matches cron-parser's maximum expression length. */
+const MAX_CRON_EXPRESSION_LENGTH = 1024;
 
 export type CronCursor = ReturnType<typeof CronExpressionParser.parse>;
 
@@ -28,6 +30,12 @@ export function validateCron(schedule: CronSchedule | RecurringCronSchedule): vo
 	if (typeof expression !== 'string') {
 		throw new InvalidScheduleError(
 			`${schedule.kind}.cronExpression must be a string, got ${JSON.stringify(expression)}`,
+		);
+	}
+
+	if (expression.length > MAX_CRON_EXPRESSION_LENGTH) {
+		throw new InvalidScheduleError(
+			`Cron expression exceeds maximum length of ${MAX_CRON_EXPRESSION_LENGTH} characters (got ${expression.length})`,
 		);
 	}
 

@@ -72,12 +72,6 @@ vi.mock('@n8n/design-system', async () => ({
 		props: ['modelValue', 'variant', 'size', 'icon', 'label', 'disabled'],
 		emits: ['click'],
 	},
-	N8nDropdownMenuItem: {
-		name: 'N8nDropdownMenuItem',
-		template: '<button :data-testid="testId" @click="$emit(\'select\', id)">{{ label }}</button>',
-		props: ['id', 'label', 'icon', 'testId'],
-		emits: ['select'],
-	},
 	N8nHoverCard: {
 		name: 'N8nHoverCard',
 		template: '<div><slot name="trigger" /><slot name="content" /></div>',
@@ -100,6 +94,11 @@ vi.mock('@n8n/design-system', async () => ({
 		template: '<div v-bind="$attrs"><slot name="trigger" /><slot name="footer" /></div>',
 		props: ['items', 'placement', 'extraPopperClass', 'searchable'],
 		emits: ['select', 'search'],
+	},
+	N8nDropdownMenuItem: {
+		template: '<button :data-test-id="testId" @click="$emit(\'select\', id)">{{ label }}</button>',
+		props: ['id', 'testId', 'label'],
+		emits: ['select'],
 	},
 	'n8n-dropdown-menu': {
 		name: 'N8nDropdownMenu',
@@ -143,7 +142,7 @@ const globalStubs = {
 	AgentSetupTasks: {
 		name: 'AgentSetupTasks',
 		template: '<button />',
-		props: ['tasks'],
+		props: ['agentId', 'tasks'],
 		emits: ['action'],
 	},
 	AgentPublishButton: {
@@ -219,6 +218,7 @@ describe('AgentBuilderHeader', () => {
 		};
 		await wrapper.setProps({ tasks: [task] });
 		const checklist = wrapper.getComponent(AgentSetupTasks);
+		expect(checklist.props('agentId')).toBe('a1');
 		expect(checklist.props('tasks')).toEqual([task]);
 		checklist.vm.$emit('action', task);
 		expect(wrapper.emitted('setup-task-action')).toEqual([[task]]);
@@ -393,7 +393,9 @@ describe('AgentBuilderHeader', () => {
 		switcher.vm.$emit('search', 'no match');
 		await flushPromises();
 		expect(getSwitcherOptions(wrapper)).toEqual([]);
-		expect(wrapper.find('[data-testid="agent-header-new-agent"]').exists()).toBe(true);
+		expect(switcher.get('[data-test-id="agent-header-new-agent"]').text()).toBe(
+			'agents.builder.header.switcher.newAgent',
+		);
 
 		switcher.vm.$emit('search', '');
 		await flushPromises();
@@ -451,10 +453,11 @@ describe('AgentBuilderHeader', () => {
 		expect(wrapper.emitted('switch-agent')).toEqual([['a2']]);
 	});
 
-	it('navigates to the builder with a pending agent for agent creation from the switcher footer', async () => {
+	it('navigates to the builder with a pending agent for agent creation from the switcher', async () => {
 		const wrapper = mountHeader();
 
-		await wrapper.find('[data-testid="agent-header-new-agent"]').trigger('click');
+		await wrapper.get('[data-test-id="agent-header-new-agent"]').trigger('click');
+		expect(wrapper.emitted('switch-agent')).toBeUndefined();
 
 		// Goes through `useCreateAgent` like every other entry point: the same
 		// minted id is tracked and carried into the route/pending-agent state.

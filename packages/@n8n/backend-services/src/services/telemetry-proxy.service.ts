@@ -1,6 +1,33 @@
 import { Service } from '@n8n/di';
 import type { InferTelemetryProps, TelemetryEventDef } from '@n8n/telemetry';
 import type { ITelemetryTrackProperties } from 'n8n-workflow';
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+interface EventHold {
+	eventName: string;
+	held: ITelemetryTrackProperties[];
+	open: boolean;
+}
+
+const eventHold = new AsyncLocalStorage<EventHold>();
+
+/**
+ * Runs `work` and puts each `eventName` event that it tracks into `held`, instead of sending it.
+ * The caller adds what is known only at the end, such as the duration, and then tracks the events.
+ * An event that comes after `work` settles goes out directly.
+ */
+export async function holdTelemetryEvents<T>(
+	eventName: string,
+	held: ITelemetryTrackProperties[],
+	work: () => Promise<T>,
+): Promise<T> {
+	const hold: EventHold = { eventName, held, open: true };
+	try {
+		return await eventHold.run(hold, work);
+	} finally {
+		hold.open = false;
+	}
+}
 
 /** Sends product telemetry events from this instance. */
 export interface TelemetryTracker {
@@ -32,6 +59,12 @@ export class TelemetryProxy implements TelemetryTracker {
 	track<T extends TelemetryEventDef>(event: T, properties: InferTelemetryProps<T>): void;
 	track(eventName: string, properties?: ITelemetryTrackProperties): void;
 	track(event: string | TelemetryEventDef, properties?: ITelemetryTrackProperties): void {
+		const hold = eventHold.getStore();
+		if (hold?.open && event === hold.eventName) {
+			hold.held.push({ ...properties });
+			return;
+		}
+
 		if (!this.provider) return;
 
 		// No overload accepts the union, so narrow it before each call.

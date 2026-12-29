@@ -11,7 +11,7 @@ import {
 	requestPath,
 	updateDisplayOptions,
 } from 'n8n-workflow';
-import zodToJsonSchema from 'zod-to-json-schema';
+import { toolSchemaToJsonSchema } from '@utils/schemaParsing';
 
 import { getConnectedTools } from '@utils/helpers';
 
@@ -432,7 +432,7 @@ async function getTools(this: IExecuteFunctions) {
 		function: {
 			name: t.name,
 			description: t.description,
-			parameters: zodToJsonSchema(t.schema),
+			parameters: toolSchemaToJsonSchema(t.schema),
 		},
 	}));
 

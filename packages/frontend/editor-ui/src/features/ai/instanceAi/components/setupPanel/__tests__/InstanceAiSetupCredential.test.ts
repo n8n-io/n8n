@@ -1002,6 +1002,7 @@ describe('InstanceAiSetupCredential', () => {
 		expect(mocks.authorize).toHaveBeenCalledWith('serviceApi', 'test.service', {
 			workflowId: 'wf',
 			projectId: 'workflow-project',
+			credentialFetchScope: { workflowId: 'wf', forAssistant: true },
 			data: { apiKey: 'client-secret' },
 			name: 'Service account',
 			onAuthorizationStarted: expect.any(Function),
@@ -1104,8 +1105,7 @@ describe('InstanceAiSetupCredential', () => {
 		async (isPrivate) => {
 			const store = mockedStore(useCredentialsStore);
 			const credential = { ...savedCredential, isResolvable: isPrivate };
-			store.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
-			store.getUsableCredentialByType = vi.fn().mockReturnValue([credential]);
+			store.getUsableCredentialsForScope = vi.fn().mockReturnValue({ [credential.id]: credential });
 			store.getCredentialById = vi.fn().mockReturnValue(credential);
 			const rendered = renderComponent({
 				props: {
@@ -1128,11 +1128,11 @@ describe('InstanceAiSetupCredential', () => {
 		},
 	);
 
-	it('gives the picker no credentials while the store holds another scope', async () => {
+	it('gives the picker no credentials until the Assistant scope is fetched', async () => {
 		const store = mockedStore(useCredentialsStore);
 		const credential = { ...savedCredential, isResolvable: true };
-		store.hasUsableCredentialsForScope = vi.fn().mockReturnValue(false);
-		store.getUsableCredentialByType = vi.fn().mockReturnValue([credential]);
+		store.getUsableCredentialsForScope = vi.fn().mockReturnValue(undefined);
+		store.usableCredentials = { [credential.id]: credential };
 		store.getCredentialById = vi.fn().mockReturnValue(credential);
 		const rendered = renderComponent({
 			props: {
@@ -1152,8 +1152,9 @@ describe('InstanceAiSetupCredential', () => {
 
 	it('offers an existing credential before the announced workflow node exists', async () => {
 		const store = mockedStore(useCredentialsStore);
-		store.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
-		store.getUsableCredentialByType = vi.fn().mockReturnValue([savedCredential]);
+		store.getUsableCredentialsForScope = vi
+			.fn()
+			.mockReturnValue({ [savedCredential.id]: savedCredential });
 		const rendered = renderComponent({ props: { node: undefined, nodes: [] } });
 		await flushPromises();
 		expect(rendered.queryByLabelText('API key')).toBeNull();
@@ -1230,8 +1231,9 @@ describe('InstanceAiSetupCredential', () => {
 		'lets users return to their existing credential through the menu, credits: %s',
 		async (useCredits) => {
 			const store = mockedStore(useCredentialsStore);
-			store.hasUsableCredentialsForScope = vi.fn().mockReturnValue(true);
-			store.getUsableCredentialByType = vi.fn().mockReturnValue([savedCredential]);
+			store.getUsableCredentialsForScope = vi
+				.fn()
+				.mockReturnValue({ [savedCredential.id]: savedCredential });
 			const rendered = renderComponent({
 				props: { pendingCredential: { id: savedCredential.id, name: savedCredential.name } },
 			});

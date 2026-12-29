@@ -56,7 +56,10 @@ const props = defineProps<{
 	modalName: string;
 	data: {
 		resource: IWorkflowDb | ICredentialsResponse;
-		resourceType: Exclude<ResourceType, 'dataTable'>;
+		resourceType: Exclude<
+			ResourceType,
+			ResourceType.Agent | ResourceType.DataTable | ResourceType.KnowledgeCollection
+		>;
 		resourceTypeLabel: string;
 		eventBus?: EventBus;
 	};
@@ -131,6 +134,16 @@ const targetProjectName = computed(() => {
 	return getTruncatedProjectName(selectedProject.value?.name);
 });
 const resourceName = computed(() => truncate(props.data.resource.name, MAX_NAME_LENGTH));
+const sharingRemovedBullet = computed(() => {
+	const removed = i18n.baseText('projects.move.resource.modal.message.sharingRemoved');
+	const count = props.data.resource.sharedWithProjects?.length ?? 0;
+	if (count === 0) return removed;
+	const sharingInfo = i18n.baseText('projects.move.resource.modal.message.sharingInfo', {
+		adjustToNumber: count,
+		interpolate: { count },
+	});
+	return `${removed} ${sharingInfo}`;
+});
 
 const transferPreviewTarget = computed(
 	(): TransferPreviewTarget => ({
@@ -287,39 +300,22 @@ onMounted(async () => {
 				data-test-id="project-move-resource-modal-select"
 			/>
 			<TransferPolicyWarning
-				v-if="transferPreview && selectedProject"
 				:preview="transferPreview"
 				:resource-type="transferPreviewTarget.resourceType"
-				:project-id="selectedProject.id"
+				:project-id="selectedProject?.id ?? ''"
 				:project-name="targetProjectName"
 				:label-of="labelOf"
+				:leading-bullets="[sharingRemovedBullet]"
 			>
 				<template #icon="{ violation }">
 					<PolicyViolationTypeIcon :violation="violation" />
 				</template>
 			</TransferPolicyWarning>
-			<N8nText>
-				<I18nT keypath="projects.move.resource.modal.message.sharingNote" scope="global">
-					<template #note>
-						<strong>{{
-							i18n.baseText('projects.move.resource.modal.message.note')
-						}}</strong></template
-					>
-					<template #resourceTypeLabel> {{ props.data.resourceTypeLabel }}</template>
-				</I18nT>
-				<span
-					v-if="props.data.resource.sharedWithProjects?.length ?? 0 > 0"
-					:class="$style.textBlock"
-				>
-					{{
-						i18n.baseText('projects.move.resource.modal.message.sharingInfo', {
-							adjustToNumber: props.data.resource.sharedWithProjects?.length,
-							interpolate: {
-								count: props.data.resource.sharedWithProjects?.length ?? 0,
-							},
-						})
-					}}</span
-				>
+			<N8nText
+				v-if="
+					!isTargetPersonalProject && (shareableCredentials.length || unShareableCredentials.length)
+				"
+			>
 				<N8nCheckbox
 					v-if="shareableCredentials.length && !isTargetPersonalProject"
 					v-model="shareUsedCredentials"

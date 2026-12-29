@@ -14,6 +14,7 @@ import {
 	isSubNodeType,
 	getParameterIssues,
 	isTriggerNode,
+	getLatestSupportedVersion,
 	isExecutable,
 	displayParameter,
 	getActiveCredentialTypes,
@@ -7103,7 +7104,6 @@ describe('NodeHelpers', () => {
 				version: 0,
 				defaults: {
 					name: '',
-					color: '',
 				},
 				inputs: [NodeConnectionTypes.Main],
 				properties: [],
@@ -7123,7 +7123,6 @@ describe('NodeHelpers', () => {
 				version: 0,
 				defaults: {
 					name: '',
-					color: '',
 				},
 				inputs: [NodeConnectionTypes.Main],
 				properties: [],
@@ -7143,7 +7142,6 @@ describe('NodeHelpers', () => {
 				version: 0,
 				defaults: {
 					name: '',
-					color: '',
 				},
 				inputs: [NodeConnectionTypes.Main],
 				properties: [],
@@ -7163,7 +7161,6 @@ describe('NodeHelpers', () => {
 				version: 0,
 				defaults: {
 					name: '',
-					color: '',
 				},
 				inputs: [NodeConnectionTypes.Main],
 				properties: [],
@@ -7828,12 +7825,30 @@ describe('NodeHelpers', () => {
 			expect(resolve('parameters.options.model', properties)).toBeUndefined();
 		});
 	});
+	describe('getLatestSupportedVersion', () => {
+		const unsupported =
+			(...versions: number[]) =>
+			(version: number) =>
+				!versions.includes(version);
+
+		test.each<[string, number[], number[], number | undefined, number | undefined]>([
+			['the supported default', [1, 2, 3], [], 2, 2],
+			['the highest supported version when the default is unsupported', [1, 2, 3], [3], 3, 2],
+			['the highest supported version without a default', [1, 3, 2], [], undefined, 3],
+			['undefined when no version is supported', [1, 2], [1, 2], 2, undefined],
+		])('returns %s', (_, versions, unsupportedVersions, defaultVersion, expected) => {
+			expect(
+				getLatestSupportedVersion(versions, unsupported(...unsupportedVersions), defaultVersion),
+			).toBe(expected);
+		});
+	});
+
 	describe('isTriggerNodeType', () => {
 		// Membership in TRIGGER_NODE_TYPES: each legacy/special type is matched by
 		// identity, not by the generic "contains trigger" heuristic.
 		test.each([
 			'n8n-nodes-base.webhook',
-			'n8n-nodes-base.cron',
+			'n8n-nodes-base.scheduleTrigger',
 			'n8n-nodes-base.emailReadImap',
 			'n8n-nodes-base.telegramBot',
 			'n8n-nodes-base.start',

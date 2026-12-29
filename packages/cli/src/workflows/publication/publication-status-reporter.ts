@@ -20,6 +20,11 @@ import { ActivationErrorsService } from '@/activation-errors.service';
 import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import { Publisher } from '@n8n/backend-services';
 import { formatNodeFailures } from '@/workflows/publication/format-node-failures';
+import {
+	isUserRequested,
+	type LifecycleHookCall,
+	PublicationLifecycleHooks,
+} from '@/workflows/publication/publication-lifecycle-hooks';
 import type {
 	FailedTriggerPublicationStatus,
 	PublicationResult,
@@ -66,6 +71,7 @@ export class PublicationStatusReporter {
 		private readonly publisher: Publisher,
 		private readonly triggerStatusRepository: WorkflowPublicationTriggerStatusRepository,
 		private readonly workflowPushNotifier: WorkflowPushNotifier,
+		private readonly lifecycleHooks: PublicationLifecycleHooks,
 	) {
 		this.logger = this.logger.scoped('workflow-publication');
 	}
@@ -74,7 +80,14 @@ export class PublicationStatusReporter {
 		switch (result.type) {
 			case 'completed': {
 				const warningMessage = this.surfaceTeardownFailures(result.teardownFailures);
-				await this.complete(record, this.toRows(record, result.triggerStatuses), warningMessage);
+				// Before `complete`, which deletes the retry note that the hook reads.
+				const afterActivate = await this.lifecycleHooks.prepareAfterActivate(record);
+				await this.complete(
+					record,
+					this.toRows(record, result.triggerStatuses),
+					warningMessage,
+					afterActivate,
+				);
 				await this.pushStatus({
 					type: 'workflowActivated',
 					data: { workflowId: record.workflowId, activeVersionId: record.publishedVersionId },
@@ -84,7 +97,8 @@ export class PublicationStatusReporter {
 
 			case 'unpublished': {
 				const warningMessage = this.surfaceTeardownFailures(result.teardownFailures);
-				await this.complete(record, /*triggerStatuses=*/ [], warningMessage);
+				const afterDeactivate = await this.lifecycleHooks.prepareAfterDeactivate(record, result);
+				await this.complete(record, /*triggerStatuses=*/ [], warningMessage, afterDeactivate);
 				await this.pushStatus({
 					type: 'workflowDeactivated',
 					data: { workflowId: record.workflowId },
@@ -134,6 +148,15 @@ export class PublicationStatusReporter {
 						);
 					}
 					await this.updateRetryNote(record, result.error, ctx);
+					// The retry that applies this request then fires the lifecycle hook that this failure did not.
+					// A partial result fired it already, so only a failure marks the note.
+					if (isUserRequested(record)) {
+						await this.retryStateRepository.markFromUserRequest(
+							record.workflowId,
+							record.publishedVersionId,
+							ctx,
+						);
+					}
 					await this.outboxRepository.markFailed(record.id, result.error.message, ctx);
 				});
 				// An expected denial, already logged as a warning by the applier — the
@@ -153,7 +176,9 @@ export class PublicationStatusReporter {
 			case 'partial': {
 				// As on 'failed': the stored/pushed message stays about activation.
 				this.surfaceTeardownFailures(result.teardownFailures);
-				await this.reportPartial(record, result.triggerStatuses, result.error);
+				// The version stays published, so this is an activation like a full success.
+				const afterActivate = await this.lifecycleHooks.prepareAfterActivate(record);
+				await this.reportPartial(record, result.triggerStatuses, result.error, afterActivate);
 				return;
 			}
 		}
@@ -190,6 +215,7 @@ export class PublicationStatusReporter {
 		record: WorkflowPublicationOutbox,
 		triggerStatuses: TriggerPublicationStatus[],
 		error: Error,
+		lifecycleHook: LifecycleHookCall | undefined,
 	): Promise<void> {
 		const failures = triggerStatuses.filter(
 			(s): s is FailedTriggerPublicationStatus => s.status === 'failed',
@@ -209,8 +235,12 @@ export class PublicationStatusReporter {
 				ctx,
 			);
 			await this.updateRetryNote(record, error, ctx);
+			// The version is now live and workflow.afterActivate fired for it, so the
+			// retries of the failed triggers must not fire it again.
+			await this.retryStateRepository.unmarkFromUserRequest(record.workflowId, ctx);
 			await this.outboxRepository.markPartialSuccess(record.id, errorMessage, ctx);
 		});
+		this.lifecycleHooks.dispatch(lifecycleHook);
 
 		await this.pushStatus({
 			type: 'workflowPartiallyActivated',
@@ -316,11 +346,13 @@ export class PublicationStatusReporter {
 	/**
 	 * Marks the record completed and clears any activation errors for the workflow.
 	 * If there are any per-trigger statuses passed in, they are persisted in the same transaction.
+	 * The lifecycle hook is dispatched right after the commit, so a later failure does not lose it.
 	 */
 	private async complete(
 		record: WorkflowPublicationOutbox,
 		triggerStatuses?: TriggerStatusRow[],
 		warningMessage?: string,
+		lifecycleHook?: LifecycleHookCall,
 	): Promise<void> {
 		await this.transactionRunner.run({}, async (ctx) => {
 			if (triggerStatuses !== undefined) {
@@ -333,6 +365,7 @@ export class PublicationStatusReporter {
 			await this.retryStateRepository.clearRetrySuppression(record.workflowId, ctx);
 			await this.outboxRepository.markCompleted(record.id, ctx, warningMessage);
 		});
+		this.lifecycleHooks.dispatch(lifecycleHook);
 		await this.activationErrorsService.deregister(record.workflowId);
 	}
 

@@ -5,6 +5,7 @@ import type { CustomModelEndpointFetchContext } from './auth-fetch';
 import {
 	clientErrorMessage,
 	MAX_CARRIED,
+	transportFailureMessage,
 	wrapCustomModelEndpointErrorFetch,
 } from './error-handling';
 import type { EndpointCredential } from './types';
@@ -131,6 +132,72 @@ describe('clientErrorMessage', () => {
 		['nothing for a message that is only whitespace', '{"error":{"message":"  "}}', undefined],
 	])('reads back %s', (_name, body, expected) => {
 		expect(clientErrorMessage(body)).toBe(expected);
+	});
+});
+
+describe('transportFailureMessage', () => {
+	const coded = (message: string, code: string) => Object.assign(new Error(message), { code });
+	const fetchFailed = (cause: Error) => new TypeError('fetch failed', { cause });
+	const connectionError = (cause: Error) => new Error('Connection error.', { cause });
+
+	// The shapes Node and undici throw, as the OpenAI SDK wraps them
+	it.each<[string, unknown, string | undefined]>([
+		[
+			'a refused port',
+			connectionError(fetchFailed(coded('connect ECONNREFUSED 127.0.0.1:1234', 'ECONNREFUSED'))),
+			'connect ECONNREFUSED 127.0.0.1:1234',
+		],
+		[
+			'a name that refuses on every address, as localhost does',
+			connectionError(
+				fetchFailed(
+					Object.assign(
+						new AggregateError(
+							[
+								coded('connect ECONNREFUSED 127.0.0.1:1234', 'ECONNREFUSED'),
+								coded('connect ECONNREFUSED ::1:1234', 'ECONNREFUSED'),
+							],
+							'',
+						),
+						{ code: 'ECONNREFUSED' },
+					),
+				),
+			),
+			'ECONNREFUSED',
+		],
+		[
+			'a host that does not resolve',
+			connectionError(
+				fetchFailed(coded('getaddrinfo ENOTFOUND no-such-host.invalid', 'ENOTFOUND')),
+			),
+			'getaddrinfo ENOTFOUND no-such-host.invalid',
+		],
+		[
+			'a certificate the client does not trust',
+			connectionError(fetchFailed(coded('self-signed certificate', 'DEPTH_ZERO_SELF_SIGNED_CERT'))),
+			'self-signed certificate',
+		],
+		[
+			'a blocked domain',
+			connectionError(
+				new Error('The request was blocked because it resolves to a restricted IP address'),
+			),
+			'The request was blocked because it resolves to a restricted IP address',
+		],
+		[
+			'a refused sign-in',
+			connectionError(new Error('Could not sign in to the gateway: Client authentication failed')),
+			'Could not sign in to the gateway: Client authentication failed',
+		],
+		['a timeout, which has no cause', new Error('Request timed out.'), 'Request timed out.'],
+		[
+			'an answer with a code of its own',
+			coded('404 The model `x` does not exist', 'model_not_found'),
+			'404 The model `x` does not exist',
+		],
+		['nothing for a value that is not an error', 'not an error', undefined],
+	])('names %s', (_name, error, expected) => {
+		expect(transportFailureMessage(error)).toBe(expected);
 	});
 });
 
@@ -738,6 +805,98 @@ describe('every shape a gateway can answer with', () => {
 		expect(await through(body, 200, contentType)).toBe(body);
 	});
 
+	// A stream carries frames that are protocol rather than answer or refusal. Each is
+	// measured against a credential short enough to land inside a number or a field name,
+	// which is where the byte filter does its visible damage.
+	describe('the frames of a stream that carry no answer', () => {
+		const USAGE =
+			'data: {"id":"c1","object":"chat.completion.chunk","created":1764000000,"model":"gpt-4o","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}}\n\n';
+		const AZURE_PROLOGUE =
+			'data: {"choices":[],"created":0,"id":"","model":"","object":"","prompt_filter_results":[{"prompt_index":0,"content_filter_results":{"hate":{"filtered":false,"severity":"safe"}}}]}\n\n';
+		const TERMINATOR = 'data: [DONE]\n\n';
+
+		it.each([
+			['the closing usage frame', USAGE, '1'],
+			['the closing usage frame, against a credential that is an ordinary word', USAGE, 'on'],
+			['the stream terminator', TERMINATOR, 'ON'],
+		])('hands back %s byte for byte', async (_name, frame, secret) => {
+			// Without this the row proves nothing: the filter has to have somewhere to land
+			expect(frame).toContain(secret);
+
+			expect(await throughWith(frame, [secret])).toBe(frame);
+		});
+
+		// The prologue is gateway metadata rather than the user's own content, so it is read as a
+		// refusal is: a credential echoed into it is taken out, and it stays JSON, which is what
+		// the byte filter could not manage. A credential that is not in it leaves it untouched.
+		it.each([
+			['the Azure content filter prologue', AZURE_PROLOGUE],
+			[
+				'the Azure prologue in its older spelling',
+				AZURE_PROLOGUE.replace('prompt_filter_results', 'prompt_annotations'),
+			],
+		])('leaves %s alone when the credential is not in it', async (_case, frame) => {
+			expect(await throughWith(frame, ['1'])).toBe(frame);
+		});
+
+		it.each([
+			['a value', 'safe'],
+			['a field name', 'hate'],
+		])('takes a credential out of the Azure prologue when it is %s', async (_case, secret) => {
+			const surfaced = await throughWith(AZURE_PROLOGUE, [secret]);
+
+			expect(AZURE_PROLOGUE).toContain(secret);
+			expect(surfaced).not.toContain(secret);
+			expect(() => JSON.parse(surfaced.slice('data: '.length).trim())).not.toThrow();
+		});
+
+		// None of the above may be reached by naming the shape. Every mark has to be there.
+		it.each([
+			[
+				'a chunk that states no usage',
+				`{"object":"chat.completion.chunk","choices":[],"detail":"bad key ${KEY}"}`,
+			],
+			[
+				'a chunk whose usage carries no total',
+				`{"object":"chat.completion.chunk","choices":[],"usage":{},"detail":"bad key ${KEY}"}`,
+			],
+			// Every mark of a closing usage frame, so only the `detail` guard refuses it
+			[
+				'a complete usage frame that also says why',
+				`{"object":"chat.completion.chunk","choices":[],"usage":{"total_tokens":18},"detail":"bad key ${KEY}"}`,
+			],
+			['a prologue with no filter report', `{"object":"","choices":[],"detail":"bad key ${KEY}"}`],
+			[
+				'a prologue shape carrying a detail',
+				`{"choices":[],"prompt_filter_results":[],"detail":"bad key ${KEY}"}`,
+			],
+			[
+				'a filter report with no choices at all',
+				`{"prompt_filter_results":[],"message":"bad key ${KEY}"}`,
+			],
+			// A refusal is free to copy every public mark of the prologue. What it cannot do is
+			// say why without naming a field the prologue never carries.
+			[
+				'a prologue shape carrying a message',
+				`{"choices":[],"prompt_filter_results":[],"message":"bad key ${KEY}"}`,
+			],
+			[
+				'a prologue shape carrying an errors array',
+				`{"choices":[],"prompt_filter_results":[],"errors":[{"message":"bad key ${KEY}"}]}`,
+			],
+			[
+				'a prologue shape carrying an error_description',
+				`{"choices":[],"prompt_filter_results":[],"error_description":"bad key ${KEY}"}`,
+			],
+			[
+				'a prologue copied field for field, with a message appended',
+				`{"choices":[],"created":0,"id":"","model":"","object":"","prompt_filter_results":[{"prompt_index":0}],"message":"bad key ${KEY}"}`,
+			],
+		])('still loses the credential from %s', async (_name, body) => {
+			expect(await throughWith(`data: ${body}\n\n`, [KEY])).not.toContain(KEY);
+		});
+	});
+
 	/** What the client shows, which is the decoded message rather than the bytes. */
 	const decodedMessage = (body: string) => {
 		const payload = body.startsWith('data:') ? body.slice('data:'.length).trim() : body;
@@ -913,6 +1072,69 @@ describe('every shape a gateway can answer with', () => {
 		expect(JSON.parse(surfaced.slice('data: '.length))).toMatchObject({ retry_after: 11 });
 	});
 
+	// An error body is the same JSON, so its numbers and escapes must survive a short value too
+	it.each([
+		[
+			'a 404 that states its code',
+			404,
+			'4',
+			'{"object":"error","message":"The model `x` does not exist.","type":"NotFoundError","param":null,"code":404}',
+			'The model `x` does not exist.',
+		],
+		[
+			'a 429 that states its limits',
+			429,
+			'1',
+			'{"error":{"message":"Rate limit reached."},"limit":100,"reset_seconds":17}',
+			'Rate limit reached.',
+		],
+		// Python escapes non-ASCII by default, and the escape is spelled in hex digits
+		[
+			'a detail Python escaped',
+			404,
+			'2',
+			'{"detail":"The model \\u2018x\\u2019 does not exist."}',
+			'The model ‘x’ does not exist.',
+		],
+	])(
+		'reads the message of %s when a listed value is one digit',
+		async (_name, status, secret, body, message) => {
+			const failed = wrapCustomModelEndpointErrorFetch(failingWith(body, status), [secret]);
+
+			expect(clientErrorMessage(await (await failed(BASE_URL)).text())).toBe(message);
+		},
+	);
+
+	// A client decodes every field of an error, not only the message, and PHP escapes a slash
+	it('loses an escaped credential from a field beside the message of an error', async () => {
+		const slashed = 'sk-local/abc123XYZ';
+		const body = JSON.stringify({ error: { message: 'denied', param: slashed } }).replace(
+			'/',
+			'\\/',
+		);
+
+		const surfaced = await (
+			await wrapCustomModelEndpointErrorFetch(failingWith(body), [slashed])(BASE_URL)
+		).text();
+
+		expect(JSON.stringify(JSON.parse(surfaced))).not.toContain(slashed);
+	});
+
+	// With no message, the client shows the whole error object as its message
+	it.each([
+		['an error', failingWith('{"error":{"code":"invalid_api_key","received":482915}}')],
+		[
+			'a refusal on a 200',
+			answering('{"error":{"code":"invalid_api_key","received":482915}}', 'application/json'),
+		],
+	])('takes a listed value echoed as a number out of %s', async (_name, gateway) => {
+		const surfaced = await (
+			await wrapCustomModelEndpointErrorFetch(gateway, ['482915'])(BASE_URL)
+		).text();
+
+		expect(JSON.parse(surfaced)).toEqual({ error: { code: 'invalid_api_key', received: '***' } });
+	});
+
 	// The client asks for this frame by default, and it carries no choices, so the rule
 	// that an empty choices list is not an answer would send it through the filter
 	it('leaves the closing usage frame of a stream alone', async () => {
@@ -931,6 +1153,36 @@ describe('every shape a gateway can answer with', () => {
 		expect(surfaced).not.toContain(KEY);
 		expect(surfaced.startsWith('event: ')).toBe(true);
 		expect(surfaced).toContain('data: {"error"');
+	});
+
+	// The payload of an answer is the user's content and stays whole. The lines beside it
+	// are the gateway's, so an echoed credential loses the same way it does in a refusal.
+	it('keeps a credential out of the event name of an answer frame', async () => {
+		const payload = '{"choices":[{"delta":{"content":"hello"}}]}';
+		const frame = `event: ${KEY}\nid: 7\ndata: ${payload}\n\n`;
+
+		const surfaced = await throughWith(frame, [KEY]);
+
+		expect(surfaced).not.toContain(KEY);
+		expect(surfaced).toContain(`data: ${payload}`);
+		expect(surfaced.startsWith('event: ')).toBe(true);
+		expect(surfaced.endsWith('\n\n')).toBe(true);
+	});
+
+	it('keeps a credential out of the lines beside the stream terminator', async () => {
+		const frame = `event: ${KEY}\ndata: [DONE]\n\n`;
+
+		const surfaced = await throughWith(frame, [KEY]);
+
+		expect(surfaced).not.toContain(KEY);
+		expect(surfaced).toContain('data: [DONE]');
+	});
+
+	// Every line of an unframed body is payload, so none of it takes the metadata filter
+	it('leaves an unframed answer whole when a listed value is an ordinary word of it', async () => {
+		const body = '{"choices":[{"message":{"content":"run it on the server"}}]}';
+
+		expect(await throughWith(body, ['on'])).toBe(body);
 	});
 
 	// Naming the frame is not enough on its own, so a gateway that leaves the count out

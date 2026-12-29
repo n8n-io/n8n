@@ -1,5 +1,5 @@
 import { Config, Env, Nested, nonnegativeIntSchema } from '@n8n/config';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 const protocolSchema = z.enum(['http', 'https']);
 

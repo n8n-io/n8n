@@ -2,17 +2,27 @@ import {
 	createTeamProject,
 	createWorkflow,
 	createWorkflowHistory,
+	setActiveVersion,
 	testDb,
 } from '@n8n/backend-test-utils';
 import {
 	WorkflowHistoryRepository,
 	WorkflowPublishedVersionRepository,
+	WorkflowPublishHistoryRepository,
 	WorkflowReviewRequestRepository,
 	WorkflowReviewRequestWorkflowRepository,
 } from '@n8n/db';
+import type { IWorkflowDb, WorkflowHistory } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { In } from '@n8n/typeorm';
 import { RULES, type INode } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
+
+import {
+	disposableRules,
+	disposableSkipRules,
+} from '@/services/pruning/workflow-history-compaction.service';
+import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
 
 describe('WorkflowHistoryRepository', () => {
 	const testNode1 = {
@@ -42,8 +52,9 @@ describe('WorkflowHistoryRepository', () => {
 			'WorkflowReviewRequest',
 			'WorkflowPublishedVersion',
 			'WorkflowPublishHistory',
-			'WorkflowHistory',
+			// Before WorkflowHistory: workflow_entity.activeVersionId restricts the delete of its version.
 			'WorkflowEntity',
+			'WorkflowHistory',
 			'Project',
 			'User',
 		]);
@@ -736,6 +747,508 @@ describe('WorkflowHistoryRepository', () => {
 					undefined,
 					...batches.slice(0, -1).map(({ ids }) => ids.at(-1)),
 				]);
+			});
+		});
+	});
+
+	describe('MCP versions', () => {
+		const MCP_AUTHOR = 'Alice (via MCP)';
+		const HOUR = 60 * 60_000;
+		const MINUTE = 60_000;
+		const NO_ENGINE = {};
+		const ENGINE_V2 = { engineType: 'v2' as const };
+
+		const mcpVersion = async (
+			workflow: IWorkflowDb,
+			versionId: string,
+			createdAt: Date,
+			overrides: Partial<WorkflowHistory> = {},
+		) =>
+			await createWorkflowHistory({ ...workflow, versionId }, undefined, undefined, {
+				authors: MCP_AUTHOR,
+				isDisposable: true,
+				name: 'Saved over MCP',
+				createdAt,
+				...overrides,
+			});
+
+		const pinInOpenReview = async (workflowId: string, versionId: string) => {
+			const project = await createTeamProject('Reviews Project');
+			const request = await Container.get(WorkflowReviewRequestRepository).createRequest(
+				{ projectId: project.id, title: 'Open review', createdById: null },
+				{},
+			);
+			await Container.get(WorkflowReviewRequestWorkflowRepository).createWorkflowRow(
+				{ workflowReviewRequestId: request.id, workflowId, workflowVersionId: versionId },
+				{},
+			);
+		};
+
+		const remainingIds = async (): Promise<string[]> => {
+			const rows = await Container.get(WorkflowHistoryRepository).find({
+				select: { versionId: true },
+			});
+			return rows.map((row) => row.versionId).sort();
+		};
+
+		it('should save a version with updatedAt equal to createdAt', async () => {
+			const workflow = await createWorkflow({ nodes: [testNode1] });
+
+			await Container.get(WorkflowHistoryService).saveVersion(
+				'Alice',
+				workflow,
+				workflow.id,
+				false,
+				'n8n-mcp',
+			);
+
+			const saved = await Container.get(WorkflowHistoryRepository).findOneByOrFail({
+				versionId: workflow.versionId,
+			});
+			expect(saved.updatedAt).toEqual(saved.createdAt);
+		});
+
+		it('should clear the MCP flag when a review names the version', async () => {
+			const workflow = await createWorkflow({ nodes: [testNode1] });
+			await mcpVersion(workflow, workflow.versionId, secondsAgo(1));
+			const repository = Container.get(WorkflowHistoryRepository);
+
+			await repository.updateVersionMetadata(
+				{ workflowId: workflow.id, versionId: workflow.versionId, name: 'Release candidate' },
+				{},
+			);
+
+			const named = await repository.findOneByOrFail({ versionId: workflow.versionId });
+			expect(named.isDisposable).toBe(false);
+		});
+
+		it('should prune a named disposable version and keep a version named by a person when named versions are preserved', async () => {
+			const vCurrent = uuid();
+			const vMcp = uuid();
+			const vHuman = uuid();
+			const tenDaysAgo = new Date(Date.now() - 10 * 24 * HOUR);
+			const workflow = await createWorkflow({ versionId: vCurrent, nodes: [testNode1] });
+			await mcpVersion(workflow, vMcp, tenDaysAgo);
+			await createWorkflowHistory({ ...workflow, versionId: vHuman }, undefined, undefined, {
+				name: 'Release',
+				createdAt: tenDaysAgo,
+			});
+			await createWorkflowHistory(workflow);
+
+			await Container.get(WorkflowHistoryRepository).deleteEarlierThanExceptCurrentAndActive(
+				new Date(Date.now() - 24 * HOUR),
+				true,
+				new AbortController().signal,
+			);
+
+			expect(await remainingIds()).toEqual([vCurrent, vHuman].sort());
+		});
+
+		it('should merge a named disposable version and keep a version named by a person', async () => {
+			const vMcp = uuid();
+			const vRenamed = uuid();
+			const vCurrent = uuid();
+			const workflow = await createWorkflow({ versionId: vCurrent, nodes: [testNode1] });
+			await mcpVersion(workflow, vMcp, secondsAgo(3));
+			await mcpVersion(workflow, vRenamed, secondsAgo(2), {
+				name: 'Renamed by Alice',
+				isDisposable: false,
+			});
+			await mcpVersion(workflow, vCurrent, secondsAgo(1));
+
+			await Container.get(WorkflowHistoryRepository).pruneHistory(
+				workflow.id,
+				secondsAgo(60),
+				new Date(),
+				[alwaysMergeRule],
+			);
+
+			expect(await remainingIds()).toEqual([vRenamed, vCurrent].sort());
+		});
+
+		it('should keep a merged disposable version renamed between the read and the delete', async () => {
+			const vMcp = uuid();
+			const vCurrent = uuid();
+			const workflow = await createWorkflow({ versionId: vCurrent, nodes: [testNode1] });
+			await mcpVersion(workflow, vMcp, secondsAgo(2));
+			await mcpVersion(workflow, vCurrent, secondsAgo(1));
+			const repository = Container.get(WorkflowHistoryRepository);
+			const deleteVersions = repository.delete.bind(repository);
+			const deleteSpy = vi.spyOn(repository, 'delete').mockImplementationOnce(async (criteria) => {
+				await repository.update(
+					{ versionId: vMcp },
+					{ name: 'Renamed by Alice', isDisposable: false },
+				);
+				return await deleteVersions(criteria);
+			});
+
+			await repository.pruneHistory(workflow.id, secondsAgo(60), new Date(), [alwaysMergeRule]);
+			deleteSpy.mockRestore();
+
+			expect(await remainingIds()).toEqual([vMcp, vCurrent].sort());
+		});
+
+		it('should keep a flagged version of an open review, as the backfill flags a version pinned in the same second as its save', async () => {
+			const vPinned = uuid();
+			const vCurrent = uuid();
+			const workflow = await createWorkflow({ versionId: vCurrent });
+			await mcpVersion(workflow, vPinned, secondsAgo(2), {
+				nodes: [{ ...testNode1, parameters: { a: 'a' } }],
+			});
+			await mcpVersion(workflow, vCurrent, secondsAgo(1), {
+				nodes: [{ ...testNode1, parameters: { a: 'ab' } }],
+			});
+			await pinInOpenReview(workflow.id, vPinned);
+
+			await Container.get(WorkflowHistoryRepository).pruneHistory(
+				workflow.id,
+				secondsAgo(60),
+				new Date(),
+				[RULES.mergeAdditiveChanges],
+			);
+
+			expect(await remainingIds()).toEqual([vPinned, vCurrent].sort());
+		});
+
+		it('should list each workflow with a disposable version older than the cutoff once', async () => {
+			const [withOldMcp, withYoungMcp, withoutMcp] = await Promise.all([
+				createWorkflow(),
+				createWorkflow(),
+				createWorkflow(),
+			]);
+			await mcpVersion(withOldMcp, uuid(), new Date(Date.now() - 3 * HOUR));
+			await mcpVersion(withOldMcp, uuid(), new Date(Date.now() - 2 * HOUR));
+			await mcpVersion(withYoungMcp, uuid(), secondsAgo(1));
+			await createWorkflowHistory({ ...withoutMcp, versionId: uuid() }, undefined, undefined, {
+				createdAt: new Date(Date.now() - 3 * HOUR),
+			});
+
+			const workflowIds = await Container.get(
+				WorkflowHistoryRepository,
+			).findWorkflowIdsWithDisposableVersions(new Date(Date.now() - HOUR));
+
+			expect(workflowIds).toEqual([withOldMcp.id]);
+		});
+
+		describe('compactDisposableVersions', () => {
+			type CompactionDelete = {
+				deleteCompactedDisposableVersions: (workflowId: string, ids: string[]) => Promise<number>;
+			};
+
+			const compact = async (workflowId: string, signal = new AbortController().signal) =>
+				await Container.get(WorkflowHistoryRepository).compactDisposableVersions(
+					workflowId,
+					new Date(Date.now() - HOUR),
+					disposableRules,
+					disposableSkipRules,
+					signal,
+				);
+
+			const spyOnCompactionDelete = (before: () => Promise<void>): void => {
+				const repository = Container.get(WorkflowHistoryRepository);
+				const target = repository as unknown as CompactionDelete;
+				const original = target.deleteCompactedDisposableVersions.bind(repository);
+				vi.spyOn(target, 'deleteCompactedDisposableVersions').mockImplementation(
+					async (workflowId, ids) => {
+						await before();
+						return await original(workflowId, ids);
+					},
+				);
+			};
+
+			afterEach(() => {
+				vi.restoreAllMocks();
+			});
+
+			it('should keep the newest disposable version of each hour and every version a rule protects', async () => {
+				const T0 = Date.now() - 10 * 24 * HOUR;
+				const at = (minutes: number) => new Date(T0 + minutes * MINUTE);
+				type FixtureVersion = {
+					key: string;
+					createdAt: Date;
+					outcome: 'kept' | 'removed';
+					overrides?: Partial<WorkflowHistory>;
+				};
+				const rows: FixtureVersion[] = [
+					{ key: 'olderInSlot', createdAt: at(0), outcome: 'removed' },
+					{ key: 'newestOfSlot', createdAt: at(30), outcome: 'kept' },
+					{ key: 'beforeAuthorChange', createdAt: at(100), outcome: 'kept' },
+					{
+						key: 'otherAuthor',
+						createdAt: at(110),
+						outcome: 'kept',
+						overrides: { authors: 'Bob (via MCP)' },
+					},
+					{ key: 'beforeSettingsChange', createdAt: at(200), outcome: 'kept' },
+					{
+						key: 'olderInSlotAfterSettingsChange',
+						createdAt: at(210),
+						outcome: 'removed',
+						overrides: { settings: ENGINE_V2 },
+					},
+					{
+						key: 'beforeHuman',
+						createdAt: at(230),
+						outcome: 'kept',
+						overrides: { settings: ENGINE_V2 },
+					},
+					{
+						key: 'human',
+						createdAt: at(240),
+						outcome: 'kept',
+						overrides: {
+							settings: ENGINE_V2,
+							authors: 'Alice',
+							isDisposable: false,
+							name: null,
+						},
+					},
+					{
+						key: 'olderInSlotBeforeCurrent',
+						createdAt: at(250),
+						outcome: 'removed',
+						overrides: { settings: ENGINE_V2 },
+					},
+					{
+						key: 'current',
+						createdAt: at(280),
+						outcome: 'kept',
+						overrides: { settings: ENGINE_V2 },
+					},
+					{
+						key: 'active',
+						createdAt: at(300),
+						outcome: 'kept',
+						overrides: { settings: ENGINE_V2 },
+					},
+					{
+						key: 'published',
+						createdAt: at(310),
+						outcome: 'kept',
+						overrides: { settings: ENGINE_V2 },
+					},
+					{
+						key: 'oncePublished',
+						createdAt: at(320),
+						outcome: 'kept',
+						overrides: { settings: ENGINE_V2 },
+					},
+					{
+						key: 'openReview',
+						createdAt: at(330),
+						outcome: 'kept',
+						overrides: { settings: ENGINE_V2 },
+					},
+					{
+						key: 'clearedFlag',
+						createdAt: at(340),
+						outcome: 'kept',
+						overrides: { settings: ENGINE_V2, isDisposable: false },
+					},
+					{
+						key: 'newestOld',
+						createdAt: at(350),
+						outcome: 'kept',
+						overrides: { settings: ENGINE_V2 },
+					},
+					{
+						key: 'youngerThanMinimumAge',
+						createdAt: new Date(Date.now() - 40 * MINUTE),
+						outcome: 'kept',
+						overrides: { settings: ENGINE_V2 },
+					},
+					{
+						key: 'youngest',
+						createdAt: new Date(Date.now() - 30 * MINUTE),
+						outcome: 'kept',
+						overrides: { settings: ENGINE_V2 },
+					},
+				];
+				const ids = new Map(rows.map(({ key }) => [key, uuid()]));
+				const idOf = (key: string) => ids.get(key) ?? '';
+				const workflow = await createWorkflow({ versionId: idOf('current'), nodes: [testNode1] });
+				for (const { key, createdAt, overrides } of rows) {
+					await mcpVersion(workflow, idOf(key), createdAt, overrides);
+				}
+				await setActiveVersion(workflow.id, idOf('active'));
+				await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
+					workflow.id,
+					idOf('published'),
+				);
+				await Container.get(WorkflowPublishHistoryRepository).insert({
+					workflowId: workflow.id,
+					versionId: idOf('oncePublished'),
+					event: 'activated',
+				});
+				await pinInOpenReview(workflow.id, idOf('openReview'));
+
+				await compact(workflow.id);
+
+				const kept = rows.filter(({ outcome }) => outcome === 'kept').map(({ key }) => idOf(key));
+				expect(await remainingIds()).toEqual(kept.sort());
+			});
+
+			it('should keep the same versions across pages as one pass over all versions', async () => {
+				const COUNT = 2_500;
+				const SPACING = 35 * MINUTE;
+				const newestAt = Date.now() - 2 * HOUR;
+				// Newest first. The settings change and the author change sit on the first page border.
+				const rows = Array.from({ length: COUNT }, (_, i) => ({
+					versionId: uuid(),
+					createdAt: new Date(newestAt - i * SPACING - (i >= 1_000 ? 10 * MINUTE - SPACING : 0)),
+					authors: i <= 1_000 ? MCP_AUTHOR : 'Bob (via MCP)',
+					settings: i <= 999 ? ENGINE_V2 : NO_ENGINE,
+				}));
+				const workflow = await createWorkflow({ versionId: rows[0].versionId, nodes: [] });
+				const repository = Container.get(WorkflowHistoryRepository);
+				for (let start = 0; start < COUNT; start += 500) {
+					await repository.insert(
+						rows.slice(start, start + 500).map((row) =>
+							repository.create({
+								...row,
+								workflowId: workflow.id,
+								nodes: [],
+								connections: {},
+								autosaved: false,
+								name: 'Saved over MCP',
+								isDisposable: true,
+							}),
+						),
+					);
+				}
+				// Walks from the newest version and drops an older one inside the hour of the last kept one, unless its author or settings differ.
+				const expectedKept = rows.slice(1).reduce<typeof rows>(
+					(kept, row) => {
+						const anchor = kept[kept.length - 1];
+						const merges =
+							row.authors === anchor.authors &&
+							JSON.stringify(row.settings) === JSON.stringify(anchor.settings) &&
+							anchor.createdAt.getTime() - row.createdAt.getTime() < HOUR;
+						return merges ? kept : [...kept, row];
+					},
+					[rows[0]],
+				);
+				const expectedIds = expectedKept.map(({ versionId }) => versionId);
+
+				await compact(workflow.id);
+				const second = await compact(workflow.id);
+
+				expect(await remainingIds()).toEqual(expectedIds.sort());
+				expect(second.deleted).toBe(0);
+			});
+
+			it('should keep a version published between the read and the delete', async () => {
+				const vOlder = uuid();
+				const vCurrent = uuid();
+				const workflow = await createWorkflow({ versionId: vCurrent, nodes: [testNode1] });
+				await mcpVersion(workflow, vOlder, new Date(Date.now() - 3 * HOUR));
+				await mcpVersion(workflow, vCurrent, new Date(Date.now() - 2.5 * HOUR));
+				spyOnCompactionDelete(async () => {
+					await Container.get(WorkflowPublishHistoryRepository).insert({
+						workflowId: workflow.id,
+						versionId: vOlder,
+						event: 'activated',
+					});
+				});
+
+				await compact(workflow.id);
+
+				expect(await remainingIds()).toEqual([vOlder, vCurrent].sort());
+			});
+
+			it('should keep a version renamed between the read and the delete', async () => {
+				const vOlder = uuid();
+				const vCurrent = uuid();
+				const workflow = await createWorkflow({ versionId: vCurrent, nodes: [testNode1] });
+				await mcpVersion(workflow, vOlder, new Date(Date.now() - 3 * HOUR));
+				await mcpVersion(workflow, vCurrent, new Date(Date.now() - 2.5 * HOUR));
+				spyOnCompactionDelete(async () => {
+					await Container.get(WorkflowHistoryRepository).update(
+						{ versionId: vOlder },
+						{ name: 'Renamed by Alice', isDisposable: false },
+					);
+				});
+
+				await compact(workflow.id);
+
+				expect(await remainingIds()).toEqual([vOlder, vCurrent].sort());
+			});
+
+			it('should delete a merged version when the publish history holds a row of a pruned version', async () => {
+				const vOlder = uuid();
+				const vCurrent = uuid();
+				const workflow = await createWorkflow({ versionId: vCurrent, nodes: [testNode1] });
+				await mcpVersion(workflow, vOlder, new Date(Date.now() - 3 * HOUR));
+				await mcpVersion(workflow, vCurrent, new Date(Date.now() - 2.5 * HOUR));
+				await Container.get(WorkflowPublishHistoryRepository).insert({
+					workflowId: workflow.id,
+					versionId: null,
+					event: 'activated',
+				});
+
+				await compact(workflow.id);
+
+				expect(await remainingIds()).toEqual([vCurrent]);
+			});
+
+			it('should keep the newest version of an hour when a page is deleted between the id read and the version read', async () => {
+				const COUNT = 2_500;
+				const vCurrent = uuid();
+				const workflow = await createWorkflow({ versionId: vCurrent, nodes: [testNode1] });
+				await mcpVersion(workflow, vCurrent, new Date());
+				const newestAt = Date.now() - 1.5 * HOUR;
+				const versionIds = Array.from({ length: COUNT }, () => uuid());
+				const repository = Container.get(WorkflowHistoryRepository);
+				for (let start = 0; start < COUNT; start += 500) {
+					await repository.insert(
+						versionIds.slice(start, start + 500).map((versionId, offset) =>
+							repository.create({
+								versionId,
+								workflowId: workflow.id,
+								createdAt: new Date(newestAt - (start + offset) * 1_000),
+								authors: MCP_AUTHOR,
+								nodes: [],
+								connections: {},
+								autosaved: false,
+								isDisposable: true,
+							}),
+						),
+					);
+				}
+				type PageIdRead = {
+					findDisposableCompactionPageIds: (...args: unknown[]) => Promise<string[]>;
+				};
+				const target = repository as unknown as PageIdRead;
+				const original = target.findDisposableCompactionPageIds.bind(repository);
+				let reads = 0;
+				vi.spyOn(target, 'findDisposableCompactionPageIds').mockImplementation(async (...args) => {
+					const ids = await original(...args);
+					reads += 1;
+					if (reads === 2) await repository.delete({ versionId: In(ids) });
+					return ids;
+				});
+
+				await compact(workflow.id);
+
+				expect(await remainingIds()).toEqual([vCurrent, versionIds[0]].sort());
+			});
+
+			it('should stop before the next delete chunk when the signal aborts', async () => {
+				const REMOVABLE = 250;
+				const vCurrent = uuid();
+				const workflow = await createWorkflow({ versionId: vCurrent, nodes: [testNode1] });
+				const newestAt = Date.now() - 2 * HOUR;
+				await mcpVersion(workflow, vCurrent, new Date(newestAt));
+				for (let i = 1; i <= REMOVABLE; i++) {
+					await mcpVersion(workflow, uuid(), new Date(newestAt - i * 10_000));
+				}
+				const controller = new AbortController();
+				spyOnCompactionDelete(async () => controller.abort());
+
+				await compact(workflow.id, controller.signal);
+
+				const batchSize = Container.get(WorkflowHistoryRepository).pruneBatchSize;
+				expect(await remainingIds()).toHaveLength(REMOVABLE + 1 - batchSize);
 			});
 		});
 	});

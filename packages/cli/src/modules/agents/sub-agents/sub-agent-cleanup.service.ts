@@ -3,7 +3,6 @@ import { TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { AgentDefinitionService } from '../agent-definition.service';
-import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import type { Agent } from '../entities/agent.entity';
 import { AgentRepository } from '../repositories/agent.repository';
 import { markAgentDraftDirty } from '../utils/agent-draft.utils';
@@ -13,7 +12,6 @@ export class SubAgentCleanupService {
 	constructor(
 		private readonly logger: Logger,
 		private readonly agentRepository: AgentRepository,
-		private readonly runtimeCacheService: AgentRuntimeCacheService,
 		private readonly transactionRunner: TransactionRunner,
 		private readonly definitionService: AgentDefinitionService,
 	) {}
@@ -65,8 +63,6 @@ export class SubAgentCleanupService {
 				return true;
 			});
 			if (saved) {
-				this.runtimeCacheService.clearRuntimes(parent.id);
-
 				this.logger.debug('Removed sub-agent reference from parent agent', {
 					childAgentId,
 					parentId: parent.id,

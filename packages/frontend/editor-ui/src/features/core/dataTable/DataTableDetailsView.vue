@@ -19,15 +19,8 @@ import AddColumnButton from './components/dataGrid/AddColumnButton.vue';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { sourceControlEventBus } from '@/features/integrations/sourceControl.ee/sourceControl.eventBus';
 import { getProtectedInstanceTooltip } from '@/features/integrations/sourceControl.ee/sourceControl.utils';
-import {
-	N8nButton,
-	N8nInput,
-	N8nLoading,
-	N8nSpinner,
-	N8nText,
-	N8nIcon,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nButton, N8nInput, N8nSpinner, N8nText, N8nIcon, N8nTooltip } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import DependencyPill from '@/app/components/DependencyPill.vue';
 import { useDependencies } from '@/app/composables/useDependencies';
 

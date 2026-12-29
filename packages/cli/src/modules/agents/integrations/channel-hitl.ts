@@ -17,7 +17,7 @@ import {
 } from 'n8n-workflow';
 import { isRecord } from '@n8n/utils/is-record';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const AGENT_CHANNEL_APPROVAL_NODE_TYPE = 'n8n-nodes-base.agentChannelApproval';
 
@@ -111,16 +111,24 @@ export interface ChannelHitlOptionsContext {
 	credential: Record<string, unknown>;
 	httpClient: HttpRequestClient;
 	query: AgentHitlOptionsQuery;
+	purpose?: 'approval' | 'chat-access';
 }
+
+export const APPROVAL_DESTINATION_PAGE_SIZE = 20;
 
 const recipientCursor = z
 	.object({ channel: z.string().optional(), user: z.string().optional() })
 	.strict();
 
-/** Page each recipient list independently so both destination types remain searchable. */
+/** Page each recipient list independently. An empty cursor marks an unstarted list. */
 export async function listReviewRecipients(
 	cursor: string | undefined,
-	load: (kind: 'channel' | 'user', cursor?: string) => Promise<AgentHitlOptionsPage>,
+	load: (
+		kind: 'channel' | 'user',
+		cursor: string | undefined,
+		limit: number,
+	) => Promise<AgentHitlOptionsPage>,
+	pageSize = APPROVAL_DESTINATION_PAGE_SIZE,
 ): Promise<AgentHitlOptionsPage> {
 	let state: z.infer<typeof recipientCursor> = {};
 	if (cursor) {
@@ -130,17 +138,26 @@ export async function listReviewRecipients(
 			throw new UserError('Invalid destination page');
 		}
 	}
-	const kinds = ['channel', 'user'] as const;
+	const kinds = (['channel', 'user'] as const).filter(
+		(kind) => cursor === undefined || state[kind] !== undefined,
+	);
+	if (!kinds.length) return { options: [] };
 	const pages = await Promise.all(
-		kinds
-			.filter((kind) => cursor === undefined || state[kind] !== undefined)
-			.map(async (kind) => ({ kind, page: await load(kind, state[kind]) })),
+		kinds.map(async (kind, index) => {
+			const limit = Math.floor(pageSize / kinds.length) + Number(index < pageSize % kinds.length);
+			return {
+				kind,
+				page: limit
+					? await load(kind, state[kind] || undefined, limit)
+					: { options: [], nextCursor: state[kind] ?? '' },
+			};
+		}),
 	);
 	const next: z.infer<typeof recipientCursor> = {};
 	const options: AgentHitlOption[] = [];
 	for (const { kind, page } of pages) {
 		options.push(...page.options.map((option) => ({ ...option, kind })));
-		if (page.nextCursor) next[kind] = page.nextCursor;
+		if (page.nextCursor !== undefined) next[kind] = page.nextCursor;
 	}
 	return { options, nextCursor: Object.keys(next).length ? JSON.stringify(next) : undefined };
 }

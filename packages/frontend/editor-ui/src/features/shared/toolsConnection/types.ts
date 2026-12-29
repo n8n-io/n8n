@@ -1,5 +1,6 @@
 import type {
 	AgentPersonalisation,
+	McpRegistryServerProviderResponse,
 	McpToolPermissions,
 	NodeTypeAvailability,
 } from '@n8n/api-types';
@@ -122,6 +123,8 @@ export interface McpServerConnectionItem extends BaseConnectionItem {
 	isOfficial?: boolean;
 	settings?: McpToolSettings;
 	publisher?: PublisherInfo;
+	/** The service that serves a Gateway credits action. It maintains the action, not n8n. */
+	provider?: McpRegistryServerProviderResponse;
 	version?: string;
 	docsUrl?: string;
 }
@@ -155,6 +158,8 @@ export interface CollectionConnectionItem extends BaseConnectionItem {
 	attached: boolean;
 	/** A short line about the contents, such as "3 files", shown before the action. */
 	summary: string;
+	/** Disables only the Add action and shows this reason in its tooltip. Remove stays usable. */
+	addDisabledReason?: string;
 }
 
 export type ToolConnectionItem =

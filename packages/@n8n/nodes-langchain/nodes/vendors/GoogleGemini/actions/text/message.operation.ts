@@ -10,7 +10,7 @@ import {
 	updateDisplayOptions,
 	validateNodeParameters,
 } from 'n8n-workflow';
-import zodToJsonSchema from 'zod-to-json-schema';
+import { toolSchemaToJsonSchema } from '@utils/schemaParsing';
 
 import { getConnectedTools } from '@utils/helpers';
 
@@ -421,7 +421,7 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 				name: t.name,
 				description: t.description,
 				parameters: {
-					...zodToJsonSchema(t.schema, { target: 'openApi3' }),
+					...toolSchemaToJsonSchema(t.schema, { target: 'openApi3' }),
 					// Google Gemini API throws an error if `additionalProperties` field is present
 					additionalProperties: undefined,
 				},

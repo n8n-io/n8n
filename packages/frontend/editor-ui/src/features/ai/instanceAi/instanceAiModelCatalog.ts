@@ -16,7 +16,15 @@ export interface InstanceAiModelOption {
 	recommended: boolean;
 }
 
+function isSpecializedModel(model: InstanceAiCatalogModel): boolean {
+	return model.id.endsWith('-healthcare');
+}
+
 function compareModels(a: InstanceAiCatalogModel, b: InstanceAiCatalogModel): number {
+	const aSpecialized = isSpecializedModel(a);
+	const bSpecialized = isSpecializedModel(b);
+	if (aSpecialized !== bSpecialized) return aSpecialized ? 1 : -1;
+
 	const aReleaseTime = a.releaseDate ? Date.parse(a.releaseDate) : Number.NaN;
 	const bReleaseTime = b.releaseDate ? Date.parse(b.releaseDate) : Number.NaN;
 	const aHasReleaseDate = !Number.isNaN(aReleaseTime);
@@ -77,8 +85,10 @@ export function getInstanceAiModelOptions(
 	catalog: InstanceAiModelCatalogResponse['models'] | null,
 	currentModel: string,
 ): InstanceAiModelOption[] {
-	if (provider === 'custom') return [];
-	return getOptionsForProviders([provider], catalog, currentModel);
+	// A provider without a model list takes a typed model name
+	const catalogProvider = INSTANCE_AI_CATALOG_PROVIDERS.find((id) => id === provider);
+	if (!catalogProvider) return [];
+	return getOptionsForProviders([catalogProvider], catalog, currentModel);
 }
 
 export function getAllInstanceAiModelOptions(

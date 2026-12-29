@@ -10,15 +10,17 @@
     "rig": "node ./bin/rig.mjs",
     "test": "vitest run",
     "test:unit": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsrs --fast --noEmit",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "oxlint --quiet",
     "lint:fix": "oxlint --fix"
   },
   "dependencies": {
+    "@clack/core": "^1.6.0",
     "@clack/prompts": "^1.9.0",
     "@n8n/utils": "workspace:*",
+    "bcryptjs": "catalog:",
     "chokidar": "catalog:",
     "citty": "catalog:",
     "n8n-containers": "workspace:*",
@@ -32,9 +34,11 @@
   },
   "devDependencies": {
     "@n8n/oxlint-config": "workspace:*",
-    "@typescript/native": "catalog:typescript-tooling",
+    "@n8n/typescript-config": "workspace:*",
+    "@types/bcryptjs": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:",
     "zod": "catalog:"
   }

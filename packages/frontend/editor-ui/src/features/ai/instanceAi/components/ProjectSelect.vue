@@ -15,7 +15,7 @@ import { computed, ref, watch } from 'vue';
 
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 
-import { useMenuTriggerTooltip } from '../composables/useMenuTriggerTooltip';
+import { useMenuTriggerTooltip } from '@/app/composables/useMenuTriggerTooltip';
 
 const PERSONAL_PROJECT_ICON: IconOrEmoji = { type: 'icon', value: 'user' };
 const FALLBACK_PROJECT_ICON: IconOrEmoji = { type: 'icon', value: 'layers' };

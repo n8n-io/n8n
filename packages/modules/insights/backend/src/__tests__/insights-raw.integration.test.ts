@@ -1,5 +1,7 @@
 import { createTeamProject, createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
+import { TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource, type Repository } from '@n8n/typeorm';
 import { DateTime } from 'luxon';
 
 import { createMetadata, createRawInsightsEvent } from '../testing/db-utils';
@@ -7,6 +9,7 @@ import { InsightsRawRepository } from '../insights-raw.repository';
 import { InsightsRaw } from '../insights-raw.entity';
 import type { TypeUnit } from '../insights-shared';
 
+let insightsRawTable: Repository<InsightsRaw>;
 let insightsRawRepository: InsightsRawRepository;
 
 beforeAll(async () => {
@@ -14,11 +17,12 @@ beforeAll(async () => {
 		insights: async () => await import('../insights.module.js'),
 	});
 	await testDb.init();
+	insightsRawTable = Container.get(DataSource).getRepository(InsightsRaw);
 	insightsRawRepository = Container.get(InsightsRawRepository);
 });
 
 beforeEach(async () => {
-	await insightsRawRepository.delete({});
+	await insightsRawTable.delete({});
 });
 
 afterAll(async () => {
@@ -66,15 +70,66 @@ describe('Insights Raw Entity', () => {
 
 		// ACT
 		const now = DateTime.utc().startOf('second');
-		await insightsRawRepository.save(rawInsight);
+		await insightsRawTable.save(rawInsight);
 
 		// ASSERT
-		const timestampValue = await insightsRawRepository.find();
+		const timestampValue = await insightsRawTable.find();
 		expect(timestampValue).toHaveLength(1);
 		const timestamp = timestampValue[0].timestamp;
 
 		expect(
 			Math.abs(now.toSeconds() - DateTime.fromJSDate(timestamp).toUTC().toSeconds()),
 		).toBeLessThan(2);
+	});
+});
+
+describe('InsightsRawRepository', () => {
+	const createEvent = (metaId: number, value: number) => {
+		const event = new InsightsRaw();
+		event.metaId = metaId;
+		event.type = 'success';
+		event.value = value;
+		return event;
+	};
+
+	test('reads writes and table metadata inside an active transaction', async () => {
+		const project = await createTeamProject();
+		const workflow = await createWorkflow({}, project);
+		const metadata = await createMetadata(workflow);
+		const transactionRunner = Container.get(TransactionRunner);
+
+		await transactionRunner.run({}, async (ctx) => {
+			await insightsRawRepository.insertEvents([createEvent(metadata.metaId, 1)], ctx);
+			const saved = await insightsRawRepository.saveFixtureEvents(
+				[createEvent(metadata.metaId, 2)],
+				ctx,
+			);
+			expect(saved).toHaveLength(1);
+			expect(saved[0].id).toBeGreaterThan(0);
+
+			const rows = await insightsRawRepository.getRawInsightsBatchQuery(10, ctx).getRawMany();
+			expect(rows).toHaveLength(2);
+			expect(rows.map((row) => Number(row.value))).toEqual([1, 2]);
+			expect(insightsRawRepository.getTableName(ctx)).toBe(
+				Container.get(DataSource).getMetadata(InsightsRaw).tableName,
+			);
+		});
+	});
+
+	test('rolls back writes when the transaction throws', async () => {
+		const project = await createTeamProject();
+		const workflow = await createWorkflow({}, project);
+		const metadata = await createMetadata(workflow);
+		const transactionRunner = Container.get(TransactionRunner);
+
+		await expect(
+			transactionRunner.run({}, async (ctx) => {
+				await insightsRawRepository.insertEvents([createEvent(metadata.metaId, 1)], ctx);
+				await insightsRawRepository.saveFixtureEvents([createEvent(metadata.metaId, 2)], ctx);
+				throw new Error('rollback');
+			}),
+		).rejects.toThrow('rollback');
+
+		await expect(insightsRawTable.count()).resolves.toBe(0);
 	});
 });

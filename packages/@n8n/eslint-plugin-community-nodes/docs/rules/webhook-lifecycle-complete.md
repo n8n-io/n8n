@@ -32,6 +32,12 @@ method does not change whether the rule applies.
 Polling triggers (trigger nodes without a `webhooks` array and without
 `webhookMethods`) are intentionally out of scope.
 
+Restart webhooks (`restartWebhook: true`), such as the resume URL of a
+send-and-wait operation, are ignored too. n8n never calls the lifecycle methods
+for them. A node whose only webhooks are restart webhooks does not need
+`webhookMethods`. A webhook entry that the rule can't read statically, such as a
+spread, still counts as a regular webhook.
+
 ## Examples
 
 ### ❌ Incorrect

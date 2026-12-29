@@ -7,6 +7,7 @@ import {
 	N8nDialogHeader,
 	N8nDialogTitle,
 	N8nIcon,
+	N8nIconButton,
 	N8nInlineTextEdit,
 	N8nSpinner,
 	N8nText,
@@ -30,6 +31,7 @@ const props = withDefaults(
 		saving?: boolean;
 		saveDisabled?: boolean;
 		busy?: boolean;
+		showBack?: boolean;
 		size?: DialogSize;
 	}>(),
 	{
@@ -43,6 +45,7 @@ const props = withDefaults(
 		saving: false,
 		saveDisabled: false,
 		busy: false,
+		showBack: false,
 		size: 'xlarge',
 	},
 );
@@ -51,6 +54,7 @@ const emit = defineEmits<{
 	'update:open': [value: boolean];
 	'update:title': [value: string];
 	save: [];
+	back: [];
 }>();
 
 defineSlots<{
@@ -76,8 +80,17 @@ function requestClose() {
 	if (!props.busy) emit('update:open', false);
 }
 
+function requestBack() {
+	if (!props.busy) emit('back');
+}
+
 function onEscapeKeyDown(event: KeyboardEvent) {
 	if (props.busy) event.preventDefault();
+}
+
+function focusDialogInsteadOfTitle(event: Event) {
+	event.preventDefault();
+	if (event.target instanceof HTMLElement) event.target.focus();
 }
 
 function onInteractOutside(event: Event) {
@@ -93,12 +106,25 @@ function onInteractOutside(event: Event) {
 		:show-close-button="!props.busy"
 		:container-class="$style.dialog"
 		data-test-id="mcp-tool-dialog"
+		@open-auto-focus="focusDialogInsteadOfTitle"
 		@escape-key-down="onEscapeKeyDown"
 		@interact-outside="onInteractOutside"
 		@update:open="onOpenChange"
 	>
 		<N8nDialogHeader :class="$style.header">
 			<div :class="$style.headerContent">
+				<N8nIconButton
+					v-if="props.showBack"
+					icon="arrow-left"
+					variant="ghost"
+					size="small"
+					:disabled="props.busy"
+					:class="$style.backButton"
+					:aria-label="i18n.baseText('generic.back')"
+					data-test-id="mcp-tool-dialog-back"
+					@click="requestBack"
+				/>
+
 				<div v-if="$slots.titlePrefix" :class="$style.titlePrefix">
 					<slot name="titlePrefix" />
 				</div>
@@ -113,15 +139,11 @@ function onInteractOutside(event: Event) {
 							:disabled="props.busy"
 							:aria-invalid="props.titleError ? 'true' : undefined"
 							:aria-describedby="props.titleError || props.titleHint ? titleMessageId : undefined"
-							:class="[$style.editableTitle, $style.mono]"
+							:class="$style.editableTitle"
 							data-test-id="mcp-tool-dialog-title-edit"
 							@update:model-value="emit('update:title', $event)"
 						/>
-						<span
-							v-else
-							:class="[$style.title, $style.mono]"
-							data-test-id="mcp-tool-dialog-title-readonly"
-						>
+						<span v-else :class="$style.title" data-test-id="mcp-tool-dialog-title-readonly">
 							{{ props.title }}
 						</span>
 						<N8nSpinner
@@ -252,6 +274,10 @@ function onInteractOutside(event: Event) {
 	min-width: 0;
 }
 
+.backButton {
+	flex-shrink: 0;
+}
+
 .titlePrefix {
 	display: flex;
 	flex-shrink: 0;
@@ -281,10 +307,6 @@ function onInteractOutside(event: Event) {
 	max-width: 100%;
 	font: inherit;
 	color: inherit;
-}
-
-.mono {
-	font-family: var(--font-family--monospace);
 }
 
 .editIcon {

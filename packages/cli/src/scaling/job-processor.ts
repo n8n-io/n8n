@@ -7,7 +7,13 @@ import { MAX_INTEGER_32BITS_SIGNED } from '@n8n/constants';
 import type { IExecutionResponse } from '@n8n/db';
 import { ExecutionRepository, WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { InstanceSettings, WorkflowExecute, SupplyDataContext, StructuredToolkit } from 'n8n-core';
+import {
+	InstanceSettings,
+	WorkflowExecute,
+	SupplyDataContext,
+	StructuredToolkit,
+	runWithErrorTrace,
+} from 'n8n-core';
 import {
 	ManualExecutionCancelledError,
 	NodeConnectionTypes,
@@ -60,6 +66,7 @@ import type {
 	RunningJob,
 	SendChunkMessage,
 } from './scaling.types';
+import { SubExecutionTracker } from './sub-execution-tracker';
 import { WebhookResponseRelay } from './webhook-response-relay';
 
 function isInvokableTool(value: unknown): value is Pick<Tool, 'invoke'> {
@@ -122,20 +129,32 @@ export class JobProcessor {
 		private readonly executionsConfig: ExecutionsConfig,
 		private readonly eventService: EventService,
 		private readonly webhookResponseRelay: WebhookResponseRelay,
+		private readonly subExecutionTracker: SubExecutionTracker,
 	) {
 		this.logger = this.logger.scoped('scaling');
 	}
 
 	async processJob(job: Job): Promise<JobResult> {
 		this.trackedJobs.set(String(job.id), job.data.executionId);
+		this.subExecutionTracker.startJob(job);
 		try {
-			return await this.runJob(job);
+			const { errorTrace } = job.data;
+			if (!errorTrace) return await this.runJob(job);
+			let errorTraceUsed = false;
+			const onError = () => {
+				errorTraceUsed = true;
+			};
+			return await runWithErrorTrace(
+				{ ...errorTrace, onError },
+				async () => await this.runJob(job, () => errorTraceUsed),
+			);
 		} finally {
 			this.trackedJobs.delete(String(job.id));
+			this.subExecutionTracker.endJob(job);
 		}
 	}
 
-	private async runJob(job: Job): Promise<JobResult> {
+	private async runJob(job: Job, isErrorTraceUsed = () => false): Promise<JobResult> {
 		const { executionId, loadStaticData } = job.data;
 
 		const execution = await this.executionPersistence.findSingleExecution(executionId, {
@@ -455,6 +474,7 @@ export class JobProcessor {
 			executionId,
 			workerId: this.instanceSettings.hostId,
 			...props,
+			...(isErrorTraceUsed() && { errorTraceUsed: true }),
 		};
 
 		await job.progress(msg);
@@ -584,6 +604,7 @@ export class JobProcessor {
 			lastNodeExecuted: run.data.resultData.lastNodeExecuted,
 			usedDynamicCredentials: !!run.data.executionData?.runtimeData?.credentials,
 			metadata: run.data.resultData.metadata,
+			triggerNodeType: run.data.startData?.triggerNodeType,
 			waitTill: run.waitTill ?? null,
 			...(run.data.resultData.failedBeforeStart && {
 				failedBeforeStart: run.data.resultData.failedBeforeStart,

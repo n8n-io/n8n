@@ -1,0 +1,24 @@
+type: object
+properties:
+  id:
+    type: string
+    format: uuid
+  scope:
+    type: string
+    enum:
+      - project
+  projectId:
+    type: string
+    minLength: 1
+  status:
+    type: string
+    enum:
+      - created
+      - updated
+      - deleted
+      - skipped
+required:
+  - id
+  - scope
+  - projectId
+  - status

@@ -35,6 +35,15 @@ export type JobData = {
 	/** Manual-execution identity, so offloaded manual runs resolve private credentials on the worker. */
 	encryptedRunnerIdentity?: string;
 
+	/**
+	 * Sub-executions that run inside this job on the worker. They have no job of their own, so
+	 * queue recovery reads them here. The worker writes this field, never main.
+	 */
+	subExecutionIds?: string[];
+
+	/** The internal trace of the call that started this run. The worker links its errors to it. */
+	errorTrace?: { traceId: string; spanId: string };
+
 	// MCP-specific fields for queue mode support
 	/** Whether this execution was triggered by an MCP tool call. */
 	isMcpExecution?: boolean;
@@ -96,7 +105,10 @@ export type JobFinishedProps = {
 	startedAt: Date;
 	stoppedAt: Date;
 	failedBeforeStart?: FailedBeforeStartMarker;
+	triggerNodeType?: string | null;
 	nodeTimeSavedMinutes?: number;
+	/** The worker reported an error with the `errorTrace` of the job, so main must keep the trace. */
+	errorTraceUsed?: boolean;
 };
 
 /** Message sent by worker to main to report a job has finished. */

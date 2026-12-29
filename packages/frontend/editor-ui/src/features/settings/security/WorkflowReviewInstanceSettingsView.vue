@@ -13,7 +13,8 @@ import {
 	N8nSettingsPageHeader,
 	N8nText,
 } from '@n8n/design-system';
-import type { SelectOptionBase, TableOptions } from '@n8n/design-system';
+import type { SelectOptionBase } from '@n8n/design-system';
+import type { TableOptions } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
@@ -22,7 +23,7 @@ import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import ResourceFiltersDropdown from '@/app/components/forms/ResourceFiltersDropdown.vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useWorkflowReviewsFeature } from '@/features/workflow-reviews/composables/useWorkflowReviewsFeature';
 import {
 	getWorkflowReviewInstanceSettings,
@@ -59,12 +60,12 @@ const approvalFilterOptions = computed<Array<SelectOptionBase<ApprovalFilter>>>(
 	{
 		value: 'notRequired',
 		label: i18n.baseText('settings.reviewPolicy.projects.option.notRequired'),
-		icon: 'lock-unlocked',
+		icon: { type: 'icon', value: 'lock-unlocked' },
 	},
 	{
 		value: 'required',
 		label: i18n.baseText('settings.reviewPolicy.projects.option.required'),
-		icon: 'lock',
+		icon: { type: 'icon', value: 'lock' },
 	},
 ]);
 

@@ -1,9 +1,10 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import isEqual from 'lodash/isEqual';
 import omit from 'lodash/omit';
 import {
 	buildDisplayGroups,
 	DISPLAY_GROUP_KIND,
+	type BuildDisplayGroupsOptions,
 	type DisplayGroup,
 } from '@/features/ai/shared/agentsChat/displayGroups';
 import type { ChatMessage, ToolCall } from '@/features/ai/shared/agentsChat/types';
@@ -43,7 +44,7 @@ const planSchema = z.object({
 	}),
 });
 const planToolNames = new Set(['create_plan', 'read_plan', 'update_plan', 'close_plan']);
-const planErrorSchema = z.union([z.string(), z.object({ error: z.string() })]);
+const planErrorSchema = z.object({ error: z.string() });
 
 export function isRecoverablePlanError(call: ToolCall): boolean {
 	if (
@@ -55,16 +56,9 @@ export function isRecoverablePlanError(call: ToolCall): boolean {
 		return false;
 	}
 
+	// Schema rejections are settled with the other tools, in settleRejectedToolInputs.
 	const result = planErrorSchema.safeParse(call.output);
-	if (!result.success) return false;
-	if (typeof result.data !== 'string' && ['invalid_plan', 'conflict'].includes(result.data.error)) {
-		return true;
-	}
-	if (call.state !== TOOL_CALL_STATE.ERROR) return false;
-	const message = typeof result.data === 'string' ? result.data : result.data.error;
-	return message
-		.replace(/^Error: /, '')
-		.startsWith(`AI_InvalidToolInputError: Invalid input for tool ${call.tool}:`);
+	return result.success && ['invalid_plan', 'conflict'].includes(result.data.error);
 }
 
 export type AgentPlanView = z.infer<typeof planSchema>;
@@ -268,7 +262,10 @@ function isProgressUpdate(
 	);
 }
 
-export function buildAgentPlanDisplayGroups(messages: ChatMessage[]): DisplayGroup[] {
+export function buildAgentPlanDisplayGroups(
+	messages: ChatMessage[],
+	options: BuildDisplayGroupsOptions = {},
+): DisplayGroup[] {
 	const plans = new Map<string, Map<number, z.infer<typeof comparisonPlanSchema>>>();
 	const hiddenCalls = new Set<string>();
 	for (const message of messages) {
@@ -327,6 +324,7 @@ export function buildAgentPlanDisplayGroups(messages: ChatMessage[]): DisplayGro
 				? { ...message, backgroundJobSignal: undefined }
 				: message,
 		),
+		options,
 	);
 	const summaryGroupIds = lastSummaryGroupIds(groups, turnIds, summaryTurns);
 
@@ -351,10 +349,14 @@ export function buildAgentPlanDisplayGroups(messages: ChatMessage[]): DisplayGro
 			!toolCalls.length &&
 			!group.active &&
 			!group.finalMessage?.content.trim() &&
-			!group.finalMessage?.attachments?.length &&
-			!group.finalMessage?.renderParts?.length &&
+			!group.attachments.length &&
+			!group.finalMessage?.renderParts?.some(
+				(part) => part.type === 'interactive' || (part.type === 'text' && part.text.trim()),
+			) &&
 			!group.thinkingSegments.length &&
 			!group.budgetNotices.length &&
+			!group.guardrailNotices.length &&
+			!group.guardrailStopCode &&
 			!group.interactives.length &&
 			!group.hostEvents?.length
 		) {

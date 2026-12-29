@@ -53,7 +53,11 @@ describe('execution ledger started rows', () => {
 		await Container.get(ExecutionRepository).existsBy({ id });
 
 	it('writes one started row with the run facts', async () => {
-		const executionId = await persistence.create(payload(), {}, { source: 'instance_ai' });
+		const executionId = await persistence.createRecordWithoutRun(
+			payload(),
+			{},
+			{ source: 'instance_ai' },
+		);
 
 		const rows = await claimAllLedgerRows();
 		expect(rows).toHaveLength(1);
@@ -74,7 +78,7 @@ describe('execution ledger started rows', () => {
 
 		await expect(
 			Container.get(TransactionRunner).run({}, async (ctx) => {
-				executionId = await persistence.create(payload(), ctx);
+				executionId = await persistence.createRecordWithoutRun(payload(), ctx);
 				throw new Error('cursor commit failed');
 			}),
 		).rejects.toThrow('cursor commit failed');
@@ -93,7 +97,7 @@ describe('execution ledger started rows', () => {
 			throw new Error('insert failed');
 		});
 
-		await expect(persistence.create(payload())).rejects.toThrow('insert failed');
+		await expect(persistence.createRecordWithoutRun(payload())).rejects.toThrow('insert failed');
 
 		expect(await executionExists(executionId)).toBe(false);
 		expect(await claimAllLedgerRows()).toEqual([]);
@@ -102,7 +106,7 @@ describe('execution ledger started rows', () => {
 	it('writes rows with no project when the workflow has no owner project', async () => {
 		const unowned = await createWorkflow({ name: 'Unowned' });
 
-		const executionId = await persistence.create(
+		const executionId = await persistence.createRecordWithoutRun(
 			payload({ workflowId: unowned.id, workflowData: unowned, status: 'error' }),
 		);
 
@@ -114,7 +118,7 @@ describe('execution ledger started rows', () => {
 	});
 
 	it('writes a blocked ended row for a run created finished', async () => {
-		const executionId = await persistence.create(payload({ status: 'error' }));
+		const executionId = await persistence.createRecordWithoutRun(payload({ status: 'error' }));
 
 		expect(await claimAllLedgerRows()).toMatchObject([
 			{ executionId, event: 'started', outcome: 'none', blockedBy: 'none' },
@@ -124,10 +128,10 @@ describe('execution ledger started rows', () => {
 
 	it('writes a blocked ended row for a reclaimed tombstone', async () => {
 		const deduplicationKey = `${workflow.id}:node-1:1700000000000`;
-		const tombstoneId = await persistence.create(payload({ deduplicationKey }));
+		const tombstoneId = await persistence.createRecordWithoutRun(payload({ deduplicationKey }));
 		await claimAllLedgerRows();
 
-		const replacementId = await persistence.create(payload({ deduplicationKey }));
+		const replacementId = await persistence.createRecordWithoutRun(payload({ deduplicationKey }));
 
 		expect(await executionExists(tombstoneId)).toBe(false);
 		expect(await claimAllLedgerRows()).toMatchObject([
@@ -137,7 +141,11 @@ describe('execution ledger started rows', () => {
 	});
 
 	it('writes no row for an imported run', async () => {
-		await persistence.create(payload({ status: 'error' }), {}, { skipLedger: true });
+		await persistence.createRecordWithoutRun(
+			payload({ status: 'error' }),
+			{},
+			{ skipLedger: true },
+		);
 
 		expect(await claimAllLedgerRows()).toEqual([]);
 	});
@@ -146,7 +154,9 @@ describe('execution ledger started rows', () => {
 	it.each(['new', 'waiting'] as const)(
 		'writes no second started row when a run takes over a %s row',
 		async (expectedStatus) => {
-			const executionId = await persistence.create(payload({ status: expectedStatus }));
+			const executionId = await persistence.createRecordWithoutRun(
+				payload({ status: expectedStatus }),
+			);
 			await claimAllLedgerRows();
 			const runData: IWorkflowExecutionDataProcess = {
 				executionMode: 'trigger',
@@ -154,7 +164,10 @@ describe('execution ledger started rows', () => {
 				executionData: createEmptyRunExecutionData(),
 			};
 
-			await Container.get(ActiveExecutions).add(runData, { executionId, expectedStatus });
+			await Container.get(ActiveExecutions).addExistingRun(runData, {
+				executionId,
+				expectedStatus,
+			});
 
 			expect(await claimAllLedgerRows()).toEqual([]);
 		},

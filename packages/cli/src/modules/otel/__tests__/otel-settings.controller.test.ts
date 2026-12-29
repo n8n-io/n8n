@@ -39,18 +39,23 @@ describe('OtelSettingsController', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		otelSettingsService = mock<OtelSettingsService>();
-		otelService = mock<OtelService>();
+		otelService = mock<OtelService>({ samplerUsesSampleRate: true });
 		controller = new OtelSettingsController(otelSettingsService, otelService);
 	});
 
 	describe('getSettings', () => {
-		it('returns settings from the service', () => {
-			otelSettingsService.getSettings.mockReturnValue(baseResponse);
+		it.each([true, false])(
+			'returns settings from the service, with samplerUsesSampleRate %s from the sampler',
+			(samplerUsesSampleRate) => {
+				otelSettingsService.getSettings.mockReturnValue(baseResponse);
+				otelService = mock<OtelService>({ samplerUsesSampleRate });
+				controller = new OtelSettingsController(otelSettingsService, otelService);
 
-			const result = controller.getSettings(req);
+				const result = controller.getSettings(req);
 
-			expect(result).toEqual(baseResponse);
-		});
+				expect(result).toEqual({ ...baseResponse, samplerUsesSampleRate });
+			},
+		);
 	});
 
 	describe('updateSettings', () => {
@@ -82,7 +87,7 @@ describe('OtelSettingsController', () => {
 
 			const result = await controller.updateSettings(req, res, baseSettings);
 
-			expect(result).toEqual(updatedResponse);
+			expect(result).toEqual({ ...updatedResponse, samplerUsesSampleRate: true });
 		});
 
 		it('saves before reloading', async () => {

@@ -16,7 +16,7 @@ import {
 	createWorkflowDocumentId,
 	type WorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
-import type { WorkflowPublicationStatus } from '@n8n/api-types';
+import type { WorkflowPublicationDetails } from '@n8n/api-types';
 import type { INodeUi, IWorkflowDb } from '@/Interface';
 
 const TEST_WORKFLOW_ID = 'wf-pub-sync';
@@ -39,14 +39,16 @@ vi.mock('@/app/composables/useDocumentVisibility', () => ({
 }));
 
 function makeStatus(
-	status: WorkflowPublicationStatus['status'],
-	triggers: WorkflowPublicationStatus['triggers'] = [],
-): WorkflowPublicationStatus {
+	status: WorkflowPublicationDetails['status'],
+	triggers: WorkflowPublicationDetails['triggers'] = [],
+): WorkflowPublicationDetails {
 	return {
 		status,
 		liveVersionId: null,
 		pendingVersionId: null,
 		triggers,
+		versionId: null,
+		errorMessage: null,
 	};
 }
 
@@ -153,7 +155,7 @@ describe('useWorkflowPublicationStatusSync', () => {
 	});
 
 	it('should map all API statuses to lifecycle values', async () => {
-		const cases: Array<[WorkflowPublicationStatus['status'], string]> = [
+		const cases: Array<[WorkflowPublicationDetails['status'], string]> = [
 			['in_progress', 'publishing'],
 			['published', 'published'],
 			['partial', 'partial'],
@@ -368,8 +370,8 @@ describe('useWorkflowPublicationStatusSync', () => {
 
 	it('does not resume polling if an in-flight fetch resolves after unmount', async () => {
 		// Keep the fetch in-flight until we resolve it manually, so we can tear down mid-flight.
-		let resolveFetch!: (value: WorkflowPublicationStatus) => void;
-		const pending = new Promise<WorkflowPublicationStatus>((resolve) => {
+		let resolveFetch!: (value: WorkflowPublicationDetails) => void;
+		const pending = new Promise<WorkflowPublicationDetails>((resolve) => {
 			resolveFetch = resolve;
 		});
 		vi.spyOn(workflowsStore, 'fetchPublicationStatus').mockReturnValueOnce(pending);

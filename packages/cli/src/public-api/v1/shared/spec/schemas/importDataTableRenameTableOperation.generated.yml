@@ -1,0 +1,19 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - rename-table
+  from:
+    type: string
+  to:
+    type: string
+  destructive:
+    type: boolean
+    enum:
+      - false
+required:
+  - kind
+  - from
+  - to
+  - destructive

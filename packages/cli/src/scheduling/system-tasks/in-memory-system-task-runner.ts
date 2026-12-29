@@ -30,8 +30,6 @@ export type InMemorySystemTaskOptions = {
 	runOnStart?: boolean;
 	/** How long after a failed run the task runs again, instead of at its next occurrence. */
 	retryDelaySeconds?: number;
-	/** Skips a run when it returns `true`. It reports the skip itself. */
-	shouldSkipRun?: () => Promise<boolean>;
 };
 
 type InFlightRun = {
@@ -204,25 +202,16 @@ export class InMemorySystemTaskRunner {
 	}
 
 	private async runOnce(entry: Entry): Promise<void> {
-		// Read before the await, so a stop and a start during the check keep this run aborted.
-		const { signal } = this.controller;
-		const skipped = entry.shouldSkipRun !== undefined && (await entry.shouldSkipRun());
-		if (!skipped) {
-			if (signal.aborted) {
-				this.emitSkipped(entry.task, 'aborted');
-			} else {
-				const outcome = await observeSystemTaskRun(
-					this.eventService,
-					this.tracing,
-					entry.task,
-					this.mode,
-					signal,
-				);
-				if (outcome.result === 'failure') {
-					this.hooks.reportFailure('A system task run failed', entry.task, outcome.error);
-					this.scheduleRetry(entry);
-				}
-			}
+		const outcome = await observeSystemTaskRun(
+			this.eventService,
+			this.tracing,
+			entry.task,
+			this.mode,
+			this.controller.signal,
+		);
+		if (outcome.result === 'failure') {
+			this.hooks.reportFailure('A system task run failed', entry.task, outcome.error);
+			this.scheduleRetry(entry);
 		}
 	}
 

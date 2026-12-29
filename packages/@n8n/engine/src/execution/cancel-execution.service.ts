@@ -1,5 +1,5 @@
 import type { LifecycleEventPublisherFactory } from '../lifecycle-events';
-import type { StepMessage, WorkQueue } from '../queue';
+import type { StepMessage, WorkQueuePublisher } from '../queue';
 import type { ExecutionResponseSender } from '../response-channel';
 import type { ExecutionStore } from './execution-store';
 import type { ExecutionStatus } from './execution.types';
@@ -16,7 +16,7 @@ export interface CancelExecutionResult {
 /**
  * Ends an execution on request. No more steps will be planned, and every
  * sub-execution that has not ended is cancelled with it, whether or not a
- * step waits for it.
+ * step waits for it. Unlike v1, a cancel starts no error workflow.
  * TODO(CAT-4757): interrupt already-running steps through their executor.
  */
 export class CancelExecutionService {
@@ -25,7 +25,7 @@ export class CancelExecutionService {
 		private readonly stepStore: StepStore,
 		private readonly lifecycleEventPublisherFactory: LifecycleEventPublisherFactory,
 		private readonly responseSender: ExecutionResponseSender,
-		private readonly stepQueue: WorkQueue<StepMessage>,
+		private readonly stepQueue: WorkQueuePublisher<StepMessage>,
 	) {}
 
 	/** @throws {ExecutionNotFoundError} if absent. */

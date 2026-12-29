@@ -30,10 +30,7 @@ import {
 import type { Response } from 'express';
 
 import { toPublicProject } from '@/public-api/v1/shared/project.mapper';
-import {
-	paginateArray,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { paginateArray, resolveOffsetPagination } from '@n8n/backend-services';
 import { VariablesService } from '@/environments.ee/variables/variables.service.ee';
 
 const tags = ['Variables'];
@@ -106,7 +103,7 @@ export class VariablesPublicController {
 		);
 	}
 
-	@Put('/:id')
+	@Put('/:variableId')
 	@Licensed(LICENSE_FEATURES.VARIABLES)
 	@ApiKeyScope('variable:update')
 	@ApiSummary('Update a variable')
@@ -117,14 +114,14 @@ export class VariablesPublicController {
 	async updateVariable(
 		req: AuthenticatedRequest,
 		_res: Response,
-		@Param('id', variableIdParamSchema) id: string,
+		@Param('variableId', variableIdParamSchema) variableId: string,
 		@Body payload: UpdateVariablePublicDto,
 	): Promise<void> {
 		const { key, value, projectId } = payload;
 
 		await this.variablesService.update(
 			req.user,
-			id,
+			variableId,
 			{
 				key,
 				value,
@@ -134,7 +131,7 @@ export class VariablesPublicController {
 		);
 	}
 
-	@Delete('/:id')
+	@Delete('/:variableId')
 	@Licensed(LICENSE_FEATURES.VARIABLES)
 	@ApiKeyScope('variable:delete')
 	@ApiSummary('Delete a variable')
@@ -145,8 +142,8 @@ export class VariablesPublicController {
 	async deleteVariable(
 		req: AuthenticatedRequest,
 		_res: Response,
-		@Param('id', variableIdParamSchema) id: string,
+		@Param('variableId', variableIdParamSchema) variableId: string,
 	): Promise<void> {
-		await this.variablesService.deleteForUser(req.user, id, req.ctx);
+		await this.variablesService.deleteForUser(req.user, variableId, req.ctx);
 	}
 }

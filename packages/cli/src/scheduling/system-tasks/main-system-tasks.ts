@@ -6,12 +6,16 @@ import { ActivityPruningTask } from '@/services/pruning/activity-pruning.task';
 import { isTrimmingEnabled } from '@/services/pruning/workflow-history-compaction.utils';
 
 /**
- * Return the main command's own system tasks, owned by no backend module.
+ * Return the main command's own system tasks, owned by no backend module, and
+ * the tasks of the code sandbox backend, which has no `systemTasks()` hook.
  * A task whose feature is off is left out, so the runner only logs tasks that will run.
  */
 export async function mainSystemTasks(globalConfig: GlobalConfig): Promise<SystemTaskClass[]> {
 	const { WorkflowHistoryCompactionOptimizeTask } = await import(
 		'@/services/pruning/workflow-history-compaction-optimize.task.js'
+	);
+	const { WorkflowHistoryCompactionDisposableTask } = await import(
+		'@/services/pruning/workflow-history-compaction-disposable.task.js'
 	);
 	const { WorkflowHistoryPruningTask } = await import(
 		'@/services/pruning/workflow-history-pruning.task.js'
@@ -23,6 +27,7 @@ export async function mainSystemTasks(globalConfig: GlobalConfig): Promise<Syste
 	const tasks: SystemTaskClass[] = [
 		ActivityPruningTask,
 		WorkflowHistoryCompactionOptimizeTask,
+		WorkflowHistoryCompactionDisposableTask,
 		WorkflowHistoryPruningTask,
 		PendingAuthorizationCleanupTask,
 		IdempotencyKeyCleanupTask,
@@ -67,6 +72,11 @@ export async function mainSystemTasks(globalConfig: GlobalConfig): Promise<Syste
 			'@/services/workflow-statistics-rollup.task.js'
 		);
 		tasks.push(WorkflowStatisticsRollupTask);
+	}
+
+	if (globalConfig.codeExecution.backend === 'sandbox') {
+		const { codeSandboxSystemTasks } = await import('@n8n/backend-module-code-sandbox');
+		tasks.push(...codeSandboxSystemTasks(globalConfig.codeExecution.sandbox));
 	}
 
 	return tasks;

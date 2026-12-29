@@ -16,7 +16,7 @@
 import { randomUUID } from 'crypto';
 import type { Client } from 'langsmith';
 import type { Example, KVMap } from 'langsmith/schemas';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { WorkflowTestCaseWithFile } from '../data/workflows';
 import type { EvalLogger } from '../harness/logger';

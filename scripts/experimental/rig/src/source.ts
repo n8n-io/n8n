@@ -40,7 +40,7 @@ export function findMonorepoRoot(start = userCwd()): string | undefined {
 }
 
 /** Where the n8n checkout of an environment comes from. */
-export type SourceOrigin = 'env.yaml' | 'current directory' | 'rig checkout';
+export type SourceOrigin = 'env.yaml' | 'current directory' | 'rig checkout' | 'instance';
 
 export interface ResolvedSource {
 	root?: string;

@@ -39,7 +39,7 @@ describe('TranslationController', () => {
 	const credentialTypes = mock<CredentialTypes>();
 	const controller = new TranslationController(
 		credentialTypes,
-		mock<GlobalConfig>({ defaultLocale: 'de' }),
+		mock<GlobalConfig>({ localization: { defaultLocale: 'de' } }),
 	);
 
 	describe('getCredentialTranslation', () => {

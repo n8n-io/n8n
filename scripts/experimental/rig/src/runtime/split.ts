@@ -131,7 +131,7 @@ export function openSplit(env: RigEnv, panes: SplitPane[]): void {
 		...Object.entries(first.env).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
 	];
 	const insideTmux = Boolean(process.env.TMUX);
-	const session = `rig-${env.name}`;
+	const session = `rig-${env.instanceKey}`;
 
 	let window: string;
 	if (insideTmux) {

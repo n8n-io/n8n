@@ -6,7 +6,7 @@ import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { hasPermission } from '@/app/utils/rbac/permissions';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	countGrantedInstancePermissions,
 	countInstancePermissions,
@@ -42,7 +42,7 @@ const systemRoles = computed(() =>
 );
 const customRoles = computed(() => rolesStore.customInstanceRoles);
 
-const hiddenResources = useHiddenRoleResources();
+const hiddenResources = useHiddenRoleResources('instance');
 const totalPermissions = computed(() => countInstancePermissions(hiddenResources.value));
 const permissionCountFor = (role: Role) =>
 	countGrantedInstancePermissions(role.scopes ?? [], hiddenResources.value);

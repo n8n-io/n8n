@@ -1,5 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { ProjectRepository } from '@n8n/db';
+import { Expression, ExpressionEngineError, IsolateError } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type {
@@ -756,6 +757,72 @@ describe('RoleResolverService', () => {
 			const result = await service.resolveRoles(config, makeContext());
 
 			expect(result.projectRoles.size).toBe(0);
+		});
+	});
+
+	describe('resolveRoles - isolated expression engine', () => {
+		beforeAll(async () => {
+			await Expression.initExpressionEngine({
+				engine: 'vm',
+				poolSize: 1,
+				maxCodeCacheSize: 16,
+				bridgeTimeout: 5000,
+				bridgeMemoryLimit: 128,
+			});
+		});
+
+		afterAll(async () => {
+			await Expression.disposeExpressionEngine();
+			Expression.setExpressionEngine('legacy');
+		});
+
+		it('should match instance and project rules on the context', async () => {
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue([
+				makeProject({ id: 'proj-1', name: 'Engineering' }),
+			] as never);
+			const config = makeConfig({
+				instanceRoleRules: [
+					makeRule({ id: 'r1', expression: '{{ $claims.groups.includes("admins") }}' }),
+				],
+				projectRoleRules: [
+					makeRule({
+						id: 'pr1',
+						expression: '{{ $claims.team === $project.name }}',
+						role: 'project:editor',
+						projectId: 'proj-1',
+					}),
+				],
+			});
+			const context = makeContext({ $claims: { groups: ['admins'], team: 'Engineering' } });
+
+			const result = await resolveRolesSimple(config, context);
+
+			expect(result.instanceRole).toBe('global:admin');
+			expect(result.projectRoles.get('proj-1')).toBe('project:editor');
+		});
+
+		it('should reject when the engine does not complete an evaluation', async () => {
+			vi.spyOn(Expression['vmEvaluator']!, 'evaluate').mockImplementation(() => {
+				throw new IsolateError('stopped');
+			});
+			const config = makeConfig({ instanceRoleRules: [makeRule()] });
+
+			await expect(service.resolveRoles(config, makeContext())).rejects.toThrow(
+				ExpressionEngineError,
+			);
+			vi.restoreAllMocks();
+		});
+
+		it('should not call a function that the context holds', async () => {
+			const isAdmin = vi.fn(() => true);
+			const config = makeConfig({
+				instanceRoleRules: [makeRule({ expression: '{{ $claims.isAdmin() }}' })],
+			});
+
+			const result = await resolveRolesSimple(config, makeContext({ $claims: { isAdmin } }));
+
+			expect(isAdmin).not.toHaveBeenCalled();
+			expect(result.instanceRole).toBe('global:member');
 		});
 	});
 });

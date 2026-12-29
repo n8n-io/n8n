@@ -161,6 +161,7 @@ function toImportedAgentSummary({
 	status,
 	publishing,
 	channels,
+	skillRefs,
 }: AgentImportOutcome): ImportedAgentSummary {
 	return {
 		sourceAgentId,
@@ -171,6 +172,7 @@ function toImportedAgentSummary({
 		status,
 		publishing,
 		channels,
+		...(skillRefs ? { skillRefs } : {}),
 	};
 }
 
@@ -313,9 +315,9 @@ export function emptyImportResult(
 
 export function countPreferenceStatuses(preferences: NonNullable<ImportResult['preferences']>) {
 	return {
-		created: preferences.filter(({ status }) => status === 'create').length,
-		updated: preferences.filter(({ status }) => status === 'update').length,
-		removed: preferences.filter(({ status }) => status === 'delete').length,
-		skipped: preferences.filter(({ status }) => status === 'skip').length,
+		created: preferences.filter(({ status }) => status === 'created').length,
+		updated: preferences.filter(({ status }) => status === 'updated').length,
+		removed: preferences.filter(({ status }) => status === 'deleted').length,
+		skipped: preferences.filter(({ status }) => status === 'skipped').length,
 	};
 }
