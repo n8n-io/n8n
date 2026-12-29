@@ -286,6 +286,20 @@ export const properties: INodeProperties[] = [
 				}
 			},
 			{
+				displayName: "Custom Fields",
+				name: "customFields",
+				type: "json",
+				default: "{}",
+				description: "Custom field values to set, keyed by custom field key. Keys that are not in the map stay unchanged. A value is an option or user ID, or an object with an option or user ID or an option label. A multi-select takes an array. `null` clears the value. The API validates this field even when custom fields are disabled. If disabled, it does not apply the values.",
+				routing: {
+					send: {
+						type: "body",
+						property: "customFields",
+						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
+					}
+				}
+			},
+			{
 				displayName: "Idempotency Key",
 				name: "idempotencyKey",
 				type: "string",
@@ -518,7 +532,7 @@ export const properties: INodeProperties[] = [
 				displayName: "Status",
 				name: "status",
 				type: "options",
-				default: "",
+				default: "success",
 				options: [
 					{
 						name: "Awaiting",
@@ -573,6 +587,7 @@ export const properties: INodeProperties[] = [
 							qs: {
 								limit: "={{ $request.qs?.[\"limit\"] }}",
 								projectId: "={{ $request.qs?.[\"projectId\"] }}",
+								customFields: "={{ $request.qs?.[\"customFields\"] }}",
 								cursor: "={{ $response.body?.nextCursor }}"
 							}
 						}
@@ -638,6 +653,19 @@ export const properties: INodeProperties[] = [
 			}
 		},
 		options: [
+			{
+				displayName: "Custom Fields",
+				name: "customFields",
+				type: "string",
+				default: "",
+				description: "Filter by custom field values. A JSON object from custom field key to the value to match, for example `{\"department\":\"Finance\"}`. A value matches an option label (case-insensitive), an option ID in an object, or a user ID. All keys must match. The API validates this parameter even when custom fields are disabled. If disabled, it does not apply the filter.",
+				routing: {
+					send: {
+						type: "query",
+						property: "customFields"
+					}
+				}
+			},
 			{
 				displayName: "Project ID",
 				name: "projectId",
@@ -1004,6 +1032,7 @@ export const properties: INodeProperties[] = [
 		name: "config",
 		type: "json",
 		default: "{}",
+		hint: "Also add Config Hash from Retrieve an Agent in the options. Without it, the update fails.",
 		routing: {
 			send: {
 				type: "body",
@@ -1063,6 +1092,20 @@ export const properties: INodeProperties[] = [
 					send: {
 						type: "body",
 						property: "configHash"
+					}
+				}
+			},
+			{
+				displayName: "Custom Fields",
+				name: "customFields",
+				type: "json",
+				default: "{}",
+				description: "Custom field values to set, keyed by custom field key. Keys that are not in the map stay unchanged. A value is an option or user ID, or an object with an option or user ID or an option label. A multi-select takes an array. `null` clears the value. The API validates this field even when custom fields are disabled. If disabled, it does not apply the values.",
+				routing: {
+					send: {
+						type: "body",
+						property: "customFields",
+						value: "={{ typeof $value === \"string\" ? $value.parseJson() : $value }}"
 					}
 				}
 			}

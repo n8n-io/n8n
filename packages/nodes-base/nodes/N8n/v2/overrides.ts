@@ -66,7 +66,15 @@ export const overrides = {
 		},
 	},
 
+	listAgentExecutions: { fields: { status: { default: 'success' } } },
 	listAgents: { default: true },
+	updateAgent: {
+		fields: {
+			config: {
+				hint: 'Also add Config Hash from Retrieve an Agent in the options. Without it, the update fails.',
+			},
+		},
+	},
 
 	createAiPreference: { fields: { scope: aiPreferenceWriteScope } },
 	listAiPreferences: { default: true, fields: { scope: { default: 'project' } } },
