@@ -137,6 +137,34 @@ describe('get_dependencies', () => {
 		expect(payloadOf(result).error).toMatch(/cursor/);
 	});
 
+	it('lists a custom MCP server for a session that may list servers', async () => {
+		const { tool, resolve } = harness();
+		resolve([
+			{
+				type: 'mcpServerUsage',
+				id: 'server-1',
+				name: 'Sales tools',
+				projectId: 'p-1',
+				versions: ['draft', 'published'],
+			},
+		]);
+
+		const payload = payloadOf(
+			await tool.handler({ resourceType: 'workflow', resourceId: 'wf-1' }, mock()),
+		);
+
+		expect(payload.dependencies).toEqual([
+			{
+				type: 'mcpServer',
+				id: 'server-1',
+				name: 'Sales tools',
+				projectId: 'p-1',
+				versions: 'both',
+			},
+		]);
+		expect(payload).not.toHaveProperty('withheldCount');
+	});
+
 	it('withholds item types that the session is not granted to read', async () => {
 		const { tool, resolve } = harness({
 			credentialGranted: false,
