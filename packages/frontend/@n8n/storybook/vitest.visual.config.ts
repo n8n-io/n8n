@@ -37,12 +37,6 @@ if (!path.isAbsolute(referenceDir)) {
 	throw new Error(`N8N_VISUAL_REFERENCE_DIR must be an absolute path, not "${referenceDir}".`);
 }
 
-const wsEndpoint = process.env.N8N_VISUAL_TESTS_WS_ENDPOINT;
-if (!wsEndpoint) {
-	throw new Error(
-		'Run the visual tests with `pnpm --filter @n8n/storybook test:visual`. It starts the browser in Docker.',
-	);
-}
 
 /**
  * The browser always runs in the Linux container, so the images are Linux
@@ -128,10 +122,7 @@ export default mergeConfig(
 					browser: {
 						enabled: true,
 						headless: true,
-						provider: playwright({
-							// `<loopback>` lets the browser in the container load the Vite server on this computer.
-							connectOptions: { wsEndpoint, exposeNetwork: '<loopback>' },
-						}),
+						provider: playwright(),
 						instances: [{ browser: 'chromium' }],
 						viewport: { width: 1200, height: 900 },
 						expect: {

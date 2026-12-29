@@ -1,0 +1,154 @@
+name: 'Experiment: Native visual baseline reuse'
+
+# Temporary experiment. The artifact is private to this run, never a master baseline.
+on:
+  push:
+    branches: [ci-exp-visual-reuse-48655]
+
+permissions:
+  contents: read
+
+env:
+  PLAYWRIGHT_BROWSERS_PATH: /opt/playwright-browsers
+  VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB: '1000000'
+  VITEST_CHROMIUM_GC_FORCE: '1'
+  TURBO_CACHE: local:rw,remote:r
+
+jobs:
+  baseline:
+    name: Native baseline
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 25
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
+      producer: ${{ steps.hash.outputs.producer }}
+    steps:
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: ''
+      - name: Verify the runner and cached browser
+        run: |
+          echo "Runner $RUNNER_NAME on $GITHUB_SHA"
+          echo "REFERENCE_DIR=$RUNNER_TEMP/refs" >> "$GITHUB_ENV"
+          echo "N8N_USER_FOLDER=$RUNNER_TEMP/user" >> "$GITHUB_ENV"
+          fc-list | LC_ALL=C sort | sha256sum
+          cd packages/frontend/@n8n/storybook
+          version=$(node -p 'require("playwright/package.json").version')
+          test "$version" = "$(cat "$PLAYWRIGHT_BROWSERS_PATH/.playwright-version")"
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          const browser = await chromium.launch({ headless: true });
+          console.log('Chromium', browser.version(), 'from', process.env.PLAYWRIGHT_BROWSERS_PATH);
+          await browser.close();
+          JS
+      - name: Render the full native baseline
+        id: seed
+        run: node .github/scripts/visual/render-visual-baseline.mjs
+      - name: Require a complete reference set
+        id: hash
+        env:
+          COMPLETE: ${{ steps.seed.outputs.complete }}
+        run: |
+          test "$COMPLETE" = true
+          cd "$REFERENCE_DIR"
+          test -s base-report.json
+          find . -name '*.png' | wc -l
+          test -n "$(find . -name '*.png' -print -quit)"
+          digest=$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+          echo "Baseline digest $digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "producer=$RUNNER_NAME" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: native-reuse-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/refs
+          retention-days: 2
+          if-no-files-found: error
+
+  reuse:
+    name: Compare on runner ${{ matrix.rep }}
+    needs: baseline
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        rep: [1, 2, 3]
+    env:
+      DIGEST: ${{ needs.baseline.outputs.digest }}
+      PRODUCER: ${{ needs.baseline.outputs.producer }}
+    steps:
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: ''
+      - name: Verify the runner and cached browser
+        run: |
+          echo "Runner $RUNNER_NAME on $GITHUB_SHA"
+          echo "REFERENCE_DIR=$RUNNER_TEMP/refs" >> "$GITHUB_ENV"
+          echo "N8N_USER_FOLDER=$RUNNER_TEMP/user" >> "$GITHUB_ENV"
+          fc-list | LC_ALL=C sort | sha256sum
+          cd packages/frontend/@n8n/storybook
+          version=$(node -p 'require("playwright/package.json").version')
+          test "$version" = "$(cat "$PLAYWRIGHT_BROWSERS_PATH/.playwright-version")"
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          const browser = await chromium.launch({ headless: true });
+          console.log('Chromium', browser.version(), 'from', process.env.PLAYWRIGHT_BROWSERS_PATH);
+          await browser.close();
+          JS
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: native-reuse-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/refs
+      - name: Verify the downloaded references
+        run: |
+          test -n "$PRODUCER" && test "$PRODUCER" != "$RUNNER_NAME"
+          cd "$REFERENCE_DIR"
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/before"
+          test "$(sha256sum "$RUNNER_TEMP/before" | cut -d' ' -f1)" = "$DIGEST"
+          echo "Verified baseline $DIGEST from $PRODUCER"
+          find . -name '*.png' | wc -l
+      - name: Compare without updating or rendering the base
+        id: compare
+        env:
+          BASE_REF: ${{ github.sha }}
+          BASELINE_RUN_ID: ${{ github.run_id }}
+          BASELINE_DOWNLOAD: success
+          DIFF_ARTIFACT_DIR: ${{ runner.temp }}/diffs
+        run: |
+          node .github/scripts/visual/compare-visual.mjs
+          grep -F "[$GITHUB_RUN_ID]" "$GITHUB_STEP_SUMMARY"
+      - name: Require identical coverage and zero visual differences
+        env:
+          CHANGED: ${{ steps.compare.outputs.changed }}
+          ADDED: ${{ steps.compare.outputs.new }}
+          ERRORS: ${{ steps.compare.outputs.errors }}
+        run: |
+          echo "Changed $CHANGED new $ADDED errors $ERRORS"
+          cd "$REFERENCE_DIR"
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | cmp "$RUNNER_TEMP/before" -
+          node <<'JS'
+          const base = require('./base-report.json');
+          const head = require(process.env.RUNNER_TEMP + '/visual-head-report.json');
+          const assert = require('node:assert/strict');
+          assert(base.numPassedTests > 0);
+          for (const key of ['numPassedTests', 'numFailedTests', 'numPendingTests', 'numTotalTests']) {
+            console.log(key, base[key], head[key]);
+            assert.equal(head[key], base[key]);
+          }
+          assert.equal(head.testResults.length, base.testResults.length);
+          JS
+          test "$CHANGED:$ADDED:$ERRORS" = 0:0:0
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: failure()
+        with:
+          name: native-diffs-${{ matrix.rep }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/diffs
+          retention-days: 2
+          if-no-files-found: ignore
