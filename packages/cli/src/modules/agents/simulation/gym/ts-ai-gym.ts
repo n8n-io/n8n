@@ -3,6 +3,7 @@ import { Logger } from '@n8n/backend-common';
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
+import { getGlobalState } from 'n8n-workflow';
 
 import type {
 	AgentSimulationGym,
@@ -164,7 +165,8 @@ export class TsAiGym implements AgentSimulationGym {
 	private async start(): Promise<LoadedGym> {
 		try {
 			const { createAiGym } = await import('@n8n/ai-gym-ts');
-			const gym = await createAiGym();
+			// The zone that a node sends when its workflow has none of its own. A node tool never has one.
+			const gym = await createAiGym({ timeZone: getGlobalState().defaultTimezone });
 			return { gym, index: indexProviders(await gym.manifest()) };
 		} catch (error) {
 			this.logger.error(

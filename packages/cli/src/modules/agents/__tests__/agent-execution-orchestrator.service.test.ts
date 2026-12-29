@@ -2759,6 +2759,32 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 	});
 
+	it('stops the requests of the test world when the user stops the admitted turn', async () => {
+		const { service, runtimeLoader, chatExecutionService } = makeService();
+		runtimeLoader.loadRuntime.mockResolvedValue(
+			makeRuntime([{ type: 'finish', finishReason: 'stop' }]),
+		);
+		const register = vi.spyOn(chatExecutionService, 'register');
+		const session = mock<SimulationSession>();
+		const turn = new AbortController();
+		session.newTurnController.mockReturnValue(turn);
+
+		await collect(
+			service.executeForChat({
+				agentId,
+				projectId,
+				message: 'hello',
+				user,
+				memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+				previewChat: true,
+				simulation: vi.fn().mockResolvedValue(session),
+			}),
+		);
+
+		// Stop aborts the registered controller, and the session gives its signal to each request.
+		expect(register).toHaveBeenCalledWith(expect.anything(), turn);
+	});
+
 	it('executes in-app chat against the draft runtime with the caller source', async () => {
 		const {
 			agentExecutionStatisticsRepository,
