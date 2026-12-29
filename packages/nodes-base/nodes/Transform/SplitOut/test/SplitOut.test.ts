@@ -181,6 +181,58 @@ describe('SplitOut', () => {
 		expect(inputData.left).toEqual([{ keep: true }]);
 	});
 
+	it('should include dot-notation fields as nested objects', async () => {
+		await expect(
+			execute('items', {
+				inputData: { items: [1, 2], user: { name: 'ada' } },
+				include: 'selectedOtherFields',
+				fieldsToInclude: 'user.name',
+			}),
+		).resolves.toEqual([
+			[
+				{ json: { items: 1, user: { name: 'ada' } }, pairedItem: { item: 0 } },
+				{ json: { items: 2, user: { name: 'ada' } }, pairedItem: { item: 0 } },
+			],
+		]);
+	});
+
+	it('should include mixed nested and top-level fields', async () => {
+		await expect(
+			execute('items', {
+				inputData: { items: [1, 2], user: { name: 'ada' }, email: 'ada@example.com' },
+				include: 'selectedOtherFields',
+				fieldsToInclude: 'user.name, email',
+			}),
+		).resolves.toEqual([
+			[
+				{
+					json: { items: 1, user: { name: 'ada' }, email: 'ada@example.com' },
+					pairedItem: { item: 0 },
+				},
+				{
+					json: { items: 2, user: { name: 'ada' }, email: 'ada@example.com' },
+					pairedItem: { item: 0 },
+				},
+			],
+		]);
+	});
+
+	it('should keep included fields literal when dot notation is disabled', async () => {
+		await expect(
+			execute('items', {
+				inputData: { items: [1, 2], 'user.name': 'ada' },
+				options: { disableDotNotation: true },
+				include: 'selectedOtherFields',
+				fieldsToInclude: 'user.name',
+			}),
+		).resolves.toEqual([
+			[
+				{ json: { items: 1, 'user.name': 'ada' }, pairedItem: { item: 0 } },
+				{ json: { items: 2, 'user.name': 'ada' }, pairedItem: { item: 0 } },
+			],
+		]);
+	});
+
 	it('should not mutate selected fields under the destination parent', async () => {
 		const inputData = {
 			items: [1],
