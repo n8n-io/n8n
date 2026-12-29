@@ -142,8 +142,8 @@ describe('LimitPolicyView', () => {
 		expect(track).not.toHaveBeenCalled();
 	});
 
-	it('shows a limit above the instance limit on the hard limit field and sends the error event', async () => {
-		const { getByRole, getByTestId } = await render();
+	it('shows a limit above the instance limit on the hard limit field until a discard, and sends the error event', async () => {
+		const { getByRole, getByTestId, queryByTestId } = await render();
 		respond({
 			patch: async () => {
 				throw new ResponseError('Above the instance limit', { httpStatusCode: 400 });
@@ -164,6 +164,12 @@ describe('LimitPolicyView', () => {
 			TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAW_EXECUTION_LIMIT_POLICY_ERROR,
 			{ error: 'above_instance_limit', action: 'updated' },
 		);
+
+		await userEvent.click(getByRole('button', { name: 'Discard' }));
+
+		await waitFor(() => expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument());
+		expect(hardLimit).toHaveValue('1,000');
+		expect(hardLimit).not.toHaveAttribute('aria-invalid');
 	});
 
 	it('shows other save errors in a toast and not on the field', async () => {

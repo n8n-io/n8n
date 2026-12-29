@@ -351,7 +351,7 @@ describe('LimitPolicyForm', () => {
 
 		expect(queryByRole('radiogroup', { name: 'Period' })).not.toBeInTheDocument();
 
-		await userEvent.click(getByRole('button', { name: 'Limit 300: Too high' }));
+		await userEvent.click(getByRole('button', { name: /^Limit 300/ }));
 		expect(getByText('Limit 7: Too high')).toBeInTheDocument();
 
 		await userEvent.click(getByRole('button', { name: 'Save limits' }));

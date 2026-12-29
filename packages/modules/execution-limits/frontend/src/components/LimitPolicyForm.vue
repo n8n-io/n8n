@@ -34,15 +34,6 @@ const hasPendingEdit = ref(false);
 const adjustment = ref<WholeNumberAdjustment>();
 const isSaving = ref(false);
 
-const hasInvalidLimit = computed(() => Number.isNaN(draft.value.maxExecutions));
-const fieldErrors = computed<Partial<Record<keyof T, string>>>(() => {
-	if (hasPendingEdit.value || !hasInvalidLimit.value) return props.errors;
-	return {
-		...props.errors,
-		maxExecutions: i18n.baseText('executionLimits.limitFields.hardLimit.invalid'),
-	};
-});
-
 function isSameLimit(limit: T, other: T) {
 	const hasNoLimit = limit.maxExecutions === null && other.maxExecutions === null;
 	return isEqual(hasNoLimit ? { ...limit, periodUnit: other.periodUnit } : limit, other);
@@ -52,6 +43,16 @@ const isReviewing = computed(() => adjustment.value !== undefined);
 const hasUnsavedChanges = computed(
 	() => hasPendingEdit.value || isReviewing.value || !isSameLimit(draft.value, props.value),
 );
+
+const hasInvalidLimit = computed(() => Number.isNaN(draft.value.maxExecutions));
+const fieldErrors = computed<Partial<Record<keyof T, string>>>(() => {
+	const serverErrors = hasUnsavedChanges.value ? props.errors : {};
+	if (hasPendingEdit.value || !hasInvalidLimit.value) return serverErrors;
+	return {
+		...serverErrors,
+		maxExecutions: i18n.baseText('executionLimits.limitFields.hardLimit.invalid'),
+	};
+});
 
 watch(
 	() => props.value,
