@@ -459,6 +459,27 @@ describe('addGatewayCreditsBackup: withGatewayCreditsBackup', () => {
 		expect(context.markUsed).toHaveBeenCalledTimes(1);
 	});
 
+	it('does not send the headers of the own provider account to the Gateway', async () => {
+		const { helpers } = setup();
+		const fetchFn = fetchMock()
+			.mockResolvedValueOnce(response(401))
+			.mockResolvedValue(response(200));
+		const [url, init] = ownRequest;
+		const headers = {
+			...init.headers,
+			'OpenAI-Organization': 'org-own',
+			'OpenAI-Project': 'proj-own',
+		};
+
+		await helpers.withGatewayCreditsBackup('openAiApi', fetchFn)(url, { ...init, headers });
+
+		expect(fetchFn.mock.calls[0][1]?.headers).toEqual(headers);
+		expect(fetchFn.mock.calls[1][1]?.headers).toEqual({
+			authorization: `Bearer ${GATEWAY_KEY}`,
+			'content-type': 'application/json',
+		});
+	});
+
 	it.each([
 		['a low credit balance', ANTHROPIC_NO_CREDITS_BODY],
 		['an invalid Google key', GOOGLE_INVALID_KEY_BODY],

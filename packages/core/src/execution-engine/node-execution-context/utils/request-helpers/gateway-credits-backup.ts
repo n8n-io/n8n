@@ -61,6 +61,9 @@ const NO_CREDITS_ERRORS: ReadonlyMap<number, (error: Record<string, unknown>) =>
 	],
 );
 
+/** Headers that name the user's own provider account. The Gateway uses another account. */
+const OWN_ACCOUNT_HEADERS = new Set(['openai-organization', 'openai-project']);
+
 /** A shorter value is not a secret, and replacing it could change other parts of a header. */
 const MIN_SECRET_LENGTH = 8;
 
@@ -288,6 +291,7 @@ function toGatewayFetch(
 
 	const headers: Record<string, string> = {};
 	new Headers(init?.headers).forEach((value, name) => {
+		if (OWN_ACCOUNT_HEADERS.has(name)) return;
 		headers[name] = replaceSecrets(value, route);
 	});
 	// The SDK put the own key in the request. When it was not replaced by the Gateway token,
