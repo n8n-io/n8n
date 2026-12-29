@@ -76,7 +76,6 @@ const access = { baseUrl: 'https://gitlab.example.com', accessToken: 'token' };
 const hostResolver = mockInstance(PromotionReviewHostResolver);
 const mergeRequests = mockInstance(GitLabMergeRequestClient);
 const server = setupTestServer({
-	reuseServer: true,
 	endpointGroups: ['promotions'],
 	modules: ['promotions', 'n8n-packages'],
 	enabledFeatures: ['feat:promotions'],

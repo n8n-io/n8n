@@ -32,7 +32,6 @@ Container.set(
 );
 mockInstance(ActiveWorkflowManager);
 setupTestServer({
-	reuseServer: true,
 	modules: ['promotions', 'n8n-packages', 'data-table'],
 	enabledFeatures: ['feat:promotions', 'feat:folders'],
 });

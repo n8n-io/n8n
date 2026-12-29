@@ -153,7 +153,6 @@ import {
 
 beforeAll(async () => await testModules.loadModules(['agents']));
 const testServer = setupTestServer({
-	reuseServer: true,
 	endpointGroups: ['publicApi'],
 	modules: ['n8n-packages', 'promotions', 'data-table'],
 	enabledFeatures: ['feat:promotions'],
