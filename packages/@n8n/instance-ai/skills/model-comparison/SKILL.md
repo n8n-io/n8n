@@ -51,17 +51,16 @@ model, although most steps need much less.
    the model is in the list. Do not suggest a model that is not in the list.
    When Gateway credits are not available on the instance, suggest the same
    models with the user's own credential.
-4. Write one short table as reply text, before any `ask_user` call, with one
-   row for each chat model node: node, current model, suggested model, why it
-   fits, the trade-off in cost, speed, and quality, and the price difference
-   from step 3. When no price is available, describe the cost as relative
-   ("usually much lower"). Always write the table, also for one node or one
-   suggestion. The question card does not show your findings, and your
-   thinking is hidden, so without the table the user cannot decide.
-5. Directly after the table, ask the user which suggestions to apply, with one
-   `ask_user` call. Do all lookups before the table, because the chat folds
-   away text that comes before more tool calls. Do not change the workflow
-   before the user answers.
+4. When all lookups are done, write the final reply. Start it with one short
+   table, with one row for each suggestion: node, current model, suggested
+   model, why it fits, the trade-off in cost, speed, and quality, and the
+   price difference from step 3. When no price is available, describe the cost
+   as relative ("usually much lower"). Always write the table, also for one
+   node or one suggestion.
+5. End the same reply with a plain question: which suggestions to apply. Then
+   end the turn. Do not use `ask_user` here: the user does not see text that
+   you write before a tool call, so the table would be lost. Do not change the
+   workflow before the user answers.
 6. To apply a suggestion, replace the chat model sub-node with the new node
    type and keep its connection to the parent node. To run it on Gateway
    credits, set the credential slot to
