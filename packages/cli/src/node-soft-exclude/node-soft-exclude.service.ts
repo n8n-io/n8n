@@ -130,7 +130,12 @@ export class NodeSoftExcludeService {
 
 	/**
 	 * Marks the listed versions as deprecated, on copies. A description that covers several
-	 * versions is split when only some of them are listed.
+	 * versions is split when only some of them are listed. Also recalculates which listed
+	 * versions apply, so call it with all descriptions on every registry rebuild.
+	 *
+	 * Separate from `applyToDescriptions`: this runs before the tool variants are generated, so
+	 * each variant copies the mark of its base node. `applyToDescriptions` runs after that and
+	 * matches a variant by its name.
 	 */
 	markDeprecatedVersions(descriptions: INodeTypeDescription[]): INodeTypeDescription[] {
 		this.dropDefaultAndNewestVersions(descriptions);
