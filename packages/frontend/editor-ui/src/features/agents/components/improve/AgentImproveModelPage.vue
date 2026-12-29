@@ -237,58 +237,49 @@ const METRICS = [
 				interpolate: { count: String(examples.length) },
 			})
 		}}</N8nText>
-		<N8nText step="xs" color="text-light" :class="$style.sectionHint">{{
-			i18n.baseText('agentImprove.modelPage.testsHint')
-		}}</N8nText>
 
-		<div :class="$style.list">
-			<div :class="[$style.row, $style.head]" aria-hidden="true">
-				<N8nText step="2xs" color="text-light">{{ i18n.baseText('agentImprove.modelPage.col.test') }}</N8nText>
-				<N8nText step="2xs" color="text-light">{{ nowName }}</N8nText>
-				<N8nText step="2xs" color="text-light">{{ row.model ?? row.label }}</N8nText>
-				<span />
-			</div>
-			<ul :class="$style.examples" data-test-id="agent-improve-model-examples">
+		<ul :class="$style.list" data-test-id="agent-improve-model-examples">
 				<li v-if="changed.length" :class="$style.group" data-test-id="agent-improve-group-changed">
 					<N8nText step="2xs" bold color="text-base">{{
 						i18n.baseText('agentImprove.modelPage.changed', { interpolate: { count: String(changed.length) } })
 					}}</N8nText>
+					<N8nText v-if="true" step="2xs" color="text-light" :class="$style.legend"
+						>{{ nowName }} → {{ modelName }}</N8nText
+					>
 				</li>
 				<li v-for="test in changed" :key="test.id">
 					<button
 						type="button"
-						:class="[$style.row, $style.example, { [$style.exampleOpen]: test.id === openExampleId }]"
+						:class="[$style.example, { [$style.exampleOpen]: test.id === openExampleId }]"
 						:aria-pressed="test.id === openExampleId"
 						:data-test-id="`agent-improve-example-${test.id}`"
 						@click="emit('openExample', test.id)"
 					>
 						<span :class="$style.testCell">
-							<N8nText step="sm" color="text-dark" :class="$style.oneLine" :title="test.title">{{ test.title }}</N8nText>
-							<N8nText v-if="test.goal" step="xs" color="text-light" :class="$style.oneLine" :title="test.goal">{{
-								test.goal
-							}}</N8nText>
+							<N8nText step="sm" color="text-dark">{{ test.title }}</N8nText>
+							<N8nText v-if="test.goal" step="xs" color="text-light">{{ test.goal }}</N8nText>
 						</span>
-						<span
-							v-for="(cell, index) in [test.now, test.model]"
-							:key="index"
-							:class="$style.result"
-							:data-tone="cell.tone"
-						>
-							<N8nIcon :icon="cell.icon" :size="16" :class="$style.verdict" />
-							<span :class="$style.resultText">
-								<N8nText step="xs" :color="index === 1 && test.change ? 'text-dark' : 'text-base'" :class="$style.clamp">{{
-									cell.text
-								}}</N8nText>
-								<N8nText
-									v-if="index === 1 && test.change"
-									step="2xs"
-									bold
-									:class="$style.change"
-									:data-change="test.change"
-									:data-test-id="`agent-improve-example-change-${test.id}`"
-									>{{ i18n.baseText(`agentImprove.modelPage.${test.change}`) }}</N8nText
-								>
-							</span>
+						<span :class="$style.results">
+							<N8nTooltip
+								v-for="(cell, index) in [test.now, test.model]"
+								:key="index"
+								:content="`${index === 0 ? nowName : modelName}: ${cell.text}`"
+							>
+								<span :class="$style.result" :data-tone="cell.tone">
+									<N8nIcon :icon="cell.icon" :size="16" :class="$style.verdict" />
+									<N8nIcon v-if="index === 0" icon="arrow-right" :size="12" :class="$style.arrow" />
+								</span>
+							</N8nTooltip>
+							<span v-if="!test.change" :class="$style.change" />
+							<N8nText
+								v-else
+								step="2xs"
+								bold
+								:class="$style.change"
+								:data-change="test.change"
+								:data-test-id="`agent-improve-example-change-${test.id}`"
+								>{{ i18n.baseText(`agentImprove.modelPage.${test.change}`) }}</N8nText
+							>
 						</span>
 						<N8nIcon icon="chevron-right" :size="16" :class="$style.chevron" />
 					</button>
@@ -297,48 +288,48 @@ const METRICS = [
 					<N8nText step="2xs" bold color="text-base">{{
 						i18n.baseText('agentImprove.modelPage.unchanged', { interpolate: { count: String(unchanged.length) } })
 					}}</N8nText>
+					<N8nText v-if="!changed.length" step="2xs" color="text-light" :class="$style.legend"
+						>{{ nowName }} → {{ modelName }}</N8nText
+					>
 				</li>
 				<li v-for="test in unchanged" :key="test.id">
 					<button
 						type="button"
-						:class="[$style.row, $style.example, { [$style.exampleOpen]: test.id === openExampleId }]"
+						:class="[$style.example, { [$style.exampleOpen]: test.id === openExampleId }]"
 						:aria-pressed="test.id === openExampleId"
 						:data-test-id="`agent-improve-example-${test.id}`"
 						@click="emit('openExample', test.id)"
 					>
 						<span :class="$style.testCell">
-							<N8nText step="sm" color="text-dark" :class="$style.oneLine" :title="test.title">{{ test.title }}</N8nText>
-							<N8nText v-if="test.goal" step="xs" color="text-light" :class="$style.oneLine" :title="test.goal">{{
-								test.goal
-							}}</N8nText>
+							<N8nText step="sm" color="text-dark">{{ test.title }}</N8nText>
+							<N8nText v-if="test.goal" step="xs" color="text-light">{{ test.goal }}</N8nText>
 						</span>
-						<span
-							v-for="(cell, index) in [test.now, test.model]"
-							:key="index"
-							:class="$style.result"
-							:data-tone="cell.tone"
-						>
-							<N8nIcon :icon="cell.icon" :size="16" :class="$style.verdict" />
-							<span :class="$style.resultText">
-								<N8nText step="xs" :color="index === 1 && test.change ? 'text-dark' : 'text-base'" :class="$style.clamp">{{
-									cell.text
-								}}</N8nText>
-								<N8nText
-									v-if="index === 1 && test.change"
-									step="2xs"
-									bold
-									:class="$style.change"
-									:data-change="test.change"
-									:data-test-id="`agent-improve-example-change-${test.id}`"
-									>{{ i18n.baseText(`agentImprove.modelPage.${test.change}`) }}</N8nText
-								>
-							</span>
+						<span :class="$style.results">
+							<N8nTooltip
+								v-for="(cell, index) in [test.now, test.model]"
+								:key="index"
+								:content="`${index === 0 ? nowName : modelName}: ${cell.text}`"
+							>
+								<span :class="$style.result" :data-tone="cell.tone">
+									<N8nIcon :icon="cell.icon" :size="16" :class="$style.verdict" />
+									<N8nIcon v-if="index === 0" icon="arrow-right" :size="12" :class="$style.arrow" />
+								</span>
+							</N8nTooltip>
+							<span v-if="!test.change" :class="$style.change" />
+							<N8nText
+								v-else
+								step="2xs"
+								bold
+								:class="$style.change"
+								:data-change="test.change"
+								:data-test-id="`agent-improve-example-change-${test.id}`"
+								>{{ i18n.baseText(`agentImprove.modelPage.${test.change}`) }}</N8nText
+							>
 						</span>
 						<N8nIcon icon="chevron-right" :size="16" :class="$style.chevron" />
 					</button>
 				</li>
-			</ul>
-		</div>
+		</ul>
 	</section>
 </template>
 
@@ -420,11 +411,6 @@ const METRICS = [
 	color: var(--text-color--subtle);
 }
 
-.group {
-	padding: var(--spacing--2xs) var(--spacing--md);
-	background: var(--background--subtle);
-}
-
 .stat {
 	display: flex;
 	flex-direction: column;
@@ -442,44 +428,39 @@ const METRICS = [
 	margin-top: var(--spacing--xs);
 }
 
-.sectionHint {
-	margin-top: calc(-1 * var(--spacing--xs));
-}
-
 .list {
-	border: var(--border);
-	border-radius: var(--radius--lg);
-	overflow: hidden;
-}
-
-// One grid for the head and every row, so the columns line up.
-.row {
-	display: grid;
-	grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) var(--spacing--sm);
-	column-gap: var(--spacing--md);
-	align-items: start;
-	padding: var(--spacing--sm) var(--spacing--md);
-}
-
-.head {
-	padding-block: var(--spacing--2xs);
-	border-bottom: var(--border);
-	background: var(--background--subtle);
-}
-
-.examples {
 	margin: 0;
 	padding: 0;
 	list-style: none;
+	border: var(--border);
+	border-radius: var(--radius--lg);
+	overflow: hidden;
 
 	li + li {
 		border-top: var(--border);
 	}
 }
 
+.group {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--spacing--sm);
+	padding: var(--spacing--2xs) var(--spacing--md);
+	background: var(--background--subtle);
+}
+
+.legend {
+	font-variant-numeric: tabular-nums;
+}
+
 // The whole row is the button: a click opens the test in the test pane.
 .example {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto var(--spacing--sm);
+	column-gap: var(--spacing--md);
+	align-items: center;
 	width: 100%;
+	padding: var(--spacing--sm) var(--spacing--md);
 	border: none;
 	background: none;
 	font: inherit;
@@ -516,25 +497,32 @@ const METRICS = [
 	}
 }
 
-.testCell,
-.resultText {
+.testCell {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--4xs);
 	min-width: 0;
 }
 
-.result {
+// Current result, arrow, this model's result, then what changed.
+.results {
 	display: flex;
-	align-items: flex-start;
-	gap: var(--spacing--2xs);
-	min-width: 0;
+	align-items: center;
+	gap: var(--spacing--3xs);
 }
 
-// The icon carries the verdict. It sits on the first line of the text.
+.result {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+}
+
+.arrow {
+	color: var(--icon-color--subtle);
+}
+
 .verdict {
 	flex: none;
-	margin-top: 1px;
 
 	[data-tone='success'] > & {
 		color: var(--icon-color--success);
@@ -554,6 +542,9 @@ const METRICS = [
 }
 
 .change {
+	min-width: 4em;
+	margin-inline-start: var(--spacing--3xs);
+
 	&[data-change='better'] {
 		color: var(--text-color--success);
 	}
@@ -561,19 +552,6 @@ const METRICS = [
 	&[data-change='worse'] {
 		color: var(--text-color--danger);
 	}
-}
-
-.clamp {
-	display: -webkit-box;
-	overflow: hidden;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
-}
-
-.oneLine {
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
 }
 
 .chevron {
