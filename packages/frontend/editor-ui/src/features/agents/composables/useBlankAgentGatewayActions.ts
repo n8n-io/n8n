@@ -3,6 +3,7 @@ import { AI_GATEWAY_MANAGED_TAG, type AgentJsonMcpServerConfig } from '@n8n/api-
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
+import { useDismissedGatewayActions } from '@/features/ai/instanceAi/composables/useDismissedGatewayActions';
 import { useGatewayActionChips } from '@/features/ai/instanceAi/composables/useGatewayActionChips';
 import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
 import { useAgentMcpDiscovery } from './useAgentMcpDiscovery';
@@ -43,6 +44,9 @@ export function useBlankAgentGatewayActions(options: UseBlankAgentGatewayActions
 	const { actions, load: loadActions } = useGatewayActionChips();
 	const { discoverRegistry } = useAgentMcpDiscovery(options.projectId);
 
+	const dismissed = useDismissedGatewayActions('blank_agent');
+
+	// Hides the card while its actions are added. A dismissal also survives a reload.
 	const isHidden = ref(false);
 
 	watch([() => toValue(options.projectId), () => toValue(options.agentId)], () => {
@@ -84,8 +88,13 @@ export function useBlankAgentGatewayActions(options: UseBlankAgentGatewayActions
 		{ immediate: true },
 	);
 
+	const slugs = computed(() => applicableChips.value.map(({ slug }) => slug));
 	const chips = computed(() =>
-		adoptionNudgesStore.shouldShowNudges && !isHidden.value ? applicableChips.value : [],
+		adoptionNudgesStore.shouldShowNudges &&
+		!isHidden.value &&
+		!dismissed.isDismissed(toValue(options.agentId), slugs.value)
+			? applicableChips.value
+			: [],
 	);
 
 	async function toMcpServer(action: GatewayActionChip): Promise<AgentJsonMcpServerConfig | null> {
@@ -120,7 +129,7 @@ export function useBlankAgentGatewayActions(options: UseBlankAgentGatewayActions
 	}
 
 	function dismiss(): void {
-		isHidden.value = true;
+		dismissed.dismiss(toValue(options.agentId), slugs.value);
 	}
 
 	return { chips, addAll, dismiss };

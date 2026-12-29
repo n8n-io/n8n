@@ -6,20 +6,24 @@ import {
 	toGatewayActionAttachment,
 	type GatewayActionsOffer,
 } from '@/features/ai/instanceAi/gatewayActionsOffer';
+import { useDismissedGatewayActions } from './useDismissedGatewayActions';
 
 export function useGatewayActionsCard(
 	offer: ComputedRef<GatewayActionsOffer | null>,
 	send: (text: string, attachments: InstanceAiGatewayActionAttachment[]) => Promise<boolean>,
 ) {
 	const i18n = useI18n();
-	const dismissed = shallowRef<GatewayActionsOffer | null>(null);
+	const dismissed = useDismissedGatewayActions('assistant_offer');
+	const sentOffer = shallowRef<GatewayActionsOffer | null>(null);
+	const slugsOf = ({ chips }: GatewayActionsOffer) => chips.map(({ slug }) => slug);
 	const active = computed(() => {
 		const current = offer.value;
-		return current && !isDismissedOffer(current, dismissed.value) ? current : null;
+		if (!current || isDismissedOffer(current, sentOffer.value)) return null;
+		return dismissed.isDismissed(current.targetId, slugsOf(current)) ? null : current;
 	});
 
 	function dismiss() {
-		if (active.value) dismissed.value = active.value;
+		if (active.value) dismissed.dismiss(active.value.targetId, slugsOf(active.value));
 	}
 
 	async function addAll() {
@@ -27,13 +31,13 @@ export function useGatewayActionsCard(
 		if (!current) return;
 
 		// Hide the card before sending so a second click cannot send twice.
-		dismissed.value = current;
+		sentOffer.value = current;
 		let sent = false;
 		try {
 			const text = i18n.baseText('instanceAi.gatewayActions.message');
 			sent = await send(text, current.chips.map(toGatewayActionAttachment));
 		} finally {
-			if (!sent && dismissed.value === current) dismissed.value = null;
+			if (!sent && sentOffer.value === current) sentOffer.value = null;
 		}
 	}
 

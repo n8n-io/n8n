@@ -18,6 +18,7 @@ vi.mock('./useAgentMcpDiscovery', () => ({
 }));
 vi.mock('@/app/stores/aiGateway.store', () => ({ useAiGatewayStore: () => aiGateway }));
 vi.mock('@n8n/stores/settings.store', () => ({ useSettingsStore: () => settings }));
+vi.mock('@n8n/stores/users.store', () => ({ useUsersStore: () => ({ currentUserId: 'user-1' }) }));
 vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
 vi.mock(
 	'@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store',
@@ -59,6 +60,7 @@ function setup() {
 describe('useBlankAgentGatewayActions', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		localStorage.clear();
 		aiGateway.balance = 5;
 		settings.isAiGatewayEnabled = true;
 		adoptionNudges.isInExperiment = true;
@@ -195,6 +197,19 @@ describe('useBlankAgentGatewayActions', () => {
 		await flushPromises();
 
 		dismiss();
+
+		expect(chips.value).toEqual([]);
+	});
+
+	it('keeps the card dismissed after a reload', async () => {
+		const { dismiss } = setup();
+		await flushPromises();
+		dismiss();
+		await nextTick();
+		scope?.stop();
+
+		const { chips } = setup();
+		await flushPromises();
 
 		expect(chips.value).toEqual([]);
 	});
