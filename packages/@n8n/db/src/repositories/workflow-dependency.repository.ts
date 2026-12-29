@@ -3,12 +3,14 @@ import { Service } from '@n8n/di';
 import {
 	DataSource,
 	EntityManager,
+	Equal,
 	In,
 	IsNull,
 	LessThan,
 	LessThanOrEqual,
-	Repository,
+	MoreThan,
 	Not,
+	Repository,
 } from '@n8n/typeorm';
 
 import { SharedWorkflowRepository } from './shared-workflow.repository';
@@ -272,6 +274,23 @@ export class WorkflowDependencyRepository extends Repository<WorkflowDependency>
 
 		await this.lockWorkflowRow(workflowId, tx);
 
+		// Read the workflow after the lock, so that a publish that commits before this
+		// point is visible here.
+		const workflow = await tx.findOne(WorkflowEntity, {
+			select: { id: true, versionCounter: true, activeVersionId: true },
+			where: { id: workflowId },
+		});
+
+		// Published index writes run after the publish transaction. Reject a write for a
+		// version that is no longer active: a delayed write for a replaced version must not
+		// remove the rows of the live version.
+		if (
+			dependencies.publishedVersionId !== null &&
+			workflow?.activeVersionId !== dependencies.publishedVersionId
+		) {
+			return false;
+		}
+
 		// Replace rows from an older workflow version, and rows an older indexer
 		// version wrote for the current workflow version.
 		const outdatedVersionResult = await tx.delete(WorkflowDependency, {
@@ -281,10 +300,6 @@ export class WorkflowDependencyRepository extends Repository<WorkflowDependency>
 		});
 		// The workflow version bound stops a stale request from replacing rows a
 		// newer workflow version wrote before this indexer version deployed.
-		const workflow = await tx.findOne(WorkflowEntity, {
-			select: { id: true, versionCounter: true },
-			where: { id: workflowId },
-		});
 		const isCurrentVersion = workflow?.versionCounter === dependencies.workflowVersionId;
 		const outdatedIndexResult = await tx.delete(WorkflowDependency, {
 			workflowId,
@@ -294,8 +309,26 @@ export class WorkflowDependencyRepository extends Repository<WorkflowDependency>
 			indexVersionId: LessThan(WORKFLOW_DEPENDENCY_INDEX_VERSION),
 			publishedVersionId: publishedVersionCondition,
 		});
-		const deletedCount =
-			(outdatedVersionResult.affected ?? 0) + (outdatedIndexResult.affected ?? 0);
+		let deletedCount = (outdatedVersionResult.affected ?? 0) + (outdatedIndexResult.affected ?? 0);
+
+		// Rows for a version above the current version are stale: an older import lowered the
+		// version counter. Replace them, and the rows of the current version with them, so that
+		// the insert below does not add a second set.
+		if (isCurrentVersion) {
+			const staleNewerResult = await tx.delete(WorkflowDependency, {
+				workflowId,
+				workflowVersionId: MoreThan(dependencies.workflowVersionId),
+				publishedVersionId: publishedVersionCondition,
+			});
+			if ((staleNewerResult.affected ?? 0) > 0) {
+				const currentResult = await tx.delete(WorkflowDependency, {
+					workflowId,
+					workflowVersionId: Equal(dependencies.workflowVersionId),
+					publishedVersionId: publishedVersionCondition,
+				});
+				deletedCount += (staleNewerResult.affected ?? 0) + (currentResult.affected ?? 0);
+			}
+		}
 
 		// If we deleted something, the incoming rows are newer - proceed with insert
 		if (deletedCount > 0) {

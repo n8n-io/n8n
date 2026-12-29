@@ -8,7 +8,11 @@ import {
 } from '@n8n/backend-test-utils';
 import { WorkflowsConfig } from '@n8n/config';
 import type { IWorkflowDb } from '@n8n/db';
-import { WorkflowDependencyRepository, WorkflowRepository } from '@n8n/db';
+import {
+	WORKFLOW_DEPENDENCY_INDEX_VERSION,
+	WorkflowDependencyRepository,
+	WorkflowRepository,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { IsNull, Not } from '@n8n/typeorm';
 import { ErrorReporter, Tracing } from 'n8n-core';
@@ -129,13 +133,12 @@ describe('WorkflowIndexService Integration', () => {
 		await setActiveVersion(savedWorkflow.id, publishedVersionId);
 		savedWorkflow.activeVersionId = publishedVersionId;
 
-		// Index the published version
-		eventService.emit('workflow-activated', {
-			user: createUserPayload(owner),
-			workflow: savedWorkflow,
-			workflowId: savedWorkflow.id,
-			publicApi: false,
-		});
+		// Index the published version, as `WorkflowService` does on publish
+		await workflowIndexService.updateIndexForPublished(
+			savedWorkflow,
+			publishedVersionId,
+			savedWorkflow.nodes,
+		);
 
 		// Wait for both draft and published entries to be indexed with their expected content
 		await retryUntil(async () => {
@@ -215,7 +218,7 @@ describe('WorkflowIndexService Integration', () => {
 		});
 	});
 
-	describe('workflow-activated event (published version indexing)', () => {
+	describe('published version indexing', () => {
 		it('should keep draft and published dependencies separate', async () => {
 			const owner = await createOwner();
 			const { workflow, publishedVersionId } = await createAndIndexDraftAndPublishedWorkflow(owner);
@@ -326,6 +329,86 @@ describe('WorkflowIndexService Integration', () => {
 			expect(getDependencyKeys(publishedDeps, 'webhookPath')).toContain('my-webhook');
 		});
 
+		it('should index the other workflows when a node has no parameters', async () => {
+			// The public API accepts a node without `parameters`.
+			const nodeWithoutParameters = {
+				id: 'node-4',
+				name: 'Execute Workflow',
+				type: 'n8n-nodes-base.executeWorkflow',
+				typeVersion: 1,
+				position: [0, 0],
+			} as unknown as INode;
+			const errorTriggerNode: INode = {
+				id: 'node-5',
+				name: 'Error Trigger',
+				type: 'n8n-nodes-base.errorTrigger',
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: {},
+			};
+			const workflowWithoutParameters = await createWorkflow({ nodes: [nodeWithoutParameters] });
+			const errorWorkflow = await createWorkflow({ nodes: [errorTriggerNode] });
+			// `createWorkflow` writes index rows. Remove them, so that `buildIndex` has work to do.
+			await workflowDependencyRepository.delete({});
+
+			await workflowIndexService.buildIndex();
+
+			const deps = await workflowDependencyRepository.find({
+				where: { dependencyType: 'nodeType', publishedVersionId: IsNull() },
+			});
+			const keysOf = (workflowId: string) =>
+				deps.filter((d) => d.workflowId === workflowId).map((d) => d.dependencyKey);
+			expect(keysOf(workflowWithoutParameters.id)).toEqual(['n8n-nodes-base.executeWorkflow']);
+			expect(keysOf(errorWorkflow.id)).toEqual(['n8n-nodes-base.errorTrigger']);
+		});
+
+		it('should index the other rows of a workflow when a key is too long for the index', async () => {
+			// Postgres rejects a value longer than the `dependencyKey` column, and with it all
+			// rows of the insert.
+			const longPathWebhookNode: INode = { ...webhookNode, parameters: { path: 'a'.repeat(300) } };
+			const errorTriggerNode: INode = {
+				id: 'node-5',
+				name: 'Error Trigger',
+				type: 'n8n-nodes-base.errorTrigger',
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: {},
+			};
+			const workflow = await createWorkflow({ nodes: [longPathWebhookNode, errorTriggerNode] });
+			await workflowDependencyRepository.delete({});
+
+			await workflowIndexService.updateIndexForDraft(workflow);
+
+			const deps = await workflowDependencyRepository.find({ where: { workflowId: workflow.id } });
+			expect(getDependencyKeys(deps, 'nodeType').sort()).toEqual([
+				'n8n-nodes-base.errorTrigger',
+				'n8n-nodes-base.webhook',
+			]);
+			expect(getDependencyKeys(deps, 'webhookPath')).toEqual([]);
+		});
+
+		it('should replace rows of a version above the version counter of the workflow', async () => {
+			// An older import could lower the version counter below the version of the index rows.
+			const workflow = await createWorkflow({ nodes: [manualTriggerNode] });
+			const { versionCounter } = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			await workflowDependencyRepository.delete({});
+			await workflowDependencyRepository.insert({
+				workflowId: workflow.id,
+				workflowVersionId: versionCounter + 5,
+				publishedVersionId: null,
+				dependencyType: 'nodeType',
+				dependencyKey: 'n8n-nodes-base.errorTrigger',
+				dependencyInfo: null,
+				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+			});
+
+			await workflowIndexService.buildIndex();
+
+			const deps = await workflowDependencyRepository.find({ where: { workflowId: workflow.id } });
+			expect(getDependencyKeys(deps, 'nodeType')).toEqual(['n8n-nodes-base.manualTrigger']);
+			expect(deps.map((d) => d.workflowVersionId)).toEqual([versionCounter]);
+		});
+
 		it('should remove published dependencies of unpublished workflows', async () => {
 			const publishedWorkflow = await createWorkflow({ nodes: [httpRequestNode] });
 			await createWorkflowHistory(publishedWorkflow);
@@ -434,12 +517,11 @@ describe('WorkflowIndexService Integration', () => {
 			await createWorkflowHistory({ ...workflow, versionId: publishedVersionId });
 			await setActiveVersion(workflow.id, publishedVersionId);
 			workflow.activeVersionId = publishedVersionId;
-			eventService.emit('workflow-activated', {
-				user: createUserPayload(owner),
+			await workflowIndexService.updateIndexForPublished(
 				workflow,
-				workflowId: workflow.id,
-				publicApi: false,
-			});
+				publishedVersionId,
+				workflow.nodes,
+			);
 			await retryUntil(async () => {
 				const deps = await workflowDependencyRepository.find({
 					where: { workflowId: workflow.id, publishedVersionId },

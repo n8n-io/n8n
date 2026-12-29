@@ -8,6 +8,7 @@ import { SYSTEM_RESOLVER_ID, type FrontendSettings } from '@n8n/api-types';
 import { i18n, i18nInstance } from '@n8n/i18n';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestWorkflow } from '@/__tests__/mocks';
+import type { IWorkflowDb } from '@/Interface';
 import { getDropdownItems, mockedStore, type MockedStore } from '@/__tests__/utils';
 import { EnterpriseEditionFeature, EXECUTE_WORKFLOW_NODE_TYPE } from '@/app/constants';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -434,6 +435,127 @@ describe('WorkflowSettingsVue', () => {
 					query: undefined,
 				}),
 			);
+		});
+
+		it('should show the settings while the error workflows load', async () => {
+			workflowDocumentStore.setSettings({
+				executionOrder: 'v1',
+				errorWorkflow: '1',
+				callerPolicy: 'workflowsFromAList',
+				callerIds: '1234',
+			});
+			const selectedWorkflow = createTestWorkflow({ id: '1', name: 'Test Workflow', active: true });
+			// The list of error workflows does not arrive. The lookup of the selected workflow does.
+			searchWorkflowsSpy.mockImplementation(async ({ ids }) =>
+				ids ? [selectedWorkflow] : await new Promise(() => {}),
+			);
+
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			// The dialog fills this field only after it leaves its loading state.
+			expect(getByTestId('workflow-caller-policy-workflow-ids')).toHaveValue('1234');
+			// The field shows the name of the selected workflow, not its id.
+			expect(
+				within(getByTestId('workflow-settings-error-workflow')).getByRole('combobox'),
+			).toHaveValue('Test Workflow');
+			expect(searchWorkflowsSpy).toHaveBeenCalledWith(
+				expect.objectContaining({ ids: ['1'], select: ['id', 'name', 'active'] }),
+			);
+		});
+
+		it('should show "No Workflow" while the error workflows load', async () => {
+			searchWorkflowsSpy.mockImplementation(async () => await new Promise(() => {}));
+
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			expect(
+				within(getByTestId('workflow-settings-error-workflow')).getByRole('combobox'),
+			).toHaveValue('- No Workflow -');
+		});
+
+		describe('when the list of error workflows does not contain the selected workflow', () => {
+			const selectedWorkflow = createTestWorkflow({ id: '1', name: 'Test Workflow', active: true });
+			const otherWorkflow = createTestWorkflow({ id: '2', name: 'Other Workflow', active: true });
+
+			beforeEach(() => {
+				workflowDocumentStore.setSettings({ executionOrder: 'v1', errorWorkflow: '1' });
+			});
+
+			const errorWorkflowField = (getByTestId: (id: string) => HTMLElement) =>
+				within(getByTestId('workflow-settings-error-workflow')).getByRole('combobox');
+
+			it('should show the name of the selected workflow when the list arrives first', async () => {
+				let resolveLookup: (workflows: IWorkflowDb[]) => void = () => {};
+				searchWorkflowsSpy.mockImplementation(
+					async ({ ids }) =>
+						await (ids
+							? new Promise<IWorkflowDb[]>((resolve) => {
+									resolveLookup = resolve;
+								})
+							: Promise.resolve([otherWorkflow])),
+				);
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+				resolveLookup([selectedWorkflow]);
+				await flushPromises();
+
+				expect(errorWorkflowField(getByTestId)).toHaveValue('Test Workflow');
+				const items = await getDropdownItems(getByTestId('error-workflow'));
+				expect(Array.from(items).map((item) => item.textContent?.trim())).toEqual([
+					'- No Workflow -',
+					'Test Workflow',
+					'Other Workflow',
+				]);
+			});
+
+			it('should show the name of the selected workflow when the list fails', async () => {
+				searchWorkflowsSpy.mockImplementation(async ({ ids }) => {
+					if (ids) return [selectedWorkflow];
+					throw new Error('Request failed');
+				});
+
+				const { getByTestId } = createComponent({ pinia });
+				await flushPromises();
+
+				expect(errorWorkflowField(getByTestId)).toHaveValue('Test Workflow');
+			});
+		});
+
+		it('should keep the newest list of error workflows', async () => {
+			const firstWorkflow = createTestWorkflow({ id: '2', name: 'First List', active: true });
+			const searchedWorkflow = createTestWorkflow({ id: '3', name: 'Searched', active: true });
+			let resolveFirstList: (workflows: IWorkflowDb[]) => void = () => {};
+			searchWorkflowsSpy.mockImplementation(
+				async ({ query }) =>
+					await (query
+						? Promise.resolve([searchedWorkflow])
+						: new Promise<IWorkflowDb[]>((resolve) => {
+								resolveFirstList = resolve;
+							})),
+			);
+
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			const select = within(getByTestId('workflow-settings-error-workflow')).getByRole('combobox');
+			await userEvent.type(select, 'Sea');
+			await waitFor(() =>
+				expect(searchWorkflowsSpy).toHaveBeenCalledWith(expect.objectContaining({ query: 'Sea' })),
+			);
+			await flushPromises();
+			// The first list arrives after the search.
+			resolveFirstList([firstWorkflow]);
+			await flushPromises();
+
+			const dropdown = document.getElementById(select.getAttribute('aria-controls') ?? '');
+			const items = Array.from(dropdown?.querySelectorAll('.el-select-dropdown__item') ?? []);
+			expect(items.map((item) => item.textContent?.trim())).toEqual([
+				'- No Workflow -',
+				'Searched',
+			]);
 		});
 
 		it('should initialize undefined errorWorkflow to DEFAULT', async () => {
