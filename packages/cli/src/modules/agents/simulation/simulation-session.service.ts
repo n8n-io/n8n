@@ -779,7 +779,12 @@ export class SimulationSessionService {
 		owner: SessionOwner,
 		init: Pick<
 			SimulationSessionInit,
-			'world' | 'unavailableDetail' | 'capabilities' | 'heldActions' | 'lostWorldDetail'
+			| 'world'
+			| 'unavailableDetail'
+			| 'capabilities'
+			| 'heldActions'
+			| 'simulatedReviews'
+			| 'lostWorldDetail'
 		>,
 		state: Omit<CachedSession, 'session' | 'key' | 'trackStart'>,
 	): SimulationSession {
@@ -952,6 +957,7 @@ export class SimulationSessionService {
 					worldId,
 					choice: entry.choice,
 					heldActions,
+					simulatedReviews: session.listSimulatedReviews(),
 					marked: entry.marked,
 					createdAt: entry.createdAt,
 					firstMessage: entry.firstMessage,
@@ -1123,7 +1129,12 @@ export class SimulationSessionService {
 					if ((await store.revision(key)) === revision) {
 						const session = this.cacheSession(
 							owner,
-							{ world, capabilities, heldActions: saved.heldActions },
+							{
+								world,
+								capabilities,
+								heldActions: saved.heldActions,
+								simulatedReviews: saved.simulatedReviews,
+							},
 							{
 								marked: saved.marked,
 								choice: saved.choice,
@@ -1544,6 +1555,11 @@ interface SavedTestChatMeta {
 	choice: TestChatSimulatorChoice;
 	/** Held actions live in n8n, not in the world, so they travel with it. */
 	heldActions: HeldActionDescriptor[];
+	/**
+	 * The tool calls whose review was simulated and whose result did not come yet, for example
+	 * because the user must confirm the call. A main before this field saved none.
+	 */
+	simulatedReviews?: string[];
 	marked: boolean;
 	createdAt: number;
 	/** The message that opened the world. A main before this field saved no message. */
@@ -1577,6 +1593,9 @@ function isSavedTestChat(value: unknown): value is SavedTestChat {
 		Object.hasOwn(SIMULATOR_BACKENDS, value.choice.simulator) &&
 		Array.isArray(value.heldActions) &&
 		value.heldActions.every((action) => isRecord(action) && typeof action.actionId === 'string') &&
+		(value.simulatedReviews === undefined ||
+			(Array.isArray(value.simulatedReviews) &&
+				value.simulatedReviews.every((toolCallId) => typeof toolCallId === 'string'))) &&
 		typeof value.marked === 'boolean' &&
 		typeof value.createdAt === 'number' &&
 		(value.firstMessage === undefined || typeof value.firstMessage === 'string') &&

@@ -18,6 +18,8 @@ export interface DataTableExportRequest {
 	requirements: DataTableRequirement[];
 	writer: PackageWriter;
 	projectTargetsById?: Map<string, string>;
+	/** See `ExportPackageRequest.keepMissingDataTableReferences`. */
+	keepMissingDataTableReferences?: boolean;
 }
 
 export interface DataTableExportResult {
@@ -53,7 +55,9 @@ export class DataTableExporter {
 			['dataTable:read'],
 		);
 
-		this.assertAllRequestedDataTablesFound(requestedIds, dataTables);
+		const foundIds = new Set(dataTables.map(({ id }) => id));
+		const missingIds = requestedIds.filter((id) => !foundIds.has(id));
+		if (!request.keepMissingDataTableReferences) this.assertNoneMissing(missingIds);
 
 		const entries: ManifestEntry[] = [];
 		const requirements: PackageDataTableRequirement[] = [];
@@ -75,16 +79,14 @@ export class DataTableExporter {
 			});
 		}
 
+		for (const id of missingIds) {
+			requirements.push({ id, name: id, usedBy: usageById.get(id)?.usedBy ?? [] });
+		}
+
 		return { entries, requirements };
 	}
 
-	private assertAllRequestedDataTablesFound(
-		requestedDataTableIds: string[],
-		foundDataTables: Array<{ id: string }>,
-	) {
-		const foundDataTableIds = new Set(foundDataTables.map(({ id }) => id));
-		const missingDataTableIds = requestedDataTableIds.filter((id) => !foundDataTableIds.has(id));
-
+	private assertNoneMissing(missingDataTableIds: string[]) {
 		if (missingDataTableIds.length > 0) {
 			const displayedDataTableIds = missingDataTableIds.slice(0, 20);
 			const omittedCount = missingDataTableIds.length - displayedDataTableIds.length;
