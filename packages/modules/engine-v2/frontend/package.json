@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-engine-v2",
-  "version": "0.2.17",
+  "version": "0.2.18",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
