@@ -5,6 +5,7 @@ import {
 	type McpServerFileRef,
 } from '@n8n/backend-module-mcp-servers';
 import { Logger } from '@n8n/backend-common';
+import { MCP_ATTR, traceMcpStep } from '@n8n/backend-services/observability';
 import { Container, Service } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 import type { Request, RequestHandler } from 'express';
@@ -95,12 +96,32 @@ export class FileAdapter extends McpServerFilePort {
 
 	async list(ref: McpServerFileRef): Promise<McpServerFileDto[]> {
 		if (!this.isAvailable()) return [];
-		return await (await this.service()).listFiles(ref);
+		return await traceMcpStep(
+			{
+				name: 'file list',
+				attributes: { [MCP_ATTR.FILE_OPERATION]: 'list' },
+				resultAttributes: (files) => ({ [MCP_ATTR.FILE_COUNT]: files.length }),
+			},
+			async () => await (await this.service()).listFiles(ref),
+		);
 	}
 
 	async read(ref: McpServerFileRef & { fileId: string }): Promise<McpServerFileContent | null> {
 		if (!this.isAvailable()) return null;
-		return await (await this.service()).readFile(ref);
+		return await traceMcpStep(
+			{
+				name: 'file read',
+				attributes: { [MCP_ATTR.FILE_OPERATION]: 'read', [MCP_ATTR.FILE_ID]: ref.fileId },
+				resultAttributes: (read) =>
+					read
+						? {
+								[MCP_ATTR.FILE_TEXT_SIZE]: Buffer.byteLength(read.content),
+								[MCP_ATTR.FILE_TRUNCATED]: read.truncated,
+							}
+						: {},
+			},
+			async () => await (await this.service()).readFile(ref),
+		);
 	}
 
 	async delete(ref: McpServerFileRef & { fileId: string }): Promise<boolean> {

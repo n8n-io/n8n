@@ -19,6 +19,7 @@ function setup({
 	override?: AgentsConfig['simulationBackend'];
 } = {}) {
 	const postHogClient = mock<PostHogClient>();
+	// `PostHogClient` gives empty flags for a user without flags and when PostHog is down.
 	postHogClient.getFeatureFlagsAndPayloads.mockResolvedValue({
 		featureFlags: variant === undefined ? {} : { [AGENT_TEST_CHAT_SIMULATOR_FLAG]: variant },
 		featureFlagPayloads: payload === undefined ? {} : { [AGENT_TEST_CHAT_SIMULATOR_FLAG]: payload },
@@ -31,11 +32,20 @@ function setup({
 }
 
 describe('TestChatSimulatorFlag', () => {
-	it('picks the LLM mock without the flag', async () => {
-		await expect(setup().flag.pick(user)).resolves.toEqual({ simulator: 'llm-mock' });
+	it('picks the AI Gym with all providers without the flag', async () => {
+		await expect(setup().flag.pick(user)).resolves.toEqual({ simulator: 'gym' });
 	});
 
-	it('picks the LLM mock for the control variant', async () => {
+	it.each([true, 'control', ''])(
+		'picks the AI Gym with all providers for the unknown flag value %j',
+		async (variant) => {
+			const { flag } = setup({ variant, payload: { providers: ['slack'] } });
+
+			await expect(flag.pick(user)).resolves.toEqual({ simulator: 'gym' });
+		},
+	);
+
+	it('picks the LLM mock for the llm-mock variant', async () => {
 		const { flag } = setup({ variant: 'llm-mock' });
 
 		await expect(flag.pick(user)).resolves.toEqual({ simulator: 'llm-mock' });
@@ -65,10 +75,18 @@ describe('TestChatSimulatorFlag', () => {
 		},
 	);
 
-	it('lets the operator setting win over the flag', async () => {
-		const { flag, postHogClient } = setup({ variant: 'gym', override: 'llm-mock' });
+	it.each([
+		{ override: 'llm-mock', variant: 'gym' },
+		{ override: 'llm-mock', variant: undefined },
+		{ override: 'gym', variant: 'llm-mock' },
+		{ override: 'gym', variant: undefined },
+	] as const)(
+		'lets the operator setting $override win over the flag $variant',
+		async ({ override, variant }) => {
+			const { flag, postHogClient } = setup({ override, variant });
 
-		await expect(flag.pick(user)).resolves.toEqual({ simulator: 'llm-mock' });
-		expect(postHogClient.getFeatureFlagsAndPayloads).not.toHaveBeenCalled();
-	});
+			await expect(flag.pick(user)).resolves.toEqual({ simulator: override });
+			expect(postHogClient.getFeatureFlagsAndPayloads).not.toHaveBeenCalled();
+		},
+	);
 });

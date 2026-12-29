@@ -1,3 +1,4 @@
+import type { McpObservability } from '@n8n/backend-services/observability';
 import type { Logger } from '@n8n/backend-common';
 import type {
 	EventService,
@@ -77,6 +78,7 @@ function setup() {
 	ports.clients.getName.mockResolvedValue('Claude Code');
 	tools.listByVersionAndKind.mockResolvedValue([]);
 	projectScope.hasScopes.mockResolvedValue(true);
+	const observability = mock<McpObservability>();
 
 	const service = new McpServerRuntimeService(
 		resources,
@@ -95,8 +97,19 @@ function setup() {
 		ports.files,
 		instanceWriteAccess,
 		projectScope,
+		observability,
 	);
-	return { service, tools, toolCalls, runCap, events, ports, instanceWriteAccess, projectScope };
+	return {
+		service,
+		tools,
+		toolCalls,
+		runCap,
+		events,
+		ports,
+		instanceWriteAccess,
+		projectScope,
+		observability,
+	};
 }
 
 function makeCaller(userId: string, clientId?: string, subject = mock<Principal>({ id: userId })) {
@@ -303,7 +316,7 @@ describe('McpServerRuntimeService telemetry', () => {
 	});
 
 	it('maps agent 50s timeout to status: unfinished and errorReason: still_running, and emits agent-run-stopped on hard stop', async () => {
-		const { service, tools, events, ports } = setup();
+		const { service, tools, events, ports, observability } = setup();
 		tools.findByName.mockResolvedValue(
 			makeTool({ kind: 'agent', targetId: 'agent-1', toolName: 'ask_agent' }),
 		);
@@ -320,6 +333,7 @@ describe('McpServerRuntimeService telemetry', () => {
 			{ message: 'Summarize Q4' },
 		);
 
+		expect(observability.recordAgentStopped).toHaveBeenCalledExactlyOnceWith(SERVER_ID);
 		expect(events.emit).toHaveBeenCalledWith('mcp-server-agent-run-stopped', {
 			serverId: SERVER_ID,
 			userId: 'creator-1',

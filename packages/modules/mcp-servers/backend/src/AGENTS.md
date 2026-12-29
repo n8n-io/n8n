@@ -97,6 +97,7 @@ This package exposes three entrypoints in `package.json`:
 | `createMcpServerConnection`, `findMcpServerConnection`, `findMcpServerConnections`, `updateMcpServerConnectionLastUsedAt` | Create, read, and update connection rows       | `packages/cli/test/integration/mcp-servers/`                 |
 | `createMcpServerBlock`, `findMcpServerBlocks`                                                            | Create and read block rows                                      | `packages/cli/test/integration/mcp-servers/`                 |
 | `createMcpServerToolCall`, `findMcpServerToolCalls`                                                      | Create and read tool call log rows                              | `packages/cli/test/integration/mcp-servers/`                 |
+| `beforeMcpServerToolLookup`                                                                              | Run a callback before each tool lookup, to pause a request      | `packages/cli/test/integration/mcp-servers/`                 |
 | `clearMcpServerTables`                                                                                   | Delete all rows from the five module tables between test cases  | `packages/cli/test/integration/mcp-servers/`                 |
 
 Do not add symbols to `src/index.ts` or `src/testing/index.ts` unless a package outside this

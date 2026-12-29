@@ -41,6 +41,9 @@ export type JobData = {
 	 */
 	subExecutionIds?: string[];
 
+	/** The internal trace of the call that started this run. The worker links its errors to it. */
+	errorTrace?: { traceId: string; spanId: string };
+
 	// MCP-specific fields for queue mode support
 	/** Whether this execution was triggered by an MCP tool call. */
 	isMcpExecution?: boolean;
@@ -104,6 +107,8 @@ export type JobFinishedProps = {
 	failedBeforeStart?: FailedBeforeStartMarker;
 	triggerNodeType?: string | null;
 	nodeTimeSavedMinutes?: number;
+	/** The worker reported an error with the `errorTrace` of the job, so main must keep the trace. */
+	errorTraceUsed?: boolean;
 };
 
 /** Message sent by worker to main to report a job has finished. */

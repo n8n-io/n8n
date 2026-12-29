@@ -18,7 +18,7 @@
     "build": "tsdown",
     "build:unchecked": "pnpm run build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsrs --fast --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:dev": "vitest --silent=false",
     "lint": "oxlint src --quiet",
@@ -39,7 +39,7 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "tsdown": "catalog:",
-    "@typescript/native": "catalog:typescript-tooling",
+    "tsrs": "catalog:",
     "typescript": "catalog:typescript-tooling",
     "vite": "catalog:",
     "vitest": "catalog:"

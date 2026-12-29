@@ -1,7 +1,8 @@
 import { createActiveWorkflow, createWorkflow, newWorkflow, testDb } from '@n8n/backend-test-utils';
 import { WorkflowsConfig } from '@n8n/config';
-import { UNPUBLISH_VERSION_SENTINEL } from '@n8n/db';
 import {
+	UNPUBLISH_VERSION_SENTINEL,
+	WorkflowPublicationOutbox,
 	WorkflowPublicationOutboxRepository,
 	WorkflowPublicationRetryStateRepository,
 	WorkflowRepository,
@@ -258,6 +259,32 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		expect(await retryStateRepository.findOneBy({ workflowId: workflow.id })).not.toBeNull();
 		expect(await repository.findInFlightByWorkflowId(workflow.id)).toBeNull();
 	});
+
+	it.runIf(process.env.DB_TYPE === 'sqlite')(
+		'loads only the oldest pending record when claiming from a backlog',
+		async ({ onTestFinished }) => {
+			for (let i = 0; i < 10; i++) {
+				await repository.enqueue(`wf-${i}`, 'v-1', 'startup');
+			}
+
+			const loaded: string[] = [];
+			const { subscribers } = repository.manager.connection;
+			const subscriber = {
+				listenTo: () => WorkflowPublicationOutbox,
+				afterLoad(record: WorkflowPublicationOutbox) {
+					loaded.push(record.workflowId);
+				},
+			};
+			subscribers.push(subscriber);
+			onTestFinished(() => {
+				subscribers.splice(subscribers.indexOf(subscriber), 1);
+			});
+
+			await repository.claimNextPendingRecord();
+
+			expect(loaded).toEqual(['wf-0']);
+		},
+	);
 
 	it('claims pending records in FIFO order', async () => {
 		await repository.enqueue('wf-1', 'v-1', 'publish');

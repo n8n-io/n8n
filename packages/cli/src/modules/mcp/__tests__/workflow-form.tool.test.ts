@@ -17,6 +17,7 @@ import {
 	workflowFormFor,
 	type WorkflowForm,
 } from '../tools/workflow-form.tool';
+import { reasonOfErrorResult } from '../mcp-tool-error-reason';
 import { WorkflowAccessError } from '../mcp.errors';
 
 const formTrigger = (parameters: INodeParameters, typeVersion = 2.5): INode => ({
@@ -529,6 +530,26 @@ describe('form tools', () => {
 			content: [{ type: 'text', text: 'This form is no longer available.' }],
 		});
 		expect(run).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['a run that fails', { status: 'error', error: 'Node failed' }, 'run_error'],
+		['a crash', new Error('Lost the DB'), 'unexpected'],
+	])('gives the trace the reason of %s', async (_case, outcome, errorReason) => {
+		const run =
+			outcome instanceof Error
+				? vi.fn().mockRejectedValue(outcome)
+				: vi.fn().mockResolvedValue(outcome);
+		const tool = createSubmitWorkflowFormTool(
+			vi.fn().mockResolvedValue(equipmentForm),
+			run,
+			logger,
+			track,
+		);
+
+		const result = await tool.handler({ workflowId: 'wf-1', values }, {} as never);
+
+		expect(reasonOfErrorResult(result, undefined)).toEqual({ errorReason });
 	});
 
 	it('shows access errors and run errors, and hides unexpected ones', async () => {
