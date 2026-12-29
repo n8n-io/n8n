@@ -1,10 +1,13 @@
 import { cp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { simpleGit, type SimpleGit, type SimpleGitOptions } from 'simple-git';
+import type { SimpleGit, SimpleGitOptions } from 'simple-git';
+
+import { createGit } from '@/utils/create-git';
 
 export function createFixtureGit(baseDir?: string, options?: Partial<SimpleGitOptions>) {
 	// Match the transport's environment so personal Git settings do not affect fixtures.
-	return simpleGit(baseDir, {
+	return createGit({
+		baseDir,
 		...options,
 		config: ['core.autocrlf=false', ...(options?.config ?? [])],
 	}).env({});
