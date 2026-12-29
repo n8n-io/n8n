@@ -52,6 +52,7 @@ useMcpAppCrashTelemetry({
 useMcpHostContextStyles(hostContext);
 
 const {
+	collapsed,
 	workflowUrl,
 	workflowName,
 	previewUrl,
@@ -64,6 +65,7 @@ const {
 	isPreviewVisible,
 	nodeCountLabel,
 	handlePreviewCrash,
+	handleFrameBlocked,
 	handlePreviewError,
 	handleOpenWorkflow,
 } = useWorkflowPreview({
@@ -77,6 +79,7 @@ const {
 
 <template>
 	<McpAppContainer
+		v-if="!collapsed"
 		:busy="!workflowUrl || previewLoading || (isPreviewVisible && !previewSent)"
 		:label="ariaLabel"
 	>
@@ -91,6 +94,7 @@ const {
 			:preview-theme="previewTheme"
 			@open="handleOpenWorkflow(WORKFLOW_PREVIEW_OPEN_IN_N8N_SOURCES.PREVIEW_HEADER)"
 			@preview-crash="handlePreviewCrash"
+			@frame-blocked="handleFrameBlocked"
 			@preview-error="handlePreviewError"
 			@preview-sent-change="previewSent = $event"
 		/>

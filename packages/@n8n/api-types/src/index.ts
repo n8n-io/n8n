@@ -202,6 +202,7 @@ export {
 	roleMappingRuleIdParamSchema,
 	roleSlugParamSchema,
 	tagIdParamSchema,
+	customFieldIdParamSchema,
 	testRunIdParamSchema,
 	userIdParamSchema,
 	userIdentifierParamSchema,
@@ -640,6 +641,8 @@ export {
 	instanceAiEvalAgentApprovalPolicySchema,
 	instanceAiEvalSeedAgentSchema,
 	instanceAiEvalSeedKnowledgeFileSchema,
+	instanceAiEvalSeedKnowledgeCollectionSchema,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES,
@@ -675,6 +678,8 @@ export {
 	type InstanceAiEvalAgentTurnTiming,
 	type InstanceAiEvalAgentUsage,
 } from './schemas/instance-ai-eval-agent-usage.schema';
+
+export { findSeedKnowledgeCollectionIssues } from './schemas/instance-ai-eval-seed-knowledge-collection-issues';
 
 export type {
 	InstanceAiPromptConfiguration,
@@ -883,6 +888,7 @@ export type {
 	InstanceAiEvalSeedDataTable,
 	InstanceAiEvalSeedAgent,
 	InstanceAiEvalSeedKnowledgeFile,
+	InstanceAiEvalSeedKnowledgeCollection,
 	InstanceAiEvalSeedFolder,
 } from './schemas/instance-ai.schema';
 
@@ -954,6 +960,7 @@ export type {
 	McpRegistryDiscoveryResponse,
 	McpRegistryServerStatus,
 	McpRegistryServerIconResponse,
+	McpRegistryServerProviderResponse,
 	McpRegistryServerToolResponse,
 	McpRegistryServerResponse,
 } from './schemas/mcp-registry.schema';
@@ -1332,6 +1339,7 @@ export type {
 	ToolTestKind,
 	ToolTestCapability,
 	AgentTestRunResetResponse,
+	AgentTestWorldLookupResponse,
 	AgentTestRunToolsResponse,
 	AgentTestRunCommitRequest,
 	AgentTestRunCommitActionStatus,

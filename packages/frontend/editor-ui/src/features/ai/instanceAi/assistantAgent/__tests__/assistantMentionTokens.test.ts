@@ -4,11 +4,14 @@ import type {
 } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 
 import {
+	gatewayActionToken,
 	isMentionedInline,
 	mentionAttachmentsOf,
 	mentionHref,
+	mentionsOf,
 	type PickedMention,
 	withoutAttachedResources,
+	withoutProjectMentions,
 } from '../assistantMentionTokens';
 
 const workflowItem: AssistantWorkflowMentionItem = {
@@ -47,6 +50,25 @@ describe('assistantMentionTokens', () => {
 		expect(mentionHref(workflowItem)).toBe('n8n-resource://workflow/wf-1');
 		expect(mentionHref(agentItem)).toBe('n8n-resource://agent/agent-1');
 		expect(mentionHref(nodeItem('n 1'))).toBe('n8n-resource://node/wf-1/n%201');
+	});
+
+	it('sends and counts a pasted action or workflow, which has no pick', () => {
+		const text =
+			'Use [@Read web page](n8n-resource://gateway-action/n8n-connect-read-web-page) in [@Orders](n8n-resource://workflow/wf-1) with [@Bot](n8n-resource://agent/agent-1)';
+
+		expect(mentionAttachmentsOf(text, new Map())).toEqual([
+			{
+				type: 'gateway-action',
+				slug: 'n8n-connect-read-web-page',
+				nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+				title: 'Read web page',
+			},
+			{ type: 'workflow', id: 'wf-1', name: 'Orders' },
+		]);
+		expect(mentionsOf(text, new Map()).map(({ item }) => item.kind)).toEqual([
+			'gateway_action',
+			'workflow',
+		]);
 	});
 
 	it('sends one attachment for each resource that the text holds, in order', () => {
@@ -173,5 +195,45 @@ describe('assistantMentionTokens', () => {
 		expect(withoutAttachedResources([workflow, agent, otherAgent], [workflow, agent])).toEqual([
 			otherAgent,
 		]);
+	});
+
+	describe('Gateway credits actions', () => {
+		const action = {
+			slug: 'n8n-connect-read-web-page',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+			title: 'Read web page',
+			tags: [],
+		};
+		const attachment = {
+			type: 'gateway-action' as const,
+			slug: action.slug,
+			nodeTypeName: action.nodeTypeName,
+			title: action.title,
+		};
+		const actionText = '[@Read web page](n8n-resource://gateway-action/n8n-connect-read-web-page)';
+
+		it('sends the action that the text holds, and shows it inline', () => {
+			const token = gatewayActionToken(action);
+			const picked = new Map<string, PickedMention>([
+				[token.href, { item: { kind: 'gateway_action' }, attachment }],
+			]);
+
+			expect(mentionAttachmentsOf(`Use ${actionText}`, picked)).toEqual([attachment]);
+			expect(isMentionedInline(attachment, `Use ${actionText}`)).toBe(true);
+			expect(isMentionedInline(attachment, 'Use @Read web page')).toBe(false);
+		});
+
+		it('drops only an action that is already attached', () => {
+			const other = { ...attachment, slug: 'n8n-connect-search-the-web' };
+			const element = { type: 'element' as const, appId: 'app-1', tagName: 'button' };
+
+			expect(withoutAttachedResources([attachment, other], [attachment, element])).toEqual([other]);
+		});
+
+		it('keeps an action, and turns the mentions of a project into words', () => {
+			expect(
+				withoutProjectMentions(`Fix [@Orders](n8n-resource://workflow/wf-1) with ${actionText}`),
+			).toBe(`Fix @Orders with ${actionText}`);
+		});
 	});
 });

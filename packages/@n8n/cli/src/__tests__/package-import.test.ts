@@ -34,6 +34,7 @@ interface ImportFlags {
 	variableMissingMode?: string;
 	variableConflictPolicy?: string;
 	variableParentPolicy?: string;
+	skillParentPolicy?: string;
 	tagMissingMode?: string;
 	tagConflictPolicy?: string;
 	bindings?: string;
@@ -70,8 +71,7 @@ describe('package import command', () => {
 		const details = {
 			skills: [
 				{
-					sourceSkillId: 'skill',
-					localId: 'skill',
+					skillId: 'skill',
 					name: 'Guide',
 					projectId: null,
 					status: 'created',
@@ -124,6 +124,7 @@ describe('package import command', () => {
 			variableMissingMode: 'create-with-value',
 			variableConflictPolicy: 'overwrite',
 			variableParentPolicy: 'global',
+			skillParentPolicy: 'project',
 			tagMissingMode: 'do-nothing',
 			tagConflictPolicy: 'rename',
 			bindings: '{}',
@@ -157,6 +158,7 @@ describe('package import command', () => {
 			variableMissingMode: 'create-with-value',
 			variableConflictPolicy: 'overwrite',
 			variableParentPolicy: 'global',
+			skillParentPolicy: 'project',
 			tagMissingMode: 'do-nothing',
 			tagConflictPolicy: 'rename',
 			bindings: '{}',
@@ -238,6 +240,17 @@ describe('package import command', () => {
 			return importPackage;
 		}
 
+		it.each(['project', 'global'])('forwards --skill-parent-policy=%s', async (policy) => {
+			const importPackage = await runWithArgv([
+				'--file=/tmp/export.n8np',
+				`--skill-parent-policy=${policy}`,
+			]);
+			expect(importPackage).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ skillParentPolicy: policy }),
+			);
+		});
+
 		it('parses explicit Preference replacement and removals', async () => {
 			const id = 'b86d323f-c829-4cd9-877e-c34a80cb6dfa';
 			const importPackage = await runWithArgv([
@@ -264,6 +277,7 @@ describe('package import command', () => {
 					idPolicy: undefined,
 					publishingPolicy: undefined,
 					credentialConflictPolicy: undefined,
+					skillParentPolicy: undefined,
 				}),
 			);
 		});

@@ -582,12 +582,11 @@ export class SamlService {
 			person,
 			attributes?.n8nInstanceRole,
 		);
-		if (attributes?.n8nProjectRoles) {
-			await this.provisioningService.provisionProjectRolesForUser(
-				person.id,
-				attributes.n8nProjectRoles,
-			);
-		}
+		// Called even when the attribute is missing: a missing attribute means no project roles
+		await this.provisioningService.provisionProjectRolesForUser(
+			person.id,
+			attributes?.n8nProjectRoles,
+		);
 	}
 
 	private async broadcastReloadSAMLConfigurationCommand(): Promise<void> {

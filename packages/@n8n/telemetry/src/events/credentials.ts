@@ -23,16 +23,23 @@ const managedAppVersion = z
 	);
 
 const topUpNudgesVariant = z.enum(['control', 'variant']);
-
 const adoptionNudgesVariant = z.enum(['control', 'variant']);
 
 export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 	GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED: {
 		name: 'Gateway credits adoption nudge exposed',
 		description:
-			'The Assistant showed starter prompts to a user in either group of the Gateway credits adoption experiment.',
+			'A user in either group of the Gateway credits adoption experiment reached a point where the experiment applies, such as the Assistant starter prompts or the @ menu. Fires for the control group too, which sees no change.',
 		properties: z.object({
-			placement: z.literal('assistant_starter_prompts').describe('Where the user saw the prompts'),
+			placement: z
+				.enum([
+					'assistant_starter_prompts',
+					'assistant_offer',
+					'assistant_mention_picker',
+					'agent_tools_modal',
+					'blank_agent',
+				])
+				.describe('Where the experiment applies'),
 			variant: adoptionNudgesVariant,
 			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
 		}),

@@ -414,6 +414,7 @@ defineExpose({
 					:max-length="maxLength"
 					:trigger="tokens.trigger"
 					:icon="tokens.icon"
+					:icon-url="tokens.iconUrl"
 					:images="tokens.images"
 					:images-only="tokens.imagesOnly"
 					:block-canvas-shortcuts="blockCanvasShortcuts"

@@ -318,6 +318,49 @@ describe('Type Validation', () => {
 				});
 			});
 		});
+
+		describe('defaultZone option', () => {
+			let globalZoneBeforeTest: typeof Settings.defaultZone;
+
+			beforeEach(() => {
+				globalZoneBeforeTest = Settings.defaultZone;
+				// Set Luxon's global zone to a zone that differs from defaultZone, so each test shows which of the two the parser uses
+				Settings.defaultZone = 'Asia/Tokyo';
+			});
+
+			afterEach(() => {
+				// Luxon's global zone is shared by all tests in this process, so we need to set it back
+				Settings.defaultZone = globalZoneBeforeTest;
+			});
+
+			it('should use the global zone when no defaultZone is given', () => {
+				const result = validateFieldType('date', '2026-02-01 09:00', 'dateTime');
+
+				// 09:00 stays the same, and +09:00 shows that the parser used the global zone (Tokyo)
+				expect(result.valid && result.newValue?.toString()).toBe('2026-02-01T09:00:00.000+09:00');
+			});
+
+			it('should use defaultZone instead of the global zone', () => {
+				const result = validateFieldType('date', '2026-02-01 09:00', 'dateTime', {
+					defaultZone: 'America/New_York',
+				});
+
+				// 09:00 stays the same, and -05:00 shows that the parser used defaultZone (New York), not the global zone
+				expect(result.valid && result.newValue?.toString()).toBe('2026-02-01T09:00:00.000-05:00');
+			});
+
+			it.each(['2026-02-01T09:00:00.000Z', '2026-02-01T09:00:00.000+02:00'])(
+				'should keep the explicit offset in %s whatever defaultZone is',
+				(input) => {
+					const result = validateFieldType('date', input, 'dateTime', {
+						defaultZone: 'America/New_York',
+					});
+
+					// The input has its own offset, so neither defaultZone nor the global zone changes it
+					expect(result.valid && result.newValue?.toString()).toBe(input);
+				},
+			);
+		});
 	});
 	describe('getValueDescription util function', () => {
 		it('should return correct description', () => {

@@ -10,6 +10,7 @@ import N8nText from '../N8nText';
 
 export default {
 	title: 'Core/EmptyState',
+	tags: ['visual'],
 	component: N8nEmptyState,
 	argTypes: {
 		calloutTheme: {
@@ -72,6 +73,9 @@ const DemoBrandMark: Component = markRaw({
 });
 
 export const EmptyStateWithIconCards = DefaultTemplate.bind({});
+// Out of the visual tests: the side cards swap their icons on a real timer after mount, so the
+// screenshot depends on the render speed. `EmptyStateWithStaticIconCards` shows the same cards.
+EmptyStateWithIconCards.tags = ['!visual'];
 EmptyStateWithIconCards.args = {
 	icon: {
 		type: 'cards',

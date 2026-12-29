@@ -243,10 +243,6 @@ export class SkillService {
 		return await this.sourceRepository.isLinked(skillId, ctx);
 	}
 
-	async countFollowingAgents(skillId: string): Promise<number> {
-		return (await this.skillUsage.findFollowingAgentIds(skillId, {})).length;
-	}
-
 	/** The caller checks delete access before opening its transaction. */
 	async assertCanDelete(skillId: string, ctx: OperationContext = {}): Promise<void> {
 		this.assertWritable();

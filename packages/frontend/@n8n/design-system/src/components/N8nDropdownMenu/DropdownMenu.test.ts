@@ -494,37 +494,64 @@ describe('N8nDropdownMenu', () => {
 	});
 
 	describe('loading state', () => {
-		it('should show loading skeleton when loading is true', async () => {
-			const { container } = render(DropdownMenu, {
-				props: {
-					items: [],
-					loading: true,
-					modelValue: true,
-				},
-			});
-
-			await waitFor(() => {
-				const loadingElements = container.ownerDocument.querySelectorAll('[class*="loading"]');
-				expect(loadingElements.length).toBeGreaterThan(0);
-			});
+		afterEach(() => {
+			vi.useRealTimers();
 		});
 
-		it('should show correct number of loading items', async () => {
-			render(DropdownMenu, {
-				props: {
-					items: [],
-					loading: true,
-					loadingItemCount: 5,
-					modelValue: true,
-				},
+		it('shows the configured skeletons immediately in a non-searchable menu', async () => {
+			const menu = render(DropdownMenu, {
+				props: { items: createItems(1), loading: true, loadingItemCount: 5, modelValue: true },
 			});
 
-			await waitFor(() => {
-				const { dropdown } = document.querySelector('[role="menu"]')
-					? { dropdown: document.querySelector('[role="menu"]') }
-					: { dropdown: null };
-				expect(dropdown).toBeInTheDocument();
+			const dropdown = await menu.findByRole('menu');
+			expect(dropdown.querySelectorAll('.n8n-loading')).toHaveLength(5);
+		});
+
+		it('keeps results navigable for one second during search', async () => {
+			const menu = render(DropdownMenu, {
+				props: { items: [], modelValue: true, searchable: true, loading: true },
+				slots: { loading: 'Loading results' },
 			});
+			expect(await menu.findByText('Loading results')).toBeVisible();
+			await menu.rerender({ items: createItems(1), loading: false });
+			const search = menu.getByRole('textbox');
+			search.focus();
+			await userEvent.keyboard('{ArrowDown}');
+
+			vi.useFakeTimers();
+			await menu.rerender({ loading: true });
+			await vi.advanceTimersByTimeAsync(999);
+			const result = menu.getByRole('menuitem', { name: 'Item 0' });
+			expect(search).toHaveAttribute('aria-activedescendant', result.id);
+			expect(menu.queryByText('Loading results')).not.toBeInTheDocument();
+
+			await vi.advanceTimersByTimeAsync(1);
+			expect(menu.getByText('Loading results')).toBeVisible();
+			expect(result).not.toBeInTheDocument();
+			expect(search).not.toHaveAttribute('aria-activedescendant');
+
+			await menu.rerender({ items: [], loading: false });
+			expect(menu.getByText('No items')).toBeVisible();
+		});
+
+		it('cancels the loading state after a quick submenu search', async () => {
+			const parent = { id: 'parent', label: 'Parent', searchable: true, hasMore: true };
+			const item = { ...parent, children: createItems(1) };
+			const menu = render(DropdownMenu, { props: { items: [item], modelValue: true } });
+			await userEvent.hover(await menu.findByRole('menuitem', { name: 'Parent' }));
+			await menu.findByText('Item 0');
+
+			vi.useFakeTimers();
+			await menu.rerender({ items: [{ ...item, loading: true }] });
+			expect(menu.getByText('Item 0')).toBeVisible();
+			expect(menu.queryByTestId('dropdown-menu-load-more')).not.toBeInTheDocument();
+
+			await menu.rerender({
+				items: [{ ...parent, children: [{ id: 'new', label: 'New result' }] }],
+			});
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect(menu.getByText('New result')).toBeVisible();
+			expect(menu.queryByText('Item 0')).not.toBeInTheDocument();
 		});
 
 		it('should preserve the configured width in a portaled loading sub-menu', async () => {

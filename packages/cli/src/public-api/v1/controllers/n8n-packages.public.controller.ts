@@ -303,7 +303,6 @@ export class N8nPackagesPublicController {
 				agentIds,
 				skillIds,
 				includeSkills,
-				includeSkillAvailability: body.includeSkillAvailability,
 				workflowIds,
 				folderIds,
 				projectIds,

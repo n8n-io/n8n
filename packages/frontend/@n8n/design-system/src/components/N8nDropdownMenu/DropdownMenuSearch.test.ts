@@ -2,6 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { render, waitFor } from '@testing-library/vue';
 import { ref } from 'vue';
 
+import { i18n } from '../../locale';
 import DropdownMenuSearch from './DropdownMenuSearch.vue';
 
 describe('N8nDropdownMenuSearch', () => {
@@ -13,13 +14,23 @@ describe('N8nDropdownMenuSearch', () => {
 		});
 
 		it('should render with custom placeholder', () => {
-			const { container } = render(DropdownMenuSearch, {
+			const { container, getByRole } = render(DropdownMenuSearch, {
 				props: {
 					placeholder: 'Type to filter...',
 				},
 			});
 
 			expect(container.firstElementChild).toMatchSnapshot();
+			expect(getByRole('textbox')).toHaveAttribute('placeholder', 'Type to filter...');
+		});
+
+		it('should use the localized placeholder by default', ({ onTestFinished }) => {
+			i18n((key) => (key === 'dropdownMenu.searchPlaceholder' ? '搜索...' : key));
+			onTestFinished(() => i18n((key) => key));
+
+			const { getByRole } = render(DropdownMenuSearch);
+
+			expect(getByRole('textbox')).toHaveAttribute('placeholder', '搜索...');
 		});
 
 		it('should render with value', () => {

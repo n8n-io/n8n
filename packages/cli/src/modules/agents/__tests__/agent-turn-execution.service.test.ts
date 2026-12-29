@@ -17,11 +17,13 @@ import { mock } from 'vitest-mock-extended';
 
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
 import type { AgentChatExecutionService } from '../agent-chat-execution.service';
+import { AgentExecutionInterruptedError } from '../agent-execution-interrupted.error';
 import type { AgentExecutionService, RecordMessageParams } from '../agent-execution.service';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import type { AgentMessageSteeringService } from '../agent-message-steering.service';
 import type { AgentToolApprovalService } from '../agent-tool-approval.service';
 import { AgentTurnExecutionService, type AgentTurnRequest } from '../agent-turn-execution.service';
+import { AgentTurnTimeoutError } from '../agent-turn-timeout.error';
 import { SESSION_STOPPED_REASON } from '../agent-session-stop-reason';
 import type { ExecutionRecorder } from '../execution-recorder';
 import { EXECUTION_METADATA_KEY } from '../types/agent-queued-message';
@@ -390,6 +392,25 @@ describe('onBeforeFinalize', () => {
 		},
 	);
 
+	it('throws why this process interrupted the turn, not the plain abort of the runtime', async () => {
+		const controller = new AbortController();
+		const interrupted = new AgentExecutionInterruptedError(
+			'Agent execution stopped because n8n shut down',
+		);
+		const { executions } = await runTurn([], {
+			abortController: controller,
+			beforeStream: () => controller.abort(interrupted),
+			streamError: new DOMException('This operation was aborted', 'AbortError'),
+			expectedError: interrupted,
+		});
+
+		// The reason is for the reply text only. The turn still ends as cancelled.
+		expect(executions.finalizeExecution.mock.calls[0][1].record).toMatchObject({
+			finishReason: 'cancelled',
+			error: null,
+		});
+	});
+
 	it('records a caller cancellation without emitting a chat stop event', async () => {
 		const controller = new AbortController();
 		const { onBeforeFinalize, chunks } = await runTurn([], {
@@ -444,6 +465,75 @@ describe('onBeforeFinalize', () => {
 		},
 	);
 
+	it('reports the interrupt reason instead of the abort chunk of a turn cut off mid-stream', async () => {
+		const controller = new AbortController();
+		const interrupted = new AgentExecutionInterruptedError('Shutting down');
+		const abortChunk = new Error('Agent run was aborted');
+		abortChunk.name = 'AbortError';
+		const { chunks } = await runTurn(
+			[
+				{ type: 'error', error: abortChunk },
+				{ type: 'finish', finishReason: 'error' },
+			],
+			{ abortController: controller, beforeStream: () => controller.abort(interrupted) },
+		);
+
+		expect(chunks).toContainEqual({ type: 'error', error: interrupted });
+	});
+
+	describe('a turn interrupted mid-stream keeps its cancelled outcome', () => {
+		async function runInterruptedTurn() {
+			const controller = new AbortController();
+			const abortChunk = new Error('Agent run was aborted');
+			abortChunk.name = 'AbortError';
+			return await runTurn(
+				[
+					{ type: 'error', error: abortChunk },
+					{ type: 'finish', finishReason: 'error' },
+				],
+				{
+					abortController: controller,
+					beforeStream: () => controller.abort(new AgentExecutionInterruptedError('Shutting down')),
+				},
+			);
+		}
+
+		it('gives the host a cancelled outcome on shutdown, not an error', async () => {
+			const { onBeforeFinalize } = await runInterruptedTurn();
+
+			expect(onBeforeFinalize).toHaveBeenCalledExactlyOnceWith({
+				executionId: 'exec-1',
+				status: 'cancelled',
+			});
+		});
+
+		it('stores the turn as cancelled without an error when its final write gets through', async () => {
+			const { executions } = await runInterruptedTurn();
+
+			expect(executions.finalizeExecution.mock.calls[0][1].record).toMatchObject({
+				finishReason: 'cancelled',
+				error: null,
+			});
+		});
+	});
+
+	it('keeps a real failure that arrives after an interrupt', async () => {
+		const controller = new AbortController();
+		const failure = new Error('model failed');
+		const { chunks } = await runTurn(
+			[
+				{ type: 'error', error: failure },
+				{ type: 'finish', finishReason: 'error' },
+			],
+			{
+				abortController: controller,
+				beforeStream: () => controller.abort(new AgentExecutionInterruptedError('Shutting down')),
+			},
+		);
+
+		expect(chunks).toContainEqual({ type: 'error', error: failure });
+	});
+
 	it('stores the turn when the hook fails', async () => {
 		const { executions } = await runTurn([{ type: 'finish', finishReason: 'stop' }], {
 			onBeforeFinalize: async () => {
@@ -452,6 +542,57 @@ describe('onBeforeFinalize', () => {
 		});
 
 		expect(executions.finalizeExecution).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps a completed turn outcome when the turn time limit fires after finish', async () => {
+		const controller = new AbortController();
+		const { executions, onBeforeFinalize } = await runTurn(
+			[{ type: 'finish', finishReason: 'stop' }],
+			{
+				abortController: controller,
+				beforeStream: () => controller.abort(new AgentTurnTimeoutError(60)),
+			},
+		);
+
+		expect(onBeforeFinalize).toHaveBeenCalledExactlyOnceWith({
+			executionId: 'exec-1',
+			status: 'completed',
+		});
+		expect(executions.finalizeExecution.mock.calls[0][1].record).toMatchObject({
+			finishReason: 'stop',
+			error: null,
+		});
+	});
+
+	it('keeps a suspended turn outcome when the turn time limit fires after suspension', async () => {
+		const controller = new AbortController();
+		const { executions, onBeforeFinalize } = await runTurn(
+			[
+				{
+					type: 'tool-call-suspended',
+					runId: 'run-1',
+					toolCallId: 'call-1',
+					toolName: 'send_email',
+					suspendPayload: { type: 'approval' },
+				},
+			],
+			{
+				abortController: controller,
+				beforeStream: () => controller.abort(new AgentTurnTimeoutError(60)),
+			},
+		);
+
+		expect(onBeforeFinalize).toHaveBeenCalledExactlyOnceWith({
+			executionId: 'exec-1',
+			status: 'suspended',
+		});
+		expect(executions.finalizeExecution.mock.calls[0][1]).toMatchObject({
+			hitlStatus: 'suspended',
+			record: {
+				finishReason: 'unknown',
+				error: null,
+			},
+		});
 	});
 });
 

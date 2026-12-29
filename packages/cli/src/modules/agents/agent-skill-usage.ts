@@ -1,6 +1,6 @@
 import type { SkillAgentOption, SkillUsedBy } from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
-import { Container, Service } from '@n8n/di';
+import { Service } from '@n8n/di';
 import {
 	renameIntroducesClash,
 	SkillAgentNameTakenError,
@@ -127,10 +127,6 @@ export class AgentSkillUsage extends SkillUsage {
 
 	async refreshAgents(agentIds: string[], excludePushRef?: string): Promise<void> {
 		if (agentIds.length === 0) return;
-		// Imported on use: the runtime cache depends on services that depend on this one.
-		const { AgentRuntimeCacheService } = await import('./agent-runtime-cache.service.js');
-		const cache = Container.get(AgentRuntimeCacheService);
-		for (const agentId of agentIds) cache.clearRuntimes(agentId);
 		for (const agent of await this.agentRepository.findProjectIdsByIds(agentIds)) {
 			this.agentUpdateBroadcaster.notify(
 				{ projectId: agent.projectId, agentId: agent.id, source: 'user' },

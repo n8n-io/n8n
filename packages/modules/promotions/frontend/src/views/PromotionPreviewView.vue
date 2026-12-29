@@ -346,7 +346,17 @@ const submitBlockedReason = computed(() => {
 			? i18n.baseText('promotions.preview.submit.blockedInstance')
 			: undefined;
 	}
-	if (!hasSelectedBlocked.value) return undefined;
+	if (!hasSelectedBlocked.value) {
+		// Users cannot select a blocked change. When every change is blocked, the page still says why
+		// Apply is disabled, so the reason is not only in the tooltip of the button.
+		return props.direction === 'apply' &&
+			state.value === 'ready' &&
+			totalChanges.value > 0 &&
+			blockers.value.blocked.size > 0 &&
+			availableChanges.value === 0
+			? i18n.baseText('promotions.preview.submit.blockedTooltip.apply')
+			: undefined;
+	}
 	return i18n.baseText(
 		props.direction === 'promote'
 			? 'promotions.preview.submit.blockedPromote'
@@ -482,9 +492,14 @@ const tabs = computed(() => [
 		: []),
 ]);
 
-// The tree only opens the tab when the page has it.
-function showBlockers() {
-	if (showBlockersTab.value) activeTab.value = 'blockers';
+// The tree only opens the tab when the page has it. The control that opened the tab can be
+// hidden now, so focus moves to the tab for keyboard users.
+const tabRow = ref<HTMLElement | null>(null);
+async function showBlockers() {
+	if (!showBlockersTab.value) return;
+	activeTab.value = 'blockers';
+	await nextTick();
+	tabRow.value?.querySelector<HTMLElement>('[data-test-id="tab-blockers"] [role="tab"]')?.focus();
 }
 
 async function inspectFromBlockers(key: string) {
@@ -551,7 +566,7 @@ const treeResizer = useResizablePanel({
 					</N8nTooltip>
 				</div>
 			</div>
-			<div :class="$style.tabRow">
+			<div ref="tabRow" :class="$style.tabRow">
 				<N8nTabs
 					v-model="activeTab"
 					:options="tabs"
@@ -673,7 +688,7 @@ const treeResizer = useResizablePanel({
 						{{ submitBlockedReason }}
 						<!-- The Issues tab of Promote does not list what disables Promote. -->
 						<template v-if="showBlockersTab && direction === 'apply'" #trailingContent>
-							<N8nButton variant="outline" size="small" @click="activeTab = 'blockers'">
+							<N8nButton variant="outline" size="small" @click="showBlockers">
 								{{ i18n.baseText('promotions.preview.card.viewBlockers') }}
 							</N8nButton>
 						</template>
@@ -714,6 +729,7 @@ const treeResizer = useResizablePanel({
 						@inspect="inspect"
 						@toggle="selection.toggle"
 						@toggle-container="selection.toggleAllInside"
+						@show-blockers="showBlockers"
 					/>
 				</section>
 			</div>

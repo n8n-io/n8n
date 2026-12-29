@@ -33,6 +33,7 @@ import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useUIStore } from '@/app/stores/ui.store';
 import { stripToolSuffix, useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
 import { useInstallNode } from '@/features/settings/communityNodes/composables/useInstallNode';
 import { useUsersStore } from '@n8n/stores/users.store';
 import {
@@ -163,6 +164,7 @@ const uiStore = useUIStore();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 const aiGatewayStore = useAiGatewayStore();
+const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
 // The shared modal/rows read the credits pill copy through injection so they
 // stay free of editor-ui stores (see toolsConnection/types.ts).
 provide(
@@ -247,6 +249,10 @@ const configContent = ref<InstanceType<typeof AgentToolConfigContent> | null>(nu
 const configTitle = ref('');
 const configSession = ref(0);
 const mcpCatalog = ref<McpRegistryServerResponse[]>([]);
+/** The modal offers Gateway credits actions only in the variant group of the adoption experiment. */
+const showGatewayActions = computed(
+	() => settingsStore.isAiGatewayEnabled && adoptionNudgesStore.shouldShowNudges,
+);
 const credentialPicker = ref<InstanceType<typeof AgentToolConfigCredentialPicker> | null>(null);
 const configIsRestricted = ref(false);
 /** The tool whose config step is open, for the guardrail handover's resume. */
@@ -850,6 +856,11 @@ function connectedToolItem(entry: WorkingToolEntry): ToolConnectionItem | null {
 	return item;
 }
 
+// Keep saved actions under Connectors when the experiment hides the actions tab.
+function mcpServerCategory(server: McpRegistryServerResponse | undefined): ToolCategoryKey {
+	return server?.aiGatewayKind === 'action' && showGatewayActions.value ? 'n8n-connect' : 'mcp';
+}
+
 function connectedMcpItem(entry: WorkingMcpServerEntry): ToolConnectionItem | null {
 	const registryNodeTypeName = entry.server.metadata?.nodeTypeName;
 	if (registryNodeTypeName) {
@@ -861,7 +872,7 @@ function connectedMcpItem(entry: WorkingMcpServerEntry): ToolConnectionItem | nu
 		const item: McpServerConnectionItem = {
 			id: `mcp:${entry.localId}`,
 			kind: 'mcp-server',
-			category: 'mcp',
+			category: mcpServerCategory(registryServer),
 			title: entry.server.name,
 			description: registryServer?.tagline ?? entry.server.description,
 			longDescription: registryServer?.description ?? entry.server.description,
@@ -891,6 +902,7 @@ function connectedMcpItem(entry: WorkingMcpServerEntry): ToolConnectionItem | nu
 				registryServer && (registryServer.isOfficial || registryServer.websiteUrl)
 					? { name: registryServer.title, url: registryServer.websiteUrl }
 					: undefined,
+			provider: registryServer?.provider,
 			version: registryServer?.version,
 		};
 		return item;
@@ -933,7 +945,7 @@ function availableRegistryItem(server: McpRegistryServerResponse): McpServerConn
 	return {
 		id: `registry:${server.slug}`,
 		kind: 'mcp-server',
-		category: 'mcp',
+		category: mcpServerCategory(server),
 		title: server.title,
 		description: server.tagline,
 		longDescription: server.description,
@@ -947,6 +959,7 @@ function availableRegistryItem(server: McpRegistryServerResponse): McpServerConn
 			server.isOfficial || server.websiteUrl
 				? { name: server.title, url: server.websiteUrl }
 				: undefined,
+		provider: server.provider,
 		version: server.version,
 	};
 }
@@ -992,6 +1005,7 @@ function connectRegistryItem(
 		return;
 	}
 
+	if (registryServer.aiGatewayKind === 'action') toolTelemetry.trackAddStarted('gateway_action');
 	const draft: AgentRegistryMcpDraft = {
 		name: makeUniqueName(
 			registryServer.title,
@@ -1157,7 +1171,10 @@ const categories = computed<ToolCategoryKey[]>(() => {
 	if (isWorkflow.value) return ['workflows'];
 
 	const baseCategories = BASE_CATEGORIES.filter((category) => category !== 'workflows');
-	if (n8nConnectItems.value.length === 0) return baseCategories;
+	const hasActions =
+		showGatewayActions.value &&
+		mcpCatalog.value.some((server) => server.aiGatewayKind === 'action');
+	if (n8nConnectItems.value.length === 0 && !hasActions) return baseCategories;
 	const [all, ...rest] = baseCategories;
 	return [all, 'n8n-connect', ...rest];
 });
@@ -1188,6 +1205,8 @@ const items = computed<ToolConnectionItem[]>(() => {
 		out.push(availableNodeItem(mcpClientNodeType));
 	}
 	for (const server of mcpCatalog.value) {
+		// Stored action rows stay while Gateway credits are off, but they cannot run.
+		if (server.aiGatewayKind === 'action' && !showGatewayActions.value) continue;
 		if (!configuredRegistryNodeTypes.has(server.nodeTypeName)) {
 			out.push(availableRegistryItem(server));
 		}
@@ -1206,6 +1225,19 @@ const items = computed<ToolConnectionItem[]>(() => {
 	}
 	return out;
 });
+
+// Count eligible opens in both groups.
+watch(
+	() =>
+		adoptionNudgesStore.isInExperiment &&
+		isOpen.value &&
+		!isWorkflow.value &&
+		settingsStore.isAiGatewayEnabled,
+	(applies) => {
+		if (applies) adoptionNudgesStore.trackExposure('agent_tools_modal');
+	},
+	{ immediate: true },
+);
 
 function addActionLabel(item: ToolConnectionItem): string {
 	if (item.kind === 'mcp-server') return i18n.baseText('tools.connection.action.connect');

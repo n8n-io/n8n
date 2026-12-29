@@ -456,7 +456,7 @@ export class IntegrationMessageContextService implements IntegrationMessageConte
 
 		const created = update({});
 		if (!created) return;
-		await this.resourceRepository.ensureExists(resourceId);
+		await this.resourceRepository.ensureExists(resourceId, {});
 		await this.threadRepository.save(
 			this.threadRepository.create({
 				id: threadId,

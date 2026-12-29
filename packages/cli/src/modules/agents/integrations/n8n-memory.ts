@@ -215,7 +215,7 @@ export class N8nMemoryImpl
 	}
 
 	async saveThread(thread: Omit<Thread, 'createdAt' | 'updatedAt'>): Promise<Thread> {
-		await this.resourceRepository.ensureExists(thread.resourceId);
+		await this.resourceRepository.ensureExists(thread.resourceId, {});
 
 		// `resourceId` is treated as immutable on existing threads. Some thread
 		// IDs can receive messages from more than one resource; overwriting the
@@ -673,7 +673,7 @@ export class N8nMemoryImpl
 		candidate: NewEpisodicMemoryCaptureCandidate,
 	): Promise<EpisodicMemoryCaptureCandidate> {
 		const resourceId = episodicWriteScopeId(candidate);
-		await this.resourceRepository.ensureExists(resourceId);
+		await this.resourceRepository.ensureExists(resourceId, {});
 		const { episodic: _episodic, ...candidateData } = candidate;
 		const entity = await this.memoryEntryCandidateRepository.enqueueCandidate(
 			{
@@ -721,7 +721,7 @@ export class N8nMemoryImpl
 		opts: { ttlMs: number; holderId: string },
 	): Promise<EpisodicMemoryTaskLockHandle | null> {
 		const resourceId = episodicWriteScopeId(scope);
-		await this.resourceRepository.ensureExists(resourceId);
+		await this.resourceRepository.ensureExists(resourceId, {});
 
 		const now = new Date();
 		const heldUntil = new Date(now.getTime() + opts.ttlMs);
@@ -784,7 +784,7 @@ export class N8nMemoryImpl
 	): Promise<EpisodicMemoryEntry | null> {
 		const { episodic: _episodic, ...entryData } = entry;
 		const resourceId = episodicWriteScopeId(entry);
-		await this.resourceRepository.ensureExists(resourceId);
+		await this.resourceRepository.ensureExists(resourceId, {});
 
 		const persisted = await this.memoryEntryRepository.saveEntryWithSources(
 			this.agentId,

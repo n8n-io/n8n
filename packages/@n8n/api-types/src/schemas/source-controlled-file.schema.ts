@@ -64,6 +64,8 @@ export const SourceControlledFileSchema = z.object({
 	folderPath: z.array(z.string()).optional(),
 	remoteFolderPath: z.array(z.string()).optional(),
 	owner: ResourceOwnerSchema.optional(), // Resource owner can be a personal email or team information
+	/** Name of the destination team. Null means the personal project of the user who pulls. */
+	transferTo: z.string().nullable().optional(),
 	publishingError: z.string().optional(),
 	publishingErrorDetails: workflowPublishBlockedDetailsSchema.optional(),
 	/** Pull status: what the policy preview found. Pull result: why the pull skipped the file. */

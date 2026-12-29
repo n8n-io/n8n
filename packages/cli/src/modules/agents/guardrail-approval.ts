@@ -309,6 +309,8 @@ export class ToolGuardrailApprovalService {
 				activeExecutions: this.activeExecutions,
 				projectId: context.projectId,
 				executionMode: context.published ? 'integrated' : 'manual',
+				// Nothing waits for the run, so an agent turn in it is not nested in this turn.
+				detached: true,
 			},
 		).catch((error) =>
 			this.logger.warn('A review workflow failed', {

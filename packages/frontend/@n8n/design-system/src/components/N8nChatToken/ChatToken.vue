@@ -8,6 +8,8 @@ export interface N8nChatTokenProps {
 	label: string;
 	/** The icon of the resource kind. */
 	icon?: IconName;
+	/** The logo of the resource, for example of its provider. It replaces the icon. */
+	iconUrl?: string;
 	thumbnail?: string;
 	/** Shows the selected state, for example when the token is selected in an editor. */
 	selected?: boolean;
@@ -16,6 +18,7 @@ export interface N8nChatTokenProps {
 defineOptions({ name: 'N8nChatToken' });
 withDefaults(defineProps<N8nChatTokenProps>(), {
 	icon: undefined,
+	iconUrl: undefined,
 	thumbnail: undefined,
 	selected: false,
 });
@@ -28,6 +31,7 @@ withDefaults(defineProps<N8nChatTokenProps>(), {
 		data-test-id="chat-token"
 	>
 		<img v-if="thumbnail" :src="thumbnail" :class="$style.thumbnail" alt="" draggable="false" />
+		<img v-else-if="iconUrl" :src="iconUrl" :class="$style.logo" alt="" draggable="false" />
 		<N8nIcon v-else-if="icon" :icon="icon" size="small" :class="$style.icon" />
 		<span :class="$style.label">{{ label }}</span>
 	</span>
@@ -62,6 +66,13 @@ withDefaults(defineProps<N8nChatTokenProps>(), {
 	height: 1em;
 	object-fit: cover;
 	border-radius: var(--radius--2xs);
+}
+
+.logo {
+	flex-shrink: 0;
+	width: 1em;
+	height: 1em;
+	object-fit: contain;
 }
 
 .icon {

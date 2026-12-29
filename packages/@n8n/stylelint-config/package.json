@@ -18,7 +18,7 @@
     }
   },
   "scripts": {
-    "build:lint-config": "tsc",
+    "build:lint-config": "tsrs --fast",
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
     "format": "biome format --write .",
@@ -26,8 +26,8 @@
     "test": "vitest run",
     "test:unit": "vitest run",
     "test:dev": "vitest --silent=false",
-    "typecheck": "tsc --noEmit",
-    "watch": "tsc --watch"
+    "typecheck": "tsrs --fast --noEmit",
+    "watch": "tsrs --fast --watch"
   },
   "dependencies": {
     "stylelint": "catalog:",
@@ -36,7 +36,7 @@
     "postcss-scss": "^4.0.9"
   },
   "devDependencies": {
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "rimraf": "catalog:",
     "@n8n/vitest-config": "workspace:*",
     "@vitest/coverage-v8": "catalog:",

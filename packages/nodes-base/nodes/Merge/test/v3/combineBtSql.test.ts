@@ -73,6 +73,43 @@ describe('combineBySql sandbox (isolated-vm)', () => {
 			expect(result).toEqual([]);
 		});
 
+		it('should pass only the bytes that a binary value shows', async () => {
+			const pooled = Buffer.from([7]);
+			const slice = new Uint16Array([1, 2, 3, 4]).subarray(1, 3);
+			expect(pooled.buffer.byteLength).toBeGreaterThan(1);
+			expect(slice.buffer.byteLength).toBeGreaterThan(slice.byteLength);
+
+			const result = await runAlaSqlInSandbox(
+				[[{ pooled, nested: { list: [slice] } }]],
+				'SELECT pooled->buffer->byteLength AS pooledBufferLength, pooled->0 AS pooledByte, ' +
+					'nested->list->0->buffer->byteLength AS sliceBufferLength, ' +
+					'nested->list->0->0 AS sliceFirst, nested->list->0->1 AS sliceSecond FROM input1',
+			);
+
+			expect(result).toEqual([
+				{
+					pooledBufferLength: 1,
+					pooledByte: 7,
+					sliceBufferLength: 4,
+					sliceFirst: 2,
+					sliceSecond: 3,
+				},
+			]);
+		});
+
+		it('should pass only the bytes that a binary query parameter shows', async () => {
+			const pooled = Buffer.from([7]);
+			expect(pooled.buffer.byteLength).toBeGreaterThan(1);
+
+			const result = await runAlaSqlInSandbox(
+				[[{ id: 1 }]],
+				'SELECT (?)->buffer->byteLength AS bufferLength, (?)->0 AS firstByte FROM input1',
+				[pooled, pooled],
+			);
+
+			expect(result).toEqual([{ bufferLength: 1, firstByte: 7 }]);
+		});
+
 		// ── Host API access ────────────────────────────────────────────────────
 
 		it('should not expose require inside the sandbox', async () => {

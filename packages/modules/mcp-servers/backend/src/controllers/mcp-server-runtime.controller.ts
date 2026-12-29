@@ -1,5 +1,15 @@
 import type { McpServerRequestOutcome, McpServerUrlTarget } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import {
+	McpObservability,
+	normalizeMcpMethod,
+	protocolVersionOf,
+	refusalOutcome,
+	responseOutcome,
+	rpcCodeOf,
+	type McpRequestTrace,
+	type RpcSignals,
+} from '@n8n/backend-services/observability';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	createIpRateLimit,
@@ -10,7 +20,6 @@ import {
 	RootLevelController,
 } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import type { RefusalReason } from '@n8n/inbound-auth';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import type { Request, Response } from 'express';
 
@@ -23,51 +32,11 @@ import {
 	McpServerProtectedResource,
 	type McpServerServed,
 } from '../services/mcp-server-protected-resource.service';
-import {
-	McpServerRequestMetricsService,
-	normalizeMcpMethod,
-} from '../services/mcp-server-request-metrics.service';
+import { McpServerRequestMetricsService } from '../services/mcp-server-request-metrics.service';
 import type { McpServerCaller } from '../services/mcp-server-runtime.service';
 import { McpServerRuntimeService } from '../services/mcp-server-runtime.service';
 
 type RuntimeRequest = Request<{ slug: string }>;
-
-/** The outcome of a request with a refused token. Healthy sign-in steps stay apart. */
-function refusalOutcome(reason: RefusalReason): McpServerRequestOutcome {
-	switch (reason) {
-		case 'insufficient_scope':
-			return 'forbidden';
-		case 'no-credential':
-			return 'no_credential';
-		case 'expired':
-			return 'expired';
-		case 'audience-mismatch':
-			return 'audience_mismatch';
-		default:
-			return 'unauthorized';
-	}
-}
-
-/** What the MCP handler reported about one request. */
-interface RpcSignals {
-	unknownTool: boolean;
-	errorCode?: number;
-}
-
-/** The outcome of a request that the MCP handler answered. */
-function responseOutcome(status: number, rpc: RpcSignals): McpServerRequestOutcome {
-	if (status >= 500) return 'error';
-	if (status === 404) return 'not_found';
-	if (status >= 400) return 'bad_request';
-	if (rpc.unknownTool) return 'unknown_tool';
-	return rpc.errorCode === undefined ? 'ok' : 'rpc_error';
-}
-
-/** JSON-RPC reserves -32768 to -32000. Other codes go out as one value, to keep the rows few. */
-function rpcCodeOf(code: number | undefined): number | undefined {
-	if (code === undefined) return undefined;
-	return Number.isInteger(code) && code >= -32768 && code <= -32000 ? code : 0;
-}
 
 // The routes skip the n8n session and take a bearer token, so they get an IP rate limit, as the
 // instance MCP does.
@@ -92,6 +61,7 @@ export class McpServerRuntimeController {
 		private readonly runtime: McpServerRuntimeService,
 		private readonly connections: McpServerConnectionRecorder,
 		private readonly metrics: McpServerRequestMetricsService,
+		private readonly observability: McpObservability,
 		private readonly logger: Logger,
 	) {}
 
@@ -106,13 +76,64 @@ export class McpServerRuntimeController {
 	}
 
 	private async serve(req: RuntimeRequest, res: Response, target: McpServerUrlTarget) {
-		const startedAt = Date.now();
 		const method = normalizeMcpMethod(req.body);
+		const served = await this.traceRequest(
+			req,
+			res,
+			target,
+			method,
+			async (requestTrace) => await this.answer(req, res, target, method, requestTrace),
+		);
+		// After the end of the trace, so that the request duration leaves out the client name lookup.
+		if (served) await this.trackInitialize(served.server, served.caller, req.body);
+	}
+
+	/**
+	 * Every request gets one trace, also a refused request and a request that throws. A CORS
+	 * preflight gets none, because it is not a request of an MCP client to the server.
+	 */
+	private async traceRequest<T>(
+		req: RuntimeRequest,
+		res: Response,
+		target: McpServerUrlTarget,
+		method: string,
+		answer: (requestTrace: McpRequestTrace) => Promise<T>,
+	): Promise<T> {
+		const requestTrace = this.observability.startRequest({
+			method,
+			httpMethod: req.method,
+			serverType: 'custom',
+			preview: target === 'preview',
+			protocolVersion: protocolVersionOf(req.body, req.headers['mcp-protocol-version']),
+		});
+		let httpStatus = 500;
+		try {
+			const result = await requestTrace.run(async () => await answer(requestTrace));
+			httpStatus = res.statusCode;
+			return result;
+		} finally {
+			requestTrace.end({
+				httpStatus,
+				clientDisconnected: res.destroyed && !res.writableFinished,
+			});
+		}
+	}
+
+	/** Returns the server and the caller when the server answered the request without an error. */
+	private async answer(
+		req: RuntimeRequest,
+		res: Response,
+		target: McpServerUrlTarget,
+		method: ReturnType<typeof normalizeMcpMethod>,
+		requestTrace: McpRequestTrace,
+	): Promise<{ server: McpServerRecord; caller: McpServerCaller } | undefined> {
+		const startedAt = Date.now();
 		const recordMetric = (
 			outcome: McpServerRequestOutcome,
 			serverId?: string,
 			rpcCode?: number,
 		) => {
+			requestTrace.setOutcome(outcome, rpcCode);
 			this.metrics.recordRequest({
 				method,
 				outcome,
@@ -130,6 +151,7 @@ export class McpServerRuntimeController {
 			return;
 		}
 		const { server } = lookup;
+		requestTrace.setServer(server);
 		const served: McpServerServed = { server, target };
 
 		const admitted = await this.runtime.admit(served, req);
@@ -162,6 +184,7 @@ export class McpServerRuntimeController {
 						onRpcErrorCode: (code) => {
 							rpc.errorCode ??= code;
 						},
+						requestTrace,
 					}),
 				{ legacy: 'stateless', onerror: (error) => this.logError(error) },
 			);
@@ -170,9 +193,7 @@ export class McpServerRuntimeController {
 			if (res.statusCode < 400) this.runtime.recordClientUse(served, req, admitted.context);
 			const outcome = responseOutcome(res.statusCode, rpc);
 			recordMetric(outcome, server.id, rpcCodeOf(rpc.errorCode));
-			if (outcome === 'ok') {
-				await this.trackInitialize(server, caller, req.body);
-			}
+			return outcome === 'ok' ? { server, caller } : undefined;
 		} catch (error) {
 			this.logError(error);
 			recordMetric('error', server.id);
@@ -183,6 +204,7 @@ export class McpServerRuntimeController {
 					id: null,
 				});
 			}
+			return;
 		}
 	}
 
@@ -252,13 +274,19 @@ export class McpServerRuntimeController {
 
 	/** An unknown server, or one behind a flag that is off, answers 404 for every method. */
 	private async methodNotAllowed(req: RuntimeRequest, res: Response, target: McpServerUrlTarget) {
-		this.setCorsHeaders(res);
-		if (!(await this.resources.findServer(req.params.slug, target))) {
-			res.status(404).end();
-			return;
-		}
-		res.set('Allow', 'POST');
-		res.status(405).end();
+		await this.traceRequest(req, res, target, normalizeMcpMethod(req.body), async (trace) => {
+			this.setCorsHeaders(res);
+			const lookup = await this.resources.lookupServer(req.params.slug, target);
+			if (lookup.status !== 'found') {
+				trace.setOutcome(lookup.status);
+				res.status(404).end();
+				return;
+			}
+			trace.setServer(lookup.server);
+			trace.setOutcome('bad_request');
+			res.set('Allow', 'POST');
+			res.status(405).end();
+		});
 	}
 
 	private setCorsHeaders(res: Response) {

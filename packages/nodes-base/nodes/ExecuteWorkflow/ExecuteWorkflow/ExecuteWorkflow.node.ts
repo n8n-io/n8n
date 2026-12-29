@@ -1,4 +1,9 @@
-import { NodeConnectionTypes, NodeOperationError, parseErrorMetadata } from 'n8n-workflow';
+import {
+	NodeConnectionTypes,
+	NodeOperationError,
+	parseErrorMetadata,
+	throwIfExecutionCancelled,
+} from 'n8n-workflow';
 import type {
 	DisplayCondition,
 	ExecuteWorkflowData,
@@ -316,6 +321,8 @@ workflowInputs: {
 			const returnData: INodeExecutionData[][] = [];
 
 			for (let i = 0; i < items.length; i++) {
+				throwIfExecutionCancelled(this);
+
 				try {
 					const waitForSubWorkflow = this.getNodeParameter(
 						'options.waitForSubWorkflow',
@@ -388,6 +395,10 @@ workflowInputs: {
 						});
 					}
 				} catch (error) {
+					if (this.getExecutionCancelSignal()?.aborted) {
+						throw error;
+					}
+
 					if (this.continueOnFail()) {
 						const nodeVersion = this.getNode().typeVersion;
 						// In versions < 1.3 using the "Continue (using error output)" mode

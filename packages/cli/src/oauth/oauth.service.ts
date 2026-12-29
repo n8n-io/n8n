@@ -477,6 +477,10 @@ export class OauthService {
 		additionalData: IWorkflowExecuteAdditionalData,
 		managedVersion?: number,
 	) {
+		await this.credentialsHelper.limitExternalSecretProvidersToCredentialProject(
+			additionalData,
+			credential.id,
+		);
 		return (await this.credentialsHelper.applyDefaultsAndOverwrites(
 			additionalData,
 			decryptedData,
