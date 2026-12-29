@@ -274,6 +274,19 @@ describe('ByokModelSuggestion', () => {
 		});
 	});
 
+	it('opens n8n Assistant once when Compare is clicked twice', async () => {
+		setVariant('variant');
+		mockDataSharing();
+		openWorkflow.mockReturnValueOnce(new Promise(() => {}));
+		renderComponent({ props: { node: openAiChatModel } });
+
+		const compare = await screen.findByTestId('byok-model-suggestion-compare');
+		await userEvent.click(compare);
+		await userEvent.click(compare);
+
+		expect(openWorkflow).toHaveBeenCalledTimes(1);
+	});
+
 	it.each([
 		['n8n Assistant is hidden', instanceAiVisible],
 		['n8n Assistant is not set up', instanceAiReady],

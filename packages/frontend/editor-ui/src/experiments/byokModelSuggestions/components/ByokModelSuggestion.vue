@@ -238,12 +238,21 @@ async function tryModel(offer: ModelOffer) {
 	});
 }
 
+let isHandingOff = false;
+
 async function compareModels() {
+	// The hand-off saves the workflow first, so a second click must not start a second thread.
+	if (isHandingOff) return;
+	isHandingOff = true;
 	store.trackClicked(props.node.type, 'compare_models');
-	await instanceAiCapability.openWorkflow?.('byok_model_suggestion', {
-		message: i18n.baseText('experiments.byokModelSuggestions.compare.message'),
-		prefillType: 'byok_model_comparison',
-	});
+	try {
+		await instanceAiCapability.openWorkflow?.('byok_model_suggestion', {
+			message: i18n.baseText('experiments.byokModelSuggestions.compare.message'),
+			prefillType: 'byok_model_comparison',
+		});
+	} finally {
+		isHandingOff = false;
+	}
 }
 </script>
 

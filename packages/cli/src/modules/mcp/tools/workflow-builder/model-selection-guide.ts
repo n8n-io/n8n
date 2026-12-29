@@ -42,7 +42,7 @@ Check the coverage before you suggest a model: node discovery returns \`gatewayC
 
 ## Comparing models side by side
 
-- Run the workflow once with the current model and once with the suggested model on the same input. Use pinned trigger data, so that both runs get the same input.
+- Run the workflow once with the current model and once with the suggested model on the same input. Pass the same \`triggerNodeName\` and \`inputs\` to both \`execute_workflow\` calls. Pinned trigger data is not enough, because \`execute_workflow\` replaces it.
 - Compare the output quality, the run time, and the cost of each run.
 - For an Agent, check that the new model still calls the correct tools with valid arguments. Weaker models fail first at tool calling and at strict output formats.
 - Present the result as a short table: node, current model, suggested model, quality notes, relative cost.

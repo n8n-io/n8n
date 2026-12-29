@@ -141,8 +141,11 @@ export const createGetWorkflowBestPracticesTool = (
 ): ToolDefinition<ReturnType<typeof buildInputSchema>> => ({
 	name: MCP_GET_WORKFLOW_BEST_PRACTICES_TOOL.toolName,
 	config: {
-		description:
-			'Required planning step when building a workflow, and only then. Get best-practices guidance (recommended nodes, patterns, and common pitfalls) for a specific workflow technique before searching for nodes or writing code. Call once per relevant technique. Use technique="list" first if unsure which techniques apply.',
+		description: `Required planning step when building a workflow, and only then. Get best-practices guidance (recommended nodes, patterns, and common pitfalls) for a specific workflow technique before searching for nodes or writing code. Call once per relevant technique. Use technique="list" first if unsure which techniques apply.${
+			withModelSelection
+				? ` Exception: use technique="${MODEL_SELECTION_TECHNIQUE}" also for an existing workflow, when the user asks to compare models, switch a model, or lower the AI cost.`
+				: ''
+		}`,
 		inputSchema: buildInputSchema(
 			withModelSelection ? [...TECHNIQUE_CHOICES, MODEL_SELECTION_TECHNIQUE] : TECHNIQUE_CHOICES,
 		),

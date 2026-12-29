@@ -175,6 +175,8 @@ describe('get-workflow-best-practices MCP tool', () => {
 		);
 
 		expect(on.config.inputSchema!.technique.safeParse('model_selection').success).toBe(true);
+		expect(off.config.description).not.toContain('model_selection');
+		expect(on.config.description).toContain('model_selection');
 		expect(textOf(await on.handler({ technique: 'list' }, {} as never))).toContain(
 			'model_selection',
 		);

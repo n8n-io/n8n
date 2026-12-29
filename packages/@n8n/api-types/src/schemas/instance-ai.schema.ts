@@ -2361,7 +2361,7 @@ export type InstanceAiThreadSourcePersisted =
  * - `preferences_suggestion` — the "Suggest preferences" message from the empty
  *   AI preferences page, put in the composer for the user to send
  * - `byok_model_comparison` — the "Compare models" message from the cheaper model
- *   suggestion of a chat model node, put in the composer for the user to send
+ *   suggestion of a chat model node, sent when the user clicks "Compare"
  * - `post_publish_error_notifications`: "Set up error notifications" in the card
  *   that the thread shows after the agent publishes a workflow; lands mid-thread
  */
