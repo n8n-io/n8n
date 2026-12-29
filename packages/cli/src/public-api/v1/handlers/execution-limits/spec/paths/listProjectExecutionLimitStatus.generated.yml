@@ -32,7 +32,7 @@ responses:
                 properties:
                   projectId:
                     type: string
-                    description: The ID of the team project.
+                    description: The ID of the project.
                     example: a1B2c3D4e5F6g7H8
                   policy:
                     type: object

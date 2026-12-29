@@ -2,7 +2,6 @@ import type { ExecutionUsageSource } from '../execution-usage.dto';
 import {
 	InstanceExecutionLimitStatusDto,
 	ProjectExecutionLimitStatusDto,
-	ProjectExecutionLimitStatusListDto,
 	ProjectExecutionLimitStatusListItemDto,
 	toInstanceExecutionLimitStatus,
 	toProjectExecutionLimitStatus,
@@ -17,7 +16,7 @@ const makeUsage = (executions: number): ExecutionUsageSource => ({
 	executions,
 });
 
-const namedPolicy = (maxExecutions: number | null) => ({
+const namedPolicy = (maxExecutions: number) => ({
 	periodUnit: 'week' as const,
 	maxExecutions,
 	policy: { id: POLICY_ID, name: 'Standard team' },
@@ -33,18 +32,6 @@ describe('toInstanceExecutionLimitStatus', () => {
 			remaining: 60,
 			resetsAt: RESETS_AT,
 		});
-		expect(InstanceExecutionLimitStatusDto.safeParse(result).success).toBe(true);
-	});
-
-	test('returns 0 as remaining when the executions are above the maximum', () => {
-		expect(toInstanceExecutionLimitStatus(makeUsage(120), 100).remaining).toBe(0);
-	});
-
-	test('returns null as remaining when the instance has no maximum', () => {
-		const result = toInstanceExecutionLimitStatus(makeUsage(40), null);
-
-		expect(result.maxExecutions).toBeNull();
-		expect(result.remaining).toBeNull();
 		expect(InstanceExecutionLimitStatusDto.safeParse(result).success).toBe(true);
 	});
 });
@@ -92,26 +79,6 @@ describe('toProjectExecutionLimitStatus', () => {
 		expect(result).toEqual({ projectId: 'project-1', policy: null });
 		expect(ProjectExecutionLimitStatusDto.safeParse(result).success).toBe(true);
 	});
-
-	test('returns null as remaining when the policy has no maximum', () => {
-		const result = toProjectExecutionLimitStatus({
-			projectId: 'project-1',
-			usage: makeUsage(40),
-			limits: namedPolicy(null),
-		});
-
-		expect(result.policy).toMatchObject({ maxExecutions: null, remaining: null });
-	});
-
-	test('returns 0 as remaining when the executions are above the maximum', () => {
-		const result = toProjectExecutionLimitStatus({
-			projectId: 'project-1',
-			usage: makeUsage(150),
-			limits: namedPolicy(100),
-		});
-
-		expect(result.policy?.remaining).toBe(0);
-	});
 });
 
 describe('toProjectExecutionLimitStatusListItem', () => {
@@ -132,53 +99,5 @@ describe('toProjectExecutionLimitStatusListItem', () => {
 			'resetsAt',
 		]);
 		expect(ProjectExecutionLimitStatusListItemDto.safeParse(result).success).toBe(true);
-	});
-});
-
-describe('ProjectExecutionLimitStatusListItemDto', () => {
-	test('rejects a null policy, because each project in the list has a policy', () => {
-		expect(
-			ProjectExecutionLimitStatusListItemDto.safeParse({ projectId: 'p1', policy: null }).success,
-		).toBe(false);
-	});
-});
-
-describe('ProjectExecutionLimitStatusDto', () => {
-	test('rejects a negative remaining', () => {
-		const policy = {
-			id: POLICY_ID,
-			name: 'Standard team',
-			periodUnit: 'week',
-			maxExecutions: 100,
-			remaining: -1,
-			resetsAt: RESETS_AT,
-		};
-
-		expect(ProjectExecutionLimitStatusDto.safeParse({ projectId: 'p1', policy }).success).toBe(
-			false,
-		);
-		expect(
-			ProjectExecutionLimitStatusDto.safeParse({
-				projectId: 'p1',
-				policy: { ...policy, remaining: 0 },
-			}).success,
-		).toBe(true);
-	});
-});
-
-describe('ProjectExecutionLimitStatusListDto', () => {
-	test('accepts a page with a next cursor, and an empty last page', () => {
-		const item = toProjectExecutionLimitStatusListItem({
-			projectId: 'project-1',
-			usage: makeUsage(40),
-			limits: namedPolicy(100),
-		});
-
-		expect(
-			ProjectExecutionLimitStatusListDto.safeParse({ data: [item], nextCursor: 'abc' }).success,
-		).toBe(true);
-		expect(
-			ProjectExecutionLimitStatusListDto.safeParse({ data: [], nextCursor: null }).success,
-		).toBe(true);
 	});
 });

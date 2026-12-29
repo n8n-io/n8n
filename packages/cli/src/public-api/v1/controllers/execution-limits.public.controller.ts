@@ -3,6 +3,7 @@ import {
 	ExecutionUsageDto,
 	InstanceExecutionLimitDto,
 	InstanceExecutionLimitStatusDto,
+	ListProjectExecutionLimitStatusQueryDto,
 	ListProjectExecutionUsageQueryDto,
 	ProjectExecutionLimitDto,
 	ProjectExecutionLimitStatusDto,
@@ -197,7 +198,7 @@ export class ExecutionLimitsPublicController {
 	async listProjectExecutionLimitStatus(
 		_req: PublicApiRequest,
 		_res: Response,
-		@Query query: ListProjectExecutionUsageQueryDto,
+		@Query query: ListProjectExecutionLimitStatusQueryDto,
 	): Promise<ProjectExecutionLimitStatusListDto> {
 		const { offset, limit } = resolveOffsetPagination(query);
 		const { items, count } = await (await this.service()).listProjectUsage({ offset, limit });

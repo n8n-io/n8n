@@ -248,6 +248,7 @@ export {
 } from './execution-limits/project-execution-usage.dto';
 export {
 	InstanceExecutionLimitStatusDto,
+	ListProjectExecutionLimitStatusQueryDto,
 	ProjectExecutionLimitStatusDto,
 	ProjectExecutionLimitStatusListDto,
 	ProjectExecutionLimitStatusListItemDto,

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
+import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 import {
 	ExecutionUsageDto,
 	toExecutionUsage,
@@ -72,10 +73,7 @@ export class ProjectExecutionLimitStatusDto extends Z.class({
 
 /** The execution limit status of one team project that has a policy. Each item of the list. */
 export class ProjectExecutionLimitStatusListItemDto extends Z.class({
-	projectId: z.string().meta({
-		description: 'The ID of the team project.',
-		example: 'a1B2c3D4e5F6g7H8',
-	}),
+	...ProjectExecutionLimitStatusDto.schema.shape,
 	policy: statusPolicySchema.meta({
 		description: 'The limit of the project and its status in the current period.',
 	}),
@@ -84,6 +82,11 @@ export class ProjectExecutionLimitStatusListItemDto extends Z.class({
 export class ProjectExecutionLimitStatusListDto extends Z.class({
 	data: z.array(ProjectExecutionLimitStatusListItemDto.schema),
 	nextCursor: z.string().nullable(),
+}) {}
+
+export class ListProjectExecutionLimitStatusQueryDto extends Z.class({
+	limit: publicApiPaginationSchema.limit,
+	cursor: z.string().optional(),
 }) {}
 
 export function toInstanceExecutionLimitStatus(
