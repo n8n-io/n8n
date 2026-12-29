@@ -8,7 +8,7 @@ import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import {
 	getGatewayCreditsBackupFailures,
 	FAILURE_REASON_TEXTS,
-} from '../gatewayCreditsBackupFailure';
+} from '@/experiments/gatewayCreditsByokFallback/gatewayCreditsBackupFailure';
 
 // Module-level so that consecutive runs replace the toast instead of stacking it.
 let activeToast: NotificationHandle | null = null;
