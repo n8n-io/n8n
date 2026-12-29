@@ -60,6 +60,15 @@ const GOOGLE_BAD_REQUEST_BODY = {
 		details: [{ '@type': 'type.googleapis.com/google.rpc.BadRequest', fieldViolations: [] }],
 	},
 };
+/** As the OpenAI API sends it with status 403 when the project of the key cannot use the model. */
+const MODEL_ACCESS_BODY = {
+	error: {
+		message: 'Project `proj_1` does not have access to model `gpt-x`',
+		type: 'invalid_request_error',
+		param: null,
+		code: 'model_not_found',
+	},
+};
 const BAD_REQUEST_BODY = {
 	type: 'error',
 	error: { type: 'invalid_request_error', message: 'max_tokens: Field required' },
@@ -227,6 +236,7 @@ describe('addGatewayCreditsBackup: request helpers', () => {
 		['a bad request', errorWithBody(400, BAD_REQUEST_BODY)],
 		['a Google bad request', errorWithBody(400, GOOGLE_BAD_REQUEST_BODY)],
 		['a policy refusal', Object.assign(statusError(403), { isPolicyRefusal: true })],
+		['a model that the key cannot use', errorWithBody(403, MODEL_ACCESS_BODY)],
 		['a network error with no status', new Error('socket hang up')],
 	])('does not use the Gateway for %s', async (_, error) => {
 		const { request, httpRequestWithAuthentication, context } = setup();
@@ -480,6 +490,18 @@ describe('addGatewayCreditsBackup: withGatewayCreditsBackup', () => {
 		});
 	});
 
+	it('sends the request again to the Gateway after another error with status 403', async () => {
+		const { helpers } = setup();
+		const fetchFn = fetchMock()
+			.mockResolvedValueOnce(response(403, { error: { code: 'unsupported_country' } }))
+			.mockResolvedValue(response(200));
+
+		const result = await helpers.withGatewayCreditsBackup('openAiApi', fetchFn)(...ownRequest);
+
+		expect(result.status).toBe(200);
+		expect(fetchFn).toHaveBeenCalledTimes(2);
+	});
+
 	it.each([
 		['a low credit balance', ANTHROPIC_NO_CREDITS_BODY],
 		['an invalid Google key', GOOGLE_INVALID_KEY_BODY],
@@ -500,6 +522,7 @@ describe('addGatewayCreditsBackup: withGatewayCreditsBackup', () => {
 		['a rate limit', 429, RATE_LIMIT_BODY],
 		['a bad request', 400, BAD_REQUEST_BODY],
 		['a Google bad request', 400, GOOGLE_BAD_REQUEST_BODY],
+		['a model that the key cannot use', 403, MODEL_ACCESS_BODY],
 	])('returns the own response of %s, with its body', async (_, status, body) => {
 		const { helpers, context } = setup();
 		const fetchFn = fetchMock().mockResolvedValue(response(status, body));

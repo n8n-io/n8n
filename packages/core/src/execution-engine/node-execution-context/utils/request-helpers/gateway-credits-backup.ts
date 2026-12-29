@@ -5,7 +5,7 @@
  * credential fails with status 401, 402 or 403, or with an error that shows that no credits are
  * left (see `NO_CREDITS_ERRORS`), the same request goes again to the Gateway, with Gateway
  * credits. Other 429 errors are rate limits, so the retries of the node and of the SDK stay in
- * control.
+ * control. A 403 error for a model that the key cannot use stays too (see `isModelAccessError`).
  * Only the failed request goes again. The node does not run again, so no item runs twice.
  *
  * After one request goes to the Gateway, the next requests of the same node run go to the
@@ -60,6 +60,12 @@ const NO_CREDITS_ERRORS: ReadonlyMap<number, (error: Record<string, unknown>) =>
 		[400, (error) => isAnthropicNoCredits(error) || isGoogleInvalidKey(error)],
 	],
 );
+
+/**
+ * OpenAI also sends status 403 when the key works, but its project cannot use the model. This
+ * can be a limit that the user's organization set, so the backup must not go around it.
+ */
+const isModelAccessError = (error: Record<string, unknown>) => error.code === 'model_not_found';
 
 /** Headers that name the user's own provider account. The Gateway uses another account. */
 const OWN_ACCOUNT_HEADERS = new Set(['openai-organization', 'openai-project']);
@@ -196,6 +202,7 @@ function hasMatchingError(
 
 function isBackupStatus(status: number | undefined, details: () => unknown): boolean {
 	if (status === undefined) return false;
+	if (status === 403 && hasMatchingError(details(), isModelAccessError)) return false;
 	if (BACKUP_STATUS_CODES.has(status)) return true;
 	const isNoCreditsError = NO_CREDITS_ERRORS.get(status);
 	return !!isNoCreditsError && hasMatchingError(details(), isNoCreditsError);
@@ -209,7 +216,8 @@ export function isBackupError(error: unknown): boolean {
 
 /** Whether the fetch response shows that the own credential cannot serve the request. */
 async function isBackupResponse(response: Response): Promise<boolean> {
-	if (!NO_CREDITS_ERRORS.has(response.status)) return BACKUP_STATUS_CODES.has(response.status);
+	const needsBody = response.status === 403 || NO_CREDITS_ERRORS.has(response.status);
+	if (!needsBody) return BACKUP_STATUS_CODES.has(response.status);
 	const body = await response
 		.clone()
 		.text()
