@@ -1,6 +1,7 @@
 import type { FetchFn } from '@n8n/agents';
 import { Logger, type ModuleRegistry } from '@n8n/backend-common';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 
 import type {
@@ -31,13 +32,19 @@ function fakeProvider() {
 	const submissions: Array<Submission | Submission[]> = [];
 	const mcpReplies: object[] = [];
 	const refusal: { status?: number } = {};
-	let gate: Promise<void> | undefined;
-	let held = 0;
-	/** Holds each later reply until the returned function runs. */
-	const hold = () => {
-		let open = () => {};
-		gate = new Promise((resolve) => (open = resolve));
-		return Object.assign(() => open(), { held: () => held });
+	let gate: { opened: Promise<void>; onHeld: () => void } | undefined;
+	/** Holds each later reply until `release`. `held` resolves when `count` replies wait. */
+	const hold = (count: number) => {
+		const opened = createDeferredPromise();
+		const held = createDeferredPromise();
+		let waiting = 0;
+		gate = {
+			opened: opened.promise,
+			onHeld: () => {
+				if (++waiting === count) held.resolve();
+			},
+		};
+		return { held: held.promise, release: opened.resolve };
 	};
 	const fetch: FetchFn = async (_input, init) => {
 		const body = String(init?.body);
@@ -60,8 +67,8 @@ function fakeProvider() {
 		}
 		if (body.includes('design the tool catalog')) return json(LIST);
 		if (gate) {
-			held++;
-			await gate;
+			gate.onHeld();
+			await gate.opened;
 		}
 		if (body.includes('simulate ONE tool')) {
 			mcp.push(JSON.stringify(messages));
@@ -150,6 +157,8 @@ describe('LLM mock of one test chat', () => {
 	}, 60_000);
 
 	describe('remembers what it made up', () => {
+		afterEach(() => vi.useRealTimers());
+
 		it('shows the ID of an accepted write to a later read, update and delete', async () => {
 			const { backend, input, submissions, http } = setup();
 			const world = await backend.openWorld(input);
@@ -218,7 +227,9 @@ describe('LLM mock of one test chat', () => {
 			const { backend, input, submissions, mcpReplies, hold } = setup();
 			const world = await backend.openWorld(input);
 			await callTool(world, 'list_pages', {});
-			const release = hold();
+			// The clock stands still, so a duplicate call must join the first one without a delay.
+			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+			const { held, release } = hold(2);
 			submissions.push(posted('1798369400.000100'));
 			mcpReplies.push({ text: 'Created page-77a1' });
 			const stop = new AbortController();
@@ -229,16 +240,58 @@ describe('LLM mock of one test chat', () => {
 					await callTool(world, 'create_page', { title: 'v2' }, signal),
 			].flatMap((run) => [run(stop.signal), run(), run()]);
 			const ends = Promise.allSettled(calls);
-			await vi.waitFor(() => expect(release.held()).toBe(2));
+			await held;
 			stop.abort();
 			release();
+			await vi.runAllTimersAsync();
 
-			expect((await ends).map(({ status }) => status)).toEqual(
-				Array(2).fill(['rejected', 'fulfilled', 'fulfilled']).flat(),
+			expect(await ends).toEqual(
+				Array(2)
+					.fill([
+						expect.objectContaining({ status: 'rejected' }),
+						...Array(2).fill({
+							status: 'fulfilled',
+							value: expect.objectContaining({ outcome: 'served' }),
+						}),
+					])
+					.flat(),
 			);
 			const saved = (await backend.saveWorld(world.worldId)) ?? '';
 			expect(saved.match(/chat\.postMessage/g)).toHaveLength(1);
 			expect(saved.match(/create_page/g)).toHaveLength(1);
+		});
+
+		it('makes a second object for an identical second write, and shows the last write to a read', async () => {
+			const { backend, input, submissions, http } = setup();
+			const world = await backend.openWorld(input);
+			const cell = 'https://sheets.example/values/A1';
+			const values = ['A', 'B', 'A'];
+			for (const [index, value] of values.entries()) {
+				submissions.push(
+					{ type: 'json', body: { value, revision: `rev-${index}` } },
+					{ type: 'json', body: { value } },
+				);
+				await expect(send(world, 'PUT', cell, { value })).resolves.toMatchObject({
+					body: { revision: `rev-${index}` },
+				});
+				await expect(send(world, 'GET', cell)).resolves.toMatchObject({ body: { value } });
+			}
+
+			const lastRead = http.at(-1) ?? '';
+			expect(lastRead.indexOf('rev-1')).toBeLessThan(lastRead.indexOf('rev-2'));
+			expect(http).toHaveLength(6);
+		});
+
+		it('makes a second object for an identical second MCP call', async () => {
+			const { backend, input, mcpReplies } = setup();
+			const world = await backend.openWorld(input);
+			mcpReplies.push({ text: 'Created page-1' }, { text: 'Created page-2' });
+
+			for (const page of ['page-1', 'page-2']) {
+				await expect(callTool(world, 'create_page', { title: 'v2' })).resolves.toMatchObject({
+					body: expect.stringContaining(page),
+				});
+			}
 		});
 
 		it('gives the writes and the MCP calls to another main with the saved world', async () => {

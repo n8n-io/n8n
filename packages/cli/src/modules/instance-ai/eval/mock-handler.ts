@@ -546,6 +546,8 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 			const repeats = cacheKey !== undefined && streak?.key === cacheKey ? streak.count + 1 : 0;
 			repeatStreaks.set(node.name, { key: cacheKey, count: repeats });
 			if (cached) {
+				// Join before the delay: the first caller can stop during it, and then ends the generation.
+				const shared = awaitGeneration(cached, signal);
 				await sleep(CACHED_REPLY_DELAY_MS);
 				if (repeats > MAX_CACHED_REPLIES) {
 					throw new OperationalError(
@@ -555,7 +557,7 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				Container.get(Logger).debug(
 					`[EvalMock] Serving cached mock for ${requestOptions.method ?? 'GET'} ${extractEndpoint(requestOptions.url, options?.redactSecrets)} ("${node.name}")`,
 				);
-				const response = cloneMockResponse(await awaitGeneration(cached, signal));
+				const response = cloneMockResponse(await shared);
 				if (signal?.aborted) return buildCancelledResponse();
 				if (!testChat) record(requestOptions, node.name, response);
 				return response;
@@ -598,7 +600,14 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				if (options?.chat) trimOldest(responseCache, CHAT_MAX_CACHED_RESPONSES);
 				void pending.then(
 					(response) => {
-						if (isMockErrorSentinel(response) || softFallbackResponses.has(response)) {
+						// In a test chat, only calls at the same time share a write. A later identical write makes
+						// a new object, or sets a value back, as in the real service.
+						const isDoneWrite = testChat !== undefined && isWriteRequest(requestOptions);
+						if (
+							isDoneWrite ||
+							isMockErrorSentinel(response) ||
+							softFallbackResponses.has(response)
+						) {
 							dropGeneration(cacheKey, generation);
 						}
 					},
