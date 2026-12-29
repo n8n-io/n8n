@@ -46,6 +46,10 @@ on:
         description: 'DevHub run ID and selected files. Empty for static shards.'
         type: string
         default: ''
+      gym-login:
+        description: 'Sign in to GHCR when shards can use AI Gym but do not list images.'
+        type: boolean
+        default: false
       pre-generated-matrix:
         description: 'Pre-generated shard matrix JSON. Defaults to 1 shard; multi-shard callers pass their own.'
         required: false
@@ -136,7 +140,7 @@ jobs:
           fi
 
       - name: Sign in to GHCR for AI Gym
-        if: contains(matrix.images, 'gym')
+        if: inputs.gym-login || contains(matrix.images, 'gym')
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io

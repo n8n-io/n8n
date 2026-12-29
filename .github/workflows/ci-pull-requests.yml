@@ -442,6 +442,8 @@ jobs:
       test-command: pnpm --filter=n8n-playwright test:container:engine-v2:e2e
       workers: '1'
       pre-generated-matrix: '[{"shard":1,"images":""},{"shard":2,"images":""},{"shard":3,"images":""},{"shard":4,"images":""}]'
+      # Engine shards do not list images. Any shard can receive a Gym spec.
+      gym-login: true
       artifact-prefix: e2e-engine
       skip-shard-upload-when-recording: true
     secrets: inherit

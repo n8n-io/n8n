@@ -11,19 +11,9 @@ test.use({
 	},
 });
 
-test.beforeEach(async ({ api, backendUrl, services, request }) => {
-	const reset = await request.post(backendUrl + '/rest/instance-ai/test/reset');
-	await expect(reset).toBeOK();
-	await expect
-		.poll(
-			async () => {
-				const response = await request.get(backendUrl + '/rest/instance-ai/test/idle');
-				const body = (await response.json()) as { data?: { idle: boolean }; idle?: boolean };
-				return body.data?.idle ?? body.idle;
-			},
-			{ timeout: 120_000 },
-		)
-		.toBe(true);
+test.beforeEach(async ({ api, services }) => {
+	await api.resetInstanceAi();
+	await expect.poll(async () => await api.isInstanceAiIdle(), { timeout: 120_000 }).toBe(true);
 	await api.updateInstanceAiSettings({
 		searchDisabled: true,
 		modelName: 'claude-sonnet-4-6',

@@ -14,7 +14,7 @@ import {
 	expectNoActionPage,
 	startAndReadButtons,
 	stepBoundCapability,
-} from './send-and-wait-step-bound';
+} from '../../../helpers/send-and-wait-step-bound';
 
 // Manual -> Capture Resume URL -> AI Agent -> After. The agent uses the Calculator
 // through the Slack approval tool.

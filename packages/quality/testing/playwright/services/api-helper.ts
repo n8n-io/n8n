@@ -530,6 +530,19 @@ export class ApiHelpers {
 		}
 	}
 
+	async resetInstanceAi(): Promise<void> {
+		const response = await this.request.post('/rest/instance-ai/test/reset');
+		if (!response.ok()) {
+			throw new TestError(`POST /rest/instance-ai/test/reset failed (${response.status()})`);
+		}
+	}
+
+	async isInstanceAiIdle(): Promise<boolean | undefined> {
+		const response = await this.request.get('/rest/instance-ai/test/idle');
+		const body = (await response.json()) as { data?: { idle: boolean }; idle?: boolean };
+		return body.data?.idle ?? body.idle;
+	}
+
 	async updateInstanceAiSettings(settings: InstanceAiAdminSettingsUpdateRequest): Promise<void> {
 		const response = await this.request.put('/rest/assistant/settings', { data: settings });
 		if (!response.ok()) {

@@ -11,7 +11,7 @@ import {
 	expectNoActionPage,
 	startAndReadButtons,
 	stepBoundCapability,
-} from './send-and-wait-step-bound';
+} from '../../../helpers/send-and-wait-step-bound';
 
 test.use({ capability: stepBoundCapability });
 

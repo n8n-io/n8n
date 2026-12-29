@@ -7,7 +7,7 @@ import {
 	buttonPaths,
 	request,
 	WORKFLOW_FILE,
-} from './send-and-wait-step-bound';
+} from '../../../helpers/send-and-wait-step-bound';
 
 // Only MockServer exposes the outgoing request before it confirms delivery.
 test.use({ capability: 'proxy' });

@@ -2,9 +2,9 @@ import flatted from 'flatted';
 import type { SlackBlock } from 'n8n-containers/services/gym';
 import type { IWorkflowBase } from 'n8n-workflow';
 
-import { expect } from '../../../fixtures/base';
-import type { setupSlack } from '../../../helpers/slack';
-import type { ApiHelpers } from '../../../services/api-helper';
+import { expect } from '../fixtures/base';
+import type { setupSlack } from './slack';
+import type { ApiHelpers } from '../services/api-helper';
 
 export const stepBoundCapability = { services: ['gym', 'mockServer'] } as const;
 
