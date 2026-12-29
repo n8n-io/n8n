@@ -8,7 +8,28 @@ import type { N8NConfig } from 'n8n-containers/stack';
  */
 export const CAPABILITIES = {
 	email: { services: ['mailpit'] },
+	'lightweight-integrations': { services: ['mailpit', 'vault', 'gym'] },
+	agents: { services: [], env: { N8N_ENABLED_MODULES: 'agents' } },
+	'agent-chat-modes': { services: [], env: { N8N_ENABLED_MODULES: 'agents,instance-ai' } },
+	// Only use this pool for suites that reset the database before each test.
+	'db-reset': { services: [], env: { TEST_ISOLATION: 'db-reset' } },
+	'workflow-publication': {
+		services: [],
+		env: {
+			N8N_USE_WORKFLOW_PUBLICATION_SERVICE: 'true',
+			// Poll frequently so tests do not wait for the default outbox interval.
+			N8N_WORKFLOW_PUBLICATION_OUTBOX_POLL_INTERVAL_MS: '250',
+		},
+	},
 	proxy: { services: ['proxy'] },
+	'ai-replay': {
+		services: ['proxy'],
+		env: {
+			// Keep unrelated requests out of recordings and enable the workflow builder.
+			N8N_COMMUNITY_PACKAGES_ENABLED: 'false',
+			N8N_AI_ANTHROPIC_KEY: 'sk-ant-test-key-for-mocked-tests',
+		},
+	},
 	'source-control': { services: ['gitea'] },
 	oidc: { services: ['keycloak'] },
 	observability: { services: ['victoriaLogs', 'victoriaMetrics', 'vector'] },
@@ -61,12 +82,6 @@ export const CAPABILITIES = {
 		},
 	},
 } as const satisfies Record<string, Partial<N8NConfig>>;
-
-// Community package requests add unrelated traffic to proxy recordings.
-export const PROXY_WITHOUT_COMMUNITY_PACKAGES = {
-	services: ['proxy'],
-	env: { N8N_COMMUNITY_PACKAGES_ENABLED: 'false' },
-} as const satisfies Partial<N8NConfig>;
 
 export type Capability = keyof typeof CAPABILITIES;
 export type CapabilityOption = Capability | N8NConfig;

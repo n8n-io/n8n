@@ -430,6 +430,7 @@ test.use({ capability: 'proxy' });
 
 test.describe('Proxy tests', () => {
   test('should mock HTTP requests', async ({ services, n8n }) => {
+    await services.proxy.clearAllExpectations();
     // Create mock expectations
     await services.proxy.createGetExpectation('/api/data', { result: 'mocked' });
 
@@ -565,3 +566,4 @@ Use [Janitor](../janitor/README.md) to check rules, inspect test impact, and fin
 ## Write a test
 
 Use the [test-writing patterns](docs/TESTING_PATTERNS.md) for isolated state, users, and feature overrides. See [CONTRIBUTING.md](CONTRIBUTING.md) for package conventions.
+ed state, users, and feature overrides. See [CONTRIBUTING.md](CONTRIBUTING.md) for package conventions.

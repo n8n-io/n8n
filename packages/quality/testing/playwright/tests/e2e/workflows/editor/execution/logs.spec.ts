@@ -1,6 +1,6 @@
-import { test, expect, executionLogsTestConfig } from './fixtures';
+import { test, expect } from './fixtures';
 
-test.use(executionLogsTestConfig);
+test.use({ capability: 'ai-replay' });
 
 // Node name constants
 const NODES = {

@@ -8,7 +8,7 @@ import {
 	prepareProjectsTest,
 } from './projects-helpers';
 
-test.use({ capability: { env: { TEST_ISOLATION: 'projects-credentials' } } });
+test.use({ capability: 'db-reset' });
 
 const EXECUTE_WORKFLOW_NODE_NAME = 'Execute Sub-workflow';
 

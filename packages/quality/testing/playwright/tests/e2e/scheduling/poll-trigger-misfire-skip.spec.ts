@@ -1,17 +1,14 @@
 import { expectPollTriggerFires } from './poll-trigger-helpers';
 import { makeCronPollTriggerWorkflow } from './poll-trigger-workflow';
+import { durablePollTestConfig } from './scheduler-test-config';
 import { test, expect } from '../../../fixtures/base';
 
 test.use({
 	capability: {
-		services: ['proxy'],
+		...durablePollTestConfig.capability,
 		env: {
-			N8N_SCHEDULER_ENABLED: 'true',
-			N8N_USE_WORKFLOW_PUBLICATION_SERVICE: 'true',
-			N8N_SCHEDULER_POLL_TRIGGERS_ENABLED: 'true',
-			N8N_SCHEDULER_MATERIALIZATION_INTERVAL: '1',
+			...durablePollTestConfig.capability.env,
 			N8N_SCHEDULER_MATERIALIZATION_WINDOW: '2',
-			N8N_SCHEDULER_EXECUTOR_INTERVAL: '1',
 			N8N_SCHEDULER_MISFIRE_GRACE: '3',
 		},
 	},

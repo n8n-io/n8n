@@ -5,8 +5,6 @@ import {
 } from './openai-embeddings-proxy';
 import { test } from '../../../fixtures/base';
 
-test.use({ capability: { env: { N8N_DEPRECATED_NODES_BLOCK: 'false' } } });
-
 /**
  * Regression guard for AI-2505 — PDF embedding via Default Data Loader →
  * In-Memory Vector Store insert was throwing
@@ -19,7 +17,7 @@ test.use({ capability: { env: { N8N_DEPRECATED_NODES_BLOCK: 'false' } } });
  * Embeddings OpenAI node is answered by the MockServer proxy, so the workflow
  * completes without a real API key.
  */
-test.use({ capability: 'proxy' });
+test.use({ capability: 'ai-replay' });
 test.describe(
 	'AI-2505 — PDF embed regression @capability:proxy',
 	{ annotation: [{ type: 'owner', description: 'Agent' }] },

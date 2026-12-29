@@ -8,11 +8,6 @@ import {
 import { durableScheduleTestConfig } from './scheduler-test-config';
 import { test, expect } from '../../../fixtures/base';
 
-// Durable scheduler path. Both flags are required: with only
-// `N8N_SCHEDULER_ENABLED` the job registrar early-returns and activation falls
-// back to the legacy in-memory timer. With both set the registrar intercepts and
-// the in-memory schedule is discarded.
-//
 // A successful trigger-mode execution does not by itself prove durable-vs-legacy
 // (both emit `mode:trigger`); the restart-continuity spec distinguishes them.
 test.use(durableScheduleTestConfig);

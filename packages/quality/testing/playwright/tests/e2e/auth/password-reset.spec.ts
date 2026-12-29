@@ -1,6 +1,6 @@
 import { test, expect } from '../../../fixtures/base';
 
-test.use({ capability: 'email' });
+test.use({ capability: 'lightweight-integrations' });
 
 test(
 	'Password reset email is delivered',

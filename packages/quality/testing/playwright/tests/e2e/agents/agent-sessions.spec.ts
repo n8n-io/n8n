@@ -12,14 +12,7 @@ const WORKFLOW_OUTPUT_MARKER = 'workflow-tool-output-visible';
 const LONG_SESSION_TITLE =
 	'This is a long Agent session title that should be truncated to keep every column visible without horizontal scrolling';
 
-test.use({
-	capability: {
-		env: {
-			N8N_ENABLED_MODULES: 'agents',
-			TEST_ISOLATION: 'agent-sessions-tool-run-data',
-		},
-	},
-});
+test.use({ capability: 'agents' });
 
 test.describe('Agent sessions', { annotation: [{ type: 'owner', description: 'Agent' }] }, () => {
 	test('fits long session titles within the session row', async ({ n8n, api }) => {

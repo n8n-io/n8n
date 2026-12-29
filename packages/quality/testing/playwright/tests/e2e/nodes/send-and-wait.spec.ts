@@ -35,7 +35,7 @@ async function clickApprovalLink(api: ApiHelpers, url: string) {
 	expect(response.ok()).toBe(true);
 }
 
-test.use({ capability: { services: ['gym'] } });
+test.use({ capability: 'lightweight-integrations' });
 
 test.describe(
 	'Send and Wait workflow interactions',

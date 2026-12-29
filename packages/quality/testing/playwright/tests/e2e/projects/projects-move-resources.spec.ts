@@ -5,7 +5,7 @@ import {
 } from '../../../config/test-users';
 import { test, expect } from '../../../fixtures/base';
 
-test.use({ capability: { env: { TEST_ISOLATION: 'projects-move-resources' } } });
+test.use({ capability: 'db-reset' });
 
 test.describe(
 	'Projects - Moving Resources @db:reset',

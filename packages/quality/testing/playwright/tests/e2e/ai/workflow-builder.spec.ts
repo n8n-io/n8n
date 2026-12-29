@@ -22,15 +22,7 @@ async function openBuilderAndClickSuggestion(n8n: n8nPage, suggestionText: strin
 	await n8n.aiAssistant.sendMessage('', 'enter-key');
 }
 
-// Enable proxy server for recording/replaying Anthropic API calls
-test.use({
-	capability: {
-		services: ['proxy'],
-		env: {
-			N8N_AI_ANTHROPIC_KEY: 'sk-ant-test-key-for-mocked-tests',
-		},
-	},
-});
+test.use({ capability: 'ai-replay' });
 
 test.describe(
 	'Workflow Builder @auth:owner @ai',
