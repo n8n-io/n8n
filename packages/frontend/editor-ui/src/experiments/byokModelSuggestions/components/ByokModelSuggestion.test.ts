@@ -302,6 +302,25 @@ describe('ByokModelSuggestion', () => {
 		expect(screen.queryByTestId('byok-model-suggestion-compare')).not.toBeInTheDocument();
 	});
 
+	it('selects no node when the switch back adds none', async () => {
+		setVariant('variant');
+		const onSelect = vi.fn();
+		canvasEventBus.on('nodes:select', onSelect);
+		renderComponent({ props: { node: openAiChatModel } });
+		await userEvent.click(await screen.findByTestId('byok-model-suggestion-try'));
+		await vi.waitFor(() => expect(onSelect).toHaveBeenCalledTimes(1));
+
+		addNodesAndConnections.mockResolvedValue({ addedNodes: [] });
+		renderToastMessage();
+		await userEvent.click(screen.getByTestId('byok-model-suggestion-switch-back'));
+		await vi.waitFor(() => expect(addNodesAndConnections).toHaveBeenCalledTimes(2));
+		// The selection runs in a timeout, so let a wrong one happen first.
+		await new Promise((resolve) => setTimeout(resolve));
+
+		expect(onSelect).toHaveBeenCalledTimes(1);
+		canvasEventBus.off('nodes:select', onSelect);
+	});
+
 	it('skips a model that Gateway credits cannot serve', async () => {
 		setVariant('variant');
 		canServeCredentialType.mockImplementation((type) => type !== 'moonshotApi');
@@ -377,6 +396,17 @@ describe('ByokModelSuggestion', () => {
 
 		await hoverTooltipTrigger(await screen.findByTestId('byok-model-suggestion'));
 
+		await vi.waitFor(() => expect(getTooltip()).toHaveTextContent('list price of gpt-5.5'));
+	});
+
+	it('explains the price comparison to keyboard users', async () => {
+		setVariant('variant');
+		renderComponent({ props: { node: openAiChatModel } });
+		const priceInfo = await screen.findByRole('button', { name: 'How the price compares' });
+
+		await userEvent.tab();
+
+		expect(priceInfo).toHaveFocus();
 		await vi.waitFor(() => expect(getTooltip()).toHaveTextContent('list price of gpt-5.5'));
 	});
 

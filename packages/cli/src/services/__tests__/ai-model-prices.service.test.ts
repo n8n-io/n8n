@@ -36,11 +36,13 @@ const catalog = {
 
 describe('AiModelPricesService', () => {
 	let service: AiModelPricesService;
+	let logger: ReturnType<typeof mock<Logger>>;
 
 	beforeEach(() => {
 		vi.useRealTimers();
 		fetchMock.mockReset();
-		service = new AiModelPricesService(mock<Logger>(), mock<OutboundHttp>());
+		logger = mock<Logger>();
+		service = new AiModelPricesService(logger, mock<OutboundHttp>());
 	});
 
 	it('returns the price of each model, also deprecated ones, and null when it is not known', async () => {
@@ -120,6 +122,15 @@ describe('AiModelPricesService', () => {
 		vi.advanceTimersByTime(11 * 60 * 1000);
 		expect(await service.getPrices(['openai/gpt-4.1'])).toEqual({
 			'openai/gpt-4.1': { input: 2, output: 8, family: 'gpt' },
+		});
+	});
+
+	it('logs a failure that is not an Error', async () => {
+		fetchMock.mockRejectedValue('offline');
+
+		await expect(service.getPrices(['openai/gpt-4.1'])).rejects.toThrow(ServiceUnavailableError);
+		expect(logger.debug).toHaveBeenCalledWith('Failed to fetch the model price catalog', {
+			error: 'offline',
 		});
 	});
 

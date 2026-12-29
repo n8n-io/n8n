@@ -6269,6 +6269,7 @@
 	"experiments.trialIntroModal.step2.upgradeError": "Could not open the upgrade page",
 	"experiments.byokModelSuggestions.offer": "{model} costs {savings}% less on Gateway credits",
 	"experiments.byokModelSuggestions.tooltip": "Compared with the list price of {model}. It runs on your Gateway credits, so you do not need an API key.",
+	"experiments.byokModelSuggestions.priceInfo": "How the price compares",
 	"experiments.byokModelSuggestions.tryIt": "Try it",
 	"experiments.byokModelSuggestions.compare": "Compare",
 	"experiments.byokModelSuggestions.compare.message": "Compare the AI models in this workflow. For each chat model node, suggest lower-cost models that can do the same task, such as Kimi or Qwen on Gateway credits. Show the cost, speed, and quality trade-offs in a short table, then offer to switch the model for me.",

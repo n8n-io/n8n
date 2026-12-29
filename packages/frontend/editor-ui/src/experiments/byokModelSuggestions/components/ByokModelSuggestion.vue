@@ -271,15 +271,19 @@ async function compareModels() {
 				<template #savings>{{ bestOffer.savingsPercent }}</template>
 			</I18nT>
 		</N8nText>
-		<N8nTooltip placement="top">
+		<N8nTooltip as-child placement="top">
 			<template #content>
-				{{
-					i18n.baseText('experiments.byokModelSuggestions.tooltip', {
-						interpolate: { model: currentModel ?? '' },
-					})
-				}}
+				<I18nT keypath="experiments.byokModelSuggestions.tooltip" scope="global">
+					<template #model>{{ currentModel }}</template>
+				</I18nT>
 			</template>
-			<N8nIcon icon="circle-help" size="small" :class="$style.muted" />
+			<N8nIconButton
+				icon="circle-help"
+				variant="ghost"
+				size="xsmall"
+				:aria-label="i18n.baseText('experiments.byokModelSuggestions.priceInfo')"
+				data-test-id="byok-model-suggestion-price-info"
+			/>
 		</N8nTooltip>
 		<N8nButton
 			variant="outline"
@@ -329,10 +333,5 @@ async function compareModels() {
 .text {
 	flex: 1;
 	min-width: 0;
-}
-
-.muted {
-	flex-shrink: 0;
-	color: var(--color--text--tint-1);
 }
 </style>
