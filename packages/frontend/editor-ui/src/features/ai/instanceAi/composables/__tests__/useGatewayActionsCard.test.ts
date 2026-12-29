@@ -1,6 +1,6 @@
 import { computed, shallowRef } from 'vue';
 import type { GatewayActionsOffer } from '@/features/ai/instanceAi/gatewayActionsOffer';
-import { useGatewayActionsCard } from '../useGatewayActionsCard';
+import { useGatewayActionsCard } from '@/features/ai/instanceAi/composables/useGatewayActionsCard';
 
 const readWebPage = {
 	slug: 'n8n-connect-read-web-page',
