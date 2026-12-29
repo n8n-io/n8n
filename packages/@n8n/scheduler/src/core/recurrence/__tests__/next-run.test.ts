@@ -241,6 +241,24 @@ describe('computeNextRunAt', () => {
 			expect(localOf(next, 'America/New_York')).toBe('2026-03-08T06:30:00-04:00');
 		});
 
+		it('keeps an odd-hour schedule\'s own 03:00 and 05:00 runs when the clocks go forward', () => {
+			const schedule: RecurringCronSchedule = {
+				kind: 'recurring_cron',
+				cronExpression: '0,30 1-23/2 * * *' as RecurringCronSchedule['cronExpression'],
+				timezone: 'America/New_York',
+				recurrenceUnit: 'hours',
+				recurrenceSize: 2,
+			};
+			// 03:00 EDT is this schedule's own slot (not a shifted 02:00), so
+			// 03:30 stays in the same hour and must fire; a fire inside the
+			// transition hour must not be treated as the skipped hour.
+			const runs = occurrencesFrom(schedule, new Date('2027-03-14T06:00:00Z'));
+			const firstSix = Array.from({ length: 6 }, () =>
+				localOf(runs.next().value as Date, 'America/New_York')?.slice(11, 16),
+			);
+			expect(firstSix).toEqual(['01:00', '01:30', '03:00', '03:30', '05:00', '05:30']);
+		});
+
 		it('keeps the 04:00 run of an every-2-hours schedule when the clocks go forward', () => {
 			const schedule: RecurringCronSchedule = {
 				kind: 'recurring_cron',
