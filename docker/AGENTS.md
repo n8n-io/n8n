@@ -68,10 +68,11 @@ To test all six images after `pnpm build:n8n`, run
   failed, when only the workflow changed, or to get patched OS packages. Then
   pin the new digest. Set `targets` to build only some bases, so the tags of
   the other bases stay on their digests.
-- `sec-base-image-refresh.yml` dispatches `build-base-image.yml` for a base
-  when a package that the base installs has a fix. If the rebuilt base has
-  fewer findings, it pins the base 24 hours later (a manual run does not
-  wait). Otherwise, it sends an alert.
+- `sec-base-image-refresh.yml` dispatches `build-base-image.yml` for the
+  Alpine base when a package that the base installs has a fix. If the rebuilt base has
+  fewer findings, it pins the base after the rebuild gate of
+  `REBUILD_GATE_HOURS` (24 hours). A manual run does not wait. Otherwise, it
+  sends an alert.
 
 The `node-patched-26` and `node-patched-26-debian` targets use the same Node
 version as `node-pc`, with pointer compression off. The workflow builds each
@@ -101,11 +102,32 @@ master publishes `n8nio/base` and `n8nio/node-patched:*-dev`, pin
 
 Keep the Alpine, Node and Python images on the same Alpine release line.
 Pin `alpine:<major>.<minor>` by digest so the refresh can find patch releases.
-Automatic updates require a verified publisher and a digest at least 72 hours old.
-This hold applies to upstream images, not to packages from live OS repositories.
+Automatic updates require a verified publisher and a digest that is at least
+`UPSTREAM_GATE_HOURS` old (24 hours). `sec-base-image-refresh.yml` sets the hours.
+The package gate applies the same hours to the OS packages that `n8nio/base`
+upgrades. When the OS repository has a fix for an inherited package, the refresh
+opens the upgrades PR (`base-image-refresh/upgrades`) before a new digest of the
+OS image comes. It does not run a full `apk upgrade` or `apt-get upgrade`:
+
+- Alpine: `ALPINE_UPGRADES` lists `pkg>=version`. A version passes the gate when
+  its build time in the APKINDEX is older than the gate on amd64 and arm64.
+- Debian: every apt command of the base reads snapshot.debian.org at
+  `DEBIAN_SNAPSHOT`, so the same commit always installs the same packages. The
+  snapshot moves to `now - UPSTREAM_GATE_HOURS` when it fixes a finding, and
+  `DEBIAN_UPGRADES` lists the inherited packages as `pkg=version`. The snapshot
+  is never older than the build time of `DEBIAN_IMAGE`.
+
+A change of these build args builds the base again, and the chain PR pins it.
+When a new digest of the OS image has the fix, the package leaves the list.
 
 Update Python and distroless pins in one PR. The refresh checks the distroless
 signature and the SLSA provenance of Docker Official Images on both platforms.
+For a newer Python patch or minor of the same major,
+`sec-base-image-refresh.yml` opens a PR (`build: Update Python to <version>`)
+that changes `PYTHON_IMAGE` and `DEBIAN_PYTHON_IMAGE` together, when both
+images publish the version. A newer minor comes first, at its newest patch,
+and also changes `.python-version` of `@n8n/task-runner-python`. A person
+reviews a newer minor. A new major stays a manual change.
 
 Docker imports `debian:<codename>-slim` from OCI artifacts. If there is no
 provenance, the refresh checks the index digest and compares both platform
@@ -114,5 +136,5 @@ manifests with `<codename>/slim/oci/index.json` at the commits in the
 This verifies the imported content, not the build process. If the catalog and
 registry disagree, the refresh sends an alert and does not open a PR for that
 digest. Docker Hub gives a push time only for the current tag digest. The
-refresh waits 72 hours rather than use an older digest without that evidence.
+refresh waits for the upstream gate rather than use an older digest without that evidence.
 A manual run skips only the age check, not the publisher check.

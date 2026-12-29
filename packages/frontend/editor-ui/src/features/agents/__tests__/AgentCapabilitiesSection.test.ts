@@ -1561,6 +1561,28 @@ describe('AgentCapabilitiesSection', () => {
 			);
 		});
 
+		it.each([
+			['warns on the chip of a tool that has a value from the test world', 'C1', true],
+			['does not warn when a real value replaced it', 'C0REAL', false],
+		])('%s', (_case, channelId, warns) => {
+			const wrapper = mountSection([
+				{
+					type: 'node',
+					name: 'Slack',
+					node: {
+						nodeType: 'n8n-nodes-base.slackTool',
+						nodeTypeVersion: 2.3,
+						nodeParameters: { channelId },
+						testWorldValues: [{ path: 'channelId', value: 'C1', name: 'general' }],
+					},
+				},
+			]);
+
+			expect(wrapper.find('[data-testid="agent-chip-warning-icon"]').exists()).toBe(warns);
+			expect(wrapper.find('[data-testid="agent-chip-invalid-icon"]').exists()).toBe(false);
+			expect(wrapper.text().includes('agents.toolConfig.testWorldValues')).toBe(warns);
+		});
+
 		it('leaves capability chips unmarked when there are no matching validation issues', () => {
 			const tools: AgentJsonToolRef[] = [
 				{

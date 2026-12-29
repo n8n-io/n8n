@@ -1,86 +1,60 @@
-# Builds the n8n and runners CI test images (n8nio/n8n:local +
-# n8nio/runners:local) and caches the tarball under a SHA-derived key so
-# downstream jobs in the same workflow run can restore it via
-# load-n8n-docker.
-#
-# Cache-aware: if the tarball for this SHA is already cached (e.g. a parent
-# workflow ran prepare-docker earlier), the build step is skipped and this
-# action becomes a no-op.
-
-name: 'Build n8n CI Docker image'
-description: 'Builds n8nio/n8n + n8nio/runners test images and publishes them as a SHA-keyed cache tarball for downstream shards.'
+name: 'Prepare a CI Docker image'
+description: 'Build one image on a cache miss and optionally load it into Docker.'
 
 inputs:
+  target:
+    description: 'n8n or runners'
+    required: true
   build-variant:
-    description: 'standard, coverage, or pc. Coverage uses build:docker:coverage. pc builds n8n on the pointer-compressed Node base images.'
-    required: false
+    description: 'standard, coverage, or pc'
     default: 'standard'
+  cache-sha:
+    description: 'Override the commit key for the n8n image.'
+  load:
+    description: 'Load the image into Docker.'
+    default: 'false'
 
 runs:
   using: 'composite'
   steps:
-    - name: Check cache for existing image
-      id: cache-check
+    - name: Resolve runners cache key
+      if: inputs.target == 'runners'
+      id: runners
+      env:
+        VARIANT: ${{ inputs.build-variant }}
+      shell: bash
+      run: node .github/actions/build-n8n-docker/runners-key.mjs
+
+    - name: Check image cache
+      id: cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        key: n8n-docker-image-v2-${{ inputs.build-variant }}-${{ github.sha }}
-        path: /tmp/n8n-images
-        lookup-only: true
+        key: ${{ steps.runners.outputs.key || format('n8n-docker-image-v5-{0}-{1}', inputs.build-variant, inputs.cache-sha || github.sha) }}
+        path: /tmp/n8n-images/${{ inputs.target }}
+        lookup-only: ${{ inputs.load != 'true' }}
 
     - name: Build Docker image
-      if: steps.cache-check.outputs.cache-hit != 'true'
+      if: steps.cache.outputs.cache-hit != 'true'
       uses: ./.github/actions/setup-nodejs
       with:
-        build-command: ${{ inputs.build-variant == 'coverage' && 'pnpm build:docker:coverage' || 'pnpm build:docker' }}
+        build-command: bash .github/actions/build-n8n-docker/build.sh ${{ inputs.build-variant }}
         enable-docker-cache: true
         docker-cache-key: n8n-io/n8n
       env:
         INCLUDE_TEST_CONTROLLER: 'true'
-        DOCKER_BUILD_TARBALL_DIR: /tmp/n8n-images
-        DOCKER_BUILD_PC: ${{ inputs.build-variant == 'pc' }}
-
-    # Migrate once per image, not once per stack on each shard. Keep the
-    # coverage variant on the regular path so it still exercises migrations.
-    - name: Prepare stack database templates
-      if: steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant != 'coverage'
-      shell: bash
-      env:
-        N8N_STACK_TEMPLATE_DIR: /tmp/n8n-images/stack-templates
-        N8N_ARCHIVE: ${{ inputs.build-variant == 'pc' && 'n8n-pc' || 'n8n' }}
-      run: |
-        docker load -i "/tmp/n8n-images/$N8N_ARCHIVE.tar"
-        pnpm --filter n8n-containers stack:prepare
-
-    - name: Assert pointer compression
-      if: steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant == 'pc'
-      shell: bash
-      run: |
-        docker run --rm --entrypoint node n8nio/n8n:local -e "
-          if (!process.config.variables.v8_enable_pointer_compression) {
-            throw new Error('pc variant image is not pointer-compressed');
-          }
-          console.log(process.version, 'pointer compression: on');
-        "
-
-    - name: Check native bindings
-      if: steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant == 'pc'
-      shell: bash
-      run: |
-        docker run --rm --entrypoint node \
-          -v "$GITHUB_WORKSPACE/.github/scripts/docker/kafka-native-smoke-check.mjs:/tmp/kafka-check.mjs:ro" \
-          n8nio/n8n:local /tmp/kafka-check.mjs
-        docker run --rm --entrypoint node \
-          -v "$GITHUB_WORKSPACE/.github/scripts/docker/edit-image-native-smoke-check.mjs:/tmp/edit-image-check.mjs:ro" \
-          n8nio/n8n:local /tmp/edit-image-check.mjs
-
-    - name: Report tarball sizes
-      if: steps.cache-check.outputs.cache-hit != 'true'
-      shell: bash
-      run: ls -lh /tmp/n8n-images
+        DOCKER_BUILD_TARGET: ${{ inputs.target }}
+        DOCKER_BUILD_TARBALL_DIR: /tmp/n8n-images/${{ inputs.target }}
 
     - name: Publish image tarball to cache
-      if: steps.cache-check.outputs.cache-hit != 'true'
+      if: steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        key: n8n-docker-image-v2-${{ inputs.build-variant }}-${{ github.sha }}
-        path: /tmp/n8n-images
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+        path: /tmp/n8n-images/${{ inputs.target }}
+
+    - name: Load image into Docker
+      if: inputs.load == 'true'
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: bash .github/actions/build-n8n-docker/load.sh

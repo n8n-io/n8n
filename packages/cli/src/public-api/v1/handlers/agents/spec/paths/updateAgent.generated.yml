@@ -32,6 +32,15 @@ requestBody:
             type: string
             nullable: true
             description: The concurrency token that the retrieve operation returns. Send it without changes, also when it is `null`. The server uses this field only when the request does not contain `baseConfigHash`.
+          customFields:
+            type: object
+            additionalProperties: true
+            description: Custom field values to set, keyed by custom field key. Keys that are not in the map stay unchanged. A value is an option or user ID, or an object with an option or user ID or an option label. A multi-select takes an array. `null` clears the value. The API validates this field even when custom fields are disabled. If disabled, it does not apply the values.
+            example:
+              department:
+                label: Finance
+              region:
+                - label: EU
           id:
             readOnly: true
           name:

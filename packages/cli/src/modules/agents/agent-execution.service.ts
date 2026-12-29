@@ -11,6 +11,7 @@ import type {
 	AgentWakeupTimerDto,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { AgentsConfig } from '@n8n/config';
 import type { StorageLocation } from '@n8n/blob-storage';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { EventService } from '@n8n/backend-services';
@@ -73,7 +74,9 @@ import {
 	type AgentExecutionStopRequest,
 } from './entities/agent-execution.entity';
 import { AgentClusterService } from './agent-cluster.service';
+import { AgentTurnTimeoutError } from './agent-turn-timeout.error';
 import { AgentQueueMetrics, type AgentTurnLocation } from './queue/agent-queue-metrics';
+import { isInAgentTurnJob } from './queue/agent-turn-job-context';
 import { isProjectAgent } from './entities/agent.entity';
 import type { MessageRecord, TimelineEvent } from './execution-recorder';
 import {
@@ -238,6 +241,9 @@ export class AgentExecutionService {
 
 	private readonly heartbeatTimers = new Map<string, NodeJS.Timeout>();
 
+	/** Turns of this process that an `agent-turns` job started, see `runAsAgentTurnJob`. */
+	private readonly agentTurnJobExecutions = new Set<string>();
+
 	/** Thread of each turn that runs in this process, for durable stop requests. */
 	private readonly activeExecutions = new Map<string, { agentId: string; threadId: string }>();
 
@@ -309,10 +315,14 @@ export class AgentExecutionService {
 		private readonly eventService: EventService,
 		private readonly cluster: AgentClusterService,
 		private readonly queueMetrics: AgentQueueMetrics,
+		private readonly agentsConfig: AgentsConfig,
 		private readonly wakeupTimerRepository?: AgentWakeupTimerRepository,
 	) {
 		this.queueMetrics.registerGauges({ localTurns: () => this.heartbeatTimers.size });
 	}
+
+	/** Timers that stop turns which run longer than `N8N_AGENTS_TURN_TIMEOUT`. */
+	private readonly turnTimeouts = new Map<string, NodeJS.Timeout>();
 
 	private get turnLocation(): AgentTurnLocation {
 		return this.cluster.isWorker ? 'worker' : 'main';
@@ -551,6 +561,7 @@ export class AgentExecutionService {
 		});
 		this.startHeartbeat(execution.id);
 		this.metrics.started(execution.id, metricsSubjectOf(params));
+		this.startTurnTimeout(execution.id);
 		this.queueMetrics.record({ type: 'turn-started', location: this.turnLocation });
 		if (this.shuttingDown) {
 			// The reservation passed the shutdown check just before shutdown began,
@@ -633,9 +644,13 @@ export class AgentExecutionService {
 	}
 
 	async finalizeExecution(executionId: string, params: RecordMessageParams): Promise<string> {
+		const abortReason: unknown = this.executionControllers.get(executionId)?.signal.reason;
 		this.stopHeartbeat(executionId);
 		this.pendingTimelineSnapshots.delete(executionId);
-		const record = applyFatalSessionOutcome(params.record);
+		const timedOutRecord = withTimeoutOutcome(params.record, abortReason);
+		// Count only turns that the limit stopped, not ones that finished as it fired.
+		if (timedOutRecord !== params.record) this.queueMetrics.record({ type: 'turn-timed-out' });
+		const record = applyFatalSessionOutcome(timedOutRecord);
 		const settled = record === params.record ? params : { ...params, record };
 		const status = executionStatus(settled);
 		const stoppedAt = new Date(record.startTime + record.duration);
@@ -758,10 +773,11 @@ export class AgentExecutionService {
 	/**
 	 * Mark the turns that still run in this process as interrupted, then stop
 	 * them. The process is about to exit, so the turns cannot finish. Returns
-	 * the number of rows that this call marked.
+	 * the number of rows that this call marked. With `agentTurnJobsOnly`, only
+	 * the turns that an `agent-turns` job started.
 	 */
-	async interruptLocalExecutions(): Promise<number> {
-		const executionIds = this.localExecutionIds();
+	async interruptLocalExecutions(options: { agentTurnJobsOnly?: boolean } = {}): Promise<number> {
+		const executionIds = this.localExecutionIds(options);
 		if (executionIds.length === 0) return 0;
 		return await this.interruptExecutions(executionIds);
 	}
@@ -894,6 +910,7 @@ export class AgentExecutionService {
 		}, AGENT_EXECUTION_HEARTBEAT_INTERVAL_MS);
 		timer.unref();
 		this.heartbeatTimers.set(executionId, timer);
+		if (isInAgentTurnJob()) this.agentTurnJobExecutions.add(executionId);
 	}
 
 	private applyDurableStop(executionId: string, stopRequest: AgentExecutionStopRequest): void {
@@ -935,18 +952,47 @@ export class AgentExecutionService {
 		}
 	}
 
+	/**
+	 * Stop a turn that runs longer than the configured cap. A turn that parks
+	 * on an approval finishes its execution, so the wait does not count.
+	 */
+	private startTurnTimeout(executionId: string): void {
+		const timeoutSeconds = this.agentsConfig.turnTimeoutSeconds;
+		if (!timeoutSeconds || timeoutSeconds <= 0) return;
+		const timer = setTimeout(() => {
+			this.turnTimeouts.delete(executionId);
+			const controller = this.executionControllers.get(executionId);
+			if (!controller || controller.signal.aborted) return;
+			this.logger.warn('Stopping an agent execution that ran longer than the time limit', {
+				executionId,
+				timeoutSeconds,
+			});
+			controller.abort(new AgentTurnTimeoutError(timeoutSeconds));
+		}, timeoutSeconds * 1_000);
+		timer.unref();
+		this.turnTimeouts.set(executionId, timer);
+	}
+
 	private stopHeartbeat(executionId: string): void {
 		const timer = this.heartbeatTimers.get(executionId);
 		if (timer) clearInterval(timer);
 		this.heartbeatTimers.delete(executionId);
+		this.agentTurnJobExecutions.delete(executionId);
+		const timeout = this.turnTimeouts.get(executionId);
+		if (timeout) clearTimeout(timeout);
+		this.turnTimeouts.delete(executionId);
 		this.executionControllers.delete(executionId);
 		this.activeExecutions.delete(executionId);
 		this.metrics.stopped(executionId);
 	}
 
-	/** Ids of the turns that run in this process. */
-	localExecutionIds(): string[] {
-		return [...this.heartbeatTimers.keys()];
+	/**
+	 * Ids of the turns that run in this process. With `agentTurnJobsOnly`, only
+	 * the turns that an `agent-turns` job started.
+	 */
+	localExecutionIds({ agentTurnJobsOnly = false }: { agentTurnJobsOnly?: boolean } = {}): string[] {
+		const ids = [...this.heartbeatTimers.keys()];
+		return agentTurnJobsOnly ? ids.filter((id) => this.agentTurnJobExecutions.has(id)) : ids;
 	}
 
 	private ensureTimelineSnapshotWrite(executionId: string): void {
@@ -2026,6 +2072,7 @@ export class AgentExecutionService {
 				run_type: params.telemetry.runType,
 				source: params.source,
 				turn_status: status === 'success' ? 'succeeded' : 'failed',
+				turn_location: this.turnLocation,
 				configuration: params.telemetry.configuration,
 				...buildAgentTurnMetrics(record),
 			});
@@ -2110,6 +2157,18 @@ function metricsSubjectOf(
 	params: Pick<RecordMessageParams, 'agentId' | 'threadMetadata'>,
 ): AgentMetricsSubject {
 	return { agentId: params.agentId, parentAgentId: params.threadMetadata?.parentAgentId };
+}
+
+/**
+ * The runtime reports an aborted turn as cancelled. A turn that the time limit
+ * stopped failed, so record it as an error with the reason. A turn that had
+ * already finished or parked on an approval when the limit fired keeps its outcome.
+ */
+function withTimeoutOutcome(record: MessageRecord, abortReason: unknown): MessageRecord {
+	if (!(abortReason instanceof AgentTurnTimeoutError) || record.finishReason !== 'cancelled') {
+		return record;
+	}
+	return { ...record, finishReason: 'error', error: abortReason.message };
 }
 
 function executionStatus(

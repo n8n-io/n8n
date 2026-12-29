@@ -4,9 +4,9 @@
   "description": "Adapts v1 nodes and workflows to the Engine v2 execution model",
   "scripts": {
     "clean": "rimraf dist .turbo",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json",
-    "build:unchecked": "tsc -p tsconfig.build.json --noCheck",
+    "typecheck": "tsrs --fast --noEmit",
+    "build": "tsrs --fast -p tsconfig.build.json",
+    "build:unchecked": "tsrs --fast -p tsconfig.build.json --noCheck",
     "format": "biome format --write src",
     "format:check": "biome ci src",
     "lint": "oxlint --quiet",
@@ -15,7 +15,7 @@
     "test:unit": "vitest run --passWithNoTests",
     "test:dev": "vitest --watch",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "watch": "tsc -p tsconfig.build.json --watch"
+    "watch": "tsrs --fast -p tsconfig.build.json --watch"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -54,7 +54,7 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "testcontainers": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "vitest": "catalog:",
     "zod": "catalog:"
   },

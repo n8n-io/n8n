@@ -158,6 +158,7 @@ function getTemplatesRedirect(defaultRedirect: VIEWS[keyof VIEWS]): { name: stri
 }
 
 const RESOURCE_CENTER_FLAG_WAIT_TIMEOUT = 2000;
+const ROUTE_FLAG_WAIT_TIMEOUT = 3000;
 
 const allowResourceCenterRoute = (
 	posthogStore: ReturnType<typeof usePostHog>,
@@ -1244,6 +1245,10 @@ router.beforeEach(async (to: RouteLocationNormalized, from, next) => {
 			if (nextCalled) {
 				return;
 			}
+		}
+
+		if (to.meta?.waitForFeatureFlags) {
+			await waitForFeatureFlagsWithTimeout(usePostHog(), ROUTE_FLAG_WAIT_TIMEOUT);
 		}
 
 		return next();

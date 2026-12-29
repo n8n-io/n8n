@@ -79,7 +79,7 @@ export class AgentTaskJobRegistrar {
 	private async applyVersion(agentId: string, versionId: string | null): Promise<void> {
 		// No active version (unpublished, deleted) means no desired jobs.
 		const snapshots = versionId
-			? await this.taskSnapshotRepository.findEnabledByVersionId(versionId)
+			? await this.taskSnapshotRepository.findEnabledByVersionId(versionId, {})
 			: [];
 		const keptTaskIds = new Set<string>();
 		for (const snapshot of snapshots) {

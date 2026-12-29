@@ -18,8 +18,10 @@ import {
 	NodeTypesProxy,
 	PostHogClient,
 	TelemetryProxy,
+	holdTelemetryEvents,
 	loginOf,
 } from '@n8n/backend-services';
+import { MCP_UNKNOWN_CLIENT_NAME, type McpToolCallEnd } from '@n8n/backend-services/observability';
 import { ExecutionsConfig, GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import { type OperationContext, ProjectRepository, SharedWorkflowRepository, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
@@ -40,6 +42,7 @@ import {
 	type FeatureFlags,
 	type INode,
 	type IRun,
+	type ITelemetryTrackProperties,
 } from 'n8n-workflow';
 
 import { ActiveExecutions } from '@/active-executions';
@@ -68,6 +71,8 @@ import { WorkflowPublicationStatusService } from '@/workflows/publication/workfl
 import { WorkflowService } from '@/workflows/workflow.service';
 
 import { McpPostSaveMetricsService } from './mcp-post-save-metrics.service';
+import type { ToolCallTracing } from './mcp-request-trace';
+import { reasonOfError, reasonOfErrorResult, type ToolErrorReason } from './mcp-tool-error-reason';
 import { McpConfig } from './mcp.config';
 import {
 	INSTALL_COMMUNITY_NODE_TOOL,
@@ -80,6 +85,8 @@ import {
 	MCP_MINIFIED_INSTRUCTIONS_FLAG,
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
 	MCP_SKILLS_EXTENSION_FLAG,
+	MCP_TEST_CREDENTIAL_TOOL_NAME,
+	MCP_WORKFLOW_PREVIEW_FLAG,
 	USER_CALLED_MCP_TOOL_EVENT,
 } from './mcp.constants';
 import { FOLDER_FEATURE_TOOLS, getAllowedToolNames, TOOLS_BY_SCOPE } from './mcp-scopes';
@@ -149,6 +156,7 @@ import {
 	createGetInstanceActivityTool,
 } from './tools/instance-activity.tool';
 import { createListCredentialsTool } from './tools/list-credentials.tool';
+import { createTestCredentialTool } from './tools/test-credential.tool';
 import { createUpdateCredentialDescriptionTool } from './tools/update-credential-description.tool';
 import { createListN8nGatewayServicesTool } from './tools/list-n8n-gateway-services.tool';
 import { createListTagsTool } from './tools/list-tags.tool';
@@ -251,6 +259,38 @@ function getToolCallOutcome(result: ToolHandlerResult | undefined): {
 	}
 
 	return { status: 'error' };
+}
+
+/** The kind of every tool of this server. The tools of a custom server have the kind of their target. */
+const BUILT_IN_TOOL_KIND = 'built_in';
+
+/** The `error_reason` that a tool put into the results of its own telemetry event. */
+function reportedReasonOf(events: ITelemetryTrackProperties[]): unknown {
+	const results = events.at(-1)?.results;
+	return isRecord(results) ? results.error_reason : undefined;
+}
+
+/** The SDK refuses these arguments before the tool runs, so the tool wrapper never sees the call. */
+function recordInvalidInput(
+	toolName: string,
+	toolArguments: unknown,
+	message: string,
+	tracing: ToolCallTracing | undefined,
+) {
+	tracing?.requestTrace
+		.startToolCall({
+			toolName,
+			toolKind: BUILT_IN_TOOL_KIND,
+			toolArguments,
+			startedAt: new Date(),
+		})
+		.end({
+			status: 'error',
+			errorReason: 'invalid_input',
+			clientName: tracing.clientName,
+			durationMs: 0,
+			result: { isError: true, content: [{ type: 'text', text: message }] },
+		});
 }
 
 /**
@@ -404,6 +444,7 @@ export class McpService {
 		clientInfo?: McpClientInfo,
 		auth?: McpAuthContext,
 		ctx: OperationContext = {},
+		tracing?: ToolCallTracing,
 	) {
 		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 		const caller = auth?.caller;
@@ -485,12 +526,90 @@ export class McpService {
 				tool.name,
 				{
 					...config,
-					...(inputSchema ? { inputSchema: shapeToStandardSchema(inputSchema) } : {}),
+					...(inputSchema
+						? {
+								inputSchema: shapeToStandardSchema(inputSchema, (args, message) =>
+									recordInvalidInput(tool.name, args, message, tracing),
+								),
+							}
+						: {}),
 					...(outputSchema ? { outputSchema: shapeToStandardSchema(outputSchema) } : {}),
 				},
-				instrumentedHandler,
+				async (...handlerArgs: unknown[]) =>
+					await this.recordToolCall(
+						tool.name,
+						handlerArgs[0],
+						tracing,
+						async () => await instrumentedHandler(...handlerArgs),
+					),
 			);
 		};
+	}
+
+	/**
+	 * Records the duration and the error reason of one call on its trace, on the tool metric, and on
+	 * the telemetry event that the tool sends.
+	 */
+	private async recordToolCall(
+		toolName: string,
+		toolArguments: unknown,
+		tracing: ToolCallTracing | undefined,
+		run: () => Promise<ToolHandlerResult>,
+	): Promise<ToolHandlerResult> {
+		const startedAt = new Date();
+		const heldEvents: ITelemetryTrackProperties[] = [];
+		const toolTrace = tracing?.requestTrace.startToolCall({
+			toolName,
+			toolKind: BUILT_IN_TOOL_KIND,
+			toolArguments,
+			startedAt,
+		});
+		const finish = (
+			outcome: Pick<McpToolCallEnd, 'status' | 'result'> & Partial<ToolErrorReason>,
+		) => {
+			const durationMs = Math.max(0, Date.now() - startedAt.getTime());
+			toolTrace?.end({
+				...outcome,
+				clientName: tracing?.clientName ?? MCP_UNKNOWN_CLIENT_NAME,
+				durationMs,
+			});
+			for (const properties of heldEvents) {
+				this.telemetry.track(USER_CALLED_MCP_TOOL_EVENT, {
+					...properties,
+					duration_ms: durationMs,
+					error_reason: outcome.errorReason,
+					refusal_reason: outcome.refusalReason,
+				});
+			}
+		};
+
+		const call = async () => {
+			try {
+				const result = await holdTelemetryEvents(
+					USER_CALLED_MCP_TOOL_EVENT,
+					heldEvents,
+					async () => await (toolTrace?.run(run) ?? run()),
+				);
+				const { status } = getToolCallOutcome(result);
+				finish({
+					status,
+					...(status === 'error' && reasonOfErrorResult(result, reportedReasonOf(heldEvents))),
+					result,
+				});
+				return result;
+			} catch (error) {
+				// The SDK sends a thrown error to the client as this result.
+				const text = error instanceof Error ? error.message : String(error);
+				finish({
+					status: 'error',
+					...reasonOfError(error),
+					result: { isError: true, content: [{ type: 'text', text }] },
+				});
+				throw error;
+			}
+		};
+		// The client can disconnect before the tool ends.
+		return await (tracing?.requestTrace.holdOpen(call) ?? call());
 	}
 
 	/**
@@ -514,8 +633,7 @@ export class McpService {
 	 *
 	 * `featureFlags` is the caller's per-request resolution (see
 	 * `resolveFeatureFlags`). This method trusts it for per-user flags and
-	 * reads the instance-level custom MCP servers PostHog flag directly through
-	 * `areCustomMcpServerToolsAvailable`.
+	 * resolves the custom MCP server and workflow preview flags by instance.
 	 *
 	 * The rest of `auth` labels tool-call events: how the request authenticated
 	 * and, for OAuth, which registered client it authenticated as, so usage can
@@ -530,6 +648,7 @@ export class McpService {
 		clientInfo?: McpClientInfo,
 		auth?: McpAuthContext,
 		ctx: OperationContext = {},
+		tracing?: ToolCallTracing,
 	) {
 		const { McpServer, INVALID_PARAMS } = await lazyImport<
 			typeof import('@modelcontextprotocol/server')
@@ -589,12 +708,13 @@ export class McpService {
 						? (MIGRATION_REPORT_TARGET_VERSION ?? undefined)
 						: undefined,
 					isCustomMcpServersEnabled: customMcpServersInstructionsEnabled,
+					isCredentialTestEnabled: allowedToolNames?.has(MCP_TEST_CREDENTIAL_TOOL_NAME) ?? true,
 					useMinifiedInstructions: featureFlags.minifiedInstructionsVariant === 'variant',
 				}),
 			},
 		);
 
-		const registerTool = this.createToolRegistrar(server, user, clientInfo, auth, ctx);
+		const registerTool = this.createToolRegistrar(server, user, clientInfo, auth, ctx, tracing);
 		const registerResource = this.createResourceRegistrar(server);
 
 		const registerIfAllowed: RegisterToolFn = (tool) => {
@@ -758,6 +878,7 @@ export class McpService {
 			this.telemetry,
 		);
 		registerIfAllowed(listCredentialsTool);
+		registerIfAllowed(createTestCredentialTool(user, this.credentialsService, this.telemetry));
 		registerIfAllowed(
 			createUpdateCredentialDescriptionTool(user, this.credentialsService, this.telemetry, ctx),
 		);
@@ -1123,6 +1244,15 @@ export class McpService {
 		);
 	}
 
+	private async resolveWorkflowPreviewVariant() {
+		try {
+			const flag = await this.postHogClient.getFeatureFlagForInstance(MCP_WORKFLOW_PREVIEW_FLAG);
+			return flag === 'control' || flag === 'variant' ? flag : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
 	private async registerBuilderTools(
 		server: McpServer,
 		user: User,
@@ -1200,6 +1330,17 @@ export class McpService {
 		const validateNodeTool = createValidateNodeTool(user, this.telemetry);
 		registerIfAllowed(validateNodeTool);
 
+		// The preview reads the new workflow with get_workflow_details.
+		const previewEligible =
+			this.globalConfig.endpoints.mcpAppsEnabled &&
+			(!allowedToolNames ||
+				(allowedToolNames.has(MCP_CREATE_WORKFLOW_FROM_CODE_TOOL.toolName) &&
+					allowedToolNames.has('get_workflow_details')));
+		const previewVariant =
+			previewEligible && this.globalConfig.diagnostics.enabled
+				? await this.resolveWorkflowPreviewVariant()
+				: undefined;
+
 		const createTool = createCreateWorkflowFromCodeTool(
 			user,
 			this.workflowCreationService,
@@ -1215,18 +1356,14 @@ export class McpService {
 				...uninstalledNodeOptions,
 				readCredential,
 				maxWorkflowCodeLength,
+				previewVariant,
 			},
 			this.logger,
 			this.postSaveMetrics,
 			ctx,
 		);
 
-		// The preview app only accompanies the create tool, so both are gated
-		// together by the granted scopes. The app tool goes through the same
-		// registrar as every other tool (schema bridging + instrumentation);
-		// only its _meta marks it as backed by the preview app resource.
-		const createToolAllowed = !allowedToolNames || allowedToolNames.has(createTool.name);
-		if (this.globalConfig.endpoints.mcpAppsEnabled && createToolAllowed) {
+		if (previewEligible && previewVariant !== 'control') {
 			const appTelemetry = this.buildMcpAppTelemetryConfig();
 			registerWorkflowPreviewApp(server, {
 				instanceOrigin: appTelemetry.instanceOrigin,

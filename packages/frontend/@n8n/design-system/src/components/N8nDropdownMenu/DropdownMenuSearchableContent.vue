@@ -53,7 +53,6 @@ const props = withDefaults(
 	}>(),
 	{
 		loading: false,
-		searchPlaceholder: 'Search...',
 		searchDebounce: 0,
 		searchMode: 'internal',
 		menuId: undefined,

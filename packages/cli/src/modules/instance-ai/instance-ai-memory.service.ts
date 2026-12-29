@@ -629,6 +629,7 @@ export class InstanceAiMemoryService {
 			const live = await this.pendingConfirmationRepository.findLiveRequestIds(
 				requestIds,
 				new Date(),
+				{},
 			);
 			markExpiredConfirmations(messages, live);
 		} catch (error) {

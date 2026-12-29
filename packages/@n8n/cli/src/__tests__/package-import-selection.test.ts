@@ -54,8 +54,7 @@ describe('package import-selection command', () => {
 		const details = {
 			skills: [
 				{
-					sourceSkillId: 'skill',
-					localId: 'skill',
+					skillId: 'skill',
 					name: 'Guide',
 					projectId: 'p1',
 					status: 'updated',

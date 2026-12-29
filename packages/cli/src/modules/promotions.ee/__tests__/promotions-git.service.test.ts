@@ -735,7 +735,7 @@ describe('PromotionsGitService (git operations)', () => {
 			{
 				case: 'a push status',
 				output:
-					"!\trefs/heads/main:refs/heads/main\t[remote rejected] (opaque-value-7f3a9c)\nerror: failed to push some refs to 'https://github.com/o/r.git'",
+					"!\trefs/heads/main:refs/heads/main\t[remote failure] (opaque-value-7f3a9c)\nerror: failed to push some refs to 'https://github.com/o/r.git'",
 			},
 			{ case: 'an error line', output: 'error: opaque-value-7f3a9c' },
 			{
@@ -1172,6 +1172,27 @@ describe('PromotionsGitService (git operations)', () => {
 					"To https://github.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[remote rejected] (protected branch hook declined)\nDone\nerror: failed to push some refs to 'https://github.com/o/r.git'",
 				message: PUSH_REJECTED,
 				rejected: true,
+			},
+			{
+				case: 'a push that a GitHub ruleset declines',
+				output:
+					"To https://github.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[remote rejected] (push declined due to repository rule violations)\nDone\nerror: failed to push some refs to 'https://github.com/o/r.git'",
+				message: PUSH_REJECTED,
+				rejected: true,
+			},
+			{
+				case: 'a push to a protected branch on Azure DevOps',
+				output:
+					"To https://dev.azure.com/o/p/_git/r\n!\trefs/heads/main:refs/heads/main\t[remote rejected] (TF402455: Pushes to this branch are not permitted; you must use a pull request to update this branch.)\nDone\nerror: failed to push some refs to 'https://dev.azure.com/o/p/_git/r'",
+				message: PUSH_REJECTED,
+				rejected: true,
+			},
+			{
+				case: 'a push that the Git host could not write',
+				output:
+					"To https://github.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[remote rejected] (unable to migrate objects to permanent storage)\nDone\nerror: failed to push some refs to 'https://github.com/o/r.git'",
+				message: GENERIC_FAILURE,
+				rejected: false,
 			},
 			{
 				case: 'a push without --porcelain, which n8n never runs',

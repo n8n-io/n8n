@@ -59,7 +59,8 @@ export default class DistributionCounterReporter implements Reporter {
 		const output = process.env.DISTRIBUTION_COUNTER_OUTPUT;
 		if (!output) throw new Error('DISTRIBUTION_COUNTER_OUTPUT is required');
 
-		const tests = suite.allTests().filter((test) => test.expectedStatus !== 'skipped');
+		const allTests = suite.allTests();
+		const tests = allTests.filter((test) => test.expectedStatus !== 'skipped');
 		const profiles = new Map<string, { poolDigest: string; specs: Set<string>; tests: number }>();
 		const specs = new Map<
 			string,
@@ -88,6 +89,12 @@ export default class DistributionCounterReporter implements Reporter {
 			entry.fixturePools.add(digest);
 			collectCapabilities(test, entry.capabilities, entry.services);
 			specs.set(spec, entry);
+		}
+
+		for (const test of allTests) {
+			if (test.expectedStatus === 'skipped') {
+				specs.get(relativeSpec(test.location.file))?.fixturePools.add(poolDigest(test));
+			}
 		}
 
 		writeFileSync(
