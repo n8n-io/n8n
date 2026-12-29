@@ -19,6 +19,7 @@ export class WorkflowStatisticsRollupTask implements SystemTask {
 
 	readonly schedule: SystemTaskSchedule = intervalFromSeconds(ROLLUP_INTERVAL_SECONDS);
 
+	// oxlint-disable-next-line typescript/no-deprecated -- a durable run writes scheduler rows every 5 seconds, also with no work
 	readonly target = leaderTimerTarget({
 		/** Increments pile up while no instance is the leader, so a backlog is waiting. */
 		runOnTakeover: true,

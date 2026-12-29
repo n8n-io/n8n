@@ -67,6 +67,7 @@ class IntegrationRunnerTask implements SystemTask {
 
 @SystemTask()
 class LeaderTimerRunnerTask extends IntegrationRunnerTask {
+	// oxlint-disable-next-line typescript/no-deprecated -- the leader timer route is under test
 	readonly target = leaderTimerTarget({ runOnTakeover: true });
 }
 

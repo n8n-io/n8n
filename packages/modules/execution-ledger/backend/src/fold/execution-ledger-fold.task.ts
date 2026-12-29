@@ -16,6 +16,7 @@ export class ExecutionLedgerFoldTask implements SystemTask {
 
 	readonly schedule: SystemTaskSchedule = intervalFromSeconds(FOLD_INTERVAL_SECONDS);
 
+	// oxlint-disable-next-line typescript/no-deprecated -- a durable run writes scheduler rows every 5 seconds, also with no work
 	readonly target = leaderTimerTarget({
 		// Rows pile up while no instance is the leader, so a backlog is waiting.
 		runOnTakeover: true,
