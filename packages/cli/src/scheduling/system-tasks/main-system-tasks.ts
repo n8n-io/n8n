@@ -13,6 +13,9 @@ export async function mainSystemTasks(globalConfig: GlobalConfig): Promise<Syste
 	const { WorkflowHistoryCompactionOptimizeTask } = await import(
 		'@/services/pruning/workflow-history-compaction-optimize.task.js'
 	);
+	const { WorkflowHistoryCompactionDisposableTask } = await import(
+		'@/services/pruning/workflow-history-compaction-disposable.task.js'
+	);
 	const { WorkflowHistoryPruningTask } = await import(
 		'@/services/pruning/workflow-history-pruning.task.js'
 	);
@@ -23,6 +26,7 @@ export async function mainSystemTasks(globalConfig: GlobalConfig): Promise<Syste
 	const tasks: SystemTaskClass[] = [
 		ActivityPruningTask,
 		WorkflowHistoryCompactionOptimizeTask,
+		WorkflowHistoryCompactionDisposableTask,
 		WorkflowHistoryPruningTask,
 		PendingAuthorizationCleanupTask,
 		IdempotencyKeyCleanupTask,

@@ -1,6 +1,6 @@
 {
   "name": "@n8n/scheduler",
-  "version": "1.19.15",
+  "version": "1.19.16",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",

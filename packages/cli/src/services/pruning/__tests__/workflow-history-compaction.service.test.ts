@@ -1,3 +1,4 @@
+import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { GlobalConfig, WorkflowHistoryCompactionConfig } from '@n8n/config';
@@ -6,7 +7,11 @@ import type { WorkflowHistoryRepository } from '@n8n/db';
 import { SKIP_RULES } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
-import { WorkflowHistoryCompactionService } from '../workflow-history-compaction.service';
+import {
+	disposableRules,
+	disposableSkipRules,
+	WorkflowHistoryCompactionService,
+} from '../workflow-history-compaction.service';
 
 describe('WorkflowHistoryCompactionService', () => {
 	const config = mock<WorkflowHistoryCompactionConfig>({
@@ -262,6 +267,152 @@ describe('WorkflowHistoryCompactionService', () => {
 				'history-compacted',
 				expect.objectContaining({ workflowsProcessed: 2 }),
 			);
+		});
+	});
+
+	describe('compactDisposableVersions', () => {
+		// A batch delay long enough that a pass which ignores the abort would hang the test.
+		const setupService = (workflowIds: string[], batchDelayMs = 60_000) => {
+			const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
+			workflowHistoryRepository.findWorkflowIdsWithDisposableVersions.mockResolvedValue(
+				workflowIds,
+			);
+			const scopedLogger = mock<Logger>();
+			const eventService = mock<EventService>();
+			const compactingService = new WorkflowHistoryCompactionService(
+				{ ...config, batchSize: 1, batchDelayMs },
+				globalConfig,
+				mock<Logger>({ scoped: vi.fn().mockReturnValue(scopedLogger) }),
+				workflowHistoryRepository,
+				eventService,
+			);
+			return { compactingService, workflowHistoryRepository, scopedLogger, eventService };
+		};
+
+		it('should continue with the next workflow after one workflow throws', async () => {
+			const { compactingService, workflowHistoryRepository } = setupService(['wf1', 'wf2'], 0);
+			workflowHistoryRepository.compactDisposableVersions
+				.mockRejectedValueOnce(new Error('locked'))
+				.mockResolvedValueOnce({ seen: 0, deleted: 0 });
+
+			await compactingService.compactDisposableVersions(new AbortController().signal);
+
+			expect(
+				workflowHistoryRepository.compactDisposableVersions.mock.calls.map(([id]) => id),
+			).toEqual(['wf1', 'wf2']);
+		});
+
+		it('should stop at the next workflow once the signal aborts', async () => {
+			const { compactingService, workflowHistoryRepository } = setupService(['wf1', 'wf2']);
+			const abort = new AbortController();
+			workflowHistoryRepository.compactDisposableVersions.mockImplementation(async () => {
+				abort.abort();
+				return { seen: 5, deleted: 1 };
+			});
+
+			await compactingService.compactDisposableVersions(abort.signal);
+
+			expect(workflowHistoryRepository.compactDisposableVersions).toHaveBeenCalledTimes(1);
+		});
+
+		it('should skip a run that overlaps a running one', async () => {
+			const { compactingService, workflowHistoryRepository } = setupService(['wf1']);
+			let finishFirst = () => {};
+			workflowHistoryRepository.compactDisposableVersions.mockImplementation(
+				async () =>
+					await new Promise((resolve) => {
+						finishFirst = () => resolve({ seen: 0, deleted: 0 });
+					}),
+			);
+
+			const first = compactingService.compactDisposableVersions(new AbortController().signal);
+			await vi.waitFor(() =>
+				expect(workflowHistoryRepository.compactDisposableVersions).toHaveBeenCalled(),
+			);
+			await compactingService.compactDisposableVersions(new AbortController().signal);
+			finishFirst();
+			await first;
+
+			expect(workflowHistoryRepository.compactDisposableVersions).toHaveBeenCalledTimes(1);
+		});
+
+		it('should pass the minimum age and the disposable rules', async () => {
+			const { compactingService, workflowHistoryRepository } = setupService(['wf1']);
+			workflowHistoryRepository.compactDisposableVersions.mockResolvedValue({
+				seen: 0,
+				deleted: 0,
+			});
+			const { signal } = new AbortController();
+
+			await compactingService.compactDisposableVersions(signal);
+
+			const anHourAgo = new Date(Date.now() - Time.hours.toMilliseconds);
+			expect(workflowHistoryRepository.findWorkflowIdsWithDisposableVersions).toHaveBeenCalledWith(
+				anHourAgo,
+			);
+			expect(workflowHistoryRepository.compactDisposableVersions).toHaveBeenCalledWith(
+				'wf1',
+				anHourAgo,
+				disposableRules,
+				disposableSkipRules,
+				signal,
+			);
+		});
+
+		it('should log one info line with the counts and emit no event when it deletes a version', async () => {
+			const { compactingService, workflowHistoryRepository, scopedLogger, eventService } =
+				setupService(['wf1'], 0);
+			workflowHistoryRepository.compactDisposableVersions.mockResolvedValue({
+				seen: 5,
+				deleted: 3,
+			});
+
+			await compactingService.compactDisposableVersions(new AbortController().signal);
+
+			expect(scopedLogger.info).toHaveBeenCalledExactlyOnceWith(
+				expect.any(String),
+				expect.objectContaining({
+					workflowsProcessed: 1,
+					totalVersionsSeen: 5,
+					totalVersionsDeleted: 3,
+					errorCount: 0,
+					aborted: false,
+				}),
+			);
+			expect(eventService.emit).not.toHaveBeenCalled();
+		});
+
+		it('should not wait between workflows from which it deletes nothing', async () => {
+			const { compactingService, workflowHistoryRepository } = setupService(['wf1', 'wf2', 'wf3']);
+			workflowHistoryRepository.compactDisposableVersions.mockResolvedValue({
+				seen: 1_000,
+				deleted: 0,
+			});
+			const abort = new AbortController();
+
+			const pass = compactingService.compactDisposableVersions(abort.signal);
+
+			await vi.waitFor(
+				() => expect(workflowHistoryRepository.compactDisposableVersions).toHaveBeenCalledTimes(3),
+				{ timeout: 1_000 },
+			);
+			abort.abort();
+			await pass;
+		});
+
+		it('should log no info line when it deletes nothing', async () => {
+			const { compactingService, workflowHistoryRepository, scopedLogger } = setupService(
+				['wf1'],
+				0,
+			);
+			workflowHistoryRepository.compactDisposableVersions.mockResolvedValue({
+				seen: 5,
+				deleted: 0,
+			});
+
+			await compactingService.compactDisposableVersions(new AbortController().signal);
+
+			expect(scopedLogger.info).not.toHaveBeenCalled();
 		});
 	});
 });

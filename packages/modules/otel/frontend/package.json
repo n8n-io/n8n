@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-otel",
-  "version": "0.14.16",
+  "version": "0.14.17",
   "type": "module",
   "main": "src/index.ts",
   "exports": {

@@ -28,6 +28,8 @@ async function main(): Promise<void> {
 		rootDir,
 		changedFiles: parseChangedFiles(process.env.CODE_HEALTH_CHANGED_FILES),
 		addedFiles: parseChangedFiles(process.env.CODE_HEALTH_ADDED_FILES),
+		baseBranch: getBaseBranch(),
+		masterRef: process.env.CODE_HEALTH_MASTER_REF || 'origin/master',
 	};
 
 	if (options.command === 'verify-closure') {
@@ -90,6 +92,18 @@ async function main(): Promise<void> {
 	if (report.summary.totalViolations > 0) {
 		process.exit(1);
 	}
+}
+
+function getBaseBranch(): string | undefined {
+	const branch = process.env.CODE_HEALTH_BASE_BRANCH || process.env.GITHUB_BASE_REF;
+	const eventPath = process.env.GITHUB_EVENT_PATH;
+	if (branch || process.env.GITHUB_EVENT_NAME !== 'merge_group' || !eventPath) return branch;
+
+	// GitHub does not set GITHUB_BASE_REF for merge groups.
+	const event: { merge_group: { base_ref: string } } = JSON.parse(
+		fs.readFileSync(eventPath, 'utf-8'),
+	);
+	return event.merge_group.base_ref;
 }
 
 function parseChangedFiles(raw: string | undefined): string[] | undefined {
