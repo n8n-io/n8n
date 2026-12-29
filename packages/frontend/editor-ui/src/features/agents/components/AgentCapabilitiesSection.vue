@@ -182,7 +182,7 @@ const {
 async function addBlankAgentGatewayActions(): Promise<void> {
 	if (!canOfferTools.value) return;
 	const { projectId, agentId } = props;
-	const servers = await addAllBlankAgentGatewayActions();
+	const { servers, failed } = await addAllBlankAgentGatewayActions();
 	// Discovery can finish after navigation or a manual edit.
 	if (props.projectId !== projectId || props.agentId !== agentId || !canOfferTools.value) return;
 	if (servers.length === 0) {
@@ -193,6 +193,15 @@ async function addBlankAgentGatewayActions(): Promise<void> {
 		return;
 	}
 	emit('update:config', { mcpServers: [...mcpServers.value, ...servers] });
+	if (failed.length > 0) {
+		toast.showMessage({
+			type: 'warning',
+			title: i18n.baseText('agents.builder.gatewayActions.addPartlyFailed.title'),
+			message: i18n.baseText('agents.builder.gatewayActions.addPartlyFailed.message', {
+				interpolate: { tools: failed.join(', ') },
+			}),
+		});
+	}
 }
 
 function isGatewayCreditsTool(target: ToolOpenTarget): boolean {

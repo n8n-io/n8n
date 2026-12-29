@@ -13018,6 +13018,8 @@
 	"agents.builder.tools.title": "Tools",
 	"agents.builder.gatewayActions.addFailed.title": "Could not add the tools",
 	"agents.builder.gatewayActions.addFailed.message": "Try again, or add them one by one with Add tool.",
+	"agents.builder.gatewayActions.addPartlyFailed.title": "Some tools were not added",
+	"agents.builder.gatewayActions.addPartlyFailed.message": "Could not connect: {tools}. Try again with Add tool.",
 	"agents.builder.tools.add": "Add tool",
 	"agents.builder.tools.type.workflow": "Workflow",
 	"agents.builder.tools.workflow.fromSkill": "From skill {skill}",

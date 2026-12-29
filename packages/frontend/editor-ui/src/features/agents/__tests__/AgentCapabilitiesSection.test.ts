@@ -72,8 +72,9 @@ vi.mock('../composables/useAgentApi', () => ({
 }));
 
 const showErrorSpy = vi.fn();
+const showMessageSpy = vi.fn();
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({ showError: showErrorSpy }),
+	useToast: () => ({ showError: showErrorSpy, showMessage: showMessageSpy }),
 }));
 
 const projectAgentsListRef = ref<AgentResource[] | null>([]);
@@ -1756,7 +1757,7 @@ describe('AgentCapabilitiesSection', () => {
 					let finish!: () => void;
 					addAllBlankAgentGatewayActions.mockReturnValueOnce(
 						new Promise((resolve) => {
-							finish = () => resolve([{ name: 'Search the web' }]);
+							finish = () => resolve({ servers: [{ name: 'Search the web' }], failed: [] });
 						}),
 					);
 					const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
@@ -1793,18 +1794,42 @@ describe('AgentCapabilitiesSection', () => {
 					authentication: 'none',
 					credential: AI_GATEWAY_MANAGED_TAG,
 				};
-				addAllBlankAgentGatewayActions.mockResolvedValue([server]);
+				addAllBlankAgentGatewayActions.mockResolvedValue({ servers: [server], failed: [] });
 				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
 
 				await wrapper.find('[data-testid="blank-agent-add-all"]').trigger('click');
 				await flushPromises();
 
 				expect(wrapper.emitted('update:config')).toEqual([[{ mcpServers: [server] }]]);
+				expect(showMessageSpy).not.toHaveBeenCalled();
+			});
+
+			it('adds the connected actions and names the ones that failed', async () => {
+				blankAgentGatewayChips.value = [searchTheWeb];
+				const server = { name: 'Search the web' };
+				addAllBlankAgentGatewayActions.mockResolvedValue({
+					servers: [server],
+					failed: ['Read web page', 'Find images'],
+				});
+				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+
+				await wrapper.find('[data-testid="blank-agent-add-all"]').trigger('click');
+				await flushPromises();
+
+				expect(wrapper.emitted('update:config')).toEqual([[{ mcpServers: [server] }]]);
+				expect(showMessageSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+				expect(baseTextSpy).toHaveBeenCalledWith(
+					'agents.builder.gatewayActions.addPartlyFailed.message',
+					{ interpolate: { tools: 'Read web page, Find images' } },
+				);
 			});
 
 			it('tells the user when no action could be added', async () => {
 				blankAgentGatewayChips.value = [searchTheWeb];
-				addAllBlankAgentGatewayActions.mockResolvedValue([]);
+				addAllBlankAgentGatewayActions.mockResolvedValue({
+					servers: [],
+					failed: ['Search the web'],
+				});
 				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
 
 				await wrapper.find('[data-testid="blank-agent-add-all"]').trigger('click');

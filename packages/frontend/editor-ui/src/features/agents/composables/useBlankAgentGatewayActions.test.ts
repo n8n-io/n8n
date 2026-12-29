@@ -138,13 +138,14 @@ describe('useBlankAgentGatewayActions', () => {
 		const { chips, addAll } = setup();
 		await flushPromises();
 
-		const servers = await addAll();
+		const { servers, failed } = await addAll();
 
 		expect(discoverRegistry).toHaveBeenCalledWith({
 			slug: 'n8n-connect-search-the-web',
 			aiGateway: true,
 		});
 		expect(servers).toHaveLength(2);
+		expect(failed).toEqual([]);
 		expect(servers[0]).toMatchObject({
 			name: 'Search the web',
 			url: 'https://gateway.example/mcp/n8n-connect-search-the-web',
@@ -155,7 +156,7 @@ describe('useBlankAgentGatewayActions', () => {
 		expect(chips.value).toEqual([]);
 	});
 
-	it('leaves out an action that does not connect', async () => {
+	it('leaves out an action that does not connect, and names it', async () => {
 		discoverRegistry.mockImplementationOnce(async () => ({
 			status: 'disconnected',
 			failureReason: 'unknown',
@@ -164,7 +165,10 @@ describe('useBlankAgentGatewayActions', () => {
 		const { addAll } = setup();
 		await flushPromises();
 
-		expect((await addAll()).map(({ name }) => name)).toEqual(['Read web page']);
+		const { servers, failed } = await addAll();
+
+		expect(servers.map(({ name }) => name)).toEqual(['Read web page']);
+		expect(failed).toEqual(['Search the web']);
 	});
 
 	it('allows a retry after the editor locks during discovery', async () => {
@@ -182,7 +186,7 @@ describe('useBlankAgentGatewayActions', () => {
 		const { chips, addAll } = setup();
 		await flushPromises();
 
-		expect(await addAll()).toEqual([]);
+		expect(await addAll()).toEqual({ servers: [], failed: ['Search the web', 'Read web page'] });
 		expect(chips.value).toHaveLength(2);
 	});
 

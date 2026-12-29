@@ -104,19 +104,19 @@ export function useBlankAgentGatewayActions(options: UseBlankAgentGatewayActions
 	}
 
 	/**
-	 * The MCP server entries of the offered actions. Leaves out an action that
-	 * does not connect, and shows the card again when none does.
+	 * The MCP server entries of the offered actions, and the titles of the actions
+	 * that did not connect. Shows the card again when none connects.
 	 */
-	async function addAll(): Promise<AgentJsonMcpServerConfig[]> {
+	async function addAll(): Promise<{ servers: AgentJsonMcpServerConfig[]; failed: string[] }> {
 		const offered = chips.value;
 		// Hidden before the requests settle, so a second click cannot add the actions twice.
 		isHidden.value = true;
-		const servers = (await Promise.all(offered.map(toMcpServer))).filter(
-			(server): server is AgentJsonMcpServerConfig => server !== null,
-		);
+		const results = await Promise.all(offered.map(toMcpServer));
+		const servers = results.filter((server) => server !== null);
+		const failed = offered.filter((_, index) => results[index] === null).map(({ title }) => title);
 		// A locked editor discards the result. Let the user retry after it unlocks.
 		if (servers.length === 0 || !toValue(options.isBlank)) isHidden.value = false;
-		return servers;
+		return { servers, failed };
 	}
 
 	function dismiss(): void {
