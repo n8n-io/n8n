@@ -73,7 +73,7 @@ packages/@n8n/crdt/                                     @n8n-io/core-application
 packages/@n8n/extension-sdk/                            @n8n-io/core-application
 
 # Other @n8n packages
-packages/@n8n/workflow-sdk/                             @n8n-io/ai-assistant
+packages/@n8n/workflow-sdk/                             @n8n-io/ai-surfaces
 packages/@n8n/eslint-config/                            @n8n-io/qa-dx required
 packages/@n8n/oxlint-config/                            @n8n-io/qa-dx required
 packages/@n8n/typescript-config/                        @n8n-io/qa-dx
@@ -194,7 +194,7 @@ packages/cli/src/chat/                                  @n8n-io/ai-agents
 packages/cli/src/modules/agents/                        @n8n-io/ai-agents
 packages/cli/test/integration/agents/                   @n8n-io/ai-agents
 packages/cli/src/tool-generation/                       @n8n-io/ai
-packages/modules/workflow-builder/                     @n8n-io/ai-assistant
+packages/modules/workflow-builder/                     @n8n-io/ai-surfaces
 packages/cli/src/modules/mcp/                           @n8n-io/ai-surfaces
 packages/cli/test/integration/mcp/                      @n8n-io/ai-surfaces
 packages/cli/src/modules/skills/                        @n8n-io/context
@@ -204,9 +204,9 @@ packages/cli/test/integration/mcp-servers/              @n8n-io/ai-surfaces
 packages/@n8n/api-types/src/dto/mcp-server/             @n8n-io/ai-surfaces
 packages/frontend/editor-ui/src/experiments/customMcpServers/ @n8n-io/ai-surfaces
 packages/cli/src/modules/chat-hub/                      @n8n-io/ai-assistant
-packages/cli/src/modules/instance-ai/                   @n8n-io/ai-assistant
-packages/cli/test/integration/instance-ai/              @n8n-io/ai-assistant
-packages/modules/self-healing/                         @n8n-io/ai-assistant
+packages/cli/src/modules/instance-ai/                   @n8n-io/ai-surfaces
+packages/cli/test/integration/instance-ai/              @n8n-io/ai-surfaces
+packages/modules/self-healing/                         @n8n-io/ai-surfaces
 packages/modules/inbox/                                @n8n-io/ligo required
 packages/modules/promotions/                           @n8n-io/ligo required
 packages/modules/log-streaming.ee/frontend/             @n8n-io/ligo
@@ -225,7 +225,7 @@ packages/cli/src/controllers/user-settings.controller.ts 						@n8n-io/iam
 packages/cli/src/controllers/api-keys.controller.ts     						@n8n-io/iam
 packages/cli/src/controllers/security-settings.controller.ts 				@n8n-io/iam
 packages/cli/src/controllers/oauth/                     						@n8n-io/iam
-packages/cli/src/controllers/ai.controller.ts           						@n8n-io/ai-assistant
+packages/cli/src/controllers/ai.controller.ts           						@n8n-io/ai-surfaces
 packages/cli/src/controllers/annotation-tags.controller.ee.ts 			@n8n-io/ai
 packages/cli/src/controllers/cta.controller.ts         							@n8n-io/context
 packages/cli/src/controllers/folder.controller.ts       						@n8n-io/context
@@ -245,11 +245,11 @@ packages/cli/src/services/public-api-key.service.ts     @n8n-io/iam
 packages/cli/src/services/security-settings.service.ts  @n8n-io/iam
 packages/cli/src/services/static-auth-service.ts        @n8n-io/iam
 packages/cli/src/services/access.service.ts             @n8n-io/iam
-packages/cli/src/services/ai.service.ts                 @n8n-io/ai-assistant
-packages/cli/src/services/ai-usage.service.ts           @n8n-io/ai-assistant
-packages/cli/src/services/__tests__/ai-usage.service.test.ts @n8n-io/ai-assistant
-packages/cli/src/controllers/__tests__/ai.controller.test.ts @n8n-io/ai-assistant
-packages/cli/src/services/ai-workflow-builder.service.ts @n8n-io/ai-assistant
+packages/cli/src/services/ai.service.ts                 @n8n-io/ai-surfaces
+packages/cli/src/services/ai-usage.service.ts           @n8n-io/ai-surfaces
+packages/cli/src/services/__tests__/ai-usage.service.test.ts @n8n-io/ai-surfaces
+packages/cli/src/controllers/__tests__/ai.controller.test.ts @n8n-io/ai-surfaces
+packages/cli/src/services/ai-workflow-builder.service.ts @n8n-io/ai-surfaces
 packages/cli/src/services/annotation-tag.service.ee.ts  @n8n-io/context
 packages/cli/src/services/folder.service.ts             @n8n-io/context
 packages/cli/src/services/tag.service.ts                @n8n-io/context
@@ -265,9 +265,9 @@ packages/cli/src/services/dynamic-node-parameters.service.ts @n8n-io/blocks
 
 packages/frontend/editor-ui/                            @n8n-io/frontend
 packages/frontend/editor-ui/src/features/ai/            @n8n-io/ai
-packages/frontend/editor-ui/src/features/ai/assistant/  @n8n-io/ai-assistant
+packages/frontend/editor-ui/src/features/ai/assistant/  @n8n-io/ai-surfaces
 packages/frontend/editor-ui/src/features/ai/chatHub/    @n8n-io/ai-assistant
-packages/frontend/editor-ui/src/features/ai/instanceAi/ @n8n-io/ai-assistant
+packages/frontend/editor-ui/src/features/ai/instanceAi/ @n8n-io/ai-surfaces
 packages/frontend/editor-ui/src/features/credentials/   @n8n-io/iam
 packages/frontend/editor-ui/src/features/execution/     @n8n-io/ligo
 packages/frontend/editor-ui/src/features/integrations/  @n8n-io/ligo
@@ -294,7 +294,7 @@ packages/modules/apps/                                  @n8n-io/blocks
 
 # AI
 
-packages/@n8n/instance-ai/                              @n8n-io/ai-assistant
+packages/@n8n/instance-ai/                              @n8n-io/ai-surfaces
 packages/@n8n/nodes-langchain/                          @n8n-io/ai
 packages/@n8n/nodes-langchain/nodes/agents/             @n8n-io/ai-agents
 packages/@n8n/nodes-langchain/nodes/chains/             @n8n-io/ai-agents
@@ -313,7 +313,7 @@ packages/@n8n/nodes-langchain/nodes/tools/              @n8n-io/ai-agents
 packages/@n8n/nodes-langchain/nodes/ToolExecutor/       @n8n-io/ai-agents
 packages/@n8n/nodes-langchain/nodes/trigger/            @n8n-io/ai-agents
 packages/@n8n/ai-utilities/                             @n8n-io/ai-agents
-packages/@n8n/ai-workflow-builder.ee/                   @n8n-io/ai-assistant
+packages/@n8n/ai-workflow-builder.ee/                   @n8n-io/ai-surfaces
 packages/@n8n/agents/                                   @n8n-io/ai-agents
 packages/frontend/@n8n/chat/                            @n8n-io/ai-agents
 packages/frontend/editor-ui/src/features/agents/        @n8n-io/ai-agents
