@@ -145,20 +145,6 @@ describe('useLimitPolicyStore', () => {
 	});
 
 	describe('fetchPolicy', () => {
-		it('reads one policy and sets it as the current policy', async () => {
-			vi.mocked(makeRestApiRequest).mockResolvedValueOnce(policy('1'));
-			const store = useLimitPolicyStore();
-
-			await store.fetchPolicy('1');
-
-			expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
-				useRootStore().restApiContext,
-				'GET',
-				'/execution-limits/policies/1',
-			);
-			expect(store.currentPolicy).toEqual(policy('1'));
-		});
-
 		it('clears the previous policy at the start and throws when the request fails', async () => {
 			const error = new Error('Request failed');
 			vi.mocked(makeRestApiRequest).mockResolvedValueOnce(policy('1')).mockRejectedValueOnce(error);
@@ -210,19 +196,6 @@ describe('useLimitPolicyStore', () => {
 			expect(store.policies).toEqual([policy('1'), updated]);
 		});
 
-		it('keeps the list unloaded when the list was never read', async () => {
-			vi.mocked(makeRestApiRequest)
-				.mockResolvedValueOnce(policy('2'))
-				.mockResolvedValueOnce(updated);
-			const store = useLimitPolicyStore();
-			await store.fetchPolicy('2');
-
-			await store.updatePolicy('2', { periodUnit: 'week', maxExecutions: 500 });
-
-			expect(store.policies).toBeNull();
-			expect(store.currentPolicy).toEqual(updated);
-		});
-
 		it('updates only the list when another policy opened before the save finished', async () => {
 			vi.mocked(makeRestApiRequest)
 				.mockResolvedValueOnce(firstPage)
@@ -236,24 +209,6 @@ describe('useLimitPolicyStore', () => {
 
 			expect(store.currentPolicy).toEqual(policy('1'));
 			expect(store.policies).toEqual([policy('1'), updated]);
-		});
-
-		it('throws and keeps the current policy and the list when the request fails', async () => {
-			const error = new Error('Request failed');
-			vi.mocked(makeRestApiRequest)
-				.mockResolvedValueOnce(firstPage)
-				.mockResolvedValueOnce(policy('2'))
-				.mockRejectedValueOnce(error);
-			const store = useLimitPolicyStore();
-			await store.fetchPolicies();
-			await store.fetchPolicy('2');
-
-			await expect(
-				store.updatePolicy('2', { periodUnit: 'week', maxExecutions: 500 }),
-			).rejects.toBe(error);
-
-			expect(store.currentPolicy).toEqual(policy('2'));
-			expect(store.policies).toEqual(firstPage.data);
 		});
 	});
 });

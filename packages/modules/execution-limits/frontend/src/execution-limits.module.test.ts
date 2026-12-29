@@ -12,28 +12,6 @@ import {
 setActivePinia(undefined);
 const { ExecutionLimitsModule } = await import('./execution-limits.module');
 
-function createExecutionLimitsRouter() {
-	const children = ExecutionLimitsModule.routes.map((route) => ({
-		...route,
-		component: { template: '<div />' },
-	}));
-	return createRouter({
-		history: createMemoryHistory(),
-		routes: [{ path: '/settings', component: { template: '<router-view />' }, children }],
-	});
-}
-
-function openExecutionLimits({ isProjectPoliciesFlagOn }: { isProjectPoliciesFlagOn: boolean }) {
-	setActivePinia(createPinia());
-	const settingsStore = useSettingsStore();
-	settingsStore.settings.activeModules = [EXECUTION_LIMITS_MODULE_ID];
-	settingsStore.settings.enterprise = { ...defaultSettings.enterprise, executionLimits: true };
-	settingsStore.settings.envFeatureFlags = isProjectPoliciesFlagOn
-		? { [EXECUTION_LIMITS_PROJECT_POLICIES_ENV_FLAG]: 'true' }
-		: {};
-	useRBACStore().setGlobalScopes([EXECUTION_LIMITS_READ_SCOPE]);
-}
-
 describe('ExecutionLimitsModule', () => {
 	it('registers the policies, instance policy and policy routes without active Pinia', () => {
 		expect(ExecutionLimitsModule.id).toBe('execution-limits');
@@ -80,8 +58,22 @@ describe('ExecutionLimitsModule', () => {
 	])(
 		'opens $routeName for a direct link to a policy when the project policies flag is on: $isProjectPoliciesFlagOn',
 		async ({ isProjectPoliciesFlagOn, routeName }) => {
-			openExecutionLimits({ isProjectPoliciesFlagOn });
-			const router = createExecutionLimitsRouter();
+			setActivePinia(createPinia());
+			const settingsStore = useSettingsStore();
+			settingsStore.settings.activeModules = [EXECUTION_LIMITS_MODULE_ID];
+			settingsStore.settings.enterprise = { ...defaultSettings.enterprise, executionLimits: true };
+			settingsStore.settings.envFeatureFlags = isProjectPoliciesFlagOn
+				? { [EXECUTION_LIMITS_PROJECT_POLICIES_ENV_FLAG]: 'true' }
+				: {};
+			useRBACStore().setGlobalScopes([EXECUTION_LIMITS_READ_SCOPE]);
+			const children = ExecutionLimitsModule.routes.map((route) => ({
+				...route,
+				component: { template: '<div />' },
+			}));
+			const router = createRouter({
+				history: createMemoryHistory(),
+				routes: [{ path: '/settings', component: { template: '<router-view />' }, children }],
+			});
 
 			await router.push('/settings/security/execution-limits/policies/p1');
 

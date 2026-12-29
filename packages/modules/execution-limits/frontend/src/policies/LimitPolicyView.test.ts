@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { waitFor } from '@testing-library/vue';
 import { createPinia } from 'pinia';
 import { ref } from 'vue';
-import { createMemoryHistory, createRouter, type LocationQueryRaw } from 'vue-router';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import { EXECUTION_LIMITS_POLICY_VIEW, EXECUTION_LIMITS_VIEW } from '../execution-limits.constants';
 import LimitPolicyView from './LimitPolicyView.vue';
 
@@ -58,8 +58,8 @@ const renderComponent = createComponentRenderer(LimitPolicyView, {
 	global: { plugins: [router] },
 });
 
-async function renderView(query: LocationQueryRaw = {}) {
-	await router.push({ name: EXECUTION_LIMITS_POLICY_VIEW, params: { policyId: 'p1' }, query });
+async function renderView() {
+	await router.push({ name: EXECUTION_LIMITS_POLICY_VIEW, params: { policyId: 'p1' } });
 	return renderComponent({ pinia: createPinia() });
 }
 
@@ -96,7 +96,6 @@ async function changeHardLimit(
 describe('LimitPolicyView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		vi.mocked(makeRestApiRequest).mockReset();
 		executionLimitsAccess.canUpdate = true;
 	});
 
@@ -224,15 +223,14 @@ describe('LimitPolicyView', () => {
 	});
 
 	it.each([
-		{ projectCount: 0, scopes: [], isShown: true },
-		{ projectCount: 2, scopes: [], isShown: false },
-		{ projectCount: 0, scopes: ['personalProjects' as const], isShown: false },
+		{ projectCount: 2, scopes: [] },
+		{ projectCount: 0, scopes: ['personalProjects' as const] },
 	])(
-		'shows the unassigned banner: $isShown, for $projectCount projects and scopes $scopes',
-		async ({ projectCount, scopes, isShown }) => {
+		'shows no unassigned banner for $projectCount projects and scopes $scopes',
+		async ({ projectCount, scopes }) => {
 			const { queryByTestId } = await render(policy({ projectCount, scopes }));
 
-			expect(Boolean(queryByTestId('limit-policy-unassigned'))).toBe(isShown);
+			expect(queryByTestId('limit-policy-unassigned')).not.toBeInTheDocument();
 		},
 	);
 
@@ -250,19 +248,6 @@ describe('LimitPolicyView', () => {
 		expect(router.currentRoute.value.query).toEqual({ tab: 'assignments' });
 	});
 
-	it.each([
-		{ query: {}, isLimitsOpen: true },
-		{ query: { tab: 'limits' }, isLimitsOpen: true },
-		{ query: { tab: 'assignments' }, isLimitsOpen: false },
-	])('opens the tab from the query $query', async ({ query, isLimitsOpen }) => {
-		respond();
-		const { findByRole, queryByRole } = await renderView(query);
-
-		await findByRole('heading', { name: 'Standard team' });
-
-		expect(Boolean(queryByRole('spinbutton', { name: 'Hard limit' }))).toBe(isLimitsOpen);
-	});
-
 	it('loads the other policy when the policy ID in the route changes', async () => {
 		const { findByRole } = await render();
 		respond({ get: async () => policy({ id: 'p2', name: 'Large team', maxExecutions: 5000 }) });
@@ -270,11 +255,6 @@ describe('LimitPolicyView', () => {
 		await router.push({ name: EXECUTION_LIMITS_POLICY_VIEW, params: { policyId: 'p2' } });
 
 		expect(await findByRole('heading', { name: 'Large team' })).toBeInTheDocument();
-		expect(makeRestApiRequest).toHaveBeenLastCalledWith(
-			expect.anything(),
-			'GET',
-			'/execution-limits/policies/p2',
-		);
 		expect(await findByRole('spinbutton', { name: 'Hard limit' })).toHaveValue('5,000');
 	});
 

@@ -15,18 +15,13 @@ const props = withDefaults(
 		iconBackground?: string;
 		periodUnit: ExecutionLimitPeriodUnit;
 		maxExecutions: number | null;
-		clickable?: boolean;
-		to?: RouteLocationRaw;
+		to: RouteLocationRaw;
 	}>(),
 	{
 		description: undefined,
 		iconBackground: 'var(--background--subtle)',
-		clickable: true,
-		to: undefined,
 	},
 );
-
-const emit = defineEmits<{ select: [] }>();
 
 const slots = defineSlots<{
 	badge?: () => unknown;
@@ -45,15 +40,7 @@ const describedBy = computed(() =>
 </script>
 
 <template>
-	<N8nSettingsRow
-		:class="{ [$style.linked]: to }"
-		:clickable="clickable && !to"
-		:hoverable="Boolean(to)"
-		:title="title"
-		:aria-describedby="to ? undefined : describedBy"
-		data-test-id="limit-policy-card"
-		@click="emit('select')"
-	>
+	<N8nSettingsRow :class="$style.linked" hoverable :title="title" data-test-id="limit-policy-card">
 		<template #visual>
 			<LimitPolicyIcon :icon="icon" :background="iconBackground" />
 		</template>
@@ -67,10 +54,9 @@ const describedBy = computed(() =>
 						:class="$style.line"
 						data-test-id="limit-policy-card-title"
 					>
-						<RouterLink v-if="to" :to="to" :class="$style.link" :aria-describedby="describedBy">
+						<RouterLink :to="to" :class="$style.link" :aria-describedby="describedBy">
 							{{ title }}
 						</RouterLink>
-						<template v-else>{{ title }}</template>
 					</N8nText>
 					<span v-if="slots.badge" :class="$style.badge" data-test-id="limit-policy-card-badge">
 						<slot name="badge" />
@@ -105,13 +91,7 @@ const describedBy = computed(() =>
 		<template #action>
 			<span :class="$style.action">
 				<LimitSummary :id="summaryId" :period-unit="periodUnit" :max-executions="maxExecutions" />
-				<N8nIcon
-					v-if="clickable || to"
-					icon="chevron-right"
-					size="small"
-					color="text-light"
-					:class="$style.chevron"
-				/>
+				<N8nIcon icon="chevron-right" size="small" color="text-light" :class="$style.chevron" />
 			</span>
 		</template>
 	</N8nSettingsRow>

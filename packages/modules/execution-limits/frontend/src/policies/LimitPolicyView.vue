@@ -39,15 +39,6 @@ const policyId = computed(() => String(route.params.policyId));
 const isNotFound = ref(false);
 const errors = ref<Partial<Record<keyof LimitDraft, string>>>({});
 
-const limit = computed<LimitDraft | null>(() =>
-	store.currentPolicy
-		? {
-				periodUnit: store.currentPolicy.periodUnit,
-				maxExecutions: store.currentPolicy.maxExecutions,
-			}
-		: null,
-);
-
 const activeTab = computed<PolicyTab>({
 	get: () => (route.query.tab === 'assignments' ? 'assignments' : 'limits'),
 	set: (value) => {
@@ -65,16 +56,16 @@ const isUnassigned = computed(
 	() => store.currentPolicy?.projectCount === 0 && store.currentPolicy.scopes.length === 0,
 );
 
-function hasResponseStatus(error: unknown, ...statuses: number[]) {
-	return error instanceof ResponseError && statuses.includes(error.httpStatusCode ?? 0);
-}
-
 async function saveLimits({ periodUnit, maxExecutions }: LimitDraft) {
 	errors.value = {};
 	try {
 		await store.updatePolicy(policyId.value, { periodUnit, maxExecutions });
+		toast.showMessage({
+			type: 'success',
+			title: i18n.baseText('executionLimits.policy.save.success'),
+		});
 	} catch (error) {
-		if (hasResponseStatus(error, 400)) {
+		if (error instanceof ResponseError && error.httpStatusCode === 400) {
 			errors.value = { maxExecutions: i18n.baseText('executionLimits.policy.aboveInstanceLimit') };
 			telemetry.track(TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAW_EXECUTION_LIMIT_POLICY_ERROR, {
 				error: 'above_instance_limit',
@@ -83,12 +74,7 @@ async function saveLimits({ periodUnit, maxExecutions }: LimitDraft) {
 			return;
 		}
 		toast.showError(error, i18n.baseText('executionLimits.policy.save.error'));
-		return;
 	}
-	toast.showMessage({
-		type: 'success',
-		title: i18n.baseText('executionLimits.policy.save.success'),
-	});
 }
 
 watch(
@@ -98,16 +84,15 @@ watch(
 		errors.value = {};
 		try {
 			await store.fetchPolicy(id);
+			if (store.currentPolicy) documentTitle.set(store.currentPolicy.name);
 		} catch (error) {
 			if (id !== policyId.value) return;
-			if (hasResponseStatus(error, 400, 404)) {
+			if (error instanceof ResponseError && [400, 404].includes(error.httpStatusCode ?? 0)) {
 				isNotFound.value = true;
 				return;
 			}
 			toast.showError(error, i18n.baseText('executionLimits.policy.loadError'));
-			return;
 		}
-		if (id === policyId.value && store.currentPolicy) documentTitle.set(store.currentPolicy.name);
 	},
 	{ immediate: true },
 );
@@ -143,8 +128,7 @@ watch(
 					</template>
 				</N8nCallout>
 				<LimitPolicyForm
-					v-if="limit"
-					:value="limit"
+					:value="store.currentPolicy"
 					:submit="saveLimits"
 					:errors="errors"
 					:disabled="!canUpdateExecutionLimits"

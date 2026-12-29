@@ -9,7 +9,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { EXECUTION_LIMITS_POLICY_VIEW } from '../execution-limits.constants';
 import ProjectPoliciesSection from './ProjectPoliciesSection.vue';
 
-const track = vi.hoisted(() => vi.fn());
+const { track } = vi.hoisted(() => ({ track: vi.fn() }));
 
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/rest-api-client')>()),
