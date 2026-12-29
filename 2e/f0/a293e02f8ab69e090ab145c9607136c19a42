@@ -1,0 +1,22 @@
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-test-chat.test.ts
+  h_8a472ace01776f 244-326
+packages/cli/src/modules/instance-ai/eval/__tests__/placeholder-identifiers.test.ts
+  h_8a472ace01776f 1-97
+packages/cli/src/modules/instance-ai/eval/mcp-mock-fetch.ts
+  h_8a472ace01776f 9,142-146,300,326-328,342-344
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  h_8a472ace01776f 36-41,196-197,969-973,1004,1251-1252,1255-1257,1262,1275-1287,1393,1420
+packages/cli/src/modules/instance-ai/eval/placeholder-identifiers.ts
+  h_8a472ace01776f 1-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2ef0a293e02f8ab69e090ab145c9607136c19a42",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

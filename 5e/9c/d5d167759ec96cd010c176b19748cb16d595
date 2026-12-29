@@ -1,0 +1,34 @@
+packages/@n8n/oxlint-config/src/configs/base.test.ts
+  s_bccf66892dd71e::t_a1fab000e8c4cd 4-5,7,9-21
+  s_bccf66892dd71e::t_831f19defe6290 2,23
+.github/workflows/test-linting-reusable.yml
+  s_bccf66892dd71e::t_d9ae661968eb03 28
+packages/@n8n/module-cli/src/frontend.test.mjs
+  s_bccf66892dd71e::t_6e560ea5ab8b1e 161,164
+packages/@n8n/oxlint-config/package.json
+  s_bccf66892dd71e::t_a8ce1fe89f7d5a 58
+packages/@n8n/oxlint-config/src/configs/base.ts
+  s_bccf66892dd71e::t_00dc60f6466f48 6-10
+pnpm-lock.yaml
+  s_bccf66892dd71e::t_af356f5eaa7f49 1482,1521,1549,1661,1797,1861,1888,1964,2073,2197,2261,2328,2362,2399,2448,2491,2528,2568,2678,2718,2739,2764,2880,2944,2975,3060,3094,3346,3371,3413,3447,3484,3611,3659,3690,3842,3885,3959,4047,4117,4478,4510,4623,4694,4776,4819,4856,5022,5084,5157,5875,6074,6171,6259,6470,6546,6582,6637,6713,6759,6833,6894,6973,7073,7503,7720,7853,7950,8032,8096,8193,8260,8330,8415,8491,8591,8664,8785,8879,8997,9070,9182,9273,9370,9500,9558,9628,9719,9816,9946,10022,10128,10225,10340,10407,10828,10863,10930,10991,11049,11080,11138,11172,11224,11365,11408,11553,11617,41548
+scripts/lint-parity/OXLINT_MIGRATION_BLOCKERS.md
+  s_bccf66892dd71e::t_f53702344b4bff 52
+scripts/lint-parity/oxlint-gap.json
+  s_bccf66892dd71e::t_f3b030e8d4aed6 145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5e9cd5d167759ec96cd010c176b19748cb16d595",
+  "prompts": {},
+  "sessions": {
+    "s_bccf66892dd71e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c22922ae-7c23-49df-b46f-fbe78d743d7c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
