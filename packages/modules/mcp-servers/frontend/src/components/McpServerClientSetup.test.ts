@@ -57,9 +57,10 @@ afterEach(() => {
 });
 
 describe('McpServerClientSetup', () => {
-	it('starts with Werk: the one-click deep link and ~/.n8n-werk/mcp.json config', async () => {
+	it('shows the one-click deep link and ~/.n8n-werk/mcp.json config when selecting Werk', async () => {
 		const user = userEvent.setup();
 		render();
+		await selectClient('Werk');
 
 		expect(screen.getByTestId('mcp-client-setup-picker-trigger')).toHaveTextContent('Werk');
 		const link = screen.getByTestId('mcp-client-setup-one-click');
@@ -71,13 +72,13 @@ describe('McpServerClientSetup', () => {
 		expect(screen.getByText(/~\/\.n8n-werk\/mcp\.json/)).toBeInTheDocument();
 		expect(screen.getByTestId('mcp-client-setup-config')).toHaveTextContent(SERVER_URL);
 
+		link.addEventListener('click', (event) => event.preventDefault());
 		await user.click(link);
 		expectTracked('n8n-werk', 'deep_link');
 	});
 
-	it('gives Claude.ai the link with the name and URL filled in, the steps, and the plan note', async () => {
+	it('defaults to Claude.ai and shows its prefilled link, setup steps, and plan note', () => {
 		render();
-		await selectClient('Claude.ai');
 
 		expect(screen.getByTestId('mcp-client-setup-picker-trigger')).toHaveTextContent('Claude.ai');
 		const link = screen.getByTestId('mcp-client-setup-one-click');
@@ -95,9 +96,8 @@ describe('McpServerClientSetup', () => {
 		).toBeInTheDocument();
 	});
 
-	it('hides the Claude link when the server URL is not https', async () => {
+	it('hides the Claude link when the server URL is not https', () => {
 		render('http://localhost:5678/mcp-servers/sales-tools');
-		await selectClient('Claude.ai');
 
 		expect(screen.queryByTestId('mcp-client-setup-one-click')).not.toBeInTheDocument();
 		expect(screen.getByTestId('mcp-client-setup-steps')).toHaveTextContent('Add custom connector');
@@ -262,6 +262,7 @@ describe('McpServerClientSetup', () => {
 		);
 		expect(screen.queryByTestId('mcp-client-setup-config')).not.toBeInTheDocument();
 
+		link.addEventListener('click', (event) => event.preventDefault());
 		await user.click(link);
 		expectTracked('nod', 'deep_link');
 	});
@@ -286,7 +287,7 @@ describe('McpServerClientSetup', () => {
 
 		expect(track).toHaveBeenCalledWith(SHARE_PAGE_CLICKED, {
 			server_id: server.id,
-			client: 'n8n-werk',
+			client: 'claude-ai',
 			method: 'copy_url',
 			signed_in: true,
 		});
@@ -297,6 +298,6 @@ describe('McpServerClientSetup', () => {
 		await user.click(buttons[buttons.length - 1]);
 
 		expect(track).not.toHaveBeenCalled();
-		expect(emitted('publicClick')).toEqual([[{ client: 'n8n-werk', method: 'copy_url' }]]);
+		expect(emitted('publicClick')).toEqual([[{ client: 'claude-ai', method: 'copy_url' }]]);
 	});
 });

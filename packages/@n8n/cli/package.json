@@ -16,14 +16,14 @@
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json && tsdown",
-    "build:unchecked": "tsc -p tsconfig.build.json --noCheck && tsdown",
+    "typecheck": "tsrs --fast --noEmit",
+    "build": "tsrs --fast -p tsconfig.build.json && tsdown",
+    "build:unchecked": "tsrs --fast -p tsconfig.build.json --noCheck && tsdown",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "oxlint src --quiet",
     "lint:fix": "oxlint src --fix",
-    "watch": "tsc -p tsconfig.build.json --watch",
+    "watch": "tsrs --fast -p tsconfig.build.json --watch",
     "test": "vitest run",
     "test:unit": "vitest run"
   },
@@ -100,6 +100,7 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "tsdown": "catalog:",
+    "tsrs": "catalog:",
     "typescript": "catalog:typescript",
     "vitest": "catalog:"
   }

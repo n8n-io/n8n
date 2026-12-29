@@ -1,4 +1,5 @@
 import type { CredentialTypes } from '@/credential-types';
+import type { ModuleRegistry } from '@n8n/backend-common';
 import { BadRequestError, UserError } from '@n8n/errors';
 import type { InstanceSettings } from 'n8n-core';
 import type { INode, INodeCredentialsDetails } from 'n8n-workflow';
@@ -152,7 +153,7 @@ function serializedWorkflow(
 
 const metadata = { versionId: 'v1', publishedVersionId: null };
 
-function makeReader(instanceId = 'inst-test'): DerivedPackageReader {
+function makeReader(instanceId = 'inst-test', dataTablesActive = true): DerivedPackageReader {
 	const credentialTypes = mock<CredentialTypes>();
 	credentialTypes.recognizes.mockReturnValue(false);
 	return new DerivedPackageReader(
@@ -162,6 +163,7 @@ function makeReader(instanceId = 'inst-test'): DerivedPackageReader {
 		new DataTableRequirementsExtractor(),
 		new VariableRequirementsExtractor(),
 		new TagRequirementsExtractor(),
+		mock<ModuleRegistry>({ isActive: () => dataTablesActive }),
 	);
 }
 
@@ -847,6 +849,50 @@ describe('DerivedPackageReader', () => {
 			expect(await a.reader.readManifest()).toBe(a.manifest);
 			expect(a.manifest.projects).toEqual([
 				{ id: 'p1', name: 'Alpha', target: 'projects/alpha-p1' },
+			]);
+		});
+
+		it('leaves a data table without a file out of what the importer reads', async () => {
+			const { manifest, reader: importReader } = await reader.readCommit({
+				commitSha: 'sha-missing-table',
+				files: filesOf({
+					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+					'projects/alpha-p1/data-tables/orders-dt1/data-table.json': {
+						id: 'dt1',
+						name: 'Orders',
+						columns: [],
+					},
+					'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A', {
+						nodes: [dataTableNode('dt1'), dataTableNode('dt-deleted')],
+					}),
+					'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': metadata,
+				}),
+			});
+			const usedBy = [{ kind: 'workflow', id: 'w1' }];
+
+			expect((await importReader.readManifest()).requirements?.dataTables).toEqual([
+				{ id: 'dt1', name: 'Orders', usedBy },
+			]);
+			expect(manifest.requirements?.dataTables).toEqual([
+				{ id: 'dt-deleted', name: 'dt-deleted', usedBy },
+				{ id: 'dt1', name: 'Orders', usedBy },
+			]);
+		});
+
+		it('keeps a data table without a file when data tables are off, so the import stops', async () => {
+			const { reader: importReader } = await makeReader('inst-test', false).readCommit({
+				commitSha: 'sha-tables-off',
+				files: filesOf({
+					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+					'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A', {
+						nodes: [dataTableNode('dt-deleted')],
+					}),
+					'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': metadata,
+				}),
+			});
+
+			expect((await importReader.readManifest()).requirements?.dataTables).toEqual([
+				{ id: 'dt-deleted', name: 'dt-deleted', usedBy: [{ kind: 'workflow', id: 'w1' }] },
 			]);
 		});
 

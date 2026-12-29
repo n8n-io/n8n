@@ -42,6 +42,17 @@ describe('smartDecimal', () => {
 		expect(smartDecimal(0.0000001, 8)).toBe(0.0000001);
 	});
 
+	it.each([
+		{ value: 1.5e-7, decimals: 4, expected: 0 },
+		{ value: 1.234e-7, decimals: 9, expected: 1.23e-7 },
+		{ value: 2.5e-7, decimals: 7, expected: 2e-7 },
+	])(
+		'should round $value to $decimals decimal places when the mantissa has a decimal point',
+		({ value, decimals, expected }) => {
+			expect(smartDecimal(value, decimals)).toBe(expected);
+		},
+	);
+
 	it('should round negative exponential-notation numbers to zero', () => {
 		const result = smartDecimal(-0.0000001);
 		// `Number((-0.0000001).toFixed(2))` yields `-0`. `toBe(0)` uses `Object.is`

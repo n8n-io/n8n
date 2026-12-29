@@ -2,6 +2,7 @@ import type { LeaseHolderFence, LeaseRepository, StoredLeaseKey } from '@n8n/db'
 import { UnexpectedError } from '@n8n/errors';
 import { LeaseEndedError } from '@n8n/leases';
 import type { Lease, LeaseEndReason } from '@n8n/leases';
+import { raceAbort } from '@n8n/utils/race-abort';
 
 import type { LeaseTransaction } from './durable-lease.service';
 import type { FenceBound } from './fence-bound';
@@ -22,6 +23,7 @@ interface HeldLeaseArgs {
 	onReady: () => void;
 	onFenceChecked: (held: boolean) => void;
 	remainingMs: () => number | undefined;
+	readyTimeoutMs: number;
 	fenceBound: FenceBound;
 }
 
@@ -53,6 +55,8 @@ export class HeldLease implements Omit<Lease<LeaseTransaction>, 'kind' | 'key'> 
 
 	private readonly remainingMs: () => number | undefined;
 
+	private readonly readyTimeoutMs: number;
+
 	private readonly fenceBound: FenceBound;
 
 	private readonly controller = new AbortController();
@@ -78,6 +82,7 @@ export class HeldLease implements Omit<Lease<LeaseTransaction>, 'kind' | 'key'> 
 		this.onReady = args.onReady;
 		this.onFenceChecked = args.onFenceChecked;
 		this.remainingMs = args.remainingMs;
+		this.readyTimeoutMs = args.readyTimeoutMs;
 		this.fenceBound = args.fenceBound;
 	}
 
@@ -122,7 +127,7 @@ export class HeldLease implements Omit<Lease<LeaseTransaction>, 'kind' | 'key'> 
 		return await call;
 	}
 
-	/** Settles once the last `ready()` call settles, so the release sees whether its mark committed. */
+	/** Settles once the last `ready()` call settles, which is no later than an abort of the lease. */
 	async readyCallSettled(): Promise<void> {
 		await this.lastReadyCall?.then(
 			() => {},
@@ -133,18 +138,28 @@ export class HeldLease implements Omit<Lease<LeaseTransaction>, 'kind' | 'key'> 
 	private async markReady(): Promise<void> {
 		if (this.endReason !== undefined) throw new LeaseEndedError(this.endReason);
 		if (this.readyMarked) return;
-		const marked = await this.leases.markReadyIfStillHeld(this.fence, {});
-		// A committed mark counts for release, but only a live lease counts toward the ready gauge.
-		if (marked && !this.readyMarked) {
-			this.readyMarked = true;
-			if (!this.ended) this.onReady();
-		}
+		const marked = await raceAbort(
+			this.writeReadyMark(),
+			this.signal,
+			() => this.signal.reason as LeaseEndedError,
+		);
 		// The lease can end while `markReadyIfStillHeld` runs.
 		if (this.endReason !== undefined) throw new LeaseEndedError(this.endReason);
 		if (!marked) {
 			this.abort('lost');
 			throw new LeaseEndedError('lost');
 		}
+	}
+
+	/** Records a committed mark also when the lease ended before the write settled. */
+	private async writeReadyMark(): Promise<boolean> {
+		const marked = await this.leases.markReadyIfStillHeld(this.fence, this.readyTimeoutMs, {});
+		// A committed mark counts for release, but only a live lease counts toward the ready gauge.
+		if (marked && !this.readyMarked) {
+			this.readyMarked = true;
+			if (!this.ended) this.onReady();
+		}
+		return marked;
 	}
 
 	/**

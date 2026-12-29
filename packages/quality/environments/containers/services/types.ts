@@ -84,6 +84,8 @@ export type LoadBalancerPolicy = 'first' | 'round_robin' | 'random' | 'least_con
 export interface StackConfig {
 	/** Overall startup deadline and n8n readiness timeout override in milliseconds. */
 	startupTimeoutMs?: number;
+	/** Fail the start as soon as an n8n container exits during startup. Off by default. */
+	abortOnContainerExit?: boolean;
 	mains?: number;
 	workers?: number;
 	/** Dedicated `n8n webhook` procs. Forces queue mode when > 0. */

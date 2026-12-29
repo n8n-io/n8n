@@ -64,7 +64,11 @@ export class WorkflowPackageImporter {
 		reader: PackageReader,
 		manifest: PackageManifest,
 	): Promise<ImportOutcome> {
-		const { agents, skills } = await this.packageParser.getAgentsAndSkills(reader, manifest);
+		const { agents, skills } = await this.packageParser.getAgentsAndSkills(
+			reader,
+			manifest,
+			request.skillParentPolicy === 'global' ? 'instance' : 'project',
+		);
 		const preferencePlan =
 			manifest.preferences !== undefined || request.deletedPreferenceIds?.length
 				? await this.preferenceImporter.plan(request, reader, manifest)

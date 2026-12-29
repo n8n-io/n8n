@@ -192,6 +192,12 @@ requestBody:
               - project
               - global
             description: "Where `create-with-value` and `create-stub` create missing variables for workflow/folder packages. `project` — also the behaviour when the field is omitted — creates them in the import target project (`projectId`, else the caller's personal project). `global` creates them at the global scope. The license and `variable:create` requirements described under `variableMissingMode` apply to both placements. Must be omitted for project packages, which reject it with a 400: their placement follows the package layout, where a variable bundled under a project is created in that project and one bundled at the top level is created globally."
+          skillParentPolicy:
+            type: string
+            enum:
+              - project
+              - global
+            description: For packages without projects, import all Skills into the target project (`project`, default) or the instance (`global`). Omit this field for project packages. The package layout determines the scope of each Skill.
           tagMissingMode:
             type: string
             enum:
@@ -257,9 +263,7 @@ responses:
               items:
                 type: object
                 properties:
-                  sourceSkillId:
-                    type: string
-                  localId:
+                  skillId:
                     type: string
                   name:
                     type: string
@@ -280,8 +284,7 @@ responses:
                   snapshots:
                     $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
-                  - sourceSkillId
-                  - localId
+                  - skillId
                   - name
                   - projectId
                   - status
@@ -366,9 +369,7 @@ responses:
               items:
                 type: object
                 properties:
-                  sourceSkillId:
-                    type: string
-                  localId:
+                  skillId:
                     type: string
                   name:
                     type: string
@@ -389,8 +390,7 @@ responses:
                   snapshots:
                     $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
-                  - sourceSkillId
-                  - localId
+                  - skillId
                   - name
                   - projectId
                   - status
@@ -473,9 +473,7 @@ responses:
               items:
                 type: object
                 properties:
-                  sourceSkillId:
-                    type: string
-                  localId:
+                  skillId:
                     type: string
                   name:
                     type: string
@@ -496,8 +494,7 @@ responses:
                   snapshots:
                     $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
-                  - sourceSkillId
-                  - localId
+                  - skillId
                   - name
                   - projectId
                   - status

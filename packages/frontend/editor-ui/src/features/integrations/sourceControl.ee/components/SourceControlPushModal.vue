@@ -240,32 +240,33 @@ const classifyFilesByType = (files: SourceControlledFile[], currentWorkflowId?: 
 
 const userNotices = computed(() => {
 	const messages: Array<{ title: string; content: string }> = [];
+	const content = i18n.baseText('settings.sourceControl.modals.push.atLeastOneNewOrModified');
 
 	if (changes.value.variables.length) {
 		messages.push({
-			title: 'Variables',
-			content: 'at least one new or modified',
+			title: i18n.baseText('generic.variable_plural'),
+			content,
 		});
 	}
 
 	if (changes.value.tags.length) {
 		messages.push({
-			title: 'Tags',
-			content: 'at least one new or modified',
+			title: i18n.baseText('generic.tag_plural'),
+			content,
 		});
 	}
 
 	if (changes.value.folders.length) {
 		messages.push({
-			title: 'Folders',
-			content: 'at least one new or modified',
+			title: i18n.baseText('generic.folders_plural'),
+			content,
 		});
 	}
 
 	if (changes.value.projects.length) {
 		messages.push({
-			title: 'Projects',
-			content: 'at least one new or modified',
+			title: i18n.baseText('generic.projects'),
+			content,
 		});
 	}
 
@@ -317,11 +318,11 @@ const statusFilterOptions: Array<{ label: string; value: SourceControlledFileSta
 		value: SOURCE_CONTROL_FILE_STATUS.created,
 	},
 	{
-		label: 'Modified',
+		label: i18n.baseText('settings.sourceControl.status.modified'),
 		value: SOURCE_CONTROL_FILE_STATUS.modified,
 	},
 	{
-		label: 'Deleted',
+		label: i18n.baseText('settings.sourceControl.status.deleted'),
 		value: SOURCE_CONTROL_FILE_STATUS.deleted,
 	},
 ] as const;
@@ -1315,7 +1316,9 @@ onMounted(async () => {
 				class="mt-0"
 			>
 				<template v-if="userNotices.length">
-					<N8nText bold size="medium">Changes to variables, tags, folders and projects </N8nText>
+					<N8nText bold size="medium"
+						>{{ i18n.baseText('settings.sourceControl.modals.push.changesToResources') }}
+					</N8nText>
 					<br />
 					<template v-for="{ title, content } in userNotices" :key="title">
 						<N8nText bold size="small"> {{ title }}</N8nText>
