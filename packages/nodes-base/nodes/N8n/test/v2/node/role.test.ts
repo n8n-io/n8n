@@ -1,0 +1,59 @@
+import { setupN8nV2Harness, testData } from './helpers';
+
+describe('N8nV2 role operations', () => {
+	const harness = setupN8nV2Harness();
+
+	harness.setupTest(
+		testData(
+			'should return one item for each global role and then for each project role',
+			{ resource: 'role', operation: 'getAllRoles', options: { withUsageCount: true } },
+			[
+				{
+					method: 'get',
+					path: '/roles?withUsageCount=true',
+					statusCode: 200,
+					responseBody: {
+						global: [
+							{ slug: 'global:admin', roleType: 'global', usedByUsers: 1 },
+							{ slug: 'global:member', roleType: 'global', usedByUsers: 4 },
+						],
+						project: [{ slug: 'project:viewer', roleType: 'project', usedByUsers: 2 }],
+					},
+				},
+			],
+			[
+				{ slug: 'global:admin', roleType: 'global', usedByUsers: 1 },
+				{ slug: 'global:member', roleType: 'global', usedByUsers: 4 },
+				{ slug: 'project:viewer', roleType: 'project', usedByUsers: 2 },
+			],
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send the chosen scopes as a list and an empty description that removes the current one',
+			{
+				resource: 'role',
+				operation: 'updateRole',
+				roleSlug: 'project:reviewer-1a2b3c',
+				displayName: 'Reviewer',
+				description: '',
+				scopes: ['workflow:read', 'execution:read'],
+			},
+			[
+				{
+					method: 'put',
+					path: '/roles/project%3Areviewer-1a2b3c',
+					requestBody: {
+						displayName: 'Reviewer',
+						description: '',
+						scopes: ['workflow:read', 'execution:read'],
+					},
+					statusCode: 200,
+					responseBody: { slug: 'project:reviewer-1a2b3c' },
+				},
+			],
+			[{ slug: 'project:reviewer-1a2b3c' }],
+		),
+	);
+});

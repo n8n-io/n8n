@@ -47,8 +47,9 @@ flowchart LR
     [Send one item of a list](#send-one-item-of-a-list).
   - `pagination: 'offset'`: the operation gets pages with `skip` and `take`.
     See [Get pages with an offset](#get-pages-with-an-offset).
-  - `splitItems: true`: the node returns one item for each element of the list
-    in the response. See [Split a list into items](#split-a-list-into-items).
+  - `splitItems`: the node returns one item for each element of the list in the
+    response. Use `true` for one list, or the names of the lists. See
+    [Split a list into items](#split-a-list-into-items).
   - `topLevel`: the optional fields that are outside `Options`. See
     [Show a field outside Options](#show-a-field-outside-options).
   - `eslintDisable`: the lint rules that the file of the resource turns off.
@@ -158,6 +159,14 @@ entry, the node returns this response as one item. With
 for each element. The node does not return the other properties of the
 response. The name `data` comes from `itemsProperty` in
 `src/n8n-node.config.ts`.
+
+When the response has its lists in other properties, give their names. For
+example, `getAllRoles` returns `{ "global": [...], "project": [...] }`. With
+`getAllRoles: { splitItems: ['global', 'project'] }`, the node returns one item
+for each role: first the global roles, then the project roles. The items do not
+have the name of their list, so each element must show it, for example with
+`roleType`. The generator does not check the names against the spec, so add a
+workflow test.
 
 ### Defaults
 
@@ -322,7 +331,7 @@ you add it to the node.
 | Add a body to an empty response, or the opposite | The node returns different data. |
 | Add an operation to `flatten`, or remove it | The fields of the operation change. |
 | Add `pagination` to an operation, or remove it | `Return All` appears or disappears, and the limit field moves. |
-| Add `splitItems` to an operation, or remove it | The node returns one item for each element, or one item for the full response. |
+| Add `splitItems` to an operation, change its names, or remove it | The node returns one item for each element, other elements, or one item for the full response. |
 | Add a field to `topLevel`, or remove it | The field moves into or out of `Options` and loses its value. |
 | Add or change a condition in `displayOptions` of a field | The field shows for other values. When the node does not show the field, it does not send its value. |
 | Add or remove the `discriminator` of a `oneOf` body | The JSON field changes to variant fields, or the opposite. |

@@ -168,13 +168,27 @@ function propertyOf(
 	};
 }
 
+// A rootProperty action reads one list, so the lists of the response become one list first.
+// Before: { global: [a], project: [b] }
+// After:  { data: [a, b] }
+function joinedLists(names: string[], itemsProperty: string): PostReceiveAction {
+	const lists = names.map((name) => `$response.body[${JSON.stringify(name)}]`).join(', ');
+	const joined = `{ ${JSON.stringify(itemsProperty)}: [].concat(${lists}) }`;
+	return { type: 'set', properties: { value: `={{ ${joined} }}` } };
+}
+
 function postReceiveOf(
 	{ operation, pagination, splitItems }: OperationRow,
 	options: SpecOptions,
 ): PostReceiveAction[] | undefined {
-	if (operation.paginated || pagination || splitItems) {
-		return [{ type: 'rootProperty', properties: { property: options.itemsProperty } }];
+	const itemsOfList: PostReceiveAction = {
+		type: 'rootProperty',
+		properties: { property: options.itemsProperty },
+	};
+	if (Array.isArray(splitItems)) {
+		return [joinedLists(splitItems, options.itemsProperty), itemsOfList];
 	}
+	if (operation.paginated || pagination || splitItems) return [itemsOfList];
 	if (operation.emptyResponse) {
 		return [{ type: 'set', properties: { value: '={{ { "success": true } }}' } }];
 	}

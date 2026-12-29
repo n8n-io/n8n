@@ -46,8 +46,8 @@ export const aiPreferenceIdParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
 	.meta({ format: 'uuid', param: { description: 'The ID of the AI preference' } });
-export const roleSlugParamSchema = stringIdParamSchema('The slug of the role.');
-export const roleMappingRuleIdParamSchema = stringIdParamSchema('The ID of the role mapping rule.');
+export const roleSlugParamSchema = stringIdParamSchema('The slug of the role');
+export const roleMappingRuleIdParamSchema = stringIdParamSchema('The ID of the role mapping rule');
 export const promotionEnvironmentIdParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })

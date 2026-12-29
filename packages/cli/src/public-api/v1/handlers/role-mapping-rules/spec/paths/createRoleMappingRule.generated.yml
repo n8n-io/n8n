@@ -16,29 +16,40 @@ requestBody:
       schema:
         type: object
         properties:
-          expression:
-            type: string
-            minLength: 1
-          role:
-            type: string
-            minLength: 1
-            maxLength: 128
           type:
             type: string
             enum:
               - instance
               - project
-          order:
-            type: integer
-            minimum: 0
+            description: Type of the rule. An `instance` rule assigns a global role. A `project` rule assigns a project role in the projects of the rule.
+            example: instance
+          expression:
+            type: string
+            minLength: 1
+            description: Condition for a user to get the role. Write it as an n8n expression in double braces. `$claims` contains the claims from the identity provider.
+            example: "{{ $claims.groups.includes('admins') }}"
+          role:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: Slug of the role that the rule assigns. An `instance` rule needs a global role. A `project` rule needs a project role.
+            example: global:member
           projectIds:
             type: array
             items:
               type: string
+            description: IDs of the projects where the rule assigns the role. Required for a `project` rule. Not allowed for an `instance` rule.
+            example:
+              - VmwOO9HeTEj20kxM
+          order:
+            type: integer
+            minimum: 0
+            description: Position of the rule among the rules of the same type. The first position is 0. Without a position, the rule goes to the end.
+            example: 0
         required:
+          - type
           - expression
           - role
-          - type
 responses:
   '201':
     description: Operation successful.
