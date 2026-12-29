@@ -1,0 +1,14 @@
+packages/cli/src/modules/mcp/__tests__/mcp.module.test.ts
+  h_8fb27e0cdf6d1e 10,13,36,40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "82a555382812e280dab6bdaa0e3599b17721df0f",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

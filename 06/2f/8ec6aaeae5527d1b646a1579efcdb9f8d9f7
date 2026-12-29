@@ -1,0 +1,29 @@
+packages/@n8n/db/src/repositories/lease.repository.ts
+  s_16eb722135f43f::t_422ef1c0134e67 300-305,307-336
+packages/cli/test/integration/database/repositories/lease.repository.test.ts
+  s_16eb722135f43f::t_a121042b62667d 41,620-624,673,689-693,700-755,1169
+packages/modules/durable-leases/backend/src/__tests__/held-lease.test.ts
+  s_16eb722135f43f::t_8d369fca16fd86 36,68-72
+packages/modules/durable-leases/backend/src/__tests__/lease-claimer.test.ts
+  s_16eb722135f43f::t_78d11ce5386541 1092-1105
+packages/modules/durable-leases/backend/src/held-lease.ts
+  s_16eb722135f43f::t_0f2a5f5a17840a 26,58-59,85,156
+packages/modules/durable-leases/backend/src/lease-claimer.ts
+  s_16eb722135f43f::t_5cc24e22a18411 511
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "062f8ec6aaeae5527d1b646a1579efcdb9f8d9f7",
+  "prompts": {},
+  "sessions": {
+    "s_16eb722135f43f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "36e1cb3d-b6de-43da-8483-a72ee3e1ba4a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
