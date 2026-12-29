@@ -48,7 +48,7 @@ variable "ALPINE_IMAGE" {
 # The inherited Alpine packages that n8nio/base upgrades, as pkg>=version, when
 # Alpine has a fix that is older than the package gate. sec-base-image-refresh.yml
 # writes this list (see docker/AGENTS.md). An empty list upgrades nothing.
-variable "ALPINE_UPGRADES" { default = "" }
+variable "ALPINE_UPGRADES" { default = "busybox>=1.38.0-r13 busybox-binsh>=1.38.0-r13 ssl_client>=1.38.0-r13" }
 variable "DEBIAN_IMAGE" {
   default = "debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979"
 }
