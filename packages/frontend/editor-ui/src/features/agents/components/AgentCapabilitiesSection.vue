@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
 import { isAiGatewayMcpEntry } from '../utils/mcpRegistryCredentialRefs';
+import { useAgentToolTelemetry } from '../composables/useAgentToolTelemetry';
 import { useBlankAgentGatewayActions } from '../composables/useBlankAgentGatewayActions';
 import InstanceAiGatewayActionsOffer from '@/features/ai/instanceAi/components/InstanceAiGatewayActionsOffer.vue';
 
@@ -196,9 +197,14 @@ const {
 	isBlank: () => canOfferTools.value,
 });
 
+const toolTelemetry = useAgentToolTelemetry(() => props.agentId);
+
 async function addBlankAgentGatewayActions(): Promise<void> {
 	if (!canOfferTools.value) return;
 	const { projectId, agentId } = props;
+	blankAgentGatewayActions.value.forEach(() =>
+		toolTelemetry.trackAddStarted('gateway_action', 'gateway_credits_card'),
+	);
 	const { servers, failed } = await addAllBlankAgentGatewayActions();
 	// Discovery can finish after navigation or a manual edit.
 	if (props.projectId !== projectId || props.agentId !== agentId || !canOfferTools.value) return;

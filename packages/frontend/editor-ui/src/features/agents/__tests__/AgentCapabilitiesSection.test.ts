@@ -139,6 +139,11 @@ vi.mock('@/features/ai/instanceAi/components/InstanceAiGatewayActionsOffer.vue',
 	},
 }));
 
+const trackAddStartedSpy = vi.fn();
+vi.mock('../composables/useAgentToolTelemetry', () => ({
+	useAgentToolTelemetry: () => ({ trackAddStarted: trackAddStartedSpy }),
+}));
+
 const showAdoptionNudges = ref(false);
 vi.mock(
 	'@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store',
@@ -1830,6 +1835,7 @@ describe('AgentCapabilitiesSection', () => {
 
 				expect(wrapper.emitted('update:config')).toEqual([[{ mcpServers: [server] }]]);
 				expect(showMessageSpy).not.toHaveBeenCalled();
+				expect(trackAddStartedSpy.mock.calls).toEqual([['gateway_action', 'gateway_credits_card']]);
 			});
 
 			it('adds the connected actions and names the ones that failed', async () => {
