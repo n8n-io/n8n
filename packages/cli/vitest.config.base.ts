@@ -98,43 +98,45 @@ const alias = {
  * variant configs (`vitest.config.*.ts`) merge their own `include`/pool tweaks
  * on top of this.
  */
-export const baseConfig = mergeConfig(createVitestConfigWithDecorators(), {
-	// `workspaceDistExternals` must run before `tscDecoratorTransform`: once a
-	// workspace package is externalized to its built dist, the decorator transform
-	// never sees its entity and config source files.
-	plugins: [
-		workspaceDistExternals(),
-		tscDecoratorTransform({ filePredicate: (fileName) => /\.(entity|config)\.ts$/.test(fileName) }),
-		mcpToolConformance(),
-	],
-	resolve: { alias },
-	test: {
-		// Run each test file in its own forked process.
-		// This is load-bearing: cli tests register service
-		// mocks into the `@n8n/di` Container (`mockInstance`), and a shared worker
-		// would leak that state across files.
-		pool: 'forks',
-		// The CJS entry points and setup files must share the version and key provider.
-		server: {
-			deps: {
-				external: [
-					/\/backend-common\/dist\/n8n-version\.js$/,
-					/\/core\/dist\/encryption\/encryption-key-proxy\.js$/,
-				],
+export const baseConfig = mergeConfig(
+	createVitestConfigWithDecorators({}, { sharedWorkers: true }),
+	{
+		// `workspaceDistExternals` must run before `tscDecoratorTransform`: once a
+		// workspace package is externalized to its built dist, the decorator transform
+		// never sees its entity and config source files.
+		plugins: [
+			workspaceDistExternals(),
+			tscDecoratorTransform({
+				filePredicate: (fileName) => /\.(entity|config)\.ts$/.test(fileName),
+			}),
+			mcpToolConformance(),
+		],
+		resolve: { alias },
+		test: {
+			pool: 'forks',
+			// The CJS entry points and setup files must share the version and key provider.
+			server: {
+				deps: {
+					external: [
+						/\/backend-common\/dist\/n8n-version\.js$/,
+						/\/core\/dist\/encryption\/encryption-key-proxy\.js$/,
+					],
+				},
+			},
+			globalSetup: ['./test/global-setup.ts'],
+			setupFiles: [
+				'./test/setup-test-folder.ts',
+				'./test/setup-roles.ts',
+				'./test/setup-mocks.ts',
+				'./test/setup-encryption-key.ts',
+				'./test/extend-expect.ts',
+			],
+			// Vitest's default exclude does not cover dist; compiled test files left in
+			// dist would otherwise be collected and fail as CJS.
+			exclude: [...configDefaults.exclude, '**/dist/**'],
+			coverage: {
+				exclude: ['src/databases/migrations/**', ...(configDefaults.coverage.exclude ?? [])],
 			},
 		},
-		globalSetup: ['./test/global-setup.ts'],
-		setupFiles: [
-			'./test/setup-test-folder.ts',
-			'./test/setup-mocks.ts',
-			'./test/setup-encryption-key.ts',
-			'./test/extend-expect.ts',
-		],
-		// Vitest's default exclude does not cover dist; compiled test files left in
-		// dist would otherwise be collected and fail as CJS.
-		exclude: [...configDefaults.exclude, '**/dist/**'],
-		coverage: {
-			exclude: ['src/databases/migrations/**', ...(configDefaults.coverage.exclude ?? [])],
-		},
 	},
-});
+);

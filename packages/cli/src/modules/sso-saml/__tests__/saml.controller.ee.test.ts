@@ -671,7 +671,7 @@ describe('SSO settings events', () => {
 		test('emits sso-settings-updated with the names of the changed fields', async () => {
 			const saved = { ...previous, metadata: '<new/>', loginEnabled: true } as SamlPreferences;
 			samlService.setSamlPreferences.mockResolvedValueOnce(saved);
-			const req = mock<AuthenticatedRequest>({ user: person });
+			const req = Object.assign(mock<AuthenticatedRequest>(), { user: person });
 
 			const result = await controller.configPost(req, mock<Response>(), saved);
 
@@ -691,7 +691,7 @@ describe('SSO settings events', () => {
 			samlService.setSamlPreferences.mockResolvedValueOnce(saved);
 
 			await controller.configPost(
-				mock<AuthenticatedRequest>({ user: person }),
+				Object.assign(mock<AuthenticatedRequest>(), { user: person }),
 				mock<Response>(),
 				saved,
 			);
@@ -708,7 +708,7 @@ describe('SSO settings events', () => {
 			samlService.setSamlPreferences.mockResolvedValueOnce(undefined);
 
 			await controller.configPost(
-				mock<AuthenticatedRequest>({ user: person }),
+				Object.assign(mock<AuthenticatedRequest>(), { user: person }),
 				mock<Response>(),
 				previous,
 			);
@@ -721,7 +721,7 @@ describe('SSO settings events', () => {
 
 			await expect(
 				controller.configPost(
-					mock<AuthenticatedRequest>({ user: person }),
+					Object.assign(mock<AuthenticatedRequest>(), { user: person }),
 					mock<Response>(),
 					previous,
 				),
@@ -734,7 +734,7 @@ describe('SSO settings events', () => {
 
 	describe('toggleEnabledPost', () => {
 		test('reports loginEnabled as changed when the toggle flips it', async () => {
-			const req = mock<AuthenticatedRequest>({ user: person });
+			const req = Object.assign(mock<AuthenticatedRequest>(), { user: person });
 			const res = mock<Response>();
 
 			await controller.toggleEnabledPost(req, res, { loginEnabled: true } as SamlToggleDto);
@@ -752,7 +752,7 @@ describe('SSO settings events', () => {
 
 		test('reports no changed field when the toggle repeats the stored state', async () => {
 			await controller.toggleEnabledPost(
-				mock<AuthenticatedRequest>({ user: person }),
+				Object.assign(mock<AuthenticatedRequest>(), { user: person }),
 				mock<Response>(),
 				{
 					loginEnabled: false,

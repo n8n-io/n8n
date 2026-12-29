@@ -906,7 +906,7 @@ describe('OidcController', () => {
 			const saved = { ...previous, clientId: 'new-client', loginEnabled: true };
 			oidcService.getRedactedConfig.mockReturnValueOnce(previous).mockReturnValueOnce(saved);
 			const payload = { ...saved, clientSecret: 'new-secret' };
-			const req = mock<AuthenticatedRequest>({ user: person });
+			const req = Object.assign(mock<AuthenticatedRequest>(), { user: person });
 
 			const result = await controller.saveConfiguration(req, mock<Response>(), payload);
 
@@ -927,7 +927,7 @@ describe('OidcController', () => {
 			oidcService.getRedactedConfig.mockReturnValueOnce(previous).mockReturnValueOnce(previous);
 
 			await controller.saveConfiguration(
-				mock<AuthenticatedRequest>({ user: person }),
+				Object.assign(mock<AuthenticatedRequest>(), { user: person }),
 				mock<Response>(),
 				previous,
 			);
@@ -943,7 +943,7 @@ describe('OidcController', () => {
 			try {
 				await expect(
 					controller.saveConfiguration(
-						mock<AuthenticatedRequest>({ user: person }),
+						Object.assign(mock<AuthenticatedRequest>(), { user: person }),
 						mock<Response>(),
 						previous,
 					),
