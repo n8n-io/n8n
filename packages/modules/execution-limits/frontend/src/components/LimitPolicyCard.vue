@@ -2,6 +2,7 @@
 import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 import { N8nIcon, N8nSettingsRow, N8nText, type IconName } from '@n8n/design-system';
 import { computed, useId } from 'vue';
+import { RouterLink, type RouteLocationRaw } from 'vue-router';
 
 import LimitPolicyIcon from './LimitPolicyIcon.vue';
 import LimitSummary from './LimitSummary.vue';
@@ -15,8 +16,14 @@ const props = withDefaults(
 		periodUnit: ExecutionLimitPeriodUnit;
 		maxExecutions: number | null;
 		clickable?: boolean;
+		to?: RouteLocationRaw;
 	}>(),
-	{ description: undefined, iconBackground: 'var(--background--subtle)', clickable: true },
+	{
+		description: undefined,
+		iconBackground: 'var(--background--subtle)',
+		clickable: true,
+		to: undefined,
+	},
 );
 
 const emit = defineEmits<{ select: [] }>();
@@ -39,9 +46,11 @@ const describedBy = computed(() =>
 
 <template>
 	<N8nSettingsRow
-		:clickable="clickable"
+		:class="{ [$style.linked]: to }"
+		:clickable="clickable && !to"
+		:hoverable="Boolean(to)"
 		:title="title"
-		:aria-describedby="describedBy"
+		:aria-describedby="to ? undefined : describedBy"
 		data-test-id="limit-policy-card"
 		@click="emit('select')"
 	>
@@ -58,7 +67,10 @@ const describedBy = computed(() =>
 						:class="$style.line"
 						data-test-id="limit-policy-card-title"
 					>
-						{{ title }}
+						<RouterLink v-if="to" :to="to" :class="$style.link" :aria-describedby="describedBy">
+							{{ title }}
+						</RouterLink>
+						<template v-else>{{ title }}</template>
 					</N8nText>
 					<span v-if="slots.badge" :class="$style.badge" data-test-id="limit-policy-card-badge">
 						<slot name="badge" />
@@ -94,7 +106,7 @@ const describedBy = computed(() =>
 			<span :class="$style.action">
 				<LimitSummary :id="summaryId" :period-unit="periodUnit" :max-executions="maxExecutions" />
 				<N8nIcon
-					v-if="clickable"
+					v-if="clickable || to"
 					icon="chevron-right"
 					size="small"
 					color="text-light"
@@ -106,7 +118,26 @@ const describedBy = computed(() =>
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/focus';
 @use '@n8n/design-system/css/mixins/utils';
+
+.linked:has(.link:focus-visible) {
+	@include focus.focus-ring;
+	outline-offset: calc(-1 * var(--focus--border-width));
+}
+
+.link {
+	color: inherit;
+	text-decoration: none;
+	outline: none;
+
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: 2;
+	}
+}
 
 .info {
 	display: flex;

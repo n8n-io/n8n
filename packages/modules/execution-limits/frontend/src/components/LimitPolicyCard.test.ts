@@ -1,5 +1,6 @@
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import { fireEvent } from '@testing-library/vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
 
 import LimitPolicyCard from './LimitPolicyCard.vue';
 
@@ -112,6 +113,27 @@ describe('LimitPolicyCard', () => {
 		await fireEvent.click(getByTestId('badge-button'));
 
 		expect(emitted().select).toBeUndefined();
+	});
+
+	it('links the title to the target, so the whole row opens it as a link', () => {
+		const router = createRouter({
+			history: createMemoryHistory(),
+			routes: [{ path: '/instance', name: 'instance', component: { template: '<div />' } }],
+		});
+		const { getByRole, queryByRole, getByTestId } = renderComponent({
+			props: { ...baseProps, to: { name: 'instance' } },
+			global: { plugins: [router], stubs: { RouterLink: false } },
+		});
+
+		const link = getByRole('link', { name: 'Instance policy' });
+		expect(link).toHaveAttribute('href', '/instance');
+		expect(link).toHaveAccessibleDescription(
+			'One limit on total executions across the whole instance. 20,000 executions per month',
+		);
+		expect(queryByRole('button')).not.toBeInTheDocument();
+		expect(
+			getByTestId('limit-policy-card').querySelector('[data-icon="chevron-right"]'),
+		).not.toBeNull();
 	});
 
 	it('is not a button and shows no chevron when it is not clickable', async () => {

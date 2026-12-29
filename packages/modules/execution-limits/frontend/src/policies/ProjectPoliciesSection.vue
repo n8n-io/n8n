@@ -10,7 +10,6 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
 
 import LimitPolicyCard from '../components/LimitPolicyCard.vue';
 import { EXECUTION_LIMITS_POLICY_VIEW } from '../execution-limits.constants';
@@ -19,7 +18,6 @@ import { useLimitPolicyStore } from './limit-policy.store';
 const i18n = useI18n();
 const toast = useToast();
 const telemetry = useTelemetry();
-const router = useRouter();
 const store = useLimitPolicyStore();
 
 const isLoadingMore = ref(false);
@@ -68,9 +66,7 @@ async function loadMore() {
 				icon="folder"
 				:period-unit="policy.periodUnit"
 				:max-executions="policy.maxExecutions"
-				@select="
-					router.push({ name: EXECUTION_LIMITS_POLICY_VIEW, params: { policyId: policy.id } })
-				"
+				:to="{ name: EXECUTION_LIMITS_POLICY_VIEW, params: { policyId: policy.id } }"
 			>
 				<template #details>
 					{{

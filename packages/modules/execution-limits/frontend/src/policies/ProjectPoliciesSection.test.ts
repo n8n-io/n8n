@@ -5,15 +5,11 @@ import { makeRestApiRequest } from '@n8n/rest-api-client';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { createPinia } from 'pinia';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import { EXECUTION_LIMITS_POLICY_VIEW } from '../execution-limits.constants';
 import ProjectPoliciesSection from './ProjectPoliciesSection.vue';
 
-const { track, push } = vi.hoisted(() => ({ track: vi.fn(), push: vi.fn() }));
-
-vi.mock('vue-router', async (importOriginal) => ({
-	...(await importOriginal<typeof import('vue-router')>()),
-	useRouter: () => ({ push }),
-}));
+const track = vi.hoisted(() => vi.fn());
 
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/rest-api-client')>()),
@@ -55,7 +51,20 @@ const firstPage: ExecutionLimitPolicyListDto = {
 	nextCursor: null,
 };
 
-const renderSection = createComponentRenderer(ProjectPoliciesSection);
+const router = createRouter({
+	history: createMemoryHistory(),
+	routes: [
+		{
+			path: '/policies/:policyId',
+			name: EXECUTION_LIMITS_POLICY_VIEW,
+			component: { template: '<div />' },
+		},
+	],
+});
+
+const renderSection = createComponentRenderer(ProjectPoliciesSection, {
+	global: { plugins: [router], stubs: { RouterLink: false } },
+});
 const render = () => renderSection({ pinia: createPinia() });
 
 function respondWith(...pages: ExecutionLimitPolicyListDto[]) {
@@ -84,16 +93,14 @@ describe('ProjectPoliciesSection', () => {
 		expect(cards[1]).toHaveTextContent('1.5k/wk');
 	});
 
-	it('opens the page of a policy on a click on its card', async () => {
+	it('links each card to the page of its policy', async () => {
 		respondWith(firstPage);
-		const { findAllByTestId } = render();
+		const { findByRole } = render();
 
-		await fireEvent.click((await findAllByTestId('limit-policy-card'))[1]);
-
-		expect(push).toHaveBeenCalledExactlyOnceWith({
-			name: EXECUTION_LIMITS_POLICY_VIEW,
-			params: { policyId: 'p2' },
-		});
+		expect(await findByRole('link', { name: 'Large team' })).toHaveAttribute(
+			'href',
+			'/policies/p2',
+		);
 	});
 
 	it('shows No limits yet for a policy with no maximum', async () => {
