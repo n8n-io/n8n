@@ -883,6 +883,11 @@ export class N8nPackagesService {
 	private resolveProjectPackageRequest(
 		request: ImportRequest & PromotionLayoutProperties,
 	): ResolvedImportRequest {
+		if (request.skillParentPolicy !== undefined) {
+			throw new BadRequestError(
+				'skillParentPolicy is not supported for project packages, where Skill placement follows the package layout. Omit it.',
+			);
+		}
 		if (request.variableParentPolicy !== undefined) {
 			throw new BadRequestError(
 				'variableParentPolicy is not supported for project packages, where variable placement follows the package layout. Omit it.',

@@ -22,9 +22,7 @@ import type { PrometheusDnsCacheMetricsService } from '../dns-cache-metrics.serv
 import type { PrometheusEncryptionMetricsService } from '../encryption-metrics.service';
 import type { PrometheusEventBusMetricsService } from '../event-bus-metrics.service';
 import type { PrometheusExecutionDataMetricsService } from '../execution-data-metrics.service';
-import type { PrometheusAgentMetricsService } from '../agent-metrics.service';
 import type { PrometheusInstanceRoleMetricsService } from '../instance-role-metrics.service';
-import type { PrometheusMcpPostSaveMetricsService } from '../mcp-post-save-metrics.service';
 import type { PrometheusPollTriggerMetricsService } from '../poll-trigger-metrics.service';
 import { PrometheusMetricsService } from '../prometheus.service';
 import type { PrometheusPssMetricsService } from '../pss-metrics.service';
@@ -32,11 +30,8 @@ import type { PrometheusQueueMetricsService } from '../queue-metrics.service';
 import type { PrometheusRouteMetricsService } from '../route-metrics.service';
 import type { PrometheusSchedulerMetricsService } from '../scheduler-metrics.service';
 import type { PrometheusSsrfMetricsService } from '../ssrf-metrics.service';
-import type { PrometheusExecutionLimitsMetricsService } from '../execution-limits-metrics.service';
 import type { PrometheusLicenseMetricsService } from '../license-metrics.service';
 import type { PrometheusSsoLoginMetricsService } from '../sso-login-metrics.service';
-import type { PrometheusCodeSandboxMetricsService } from '../code-sandbox-metrics.service';
-import type { PrometheusModelUsageMetricsService } from '../model-usage-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../system-task-metrics.service';
 import type { PrometheusVersionMetricsService } from '../version-metrics.service';
@@ -74,19 +69,14 @@ describe('database pool metrics exposition', () => {
 		dnsCache: mock<PrometheusDnsCacheMetricsService>({ enabled: false }),
 		webhook: mock<PrometheusWebhookAndFormMetricsService>({ enabled: false }),
 		workflowInfo: mock<PrometheusWorkflowInfoMetricsService>({ enabled: false }),
-		agent: mock<PrometheusAgentMetricsService>({ enabled: false }),
-		mcpPostSave: mock<PrometheusMcpPostSaveMetricsService>({ enabled: false }),
 		workflowPublication: mock<PrometheusWorkflowPublicationMetricsService>({ enabled: false }),
 		scheduler: mock<PrometheusSchedulerMetricsService>({ enabled: false }),
 		pollTrigger: mock<PrometheusPollTriggerMetricsService>({ enabled: false }),
 		encryption: mock<PrometheusEncryptionMetricsService>({ enabled: false }),
 		systemTask: mock<PrometheusSystemTaskMetricsService>({ enabled: false }),
 		memoryGuard: mock<PrometheusMemoryGuardMetricsService>({ enabled: false }),
-		executionLimits: mock<PrometheusExecutionLimitsMetricsService>({ enabled: false }),
 		license: mock<PrometheusLicenseMetricsService>({ enabled: false }),
 		ssoLogin: mock<PrometheusSsoLoginMetricsService>({ enabled: false }),
-		modelUsage: mock<PrometheusModelUsageMetricsService>({ enabled: false }),
-		codeSandbox: mock<PrometheusCodeSandboxMetricsService>({ enabled: false }),
 		agentQueue: mock<PrometheusAgentQueueMetricsService>({ enabled: false }),
 	};
 	let config: GlobalConfig;
@@ -152,8 +142,6 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.dnsCache,
 			disabledCollectors.webhook,
 			disabledCollectors.workflowInfo,
-			disabledCollectors.agent,
-			disabledCollectors.mcpPostSave,
 			poolMetrics,
 			disabledCollectors.workflowPublication,
 			disabledCollectors.scheduler,
@@ -161,11 +149,8 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.encryption,
 			disabledCollectors.systemTask,
 			disabledCollectors.memoryGuard,
-			disabledCollectors.executionLimits,
 			disabledCollectors.license,
 			disabledCollectors.ssoLogin,
-			disabledCollectors.modelUsage,
-			disabledCollectors.codeSandbox,
 			disabledCollectors.agentQueue,
 			Container.get(DatabaseIndependentRoutes),
 			Container.get(ModuleRegistry),

@@ -13,20 +13,18 @@ import { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 import promClient from 'prom-client';
 
+import { McpModule } from '@/modules/mcp/mcp.module';
 import type { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
 
 import type { PrometheusActiveWorkflowMetricsService } from '../prometheus/active-workflow-metrics.service';
 import type { PrometheusCacheMetricsService } from '../prometheus/cache-metrics.service';
-import type { PrometheusCodeSandboxMetricsService } from '../prometheus/code-sandbox-metrics.service';
 import type { PrometheusDbPoolMetricsService } from '../prometheus/db-pool-metrics.service';
 import type { PrometheusDefaultMetricsService } from '../prometheus/default-metrics.service';
 import type { PrometheusDnsCacheMetricsService } from '../prometheus/dns-cache-metrics.service';
 import type { PrometheusEncryptionMetricsService } from '../prometheus/encryption-metrics.service';
 import type { PrometheusEventBusMetricsService } from '../prometheus/event-bus-metrics.service';
 import type { PrometheusExecutionDataMetricsService } from '../prometheus/execution-data-metrics.service';
-import type { PrometheusAgentMetricsService } from '../prometheus/agent-metrics.service';
 import type { PrometheusInstanceRoleMetricsService } from '../prometheus/instance-role-metrics.service';
-import type { PrometheusMcpPostSaveMetricsService } from '../prometheus/mcp-post-save-metrics.service';
 import type { PrometheusPollTriggerMetricsService } from '../prometheus/poll-trigger-metrics.service';
 import { PrometheusMetricsService } from '../prometheus/prometheus.service';
 import type { PrometheusPssMetricsService } from '../prometheus/pss-metrics.service';
@@ -34,10 +32,8 @@ import type { PrometheusQueueMetricsService } from '../prometheus/queue-metrics.
 import type { PrometheusRouteMetricsService } from '../prometheus/route-metrics.service';
 import type { PrometheusSchedulerMetricsService } from '../prometheus/scheduler-metrics.service';
 import type { PrometheusSsrfMetricsService } from '../prometheus/ssrf-metrics.service';
-import type { PrometheusExecutionLimitsMetricsService } from '../prometheus/execution-limits-metrics.service';
 import type { PrometheusLicenseMetricsService } from '../prometheus/license-metrics.service';
 import type { PrometheusSsoLoginMetricsService } from '../prometheus/sso-login-metrics.service';
-import type { PrometheusModelUsageMetricsService } from '../prometheus/model-usage-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../prometheus/memory-guard-metrics.service';
 import type { PrometheusAgentQueueMetricsService } from '../prometheus/agent-queue-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../prometheus/system-task-metrics.service';
@@ -56,6 +52,13 @@ class MetricsModule {
 			'./fixtures/module-collectors.js'
 		);
 		return [FirstCollector, SecondCollector, DisabledCollector, FirstCollector];
+	}
+}
+
+@Service()
+class McpMetricsModule {
+	async prometheusMetrics() {
+		return await new McpModule().prometheusMetrics();
 	}
 }
 
@@ -81,19 +84,14 @@ describe('PrometheusMetricsService', () => {
 	let encryption: Mocked<PrometheusEncryptionMetricsService>;
 	let webhook: Mocked<PrometheusWebhookAndFormMetricsService>;
 	let workflowInfo: Mocked<PrometheusWorkflowInfoMetricsService>;
-	let agent: Mocked<PrometheusAgentMetricsService>;
-	let mcpPostSave: Mocked<PrometheusMcpPostSaveMetricsService>;
 	let dbPool: Mocked<PrometheusDbPoolMetricsService>;
 	let workflowPublication: Mocked<PrometheusWorkflowPublicationMetricsService>;
 	let scheduler: Mocked<PrometheusSchedulerMetricsService>;
 	let pollTrigger: Mocked<PrometheusPollTriggerMetricsService>;
 	let systemTask: Mocked<PrometheusSystemTaskMetricsService>;
 	let memoryGuard: Mocked<PrometheusMemoryGuardMetricsService>;
-	let executionLimits: Mocked<PrometheusExecutionLimitsMetricsService>;
 	let license: Mocked<PrometheusLicenseMetricsService>;
 	let ssoLogin: Mocked<PrometheusSsoLoginMetricsService>;
-	let modelUsage: Mocked<PrometheusModelUsageMetricsService>;
-	let codeSandbox: Mocked<PrometheusCodeSandboxMetricsService>;
 	let agentQueue: Mocked<PrometheusAgentQueueMetricsService>;
 	const databaseIndependentRoutes = mock<DatabaseIndependentRoutes>();
 
@@ -133,8 +131,6 @@ describe('PrometheusMetricsService', () => {
 			dnsCache,
 			webhook,
 			workflowInfo,
-			agent,
-			mcpPostSave,
 			dbPool,
 			workflowPublication,
 			scheduler,
@@ -142,11 +138,8 @@ describe('PrometheusMetricsService', () => {
 			encryption,
 			systemTask,
 			memoryGuard,
-			executionLimits,
 			license,
 			ssoLogin,
-			modelUsage,
-			codeSandbox,
 			agentQueue,
 			databaseIndependentRoutes,
 			registry,
@@ -180,8 +173,6 @@ describe('PrometheusMetricsService', () => {
 		dnsCache = mock<PrometheusDnsCacheMetricsService>({ enabled: true });
 		webhook = mock<PrometheusWebhookAndFormMetricsService>({ enabled: true });
 		workflowInfo = mock<PrometheusWorkflowInfoMetricsService>({ enabled: true });
-		agent = mock<PrometheusAgentMetricsService>({ enabled: true });
-		mcpPostSave = mock<PrometheusMcpPostSaveMetricsService>({ enabled: true });
 		dbPool = mock<PrometheusDbPoolMetricsService>({ enabled: true });
 		workflowPublication = mock<PrometheusWorkflowPublicationMetricsService>({ enabled: true });
 		scheduler = mock<PrometheusSchedulerMetricsService>({ enabled: true });
@@ -189,11 +180,8 @@ describe('PrometheusMetricsService', () => {
 		encryption = mock<PrometheusEncryptionMetricsService>({ enabled: true });
 		systemTask = mock<PrometheusSystemTaskMetricsService>({ enabled: true });
 		memoryGuard = mock<PrometheusMemoryGuardMetricsService>({ enabled: true });
-		executionLimits = mock<PrometheusExecutionLimitsMetricsService>({ enabled: true });
 		license = mock<PrometheusLicenseMetricsService>({ enabled: true });
 		ssoLogin = mock<PrometheusSsoLoginMetricsService>({ enabled: true });
-		modelUsage = mock<PrometheusModelUsageMetricsService>({ enabled: true });
-		codeSandbox = mock<PrometheusCodeSandboxMetricsService>({ enabled: true });
 		agentQueue = mock<PrometheusAgentQueueMetricsService>({ enabled: true });
 
 		metadata = new ModuleMetadata();
@@ -228,8 +216,6 @@ describe('PrometheusMetricsService', () => {
 			expect(dnsCache.init).toHaveBeenCalledWith(options);
 			expect(webhook.init).toHaveBeenCalledWith(options);
 			expect(workflowInfo.init).toHaveBeenCalledWith(options);
-			expect(agent.init).toHaveBeenCalledWith(options);
-			expect(mcpPostSave.init).toHaveBeenCalledWith(options);
 			expect(dbPool.init).toHaveBeenCalledWith(options);
 			expect(workflowPublication.init).toHaveBeenCalledWith(options);
 			expect(scheduler.init).toHaveBeenCalledWith(options);
@@ -237,11 +223,8 @@ describe('PrometheusMetricsService', () => {
 			expect(encryption.init).toHaveBeenCalledWith(options);
 			expect(systemTask.init).toHaveBeenCalledWith(options);
 			expect(memoryGuard.init).toHaveBeenCalledWith(options);
-			expect(executionLimits.init).toHaveBeenCalledWith(options);
 			expect(license.init).toHaveBeenCalledWith(options);
 			expect(ssoLogin.init).toHaveBeenCalledWith(options);
-			expect(modelUsage.init).toHaveBeenCalledWith(options);
-			expect(codeSandbox.init).toHaveBeenCalledWith(options);
 		});
 
 		it('should NOT call init on disabled collectors', async () => {
@@ -330,6 +313,44 @@ describe('PrometheusMetricsService', () => {
 			);
 			expect(ledger.getBacklogStats).toHaveBeenCalledTimes(1);
 			expect(ledger.getParkedRowCounts).toHaveBeenCalledTimes(1);
+		});
+
+		it('serves the enabled MCP metrics once from the shared registry', async () => {
+			const config = mock<PrometheusMetricsConfig>({
+				prefix: 'test_',
+				includeMcpPostSaveMetrics: true,
+			});
+			const eventService = mock<EventService>();
+			Container.set(PrometheusMetricsConfig, config);
+			Container.set(EventService, eventService);
+
+			metadata.register('mcp', { class: McpMetricsModule, instanceTypes: ['main'] });
+			await registry.initModules('main');
+			await service.init(app);
+
+			const eventHandlers = eventService.on.mock.calls as unknown as Array<
+				[string, (payload: { tool: string; errorType: string }) => void]
+			>;
+			const postSaveFailureHandler = eventHandlers.find(
+				(call) => call[0] === 'mcp-post-save-failure',
+			)?.[1];
+			expect(postSaveFailureHandler).toBeDefined();
+			postSaveFailureHandler?.({ tool: 'create', errorType: 'TypeError' });
+
+			const metricsHandler = (app.get as Mock).mock.calls.find(
+				(call) => call[0] === '/metrics',
+			)?.[1] as (req: express.Request, res: express.Response) => Promise<void>;
+			const response = mock<express.Response>();
+			response.send.mockReturnValue(response);
+			await metricsHandler(mock<express.Request>(), response);
+
+			const exposition = response.send.mock.calls[0][0] as string;
+			expect(exposition).toContain(
+				'test_mcp_post_save_failures_total{tool="create",error_type="TypeError"} 1',
+			);
+			expect(
+				exposition.match(/# TYPE test_mcp_post_save_failures_total counter/g) ?? [],
+			).toHaveLength(1);
 		});
 
 		it('should warn and skip re-initialization when called a second time', async () => {

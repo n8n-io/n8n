@@ -14,6 +14,7 @@ import z from 'zod';
 import type { ExecutionService } from '@/executions/execution.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
 import { getMcpWorkflow } from './workflow-validation.utils';
@@ -107,11 +108,14 @@ export const createPrepareTestPinDataTool = (
 			telemetryPayload.results = { success: false, error: errorMessage };
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
-			return {
-				// Text only: the output schema has no error shape, and clients check structuredContent on errors too.
-				content: [{ type: 'text', text: errorMessage }],
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					// Text only: the output schema has no error shape, and clients check structuredContent on errors too.
+					content: [{ type: 'text', text: errorMessage }],
+					isError: true,
+				},
+				error,
+			);
 		}
 	},
 });

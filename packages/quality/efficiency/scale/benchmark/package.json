@@ -5,8 +5,8 @@
   "main": "dist/index",
   "scripts": {
     "clean": "rimraf dist .turbo",
-    "build": "tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
-    "build:unchecked": "tsc -p tsconfig.build.json --noCheck && tsc-alias -p tsconfig.build.json",
+    "build": "tsrs --fast -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
+    "build:unchecked": "tsrs --fast -p tsconfig.build.json --noCheck && tsc-alias -p tsconfig.build.json",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "oxlint --quiet",
@@ -14,13 +14,13 @@
     "start": "./bin/n8n-benchmark",
     "test": "node --test \"dist/**/*.test.js\"",
     "test:unit": "node --test \"dist/**/*.test.js\"",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsrs --fast --noEmit",
     "benchmark": "zx scripts/run.mjs",
     "benchmark-in-cloud": "pnpm benchmark --env cloud",
     "benchmark-locally": "pnpm benchmark --env local",
     "provision-cloud-env": "zx scripts/provision-cloud-env.mjs",
     "destroy-cloud-env": "zx scripts/destroy-cloud-env.mjs",
-    "watch": "tsc-watch -p tsconfig.build.json --onCompilationComplete \"tsc-alias -p tsconfig.build.json\""
+    "watch": "tsc-watch --compiler tsrs/bin/tsrs --fast -p tsconfig.build.json --onCompilationComplete \"tsc-alias -p tsconfig.build.json\""
   },
   "engines": {
     "node": ">=26.0.0"
@@ -48,7 +48,7 @@
     "@types/k6": "^0.52.0",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
-    "typescript": "catalog:typescript"
+    "tsrs": "catalog:"
   },
   "bin": {
     "n8n-benchmark": "./bin/n8n-benchmark"

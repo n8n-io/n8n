@@ -40,6 +40,7 @@ import {
 	FORM_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
 	WAIT_NODE_TYPE,
+	WorkflowConfigurationError,
 } from 'n8n-workflow';
 
 import {
@@ -940,6 +941,19 @@ describe('FormTrigger, formWebhook', () => {
 			expect(result).toEqual({ noWebhookResponse: true });
 		});
 
+		it('passes a configuration error of the flow start to the visitor, and hides other errors', async () => {
+			const ctx = mock<IWebhookFunctions>();
+			setupContext(ctx, { method: 'GET' });
+			const shown = new WorkflowConfigurationError(ctx.getNode(), 'SSO is not available');
+			ctx.beginN8nOAuth2Flow.mockRejectedValueOnce(shown);
+
+			await expect(formWebhook(ctx)).rejects.toBe(shown);
+
+			ctx.beginN8nOAuth2Flow.mockRejectedValueOnce(new Error('Unknown trusted source: x'));
+
+			await expect(formWebhook(ctx)).rejects.toThrow('Form OAuth2 flow failed');
+		});
+
 		// A value that isn't valid percent-encoding must read as no cookie, so the flow
 		// simply restarts instead of the request failing.
 		it('restarts the flow when the one-hop cookie value cannot be decoded', async () => {
@@ -1133,6 +1147,79 @@ describe('FormTrigger, formWebhook', () => {
 			});
 			expect(render).not.toHaveBeenCalled();
 			expect(result).toEqual({ noWebhookResponse: true });
+		});
+
+		it('marks the restart when the sign-in fails', async () => {
+			const ctx = mock<IWebhookFunctions>();
+			const { cookie } = setupContext(ctx, {
+				method: 'GET',
+				headers: { cookie: 'n8n-form-oauth=refused-token' },
+			});
+			ctx.validateN8nOAuth2Token.mockResolvedValue({ valid: false, reason: 'invalid_token' });
+			ctx.beginN8nOAuth2Flow.mockResolvedValue('http://localhost:5678/oauth/authorize?state=fresh');
+
+			await formWebhook(ctx);
+
+			expect(cookie).toHaveBeenCalledWith(
+				'n8n-form-oauth-retry',
+				'1',
+				expect.objectContaining({ httpOnly: true, path: '/form/test' }),
+			);
+		});
+
+		// The provider gives the same kind of token on each attempt, so a second restart would
+		// send the visitor between n8n and the provider without end.
+		it('stops with 403 when the token of the provider is refused again after a restart', async () => {
+			const ctx = mock<IWebhookFunctions>();
+			const { status, send, writeHead, clearCookie } = setupContext(ctx, {
+				method: 'GET',
+				headers: { cookie: 'n8n-form-oauth=refused-token; n8n-form-oauth-retry=1' },
+			});
+			ctx.validateN8nOAuth2Token.mockResolvedValue({ valid: false, reason: 'invalid_token' });
+
+			const result = await formWebhook(ctx);
+
+			expect(ctx.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+			expect(writeHead).not.toHaveBeenCalled();
+			expect(status).toHaveBeenCalledWith(403);
+			expect(send).toHaveBeenCalledWith('Sign-in failed');
+			expect(clearCookie).toHaveBeenCalledWith('n8n-form-oauth-retry', expect.any(Object));
+			expect(result).toEqual({ noWebhookResponse: true });
+		});
+
+		it('stops with 403 when the callback fails again after a restart', async () => {
+			const ctx = mock<IWebhookFunctions>();
+			const { status, send, writeHead } = setupContext(ctx, {
+				method: 'GET',
+				query: { code: 'the-code', state: 'the-state' },
+				headers: { cookie: 'n8n-form-oauth-retry=1' },
+			});
+			ctx.completeN8nOAuth2Flow.mockResolvedValue({ valid: false, reason: 'invalid_grant' });
+
+			const result = await formWebhook(ctx);
+
+			expect(ctx.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+			expect(writeHead).not.toHaveBeenCalled();
+			expect(status).toHaveBeenCalledWith(403);
+			expect(send).toHaveBeenCalledWith('Sign-in failed');
+			expect(result).toEqual({ noWebhookResponse: true });
+		});
+
+		it('removes the restart mark when the sign-in succeeds', async () => {
+			const ctx = mock<IWebhookFunctions>();
+			const { render, clearCookie } = setupContext(ctx, {
+				method: 'GET',
+				headers: { cookie: 'n8n-form-oauth=as-token; n8n-form-oauth-retry=1' },
+			});
+			ctx.validateN8nOAuth2Token.mockResolvedValue({ valid: true, user: authedUser });
+
+			await formWebhook(ctx);
+
+			expect(clearCookie).toHaveBeenCalledWith('n8n-form-oauth-retry', expect.any(Object));
+			expect(render).toHaveBeenCalledWith(
+				'form-trigger',
+				expect.objectContaining({ authToken: 'as-token' }),
+			);
 		});
 
 		it('establishes the submitter identity on POST with a valid token', async () => {

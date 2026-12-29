@@ -1,10 +1,12 @@
 import { within, waitFor } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
+import { afterEach } from 'vitest';
 import { createComponentRenderer } from '@/__tests__/render';
 import { APP_Z_INDEXES } from '@n8n/frontend-constants/z-indexes';
 import SourceControlPushModal from './SourceControlPushModal.vue';
 import { createTestingPinia } from '@pinia/testing';
 import { createEventBus } from '@n8n/utils/event-bus';
+import { i18nInstance, setLanguage } from '@n8n/i18n';
 import { SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON } from '@n8n/api-types';
 import type { SourceControlledFile } from '@n8n/api-types';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -595,9 +597,10 @@ describe('SourceControlPushModal', () => {
 		const submitButton = getByTestId('source-control-push-modal-submit');
 		const commitMessage = 'commit message';
 
-		expect(getByRole('alert').textContent).toContain(
+		const noticeText = getByRole('alert').textContent ?? '';
+		expect(noticeText).toContain('Changes to variables, tags, folders and projects');
+		expect(noticeText).toContain(
 			[
-				'Changes to variables, tags, folders and projects',
 				'Variables: at least one new or modified.',
 				'Tags: at least one new or modified.',
 				'Folders: at least one new or modified.',
@@ -2186,6 +2189,127 @@ describe('SourceControlPushModal', () => {
 			await userEvent.type(commitInput, '{enter}');
 
 			expect(sourceControlStore.pushWorkfolder).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('localized labels', () => {
+		afterEach(() => {
+			setLanguage('en');
+		});
+
+		it('shows the resource notice and status filter options in the selected language', async () => {
+			const status: SourceControlledFile[] = [
+				{
+					id: 'wf-modified',
+					name: 'Modified workflow',
+					type: 'workflow',
+					status: 'modified',
+					location: 'local',
+					conflict: false,
+					file: '/home/user/.n8n/git/workflows/wf-modified.json',
+					updatedAt: '2024-09-20T14:42:51.968Z',
+				},
+				{
+					id: 'JIGKevgZagmJAnM6',
+					name: 'variables',
+					type: 'variables',
+					status: 'created',
+					location: 'local',
+					conflict: false,
+					file: '',
+					updatedAt: '2024-09-20T14:42:51.968Z',
+				},
+				{
+					id: 'mappings',
+					name: 'tags',
+					type: 'tags',
+					status: 'modified',
+					location: 'local',
+					conflict: false,
+					file: '/Users/raul/.n8n/git/tags.json',
+					updatedAt: '2024-12-04T11:29:22.095Z',
+				},
+				{
+					id: 'mappings-folders',
+					name: 'folders',
+					type: 'folders',
+					status: 'modified',
+					location: 'local',
+					conflict: false,
+					file: '/Users/raul/.n8n/git/folders.json',
+					updatedAt: '2024-12-04T11:29:22.095Z',
+				},
+				{
+					id: 'project-1',
+					name: 'Team Project 1',
+					type: 'project',
+					status: 'created',
+					location: 'local',
+					conflict: false,
+					file: '/projects/project-1.json',
+					updatedAt: '2025-01-09T13:12:24.586Z',
+				},
+			];
+
+			sourceControlStore.getAggregatedStatus.mockResolvedValue(status);
+
+			i18nInstance.global.setLocaleMessage('de', {
+				...i18nInstance.global.getLocaleMessage('en'),
+				'generic.variable_plural': 'Variablen',
+				'generic.tag_plural': 'Schlagwörter',
+				'generic.folders_plural': 'Ordner',
+				'generic.projects': 'Projekte',
+				'settings.sourceControl.modals.push.changesToResources':
+					'Änderungen an Variablen, Schlagwörtern, Ordnern und Projekten',
+				'settings.sourceControl.modals.push.atLeastOneNewOrModified':
+					'mindestens ein neues oder geändertes',
+				'settings.sourceControl.status.modified': 'Geändert',
+				'settings.sourceControl.status.deleted': 'Gelöscht',
+			});
+			setLanguage('de');
+
+			const { getByRole, getByTestId, getAllByTestId } = renderModal({
+				pinia,
+				props: {
+					data: {
+						eventBus,
+						// The modal starts empty and renders the notice once the onMounted load resolves.
+						status: [],
+					},
+				},
+			});
+
+			await waitFor(() => {
+				expect(getByRole('alert').textContent).toContain(
+					'Änderungen an Variablen, Schlagwörtern, Ordnern und Projekten',
+				);
+			});
+
+			const notice = getByRole('alert').textContent ?? '';
+			for (const expected of [
+				'Variablen: mindestens ein neues oder geändertes.',
+				'Schlagwörter: mindestens ein neues oder geändertes.',
+				'Ordner: mindestens ein neues oder geändertes.',
+				'Projekte: mindestens ein neues oder geändertes.',
+			]) {
+				expect(notice).toContain(expected);
+			}
+
+			await userEvent.click(getByTestId('source-control-filter-dropdown'));
+			expect(getByTestId('source-control-status-filter')).toBeVisible();
+
+			await userEvent.click(
+				within(getByTestId('source-control-status-filter')).getByRole('combobox'),
+			);
+
+			await waitFor(() => {
+				expect(getAllByTestId('source-control-status-filter-option')[0]).toBeVisible();
+			});
+
+			const menu = getAllByTestId('source-control-status-filter-option')[0]
+				.parentElement as HTMLElement;
+			expect(within(menu).getByText('Geändert')).toBeInTheDocument();
+			expect(within(menu).getByText('Gelöscht')).toBeInTheDocument();
 		});
 	});
 });
