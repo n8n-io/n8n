@@ -1529,7 +1529,7 @@ export async function executeWebhook(
 			// Use the same keys as the node context (for example `$vars`), with the id of the new execution.
 			Object.assign(
 				additionalKeys,
-				getAdditionalKeys({ ...additionalData, executionId }, executionMode, null),
+				getAdditionalKeys({ ...additionalData, executionId }, executionMode, runExecutionData),
 			);
 			const evaluatedResponseData =
 				context.evaluateComplexWebhookDescriptionExpression<string>('responseData');
