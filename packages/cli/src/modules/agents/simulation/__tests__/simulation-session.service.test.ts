@@ -108,7 +108,12 @@ function setup({
 	threadRepository.findTestChatState.mockResolvedValue(
 		testChat === undefined ? undefined : { testChat, simulator: null, hadWorld: false },
 	);
-	threadRepository.markTestChat.mockImplementation(async (_id, simulator) => simulator);
+	let marked = testChat === true;
+	threadRepository.markTestChat.mockImplementation(async (_id, simulator) => {
+		const started = !marked;
+		marked = true;
+		return { simulator, started };
+	});
 	const executionRepository = mock<AgentExecutionRepository>();
 	executionRepository.hasFinishedByThread.mockResolvedValue(hasEarlierTurns);
 	const workflowRepository = mock<WorkflowRepository>();
@@ -712,7 +717,6 @@ describe('SimulationSessionService', () => {
 				simulator: null,
 				hadWorld: true,
 			});
-			threadRepository.markTestChat.mockImplementation(async (_id, simulator) => simulator);
 			simulatorFlag.pick.mockResolvedValue({ simulator: 'gym' });
 
 			const session = await service.openForDraftRun(openInput);
@@ -731,7 +735,10 @@ describe('SimulationSessionService', () => {
 		it('fails the turn and drops the session when another main saved another simulator', async () => {
 			const llm = llmBackend();
 			const { service, threadRepository } = setup({ backend: llm });
-			threadRepository.markTestChat.mockResolvedValue({ simulator: 'gym' });
+			threadRepository.markTestChat.mockResolvedValue({
+				simulator: { simulator: 'gym' },
+				started: false,
+			});
 			const session = await service.openForDraftRun(openInput);
 
 			await expect(session!.markTestChat()).rejects.toThrow('changed its simulator');
@@ -795,7 +802,10 @@ describe('SimulationSessionService', () => {
 
 	it('does not track the start when another main saved another simulator', async () => {
 		const { service, telemetry, threadRepository } = setup({ backend: llmBackend() });
-		threadRepository.markTestChat.mockResolvedValue({ simulator: 'gym' });
+		threadRepository.markTestChat.mockResolvedValue({
+			simulator: { simulator: 'gym' },
+			started: false,
+		});
 		const session = await service.openForDraftRun(openInput);
 
 		await expect(session!.markTestChat()).rejects.toThrow('changed its simulator');

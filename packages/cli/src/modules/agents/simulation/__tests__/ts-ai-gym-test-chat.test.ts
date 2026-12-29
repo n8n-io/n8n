@@ -206,7 +206,7 @@ describe('a test chat on the TypeScript AI Gym', () => {
 				simulator: saved,
 				hadWorld: thread.hadWorld || !!hadWorld,
 			});
-			return saved;
+			return { simulator: saved, started: !thread.testChat };
 		});
 		const executionRepository = mock<AgentExecutionRepository>();
 		executionRepository.hasFinishedByThread.mockResolvedValue(false);
