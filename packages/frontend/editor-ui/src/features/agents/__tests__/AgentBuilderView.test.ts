@@ -7641,6 +7641,45 @@ describe('AgentBuilderView — three-column shell', () => {
 		expect(showMessageMock).not.toHaveBeenCalled();
 	});
 
+	it('uses the opened version and keeps the editor open on an attached skill conflict', async () => {
+		const skill = { name: 'Tone', description: 'Writing style', instructions: 'Be brief.' };
+		intendedConfig = {
+			name: 'Agent One',
+			instructions: 'Answer questions.',
+			tools: [],
+			skills: [{ type: 'skill', id: 'tone' }],
+		};
+		mockConfig.value = withDefaultLlm(intendedConfig);
+		getAgentMock.mockResolvedValueOnce(
+			makeAgentResponse({ skills: { tone: skill }, skillHashes: { tone: 'opened' } }),
+		);
+		const wrapper = await renderView();
+		wrapper.findComponent({ name: 'AgentSkillsSection' }).vm.$emit('open-skill', 'tone');
+		await nextTick();
+		const { onConfirm } = openModalWithDataMock.mock.calls[0][0].data as {
+			onConfirm: (payload: { id: string; skill: typeof skill }) => Promise<unknown>;
+		};
+		const vm = wrapper.vm as unknown as { agent: { skillHashes: Record<string, string> } };
+		vm.agent.skillHashes.tone = 'refreshed';
+		updateAgentSkillMock.mockRejectedValueOnce(
+			new ResponseError('Skill changed', { httpStatusCode: 409 }),
+		);
+		const edited = { ...skill, instructions: 'Be precise.' };
+
+		const result = await onConfirm({ id: 'tone', skill: edited });
+
+		expect(result).toEqual({ saved: false });
+		expect(updateAgentSkillMock).toHaveBeenCalledWith(
+			expect.anything(),
+			'p1',
+			'a1',
+			'tone',
+			edited,
+			'opened',
+			undefined,
+		);
+	});
+
 	it('applies skill modal edits to the local config and agent resource', async () => {
 		const skill = {
 			name: 'summarize_notes',

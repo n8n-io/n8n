@@ -71,7 +71,9 @@ export function openSkillPicker(options: SkillPickerOptions) {
 					{ id: existingSkillId, skillHash: baseSkillHash },
 					normalizedSkill,
 				);
-				return result.saved ? { saved: true, skillId: existingSkillId } : result;
+				return result.saved
+					? { saved: true, skillId: existingSkillId, skillHash: result.response.skillHash }
+					: result;
 			}
 			let skillId: string;
 			try {

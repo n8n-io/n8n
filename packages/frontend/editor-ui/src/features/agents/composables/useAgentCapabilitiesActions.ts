@@ -88,6 +88,7 @@ export interface UseAgentCapabilitiesActionsDeps {
 	 */
 	scheduleSkillSave: (payload: {
 		skillId: string;
+		baseSkillHash: string | undefined;
 		skill: AgentSkill;
 		availableTo?: AgentSkillAvailability;
 	}) => void;
@@ -117,7 +118,7 @@ export interface UseAgentCapabilitiesActionsDeps {
 	 */
 	ensureAgentPersisted?: () => Promise<void>;
 	flushConfigSave?: () => Promise<AutosaveResult>;
-	/** Saves a scheduled skill edit now. A restore waits for it so the editor can list the new version. */
+	/** Saves the edit now so the editor can stay open if the save fails. */
 	flushSkillSave?: () => Promise<AutosaveResult>;
 	/**
 	 * Flushes pending agent edits before an API mutation that also writes the
@@ -649,7 +650,6 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					id: skillId,
 					skill: updatedSkill,
 					availableTo,
-					restoredFrom,
 				}): Promise<AgentSkillConfirmResult> => {
 					if (!skillId) return;
 					if (!isCurrentTarget()) return;
@@ -680,11 +680,11 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 					};
 					scheduleSkillSave({
 						skillId,
+						baseSkillHash: editorSkillHash,
 						skill: sanitizedSkill,
 						...(availableTo ? { availableTo } : {}),
 					});
-					if (restoredFrom === undefined || !flushSkillSave) return;
-					// A restore the server did not save keeps the editor on the older version.
+					if (!flushSkillSave) return;
 					if (!isPersistedSave(await flushSkillSave())) return { saved: false };
 					editorSkillHash = agent.value?.skillHashes?.[skillId];
 					return undefined;

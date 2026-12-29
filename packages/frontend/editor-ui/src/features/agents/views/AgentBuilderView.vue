@@ -2476,7 +2476,7 @@ const caps = useAgentCapabilitiesActions({
 	validationIssues: computed(() => configValidation.value?.issues ?? []),
 	canEditAgent: effectiveCanEditAgent,
 	scheduleConfigUpdate: onConfigFieldUpdate,
-	scheduleSkillSave: ({ skillId, skill, availableTo }) => {
+	scheduleSkillSave: ({ skillId, skill, baseSkillHash, availableTo }) => {
 		// Acquire the write lock before persisting any change.
 		agentCollaborationStore.requestWriteAccess();
 		// The persisted validation result no longer reflects the working copy —
@@ -2488,7 +2488,7 @@ const caps = useAgentCapabilitiesActions({
 			agentId: agentId.value,
 			skillId,
 			skill,
-			baseSkillHash: agent.value?.skillHashes?.[skillId],
+			baseSkillHash,
 			...(availableTo ? { availableTo } : {}),
 		});
 	},

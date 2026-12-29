@@ -506,7 +506,9 @@ const footerPrimaryAction = computed<'attach' | 'save' | 'useLatest' | 'viewing'
 		if (viewingPreview.value) return skillIsAttached.value ? undefined : 'attach';
 		// A pinned skill shows Save skill disabled, as the design does.
 		if (isPinned.value) return 'save';
-		if (isOutdated.value) return props.data.onUseLatestVersion ? 'useLatest' : undefined;
+		if (isOutdated.value) {
+			return !detachedFromAgent.value && props.data.onUseLatestVersion ? 'useLatest' : undefined;
+		}
 		return isReadOnly.value && !savesAvailabilityOnly.value ? undefined : 'save';
 	},
 );
@@ -793,6 +795,13 @@ const skillIsAttached = computed(() => {
 	if (attachmentOverride.value !== null) return attachmentOverride.value;
 	return step.value === 'edit' && !!props.data.skillId && !!props.data.skillRefsEnabled;
 });
+const detachedFromAgent = computed(
+	() =>
+		!!props.data.agentId &&
+		!!props.data.skillId &&
+		!!props.data.skillRefsEnabled &&
+		!skillIsAttached.value,
+);
 const attachmentLabel = computed(() => {
 	if (forMcpServer) return i18n.baseText('agents.builder.skills.attachment.mcpServer');
 	return i18n.baseText('agents.builder.skills.menu.addToThisAgent');
@@ -935,7 +944,12 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 		});
 	}
 	// A synced skill changes scope through its source, so its menu has no scope item.
-	if (showScopeBadge.value && !syncedFrom.value && step.value !== 'preview') {
+	if (
+		showScopeBadge.value &&
+		!syncedFrom.value &&
+		step.value !== 'preview' &&
+		!detachedFromAgent.value
+	) {
 		// A saved skill moves in a modal, as a workflow does. A new skill still picks its
 		// scope or its availability target here.
 		if (movesInDialog.value) {
@@ -1134,7 +1148,7 @@ const removeLabel = computed(
 			: i18n.baseText('agents.builder.skills.remove')),
 );
 const footerHint = computed(() => {
-	if (step.value === 'edit' && isOutdated.value) {
+	if (step.value === 'edit' && isOutdated.value && !detachedFromAgent.value) {
 		return isPinned.value ? '' : i18n.baseText('agents.builder.skills.hint.outdated');
 	}
 	return '';
@@ -1480,7 +1494,9 @@ const baseVersion = computed(() =>
 );
 
 /** The warning strip of a pinned skill. Compare mode and an opened version have their own bars. */
-const showPinnedBar = computed(() => isPinned.value && !viewedVersion.value && !comparison.value);
+const showPinnedBar = computed(
+	() => isPinned.value && !detachedFromAgent.value && !viewedVersion.value && !comparison.value,
+);
 /**
  * The theme of the first notice under the header. The header divider takes its color, so the
  * two lines read as one.
@@ -1554,7 +1570,7 @@ const versionOptions = computed(() =>
 
 /** The agent the builder opened the editor from, for the markers and "Use in <agent>". */
 const timelineAgent = computed(() =>
-	props.data.agentVersions && props.data.agentName
+	!detachedFromAgent.value && props.data.agentVersions && props.data.agentName
 		? {
 				name: props.data.agentName,
 				...props.data.agentVersions,
@@ -1566,13 +1582,13 @@ const timelineAgent = computed(() =>
 		: undefined,
 );
 const versionsButtonLabel = computed(() => {
-	const agentVersions = props.data.agentVersions;
+	const agentVersions = detachedFromAgent.value ? undefined : props.data.agentVersions;
 	const key = !agentVersions
 		? 'agents.builder.skills.versions.number'
 		: agentVersions.pinned
 			? 'agents.builder.skills.versions.usingVersion'
 			: 'agents.builder.skills.versions.usingLatest';
-	const version = agentVersions?.pinned ? agentVersions.draft : latestVersion.value;
+	const version = isPinned.value ? props.data.agentVersions?.draft : latestVersion.value;
 	return i18n.baseText(key, { interpolate: { version: version ?? '' } });
 });
 
@@ -1599,7 +1615,7 @@ async function useVersion(version: number) {
 			? { ...summary, skill: props.data.skill }
 			: await fetchVersion(version);
 	// The user may have closed the editor while the version loaded: then nothing is pinned.
-	if (!detail || !modalOpen.value) return;
+	if (!detail || !modalOpen.value || detachedFromAgent.value) return;
 	props.data.onUseVersion(skillId, detail);
 }
 
@@ -1725,7 +1741,17 @@ async function onSave() {
 		if (recommendedSkillId.value) {
 			trackRecommendedSkillAdded(recommendedSkillId.value, saved.skillId, recommendedEntryPoint);
 		}
-		if (props.inline) showSavedSkill(payload);
+		if (step.value === 'preview' && skillAccess.value) {
+			const { id } = skillAccess.value;
+			const { name, description } = payload;
+			skillAccess.value = { ...skillAccess.value, name, description, skill: payload };
+			librarySkills.value = librarySkills.value.map((item) =>
+				item.id === id ? { ...item, name, description } : item,
+			);
+			editingPreview.value = false;
+			showSavedSkill(payload);
+			void loadPreviewOutsideProjectWorkflowIds(id);
+		} else if (props.inline) showSavedSkill(payload);
 		else closeModal();
 	}
 }
@@ -1739,7 +1765,7 @@ async function onSave() {
  * block it. The editor stays open with the user's unsaved edits.
  */
 async function onMoveConfirm(destination: string) {
-	if (!props.data.onMove || isMoving.value) return;
+	if (!props.data.onMove || isMoving.value || detachedFromAgent.value) return;
 	isMoving.value = true;
 	let result: AgentSkillMoveResult;
 	try {
@@ -1823,7 +1849,7 @@ watch(step, async (next) => {
 });
 
 function onUseLatestVersion() {
-	if (!props.data.skillId) return;
+	if (!props.data.skillId || detachedFromAgent.value) return;
 	props.data.onUseLatestVersion?.(props.data.skillId);
 }
 

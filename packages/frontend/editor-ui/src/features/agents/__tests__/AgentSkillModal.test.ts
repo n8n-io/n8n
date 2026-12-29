@@ -1875,6 +1875,50 @@ describe('AgentSkillModal', () => {
 			});
 		});
 
+		it('returns to the preview after saving so the user can add the edited skill', async () => {
+			listAttachableSkills.mockResolvedValue([projectSkill]);
+			getSkillDetail.mockResolvedValue(
+				makeDetail({ id: 'tone', name: 'Support tone', scope: 'project' }),
+			);
+			const onConfirm = vi
+				.fn()
+				.mockResolvedValue({ saved: true, skillId: 'tone', skillHash: 'v2' });
+			const onAttach = vi.fn();
+			const { findByTestId, getByTestId } = renderModal({
+				skillRefsEnabled: true,
+				onConfirm,
+				onAttach,
+				onRemove: vi.fn(),
+			});
+
+			await userEvent.click(await findByTestId('agent-skill-picker-row-open'));
+			await userEvent.click(
+				await screen.findByRole('button', { name: 'agents.builder.skills.editShared' }),
+			);
+			await fireEvent.update(
+				getByTestId('agent-skill-instructions-editor'),
+				'Write a short reply.',
+			);
+			await userEvent.click(getByTestId('agent-skill-create-save'));
+
+			expect(uiStore.closeModal).not.toHaveBeenCalled();
+			expect(getByTestId('agent-skill-instructions-text')).toHaveTextContent(
+				'Write a short reply.',
+			);
+			expect(onAttach).not.toHaveBeenCalled();
+			await userEvent.click(
+				screen.getByRole('button', { name: 'agents.builder.skills.menu.addToThisAgent' }),
+			);
+			expect(onAttach).toHaveBeenCalledWith(projectSkill);
+			await userEvent.click(
+				screen.getByRole('button', { name: 'agents.builder.skills.editShared' }),
+			);
+			expect(getByTestId('agent-skill-create-save')).toBeDisabled();
+			await fireEvent.update(getByTestId('agent-skill-instructions-editor'), 'Reply in two lines.');
+			await userEvent.click(getByTestId('agent-skill-create-save'));
+			expect(onConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ baseSkillHash: 'v2' }));
+		});
+
 		it('allows an attached picker preview to keep its own name', async () => {
 			listAttachableSkills.mockResolvedValue([projectSkill]);
 			getSkillDetail.mockResolvedValue(
@@ -4649,6 +4693,57 @@ describe('Versions in the agent builder', () => {
 		expect(getByTestId('skill-version-timeline')).not.toHaveTextContent(
 			'agents.builder.skills.versions.inPublishedAgent',
 		);
+	});
+
+	it('hides agent version actions while detached and restores them on reattachment', async () => {
+		const { findByTestId, getByTestId, queryByTestId } = renderBuilder({
+			draft: 3,
+			published: 2,
+			pinned: false,
+		});
+
+		await userEvent.click(await findByTestId('agent-skill-attachment-switch'));
+		await userEvent.click(getByTestId('agent-skill-versions-button'));
+		await userEvent.click(await findVersionRow(2));
+		await findByTestId('agent-skill-viewing-version');
+
+		expect(queryByTestId('agent-skill-version-use')).not.toBeInTheDocument();
+		expect(queryByTestId('skill-version-use-latest')).not.toBeInTheDocument();
+		expect(
+			screen.queryByText('agents.builder.skills.versions.useIn Darwin'),
+		).not.toBeInTheDocument();
+		await userEvent.click(getByTestId('agent-skill-attachment-switch'));
+		expect(getByTestId('agent-skill-version-use')).toBeVisible();
+	});
+
+	it('keeps the pinned version read-only without agent actions while detached', async () => {
+		const { findByTestId, getByTestId, queryByTestId } = renderBuilder({
+			draft: 1,
+			published: 1,
+			pinned: true,
+		});
+
+		await userEvent.click(await findByTestId('agent-skill-attachment-switch'));
+
+		expect(queryByTestId('agent-skill-pinned-use-latest')).not.toBeInTheDocument();
+		expect(getByTestId('agent-skill-versions-button')).toHaveTextContent(
+			'agents.builder.skills.versions.number 1',
+		);
+		expect(getByTestId('agent-skill-instructions-text')).toHaveTextContent('Be brief.');
+	});
+
+	it('hides Move while detached and restores it on reattachment', async () => {
+		const { findByTestId, getByTestId, queryByTestId } = renderBuilder({
+			draft: 3,
+			published: null,
+			pinned: false,
+		});
+		await findByTestId('agent-skill-menu-move');
+		await userEvent.click(getByTestId('agent-skill-attachment-switch'));
+		expect(queryByTestId('agent-skill-menu-move')).not.toBeInTheDocument();
+		expect(queryByTestId('agent-skill-menu-change-scope')).not.toBeInTheDocument();
+		await userEvent.click(getByTestId('agent-skill-attachment-switch'));
+		expect(getByTestId('agent-skill-menu-move')).toBeInTheDocument();
 	});
 
 	it('pins the agent to a version from the row menu', async () => {

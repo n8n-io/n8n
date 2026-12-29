@@ -660,7 +660,7 @@ function onOpenAutoFocus(event: Event) {
 		width: 100%;
 
 		button:not([role='checkbox']) {
-			flex: 1;
+			flex: none;
 		}
 	}
 }

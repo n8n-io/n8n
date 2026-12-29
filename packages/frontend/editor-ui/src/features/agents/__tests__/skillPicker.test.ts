@@ -117,7 +117,7 @@ describe('openSkillPicker', () => {
 
 	it('saves a previewed skill without creating or attaching a copy', async () => {
 		createSkill.mockResolvedValue({ id: 'copy' });
-		saveSkill.mockResolvedValue({ id: 'skill-1', skill: SKILL });
+		saveSkill.mockResolvedValue({ id: 'skill-1', skill: SKILL, skillHash: 'hash-new' });
 		const onAttach = vi.fn().mockResolvedValue(undefined);
 		const data = open(options({ onAttach }));
 
@@ -133,7 +133,7 @@ describe('openSkillPicker', () => {
 			references: [],
 			baseSkillHash: 'hash-old',
 		});
-		expect(result).toEqual({ saved: true, skillId: 'skill-1' });
+		expect(result).toEqual({ saved: true, skillId: 'skill-1', skillHash: 'hash-new' });
 		expect(createSkill).not.toHaveBeenCalled();
 		expect(onAttach).not.toHaveBeenCalled();
 	});

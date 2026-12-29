@@ -2218,6 +2218,7 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		expect(scheduleSkillSave).toHaveBeenCalledWith({
 			skillId: 'tone',
 			skill: supportTone,
+			baseSkillHash: 'hash-tone',
 			availableTo: 'instance',
 		});
 	});
@@ -2226,7 +2227,11 @@ describe('useAgentCapabilitiesActions — skill refs', () => {
 		const kept = await openEdit();
 		kept.editData.onConfirm({ id: 'tone', skill: supportTone });
 
-		expect(kept.scheduleSkillSave).toHaveBeenCalledWith({ skillId: 'tone', skill: supportTone });
+		expect(kept.scheduleSkillSave).toHaveBeenCalledWith({
+			skillId: 'tone',
+			skill: supportTone,
+			baseSkillHash: 'hash-tone',
+		});
 	});
 
 	it('tells the edit modal to check the edit permission', async () => {
