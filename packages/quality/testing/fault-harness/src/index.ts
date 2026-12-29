@@ -7,12 +7,15 @@ export {
 	enqueuedIds,
 	exitOrKill,
 	freeze,
+	msUntilLog,
 	signal,
 	startAgain,
 	until,
 	waitForExit,
 	waitForLog,
 } from './process';
-export { anything, below, excludes, includes, is, isNot, Scenario } from './scenario';
+export { anything, atMost, below, excludes, includes, is, isNot, Scenario } from './scenario';
 export { chain, nodes, webhookPath } from './workflows';
+export { leaderOverlaps, oneLeaderAtATime } from './invariants';
+export { currentLeader, fastLeaderElection, LEADER_HOOKS, leadershipEvents } from './multi-main';
 export type { Container } from './process';

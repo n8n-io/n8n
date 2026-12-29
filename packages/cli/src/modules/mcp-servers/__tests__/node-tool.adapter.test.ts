@@ -483,6 +483,30 @@ describe('NodeToolAdapter.run', () => {
 		);
 	});
 
+	it.each([
+		['read', { resource: 'message', operation: 'read' }],
+		['={{ $json.secret }}', { resource: 'message' }],
+	])('returns only a fixed operation for the trace: %s', async (operation, nodeAction) => {
+		const { adapter, executor } = setup(
+			nodeType({
+				properties: ['resource', 'operation'].map((name) => ({
+					displayName: name,
+					name,
+					type: 'options',
+					options: [],
+					default: '',
+				})),
+			}),
+		);
+		executor.executeInline.mockResolvedValue(success({ ok: true }));
+		const node = slackNode({ nodeParameters: { resource: 'message', operation } });
+
+		const run = await adapter.run(PROJECT_ID, node, {}, { ...OPTIONS, collectTrace: true });
+
+		expect(run).toMatchObject({ status: 'success' });
+		expect('nodeAction' in run && run.nodeAction).toEqual(nodeAction);
+	});
+
 	it('refuses an input that does not match the declared inputs, and runs nothing', async () => {
 		const { adapter, executor } = setup();
 

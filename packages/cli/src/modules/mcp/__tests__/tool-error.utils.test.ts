@@ -1,6 +1,7 @@
 import type { TelemetryProxy } from '@n8n/backend-services';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
+import { reasonOfErrorResult } from '../mcp-tool-error-reason';
 import type { UserCalledMCPToolEventPayload } from '../mcp.types';
 import { trackAndRethrowToolError, trackAndReturnToolError } from '../tools/tool-error.utils';
 
@@ -44,6 +45,15 @@ describe('MCP tool errors', () => {
 		expect(result.structuredContent).toEqual({ data: [], count: 0, error: 'failed' });
 		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(USER_CALLED_MCP_TOOL_EVENT, payload);
 	});
+
+	it.each([undefined, (error: string) => ({ error })])(
+		'keeps the cause of the result, so that a bug in n8n is not a refusal',
+		(formatOutput) => {
+			const result = trackAndReturnToolError(telemetry, payload, new TypeError('x'), formatOutput);
+
+			expect(reasonOfErrorResult(result, undefined)).toEqual({ errorReason: 'unexpected' });
+		},
+	);
 
 	it.each([new Error('failed'), 'failed'])(
 		'tracks a failure and rethrows the same value',

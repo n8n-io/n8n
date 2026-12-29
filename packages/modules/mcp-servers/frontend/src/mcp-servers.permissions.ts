@@ -1,6 +1,8 @@
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router';
 
 /** Whether the PostHog flag turns custom MCP servers on. No provider means off. */
 export function isCustomMcpServersFlagEnabled() {
@@ -12,6 +14,21 @@ export function isCustomMcpServersEnabled() {
 	return (
 		isCustomMcpServersFlagEnabled() &&
 		useSettingsStore().moduleSettings['mcp-servers']?.enabled !== false
+	);
+}
+
+export function canOpenProjectRoute(
+	to: RouteLocationNormalized,
+	permission: 'canList' | 'canRead',
+): true | RouteLocationRaw {
+	const { projectId } = to.params;
+	return (
+		(isCustomMcpServersEnabled() &&
+			typeof projectId === 'string' &&
+			getMcpServerPermissions(projectId)[permission]) || {
+			name: VIEWS.PROJECTS_WORKFLOWS,
+			params: { projectId },
+		}
 	);
 }
 

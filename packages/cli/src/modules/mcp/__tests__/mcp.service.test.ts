@@ -1617,6 +1617,7 @@ describe('McpService', () => {
 				{ name: 'Cursor' },
 				auth,
 				{},
+				undefined,
 			);
 		});
 

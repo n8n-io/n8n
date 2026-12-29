@@ -12,4 +12,5 @@ export {
 	shouldIgnoreIncomingRequest,
 	shouldIgnoreOutgoingRequest,
 	DEFAULT_SLOW_SPAN_THRESHOLD_MS,
+	REPLACED_TRANSACTION_ATTRIBUTE,
 } from './tracing/span-sampling';

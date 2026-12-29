@@ -38,10 +38,39 @@ interface Internals {
 	getClient: () => N8nClient;
 	output: (data: unknown) => void;
 	succeed: (message: string, ...rest: unknown[]) => void;
+	logToStderr: (message: string) => void;
 }
 
 const INPUT = '{"name":"Example"}';
 const BODY = { name: 'Example' };
+
+/** Runs a command against a client that has only the given methods. */
+async function runCommand(
+	commandClass: CommandClass,
+	{
+		args = {},
+		flags = {},
+		client,
+	}: {
+		args?: Record<string, string>;
+		flags?: Record<string, unknown>;
+		client: Record<string, unknown>;
+	},
+) {
+	const command = instantiate(commandClass);
+	const internals = command as unknown as Internals;
+
+	vi.spyOn(internals, 'parse').mockResolvedValue({ args, flags });
+	vi.spyOn(internals, 'readInput').mockReturnValue(INPUT);
+	vi.spyOn(internals, 'getClient').mockReturnValue(client as unknown as N8nClient);
+	vi.spyOn(internals, 'succeed').mockImplementation(() => {});
+	const output = vi.spyOn(internals, 'output').mockImplementation(() => {});
+	const logToStderr = vi.spyOn(internals, 'logToStderr').mockImplementation(() => {});
+
+	await command.run();
+
+	return { output, stderr: logToStderr.mock.calls.map(([line]) => line) };
+}
 
 interface WiringCase {
 	title: string;
@@ -208,19 +237,80 @@ describe('promotion commands call the client method that belongs to them', () =>
 	});
 
 	it.each(CASES)('$title', async ({ commandClass, args, flags, method, callArgs }) => {
-		const command = instantiate(commandClass);
-		const internals = command as unknown as Internals;
 		const call = vi.fn().mockResolvedValue({ id: 'result' });
 
-		vi.spyOn(internals, 'parse').mockResolvedValue({ args: args ?? {}, flags: flags ?? {} });
-		vi.spyOn(internals, 'readInput').mockReturnValue(INPUT);
-		vi.spyOn(internals, 'getClient').mockReturnValue({ [method]: call } as unknown as N8nClient);
-		vi.spyOn(internals, 'output').mockImplementation(() => {});
-		vi.spyOn(internals, 'succeed').mockImplementation(() => {});
-
-		await command.run();
+		await runCommand(commandClass, { args, flags, client: { [method]: call } });
 
 		expect(call).toHaveBeenCalledWith(...callArgs);
+	});
+});
+
+const REVIEW_WARNING =
+	'Warning: createBranchOnPromotion has no effect with a git provider. Promotion reviews need a gitlab provider. This environment pushes to the base branch.';
+
+function savedEnvironment(providerType: 'git' | 'gitlab', createBranchOnPromotion: boolean) {
+	return {
+		id: 'env-1',
+		direction: 'promote',
+		provider: { id: 'prov-1', type: providerType },
+		settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion },
+	};
+}
+
+describe.each([
+	{
+		operation: 'create',
+		commandClass: PromotionEnvironmentCreate,
+		method: 'createPromotionEnvironment',
+	},
+	{
+		operation: 'update',
+		commandClass: PromotionEnvironmentUpdate,
+		method: 'updatePromotionEnvironment',
+	},
+])('promotion-environment $operation review warning', ({ commandClass, method }) => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	const runWrite = async (saved: unknown) =>
+		await runCommand(commandClass, {
+			args: { id: 'env-1' },
+			client: { [method]: vi.fn().mockResolvedValue(saved) },
+		});
+
+	it('warns on stderr when a git environment has the review setting on', async () => {
+		const saved = savedEnvironment('git', true);
+
+		const { output, stderr } = await runWrite(saved);
+
+		// The saved environment still goes to stdout, so a script can read it.
+		expect(output).toHaveBeenCalledWith(saved, expect.anything());
+		expect(stderr).toEqual([REVIEW_WARNING]);
+	});
+
+	it.each([
+		{
+			setup: 'a git environment with the review setting off',
+			saved: savedEnvironment('git', false),
+		},
+		{
+			setup: 'a gitlab environment with the review setting on',
+			saved: savedEnvironment('gitlab', true),
+		},
+		{
+			setup: 'an Apply environment',
+			saved: {
+				id: 'env-1',
+				direction: 'apply',
+				provider: { id: 'prov-1', type: 'git' },
+				settings: { schemaVersion: 1, branchName: 'main' },
+			},
+		},
+	])('prints no warning for $setup', async ({ saved }) => {
+		const { stderr } = await runWrite(saved);
+
+		expect(stderr).toEqual([]);
 	});
 });
 

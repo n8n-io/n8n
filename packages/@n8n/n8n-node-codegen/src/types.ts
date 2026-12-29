@@ -8,6 +8,7 @@ export interface Schema {
 	enum?: unknown[];
 	default?: unknown;
 	minimum?: number;
+	exclusiveMinimum?: boolean;
 	maximum?: number;
 	description?: string;
 	readOnly?: boolean;
@@ -92,6 +93,8 @@ export interface OperationRow {
 	excludeReason?: string;
 	isDefault: boolean;
 	pagination?: 'offset';
+	splitItems?: true;
+	topLevel?: string[];
 	eslintDisable?: string[];
 	fields: Record<string, Partial<INodeProperties>>;
 }

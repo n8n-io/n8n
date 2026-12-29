@@ -24,12 +24,14 @@ Only these tracers export spans:
 | `n8n-workflow`, `@n8n/agents`, `n8n-expression-runtime` | always                                         |
 | `''` (Daytona)                                          | `N8N_DAYTONA_TRACING_ENABLED=true`             |
 | `@microsoft/agents-telemetry`, `Agent365Sdk`            | `N8N_MICROSOFT_AGENT_365_TRACING_ENABLED=true` |
+| `n8n-mcp`, only to Sentry                               | `N8N_INTERNAL_SENTRY_TRACES_ENABLED=true`      |
 
 - A change to the OTel settings applies without a restart. The opt-in env vars above need one.
 - `OTEL_SDK_DISABLED=true` turns off all of OTel.
 - When another OTel setup is already registered at startup, for example with
-  `NODE_OPTIONS=--require @opentelemetry/auto-instrumentations-node/register`, n8n leaves it
-  alone. Workflow spans then go to that setup, and the n8n OTel settings have no effect.
+  `NODE_OPTIONS=--require @opentelemetry/auto-instrumentations-node/register`, n8n does not
+  replace it. Workflow spans then go to that setup, and the n8n OTel settings have no effect.
+  n8n turns off only the tracers of the internal sources there.
 - Workflow spans never join a trace that is active in the process. An inbound `traceparent`
   header still sets the parent.
 - n8n sends `traceparent` on outbound requests only when OTel is on and
@@ -45,6 +47,59 @@ Only these tracers export spans:
   `OTEL_NODE_RESOURCE_DETECTORS`, the `OTEL_EXPORTER_OTLP_*` certificate, timeout and
   compression variables, `OTEL_BSP_*`, extra header keys from `OTEL_EXPORTER_OTLP_HEADERS`, and
   `OTEL_LOG_LEVEL` (default `warn`).
+
+### Internal Sentry route
+
+This route sends selected traces of n8n's own features to the Sentry project in
+`N8N_SENTRY_DSN`. n8n engineers read these traces. They do not go to the OpenTelemetry endpoint,
+and the OTel settings and `OTEL_*` variables of that export do not change the route.
+`OTEL_SDK_DISABLED=true`, or another registered OTel setup, turns the traces off. The metrics
+continue.
+
+- The switch is `N8N_INTERNAL_SENTRY_TRACES_ENABLED`. It is off by default. A change needs a
+  restart.
+- The route stops when Sentry error reporting stops.
+- The same switch turns on the metrics of `InternalMetrics`. The Sentry SDK sends them, because
+  Sentry does not accept metrics over OTLP. n8n does not sample them. A metric has the trace ID of
+  its MCP trace. n8n samples the traces, so Sentry does not have the trace of each metric.
+- A root span of the kind `SERVER` replaces the span that the Sentry SDK has for the same request,
+  so n8n does not send the span of the SDK. A request without a root span keeps the span of the
+  SDK. Examples are a rate-limited request, a CORS preflight, and each request while the route is
+  off.
+- A trace is complete when its first span ends. Then the rule of the source keeps or drops the
+  whole trace. A child that starts later follows the same decision.
+- The sources are in `internal-sentry-sources.ts`. Each source has a tracer name and a rule that
+  gets the finished trace.
+- The `n8n-mcp` rule keeps a trace with a failed span, a tool call of 5 seconds or longer, another
+  request of 1 second or longer, and 5% of the other traces. The span of a tool that still runs after the answer counts as failed.
+- A stream for notifications (`subscriptions/listen`) stays open, so the `n8n-mcp` rule never
+  counts it as slow.
+- The span of an MCP tool call has the arguments and the result as JSON. n8n first removes the
+  values of fields with secret names, and then shortens the long texts, so that the JSON has at
+  most 8,000 characters and the short fields stay. If a text has JSON that n8n cannot check, n8n
+  leaves that part out. A secret in free text can pass. n8n never records request headers.
+- The route holds at most 10,000 spans of open traces, and at most 10,000 spans that wait for
+  Sentry. Above the first limit, it drops the oldest open traces. Above the second limit, it
+  drops the new trace. It drops a trace as a whole, but it drops a span alone when that span ends
+  after its kept trace and does not fit. n8n logs the total of dropped traces at most once a
+  minute.
+- The route is temporary. It stays until the pipeline supports several destinations.
+
+Rules for a source:
+
+- Use only `@opentelemetry/api`, with the tracer name of the source.
+- Do not keep a span of the source active when you start a workflow or an agent. Add a span link
+  instead.
+- Set the status to error for a failure. Leave it unset for a success.
+- For `n8n-mcp`, set `mcp.method.name` on the root span. The rule reads it. Create the spans with
+  `McpObservability` from `@n8n/backend-services/observability`, and take attribute names from
+  `MCP_ATTR`.
+- Put error details in span attributes. Sentry drops span events.
+- Limit the size of attribute values. The route does not limit it.
+- Do not set `server.address`, `n8n.instance.id`, `sentry.release` or `sentry.environment`. The
+  route sets them.
+- Do not record message content without approval.
+- Ask Governance & Observability before you add a source.
 
 ### Outbound propagation
 

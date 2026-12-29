@@ -3,7 +3,8 @@ import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 
 export default class PromotionSettingsUpdate extends BaseCommand {
-	static override description = 'Update whether every promote needs a review';
+	static override description =
+		'Update whether every GitLab promote needs a review. GitLab opens a merge request only when reviews are on. Generic Git always pushes to the base branch.';
 
 	static override examples = [
 		'<%= config.bin %> promotion-settings update --require-approval=alwaysRequired',
@@ -13,7 +14,7 @@ export default class PromotionSettingsUpdate extends BaseCommand {
 		...BaseCommand.baseFlags,
 		'require-approval': Flags.string({
 			description:
-				'Whether every promote needs a review. alwaysRequired pushes every promote to a new branch, and a gitlab provider also opens a merge request.',
+				'When reviews are on, GitLab opens a merge request for every promote (alwaysRequired) or only for environments with createBranchOnPromotion on (whenConfigured, default). Generic Git always pushes to the base branch.',
 			options: ['whenConfigured', 'alwaysRequired'],
 		}),
 	};

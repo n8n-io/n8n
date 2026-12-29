@@ -109,6 +109,7 @@ export class HarnessStack {
 			engine: options.engine,
 			// A busy Docker VM can take well over the default 60 s to migrate and start.
 			startupTimeoutMs: 300_000,
+			abortOnContainerExit: true,
 			env: {
 				N8N_RUNNERS_MODE: options.runners,
 				N8N_RUNNERS_ENABLED: 'true',

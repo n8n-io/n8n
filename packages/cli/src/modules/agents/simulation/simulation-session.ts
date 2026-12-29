@@ -170,6 +170,8 @@ export interface SimulationSessionInit {
 	allowReadThrough?: boolean;
 	/** The held actions of a world that another main saved. */
 	heldActions?: HeldActionDescriptor[];
+	/** The tool calls whose simulated review another main saved, before their results came. */
+	simulatedReviews?: string[];
 	/** Saves the world and the held actions for the other mains. Never throws. */
 	saveWorld?: () => Promise<void>;
 	/** Set when the chat lost the world of its earlier turns. The first tool call shows it. */
@@ -207,6 +209,9 @@ export class SimulationSession {
 	/** Calls of built-in local tools, kept apart so a call with no decision is never taken for one. */
 	private readonly localCalls = new Set<string>();
 
+	/** Tool calls whose human review this session simulated, dropped oldest first past the limit. */
+	private readonly simulatedReviews = new Set<string>();
+
 	private readonly heldActions = new Map<string, HeldActionDescriptor>();
 
 	private readonly committingActions = new Set<string>();
@@ -225,6 +230,7 @@ export class SimulationSession {
 		this.saveWorldFn = init.saveWorld;
 		this.lostWorldDetail = init.lostWorldDetail;
 		for (const action of init.heldActions ?? []) this.recordHeldAction({ ...action });
+		for (const toolCallId of init.simulatedReviews ?? []) this.recordSimulatedReview(toolCallId);
 	}
 
 	/** Store that this chat is a test chat before the turn runs, so a later turn never runs live. */
@@ -281,13 +287,31 @@ export class SimulationSession {
 	}
 
 	peekDecision(toolCallId: string): ToolCallSimulation | undefined {
-		return this.decisions.get(toolCallId);
+		const decision = this.decisions.get(toolCallId);
+		if (!decision || !this.simulatedReviews.has(toolCallId)) return decision;
+		const detail = decision.detail
+			? `${decision.detail} ${SIMULATED_REVIEW_DETAIL}`
+			: SIMULATED_REVIEW_DETAIL;
+		return { ...decision, detail };
 	}
 
 	takeDecision(toolCallId: string): ToolCallSimulation | undefined {
-		const decision = this.decisions.get(toolCallId);
+		const decision = this.peekDecision(toolCallId);
+		if (decision) this.simulatedReviews.delete(toolCallId);
 		this.decisions.delete(toolCallId);
 		return decision;
+	}
+
+	listSimulatedReviews(): string[] {
+		return [...this.simulatedReviews];
+	}
+
+	private recordSimulatedReview(toolCallId: string): void {
+		this.simulatedReviews.add(toolCallId);
+		if (this.simulatedReviews.size > MAX_PENDING_DECISIONS) {
+			const oldest = this.simulatedReviews.values().next().value;
+			if (oldest !== undefined) this.simulatedReviews.delete(oldest);
+		}
 	}
 
 	private recordLocalCall(toolCallId: string): void {
@@ -437,6 +461,7 @@ export class SimulationSession {
 	instrumentation(): AgentRuntimeInstrumentation {
 		return {
 			toolCallInterceptor: this.interceptor,
+			onReviewSimulated: (toolCallId) => this.recordSimulatedReview(toolCallId),
 			mcpFetch: (serverName) => this.mcpFetch(serverName),
 			// Provider tools (native web search included) would run for real where no seam
 			// sees them. The fallback search tool runs through the interceptor instead.
@@ -718,6 +743,10 @@ function isToolCallFallbackReason(value: unknown): value is ToolCallFallbackReas
 /** Shown on a call that the LLM mock answered in place of the AI Gym. */
 export const FALLBACK_DETAIL =
 	'The test world cannot answer this call, so an LLM made up the reply. A later read in this chat may not show what this call wrote.';
+
+/** Shown on a call that a human review covers. The test chat never contacts the reviewer. */
+export const SIMULATED_REVIEW_DETAIL =
+	'This call goes to human review. This test chat simulated the review as approved, and no reviewer got a request.';
 
 export function foldSources(
 	sources: ReplySource[],

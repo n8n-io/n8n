@@ -5,6 +5,7 @@ import {
 	NotFoundError,
 	ServiceUnavailableError,
 	UnexpectedError,
+	UnprocessableRequestError,
 } from '@n8n/errors';
 
 import { McpServerAgentToolTakenError } from '../errors/mcp-server-agent-tool-taken.error';
@@ -26,6 +27,12 @@ describe('classifyMcpServerBuilderError', () => {
 			error: new BadRequestError('secret user input'),
 			errorReason: 'validation',
 			errorName: 'BadRequestError',
+		},
+		{
+			label: 'UnprocessableRequestError',
+			error: new UnprocessableRequestError('secret tool name'),
+			errorReason: 'validation',
+			errorName: 'UnprocessableRequestError',
 		},
 		{
 			label: 'McpServerNodeToolTextFixedError',

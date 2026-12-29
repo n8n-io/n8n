@@ -702,7 +702,12 @@ export class SimulationSessionService {
 		owner: SessionOwner,
 		init: Pick<
 			SimulationSessionInit,
-			'world' | 'unavailableDetail' | 'capabilities' | 'heldActions' | 'lostWorldDetail'
+			| 'world'
+			| 'unavailableDetail'
+			| 'capabilities'
+			| 'heldActions'
+			| 'simulatedReviews'
+			| 'lostWorldDetail'
 		>,
 		state: Omit<CachedSession, 'session' | 'key'>,
 	): SimulationSession {
@@ -721,15 +726,14 @@ export class SimulationSessionService {
 					throw new UnexpectedError('Could not mark the test chat, so this test run cannot start.');
 				}
 				if (markWorld) entry.worldMarked = true;
-				const firstMark = !entry.marked;
 				entry.marked = true;
 				// Another main saved a different simulator first. The next turn opens a session on it.
-				if (!sameChoice(saved, choice)) {
+				if (!sameChoice(saved.simulator, choice)) {
 					this.dropSession(key, entry);
 					throw new UserError('This test chat changed its simulator. Send the message again.');
 				}
-				// After the check: the main that saved the simulator tracks the start, with its world.
-				if (firstMark) this.trackTestRunStarted(owner, init.world, init.capabilities);
+				// Not `entry.marked`: another main can have started the chat after this session opened.
+				if (saved.started) this.trackTestRunStarted(owner, init.world, init.capabilities);
 			},
 			saveWorld: async () => await this.saveWorld(entry),
 		});
@@ -871,6 +875,7 @@ export class SimulationSessionService {
 					worldId,
 					choice: entry.choice,
 					heldActions,
+					simulatedReviews: session.listSimulatedReviews(),
 					marked: entry.marked,
 					createdAt: entry.createdAt,
 					firstMessage: entry.firstMessage,
@@ -1041,7 +1046,12 @@ export class SimulationSessionService {
 					if ((await store.revision(key)) === revision) {
 						const session = this.cacheSession(
 							owner,
-							{ world, capabilities, heldActions: saved.heldActions },
+							{
+								world,
+								capabilities,
+								heldActions: saved.heldActions,
+								simulatedReviews: saved.simulatedReviews,
+							},
 							{
 								marked: saved.marked,
 								choice: saved.choice,
@@ -1267,7 +1277,12 @@ export class SimulationSessionService {
 		const gaps = new Map<string, string>();
 		const refs = (config.tools ?? []).flatMap((ref) => (ref.type === 'workflow' ? [ref] : []));
 		if (refs.length === 0) return gaps;
-		const workflows = await findWorkflowToolWorkflows(this.workflowRepository, refs, projectId);
+		const workflows = await findWorkflowToolWorkflows(
+			this.workflowRepository,
+			refs,
+			projectId,
+			true,
+		);
 		for (const ref of refs) {
 			const workflow = workflows.get(ref.workflowId ?? ref.workflow);
 			const gap = workflow ? instrumentedRunGap(workflow) : undefined;
@@ -1442,6 +1457,11 @@ interface SavedTestChatMeta {
 	choice: TestChatSimulatorChoice;
 	/** Held actions live in n8n, not in the world, so they travel with it. */
 	heldActions: HeldActionDescriptor[];
+	/**
+	 * The tool calls whose review was simulated and whose result did not come yet, for example
+	 * because the user must confirm the call. A main before this field saved none.
+	 */
+	simulatedReviews?: string[];
 	marked: boolean;
 	createdAt: number;
 	/** The message that opened the world. A main before this field saved no message. */
@@ -1475,6 +1495,9 @@ function isSavedTestChat(value: unknown): value is SavedTestChat {
 		Object.hasOwn(SIMULATOR_BACKENDS, value.choice.simulator) &&
 		Array.isArray(value.heldActions) &&
 		value.heldActions.every((action) => isRecord(action) && typeof action.actionId === 'string') &&
+		(value.simulatedReviews === undefined ||
+			(Array.isArray(value.simulatedReviews) &&
+				value.simulatedReviews.every((toolCallId) => typeof toolCallId === 'string'))) &&
 		typeof value.marked === 'boolean' &&
 		typeof value.createdAt === 'number' &&
 		(value.firstMessage === undefined || typeof value.firstMessage === 'string') &&
