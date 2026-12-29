@@ -710,35 +710,6 @@ function watchableAssetDirs(): string[] {
 }
 
 /**
- * Returns a function that starts `task`, but never while a run of it is in progress. The calls
- * during a run start one more run after it, so many file events copy the files at most twice.
- */
-export function runOneAtATime(task: () => Promise<void>): () => void {
-	let running = false;
-	let runAgain = false;
-
-	const run = async () => {
-		running = true;
-		try {
-			do {
-				runAgain = false;
-				await task();
-			} while (runAgain);
-		} finally {
-			running = false;
-		}
-	};
-
-	return () => {
-		if (running) {
-			runAgain = true;
-			return;
-		}
-		void run();
-	};
-}
-
-/**
  * Watch static assets on the host. `copyStaticFiles()` only runs at startup, so
  * without this an icon, schema or translation edit never reaches `dist`.
  */

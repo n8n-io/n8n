@@ -123,12 +123,10 @@ export async function checkTranslationFiles(packageDir: string): Promise<void> {
 
 export async function copyTranslationFiles(packageDir: string): Promise<void> {
 	const translationsDir = path.join(packageDir, TRANSLATIONS_DIR);
-	const distDir = path.join(packageDir, 'dist', TRANSLATIONS_DIR);
-	await fs.rm(distDir, { recursive: true, force: true });
-
 	const { files } = await listLanguageFiles(translationsDir);
+
 	for (const { relativePath } of files) {
-		const destination = path.join(distDir, relativePath);
+		const destination = path.join(packageDir, 'dist', TRANSLATIONS_DIR, relativePath);
 		await fs.mkdir(path.dirname(destination), { recursive: true });
 		await fs.cp(path.join(translationsDir, relativePath), destination);
 	}

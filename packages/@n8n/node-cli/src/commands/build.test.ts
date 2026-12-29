@@ -6,7 +6,6 @@ import { CommandTester } from '../test-utils/command-tester';
 import { mockSpawn } from '../test-utils/mock-child-process';
 import { setupTestPackage } from '../test-utils/package-setup';
 import { tmpdirTest } from '../test-utils/temp-fs';
-import { copyStaticFiles } from './build';
 
 describe('build command', () => {
 	beforeEach(() => {
@@ -163,20 +162,6 @@ describe('build command', () => {
 			expect(tmpdir).toHaveFile('dist/translations/pt-BR/nodes/example.json');
 			expect(tmpdir).toNotHaveFile('dist/translations/en');
 			expect(outro).toHaveBeenCalledWith('✓ Build successful');
-		});
-
-		tmpdirTest('removes the copy of a renamed language folder', async ({ tmpdir }) => {
-			await writeFile(tmpdir, 'translations/es/nodes/example.json', SPANISH);
-			await copyStaticFiles();
-
-			await fs.rename(
-				path.join(tmpdir, 'translations/es'),
-				path.join(tmpdir, 'translations/es-ES'),
-			);
-			await copyStaticFiles();
-
-			expect(tmpdir).toHaveFile('dist/translations/es-ES/nodes/example.json');
-			expect(tmpdir).toNotHaveFile('dist/translations/es');
 		});
 
 		tmpdirTest(
