@@ -1,6 +1,6 @@
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only Vue mounting */
 import type { ModelAggregate, ModelComparisonReport, ModelComparisonSummary } from '@n8n/api-types';
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reactive, ref } from 'vue';
 
@@ -10,6 +10,7 @@ import AgentImproveLanding from '@/features/agents/components/improve/AgentImpro
 import { FIXTURE_NOW, FIXTURE_SUGGESTION } from '@/features/agents/utils/improveFixtures';
 import { useAgentRunSidePane } from '@/features/agents/composables/useAgentRunSidePane';
 import { DEMO_CANDIDATES } from '@/features/agents/utils/improveRunSamples';
+import { N8nDropdownMenu } from '@n8n/design-system';
 
 const state = vi.hoisted(() => ({
 	list: vi.fn(),
@@ -130,6 +131,8 @@ const config = {
 /** The mounted sections. They unmount after each test, so they do not react to the next test. */
 const mounted: Array<{ unmount: () => void }> = [];
 
+let current: VueWrapper | undefined;
+
 async function mountSection({
 	summaries = [] as ModelComparisonSummary[],
 	reports = {} as Record<string, ModelComparisonReport>,
@@ -158,11 +161,41 @@ async function mountSection({
 		},
 	});
 	mounted.push(wrapper);
+	current = wrapper;
 	await flushPromises();
 	return wrapper;
 }
 
 const testId = (id: string) => `[data-test-id="${id}"]`;
+
+type Found = ReturnType<Awaited<ReturnType<typeof mountSection>>['get']>;
+
+/** The menu of a row: the dropdown menu inside the element of the row. */
+function menuComponent(row: Found) {
+	const trigger = row.find(testId('agent-improve-model-menu-trigger'));
+	if (!trigger.exists()) return undefined;
+	return current
+		?.findAllComponents(N8nDropdownMenu)
+		.find((menu) =>
+			menu
+				.findAll(testId('agent-improve-model-menu-trigger'))
+				.some((item) => item.element === trigger.element),
+		);
+}
+
+/** The ids of the items in the menu of a row. A row without a menu has none. */
+function menuOf(row: Found): string[] {
+	const menu = menuComponent(row);
+	if (!menu) return [];
+	return (menu.props('items') as Array<{ id: string }>).map((item) => item.id);
+}
+
+/** Selects an item in the menu of a row, as a click on it does. */
+async function choose(row: Found, id: 'open' | 'apply' | 'undo') {
+	expect(menuOf(row)).toContain(id);
+	menuComponent(row)?.vm.$emit('select', id);
+	await flushPromises();
+}
 
 describe('AgentImproveSection', () => {
 	beforeEach(() => {
@@ -196,12 +229,15 @@ describe('AgentImproveSection', () => {
 		expect(wrapper.get(testId('agent-improve-model-now')).text()).toContain(FIXTURE_NOW.name);
 		const suggestion = wrapper.get(testId('agent-improve-model-suggestion'));
 		expect(suggestion.text()).toContain(FIXTURE_SUGGESTION?.name);
-		// The suggestion is selected first, so its second line is open.
-		expect(suggestion.get(testId('agent-improve-model-detail')).attributes('data-open')).toBe(
-			'true',
+		// The suggestion also shows as the banner above the table.
+		expect(wrapper.get(testId('agent-improve-suggestion')).text()).toContain(
+			FIXTURE_SUGGESTION?.name,
+		);
+		expect(suggestion.get(testId('agent-improve-model-tag')).text()).toContain(
+			'agentImprove.role.suggested',
 		);
 		expect(wrapper.find(testId('agent-improve-note')).exists()).toBe(false);
-		expect(wrapper.find(testId('agent-improve-add-row')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-try-another')).exists()).toBe(true);
 		// The cards of the examples are on the page of the model, not in the table.
 		expect(wrapper.find(testId('agent-improve-model-examples')).exists()).toBe(false);
 		expect(wrapper.text()).not.toContain('gpt-4o-mini');
@@ -222,6 +258,10 @@ describe('AgentImproveSection', () => {
 		expect(useAgentRunSidePane().openRun.value?.demoTile?.id).toBe(
 			cards[0].attributes('data-test-id')?.replace('agent-improve-example-', ''),
 		);
+		// The test pane shows the test as one conversation of the model of the page.
+		expect(useAgentRunSidePane().openRun.value?.demoTile?.conversation).toMatchObject({
+			model: FIXTURE_SUGGESTION?.name,
+		});
 
 		await wrapper.get(testId('agent-improve-model-page-back')).trigger('click');
 		expect(wrapper.find(testId('agent-improve-model-page')).exists()).toBe(false);
@@ -281,7 +321,7 @@ describe('AgentImproveSection', () => {
 		expect(row.get(testId('agent-improve-model-running')).text()).toContain(
 			'agentComparison.report.progress',
 		);
-		expect(row.find(testId('agent-improve-model-radio')).exists()).toBe(false);
+		expect(menuOf(row)).toEqual([]);
 
 		// The list loads again while the comparison runs.
 		state.list.mockClear();
@@ -295,18 +335,17 @@ describe('AgentImproveSection', () => {
 			reports: { 'cmp-1': report('cmp-1') },
 		});
 		const row = wrapper.get(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'));
-		await row.get(testId('agent-improve-model-row')).trigger('click');
-		await row.get(testId('agent-improve-apply')).trigger('click');
+		await choose(row, 'apply');
 
 		expect(wrapper.emitted('update:config')?.[0][0]).toMatchObject({
 			model: 'openai/gpt-4o',
 			credential: 'c1',
 		});
 		expect(row.get(testId('agent-improve-model-summary')).text()).toBe(
-			'agentImprove.models.applied',
+			'agentImprove.models.appliedShort',
 		);
 
-		await row.get(testId('agent-improve-undo')).trigger('click');
+		await choose(row, 'undo');
 		expect(wrapper.emitted('update:config')?.[1][0]).toMatchObject({
 			model: 'openai/gpt-5.4',
 			credential: 'cred-openai',
@@ -321,8 +360,7 @@ describe('AgentImproveSection', () => {
 			canRun: false,
 		});
 		const row = wrapper.get(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'));
-		await row.get(testId('agent-improve-model-row')).trigger('click');
-
+		expect(menuOf(row)).not.toContain('apply');
 		expect(wrapper.find(testId('agent-improve-apply')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-try-another')).exists()).toBe(false);
 	});
@@ -359,10 +397,7 @@ describe('AgentImproveSection', () => {
 			summaries: [summary('cmp-1')],
 			reports: { 'cmp-1': report('cmp-1') },
 		});
-		await wrapper
-			.get(testId('agent-improve-model-suggestion'))
-			.get(testId('agent-improve-apply'))
-			.trigger('click');
+		await wrapper.get(testId('agent-improve-apply')).trigger('click');
 		expect(wrapper.text()).toContain('agentImprove.models.applied');
 
 		// Back to the real URL.
@@ -572,7 +607,7 @@ describe('AgentImproveSection', () => {
 
 		const pending = wrapper.get(testId('agent-improve-model-cmp-new:pending'));
 		expect(pending.text()).toContain('agentImprove.models.pending');
-		expect(pending.find(testId('agent-improve-model-radio')).exists()).toBe(false);
+		expect(menuOf(pending)).toEqual([]);
 		// The real rows stay next to it.
 		expect(wrapper.find(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1')).exists()).toBe(true);
 
@@ -693,7 +728,7 @@ describe('AgentImproveSection', () => {
 
 		await wrapper
 			.get(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'))
-			.get(testId('agent-improve-model-details'))
+			.get(testId('agent-improve-model-open'))
 			.trigger('click');
 
 		expect(state.routerPush).toHaveBeenCalledWith({
@@ -719,7 +754,7 @@ describe('AgentImproveSection', () => {
 
 		await wrapper
 			.get(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'))
-			.get(testId('agent-improve-model-details'))
+			.get(testId('agent-improve-model-open'))
 			.trigger('click');
 		expect(wrapper.get(testId('comparison-report-stub')).text()).toContain('cmp-1');
 		// The report of an embedded builder does not open replays, which would change the host route.
@@ -789,9 +824,8 @@ describe('AgentImproveSection', () => {
 		expect(row.get(testId('agent-improve-model-ended')).text()).toBe(
 			'agentComparison.status.failed',
 		);
-		await row.get(testId('agent-improve-model-radio')).trigger('change');
-		expect(row.find(testId('agent-improve-apply')).exists()).toBe(false);
-		await row.get(testId('agent-improve-model-details')).trigger('click');
+		expect(menuOf(row)).not.toContain('apply');
+		await row.get(testId('agent-improve-model-open')).trigger('click');
 		expect(state.routerPush).toHaveBeenCalledWith({ query: { comparison: 'cmp-2' } });
 		// No fixture data next to the real comparison.
 		expect(wrapper.find(testId('agent-improve-model-suggestion')).exists()).toBe(false);
@@ -832,13 +866,15 @@ describe('AgentImproveSection', () => {
 		const wrapper = await mountSection({ query: { improveDemo: 'suggestion' } });
 		const suggestion = wrapper.get(testId('agent-improve-model-suggestion'));
 
-		await suggestion.get(testId('agent-improve-apply')).trigger('click');
+		await wrapper.get(testId('agent-improve-apply')).trigger('click');
 		expect(suggestion.get(testId('agent-improve-model-summary')).text()).toBe(
-			'agentImprove.models.applied',
+			'agentImprove.models.appliedShort',
 		);
 
-		await suggestion.get(testId('agent-improve-undo')).trigger('click');
-		expect(suggestion.find(testId('agent-improve-apply')).exists()).toBe(true);
+		// The banner offers Undo, and so does the menu of the row.
+		expect(menuOf(suggestion)).toContain('undo');
+		await choose(wrapper, 'undo');
+		expect(wrapper.find(testId('agent-improve-apply')).exists()).toBe(true);
 		// The fixture model never goes to the draft.
 		expect(wrapper.emitted('update:config')).toBeUndefined();
 	});
@@ -1009,17 +1045,14 @@ describe('AgentImproveSection', () => {
 		});
 		// The agent runs openai/gpt-5.4. The baseline of the comparison is gpt-4o-mini.
 		const label = () =>
-			wrapper
-				.get(testId('agent-improve-model-now'))
-				.get(testId('agent-improve-model-label'))
-				.text();
+			wrapper.get(testId('agent-improve-model-now')).get(testId('agent-improve-model-tag')).text();
 		expect(label()).toContain('agentImprove.baselineOn');
-		expect(label()).not.toBe('agentImprove.now');
+		expect(label()).not.toBe('agentImprove.role.current');
 
 		await wrapper.setProps({
 			config: { ...config, model: 'openai/gpt-4o-mini' } as AgentJsonConfig,
 		});
-		expect(label()).toBe('agentImprove.now');
+		expect(label()).toBe('agentImprove.role.current');
 	});
 
 	it('keeps the applied model and its Undo when a newer comparison replaces the rows', async () => {
@@ -1032,8 +1065,7 @@ describe('AgentImproveSection', () => {
 			reports: { 'cmp-1': report('cmp-1') },
 		});
 		const appliedRow = () => wrapper.find(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'));
-		await appliedRow().get(testId('agent-improve-model-row')).trigger('click');
-		await appliedRow().get(testId('agent-improve-apply')).trigger('click');
+		await choose(appliedRow(), 'apply');
 		expect(wrapper.emitted('update:config')).toHaveLength(1);
 
 		// cmp-2 completes without gpt-4o: the newest rows no longer have the applied model.
@@ -1057,12 +1089,12 @@ describe('AgentImproveSection', () => {
 		const row = appliedRow();
 		expect(row.exists()).toBe(true);
 		expect(row.get(testId('agent-improve-model-summary')).text()).toBe(
-			'agentImprove.models.applied',
+			'agentImprove.models.appliedShort',
 		);
 		// Its changes were measured against another baseline, so it shows none.
 		expect(row.text()).not.toContain('agentImprove.delta');
 
-		await row.get(testId('agent-improve-undo')).trigger('click');
+		await choose(row, 'undo');
 		expect(wrapper.emitted('update:config')?.[1][0]).toMatchObject({ model: 'openai/gpt-5.4' });
 		expect(appliedRow().exists()).toBe(false);
 	});
@@ -1077,8 +1109,7 @@ describe('AgentImproveSection', () => {
 			reports: { 'cmp-1': report('cmp-1') },
 		});
 		const oldRow = wrapper.get(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'));
-		await oldRow.get(testId('agent-improve-model-row')).trigger('click');
-		await oldRow.get(testId('agent-improve-apply')).trigger('click');
+		await choose(oldRow, 'apply');
 
 		state.list.mockImplementationOnce(async () => {
 			live.summaries = [summary('cmp-2'), summary('cmp-1')];
@@ -1090,9 +1121,9 @@ describe('AgentImproveSection', () => {
 		expect(wrapper.find(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1')).exists()).toBe(false);
 		const row = wrapper.get(testId('agent-improve-model-cmp-2:openai/gpt-4o@c1'));
 		expect(row.get(testId('agent-improve-model-summary')).text()).toBe(
-			'agentImprove.models.applied',
+			'agentImprove.models.appliedShort',
 		);
-		expect(row.find(testId('agent-improve-undo')).exists()).toBe(true);
+		expect(menuOf(row)).toContain('undo');
 	});
 
 	it('undoes only the fields that Apply changed, and keeps a later draft edit', async () => {
@@ -1101,8 +1132,7 @@ describe('AgentImproveSection', () => {
 			reports: { 'cmp-1': report('cmp-1') },
 		});
 		const row = () => wrapper.get(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'));
-		await row().get(testId('agent-improve-model-row')).trigger('click');
-		await row().get(testId('agent-improve-apply')).trigger('click');
+		await choose(row(), 'apply');
 		await flushPromises();
 
 		// The user edits the instructions and the provider tools of the draft after Apply.
@@ -1113,7 +1143,7 @@ describe('AgentImproveSection', () => {
 		} as unknown as AgentJsonConfig;
 		await wrapper.setProps({ config: edited });
 
-		await row().get(testId('agent-improve-undo')).trigger('click');
+		await choose(row(), 'undo');
 		const undo = wrapper.emitted('update:config')?.[1][0] as Partial<AgentJsonConfig>;
 		expect(undo).toEqual({ model: 'openai/gpt-5.4', credential: 'cred-openai' });
 		expect(undo).not.toHaveProperty('instructions');
@@ -1126,16 +1156,15 @@ describe('AgentImproveSection', () => {
 			reports: { 'cmp-1': report('cmp-1') },
 		});
 		const row = () => wrapper.get(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'));
-		await row().get(testId('agent-improve-model-row')).trigger('click');
-		await row().get(testId('agent-improve-apply')).trigger('click');
+		await choose(row(), 'apply');
 		await flushPromises();
-		expect(row().find(testId('agent-improve-undo')).exists()).toBe(true);
+		expect(menuOf(row())).toContain('undo');
 
 		await wrapper.setProps({
 			config: { ...(wrapper.props('config') as AgentJsonConfig), model: 'openai/o3' },
 		});
 
-		expect(row().find(testId('agent-improve-undo')).exists()).toBe(false);
+		expect(menuOf(row())).not.toContain('undo');
 		expect(row().text()).not.toContain('agentImprove.models.applied');
 		expect(wrapper.emitted('update:config')).toHaveLength(1);
 	});
@@ -1399,8 +1428,7 @@ describe('AgentImproveSection', () => {
 		await vi.advanceTimersByTimeAsync(5000);
 		await flushPromises();
 		const key = testId('agent-improve-model-cmp-1:openai/gpt-4o@c1');
-		await wrapper.get(key).get(testId('agent-improve-model-row')).trigger('click');
-		await wrapper.get(key).get(testId('agent-improve-apply')).trigger('click');
+		await choose(wrapper.get(key), 'apply');
 		await flushPromises();
 
 		// A newer comparison completes without gpt-4o. cmp-1, seen running, becomes history.
@@ -1431,7 +1459,7 @@ describe('AgentImproveSection', () => {
 		expect(wrapper.find(testId('agent-improve-model-cmp-2:openai/o3@c1')).exists()).toBe(true);
 		expect(wrapper.findAll(key)).toHaveLength(1);
 		expect(wrapper.get(key).get(testId('agent-improve-model-summary')).text()).toBe(
-			'agentImprove.models.applied',
+			'agentImprove.models.appliedShort',
 		);
 	});
 
@@ -1516,8 +1544,7 @@ describe('AgentImproveSection', () => {
 								!row.find(testId('agent-improve-model-ended')).exists(),
 						);
 						if (target) {
-							await target.get(testId('agent-improve-model-row')).trigger('click');
-							await target.get(testId('agent-improve-apply')).trigger('click');
+							await choose(target, 'apply');
 							await flushPromises();
 							applied = true;
 						}
@@ -1542,7 +1569,7 @@ describe('AgentImproveSection', () => {
 					// The applied row shows once at most.
 					const appliedRows = wrapper
 						.findAll(testId('agent-improve-model-summary'))
-						.filter((item) => item.text() === 'agentImprove.models.applied');
+						.filter((item) => item.text() === 'agentImprove.models.appliedShort');
 					expect(appliedRows.length, `seed ${seed}`).toBeLessThanOrEqual(1);
 				}
 			},

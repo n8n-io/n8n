@@ -5,7 +5,10 @@
  */
 import { onBeforeUnmount, shallowRef } from 'vue';
 
-import type { ImproveExampleTile } from '@/features/agents/components/improve/AgentImproveModelPage.vue';
+import type {
+	ImproveExampleConversation,
+	ImproveExampleTile,
+} from '@/features/agents/components/improve/AgentImproveModelPage.vue';
 import { useAgentRunTile } from '@/features/agents/components/runs/useAgentRunTile';
 import {
 	exampleScript,
@@ -21,7 +24,12 @@ type Tile = ReturnType<typeof useAgentRunTile>;
 
 export function useImproveDemoRuns() {
 	// Shallow: a deep ref would unwrap the refs of each tile.
-	const tilesByRow = shallowRef(new Map<string, Array<{ id: string; title: string; tile: Tile }>>());
+	const tilesByRow = shallowRef(
+		new Map<
+			string,
+			Array<{ id: string; title: string; tile: Tile; conversation?: ImproveExampleConversation }>
+		>(),
+	);
 	const timers = new Set<ReturnType<typeof setTimeout>>();
 
 	function later(fn: () => void, ms: number) {
@@ -32,12 +40,27 @@ export function useImproveDemoRuns() {
 		timers.add(timer);
 	}
 
-	function create(rowId: string, nowName: string, candidateName: string) {
+	function create(
+		rowId: string,
+		nowName: string,
+		candidateName: string,
+		results: ImproveExampleResult[],
+	) {
 		const lanes = improveLanes(nowName, candidateName);
-		const entries = IMPROVE_EXAMPLES.map((example) => ({
+		const entries = IMPROVE_EXAMPLES.map((example, index) => ({
 			id: example.id,
 			title: example.title,
 			tile: useAgentRunTile(lanes),
+			conversation: results[index]
+				? {
+						question: example.question,
+						tool: example.tool,
+						reply: results[index].reply,
+						goal: example.goal,
+						verdict: results[index].verdict,
+						model: candidateName,
+					}
+				: undefined,
 		}));
 		tilesByRow.value = new Map(tilesByRow.value).set(rowId, entries);
 		return entries;
@@ -51,7 +74,7 @@ export function useImproveDemoRuns() {
 		results: ImproveExampleResult[],
 	) {
 		if (tilesByRow.value.has(rowId)) return;
-		create(rowId, nowName, candidateName).forEach(({ tile }, index) => {
+		create(rowId, nowName, candidateName, results).forEach(({ tile }, index) => {
 			for (const { event } of exampleScript(IMPROVE_EXAMPLES[index], results[index])) {
 				tile.push(event);
 			}
@@ -67,7 +90,7 @@ export function useImproveDemoRuns() {
 		results: ImproveExampleResult[],
 		onDone: () => void,
 	) {
-		const entries = create(rowId, nowName, candidateName);
+		const entries = create(rowId, nowName, candidateName, results);
 		let left = entries.length;
 		entries.forEach(({ tile }, index) => {
 			let at = index * STAGGER_MS;
@@ -85,9 +108,10 @@ export function useImproveDemoRuns() {
 	}
 
 	function tilesFor(rowId: string): ImproveExampleTile[] | undefined {
-		return tilesByRow.value.get(rowId)?.map(({ id, title, tile }) => ({
+		return tilesByRow.value.get(rowId)?.map(({ id, title, tile, conversation }) => ({
 			id,
 			title,
+			conversation,
 			phase: tile.phase.value,
 			lines: tile.lines.value,
 			focusLineId: tile.focusLineId.value,

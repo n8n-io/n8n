@@ -875,7 +875,7 @@ const nowRows = computed<ModelTableRow[]>(() => {
 			kind: 'now',
 			label:
 				since === undefined
-					? i18n.baseText('agentImprove.now')
+					? i18n.baseText('agentImprove.role.current')
 					: since
 						? i18n.baseText('agentImprove.baselineOn', {
 								interpolate: { date: formatShortDate(since) },
@@ -1117,12 +1117,10 @@ function onUndo() {
 		:rows="tableRows"
 		:state="slotState"
 		:demo="Boolean(demo)"
-		:selected-id="shownSelectedId"
 		:can-try="canRun"
 		:can-apply="canEdit"
 		:add-options="demoAddOptions"
 		data-demo="true"
-		@select="selectedId = $event"
 		@open="onOpen"
 		@apply="onApply"
 		@undo="onUndo"
@@ -1232,10 +1230,8 @@ function onUndo() {
 		:rows="tableRows"
 		:state="slotState"
 		:demo="Boolean(demo)"
-		:selected-id="shownSelectedId"
 		:can-try="canRun"
 		:can-apply="canEdit"
-		@select="selectedId = $event"
 		@open="onOpen"
 		@apply="onApply"
 		@undo="onUndo"

@@ -1,15 +1,21 @@
 <script setup lang="ts">
 /**
- * The top of the Improve tab: one table of models on your examples. Now comes first, then our
- * suggestion when the background check found one, then the models you added, and last a row that
- * adds a model. A short note under the table says when no model did better, or when there are too
- * few examples to compare.
+ * The top of the Improve tab. It answers one question: is there a better model for this agent?
  *
- * The rows are one radio group, so only one row is selected on the page.
+ * When the background check found one, a suggestion leads the tab: what to switch to and why, with
+ * Apply to draft and See the tests. When it found none, a quiet line says so. The table under it is
+ * the evidence: the current model first, then the models we and you tried. A click on a row opens
+ * the page of the model. Add a model sits over the table, not in it.
  */
-import { N8nIcon, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nDropdownMenu,
+	N8nIcon,
+	N8nText,
+	type DropdownMenuItemProps,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, useId } from 'vue';
+import { computed } from 'vue';
 
 import AgentImproveModelTable, {
 	type AddModelOption,
@@ -18,15 +24,14 @@ import AgentImproveModelTable, {
 import type { ImproveSlotState } from '@/features/agents/utils/improve-landing';
 
 const props = defineProps<{
-	/** Now, our suggestion, and the models you added, in this order. */
+	/** The current model, our suggestion, and the models you added, in this order. */
 	rows: ModelTableRow[];
 	state: ImproveSlotState;
-	selectedId: string;
-	/** The user can run the agent: the add row shows. */
+	/** The user can run the agent: Add a model shows. */
 	canTry: boolean;
 	/** The user can change the agent: Apply to draft shows. */
 	canApply: boolean;
-	/** The models that the add row offers. Without them, it opens the comparison dialog. */
+	/** The models that Add a model offers. Without them, it opens the comparison dialog. */
 	addOptions?: AddModelOption[];
 	/**
 	 * A design demo. Its intro says that we check the agent all the time. Real data cannot say so
@@ -36,7 +41,6 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-	select: [id: string];
 	open: [id: string];
 	apply: [id: string];
 	undo: [];
@@ -44,19 +48,26 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
-const radioName = useId();
+
+const suggestion = computed(() => props.rows.find((row) => row.tone === 'suggestion'));
 
 /** Too few examples to compare: you cannot add a model yet. */
 const addDisabledReason = computed(() =>
 	props.state === 'few' ? i18n.baseText('agentImprove.tryDisabled') : undefined,
 );
 
-/** The note under the table. Not with a suggestion, which is its own row. */
+const addItems = computed<Array<DropdownMenuItemProps<string>>>(() =>
+	(props.addOptions ?? []).map((option) => ({ id: option.value, label: option.label })),
+);
+
+/** The quiet line when there is no suggestion. */
 const note = computed(() => {
 	if (props.state === 'none') return i18n.baseText('agentImprove.note.none');
 	if (props.state === 'few') return i18n.baseText('agentImprove.note.few');
 	return undefined;
 });
+
+const suggestionName = computed(() => suggestion.value?.model ?? suggestion.value?.label ?? '');
 </script>
 
 <template>
@@ -65,34 +76,55 @@ const note = computed(() => {
 		:aria-label="i18n.baseText('agentImprove.title')"
 		data-test-id="agent-improve-landing"
 	>
-		<N8nText
-			tag="p"
-			step="sm"
-			color="text-light"
-			:class="$style.intro"
-			data-test-id="agent-improve-intro"
-			>{{ i18n.baseText(demo ? 'agentImprove.intro' : 'agentImprove.introManual') }}</N8nText
-		>
-
-		<AgentImproveModelTable
-			:rows="rows"
-			:selected-id="selectedId"
-			:radio-name="radioName"
-			:table-label="i18n.baseText('agentImprove.title')"
-			show-head
-			:can-apply="canApply"
-			:can-add="canTry"
-			:add-options="addOptions"
-			:add-disabled-reason="addDisabledReason"
-			@select="emit('select', $event)"
-			@open="emit('open', $event)"
-			@apply="emit('apply', $event)"
-			@undo="emit('undo')"
-			@add="emit('tryModel', $event)"
-		/>
+		<!-- The decision first: what to switch to, and why. -->
+		<div v-if="suggestion" :class="$style.suggestion" data-test-id="agent-improve-suggestion">
+			<span :class="$style.suggestionIcon" aria-hidden="true">
+				<N8nIcon icon="sparkles" :size="16" />
+			</span>
+			<div :class="$style.suggestionText">
+				<N8nText tag="h3" step="md" bold color="text-dark" data-test-id="agent-improve-suggestion-title">{{
+					suggestion.applied
+						? i18n.baseText('agentImprove.suggestion.appliedTitle', {
+								interpolate: { model: suggestionName },
+							})
+						: i18n.baseText('agentImprove.suggestion.title', {
+								interpolate: { model: suggestionName },
+							})
+				}}</N8nText>
+				<N8nText step="sm" color="text-base" data-test-id="agent-improve-suggestion-summary">{{
+					suggestion.applied ? i18n.baseText('agentImprove.models.applied') : suggestion.summary
+				}}</N8nText>
+			</div>
+			<div :class="$style.suggestionActions">
+				<N8nButton
+					v-if="suggestion.openable"
+					variant="outline"
+					size="small"
+					data-test-id="agent-improve-suggestion-tests"
+					@click="emit('open', suggestion.id)"
+					>{{ i18n.baseText('agentImprove.suggestion.seeTests') }}</N8nButton
+				>
+				<N8nButton
+					v-if="canApply && suggestion.applied"
+					variant="outline"
+					size="small"
+					data-test-id="agent-improve-undo"
+					@click="emit('undo')"
+					>{{ i18n.baseText('agentImprove.models.undo') }}</N8nButton
+				>
+				<N8nButton
+					v-else-if="canApply"
+					variant="solid"
+					size="small"
+					data-test-id="agent-improve-apply"
+					@click="emit('apply', suggestion.id)"
+					>{{ i18n.baseText('agentImprove.models.apply') }}</N8nButton
+				>
+			</div>
+		</div>
 
 		<div
-			v-if="note"
+			v-else-if="note"
 			:class="$style.note"
 			data-test-id="agent-improve-note"
 			:data-state="state"
@@ -104,6 +136,57 @@ const note = computed(() => {
 			/>
 			<N8nText step="sm" color="text-base">{{ note }}</N8nText>
 		</div>
+
+		<div :class="$style.tableHead">
+			<div :class="$style.tableTitle">
+				<N8nText tag="h3" step="sm" bold color="text-dark">{{
+					i18n.baseText('agentImprove.title')
+				}}</N8nText>
+				<N8nText step="xs" color="text-light" data-test-id="agent-improve-intro">{{
+					i18n.baseText(demo ? 'agentImprove.intro' : 'agentImprove.introManual')
+				}}</N8nText>
+			</div>
+			<template v-if="canTry">
+				<N8nDropdownMenu
+					v-if="addItems.length && !addDisabledReason"
+					:items="addItems"
+					placement="bottom-end"
+					data-test-id="agent-improve-add-menu"
+					@select="emit('tryModel', $event)"
+				>
+					<template #trigger>
+						<N8nButton
+							variant="outline"
+							size="small"
+							icon="plus"
+							data-test-id="agent-improve-try-another"
+							>{{ i18n.baseText('agentImprove.addModel') }}</N8nButton
+						>
+					</template>
+				</N8nDropdownMenu>
+				<N8nButton
+					v-else
+					variant="outline"
+					size="small"
+					icon="plus"
+					:disabled="Boolean(addDisabledReason)"
+					:title="addDisabledReason"
+					data-test-id="agent-improve-try-another"
+					@click="emit('tryModel')"
+					>{{ i18n.baseText('agentImprove.addModel') }}</N8nButton
+				>
+			</template>
+		</div>
+
+		<AgentImproveModelTable
+			:rows="rows"
+			:table-label="i18n.baseText('agentImprove.title')"
+			show-head
+			:can-apply="canApply"
+			@open="emit('open', $event)"
+			@apply="emit('apply', $event)"
+			@undo="emit('undo')"
+		/>
 	</section>
 </template>
 
@@ -115,21 +198,76 @@ const note = computed(() => {
 	min-width: 0;
 }
 
-.intro {
-	margin: 0;
+// The suggestion: one calm card with the decision and its two actions. No tint over the page.
+.suggestion {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--spacing--sm);
+	padding: var(--spacing--md);
+	border: var(--border);
+	border-radius: var(--radius--lg);
+	background-color: var(--background--surface);
+	box-shadow: var(--shadow--xs);
 }
 
-// A quiet line under the table: no card, one line of plain words.
+.suggestionIcon {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: var(--spacing--xl);
+	height: var(--spacing--xl);
+	border-radius: var(--radius--lg);
+	background-color: color-mix(in srgb, var(--assistant--color--highlight-1) 14%, transparent);
+	color: var(--text-color);
+}
+
+.suggestionText {
+	display: flex;
+	flex: 1 1 18rem;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	min-width: 0;
+
+	h3 {
+		margin: 0;
+	}
+}
+
+.suggestionActions {
+	display: flex;
+	gap: var(--spacing--2xs);
+	margin-inline-start: auto;
+}
+
 .note {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	margin-top: calc(-1 * var(--spacing--2xs));
-	padding-inline-start: var(--spacing--sm);
 }
 
 .noteIcon {
 	flex-shrink: 0;
 	color: var(--text-color--subtle);
+}
+
+.tableHead {
+	display: flex;
+	align-items: flex-end;
+	justify-content: space-between;
+	gap: var(--spacing--sm);
+	margin-top: var(--spacing--xs);
+	margin-bottom: calc(-1 * var(--spacing--2xs));
+}
+
+.tableTitle {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--5xs);
+	min-width: 0;
+
+	h3 {
+		margin: 0;
+	}
 }
 </style>

@@ -156,16 +156,18 @@ async function mountTab(path: string, { embedded = false } = {}) {
 		global: { plugins: [router, createTestingPinia({ stubActions: false })] },
 		attachTo: document.body,
 	});
+	mounted.push(wrapper);
 	await flushPromises();
 	return wrapper;
 }
+
+const mounted: Array<{ unmount: () => void }> = [];
 
 const TRIED_ROW = '[data-test-id="agent-improve-model-cmp-1:openai/gpt-4o@c1"]';
 
 async function openTriedReport(wrapper: Awaited<ReturnType<typeof mountTab>>) {
 	const row = wrapper.get(TRIED_ROW);
-	await row.get('[data-test-id="agent-improve-model-row"]').trigger('click');
-	await row.get('[data-test-id="agent-improve-model-details"]').trigger('click');
+	await row.get('[data-test-id="agent-improve-model-open"]').trigger('click');
 	await flushPromises();
 }
 
@@ -178,6 +180,8 @@ describe('Improve tab with the real router', () => {
 	});
 
 	afterEach(() => {
+		// Unmount first, so an earlier builder does not react to the flag of a later test.
+		for (const wrapper of mounted.splice(0)) wrapper.unmount();
 		document.body.innerHTML = '';
 	});
 

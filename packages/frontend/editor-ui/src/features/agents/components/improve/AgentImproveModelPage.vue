@@ -27,6 +27,19 @@ export interface ImproveExampleTile {
 	lines: AgentRunLineData[];
 	focusLineId?: string;
 	startedAt?: number;
+	/** The conversation of the model of the row, for the test pane. */
+	conversation?: ImproveExampleConversation;
+}
+
+/** One test as one conversation: the first message, the tool step, the reply and the verdict. */
+export interface ImproveExampleConversation {
+	question: string;
+	tool: string;
+	reply: string;
+	goal: string;
+	verdict: 'achieved' | 'not_achieved';
+	/** The model that ran it. */
+	model: string;
 }
 
 const props = defineProps<{
@@ -102,6 +115,36 @@ const rows = computed(() =>
 	}),
 );
 
+const changed = computed(() => rows.value.filter((test) => test.change));
+const unchanged = computed(() => rows.value.filter((test) => !test.change));
+
+function deltaOf(id: 'goals' | 'cost' | 'time') {
+	return props.row.cells.find((cell) => cell.id === id);
+}
+
+function formatDelta(id: 'goals' | 'cost' | 'time'): string {
+	const delta = deltaOf(id)?.delta;
+	if (!delta) return '';
+	switch (delta.kind) {
+		case 'percent':
+			return i18n.baseText(
+				delta.direction === 'down' ? 'agentImprove.delta.down' : 'agentImprove.delta.up',
+				{ interpolate: { percent: String(delta.percent) } },
+			);
+		case 'goals':
+			return i18n.baseText(
+				delta.direction === 'fewer' ? 'agentImprove.delta.fewer' : 'agentImprove.delta.more',
+				{ interpolate: { count: String(delta.count) } },
+			);
+		case 'same':
+			return i18n.baseText('agentImprove.delta.same');
+		default:
+			return '';
+	}
+}
+
+const modelName = computed(() => props.row.model ?? props.row.label);
+
 const METRICS = [
 	{ id: 'goals', key: 'agentImprove.metric.goals' },
 	{ id: 'cost', key: 'agentImprove.metric.cost' },
@@ -143,7 +186,11 @@ const METRICS = [
 						:disabled="Boolean(testDisabledReason)"
 						data-test-id="agent-improve-test-by-hand"
 						@click="emit('testByHand')"
-						>{{ i18n.baseText('agentImprove.modelPage.testByHand') }}</N8nButton
+						>{{
+							i18n.baseText('agentImprove.modelPage.testByHand', {
+								interpolate: { model: modelName },
+							})
+						}}</N8nButton
 					>
 				</N8nTooltip>
 				<N8nButton
@@ -170,9 +217,18 @@ const METRICS = [
 				<dt>
 					<N8nText step="2xs" color="text-light">{{ i18n.baseText(metric.key) }}</N8nText>
 				</dt>
-				<dd>
-					<N8nText step="md" bold>{{ valueOf(metric.id) }}</N8nText>
+				<dd :class="$style.statValue">
+					<N8nText step="lg" bold color="text-dark" :class="$style.number">{{ valueOf(metric.id) }}</N8nText>
+					<N8nText
+						v-if="deltaOf(metric.id)?.delta"
+						step="xs"
+						:class="[$style.number, $style[`tone-${deltaOf(metric.id)?.tone}`]]"
+						>{{ formatDelta(metric.id) }}</N8nText
+					>
 				</dd>
+				<N8nText step="2xs" color="text-light">{{
+					i18n.baseText('agentImprove.modelPage.vsCurrent', { interpolate: { model: nowName } })
+				}}</N8nText>
 			</div>
 		</dl>
 
@@ -193,7 +249,56 @@ const METRICS = [
 				<span />
 			</div>
 			<ul :class="$style.examples" data-test-id="agent-improve-model-examples">
-				<li v-for="test in rows" :key="test.id">
+				<li v-if="changed.length" :class="$style.group" data-test-id="agent-improve-group-changed">
+					<N8nText step="2xs" bold color="text-base">{{
+						i18n.baseText('agentImprove.modelPage.changed', { interpolate: { count: String(changed.length) } })
+					}}</N8nText>
+				</li>
+				<li v-for="test in changed" :key="test.id">
+					<button
+						type="button"
+						:class="[$style.row, $style.example, { [$style.exampleOpen]: test.id === openExampleId }]"
+						:aria-pressed="test.id === openExampleId"
+						:data-test-id="`agent-improve-example-${test.id}`"
+						@click="emit('openExample', test.id)"
+					>
+						<span :class="$style.testCell">
+							<N8nText step="sm" color="text-dark" :class="$style.oneLine" :title="test.title">{{ test.title }}</N8nText>
+							<N8nText v-if="test.goal" step="xs" color="text-light" :class="$style.oneLine" :title="test.goal">{{
+								test.goal
+							}}</N8nText>
+						</span>
+						<span
+							v-for="(cell, index) in [test.now, test.model]"
+							:key="index"
+							:class="$style.result"
+							:data-tone="cell.tone"
+						>
+							<N8nIcon :icon="cell.icon" :size="16" :class="$style.verdict" />
+							<span :class="$style.resultText">
+								<N8nText step="xs" :color="index === 1 && test.change ? 'text-dark' : 'text-base'" :class="$style.clamp">{{
+									cell.text
+								}}</N8nText>
+								<N8nText
+									v-if="index === 1 && test.change"
+									step="2xs"
+									bold
+									:class="$style.change"
+									:data-change="test.change"
+									:data-test-id="`agent-improve-example-change-${test.id}`"
+									>{{ i18n.baseText(`agentImprove.modelPage.${test.change}`) }}</N8nText
+								>
+							</span>
+						</span>
+						<N8nIcon icon="chevron-right" :size="16" :class="$style.chevron" />
+					</button>
+				</li>
+				<li v-if="unchanged.length" :class="$style.group" data-test-id="agent-improve-group-unchanged">
+					<N8nText step="2xs" bold color="text-base">{{
+						i18n.baseText('agentImprove.modelPage.unchanged', { interpolate: { count: String(unchanged.length) } })
+					}}</N8nText>
+				</li>
+				<li v-for="test in unchanged" :key="test.id">
 					<button
 						type="button"
 						:class="[$style.row, $style.example, { [$style.exampleOpen]: test.id === openExampleId }]"
@@ -292,8 +397,39 @@ const METRICS = [
 	margin: 0;
 }
 
+.statValue {
+	display: flex;
+	align-items: baseline;
+	gap: var(--spacing--2xs);
+}
+
+.number {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.tone-better {
+	color: var(--text-color--success);
+}
+
+.tone-worse {
+	color: var(--text-color--danger);
+}
+
+.tone-same {
+	color: var(--text-color--subtle);
+}
+
+.group {
+	padding: var(--spacing--2xs) var(--spacing--md);
+	background: var(--background--subtle);
+}
+
 .stat {
-	padding: var(--spacing--xs) var(--spacing--sm);
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	padding: var(--spacing--sm);
 	border: var(--border);
 	border-radius: var(--radius--lg);
 

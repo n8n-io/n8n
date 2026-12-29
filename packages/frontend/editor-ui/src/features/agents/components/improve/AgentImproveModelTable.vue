@@ -1,25 +1,18 @@
 <script setup lang="ts">
 /**
- * The one table of the Improve tab: a card of model rows with the metrics as columns. Now comes
- * first, then our suggestion when there is one, then the models you test, and last a row that adds
- * a model.
+ * The table of the Improve tab: one plain row per model, with the metrics as columns. The current
+ * model comes first and is the base of every change. Then our suggestion, then the models you test.
  *
- * The first column carries the role of a row in bold, with the model under it in secondary text.
- * Each cell shows the value and, under it, how it moved against now. `wins` marks the best value
- * of a metric with a quiet weight.
+ * A row does not expand. A click on a row opens the page of the model. The actions of a row
+ * (Apply to draft, Undo) are in its menu. An applied row says so in its label cell.
  *
- * The model rows of all cards are one radio group (`radioName`): a click on a row, or the arrow
- * keys, select it. The selected row grows a taller second line: a sentence on the switch, View
- * details and Apply to draft. Our suggestion always carries the purple tint and a tag
- * (`tone: 'suggestion'`). Another selected row takes a light grey tint. A row applied to the draft
- * keeps its second line, with Undo.
- *
- * View details opens the page of the model, with one card per example.
+ * Our suggestion carries a tag with a sparkle, not a tint. `wins` marks the best value of a metric
+ * with a quiet weight.
  */
 import {
-	N8nButton,
 	N8nDropdownMenu,
 	N8nIcon,
+	N8nIconButton,
 	N8nText,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
@@ -43,57 +36,46 @@ export interface AddModelOption {
 
 export interface ModelTableRow {
 	id: string;
-	/** `now` is not selectable. */
+	/** `now` is the current model: it has no page and no menu. */
 	kind: 'now' | 'model';
-	/** `suggestion` tints the row purple. Purple marks our suggestion and nothing else. */
+	/** `suggestion` marks our suggestion: a tag with a sparkle. */
 	tone?: 'suggestion';
-	/** A short tag next to the label, such as "Suggested". */
+	/** A short tag next to the model, such as "Suggested". */
 	tag?: string;
-	/** The role of the row, in bold: "Now", "Suggestion", or the model. */
+	/** The model, or the role of the row when there is no model. */
 	label: string;
-	/** The model, in secondary text under the label. */
+	/** The model, when the label is a role. */
 	model?: string;
-	/** Empty while the model still runs on the gold cases. */
+	/** Empty while the model still runs on the examples. */
 	cells: ModelCell[];
 	/** The metrics where this row has the best value. Their values carry a quiet weight. */
 	wins?: LandingMetricId[];
-	/** One sentence on the switch, on the second line of the selected row. */
+	/** One sentence on the switch, for the suggestion and the page of the model. */
 	summary?: string;
-	/** The row has a report: View details opens it. */
+	/** The row has a page: a click on the row opens it. */
 	openable?: boolean;
-	/** The model still runs on the gold cases: a short note under the label. */
+	/** The model still runs on the examples: a short note under the name. */
 	running?: string;
-	/** The comparison failed or was cancelled: its status, as a short note under the label. */
+	/** The comparison failed or was cancelled: its status, as a short note under the name. */
 	ended?: string;
-	/** The model is applied to the draft: the second line says so, with Undo. */
+	/** The model is applied to the draft. */
 	applied?: boolean;
 }
 
 const props = defineProps<{
 	rows: ModelTableRow[];
-	selectedId: string;
-	/** The name of the radio group that the rows of every card share. */
-	radioName: string;
 	/** The accessible name of the table. */
 	tableLabel: string;
 	/** The column headers over the card. */
 	showHead?: boolean;
-	/** The user can change the agent: Apply to draft shows. */
+	/** The user can change the agent: the row menus show Apply to draft. */
 	canApply?: boolean;
-	/** The user can run the agent: the last row adds a model. */
-	canAdd?: boolean;
-	/** The models that the last row offers. Without them, it starts the comparison dialog. */
-	addOptions?: AddModelOption[];
-	/** Why the last row cannot add a model yet, such as too few examples. */
-	addDisabledReason?: string;
 }>();
 
 const emit = defineEmits<{
-	select: [id: string];
 	open: [id: string];
 	apply: [id: string];
 	undo: [];
-	add: [modelKey?: string];
 }>();
 
 const i18n = useI18n();
@@ -104,23 +86,40 @@ const METRICS = [
 	{ id: 'time', key: 'agentImprove.metric.time' },
 ] as const;
 
-const selectable = (row: ModelTableRow) => row.kind === 'model' && !row.running;
-const isSelected = (row: ModelTableRow) => selectable(row) && row.id === props.selectedId;
-const detailOpen = (row: ModelTableRow) => Boolean(row.applied) || isSelected(row);
-const hasDetail = (row: ModelTableRow) => selectable(row);
+const canOpen = (row: ModelTableRow) => row.kind === 'model' && Boolean(row.openable) && !row.running;
 
-const addItems = computed<Array<DropdownMenuItemProps<string>>>(() =>
-	(props.addOptions ?? []).map((option) => ({ id: option.value, label: option.label })),
-);
+function menuItems(row: ModelTableRow): Array<DropdownMenuItemProps<string>> {
+	if (row.kind !== 'model' || row.running) return [];
+	const items: Array<DropdownMenuItemProps<string>> = [];
+	if (canOpen(row)) {
+		items.push({ id: 'open', label: i18n.baseText('agentImprove.models.details') });
+	}
+	if (props.canApply && !row.ended) {
+		items.push(
+			row.applied
+				? { id: 'undo', label: i18n.baseText('agentImprove.models.undo') }
+				: { id: 'apply', label: i18n.baseText('agentImprove.models.apply') },
+		);
+	}
+	return items;
+}
 
-function select(row: ModelTableRow) {
-	if (selectable(row)) emit('select', row.id);
+function onMenu(row: ModelTableRow, action: string) {
+	if (action === 'open') emit('open', row.id);
+	else if (action === 'apply') emit('apply', row.id);
+	else if (action === 'undo') emit('undo');
+}
+
+function onRowClick(row: ModelTableRow) {
+	if (canOpen(row)) emit('open', row.id);
 }
 
 /** Each row with one slot per metric column. A slot is empty while the model runs. */
 const shown = computed(() =>
 	props.rows.map((row) => ({
 		...row,
+		name: row.model ?? row.label,
+		menu: menuItems(row),
 		slots: METRICS.map((metric) => ({
 			id: metric.id,
 			cell: row.cells.find((cell) => cell.id === metric.id),
@@ -168,8 +167,6 @@ function formatDelta(delta: LandingDelta | null): string {
 			return i18n.baseText('agentImprove.delta.same');
 	}
 }
-
-const modelName = (row: ModelTableRow) => row.model ?? row.label;
 </script>
 
 <template>
@@ -181,7 +178,9 @@ const modelName = (row: ModelTableRow) => row.model ?? row.label;
 			data-test-id="agent-improve-model-table"
 		>
 			<div v-if="showHead" role="row" :class="[$style.row, $style.headRow]">
-				<span role="columnheader" :class="$style.head" />
+				<N8nText role="columnheader" step="2xs" color="text-light" :class="$style.head">{{
+					i18n.baseText('agentImprove.models.col.model')
+				}}</N8nText>
 				<N8nText
 					v-for="metric in METRICS"
 					:key="metric.id"
@@ -191,213 +190,138 @@ const modelName = (row: ModelTableRow) => row.model ?? row.label;
 					:class="$style.head"
 					>{{ i18n.baseText(metric.key) }}</N8nText
 				>
+				<span role="columnheader" :class="$style.head" />
 			</div>
 
-			<div
-				role="rowgroup"
-				:class="$style.card"
-			>
+			<div role="rowgroup" :class="$style.card">
 				<div
 					v-for="row in shown"
 					:key="row.id"
-					:class="$style.item"
+					role="row"
+					:class="[$style.row, $style.modelRow, { [$style.openable]: canOpen(row) }]"
 					:data-test-id="`agent-improve-model-${row.id}`"
+					:data-kind="row.kind"
+					:data-tone="row.tone"
+					@click="onRowClick(row)"
 				>
-					<div
-						:class="[
-							$style.clip,
-							{
-								[$style.clipSelected]: isSelected(row),
-								[$style.clipSuggestion]: row.tone === 'suggestion',
-							},
-						]"
+					<span
+						role="rowheader"
+						:class="[$style.cell, $style.labelCell]"
+						data-test-id="agent-improve-model-row"
 					>
-						<div
-							role="row"
-							:class="[
-								$style.row,
-								$style.modelRow,
-								{
-									[$style.selectable]: selectable(row),
-									[$style.selected]: isSelected(row),
-								},
-							]"
-							data-test-id="agent-improve-model-row"
-							:data-kind="row.kind"
-							:data-selected="isSelected(row) ? 'true' : undefined"
-							@click="select(row)"
+						<span :class="$style.labelLine">
+							<!-- The name is the button of the row, so Tab and Enter open the page. -->
+							<button
+								v-if="canOpen(row)"
+								type="button"
+								:class="$style.nameButton"
+								:aria-label="
+									i18n.baseText('agentImprove.models.detailsLabel', {
+										interpolate: { model: row.name },
+									})
+								"
+								data-test-id="agent-improve-model-open"
+								@click.stop="emit('open', row.id)"
+							>
+								<N8nText step="sm" color="text-dark" data-test-id="agent-improve-model-label">{{
+									row.name
+								}}</N8nText>
+							</button>
+							<N8nText v-else step="sm" color="text-dark" data-test-id="agent-improve-model-label">{{
+								row.name
+							}}</N8nText>
+							<span
+								v-if="row.kind === 'now'"
+								:class="[$style.tag, $style.tagCurrent]"
+								data-test-id="agent-improve-model-tag"
+								>{{ row.label }}</span
+							>
+							<span
+								v-else-if="row.tag"
+								:class="[$style.tag, $style.tagSuggested]"
+								data-test-id="agent-improve-model-tag"
+							>
+								<N8nIcon v-if="row.tone === 'suggestion'" icon="sparkles" :size="12" />
+								{{ row.tag }}
+							</span>
+						</span>
+						<N8nText
+							v-if="row.applied"
+							step="xs"
+							color="success"
+							data-test-id="agent-improve-model-summary"
+							>{{ i18n.baseText('agentImprove.models.appliedShort') }}</N8nText
 						>
-							<span role="rowheader" :class="[$style.cell, $style.labelCell]">
-								<!-- A real radio per row: Tab reaches the group, the arrow keys move in it. -->
-								<input
-									v-if="selectable(row)"
-									type="radio"
-									:name="radioName"
-									:class="$style.radio"
-									:checked="isSelected(row)"
+						<N8nText
+							v-if="row.running"
+							step="xs"
+							color="text-light"
+							data-test-id="agent-improve-model-running"
+							>{{ row.running }}</N8nText
+						>
+						<N8nText
+							v-if="row.ended"
+							step="xs"
+							color="danger"
+							data-test-id="agent-improve-model-ended"
+							>{{ row.ended }}</N8nText
+						>
+					</span>
+					<span
+						v-for="slot in row.slots"
+						:key="slot.id"
+						role="cell"
+						:class="$style.cell"
+						:data-metric="slot.id"
+					>
+						<span v-if="slot.cell" :class="$style.stack">
+							<N8nText
+								step="sm"
+								color="text-dark"
+								:class="[$style.number, { [$style.win]: row.wins?.includes(slot.cell.id) }]"
+								:data-win="row.wins?.includes(slot.cell.id) ? 'true' : undefined"
+								data-test-id="agent-improve-model-value"
+								>{{ formatValue(slot.cell.value) }}</N8nText
+							>
+							<N8nText
+								v-if="slot.cell.delta"
+								step="2xs"
+								:class="[$style.number, $style[slot.cell.tone]]"
+								data-test-id="agent-improve-model-delta"
+								>{{ formatDelta(slot.cell.delta) }}</N8nText
+							>
+						</span>
+					</span>
+					<span role="cell" :class="[$style.cell, $style.endCell]" @click.stop>
+						<N8nDropdownMenu
+							v-if="row.menu.length"
+							:items="row.menu"
+							placement="bottom-end"
+							data-test-id="agent-improve-model-menu"
+							@select="onMenu(row, $event)"
+						>
+							<template #trigger>
+								<N8nIconButton
+									icon="ellipsis"
+									variant="ghost"
+									size="small"
 									:aria-label="
-										i18n.baseText('agentImprove.models.select', {
-											interpolate: { model: modelName(row) },
+										i18n.baseText('agentImprove.models.menuLabel', {
+											interpolate: { model: row.name },
 										})
 									"
-									data-test-id="agent-improve-model-radio"
-									@change="select(row)"
-									@click.stop
+									data-test-id="agent-improve-model-menu-trigger"
 								/>
-								<span :class="$style.labelLine">
-									<N8nText step="sm" bold color="text-dark" data-test-id="agent-improve-model-label">{{
-										row.label
-									}}</N8nText>
-									<span v-if="row.tag" :class="$style.tag" data-test-id="agent-improve-model-tag">{{
-										row.tag
-									}}</span>
-								</span>
-								<N8nText
-									v-if="row.model"
-									step="xs"
-									color="text-light"
-									data-test-id="agent-improve-model-name"
-									>{{ row.model }}</N8nText
-								>
-								<N8nText
-									v-if="row.running"
-									step="xs"
-									color="text-light"
-									data-test-id="agent-improve-model-running"
-									>{{ row.running }}</N8nText
-								>
-								<N8nText
-									v-if="row.ended"
-									step="xs"
-									color="danger"
-									data-test-id="agent-improve-model-ended"
-									>{{ row.ended }}</N8nText
-								>
-							</span>
-							<span
-								v-for="slot in row.slots"
-								:key="slot.id"
-								role="cell"
-								:class="$style.cell"
-								:data-metric="slot.id"
-							>
-								<span v-if="slot.cell" :class="$style.stack">
-									<N8nText
-										step="sm"
-										color="text-dark"
-										:class="[$style.number, { [$style.win]: row.wins?.includes(slot.cell.id) }]"
-										:data-win="row.wins?.includes(slot.cell.id) ? 'true' : undefined"
-										data-test-id="agent-improve-model-value"
-										>{{ formatValue(slot.cell.value) }}</N8nText
-									>
-									<N8nText
-										v-if="slot.cell.delta"
-										step="2xs"
-										:class="[$style.number, $style[slot.cell.tone]]"
-										data-test-id="agent-improve-model-delta"
-										>{{ formatDelta(slot.cell.delta) }}</N8nText
-									>
-								</span>
-							</span>
-						</div>
-						<!-- The selected row grows a second line across the row, as an accordion. -->
-						<div
-							v-if="hasDetail(row)"
-							:class="[$style.detail, { [$style.detailOpen]: detailOpen(row) }]"
-							:inert="!detailOpen(row)"
-							:aria-hidden="detailOpen(row) ? undefined : 'true'"
-							data-test-id="agent-improve-model-detail"
-							:data-open="detailOpen(row) ? 'true' : 'false'"
-						>
-							<div :class="$style.detailClip">
-								<div v-if="selectable(row)" :class="$style.detailLine">
-									<N8nText step="sm" color="text-base" data-test-id="agent-improve-model-summary">{{
-										row.applied ? i18n.baseText('agentImprove.models.applied') : row.summary
-									}}</N8nText>
-									<span :class="$style.detailActions">
-										<N8nButton
-											v-if="row.applied"
-											variant="outline"
-											size="small"
-											:aria-label="
-												i18n.baseText('agentImprove.models.undoLabel', {
-													interpolate: { model: modelName(row) },
-												})
-											"
-											data-test-id="agent-improve-undo"
-											@click.stop="emit('undo')"
-											>{{ i18n.baseText('agentImprove.models.undo') }}</N8nButton
-										>
-										<template v-else>
-											<N8nButton
-												v-if="row.openable"
-												variant="outline"
-												size="small"
-												:aria-label="
-													i18n.baseText('agentImprove.models.detailsLabel', {
-														interpolate: { model: modelName(row) },
-													})
-												"
-												data-test-id="agent-improve-model-details"
-												@click.stop="emit('open', row.id)"
-												>{{ i18n.baseText('agentImprove.models.details') }}</N8nButton
-											>
-											<N8nButton
-												v-if="canApply && !row.ended"
-												variant="solid"
-												size="small"
-												:aria-label="
-													i18n.baseText('agentImprove.models.applyLabel', {
-														interpolate: { model: modelName(row) },
-													})
-												"
-												data-test-id="agent-improve-apply"
-												@click.stop="emit('apply', row.id)"
-												>{{ i18n.baseText('agentImprove.models.apply') }}</N8nButton
-											>
-										</template>
-									</span>
-								</div>
-							</div>
-						</div>
-					</div>
-				</div>
-
-				<!-- The last row adds a model. It runs on the same examples as now. -->
-				<div v-if="canAdd" :class="$style.item" data-test-id="agent-improve-add-row">
-					<div :class="[$style.row, $style.addRow]">
-						<span :class="[$style.cell, $style.addCell]">
-							<N8nDropdownMenu
-								v-if="addItems.length && !addDisabledReason"
-								:items="addItems"
-								placement="bottom-start"
-								data-test-id="agent-improve-add-menu"
-								@select="emit('add', $event)"
-							>
-								<template #trigger>
-									<button type="button" :class="$style.addButton" data-test-id="agent-improve-try-another">
-										<N8nIcon icon="plus" size="small" />
-										{{ i18n.baseText('agentImprove.addModel') }}
-									</button>
-								</template>
-							</N8nDropdownMenu>
-							<button
-								v-else
-								type="button"
-								:class="$style.addButton"
-								:disabled="Boolean(addDisabledReason)"
-								:title="addDisabledReason"
-								data-test-id="agent-improve-try-another"
-								@click="emit('add')"
-							>
-								<N8nIcon icon="plus" size="small" />
-								{{ i18n.baseText('agentImprove.addModel') }}
-							</button>
-							<N8nText v-if="addDisabledReason" step="xs" color="text-light">{{
-								addDisabledReason
-							}}</N8nText>
-						</span>
-					</div>
+							</template>
+						</N8nDropdownMenu>
+						<N8nIcon
+							v-if="canOpen(row)"
+							icon="chevron-right"
+							:size="16"
+							:class="$style.chevron"
+							aria-hidden="true"
+						/>
+					</span>
 				</div>
 			</div>
 		</div>
@@ -406,32 +330,27 @@ const modelName = (row: ModelTableRow) => row.model ?? row.label;
 
 <style module lang="scss">
 $row-line: var(--border-width) solid var(--border-color--subtle);
-$tint: var(--assistant--color--highlight-1);
 
 // The table sizes to the panel, so the label column gives way first in a narrow panel.
 .wrap {
 	container: improve-models / inline-size;
 }
 
-// Every card of the tab uses this template, so the columns line up from card to card.
 .table {
-	--improve-models--columns: minmax(10rem, 1.8fr) repeat(3, minmax(0, 1fr));
+	--improve-models--columns: minmax(10rem, 1.8fr) repeat(3, minmax(0, 1fr)) 4.5rem;
 
 	display: grid;
 	grid-template-columns: var(--improve-models--columns);
 }
 
 .card,
-.row,
-.item,
-.clip {
+.row {
 	display: grid;
 	grid-column: 1 / -1;
 	grid-template-columns: subgrid;
 }
 
-// One white card, as the Sessions list. The rows run from edge to edge, and the card clips their
-// tint at its corners.
+// One white card, as the Sessions list.
 .card {
 	overflow: hidden;
 	border-radius: calc(var(--radius) + var(--spacing--5xs));
@@ -441,65 +360,41 @@ $tint: var(--assistant--color--highlight-1);
 }
 
 .row {
-	position: relative;
 	align-items: center;
 }
 
 .head {
 	padding: var(--spacing--2xs) var(--spacing--xs);
-}
 
-.item + .item {
-	border-top: $row-line;
-}
-
-.clip {
-	position: relative;
-	min-height: 0;
-	overflow: hidden;
-	isolation: isolate;
-
-	// The tint of the selected row, over the row and its second line. It fades in and out.
-	&::before {
-		content: '';
-		position: absolute;
-		z-index: -1;
-		inset: 0;
-		background-color: var(--background--subtle);
-		opacity: 0;
-		transition: opacity 150ms ease-out;
-		pointer-events: none;
+	&:first-child {
+		padding-inline-start: var(--spacing--sm);
 	}
-}
-
-.clipSelected::before {
-	opacity: 1;
-}
-
-// Our suggestion keeps its purple tint, selected or not. Only its second line comes and goes.
-.clipSuggestion::before {
-	background: linear-gradient(
-		to right,
-		color-mix(in srgb, #{$tint} 8%, transparent),
-		color-mix(in srgb, #{$tint} 3%, transparent)
-	);
-	opacity: 1;
 }
 
 .modelRow {
 	min-height: var(--height--3xl);
+
+	& + & {
+		border-top: $row-line;
+	}
 }
 
-.selectable {
+// A quiet hover: the background only, and the chevron comes forward.
+.openable {
 	cursor: pointer;
+	transition: background-color var(--duration--snappy) ease;
 
 	@media (hover: hover) and (pointer: fine) {
-		&:not(.selected):hover {
+		&:hover {
 			background-color: var(--background--hover);
+		}
+
+		&:hover .chevron {
+			color: var(--icon-color);
 		}
 	}
 
-	&:has(.radio:focus-visible) {
+	&:has(.nameButton:focus-visible) {
 		outline: var(--focus--border-width) solid var(--focus--border-color);
 		outline-offset: calc(-1 * var(--focus--border-width));
 	}
@@ -509,84 +404,69 @@ $tint: var(--assistant--color--highlight-1);
 	display: flex;
 	align-items: center;
 	min-width: 0;
-	padding: var(--spacing--xs);
+	padding: var(--spacing--sm) var(--spacing--xs);
 }
 
-// The role in bold, and the model under it. It starts on the same edge as the second line of the
-// selected row.
 .labelCell {
 	padding-inline-start: var(--spacing--sm);
 	flex-direction: column;
 	align-items: flex-start;
 	justify-content: center;
-	gap: var(--spacing--5xs);
-}
-
-// The radio stays in the tab order and the accessibility tree; the row's tint shows its state.
-.radio {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	margin: 0;
-	opacity: 0;
-	pointer-events: none;
+	gap: var(--spacing--4xs);
 }
 
 .labelLine {
 	display: flex;
 	align-items: center;
-	gap: var(--spacing--3xs);
+	gap: var(--spacing--2xs);
 	min-width: 0;
 }
 
+.nameButton {
+	padding: 0;
+	border: none;
+	background: none;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+
+	&:focus-visible {
+		outline: none;
+	}
+}
+
 .tag {
-	padding: 0 var(--spacing--4xs);
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--5xs);
+	padding: 0 var(--spacing--3xs);
 	border-radius: var(--radius--sm);
-	background-color: color-mix(in srgb, #{$tint} 14%, transparent);
-	color: var(--text-color);
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--xl);
 	white-space: nowrap;
 }
 
-.addRow {
-	min-height: var(--height--2xl);
-}
-
-.addCell {
-	grid-column: 1 / -1;
-	gap: var(--spacing--xs);
-	padding-inline-start: var(--spacing--xs);
-}
-
-.addButton {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
-	height: var(--height--md);
-	padding: 0 var(--spacing--2xs);
-	border: none;
-	border-radius: var(--radius--2xs);
-	background: none;
+.tagCurrent {
+	background-color: var(--background--subtle);
 	color: var(--text-color--subtle);
-	font-family: inherit;
-	font-size: var(--font-size--sm);
-	cursor: pointer;
+	box-shadow: inset 0 0 0 var(--border-width) var(--border-color--subtle);
+}
 
-	&:hover:not(:disabled) {
-		background-color: var(--background--hover);
-		color: var(--text-color);
-	}
+.tagSuggested {
+	background-color: color-mix(in srgb, var(--assistant--color--highlight-1) 14%, transparent);
+	color: var(--text-color);
+}
 
-	&:focus-visible {
-		outline: var(--focus--border-width) solid var(--focus--border-color);
-	}
+.endCell {
+	justify-content: flex-end;
+	gap: var(--spacing--4xs);
+	padding-inline-end: var(--spacing--xs);
+}
 
-	&:disabled {
-		cursor: not-allowed;
-		opacity: 0.6;
-	}
+.chevron {
+	color: var(--icon-color--subtle);
+	transition: color var(--duration--snappy) ease;
 }
 
 .stack {
@@ -617,55 +497,16 @@ $tint: var(--assistant--color--highlight-1);
 	color: var(--text-color--subtle);
 }
 
-// The second line of the selected row opens as an accordion, and closes the same way.
-.detail {
-	display: grid;
-	grid-column: 1 / -1;
-	grid-template-rows: 0fr;
-	opacity: 0;
-	transition:
-		grid-template-rows var(--duration--snappy) var(--easing--ease-out-quint),
-		opacity var(--duration--snappy) var(--easing--ease-out-quint);
-}
-
-.detailOpen {
-	grid-template-rows: 1fr;
-	opacity: 1;
-}
-
-.detailClip {
-	min-height: 0;
-	overflow: hidden;
-}
-
-// The second line is a band of its own under a divider, a little taller than a row.
-.detailLine {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--2xs) var(--spacing--sm);
-	min-height: var(--height--3xl);
-	padding: var(--spacing--xs) var(--spacing--sm);
-	border-top: $row-line;
-}
-
-.detailActions {
-	display: flex;
-	gap: var(--spacing--2xs);
-	margin-inline-start: auto;
-}
-
-// Reduced motion keeps the fade, which is opacity only, and drops the height change.
 @media (prefers-reduced-motion: reduce) {
-	.detail {
-		transition: opacity 150ms ease-out;
+	.openable,
+	.chevron {
+		transition: none;
 	}
 }
 
 @container improve-models (width < 34rem) {
 	.table {
-		--improve-models--columns: minmax(7rem, 1.2fr) repeat(3, minmax(0, 1fr));
+		--improve-models--columns: minmax(7rem, 1.2fr) repeat(3, minmax(0, 1fr)) 3.5rem;
 	}
 
 	.cell {
