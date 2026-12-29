@@ -43,6 +43,7 @@ export function parseDate(
 		}
 
 		let timezone = options.timezone;
+		let preserveParsedZone = false;
 		if (Number.isInteger(date)) {
 			const timestampLengthInMilliseconds1990 = 12;
 			// check if the number is a timestamp in seconds or milliseconds and create a moment object accordingly
@@ -52,20 +53,23 @@ export function parseDate(
 				parsedDate = DateTime.fromMillis(date as number);
 			}
 		} else {
-			if (!timezone) {
-				timezone = extractUtcOffsetZone(date as string);
-			}
-
 			if (options.fromFormat) {
+				preserveParsedZone = !timezone;
 				parsedDate = DateTime.fromFormat(date as string, options.fromFormat, {
+					zone: timezone || 'Etc/UTC',
 					setZone: !timezone,
 				});
 			} else {
+				if (!timezone) {
+					timezone = extractUtcOffsetZone(date as string);
+				}
 				parsedDate = DateTime.fromISO(moment(date).toISOString());
 			}
 		}
 
-		parsedDate = parsedDate.setZone(timezone || 'Etc/UTC');
+		if (!preserveParsedZone) {
+			parsedDate = parsedDate.setZone(timezone || 'Etc/UTC');
+		}
 
 		if (parsedDate.invalidReason === 'unparsable') {
 			throw new NodeOperationError(this.getNode(), 'Invalid date format');

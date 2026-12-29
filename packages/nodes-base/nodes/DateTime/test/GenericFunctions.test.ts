@@ -59,5 +59,12 @@ describe('DateTime V2 GenericFunctions -> parseDate', () => {
 
 		expect(parsed.toFormat('yyyy-MM-dd HH:mm')).toBe('2024-01-01 10:00');
 		expect(parsed.offset).toBe(-300);
+
+		const parsedMeridiem = parseDate.call(mockExecuteFunctions, '2024-01-01 10:00 AM +05:00', {
+			fromFormat: 'yyyy-MM-dd hh:mm a ZZ',
+		});
+
+		expect(parsedMeridiem.toFormat('HH:mm')).toBe('10:00');
+		expect(parsedMeridiem.offset).toBe(300);
 	});
 });
