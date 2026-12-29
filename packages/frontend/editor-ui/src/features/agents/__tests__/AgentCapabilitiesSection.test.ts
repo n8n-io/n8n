@@ -1704,14 +1704,42 @@ describe('AgentCapabilitiesSection', () => {
 				showAdoptionNudges.value = false;
 			});
 
-			it('highlights only the Gateway credits tools in the adoption experiment', () => {
+			it('highlights only the Gateway credits tools that are added while the Agent is open', async () => {
 				showAdoptionNudges.value = true;
+				const wrapper = mountSection([], {}, configWithMcpServers([]));
 
-				expect(highlightedChips(mountSection([], {}, config))).toEqual(['Search the web']);
+				await wrapper.setProps({ config });
+
+				expect(highlightedChips(wrapper)).toEqual(['Search the web']);
 			});
 
-			it('highlights no tool outside the adoption experiment', () => {
-				expect(highlightedChips(mountSection([], {}, config))).toEqual([]);
+			it('does not highlight the tools that the Agent had when it opened', async () => {
+				showAdoptionNudges.value = true;
+				const wrapper = mountSection([]);
+
+				// The config loads after the section mounts.
+				await wrapper.setProps({ config });
+				expect(highlightedChips(wrapper)).toEqual([]);
+
+				await wrapper.setProps({ config: { ...config } });
+				expect(highlightedChips(wrapper)).toEqual([]);
+			});
+
+			it('does not highlight the tools of another Agent that the user opens', async () => {
+				showAdoptionNudges.value = true;
+				const wrapper = mountSection([], {}, configWithMcpServers([]));
+
+				await wrapper.setProps({ agentId: 'other-agent', config });
+
+				expect(highlightedChips(wrapper)).toEqual([]);
+			});
+
+			it('highlights no tool outside the adoption experiment', async () => {
+				const wrapper = mountSection([], {}, configWithMcpServers([]));
+
+				await wrapper.setProps({ config });
+
+				expect(highlightedChips(wrapper)).toEqual([]);
 			});
 		});
 

@@ -23,7 +23,7 @@ import {
 import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, onMounted, ref, watch, type FunctionalComponent } from 'vue';
+import { computed, onMounted, ref, shallowRef, watch, type FunctionalComponent } from 'vue';
 import type { AgentJsonConfig, AgentJsonMcpServerConfig, AgentJsonToolRef } from '../types';
 import type { AgentSkill, CustomToolEntry } from '../types';
 import type { AgentListItem } from '../agent.types';
@@ -156,9 +156,26 @@ const {
 
 const mcpServers = computed(() => props.config?.mcpServers ?? []);
 const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
-const gatewayCreditsServerNames = computed(() => {
+// The MCP servers that the Agent had when it opened. Null until its config loads.
+const serverNamesOnOpen = shallowRef<Set<string> | null>(null);
+watch(
+	[() => props.agentId, () => props.config],
+	([agentId, config], [previousAgentId]) => {
+		if (!config) serverNamesOnOpen.value = null;
+		else if (!serverNamesOnOpen.value || agentId !== previousAgentId) {
+			serverNamesOnOpen.value = new Set(mcpServers.value.map(({ name }) => name));
+		}
+	},
+	{ immediate: true },
+);
+/** The Gateway credits tools added since the Agent opened. Only these are highlighted. */
+const newGatewayCreditsServerNames = computed(() => {
 	if (!adoptionNudgesStore.shouldShowNudges) return new Set<string>();
-	return new Set(mcpServers.value.filter(isAiGatewayMcpEntry).map((server) => server.name));
+	return new Set(
+		mcpServers.value
+			.filter((server) => isAiGatewayMcpEntry(server) && !serverNamesOnOpen.value?.has(server.name))
+			.map(({ name }) => name),
+	);
 });
 
 const canOfferTools = computed(
@@ -204,8 +221,8 @@ async function addBlankAgentGatewayActions(): Promise<void> {
 	}
 }
 
-function isGatewayCreditsTool(target: ToolOpenTarget): boolean {
-	return target.kind === 'mcpServer' && gatewayCreditsServerNames.value.has(target.serverName);
+function isNewGatewayCreditsTool(target: ToolOpenTarget): boolean {
+	return target.kind === 'mcpServer' && newGatewayCreditsServerNames.value.has(target.serverName);
 }
 
 const selectedSubAgentRefs = computed(() => props.config?.subAgents?.agents ?? []);
@@ -896,7 +913,7 @@ function openExistingSubAgentModal(subAgent: {
 							:restriction="tool.restriction"
 							:disabled="props.disabled"
 							:class="$style.capabilityChip"
-							:highlighted="isGatewayCreditsTool(tool.tool.openTarget)"
+							:highlighted="isNewGatewayCreditsTool(tool.tool.openTarget)"
 							data-testid="agent-capabilities-tool-row"
 							@click="emit('open-tool', tool.tool.openTarget)"
 						>
@@ -916,7 +933,7 @@ function openExistingSubAgentModal(subAgent: {
 							:restriction="tool.restriction"
 							:disabled="props.disabled"
 							:class="$style.capabilityChip"
-							:highlighted="isGatewayCreditsTool(tool.tool.openTarget)"
+							:highlighted="isNewGatewayCreditsTool(tool.tool.openTarget)"
 							data-testid="agent-capabilities-tool-row"
 							@click="emit('open-tool', tool.tool.openTarget)"
 						>
