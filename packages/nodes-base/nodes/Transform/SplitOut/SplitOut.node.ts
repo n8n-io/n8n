@@ -296,7 +296,17 @@ export class SplitOut implements INodeType {
 
 					for (const field of fieldsToInclude) {
 						if (!disableDotNotation) {
-							splitEntry.json[field] = get(item, field);
+							const reservedProperty = toPath(field).find(
+								(segment) => !isSafeObjectProperty(segment),
+							);
+							if (reservedProperty !== undefined) {
+								throw new NodeOperationError(
+									this.getNode(),
+									`The output field "${field}" contains the reserved property "${reservedProperty}"`,
+									{ description: 'Change the field name and try again.' },
+								);
+							}
+							set(splitEntry.json, field, deepCopy(get(item, field)));
 						} else {
 							splitEntry.json[field] = item[field];
 						}
