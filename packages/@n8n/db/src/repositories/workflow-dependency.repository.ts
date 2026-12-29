@@ -2,21 +2,15 @@ import { DatabaseConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import {
 	DataSource,
-<<<<<<< HEAD
 	EntityManager,
-=======
 	Equal,
->>>>>>> ba28bf363 (fix(core, editor): Fix slow workflow lists that filter by trigger node type (#47860))
 	In,
 	IsNull,
 	LessThan,
 	LessThanOrEqual,
-<<<<<<< HEAD
-	Repository,
-=======
 	MoreThan,
->>>>>>> ba28bf363 (fix(core, editor): Fix slow workflow lists that filter by trigger node type (#47860))
 	Not,
+	Repository,
 } from '@n8n/typeorm';
 
 import { SharedWorkflowRepository } from './shared-workflow.repository';

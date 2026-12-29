@@ -377,7 +377,7 @@ describe('WorkflowDependencyRepository', () => {
 			const workflow = await createActiveWorkflow({ nodes: [] });
 			const live = new WorkflowDependencies(workflow.id, 1, workflow.activeVersionId);
 			live.add({ dependencyType: 'nodeType', dependencyKey: 'live-trigger', dependencyInfo: null });
-			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, live, {});
+			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, live);
 
 			// A write for a version that was replaced arrives late, with a higher draft counter.
 			const delayed = new WorkflowDependencies(workflow.id, 2, 'replaced-version');
@@ -389,11 +389,10 @@ describe('WorkflowDependencyRepository', () => {
 			const result = await workflowDependencyRepository.updateDependenciesForWorkflow(
 				workflow.id,
 				delayed,
-				{},
 			);
 
 			expect(result).toBe(false);
-			const rows = await rawRepository.find({ where: { workflowId: workflow.id } });
+			const rows = await workflowDependencyRepository.find({ where: { workflowId: workflow.id } });
 			expect(rows).toHaveLength(1);
 			expect(rows[0]).toMatchObject({
 				dependencyKey: 'live-trigger',
@@ -405,7 +404,7 @@ describe('WorkflowDependencyRepository', () => {
 			const workflow = await createWorkflow({ versionId: 'v2', versionCounter: 2, nodes: [] });
 			// An older import lowered the counter to 2. Rows for version 5 are stale, and rows for
 			// version 2 also exist.
-			await rawRepository.insert(
+			await workflowDependencyRepository.insert(
 				[5, 2].map((workflowVersionId) => ({
 					workflowId: workflow.id,
 					workflowVersionId,
@@ -422,11 +421,10 @@ describe('WorkflowDependencyRepository', () => {
 			const result = await workflowDependencyRepository.updateDependenciesForWorkflow(
 				workflow.id,
 				dependencies,
-				{},
 			);
 
 			expect(result).toBe(true);
-			const rows = await rawRepository.find({ where: { workflowId: workflow.id } });
+			const rows = await workflowDependencyRepository.find({ where: { workflowId: workflow.id } });
 			expect(rows.map((row) => row.dependencyKey)).toEqual(['new']);
 		});
 	});
@@ -467,7 +465,7 @@ describe('WorkflowDependencyRepository', () => {
 				await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, dependencies);
 			};
 			// The write accepts only rows of the active version, so seed rows of an older one directly.
-			await rawRepository.insert({
+			await workflowDependencyRepository.insert({
 				workflowId: workflow.id,
 				workflowVersionId: 1,
 				publishedVersionId: 'old-version',
@@ -479,26 +477,13 @@ describe('WorkflowDependencyRepository', () => {
 			await add('draft-child', null);
 			await add('child', currentVersion);
 
-<<<<<<< HEAD
-			expect(await workflowDependencyRepository.isCalledBy('child', ['current-version'])).toBe(
-				true,
-			);
-			expect(await workflowDependencyRepository.isCalledBy('old-child', ['current-version'])).toBe(
+			expect(await workflowDependencyRepository.isCalledBy('child', [currentVersion])).toBe(true);
+			expect(await workflowDependencyRepository.isCalledBy('old-child', [currentVersion])).toBe(
 				false,
 			);
-			expect(
-				await workflowDependencyRepository.isCalledBy('draft-child', ['current-version']),
-=======
-			expect(await workflowDependencyRepository.isCalledBy('child', [currentVersion], {})).toBe(
-				true,
-			);
-			expect(await workflowDependencyRepository.isCalledBy('old-child', [currentVersion], {})).toBe(
+			expect(await workflowDependencyRepository.isCalledBy('draft-child', [currentVersion])).toBe(
 				false,
 			);
-			expect(
-				await workflowDependencyRepository.isCalledBy('draft-child', [currentVersion], {}),
->>>>>>> ba28bf363 (fix(core, editor): Fix slow workflow lists that filter by trigger node type (#47860))
-			).toBe(false);
 		});
 
 		it('should skip other dependency types', async () => {
@@ -526,10 +511,10 @@ describe('WorkflowDependencyRepository', () => {
 				dependencyKey: 'cred-draft',
 				dependencyInfo: null,
 			});
-			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, draft, {});
+			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, draft);
 			// Published rows left behind after the workflow was unpublished. The write accepts only
 			// rows of the active version, so seed them directly.
-			await rawRepository.insert({
+			await workflowDependencyRepository.insert({
 				workflowId: workflow.id,
 				workflowVersionId: 1,
 				publishedVersionId: 'v1',
@@ -538,11 +523,6 @@ describe('WorkflowDependencyRepository', () => {
 				dependencyInfo: null,
 				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
 			});
-<<<<<<< HEAD
-			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, draft);
-			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, published);
-=======
->>>>>>> ba28bf363 (fix(core, editor): Fix slow workflow lists that filter by trigger node type (#47860))
 
 			const result =
 				await workflowDependencyRepository.removePublishedDependenciesForUnpublishedWorkflow(
@@ -588,17 +568,12 @@ describe('WorkflowDependencyRepository', () => {
 
 			it('should wait for the update instead of deadlocking', async () => {
 				const dataSource = Container.get(DataSource);
-<<<<<<< HEAD
 				const table = dataSource.driver.escape(workflowDependencyRepository.metadata.tableName);
-				const workflow = await createWorkflow({ versionId: 'v1', nodes: [] });
-=======
-				const table = dataSource.driver.escape(rawRepository.metadata.tableName);
 				const workflow = await createActiveWorkflow({ nodes: [] });
->>>>>>> ba28bf363 (fix(core, editor): Fix slow workflow lists that filter by trigger node type (#47860))
 
 				// Rows of the version that was published before. The write accepts only rows of the
 				// active version, so seed them directly.
-				await rawRepository.insert({
+				await workflowDependencyRepository.insert({
 					workflowId: workflow.id,
 					workflowVersionId: 1,
 					publishedVersionId: 'v1',
@@ -607,10 +582,6 @@ describe('WorkflowDependencyRepository', () => {
 					dependencyInfo: null,
 					indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
 				});
-<<<<<<< HEAD
-				await workflowDependencyRepository.updateDependenciesForWorkflow(workflow.id, oldPublished);
-=======
->>>>>>> ba28bf363 (fix(core, editor): Fix slow workflow lists that filter by trigger node type (#47860))
 
 				await dataSource.query(`CREATE FUNCTION pause_dependency_writer() RETURNS trigger LANGUAGE plpgsql AS $$
 						BEGIN
@@ -739,45 +710,6 @@ describe('WorkflowDependencyRepository', () => {
 			expect(result).toBe(false);
 		});
 	});
-<<<<<<< HEAD
-=======
-
-	describe('transaction participation', () => {
-		it('should share an active TransactionRunner transaction across writes and reads', async () => {
-			const transactionRunner = Container.get(TransactionRunner);
-			const workflow = await createActiveWorkflow({ nodes: [] });
-			const publishedVersionId = workflow.activeVersionId!;
-			const dependencies = new WorkflowDependencies(workflow.id, 1, publishedVersionId);
-			dependencies.add({
-				dependencyType: 'workflowCall',
-				dependencyKey: 'child-wf',
-				dependencyInfo: null,
-			});
-
-			const abortError = new Error('rollback');
-			await expect(
-				transactionRunner.run({}, async (ctx) => {
-					await workflowDependencyRepository.updateDependenciesForWorkflow(
-						workflow.id,
-						dependencies,
-						ctx,
-					);
-
-					expect(await workflowDependencyRepository.findWorkflowCalls([workflow.id], ctx)).toEqual([
-						{ callerWorkflowId: workflow.id, calledWorkflowId: 'child-wf' },
-					]);
-					expect(
-						await workflowDependencyRepository.isCalledBy('child-wf', [publishedVersionId], ctx),
-					).toBe(true);
-
-					throw abortError;
-				}),
-			).rejects.toThrow(abortError);
-
-			expect(await workflowDependencyRepository.findWorkflowCalls([workflow.id], {})).toEqual([]);
-		});
-	});
->>>>>>> ba28bf363 (fix(core, editor): Fix slow workflow lists that filter by trigger node type (#47860))
 });
 
 const ANTHROPIC = '@n8n/n8n-nodes-langchain.lmChatAnthropic';

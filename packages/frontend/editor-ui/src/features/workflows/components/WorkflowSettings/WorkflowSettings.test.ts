@@ -8,6 +8,7 @@ import { SYSTEM_RESOLVER_ID, type FrontendSettings } from '@n8n/api-types';
 import { i18n, i18nInstance } from '@n8n/i18n';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestWorkflow } from '@/__tests__/mocks';
+import type { IWorkflowDb } from '@/Interface';
 import { getDropdownItems, mockedStore, type MockedStore } from '@/__tests__/utils';
 import { EnterpriseEditionFeature, EXECUTE_WORKFLOW_NODE_TYPE } from '@/app/constants';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -436,9 +437,6 @@ describe('WorkflowSettingsVue', () => {
 			);
 		});
 
-<<<<<<< HEAD
-		it('should initialize undefined errorWorkflow to DEFAULT', async () => {
-=======
 		it('should show the settings while the error workflows load', async () => {
 			workflowDocumentStore.setSettings({
 				executionOrder: 'v1',
@@ -458,45 +456,49 @@ describe('WorkflowSettingsVue', () => {
 			// The dialog fills this field only after it leaves its loading state.
 			expect(getByTestId('workflow-caller-policy-workflow-ids')).toHaveValue('1234');
 			// The field shows the name of the selected workflow, not its id.
-			expect(within(getByTestId('error-workflow')).getByRole('combobox')).toHaveValue(
-				'Test Workflow',
-			);
+			expect(
+				within(getByTestId('workflow-settings-error-workflow')).getByRole('combobox'),
+			).toHaveValue('Test Workflow');
 			expect(searchWorkflowsSpy).toHaveBeenCalledWith(
 				expect.objectContaining({ ids: ['1'], select: ['id', 'name', 'active'] }),
 			);
 		});
 
-		it('should keep the selected workflow when a search result does not contain it', async () => {
-			workflowDocumentStore.setSettings({ executionOrder: 'v1', errorWorkflow: '1' });
-			const selectedWorkflow = createTestWorkflow({ id: '1', name: 'Test Workflow', active: true });
-			const otherWorkflow = createTestWorkflow({ id: '2', name: 'Other Workflow', active: true });
-			// The first list does not arrive before the user types.
-			searchWorkflowsSpy.mockImplementation(async ({ ids, query }) => {
-				if (ids) return [selectedWorkflow];
-				if (query) return [otherWorkflow];
-				return await new Promise(() => {});
-			});
+		it('should keep the newest list of error workflows', async () => {
+			const firstWorkflow = createTestWorkflow({ id: '2', name: 'First List', active: true });
+			const searchedWorkflow = createTestWorkflow({ id: '3', name: 'Searched', active: true });
+			let resolveFirstList: (workflows: IWorkflowDb[]) => void = () => {};
+			searchWorkflowsSpy.mockImplementation(
+				async ({ query }) =>
+					await (query
+						? Promise.resolve([searchedWorkflow])
+						: new Promise<IWorkflowDb[]>((resolve) => {
+								resolveFirstList = resolve;
+							})),
+			);
 
 			const { getByTestId } = createComponent({ pinia });
 			await flushPromises();
 
-			const input = within(getByTestId('error-workflow')).getByRole('combobox');
-			await userEvent.type(input, 'Other');
-			await vi.waitFor(() =>
-				expect(searchWorkflowsSpy).toHaveBeenCalledWith(
-					expect.objectContaining({ query: 'Other' }),
-				),
+			const select = within(getByTestId('workflow-settings-error-workflow')).getByRole('combobox');
+			await userEvent.type(select, 'Sea');
+			await waitFor(() =>
+				expect(searchWorkflowsSpy).toHaveBeenCalledWith(expect.objectContaining({ query: 'Sea' })),
 			);
 			await flushPromises();
-			// Abandon the search.
-			await userEvent.keyboard('{Escape}');
-			input.blur();
+			// The first list arrives after the search.
+			resolveFirstList([firstWorkflow]);
+			await flushPromises();
 
-			await vi.waitFor(() => expect(input).toHaveValue('Test Workflow'));
+			const dropdown = document.getElementById(select.getAttribute('aria-controls') ?? '');
+			const items = Array.from(dropdown?.querySelectorAll('.el-select-dropdown__item') ?? []);
+			expect(items.map((item) => item.textContent?.trim())).toEqual([
+				'- No Workflow -',
+				'Searched',
+			]);
 		});
 
-		it('shows the placeholder when no error workflow is set and saves that as no workflow', async () => {
->>>>>>> ba28bf363 (fix(core, editor): Fix slow workflow lists that filter by trigger node type (#47860))
+		it('should initialize undefined errorWorkflow to DEFAULT', async () => {
 			workflowDocumentStore.setSettings({
 				executionOrder: 'v1',
 			});

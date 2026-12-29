@@ -8,7 +8,11 @@ import {
 } from '@n8n/backend-test-utils';
 import { WorkflowsConfig } from '@n8n/config';
 import type { IWorkflowDb } from '@n8n/db';
-import { WorkflowDependencyRepository, WorkflowRepository } from '@n8n/db';
+import {
+	WORKFLOW_DEPENDENCY_INDEX_VERSION,
+	WorkflowDependencyRepository,
+	WorkflowRepository,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { IsNull, Not } from '@n8n/typeorm';
 import { ErrorReporter, Tracing } from 'n8n-core';
@@ -345,11 +349,11 @@ describe('WorkflowIndexService Integration', () => {
 			const workflowWithoutParameters = await createWorkflow({ nodes: [nodeWithoutParameters] });
 			const errorWorkflow = await createWorkflow({ nodes: [errorTriggerNode] });
 			// `createWorkflow` writes index rows. Remove them, so that `buildIndex` has work to do.
-			await workflowDependencyRawRepo.delete({});
+			await workflowDependencyRepository.delete({});
 
 			await workflowIndexService.buildIndex();
 
-			const deps = await workflowDependencyRawRepo.find({
+			const deps = await workflowDependencyRepository.find({
 				where: { dependencyType: 'nodeType', publishedVersionId: IsNull() },
 			});
 			const keysOf = (workflowId: string) =>
@@ -371,11 +375,11 @@ describe('WorkflowIndexService Integration', () => {
 				parameters: {},
 			};
 			const workflow = await createWorkflow({ nodes: [longPathWebhookNode, errorTriggerNode] });
-			await workflowDependencyRawRepo.delete({});
+			await workflowDependencyRepository.delete({});
 
 			await workflowIndexService.updateIndexForDraft(workflow);
 
-			const deps = await workflowDependencyRawRepo.find({ where: { workflowId: workflow.id } });
+			const deps = await workflowDependencyRepository.find({ where: { workflowId: workflow.id } });
 			expect(getDependencyKeys(deps, 'nodeType').sort()).toEqual([
 				'n8n-nodes-base.errorTrigger',
 				'n8n-nodes-base.webhook',
@@ -387,8 +391,8 @@ describe('WorkflowIndexService Integration', () => {
 			// An older import could lower the version counter below the version of the index rows.
 			const workflow = await createWorkflow({ nodes: [manualTriggerNode] });
 			const { versionCounter } = await workflowRepository.findOneByOrFail({ id: workflow.id });
-			await workflowDependencyRawRepo.delete({});
-			await workflowDependencyRawRepo.insert({
+			await workflowDependencyRepository.delete({});
+			await workflowDependencyRepository.insert({
 				workflowId: workflow.id,
 				workflowVersionId: versionCounter + 5,
 				publishedVersionId: null,
@@ -400,7 +404,7 @@ describe('WorkflowIndexService Integration', () => {
 
 			await workflowIndexService.buildIndex();
 
-			const deps = await workflowDependencyRawRepo.find({ where: { workflowId: workflow.id } });
+			const deps = await workflowDependencyRepository.find({ where: { workflowId: workflow.id } });
 			expect(getDependencyKeys(deps, 'nodeType')).toEqual(['n8n-nodes-base.manualTrigger']);
 			expect(deps.map((d) => d.workflowVersionId)).toEqual([versionCounter]);
 		});

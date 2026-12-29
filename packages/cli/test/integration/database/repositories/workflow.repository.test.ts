@@ -395,7 +395,7 @@ describe('WorkflowRepository', () => {
 			const workflowRepository = Container.get(WorkflowRepository);
 			// An older import could lower the version counter below the version of the index rows.
 			const workflow = await createWorkflow({ versionCounter: 2, nodes: [] });
-			await Container.get(DataSource).getRepository(WorkflowDependency).insert({
+			await Container.get(WorkflowDependencyRepository).insert({
 				workflowId: workflow.id,
 				workflowVersionId: 7,
 				publishedVersionId: null,
@@ -744,7 +744,6 @@ describe('WorkflowRepository', () => {
 			await Container.get(WorkflowDependencyRepository).updateDependenciesForWorkflow(
 				workflowId,
 				dependencies,
-				{},
 			);
 		};
 
@@ -856,7 +855,6 @@ describe('WorkflowRepository', () => {
 			const notIndexed = await createWorkflow({ nodes: [node(ERROR_TRIGGER)] });
 			await Container.get(WorkflowDependencyRepository).removeDependenciesForWorkflow(
 				notIndexed.id,
-				{},
 			);
 
 			const workflows = await workflowRepository.getMany([notIndexed.id], {
