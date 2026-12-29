@@ -13,7 +13,9 @@ describe('GoogleAuthButton', () => {
 	it('uses the English label in the default locale', () => {
 		const { getByRole } = renderComponent();
 
-		expect(getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+		const button = getByRole('button', { name: 'Sign in with Google' });
+		expect(button).toBeInTheDocument();
+		expect(button).toHaveTextContent('Sign in with Google');
 	});
 
 	it('uses the selected language for the button accessible name', () => {
@@ -25,6 +27,8 @@ describe('GoogleAuthButton', () => {
 
 		const { getByRole } = renderComponent();
 
-		expect(getByRole('button', { name: 'Mit Google anmelden' })).toBeInTheDocument();
+		const button = getByRole('button', { name: 'Mit Google anmelden' });
+		expect(button).toBeInTheDocument();
+		expect(button).toHaveTextContent('Mit Google anmelden');
 	});
 });
