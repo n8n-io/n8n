@@ -15,6 +15,7 @@ import { AuthService } from '@/auth/auth.service';
 import { AUTH_COOKIE_NAME } from '@/constants';
 import { Push } from '@/push';
 import { MfaService } from '@/mfa/mfa.service';
+import { PushSessionService } from '@/push/push-session.service';
 import { PushConfig } from '@/push/push.config';
 
 vi.unmock('@/push');
@@ -26,6 +27,7 @@ describe('Push connection lifecycle', () => {
 	const clients: WebSocket[] = [];
 	let owner: User;
 	let push: Push;
+	let pushSessionService: PushSessionService;
 
 	const issueToken = async (user: User, browserId: string) => {
 		const person = await Container.get(PersonRepository).findByIdWithRole(user.id);
@@ -52,13 +54,21 @@ describe('Push connection lifecycle', () => {
 		vi.spyOn(Container.get(InstanceSettings), 'isMultiMain', 'get').mockReturnValue(true);
 
 	beforeAll(() => {
-		push = new Push(
+		pushSessionService = new PushSessionService(
 			Container.get(PushConfig),
 			Container.get(InstanceSettings),
 			Container.get(Logger),
 			Container.get(AuthService),
 			mock<Publisher>(),
 			Container.get(EventService),
+		);
+		push = new Push(
+			Container.get(PushConfig),
+			Container.get(InstanceSettings),
+			Container.get(Logger),
+			Container.get(AuthService),
+			mock<Publisher>(),
+			pushSessionService,
 		);
 		push.setupPushHandler('rest', testServer.app);
 		push.setupPushServer('rest', testServer.httpServer, testServer.app);
@@ -118,7 +128,7 @@ describe('Push connection lifecycle', () => {
 		);
 		expect(tab.readyState).toBe(WebSocket.OPEN);
 
-		await push.closeConnectionsOfSessionsEndedWhileDisconnected();
+		await pushSessionService.closeConnectionsOfSessionsEndedWhileDisconnected();
 
 		await vi.waitFor(() => expect(tab.readyState).toBe(WebSocket.CLOSED));
 		expect(push.hasPushRef('tab')).toBe(false);
