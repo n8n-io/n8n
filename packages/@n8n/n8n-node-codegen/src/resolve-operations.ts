@@ -184,10 +184,18 @@ export function resolveOperations(
 			pagination,
 			eslintDisable,
 			fields,
+			omitFields,
 			default: isDefault,
 		} = entries[operation.operationId] ?? {};
+		const resolved = flattened(operation, flatten);
 		return {
-			operation: { ...flattened(operation, flatten), summary: summary ?? operation.summary },
+			operation: {
+				...resolved,
+				summary: summary ?? operation.summary,
+				parameters: resolved.parameters.filter(
+					({ name, required }) => required || !omitFields?.includes(name),
+				),
+			},
 			resource: resourceOf(operation.tag),
 			excludeReason: exclude,
 			isDefault: isDefault === true,

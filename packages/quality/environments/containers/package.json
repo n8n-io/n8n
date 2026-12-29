@@ -25,7 +25,7 @@
     "services:clean": "docker ps -aq --filter 'name=n8n-svc-*' | xargs docker rm -f 2>/dev/null; rm -f ../../../../packages/cli/bin/.env",
     "test": "vitest run",
     "test:unit": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsrs --fast --noEmit",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "oxlint --quiet",
@@ -57,7 +57,7 @@
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
     "tsx": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   }
 }

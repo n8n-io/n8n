@@ -43,6 +43,10 @@ import type {
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 import { applyWorkflowBooleanSettingFilter } from '../utils/apply-workflow-boolean-setting-filter';
 import { chunkIds } from '../utils/chunk-ids';
+import {
+	applyCustomFieldsFilter,
+	isCustomFieldsFilter,
+} from '../utils/custom-field-value-subquery';
 import { escapeLike, LIKE_ESCAPE_CLAUSE } from '../utils/escape-like';
 import { isStringArray } from '../utils/is-string-array';
 import { parseListQuerySortBy } from '../utils/list-query-sort';
@@ -1894,6 +1898,9 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		this.applyParentFolderFilter(qb, filter);
 		this.applyNodeTypesFilter(qb, filter);
 		this.applyAvailableInMCPFilter(qb, filter);
+		if (isCustomFieldsFilter(filter?.customFields)) {
+			applyCustomFieldsFilter(qb, 'workflow', 'workflow.id', filter.customFields);
+		}
 	}
 
 	private applyIdsFilter(

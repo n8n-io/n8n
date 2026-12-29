@@ -67,7 +67,12 @@ function choicesOf({ type, enum: values, anyOf = [] }: Schema): unknown[] | unde
 	return choices.length > 0 ? [...new Set(choices)] : undefined;
 }
 
-function numberField({ default: value, minimum, maximum }: Schema): Field {
+const inclusiveMinimum = ({ type, minimum, exclusiveMinimum }: Schema) =>
+	exclusiveMinimum === true && type === 'integer' && minimum !== undefined ? minimum + 1 : minimum;
+
+function numberField(schema: Schema): Field {
+	const { default: value, maximum } = schema;
+	const minimum = inclusiveMinimum(schema);
 	return {
 		type: 'number',
 		default: typeof value === 'number' ? value : (minimum ?? 0),
@@ -296,11 +301,14 @@ function operationProperties(row: OperationRow, options: SpecOptions): INodeProp
 	);
 	const limit = operation.parameters.find(isLimit);
 
-	const properties: INodeProperties[] = required.map((parameter) => ({
-		...build(parameter),
-		required: true,
-		displayOptions: { show: showFor(show, parameter) },
-	}));
+	const properties: INodeProperties[] = required.map((parameter) => {
+		const { required: isRequired = true, ...property } = build(parameter);
+		return {
+			...property,
+			...(isRequired ? { required: true } : {}),
+			displayOptions: { show: showFor(show, parameter) },
+		};
+	});
 	if (operation.paginated || pagination) {
 		properties.push({
 			...returnAllProperty(
@@ -312,7 +320,11 @@ function operationProperties(row: OperationRow, options: SpecOptions): INodeProp
 	if (limit) {
 		properties.push({
 			...build(limit, {
-				...numberField({ ...limit.schema, minimum: Math.max(1, limit.schema.minimum ?? 1) }),
+				...numberField({
+					...limit.schema,
+					minimum: Math.max(1, inclusiveMinimum(limit.schema) ?? 1),
+					exclusiveMinimum: false,
+				}),
 				displayName: 'Limit',
 				description: LIMIT_DESCRIPTION,
 			}),

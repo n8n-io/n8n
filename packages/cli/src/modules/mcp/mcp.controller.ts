@@ -1,4 +1,11 @@
 import { Logger } from '@n8n/backend-common';
+import {
+	clientDeclarationOf,
+	McpObservability,
+	responseOutcome,
+	rpcCodeOf,
+	type RpcSignals,
+} from '@n8n/backend-services/observability';
 import { AuthenticatedRequest } from '@n8n/db';
 import { createIpRateLimit, Get, Head, Post, RootLevelController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -8,6 +15,12 @@ import { ErrorReporter } from 'n8n-core';
 
 import { McpConnectionTelemetry } from './mcp-connection-telemetry.service';
 import { McpProtectedResource } from './mcp-protected-resource';
+import {
+	isUnknownToolError,
+	requestTraceOf,
+	tracedClientName,
+	traceMcpRequest,
+} from './mcp-request-trace';
 import { McpServerMiddlewareService } from './mcp-server-middleware.service';
 import { McpConfig } from './mcp.config';
 import {
@@ -42,6 +55,7 @@ export class McpController {
 		private readonly telemetry: McpConnectionTelemetry,
 		private readonly logger: Logger,
 		private readonly mcpProtectedResource: McpProtectedResource,
+		private readonly observability: McpObservability,
 	) {}
 
 	// Add CORS headers helper
@@ -75,11 +89,12 @@ export class McpController {
 	 * This allows MCP clients to probe the endpoint and discover Bearer token authentication
 	 */
 	@Head('/http', {
-		middlewares: [getEnabledMiddleware()],
+		middlewares: [traceMcpRequest, getEnabledMiddleware()],
 		skipAuth: true,
 		usesTemplates: true,
 	})
-	async discoverAuthSchemeHead(_req: Request, res: Response) {
+	async discoverAuthSchemeHead(req: Request, res: Response) {
+		requestTraceOf(req)?.setOutcome('no_credential');
 		this.setCorsHeaders(res);
 		const prmUrl = this.mcpProtectedResource.getProtectedResourceMetadataUrl();
 		res.header('WWW-Authenticate', `Bearer realm="n8n MCP Server", resource_metadata="${prmUrl}"`);
@@ -96,11 +111,12 @@ export class McpController {
 	 */
 	@Get('/http', {
 		ipRateLimit: createIpRateLimit(mcpConfig.rateLimitServer),
-		middlewares: [getEnabledMiddleware(), getAuthMiddleware()],
+		middlewares: [traceMcpRequest, getEnabledMiddleware(), getAuthMiddleware()],
 		skipAuth: true,
 		usesTemplates: true,
 	})
-	async handleGet(_req: AuthenticatedRequest, res: Response) {
+	async handleGet(req: AuthenticatedRequest, res: Response) {
+		requestTraceOf(req)?.setOutcome('bad_request');
 		this.setCorsHeaders(res);
 
 		res.header('Allow', 'POST');
@@ -116,11 +132,17 @@ export class McpController {
 
 	@Post('/http', {
 		ipRateLimit: createIpRateLimit(mcpConfig.rateLimitServer),
-		middlewares: [getEnabledMiddleware(), getAuthMiddleware()],
+		middlewares: [traceMcpRequest, getEnabledMiddleware(), getAuthMiddleware()],
 		skipAuth: true,
 		usesTemplates: true,
 	})
 	async build(req: AuthenticatedRequest, res: FlushableResponse) {
+		const answer = async () => await this.answer(req, res);
+		// The outcome is known only after the answer, and the response can close before that.
+		await (requestTraceOf(req)?.holdOpen(answer) ?? answer());
+	}
+
+	private async answer(req: AuthenticatedRequest, res: FlushableResponse) {
 		// Set CORS headers for all responses
 		this.setCorsHeaders(res);
 
@@ -154,12 +176,8 @@ export class McpController {
 		// to ensure complete isolation. A single instance would cause request ID collisions
 		// when multiple clients connect concurrently.
 		try {
-			const { servedHandshake, reportedError } = await this.handleTransportRequest(
-				req,
-				res,
-				featureFlags,
-				category,
-			);
+			const { servedHandshake, reportedError, registeredClientName } =
+				await this.handleTransportRequest(req, res, featureFlags, category);
 			if (isHandshake) {
 				// JSON-RPC errors can arrive with HTTP 200. Check the SDK result as well.
 				const unservableDiscover = category === 'discover' && !telemetryPayload.protocol_version;
@@ -172,6 +190,13 @@ export class McpController {
 						mcpReq.mcpCaller,
 					);
 				// EOF Experiment cleanup
+				if (!failed && registeredClientName !== undefined) {
+					this.observability.recordClientInitialized({
+						...clientDeclarationOf(body),
+						serverType: 'instance',
+						clientName: registeredClientName,
+					});
+				}
 				this.telemetry.trackConnection(
 					{
 						...telemetryPayload,
@@ -219,8 +244,13 @@ export class McpController {
 		res: FlushableResponse,
 		featureFlags: McpFeatureFlags,
 		category: ReturnType<typeof getRequestCategory>,
-	): Promise<{ servedHandshake: boolean; reportedError: boolean }> {
-		const { createMcpHandler, isInitializeRequest } = await lazyImport<
+	): Promise<{
+		servedHandshake: boolean;
+		reportedError: boolean;
+		/** Absent when nothing records the request. */
+		registeredClientName?: string;
+	}> {
+		const { createMcpHandler, isInitializeRequest, isJSONRPCErrorResponse } = await lazyImport<
 			typeof import('@modelcontextprotocol/server')
 		>(async () => await import('@modelcontextprotocol/server'));
 		const { toNodeHandler } = await lazyImport<typeof import('@modelcontextprotocol/node')>(
@@ -232,6 +262,14 @@ export class McpController {
 			grantedScopes: mcpReq.mcpScopes,
 		};
 
+		const requestTrace = requestTraceOf(req);
+		const tracing = requestTrace && {
+			requestTrace,
+			clientName: await tracedClientName(auth.caller),
+		};
+		// A JSON-RPC error goes back in a 200 response, so the transport reports it here.
+		const rpc: RpcSignals = { unknownTool: false };
+
 		let reportedError = false;
 		let era: 'legacy' | 'modern' | undefined;
 
@@ -242,13 +280,29 @@ export class McpController {
 		const handler = createMcpHandler(
 			async (context) => {
 				era = context.era;
-				return await this.mcpService.getServer(
+				const server = await this.mcpService.getServer(
 					req.user,
 					featureFlags,
 					getClientInfo(req),
 					auth,
 					req.ctx ?? {},
+					tracing,
 				);
+				if (requestTrace) {
+					const connect = server.connect.bind(server);
+					server.connect = async (transport) => {
+						const send = transport.send.bind(transport);
+						transport.send = async (message, options) => {
+							if (isJSONRPCErrorResponse(message)) {
+								rpc.errorCode ??= message.error.code;
+								rpc.unknownTool ||= isUnknownToolError(req.body, message.error.message);
+							}
+							await send(message, options);
+						};
+						await connect(transport);
+					};
+				}
+				return server;
 			},
 			{
 				legacy: 'stateless',
@@ -259,6 +313,7 @@ export class McpController {
 			},
 		);
 		await toNodeHandler(handler)(req, res, req.body);
+		requestTrace?.setOutcome(responseOutcome(res.statusCode, rpc), rpcCodeOf(rpc.errorCode));
 
 		// A legacy handler cannot serve discovery. It can also reject an invalid
 		// initialize inside an SSE response without calling onerror.
@@ -266,6 +321,10 @@ export class McpController {
 			category === 'initialize'
 				? era === 'legacy' && isInitializeRequest(req.body)
 				: category === 'discover' && era === 'modern';
-		return { servedHandshake: !reportedError && servedHandshake, reportedError };
+		return {
+			servedHandshake: !reportedError && servedHandshake,
+			reportedError,
+			registeredClientName: tracing?.clientName,
+		};
 	}
 }

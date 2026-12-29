@@ -1,5 +1,10 @@
 import { getMcpClientBrand } from '@n8n/api-types';
 import { type EventMap, EventService, TelemetryProxy } from '@n8n/backend-services';
+import {
+	isKnownMcpProtocolVersion,
+	McpObservability,
+	toMcpClientVersion,
+} from '@n8n/backend-services/observability';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
@@ -11,14 +16,6 @@ import { McpProtectedResource } from './mcp-protected-resource';
 type Connection = InferTelemetryProps<typeof TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER>;
 type Summary = InferTelemetryProps<typeof TELEMETRY_EVENT.MCP.OAUTH_FLOW_SUMMARY>;
 
-const PROTOCOL_VERSIONS = new Set([
-	'2024-11-05',
-	'2025-03-26',
-	'2025-06-18',
-	'2025-11-25',
-	'2026-07-28',
-]);
-
 // Client names are free text. Only report known families, never the supplied label.
 function clientFamily(name: unknown): Connection['client_name'] {
 	if (typeof name !== 'string' || !name) return undefined;
@@ -28,11 +25,6 @@ function clientFamily(name: unknown): Connection['client_name'] {
 	if (/codex/i.test(name)) return 'codex';
 	if (/antigravity/i.test(name)) return 'antigravity';
 	return getMcpClientBrand(name) ?? 'other';
-}
-
-function clientVersion(version: unknown) {
-	if (typeof version !== 'string') return undefined;
-	return /^v?(\d{1,3}\.\d{1,3})(?:\.\d{1,6})?$/.exec(version)?.[1];
 }
 
 @Service()
@@ -56,6 +48,7 @@ export class McpConnectionTelemetry {
 		private readonly telemetry: TelemetryProxy,
 		private readonly resource: McpProtectedResource,
 		private readonly instanceSettings: InstanceSettings,
+		private readonly observability: McpObservability,
 	) {
 		telemetry.addBufferFlusher(() => this.flush());
 	}
@@ -89,9 +82,9 @@ export class McpConnectionTelemetry {
 				...payload,
 				client_name: family,
 				client_version:
-					family && family !== 'other' ? clientVersion(payload.client_version) : undefined,
+					family && family !== 'other' ? toMcpClientVersion(payload.client_version) : undefined,
 				protocol_version:
-					payload.protocol_version && PROTOCOL_VERSIONS.has(payload.protocol_version)
+					payload.protocol_version && isKnownMcpProtocolVersion(payload.protocol_version)
 						? payload.protocol_version
 						: undefined,
 			});
@@ -103,7 +96,6 @@ export class McpConnectionTelemetry {
 	subscribe() {
 		const listener = (event: EventMap['oauth-flow-step']) => {
 			try {
-				if (!this.telemetry.isEnabled()) return;
 				const { surface, resourceUrl, step, outcome, tokenId } = event;
 				// Registration and refresh can have a URL but no resolved surface.
 				const isInstanceMcp =
@@ -112,6 +104,10 @@ export class McpConnectionTelemetry {
 						: resourceUrl &&
 							this.resource.getResourceUrls().includes(resourceUrl.replace(/\/$/, ''));
 				if (!isInstanceMcp) return;
+
+				// The metrics have their own switch, so they do not depend on the telemetry.
+				this.observability.recordOAuthStep('instance', step, outcome);
+				if (!this.telemetry.isEnabled()) return;
 
 				const row = this.steps.find((entry) => entry.step === step && entry.outcome === outcome);
 				if (row) row.count++;
