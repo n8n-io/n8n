@@ -20,7 +20,6 @@ import { PrometheusInstanceRoleMetricsService } from './instance-role-metrics.se
 import { PrometheusLicenseMetricsService } from './license-metrics.service';
 import { PrometheusMcpPostSaveMetricsService } from './mcp-post-save-metrics.service';
 import { PrometheusMemoryGuardMetricsService } from './memory-guard-metrics.service';
-import { PrometheusModelUsageMetricsService } from './model-usage-metrics.service';
 import { PrometheusPollTriggerMetricsService } from './poll-trigger-metrics.service';
 import { PrometheusPssMetricsService } from './pss-metrics.service';
 import { PrometheusQueueMetricsService } from './queue-metrics.service';
@@ -72,7 +71,6 @@ export class PrometheusMetricsService {
 		memoryGuard: PrometheusMemoryGuardMetricsService,
 		license: PrometheusLicenseMetricsService,
 		ssoLogin: PrometheusSsoLoginMetricsService,
-		modelUsage: PrometheusModelUsageMetricsService,
 		agentQueue: PrometheusAgentQueueMetricsService,
 		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
 		private readonly moduleRegistry: ModuleRegistry,
@@ -106,7 +104,6 @@ export class PrometheusMetricsService {
 			memoryGuard,
 			license,
 			ssoLogin,
-			modelUsage,
 			agentQueue,
 		];
 	}

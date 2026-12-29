@@ -34,7 +34,6 @@ import type { PrometheusSchedulerMetricsService } from '../prometheus/scheduler-
 import type { PrometheusSsrfMetricsService } from '../prometheus/ssrf-metrics.service';
 import type { PrometheusLicenseMetricsService } from '../prometheus/license-metrics.service';
 import type { PrometheusSsoLoginMetricsService } from '../prometheus/sso-login-metrics.service';
-import type { PrometheusModelUsageMetricsService } from '../prometheus/model-usage-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../prometheus/memory-guard-metrics.service';
 import type { PrometheusAgentQueueMetricsService } from '../prometheus/agent-queue-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../prometheus/system-task-metrics.service';
@@ -87,7 +86,6 @@ describe('PrometheusMetricsService', () => {
 	let memoryGuard: Mocked<PrometheusMemoryGuardMetricsService>;
 	let license: Mocked<PrometheusLicenseMetricsService>;
 	let ssoLogin: Mocked<PrometheusSsoLoginMetricsService>;
-	let modelUsage: Mocked<PrometheusModelUsageMetricsService>;
 	let agentQueue: Mocked<PrometheusAgentQueueMetricsService>;
 	const databaseIndependentRoutes = mock<DatabaseIndependentRoutes>();
 
@@ -137,7 +135,6 @@ describe('PrometheusMetricsService', () => {
 			memoryGuard,
 			license,
 			ssoLogin,
-			modelUsage,
 			agentQueue,
 			databaseIndependentRoutes,
 			registry,
@@ -181,7 +178,6 @@ describe('PrometheusMetricsService', () => {
 		memoryGuard = mock<PrometheusMemoryGuardMetricsService>({ enabled: true });
 		license = mock<PrometheusLicenseMetricsService>({ enabled: true });
 		ssoLogin = mock<PrometheusSsoLoginMetricsService>({ enabled: true });
-		modelUsage = mock<PrometheusModelUsageMetricsService>({ enabled: true });
 		agentQueue = mock<PrometheusAgentQueueMetricsService>({ enabled: true });
 
 		metadata = new ModuleMetadata();
@@ -226,7 +222,6 @@ describe('PrometheusMetricsService', () => {
 			expect(memoryGuard.init).toHaveBeenCalledWith(options);
 			expect(license.init).toHaveBeenCalledWith(options);
 			expect(ssoLogin.init).toHaveBeenCalledWith(options);
-			expect(modelUsage.init).toHaveBeenCalledWith(options);
 		});
 
 		it('should NOT call init on disabled collectors', async () => {
