@@ -189,6 +189,14 @@ describe('getAllRoles', () => {
 			'project:viewer',
 		]);
 	});
+
+	it('should throw the error of a roles request that fails with another status', async () => {
+		const context = loadOptionsContext();
+		const error = new NodeApiError(mock<INode>(), {}, { httpCode: '401' });
+		context.helpers.httpRequestWithAuthentication.mockRejectedValue(error);
+
+		await expect(getAllRoles.call(context)).rejects.toBe(error);
+	});
 });
 
 describe('getCustomRoles', () => {
