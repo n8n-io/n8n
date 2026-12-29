@@ -89,24 +89,26 @@ export async function splunkApiJsonRequest(
 	this: IExecuteFunctions | ILoadOptionsFunctions,
 	method: IHttpRequestMethods,
 	endpoint: RequestPath,
-	body: IDataObject = {},
+	{ output_mode: _, ...body }: IDataObject = {},
 	qs: IDataObject = {},
 ) {
 	const { baseUrl, allowUnauthorizedCerts } =
 		await this.getCredentials<SplunkCredentials>('splunkApi');
 
-	qs.output_mode = 'json';
-
 	const options: WithRequestTarget<IHttpRequestOptions> = {
 		method,
-		body,
-		qs: qs ?? {},
+		qs: { ...qs, output_mode: 'json' },
 		url: requestUrl`${baseUrl}${endpoint}`,
 		json: true,
 		skipSslCertificateValidation: allowUnauthorizedCerts,
 	};
 
-	if (!Object.keys(body).length) delete options.body;
+	if (Object.keys(body).length) {
+		options.headers = {
+			'Content-Type': 'application/x-www-form-urlencoded',
+		};
+		options.body = body;
+	}
 
 	let result;
 	try {
@@ -116,7 +118,7 @@ export async function splunkApiJsonRequest(
 			try {
 				result = await this.helpers.httpRequestWithAuthentication.call(this, 'splunkApi', options);
 
-				if (result.entry) {
+				if (result?.entry) {
 					const { entry } = result;
 					return (entry as IDataObject[]).map((e) => formatEntry(e, true));
 				}

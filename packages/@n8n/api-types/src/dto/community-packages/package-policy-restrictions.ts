@@ -1,19 +1,20 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import { packagePolicyRestrictionsFieldDocs } from './community-package-public.openapi';
 
 export const restrictedPackageTypeSchema = z.object({
-	type: z.string().openapi(packagePolicyRestrictionsFieldDocs.type),
-	blockedOn: z.enum(['instance', 'projects']).openapi(packagePolicyRestrictionsFieldDocs.blockedOn),
-	optInAvailable: z.boolean().openapi(packagePolicyRestrictionsFieldDocs.optInAvailable),
+	type: z.string().meta(packagePolicyRestrictionsFieldDocs.type),
+	blockedOn: z.enum(['instance', 'projects']).meta(packagePolicyRestrictionsFieldDocs.blockedOn),
+	optInAvailable: z.boolean().meta(packagePolicyRestrictionsFieldDocs.optInAvailable),
 });
 
 export const packagePolicyRestrictionsSchema = z.object({
 	nodeTypes: z
 		.array(restrictedPackageTypeSchema)
-		.openapi(packagePolicyRestrictionsFieldDocs.nodeTypes),
+		.meta(packagePolicyRestrictionsFieldDocs.nodeTypes),
+	credentialTypes: z
+		.array(restrictedPackageTypeSchema)
+		.meta(packagePolicyRestrictionsFieldDocs.credentialTypes),
 });
 
 export type RestrictedPackageType = z.infer<typeof restrictedPackageTypeSchema>;

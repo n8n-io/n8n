@@ -10,7 +10,7 @@ import { AuthError, BadRequestError, NotFoundError } from '@n8n/errors';
 import type { SecurityContext } from '@n8n/permissions';
 import type { NextFunction, Request, Response } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { App } from '../app.entity';
 import { AppRepository } from '../app.repository';
@@ -73,11 +73,11 @@ export class AppPreviewService {
 		) {
 			throw new NotFoundError('App or version not found.');
 		}
-		const app = await this.apps.findInProject(projectId, appId);
+		const app = await this.apps.findInProject(projectId, appId, {});
 		if (!app) throw new NotFoundError('App not found.');
 		const origin = this.hosts.previewOrigin(app.namespace);
 		if (!origin) throw new BadRequestError('Use a valid app namespace before previewing this app.');
-		assertBuiltVersion(await this.versions.findVersionById(versionId), appId);
+		assertBuiltVersion(await this.versions.findVersionById(versionId, {}), appId);
 
 		const signIn = await this.auth.startSignIn(app, 'preview', { userId, versionId });
 		const code = randomBytes(32).toString('hex');
@@ -96,7 +96,7 @@ export class AppPreviewService {
 		if (!namespace) throw new NotFoundError('App not found.');
 		const code = typeof req.query.code === 'string' ? req.query.code : '';
 		const grant = code ? this.parseGrant(await this.cache.take(this.codeKey(code))) : undefined;
-		const app = grant ? await this.apps.findByNamespace(namespace) : null;
+		const app = grant ? await this.apps.findByNamespace(namespace, {}) : null;
 		if (!grant || !app || app.id !== grant.appId) throw this.invalidLink();
 
 		this.auth.setFlowCookie(res, 'preview', grant);

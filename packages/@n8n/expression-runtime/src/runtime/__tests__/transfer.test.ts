@@ -5,12 +5,14 @@ import { errorToSentinel, rebuildErrorValue } from '../error-transfer';
 import { __prepareForTransfer } from '../serialize';
 import type { SentinelDecoder, TransferSentinel } from '../transfer';
 import {
+	encodeOnce,
 	isBoxedPrimitive,
 	isEscapedTransferValue,
 	isOpaqueTransferValue,
 	isPlainObject,
 	isStructuredCloneBuiltin,
 	isTransferSentinel,
+	newObjectWalk,
 	transferTypeOf,
 	unboxPrimitive,
 	ERROR_SENTINEL_KEY,
@@ -567,6 +569,49 @@ describe('__prepareForTransfer', () => {
 			left: { x: 1 },
 			right: { x: 1 },
 		});
+	});
+
+	it('removes an object from walk.open when encodeOnce throws', () => {
+		const walk = newObjectWalk();
+		const shared = { a: 1 };
+
+		expect(() =>
+			encodeOnce(shared, walk, () => {
+				throw new Error('transient error');
+			}),
+		).toThrow('transient error');
+		expect(walk.open.has(shared)).toBe(false);
+		expect(encodeOnce(shared, walk, (value) => ({ encoded: (value as { a: number }).a }))).toEqual({
+			encoded: 1,
+		});
+	});
+
+	it('encodes a shared object after an Error toJSON encoding failure in the same walk', () => {
+		let reads = 0;
+		const shared = {
+			get value() {
+				reads++;
+				if (reads === 1) {
+					throw new Error('first read failed');
+				}
+				return 42;
+			},
+		};
+		class JsonError extends Error {
+			toJSON() {
+				return shared;
+			}
+		}
+		const outer = Object.assign(new Error('outer'), {
+			first: new JsonError('inner'),
+			second: shared,
+		});
+
+		const prepared = __prepareForTransfer(outer) as {
+			__props: { second: unknown };
+		};
+
+		expect(prepared.__props.second).toEqual({ value: 42 });
 	});
 
 	it('invokes onCreate in rebuildErrorValue before decoding children', () => {

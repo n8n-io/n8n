@@ -15,7 +15,8 @@ import type { AgentJsonToolRef } from '../types';
  * snake_case) — see `features/agents/views/AgentBuilderView.vue`.
  */
 
-type ToolType = AgentJsonToolRef['type'];
+/** A Gateway credits action is saved as an MCP server, so it is no tool ref. */
+type AddedToolType = AgentJsonToolRef['type'] | 'gateway_action';
 
 /** Send stable node and custom-tool identifiers. */
 function identityProps(ref: AgentJsonToolRef): {
@@ -40,7 +41,7 @@ export function useAgentToolTelemetry(agentId?: MaybeRefOrGetter<string | undefi
 	}
 
 	/** Fired when the user clicks Connect on an Available row — a new-ref flow begins. */
-	function trackAddStarted(toolType: ToolType) {
+	function trackAddStarted(toolType: AddedToolType) {
 		telemetry.track(TELEMETRY_EVENT.AGENTS.USER_STARTED_ADDING_AGENT_TOOL, {
 			tool_type: toolType,
 			source: 'manual',
@@ -57,8 +58,17 @@ export function useAgentToolTelemetry(agentId?: MaybeRefOrGetter<string | undefi
 		});
 	}
 
+	/** Fired when the user creates a workflow from a workflow guardrail's Check workflow dropdown. */
+	function trackGuardrailCheckWorkflowCreated(workflowId: string) {
+		telemetry.track(TELEMETRY_EVENT.AGENTS.USER_CREATED_GUARDRAIL_CHECK_WORKFLOW, {
+			workflow_id: workflowId,
+			...agentProps(),
+		});
+	}
+
 	return {
 		trackAddStarted,
 		trackEdited,
+		trackGuardrailCheckWorkflowCreated,
 	};
 }

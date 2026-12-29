@@ -1,7 +1,7 @@
 import { tool } from '@langchain/core/tools';
 import { interrupt } from '@langchain/langgraph';
 import { randomUUID } from 'crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { WEB_FETCH_MAX_PER_TURN } from '@/constants';
 import { ToolExecutionError, ValidationError } from '@/errors';

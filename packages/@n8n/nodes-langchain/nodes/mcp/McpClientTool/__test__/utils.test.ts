@@ -6,7 +6,8 @@ import { convertJsonSchemaToZod } from '@utils/schemaParsing';
 import type { McpTool } from '../../shared/types';
 import { buildMcpToolName, isZodObjectSchema, mcpToolToDynamicTool } from '../utils';
 
-vi.mock('@utils/schemaParsing', () => ({
+vi.mock('@utils/schemaParsing', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@utils/schemaParsing')>()),
 	convertJsonSchemaToZod: vi.fn(),
 }));
 

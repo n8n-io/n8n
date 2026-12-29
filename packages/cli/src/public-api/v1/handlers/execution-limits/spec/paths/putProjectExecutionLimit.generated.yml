@@ -1,0 +1,53 @@
+operationId: putProjectExecutionLimit
+tags:
+  - ExecutionLimits
+summary: 'Preview: Set the execution limit of a project'
+description: |-
+  **Preview** — breaking changes may still occur without major version bump.
+
+  Sets where the limit of a team project comes from. `source: project` sets limits for this project only. `source: policy` gives the project a named policy. Either one replaces what the project had, and the last write wins. Returns the limit of the project in the same shape as `GET`. Limits set with `source: project` cannot be above the instance limit when the project period fits in the instance period. A `GET` response is not a valid `PUT` body. A personal project is rejected with 400.
+
+  Requires the `executionLimit:update` API key scope.
+x-required-scope: executionLimit:update
+parameters:
+  - schema:
+      type: string
+    required: true
+    description: The ID of the project
+    name: projectId
+    in: path
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        oneOf:
+          - $ref: ../../../../shared/spec/schemas/putProjectExecutionLimitFromProject.generated.yml
+          - $ref: ../../../../shared/spec/schemas/putProjectExecutionLimitFromPolicy.generated.yml
+        discriminator:
+          propertyName: source
+          mapping:
+            project: ../../../../shared/spec/schemas/putProjectExecutionLimitFromProject.generated.yml
+            policy: ../../../../shared/spec/schemas/putProjectExecutionLimitFromPolicy.generated.yml
+        type: object
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/projectExecutionLimitDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

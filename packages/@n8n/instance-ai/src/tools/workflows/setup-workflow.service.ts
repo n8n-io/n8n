@@ -12,6 +12,7 @@ import {
 	type InstanceAiCredentialSetupHint,
 } from '@n8n/api-types';
 import { findPlaceholderDetails } from '@n8n/utils/placeholder';
+import { redactDeep } from '@n8n/utils/redaction/redact-text';
 import type { IDataObject, NodeJSON, DisplayOptions, WorkflowJSON } from '@n8n/workflow-sdk';
 import { matchesDisplayOptions } from '@n8n/workflow-sdk';
 import { getCredentialActivationParameters as getCredentialActivationParametersByDisplayOptions } from 'n8n-workflow';
@@ -397,7 +398,7 @@ async function filterTemplatedCredentialsByServiceHost(
 ): Promise<Array<{ id: string; name: string }>> {
 	if (candidates.length === 0) return candidates;
 	const parameters = node.parameters as Record<string, unknown> | undefined;
-	const nodeHost = extractServiceHost(parameters?.url);
+	const nodeHost = extractServiceHost(parameters?.baseUrl ?? parameters?.url);
 	const getHosts = context.credentialService.getTemplatedCredentialHosts?.bind(
 		context.credentialService,
 	);
@@ -882,8 +883,9 @@ export function applyCredentialHints(
 		const { nodeName: _nodeName, ...setupHint } = hint;
 		// The workflow node is the authority for service identity. The recipe's
 		// own destinations cannot establish or replace it.
-		const serviceHost = extractServiceHost(request.node.parameters?.url);
-		const serviceOrigin = extractServiceOrigin(request.node.parameters?.url);
+		const nodeUrl = request.node.parameters?.baseUrl ?? request.node.parameters?.url;
+		const serviceHost = extractServiceHost(nodeUrl);
+		const serviceOrigin = extractServiceOrigin(nodeUrl);
 		request.setupHint = {
 			...setupHint,
 			...(serviceHost ? { serviceHost } : {}),
@@ -1278,6 +1280,36 @@ export function buildCompletedReport(
 	}
 	return result;
 }
+
+/**
+ * Find applied parameter values that look like a secret (e.g. a URL with
+ * `?token=<key>`). The value is saved as the user typed it; the caller asks
+ * the agent to check it and move a literal secret into a credential.
+ */
+// Shape-based, so expressions and code (`?token={{ $json.t }}`, `const token = getToken()`)
+// also match. The guidance makes the agent check each value before it acts.
+export function findParametersWithSecrets(
+	appliedParameters: Record<string, Record<string, unknown>> | undefined,
+	appliedNodeNames: string[],
+): Array<{ nodeName: string; parameterNames: string[] }> {
+	const applied = new Set(appliedNodeNames);
+	return Object.entries(appliedParameters ?? {}).flatMap(([nodeName, params]) => {
+		if (!applied.has(nodeName)) return [];
+		const parameterNames = Object.keys(params).filter(
+			(name) => redactDeep(params[name]).matches.length > 0,
+		);
+		return parameterNames.length > 0 ? [{ nodeName, parameterNames }] : [];
+	});
+}
+
+export const SECRET_PARAMETERS_GUIDANCE =
+	'These values can contain a literal API key or token. Check each value. Ignore an expression ' +
+	'or code that only reads a secret when the workflow runs. If a value contains a literal secret, ' +
+	'tell the user that the node stores it as plain text, and do not repeat the value. ' +
+	'Offer to move the secret into a credential: ' +
+	'remove it from the parameter, set the node to use a credential (the service credential, or ' +
+	'httpQueryAuth / httpHeaderAuth for an HTTP Request node), then run setup so the user enters ' +
+	'the secret in the credential form.';
 
 // ── Full workflow analysis ──────────────────────────────────────────────────
 

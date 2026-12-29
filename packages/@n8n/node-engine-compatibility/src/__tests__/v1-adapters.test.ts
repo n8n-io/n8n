@@ -1,10 +1,20 @@
 import type { StepExecutionContext, WorkflowGraph } from '@n8n/engine';
+import { UnexpectedError } from '@n8n/errors';
+import type { IConnections, NodeConnectionType } from 'n8n-workflow';
+import { Workflow } from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
 
-import type { V1NodeStepConfig } from '../types';
-import { toV1ExecuteMode, toV1Execution, toV1Node, toV1Sources } from '../v1-adapters';
+import type { SubNode, V1NodeStepConfig } from '../types';
+import {
+	toV1ExecuteMode,
+	toV1Execution,
+	toV1Node,
+	toV1Sources,
+	toV1Workflow,
+	withSubNodes,
+} from '../v1-adapters';
 import { V1WorkflowConverter } from '../v1-workflow-converter';
-import { items, v1Workflow } from './fixtures';
+import { items, testNodeTypes, v1Workflow } from './fixtures';
 
 const converter = new V1WorkflowConverter();
 
@@ -345,6 +355,225 @@ describe('toV1ExecuteMode', () => {
 	it('throws when the host mode is not one v1 knows', () => {
 		expect(() => toV1ExecuteMode(context({ callerContext: { hostMode: 'production' } }))).toThrow(
 			'unknown v1 execution mode',
+		);
+	});
+});
+
+describe('withSubNodes', () => {
+	type Link = [source: string, type: NodeConnectionType, target: string, index?: number];
+
+	const workflowWith = (links: Link[], rootChildren: string[] = []) => {
+		const connections: IConnections = {
+			Manual: { main: [[{ node: 'Root', type: 'main', index: 0 }]] },
+		};
+		if (rootChildren.length > 0) {
+			connections.Root = {
+				main: [rootChildren.map((node) => ({ node, type: 'main', index: 0 }))],
+			};
+		}
+		for (const [source, type, node, index = 0] of links) {
+			const byType = (connections[source] ??= {});
+			const slot = byType[type]?.[0] ?? [];
+			slot.push({ node, type, index });
+			byType[type] = [slot];
+		}
+		const names = new Set([
+			'Root',
+			...rootChildren,
+			...links.flatMap(([source, , target]) => [source, target]),
+		]);
+		return v1Workflow(
+			[
+				{ id: 't', name: 'Manual', type: 'n8n-nodes-base.manualTrigger' },
+				...[...names].map((name) => ({ id: name, name, type: 'n8n-nodes-base.noOp' })),
+			],
+			connections,
+		);
+	};
+
+	const subNodeLink = (type: NodeConnectionType, node: string, index = 0) => ({
+		[type]: [[{ node, type, index }]],
+	});
+
+	const stepExecution = (subGraph: WorkflowGraph, stepName = 'Root') => {
+		const step = subGraph.nodes.find((node) => node.name === stepName)!;
+		return withSubNodes(
+			toV1Execution(subGraph, {}, step.id, 0),
+			step.name,
+			(step.config as V1NodeStepConfig).subNodes,
+		);
+	};
+
+	it('adds each sub-node of the step node, connected to its parent with the stored type and index, and none of another root', () => {
+		const subGraph = converter.convert(
+			workflowWith(
+				[
+					['Model', 'ai_languageModel', 'Root', 0],
+					['Fallback', 'ai_languageModel', 'Root', 1],
+					['Memory', 'ai_memory', 'Model'],
+					['OtherModel', 'ai_languageModel', 'Other'],
+				],
+				['Other'],
+			),
+		);
+
+		const execution = stepExecution(subGraph);
+
+		expect(execution.nodes.map((node) => node.name).sort()).toEqual([
+			'Fallback',
+			'Manual',
+			'Memory',
+			'Model',
+			'Other',
+			'Root',
+		]);
+		expect(execution.nodes.find((node) => node.name === 'Memory')).toMatchObject({
+			id: 'Memory',
+			type: 'n8n-nodes-base.noOp',
+		});
+		expect(execution.connections).toEqual({
+			Model: subNodeLink('ai_languageModel', 'Root', 0),
+			Fallback: subNodeLink('ai_languageModel', 'Root', 1),
+			Memory: subNodeLink('ai_memory', 'Model'),
+			Manual: { main: [[{ node: 'Root', type: 'main', index: 0 }]] },
+			Root: { main: [[{ node: 'Other', type: 'main', index: 0 }]] },
+		});
+	});
+
+	it('adds the tree of a tool step from its own config, and no sub-node of the root it is a tool of', () => {
+		const subGraph = converter.convert(
+			workflowWith([
+				['Tool', 'ai_tool', 'Root'],
+				['ToolModel', 'ai_languageModel', 'Tool'],
+				['RootModel', 'ai_languageModel', 'Root'],
+			]),
+		);
+
+		const execution = stepExecution(subGraph, 'Tool');
+
+		expect(execution.nodes.map((node) => node.name).sort()).toEqual([
+			'Manual',
+			'Root',
+			'Tool',
+			'ToolModel',
+		]);
+		expect(execution.connections).toEqual({
+			ToolModel: subNodeLink('ai_languageModel', 'Tool'),
+			Manual: { main: [[{ node: 'Root', type: 'main', index: 0 }]] },
+		});
+	});
+
+	it('returns the tools of each parent in the order of v1 when a tool is a tool of two parents', () => {
+		// Root lists [Y, M] and M lists [X, Y]. Only the key order X, Y, M agrees with both lists.
+		const original = workflowWith([
+			['X', 'ai_tool', 'M'],
+			['Y', 'ai_tool', 'Root'],
+			['Y', 'ai_tool', 'M'],
+			['M', 'ai_tool', 'Root'],
+		]);
+		const subGraph = converter.convert(original);
+		const execution = stepExecution(subGraph);
+		const rebuilt = toV1Workflow(
+			'wf-1',
+			execution.nodes.find((node) => node.name === 'Root')!,
+			execution,
+			testNodeTypes,
+		);
+		// The test node types do not include the manual trigger, and no assertion reads it.
+		const v1 = new Workflow({
+			...original,
+			nodes: original.nodes.filter((node) => node.name !== 'Manual'),
+			nodeTypes: testNodeTypes,
+		});
+
+		for (const parent of ['Root', 'M']) {
+			expect(rebuilt.getParentNodes(parent, 'ai_tool', 1)).toEqual(
+				v1.getParentNodes(parent, 'ai_tool', 1),
+			);
+		}
+		expect(v1.getParentNodes('M', 'ai_tool', 1)).toEqual(['Y', 'X']);
+	});
+
+	it('adds a tool that is both a graph node and a sub-node only once', () => {
+		const subGraph = converter.convert(workflowWith([['Tool', 'ai_tool', 'Root']]));
+		expect(subGraph.nodes.map((node) => node.name)).toContain('Tool');
+
+		const execution = stepExecution(subGraph);
+
+		expect(execution.nodes.filter((node) => node.name === 'Tool')).toHaveLength(1);
+		expect(execution.connections.Tool).toEqual(subNodeLink('ai_tool', 'Root'));
+	});
+
+	it('connects a sub-node linked to one parent at two connection indexes at both indexes', () => {
+		const subGraph = converter.convert(
+			workflowWith([
+				['Model', 'ai_languageModel', 'Root', 0],
+				['Model', 'ai_languageModel', 'Root', 1],
+			]),
+		);
+
+		const execution = stepExecution(subGraph);
+
+		expect(execution.nodes.filter((node) => node.name === 'Model')).toHaveLength(1);
+		expect(execution.connections.Model).toEqual({
+			ai_languageModel: [
+				[
+					{ node: 'Root', type: 'ai_languageModel', index: 0 },
+					{ node: 'Root', type: 'ai_languageModel', index: 1 },
+				],
+			],
+		});
+	});
+
+	it('links the sub-node of a sub-node of two parents to it once', () => {
+		const subGraph = converter.convert(
+			workflowWith([
+				['Shared', 'ai_tool', 'Root'],
+				['Shared', 'ai_tool', 'M'],
+				['M', 'ai_tool', 'Root'],
+				['Inner', 'ai_languageModel', 'Shared'],
+			]),
+		);
+
+		const execution = stepExecution(subGraph);
+
+		expect(execution.connections.Inner).toEqual(subNodeLink('ai_languageModel', 'Shared'));
+	});
+
+	const subNode = (name: string, subNodes?: SubNode[]): SubNode => ({
+		id: name,
+		name,
+		connectionType: 'ai_tool',
+		connectionIndex: 0,
+		config: {
+			nodeType: 'n8n-nodes-base.noOp',
+			typeVersion: 1,
+			parameters: {},
+			continueOnFail: false,
+			...(subNodes ? { subNodes } : {}),
+		},
+	});
+
+	it('keeps the main connections of a graph node that is also a sub-node', () => {
+		const execution = withSubNodes(toV1Execution(graph, {}, 'a', 0), 'A', [subNode('B')]);
+
+		expect(execution.connections.B).toEqual({
+			main: [[{ node: 'Loop', type: 'main', index: 0 }]],
+			...subNodeLink('ai_tool', 'A'),
+		});
+	});
+
+	it('throws when the sub-node lists of two parents order the same sub-nodes both ways', () => {
+		const build = () =>
+			withSubNodes(toV1Execution(graph, {}, 'a', 0), 'A', [
+				subNode('P'),
+				subNode('Q'),
+				subNode('C', [subNode('Q'), subNode('P')]),
+			]);
+
+		expect(build).toThrow(UnexpectedError);
+		expect(build).toThrow(
+			'The sub-node lists in the tree order the same sub-nodes in conflicting ways',
 		);
 	});
 });

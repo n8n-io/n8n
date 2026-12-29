@@ -132,18 +132,24 @@ async function openModal(): Promise<HTMLTextAreaElement> {
 	return wrapper.querySelector('textarea')!;
 }
 
-function scopeOptionLabels() {
-	return Array.from(document.querySelectorAll('li.el-select-dropdown__item')).map(
-		(li) => li.textContent?.trim() ?? '',
-	);
+async function openScopeSelect() {
+	await userEvent.click(screen.getByTestId('instance-ai-preference-modal-scope'));
+}
+
+async function scopeOptionLabels() {
+	await openScopeSelect();
+	return screen.getAllByRole('option').map((option) => option.textContent?.trim() ?? '');
 }
 
 async function pickScope(label: string) {
-	const option = Array.from(document.querySelectorAll('li.el-select-dropdown__item')).find((li) =>
-		li.textContent?.includes(label),
-	);
+	await openScopeSelect();
+	const option = screen.getAllByRole('option').find((node) => node.textContent?.includes(label));
 	if (!option) throw new Error(`No scope option "${label}"`);
 	await userEvent.click(option);
+}
+
+function scopeSelect() {
+	return screen.getByTestId('instance-ai-preference-modal-scope');
 }
 
 /** One `ai_preference` row, as the by-id lookup returns it. */
@@ -552,18 +558,15 @@ describe('PreferenceCard', () => {
 			expect(screen.getByTestId('instance-ai-preference-modal-counter')).toHaveTextContent(
 				`${STORED_TEXT.length} / ${AI_PREFERENCE_CONTENT_MAX_LENGTH}`,
 			);
-			const scopeInput = screen
-				.getByTestId('instance-ai-preference-modal-scope')
-				.querySelector('input');
-			expect(scopeInput).not.toBeDisabled();
-			expect(scopeInput).toHaveValue('settings.context.preferences.scope.user');
+			expect(scopeSelect()).not.toHaveAttribute('data-disabled');
+			expect(scopeSelect()).toHaveTextContent('settings.context.preferences.scope.user');
 		});
 
 		it('offers the bound project when the user may write it, and no instance option to a member', async () => {
 			renderActive();
 			await openModal();
 
-			const labels = scopeOptionLabels();
+			const labels = await scopeOptionLabels();
 			expect(labels).toContain('settings.context.preferences.scope.user');
 			expect(labels).toContain('instanceAi.preferenceCard.scope.project:{"name":"Marketing"}');
 			expect(labels).not.toContain('settings.context.preferences.scope.instance');
@@ -582,7 +585,7 @@ describe('PreferenceCard', () => {
 			renderActive();
 			await openModal();
 
-			expect(scopeOptionLabels()).toEqual(['settings.context.preferences.scope.user']);
+			expect(await scopeOptionLabels()).toEqual(['settings.context.preferences.scope.user']);
 		});
 
 		it('offers everyone on the instance to a user with the global create scope', async () => {
@@ -591,7 +594,7 @@ describe('PreferenceCard', () => {
 			renderActive();
 			await openModal();
 
-			expect(scopeOptionLabels()).toContain('settings.context.preferences.scope.instance');
+			expect(await scopeOptionLabels()).toContain('settings.context.preferences.scope.instance');
 		});
 
 		it('keeps the current scope as an option even when the user may not write it any more', async () => {
@@ -616,10 +619,7 @@ describe('PreferenceCard', () => {
 			});
 			await openModal();
 
-			const scopeInput = screen
-				.getByTestId('instance-ai-preference-modal-scope')
-				.querySelector('input');
-			expect(scopeInput).toHaveValue(
+			expect(scopeSelect()).toHaveTextContent(
 				'instanceAi.preferenceCard.scope.project:{"name":"Marketing"}',
 			);
 			expect(screen.getByTestId('instance-ai-preference-modal-save')).toBeDisabled();
@@ -1085,10 +1085,7 @@ describe('PreferenceCard', () => {
 
 			await openModal();
 
-			const scopeInput = screen
-				.getByTestId('instance-ai-preference-modal-scope')
-				.querySelector('input');
-			expect(scopeInput).toHaveValue(
+			expect(scopeSelect()).toHaveTextContent(
 				'instanceAi.preferenceCard.scope.project:{"name":"Marketing"}',
 			);
 			// The row is where the select says, so Save has nothing to accept.
@@ -1101,16 +1098,14 @@ describe('PreferenceCard', () => {
 			const contextStore = resolvedRows();
 			renderActive();
 			await openModal();
-			const scopeInput = () =>
-				screen.getByTestId('instance-ai-preference-modal-scope').querySelector('input');
-			expect(scopeInput()).toHaveValue('settings.context.preferences.scope.user');
+			expect(scopeSelect()).toHaveTextContent('settings.context.preferences.scope.user');
 
 			contextStore.rowById = new Map([
 				['pref-1', preferenceRow({ userId: null, projectId: 'thread-project' })],
 			]) as never;
 
 			await waitFor(() =>
-				expect(scopeInput()).toHaveValue(
+				expect(scopeSelect()).toHaveTextContent(
 					'instanceAi.preferenceCard.scope.project:{"name":"Marketing"}',
 				),
 			);

@@ -1,3 +1,4 @@
+import type { SkillVersionNote } from '@n8n/api-types';
 import { JsonColumn, WithTimestamps } from '@n8n/db';
 import { Check, Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
 
@@ -13,6 +14,8 @@ export type SkillFrontmatter = Record<string, unknown>;
  */
 @Entity({ name: 'skill_version' })
 @Index(['skillId', 'version'], { unique: true })
+// The migration owns this expression index because TypeORM cannot synchronize it.
+@Index('IDX_skill_version_snapshot_identity', { synchronize: false })
 @Check('"version" > 0')
 export class SkillVersion extends WithTimestamps {
 	@PrimaryColumn({ type: 'uuid' })
@@ -50,4 +53,12 @@ export class SkillVersion extends WithTimestamps {
 	/** Source revision that Skill Sync made this version from, such as a commit SHA. */
 	@Column({ type: 'varchar', length: 255, nullable: true })
 	sourceRevision: string | null;
+
+	/** Cross-instance snapshot identity. Native versions and preservation copies leave this null. */
+	@Column({ type: 'uuid', nullable: true })
+	originVersionId: string | null;
+
+	/** User text and an automatic explanation, excluded from immutable content and its hash. */
+	@JsonColumn({ nullable: true })
+	versionNote: SkillVersionNote | null;
 }

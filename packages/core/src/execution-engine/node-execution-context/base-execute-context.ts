@@ -360,6 +360,7 @@ export class BaseExecuteContext extends NodeExecutionContext {
 			hasCallerSessionId: Boolean(callerSessionId),
 			nodes: Object.values(this.workflow.nodes).map(({ name, type }) => ({ name, type })),
 			runExecutionData: this.runExecutionData,
+			...(this.abortSignal ? { abortSignal: this.abortSignal } : {}),
 		};
 
 		const sendResponseChunk =

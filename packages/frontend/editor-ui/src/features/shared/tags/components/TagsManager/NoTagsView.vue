@@ -3,7 +3,7 @@ import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
 
 import { ElCol } from 'element-plus';
-import { N8nButton, N8nHeading } from '@n8n/design-system';
+import { N8nButton, N8nText } from '@n8n/design-system';
 type Props = {
 	titleLocaleKey: BaseTextKey;
 	descriptionLocaleKey: BaseTextKey;
@@ -27,9 +27,9 @@ const i18n = useI18n();
 			<div class="icon">🗄️</div>
 			<div :class="$style.content">
 				<div class="mb-s">
-					<N8nHeading size="large">
+					<N8nText step="lg">
 						{{ i18n.baseText(titleLocaleKey) }}
-					</N8nHeading>
+					</N8nText>
 				</div>
 				<div class="description">
 					{{ i18n.baseText(descriptionLocaleKey) }}

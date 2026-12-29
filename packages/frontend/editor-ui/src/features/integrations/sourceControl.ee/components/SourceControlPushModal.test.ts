@@ -1,13 +1,18 @@
 import { within, waitFor } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
+import { afterEach } from 'vitest';
 import { createComponentRenderer } from '@/__tests__/render';
+import { APP_Z_INDEXES } from '@n8n/frontend-constants/z-indexes';
 import SourceControlPushModal from './SourceControlPushModal.vue';
 import { createTestingPinia } from '@pinia/testing';
 import { createEventBus } from '@n8n/utils/event-bus';
+import { i18nInstance, setLanguage } from '@n8n/i18n';
+import { SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON } from '@n8n/api-types';
 import type { SourceControlledFile } from '@n8n/api-types';
+import { ResponseError } from '@n8n/rest-api-client';
 import { useSourceControlStore } from '../sourceControl.store';
 import { mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
@@ -63,14 +68,16 @@ vi.mock('@/app/composables/useLoadingService', () => ({
 	}),
 }));
 
+const toastMock = vi.hoisted(() => ({
+	showMessage: vi.fn(),
+	showError: vi.fn(),
+	showSuccess: vi.fn(),
+	showToast: vi.fn(),
+	clear: vi.fn(),
+}));
+
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({
-		showMessage: vi.fn(),
-		showError: vi.fn(),
-		showSuccess: vi.fn(),
-		showToast: vi.fn(),
-		clear: vi.fn(),
-	}),
+	useToast: () => toastMock,
 }));
 
 let telemetry: ReturnType<typeof useTelemetry>;
@@ -123,10 +130,10 @@ const renderModal = createComponentRenderer(SourceControlPushModal, {
 			DynamicScroller: DynamicScrollerStub,
 			DynamicScrollerItem: DynamicScrollerItemStub,
 			Dialog: {
-				props: ['open'],
+				props: ['open', 'zIndex'],
 				emits: ['update:open'],
 				template:
-					'<div role="dialog" :data-open="String(open === true)"><button type="button" data-test-id="stub-dialog-request-close" @click="$emit(\'update:open\', false)"></button><slot /></div>',
+					'<div role="dialog" :data-open="String(open === true)" :data-z-index="zIndex"><button type="button" data-test-id="stub-dialog-request-close" @click="$emit(\'update:open\', false)"></button><slot /></div>',
 			},
 			DialogHeader: { template: '<div><slot /></div>' },
 			DialogTitle: { template: '<h2><slot /></h2>' },
@@ -243,16 +250,17 @@ describe('SourceControlPushModal', () => {
 
 		const { getByText } = renderModal({
 			pinia,
-			props: { data: { eventBus, status: files } },
+			props: { data: { eventBus } },
 		});
 
-		await waitFor(() => {
+		const badge = await waitFor(() => {
 			const fileRow = getByText('Status workflow').closest('[data-workflow-id]');
-			const badge = fileRow?.querySelector('.n8n-badge');
-			expect(badge).toBeInTheDocument();
-			expect(badge).toHaveTextContent(status === 'created' ? 'New' : 'Modified');
-			expect(badge?.className).toContain(status === 'created' ? 'success' : 'warning');
+			const statusBadge = fileRow?.querySelector('.n8n-badge');
+			expect(statusBadge).toHaveTextContent(status === 'created' ? 'New' : 'Modified');
+			return statusBadge;
 		});
+		expect(badge).toBeInTheDocument();
+		expect(badge?.className).toContain(status === 'created' ? 'success' : 'warning');
 	});
 
 	it('should toggle checkboxes', async () => {
@@ -589,9 +597,10 @@ describe('SourceControlPushModal', () => {
 		const submitButton = getByTestId('source-control-push-modal-submit');
 		const commitMessage = 'commit message';
 
-		expect(getByRole('alert').textContent).toContain(
+		const noticeText = getByRole('alert').textContent ?? '';
+		expect(noticeText).toContain('Changes to variables, tags, folders and projects');
+		expect(noticeText).toContain(
 			[
-				'Changes to variables, tags, folders and projects',
 				'Variables: at least one new or modified.',
 				'Tags: at least one new or modified.',
 				'Folders: at least one new or modified.',
@@ -609,9 +618,80 @@ describe('SourceControlPushModal', () => {
 				commitMessage,
 				// All files including credentials should be pushed (credentials now selected by default)
 				fileNames: expect.arrayContaining(status),
-				force: true,
+				acceptConflicts: true,
 			}),
 		);
+	});
+
+	describe('rejected push', () => {
+		const status: SourceControlledFile[] = [
+			{
+				id: 'variables',
+				name: 'variables',
+				type: 'variables',
+				status: 'modified',
+				location: 'local',
+				conflict: false,
+				file: '/home/user/.n8n/git/variables.json',
+				updatedAt: '2024-09-20T14:42:51.968Z',
+			},
+		];
+
+		const submitPush = async () => {
+			sourceControlStore.getAggregatedStatus.mockResolvedValue(status);
+			const { getByTestId, getByText } = renderModal({
+				pinia,
+				props: { data: { eventBus, status } },
+			});
+			await waitFor(() => {
+				expect(getByText('Commit and push changes')).toBeInTheDocument();
+			});
+			await waitFor(() => {
+				expect(getByTestId('source-control-push-modal-commit')).toBeInTheDocument();
+			});
+			await userEvent.type(getByTestId('source-control-push-modal-commit'), 'commit message');
+			await userEvent.click(getByTestId('source-control-push-modal-submit'));
+		};
+
+		beforeEach(() => {
+			toastMock.showMessage.mockClear();
+			toastMock.showError.mockClear();
+		});
+
+		it('should show the pull-first message when the remote is ahead', async () => {
+			sourceControlStore.pushWorkfolder.mockRejectedValue(
+				new ResponseError('remote ahead', {
+					httpStatusCode: 409,
+					errorCode: 409,
+					meta: { reason: SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON },
+				}),
+			);
+
+			await submitPush();
+			expect(sourceControlStore.pushWorkfolder).toHaveBeenCalledTimes(1);
+
+			await waitFor(() => {
+				expect(toastMock.showMessage).toHaveBeenCalledWith(
+					expect.objectContaining({
+						type: 'error',
+						message: expect.stringContaining('Pull the changes first'),
+					}),
+				);
+			});
+			expect(toastMock.showError).not.toHaveBeenCalled();
+		});
+
+		it('should show the generic error for other push failures', async () => {
+			const error = new ResponseError('boom', { httpStatusCode: 400 });
+			sourceControlStore.pushWorkfolder.mockRejectedValue(error);
+
+			await submitPush();
+
+			await waitFor(() => {
+				expect(toastMock.showError).toHaveBeenCalledWith(error, expect.any(String));
+			});
+			expect(toastMock.showMessage).not.toHaveBeenCalled();
+		});
 	});
 
 	it('should allow selecting currentWorkflow and enable commit', async () => {
@@ -1265,7 +1345,7 @@ describe('SourceControlPushModal', () => {
 						expect.objectContaining({ id: 'dt-2', type: 'datatable' }),
 						expect.objectContaining({ id: 'variables', type: 'variables' }),
 					]),
-					force: true,
+					acceptConflicts: true,
 				}),
 			);
 		});
@@ -1353,7 +1433,7 @@ describe('SourceControlPushModal', () => {
 					fileNames: expect.arrayContaining([
 						expect.objectContaining({ id: 'dt-1', type: 'datatable' }),
 					]),
-					force: true,
+					acceptConflicts: true,
 				}),
 			);
 
@@ -1890,6 +1970,29 @@ describe('SourceControlPushModal', () => {
 			vi.clearAllMocks();
 		});
 
+		it('should render below the workflow diff overlay so the diff opens on top', async () => {
+			const status: SourceControlledFile[] = [
+				{
+					id: 'workflow-1',
+					name: 'Modified workflow',
+					type: 'workflow',
+					status: 'modified',
+					location: 'local',
+					conflict: false,
+					file: '/workflow-1.json',
+					updatedAt: '2024-09-20T10:31:40.000Z',
+				},
+			];
+			sourceControlStore.getAggregatedStatus.mockResolvedValue(status);
+
+			const { getByRole } = renderModal({ pinia, props: { data: { eventBus, status } } });
+
+			const defaultDialogOverlayZIndex = APP_Z_INDEXES.DIALOGS - 1;
+			await waitFor(() => {
+				expect(Number(getByRole('dialog').dataset.zIndex)).toBeLessThan(defaultDialogOverlayZIndex);
+			});
+		});
+
 		it('should set workflowStatus url param when diff button is clicked for created workflow', async () => {
 			const status: SourceControlledFile[] = [
 				{
@@ -2086,6 +2189,127 @@ describe('SourceControlPushModal', () => {
 			await userEvent.type(commitInput, '{enter}');
 
 			expect(sourceControlStore.pushWorkfolder).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('localized labels', () => {
+		afterEach(() => {
+			setLanguage('en');
+		});
+
+		it('shows the resource notice and status filter options in the selected language', async () => {
+			const status: SourceControlledFile[] = [
+				{
+					id: 'wf-modified',
+					name: 'Modified workflow',
+					type: 'workflow',
+					status: 'modified',
+					location: 'local',
+					conflict: false,
+					file: '/home/user/.n8n/git/workflows/wf-modified.json',
+					updatedAt: '2024-09-20T14:42:51.968Z',
+				},
+				{
+					id: 'JIGKevgZagmJAnM6',
+					name: 'variables',
+					type: 'variables',
+					status: 'created',
+					location: 'local',
+					conflict: false,
+					file: '',
+					updatedAt: '2024-09-20T14:42:51.968Z',
+				},
+				{
+					id: 'mappings',
+					name: 'tags',
+					type: 'tags',
+					status: 'modified',
+					location: 'local',
+					conflict: false,
+					file: '/Users/raul/.n8n/git/tags.json',
+					updatedAt: '2024-12-04T11:29:22.095Z',
+				},
+				{
+					id: 'mappings-folders',
+					name: 'folders',
+					type: 'folders',
+					status: 'modified',
+					location: 'local',
+					conflict: false,
+					file: '/Users/raul/.n8n/git/folders.json',
+					updatedAt: '2024-12-04T11:29:22.095Z',
+				},
+				{
+					id: 'project-1',
+					name: 'Team Project 1',
+					type: 'project',
+					status: 'created',
+					location: 'local',
+					conflict: false,
+					file: '/projects/project-1.json',
+					updatedAt: '2025-01-09T13:12:24.586Z',
+				},
+			];
+
+			sourceControlStore.getAggregatedStatus.mockResolvedValue(status);
+
+			i18nInstance.global.setLocaleMessage('de', {
+				...i18nInstance.global.getLocaleMessage('en'),
+				'generic.variable_plural': 'Variablen',
+				'generic.tag_plural': 'Schlagwörter',
+				'generic.folders_plural': 'Ordner',
+				'generic.projects': 'Projekte',
+				'settings.sourceControl.modals.push.changesToResources':
+					'Änderungen an Variablen, Schlagwörtern, Ordnern und Projekten',
+				'settings.sourceControl.modals.push.atLeastOneNewOrModified':
+					'mindestens ein neues oder geändertes',
+				'settings.sourceControl.status.modified': 'Geändert',
+				'settings.sourceControl.status.deleted': 'Gelöscht',
+			});
+			setLanguage('de');
+
+			const { getByRole, getByTestId, getAllByTestId } = renderModal({
+				pinia,
+				props: {
+					data: {
+						eventBus,
+						// The modal starts empty and renders the notice once the onMounted load resolves.
+						status: [],
+					},
+				},
+			});
+
+			await waitFor(() => {
+				expect(getByRole('alert').textContent).toContain(
+					'Änderungen an Variablen, Schlagwörtern, Ordnern und Projekten',
+				);
+			});
+
+			const notice = getByRole('alert').textContent ?? '';
+			for (const expected of [
+				'Variablen: mindestens ein neues oder geändertes.',
+				'Schlagwörter: mindestens ein neues oder geändertes.',
+				'Ordner: mindestens ein neues oder geändertes.',
+				'Projekte: mindestens ein neues oder geändertes.',
+			]) {
+				expect(notice).toContain(expected);
+			}
+
+			await userEvent.click(getByTestId('source-control-filter-dropdown'));
+			expect(getByTestId('source-control-status-filter')).toBeVisible();
+
+			await userEvent.click(
+				within(getByTestId('source-control-status-filter')).getByRole('combobox'),
+			);
+
+			await waitFor(() => {
+				expect(getAllByTestId('source-control-status-filter-option')[0]).toBeVisible();
+			});
+
+			const menu = getAllByTestId('source-control-status-filter-option')[0]
+				.parentElement as HTMLElement;
+			expect(within(menu).getByText('Geändert')).toBeInTheDocument();
+			expect(within(menu).getByText('Gelöscht')).toBeInTheDocument();
 		});
 	});
 });

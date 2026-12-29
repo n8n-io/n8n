@@ -3,8 +3,11 @@ import ProjectCardBadge from '@/features/collaboration/projects/components/Proje
 import { useLoadingService } from '@/app/composables/useLoadingService';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
-import { VIEWS } from '@/app/constants';
-import { SOURCE_CONTROL_PUSH_MODAL_KEY } from '../sourceControl.constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import {
+	SOURCE_CONTROL_DIALOG_Z_INDEX,
+	SOURCE_CONTROL_PUSH_MODAL_KEY,
+} from '../sourceControl.constants';
 import type { WorkflowResource } from '@/Interface';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -24,6 +27,7 @@ import {
 	getPushPriorityByStatus,
 	getStatusText,
 	getStatusTheme,
+	isRemoteAheadError,
 } from '../sourceControl.utils';
 import type { SourceControlTreeRow } from '../sourceControl.types';
 import type { SourceControlledFile, SourceControlledFileStatus } from '@n8n/api-types';
@@ -61,12 +65,11 @@ import {
 	N8nInputLabel,
 	N8nLink,
 	N8nNotice,
-	N8nOption,
 	N8nPopover,
-	N8nSelect,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 defineOptions({ inheritAttrs: false });
 const props = defineProps<{
@@ -237,32 +240,33 @@ const classifyFilesByType = (files: SourceControlledFile[], currentWorkflowId?: 
 
 const userNotices = computed(() => {
 	const messages: Array<{ title: string; content: string }> = [];
+	const content = i18n.baseText('settings.sourceControl.modals.push.atLeastOneNewOrModified');
 
 	if (changes.value.variables.length) {
 		messages.push({
-			title: 'Variables',
-			content: 'at least one new or modified',
+			title: i18n.baseText('generic.variable_plural'),
+			content,
 		});
 	}
 
 	if (changes.value.tags.length) {
 		messages.push({
-			title: 'Tags',
-			content: 'at least one new or modified',
+			title: i18n.baseText('generic.tag_plural'),
+			content,
 		});
 	}
 
 	if (changes.value.folders.length) {
 		messages.push({
-			title: 'Folders',
-			content: 'at least one new or modified',
+			title: i18n.baseText('generic.folders_plural'),
+			content,
 		});
 	}
 
 	if (changes.value.projects.length) {
 		messages.push({
-			title: 'Projects',
-			content: 'at least one new or modified',
+			title: i18n.baseText('generic.projects'),
+			content,
 		});
 	}
 
@@ -314,11 +318,11 @@ const statusFilterOptions: Array<{ label: string; value: SourceControlledFileSta
 		value: SOURCE_CONTROL_FILE_STATUS.created,
 	},
 	{
-		label: 'Modified',
+		label: i18n.baseText('settings.sourceControl.status.modified'),
 		value: SOURCE_CONTROL_FILE_STATUS.modified,
 	},
 	{
-		label: 'Deleted',
+		label: i18n.baseText('settings.sourceControl.status.deleted'),
 		value: SOURCE_CONTROL_FILE_STATUS.deleted,
 	},
 ] as const;
@@ -644,7 +648,7 @@ async function commitAndPush() {
 
 	try {
 		await sourceControlStore.pushWorkfolder({
-			force: true,
+			acceptConflicts: true,
 			commitMessage: commitMessage.value,
 			fileNames: files,
 		});
@@ -655,7 +659,15 @@ async function commitAndPush() {
 			type: 'success',
 		});
 	} catch (error) {
-		toast.showError(error, i18n.baseText('error'));
+		if (isRemoteAheadError(error)) {
+			toast.showMessage({
+				title: i18n.baseText('settings.sourceControl.modals.push.remoteAhead.title'),
+				message: i18n.baseText('settings.sourceControl.modals.push.remoteAhead.message'),
+				type: 'error',
+			});
+		} else {
+			toast.showError(error, i18n.baseText('error'));
+		}
 	} finally {
 		loadingService.stopLoading();
 	}
@@ -930,6 +942,7 @@ onMounted(async () => {
 		size="2xlarge"
 		:container-class="$style.fixedHeight"
 		:data-test-id="`${SOURCE_CONTROL_PUSH_MODAL_KEY}-modal`"
+		:z-index="SOURCE_CONTROL_DIALOG_Z_INDEX"
 		@update:open="onDialogOpenUpdate"
 	>
 		<N8nDialogHeader :class="$style.dialogHeader">
@@ -1303,7 +1316,9 @@ onMounted(async () => {
 				class="mt-0"
 			>
 				<template v-if="userNotices.length">
-					<N8nText bold size="medium">Changes to variables, tags, folders and projects </N8nText>
+					<N8nText bold size="medium"
+						>{{ i18n.baseText('settings.sourceControl.modals.push.changesToResources') }}
+					</N8nText>
 					<br />
 					<template v-for="{ title, content } in userNotices" :key="title">
 						<N8nText bold size="small"> {{ title }}</N8nText>

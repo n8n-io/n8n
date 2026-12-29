@@ -35,7 +35,7 @@ vi.mock('@n8n/composables/useToast', () => ({
 	}),
 }));
 
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal()),
 	useMessage: () => ({
 		confirm: mockConfirm,
@@ -160,8 +160,8 @@ describe('ProjectRolesView', () => {
 
 		const { queryByTestId } = renderComponent();
 
-		// System roles should not have action toggle buttons
-		expect(queryByTestId('action-toggle')).not.toBeInTheDocument();
+		// System roles should not have action dropdown buttons
+		expect(queryByTestId('role-actions')).not.toBeInTheDocument();
 	});
 
 	it('should show action buttons for custom roles', () => {
@@ -170,7 +170,7 @@ describe('ProjectRolesView', () => {
 		const { getAllByTestId } = renderComponent();
 
 		// Custom roles should have action toggle buttons
-		const actionToggles = getAllByTestId('action-toggle');
+		const actionToggles = getAllByTestId('role-actions');
 		expect(actionToggles).toHaveLength(2);
 	});
 
@@ -190,7 +190,7 @@ describe('ProjectRolesView', () => {
 		expect(getAllByText('Custom')).toHaveLength(2);
 
 		// Only custom roles should have action toggles
-		expect(getAllByTestId('action-toggle')).toHaveLength(2);
+		expect(getAllByTestId('role-actions')).toHaveLength(2);
 	});
 
 	it('should render empty state when no roles are present', () => {
@@ -219,7 +219,7 @@ describe('ProjectRolesView', () => {
 			rolesStore.roles.project = initialProjectRoles;
 
 			const { getAllByTestId, getByTestId } = renderComponent();
-			const actionToggle = getAllByTestId('action-toggle')[0];
+			const actionToggle = getAllByTestId('role-actions')[0];
 
 			await clickActionToggle(actionToggle);
 
@@ -259,7 +259,7 @@ describe('ProjectRolesView', () => {
 			rolesStore.roles.project = [mockRole];
 
 			const { getAllByTestId, getByTestId } = renderComponent();
-			const actionToggle = getAllByTestId('action-toggle')[0];
+			const actionToggle = getAllByTestId('role-actions')[0];
 
 			await clickActionToggle(actionToggle);
 
@@ -283,7 +283,7 @@ describe('ProjectRolesView', () => {
 			rolesStore.roles.project = [mockRole];
 
 			const { getAllByTestId, getByTestId } = renderComponent();
-			const actionToggle = getAllByTestId('action-toggle')[0];
+			const actionToggle = getAllByTestId('role-actions')[0];
 
 			await clickActionToggle(actionToggle);
 
@@ -309,7 +309,7 @@ describe('ProjectRolesView', () => {
 			mockConfirm.mockResolvedValue(MODAL_CONFIRM);
 
 			const { getAllByTestId, getByTestId } = renderComponent();
-			const actionToggle = getAllByTestId('action-toggle')[0];
+			const actionToggle = getAllByTestId('role-actions')[0];
 
 			await clickActionToggle(actionToggle);
 
@@ -339,7 +339,7 @@ describe('ProjectRolesView', () => {
 			mockConfirm.mockResolvedValue('cancel');
 
 			const { getAllByTestId, getByTestId } = renderComponent();
-			const actionToggle = getAllByTestId('action-toggle')[0];
+			const actionToggle = getAllByTestId('role-actions')[0];
 
 			await clickActionToggle(actionToggle);
 
@@ -364,7 +364,7 @@ describe('ProjectRolesView', () => {
 			mockConfirm.mockResolvedValue(MODAL_CONFIRM);
 
 			const { getAllByTestId, getByTestId } = renderComponent();
-			const actionToggle = getAllByTestId('action-toggle')[0];
+			const actionToggle = getAllByTestId('role-actions')[0];
 
 			await clickActionToggle(actionToggle);
 
@@ -390,7 +390,7 @@ describe('ProjectRolesView', () => {
 			mockConfirm.mockResolvedValue(MODAL_CONFIRM);
 
 			const { getAllByTestId, getByTestId } = renderComponent();
-			const actionToggle = getAllByTestId('action-toggle')[0];
+			const actionToggle = getAllByTestId('role-actions')[0];
 
 			await clickActionToggle(actionToggle);
 

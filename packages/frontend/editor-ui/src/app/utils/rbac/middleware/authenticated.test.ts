@@ -1,6 +1,6 @@
 import { authenticatedMiddleware } from '@/app/utils/rbac/middleware/authenticated';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { RouteLocationNormalized } from 'vue-router';
 import { createPinia, setActivePinia } from 'pinia';
 

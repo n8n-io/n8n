@@ -88,5 +88,5 @@ export namespace n8n {
 }
 
 export interface RiskReporter {
-	report(workflows: IWorkflowBase[]): Promise<Risk.Report | null>;
+	report(workflows: IWorkflowBase[], daysAbandonedWorkflow: number): Promise<Risk.Report | null>;
 }

@@ -7,7 +7,7 @@ import { usePostHog } from '@/app/stores/posthog.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { EDITABLE_CANVAS_VIEWS } from '@/app/constants';
-import type { VIEWS } from '@/app/constants';
+import type { VIEWS } from '@n8n/frontend-constants/views';
 
 function isEnabledView(
 	route: string | symbol | undefined,

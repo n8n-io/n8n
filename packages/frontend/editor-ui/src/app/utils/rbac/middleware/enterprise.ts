@@ -1,5 +1,5 @@
 import type { RouterMiddleware } from '@/app/types/router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { EnterprisePermissionOptions } from '@/app/types/rbac';
 import { isEnterpriseFeatureEnabled } from '@/app/utils/rbac/checks';
 

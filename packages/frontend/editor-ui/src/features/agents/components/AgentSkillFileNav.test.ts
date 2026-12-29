@@ -148,7 +148,7 @@ describe('AgentSkillFileNav', () => {
 			byTestId(container, 'agent-skill-workflows-project-only')?.id,
 		);
 		expect(byTestId(container, 'agent-skill-workflows-project-only')).toHaveTextContent(
-			'Workflows can be added only to project scoped skills.',
+			'Workflows can be added only to skills in a project.',
 		);
 		expect(byTestId(container, 'picker-stub')).toBeNull();
 		expect(container.querySelectorAll('[data-testid="agent-skill-workflow-item"]')).toHaveLength(2);
@@ -187,7 +187,7 @@ describe('AgentSkillFileNav', () => {
 		searchWorkflows.mockResolvedValue([
 			{
 				id: 'wf1',
-				nodes: [{ type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, name: 'Start' }],
+				nodes: [{ type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, name: 'Start', disabled: true }],
 				activeVersionId: 'v1',
 				settings: { availableInMCP: false },
 			},
@@ -203,7 +203,7 @@ describe('AgentSkillFileNav', () => {
 		await waitFor(() =>
 			expect(byTestId(container, 'agent-skill-workflow-notes')).toHaveAttribute(
 				'aria-label',
-				"To run this workflow from MCP, add a Schedule, Webhook, Form, or Chat trigger. To run this workflow from MCP, turn on 'Available in MCP' in the workflow settings.",
+				'To run this workflow from MCP, add a Schedule, Webhook, Form, Chat, or "When Executed by Another Workflow" trigger. To run this workflow from MCP, turn on \'Available in MCP\' in the workflow settings.',
 			),
 		);
 	});
@@ -495,6 +495,222 @@ describe('AgentSkillFileNav', () => {
 		).toBeNull();
 	});
 
+	describe('sections', () => {
+		const skill = {
+			...MENTIONING_SKILL,
+			references: [{ path: 'references/steps.md', content: '' }],
+		};
+
+		it('hides the references when the user closes the section, and shows them again', async () => {
+			const view = renderComponent({ props: { skill, selectedPath: 'SKILL.md' } });
+			const toggle = byTestId(view.container, 'agent-skill-folder-toggle-references')!;
+			expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+			await fireEvent.click(toggle);
+
+			expect(toggle).toHaveAttribute('aria-expanded', 'false');
+			expect(view.queryByRole('option', { name: 'references/steps.md' })).toBeNull();
+			// SKILL.md is not in a section, so it stays.
+			expect(view.getByRole('option', { name: 'SKILL.md' })).toBeInTheDocument();
+
+			await fireEvent.click(toggle);
+
+			expect(view.getByRole('option', { name: 'references/steps.md' })).toBeInTheDocument();
+		});
+
+		it('opens a closed section when a reference opens from outside the list', async () => {
+			const view = renderComponent({ props: { skill, selectedPath: 'SKILL.md' } });
+			await fireEvent.click(byTestId(view.container, 'agent-skill-folder-toggle-references')!);
+
+			await view.rerender({ skill, selectedPath: 'references/steps.md' });
+
+			expect(view.getByRole('option', { name: 'references/steps.md' })).toBeInTheDocument();
+		});
+
+		it('opens a closed section when a reference blocks a save', async () => {
+			const view = renderComponent({ props: { skill, selectedPath: 'SKILL.md' } });
+			await fireEvent.click(byTestId(view.container, 'agent-skill-folder-toggle-references')!);
+
+			await view.rerender({
+				skill,
+				selectedPath: 'SKILL.md',
+				invalidPaths: ['references/steps.md'],
+			});
+
+			expect(view.getByRole('option', { name: /references\/steps\.md/ })).toBeInTheDocument();
+		});
+
+		it('opens a closed section when the user adds a reference', async () => {
+			const view = renderComponent({ props: { skill, selectedPath: 'SKILL.md' } });
+			const toggle = byTestId(view.container, 'agent-skill-folder-toggle-references')!;
+			await fireEvent.click(toggle);
+
+			await fireEvent.click(byTestId(view.container, 'agent-skill-add-reference')!);
+
+			expect(view.emitted('add-reference')).toHaveLength(1);
+			expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		});
+
+		it('hides the workflows when the user closes their section', async () => {
+			flag.enabled = true;
+			const view = renderComponent({ props: { skill, selectedPath: 'SKILL.md' } });
+			expect(byTestId(view.container, 'agent-skill-workflow-item')).not.toBeNull();
+
+			await fireEvent.click(byTestId(view.container, 'agent-skill-workflows-toggle')!);
+
+			expect(byTestId(view.container, 'agent-skill-workflow-item')).toBeNull();
+			expect(view.getByRole('option', { name: 'references/steps.md' })).toBeInTheDocument();
+		});
+	});
+
+	it('names the sidebar, and uses a plain block with no sidebar when stacked', async () => {
+		const view = renderComponent({ props: { skill: MENTIONING_SKILL, selectedPath: 'SKILL.md' } });
+		expect(view.getByRole('complementary', { name: 'Skill files' })).toBeInTheDocument();
+
+		await view.rerender({ skill: MENTIONING_SKILL, selectedPath: 'SKILL.md', stacked: true });
+
+		expect(view.queryByRole('complementary')).toBeNull();
+		expect(view.getByRole('option', { name: 'SKILL.md' })).toBeInTheDocument();
+	});
+
+	describe('folders', () => {
+		const skill = {
+			...MENTIONING_SKILL,
+			references: [
+				{ path: 'README.md', content: '' },
+				{ path: 'assets/logo.png', content: 'AP8=', isBinary: true as const },
+				{ path: 'openapi/example.yaml', content: '' },
+				{ path: 'references/guides/tone.md', content: '' },
+				{ path: 'references/steps.md', content: '' },
+				{ path: 'scripts/run.py', content: '' },
+			],
+		};
+
+		it('puts each folder in its own section, so no row repeats its folder', () => {
+			const view = renderComponent({ props: { skill, selectedPath: 'SKILL.md' } });
+			const section = (folder: string) => byTestId(view.container, `agent-skill-folder-${folder}`)!;
+
+			expect(section('references')).toHaveTextContent('steps.md');
+			expect(section('references')).not.toHaveTextContent('references/');
+			expect(section('scripts')).toHaveTextContent('run.py');
+			expect(section('scripts')).not.toHaveTextContent('scripts/');
+			expect(section('assets')).toHaveTextContent('logo.png');
+			expect(section('assets')).not.toHaveTextContent('assets/');
+			// A folder inside a section keeps its name, so two files stay different.
+			expect(section('references')).toHaveTextContent('guides/tone.md');
+			// The full path is still the accessible name of a row.
+			expect(view.getByRole('option', { name: 'scripts/run.py' })).toBeInTheDocument();
+		});
+
+		it('names the usual folders and uses the folder name for another folder', () => {
+			const view = renderComponent({ props: { skill, selectedPath: 'SKILL.md' } });
+			const title = (folder: string) =>
+				byTestId(view.container, `agent-skill-folder-toggle-${folder}`)?.textContent?.trim();
+
+			expect(title('references')).toBe('References');
+			expect(title('scripts')).toBe('Scripts');
+			expect(title('assets')).toBe('Assets');
+			expect(title('openapi')).toBe('openapi');
+		});
+
+		it('uses the folder name for a folder that has the name of an object property', () => {
+			const view = renderComponent({
+				props: {
+					skill: { ...MENTIONING_SKILL, references: [{ path: 'constructor/a.md', content: '' }] },
+					selectedPath: 'SKILL.md',
+				},
+			});
+
+			expect(
+				byTestId(view.container, 'agent-skill-folder-toggle-constructor')?.textContent?.trim(),
+			).toBe('constructor');
+		});
+
+		it('keeps the workflows open when the user closes a folder with the name ":workflows"', async () => {
+			flag.enabled = true;
+			const view = renderComponent({
+				props: {
+					skill: {
+						...MENTIONING_SKILL,
+						references: [...MENTIONING_SKILL.references, { path: ':workflows/a.md', content: '' }],
+					},
+					selectedPath: 'SKILL.md',
+				},
+			});
+
+			await fireEvent.click(byTestId(view.container, 'agent-skill-folder-toggle-:workflows')!);
+
+			expect(view.queryByRole('option', { name: ':workflows/a.md' })).toBeNull();
+			expect(byTestId(view.container, 'agent-skill-workflow-item')).not.toBeNull();
+		});
+
+		it('lists References first, then the other folders in alphabetical order', () => {
+			const view = renderComponent({ props: { skill, selectedPath: 'SKILL.md' } });
+
+			const folders = [
+				...view.container.querySelectorAll('[data-testid^="agent-skill-folder-toggle-"]'),
+			].map((toggle) => toggle.getAttribute('data-testid')?.replace(/^.*toggle-/, ''));
+			expect(folders).toEqual(['references', 'assets', 'openapi', 'scripts']);
+		});
+
+		it('keeps a file with no folder beside SKILL.md, outside the sections', () => {
+			const view = renderComponent({ props: { skill, selectedPath: 'SKILL.md' } });
+
+			const readme = view.getByRole('option', { name: 'README.md' });
+			expect(readme.closest('[data-testid^="agent-skill-folder-"]')).toBeNull();
+		});
+
+		it('shows no section for a folder with no files, but always shows References', () => {
+			const view = renderComponent({
+				props: { skill: { ...MENTIONING_SKILL, references: [] }, selectedPath: 'SKILL.md' },
+			});
+
+			expect(byTestId(view.container, 'agent-skill-folder-toggle-references')).not.toBeNull();
+			expect(byTestId(view.container, 'agent-skill-folder-references')).toHaveTextContent(
+				'No references yet',
+			);
+			expect(byTestId(view.container, 'agent-skill-folder-toggle-scripts')).toBeNull();
+			expect(byTestId(view.container, 'agent-skill-folder-toggle-assets')).toBeNull();
+		});
+
+		it('closes one folder and keeps the others open', async () => {
+			const view = renderComponent({ props: { skill, selectedPath: 'SKILL.md' } });
+
+			await fireEvent.click(byTestId(view.container, 'agent-skill-folder-toggle-scripts')!);
+
+			expect(view.queryByRole('option', { name: 'scripts/run.py' })).toBeNull();
+			expect(view.getByRole('option', { name: 'references/steps.md' })).toBeInTheDocument();
+			expect(view.getByRole('option', { name: 'assets/logo.png' })).toBeInTheDocument();
+		});
+
+		it('opens the closed folder of a file that opens from outside the list', async () => {
+			const view = renderComponent({ props: { skill, selectedPath: 'SKILL.md' } });
+			await fireEvent.click(byTestId(view.container, 'agent-skill-folder-toggle-scripts')!);
+
+			await view.rerender({ skill, selectedPath: 'scripts/run.py' });
+
+			expect(view.getByRole('option', { name: 'scripts/run.py' })).toBeInTheDocument();
+		});
+	});
+
+	it('selects a file from its row and removes a reference without selecting it', async () => {
+		const view = renderComponent({
+			props: {
+				skill: { ...MENTIONING_SKILL, references: [{ path: 'references/steps.md', content: '' }] },
+				selectedPath: 'SKILL.md',
+			},
+		});
+
+		await fireEvent.click(view.getByRole('option', { name: 'references/steps.md' }));
+		expect(view.emitted('select')).toEqual([['references/steps.md']]);
+
+		await fireEvent.click(
+			byTestId(view.container, 'agent-skill-reference-nav-item-references-steps-md-remove')!,
+		);
+		expect(view.emitted('remove-reference')).toEqual([['references/steps.md']]);
+		expect(view.emitted('select')).toHaveLength(1);
+	});
+
 	it('marks changed binary files in the file list without a line count', () => {
 		const path = 'assets/logo.png';
 		const skill = {
@@ -513,7 +729,7 @@ describe('AgentSkillFileNav', () => {
 			},
 		});
 
-		const item = view.getByRole('button', { name: 'assets/logo.png, Modified file' });
+		const item = view.getByRole('option', { name: 'assets/logo.png, Modified file' });
 		expect(byTestId(item, 'agent-skill-reference-nav-item-assets-logo-png-modified')).toBeVisible();
 		expect(byTestId(item, 'skill-diff-count')).toBeNull();
 	});

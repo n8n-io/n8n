@@ -1,0 +1,24 @@
+type: object
+properties:
+  environmentId:
+    type: string
+    minLength: 1
+    maxLength: 36
+  git:
+    type: object
+    properties:
+      commitSha:
+        type: string
+      branchName:
+        type: string
+    required:
+      - commitSha
+      - branchName
+  status:
+    type: string
+    enum:
+      - source-changed
+required:
+  - environmentId
+  - git
+  - status

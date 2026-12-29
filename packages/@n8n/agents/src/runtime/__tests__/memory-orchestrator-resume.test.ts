@@ -32,10 +32,10 @@ function message(id: string, text: string, createdAt: Date): AgentDbMessage {
 	return { id, createdAt, role: 'user', content: [{ type: 'text', text }] };
 }
 
-/** Thread with m1 and m2 observed, m3 not, and the last activity `ageMs` ago. */
-async function seedObservedThread(ageMs: number): Promise<InMemoryMemory> {
+/** Thread with m1 and m2 observed, m3 not, and the last activity `ageMs` before `now`. */
+async function seedObservedThread(ageMs: number, now = Date.now()): Promise<InMemoryMemory> {
 	const store = new InMemoryMemory();
-	const last = Date.now() - ageMs;
+	const last = now - ageMs;
 	const m1 = message('m1', 'first', new Date(last - 3_000));
 	const m2 = message('m2', 'second', new Date(last - 2_000));
 	const m3 = message('m3', 'third', new Date(last));
@@ -64,12 +64,14 @@ async function addNote(store: InMemoryMemory, text: string, createdAt: Date) {
 function buildOrchestrator(
 	store: InMemoryMemory,
 	overrides: Partial<ObservationalMemoryConfig> = {},
+	memoryClock?: () => Date,
 ): MemoryOrchestrator {
 	const config = {
 		name: 'test',
 		model: MODEL,
 		memory: store,
 		observationalMemory: { ...baseConfig, ...overrides },
+		memoryClock,
 	} as unknown as AgentRuntimeConfig;
 	return new MemoryOrchestrator(
 		config,
@@ -80,9 +82,13 @@ function buildOrchestrator(
 	);
 }
 
-async function load(store: InMemoryMemory, overrides: Partial<ObservationalMemoryConfig> = {}) {
+async function load(
+	store: InMemoryMemory,
+	overrides: Partial<ObservationalMemoryConfig> = {},
+	memoryClock?: () => Date,
+) {
 	const list = new AgentMessageList();
-	await buildOrchestrator(store, overrides).loadInto(list, { persistence });
+	await buildOrchestrator(store, overrides, memoryClock).loadInto(list, { persistence });
 	return list;
 }
 
@@ -93,6 +99,13 @@ describe('history at turn start', () => {
 		const list = await load(await seedObservedThread(60_000));
 		expect(visibleIds(list)).toEqual(['m1', 'm2', 'm3']);
 		expect(list.observationLogMemory).toBeUndefined();
+	});
+
+	it('measures cache age on the memory clock', async () => {
+		const pinnedNow = new Date('2025-03-01T09:00:00.000Z');
+		const store = await seedObservedThread(60_000, pinnedNow.getTime());
+		const list = await load(store, {}, () => pinnedNow);
+		expect(visibleIds(list)).toEqual(['m1', 'm2', 'm3']);
 	});
 
 	it('resumes from the cursor when the cache is cold and saves the resume point', async () => {

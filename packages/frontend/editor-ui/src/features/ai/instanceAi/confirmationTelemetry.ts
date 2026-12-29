@@ -205,5 +205,8 @@ export function trackInputCompleted(
 	// the agent's own description of the action it wants to take. This event
 	// reaches RudderStack *and* PostHog from the browser, so the backend
 	// redactor never sees it. The `*_id` keys are exempted by the scrubber.
-	telemetry.track('User finished providing input', redactTelemetryProperties(eventProps));
+	telemetry.track(
+		'User finished providing input',
+		redactTelemetryProperties(eventProps, { redactDates: true }),
+	);
 }

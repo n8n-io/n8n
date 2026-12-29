@@ -16,7 +16,9 @@ import {
 import { computed, ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import type { SessionTimelineMetadata } from '@/features/agents/types';
+import { compactTokenFormatter } from '@/features/agents/utils/token-count';
 import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
+import type { GoldCaseUiState } from '@/features/agents/agentGoldCases.store';
 import SessionUsageBreakdown from './timeline-items/SessionUsageBreakdown.vue';
 
 interface SessionDropdownData {
@@ -37,6 +39,8 @@ const props = defineProps<{
 	isDeletingSession?: boolean;
 	showStop?: boolean;
 	stopLoading?: boolean;
+	/** The gold case state of the session. Without it, the menu shows no gold case item. */
+	goldCaseState?: GoldCaseUiState;
 }>();
 
 const emit = defineEmits<{
@@ -46,6 +50,7 @@ const emit = defineEmits<{
 	'copy-link': [];
 	'delete-session': [];
 	stop: [];
+	'gold-case-toggle': [];
 	close: [];
 }>();
 
@@ -65,6 +70,20 @@ const menuItems = computed<Array<DropdownMenuItemProps<string>>>(() => [
 					label: i18n.baseText('agentSessions.langsmithExport.button'),
 					icon: { type: 'icon', value: 'bug' },
 					disabled: !props.hasSession || props.langsmithExportLoading,
+				},
+			] satisfies Array<DropdownMenuItemProps<string>>)
+		: []),
+	...(props.goldCaseState
+		? ([
+				{
+					id: 'gold-case',
+					label: i18n.baseText(
+						props.goldCaseState === 'gold'
+							? 'agentSessions.example.action.remove'
+							: 'agentSessions.example.action.mark',
+					),
+					icon: { type: 'icon', value: 'thumbs-up' },
+					disabled: !props.hasSession,
 				},
 			] satisfies Array<DropdownMenuItemProps<string>>)
 		: []),
@@ -88,15 +107,11 @@ function onMenuSelect(action: string) {
 	if (action === 'export-session' && props.showLangsmithExport && !props.langsmithExportLoading) {
 		emit('langsmith-export');
 	}
+	if (action === 'gold-case' && props.goldCaseState) emit('gold-case-toggle');
 	if (action === 'delete-session' && props.canDeleteSession && !props.isDeletingSession) {
 		emit('delete-session');
 	}
 }
-
-const tokenFormatter = new Intl.NumberFormat('en-US', {
-	notation: 'compact',
-	maximumFractionDigits: 1,
-});
 
 const costFormatter = new Intl.NumberFormat('en-US', {
 	maximumFractionDigits: 4,
@@ -204,7 +219,7 @@ const usagePrice = computed(() => {
 							>
 								<N8nIcon color="text-light" icon="hash" />
 								<N8nText step="xs" bold>
-									{{ tokenFormatter.format(metadata.totalTokens).toUpperCase() }}
+									{{ compactTokenFormatter.format(metadata.totalTokens).toUpperCase() }}
 									<span
 										v-if="metadata.totalCredits !== undefined"
 										:class="$style.innerLabel"

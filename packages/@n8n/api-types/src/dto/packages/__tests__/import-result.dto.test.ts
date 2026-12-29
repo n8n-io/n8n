@@ -158,7 +158,7 @@ describe('ImportBlockedErrorDto', () => {
 		const response = {
 			message: 'Package import failed.',
 			preferences: [
-				{ id: '09c33210-d8be-43a8-859f-1fec0501c035', scope: 'instance', status: 'create' },
+				{ id: '09c33210-d8be-43a8-859f-1fec0501c035', scope: 'instance', status: 'created' },
 			],
 			counts: { preferences: { created: 1, updated: 0, removed: 0, skipped: 0 } },
 		};
@@ -196,7 +196,7 @@ describe('ImportBlockedErrorDto', () => {
 
 describe('Preference import outcomes', () => {
 	const result = importResultSchema.pick({ preferences: true });
-	const outcome = { id: '09c33210-d8be-43a8-859f-1fec0501c035', status: 'create' };
+	const outcome = { id: '09c33210-d8be-43a8-859f-1fec0501c035', status: 'created' };
 
 	it.each([undefined, ''])('rejects a project outcome without a destination: %s', (projectId) => {
 		expect(
@@ -204,17 +204,19 @@ describe('Preference import outcomes', () => {
 		).toBe(false);
 	});
 
-	it('retains the project destination and strips it from instance outcomes', () => {
+	it('retains the project destination only for project outcomes', () => {
 		expect(
 			result.parse({
 				preferences: [
 					{ ...outcome, scope: 'project', projectId: 'team' },
 					{ ...outcome, scope: 'instance', projectId: 'irrelevant' },
+					{ ...outcome, scope: 'user', projectId: 'irrelevant', userId: 'local-user' },
 				],
 			}).preferences,
 		).toEqual([
 			{ ...outcome, scope: 'project', projectId: 'team' },
 			{ ...outcome, scope: 'instance' },
+			{ ...outcome, scope: 'user' },
 		]);
 	});
 });

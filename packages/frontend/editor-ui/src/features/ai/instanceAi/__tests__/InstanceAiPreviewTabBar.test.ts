@@ -395,7 +395,7 @@ describe('InstanceAiPreviewTabBar', () => {
 			await selectContextMenuItem('Open in skill hub');
 
 			expect(window.open).toHaveBeenCalledWith(
-				'/settings/context/skills?skillId=skill-1',
+				'/settings/context/skills?skillsFrom=assistant_artifact&skillId=skill-1',
 				'_blank',
 				'noopener',
 			);
@@ -490,12 +490,12 @@ describe('InstanceAiPreviewTabBar', () => {
 			});
 		}
 
-		function drag(container: Element, tabId: string, fromX: number, toX: number) {
+		async function drag(container: Element, tabId: string, fromX: number, toX: number) {
 			const pointer = { pointerId: 1, pointerType: 'mouse', button: 0 };
 			const tab = container.querySelector(`[data-tab-item-id="${tabId}"]`)!;
-			fireEvent.pointerDown(tab, { clientX: fromX, ...pointer });
-			fireEvent.pointerMove(window, { clientX: toX, ...pointer });
-			fireEvent.pointerUp(window, { clientX: toX, ...pointer });
+			await fireEvent.pointerDown(tab, { clientX: fromX, ...pointer });
+			await fireEvent.pointerMove(window, { clientX: toX, ...pointer });
+			await fireEvent.pointerUp(window, { clientX: toX, ...pointer });
 		}
 
 		// The drag draws once per animation frame. Here each frame runs at once.
@@ -509,24 +509,24 @@ describe('InstanceAiPreviewTabBar', () => {
 
 		afterEach(() => animationFrame.mockRestore());
 
-		it('drops an artifact tab after a browser tab when it is dragged past it', () => {
+		it('drops an artifact tab after a browser tab when it is dragged past it', async () => {
 			const { container, emitted } = renderComponent({
 				props: { tabs: [workflowTab, dataTableTab, browserTab], activeTabId: 'wf-1' },
 			});
 			layOutTabs(container);
 
-			drag(container, 'wf-1', 50, 400);
+			await drag(container, 'wf-1', 50, 400);
 
 			expect(emitted().reorderTab).toEqual([['wf-1', 2]]);
 		});
 
-		it('drags a browser tab', () => {
+		it('drags a browser tab', async () => {
 			const { container, emitted } = renderComponent({
 				props: { tabs: [workflowTab, dataTableTab, browserTab], activeTabId: 'wf-1' },
 			});
 			layOutTabs(container);
 
-			drag(container, 'browser:task-1', 250, 0);
+			await drag(container, 'browser:task-1', 250, 0);
 
 			expect(emitted().reorderTab).toEqual([['browser:task-1', 0]]);
 		});

@@ -7,6 +7,7 @@ import {
 	inboundRequestOf,
 	isUrlIssuer,
 	ResourceAdmission,
+	SYSTEM_TRUSTED_SOURCE_ID,
 	type Inbound,
 	type Refusal,
 	type RefusalReason,
@@ -14,18 +15,24 @@ import {
 import type { SecurityContext } from '@n8n/permissions';
 import { NextFunction, Response, Request } from 'express';
 
-import { JwtService, TelemetryProxy } from '@n8n/backend-services';
+import { JwtService } from '@n8n/backend-services';
+import { refusalOutcome } from '@n8n/backend-services/observability';
 import type { AuthFailureReason, TelemetryAuthContext } from '@n8n/backend-services/auth';
 
+import { OAuthClientUsageService } from '@/modules/oauth-server/oauth-client-usage.service';
+
 import { McpServerApiKeyService, type McpApiKeyResult } from './mcp-api-key.service';
+import { McpConnectionTelemetry } from './mcp-connection-telemetry.service';
 import { McpProtectedResource } from './mcp-protected-resource';
-import {
-	USER_CONNECTED_TO_MCP_EVENT,
-	UNAUTHORIZED_ERROR_MESSAGE,
-	MCP_ACCESS_DISABLED_ERROR_MESSAGE,
-} from './mcp.constants';
+import { holdTraceOpen, requestTraceOf } from './mcp-request-trace';
+import { UNAUTHORIZED_ERROR_MESSAGE, MCP_ACCESS_DISABLED_ERROR_MESSAGE } from './mcp.constants';
 import type { McpAuthenticatedRequest } from './mcp.types';
-import { getClientInfo, getProtocolVersion, isConnectionHandshake } from './mcp.utils';
+import {
+	getClientInfo,
+	getProtocolVersion,
+	getRequestCategory,
+	isConnectionHandshake,
+} from './mcp.utils';
 
 /** Pipeline reasons that have their own value in the MCP connection telemetry. */
 const TELEMETRY_REASONS: Partial<Record<RefusalReason, AuthFailureReason>> = {
@@ -79,8 +86,9 @@ export class McpServerMiddlewareService {
 		private readonly admission: ResourceAdmission,
 		private readonly userRepository: UserRepository,
 		private readonly jwtService: JwtService,
-		private readonly telemetry: TelemetryProxy,
+		private readonly telemetry: McpConnectionTelemetry,
 		private readonly logger: Logger,
+		private readonly clientUsage: OAuthClientUsageService,
 	) {}
 
 	/**
@@ -89,7 +97,7 @@ export class McpServerMiddlewareService {
 	 * don't send their users through a login for a server that isn't there.
 	 */
 	getEnabledMiddleware() {
-		return async (req: Request, res: Response, next: NextFunction) => {
+		return holdTraceOpen(async (req: Request, res: Response, next: NextFunction) => {
 			if (await this.mcpProtectedResource.isAvailable()) {
 				next();
 				return;
@@ -97,12 +105,14 @@ export class McpServerMiddlewareService {
 
 			// Handshakes only — HEAD/GET probes of a hidden server aren't
 			// connection attempts worth tracking.
-			if (isConnectionHandshake(req.body)) {
+			const category = getRequestCategory(req);
+			if (isConnectionHandshake(category)) {
 				this.trackFailedConnection(req, MCP_ACCESS_DISABLED_ERROR_MESSAGE, 404);
 			}
 
+			requestTraceOf(req)?.setOutcome('disabled');
 			res.status(404).json({ message: MCP_ACCESS_DISABLED_ERROR_MESSAGE });
-		};
+		});
 	}
 
 	/**
@@ -110,7 +120,7 @@ export class McpServerMiddlewareService {
 	 * http(s) issuer goes to the pipeline, anything else to the API-key path first.
 	 */
 	getAuthMiddleware() {
-		return async (req: Request, res: Response, next: NextFunction) => {
+		return holdTraceOpen(async (req: Request, res: Response, next: NextFunction) => {
 			const inbound = inboundFrom(this.mcpProtectedResource, inboundRequestOf(req));
 			const extracted = extractBearer(inbound);
 			if (!extracted.ok) {
@@ -120,7 +130,8 @@ export class McpServerMiddlewareService {
 			}
 
 			const { token } = extracted.value.credential;
-			const urlIssuer = isUrlIssuer(this.issuerOf(token));
+			const claims = this.claimsOf(token);
+			const urlIssuer = isUrlIssuer(claims?.iss);
 			if (!urlIssuer) {
 				const result = await this.mcpServerApiKeyService.verifyApiKey(token);
 				if (result !== null) {
@@ -135,14 +146,18 @@ export class McpServerMiddlewareService {
 				await this.deny(req, res, admitted, telemetryOf(admitted.reason, urlIssuer));
 				return;
 			}
-			await this.settleSecurityContext(req, res, next, inbound, admitted.context);
-		};
+			// The admission verified the token, so its `jti` is safe to read here.
+			await this.settleSecurityContext(req, res, next, inbound, admitted.context, {
+				id: claims?.jti,
+				value: token,
+			});
+		});
 	}
 
 	/** Routing only, never a decision: the token is not verified yet. */
-	private issuerOf(token: string): unknown {
+	private claimsOf(token: string): { iss?: unknown; jti?: unknown } | null | undefined {
 		try {
-			return this.jwtService.decodeUnverified<{ iss?: unknown } | null>(token)?.iss;
+			return this.jwtService.decodeUnverified<{ iss?: unknown; jti?: unknown } | null>(token);
 		} catch {
 			// `jwt.decode` throws on a JWT-typed token whose payload is not JSON.
 			return undefined;
@@ -155,6 +170,7 @@ export class McpServerMiddlewareService {
 		next: NextFunction,
 		inbound: Inbound,
 		context: SecurityContext,
+		accessToken: { id: unknown; value: string },
 	) {
 		// RFC 9068 §2.2 requires `client_id`, and MCP attributes every OAuth call to a client.
 		if (context.clientId === undefined) {
@@ -176,6 +192,22 @@ export class McpServerMiddlewareService {
 		mcpReq.mcpScopes = context.tokenScopes ?? [];
 		// Keep what earlier middleware put on the operation context.
 		mcpReq.ctx = { ...mcpReq.ctx, security: context };
+		// Only n8n's own authorization server creates local consents. An external source can
+		// map its client ID to a local one, so its traffic must not set Last used.
+		const tokenId = accessToken.id;
+		if (
+			context.subjectClaim?.sourceId === SYSTEM_TRUSTED_SOURCE_ID &&
+			typeof tokenId === 'string'
+		) {
+			mcpReq.mcpTokenId = tokenId;
+			if (req.method === 'POST') this.telemetry.trackAuthenticatedPost(tokenId);
+			this.clientUsage.recordUseWhenServed(res, {
+				userId: user.id,
+				clientId: context.clientId,
+				tokenId,
+				accessToken: accessToken.value,
+			});
+		}
 		next();
 	}
 
@@ -231,6 +263,7 @@ export class McpServerMiddlewareService {
 		telemetry: TelemetryAuthContext,
 	) {
 		this.trackFailedConnection(req, UNAUTHORIZED_ERROR_MESSAGE, 401, telemetry);
+		requestTraceOf(req)?.setOutcome(refusalOutcome(refusal.reason));
 		// RFC 6750 §3 / RFC 9728 §5.1: the challenge names the protected-resource metadata.
 		res.header('WWW-Authenticate', await this.admission.challenge(refusal));
 		res.status(401).send({
@@ -246,15 +279,21 @@ export class McpServerMiddlewareService {
 		context?: TelemetryAuthContext,
 	) {
 		const clientInfo = getClientInfo(req);
-		const payload = {
+		this.telemetry.trackConnection({
+			request_category: getRequestCategory(req),
 			mcp_connection_status: 'error',
 			error,
 			http_status: httpStatus,
 			client_name: clientInfo?.name,
 			client_version: clientInfo?.version,
 			protocol_version: getProtocolVersion(req),
-			...context,
-		};
-		this.telemetry.track(USER_CONNECTED_TO_MCP_EVENT, payload);
+			reason: context?.reason,
+			auth_type: context?.auth_type,
+			// API key verification can return a raw exception message.
+			error_details:
+				context?.auth_type === 'api_key' && context.error_details
+					? context.reason
+					: context?.error_details,
+		});
 	}
 }

@@ -10,6 +10,10 @@ on:
         default: 'ghcr.io/n8n-io/n8n:latest'
   workflow_call:
     inputs:
+      artifact_suffix:
+        type: string
+        required: false
+        description: Unique name for each image in a scan matrix.
       image_ref:
         type: string
         description: 'Full image reference to scan e.g. ghcr.io/n8n-io/n8n:latest'
@@ -43,7 +47,7 @@ jobs:
         id: trivy_scan
         with:
           image-ref: ${{ inputs.image_ref }}
-          version: 'v0.76.2'
+          version: 'v0.77.0'
           format: 'json'
           output: 'trivy-results.json'
           severity: 'CRITICAL,HIGH,MEDIUM,LOW'
@@ -55,9 +59,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          # Both callers scan different images against the same reusable workflow,
-          # so scope the artifact name to the caller job to keep it unique.
-          name: trivy-results-${{ github.job }}
+          name: trivy-results-${{ inputs.artifact_suffix || github.job }}
           path: trivy-results.json
           retention-days: 14
 

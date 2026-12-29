@@ -6,12 +6,15 @@
  * An alert tells the Security team that the refresh needs a person: a
  * publisher check failed, a publish time stays missing, a version update is
  * necessary, a finding stays fixable for 7 days without a new digest, a
- * manual run skipped the 24-hour gate, a refresh PR has failed checks, the
- * daily or the review PR stays open for 48 hours, or a chain stops for 48
- * hours after master published its images. The state file of the last run keeps the
- * first time that a run saw each finding, and the last time of each alert. An
- * alert repeats every 7 days while its cause stays. A failed publisher check
- * alerts on each run.
+ * manual run skipped the upstream gate, a refresh PR has failed checks, the
+ * daily, the review, the Node, the Python or the rebuild PR stays open for 48
+ * hours, a chain stops for 48 hours after master published its images, a newer
+ * Node version waits for 3 days (48 hours for a security release) because a
+ * Node pin does not publish its tag, or a newer Python version waits for 3 days
+ * because a Python pin does not publish its tag. The state file of the last
+ * run keeps the first time that a run saw each finding, and the last time of
+ * each alert. An alert repeats every 7 days while its cause stays. A failed
+ * publisher check alerts on each run.
  *
  * Usage: node base-image-alerts.mjs --candidates <json> --state-out <json>
  *   --text <file> [--state <json>] [--actor <login>] [--manual]
@@ -25,15 +28,20 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { readNodeVersion } from '../resolve-node-version.mjs';
-import { readPin } from './base-image-candidates.mjs';
+import { NODE_PINS, gateHoursOf, readPin, readVariable } from './base-image-candidates.mjs';
+import { UPGRADE_TARGETS, parseUpgrades } from './base-image-upgrades.mjs';
+import { READY_LINE } from './base-image-pin-pr.mjs';
 import {
+	BASE_WORKFLOW,
 	CHAIN,
 	NODE_CHAIN,
 	bakeFileAt,
 	chainBranchOf,
 	contains,
+	findPublishedRun,
 	github,
-	isRefreshCommit,
+	laggingBases,
+	planBasePins,
 	planPins,
 	resolveDigest,
 } from './base-image-chain-pr.mjs';
@@ -42,27 +50,40 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const REPEAT_MS = 7 * DAY_MS;
 export const STALE_MS = 7 * DAY_MS;
 export const WAIT_MS = 2 * DAY_MS;
+export const NODE_WAIT_MS = 3 * DAY_MS;
 
 const REFRESH_BRANCH = 'base-image-refresh/';
 export const DAILY_BRANCH = `${REFRESH_BRANCH}daily`;
 export const REVIEW_BRANCH = `${REFRESH_BRANCH}review`;
 export const NODE_BRANCH = `${REFRESH_BRANCH}node`;
+export const PYTHON_BRANCH = `${REFRESH_BRANCH}python`;
+export const REBUILD_BRANCH = `${REFRESH_BRANCH}rebuild`;
+export const UPGRADES_BRANCH = `${REFRESH_BRANCH}upgrades`;
+
+/** The PRs that get the open-PR alert. The chain alert covers the chain PRs. */
+const OPEN_ALERT_BRANCHES = new Set([
+	DAILY_BRANCH,
+	REVIEW_BRANCH,
+	NODE_BRANCH,
+	PYTHON_BRANCH,
+	REBUILD_BRANCH,
+	UPGRADES_BRANCH,
+]);
+
+/** Whether the body of a refresh PR tells that it is ready for auto-merge. */
+export const isReady = (body) => (body ?? '').includes(READY_LINE);
 
 /** The branch of the PR that pins a ready result. */
 export const branchOf = (result) =>
-	({ daily: DAILY_BRANCH, review: REVIEW_BRANCH, node: NODE_BRANCH })[
+	({ daily: DAILY_BRANCH, review: REVIEW_BRANCH, node: NODE_BRANCH, python: PYTHON_BRANCH })[
 		result.group ?? (result.autoMerge ? 'daily' : 'review')
 	];
 
+/** The PR of a group in the alert text. */
+const PR_NAMES = { node: 'Node', python: 'Python' };
+
 /** The run summary lists all the findings. An alert lists the first ones. */
 const MAX_LISTED = 10;
-
-/**
- * PYTHON_IMAGE only feeds the runners image, which runs `apk upgrade` at build
- * time. So a finding there that has a fix is already fixed in the release image.
- * The scan reads only OS packages, so a version update does not remove more.
- */
-const UPGRADED_AT_BUILD = new Set(['PYTHON_IMAGE']);
 
 const digestOf = (ref) => ref.split('@')[1].slice(0, 'sha256:'.length + 12);
 
@@ -72,18 +93,14 @@ const unique = (findings) => [
 
 /**
  * The Node pins and the images that n8n builds from them. The tag of each
- * starts with its Node version. The Alpine images run the Node of
- * N8N_BUILDER_IMAGE and PC_BUILDER_IMAGE, the Debian images the Node of
- * DEBIAN_RUNTIME_IMAGE.
+ * starts with its Node version.
  */
 export const NODE_VERSION_PINS = [
-	'DHI_REF',
-	'DEBIAN_DHI_REF',
-	'BUILDER_IMAGE',
-	'DEBIAN_BUILDER_IMAGE',
+	...NODE_PINS,
 	'RUNTIME_IMAGE',
 	'DEBIAN_RUNTIME_IMAGE',
 	'N8N_BUILDER_IMAGE',
+	'N8N_DEBIAN_BUILDER_IMAGE',
 	'PC_BUILDER_IMAGE',
 ];
 
@@ -99,17 +116,25 @@ export function nodeMismatch(hcl) {
 /**
  * The alerts of one run, and the state for the next run. `state` is the state
  * of the last run, or an empty object. `prs` are the open refresh PRs,
- * `chains` the newest publish of each chain workflow (see collectChains), and
- * `node` the Node pins that are not on NODE_VERSION (see nodeMismatch).
+ * `chains` the newest publish of each chain workflow (see collectChains),
+ * `node` the Node pins that are not on NODE_VERSION (see nodeMismatch), and
+ * `covered` maps each OS image to the packages that the upgrades of the base
+ * cover (see upgradesCovered).
  */
 export function planAlerts(
 	results,
 	state,
-	{ now, manual = false, actor, prs = [], chains = [], node = null },
+	{ now, manual = false, actor, prs = [], chains = [], node = null, covered = new Map() },
 ) {
 	const iso = new Date(now).toISOString();
 	const lastAlert = state.lastAlert ?? {};
-	const next = { findings: {}, noPublishTime: {}, nodeCheckFailed: 0, lastAlert: {} };
+	const next = {
+		findings: {},
+		noPublishTime: {},
+		nodeCheckFailed: 0,
+		pythonCheckFailed: 0,
+		lastAlert: {},
+	};
 	const alerts = [];
 
 	// Repeats an alert every 7 days while its cause stays.
@@ -122,25 +147,37 @@ export function planAlerts(
 		next.lastAlert[key] = iso;
 		return true;
 	};
+	// Keeps the time of an alert that this run cannot check, so that it does not repeat early.
+	const keepLastAlert = (key) => {
+		if (lastAlert[key]) next.lastAlert[key] = lastAlert[key];
+	};
 
 	for (const result of results) {
 		const { source } = result;
 
+		// A fallback pins an earlier digest, so the newest digest that failed is in notPinned.
+		const newest = result.notPinned
+			? { ...result.notPinned, publisher: { error: result.notPinned.error } }
+			: result;
+		const pinNote = result.notPinned
+			? 'The refresh pins an earlier digest of the tag instead.'
+			: 'The refresh opens no PR for it.';
+
 		// A Node pin that waits for another Node pin gets no alert of its own.
-		if (result.status === 'unverified' && !result.heldBy) {
-			const error = result.publisher?.error ? `: ${result.publisher.error}` : '';
+		if (newest.status === 'unverified' && !result.heldBy) {
+			const error = newest.publisher?.error ? `: ${newest.publisher.error}` : '';
 			alerts.push(
-				`\`${source}\`: the publisher check failed for \`${digestOf(result.newest)}…\`${error}. The refresh opens no PR for it.`,
+				`\`${source}\`: the publisher check failed for \`${digestOf(newest.newest)}…\`${error}. ${pinNote}`,
 			);
 		}
 
 		// Count by source: the newest digest can change from run to run.
-		if (result.status === 'no-publish-time' && !result.heldBy) {
+		if (newest.status === 'no-publish-time' && !result.heldBy) {
 			const runs = (state.noPublishTime?.[source] ?? 0) + 1;
 			next.noPublishTime[source] = runs;
 			if (runs >= 2 && due(`no-publish-time ${source}`)) {
 				alerts.push(
-					`\`${source}\`: \`${digestOf(result.newest)}…\` has no publish time after ${runs} runs. It stays out of the PRs.`,
+					`\`${source}\`: \`${digestOf(newest.newest)}…\` has no publish time after ${runs} runs. ${result.notPinned ? pinNote : 'It stays out of the PRs.'}`,
 				);
 			}
 		}
@@ -148,6 +185,11 @@ export function planAlerts(
 		// One failed request is common. The Node patch waits, so alert after 2 runs.
 		if (result.status === 'node-check-failed') {
 			next.nodeCheckFailed = (state.nodeCheckFailed ?? 0) + 1;
+			// The run does not know whether a Node version still waits, so keep its start.
+			if (state.nodeWaiting) {
+				next.nodeWaiting = state.nodeWaiting;
+				keepLastAlert(`node-waiting ${state.nodeWaiting.version}`);
+			}
 			if (next.nodeCheckFailed >= 2 && due('node-check-failed')) {
 				alerts.push(
 					`The refresh could not check for a Node patch for ${next.nodeCheckFailed} runs: ${result.error}. It opens no Node PR until it can.`,
@@ -155,13 +197,52 @@ export function planAlerts(
 			}
 		}
 
-		if (result.status === 'ready' && result.gateSkipped && manual) {
-			alerts.push(
-				`\`${source}\`: a manual run${actor ? ` by @${actor}` : ''} skipped the 24-hour gate for \`${digestOf(result.newest)}…\`. The pin is in the ${result.group === 'node' ? 'Node' : 'review'} PR.`,
-			);
+		// A Node pin can publish a new version days after the others, so alert late.
+		if (result.status === 'node-waiting') {
+			const { version, tags, security } = result.waiting;
+			const since = state.nodeWaiting?.version === version ? state.nodeWaiting.since : iso;
+			next.nodeWaiting = { version, since };
+			const waited = now - Date.parse(since);
+			if (waited >= (security ? WAIT_MS : NODE_WAIT_MS) && due(`node-waiting ${version}`)) {
+				const days = Math.floor(waited / DAY_MS);
+				alerts.push(
+					`Node \`${version}\`${security ? ' (security release)' : ''} waits for ${days} days, because these tags are missing: ${tags.map((tag) => `\`${tag}\``).join(', ')}. Check the tags, or update the Node pins by hand.`,
+				);
+			}
 		}
 
-		if (UPGRADED_AT_BUILD.has(source)) continue;
+		// Same as for Node: one failed request is common, so alert after 2 runs.
+		if (result.status === 'python-check-failed') {
+			next.pythonCheckFailed = (state.pythonCheckFailed ?? 0) + 1;
+			if (state.pythonWaiting) {
+				next.pythonWaiting = state.pythonWaiting;
+				keepLastAlert(`python-waiting ${state.pythonWaiting.version}`);
+			}
+			if (next.pythonCheckFailed >= 2 && due('python-check-failed')) {
+				alerts.push(
+					`The refresh could not check for a Python update for ${next.pythonCheckFailed} runs: ${result.error}. It opens no Python PR until it can.`,
+				);
+			}
+		}
+
+		// The Alpine and the Debian Python images can publish a version on other days.
+		if (result.status === 'python-waiting') {
+			const { version, tags } = result.waiting;
+			const since = state.pythonWaiting?.version === version ? state.pythonWaiting.since : iso;
+			next.pythonWaiting = { version, since };
+			const waited = now - Date.parse(since);
+			if (waited >= NODE_WAIT_MS && due(`python-waiting ${version}`)) {
+				alerts.push(
+					`Python \`${version}\` waits for ${Math.floor(waited / DAY_MS)} days, because these tags are missing: ${tags.map((tag) => `\`${tag}\``).join(', ')}. Check the tags, or update the Python pins by hand.`,
+				);
+			}
+		}
+
+		if (result.status === 'ready' && result.gateSkipped && manual) {
+			alerts.push(
+				`\`${source}\`: a manual run${actor ? ` by @${actor}` : ''} skipped the ${gateHoursOf(result)}-hour gate for \`${digestOf(result.newest)}…\`. The pin is in the ${PR_NAMES[result.group] ?? 'review'} PR.`,
+			);
+		}
 
 		if (
 			result.status === 'version-update' &&
@@ -176,13 +257,19 @@ export function planAlerts(
 		}
 
 		// A finding is stale when the newest digest still has it 7 days after a run first saw it.
-		// The version-update alert already covers a source that a newer patch fixes.
+		// The version-update alert already covers a source that a newer patch fixes, and the
+		// upgrades PR removes a finding of a package that the upgrades of the base cover.
 		const stale = new Map();
 		for (const finding of unique(result.platforms.flatMap((platform) => platform.remaining))) {
 			const key = `${source} ${finding.id} ${finding.pkg}`;
 			const firstSeen = state.findings?.[key] ?? iso;
 			next.findings[key] = firstSeen;
-			if (result.status === 'version-update' || now - Date.parse(firstSeen) < STALE_MS) continue;
+			if (
+				result.status === 'version-update' ||
+				covered.get(source)?.has(finding.pkg) ||
+				now - Date.parse(firstSeen) < STALE_MS
+			)
+				continue;
 			if (!due(`stale ${key}`)) continue;
 			const entry = stale.get(finding.id) ?? { ...finding, packages: [] };
 			entry.packages.push(finding.pkg);
@@ -204,15 +291,15 @@ export function planAlerts(
 		if (pr.failedChecks.length > 0 && due(`failed-checks ${pr.number}`)) {
 			alerts.push(`${link} has failed checks: ${pr.failedChecks.join(', ')}.`);
 		}
-		// The chain alert below covers the chain PRs.
 		const open = now - Date.parse(pr.createdAt);
 		const days = Math.floor(open / DAY_MS);
-		if (open < WAIT_MS) continue;
-		if ((pr.branch === REVIEW_BRANCH || pr.branch === NODE_BRANCH) && due(`open ${pr.number}`)) {
-			alerts.push(`${link} waits for a review. It is open for ${days} days.`);
-		} else if (pr.branch === DAILY_BRANCH && due(`open ${pr.number}`)) {
-			alerts.push(`${link} is open for ${days} days without a merge.`);
-		}
+		if (open < WAIT_MS || !OPEN_ALERT_BRANCHES.has(pr.branch) || !due(`open ${pr.number}`))
+			continue;
+		alerts.push(
+			pr.ready
+				? `${link} is open for ${days} days without a merge.`
+				: `${link} waits for a review. It is open for ${days} days.`,
+		);
 	}
 
 	for (const chain of chains) {
@@ -249,7 +336,9 @@ const REFRESH_BRANCHES = [
 	DAILY_BRANCH,
 	REVIEW_BRANCH,
 	NODE_BRANCH,
-	`${REFRESH_BRANCH}rebuild`,
+	PYTHON_BRANCH,
+	REBUILD_BRANCH,
+	UPGRADES_BRANCH,
 	...Object.keys(CHAIN).map(chainBranchOf),
 	NODE_CHAIN.branch,
 ];
@@ -276,7 +365,9 @@ export async function collectPullRequests() {
 				number: pr.number,
 				url: pr.html_url,
 				branch: pr.head.ref,
+				sha: pr.head.sha,
 				createdAt: pr.created_at,
+				ready: isReady(pr.body),
 				failedChecks: [...new Set(failedChecks)],
 			};
 		}),
@@ -284,32 +375,34 @@ export async function collectPullRequests() {
 }
 
 /**
- * The newest run, from the merge of a refresh PR, that published at least one
- * image of the chain, with the bake file at its commit. A run publishes nothing
- * when the inputs of its images did not change, and must not hide an older run
- * whose chain stopped.
- */
-export async function findPublishedRun(runs, workflow, { bakeFileAt, resolve }) {
-	for (const run of runs) {
-		if (!isRefreshCommit(run.head_commit?.message.split('\n')[0] ?? '')) continue;
-		const publishedHcl = await bakeFileAt(run.head_sha);
-		const tags = CHAIN[workflow].pins(publishedHcl, run.head_sha).map(({ tag }) => tag);
-		if (tags.some((tag) => resolve(tag))) return { run, publishedHcl };
-	}
-	return null;
-}
-
-/**
- * The newest publish of each chain workflow from the merge of a refresh PR, and
- * the pins that still point to older images than it published.
+ * The newest publish of each chain workflow, and the pins that still point to
+ * older images than it published. As in chainAction, the pin state decides for
+ * the bases: only while a base pin lags its OS pin, from any commit. Each base
+ * pin gets the newest run that published it (see planBasePins), so a newer run
+ * of the other base does not hide a chain that stopped. For the Node builders,
+ * only the merge of a refresh PR counts.
  */
 async function collectChains(hcl) {
 	const chains = [];
 	for (const workflow of Object.keys(CHAIN)) {
+		const bases = workflow === BASE_WORKFLOW;
+		if (bases && (await laggingBases(hcl, bakeFileAt)).length === 0) continue;
 		const { workflow_runs: runs } = await json(
 			`actions/workflows/${workflow}/runs?branch=master&event=push&status=success&per_page=20`,
 		);
-		const found = await findPublishedRun(runs, workflow, { bakeFileAt, resolve: resolveDigest });
+		if (bases) {
+			const changes = await planBasePins(hcl, runs, {
+				bakeFileAt,
+				resolve: resolveDigest,
+				contains,
+			});
+			chains.push(...chainsOf(workflow, changes));
+			continue;
+		}
+		const found = await findPublishedRun(runs, workflow, {
+			bakeFileAt,
+			resolve: resolveDigest,
+		});
 		if (!found) continue;
 		const { run, publishedHcl } = found;
 		const changes = await planPins(hcl, workflow, run.head_sha, {
@@ -317,15 +410,48 @@ async function collectChains(hcl) {
 			resolve: resolveDigest,
 			contains,
 		});
-		chains.push({
+		chains.push(
+			...chainsOf(
+				workflow,
+				changes.map((change) => ({ ...change, run })),
+			),
+		);
+	}
+	return chains;
+}
+
+/** One chain for each publish run of `changes` (see planBasePins), with the pins that lag it. */
+export function chainsOf(workflow, changes) {
+	const byRun = new Map();
+	for (const { source, run } of changes) {
+		const chain = byRun.get(run.head_sha) ?? {
 			workflow,
 			sha: run.head_sha,
 			runUrl: run.html_url,
 			publishedAt: run.updated_at,
-			lagging: changes.map((change) => change.source),
-		});
+			lagging: [],
+		};
+		chain.lagging.push(source);
+		byRun.set(run.head_sha, chain);
 	}
-	return chains;
+	return [...byRun.values()];
+}
+
+/**
+ * The packages that the upgrades of the base cover, for each OS image: the
+ * upgrades lists of the bake file on master, and of the open upgrades PR.
+ * `bakeAt(sha)` returns the bake file at a commit.
+ */
+export async function upgradesCovered(hcl, prs, bakeAt) {
+	const bakes = [hcl];
+	const pr = prs.find((entry) => entry.branch === UPGRADES_BRANCH);
+	if (pr?.sha) bakes.push(await bakeAt(pr.sha));
+	return new Map(
+		UPGRADE_TARGETS.map(({ source, variable, op }) => [
+			source,
+			new Set(bakes.flatMap((bake) => [...parseUpgrades(readVariable(bake, variable), op).keys()])),
+		]),
+	);
 }
 
 /** The Slack text of the alerts. */
@@ -368,11 +494,14 @@ async function main() {
 
 	// The PR steps of the run change the bake file, so read the committed one.
 	const hcl = execFileSync('git', ['show', 'HEAD:docker/docker-bake.hcl'], { encoding: 'utf8' });
+	const prs = await collect('refresh PRs', collectPullRequests);
+	const covered = await collect('package upgrades', () => upgradesCovered(hcl, prs, bakeFileAt));
 	const { alerts, state: next } = planAlerts(results, state, {
 		now: Date.now(),
 		manual: values.manual,
 		actor: values.actor,
-		prs: await collect('refresh PRs', collectPullRequests),
+		prs,
+		covered: covered instanceof Map ? covered : new Map(),
 		chains: await collect('chains', () => collectChains(hcl)),
 		node: await collect('Node pins', async () => nodeMismatch(hcl)),
 	});

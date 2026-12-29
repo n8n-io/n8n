@@ -77,6 +77,17 @@ export class AgentSkillRefsService {
 		return toSkillRefs(skillIds.map((id) => ({ id })));
 	}
 
+	/** Retain every recorded pin, including versions that cannot currently be resolved. */
+	async pinnedRefsForVersion(
+		version: Pick<AgentHistory, 'versionId'>,
+		ctx: OperationContext,
+	): Promise<AgentJsonSkillConfig[]> {
+		const pins = await this.agentSkillRepository.findPins(version.versionId, ctx);
+		return toSkillRefs(
+			pins.map(({ skillId, skillVersionId }) => ({ id: skillId, versionId: skillVersionId })),
+		);
+	}
+
 	/** The refs of the agent draft and the skill bodies the draft runs. */
 	async readDraft(
 		agent: Pick<Agent, 'id'>,

@@ -8,12 +8,14 @@ import { getToolApprovalDisplayName, wrapToolForApproval } from '@n8n/agents/too
 import {
 	AGENT_DECISION_TRIGGER_NODE_TYPE,
 	AgentDecisionSchema,
+	N8N_CHAT_INTEGRATION_TYPE,
+	WEBHOOK_INTEGRATION_TYPE,
 	WORKFLOW_WAIT_SUSPEND_TYPE,
 	type AgentApprovalRoute,
 	type AgentJsonConfig,
 	type AgentIntegrationConfig,
 } from '@n8n/api-types';
-import { AgentsConfig } from '@n8n/config';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Container, Service } from '@n8n/di';
 import { OperationalError, UserError } from '@n8n/errors';
@@ -21,7 +23,7 @@ import { isRecord } from '@n8n/utils/is-record';
 import { truncate } from '@n8n/utils/string/truncate';
 import { jsonParse } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ActiveExecutions } from '@/active-executions';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
@@ -31,9 +33,11 @@ import { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-l
 import { decodeAgentSandboxHostMetadata } from '../agent-sandbox-principal';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
+import type { SimulatedReview } from '../evaluation/agent-evaluation.contracts';
 import { buildApprovalArgs } from '../execution-recorder';
 import { buildApprovalCardPayload } from '../integrations/agent-chat-suspension-cards';
 import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
+import { buildToolRegistry } from '../tool-registry';
 import { executeWorkflow } from '../tools/workflow-tool-factory';
 import { AgentChannelHitlService } from './agent-channel-hitl.service';
 import { getAgentRuntimeDefinitionHash } from '../utils/agent-config-hash';
@@ -52,7 +56,13 @@ interface ApprovalRunIdentity {
 	userId?: string;
 	previewChat?: boolean;
 	publishedN8nChat?: boolean;
+	allowBackgroundTasks?: boolean;
+	/** Set for a test chat: the review counts as approved and does not start. */
+	simulatedReview?: SimulatedReview;
 }
+
+/** Stands for the execution of a simulated review, which has none. */
+const SIMULATED_REVIEW_EXECUTION_ID = 'simulated-review';
 
 const RESUME_SCHEMA = z.object({ type: z.string().optional(), value: z.string().optional() });
 
@@ -86,6 +96,20 @@ export class AgentDecisionWorkflowService {
 			toolCodeByName,
 			identity.integrations,
 		);
+		const hasAsyncChat =
+			identity.previewChat === true ||
+			identity.publishedN8nChat === true ||
+			(identity.published &&
+				identity.integrationType !== undefined &&
+				identity.integrationType !== 'task' &&
+				identity.integrationType !== WEBHOOK_INTEGRATION_TYPE &&
+				identity.integrationType !== N8N_CHAT_INTEGRATION_TYPE);
+		const canBackgroundInChat =
+			this.config.backgroundTasksEnabled &&
+			identity.allowBackgroundTasks !== false &&
+			hasAsyncChat &&
+			// A protected tool's own suspension needs the original foreground turn.
+			tool.suspendSchema === undefined;
 		const handler = tool.handler;
 		const reviewed: BuiltTool = {
 			...tool,
@@ -162,6 +186,7 @@ export class AgentDecisionWorkflowService {
 						identity,
 						definitionHash,
 						workflowVersionId,
+						canBackgroundInChat || (pending.success && pending.data.backgroundApproval === true),
 					);
 				};
 				return await review(firstIndex);
@@ -175,8 +200,9 @@ export class AgentDecisionWorkflowService {
 			? wrapToolForApproval(reviewed, {
 					requireApproval: true,
 					allowSessionApproval: false,
-					approvalNotice:
-						'If you approve, the Agent will request approval from the configured reviewers before running this tool.',
+					approvalNotice: identity.simulatedReview
+						? 'If you approve, this test chat simulates the approval of the configured reviewers. No reviewer gets a request.'
+						: 'If you approve, the Agent will request approval from the configured reviewers before running this tool.',
 				})
 			: reviewed;
 	}
@@ -246,6 +272,7 @@ export class AgentDecisionWorkflowService {
 		identity: ApprovalRunIdentity,
 		definitionHash: string,
 		reviewedWorkflowVersionId?: string,
+		backgroundApproval = false,
 	): Promise<unknown> {
 		const pending = DECISION_CONTINUATION_SCHEMA.safeParse(ctx.continuation);
 		const argumentsRedacted = ctx.persistence?.hostMetadata?.approvalArgumentsRedacted === true;
@@ -260,16 +287,20 @@ export class AgentDecisionWorkflowService {
 				);
 			executionId = pending.data.executionId;
 		} else {
-			if (!this.config.humanReviewEnabled)
+			if (!(await isHumanReviewEnabled(this.config)))
 				throw new UserError('Human review is not enabled on this instance');
 			if (tool.metadata?.kind === 'workflow' && typeof tool.metadata.workflowId === 'string') {
+				// A workflow tool target can live in another project. Use the same
+				// load semantics as the tool factory so the recorded version matches
+				// the version the tool handler checks later. The decision workflow
+				// lookup below stays project-scoped.
 				const target = await this.loader.loadWorkflow(
 					identity.projectId,
 					{
 						workflowId: tool.metadata.workflowId,
 						workflowName: String(tool.metadata.workflowName ?? tool.name),
 					},
-					{ usePublishedVersion: identity.published },
+					{ usePublishedVersion: identity.published, includeCrossProjectCallable: true },
 				);
 				if (!target) throw new UserError('The tool workflow is unavailable');
 				if (workflowVersionId && workflowVersionId !== target.versionId)
@@ -309,11 +340,24 @@ export class AgentDecisionWorkflowService {
 				throw new UserError('Select a workflow with an Request from agent trigger');
 			if (configuration.method === 'workflow' && workflow.id === caller?.workflowId)
 				throw new UserError('A decision workflow cannot call itself');
+			// After the checks above, so a test chat still reports a review that is not set up.
+			if (identity.simulatedReview) {
+				if (ctx.toolCallId) identity.simulatedReview.onSimulated(ctx.toolCallId);
+				return await this.runApprovedTool(
+					tool,
+					input,
+					ctx,
+					SIMULATED_REVIEW_EXECUTION_ID,
+					definitionHash,
+					workflowVersionId,
+				);
+			}
 			const scope = decodeAgentSandboxHostMetadata(ctx.persistence.hostMetadata);
 			if (!scope) throw new OperationalError('Approval execution scope is unavailable');
 			const { WorkflowRunner } = await import('@/workflow-runner.js');
 			const requestedAt = new Date();
-			const args = argumentsRedacted ? undefined : buildApprovalArgs(input);
+			// Keep the original argument shape. Redact secrets because child executions are saved.
+			const toolInput = argumentsRedacted ? undefined : buildApprovalArgs(input);
 			const timeoutAt = configuration.expirySeconds
 				? new Date(
 						requestedAt.getTime() + configuration.expirySeconds * Time.seconds.toMilliseconds,
@@ -347,7 +391,7 @@ export class AgentDecisionWorkflowService {
 					...(ctx.approvalDescription && !argumentsRedacted
 						? { description: ctx.approvalDescription }
 						: {}),
-					...(argumentsRedacted ? { argumentsRedacted: true } : { toolInput: args }),
+					...(argumentsRedacted ? { argumentsRedacted: true } : { toolInput }),
 					requestedAt: requestedAt.toISOString(),
 					...(timeoutAt ? { expiresAt: timeoutAt.toISOString() } : {}),
 				},
@@ -411,7 +455,10 @@ export class AgentDecisionWorkflowService {
 					displayName: getToolApprovalDisplayName(tool),
 					...(argumentsRedacted
 						? { argumentsRedacted: true }
-						: { args, description: ctx.approvalDescription }),
+						: {
+								args: buildApprovalArgs(input, buildToolRegistry([tool]).get(tool.name)),
+								description: ctx.approvalDescription,
+							}),
 					...(configuration.method === 'workflow'
 						? { workflowId: workflow.id, workflowExecutionId: executionId }
 						: {}),
@@ -420,7 +467,7 @@ export class AgentDecisionWorkflowService {
 		}
 
 		let job = await this.expireIfPastDeadline(
-			await this.jobRepository.findWorkflowJobByExecutionId(executionId),
+			await this.jobRepository.findWorkflowJobByExecutionId(executionId, {}),
 			executionId,
 		);
 		if (job?.status === 'running') {
@@ -450,15 +497,18 @@ export class AgentDecisionWorkflowService {
 					settledAt: stoppedAtOf(execution),
 				});
 			}
-			job = await this.jobRepository.findWorkflowJobByExecutionId(executionId);
+			job = await this.jobRepository.findWorkflowJobByExecutionId(executionId, {});
 		}
 		job = await this.expireIfPastDeadline(job, executionId);
 		if (!job) throw new OperationalError('The approval job is unavailable');
 		if (job.status === 'running') {
+			const canBackground =
+				backgroundApproval && !readWorkflowCaller(ctx.persistence?.hostMetadata?.workflowCaller);
 			return await ctx.suspend(
 				{
 					type: WORKFLOW_WAIT_SUSPEND_TYPE,
 					approval: true,
+					...(canBackground ? { backgroundApproval: true } : {}),
 					displayName: getToolApprovalDisplayName(tool),
 					...(configuration.method === 'workflow'
 						? { workflowId: job.workflowId, workflowExecutionId: executionId }
@@ -479,6 +529,7 @@ export class AgentDecisionWorkflowService {
 						__agentDecisionWorkflow: true,
 						executionId,
 						definitionHash,
+						...(canBackground ? { backgroundApproval: true } : {}),
 						...(workflowVersionId ? { workflowVersionId } : {}),
 					},
 					resumeSchema: RESUME_SCHEMA,
@@ -500,6 +551,24 @@ export class AgentDecisionWorkflowService {
 		}
 		if (!decision.approved)
 			return { declined: true, message: `Tool "${tool.name}" was not approved` };
+		return await this.runApprovedTool(
+			tool,
+			input,
+			ctx,
+			executionId,
+			definitionHash,
+			workflowVersionId,
+		);
+	}
+
+	private async runApprovedTool(
+		tool: BuiltTool,
+		input: unknown,
+		ctx: InterruptibleToolContext,
+		executionId: string,
+		definitionHash: string,
+		workflowVersionId: string | undefined,
+	): Promise<unknown> {
 		return await tool.handler?.call(tool, input, {
 			...this.approvedContext(ctx, executionId, definitionHash),
 			resumeData: undefined,
@@ -522,7 +591,7 @@ export class AgentDecisionWorkflowService {
 		if (!job || !hasApprovalExpired(job)) return job;
 		if (job.status !== 'running') throw new OperationalError(APPROVAL_EXPIRED_ERROR);
 		await this.jobs.expireApprovalJob(job, { resumeAgent: false });
-		const current = await this.jobRepository.findWorkflowJobByExecutionId(executionId);
+		const current = await this.jobRepository.findWorkflowJobByExecutionId(executionId, {});
 		if (!current || hasApprovalExpired(current)) throw new OperationalError(APPROVAL_EXPIRED_ERROR);
 		return current;
 	}

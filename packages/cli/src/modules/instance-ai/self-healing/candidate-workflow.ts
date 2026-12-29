@@ -4,7 +4,7 @@ import {
 	buildCredentialMap,
 	compileWorkflowSource,
 	computeChangedNodeNames,
-	computeChatModelValidationIssues,
+	computeChatModelValidationWarnings,
 	downgradeUnchangedNodeBlockers,
 	partitionWarnings,
 	prepareWorkflowForSave,
@@ -139,16 +139,7 @@ export async function compileCandidateWorkflow({
 		await prepareWorkflowForSave(compiled.workflow, baseline.workflowId, preparationContext);
 		const modelWarnings: ValidationWarning[] = [];
 		for (const node of compiled.workflow.nodes) {
-			if (!node.name || node.disabled) continue;
-			const issues = await computeChatModelValidationIssues(context, node);
-			for (const message of Object.values(issues).flat()) {
-				modelWarnings.push({
-					code: 'chat_model_validation',
-					message: `${node.name}: ${message}`,
-					nodeName: node.name,
-					severity: 'error',
-				});
-			}
+			modelWarnings.push(...(await computeChatModelValidationWarnings(context, node)));
 		}
 		warnings.push(...downgradeUnchangedNodeBlockers(modelWarnings, compiled.workflow, original));
 		const { blocking: modelErrors } = partitionWarnings(warnings);

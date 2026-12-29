@@ -9,16 +9,19 @@ import type { McpCaller } from './mcp-upstream';
 import { OnceByKey } from './once-by-key';
 import { clip, errText, resultText } from './result-text';
 import {
+	addressValues,
 	dropUnprovenIds,
 	fillPointers,
 	idsInArgs,
 	missingIds,
 	provenIds,
 	knownText,
+	opaqueValues,
 	removeUnprovenLiterals,
 	type PointerContext,
 	type UnprovenLiteral,
 } from './plan-template';
+import { readKey } from './replay-store';
 import { GYM_LACKS_FEATURE } from './router';
 import type { Hydrator } from './router';
 import { SeededEntities } from './seeded-entities';
@@ -46,6 +49,16 @@ export interface PlanHydratorDeps {
 	gymFirst?: ReadonlySet<string>;
 	// The gym takes a seed of an entity that it has and adds the new children, see SeededEntities.
 	keepParents?: boolean;
+	// Ids are no UUIDs. An id that the real data shows word for word stays in the plan.
+	opaqueIds?: boolean;
+	// What a seed already holds. Vendors of one tenant share it.
+	seeded?: SeededEntities;
+	// True when a read of one entity shows only some of its fields (a metadata read with `fields`).
+	// A later read that shows more then seeds the entity again.
+	partialRead?: (args: Record<string, unknown>) => boolean;
+	// Called with each overlay that the gym took. `key` is the read that it answers, or undefined for
+	// a write hydration. Used to replay the data of a run in another run, see replay-store.ts.
+	record?: (key: string | undefined, overlay: unknown, shallow: boolean) => void;
 }
 
 interface Verify {
@@ -203,7 +216,7 @@ export class PlanHydrator implements Hydrator {
 	private readonly seeded: SeededEntities;
 
 	constructor(private readonly deps: PlanHydratorDeps) {
-		this.seeded = new SeededEntities({ keepParents: deps.keepParents });
+		this.seeded = deps.seeded ?? new SeededEntities({ keepParents: deps.keepParents });
 	}
 
 	async hydrate(
@@ -316,7 +329,8 @@ export class PlanHydrator implements Hydrator {
 		}
 		const trace: { sent?: unknown } = {};
 		// A read that is not a lookup of one entity (a list, a search, a query) shows fewer fields.
-		const shallow = verify !== undefined && !DETAIL_TOOL.test(tool);
+		const shallow =
+			verify !== undefined && (!DETAIL_TOOL.test(tool) || this.deps.partialRead?.(args) === true);
 		let problem = await this.apply(plan, ctx, verify, false, trace, shallow);
 		for (let repair = 0; problem !== undefined && repair < MAX_REPAIRS; repair++) {
 			Container.get(Logger).info(
@@ -447,11 +461,16 @@ export class PlanHydrator implements Hydrator {
 		const { admin, tenant } = this.deps;
 		const proven = provenIds(ctx.result, ctx.reads, ctx.args);
 		const known = knownText(ctx.result, ctx.reads, ctx.args);
+		// Case matters for an id such as a spreadsheet id. The args of a write are what the agent wrote,
+		// so only the address of a real read (it has `verify`) names real ids.
+		const opaque = this.deps.opaqueIds
+			? opaqueValues(ctx.result, ctx.reads, verify ? addressValues(ctx.args) : [])
+			: undefined;
 		const flagged: UnprovenLiteral[] = [];
 		// Pointers first, then ids and text: only data of the real call is left.
 		const clean = (value: unknown): unknown => {
 			const checked = removeUnprovenLiterals(
-				dropUnprovenIds(fillPointers(value, ctx), proven),
+				dropUnprovenIds(fillPointers(value, ctx), proven, opaque),
 				known,
 			);
 			flagged.push(...checked.flagged);
@@ -483,7 +502,10 @@ export class PlanHydrator implements Hydrator {
 			const ignored = ignoredBySeed(report);
 			// The gym holds what it took. Record that before a repair, which must not seed it again.
 			if (isRecord(overlay)) {
-				this.seeded.record(ignored ? withoutPaths(overlay, ignored.paths) : overlay, shallow);
+				const taken = ignored ? withoutPaths(overlay, ignored.paths) : overlay;
+				this.seeded.record(taken, shallow);
+				// A write hydration has no `verify`, so its overlay has no read key.
+				this.deps.record?.(verify && readKey(verify.tool, verify.args), taken, shallow);
 			}
 			if (ignored && !last) return `the gym ignored parts of it: ${ignored.message}`;
 			for (const event of events) await admin.event(tenant, event);

@@ -96,14 +96,14 @@ describe('RunStateRegistry', () => {
 
 	it('retains the selected prompt version and metadata until the next explicit selection', () => {
 		const metadata = {
-			version: 'concise@1',
-			systemPromptVersion: 'instance-agent-concise@1',
+			version: 'fixture@1',
+			systemPromptVersion: 'instance-agent-fixture@1',
 			skillVariants: [],
 			skillsHash: 'selected-skills',
 		};
 		registry.setPromptConfiguration('thread-1', metadata);
 		registry.startRun({ threadId: 'thread-1', user: { id: 'user-1', name: 'Alice' } });
-		expect(registry.getPromptVersion('thread-1')).toBe('concise@1');
+		expect(registry.getPromptVersion('thread-1')).toBe('fixture@1');
 		expect(registry.getPromptConfiguration('thread-1')).toEqual(metadata);
 		registry.setPromptVersion('thread-1', 'default@1');
 		expect(registry.getPromptConfiguration('thread-1')).toBeUndefined();
@@ -1132,8 +1132,8 @@ describe('RunStateRegistry', () => {
 		it('clears everything and returns all active and suspended runs', () => {
 			registry.startRun({ threadId: 'thread-1', user: { id: 'u1', name: 'A' } });
 			registry.setPromptConfiguration('thread-1', {
-				version: 'concise@1',
-				systemPromptVersion: 'instance-agent-concise@1',
+				version: 'fixture@1',
+				systemPromptVersion: 'instance-agent-fixture@1',
 				skillVariants: [],
 				skillsHash: 'selected-skills',
 			});
@@ -1150,7 +1150,7 @@ describe('RunStateRegistry', () => {
 
 			expect(result.activeRuns).toHaveLength(2);
 			expect(result.activeRuns[0].runId).toBe('run_id-1');
-			expect(result.activeRuns[0].promptVersion).toBe('concise@1');
+			expect(result.activeRuns[0].promptVersion).toBe('fixture@1');
 			expect(result.activeRuns.find((run) => run.threadId === 'thread-3')?.promptVersion).toBe(
 				'default@1',
 			);

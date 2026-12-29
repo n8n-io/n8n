@@ -1,5 +1,5 @@
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { UserError } from '@n8n/errors';
 
 import type { ChatInstance } from '../../chat-integration.service';

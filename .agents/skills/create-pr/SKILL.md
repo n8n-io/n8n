@@ -132,7 +132,7 @@ comma and a space: `fix(core, editor): ...`.
    before starting the test instance.
    For example:
    ```bash
-   export N8N_FEATURE_FLAG_OVERRIDES='{"136_skill_sync":true}'
+   export N8N_FEATURE_FLAG_OVERRIDES='{"123_example_flag":true}'
    ```
    Use JSON `false` to disable a boolean flag, or a string for a named variant.
    Combine multiple overrides in one JSON object.

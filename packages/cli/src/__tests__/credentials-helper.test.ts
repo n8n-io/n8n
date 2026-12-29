@@ -97,6 +97,121 @@ describe('CredentialsHelper', () => {
 		policyEnforcementService,
 	);
 
+	describe('limitExternalSecretProvidersToCredentialProject', () => {
+		beforeEach(() => {
+			vi.clearAllMocks();
+		});
+
+		test('sets the accessible provider keys of the credential when the feature is licensed and enabled', async () => {
+			licenseState.isExternalSecretsLicensed.mockReturnValue(true);
+			externalSecretsConfig.externalSecretsForProjects = true;
+			secretsProviderRepository.findAllAccessibleProviderKeysByCredentialId.mockResolvedValue([
+				'myvault',
+			]);
+			const additionalData = {} as IWorkflowExecuteAdditionalData;
+
+			await credentialsHelper.limitExternalSecretProvidersToCredentialProject(
+				additionalData,
+				'cred-1',
+			);
+
+			expect(
+				secretsProviderRepository.findAllAccessibleProviderKeysByCredentialId,
+			).toHaveBeenCalledWith('cred-1');
+			expect(additionalData.externalSecretProviderKeysAccessibleByCredential).toEqual(
+				new Set(['myvault']),
+			);
+		});
+
+		test('leaves the accessible provider keys unset when the feature is not licensed', async () => {
+			licenseState.isExternalSecretsLicensed.mockReturnValue(false);
+			externalSecretsConfig.externalSecretsForProjects = true;
+			const additionalData = {} as IWorkflowExecuteAdditionalData;
+
+			await credentialsHelper.limitExternalSecretProvidersToCredentialProject(
+				additionalData,
+				'cred-1',
+			);
+
+			expect(
+				secretsProviderRepository.findAllAccessibleProviderKeysByCredentialId,
+			).not.toHaveBeenCalled();
+			expect(additionalData.externalSecretProviderKeysAccessibleByCredential).toBeUndefined();
+		});
+
+		test('leaves the accessible provider keys unset when per-project scoping is disabled', async () => {
+			licenseState.isExternalSecretsLicensed.mockReturnValue(true);
+			externalSecretsConfig.externalSecretsForProjects = false;
+			const additionalData = {} as IWorkflowExecuteAdditionalData;
+
+			await credentialsHelper.limitExternalSecretProvidersToCredentialProject(
+				additionalData,
+				'cred-1',
+			);
+
+			expect(
+				secretsProviderRepository.findAllAccessibleProviderKeysByCredentialId,
+			).not.toHaveBeenCalled();
+			expect(additionalData.externalSecretProviderKeysAccessibleByCredential).toBeUndefined();
+		});
+	});
+
+	describe('limitExternalSecretProvidersToProject', () => {
+		beforeEach(() => {
+			vi.clearAllMocks();
+		});
+
+		test.each([
+			{ projectId: 'project-1', providerKeys: ['global', 'projectVault'] },
+			{ projectId: null, providerKeys: ['global'] },
+		])(
+			'sets the provider keys that project $projectId can use when the feature is licensed and enabled',
+			async ({ projectId, providerKeys }) => {
+				licenseState.isExternalSecretsLicensed.mockReturnValue(true);
+				externalSecretsConfig.externalSecretsForProjects = true;
+				secretsProviderRepository.findAllAccessibleProviderKeysByProjectId.mockResolvedValue(
+					providerKeys,
+				);
+				const additionalData = {} as IWorkflowExecuteAdditionalData;
+
+				await credentialsHelper.limitExternalSecretProvidersToProject(additionalData, projectId);
+
+				expect(
+					secretsProviderRepository.findAllAccessibleProviderKeysByProjectId,
+				).toHaveBeenCalledWith(projectId);
+				expect(additionalData.externalSecretProviderKeysAccessibleByCredential).toEqual(
+					new Set(providerKeys),
+				);
+			},
+		);
+
+		test('leaves the accessible provider keys unset when the feature is not licensed', async () => {
+			licenseState.isExternalSecretsLicensed.mockReturnValue(false);
+			externalSecretsConfig.externalSecretsForProjects = true;
+			const additionalData = {} as IWorkflowExecuteAdditionalData;
+
+			await credentialsHelper.limitExternalSecretProvidersToProject(additionalData, 'project-1');
+
+			expect(
+				secretsProviderRepository.findAllAccessibleProviderKeysByProjectId,
+			).not.toHaveBeenCalled();
+			expect(additionalData.externalSecretProviderKeysAccessibleByCredential).toBeUndefined();
+		});
+
+		test('leaves the accessible provider keys unset when per-project scoping is disabled', async () => {
+			licenseState.isExternalSecretsLicensed.mockReturnValue(true);
+			externalSecretsConfig.externalSecretsForProjects = false;
+			const additionalData = {} as IWorkflowExecuteAdditionalData;
+
+			await credentialsHelper.limitExternalSecretProvidersToProject(additionalData, 'project-1');
+
+			expect(
+				secretsProviderRepository.findAllAccessibleProviderKeysByProjectId,
+			).not.toHaveBeenCalled();
+			expect(additionalData.externalSecretProviderKeysAccessibleByCredential).toBeUndefined();
+		});
+	});
+
 	describe('getCredentials', () => {
 		test('turns `EntityNotFoundError` into `CredentialNotFoundError`s', async () => {
 			credentialsRepository.findOneByOrFail.mockRejectedValueOnce(
@@ -912,6 +1027,36 @@ describe('CredentialsHelper', () => {
 				consumerKey: 'shared-consumer-key',
 				consumerSecret: 'shared-consumer-secret',
 			});
+		});
+
+		test.each([
+			['hidden', 'https://new.example.com/mcp'],
+			['string', 'https://stored.example.com/mcp'],
+		] as const)('with a %s serverUrl property, resolves to %s', async (propertyType, expected) => {
+			const mcpType: ICredentialType = {
+				name: 'mcpRegistryOAuth2Api',
+				displayName: 'MCP Registry OAuth2 API',
+				properties: [
+					{
+						displayName: 'Server URL',
+						name: 'serverUrl',
+						type: propertyType,
+						default: 'https://new.example.com/mcp',
+					},
+				],
+			};
+			registerType(mcpType);
+			const credentialsOverwrites = mock<CredentialsOverwrites>();
+			credentialsOverwrites.applyOverwrite.mockImplementation((_type, data) => data);
+
+			const result = await buildHelper(credentialsOverwrites).applyDefaultsAndOverwrites(
+				mock<IWorkflowExecuteAdditionalData>({ variables: {} }),
+				{ serverUrl: 'https://stored.example.com/mcp' },
+				mcpType.name,
+				'internal',
+			);
+
+			expect(result.serverUrl).toBe(expected);
 		});
 
 		test('resolves a hidden dynamic client registration flag before evaluating displayOptions', async () => {

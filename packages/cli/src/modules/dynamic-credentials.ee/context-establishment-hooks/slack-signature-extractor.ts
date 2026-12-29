@@ -6,7 +6,7 @@ import {
 	type HookDescription,
 	type IContextEstablishmentHook,
 } from '@n8n/decorators';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 function isHeaderObject(obj: unknown): obj is Record<string, unknown> {
 	return obj !== null && obj !== undefined && typeof obj === 'object' && !Array.isArray(obj);

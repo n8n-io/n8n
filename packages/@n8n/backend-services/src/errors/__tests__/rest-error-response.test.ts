@@ -7,23 +7,34 @@ import { AiPreferenceScopeFullError } from '../response-errors/ai-preference-sco
 import { serializeInternalRestError, serializePublicApiError } from '../rest-error-response';
 
 describe('rest-error-response', () => {
-	it('returns completed Preference results without saved content or unrelated metadata', () => {
+	it('returns completed Preference and Skill results without saved content or unrelated metadata', () => {
 		const preference = {
 			id: '09c33210-d8be-43a8-859f-1fec0501c035',
 			scope: 'instance',
-			status: 'create',
+			status: 'created',
 		};
-		const counts = { preferences: { created: 1, updated: 0, removed: 0, skipped: 0 } };
+		const skill = {
+			skillId: 'guide',
+			name: 'Guide',
+			projectId: null,
+			status: 'created',
+			followingAgentCount: 0,
+		};
+		const counts = {
+			preferences: { created: 1, updated: 0, removed: 0, skipped: 0 },
+			skills: { created: 1, updated: 0, deleted: 0, skipped: 0, unchanged: 0 },
+		};
 		const descriptor = classifyRestError(
 			new ConflictError('Import stopped', undefined, {
 				preferences: [{ ...preference, content: 'Private content' }],
+				skills: [{ ...skill, content: 'Private content' }],
 				counts: { ...counts, internal: 'Private metadata' },
 				internal: 'Private metadata',
 			}),
 		);
 		expect(serializePublicApiError(descriptor)).toEqual({
 			status: 409,
-			body: { message: 'Import stopped', preferences: [preference], counts },
+			body: { message: 'Import stopped', preferences: [preference], skills: [skill], counts },
 		});
 	});
 
@@ -97,6 +108,30 @@ describe('rest-error-response', () => {
 			body: { message: 'A user cannot hold more than 50 preferences' },
 		});
 		expect(error.meta).toEqual({ limit: 50, actual: 50 });
+	});
+
+	it('exposes validated Skill import results without other metadata', () => {
+		const skills = [
+			{
+				skillId: 's',
+				name: 'Guide',
+				projectId: null,
+				status: 'created',
+				followingAgentCount: 0,
+			},
+		];
+		const counts = { skills: { created: 1, updated: 0, skipped: 0, unchanged: 0, deleted: 0 } };
+		const descriptor = classifyRestError(
+			new ConflictError('Import failed', undefined, { skills, counts, privateData: 'secret' }),
+		);
+		expect(serializePublicApiError(descriptor)).toEqual({
+			status: 409,
+			body: { message: 'Import failed', skills, counts },
+		});
+		const invalid = classifyRestError(
+			new ConflictError('Import failed', undefined, { skills: 'secret', counts }),
+		);
+		expect(serializePublicApiError(invalid).body).toEqual({ message: 'Import failed' });
 	});
 
 	it('maps UserError to 400', () => {

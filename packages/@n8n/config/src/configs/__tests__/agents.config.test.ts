@@ -47,17 +47,43 @@ describe('AgentsConfig sandbox egress policy', () => {
 	});
 });
 
-describe('AgentsConfig human review', () => {
+describe('AgentsConfig turn timeout', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.restoreAllMocks();
+		Container.reset();
+	});
+
+	it('accepts the longest timeout that a Node.js timer can wait for', () => {
+		vi.stubEnv('N8N_AGENTS_TURN_TIMEOUT', '2147483');
+		Container.reset();
+		expect(Container.get(AgentsConfig).turnTimeoutSeconds).toBe(2_147_483);
+	});
+
+	it('falls back to no limit for a longer timeout, which a timer would fire at once', () => {
+		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		vi.stubEnv('N8N_AGENTS_TURN_TIMEOUT', '2147484');
+		Container.reset();
+
+		expect(Container.get(AgentsConfig).turnTimeoutSeconds).toBe(0);
+		expect(warnSpy).toHaveBeenCalled();
+	});
+});
+
+describe('AgentsConfig approvals', () => {
 	afterEach(() => {
 		vi.unstubAllEnvs();
 		Container.reset();
 	});
 	it.each([
-		['', false],
-		['human-review', true],
-	])('enables configured approvals with modules=%s', (modules, enabled) => {
+		['', []],
+		['approval', ['approval']],
+		['human-review', ['approval']],
+	])('parses N8N_AGENTS_MODULES=%s for approvals', (modules, expected) => {
 		vi.stubEnv('N8N_AGENTS_MODULES', modules);
 		Container.reset();
-		expect(Container.get(AgentsConfig).humanReviewEnabled).toBe(enabled);
+		const config = Container.get(AgentsConfig);
+		expect(config.modules).toEqual(expected);
+		expect(config.humanReviewEnabled).toBe(expected.length > 0);
 	});
 });

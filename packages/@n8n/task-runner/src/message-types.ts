@@ -7,6 +7,22 @@ import type {
 	TaskResultData,
 } from './runner-types';
 
+/**
+ * Why the broker gave up on a task request:
+ *
+ * - `draining`: the n8n instance is shutting down.
+ * - `no-runner`: no runner for the task type is connected.
+ * - `runner-not-started`: a launcher deferred the task to start a runner, but no runner connected.
+ * - `at-capacity`: every connected runner for the task type is running other tasks.
+ * - `not-picked-up`: a runner for the task type is connected, but it did not take the task.
+ */
+export type RequestExpiredReason =
+	| 'draining'
+	| 'no-runner'
+	| 'runner-not-started'
+	| 'at-capacity'
+	| 'not-picked-up';
+
 export namespace BrokerMessage {
 	export namespace ToRunner {
 		export interface InfoRequest {
@@ -96,7 +112,7 @@ export namespace BrokerMessage {
 		export interface RequestExpired {
 			type: 'broker:requestexpired';
 			requestId: string;
-			reason: 'timeout' | 'draining';
+			reason: RequestExpiredReason;
 		}
 
 		export interface TaskDataRequest {

@@ -17,11 +17,10 @@ import {
 	N8nDialogHeader,
 	N8nDialogTitle,
 	N8nIcon,
-	N8nOption,
-	N8nSelect,
 	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useInstanceAiCredentialHelp } from '@/features/ai/instanceAi/composables/useInstanceAiCredentialHelp';
 import {
@@ -30,6 +29,7 @@ import {
 	useTypeAvailabilityPoliciesStore,
 } from '@n8n/frontend-module-type-availability-policies';
 import type { ICredentialType } from 'n8n-workflow';
+import { filterByPrefix } from '@n8n/utils/search/prefix-search';
 import CredentialTypeRestrictedMarker from './CredentialTypeRestrictedMarker.vue';
 import { useContactAdminDialog } from '../composables/useContactAdminDialog';
 import {
@@ -115,28 +115,50 @@ function toOption(type: ICredentialType): CredentialTypeOption {
 const optionRank = (option: CredentialTypeOption) =>
 	!option.restricted ? 0 : option.restricted.blocked ? 1 : 2;
 
-/**
- * Usable types first, then the types a policy blocks, then the types whose nodes it blocks.
- * The sort is stable and the store sorts the types by name, so each group keeps that order.
- * It does not depend on the search, so typing only filters.
- */
-const credentialTypeOptions = computed(() =>
-	allSelectableCredentialTypes.value
-		.map(toOption)
-		.toSorted((a, b) => optionRank(a) - optionRank(b)),
+const credentialTypeOptions = computed(() => allSelectableCredentialTypes.value.map(toOption));
+
+const isSearching = computed(() => searchQuery.value.trim() !== '');
+
+// Without a search the list shows only the usable types, so a long restricted tail does not bury them.
+// It keeps the selected type, because the select can lose the label of an option that unmounts.
+const defaultCredentialTypes = computed(() =>
+	credentialTypeOptions.value.filter(
+		({ type, restricted }) => !restricted || type.name === selected.value,
+	),
 );
 
-const selectableCredentialTypes = computed(() => {
-	const q = searchQuery.value.toLowerCase();
-	if (!q) return credentialTypeOptions.value;
+const hiddenTypeCount = computed(
+	() => credentialTypeOptions.value.length - defaultCredentialTypes.value.length,
+);
 
-	return credentialTypeOptions.value.filter(({ type }) =>
-		type.displayName.toLowerCase().includes(q),
-	);
-});
+// Element Plus shows this text only for an empty list, so without a search it means that every type is restricted.
+const emptyListText = computed(() =>
+	!isSearching.value && hiddenTypeCount.value > 0
+		? i18n.baseText('credentialSelectModal.noAvailableTypes')
+		: undefined,
+);
+
+/**
+ * Usable types first, then the types a policy blocks, then the types whose nodes it blocks.
+ * The sort is stable, so each group keeps the order of the store (by name) or of the prefix search.
+ */
+const selectableCredentialTypes = computed(() =>
+	(isSearching.value
+		? filterByPrefix(credentialTypeOptions.value, searchQuery.value, ({ type }) => type.displayName)
+		: defaultCredentialTypes.value
+	).toSorted((a, b) => optionRank(a) - optionRank(b)),
+);
 
 function filterCredentials(query: string) {
 	searchQuery.value = query;
+}
+
+function onVisibleChange(visible: boolean) {
+	if (visible) {
+		hasListOpened.value = true;
+	} else {
+		searchQuery.value = '';
+	}
 }
 
 function onSelect(type: string) {
@@ -210,12 +232,28 @@ function openCredentialType() {
 						size="xlarge"
 						:model-value="selected"
 						:filter-method="filterCredentials"
+						:popper-class="$style.typePopper"
+						:no-data-text="emptyListText"
 						data-test-id="new-credential-type-select"
 						@update:model-value="onSelect"
-						@visible-change="(visible: boolean) => visible && (hasListOpened = true)"
+						@visible-change="onVisibleChange"
 					>
 						<template #prefix>
 							<N8nIcon icon="search" />
+						</template>
+						<template v-if="!isSearching && hiddenTypeCount > 0" #footer>
+							<N8nText
+								size="small"
+								color="text-light"
+								data-test-id="new-credential-type-hidden-notice"
+							>
+								{{
+									i18n.baseText('credentialSelectModal.hiddenRestrictedTypes', {
+										adjustToNumber: hiddenTypeCount,
+										interpolate: { count: String(hiddenTypeCount) },
+									})
+								}}
+							</N8nText>
 						</template>
 						<!-- A press on a disabled row would move the focus out of the search input, so typing would stop filtering. -->
 						<N8nOption
@@ -233,6 +271,7 @@ function openCredentialType() {
 								<span :class="$style.restrictedScope">
 									<N8nText size="small" color="text-light">{{ restricted.scopeLabel }}</N8nText>
 									<CredentialTypeRestrictedMarker
+										telemetry-source="credential_select_modal"
 										v-if="hasListOpened"
 										:name="credential.displayName"
 										:restriction="restricted.restriction"
@@ -249,6 +288,7 @@ function openCredentialType() {
 						</N8nOption>
 					</N8nSelect>
 					<ContactAdminModal
+						telemetry-source="credential_select_modal"
 						v-model:open="isContactAdminOpen"
 						:kind="contactAdmin.kind"
 						:type-name="contactAdmin.subject"
@@ -271,6 +311,11 @@ function openCredentialType() {
 </template>
 
 <style module lang="scss">
+.typePopper :global(.el-select-dropdown__footer) {
+	padding: var(--spacing--4xs) var(--spacing--md);
+	border-top: var(--border);
+}
+
 .restrictedOption {
 	display: flex;
 	align-items: center;

@@ -36,26 +36,30 @@ test.describe(
 				await expect(n8n.ndv.getInlineExpressionEditorOutput()).toBeHidden();
 			});
 
-			test.fixme('should switch between expression and fixed using keyboard', async ({ n8n }) => {
+			test('should switch between expression and fixed using keyboard', async ({ n8n }) => {
 				await n8n.canvas.addNode(EDIT_FIELDS_SET_NODE_NAME);
-
-				// Should switch to expression with =
 				await n8n.ndv.getAssignmentCollectionAdd('assignments').click();
-				await n8n.ndv.fillParameterInputByName('value', '=');
 
-				// Should complete {{ --> {{ | }}
-				await n8n.ndv.getInlineExpressionEditorInput().click();
-				await n8n.ndv.typeInExpressionEditor('{{');
-				await expect(n8n.ndv.getInlineExpressionEditorInput()).toHaveText('{{  }}');
+				const fixedInput = n8n.ndv.getParameterInputField('value');
+				const editor = n8n.ndv.getInlineExpressionEditorInput('value');
+				const textbox = n8n.ndv.getParameterInputTextbox('value');
+				const preview = n8n.ndv.getParameterExpressionPreviewValue();
 
-				// Should switch back to fixed with backspace on empty expression
+				await fixedInput.press('=');
+				await expect(editor).toBeVisible();
+				await textbox.pressSequentially('{{');
+				await expect(editor).toHaveText('{{  }}');
+
+				// Wait for a value so the initial [empty] preview cannot satisfy the check after clearing.
+				await textbox.press('1');
+				await expect(preview).toHaveText('1');
 				await n8n.ndv.clearExpressionEditor('value');
-				await expect(n8n.ndv.getParameterInputHint()).toContainText('empty');
-				const parameterInput = n8n.ndv.getParameterInputTextbox('value');
-				await parameterInput.click();
-				await parameterInput.focus();
-				await parameterInput.press('Backspace');
-				await expect(n8n.ndv.getInlineExpressionEditorInput()).toBeHidden();
+				await expect(preview).toHaveText('[empty]');
+
+				await textbox.press('Backspace');
+				await expect(fixedInput).toBeVisible();
+				await expect(fixedInput).toHaveValue('');
+				await expect(editor).toBeHidden();
 			});
 		});
 

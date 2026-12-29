@@ -47,9 +47,9 @@ const DEFAULT_IMAGES = {
 	vault: 'hashicorp/vault:1.18',
 	postgresExporter: 'prometheuscommunity/postgres-exporter:v0.17.1',
 	cadvisor: 'gcr.io/cadvisor/cadvisor:v0.49.1',
-	sandboxApi: 'n8nio/n8n-sandbox-service-api:1.3.0',
-	sandboxRunner: 'n8nio/n8n-sandbox-service-runner-dind:1.3.0',
-	sandboxSandbox: 'n8nio/n8n-sandbox-service-sandbox:1.3.0',
+	sandboxApi: 'n8nio/n8n-sandbox-service-api:1.17.0',
+	sandboxRunner: 'n8nio/n8n-sandbox-service-runner-dind:1.17.0',
+	sandboxSandbox: 'n8nio/n8n-sandbox-service-sandbox:1.17.0',
 	verdaccio: 'verdaccio/verdaccio:6.5.0',
 	litellm: 'ghcr.io/berriai/litellm:main-v1.83.14-stable',
 } as const;

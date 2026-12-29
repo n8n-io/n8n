@@ -230,5 +230,18 @@ describe('Data Transformation Functions', () => {
 				expect(objectExtensions.functions.toDateTime.doc).toBeUndefined();
 			});
 		});
+
+		describe('documented examples', () => {
+			test.each(['removeFieldsContaining', 'toJsonString'])(
+				'%s examples should evaluate to their documented output',
+				(name) => {
+					const examples = objectExtensions.functions[name].doc?.examples ?? [];
+					expect(examples.length).toBeGreaterThan(0);
+					for (const { example, evaluated } of examples) {
+						expect(evaluate(`={{ ${example} }}`)).toEqual(evaluate(`={{ ${evaluated} }}`));
+					}
+				},
+			);
+		});
 	});
 });

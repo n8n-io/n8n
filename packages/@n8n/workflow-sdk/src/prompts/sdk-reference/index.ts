@@ -20,3 +20,8 @@ export {
 	SDK_LANGUAGE_REFERENCE,
 	buildSdkLanguageReference,
 } from './sdk-language';
+export {
+	WORKFLOW_SDK_GUIDE,
+	WORKFLOW_SDK_GUIDE_SECTIONS,
+	type WorkflowSdkGuideSection,
+} from './sdk-guide';

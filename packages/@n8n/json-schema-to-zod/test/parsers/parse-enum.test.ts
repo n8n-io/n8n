@@ -11,6 +11,10 @@ describe('parseEnum', () => {
 		).toMatchZod(z.never());
 	});
 
+	test('should create null with an enum of only nulls', () => {
+		expect(parseEnum({ enum: [null, null] })).toMatchZod(z.null());
+	});
+
 	test('should create literal with single item enum', () => {
 		expect(
 			parseEnum({
@@ -31,6 +35,6 @@ describe('parseEnum', () => {
 			parseEnum({
 				enum: ['someValue', 57],
 			}),
-		).toMatchZod(z.union([z.literal('someValue'), z.literal(57)]));
+		).toMatchZod(z.literal(['someValue', 57]));
 	});
 });

@@ -1,6 +1,7 @@
 import { CommunityRegisteredRequestDto } from '@n8n/api-types';
 import { AuthenticatedRequest } from '@n8n/db';
 import { Get, Post, RestController, GlobalScope, Body } from '@n8n/decorators';
+import { hasGlobalScope } from '@n8n/permissions';
 import type { AxiosError } from 'axios';
 import { InstanceSettings } from 'n8n-core';
 
@@ -20,8 +21,9 @@ export class LicenseController {
 	) {}
 
 	@Get('/')
-	async getLicenseData() {
-		return await this.licenseService.getLicenseData();
+	async getLicenseData(req: AuthenticatedRequest) {
+		const includeRenewalError = hasGlobalScope(req.user, 'license:manage');
+		return await this.licenseService.getLicenseData({ includeRenewalError });
 	}
 
 	@Post('/enterprise/request_trial')

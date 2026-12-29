@@ -2,14 +2,17 @@ import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import type { PolicyViolation } from '@n8n/api-types';
 import { createTestProject } from '@/features/collaboration/projects/__tests__/utils';
 import AgentChatActivity from '../components/AgentChatActivity.vue';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
-import { AGENT_TOOL_STEP_LABEL_KEY } from '../components/agentChatInjectionKeys';
+import {
+	AGENT_PENDING_WAKEUP_IDS_KEY,
+	AGENT_TOOL_STEP_LABEL_KEY,
+} from '../components/agentChatInjectionKeys';
 import {
 	AGENTS_CHAT_INTERACTION_EXTENSIONS,
 	type AgentsChatHostEventItem,
@@ -27,7 +30,15 @@ import { WRITE_TODOS_TOOL_NAME } from '../utils/write-todos-tool';
 
 vi.mock('@n8n/design-system', () => ({
 	N8nAiActivityStep: {
-		props: ['label', 'hasContent', 'loading', 'error', 'hideErrorCallout', 'errorIcon'],
+		props: [
+			'label',
+			'hasContent',
+			'loading',
+			'error',
+			'hideErrorCallout',
+			'errorIcon',
+			'errorIconColor',
+		],
 		data: () => ({ isOpen: false }),
 		computed: {
 			labelParts(this: { label: string }): string[] {
@@ -49,6 +60,7 @@ vi.mock('@n8n/design-system', () => ({
 					data-testid="tool-step-warning"
 					:title="error"
 					:data-error-icon="errorIcon"
+					:data-error-icon-color="errorIconColor"
 				>⚠</span>
 				<div v-if="error && !hideErrorCallout" data-test-id="tool-step-error">
 					<slot name="errorCallout">{{ error }}</slot>
@@ -74,11 +86,12 @@ vi.mock('@n8n/design-system', () => ({
 	},
 	N8nCallout: {
 		props: ['theme'],
-		template: '<div><slot /><slot name="trailingContent" /></div>',
+		template: '<div v-bind="$attrs"><slot /><slot name="trailingContent" /></div>',
 	},
+	N8nSpinner: { name: 'N8nSpinner', props: ['type', 'size'], template: '<span />' },
 	N8nIcon: {
 		template: '<i :data-icon="icon" />',
-		props: ['icon', 'size', 'spin'],
+		props: ['icon', 'size'],
 	},
 	N8nLink: {
 		props: ['underline', 'size'],
@@ -125,10 +138,17 @@ vi.mock('@n8n/i18n', () => {
 	const i18n = {
 		translations: {
 			'agentSessions.status.cancelled': 'Canceled',
+			'agentSessions.waiting.wakingUpIn': 'Waking up in {duration}',
+			'agentSessions.waiting.wakingUpSoon': 'Waking up soon',
+			'agentSessions.waiting.scheduledFor': 'Scheduled for {time}',
 			'agents.chat.plan.error.rejected':
 				'The plan change was rejected. Expand this step for details.',
 			'agents.chat.toolNames.webSearch': 'Web search',
 			'agents.chat.toolNames.flagMemory': 'Memory noted',
+			'agents.chat.toolNames.wakeup': 'Scheduling',
+			'agents.chat.toolNames.wakeupCancel': 'Canceling wakeup',
+			'agents.chat.toolNames.wakeupList': 'Checking schedule',
+			'agents.chat.toolStep.inputRejected': 'Invalid input',
 			'instanceAi.tools.agent_builder_search_nodes': 'Search nodes',
 			'agents.chat.difficulty.low': 'Low',
 			'agents.chat.difficulty.medium': 'Medium',
@@ -143,12 +163,27 @@ vi.mock('@n8n/i18n', () => {
 			'agents.chat.writeTodos.hint.expectedOutput': 'Expected output',
 			'agents.chat.toolPolicyRefusal.reason': '{name} is restricted on this instance.',
 			'agents.chat.toolPolicyRefusal.reason.project': '{name} is restricted in this project.',
+			'agents.chat.toolGuardrailStop.call.label': 'Tool call stopped by Guardrail {type}',
+			'agents.chat.toolGuardrailStop.result.label': 'Tool result blocked by Guardrail {type}',
+			'agents.builder.guardrails.kind.keywords': 'Blocked Keywords',
+			'agents.builder.guardrails.kind.pii': 'PII detection',
 			'typeAvailabilityPolicies.restrictedNode.scope.instance': 'Restricted on this instance',
 			'typeAvailabilityPolicies.restrictedNode.scope.project': 'Restricted in this project',
 			'typeAvailabilityPolicies.restrictedNode.contactAdmin': 'Contact instance admin',
 			'typeAvailabilityPolicies.restrictedNode.contactProjectAdmin': 'Contact project admin',
 		} as Record<string, string>,
-		baseText(key: string, opts?: { interpolate?: { name?: string; count?: string } }) {
+		baseText(
+			key: string,
+			opts?: {
+				interpolate?: {
+					name?: string;
+					count?: string;
+					type?: string;
+					duration?: string;
+					time?: string;
+				};
+			},
+		) {
 			if (key === 'agents.chat.delegate.label' && opts?.interpolate?.name) {
 				return `Sub-agent · ${opts.interpolate.name}`;
 			}
@@ -162,10 +197,20 @@ vi.mock('@n8n/i18n', () => {
 			}
 			if (key === 'agents.chat.writeTodos.summary.done') return 'done';
 			const template = this.translations[key];
-			if (template && opts?.interpolate?.name) {
-				return template.replace('{name}', opts.interpolate.name);
+			let text = template ?? key;
+			if (template && opts?.interpolate?.type) {
+				text = text.replace('{type}', opts.interpolate.type);
 			}
-			return template ?? key;
+			if (opts?.interpolate?.name) {
+				text = text.replace('{name}', opts.interpolate.name);
+			}
+			if (opts?.interpolate?.duration) {
+				text = text.replace('{duration}', opts.interpolate.duration);
+			}
+			if (opts?.interpolate?.time) {
+				text = text.replace('{time}', opts.interpolate.time);
+			}
+			return text;
 		},
 	};
 
@@ -182,6 +227,7 @@ function mountSteps(
 		canFixWithAssistant?: boolean;
 		executionId?: string;
 		dismissedToolCallIds?: string[];
+		testRun?: boolean;
 	} = {},
 ) {
 	return mount(AgentChatActivity, {
@@ -192,6 +238,72 @@ function mountSteps(
 describe('AgentChatActivity', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia());
+	});
+
+	describe('run order and settled work', () => {
+		const search: ToolCall = { tool: 'search', toolCallId: 'tc-1', state: TOOL_CALL_STATE.DONE };
+		const failed: ToolCall = {
+			tool: 'build',
+			toolCallId: 'tc-2',
+			state: TOOL_CALL_STATE.ERROR,
+			output: 'Build failed',
+		};
+		const parts = [
+			{ type: 'reasoning' as const, segment: { id: 'r1', content: 'Find it.', endTime: 2 } },
+			{ type: 'tool-call' as const, toolCallId: 'tc-1' },
+			{
+				type: 'text' as const,
+				key: 'narration',
+				text: 'Checking the result.',
+				messageId: 'a1',
+			},
+			{ type: 'tool-call' as const, toolCallId: 'tc-2' },
+		];
+
+		function rowKinds(wrapper: ReturnType<typeof mount>): Array<string | undefined> {
+			return wrapper
+				.findAll(
+					'[data-test-id="agent-chat-thinking-block"], [data-test-id="ai-activity-text"], [data-test-id="ai-activity-tool"]',
+				)
+				.map((element) => element.attributes('data-test-id'));
+		}
+
+		it('shows the reasoning, the tool calls and the narration in the order of the run', () => {
+			const wrapper = mount(AgentChatActivity, {
+				props: {
+					toolCalls: [search, failed],
+					thinking: { segments: [], active: false },
+					parts,
+				},
+			});
+
+			expect(rowKinds(wrapper)).toEqual([
+				'ai-activity-text',
+				'ai-activity-tool',
+				'ai-activity-text',
+				'ai-activity-tool',
+			]);
+			expect(wrapper.find('[data-test-id="ai-activity-work-group"]').exists()).toBe(false);
+		});
+
+		it('collapses the settled steps and keeps the fix callout outside them', () => {
+			const wrapper = mount(AgentChatActivity, {
+				props: {
+					toolCalls: [search, failed],
+					thinking: { segments: [], active: false },
+					parts,
+					collapsed: true,
+					workDurationSec: 12,
+					canFixWithAssistant: true,
+					executionId: 'execution-1',
+				},
+			});
+
+			const group = wrapper.get('[data-test-id="ai-activity-work-group"]');
+			expect(group.find('[data-test-id="ai-activity-text"]').exists()).toBe(true);
+			const callout = wrapper.get('[data-test-id="agent-chat-tool-fix-with-assistant-callout"]');
+			expect(group.element.contains(callout.element)).toBe(false);
+		});
 	});
 
 	it.each([
@@ -241,20 +353,116 @@ describe('AgentChatActivity', () => {
 		expect(wrapper.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(true);
 	});
 
+	it('shows the guardrail callout for a stopped tool call and keeps it out of the fix flow', async () => {
+		const wrapper = mountSteps(
+			[
+				{
+					tool: 'search_web',
+					toolCallId: 'tc-stopped',
+					state: TOOL_CALL_STATE.ERROR,
+					output: 'GuardrailStopError: Tool call stopped by guardrail: guardrail.keywords.g1',
+				},
+			],
+			{ canFixWithAssistant: true, executionId: 'execution-1' },
+		);
+
+		await wrapper.get('button').trigger('click');
+
+		const callout = wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]');
+		expect(callout.text()).toBe('Tool call stopped by Guardrail Blocked Keywords');
+		// The step's icon is the blue crosshair, not the danger triangle.
+		const warning = wrapper.get('[data-testid="tool-step-warning"]');
+		expect(warning.attributes('data-error-icon')).toBe('crosshair');
+		expect(warning.attributes('data-error-icon-color')).toBe('--icon-color--info');
+		// Standalone: the step's danger callout stays away, so nothing nests it.
+		expect(wrapper.find('[data-test-id="tool-step-error"]').exists()).toBe(false);
+		// A guardrail stops by design: no repair action and no fix aggregation.
+		expect(wrapper.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(
+			false,
+		);
+		expect(
+			wrapper.find('[data-test-id="agent-chat-tool-fix-with-assistant-callout"]').exists(),
+		).toBe(false);
+	});
+
+	it('names the guardrail kind for an after-stage stop', async () => {
+		const wrapper = mountSteps(
+			[
+				{
+					tool: 'search_web',
+					toolCallId: 'tc-blocked-result',
+					state: TOOL_CALL_STATE.ERROR,
+					output: 'GuardrailStopError: Tool result blocked by guardrail: guardrail.pii.g2',
+				},
+			],
+			{ canFixWithAssistant: true, executionId: 'execution-1' },
+		);
+
+		await wrapper.get('button').trigger('click');
+
+		expect(wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]').text()).toBe(
+			'Tool result blocked by Guardrail PII detection',
+		);
+	});
+
+	it('accepts an Error-prefixed stop and a runtime stop code verbatim', async () => {
+		for (const output of [
+			'Error: Tool call stopped by guardrail: guardrail.keywords.g1',
+			'GuardrailStopError: Tool call stopped by guardrail: guardrail.keywords.keywords_j5dfng',
+		]) {
+			const wrapper = mountSteps(
+				[{ tool: 'search_web', toolCallId: 'tc-stopped', state: TOOL_CALL_STATE.ERROR, output }],
+				{ canFixWithAssistant: true, executionId: 'execution-1' },
+			);
+
+			await wrapper.get('button').trigger('click');
+
+			expect(wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]').text()).toBe(
+				'Tool call stopped by Guardrail Blocked Keywords',
+			);
+		}
+	});
+
+	it('keeps an unknown guardrail kind on the regular error path', () => {
+		const error = 'GuardrailStopError: Tool call stopped by guardrail: guardrail.unknown-kind.g1';
+		const wrapper = mountSteps(
+			[{ tool: 'lookup', toolCallId: 'tc-error', state: TOOL_CALL_STATE.ERROR, output: error }],
+			{ canFixWithAssistant: true, executionId: 'execution-1' },
+		);
+
+		expect(wrapper.find('[data-test-id="agent-chat-guardrail-stop-callout"]').exists()).toBe(false);
+		expect(wrapper.get('[data-testid="tool-step-warning"]').attributes('title')).toBe(error);
+		expect(wrapper.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(true);
+	});
+
+	it('excludes a guardrail stop from the failures the fix action reports', async () => {
+		const wrapper = mountSteps(
+			[
+				{
+					tool: 'search_web',
+					toolCallId: 'tc-stopped',
+					state: TOOL_CALL_STATE.ERROR,
+					output: 'GuardrailStopError: Tool call stopped by guardrail: guardrail.keywords.g1',
+				},
+				{
+					tool: 'fetch_url',
+					toolCallId: 'tc-failed',
+					state: TOOL_CALL_STATE.ERROR,
+					output: 'Error: connect ECONNREFUSED',
+				},
+			],
+			{ canFixWithAssistant: true, executionId: 'execution-1' },
+		);
+
+		await wrapper.get('[data-test-id="agent-chat-tool-fix-with-assistant"]').trigger('click');
+		const failures = wrapper.emitted('fixWithAssistant')?.[0]?.[0] as
+			| Array<{ toolCallId: string }>
+			| undefined;
+		expect(failures).toHaveLength(1);
+		expect(failures?.[0]).toMatchObject({ toolCallId: 'tc-failed' });
+	});
+
 	it.each([
-		{
-			tool: 'update_plan',
-			state: TOOL_CALL_STATE.ERROR,
-			output: {
-				error:
-					'AI_InvalidToolInputError: Invalid input for tool update_plan: Invalid uuid in dependsOn',
-			},
-		},
-		{
-			tool: 'create_plan',
-			state: TOOL_CALL_STATE.ERROR,
-			output: 'Error: AI_InvalidToolInputError: Invalid input for tool create_plan: Invalid uuid',
-		},
 		{
 			tool: 'update_plan',
 			state: TOOL_CALL_STATE.DONE,
@@ -305,12 +513,52 @@ describe('AgentChatActivity', () => {
 		['update_plan', 'AI_InvalidToolInputError: Invalid input for tool another_tool: Invalid uuid'],
 		['search_nodes', 'AI_InvalidToolInputError: Invalid input for tool search_nodes: Invalid name'],
 		['search_nodes', { error: 'conflict' }],
+		// A schema rejection that is still an error after its turn had no successful retry.
+		[
+			'update_plan',
+			{ error: 'AI_InvalidToolInputError: Invalid input for tool update_plan: Invalid uuid' },
+		],
+		['create_plan', 'Error: AI_InvalidToolInputError: Invalid input for tool create_plan: x'],
 	])('keeps existing failure handling for %s with %j', (tool, output) => {
 		const call: ToolCall = { tool, output, state: TOOL_CALL_STATE.ERROR, toolCallId: 'tc-error' };
 		const withoutFix = mountSteps([call]);
 		expect(withoutFix.find('[data-test-id="tool-step-error"]').exists()).toBe(true);
 		const withFix = mountSteps([call], { canFixWithAssistant: true, executionId: 'exec-1' });
 		expect(withFix.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(true);
+	});
+
+	it('shows a call with rejected input as a quiet failed attempt', () => {
+		const call: ToolCall = {
+			tool: 'search_text',
+			toolCallId: 'tc-invalid',
+			state: TOOL_CALL_STATE.DONE,
+			inputRejected: true,
+			input: { pattern: 'adoption', C: 3 },
+			output: 'Invalid input for tool search_text: unknown key `C`. Allowed keys: `pattern`.',
+		};
+		const wrapper = mountSteps([call], { canFixWithAssistant: true, executionId: 'exec-1' });
+		expect(wrapper.text()).toContain('Invalid input');
+		expect(wrapper.find('[data-test-id="tool-step-error"]').exists()).toBe(false);
+		expect(wrapper.find('[data-testid="tool-step-warning"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(
+			false,
+		);
+	});
+
+	it('shows rejected input without a successful retry as an error with a repair action', () => {
+		const call: ToolCall = {
+			tool: 'search_text',
+			toolCallId: 'tc-invalid',
+			state: TOOL_CALL_STATE.ERROR,
+			inputRejected: true,
+			input: { pattern: 'adoption', C: 3 },
+			output: 'Invalid input for tool search_text: unknown key `C`. Allowed keys: `pattern`.',
+		};
+		const wrapper = mountSteps([call], { canFixWithAssistant: true, executionId: 'exec-1' });
+		expect(wrapper.find('[data-testid="tool-step-warning"]').attributes('title')).toContain(
+			'unknown key `C`',
+		);
+		expect(wrapper.find('[data-test-id="agent-chat-tool-fix-with-assistant"]').exists()).toBe(true);
 	});
 
 	it('keeps a rejected call visible after a successful retry without adding it to fixable errors', async () => {
@@ -559,6 +807,128 @@ describe('AgentChatActivity', () => {
 		expect(completed.text()).toContain('Memory noted');
 		expect(completed.find('button').exists()).toBe(false);
 		expect(completed.find('[data-test-id="ai-activity-tool-details"]').exists()).toBe(false);
+	});
+
+	it('shows wakeup_timers list and cancel action labels in chat while staying expandable', () => {
+		const running = mountSteps([
+			{
+				tool: 'wakeup_timers',
+				toolCallId: 'tc-wakeup-running',
+				state: TOOL_CALL_STATE.RUNNING,
+				input: { action: 'list' },
+			},
+		]);
+		expect(running.text()).toContain('Scheduling');
+
+		const listed = mountSteps([
+			{
+				tool: 'wakeup_timers',
+				toolCallId: 'tc-wakeup-list',
+				state: TOOL_CALL_STATE.DONE,
+				input: { action: 'list' },
+				output: { timers: [] },
+			},
+		]);
+		expect(listed.text()).toContain('Checking schedule');
+		expect(listed.text()).not.toContain('Scheduling');
+		expect(listed.find('button').exists()).toBe(true);
+
+		const cancelled = mountSteps([
+			{
+				tool: 'wakeup_timers',
+				toolCallId: 'tc-wakeup-cancel',
+				state: TOOL_CALL_STATE.DONE,
+				input: { action: 'cancel', timerId: 'timer-1' },
+				output: { cancelled: true, timerId: 'timer-1' },
+			},
+		]);
+		expect(cancelled.text()).toContain('Canceling wakeup');
+		expect(cancelled.text()).not.toContain('Scheduling');
+		expect(cancelled.find('button').exists()).toBe(true);
+	});
+
+	it('updates scheduled wakeup label reactively as time passes and when cancelled', async () => {
+		vi.useFakeTimers();
+		try {
+			vi.setSystemTime(new Date('2026-12-14T12:00:00.000Z'));
+			const pendingIds = ref<ReadonlySet<string>>(new Set(['timer-1']));
+			const wrapper = mount(AgentChatActivity, {
+				props: {
+					projectId: 'project-1',
+					toolCalls: [
+						{
+							tool: 'wakeup_timers',
+							toolCallId: 'tc-wakeup-schedule',
+							state: TOOL_CALL_STATE.DONE,
+							input: { action: 'schedule', delaySeconds: 120, reason: 'Check status' },
+							output: {
+								status: 'scheduled',
+								timerId: 'timer-1',
+								wakeAt: '2026-12-14T12:02:00.000Z',
+							},
+						},
+					],
+				},
+				global: {
+					provide: {
+						[AGENT_PENDING_WAKEUP_IDS_KEY as symbol]: computed(() => pendingIds.value),
+					},
+				},
+			});
+
+			expect(wrapper.text()).toContain('Waking up in 2m');
+
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(wrapper.text()).toContain('Waking up in 1m');
+
+			await vi.advanceTimersByTimeAsync(65_000);
+			expect(wrapper.text()).toContain('Waking up soon');
+
+			pendingIds.value = new Set();
+			await flushPromises();
+			expect(wrapper.text()).toContain('Scheduled for');
+			expect(wrapper.text()).not.toContain('Waking up');
+
+			wrapper.unmount();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('shows "Scheduled for" instead of a countdown when a future wakeup is no longer pending', () => {
+		vi.useFakeTimers();
+		try {
+			vi.setSystemTime(new Date('2026-12-14T12:00:00.000Z'));
+			const wrapper = mount(AgentChatActivity, {
+				props: {
+					projectId: 'project-1',
+					toolCalls: [
+						{
+							tool: 'wakeup_timers',
+							toolCallId: 'tc-wakeup-cancelled',
+							state: TOOL_CALL_STATE.DONE,
+							input: { action: 'schedule', delaySeconds: 3600, reason: 'Check status' },
+							output: {
+								status: 'scheduled',
+								timerId: 'timer-cancelled',
+								wakeAt: '2026-12-14T13:00:00.000Z',
+							},
+						},
+					],
+				},
+				global: {
+					provide: {
+						[AGENT_PENDING_WAKEUP_IDS_KEY as symbol]: computed(() => new Set<string>()),
+					},
+				},
+			});
+
+			expect(wrapper.text()).toContain('Scheduled for');
+			expect(wrapper.text()).not.toContain('Waking up in');
+			wrapper.unmount();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('shows one Fix with Assistant callout with deduplicated failures', async () => {
@@ -944,6 +1314,30 @@ describe('AgentChatActivity', () => {
 		await wrapper.find('button').trigger('click');
 		const text = wrapper.text();
 		expect(text.indexOf('Web search')).toBeLessThan(text.indexOf('Final child answer'));
+	});
+
+	it('groups a single child tool call in a test run', async () => {
+		const wrapper = mountSteps(
+			[
+				{
+					tool: DELEGATE_SUB_AGENT_TOOL_NAME,
+					toolCallId: 'tc-delegate',
+					state: TOOL_CALL_STATE.RUNNING,
+					input: { subAgentId: 'inline', taskName: 'research_api' },
+					childProgress: {
+						text: '',
+						reasoningSegments: [],
+						steps: [{ toolCallId: 'child-tc-1', toolName: 'web_search', running: false }],
+					},
+				},
+			],
+			{ testRun: true },
+		);
+
+		await wrapper.find('button').trigger('click');
+		const childProgress = wrapper.get('[data-test-id="ai-activity-tool-children"]');
+		expect(childProgress.find('[data-test-id="n8n-ai-activity-step-group"]').exists()).toBe(true);
+		expect(childProgress.text()).toContain('Web search');
 	});
 
 	it('still renders the child text when a failed delegation has no answer', async () => {

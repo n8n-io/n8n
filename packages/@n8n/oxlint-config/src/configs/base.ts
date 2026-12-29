@@ -1,4 +1,22 @@
+import { createRequire } from 'node:module';
 import { defineConfig } from 'oxlint';
+
+const require = createRequire(import.meta.url);
+
+// Oxlint uses `tsrs-lint` for type-aware rules when `tsrs` is installed. Keep
+// `oxlint-tsgolint` until the packages pass with `tsrs-lint`, then remove this.
+// Oxlint starts this path itself, and Windows cannot start `bin/tsgolint.js`, so
+// use the program that this script starts.
+const requireFromTsgolint = createRequire(require.resolve('oxlint-tsgolint/package.json'));
+const tsgolintProgram = process.platform === 'win32' ? 'tsgolint.exe' : 'tsgolint';
+process.env.OXLINT_TSGOLINT_PATH ??= requireFromTsgolint.resolve(
+	`@oxlint-tsgolint/${process.platform}-${process.arch}/${tsgolintProgram}`,
+);
+
+const localRulesPlugin = {
+	name: 'n8n-local-rules',
+	specifier: require.resolve('@n8n/eslint-config/plugin'),
+};
 
 /**
  * oxlint translation of `@n8n/eslint-config/base`.
@@ -18,7 +36,7 @@ import { defineConfig } from 'oxlint';
 export const baseConfig = defineConfig({
 	plugins: ['typescript', 'import', 'unicorn', 'oxc'],
 	jsPlugins: [
-		'@n8n/eslint-config/plugin',
+		localRulesPlugin,
 		'@n8n/oxlint-config/import-x-alias',
 		'@stylistic/eslint-plugin',
 		'eslint-plugin-unused-imports',
@@ -228,12 +246,18 @@ export const baseConfig = defineConfig({
 		'n8n-local-rules/no-raw-enum': 'error',
 		'n8n-local-rules/no-type-only-import-in-di': 'error',
 		'n8n-local-rules/no-unsealed-credentials-entity-write': 'error',
+		'n8n-local-rules/no-unsealed-execution-entity-write': 'error',
 		'n8n-local-rules/no-unsealed-workflow-entity-write': 'error',
 		'n8n-local-rules/no-unneeded-backticks': 'error',
 		'n8n-local-rules/no-unused-param-in-catch-clause': 'error',
 		'n8n-local-rules/no-useless-catch-throw': 'error',
 	},
 	overrides: [
+		{
+			files: ['**/*.test.ts', '**/*.spec.ts'],
+			plugins: ['vitest'],
+			rules: { 'vitest/require-awaited-expect-poll': 'error' },
+		},
 		{
 			// Ignore deprecations in tests, as well as barrel files which are usually just exports
 			files: ['test/**/*.ts', '**/__tests__/**/*.ts', '**/*.test.ts', '**/index.ts'],
@@ -251,7 +275,7 @@ export const baseConfig = defineConfig({
 		{
 			files: ['test/**/*.ts', '**/__tests__/*.ts', '**/*.test.ts'],
 			// An override that names a jsPlugin rule must re-declare the plugin.
-			jsPlugins: ['@n8n/eslint-config/plugin'],
+			jsPlugins: [localRulesPlugin],
 			rules: {
 				// Test code casts mocks into position; the rule's assignability check reads
 				// those casts as redundant and removing them breaks the build.

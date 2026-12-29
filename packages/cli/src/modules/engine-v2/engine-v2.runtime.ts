@@ -6,9 +6,10 @@ import { Service } from '@n8n/di';
 import type {
 	EngineRole,
 	EngineRuntime,
-	EngineWorkQueues,
 	ExecutionResponseSender,
+	IStepExecutor,
 	LifecycleEventCallback,
+	WorkQueueFactory,
 } from '@n8n/engine';
 import {
 	AllowAllAdmittance,
@@ -38,7 +39,9 @@ import { NodeTypesProxy } from '@n8n/backend-services';
 import { EngineAdditionalDataBuilder } from './engine-additional-data';
 import { EngineControlPlaneTransport } from './control-plane/engine-control-plane-transport';
 import { EngineCredentialsClient } from './credentials/engine-credentials-client';
+import { createErrorWorkflowResolver } from './workflow-resolve/engine-error-workflow-resolver';
 import { EngineWorkflowResolveClient } from './workflow-resolve/engine-workflow-resolve-client';
+import type { EngineMetrics } from './engine-metrics';
 import { EngineMtls } from './engine-mtls';
 import { RemoteCredentialsHelper } from './credentials/remote-credentials-helper';
 import { RemoteDataTableProxyProvider } from './data-tables/remote-data-table-proxy-provider';
@@ -48,8 +51,8 @@ export interface EngineV2RuntimeOptions {
 	responseSender: ExecutionResponseSender;
 	/** Without it, the engine publishes no lifecycle events. */
 	lifecycleEventSender?: { send: LifecycleEventCallback };
-	/** The queues the engine runs on. The caller closes their connections. */
-	queues: EngineWorkQueues;
+	/** Builds the queues the engine runs on. `shutdown()` stops their consumers. The caller closes the connections. */
+	workQueueFactory: WorkQueueFactory;
 	/** The engine roles this process runs. Without it, the process runs every role. */
 	roles?: readonly EngineRole[];
 	/** Where the data plane metrics register. Without it, none register. */
@@ -62,7 +65,7 @@ export interface EngineV2RuntimeOptions {
  * This is the integrated-mode composition root. It chooses the adapters the
  * engine needs — the data plane `DataSource`, the admittance policy, the v1 step
  * executor — and owns the connection and the HTTP listener. Its caller chooses
- * the work queues. The engine owns its own wiring, so this host never sees the
+ * the work queue adapter. The engine owns its own wiring, so this host never sees the
  * workers.
  */
 @Service()
@@ -71,8 +74,8 @@ export class EngineV2Runtime {
 
 	private engine?: EngineRuntime;
 
-	/** Removes the pool gauges, so a later `init()` can register them again. */
-	private unregisterPoolMetrics?: () => void;
+	/** Set when the host passes a registry. */
+	private metrics?: EngineMetrics;
 
 	private server?: Server;
 
@@ -147,22 +150,22 @@ export class EngineV2Runtime {
 	}
 
 	private async initMetrics({ metricsRegistry }: EngineV2RuntimeOptions): Promise<void> {
+		if (!metricsRegistry) return;
+
 		const { prefix, includeDbPoolMetrics } = this.metricsConfig;
-		if (!metricsRegistry || !includeDbPoolMetrics) return;
+		const { createEngineMetrics } = await import('./engine-metrics.js');
+		this.metrics = createEngineMetrics({ registry: metricsRegistry, prefix });
+		if (!includeDbPoolMetrics) return;
 
 		const dataSource = this.dataSource;
 		assert(dataSource, 'Engine v2 cannot report a pool without a data source');
-		const { createEngineMetrics } = await import('./engine-metrics.js');
-		this.unregisterPoolMetrics = createEngineMetrics({
-			registry: metricsRegistry,
-			prefix,
-		}).registerPool(() => readPoolStats(dataSource), this.engineConfig.databasePoolSize);
+		this.metrics.registerPool(() => readPoolStats(dataSource), this.engineConfig.databasePoolSize);
 	}
 
 	private initEngine({
 		responseSender,
 		lifecycleEventSender,
-		queues,
+		workQueueFactory,
 		roles,
 	}: EngineV2RuntimeOptions): void {
 		assert(this.dataSource, 'Engine v2 cannot start without a data source');
@@ -170,6 +173,7 @@ export class EngineV2Runtime {
 		const stopping = new AbortController();
 		this.stopping = stopping;
 		const runsApi = (roles ?? ENGINE_ROLES).includes('api');
+		const metrics = this.metrics;
 
 		const retention = retentionPolicyFromHours({
 			enabled: this.executionsConfig.pruneData,
@@ -189,7 +193,12 @@ export class EngineV2Runtime {
 			logger: this.logger,
 			responseSender,
 			resumeSecret: this.engineConfig.resumeSecret,
-			queues,
+			workQueueFactory: metrics ? metrics.wrapWorkQueueFactory(workQueueFactory) : workQueueFactory,
+			concurrency: {
+				orchestration: this.engineConfig.orchestrationConcurrency,
+				step: this.engineConfig.stepConcurrency,
+			},
+			instrumentation: metrics ? { wrapStores: (stores) => metrics.wrapStores(stores) } : undefined,
 			retention,
 			externalDependencies: ({ executionStore, stepStore }) => ({
 				lifecycleEventCallback: lifecycleEventSender
@@ -200,21 +209,41 @@ export class EngineV2Runtime {
 					await this.binaryDataService.deleteMany([
 						FileLocation.ofExecution(workflowId, executionId),
 					]),
-				v1StepExecutor: new V1StepExecutor({
-					nodeTypes: this.nodeTypes,
-					additionalDataFactory: async (context) => this.buildAdditionalData(context, stopping),
-					loadStepData: createEngineStepDataLoader(executionStore, stepStore),
-					...this.resumeMinters(),
-					resolveSubWorkflow: async (request) =>
-						await this.workflowResolveClient.resolve(
-							{ kind: 'sub-workflow', ...request },
-							stopping.signal,
+				resolveErrorWorkflow: createErrorWorkflowResolver(
+					this.workflowResolveClient,
+					this.logger,
+					stopping.signal,
+				),
+				v1StepExecutor: this.withMetrics(
+					new V1StepExecutor({
+						nodeTypes: this.nodeTypes,
+						additionalDataFactory: async (context) => this.buildAdditionalData(context, stopping),
+						// Engine database reads, so they count as engine time.
+						loadStepData: this.countAsEngineTime(
+							createEngineStepDataLoader(executionStore, stepStore),
 						),
-				}),
+						...this.resumeMinters(),
+						resolveSubWorkflow: async (request) =>
+							await this.workflowResolveClient.resolve(
+								{ kind: 'sub-workflow', ...request },
+								stopping.signal,
+							),
+					}),
+				),
 			}),
 		});
 		// Stored first, so the rollback can stop a queue that began consuming before `start()` threw.
 		this.engine.start();
+	}
+
+	private withMetrics(executor: IStepExecutor): IStepExecutor {
+		return this.metrics ? this.metrics.wrapStepExecutor(executor) : executor;
+	}
+
+	private countAsEngineTime<TArgs extends unknown[], TResult>(
+		work: (...args: TArgs) => Promise<TResult>,
+	): (...args: TArgs) => Promise<TResult> {
+		return this.metrics ? this.metrics.countAsEngineTime(work) : work;
 	}
 
 	private resumeMinters(): Pick<
@@ -286,6 +315,8 @@ export class EngineV2Runtime {
 		const shutdownTasks = [
 			async () => await this.closeServer(),
 			async () => await this.stopEngine(),
+			// Before the data source goes, so a scrape never reads a destroyed pool.
+			async () => this.unregisterMetrics(),
 			async () => await this.destroyDataSource(),
 		];
 
@@ -321,10 +352,12 @@ export class EngineV2Runtime {
 		this.stopping = undefined;
 	}
 
-	private async destroyDataSource(): Promise<void> {
-		this.unregisterPoolMetrics?.();
-		this.unregisterPoolMetrics = undefined;
+	private unregisterMetrics(): void {
+		this.metrics?.unregister();
+		this.metrics = undefined;
+	}
 
+	private async destroyDataSource(): Promise<void> {
 		if (!this.dataSource) return;
 
 		if (this.dataSource.isInitialized) await this.dataSource.destroy();

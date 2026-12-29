@@ -3,11 +3,12 @@ import { flushPromises } from '@vue/test-utils';
 import { createComponentRenderer } from '@/__tests__/render';
 import WorkflowSettingsVue from '@/features/workflows/components/WorkflowSettings/WorkflowSettings.vue';
 import {
-	createWorkflowSettingsStubs,
 	getSavedSettings,
+	isWorkflowSettingsModalOpen,
 	saveSettings,
 	setupWorkflowSettingsTest,
 	TEST_WORKFLOW_ID,
+	workflowSettingsStubs,
 	type WorkflowSettingsTestContext,
 } from './utils';
 
@@ -36,9 +37,8 @@ vi.mock('@/app/composables/useExternalHooks', () => ({
 	useExternalHooks: () => ({ run: runExternalHook }),
 }));
 
-const onModalClose = vi.fn();
 const renderComponent = createComponentRenderer(WorkflowSettingsVue, {
-	global: { stubs: createWorkflowSettingsStubs(onModalClose) },
+	global: { stubs: workflowSettingsStubs },
 });
 
 describe('WorkflowSettings mount', () => {
@@ -68,7 +68,7 @@ describe('WorkflowSettings mount', () => {
 				type: 'error',
 				duration: 0,
 			});
-			expect(onModalClose).toHaveBeenCalledTimes(1);
+			expect(isWorkflowSettingsModalOpen(context.uiStore)).toBe(false);
 			expect(context.workflowsListStore.fetchWorkflow).not.toHaveBeenCalled();
 			expect(track).not.toHaveBeenCalled();
 		});
@@ -83,7 +83,7 @@ describe('WorkflowSettings mount', () => {
 			await renderSettings();
 
 			expect(context.workflowsListStore.fetchWorkflow).toHaveBeenCalledWith(TEST_WORKFLOW_ID);
-			expect(onModalClose).not.toHaveBeenCalled();
+			expect(isWorkflowSettingsModalOpen(context.uiStore)).toBe(true);
 			expect(track).toHaveBeenCalledWith('User opened workflow settings', {
 				workflow_id: TEST_WORKFLOW_ID,
 			});
@@ -102,7 +102,7 @@ describe('WorkflowSettings mount', () => {
 			expect(toast.showError).toHaveBeenCalledWith(loadError, 'Problem loading settings', {
 				message: 'The following error occurred loading the data:',
 			});
-			expect(onModalClose).not.toHaveBeenCalled();
+			expect(isWorkflowSettingsModalOpen(context.uiStore)).toBe(true);
 			expect(rendered.getByTestId('workflow-settings-timeout-minutes')).toHaveValue('1');
 		});
 

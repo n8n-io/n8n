@@ -112,6 +112,10 @@ describe('createParseFileTool', () => {
 		expect(tool.name).toBe('parse-file');
 	});
 
+	it('marks its output as untrusted', () => {
+		expect(createParseFileTool(createMockContext()).outputTrust).toBe('untrusted');
+	});
+
 	it('requires data-table-manager before tabular Data Table imports', () => {
 		const context = createMockContext();
 		const tool = createParseFileTool(context);
@@ -626,6 +630,10 @@ describe('createParseStoredFileTool', () => {
 	}
 
 	const defaults = { hasHeader: true, startRow: 0, maxRows: 20 };
+
+	it('marks its output as untrusted', () => {
+		expect(createParseStoredFileTool(readerFor({})).outputTrust).toBe('untrusted');
+	});
 
 	it('requires a fileId instead of an attachment index', () => {
 		expect(parseStoredFileInputSchema.safeParse({ fileId: 'file-1' }).success).toBe(true);

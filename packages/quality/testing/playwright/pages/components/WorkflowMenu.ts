@@ -55,10 +55,6 @@ export class WorkflowMenu {
 		return this.page.getByTestId('workflow-menu-item-unarchive');
 	}
 
-	getPushToGitItem(): Locator {
-		return this.page.getByTestId('workflow-menu-item-push');
-	}
-
 	getChangeOwnerItem(): Locator {
 		return this.page.getByTestId('workflow-menu-item-change-owner');
 	}

@@ -1,0 +1,2382 @@
+{
+	"header": {
+		"producedBy": "@n8n/ai-gym@0.13.0",
+		"platform": "darwin-arm64",
+		"node": "v26.12.0",
+		"recordedAt": "2026-12-10T15:48:00.216Z",
+		"masking": "Masked as <masked>: Slack timestamps, UUIDs, ISO times, tokens, and the keys next_cursor, cursor, created, updated, last_set, date_create, gitBranchName and requestId. Spreadsheet IDs become <doc-id>. A case can mask more paths (new Slack channel IDs). MCP tool lists are keyed by tool name, and JSON in an MCP text result is compared field by field (#json)."
+	},
+	"services": ["google", "google-sheets"],
+	"modes": {
+		"plain": [
+			{
+				"name": "google drive files (none yet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#fileList\"",
+					"body.files": "[]"
+				}
+			},
+			{
+				"name": "google create spreadsheet",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1000",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "1",
+					"body.sheets[1].properties.title": "\"Other Tab\"",
+					"body.sheets[1].properties.index": "1",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google create spreadsheet (no body)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Untitled spreadsheet\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1000",
+					"body.sheets[0].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google get spreadsheet (sheets.properties)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1000",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "1",
+					"body.sheets[1].properties.title": "\"Other Tab\"",
+					"body.sheets[1].properties.index": "1",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google read rows (empty sheet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\""
+				}
+			},
+			{
+				"name": "google write the header row",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.updatedRange": "\"Sheet1!1\"",
+					"body.updatedRows": "1",
+					"body.updatedColumns": "3",
+					"body.updatedCells": "3"
+				}
+			},
+			{
+				"name": "google append rows",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.tableRange": "\"Sheet1!A:C\"",
+					"body.updates.spreadsheetId": "\"<doc-id>\"",
+					"body.updates.updatedRange": "\"Sheet1!A2\"",
+					"body.updates.updatedRows": "2",
+					"body.updates.updatedColumns": "3",
+					"body.updates.updatedCells": "6",
+					"body.updates.updatedRow": "3"
+				}
+			},
+			{
+				"name": "google append a row (node: PUT after the last row)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.updatedRange": "\"Sheet1!4\"",
+					"body.updatedRows": "1",
+					"body.updatedColumns": "3",
+					"body.updatedCells": "3"
+				}
+			},
+			{
+				"name": "google read rows (unformatted)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1!A:Z\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1][0]": "\"Ann\"",
+					"body.values[1][1]": "31",
+					"body.values[1][2]": "true",
+					"body.values[2][0]": "\"Bob\"",
+					"body.values[2][1]": "40",
+					"body.values[2][2]": "false",
+					"body.values[3][0]": "\"Cid\"",
+					"body.values[3][1]": "22"
+				}
+			},
+			{
+				"name": "google read rows (formatted)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1][0]": "\"Ann\"",
+					"body.values[1][1]": "\"31\"",
+					"body.values[1][2]": "\"TRUE\"",
+					"body.values[2][0]": "\"Bob\"",
+					"body.values[2][1]": "\"40\"",
+					"body.values[2][2]": "\"FALSE\"",
+					"body.values[3][0]": "\"Cid\"",
+					"body.values[3][1]": "\"22\""
+				}
+			},
+			{
+				"name": "google read rows (columns)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1!A1:B3\"",
+					"body.majorDimension": "\"COLUMNS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"Ann\"",
+					"body.values[0][2]": "\"Bob\"",
+					"body.values[1][0]": "\"age\"",
+					"body.values[1][1]": "\"31\"",
+					"body.values[1][2]": "\"40\""
+				}
+			},
+			{
+				"name": "google update a row (values:batchUpdate)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.totalUpdatedRows": "2",
+					"body.totalUpdatedCells": "2"
+				}
+			},
+			{
+				"name": "google batch read",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.valueRanges[0].range": "\"Sheet1!A1:C3\"",
+					"body.valueRanges[0].majorDimension": "\"ROWS\"",
+					"body.valueRanges[0].values[0][0]": "\"name\"",
+					"body.valueRanges[0].values[0][1]": "\"age\"",
+					"body.valueRanges[0].values[0][2]": "\"ok\"",
+					"body.valueRanges[0].values[1][0]": "\"Ann\"",
+					"body.valueRanges[0].values[1][1]": "31",
+					"body.valueRanges[0].values[1][2]": "true",
+					"body.valueRanges[0].values[2][0]": "\"Bob\"",
+					"body.valueRanges[0].values[2][1]": "41",
+					"body.valueRanges[0].values[2][2]": "false",
+					"body.valueRanges[1].range": "\"'Other Tab'!A1\"",
+					"body.valueRanges[1].majorDimension": "\"ROWS\""
+				}
+			},
+			{
+				"name": "google clear a range",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.clearedRange": "\"Sheet1!A3:C3\""
+				}
+			},
+			{
+				"name": "google clear ranges (values:batchClear)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.clearedRanges[0]": "\"Sheet1!A2:C2\""
+				}
+			},
+			{
+				"name": "google read rows (after clear)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1][0]": "\"\"",
+					"body.values[1][1]": "\"\"",
+					"body.values[1][2]": "\"\"",
+					"body.values[1][3]": "\"\"",
+					"body.values[1][4]": "\"x\"",
+					"body.values[2]": "[]",
+					"body.values[3][0]": "\"Cid\"",
+					"body.values[3][1]": "\"22\""
+				}
+			},
+			{
+				"name": "google read a quoted sheet",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"'Other Tab'!A1:B2\"",
+					"body.majorDimension": "\"ROWS\""
+				}
+			},
+			{
+				"name": "google read an unknown sheet",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"Sheet with name Nope not found\"",
+					"body.error.status": "\"INVALID_ARGUMENT\"",
+					"body.error.errors[0].message": "\"Sheet with name Nope not found\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalid\""
+				}
+			},
+			{
+				"name": "google create a sheet (addSheet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0].addSheet.properties.sheetId": "2",
+					"body.replies[0].addSheet.properties.title": "\"Added\"",
+					"body.replies[0].addSheet.properties.index": "2"
+				}
+			},
+			{
+				"name": "google add a sheet without title, rename one, append rows",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0].addSheet.properties.sheetId": "3",
+					"body.replies[0].addSheet.properties.title": "\"Sheet4\"",
+					"body.replies[0].addSheet.properties.index": "3",
+					"body.replies[1]": "{}",
+					"body.replies[2]": "{}"
+				}
+			},
+			{
+				"name": "google delete rows (deleteDimension)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0]": "{}"
+				}
+			},
+			{
+				"name": "google read rows (after the delete)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1]": "[]",
+					"body.values[2][0]": "\"Cid\"",
+					"body.values[2][1]": "22"
+				}
+			},
+			{
+				"name": "google delete a sheet (deleteSheet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0]": "{}"
+				}
+			},
+			{
+				"name": "google delete an unknown sheet",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"{\\\"error\\\":{\\\"co\"",
+					"body.error.status": "\"INVALID_ARGUMENT\"",
+					"body.error.errors[0].message": "\"{\\\"error\\\":{\\\"co\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalid\""
+				}
+			},
+			{
+				"name": "google get spreadsheet",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1004",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "2",
+					"body.sheets[1].properties.title": "\"Renamed\"",
+					"body.sheets[1].properties.index": "2",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26",
+					"body.sheets[2].properties.sheetId": "3",
+					"body.sheets[2].properties.title": "\"Sheet4\"",
+					"body.sheets[2].properties.index": "3",
+					"body.sheets[2].properties.sheetType": "\"GRID\"",
+					"body.sheets[2].properties.gridProperties.rowCount": "1000",
+					"body.sheets[2].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google drive files (node: spreadsheets by name)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Budget 2026\"",
+					"body.files[0].webViewLink": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\""
+				}
+			},
+			{
+				"name": "google drive files (all)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#fileList\"",
+					"body.files[0].kind": "\"drive#file\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Untitled spreadsheet\"",
+					"body.files[0].mimeType": "\"application/vnd.google-apps.spreadsheet\"",
+					"body.files[1].kind": "\"drive#file\"",
+					"body.files[1].id": "\"<doc-id>\"",
+					"body.files[1].name": "\"Budget 2026\"",
+					"body.files[1].mimeType": "\"application/vnd.google-apps.spreadsheet\""
+				}
+			},
+			{
+				"name": "google drive files (page size 1)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#fileList\"",
+					"body.files[0].kind": "\"drive#file\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Untitled spreadsheet\"",
+					"body.files[0].mimeType": "\"application/vnd.google-apps.spreadsheet\"",
+					"body.nextPageToken": "\"page:1\""
+				}
+			},
+			{
+				"name": "google drive file",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#file\"",
+					"body.id": "\"<doc-id>\"",
+					"body.name": "\"Budget 2026\"",
+					"body.mimeType": "\"application/vnd.google-apps.spreadsheet\""
+				}
+			},
+			{
+				"name": "google delete spreadsheet (drive)",
+				"served": true,
+				"status": 204,
+				"paths": {
+					"status": "204",
+					"contentType": "\"application/json\"",
+					"body": "\"\""
+				}
+			},
+			{
+				"name": "google delete spreadsheet again",
+				"served": true,
+				"status": 404,
+				"paths": {
+					"status": "404",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "404",
+					"body.error.message": "\"File not found: <doc-id>\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"notFound\"",
+					"body.error.errors[0].message": "\"File not found: <doc-id>\""
+				}
+			},
+			{
+				"name": "google get spreadsheet (after delete)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1004",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "2",
+					"body.sheets[1].properties.title": "\"Renamed\"",
+					"body.sheets[1].properties.index": "2",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26",
+					"body.sheets[2].properties.sheetId": "3",
+					"body.sheets[2].properties.title": "\"Sheet4\"",
+					"body.sheets[2].properties.index": "3",
+					"body.sheets[2].properties.sheetType": "\"GRID\"",
+					"body.sheets[2].properties.gridProperties.rowCount": "1000",
+					"body.sheets[2].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google get unknown spreadsheet",
+				"served": true,
+				"status": 404,
+				"paths": {
+					"status": "404",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "404",
+					"body.error.message": "\"Requested entity was not found.\"",
+					"body.error.status": "\"NOT_FOUND\"",
+					"body.error.errors[0].message": "\"Requested entity was not found.\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"notFound\""
+				}
+			},
+			{
+				"name": "google unknown sheets path",
+				"served": false,
+				"status": 501,
+				"paths": {}
+			},
+			{
+				"name": "google no token",
+				"served": true,
+				"status": 401,
+				"paths": {
+					"status": "401",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "401",
+					"body.error.message": "\"Request is missing required authentication credential. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project.\"",
+					"body.error.status": "\"UNAUTHENTICATED\"",
+					"body.error.details[0].@type": "\"type.googleapis.com/google.rpc.ErrorInfo\"",
+					"body.error.details[0].reason": "\"ACCESS_TOKEN_TYPE_UNSUPPORTED\"",
+					"body.error.details[0].domain": "\"googleapis.com\"",
+					"body.error.details[0].metadata.service": "\"sheets.googleapis.com\"",
+					"body.error.details[0].metadata.method": "\"google.apps.sheets.v4.SpreadsheetsService\""
+				}
+			},
+			{
+				"name": "google bad token",
+				"served": true,
+				"status": 401,
+				"paths": {
+					"status": "401",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "401",
+					"body.error.message": "\"Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project.\"",
+					"body.error.status": "\"UNAUTHENTICATED\"",
+					"body.error.details[0].@type": "\"type.googleapis.com/google.rpc.ErrorInfo\"",
+					"body.error.details[0].reason": "\"ACCESS_TOKEN_TYPE_UNSUPPORTED\"",
+					"body.error.details[0].domain": "\"googleapis.com\"",
+					"body.error.details[0].metadata.service": "\"sheets.googleapis.com\"",
+					"body.error.details[0].metadata.method": "\"google.apps.sheets.v4.SpreadsheetsService\""
+				}
+			},
+			{
+				"name": "google-sheets drive files (none yet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#fileList\"",
+					"body.files[0].kind": "\"drive#file\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Untitled spreadsheet\"",
+					"body.files[0].mimeType": "\"application/vnd.google-apps.spreadsheet\""
+				}
+			},
+			{
+				"name": "google-sheets create spreadsheet",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1000",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "1",
+					"body.sheets[1].properties.title": "\"Other Tab\"",
+					"body.sheets[1].properties.index": "1",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google-sheets create spreadsheet (no body)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Untitled spreadsheet\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1000",
+					"body.sheets[0].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google-sheets get spreadsheet (sheets.properties)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1000",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "1",
+					"body.sheets[1].properties.title": "\"Other Tab\"",
+					"body.sheets[1].properties.index": "1",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google-sheets read rows (empty sheet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\""
+				}
+			},
+			{
+				"name": "google-sheets write the header row",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.updatedRange": "\"Sheet1!1\"",
+					"body.updatedRows": "1",
+					"body.updatedColumns": "3",
+					"body.updatedCells": "3"
+				}
+			},
+			{
+				"name": "google-sheets append rows",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.tableRange": "\"Sheet1!A:C\"",
+					"body.updates.spreadsheetId": "\"<doc-id>\"",
+					"body.updates.updatedRange": "\"Sheet1!A2\"",
+					"body.updates.updatedRows": "2",
+					"body.updates.updatedColumns": "3",
+					"body.updates.updatedCells": "6",
+					"body.updates.updatedRow": "3"
+				}
+			},
+			{
+				"name": "google-sheets append a row (node: PUT after the last row)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.updatedRange": "\"Sheet1!4\"",
+					"body.updatedRows": "1",
+					"body.updatedColumns": "3",
+					"body.updatedCells": "3"
+				}
+			},
+			{
+				"name": "google-sheets read rows (unformatted)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1!A:Z\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1][0]": "\"Ann\"",
+					"body.values[1][1]": "31",
+					"body.values[1][2]": "true",
+					"body.values[2][0]": "\"Bob\"",
+					"body.values[2][1]": "40",
+					"body.values[2][2]": "false",
+					"body.values[3][0]": "\"Cid\"",
+					"body.values[3][1]": "22"
+				}
+			},
+			{
+				"name": "google-sheets read rows (formatted)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1][0]": "\"Ann\"",
+					"body.values[1][1]": "\"31\"",
+					"body.values[1][2]": "\"TRUE\"",
+					"body.values[2][0]": "\"Bob\"",
+					"body.values[2][1]": "\"40\"",
+					"body.values[2][2]": "\"FALSE\"",
+					"body.values[3][0]": "\"Cid\"",
+					"body.values[3][1]": "\"22\""
+				}
+			},
+			{
+				"name": "google-sheets read rows (columns)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1!A1:B3\"",
+					"body.majorDimension": "\"COLUMNS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"Ann\"",
+					"body.values[0][2]": "\"Bob\"",
+					"body.values[1][0]": "\"age\"",
+					"body.values[1][1]": "\"31\"",
+					"body.values[1][2]": "\"40\""
+				}
+			},
+			{
+				"name": "google-sheets update a row (values:batchUpdate)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.totalUpdatedRows": "2",
+					"body.totalUpdatedCells": "2"
+				}
+			},
+			{
+				"name": "google-sheets batch read",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.valueRanges[0].range": "\"Sheet1!A1:C3\"",
+					"body.valueRanges[0].majorDimension": "\"ROWS\"",
+					"body.valueRanges[0].values[0][0]": "\"name\"",
+					"body.valueRanges[0].values[0][1]": "\"age\"",
+					"body.valueRanges[0].values[0][2]": "\"ok\"",
+					"body.valueRanges[0].values[1][0]": "\"Ann\"",
+					"body.valueRanges[0].values[1][1]": "31",
+					"body.valueRanges[0].values[1][2]": "true",
+					"body.valueRanges[0].values[2][0]": "\"Bob\"",
+					"body.valueRanges[0].values[2][1]": "41",
+					"body.valueRanges[0].values[2][2]": "false",
+					"body.valueRanges[1].range": "\"'Other Tab'!A1\"",
+					"body.valueRanges[1].majorDimension": "\"ROWS\""
+				}
+			},
+			{
+				"name": "google-sheets clear a range",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.clearedRange": "\"Sheet1!A3:C3\""
+				}
+			},
+			{
+				"name": "google-sheets clear ranges (values:batchClear)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.clearedRanges[0]": "\"Sheet1!A2:C2\""
+				}
+			},
+			{
+				"name": "google-sheets read rows (after clear)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1][0]": "\"\"",
+					"body.values[1][1]": "\"\"",
+					"body.values[1][2]": "\"\"",
+					"body.values[1][3]": "\"\"",
+					"body.values[1][4]": "\"x\"",
+					"body.values[2]": "[]",
+					"body.values[3][0]": "\"Cid\"",
+					"body.values[3][1]": "\"22\""
+				}
+			},
+			{
+				"name": "google-sheets read a quoted sheet",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"'Other Tab'!A1:B2\"",
+					"body.majorDimension": "\"ROWS\""
+				}
+			},
+			{
+				"name": "google-sheets read an unknown sheet",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"Sheet with name Nope not found\"",
+					"body.error.status": "\"INVALID_ARGUMENT\"",
+					"body.error.errors[0].message": "\"Sheet with name Nope not found\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalid\""
+				}
+			},
+			{
+				"name": "google-sheets create a sheet (addSheet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0].addSheet.properties.sheetId": "2",
+					"body.replies[0].addSheet.properties.title": "\"Added\"",
+					"body.replies[0].addSheet.properties.index": "2"
+				}
+			},
+			{
+				"name": "google-sheets add a sheet without title, rename one, append rows",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0].addSheet.properties.sheetId": "3",
+					"body.replies[0].addSheet.properties.title": "\"Sheet4\"",
+					"body.replies[0].addSheet.properties.index": "3",
+					"body.replies[1]": "{}",
+					"body.replies[2]": "{}"
+				}
+			},
+			{
+				"name": "google-sheets delete rows (deleteDimension)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0]": "{}"
+				}
+			},
+			{
+				"name": "google-sheets read rows (after the delete)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1]": "[]",
+					"body.values[2][0]": "\"Cid\"",
+					"body.values[2][1]": "22"
+				}
+			},
+			{
+				"name": "google-sheets delete a sheet (deleteSheet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0]": "{}"
+				}
+			},
+			{
+				"name": "google-sheets delete an unknown sheet",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"{\\\"error\\\":{\\\"co\"",
+					"body.error.status": "\"INVALID_ARGUMENT\"",
+					"body.error.errors[0].message": "\"{\\\"error\\\":{\\\"co\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalid\""
+				}
+			},
+			{
+				"name": "google-sheets get spreadsheet",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1004",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "2",
+					"body.sheets[1].properties.title": "\"Renamed\"",
+					"body.sheets[1].properties.index": "2",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26",
+					"body.sheets[2].properties.sheetId": "3",
+					"body.sheets[2].properties.title": "\"Sheet4\"",
+					"body.sheets[2].properties.index": "3",
+					"body.sheets[2].properties.sheetType": "\"GRID\"",
+					"body.sheets[2].properties.gridProperties.rowCount": "1000",
+					"body.sheets[2].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google-sheets drive files (node: spreadsheets by name)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Budget 2026\"",
+					"body.files[0].webViewLink": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\""
+				}
+			},
+			{
+				"name": "google-sheets drive files (all)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#fileList\"",
+					"body.files[0].kind": "\"drive#file\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Untitled spreadsheet\"",
+					"body.files[0].mimeType": "\"application/vnd.google-apps.spreadsheet\"",
+					"body.files[1].kind": "\"drive#file\"",
+					"body.files[1].id": "\"<doc-id>\"",
+					"body.files[1].name": "\"Budget 2026\"",
+					"body.files[1].mimeType": "\"application/vnd.google-apps.spreadsheet\"",
+					"body.files[2].kind": "\"drive#file\"",
+					"body.files[2].id": "\"<doc-id>\"",
+					"body.files[2].name": "\"Untitled spreadsheet\"",
+					"body.files[2].mimeType": "\"application/vnd.google-apps.spreadsheet\""
+				}
+			},
+			{
+				"name": "google-sheets drive files (page size 1)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#fileList\"",
+					"body.files[0].kind": "\"drive#file\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Untitled spreadsheet\"",
+					"body.files[0].mimeType": "\"application/vnd.google-apps.spreadsheet\"",
+					"body.nextPageToken": "\"page:1\""
+				}
+			},
+			{
+				"name": "google-sheets drive file",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#file\"",
+					"body.id": "\"<doc-id>\"",
+					"body.name": "\"Budget 2026\"",
+					"body.mimeType": "\"application/vnd.google-apps.spreadsheet\""
+				}
+			},
+			{
+				"name": "google-sheets delete spreadsheet (drive)",
+				"served": true,
+				"status": 204,
+				"paths": {
+					"status": "204",
+					"contentType": "\"application/json\"",
+					"body": "\"\""
+				}
+			},
+			{
+				"name": "google-sheets delete spreadsheet again",
+				"served": true,
+				"status": 404,
+				"paths": {
+					"status": "404",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "404",
+					"body.error.message": "\"File not found: <doc-id>\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"notFound\"",
+					"body.error.errors[0].message": "\"File not found: <doc-id>\""
+				}
+			},
+			{
+				"name": "google-sheets get spreadsheet (after delete)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1004",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "2",
+					"body.sheets[1].properties.title": "\"Renamed\"",
+					"body.sheets[1].properties.index": "2",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26",
+					"body.sheets[2].properties.sheetId": "3",
+					"body.sheets[2].properties.title": "\"Sheet4\"",
+					"body.sheets[2].properties.index": "3",
+					"body.sheets[2].properties.sheetType": "\"GRID\"",
+					"body.sheets[2].properties.gridProperties.rowCount": "1000",
+					"body.sheets[2].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google-sheets get unknown spreadsheet",
+				"served": true,
+				"status": 404,
+				"paths": {
+					"status": "404",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "404",
+					"body.error.message": "\"Requested entity was not found.\"",
+					"body.error.status": "\"NOT_FOUND\"",
+					"body.error.errors[0].message": "\"Requested entity was not found.\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"notFound\""
+				}
+			},
+			{
+				"name": "google-sheets unknown sheets path",
+				"served": false,
+				"status": 501,
+				"paths": {}
+			},
+			{
+				"name": "google-sheets no token",
+				"served": true,
+				"status": 401,
+				"paths": {
+					"status": "401",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "401",
+					"body.error.message": "\"Request is missing required authentication credential. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project.\"",
+					"body.error.status": "\"UNAUTHENTICATED\"",
+					"body.error.details[0].@type": "\"type.googleapis.com/google.rpc.ErrorInfo\"",
+					"body.error.details[0].reason": "\"ACCESS_TOKEN_TYPE_UNSUPPORTED\"",
+					"body.error.details[0].domain": "\"googleapis.com\"",
+					"body.error.details[0].metadata.service": "\"sheets.googleapis.com\"",
+					"body.error.details[0].metadata.method": "\"google.apps.sheets.v4.SpreadsheetsService\""
+				}
+			},
+			{
+				"name": "google-sheets bad token",
+				"served": true,
+				"status": 401,
+				"paths": {
+					"status": "401",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "401",
+					"body.error.message": "\"Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project.\"",
+					"body.error.status": "\"UNAUTHENTICATED\"",
+					"body.error.details[0].@type": "\"type.googleapis.com/google.rpc.ErrorInfo\"",
+					"body.error.details[0].reason": "\"ACCESS_TOKEN_TYPE_UNSUPPORTED\"",
+					"body.error.details[0].domain": "\"googleapis.com\"",
+					"body.error.details[0].metadata.service": "\"sheets.googleapis.com\"",
+					"body.error.details[0].metadata.method": "\"google.apps.sheets.v4.SpreadsheetsService\""
+				}
+			}
+		],
+		"seeded": [
+			{
+				"name": "google drive files (none yet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#fileList\"",
+					"body.files": "[]"
+				}
+			},
+			{
+				"name": "google create spreadsheet",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1000",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "1",
+					"body.sheets[1].properties.title": "\"Other Tab\"",
+					"body.sheets[1].properties.index": "1",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google create spreadsheet (no body)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Untitled spreadsheet\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1000",
+					"body.sheets[0].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google get spreadsheet (sheets.properties)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1000",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "1",
+					"body.sheets[1].properties.title": "\"Other Tab\"",
+					"body.sheets[1].properties.index": "1",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google read rows (empty sheet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\""
+				}
+			},
+			{
+				"name": "google write the header row",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.updatedRange": "\"Sheet1!1\"",
+					"body.updatedRows": "1",
+					"body.updatedColumns": "3",
+					"body.updatedCells": "3"
+				}
+			},
+			{
+				"name": "google append rows",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.tableRange": "\"Sheet1!A:C\"",
+					"body.updates.spreadsheetId": "\"<doc-id>\"",
+					"body.updates.updatedRange": "\"Sheet1!A2\"",
+					"body.updates.updatedRows": "2",
+					"body.updates.updatedColumns": "3",
+					"body.updates.updatedCells": "6",
+					"body.updates.updatedRow": "3"
+				}
+			},
+			{
+				"name": "google append a row (node: PUT after the last row)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.updatedRange": "\"Sheet1!4\"",
+					"body.updatedRows": "1",
+					"body.updatedColumns": "3",
+					"body.updatedCells": "3"
+				}
+			},
+			{
+				"name": "google read rows (unformatted)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1!A:Z\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1][0]": "\"Ann\"",
+					"body.values[1][1]": "31",
+					"body.values[1][2]": "true",
+					"body.values[2][0]": "\"Bob\"",
+					"body.values[2][1]": "40",
+					"body.values[2][2]": "false",
+					"body.values[3][0]": "\"Cid\"",
+					"body.values[3][1]": "22"
+				}
+			},
+			{
+				"name": "google read rows (formatted)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1][0]": "\"Ann\"",
+					"body.values[1][1]": "\"31\"",
+					"body.values[1][2]": "\"TRUE\"",
+					"body.values[2][0]": "\"Bob\"",
+					"body.values[2][1]": "\"40\"",
+					"body.values[2][2]": "\"FALSE\"",
+					"body.values[3][0]": "\"Cid\"",
+					"body.values[3][1]": "\"22\""
+				}
+			},
+			{
+				"name": "google read rows (columns)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1!A1:B3\"",
+					"body.majorDimension": "\"COLUMNS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"Ann\"",
+					"body.values[0][2]": "\"Bob\"",
+					"body.values[1][0]": "\"age\"",
+					"body.values[1][1]": "\"31\"",
+					"body.values[1][2]": "\"40\""
+				}
+			},
+			{
+				"name": "google update a row (values:batchUpdate)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.totalUpdatedRows": "2",
+					"body.totalUpdatedCells": "2"
+				}
+			},
+			{
+				"name": "google batch read",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.valueRanges[0].range": "\"Sheet1!A1:C3\"",
+					"body.valueRanges[0].majorDimension": "\"ROWS\"",
+					"body.valueRanges[0].values[0][0]": "\"name\"",
+					"body.valueRanges[0].values[0][1]": "\"age\"",
+					"body.valueRanges[0].values[0][2]": "\"ok\"",
+					"body.valueRanges[0].values[1][0]": "\"Ann\"",
+					"body.valueRanges[0].values[1][1]": "31",
+					"body.valueRanges[0].values[1][2]": "true",
+					"body.valueRanges[0].values[2][0]": "\"Bob\"",
+					"body.valueRanges[0].values[2][1]": "41",
+					"body.valueRanges[0].values[2][2]": "false",
+					"body.valueRanges[1].range": "\"'Other Tab'!A1\"",
+					"body.valueRanges[1].majorDimension": "\"ROWS\""
+				}
+			},
+			{
+				"name": "google clear a range",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.clearedRange": "\"Sheet1!A3:C3\""
+				}
+			},
+			{
+				"name": "google clear ranges (values:batchClear)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.clearedRanges[0]": "\"Sheet1!A2:C2\""
+				}
+			},
+			{
+				"name": "google read rows (after clear)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1][0]": "\"\"",
+					"body.values[1][1]": "\"\"",
+					"body.values[1][2]": "\"\"",
+					"body.values[1][3]": "\"\"",
+					"body.values[1][4]": "\"x\"",
+					"body.values[2]": "[]",
+					"body.values[3][0]": "\"Cid\"",
+					"body.values[3][1]": "\"22\""
+				}
+			},
+			{
+				"name": "google read a quoted sheet",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"'Other Tab'!A1:B2\"",
+					"body.majorDimension": "\"ROWS\""
+				}
+			},
+			{
+				"name": "google read an unknown sheet",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"Sheet with name Nope not found\"",
+					"body.error.status": "\"INVALID_ARGUMENT\"",
+					"body.error.errors[0].message": "\"Sheet with name Nope not found\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalid\""
+				}
+			},
+			{
+				"name": "google create a sheet (addSheet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0].addSheet.properties.sheetId": "2",
+					"body.replies[0].addSheet.properties.title": "\"Added\"",
+					"body.replies[0].addSheet.properties.index": "2"
+				}
+			},
+			{
+				"name": "google add a sheet without title, rename one, append rows",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0].addSheet.properties.sheetId": "3",
+					"body.replies[0].addSheet.properties.title": "\"Sheet4\"",
+					"body.replies[0].addSheet.properties.index": "3",
+					"body.replies[1]": "{}",
+					"body.replies[2]": "{}"
+				}
+			},
+			{
+				"name": "google delete rows (deleteDimension)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0]": "{}"
+				}
+			},
+			{
+				"name": "google read rows (after the delete)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1]": "[]",
+					"body.values[2][0]": "\"Cid\"",
+					"body.values[2][1]": "22"
+				}
+			},
+			{
+				"name": "google delete a sheet (deleteSheet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0]": "{}"
+				}
+			},
+			{
+				"name": "google delete an unknown sheet",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"{\\\"error\\\":{\\\"co\"",
+					"body.error.status": "\"INVALID_ARGUMENT\"",
+					"body.error.errors[0].message": "\"{\\\"error\\\":{\\\"co\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalid\""
+				}
+			},
+			{
+				"name": "google get spreadsheet",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1004",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "2",
+					"body.sheets[1].properties.title": "\"Renamed\"",
+					"body.sheets[1].properties.index": "2",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26",
+					"body.sheets[2].properties.sheetId": "3",
+					"body.sheets[2].properties.title": "\"Sheet4\"",
+					"body.sheets[2].properties.index": "3",
+					"body.sheets[2].properties.sheetType": "\"GRID\"",
+					"body.sheets[2].properties.gridProperties.rowCount": "1000",
+					"body.sheets[2].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google drive files (node: spreadsheets by name)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Budget 2026\"",
+					"body.files[0].webViewLink": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\""
+				}
+			},
+			{
+				"name": "google drive files (all)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#fileList\"",
+					"body.files[0].kind": "\"drive#file\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Untitled spreadsheet\"",
+					"body.files[0].mimeType": "\"application/vnd.google-apps.spreadsheet\"",
+					"body.files[1].kind": "\"drive#file\"",
+					"body.files[1].id": "\"<doc-id>\"",
+					"body.files[1].name": "\"Budget 2026\"",
+					"body.files[1].mimeType": "\"application/vnd.google-apps.spreadsheet\""
+				}
+			},
+			{
+				"name": "google drive files (page size 1)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#fileList\"",
+					"body.files[0].kind": "\"drive#file\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Untitled spreadsheet\"",
+					"body.files[0].mimeType": "\"application/vnd.google-apps.spreadsheet\"",
+					"body.nextPageToken": "\"page:1\""
+				}
+			},
+			{
+				"name": "google drive file",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#file\"",
+					"body.id": "\"<doc-id>\"",
+					"body.name": "\"Budget 2026\"",
+					"body.mimeType": "\"application/vnd.google-apps.spreadsheet\""
+				}
+			},
+			{
+				"name": "google delete spreadsheet (drive)",
+				"served": true,
+				"status": 204,
+				"paths": {
+					"status": "204",
+					"contentType": "\"application/json\"",
+					"body": "\"\""
+				}
+			},
+			{
+				"name": "google delete spreadsheet again",
+				"served": true,
+				"status": 404,
+				"paths": {
+					"status": "404",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "404",
+					"body.error.message": "\"File not found: <doc-id>\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"notFound\"",
+					"body.error.errors[0].message": "\"File not found: <doc-id>\""
+				}
+			},
+			{
+				"name": "google get spreadsheet (after delete)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1004",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "2",
+					"body.sheets[1].properties.title": "\"Renamed\"",
+					"body.sheets[1].properties.index": "2",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26",
+					"body.sheets[2].properties.sheetId": "3",
+					"body.sheets[2].properties.title": "\"Sheet4\"",
+					"body.sheets[2].properties.index": "3",
+					"body.sheets[2].properties.sheetType": "\"GRID\"",
+					"body.sheets[2].properties.gridProperties.rowCount": "1000",
+					"body.sheets[2].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google get unknown spreadsheet",
+				"served": true,
+				"status": 404,
+				"paths": {
+					"status": "404",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "404",
+					"body.error.message": "\"Requested entity was not found.\"",
+					"body.error.status": "\"NOT_FOUND\"",
+					"body.error.errors[0].message": "\"Requested entity was not found.\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"notFound\""
+				}
+			},
+			{
+				"name": "google unknown sheets path",
+				"served": false,
+				"status": 501,
+				"paths": {}
+			},
+			{
+				"name": "google no token",
+				"served": true,
+				"status": 401,
+				"paths": {
+					"status": "401",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "401",
+					"body.error.message": "\"Request is missing required authentication credential. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project.\"",
+					"body.error.status": "\"UNAUTHENTICATED\"",
+					"body.error.details[0].@type": "\"type.googleapis.com/google.rpc.ErrorInfo\"",
+					"body.error.details[0].reason": "\"ACCESS_TOKEN_TYPE_UNSUPPORTED\"",
+					"body.error.details[0].domain": "\"googleapis.com\"",
+					"body.error.details[0].metadata.service": "\"sheets.googleapis.com\"",
+					"body.error.details[0].metadata.method": "\"google.apps.sheets.v4.SpreadsheetsService\""
+				}
+			},
+			{
+				"name": "google bad token",
+				"served": true,
+				"status": 401,
+				"paths": {
+					"status": "401",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "401",
+					"body.error.message": "\"Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project.\"",
+					"body.error.status": "\"UNAUTHENTICATED\"",
+					"body.error.details[0].@type": "\"type.googleapis.com/google.rpc.ErrorInfo\"",
+					"body.error.details[0].reason": "\"ACCESS_TOKEN_TYPE_UNSUPPORTED\"",
+					"body.error.details[0].domain": "\"googleapis.com\"",
+					"body.error.details[0].metadata.service": "\"sheets.googleapis.com\"",
+					"body.error.details[0].metadata.method": "\"google.apps.sheets.v4.SpreadsheetsService\""
+				}
+			},
+			{
+				"name": "google-sheets drive files (none yet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#fileList\"",
+					"body.files[0].kind": "\"drive#file\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Untitled spreadsheet\"",
+					"body.files[0].mimeType": "\"application/vnd.google-apps.spreadsheet\""
+				}
+			},
+			{
+				"name": "google-sheets create spreadsheet",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1000",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "1",
+					"body.sheets[1].properties.title": "\"Other Tab\"",
+					"body.sheets[1].properties.index": "1",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google-sheets create spreadsheet (no body)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Untitled spreadsheet\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1000",
+					"body.sheets[0].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google-sheets get spreadsheet (sheets.properties)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1000",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "1",
+					"body.sheets[1].properties.title": "\"Other Tab\"",
+					"body.sheets[1].properties.index": "1",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google-sheets read rows (empty sheet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\""
+				}
+			},
+			{
+				"name": "google-sheets write the header row",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.updatedRange": "\"Sheet1!1\"",
+					"body.updatedRows": "1",
+					"body.updatedColumns": "3",
+					"body.updatedCells": "3"
+				}
+			},
+			{
+				"name": "google-sheets append rows",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.tableRange": "\"Sheet1!A:C\"",
+					"body.updates.spreadsheetId": "\"<doc-id>\"",
+					"body.updates.updatedRange": "\"Sheet1!A2\"",
+					"body.updates.updatedRows": "2",
+					"body.updates.updatedColumns": "3",
+					"body.updates.updatedCells": "6",
+					"body.updates.updatedRow": "3"
+				}
+			},
+			{
+				"name": "google-sheets append a row (node: PUT after the last row)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.updatedRange": "\"Sheet1!4\"",
+					"body.updatedRows": "1",
+					"body.updatedColumns": "3",
+					"body.updatedCells": "3"
+				}
+			},
+			{
+				"name": "google-sheets read rows (unformatted)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1!A:Z\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1][0]": "\"Ann\"",
+					"body.values[1][1]": "31",
+					"body.values[1][2]": "true",
+					"body.values[2][0]": "\"Bob\"",
+					"body.values[2][1]": "40",
+					"body.values[2][2]": "false",
+					"body.values[3][0]": "\"Cid\"",
+					"body.values[3][1]": "22"
+				}
+			},
+			{
+				"name": "google-sheets read rows (formatted)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1][0]": "\"Ann\"",
+					"body.values[1][1]": "\"31\"",
+					"body.values[1][2]": "\"TRUE\"",
+					"body.values[2][0]": "\"Bob\"",
+					"body.values[2][1]": "\"40\"",
+					"body.values[2][2]": "\"FALSE\"",
+					"body.values[3][0]": "\"Cid\"",
+					"body.values[3][1]": "\"22\""
+				}
+			},
+			{
+				"name": "google-sheets read rows (columns)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1!A1:B3\"",
+					"body.majorDimension": "\"COLUMNS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"Ann\"",
+					"body.values[0][2]": "\"Bob\"",
+					"body.values[1][0]": "\"age\"",
+					"body.values[1][1]": "\"31\"",
+					"body.values[1][2]": "\"40\""
+				}
+			},
+			{
+				"name": "google-sheets update a row (values:batchUpdate)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.totalUpdatedRows": "2",
+					"body.totalUpdatedCells": "2"
+				}
+			},
+			{
+				"name": "google-sheets batch read",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.valueRanges[0].range": "\"Sheet1!A1:C3\"",
+					"body.valueRanges[0].majorDimension": "\"ROWS\"",
+					"body.valueRanges[0].values[0][0]": "\"name\"",
+					"body.valueRanges[0].values[0][1]": "\"age\"",
+					"body.valueRanges[0].values[0][2]": "\"ok\"",
+					"body.valueRanges[0].values[1][0]": "\"Ann\"",
+					"body.valueRanges[0].values[1][1]": "31",
+					"body.valueRanges[0].values[1][2]": "true",
+					"body.valueRanges[0].values[2][0]": "\"Bob\"",
+					"body.valueRanges[0].values[2][1]": "41",
+					"body.valueRanges[0].values[2][2]": "false",
+					"body.valueRanges[1].range": "\"'Other Tab'!A1\"",
+					"body.valueRanges[1].majorDimension": "\"ROWS\""
+				}
+			},
+			{
+				"name": "google-sheets clear a range",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.clearedRange": "\"Sheet1!A3:C3\""
+				}
+			},
+			{
+				"name": "google-sheets clear ranges (values:batchClear)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.clearedRanges[0]": "\"Sheet1!A2:C2\""
+				}
+			},
+			{
+				"name": "google-sheets read rows (after clear)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1][0]": "\"\"",
+					"body.values[1][1]": "\"\"",
+					"body.values[1][2]": "\"\"",
+					"body.values[1][3]": "\"\"",
+					"body.values[1][4]": "\"x\"",
+					"body.values[2]": "[]",
+					"body.values[3][0]": "\"Cid\"",
+					"body.values[3][1]": "\"22\""
+				}
+			},
+			{
+				"name": "google-sheets read a quoted sheet",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"'Other Tab'!A1:B2\"",
+					"body.majorDimension": "\"ROWS\""
+				}
+			},
+			{
+				"name": "google-sheets read an unknown sheet",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"Sheet with name Nope not found\"",
+					"body.error.status": "\"INVALID_ARGUMENT\"",
+					"body.error.errors[0].message": "\"Sheet with name Nope not found\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalid\""
+				}
+			},
+			{
+				"name": "google-sheets create a sheet (addSheet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0].addSheet.properties.sheetId": "2",
+					"body.replies[0].addSheet.properties.title": "\"Added\"",
+					"body.replies[0].addSheet.properties.index": "2"
+				}
+			},
+			{
+				"name": "google-sheets add a sheet without title, rename one, append rows",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0].addSheet.properties.sheetId": "3",
+					"body.replies[0].addSheet.properties.title": "\"Sheet4\"",
+					"body.replies[0].addSheet.properties.index": "3",
+					"body.replies[1]": "{}",
+					"body.replies[2]": "{}"
+				}
+			},
+			{
+				"name": "google-sheets delete rows (deleteDimension)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0]": "{}"
+				}
+			},
+			{
+				"name": "google-sheets read rows (after the delete)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.range": "\"Sheet1\"",
+					"body.majorDimension": "\"ROWS\"",
+					"body.values[0][0]": "\"name\"",
+					"body.values[0][1]": "\"age\"",
+					"body.values[0][2]": "\"ok\"",
+					"body.values[1]": "[]",
+					"body.values[2][0]": "\"Cid\"",
+					"body.values[2][1]": "22"
+				}
+			},
+			{
+				"name": "google-sheets delete a sheet (deleteSheet)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.replies[0]": "{}"
+				}
+			},
+			{
+				"name": "google-sheets delete an unknown sheet",
+				"served": true,
+				"status": 400,
+				"paths": {
+					"status": "400",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "400",
+					"body.error.message": "\"{\\\"error\\\":{\\\"co\"",
+					"body.error.status": "\"INVALID_ARGUMENT\"",
+					"body.error.errors[0].message": "\"{\\\"error\\\":{\\\"co\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"invalid\""
+				}
+			},
+			{
+				"name": "google-sheets get spreadsheet",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1004",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "2",
+					"body.sheets[1].properties.title": "\"Renamed\"",
+					"body.sheets[1].properties.index": "2",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26",
+					"body.sheets[2].properties.sheetId": "3",
+					"body.sheets[2].properties.title": "\"Sheet4\"",
+					"body.sheets[2].properties.index": "3",
+					"body.sheets[2].properties.sheetType": "\"GRID\"",
+					"body.sheets[2].properties.gridProperties.rowCount": "1000",
+					"body.sheets[2].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google-sheets drive files (node: spreadsheets by name)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Budget 2026\"",
+					"body.files[0].webViewLink": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\""
+				}
+			},
+			{
+				"name": "google-sheets drive files (all)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#fileList\"",
+					"body.files[0].kind": "\"drive#file\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Untitled spreadsheet\"",
+					"body.files[0].mimeType": "\"application/vnd.google-apps.spreadsheet\"",
+					"body.files[1].kind": "\"drive#file\"",
+					"body.files[1].id": "\"<doc-id>\"",
+					"body.files[1].name": "\"Budget 2026\"",
+					"body.files[1].mimeType": "\"application/vnd.google-apps.spreadsheet\"",
+					"body.files[2].kind": "\"drive#file\"",
+					"body.files[2].id": "\"<doc-id>\"",
+					"body.files[2].name": "\"Untitled spreadsheet\"",
+					"body.files[2].mimeType": "\"application/vnd.google-apps.spreadsheet\""
+				}
+			},
+			{
+				"name": "google-sheets drive files (page size 1)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#fileList\"",
+					"body.files[0].kind": "\"drive#file\"",
+					"body.files[0].id": "\"<doc-id>\"",
+					"body.files[0].name": "\"Untitled spreadsheet\"",
+					"body.files[0].mimeType": "\"application/vnd.google-apps.spreadsheet\"",
+					"body.nextPageToken": "\"page:1\""
+				}
+			},
+			{
+				"name": "google-sheets drive file",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.kind": "\"drive#file\"",
+					"body.id": "\"<doc-id>\"",
+					"body.name": "\"Budget 2026\"",
+					"body.mimeType": "\"application/vnd.google-apps.spreadsheet\""
+				}
+			},
+			{
+				"name": "google-sheets delete spreadsheet (drive)",
+				"served": true,
+				"status": 204,
+				"paths": {
+					"status": "204",
+					"contentType": "\"application/json\"",
+					"body": "\"\""
+				}
+			},
+			{
+				"name": "google-sheets delete spreadsheet again",
+				"served": true,
+				"status": 404,
+				"paths": {
+					"status": "404",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "404",
+					"body.error.message": "\"File not found: <doc-id>\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"notFound\"",
+					"body.error.errors[0].message": "\"File not found: <doc-id>\""
+				}
+			},
+			{
+				"name": "google-sheets get spreadsheet (after delete)",
+				"served": true,
+				"status": 200,
+				"paths": {
+					"status": "200",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.spreadsheetId": "\"<doc-id>\"",
+					"body.spreadsheetUrl": "\"https://docs.google.com/spreadsheets/d/<doc-id>/edit\"",
+					"body.properties.title": "\"Budget 2026\"",
+					"body.properties.locale": "\"en_US\"",
+					"body.properties.timeZone": "\"Etc/UTC\"",
+					"body.sheets[0].properties.sheetId": "0",
+					"body.sheets[0].properties.title": "\"Sheet1\"",
+					"body.sheets[0].properties.index": "0",
+					"body.sheets[0].properties.sheetType": "\"GRID\"",
+					"body.sheets[0].properties.gridProperties.rowCount": "1004",
+					"body.sheets[0].properties.gridProperties.columnCount": "26",
+					"body.sheets[1].properties.sheetId": "2",
+					"body.sheets[1].properties.title": "\"Renamed\"",
+					"body.sheets[1].properties.index": "2",
+					"body.sheets[1].properties.sheetType": "\"GRID\"",
+					"body.sheets[1].properties.gridProperties.rowCount": "1000",
+					"body.sheets[1].properties.gridProperties.columnCount": "26",
+					"body.sheets[2].properties.sheetId": "3",
+					"body.sheets[2].properties.title": "\"Sheet4\"",
+					"body.sheets[2].properties.index": "3",
+					"body.sheets[2].properties.sheetType": "\"GRID\"",
+					"body.sheets[2].properties.gridProperties.rowCount": "1000",
+					"body.sheets[2].properties.gridProperties.columnCount": "26"
+				}
+			},
+			{
+				"name": "google-sheets get unknown spreadsheet",
+				"served": true,
+				"status": 404,
+				"paths": {
+					"status": "404",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "404",
+					"body.error.message": "\"Requested entity was not found.\"",
+					"body.error.status": "\"NOT_FOUND\"",
+					"body.error.errors[0].message": "\"Requested entity was not found.\"",
+					"body.error.errors[0].domain": "\"global\"",
+					"body.error.errors[0].reason": "\"notFound\""
+				}
+			},
+			{
+				"name": "google-sheets unknown sheets path",
+				"served": false,
+				"status": 501,
+				"paths": {}
+			},
+			{
+				"name": "google-sheets no token",
+				"served": true,
+				"status": 401,
+				"paths": {
+					"status": "401",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "401",
+					"body.error.message": "\"Request is missing required authentication credential. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project.\"",
+					"body.error.status": "\"UNAUTHENTICATED\"",
+					"body.error.details[0].@type": "\"type.googleapis.com/google.rpc.ErrorInfo\"",
+					"body.error.details[0].reason": "\"ACCESS_TOKEN_TYPE_UNSUPPORTED\"",
+					"body.error.details[0].domain": "\"googleapis.com\"",
+					"body.error.details[0].metadata.service": "\"sheets.googleapis.com\"",
+					"body.error.details[0].metadata.method": "\"google.apps.sheets.v4.SpreadsheetsService\""
+				}
+			},
+			{
+				"name": "google-sheets bad token",
+				"served": true,
+				"status": 401,
+				"paths": {
+					"status": "401",
+					"contentType": "\"application/json; charset=UTF-8\"",
+					"body.error.code": "401",
+					"body.error.message": "\"Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project.\"",
+					"body.error.status": "\"UNAUTHENTICATED\"",
+					"body.error.details[0].@type": "\"type.googleapis.com/google.rpc.ErrorInfo\"",
+					"body.error.details[0].reason": "\"ACCESS_TOKEN_TYPE_UNSUPPORTED\"",
+					"body.error.details[0].domain": "\"googleapis.com\"",
+					"body.error.details[0].metadata.service": "\"sheets.googleapis.com\"",
+					"body.error.details[0].metadata.method": "\"google.apps.sheets.v4.SpreadsheetsService\""
+				}
+			}
+		]
+	}
+}

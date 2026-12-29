@@ -75,6 +75,7 @@ import type {
 	ReplyExpectation,
 } from '../../integration-tool-types';
 import { startTypingIndicator } from '../typing-indicator';
+import { safeEqual } from '../webhook/webhook-auth';
 import {
 	GRAPH_API_BASE_URL,
 	WhatsAppCredentialCheckService,
@@ -234,6 +235,8 @@ export class WhatsAppIntegration extends AgentChatIntegration {
 
 	readonly displayIcon = 'whatsapp';
 
+	readonly needsPublicWebhookUrl = true;
+
 	readonly internal = false;
 
 	readonly builderGuidance = {
@@ -253,6 +256,14 @@ export class WhatsAppIntegration extends AgentChatIntegration {
 			'WhatsApp is only a backend API step and the agent does not need to be connected as a WhatsApp chat surface.',
 			'The WhatsApp operation is performed by a non-Agent workflow, or the exact operation is not listed in the Agent integration capabilities.',
 			'The message must reach a customer outside the 24-hour window with a marketing or authentication template. The agent can send only utility templates.',
+		],
+		setupSteps: [
+			'Each Agent needs its own WhatsApp phone number, so setup always creates a new credential. A number that a workflow or another Agent uses does not work here.',
+			'The user needs a business portfolio in Meta Business Suite, a phone number that is not on WhatsApp yet, and an n8n instance that Meta can reach over HTTPS.',
+			'Meta sends WhatsApp messages to this n8n instance, so the instance must be reachable from the internet over HTTPS. An instance on localhost or a private network gets no messages from WhatsApp.',
+			'Click Open Meta App Dashboard and create an app with the WhatsApp product.',
+			'In the card, click New credential. Enter the Phone Number ID, the Messaging Account ID, the App Secret, and an access token. Generate the token in Business settings, then System users, from an Admin system user, with the whatsapp_business_management and whatsapp_business_messaging permissions. The temporary token from API Setup expires in 24 hours.',
+			'In the Meta app, open WhatsApp, then Configuration. Paste the callback URL and verify token from the card, and click Verify and save. Next to Webhook fields, click Manage and subscribe to messages. Then click Connect in the card.',
 		],
 	};
 
@@ -474,7 +485,7 @@ export class WhatsAppIntegration extends AgentChatIntegration {
 		const challenge = stringValue(context.query['hub.challenge']);
 		if (mode !== 'subscribe' || !token || !challenge) return undefined;
 
-		if (token !== this.deriveVerifyToken(context.agentId)) {
+		if (!safeEqual(token, this.deriveVerifyToken(context.agentId))) {
 			this.logger.debug('[WhatsAppIntegration] Refused a webhook handshake: wrong verify token', {
 				agentId: context.agentId,
 			});
@@ -556,6 +567,7 @@ export class WhatsAppIntegration extends AgentChatIntegration {
 		const webhookVerification = this.webhookVerification;
 		const setupTelemetry = this.setupTelemetry;
 		const agentId = ctx.agentId;
+		const expectedVerifyToken = config.verifyToken;
 		const deliveryFailureLimiter = new DeliveryFailureRecoveryLimiter(
 			DELIVERY_FAILURE_RECOVERY_WINDOW_MS,
 			DELIVERY_FAILURE_MAX_RECOVERIES,
@@ -570,6 +582,15 @@ export class WhatsAppIntegration extends AgentChatIntegration {
 			// `handleUnauthenticatedWebhook`. Record it too, so a later setup of
 			// the same agent still confirms the step.
 			protected override handleVerificationChallenge(request: Request): Response {
+				const { searchParams } = new URL(request.url);
+				const token = searchParams.get('hub.verify_token');
+				if (
+					searchParams.get('hub.mode') !== 'subscribe' ||
+					token === null ||
+					!safeEqual(token, expectedVerifyToken)
+				) {
+					return new Response('Forbidden', { status: 403 });
+				}
 				const response = super.handleVerificationChallenge(request);
 				if (response.status === 200) {
 					void webhookVerification.markVerified(agentId);

@@ -50,6 +50,16 @@ export const CAPABILITIES = {
 			N8N_SSRF_ALLOWED_HOSTNAMES: 'keycloak',
 		},
 	},
+	/** Service accounts that log in at n8n's own OAuth server. */
+	'service-accounts': {
+		services: [],
+		env: {
+			// Registers the /rest/service-accounts routes at boot. The login reads it for each request.
+			N8N_ENV_FEAT_SERVICE_ACCOUNTS: 'true',
+			// Read once at boot: registers the route that checks the built-in trusted source
+			N8N_ENV_FEAT_TRUSTED_SOURCES_API_ENABLED: 'true',
+		},
+	},
 } as const satisfies Record<string, Partial<N8NConfig>>;
 
 // Community package requests add unrelated traffic to proxy recordings.

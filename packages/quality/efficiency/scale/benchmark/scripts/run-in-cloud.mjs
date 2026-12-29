@@ -95,6 +95,8 @@ async function runBenchmarksOnVm(config, benchmarkEnv) {
 		} catch (error) {
 			console.error(`Benchmark failed for ${n8nSetup}:`, error.message);
 			failures.push(n8nSetup);
+		} finally {
+			await sshClient.ssh(`sudo rm -rf /n8n/${n8nSetup}`);
 		}
 	}
 

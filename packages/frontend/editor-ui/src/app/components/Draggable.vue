@@ -150,7 +150,13 @@ onBeforeUnmount(() => {
 		<slot :is-dragging="isDragging"></slot>
 
 		<Teleport to="body">
-			<div v-show="isDragging" ref="draggable" :class="$style.draggable" :style="draggableStyle">
+			<div
+				v-show="isDragging"
+				ref="draggable"
+				:data-drag-preview="isDragging ? type : undefined"
+				:class="$style.draggable"
+				:style="draggableStyle"
+			>
 				<slot name="preview" :can-drop="canDrop" :el="draggingElement"></slot>
 			</div>
 		</Teleport>

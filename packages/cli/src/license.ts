@@ -14,13 +14,22 @@ import { SettingsRepository } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import type { TEntitlement, TLicenseBlock } from '@n8n_io/license-sdk';
-import { LicenseManager } from '@n8n_io/license-sdk';
+import type {
+	InvalidCertReason,
+	RenewalErrorKind,
+	TEntitlement,
+	TLicenseBlock,
+} from '@n8n_io/license-sdk';
+import { getRenewalErrorKind, LicenseManager } from '@n8n_io/license-sdk';
 import { InstanceSettings } from 'n8n-core';
 
 import { LicenseMetricsService } from '@/metrics/license-metrics.service';
 
-import { N8N_VERSION, SETTINGS_LICENSE_CERT_KEY } from './constants';
+import {
+	N8N_VERSION,
+	SETTINGS_LICENSE_CERT_KEY,
+	SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
+} from './constants';
 
 const LICENSE_RENEWAL_DISABLED_WARNING =
 	'Automatic license renewal is disabled. The license will not renew automatically, and access to licensed features may be lost!';
@@ -28,13 +37,44 @@ const LICENSE_RENEWAL_DISABLED_WARNING =
 /** The license server rejects device fingerprints shorter than this. */
 const MIN_DEVICE_FINGERPRINT_LENGTH = 32;
 
+const RENEWAL_FAILURE_ERROR_LOG_INTERVAL_MS = 24 * Time.hours.toMilliseconds;
+
+const MAX_RENEWAL_ERROR_LENGTH = 1000;
+
 export type FeatureReturnType = Partial<
 	{
 		planName: string;
+		planGroup: string;
 	} & { [K in NumericLicenseFeature]: number } & { [K in BooleanLicenseFeature]: boolean }
 >;
 
+type PersistedRenewalHealth = {
+	lastRenewalAttemptAt: string | null;
+	lastRenewalSuccessAt: string | null;
+	lastRenewalError: string | null;
+	lastRenewalErrorKind: RenewalErrorKind | null;
+	renewalFailingSince: string | null;
+	lastErrorLoggedAt: string | null;
+};
+
+export type LicenseRenewalHealth = Omit<
+	PersistedRenewalHealth,
+	'lastErrorLoggedAt' | 'lastRenewalErrorKind'
+> & {
+	expiresAt: string | null;
+};
+
+const EMPTY_RENEWAL_HEALTH: PersistedRenewalHealth = {
+	lastRenewalAttemptAt: null,
+	lastRenewalSuccessAt: null,
+	lastRenewalError: null,
+	lastRenewalErrorKind: null,
+	renewalFailingSince: null,
+	lastErrorLoggedAt: null,
+};
+
 type LicenseRefreshCallback = (cert: string) => void;
+type LicenseRenewalFailureCallback = (kind: RenewalErrorKind | undefined) => void;
 
 /** A free add-on that can be activated next to a paid plan. Lowercased, as the frontend compares it. */
 const REGISTERED_COMMUNITY_PLAN_NAME = 'registered community';
@@ -59,7 +99,14 @@ export class License implements LicenseProvider {
 
 	private refreshCallbacks: LicenseRefreshCallback[] = [];
 
+	private renewalFailureCallbacks: LicenseRenewalFailureCallback[] = [];
+
+	private renewalHealth: PersistedRenewalHealth = { ...EMPTY_RENEWAL_HEALTH };
+
 	private hasWarnedShortDeviceFingerprint = false;
+
+	/** The SDK does not report superseded attempts, or errors from before it sends the request. */
+	private readonly reportedRenewalFailures = new WeakSet<Error>();
 
 	private readonly loggedPlanNameMismatches = new Set<string>();
 
@@ -119,7 +166,10 @@ export class License implements LicenseProvider {
 			this.logger.warn(LICENSE_RENEWAL_DISABLED_WARNING);
 		}
 
+		// The SDK catches startup failures. renewIfDue() and renew() record the later ones.
+		let initializing = true;
 		try {
+			const health = await this.loadPersistedRenewalHealth();
 			this.manager = new LicenseManager({
 				server,
 				tenantId: this.globalConfig.license.tenantId,
@@ -127,6 +177,7 @@ export class License implements LicenseProvider {
 				autoRenewEnabled: autoRenewalEnabled,
 				autoRenewTimer: false,
 				renewOnInit: shouldRenew,
+				initialLastRenewalFailureKind: health.lastRenewalErrorKind ?? undefined,
 				autoRenewOffset,
 				detachFloatingOnShutdown:
 					this.globalConfig.license.detachFloatingOnShutdown && !this.instanceSettings.isMultiMain,
@@ -140,6 +191,12 @@ export class License implements LicenseProvider {
 				collectPassthroughData,
 				onFeatureChange,
 				onLicenseRenewed,
+				onRenewalFailure: isMainInstance
+					? async (error, kind) => {
+							this.reportedRenewalFailures.add(error);
+							if (initializing) await this.recordRenewalFailure(new Date(), error, kind);
+						}
+					: undefined,
 				onExpirySoon,
 				expirySoonOffsetMins,
 			});
@@ -151,6 +208,8 @@ export class License implements LicenseProvider {
 			if (error instanceof Error) {
 				this.logger.error('Could not initialize license manager sdk', { error });
 			}
+		} finally {
+			initializing = false;
 		}
 	}
 
@@ -201,6 +260,7 @@ export class License implements LicenseProvider {
 	}
 
 	private async onLicenseRenewed() {
+		await this.recordRenewalSuccess(new Date());
 		void this.broadcastReloadLicenseCommand();
 		await this.notifyRefreshCallbacks();
 	}
@@ -250,6 +310,220 @@ export class License implements LicenseProvider {
 		}
 	}
 
+	/**
+	 * Register a handler to be notified when a background license renewal fails.
+	 * Returns an unsubscribe function.
+	 */
+	onRenewalFailure(onFailure: LicenseRenewalFailureCallback): () => void {
+		this.renewalFailureCallbacks.push(onFailure);
+		return () => {
+			const index = this.renewalFailureCallbacks.indexOf(onFailure);
+			if (index > -1) {
+				this.renewalFailureCallbacks.splice(index, 1);
+			}
+		};
+	}
+
+	private notifyRenewalFailureCallbacks(kind: RenewalErrorKind | undefined): void {
+		for (const onFailure of this.renewalFailureCallbacks) {
+			try {
+				onFailure(kind);
+			} catch (error) {
+				this.logger.error('Error in license renewal failure callback', { error });
+			}
+		}
+	}
+
+	private getExpiryDateIso(): string | null {
+		const expiryDate = this.getExpiryDate();
+		if (!expiryDate || Number.isNaN(expiryDate.getTime())) {
+			return null;
+		}
+		return expiryDate.toISOString();
+	}
+
+	private parseRenewalHealth(value: string | undefined): PersistedRenewalHealth {
+		if (!value) return { ...EMPTY_RENEWAL_HEALTH };
+		return {
+			...EMPTY_RENEWAL_HEALTH,
+			...(JSON.parse(value) as Partial<PersistedRenewalHealth>),
+		};
+	}
+
+	private async loadPersistedRenewalHealth(): Promise<PersistedRenewalHealth> {
+		try {
+			const setting = await this.settingsRepository.findByKey(SETTINGS_LICENSE_RENEWAL_HEALTH_KEY);
+			if (setting?.value) {
+				this.renewalHealth = this.parseRenewalHealth(setting.value);
+			}
+		} catch (error: unknown) {
+			this.logger.warn('Failed to load license renewal health', {
+				error: ensureError(error).message,
+			});
+		}
+
+		return this.renewalHealth;
+	}
+
+	/**
+	 * Runs a read-check-write on the renewal health row under one write lock so a late
+	 * failure cannot overwrite a concurrent success or refusal from another instance.
+	 */
+	private async updatePersistedRenewalHealth(
+		compute: (current: PersistedRenewalHealth) => PersistedRenewalHealth | null,
+	): Promise<{ current: PersistedRenewalHealth; next: PersistedRenewalHealth | null }> {
+		let current = this.renewalHealth;
+		let next: PersistedRenewalHealth | null = null;
+		try {
+			await this.settingsRepository.runInTransaction({}, async (_tx, ctx) => {
+				const row = await this.settingsRepository.getOrCreateWithWriteLock(
+					SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
+					JSON.stringify(EMPTY_RENEWAL_HEALTH),
+					false,
+					ctx,
+				);
+				current = this.parseRenewalHealth(row.value);
+				this.renewalHealth = current;
+				next = compute(current);
+				if (!next) return;
+				this.renewalHealth = next;
+				await this.settingsRepository.upsertByKey(
+					SETTINGS_LICENSE_RENEWAL_HEALTH_KEY,
+					JSON.stringify(next),
+					false,
+					ctx,
+				);
+			});
+		} catch (error: unknown) {
+			if (!next) {
+				next = compute(current);
+				if (next) this.renewalHealth = next;
+			}
+			this.logger.warn('Failed to persist license renewal health', {
+				error: ensureError(error).message,
+			});
+		}
+
+		return { current, next };
+	}
+
+	private async recordRenewalFailure(
+		attemptAt: Date,
+		error: Error,
+		kind: RenewalErrorKind | undefined,
+		before?: PersistedRenewalHealth,
+	): Promise<void> {
+		const attemptIso = attemptAt.toISOString();
+		const errorMessage = error.message.slice(0, MAX_RENEWAL_ERROR_LENGTH);
+		let logDetails = null as {
+			expiresAt: string | null;
+			lastRenewalSuccessAt: string | null;
+			renewalFailingSince: string;
+		} | null;
+
+		const { current, next } = await this.updatePersistedRenewalHealth((persisted) => {
+			logDetails = null;
+			if (before && this.wasSuperseded(persisted, before)) return null;
+
+			const renewalFailingSince = persisted.renewalFailingSince ?? attemptIso;
+			const updated: PersistedRenewalHealth = {
+				lastRenewalAttemptAt: attemptIso,
+				lastRenewalSuccessAt: persisted.lastRenewalSuccessAt,
+				lastRenewalError: errorMessage,
+				lastRenewalErrorKind: kind ?? null,
+				renewalFailingSince,
+				lastErrorLoggedAt: persisted.lastErrorLoggedAt,
+			};
+
+			const failingDurationMs = attemptAt.getTime() - Date.parse(renewalFailingSince);
+			const lastLoggedMs = updated.lastErrorLoggedAt ? Date.parse(updated.lastErrorLoggedAt) : NaN;
+			const shouldLogError = Number.isNaN(lastLoggedMs)
+				? failingDurationMs > RENEWAL_FAILURE_ERROR_LOG_INTERVAL_MS
+				: attemptAt.getTime() - lastLoggedMs >= RENEWAL_FAILURE_ERROR_LOG_INTERVAL_MS;
+
+			if (shouldLogError) {
+				logDetails = {
+					expiresAt: this.getExpiryDateIso(),
+					lastRenewalSuccessAt: updated.lastRenewalSuccessAt,
+					renewalFailingSince,
+				};
+				updated.lastErrorLoggedAt = attemptIso;
+			}
+
+			return updated;
+		});
+
+		if (!next) {
+			this.manager?.setLastRenewalFailureKind(current.lastRenewalErrorKind ?? undefined);
+			return;
+		}
+
+		if (logDetails) {
+			const { expiresAt, lastRenewalSuccessAt, renewalFailingSince } = logDetails;
+			this.logger.error(
+				`License renewal has been failing for over 24 hours (expiresAt=${expiresAt ?? 'unknown'}, lastRenewalSuccessAt=${lastRenewalSuccessAt ?? 'never'}): ${error.message}`,
+				{
+					expiresAt,
+					lastRenewalSuccessAt,
+					renewalFailingSince,
+					error: error.message,
+				},
+			);
+		}
+
+		if (current.lastRenewalErrorKind !== next.lastRenewalErrorKind) {
+			void this.broadcastReloadLicenseCommand();
+		}
+		this.notifyRenewalFailureCallbacks(kind);
+	}
+
+	/** Shares the failure kind with other instances, which use it to decide on grace. */
+	private async saveRenewalErrorKind(
+		kind: RenewalErrorKind | null,
+		before: PersistedRenewalHealth,
+	): Promise<void> {
+		let superseded = false;
+		const { current, next } = await this.updatePersistedRenewalHealth((persisted) => {
+			superseded = false;
+			if (this.wasSuperseded(persisted, before)) {
+				superseded = true;
+				return null;
+			}
+			if (persisted.lastRenewalErrorKind === kind) return null;
+			return { ...persisted, lastRenewalErrorKind: kind };
+		});
+
+		if (superseded) {
+			this.manager?.setLastRenewalFailureKind(current.lastRenewalErrorKind ?? undefined);
+			return;
+		}
+		if (next) void this.broadcastReloadLicenseCommand();
+	}
+
+	private async recordRenewalSuccess(attemptAt: Date): Promise<void> {
+		const attemptIso = attemptAt.toISOString();
+		await this.updatePersistedRenewalHealth(() => ({
+			...EMPTY_RENEWAL_HEALTH,
+			lastRenewalAttemptAt: attemptIso,
+			lastRenewalSuccessAt: attemptIso,
+		}));
+	}
+
+	private async resetRenewalHealth(): Promise<void> {
+		await this.updatePersistedRenewalHealth(() => ({ ...EMPTY_RENEWAL_HEALTH }));
+	}
+
+	async getRenewalHealth(): Promise<LicenseRenewalHealth> {
+		const persisted = await this.loadPersistedRenewalHealth();
+		return {
+			expiresAt: this.getExpiryDateIso(),
+			lastRenewalAttemptAt: persisted.lastRenewalAttemptAt,
+			lastRenewalSuccessAt: persisted.lastRenewalSuccessAt,
+			lastRenewalError: persisted.lastRenewalError,
+			renewalFailingSince: persisted.renewalFailingSince,
+		};
+	}
+
 	async activate(activationKey: string): Promise<void>;
 	async activate(activationKey: string, eulaUri: string, userEmail: string): Promise<void>;
 	async activate(activationKey: string, eulaUri?: string, userEmail?: string): Promise<void> {
@@ -258,6 +532,7 @@ export class License implements LicenseProvider {
 		}
 
 		await this.manager.activate(activationKey, { eulaUri, email: userEmail });
+		await this.resetRenewalHealth();
 		this.logger.debug('License activated');
 	}
 
@@ -269,6 +544,8 @@ export class License implements LicenseProvider {
 		}
 		try {
 			await this.manager.reloadStoredCert();
+			const health = await this.loadPersistedRenewalHealth();
+			this.manager.setLastRenewalFailureKind(health.lastRenewalErrorKind ?? undefined);
 		} catch (error: unknown) {
 			this.logger.warn('Failed to reload the stored license cert', {
 				error: ensureError(error).message,
@@ -281,7 +558,47 @@ export class License implements LicenseProvider {
 
 	/** Runs one auto-renewal pass. */
 	async renewIfDue(): Promise<void> {
-		await this.manager?.renewIfDue();
+		if (!this.manager) {
+			return;
+		}
+
+		// Success is recorded in `onLicenseRenewed`, which the SDK calls on every successful renewal.
+		const attemptAt = new Date();
+		const before = await this.loadPersistedRenewalHealth();
+		const wasDue = this.manager.isRenewalDue();
+		try {
+			await this.manager.renewIfDue();
+		} catch (error: unknown) {
+			if (error instanceof Error && this.reportedRenewalFailures.has(error)) {
+				await this.recordRenewalFailure(attemptAt, error, getRenewalErrorKind(error), before);
+			}
+			throw error;
+		}
+
+		// A renewal that stops being due (an entitlement-end window closed) never reaches `onLicenseRenewed`.
+		if (!wasDue) await this.endFailureStreak();
+	}
+
+	/**
+	 * The SDK cannot see what another instance recorded during this attempt. A newer success
+	 * or refusal from there must stay.
+	 */
+	private wasSuperseded(now: PersistedRenewalHealth, before: PersistedRenewalHealth): boolean {
+		const renewed = now.lastRenewalSuccessAt !== before.lastRenewalSuccessAt;
+		const refused =
+			now.lastRenewalErrorKind === 'refused' && before.lastRenewalErrorKind !== 'refused';
+		return renewed || refused;
+	}
+
+	private async endFailureStreak(): Promise<void> {
+		await this.updatePersistedRenewalHealth((current) => {
+			if (!current.renewalFailingSince) return null;
+			return {
+				...current,
+				renewalFailingSince: null,
+				lastErrorLoggedAt: null,
+			};
+		});
 	}
 
 	async renew() {
@@ -289,7 +606,16 @@ export class License implements LicenseProvider {
 			return;
 		}
 
-		await this.manager.renew();
+		const before = await this.loadPersistedRenewalHealth();
+		try {
+			await this.manager.renew();
+		} catch (error: unknown) {
+			// A manual failure changes the grace state, but not the background failure streak.
+			if (error instanceof Error && this.reportedRenewalFailures.has(error)) {
+				await this.saveRenewalErrorKind(getRenewalErrorKind(error) ?? null, before);
+			}
+			throw error;
+		}
 		this.logger.debug('License renewed');
 	}
 
@@ -299,6 +625,7 @@ export class License implements LicenseProvider {
 		}
 
 		await this.manager.clear();
+		await this.resetRenewalHealth();
 		this.logger.info('License cleared');
 	}
 
@@ -324,13 +651,21 @@ export class License implements LicenseProvider {
 		return this.manager?.isValid(false /* useLogger */) ?? false;
 	}
 
-	hasFeatureInCert(feature: BooleanLicenseFeature): boolean {
-		return this.manager?.hasFeatureEnabled(feature, false) ?? false;
+	getInvalidReasons(): InvalidCertReason[] {
+		return this.manager?.getInvalidReasons() ?? [];
 	}
 
-	/** @deprecated Use `LicenseState.isDynamicCredentialsLicensed` instead. */
-	isDynamicCredentialsEnabled() {
-		return this.isLicensed(LICENSE_FEATURES.DYNAMIC_CREDENTIALS);
+	getLastRenewalErrorKind(): RenewalErrorKind | null {
+		return this.renewalHealth.lastRenewalErrorKind;
+	}
+
+	isCertOnlyExpired(): boolean {
+		const reasons = this.getInvalidReasons();
+		return reasons.length === 1 && reasons[0] === 'expired';
+	}
+
+	hasFeatureInCert(feature: BooleanLicenseFeature): boolean {
+		return this.manager?.hasFeatureEnabled(feature, false) ?? false;
 	}
 
 	/** @deprecated Use `LicenseState.isSharingLicensed` instead. */
@@ -356,11 +691,6 @@ export class License implements LicenseProvider {
 	/** @deprecated Use `LicenseState.isAiAssistantLicensed` instead. */
 	isAiAssistantEnabled() {
 		return this.isLicensed(LICENSE_FEATURES.AI_ASSISTANT);
-	}
-
-	/** @deprecated Use `LicenseState.isAskAiLicensed` instead. */
-	isAskAiEnabled() {
-		return this.isLicensed(LICENSE_FEATURES.ASK_AI);
 	}
 
 	/** @deprecated Use `LicenseState.isAiCreditsLicensed` instead. */

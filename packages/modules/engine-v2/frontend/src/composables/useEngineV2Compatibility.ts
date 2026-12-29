@@ -46,11 +46,14 @@ export function useEngineV2Compatibility(workflow: EngineV2CompatibilityWorkflow
 	/** One group for each node with reasons, and one for each reason with no node. */
 	const groups = computed(() => groupEngineV2Reasons(reasons.value));
 
-	/** Reads only the gate and the node-type answer, so a node creator row never runs the check. */
-	function isNodeTypeIncompatible(nodeTypeName: string): boolean {
+	/**
+	 * Reads only the gate and the node-type answer, so a node creator row never runs the check.
+	 * `connectionType` is the output a sub-node connects with, such as `ai_tool`.
+	 */
+	function isNodeTypeIncompatible(nodeTypeName: string, connectionType?: string): boolean {
 		// Not `isActive.value && …`: before the settings load, `isModuleActive` returns `undefined`.
 		if (!isActive.value) return false;
-		return !engineV2Check.isNodeTypeSupported(nodeTypeName);
+		return !engineV2Check.isNodeTypeSupported(nodeTypeName, connectionType);
 	}
 
 	return { reasons, blockingReasons, groups, isNodeTypeIncompatible };

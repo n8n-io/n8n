@@ -16,6 +16,8 @@ CHANGELOG.md
 **/*.ts
 **/*.js
 **/*.json
+# Over Biome's 1 MiB file size limit, so Prettier formats it
+!packages/frontend/@n8n/i18n/src/locales/en.json
 **/*.jsonc
 
 # Auto-generated

@@ -53,10 +53,9 @@ import {
 } from '@/modules/agents/agent-response.mapper';
 import type { DeletedAgentSnapshot } from '@/modules/agents/agents.service';
 import { AgentsService } from '@/modules/agents/agents.service';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { assertAgentNotArchived } from '@/modules/agents/utils/agent-draft.utils';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 @PublicApiController('/agents')
 export class AgentsPublicController {
@@ -68,6 +67,7 @@ export class AgentsPublicController {
 		private readonly agentPublicRunService: AgentPublicRunService,
 		private readonly agentConfigService: AgentConfigService,
 		private readonly agentPublishService: AgentPublishService,
+		private readonly customFieldValues: CustomFieldValuesProxyService,
 	) {}
 
 	@Post('/')
@@ -104,10 +104,14 @@ export class AgentsPublicController {
 			config: body.config,
 			tools: body.tools,
 			availableInMCP: body.availableInMCP,
+			customFields: body.customFields,
 			...(defaultModel ? { defaultModel } : {}),
 		});
 
-		return await this.agentResponseMapper.toPublicDto(agent, projectId, req.user);
+		return await this.customFieldValues.addToOne(
+			'agent',
+			await this.agentResponseMapper.toPublicDto(agent, projectId, req.user),
+		);
 	}
 
 	@Get('/:agentId')
@@ -134,7 +138,10 @@ export class AgentsPublicController {
 			throw new NotFoundError('Not Found');
 		}
 
-		return await this.agentResponseMapper.toPublicDto(agent, agent.projectId ?? '', req.user);
+		return await this.customFieldValues.addToOne(
+			'agent',
+			await this.agentResponseMapper.toPublicDto(agent, agent.projectId ?? '', req.user),
+		);
 	}
 
 	@Get('/:agentId/versions')
@@ -226,11 +233,16 @@ export class AgentsPublicController {
 		const { count, data } = await this.agentsService.findListableByUserPaginated(req.user, {
 			offset,
 			limit,
-			filter: query.projectId ? { projectId: query.projectId } : {},
+			filter: {
+				...(query.projectId ? { projectId: query.projectId } : {}),
+				...(query.customFields && this.customFieldValues.isEnabled()
+					? { customFields: query.customFields }
+					: {}),
+			},
 		});
 
 		return {
-			data: data.map(mapAgentListPublicItem),
+			data: await this.customFieldValues.addTo('agent', data.map(mapAgentListPublicItem)),
 			nextCursor: encodeNextCursor({ offset, limit, numberOfTotalRecords: count }),
 		};
 	}
@@ -263,7 +275,13 @@ export class AgentsPublicController {
 		};
 		res.on('close', abortIfDisconnected);
 		try {
-			return await this.agentPublicRunService.run(req.user, agentId, body, abortController.signal);
+			return await this.agentPublicRunService.run(
+				req.user,
+				agentId,
+				body,
+				abortController.signal,
+				req.ctx,
+			);
 		} finally {
 			res.off('close', abortIfDisconnected);
 		}
@@ -356,7 +374,19 @@ export class AgentsPublicController {
 					'Provide the configuration document: the update endpoint cannot remove it.',
 				);
 			}
-			return await this.agentResponseMapper.toPublicDto(agent, agent.projectId, req.user);
+			const { customFields } = body;
+			if (
+				customFields &&
+				Object.keys(customFields).length > 0 &&
+				this.customFieldValues.isEnabled()
+			) {
+				assertAgentNotArchived(agent);
+				await this.customFieldValues.write('agent', agentId, customFields, {});
+			}
+			return await this.customFieldValues.addToOne(
+				'agent',
+				await this.agentResponseMapper.toPublicDto(agent, agent.projectId, req.user),
+			);
 		}
 
 		// The Public API has no push channel, so no client write lock is
@@ -366,6 +396,7 @@ export class AgentsPublicController {
 		await this.agentConfigService.updateConfig(agentId, agent.projectId, body.config, req.user, {
 			baseConfigHash: body.baseConfigHash,
 			modifiedBy: 'user',
+			customFields: body.customFields,
 		});
 
 		const updated = await this.agentsService.findById(agentId);
@@ -373,7 +404,10 @@ export class AgentsPublicController {
 			throw new NotFoundError('Not Found');
 		}
 
-		return await this.agentResponseMapper.toPublicDto(updated, updated.projectId ?? '', req.user);
+		return await this.customFieldValues.addToOne(
+			'agent',
+			await this.agentResponseMapper.toPublicDto(updated, updated.projectId ?? '', req.user),
+		);
 	}
 
 	@Post('/:agentId/publish')

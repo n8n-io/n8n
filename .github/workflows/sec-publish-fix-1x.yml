@@ -5,6 +5,9 @@ on:
     types: [closed]
     branches: ['1.x']
 
+permissions:
+  contents: read
+
 jobs:
   sync-security-fix:
     if: github.repository == 'n8n-io/n8n-private' && github.event.pull_request.merged == true

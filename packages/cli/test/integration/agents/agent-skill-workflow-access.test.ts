@@ -13,7 +13,6 @@ import type { IWorkflowDb, Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 
-import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { AgentSkillWorkflowAccessService } from '@/modules/agents/agent-skill-workflow-access.service';
 import { AgentTaskService } from '@/modules/agents/agent-task.service';
 import { AgentUpdateBroadcaster } from '@/modules/agents/agent-update-broadcaster';
@@ -43,7 +42,6 @@ describe('AgentSkillWorkflowAccessService', () => {
 
 	beforeAll(async () => {
 		mockInstance(Telemetry);
-		mockInstance(AgentRuntimeCacheService);
 		mockInstance(AgentTaskService).requestReconcile.mockResolvedValue(undefined);
 		const validation = mockInstance(AgentValidationService);
 		validation.validateAgentEntityConfiguration.mockResolvedValue({ status: 'valid', issues: [] });

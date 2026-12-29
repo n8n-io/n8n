@@ -7,19 +7,16 @@
 // against the file that declares them. `paths` is the exception.
 {
 	"extends": "@n8n/typescript-config/tsconfig.frontend.json",
+	"contentMappers": [{ "package": "vize", "extensions": [".vue"] }],
 	"compilerOptions": {
 		"moduleResolution": "bundler",
 		"noEmit": true,
 		"rootDirs": [".", "../design-system/src"],
-		// `~icons/*` and `markdown-it-task-lists` are ambient declarations that design-system's
-		// source needs. Consuming that package from source rather than from a built `dist` is what
-		// makes them this package's problem.
 		"types": [
 			"vite/client",
 			"vitest/globals",
 			"@testing-library/jest-dom",
-			"unplugin-icons/types/vue",
-			"../design-system/src/shims-modules.d.ts"
+			"unplugin-icons/types/vue"
 		],
 		"paths": {
 			"@n8n/api-types": ["../../../@n8n/api-types/src/index.ts"],
@@ -32,5 +29,8 @@
 		// The cost of consuming L1 packages from source; the same waiver every module package takes.
 		"useUnknownInCatchVariables": false
 	},
-	"include": ["src/**/*.ts", "vite.config.ts"]
+	// `~icons/*` and `markdown-it-task-lists` are ambient declarations that design-system's source
+	// needs. Consuming that package from source rather than from a built `dist` is what makes them
+	// this package's problem. They are in `include`: no import adds them to the program.
+	"include": ["src/**/*.ts", "vite.config.ts", "../design-system/src/shims-modules.d.ts"]
 }

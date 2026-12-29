@@ -1,7 +1,7 @@
 import type { AgentConfigValidationIssue } from '@n8n/api-types';
 import { describe, expect, it } from 'vitest';
 
-import { unpublishedWorkflowTools } from './validationIssues';
+import { missingRequiredFieldIssues, unpublishedWorkflowTools } from './validationIssues';
 
 function notPublished(
 	path: string,
@@ -48,5 +48,23 @@ describe('unpublishedWorkflowTools', () => {
 		expect(unpublishedWorkflowTools(issues, [{ type: 'workflow', workflow: 'Report' }])).toEqual([
 			{ name: 'Report', workflowId: undefined },
 		]);
+	});
+});
+
+describe('missingRequiredFieldIssues', () => {
+	it('names the instructions and the model when both are empty', () => {
+		expect(missingRequiredFieldIssues({ instructions: '  ', model: '' })).toEqual([
+			{ code: 'missing_required', path: 'instructions', capability: { kind: 'agent' } },
+			{ code: 'missing_required', path: 'model', capability: { kind: 'agent' } },
+		]);
+	});
+
+	it('names only what is missing', () => {
+		expect(
+			missingRequiredFieldIssues({ instructions: 'Help', model: '' }).map(({ path }) => path),
+		).toEqual(['model']);
+		expect(missingRequiredFieldIssues({ instructions: 'Help', model: 'openai/gpt-4o' })).toEqual(
+			[],
+		);
 	});
 });

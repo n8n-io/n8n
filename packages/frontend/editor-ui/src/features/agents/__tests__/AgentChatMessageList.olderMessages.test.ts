@@ -1,5 +1,6 @@
+import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AgentChatMessageList from '../components/AgentChatMessageList.vue';
 import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 
@@ -20,30 +21,38 @@ function message(id: string, role: ChatMessage['role'], createdAt?: number): Cha
 	return { id, role, content: `${role} ${id}`, status: 'success', createdAt };
 }
 
+beforeEach(() => setActivePinia(createPinia()));
+
 describe('AgentChatMessageList older messages', () => {
-	it('shows the first timestamp divider only when no older messages are left', async () => {
-		const now = Date.now();
-		const newest = [message('u2', 'user', now), message('a2', 'assistant', now)];
+	it('adds a timestamp divider between pages only when the revealed gap exceeds the window', async () => {
+		const baseTime = new Date('2026-04-26T14:00:00').getTime();
+		const newest = [message('u2', 'user', baseTime), message('a2', 'assistant', baseTime)];
 		const wrapper = mount(AgentChatMessageList, {
-			props: { messages: newest, messagingState: 'idle', hasOlderMessages: true },
+			props: { messages: newest, messagingState: 'idle' },
 		});
 		await flushPromises();
 		const dividers = () => wrapper.findAll('[data-testid="agent-chat-timestamp-divider"]');
-		/** The gap to the turn before is not known yet. */
 		expect(dividers()).toHaveLength(0);
 
-		/** The last page, two minutes before: only the new first turn gets a divider. */
+		const recentOlder = [
+			message('u1', 'user', baseTime - 2 * 60_000),
+			message('a1', 'assistant', baseTime - 2 * 60_000),
+			...newest,
+		];
+		await wrapper.setProps({ messages: recentOlder });
+
+		expect(dividers()).toHaveLength(0);
+
 		await wrapper.setProps({
 			messages: [
-				message('u1', 'user', now - 2 * 60_000),
-				message('a1', 'assistant', now - 2 * 60_000),
-				...newest,
+				message('u0', 'user', baseTime - 2 * 60 * 60_000),
+				message('a0', 'assistant', baseTime - 2 * 60 * 60_000),
+				...recentOlder,
 			],
-			hasOlderMessages: false,
 		});
 
 		expect(dividers()).toHaveLength(1);
-		expect(wrapper.element.firstElementChild).toBe(dividers()[0].element);
+		expect(dividers()[0].element.nextElementSibling?.textContent).toContain('user u1');
 	});
 
 	it('shows a spinner while older messages load', () => {
@@ -51,7 +60,6 @@ describe('AgentChatMessageList older messages', () => {
 			props: {
 				messages: [message('u1', 'user')],
 				messagingState: 'idle',
-				hasOlderMessages: true,
 				loadingOlderMessages: true,
 			},
 		});
@@ -64,7 +72,6 @@ describe('AgentChatMessageList older messages', () => {
 			props: {
 				messages: [message('u1', 'user')],
 				messagingState: 'idle',
-				hasOlderMessages: true,
 				loadOlderMessagesFailed: true,
 			},
 		});

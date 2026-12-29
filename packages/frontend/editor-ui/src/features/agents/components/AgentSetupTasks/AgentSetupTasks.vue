@@ -5,10 +5,13 @@ import { useI18n } from '@n8n/i18n';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { N8nIcon, N8nPopover, N8nText } from '@n8n/design-system';
 
+import { useAgentTelemetry } from '@/features/agents/composables/useAgentTelemetry';
+
 import type { SetupTask, SetupTaskId } from './agentSetupTasks.registry';
 
 const props = defineProps<{
 	tasks: Array<SetupTask<SetupTaskId>>;
+	agentId?: string;
 	personalisation?: AgentJsonConfig['personalisation'] | null;
 }>();
 
@@ -17,6 +20,7 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const agentTelemetry = useAgentTelemetry();
 const taskIdPrefix = useId();
 const isTriggerShimmering = ref(false);
 const activeTaskIndex = ref(-1);
@@ -80,6 +84,23 @@ function setActiveTask(task: SetupTask<SetupTaskId>) {
 	if (index >= 0) activeTaskIndex.value = index;
 }
 
+function onPopoverOpenChange(open: boolean) {
+	const wasOpen = isPopoverOpen.value;
+	isPopoverOpen.value = open;
+	if (open && !wasOpen) {
+		agentTelemetry.trackClickedFinishSetup({ agentId: props.agentId });
+	}
+}
+
+function selectTask(task: SetupTask<SetupTaskId>) {
+	if (task.state === 'complete') return;
+	agentTelemetry.trackClickedSetupListItem({
+		agentId: props.agentId,
+		itemName: task.id,
+	});
+	emit('action', task);
+}
+
 function handleTaskKeydown(event: KeyboardEvent): void {
 	if (!isPopoverOpen.value) return;
 	if (!['ArrowUp', 'ArrowDown', 'Enter', ' '].includes(event.key)) return;
@@ -95,7 +116,7 @@ function handleTaskKeydown(event: KeyboardEvent): void {
 		case 'Enter':
 		case ' ': {
 			const task = incompleteTasks.value[activeTaskIndex.value];
-			if (task) emit('action', task);
+			if (task) selectTask(task);
 			return;
 		}
 	}
@@ -104,12 +125,13 @@ function handleTaskKeydown(event: KeyboardEvent): void {
 
 <template>
 	<N8nPopover
-		v-model:open="isPopoverOpen"
+		:open="isPopoverOpen"
 		:suppress-auto-focus="true"
 		side="bottom"
 		align="end"
 		width="280px"
 		:content-class="$style.popoverContent"
+		@update:open="onPopoverOpenChange"
 		@before-enter="resetActiveTask"
 	>
 		<template #trigger>
@@ -180,7 +202,7 @@ function handleTaskKeydown(event: KeyboardEvent): void {
 						:class="[$style.listItem, { [$style.isComplete]: task.state === 'complete' }]"
 						@focus="setActiveTask(task)"
 						@mouseenter="setActiveTask(task)"
-						@click="emit('action', task)"
+						@click="selectTask(task)"
 					>
 						<div :class="[$style.taskIcon, { [$style.isComplete]: task.state === 'complete' }]">
 							<N8nIcon

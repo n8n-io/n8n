@@ -42,6 +42,11 @@ const webdavMethodOptions: INodePropertyOptions[] = Object.entries(webdavMethodA
 	],
 );
 
+const urlBuilderHint: INodeProperties['builderHint'] = {
+	propertyHint:
+		'The node outputs one item for each response, or one item for each page when it paginates. It splits the body into one item for each element only when the body is a top-level JSON array. Most APIs wrap their list in an object (e.g. `{ "records": [...] }`, `{ "data": [...], "has_more": true }`), so each item is a whole response or page, not a record. An empty page is usually an empty wrapped list (e.g. `{ "records": [] }`), not `[]`. Before a step that works on records (a filter, a per-record request, a write, or an Aggregate of records), add a Split Out node on the list field. When you do not know the response shape, do not assume a bare array: assume a wrapped list, use the resource name as the field (e.g. `records` for `/records`), and tell the user this assumption.',
+};
+
 export const mainProperties: INodeProperties[] = [
 	{
 		displayName: '',
@@ -101,9 +106,61 @@ export const mainProperties: INodeProperties[] = [
 		placeholder: 'http://example.com/index.html',
 		description: 'The URL to make the request to',
 		required: true,
-		builderHint: {
-			propertyHint:
-				'The node outputs one item for each response, or one item for each page when it paginates. It splits the body into one item for each element only when the body is a top-level JSON array. Most APIs wrap their list in an object (e.g. `{ "records": [...] }`, `{ "data": [...], "has_more": true }`), so each item is a whole response or page, not a record. An empty page is usually an empty wrapped list (e.g. `{ "records": [] }`), not `[]`. Before a step that works on records (a filter, a per-record request, a write, or an Aggregate of records), add a Split Out node on the list field. When you do not know the response shape, do not assume a bare array: assume a wrapped list, use the resource name as the field (e.g. `records` for `/records`), and tell the user this assumption.',
+		displayOptions: {
+			show: {
+				'@version': [{ _cnd: { lt: 4.6 } }],
+			},
+		},
+		builderHint: urlBuilderHint,
+	},
+	{
+		displayName: 'URL',
+		name: 'url',
+		type: 'string',
+		default: '',
+		placeholder: 'http://example.com/index.html',
+		description: 'The URL to make the request to',
+		required: true,
+		displayOptions: {
+			show: {
+				'@version': [{ _cnd: { gte: 4.6 } }],
+				'@tool': [false],
+			},
+		},
+		builderHint: urlBuilderHint,
+	},
+	{
+		displayName: 'Base URL',
+		name: 'baseUrl',
+		type: 'string',
+		noDataExpression: true,
+		default: '',
+		placeholder: 'https://api.example.com',
+		hint: 'Fixed origin or base path. Stays fixed so the model can only call this destination.',
+		description: 'The fixed base URL for the request. Put dynamic path segments in the Path field.',
+		required: true,
+		displayOptions: {
+			show: {
+				'@version': [{ _cnd: { gte: 4.6 } }],
+				'@tool': [true],
+			},
+		},
+		builderHint: urlBuilderHint,
+	},
+	{
+		displayName: 'Path',
+		name: 'path',
+		type: 'string',
+		default: '',
+		placeholder: "/v1/items/{{ $fromAI('item_id') }}",
+		hint: "Optional. Appended to Base URL; use {{ $fromAI('id') }} for dynamic path segments.",
+		description:
+			'Optional path appended to the Base URL. Supports expressions, including $fromAI(), for dynamic path parameters.',
+		displayOptions: {
+			show: {
+				'@version': [{ _cnd: { gte: 4.6 } }],
+				'@tool': [true],
+			},
 		},
 	},
 	{

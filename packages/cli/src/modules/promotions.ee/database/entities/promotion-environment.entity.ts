@@ -20,8 +20,8 @@ import { PromotionProvider } from './promotion-provider.entity';
 import type { PromotionStoredEnvironmentRemote } from '../../git-hosts/git-host-remote';
 
 /**
- * The provider, remote URL, and name are not unique, because a provider can serve
- * several environments. The `id` also names the local checkout directory.
+ * The provider, remote URL, and name are not unique, because default environments can
+ * share a provider. The `id` also names the local checkout directory.
  */
 @Entity('promotion_environment')
 // One instance environment for each direction, but any number of project ones.

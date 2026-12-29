@@ -29,6 +29,11 @@ vi.mock('../components/N8nChatAgentCard.vue', () => ({
 	},
 }));
 
+vi.mock('../../composables/useStandaloneAgentChat', async () => {
+	const { ref } = await import('vue');
+	return { useStandaloneAgentChat: () => ({ isStandaloneAgentChat: ref(false) }) };
+});
+
 const pushMock = vi.fn();
 const backMock = vi.fn();
 const historyBack = { value: undefined as string | undefined };

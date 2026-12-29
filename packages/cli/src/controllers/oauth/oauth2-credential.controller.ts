@@ -4,12 +4,13 @@ import { OAuthJweServiceProxy } from '@n8n/backend-services/auth';
 import type { ClientOAuth2Options, OAuth2CredentialData } from '@n8n/client-oauth2';
 import { ClientOAuth2, resolveClientAuthOptions } from '@n8n/client-oauth2';
 import { Get, RestController } from '@n8n/decorators';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { Response } from 'express';
 import omit from 'lodash/omit';
 import set from 'lodash/set';
 import split from 'lodash/split';
 import type { ICredentialDataDecryptedObject, IDataObject } from 'n8n-workflow';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { jsonParse } from 'n8n-workflow';
 
 import { CredentialsOverwrites } from '@/credentials-overwrites';
@@ -21,6 +22,40 @@ import {
 	OauthVersion,
 } from '@/oauth/oauth.service';
 import { AuthlessRequest, OAuthRequest } from '@/requests';
+
+const REDACTED_VALUE = '[REDACTED]';
+
+function addSensitiveSecret(
+	sensitiveValues: Set<string>,
+	secret: unknown,
+	clientId?: unknown,
+): void {
+	if (typeof secret !== 'string' || secret.length === 0) return;
+
+	sensitiveValues.add(secret);
+	sensitiveValues.add(encodeURIComponent(secret));
+	sensitiveValues.add(new URLSearchParams({ v: secret }).toString().slice(2));
+
+	if (typeof clientId === 'string') {
+		const basicToken = Buffer.from(`${clientId}:${secret}`).toString('base64');
+		sensitiveValues.add(`Basic ${basicToken}`);
+		sensitiveValues.add(basicToken);
+	}
+}
+
+function redactOAuthLogText(value: string, sensitiveValues: ReadonlySet<string>): string {
+	let redacted = value;
+	if (sensitiveValues.size > 0) {
+		// Replace longer values first so e.g. `Basic <base64>` is replaced as one token.
+		const sorted = [...sensitiveValues].sort((a, b) => b.length - a.length);
+		for (const secret of sorted) {
+			if (secret.length > 0 && redacted.includes(secret)) {
+				redacted = redacted.replaceAll(secret, REDACTED_VALUE);
+			}
+		}
+	}
+	return scrubSecretsInText(redacted);
+}
 
 @RestController('/oauth2-credential')
 export class OAuth2CredentialController {
@@ -51,6 +86,7 @@ export class OAuth2CredentialController {
 	@Get('/callback', { usesTemplates: true, allowUnauthenticated: true })
 	async handleCallback(req: OAuthRequest.OAuth2Credential.Callback, res: Response) {
 		let credentialType: string | undefined;
+		const sensitiveValues = new Set<string>();
 		try {
 			const { code, state: encodedState } = req.query;
 			if (!code || !encodedState) {
@@ -92,10 +128,12 @@ export class OAuth2CredentialController {
 					const details =
 						typeof errorDescription === 'string' && errorDescription ? `: ${errorDescription}` : '';
 					const reason = isIssuerValid ? `${error}${details}` : undefined;
+					const errorCode = isIssuerValid ? error : undefined;
 					return this.oauthService.renderCallbackError(
 						res,
 						'The OAuth2 server returned an error.',
 						reason,
+						errorCode,
 					);
 				}
 
@@ -131,6 +169,10 @@ export class OAuth2CredentialController {
 			}
 
 			const oAuthOptions = this.convertCredentialToOptions(oauthCredentials);
+			addSensitiveSecret(sensitiveValues, oauthCredentials.clientSecret, oauthCredentials.clientId);
+			addSensitiveSecret(sensitiveValues, oAuthOptions.clientSecret, oAuthOptions.clientId);
+			addSensitiveSecret(sensitiveValues, oAuthOptions.clientCertificate?.privateKey);
+			addSensitiveSecret(sensitiveValues, flowState.codeVerifier);
 
 			const isPkce = oauthCredentials.grantType === 'pkce' || oauthCredentials.usePkce === true;
 			const isBodyAuth = oauthCredentials.authentication === 'body';
@@ -151,12 +193,26 @@ export class OAuth2CredentialController {
 				delete oAuthOptions.clientSecret;
 			}
 
+			addSensitiveSecret(
+				sensitiveValues,
+				body.client_secret,
+				body.client_id ?? oAuthOptions.clientId,
+			);
+
 			let options: Partial<ClientOAuth2Options> = {};
 			if (isPkce || isBodyAuth) {
 				options = { body };
 			}
 
 			await this.externalHooks.run('oauth2.callback', [oAuthOptions]);
+
+			addSensitiveSecret(sensitiveValues, oAuthOptions.clientSecret, oAuthOptions.clientId);
+			addSensitiveSecret(
+				sensitiveValues,
+				oAuthOptions.body?.client_secret,
+				oAuthOptions.body?.client_id ?? oAuthOptions.clientId,
+			);
+			addSensitiveSecret(sensitiveValues, oAuthOptions.headers?.Authorization);
 
 			// The bridge is attached here rather than in the options object so it stays out of
 			// the payload handed to external hooks.
@@ -257,11 +313,30 @@ export class OAuth2CredentialController {
 			}
 		} catch (e) {
 			const error = ensureError(e);
-			this.logger.error('OAuth2 callback failed', { error, cause: error.cause });
+			const oauthErrorDetails = this.oauthService.extractOAuthErrorDetails(error) ?? {};
+			const loggedOAuthErrorDetails = {
+				...(oauthErrorDetails.errorCode !== undefined
+					? { errorCode: redactOAuthLogText(oauthErrorDetails.errorCode, sensitiveValues) }
+					: {}),
+				...(oauthErrorDetails.errorDescription !== undefined
+					? {
+							errorDescription: redactOAuthLogText(
+								oauthErrorDetails.errorDescription,
+								sensitiveValues,
+							),
+						}
+					: {}),
+			};
+			this.logger.error('OAuth2 callback failed', {
+				error,
+				cause: error.cause,
+				...loggedOAuthErrorDetails,
+			});
 			return this.oauthService.renderCallbackError(
 				res,
 				this.oauthService.extractCallbackErrorMessage(error, credentialType),
 				this.oauthService.extractCallbackErrorReason(error),
+				oauthErrorDetails.errorCode,
 			);
 		}
 	}

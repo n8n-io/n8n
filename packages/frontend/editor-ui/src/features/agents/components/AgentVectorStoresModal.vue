@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import type { AgentJsonVectorStoreConfig, AgentVectorStoreProvider } from '@n8n/api-types';
-import { VECTOR_STORE_NAME_REGEX, VECTOR_STORE_USE_WHEN_MAX_LENGTH } from '@n8n/api-types';
+import {
+	getVectorStoreToolName,
+	VECTOR_STORE_NAME_REGEX,
+	VECTOR_STORE_USE_WHEN_MAX_LENGTH,
+} from '@n8n/api-types';
 import {
 	N8nButton,
 	N8nDialogDescription,
@@ -196,9 +200,9 @@ const nameError = computed(() => {
 		return i18n.baseText('agents.builder.vectorStores.modal.name.validation.pattern');
 	}
 	const otherNames = props.data.existingNames.filter((otherName) => otherName !== existing?.name);
-	// '-' becomes '_' in the generated tool name. Compare the generated forms.
-	const sanitize = (value: string) => value.replace(/-/g, '_');
-	if (otherNames.some((otherName) => sanitize(otherName) === sanitize(trimmed))) {
+	// Two stores must not register the same search tool, so compare the derived tool names.
+	const toolName = getVectorStoreToolName(trimmed);
+	if (otherNames.some((otherName) => getVectorStoreToolName(otherName) === toolName)) {
 		return i18n.baseText('agents.builder.vectorStores.modal.name.validation.duplicate');
 	}
 	return '';

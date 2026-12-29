@@ -84,8 +84,11 @@ export interface BackgroundTaskTimeoutOptions {
 	shouldSkipTask?: (task: ManagedBackgroundTask) => boolean;
 }
 
+/** The fields of a task that the `<running-tasks>` block shows. */
+export type RunningTaskSummary = Pick<ManagedBackgroundTask, 'role' | 'taskId'>;
+
 export interface BackgroundTaskMessageOptions<
-	TTask extends ManagedBackgroundTask = ManagedBackgroundTask,
+	TTask extends RunningTaskSummary = ManagedBackgroundTask,
 > {
 	formatTask?: (task: TTask) => Promise<string> | string;
 }
@@ -392,7 +395,7 @@ export class BackgroundTaskManager {
 }
 
 export async function enrichMessageWithRunningTasks<
-	TTask extends ManagedBackgroundTask = ManagedBackgroundTask,
+	TTask extends RunningTaskSummary = ManagedBackgroundTask,
 >(
 	message: string,
 	runningTasks: TTask[],

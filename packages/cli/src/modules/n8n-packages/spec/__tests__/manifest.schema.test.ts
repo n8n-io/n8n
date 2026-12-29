@@ -12,15 +12,6 @@ describe('packageManifestSchema', () => {
 		expect(() => packageManifestSchema.parse(validManifest)).not.toThrow();
 	});
 
-	it('accepts an older manifest with exportedAt and drops the field', () => {
-		const parsed = packageManifestSchema.parse({
-			...validManifest,
-			exportedAt: '2026-05-18T12:00:00.000Z',
-		});
-
-		expect(parsed).not.toHaveProperty('exportedAt');
-	});
-
 	it.each([
 		['projects/team/workflows/entry', true],
 		['folders/parent/folders/child/workflows/entry', true],
@@ -223,50 +214,86 @@ describe('packageManifestSchema', () => {
 
 		expect(() => packageManifestSchema.parse(manifest)).toThrow(/duplicate tag id/i);
 	});
-
-	it('accepts manifests with unknown sections for forward compatibility', () => {
-		const manifest = {
-			...validManifest,
-			unknownSection: [{ id: 'future-1' }],
-			credentials: [{ id: 'cred-1', name: 'Slack', target: 'credentials/slack' }],
-			requirements: { credentials: [], variables: [] },
-		};
-
-		expect(() => packageManifestSchema.parse(manifest)).not.toThrow();
-	});
 });
 
 describe('Preference package compatibility', () => {
 	const preferences = [
 		{ id: '7dfb1649-a8b9-49bf-bbed-5a3c933584b2', name: 'Preference', target: 'preferences/rule' },
 	];
-	it('requires format 3 for Preferences, including an empty collection', () => {
+	const skills = [{ id: 'skill-1', name: 'Skill', target: 'skills/skill-1' }];
+
+	it('accepts Preferences, including an empty collection', () => {
 		for (const entries of [preferences, []]) {
-			expect(
-				packageManifestSchema.safeParse({ ...validManifest, preferences: entries }).success,
-			).toBe(false);
 			expect(
 				packageManifestSchema.safeParse({
 					...validManifest,
-					packageFormatVersion: '3',
 					preferences: entries,
 				}).success,
 			).toBe(true);
 		}
 	});
-	it('rejects unknown collections in format 3 and unsupported format 2', () => {
+
+	it('accepts Agent Skill dependencies, with or without Preferences', () => {
+		const agents = [{ id: 'agent-1', name: 'Agent', target: 'agents/agent-1' }];
+		for (const manifest of [
+			{ ...validManifest, agents, skills },
+			{ ...validManifest, preferences, agents, skills },
+		]) {
+			expect(packageManifestSchema.parse(manifest)).toEqual({
+				...manifest,
+				workflows: [{ ...validManifest.workflows[0], isArchived: false }],
+			});
+		}
+	});
+
+	it('accepts explicit Skill selections with or without Preferences', () => {
+		for (const collections of [{ skills }, { preferences, skills }]) {
+			expect(
+				packageManifestSchema.safeParse({
+					packageFormatVersion: '1',
+					sourceId: validManifest.sourceId,
+					sourceN8nVersion: validManifest.sourceN8nVersion,
+					...collections,
+					selectedSkillIds: ['skill-1'],
+				}).success,
+			).toBe(true);
+		}
+	});
+
+	it.each([undefined, ['missing']])(
+		'rejects a missing or invalid Skill selection: %s',
+		(selectedSkillIds) => {
+			expect(
+				packageManifestSchema.safeParse({
+					...validManifest,
+					skills,
+					selectedSkillIds,
+				}).success,
+			).toBe(false);
+		},
+	);
+
+	it('accepts an empty Skill selection without importing bundled Skills', () => {
+		expect(
+			packageManifestSchema.parse({
+				...validManifest,
+				preferences,
+				skills,
+				selectedSkillIds: [],
+			}).selectedSkillIds,
+		).toEqual([]);
+	});
+
+	it('rejects unknown manifest fields', () => {
 		expect(
 			packageManifestSchema.safeParse({
 				...validManifest,
-				packageFormatVersion: '3',
 				preferences,
 				unknownEntities: [],
 			}).success,
 		).toBe(false);
-		expect(
-			packageManifestSchema.safeParse({ ...validManifest, packageFormatVersion: '2' }).success,
-		).toBe(false);
 	});
+
 	it('rejects duplicate or invalid Preference identities', () => {
 		for (const entries of [
 			[...preferences, ...preferences],
@@ -275,7 +302,6 @@ describe('Preference package compatibility', () => {
 			expect(
 				packageManifestSchema.safeParse({
 					...validManifest,
-					packageFormatVersion: '3',
 					preferences: entries,
 				}).success,
 			).toBe(false);

@@ -171,12 +171,26 @@ describe('N8nApprovalCard', () => {
 		expect(emitted('select')).toEqual([['allow-once']]);
 	});
 
-	it('focuses the active action when the user clicks the card', async () => {
-		const { getByRole, getByText } = render(N8nApprovalCard, {
-			props: { title: 'Approval required', autoFocus: false },
+	it('focuses the active action when the user clicks the card in a focusable parent', async () => {
+		// A scroll area viewport is a focusable parent of the card.
+		const parent = document.body.appendChild(document.createElement('div'));
+		parent.tabIndex = 0;
+		const { getByRole, emitted } = render(N8nApprovalCard, {
+			props: {
+				title: 'Approval required',
+				description: 'Action details',
+				descriptionLabel: 'Details',
+				autoFocus: false,
+			},
+			container: parent,
 		});
-		await userEvent.click(getByText('Approval required'));
+		const details = getByRole('region', { name: 'Details' });
+		await userEvent.click(details);
+		expect(details).toHaveFocus();
+		await userEvent.click(getByRole('article'));
 		expect(getByRole('button', { name: 'Allow once' })).toHaveFocus();
+		await userEvent.keyboard('2');
+		expect(emitted('select')).toEqual([['deny']]);
 	});
 
 	it('offers the standard session choice only when supported', async () => {

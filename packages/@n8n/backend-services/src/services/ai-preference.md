@@ -231,7 +231,7 @@ The feature shipped behind the PostHog flag `111_context_preferences`. The flag 
 user, and `McpProtectedResource.getGrantableScopes` offers `aiPreference:read` and
 `aiPreference:write` to every user.
 
-### Shared transfers and protected environments
+### Package transfers and protected environments
 
 `PreferenceImporter` loads the destination rows in one batch and decides which
 changes the import policy permits. `checkSharedChanges` checks permissions and
@@ -244,7 +244,11 @@ uses its own ID. Scope limits and duplicate text are checked before writes. Conc
 writes to different rows can still pass these checks together.
 
 New imported rows use `import` and the destination actor. Updates keep the source
-and creator. Package transfer excludes user Preferences and personal projects.
+and creator. Explicit exports can include the caller's user Preferences. Personal
+imports belong to the destination caller and check that user's scope limit and
+duplicate text. Project Preferences can belong to team or personal projects.
+Standalone project Preferences use the requested destination project. Promotions
+excludes user Preferences and personal projects.
 
 `InstanceWriteAccessService` blocks ordinary shared writes in a protected
 environment. This guard covers creation, edits, moves, and deletion in the shared

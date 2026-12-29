@@ -26,6 +26,13 @@ export interface GenerateAgentScenarioSeedOptions {
 	instructions: string;
 	tools: AgentSeedToolSummary[];
 	scenarioHints?: string;
+	/** The time the date anchors start from. Omitted: the real clock. An Agent eval
+	 *  that pins its date passes it, so the mock data agrees with the Agent's today. */
+	now?: Date;
+	/** The IANA zone whose calendar day is "today" in the date anchors. Omitted: UTC. */
+	timeZone?: string;
+	/** Ends the generation, with no more attempts. */
+	signal?: AbortSignal;
 }
 
 const SYSTEM_PROMPT = `You are a test data planner for n8n AI agents. An agent (system prompt + tools) is exercised by sending it ONE opening user chat message; its tool calls are served by an API mock server. Your job is to produce that opening message, a consistent data context, and per-tool hints that guide the mock server to generate realistic, coherent responses.
@@ -79,7 +86,11 @@ function buildUserPrompt(options: GenerateAgentScenarioSeedOptions): string {
 	sections.push('  }', '}', '```');
 
 	// Anchors go last so they are the freshest context before generation.
-	sections.push('', '## Date anchors', buildDateAnchors(new Date()));
+	sections.push(
+		'',
+		'## Date anchors',
+		buildDateAnchors(options.now ?? new Date(), options.timeZone),
+	);
 
 	return sections.join('\n');
 }
@@ -127,7 +138,10 @@ export async function generateAgentScenarioSeed(
 			});
 			const result = await agent.generate(userPrompt, {
 				providerOptions: { anthropic: { maxTokens: 8192 } },
-				abortSignal: AbortSignal.timeout(SEED_LLM_TIMEOUT_MS),
+				abortSignal: AbortSignal.any([
+					AbortSignal.timeout(SEED_LLM_TIMEOUT_MS),
+					...(options.signal ? [options.signal] : []),
+				]),
 			});
 
 			const seed = parseSeed(extractText(result));
@@ -136,6 +150,7 @@ export async function generateAgentScenarioSeed(
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			warnings.push(`Seed generation attempt ${attempt} failed: ${message}`);
+			if (options.signal?.aborted) break;
 		}
 	}
 

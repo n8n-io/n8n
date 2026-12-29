@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { ComponentPublicInstance } from 'vue';
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
 import type { EventBus } from '@n8n/utils/event-bus';
 import { createEventBus } from '@n8n/utils/event-bus';
@@ -11,11 +10,11 @@ import type {
 	ResourceLocatorModes,
 } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
-import { onClickOutside } from '@vueuse/core';
 import { useRouter } from 'vue-router';
 import DraggableTarget from '@/app/components/DraggableTarget.vue';
 import ExpressionParameterInput from '../ExpressionParameterInput.vue';
 import ResourceLocatorDropdown from '../ResourceLocator/ResourceLocatorDropdown.vue';
+import ResourceLocatorListToggle from '../ResourceLocator/ResourceLocatorListToggle.vue';
 import ParameterIssues from '../ParameterIssues.vue';
 import { useResourceLocatorDropdown } from '../../composables/useResourceLocatorDropdown';
 import { useResourceLocatorModes } from '../../composables/useResourceLocatorModes';
@@ -28,15 +27,8 @@ import { useDebounce } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants';
 import { openSafeUrl } from '@/app/utils/htmlUtils';
 
-import {
-	N8nButton,
-	N8nIcon,
-	N8nInput,
-	N8nLink,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nInput, N8nLink, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 export interface Props {
 	modelValue: INodeParameterResourceLocator;
@@ -81,8 +73,8 @@ const { onDocumentVisible } = useDocumentVisibility();
 const { debounce } = useDebounce();
 
 const container = ref<HTMLDivElement>();
-const dropdown = ref<ComponentPublicInstance<typeof ResourceLocatorDropdown>>();
-const inputRef = ref<HTMLInputElement | undefined>();
+const dropdownTriggerRef = ref<InstanceType<typeof ResourceLocatorListToggle>>();
+const dropdown = ref<InstanceType<typeof ResourceLocatorDropdown>>();
 const width = ref(0);
 
 // Scope to the workflow's owning project so the picker only lists agents that
@@ -121,10 +113,8 @@ const { isListMode, getUpdatedModePayload, selectedMode, supportedModes, getMode
 		getAgentName,
 	);
 
-const { hideDropdown, isDropdownVisible, showDropdown } = useResourceLocatorDropdown(
-	isListMode,
-	inputRef,
-);
+const { hideDropdown, isDropdownVisible, showDropdown, toggleDropdown, openFromKeyboard } =
+	useResourceLocatorDropdown(isListMode, dropdown, dropdownTriggerRef);
 
 const valueToDisplay = computed<INodeParameterResourceLocator['value']>(() => {
 	const value = typeof props.modelValue === 'object' ? props.modelValue?.value : props.modelValue;
@@ -224,7 +214,10 @@ function onModeSwitched(mode: ResourceLocatorModes) {
 function onKeyDown(e: KeyboardEvent) {
 	if (isDropdownVisible.value) {
 		props.eventBus.emit('keyDown', e);
+		return;
 	}
+
+	openFromKeyboard(e, props.isReadOnly, setWidth);
 }
 
 // Heal a stale `cachedResultName` (e.g. the agent was renamed in the builder) by
@@ -292,13 +285,6 @@ watch(
 		}
 	},
 );
-
-onClickOutside(dropdown, (event) => {
-	if (event.target instanceof HTMLElement && dropdown.value?.isWithinDropdown(event.target)) {
-		return;
-	}
-	isDropdownVisible.value = false;
-});
 
 defineExpose({ showDropdown });
 </script>
@@ -391,7 +377,6 @@ defineExpose({ showDropdown });
 							>
 								<ExpressionParameterInput
 									v-if="isValueExpression || forceShowExpression"
-									ref="input"
 									:model-value="expressionDisplayValue"
 									:path="path"
 									:is-read-only="isReadOnly"
@@ -401,7 +386,6 @@ defineExpose({ showDropdown });
 								/>
 								<N8nInput
 									v-else
-									ref="input"
 									:class="{ [$style.selectInput]: isListMode }"
 									:size="inputSize"
 									:model-value="valueToDisplay"
@@ -416,12 +400,11 @@ defineExpose({ showDropdown });
 									@blur="onInputBlur"
 								>
 									<template v-if="isListMode" #suffix>
-										<N8nIcon
-											icon="chevron-down"
-											:class="{
-												[$style.selectIcon]: true,
-												[$style.isReverse]: isDropdownVisible,
-											}"
+										<ResourceLocatorListToggle
+											ref="dropdownTriggerRef"
+											:expanded="isDropdownVisible"
+											:disabled="isReadOnly"
+											@click.stop="toggleDropdown(setWidth)"
 										/>
 									</template>
 								</N8nInput>

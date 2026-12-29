@@ -31,8 +31,12 @@ function isResumeOnlyFormerName(tool: BuiltTool, toolName: string): boolean {
 
 const isZodEmptyObject = (schema: unknown) => {
 	if (!isZodSchema(schema)) return false;
-	const typeName = (schema._def as { typeName?: string }).typeName;
-	const shape = 'shape' in schema && typeName === 'ZodObject' ? schema.shape : undefined;
+	// zod 4 names the type in `_zod.def.type`, zod 3 in `_def.typeName`.
+	const isObject =
+		'_zod' in schema
+			? schema._zod.def.type === 'object'
+			: (schema._def as { typeName?: string }).typeName === 'ZodObject';
+	const shape = 'shape' in schema && isObject ? schema.shape : undefined;
 	if (typeof shape === 'object' && shape !== null && Object.keys(shape).length === 0) {
 		return true;
 	}

@@ -41,6 +41,23 @@ describe('withSkillWorkflowTools', () => {
 		]);
 	});
 
+	it.each([
+		['brackets that are not escaped', '[[Test] Send report](n8n://workflow/abc123)'],
+		['escaped brackets', '[\\[Test\\] Send report](n8n://workflow/abc123)'],
+	])('adds a workflow tool for a mention with %s in the link text', (_, instructions) => {
+		const skills = { 'skill-1': skill('Report', `Call ${instructions}.`) };
+
+		const result = withSkillWorkflowTools(config(['skill-1']), skills);
+
+		expect(result.config.tools).toEqual([
+			expect.objectContaining({
+				workflowId: 'abc123',
+				workflow: '[Test] Send report',
+				name: 'workflow_abc123',
+			}),
+		]);
+	});
+
 	it('reads mentions in the references of a skill', () => {
 		const skills = {
 			'skill-1': skill('Skill', 'See the reference.', ['Then call [Report](n8n://workflow/wf2).']),

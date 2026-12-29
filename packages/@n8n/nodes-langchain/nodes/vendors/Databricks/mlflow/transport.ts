@@ -26,7 +26,10 @@ const REQUEST_TIMEOUT_MS = 60_000;
  */
 function toMlflowResponse(error: unknown): MlflowResponse {
 	if (error instanceof NodeApiError && error.httpCode) {
-		return { status: Number(error.httpCode), body: error.context.data ?? {} };
+		const status = Number(error.httpCode);
+		if (Number.isInteger(status) && status >= 100 && status <= 599) {
+			return { status, body: error.context.data ?? {} };
+		}
 	}
 	throw error;
 }

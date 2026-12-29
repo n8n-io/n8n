@@ -30,7 +30,7 @@ export class ExecutionsPage extends BasePage {
 	}
 
 	getAutoRefreshButton() {
-		return this.page.getByTestId('auto-refresh-checkbox');
+		return this.page.getByTestId('auto-refresh-switch');
 	}
 
 	getDebugButton(): Locator {
@@ -129,6 +129,17 @@ export class ExecutionsPage extends BasePage {
 
 	getFilterForm(): Locator {
 		return this.page.getByTestId('execution-filter-form');
+	}
+
+	async filterByHighlightedData(key: string, value: string): Promise<void> {
+		await this.getFilterForm().getByRole('textbox', { name: 'Key', exact: true }).fill(key);
+		await this.getFilterForm().getByRole('textbox', { name: 'Value', exact: true }).fill(value);
+	}
+
+	getEngineExclusionNote(): Locator {
+		return this.page.getByText('Engine v2 executions aren’t included in these results.', {
+			exact: true,
+		});
 	}
 
 	getStatusSelect(): Locator {

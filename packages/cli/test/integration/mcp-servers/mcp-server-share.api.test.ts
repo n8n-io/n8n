@@ -120,6 +120,20 @@ beforeEach(async () => {
 });
 
 describe('GET /mcp-servers/share/:slug', () => {
+	it('identifies an unpublished server without returning its draft on either share route', async () => {
+		const slug = 'draft-server';
+		await createMcpServer({ projectId: project.id, name: 'Draft', slug, published: false });
+		const publicPage = await testServer.authlessAgent.get(publicPath(slug)).expect(404);
+		const signedIn = await testServer.authAgentFor(member).get(sharePath(slug)).expect(404);
+		for (const response of [publicPage, signedIn]) {
+			expect(response.body.meta).toEqual({ reason: 'unpublished' });
+			expect(response.body.data).toBeUndefined();
+		}
+		setFlag(false);
+		const hidden = await testServer.authlessAgent.get(publicPath(slug)).expect(404);
+		expect(hidden.body.meta).toBeUndefined();
+	});
+
 	it('answers 401 to a person who is not signed in', async () => {
 		await testServer.authlessAgent.get(sharePath(serverSlug)).expect(401);
 	});
@@ -265,5 +279,51 @@ describe('GET /mcp-servers/share/:slug/public', () => {
 
 		expect(response.body.data.canConnect).toBe(false);
 		expect(response.body.data).not.toHaveProperty('tools');
+	});
+});
+
+describe('POST /mcp-servers/share/:slug/public/click', () => {
+	const clickPath = (slug: string) => `${publicPath(slug)}/click`;
+
+	it('emits mcp-server-share-clicked for valid client and method without sign-in', async () => {
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		try {
+			await testServer.authlessAgent
+				.post(clickPath(serverSlug))
+				.send({ client: 'cursor', method: 'deep_link' })
+				.expect(200);
+
+			expect(emit).toHaveBeenCalledWith('mcp-server-share-clicked', {
+				serverId: expect.any(String),
+				client: 'cursor',
+				method: 'deep_link',
+			});
+		} finally {
+			emit.mockRestore();
+		}
+	});
+
+	it('rejects unknown client or method with 400', async () => {
+		await testServer.authlessAgent
+			.post(clickPath(serverSlug))
+			.send({ client: 'unknown-client', method: 'deep_link' })
+			.expect(400);
+		await testServer.authlessAgent
+			.post(clickPath(serverSlug))
+			.send({ client: 'cursor', method: 'invalid_method' })
+			.expect(400);
+	});
+
+	it('answers 404 when the server does not exist or the flag is off', async () => {
+		await testServer.authlessAgent
+			.post(clickPath('no-such-server'))
+			.send({ client: 'cursor', method: 'deep_link' })
+			.expect(404);
+
+		setFlag(false);
+		await testServer.authlessAgent
+			.post(clickPath(serverSlug))
+			.send({ client: 'cursor', method: 'deep_link' })
+			.expect(404);
 	});
 });
