@@ -11,7 +11,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The id of the log streaming destination.
+    description: The ID of the log streaming destination
     name: destinationId
     in: path
 requestBody:
