@@ -3,8 +3,8 @@ import type { INodePropertyTypeOptions, ResourceMapperFields } from 'n8n-workflo
 import { computed, ref, watch } from 'vue';
 import { i18n as locale } from '@n8n/i18n';
 import { useNodeSpecificationValues } from '../../composables/useNodeSpecificationValues';
-import { N8nIcon, N8nInputLabel, N8nLink, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nIcon, N8nInputLabel, N8nLink, N8nSelect2, N8nText } from '@n8n/design-system';
+import type { SelectOptionBase } from '@n8n/design-system';
 import ParameterNewTag from '../ParameterNewTag.vue';
 interface Props {
 	path: string;
@@ -16,8 +16,13 @@ interface Props {
 	serviceName: string;
 	loading: boolean;
 	loadingError: boolean;
+	// Callers still pass this. N8nSelect2 always portals the menu.
 	teleported?: boolean;
 	isReadOnly?: boolean;
+}
+
+interface MappingModeOption extends SelectOptionBase<string> {
+	description: string;
 }
 
 const props = withDefaults(defineProps<Props>(), { isReadOnly: false });
@@ -25,9 +30,9 @@ const { resourceMapperTypeOptions, pluralFieldWord, singularFieldWord } =
 	useNodeSpecificationValues(props.typeOptions);
 
 // Mapping mode options: Labels here use field words defined in parameter type options
-const mappingModeOptions = [
+const mappingModeOptions: MappingModeOption[] = [
 	{
-		name: locale.baseText('resourceMapper.mappingMode.defineBelow.name'),
+		label: locale.baseText('resourceMapper.mappingMode.defineBelow.name'),
 		value: 'defineBelow',
 		description: locale.baseText('resourceMapper.mappingMode.defineBelow.description', {
 			interpolate: {
@@ -36,7 +41,7 @@ const mappingModeOptions = [
 		}),
 	},
 	{
-		name: locale.baseText('resourceMapper.mappingMode.autoMapInputData.name'),
+		label: locale.baseText('resourceMapper.mappingMode.autoMapInputData.name'),
 		value: 'autoMapInputData',
 		description: locale.baseText('resourceMapper.mappingMode.autoMapInputData.description', {
 			interpolate: {
@@ -89,7 +94,12 @@ const errorMessage = computed<string>(() => {
 	return '';
 });
 
-function onModeChanged(value: string): void {
+function mappingModeDescription(value: string | number): string {
+	return mappingModeOptions.find((option) => option.value === value)?.description ?? '';
+}
+
+function onModeChanged(value: unknown): void {
+	if (typeof value !== 'string') return;
 	selected.value = value;
 	emit('modeChanged', value);
 }
@@ -116,28 +126,24 @@ defineExpose({
 		>
 			<template #labelSuffix><ParameterNewTag :path="path" /></template>
 			<div class="mt-5xs">
-				<N8nSelect
+				<N8nSelect2
 					:model-value="selected"
-					:teleported="teleported"
+					:items="mappingModeOptions"
 					:size="props.inputSize"
 					:disabled="isReadOnly"
+					item-overflow="wrap"
+					content-class="ignore-key-press-canvas"
 					@update:model-value="onModeChanged"
 				>
-					<N8nOption
-						v-for="option in mappingModeOptions"
-						:key="option.value"
-						:value="option.value"
-						:label="option.name"
-						description="sadasd"
-					>
+					<template #item-label="{ item }">
 						<div class="list-option">
 							<div class="option-headline">
-								{{ option.name }}
+								{{ item.label }}
 							</div>
-							<div v-n8n-html="option.description" class="option-description" />
+							<div v-n8n-html="mappingModeDescription(item.value)" class="option-description" />
 						</div>
-					</N8nOption>
-				</N8nSelect>
+					</template>
+				</N8nSelect2>
 			</div>
 			<div class="mt-5xs">
 				<N8nText v-if="loading" size="small">
