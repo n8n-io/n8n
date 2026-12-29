@@ -25,7 +25,7 @@ on:
         default: ''
 
 env:
-  # Each shard runs two workers with a 6 GB Node heap cap; Backend stays on 8vcpu (30.4 GB) for tsgolint headroom while Frontend runs on 4vcpu (15.2 GB).
+  # Each shard runs two workers with a 6 GB Node heap cap; Backend stays on 8vcpu (30.4 GB) for tsrs-lint headroom while Frontend runs on 4vcpu (15.2 GB).
   NODE_OPTIONS: --max-old-space-size=6144
   # Read by `turbo --affected`. If the base is missing, turbo lints every package.
   TURBO_SCM_BASE: ${{ inputs.affectedBase }}

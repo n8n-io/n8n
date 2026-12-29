@@ -43,7 +43,6 @@
     "@testing-library/vue": "catalog:frontend",
     "@vitest/coverage-v8": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "jsdom": "catalog:",
     "stylelint": "catalog:",
     "tsrs": "catalog:",

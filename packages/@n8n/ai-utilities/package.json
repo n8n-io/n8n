@@ -194,7 +194,6 @@
     "fast-glob": "catalog:",
     "nock": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsx": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",

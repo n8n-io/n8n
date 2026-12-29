@@ -65,7 +65,6 @@
     "@vitest/coverage-v8": "catalog:",
     "@vue/test-utils": "catalog:frontend",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "unplugin-icons": "^0.19.0",
     "tsrs": "catalog:",
     "typescript": "catalog:typescript-tooling",
