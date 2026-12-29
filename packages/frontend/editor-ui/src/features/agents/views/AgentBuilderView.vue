@@ -3982,7 +3982,10 @@ useKeybindings({
 					@schedule-test-chat="startNewPreviewSession"
 					@update:streaming="standalonePreviewStreaming = $event"
 				>
-					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt, simulationBackend }">
+					<template
+						v-if="isSafeTestingEnabled"
+						#empty-state="{ sendPrompt, simulationBackend, mayUseAgentModel }"
+					>
 						<AgentTestRunEmptyState
 							:agent-config="localConfig"
 							:project-id="projectId"
@@ -3990,6 +3993,7 @@ useKeybindings({
 							:version-key="testScenariosVersionKey"
 							:before-generate="beforeTestScenariosGenerate"
 							:simulation-backend="simulationBackend"
+							:may-use-agent-model="mayUseAgentModel"
 							@select-prompt="sendPrompt"
 						/>
 					</template>
@@ -4181,7 +4185,7 @@ useKeybindings({
 						>
 							<template
 								v-if="isSafeTestingEnabled"
-								#empty-state="{ sendPrompt, simulationBackend }"
+								#empty-state="{ sendPrompt, simulationBackend, mayUseAgentModel }"
 							>
 								<AgentTestRunEmptyState
 									:agent-config="localConfig"
@@ -4190,6 +4194,7 @@ useKeybindings({
 									:version-key="testScenariosVersionKey"
 									:before-generate="beforeTestScenariosGenerate"
 									:simulation-backend="simulationBackend"
+									:may-use-agent-model="mayUseAgentModel"
 									@select-prompt="sendPrompt"
 								/>
 							</template>
