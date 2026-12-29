@@ -2,8 +2,8 @@
 /**
  * Card under the reply that built or changed an Agent, and on a blank Agent. It
  * offers the Gateway credits actions that fit, and adds all of them with one click.
- * In the Assistant, the Assistant then adds them and tests the Agent again. The dismiss action is a
- * peer of the CTA, as on the other suggestion cards of the thread.
+ * In a chat, the Assistant adds them. The dismiss action is a peer of the CTA, as
+ * on the other suggestion cards of the thread.
  */
 import { N8nBadge, N8nButton, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';

@@ -4029,7 +4029,7 @@ describe('AssistantAgentThreadView', () => {
 
 			expect(sendHostMessage).toHaveBeenCalledOnce();
 			const [text, clientContext] = sendHostMessage.mock.calls[0];
-			expect(text).toBe('Add these tools to the agent, then test it again.');
+			expect(text).toBe('Add these tools to the agent.');
 			expect(clientContext).toEqual({
 				attachments: [
 					{

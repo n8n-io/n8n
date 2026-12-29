@@ -3660,7 +3660,7 @@ describe('InstanceAiThreadView', () => {
 			await flushPromises();
 
 			expect(thread.sendMessage).toHaveBeenCalledWith(
-				'Add these tools to the agent, then test it again.',
+				'Add these tools to the agent.',
 				expect.objectContaining({
 					authorship: { kind: 'prefill', prefillType: 'gateway_actions_offer' },
 					attachments: [

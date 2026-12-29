@@ -11189,7 +11189,7 @@
 	"instanceAi.gatewayActions.addAll": "Add tool | Add {count} tools",
 	"instanceAi.gatewayActions.dismiss": "Maybe later",
 	"instanceAi.gatewayActions.moreTools": "More tools",
-	"instanceAi.gatewayActions.message": "Add these tools to the agent, then test it again.",
+	"instanceAi.gatewayActions.message": "Add these tools to the agent.",
 	"instanceAi.workflowErrorNudge.action": "Fix with n8n Assistant",
 	"instanceAi.postPublish.title": "What do you want to do next?",
 	"instanceAi.postPublish.selfHealing.title": "Set up self-healing",
