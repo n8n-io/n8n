@@ -1,16 +1,17 @@
+import { skillNameKey } from '@n8n/api-types';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import {
 	SkillAccessService,
 	SkillService,
-	skillScopeOf,
 	type SkillAvailability,
 	type SkillRef,
 	type SkillTarget,
 } from '@/modules/skills';
 
-import { projectScopedDirectory, writeManifestEntry } from '../../io/manifest-entry';
+import { isAgentSkillPromotionsEnabled } from '../../agent-skill-promotions-flag';
+import { projectScopedDirectory, writeSkillManifestEntry } from '../../io/manifest-entry';
 import type { PackageWriter } from '../../io/package-writer';
 import type { ManifestEntry } from '../../spec/manifest.schema';
 import {
@@ -27,10 +28,8 @@ export interface SkillExportRequest {
 	agents: Array<{ projectId: string; skills: SkillRef[] }>;
 	/** Skills selected without an Agent. */
 	skillIds?: string[];
-	/** Project package targets. Without them, every skill goes to the top-level `skills/`. */
+	/** Project package targets. Without them, all Skills go to `skills/`. */
 	projectTargetsById?: Map<string, string>;
-	/** Writes the n8n Assistant and MCP client availability of each Skill. */
-	includeAvailability?: boolean;
 }
 
 type SelectedSkill = {
@@ -55,7 +54,7 @@ export class SkillExporter {
 		];
 		const entries: ManifestEntry[] = [];
 		const snapshotIds = new Map<string, string>();
-		const includeAvailability = request.includeAvailability === true;
+		const includeAvailability = isAgentSkillPromotionsEnabled();
 		if (refs.length === 0) return { entries, snapshotIds };
 		const { latest, pinned } = await this.skillService.findForExport(
 			[...new Set(refs.filter((ref) => !ref.versionId).map(({ id }) => id))],
@@ -108,11 +107,22 @@ export class SkillExporter {
 			snapshotIds.set(row.versionId, row.snapshotId);
 			skills.set(id, skill);
 		}
-		for (const [id, skill] of skills) {
+		const looseNames = new Map<string, string>();
+		const files = Array.from(skills, ([id, skill]) => {
 			const serialized = serializeSkill(id, skill, includeAvailability);
+			if (!request.projectTargetsById?.size) {
+				const name = packageSkillName(serialized);
+				const key = skillNameKey(name);
+				const previous = looseNames.get(key);
+				if (previous) {
+					throw new PackageExportBlockedError(
+						`Skills "${previous}" and "${id}" have the same name "${name}". Rename one Skill or export them separately.`,
+					);
+				}
+				looseNames.set(key, id);
+			}
 			const ownerProjectId = skill.target.projectId ?? undefined;
 			if (
-				request.skillIds?.includes(id) &&
 				ownerProjectId &&
 				request.projectTargetsById?.size &&
 				!request.projectTargetsById.has(ownerProjectId)
@@ -126,18 +136,10 @@ export class SkillExporter {
 				ownerProjectId,
 				request.projectTargetsById,
 			);
-			entries.push(
-				await writeManifestEntry(
-					request.writer,
-					'skills',
-					directory,
-					{
-						id,
-						name: packageSkillName(serialized),
-					},
-					serialized,
-				),
-			);
+			return { directory, serialized };
+		});
+		for (const { directory, serialized } of files) {
+			entries.push(await writeSkillManifestEntry(request.writer, directory, serialized));
 		}
 		return { entries, snapshotIds };
 	}
@@ -146,7 +148,6 @@ export class SkillExporter {
 function serializeSkill(id: string, skill: SelectedSkill, includeAvailability: boolean) {
 	return serializedVersionedSkillSchema.parse({
 		id,
-		scope: skillScopeOf(skill.target),
 		currentVersionId: skill.currentVersionId,
 		snapshots: [...skill.snapshots.values()],
 		...(includeAvailability ? skill.availability : {}),

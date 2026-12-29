@@ -98,7 +98,7 @@ export const createUpdateFolderTool = (
 				structuredContent: output,
 			};
 		} catch (error) {
-			return fail(describeFolderError(error));
+			return fail(describeFolderError(error), error);
 		}
 	},
 });

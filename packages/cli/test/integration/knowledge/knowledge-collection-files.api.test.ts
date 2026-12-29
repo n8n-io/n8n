@@ -185,6 +185,8 @@ describe('knowledge collection file routes', () => {
 				slug: `agent_${privateId}`.slice(0, 24),
 				kind: 'agent',
 				agentId: agent.id,
+				// The editor can reach this project, so only the kind hides the collection.
+				projectId: project.id,
 			});
 		const privatePath = `/projects/${project.id}/knowledge/collections/${privateId}`;
 

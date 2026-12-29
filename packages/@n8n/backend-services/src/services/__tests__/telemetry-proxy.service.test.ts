@@ -2,7 +2,11 @@ import { defineTelemetryEvents } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod/v4';
 
-import { TelemetryProxy, type TelemetryTracker } from '../telemetry-proxy.service';
+import {
+	holdTelemetryEvents,
+	TelemetryProxy,
+	type TelemetryTracker,
+} from '../telemetry-proxy.service';
 
 const EVENTS = defineTelemetryEvents({
 	TEST_EVENT: {
@@ -67,5 +71,29 @@ describe('TelemetryProxy', () => {
 		proxy.registerProvider(provider);
 
 		expect(provider.addBufferFlusher).toHaveBeenCalledExactlyOnceWith(flusher);
+	});
+});
+
+describe('holdTelemetryEvents', () => {
+	it('holds only the named event, and only until the work settles', async () => {
+		const proxy = new TelemetryProxy();
+		const provider = mock<TelemetryTracker>();
+		proxy.registerProvider(provider);
+		const held: Parameters<typeof holdTelemetryEvents>[1] = [];
+		let trackLater = () => {};
+
+		await holdTelemetryEvents('Tool called', held, async () => {
+			proxy.track('Tool called', { a: 1 });
+			proxy.track('Other event', { b: 2 });
+			trackLater = () => proxy.track('Tool called', { c: 3 });
+			await Promise.resolve();
+		});
+		trackLater();
+
+		expect(held).toEqual([{ a: 1 }]);
+		expect(provider.track.mock.calls).toEqual([
+			['Other event', { b: 2 }],
+			['Tool called', { c: 3 }],
+		]);
 	});
 });

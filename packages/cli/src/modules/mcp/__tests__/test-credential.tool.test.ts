@@ -8,6 +8,7 @@ import { CredentialNotFoundError } from '@/errors/credential-not-found.error';
 import type { ConnectionTestOutcome } from '@/services/credentials-tester.service';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
+import { reasonOfErrorResult } from '../mcp-tool-error-reason';
 import { createTestCredentialTool } from '../tools/test-credential.tool';
 
 describe('test-credential MCP tool', () => {
@@ -120,6 +121,7 @@ describe('test-credential MCP tool', () => {
 			parameters: { credentialId: 'cred-1' },
 			results: { success: false, error: 'Credential not found or not accessible.' },
 		});
+		expect(reasonOfErrorResult(toolResult, undefined)).toEqual({ errorReason: 'refused' });
 	});
 
 	test('removes secret-like text from the message', async () => {

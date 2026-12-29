@@ -13,6 +13,7 @@ import { WebhookServer } from '@/webhooks/webhook-server';
 
 import { AgentExecutionMetrics } from '../agent-execution-metrics';
 import { AgentsModule } from '../agents.module';
+import { PrometheusLiveAgentMetricsService } from '../live-agent-metrics.service';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 
@@ -25,6 +26,7 @@ afterEach(() => {
 it('exposes each agent execution once in the shared registry', async () => {
 	Object.assign(Container.get(InstanceSettings), { instanceType: 'webhook' });
 	mockInstance(DbConnection);
+	mockInstance(PrometheusLiveAgentMetricsService, { enabled: false });
 	mockInstance(DatabaseMetricQueryService).activeWorkflowCount.mockReturnValue(mock());
 	const metrics = Container.get(GlobalConfig).endpoints.metrics;
 	metrics.enable = true;
