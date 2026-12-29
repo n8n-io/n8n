@@ -2176,7 +2176,9 @@ export class InstanceAiService {
 					(await this.sandboxService.getOrCreateWorkspace(threadId, user, context))?.workspace,
 			},
 			touchRun: () => this.runState.touchActiveRun(threadId),
-			cancelBackgroundTask: async (taskId) => this.cancelBackgroundTask(threadId, taskId),
+			cancelBackgroundTask: async (taskId) => ({
+				outcome: this.cancelBackgroundTask(threadId, taskId),
+			}),
 			touchBackgroundTask: (taskId) => this.backgroundTasks.touchTask(threadId, taskId),
 			sendCorrectionToTask: (taskId, correction) =>
 				this.sendCorrectionToTask(threadId, taskId, correction),

@@ -1167,8 +1167,32 @@ export class SystemAgentExecutionService {
 		'startBackgroundJob' | 'listRunningBackgroundJobs' | 'cancelBackgroundJob'
 	> {
 		return {
-			cancelBackgroundJob: async (jobId) =>
-				await this.backgroundJobService.cancel(thread.id, jobId),
+			cancelBackgroundJob: async (jobId) => {
+				const outcome = await this.backgroundJobService.cancel(thread.id, jobId);
+				if (outcome !== 'cancelled') return { outcome };
+
+				try {
+					const job = await this.backgroundJobService.findJobOfThread(
+						thread.agentId,
+						thread.id,
+						jobId,
+					);
+					if (!job?.childThreadId) return { outcome };
+
+					// The end of the run releases the browser and nothing waits for it. Wait here, so the
+					// provider has the login results when the caller gets the outcome.
+					await this.cloudBrowserSessions.release(job.childThreadId);
+					return { outcome, jobThreadId: job.childThreadId };
+				} catch (error) {
+					// The job is already cancelled, so the cancel does not fail.
+					this.logger.warn('Failed to release the browser of a cancelled background job', {
+						agentId: thread.agentId,
+						threadId: thread.id,
+						error: error instanceof Error ? error.message : String(error),
+					});
+					return { outcome };
+				}
+			},
 			listRunningBackgroundJobs: async () => {
 				try {
 					const jobs = await this.backgroundJobService.listCurrentGroupForThread(

@@ -774,15 +774,48 @@ describe('SystemAgentExecutionService', () => {
 	});
 
 	describe('cancelBackgroundJob', () => {
-		it('cancels a job of the thread without a wake, and gives the outcome', async () => {
-			const { service, provider, backgroundJobService } = setup([textChunk]);
-			backgroundJobService.cancel.mockResolvedValue('already-settled');
+		async function setupCancel(outcome: 'cancelled' | 'already-settled') {
+			const { service, provider, backgroundJobService, cloudBrowserSessions } = setup([textChunk]);
+			backgroundJobService.cancel.mockResolvedValue(outcome);
+			backgroundJobService.findJobOfThread.mockResolvedValue(
+				mock<AgentBackgroundJob>({ id: 'job-1', childThreadId: 'job-thread-1' }),
+			);
 			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			const turn = provider.prepareTurn.mock.calls[0][0];
+			return { turn, backgroundJobService, cloudBrowserSessions };
+		}
 
-			await expect(turn.cancelBackgroundJob('job-1')).resolves.toBe('already-settled');
+		it('gives only the outcome when the job had already ended', async () => {
+			const { turn, cloudBrowserSessions } = await setupCancel('already-settled');
+
+			await expect(turn.cancelBackgroundJob('job-1')).resolves.toEqual({
+				outcome: 'already-settled',
+			});
+			expect(cloudBrowserSessions.release).not.toHaveBeenCalled();
+		});
+
+		it('cancels a job without a wake, and waits until its browser is released', async () => {
+			const { turn, backgroundJobService, cloudBrowserSessions } = await setupCancel('cancelled');
+			let released = false;
+			cloudBrowserSessions.release.mockImplementation(async (threadId) => {
+				await new Promise((resolve) => setImmediate(resolve));
+				released = threadId === 'job-thread-1';
+			});
+
+			await expect(turn.cancelBackgroundJob('job-1')).resolves.toEqual({
+				outcome: 'cancelled',
+				jobThreadId: 'job-thread-1',
+			});
+			expect(released).toBe(true);
 			// No `wakeParent` option: the agent already has the outcome.
 			expect(backgroundJobService.cancel).toHaveBeenCalledExactlyOnceWith('thread-1', 'job-1');
+		});
+
+		it('still reports the cancel when the browser cannot be released', async () => {
+			const { turn, cloudBrowserSessions } = await setupCancel('cancelled');
+			cloudBrowserSessions.release.mockRejectedValue(new Error('gateway down'));
+
+			await expect(turn.cancelBackgroundJob('job-1')).resolves.toEqual({ outcome: 'cancelled' });
 		});
 	});
 

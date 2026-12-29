@@ -75,10 +75,12 @@ async function handleCancelTask(
 	if (!context.cancelBackgroundTask) {
 		return { result: 'Error: background task cancellation not available.' };
 	}
-	const outcome = await context.cancelBackgroundTask(input.taskId);
+	const { outcome, loginMessages = [] } = await context.cancelBackgroundTask(input.taskId);
 	switch (outcome) {
 		case 'cancelled':
-			return { result: `Background task ${input.taskId} cancelled.` };
+			return {
+				result: [`Background task ${input.taskId} cancelled.`, ...loginMessages].join('\n'),
+			};
 		case 'already-settled':
 			return {
 				result: `Background task ${input.taskId} had already ended. Nothing was cancelled.`,

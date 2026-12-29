@@ -93,7 +93,9 @@ describe('workflow_builder_task_control tool', () => {
 				'Background task job-1 not found in this thread. Nothing was cancelled. It may have already ended.',
 			],
 		] as const)('tells the agent what the cancel did when it is %s', async (outcome, message) => {
-			const context = createMockContext({ cancelBackgroundTask: vi.fn(async () => outcome) });
+			const context = createMockContext({
+				cancelBackgroundTask: vi.fn(async () => ({ outcome })),
+			});
 
 			const tool = createTaskControlTool(context);
 			const result = await executeTool(
@@ -104,6 +106,26 @@ describe('workflow_builder_task_control tool', () => {
 
 			expect(context.cancelBackgroundTask).toHaveBeenCalledWith('job-1');
 			expect(result).toEqual({ result: message });
+		});
+
+		it('tells the agent what happened to the logins of the cancelled task', async () => {
+			const context = createMockContext({
+				cancelBackgroundTask: vi.fn(async () => ({
+					outcome: 'cancelled' as const,
+					loginMessages: ['Logins saved: github.com.', 'Logins not saved: gitlab.com.'],
+				})),
+			});
+
+			const result = await executeTool(
+				createTaskControlTool(context),
+				{ action: 'cancel-task' as const, taskId: 'job-1' },
+				{} as never,
+			);
+
+			expect(result).toEqual({
+				result:
+					'Background task job-1 cancelled.\nLogins saved: github.com.\nLogins not saved: gitlab.com.',
+			});
 		});
 
 		it('should return error when cancelBackgroundTask is not available', async () => {

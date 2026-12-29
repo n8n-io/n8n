@@ -38,6 +38,7 @@ import {
 	snapshotAgent,
 	tokenUsageToBuilderUsageItems,
 	withThreadSubject,
+	type CancelBackgroundTaskResult,
 	type CloudBrowserTaskInput,
 	type CloudBrowserTaskStartResult,
 	type InstanceAiWorkflowService,
@@ -138,7 +139,11 @@ import {
 	ASSISTANT_BROWSER_AGENT_ID,
 	isAssistantBrowserAgent,
 } from './assistant-browser-agent';
-import { formatBackgroundJobResults, isCloudBrowserJob } from './assistant-background-job-results';
+import {
+	formatBackgroundJobResults,
+	isCloudBrowserJob,
+	loginResultLines,
+} from './assistant-background-job-results';
 import { AssistantCloudBrowserTelemetryService } from './assistant-cloud-browser-telemetry.service';
 import {
 	ASSISTANT_AGENT_ID,
@@ -246,7 +251,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	/**
 	 * What happened to the logins of each browser job, by the job's thread, until the job's result
-	 * reaches the Assistant, or is dropped because the user can no longer use the thread.
+	 * reaches the Assistant, or is dropped because the user can no longer use the thread. A cancel
+	 * by the Assistant gives them in its tool result, so it also removes them.
 	 */
 	private readonly cloudBrowserLoginsByJobThread = new Map<
 		string,
@@ -393,6 +399,20 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		for (const { childThreadId } of jobs) {
 			if (childThreadId) this.cloudBrowserLoginsByJobThread.delete(childThreadId);
 		}
+	}
+
+	/** A cancelled job sends no follow-up, so the tool result also reports its logins. */
+	private async cancelBackgroundTask(
+		turn: SystemAgentTurn<AssistantSandboxLease>,
+		taskId: string,
+	): Promise<CancelBackgroundTaskResult> {
+		const { outcome, jobThreadId } = await turn.cancelBackgroundJob(taskId);
+		if (!jobThreadId) return { outcome };
+
+		const loginResults = this.cloudBrowserLoginsByJobThread.get(jobThreadId) ?? [];
+		this.cloudBrowserLoginsByJobThread.delete(jobThreadId);
+
+		return { outcome, loginMessages: loginResultLines(loginResults) };
 	}
 
 	/** An answer to a card of a background job is recorded as an answer in the chat is. */
@@ -1193,7 +1213,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					role: title,
 					taskId: id,
 				})),
-			cancelBackgroundTask: async (taskId) => await turn.cancelBackgroundJob(taskId),
+			cancelBackgroundTask: async (taskId) => await this.cancelBackgroundTask(turn, taskId),
 			// Keeps the trace open until the observer and reflector of the turn finish.
 			...(trace?.context.onMemoryTaskEvent
 				? { onMemoryTaskEvent: trace.context.onMemoryTaskEvent }

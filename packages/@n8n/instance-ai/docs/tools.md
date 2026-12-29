@@ -169,10 +169,13 @@ browser task also closes its browser.
 
 **Cancellation flow on the Agents runtime**: the tool calls
 `turn.cancelBackgroundJob()`, which cancels the job without a wake, because the
-tool result already gives the outcome. The stop button calls the chat controller
-of the system agent, and that cancel wakes the Assistant.
+tool result already gives the outcome. It waits for the release of the browser,
+so a `cancelled` result also has the lines about the saved logins of the task.
+The stop button calls the chat controller of the system agent, and that cancel
+wakes the Assistant.
 
-**Cancellation flow on the current runtime** (three surfaces converge):
+**Cancellation flow on the current runtime**: the result of a cancelled task
+still arrives as a follow-up message. Three surfaces converge:
 ```
 User clicks stop button  -> POST /chat/:threadId/tasks/:taskId/cancel ---+
 User says "stop that"    -> orchestrator calls workflow_builder_task_control -------------+

@@ -1613,13 +1613,46 @@ describe('AssistantAgentProvider', () => {
 
 		it('cancels a background job for the task control tool and gives it the outcome', async () => {
 			const { provider, turnEnvironment } = setup();
-			const turn = startTurn({ cancelBackgroundJob: vi.fn(async () => 'not-found' as const) });
+			const turn = startTurn({
+				cancelBackgroundJob: vi.fn(async () => ({ outcome: 'not-found' as const })),
+			});
 
 			await provider.prepareTurn(turn);
 
 			const runtime = turnEnvironment.create.mock.calls[0][1];
-			await expect(runtime.cancelBackgroundTask?.('job-1')).resolves.toBe('not-found');
+			await expect(runtime.cancelBackgroundTask?.('job-1')).resolves.toEqual({
+				outcome: 'not-found',
+			});
 			expect(turn.cancelBackgroundJob).toHaveBeenCalledWith('job-1');
+		});
+
+		it('gives the login results of a cancelled browser job once', async () => {
+			const { provider, turnEnvironment } = setup();
+			const turn = startTurn({
+				// The browser reports the logins while the cancel waits for its release.
+				cancelBackgroundJob: vi.fn(async () => {
+					provider.onCloudBrowserLoginsSettled('assistant-browser', 'job-thread-1', [
+						{ domain: 'github.com', status: 'saved' },
+					]);
+					return { outcome: 'cancelled' as const, jobThreadId: 'job-thread-1' };
+				}),
+			});
+			await provider.prepareTurn(turn);
+			const runtime = turnEnvironment.create.mock.calls[0][1];
+
+			await expect(runtime.cancelBackgroundTask?.('job-1')).resolves.toEqual({
+				outcome: 'cancelled',
+				loginMessages: ['Logins saved: github.com.'],
+			});
+
+			vi.mocked(turn.cancelBackgroundJob).mockResolvedValue({
+				outcome: 'cancelled',
+				jobThreadId: 'job-thread-1',
+			});
+			await expect(runtime.cancelBackgroundTask?.('job-1')).resolves.toEqual({
+				outcome: 'cancelled',
+				loginMessages: [],
+			});
 		});
 
 		it('builds a start turn with the runtime state of the Agents turn', async () => {
