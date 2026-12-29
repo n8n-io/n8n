@@ -211,13 +211,31 @@ describe('useLimitPolicyStore', () => {
 		});
 
 		it('keeps the list unloaded when the list was never read', async () => {
-			vi.mocked(makeRestApiRequest).mockResolvedValueOnce(updated);
+			vi.mocked(makeRestApiRequest)
+				.mockResolvedValueOnce(policy('2'))
+				.mockResolvedValueOnce(updated);
 			const store = useLimitPolicyStore();
+			await store.fetchPolicy('2');
 
 			await store.updatePolicy('2', { periodUnit: 'week', maxExecutions: 500 });
 
 			expect(store.policies).toBeNull();
 			expect(store.currentPolicy).toEqual(updated);
+		});
+
+		it('updates only the list when another policy opened before the save finished', async () => {
+			vi.mocked(makeRestApiRequest)
+				.mockResolvedValueOnce(firstPage)
+				.mockResolvedValueOnce(policy('1'))
+				.mockResolvedValueOnce(updated);
+			const store = useLimitPolicyStore();
+			await store.fetchPolicies();
+			await store.fetchPolicy('1');
+
+			await store.updatePolicy('2', { periodUnit: 'week', maxExecutions: 500 });
+
+			expect(store.currentPolicy).toEqual(policy('1'));
+			expect(store.policies).toEqual([policy('1'), updated]);
 		});
 
 		it('throws and keeps the current policy and the list when the request fails', async () => {

@@ -2,7 +2,7 @@
 import { N8nSettingsRowGroup, N8nSettingsSaveBar, N8nSettingsSection } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import isEqual from 'lodash/isEqual';
-import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue';
 
 import type { WholeNumberAdjustment } from '../utils/wholeNumber';
 import LimitFields, { type LimitDraft } from './LimitFields.vue';
@@ -89,6 +89,9 @@ async function save() {
 	} finally {
 		isSaving.value = false;
 	}
+	if (Object.keys(props.errors).length === 0) return;
+	await nextTick();
+	fields.value?.focus();
 }
 </script>
 

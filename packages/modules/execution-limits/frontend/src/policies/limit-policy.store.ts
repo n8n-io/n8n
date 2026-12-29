@@ -60,7 +60,7 @@ export const useLimitPolicyStore = defineStore('executionLimitsLimitPolicy', () 
 		body: UpdateExecutionLimitPolicyDto,
 	): Promise<void> {
 		const policy = await updateLimitPolicy(rootStore.restApiContext, policyId, body);
-		currentPolicy.value = policy;
+		if (requestedPolicyId === policyId) currentPolicy.value = policy;
 		policies.value = policies.value?.map((item) => (item.id === policy.id ? policy : item)) ?? null;
 	}
 

@@ -14,7 +14,7 @@ import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import type { LimitDraft } from '../components/LimitFields.vue';
@@ -91,19 +91,26 @@ async function saveLimits({ periodUnit, maxExecutions }: LimitDraft) {
 	});
 }
 
-onMounted(async () => {
-	try {
-		await store.fetchPolicy(policyId.value);
-	} catch (error) {
-		if (hasResponseStatus(error, 400, 404)) {
-			isNotFound.value = true;
+watch(
+	policyId,
+	async (id) => {
+		isNotFound.value = false;
+		errors.value = {};
+		try {
+			await store.fetchPolicy(id);
+		} catch (error) {
+			if (id !== policyId.value) return;
+			if (hasResponseStatus(error, 400, 404)) {
+				isNotFound.value = true;
+				return;
+			}
+			toast.showError(error, i18n.baseText('executionLimits.policy.loadError'));
 			return;
 		}
-		toast.showError(error, i18n.baseText('executionLimits.policy.loadError'));
-		return;
-	}
-	if (store.currentPolicy) documentTitle.set(store.currentPolicy.name);
-});
+		if (id === policyId.value && store.currentPolicy) documentTitle.set(store.currentPolicy.name);
+	},
+	{ immediate: true },
+);
 </script>
 
 <template>

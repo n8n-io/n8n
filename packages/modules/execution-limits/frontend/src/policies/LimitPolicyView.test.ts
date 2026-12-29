@@ -157,6 +157,7 @@ describe('LimitPolicyView', () => {
 		expect(hardLimit).toHaveAccessibleDescription(
 			expect.stringContaining('This is above the instance limit.'),
 		);
+		expect(hardLimit).toHaveFocus();
 		expect(getByTestId('settings-save-bar')).toBeInTheDocument();
 		expect(useToast().showError).not.toHaveBeenCalled();
 		expect(useToast().showMessage).not.toHaveBeenCalled();
@@ -260,6 +261,21 @@ describe('LimitPolicyView', () => {
 		await findByRole('heading', { name: 'Standard team' });
 
 		expect(Boolean(queryByRole('spinbutton', { name: 'Hard limit' }))).toBe(isLimitsOpen);
+	});
+
+	it('loads the other policy when the policy ID in the route changes', async () => {
+		const { findByRole } = await render();
+		respond({ get: async () => policy({ id: 'p2', name: 'Large team', maxExecutions: 5000 }) });
+
+		await router.push({ name: EXECUTION_LIMITS_POLICY_VIEW, params: { policyId: 'p2' } });
+
+		expect(await findByRole('heading', { name: 'Large team' })).toBeInTheDocument();
+		expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+			expect.anything(),
+			'GET',
+			'/execution-limits/policies/p2',
+		);
+		expect(await findByRole('spinbutton', { name: 'Hard limit' })).toHaveValue('5,000');
 	});
 
 	it('disables the form without the permission to update the limits', async () => {
