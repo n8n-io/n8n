@@ -310,8 +310,8 @@ catalogs:
       specifier: 6.5.3
       version: 6.5.3
     '@codemirror/view':
-      specifier: 6.39.8
-      version: 6.39.8
+      specifier: 6.39.17
+      version: 6.39.17
     '@confluentinc/kafka-javascript':
       specifier: 1.9.1
       version: 1.9.1
@@ -2648,7 +2648,7 @@ importers:
         version: 6.5.3
       '@codemirror/view':
         specifier: 'catalog:'
-        version: 6.39.8
+        version: 6.39.17
       '@lezer/common':
         specifier: ^1.2.0
         version: 1.2.1
@@ -7322,7 +7322,7 @@ importers:
         version: 6.5.3
       '@codemirror/view':
         specifier: 'catalog:'
-        version: 6.39.8
+        version: 6.39.17
       '@dagrejs/dagre':
         specifier: ^1.1.4
         version: 1.1.4
@@ -7484,7 +7484,7 @@ importers:
         version: 0.1.6(pinia@2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2)))(vue@3.5.47(typescript@6.0.2))
       '@replit/codemirror-indentation-markers':
         specifier: ^6.5.3
-        version: 6.5.3(@codemirror/language@6.12.1)(@codemirror/state@6.5.3)(@codemirror/view@6.39.8)
+        version: 6.5.3(@codemirror/language@6.12.1)(@codemirror/state@6.5.3)(@codemirror/view@6.39.17)
       '@sentry/vite-plugin':
         specifier: ^4.3.0
         version: 4.3.0(supports-color@8.1.1)
@@ -13067,8 +13067,8 @@ packages:
   '@codemirror/state@6.5.3':
     resolution: {integrity: sha512-MerMzJzlXogk2fxWFU1nKp36bY5orBG59HnPiz0G9nLRebWa0zXuv2siH6PLIHBvv5TH8CkQRqjBs0MlxCZu+A==}
 
-  '@codemirror/view@6.39.8':
-    resolution: {integrity: sha512-1rASYd9Z/mE3tkbC9wInRlCNyCkSn+nLsiQKZhEDUUJiUfs/5FHDpCUDaQpoTIaNGeDc6/bhaEAyLmeEucEFPw==}
+  '@codemirror/view@6.39.17':
+    resolution: {integrity: sha512-Aim4lFqhbijnchl83RLfABWueSGs1oUCSv0mru91QdhpXQeNKprIdRO9LWA4cYkJvuYTKGJN7++9MXx8XW43ag==}
 
   '@codspeed/core@6.1.1':
     resolution: {integrity: sha512-Lz9xqyeoHI2T7QoLjcJGFrKzyOJKzJM8/2kNRiCcMsqeLzntFpMXHj1No4efraWmdAG+6+7DZmKodrjh+9H6ng==}
@@ -29343,7 +29343,7 @@ snapshots:
     dependencies:
       '@codemirror/language': 6.12.1
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
       '@lezer/common': 1.2.1
 
   '@codemirror/buildhelper@0.1.16(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)':
@@ -29369,7 +29369,7 @@ snapshots:
     dependencies:
       '@codemirror/language': 6.12.1
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
       '@lezer/common': 1.2.1
 
   '@codemirror/lang-css@6.3.1':
@@ -29386,7 +29386,7 @@ snapshots:
       '@codemirror/language': 6.12.1
       '@codemirror/lint': 6.9.2
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
       '@lezer/common': 1.2.1
       '@lezer/javascript': 1.5.4
 
@@ -29406,7 +29406,7 @@ snapshots:
   '@codemirror/language@6.12.1':
     dependencies:
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
       '@lezer/common': 1.2.1
       '@lezer/highlight': 1.2.3(patch_hash=97f85e6fe46f23015ea0dd420e33d584bc2dc71633910cf131321da31b27ca8c)
       '@lezer/lr': 1.4.5
@@ -29415,20 +29415,20 @@ snapshots:
   '@codemirror/lint@6.9.2':
     dependencies:
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
       crelt: 1.0.6
 
   '@codemirror/search@6.5.11':
     dependencies:
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
       crelt: 1.0.6
 
   '@codemirror/state@6.5.3':
     dependencies:
       '@marijn/find-cluster-break': 1.0.2
 
-  '@codemirror/view@6.39.8':
+  '@codemirror/view@6.39.17':
     dependencies:
       '@codemirror/state': 6.5.3
       crelt: 1.0.6
@@ -32353,11 +32353,11 @@ snapshots:
 
   '@redocly/cli@2.76.0': {}
 
-  '@replit/codemirror-indentation-markers@6.5.3(@codemirror/language@6.12.1)(@codemirror/state@6.5.3)(@codemirror/view@6.39.8)':
+  '@replit/codemirror-indentation-markers@6.5.3(@codemirror/language@6.12.1)(@codemirror/state@6.5.3)(@codemirror/view@6.39.17)':
     dependencies:
       '@codemirror/language': 6.12.1
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
 
   '@resvg/resvg-wasm@2.6.2': {}
 
