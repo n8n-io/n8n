@@ -62,17 +62,24 @@ export function selectionHas(selection: string, name: string): boolean {
 }
 
 export function subSelection(selection: string, name: string): string {
+	return subField(selection, name).selection;
+}
+
+/** A field of a selection as a document, so its arguments read as the ones of a root field. */
+export function subField(selection: string, name: string, vars: Doc['vars'] = {}): Doc {
+	const doc: Doc = { op: 'query', field: name, alias: '', args: '', selection: '', vars };
 	const at = topLevel(selection, (ident) => ident === name);
-	if (at === undefined) return '';
+	if (at === undefined) return doc;
 	let i = skipSpace(selection, at + name.length);
 	if (selection[i] === '(') {
 		const end = findMatching(selection, i, '(', ')');
-		if (end === undefined) return '';
+		if (end === undefined) return doc;
+		doc.args = selection.slice(i + 1, end);
 		i = skipSpace(selection, end + 1);
 	}
-	if (selection[i] !== '{') return '';
-	const end = findMatching(selection, i, '{', '}');
-	return end === undefined ? '' : selection.slice(i + 1, end);
+	const end = selection[i] === '{' ? findMatching(selection, i, '{', '}') : undefined;
+	if (end !== undefined) doc.selection = selection.slice(i + 1, end);
+	return doc;
 }
 
 /** The position of the first top-level identifier that matches. */
