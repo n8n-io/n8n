@@ -1,4 +1,4 @@
-import { onScopeDispose, ref, watch, type Ref } from 'vue';
+import { ref, watch, type Ref } from 'vue';
 import type { ToolTestCapability } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
@@ -7,7 +7,6 @@ import {
 	type AgentTestSimulationBackend,
 } from '@/features/agents/components/chatMode/testSimulationBackend';
 
-import { agentsEventBus, type AgentUpdatedEvent } from '../agents.eventBus';
 import { getAgentTestRunTools } from './useAgentApi';
 
 export interface UseAgentTestRunToolsOptions {
@@ -67,13 +66,6 @@ export function useAgentTestRunTools(options: UseAgentTestRunToolsOptions) {
 		},
 		{ immediate: true },
 	);
-
-	// `configKey` changes with the edit, before the autosave. The server reads the saved draft.
-	function onAgentUpdated(event?: AgentUpdatedEvent) {
-		if (event?.agentId === options.agentId.value) void refresh();
-	}
-	agentsEventBus.on('agentUpdated', onAgentUpdated);
-	onScopeDispose(() => agentsEventBus.off('agentUpdated', onAgentUpdated));
 
 	return {
 		tools,

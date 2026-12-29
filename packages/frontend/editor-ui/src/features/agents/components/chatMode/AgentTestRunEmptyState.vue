@@ -25,8 +25,6 @@ const props = withDefaults(
 		 * simulator: the intro then does not name one.
 		 */
 		simulationBackend?: AgentTestSimulationBackend;
-		/** The model of the agent can make up replies of its tools, which uses its tokens or credits. */
-		mayUseAgentModel?: boolean;
 	}>(),
 	{
 		versionKey: null,
@@ -119,16 +117,6 @@ function channelLabel(scenario: AgentTestScenario): string | undefined {
 						data-testid="agent-test-run-intro-description"
 					>
 						{{ introDescription }}
-					</N8nText>
-					<N8nText
-						v-if="mayUseAgentModel"
-						tag="p"
-						step="2xs"
-						color="text-light"
-						:class="$style.introDescription"
-						data-testid="agent-test-run-intro-model-use"
-					>
-						{{ i18n.baseText('agents.testRun.holdReplay.emptyState.intro.modelUse') }}
 					</N8nText>
 				</div>
 			</section>

@@ -25,7 +25,6 @@ import {
 	getTestChatMessages,
 	getAgentChatQueue,
 } from '@/features/agents/composables/useAgentApi';
-import { agentsEventBus } from '../agents.eventBus';
 
 vi.mock('@/features/agents/composables/useAgentApi', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@/features/agents/composables/useAgentApi')>();
@@ -279,59 +278,6 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			agentId: 'agent-1',
 			hadMessages: false,
 		});
-	});
-
-	it.each([
-		['a tool that the agent model can simulate', true, true],
-		['only tools that the test world answers', undefined, false],
-	])('tells a custom empty state about the model use for %s', async (_, mayUse, expected) => {
-		vi.mocked(getAgentTestRunTools).mockResolvedValue({
-			tools: [
-				{
-					toolName: 'some_app',
-					kind: 'node',
-					testability: 'simulated',
-					...(mayUse && { mayUseAgentModel: mayUse }),
-				},
-			],
-		});
-		const pinia = createTestingPinia();
-		mockedStore(usePostHog).isVariantEnabled.mockImplementation(
-			(flag, variant) => flag === AGENT_SAFE_TESTING_FLAG && variant === 'test',
-		);
-		mockedStore(usePushConnectionStore).addEventListener.mockReturnValue(() => {});
-		const props = {
-			projectId: 'project-1',
-			agentId: 'agent-1',
-			continueSessionId: 'session-1',
-			agentConfig: { name: 'Support Agent', model: 'openai/gpt-4o', instructions: 'Help' },
-			agentStatus: 'draft' as const,
-			connectedTriggers: [],
-			visible: true,
-		};
-
-		const { getByTestId, rerender } = renderChatPanel({
-			props,
-			slots: {
-				'empty-state': `<template #empty-state="{ mayUseAgentModel }">
-					<div data-test-id="custom-empty-state">{{ mayUseAgentModel }}</div>
-				</template>`,
-			},
-			pinia,
-		});
-		await flushPromises();
-		expect(getByTestId('custom-empty-state')).toHaveTextContent(String(expected));
-
-		// The user adds the credential that the simulation needs, so the list is read again.
-		vi.mocked(getAgentTestRunTools).mockClear();
-		await rerender({ ...props, agentConfig: { ...props.agentConfig, credential: 'cred-1' } });
-		expect(getAgentTestRunTools).toHaveBeenCalledTimes(1);
-
-		// That read can run before the autosave, and the server only knows the saved draft.
-		agentsEventBus.emit('agentUpdated', { agentId: 'another-agent', source: 'test' });
-		expect(getAgentTestRunTools).toHaveBeenCalledTimes(1);
-		agentsEventBus.emit('agentUpdated', { agentId: 'agent-1', source: 'test' });
-		expect(getAgentTestRunTools).toHaveBeenCalledTimes(2);
 	});
 
 	it('shows the tools notice under a custom empty state', async () => {
