@@ -8,6 +8,7 @@ import {
 } from './workflow-public.openapi';
 import { booleanFromString } from '../../schemas/boolean-from-string';
 import { Z } from '../../zod-class';
+import { customFieldsFilterQueryPublicSchema } from '../custom-fields/custom-field-public.dto';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
 export const WORKFLOW_LIST_SORT_FIELDS = [
@@ -49,14 +50,14 @@ export function isWorkflowListSortOrder(value: string): value is WorkflowListSor
 
 const sortByValidator = z
 	.enum(WORKFLOW_LIST_SORT_FIELDS, {
-		message: `sortBy must be one of: ${WORKFLOW_LIST_SORT_FIELDS.join(', ')}`,
+		error: `sortBy must be one of: ${WORKFLOW_LIST_SORT_FIELDS.join(', ')}`,
 	})
 	.optional()
 	.meta(workflowListSortByOpenApi);
 
 const sortOrderValidator = z
 	.enum(WORKFLOW_LIST_SORT_ORDERS, {
-		message: `sortOrder must be one of: ${WORKFLOW_LIST_SORT_ORDERS.join(', ')}`,
+		error: `sortOrder must be one of: ${WORKFLOW_LIST_SORT_ORDERS.join(', ')}`,
 	})
 	.optional()
 	.meta(workflowListSortOrderOpenApi);
@@ -73,4 +74,5 @@ export class ListWorkflowsQueryDto extends Z.class({
 	includeParentFolder: booleanFromString.prefault('false').meta(includeParentFolderOpenApi),
 	sortBy: sortByValidator,
 	sortOrder: sortOrderValidator,
+	customFields: customFieldsFilterQueryPublicSchema,
 }) {}

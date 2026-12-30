@@ -68,8 +68,8 @@ To test all six images after `pnpm build:n8n`, run
   failed, when only the workflow changed, or to get patched OS packages. Then
   pin the new digest. Set `targets` to build only some bases, so the tags of
   the other bases stay on their digests.
-- `sec-base-image-refresh.yml` dispatches `build-base-image.yml` for a base
-  when a package that the base installs has a fix. If the rebuilt base has
+- `sec-base-image-refresh.yml` dispatches `build-base-image.yml` for the
+  Alpine base when a package that the base installs has a fix. If the rebuilt base has
   fewer findings, it pins the base after the rebuild gate of
   `REBUILD_GATE_HOURS` (24 hours). A manual run does not wait. Otherwise, it
   sends an alert.
@@ -104,7 +104,47 @@ Keep the Alpine, Node and Python images on the same Alpine release line.
 Pin `alpine:<major>.<minor>` by digest so the refresh can find patch releases.
 Automatic updates require a verified publisher and a digest that is at least
 `UPSTREAM_GATE_HOURS` old (24 hours). `sec-base-image-refresh.yml` sets the hours.
-This hold applies to upstream images, not to packages from live OS repositories.
+The package gate applies the same hours to the OS packages that `n8nio/base`
+upgrades. When the OS repository has a fix for an inherited package, the refresh
+opens the upgrades PR (`base-image-refresh/upgrades`) before a new digest of the
+OS image comes. It does not run a full `apk upgrade` or `apt-get upgrade`:
+
+- Alpine: `ALPINE_UPGRADES` lists `pkg>=version`. A version passes the gate when
+  its build time in the APKINDEX is older than the gate on amd64 and arm64.
+- Debian: every apt command of the base reads snapshot.debian.org at
+  `DEBIAN_SNAPSHOT`, so the same commit always installs the same packages. The
+  snapshot moves to `now - UPSTREAM_GATE_HOURS` when it fixes a finding, and
+  `DEBIAN_UPGRADES` lists the inherited packages as `pkg=version`. The snapshot
+  is never older than the build time of `DEBIAN_IMAGE`.
+
+A change of these build args builds the base again, and the chain PR pins it.
+When a new digest of the OS image has the fix, the package leaves the list.
+
+The Alpine runners image builds on `PYTHON_IMAGE`, not on `n8nio/base`. The
+refresh writes its list, `PYTHON_ALPINE_UPGRADES`, with the same format and the
+same package gate, from the findings of `PYTHON_IMAGE`. It leaves out the
+packages that the Dockerfile removes with `apk del apk-tools`. If you change that
+command, update `removes` in `base-image-upgrades.mjs`. The list has its own PR
+(`base-image-refresh/runners-upgrades`), because it can go to a release branch,
+and the lists of `n8nio/base` cannot. The next build of the runners image takes a
+change of the list. No pin PR is necessary. A package leaves the list on master
+when `PYTHON_IMAGE` has the fix. The backport labels copy the removal to the
+release branches too. If the backport of `PYTHON_IMAGE` stops, that branch can lose
+the fix. `#updates-security` gets an alert for the stopped backport.
+
+The refresh sets the backport labels of its PRs, and `backport.yml` copies each
+merged PR to the release branches:
+
+- The digest, Node and Python PRs and the upgrades PR of the runners get
+  `Backport to v2`, `Backport to Beta` and `Backport to Stable`. 3.7 has no
+  `PYTHON_ALPINE_UPGRADES`, because its runners build runs `apk upgrade`. Close
+  the backport of the runners upgrades to 3.7.
+- The chain and rebuild PRs get the same labels only when the Dockerfiles in
+  `docker/images/n8n-base` or `docker/images/node-pc` did not change between the
+  old pin and the new pin. Otherwise the PR body tells the reason, and a person
+  decides how the release branches get the images.
+- The upgrades PR of `n8nio/base` gets no label, because its lists exist only on
+  master.
 
 Update Python and distroless pins in one PR. The refresh checks the distroless
 signature and the SLSA provenance of Docker Official Images on both platforms.

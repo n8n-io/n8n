@@ -17,6 +17,9 @@ import {
 	holdNodePatch,
 	holdUpdate,
 	isFallbackStatus,
+	moveSnapshot,
+	snapshotTime,
+	toSnapshot,
 	isUpstreamGateStatus,
 	movingTagOf,
 	newerVersions,
@@ -629,8 +632,9 @@ describe('holdNodePatch', () => {
 describe('reviewReasons', () => {
 	const platforms = (addedPackages) => [{ platform: 'linux/amd64', addedPackages }];
 
-	it('gives no reason for a digest that can auto-merge', () => {
+	it('gives no reason for a digest that can auto-merge, also when it adds packages', () => {
 		assert.deepEqual(reviewReasons({ platforms: platforms([]), publisher: {} }), []);
+		assert.deepEqual(reviewReasons({ platforms: platforms(['curl']), publisher: {} }), []);
 	});
 
 	it('asks a person to check the Python sandbox for a new Python minor only', () => {
@@ -641,10 +645,10 @@ describe('reviewReasons', () => {
 	it('gives each reason for a review', () => {
 		assert.deepEqual(
 			reviewReasons({
-				platforms: platforms(['curl']),
+				pythonPatch: { kind: 'minor' },
 				gateSkipped: true,
 			}),
-			['a pin adds packages to the image', 'a manual run skipped the 72-hour gate'],
+			['a manual run skipped the 72-hour gate', PYTHON_MINOR_REASON],
 		);
 	});
 
@@ -656,6 +660,39 @@ describe('reviewReasons', () => {
 		assert.deepEqual(reviewReasons({ gateSkipped: true, gateHours: 24 }), [
 			'a manual run skipped the 24-hour gate',
 		]);
+	});
+});
+
+describe('Debian snapshots', () => {
+	const bake = (snapshot, upgrades = '') =>
+		`variable "DEBIAN_SNAPSHOT" { default = "${snapshot}" }\nvariable "DEBIAN_UPGRADES" { default = "${upgrades}" }\n`;
+
+	it('writes a snapshot.debian.org timestamp rounded down to the hour, and reads it back', () => {
+		assert.equal(toSnapshot(Date.parse('2026-12-24T13:47:11.500Z')), '20261224T130000Z');
+		assert.equal(snapshotTime('20261224T130000Z'), Date.parse('2026-12-24T13:00:00Z'));
+		assert.ok(Number.isNaN(snapshotTime('2026-12-24')));
+	});
+
+	it('moves the snapshot up to the build time of a new DEBIAN_IMAGE, rounded up, and never back', () => {
+		assert.equal(
+			moveSnapshot(bake('20261123T000000Z'), '2026-12-20T07:30:00Z'),
+			bake('20261220T080000Z'),
+		);
+		assert.equal(
+			moveSnapshot(bake('20261224T000000Z'), '2026-12-20T07:30:00Z'),
+			bake('20261224T000000Z'),
+		);
+	});
+
+	it('clears the package upgrades when the snapshot moves, because the new image has them', () => {
+		assert.equal(
+			moveSnapshot(bake('20261123T000000Z', 'libssl3t64=3.5.4-1~deb13u2'), '2026-12-20T07:30:00Z'),
+			bake('20261220T080000Z'),
+		);
+		assert.equal(
+			moveSnapshot(bake('20261224T000000Z', 'libssl3t64=3.5.4-1~deb13u2'), '2026-12-20T07:30:00Z'),
+			bake('20261224T000000Z', 'libssl3t64=3.5.4-1~deb13u2'),
+		);
 	});
 });
 
@@ -814,13 +851,14 @@ describe('applyGate', () => {
 		assert.equal(result.group, 'node');
 	});
 
-	it('turns auto-merge off for a digest that adds a package', () => {
+	it('puts a digest that adds a package in the daily group with auto-merge', () => {
 		const result = applyGate(candidate(['curl']), publisher(hoursAgo(96)), {
 			now,
 			skipGate: false,
 		});
 		assert.equal(result.status, 'ready');
-		assert.equal(result.autoMerge, false);
+		assert.equal(result.autoMerge, true);
+		assert.equal(result.group, 'daily');
 	});
 });
 
@@ -1004,7 +1042,7 @@ describe('renderSummary', () => {
 		const ready = applyGate(
 			result,
 			{ publisher: 'docker-official', verified: true, publishedAt: '2026-11-17T00:00:00.000Z' },
-			{ now: Date.parse('2026-11-20T00:00:00Z'), skipGate: false },
+			{ now: Date.parse('2026-11-18T00:00:00Z'), skipGate: true },
 		);
 		const summary = renderSummary([ready, evaluateSource(pin, digest('a'), [])]);
 		assert.match(

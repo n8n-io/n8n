@@ -121,6 +121,8 @@ the CLI. Grep `idPolicy` to see every site a new import knob must touch.
 - Use format 1. Validate both `skill.json` and `skill-metadata.json` before planning writes.
 - Select Agent definitions before you collect Skill versions. Preserve snapshot IDs and
   content, including names. Do not fetch updates from sync sources.
+- Pass the source Skill ID to `SkillSnapshotPlanner` for selected Skills and Agent dependencies.
+  Reject IDs that belong to another scope.
 - Use `SkillSnapshotPlanner` to plan without writes. Recheck existing Skills under lock
   in the apply transaction, including Skills that the import reuses.
 - Use `PackageSkillSnapshots` to apply the plan. Resolve pins to local version IDs and

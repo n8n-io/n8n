@@ -16,7 +16,7 @@ import type { ErrorReporter, InstanceSettings } from 'n8n-core';
 import { Tracing } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
-import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
+import { SchedulerMetricsCollector } from '@/metrics/prometheus/scheduler-metrics.collector';
 import { AgentScheduledJobOwner } from '@/scheduling/agent-scheduled-job-owner';
 import { AgentSessionScheduledJobOwner } from '@/scheduling/agent-session-scheduled-job-owner';
 import { DurableJobProvisioner } from '@/scheduling/durable-job-provisioner';
@@ -127,7 +127,7 @@ describe('system task runner across mains over one database', () => {
 			globalConfig,
 			Container.get(ScheduleTriggerTaskHandler),
 			Container.get(PollTriggerTaskHandler),
-			Container.get(PrometheusSchedulerMetricsService),
+			Container.get(SchedulerMetricsCollector),
 			workflowOwner,
 			agentOwner,
 			owner,
@@ -293,7 +293,7 @@ describe('system task runner across mains over one database', () => {
 		);
 		expect(runs).toEqual([DURABLE_RUN, DURABLE_RUN]);
 
-		const leaseLost = vi.spyOn(Container.get(PrometheusSchedulerMetricsService), 'recordLeaseLost');
+		const leaseLost = vi.spyOn(Container.get(SchedulerMetricsCollector), 'recordLeaseLost');
 		releaseFirstRun();
 		await stoppingA;
 

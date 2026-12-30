@@ -12,4 +12,4 @@ properties:
 required:
   - type
   - point
-description: A policy check that could not run. The import endpoints do not return this. They fail with an error.
+description: The import returns an error if n8n can't check a policy.

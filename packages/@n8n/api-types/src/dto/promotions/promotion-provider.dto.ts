@@ -88,7 +88,7 @@ function isPlainHttpUrl(value: string) {
 }
 
 export const promotionGitHostBaseUrlSchema = z.string().trim().refine(isPlainHttpUrl, {
-	message: 'Base URL must be an HTTP(S) URL without credentials, a query, or a fragment',
+	error: 'Base URL must be an HTTP(S) URL without credentials, a query, or a fragment',
 });
 
 export const promotionGitHostConfigSchema = z
@@ -155,8 +155,7 @@ export const promotionGitTokenAuthInputSchema = z
 	.object({
 		authType: z.literal('token'),
 		username: promotionUsernameSchema.optional().meta({
-			description:
-				'Required for plain Git token authentication. For GitLab, the service ignores this field and uses n8n for Git transport.',
+			description: 'Required for Git with a token. GitLab always uses `n8n` as the Git username.',
 		}),
 		password: promotionSecretSchema,
 	})
@@ -214,7 +213,7 @@ const updatePromotionProviderSchema = z
 	.refine(
 		({ name, auth, config }) => name !== undefined || auth !== undefined || config !== undefined,
 		{
-			message: 'At least one field is required',
+			error: 'At least one field is required',
 		},
 	)
 	.meta({ minProperties: 1 });

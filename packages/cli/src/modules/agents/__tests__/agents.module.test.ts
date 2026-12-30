@@ -59,6 +59,11 @@ import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-avai
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 import { testCluster } from './test-utils/cluster';
 
+// Module startup must not load the collector before Prometheus starts.
+vi.mock('../agent-metrics.collector', () => {
+	throw new Error('Unexpected import of the Agent metrics collector');
+});
+
 /**
  * Stubs every dependency `AgentsModule.init()` resolves via `Container.get`,
  * so the real `init()` can run end to end. `instanceType: 'worker'` and

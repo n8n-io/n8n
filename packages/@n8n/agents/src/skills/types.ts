@@ -197,6 +197,8 @@ export interface RuntimeSkillSource {
 	 * loaded skill of this kind has a new hash or is no longer in the catalog.
 	 */
 	shouldAppendSkillUpdates?: (skillId: string) => boolean;
+	/** Include the current skill in the update so the model can use it without another tool call. */
+	includeSkillContentInUpdates?: boolean;
 	/**
 	 * Lazy setup that runs before a skill is loaded, not when the agent is built.
 	 * It must not change catalog fields (id, name, description, category,

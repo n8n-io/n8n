@@ -29,16 +29,15 @@ export class TagsManagerModal extends BasePage {
 		return this.getTable().locator('input').first();
 	}
 
-	getFirstTagRow(): Locator {
-		return this.getTable().locator('tbody tr').first();
-	}
-
 	getTagByName(name: string): Locator {
 		return this.getTable().getByText(name);
 	}
 
-	getDeleteTagButton(): Locator {
-		return this.root.getByTestId('delete-tag-button');
+	async deleteTag(name: string): Promise<void> {
+		const row = this.getTable().locator('tbody tr').filter({ hasText: name });
+		await row.hover();
+		await row.getByTestId('delete-tag-button').click();
+		await this.getDeleteTagConfirmButton().click();
 	}
 
 	getDeleteTagConfirmButton(): Locator {

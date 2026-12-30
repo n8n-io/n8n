@@ -1,7 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
-import type { AuthenticatedRequest, Person } from '@n8n/db';
+import type { AuthenticatedRequest, AuthSession, Person } from '@n8n/db';
 import { GLOBAL_OWNER_ROLE, InvalidAuthTokenRepository, PersonRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
@@ -186,7 +186,7 @@ export class AuthService {
 					const isInvalid = await this.invalidAuthTokenRepository.existsByToken(token, {});
 					if (isInvalid) throw new AuthError('Unauthorized');
 
-					const [user, { usedMfa }] = await this.resolveJwt(token, req, res);
+					const [user, { usedMfa }, authSession] = await this.resolveJwt(token, req, res);
 					const mfaEnforced = await this.mfaService.isMFAEnforced();
 
 					if (mfaEnforced && !usedMfa && !allowSkipMFA) {
@@ -219,6 +219,7 @@ export class AuthService {
 					req.authInfo = {
 						usedMfa,
 					};
+					req.authSession = authSession;
 				} catch (error) {
 					if (error instanceof JsonWebTokenError || error instanceof AuthError) {
 						this.clearCookie(res);
@@ -339,6 +340,14 @@ export class AuthService {
 		// can neither read them (they're scoped to the form-waiting path) nor clear a
 		// cookie without naming it exactly. They are httpOnly, expire within an hour,
 		// and a session for a different user overrides them on the form pages.
+	}
+
+	async hasSessionEnded(token: string): Promise<boolean> {
+		return await this.invalidAuthTokenRepository.existsByToken(token, {});
+	}
+
+	async findEndedSessions(tokens: string[]): Promise<string[]> {
+		return await this.invalidAuthTokenRepository.findInvalidTokens(tokens, {});
 	}
 
 	async invalidateToken(req: AuthenticatedRequest) {
@@ -532,7 +541,7 @@ export class AuthService {
 		token: string,
 		req: AuthenticatedRequest,
 		res: Response,
-	): Promise<[Person, { usedMfa: boolean }]> {
+	): Promise<[Person, { usedMfa: boolean }, AuthSession]> {
 		const { person, jwtPayload } = await this.validateToken(token);
 
 		const browserId = this.getBrowserId(req);
@@ -556,7 +565,11 @@ export class AuthService {
 			);
 		}
 
-		return [person, { usedMfa: jwtPayload.usedMfa ?? false }];
+		return [
+			person,
+			{ usedMfa: jwtPayload.usedMfa ?? false },
+			{ token, expiresAt: new Date(jwtPayload.exp * 1000) },
+		];
 	}
 
 	generateEmailChangeUrl(person: Person, newEmail: string) {

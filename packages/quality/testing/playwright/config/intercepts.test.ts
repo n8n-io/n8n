@@ -17,6 +17,8 @@ function fakeContext() {
 		route: vi.fn(async (matcher: Matcher, handler: Handler) => {
 			routes.push({ matcher, handler });
 		}),
+		on: vi.fn(),
+		pages: () => [],
 	} as unknown as BrowserContext;
 
 	/** Returns the route's `continue` spy, or `undefined` when no route took the request. */

@@ -1,11 +1,15 @@
 operationId: getPromoteCheck
 tags:
   - Promotions
-summary: 'Beta: Check the dependencies of a Promote of all team projects'
+summary: 'Beta: Check dependencies before promoting team projects'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes can occur without a new major version.
 
-  Lists what the workflows of the team projects use and the branch does not hold after a Promote of all team projects. It changes nothing. While project environments are on, each team project that promotes to its own environment is left out. `missingDependencies` lists the credentials, sub-workflows and error workflows of personal projects and of left-out team projects, which a promotion does not carry. `warnings` lists the references to a credential, workflow or variable that does not exist on this instance. Each entry gives its name, its type and the workflows that use it in `consumers`. It never gives the owner of the dependency. It gives the project only for a dependency of a left-out team project, in the `other-project` group. `accessible` tells whether you can read it. An entry does not stop the Promote, but the Promote needs confirmMissingDependencies when `missingDependencies` is not empty. A warning needs no confirmation. References in expressions are not checked. `revision` changes when one of the two lists changes. Send it as expectedPreviewRevision with the Promote. Requires a Promote environment with instance scope.
+  Preview dependencies that would be missing from the branch. This check skips projects with their own Promote environment. Use IDs for workflow and data table references so n8n can check them.
+
+  `missingDependencies` lists credentials, sub-workflows, and error workflows from excluded projects. Review these before setting `confirmMissingDependencies`. `warnings` lists missing references and inaccessible data tables. Warnings need no confirmation.
+
+  Use `consumers` to find affected workflows. Send `revision` as `expectedPreviewRevision` to stop the promotion if either list changes.
 
   Requires the `promotions:promote` API key scope.
 x-required-scope: promotions:promote
@@ -35,7 +39,7 @@ responses:
                 $ref: ../../../../shared/spec/schemas/promotionDependencyWarning.generated.yml
             revision:
               type: string
-              description: A hash of the two lists. It changes when one of them changes.
+              description: Changes when the missing dependencies or warnings change.
           required:
             - missingDependencies
             - warnings

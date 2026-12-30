@@ -6,6 +6,7 @@ import { properties as auditProperties } from './audit.generated';
 import { properties as communityPackageProperties } from './communityPackage.generated';
 import { properties as credentialProperties } from './credential.generated';
 import { properties as credentialTypePolicyProperties } from './credentialTypePolicy.generated';
+import { properties as customFieldProperties } from './customField.generated';
 import { properties as dataTableProperties } from './dataTable.generated';
 import { properties as discoverProperties } from './discover.generated';
 import { properties as evaluationProperties } from './evaluation.generated';
@@ -41,6 +42,10 @@ export const properties: INodeProperties[] = [
 		noDataExpression: true,
 		options: [
 			{
+				name: "Agent",
+				value: "agent"
+			},
+			{
 				name: "AI Preference",
 				value: "aiPreference"
 			},
@@ -49,12 +54,20 @@ export const properties: INodeProperties[] = [
 				value: "audit"
 			},
 			{
+				name: "Community Package",
+				value: "communityPackage"
+			},
+			{
 				name: "Credential",
 				value: "credential"
 			},
 			{
 				name: "Data Table",
 				value: "dataTable"
+			},
+			{
+				name: "Discover",
+				value: "discover"
 			},
 			{
 				name: "Evaluation",
@@ -69,6 +82,14 @@ export const properties: INodeProperties[] = [
 				value: "folder"
 			},
 			{
+				name: "Insight",
+				value: "insight"
+			},
+			{
+				name: "Log Streaming",
+				value: "logStreaming"
+			},
+			{
 				name: "Project",
 				value: "project"
 			},
@@ -77,12 +98,28 @@ export const properties: INodeProperties[] = [
 				value: "securityPolicy"
 			},
 			{
+				name: "Settings LDAP",
+				value: "settingsLdap"
+			},
+			{
 				name: "Settings OTel",
 				value: "settingsOtel"
 			},
 			{
 				name: "Settings Rate Limit",
 				value: "settingsRateLimit"
+			},
+			{
+				name: "Settings SSO OIDC",
+				value: "settingsSsoOidc"
+			},
+			{
+				name: "Settings SSO SAML",
+				value: "settingsSsoSaml"
+			},
+			{
+				name: "Source Control",
+				value: "sourceControl"
 			},
 			{
 				name: "Tag",
@@ -109,6 +146,7 @@ export const properties: INodeProperties[] = [
 	...communityPackageProperties,
 	...credentialProperties,
 	...credentialTypePolicyProperties,
+	...customFieldProperties,
 	...dataTableProperties,
 	...discoverProperties,
 	...evaluationProperties,

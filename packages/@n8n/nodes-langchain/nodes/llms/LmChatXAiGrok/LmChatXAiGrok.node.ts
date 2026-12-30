@@ -282,7 +282,10 @@ export class LmChatXAiGrok implements INodeType {
 		const timeout = options.timeout;
 		const configuration: ClientOptions = {
 			baseURL: credentials.url || 'https://api.x.ai/v1',
-			fetch: withoutHostEnvHeaders(aiClientFetch, bearerAuthHeaders(credentials.apiKey)),
+			fetch: withoutHostEnvHeaders(
+				this.helpers.withGatewayCreditsBackup('xAiApi', aiClientFetch),
+				bearerAuthHeaders(credentials.apiKey),
+			),
 			...getOpenAiClientIdentity(),
 			fetchOptions: {
 				dispatcher: getProxyAgent(

@@ -23,7 +23,7 @@ export class UpdateMcpServerToolDto extends Z.class(
 		inputs: z
 			.record(mcpServerToolInputNameSchema, mcpServerToolInputSettingsSchema)
 			.refine((inputs) => Object.keys(inputs).length <= MCP_SERVER_TOOL_INPUTS_MAX_COUNT, {
-				message: `Send at most ${MCP_SERVER_TOOL_INPUTS_MAX_COUNT} inputs.`,
+				error: `Send at most ${MCP_SERVER_TOOL_INPUTS_MAX_COUNT} inputs.`,
 			})
 			.optional(),
 		/** The draft version id that the client last saw. If the draft moved since, n8n answers 409. */

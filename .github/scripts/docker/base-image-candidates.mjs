@@ -76,6 +76,54 @@ export function readPin(hcl, name) {
 	return { name, ref: match[1], ...ref.groups };
 }
 
+/** The default of a plain string variable of the bake file, or '' when it has none. */
+export function readVariable(hcl, name) {
+	return (
+		new RegExp(`^variable "${name}" \\{\\s*default = "([^"]*)"\\s*\\}`, 'm').exec(hcl)?.[1] ?? ''
+	);
+}
+
+/** Sets the default of a plain string variable of the bake file, which must be there once. */
+export function setVariable(hcl, name, value) {
+	const line = new RegExp(`^(variable "${name}" \\{\\s*default = ")[^"]*("\\s*\\})`, 'gm');
+	const count = [...hcl.matchAll(line)].length;
+	if (count !== 1) throw new Error(`${BAKE_FILE} has ${count} plain string defaults for ${name}`);
+	return hcl.replace(line, (_, start, end) => `${start}${value}${end}`);
+}
+
+/**
+ * A snapshot.debian.org timestamp (20261224T000000Z), rounded down to the hour,
+ * so that one hour of runs gives the same snapshot.
+ */
+export function toSnapshot(ms) {
+	const iso = new Date(Math.floor(ms / 3_600_000) * 3_600_000).toISOString();
+	return iso.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+}
+
+/** The time of a snapshot.debian.org timestamp, or NaN when it is not one. */
+export function snapshotTime(snapshot) {
+	const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(snapshot);
+	return m ? Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`) : Number.NaN;
+}
+
+/**
+ * Sets DEBIAN_SNAPSHOT to the build time of a new DEBIAN_IMAGE when the
+ * snapshot is older. An older snapshot can have dependencies that are older
+ * than the packages in the image. The snapshot never moves back.
+ *
+ * A move also clears DEBIAN_UPGRADES. The image is newer than the old
+ * snapshot, so it has each listed version or a newer one, and a listed
+ * version can be a downgrade or missing in the new snapshot. The next
+ * upgrades run makes a new list.
+ */
+export function moveSnapshot(hcl, created) {
+	const current = readVariable(hcl, 'DEBIAN_SNAPSHOT');
+	// Round up, so that the snapshot is never before the build of the image.
+	const next = toSnapshot(Math.ceil(Date.parse(created) / 3_600_000) * 3_600_000);
+	if (snapshotTime(current) >= snapshotTime(next)) return hcl;
+	return setVariable(setVariable(hcl, 'DEBIAN_SNAPSHOT', next), 'DEBIAN_UPGRADES', '');
+}
+
 /**
  * The severities that Trivy gives, the most severe first. The scans keep every
  * fixable finding: each scanner takes the severity from another source, so a
@@ -464,34 +512,32 @@ export const isUpstreamGateStatus = (status) => /^in-\d+h-gate$/.test(status ?? 
 /**
  * Why a person must review a ready digest or rebuilt image before the merge.
  * CI builds and tests the images, but it does not check these facts. Empty
- * when the digest can auto-merge. `gateHours` are the hours of the gate that
- * the digest or image passed or skipped.
+ * when the digest can auto-merge. A new package is not a reason: the PR body
+ * lists it. `gateHours` are the hours of the gate that the digest or image
+ * passed or skipped.
  */
 export function reviewReasons({
-	platforms = [],
 	gateSkipped = false,
 	gateHours = DEFAULT_UPSTREAM_GATE_HOURS,
 	pythonPatch,
 }) {
 	const reasons = [];
-	if (platforms.some((platform) => (platform.addedPackages ?? []).length > 0))
-		reasons.push('a pin adds packages to the image');
 	if (gateSkipped) reasons.push(`a manual run skipped the ${gateHours}-hour gate`);
 	if (pythonPatch?.kind === 'minor') reasons.push(PYTHON_MINOR_REASON);
 	return reasons;
 }
 
 /**
- * Applies the publisher check, the upstream gate and the package-set rule to a
- * candidate. A digest is ready when its publisher is verified and it is at
- * least `gateHours` old. A manual run skips the gate. A gate of 0 hours is off,
- * so a digest without a publish time also passes it. A digest with a reason in
- * reviewReasons is ready without auto-merge, so that a person reviews it.
+ * Applies the publisher check and the upstream gate to a candidate. A digest is
+ * ready when its publisher is verified and it is at least `gateHours` old. A
+ * manual run skips the gate. A gate of 0 hours is off, so a digest without a
+ * publish time also passes it. A digest with a reason in reviewReasons is ready
+ * without auto-merge, so that a person reviews it.
  * `group` names its PR: `daily`, `review`, `node` for a Node update, or
- * `python` for a Python update. A PR can
- * auto-merge when none of its pins has a reason: each pin passed the upstream
- * gate (with a publish time from Rekor or Docker Hub) and adds no package. The
- * result keeps `gateHours` for the texts of the PRs and the alerts.
+ * `python` for a Python update. A PR can auto-merge when none of its pins has a
+ * reason: each pin passed the upstream gate (with a publish time from Rekor or
+ * Docker Hub), and the PR has no newer Python minor. The result keeps
+ * `gateHours` for the texts of the PRs and the alerts.
  */
 export function applyGate(
 	candidate,
@@ -629,6 +675,23 @@ function imageEnv(repository, tag, name) {
 		if (/: not found\b/.test(String(error.stderr ?? ''))) return null;
 		throw error;
 	}
+}
+
+/** The build time of an image (`created` of its config), from the first platform that has one. */
+export function imageCreated(ref) {
+	const out = execFileSync(
+		'docker',
+		['buildx', 'imagetools', 'inspect', ref, '--format', '{{json .Image}}'],
+		{
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'pipe'],
+		},
+	);
+	const image = JSON.parse(out);
+	const images = image?.config ? [image] : Object.values(image ?? {});
+	const created = images.map((entry) => entry?.created).find(Boolean);
+	if (!created) throw new Error(`No build time for ${ref}`);
+	return created;
 }
 
 function resolveDigest(repository, tag) {
@@ -933,6 +996,9 @@ async function main() {
 						result = withNotPinned(applyGate(earlier, fallback.publisher, gate()), result);
 				}
 			}
+			// A new DEBIAN_IMAGE also moves DEBIAN_SNAPSHOT (see moveSnapshot), so keep its build time.
+			if (name === 'DEBIAN_IMAGE' && result.status === 'ready')
+				result = { ...result, newestCreated: imageCreated(result.newest) };
 			console.log(`${name}: ${result.status} (${result.newest})`);
 			results.push(result);
 		}

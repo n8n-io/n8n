@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
- * Rebuilds n8nio/base when a package that it installs or upgrades has a fix,
- * and prepares the PR that pins the rebuilt base.
+ * Rebuilds the Alpine n8nio/base when a package that it installs has a fix,
+ * and prepares the PR that pins the rebuilt base. The packages of the OS
+ * images, and every package of the Debian base, get their fixes from the
+ * upgrades PR instead (see base-image-upgrades.mjs).
  *
  * Compare each pinned base to its OS image. Check new findings and findings
  * in the packages that the build upgrades. The package manager of the pinned
@@ -16,11 +18,10 @@
  * Usage: node base-image-rebuild.mjs --candidates <json> --state-out <json>
  *   --body <file> --text <file> [--state <json>] [--dispatch] [--skip-gate]
  * Needs docker and trivy. Writes changed=true|false,
- * alert=true|false, auto-merge=true|false and auto-merge-reason=<reasons> to
- * $GITHUB_OUTPUT, and the plan to $GITHUB_STEP_SUMMARY. A rebuilt image that
- * skipped the rebuild gate or adds a package makes the PR not ready for
- * auto-merge. Reads the hours of the rebuild gate from REBUILD_GATE_HOURS (see
- * gateHoursFromEnv).
+ * alert=true|false, auto-merge=true|false, auto-merge-reason=<reasons> and
+ * labels=<the backport labels, see rebuiltFromOther> to $GITHUB_OUTPUT, and the plan to $GITHUB_STEP_SUMMARY. A rebuilt image that
+ * skipped the rebuild gate makes the PR not ready for auto-merge. Reads the
+ * hours of the rebuild gate from REBUILD_GATE_HOURS (see gateHoursFromEnv).
  */
 
 import { execFileSync } from 'node:child_process';
@@ -58,15 +59,21 @@ import {
 	commitOf,
 	fetchWithRetry,
 	github,
+	imageDirsAt,
+	labelsOutput,
+	rebuiltFromOther,
+	renderNoBackport,
 	resolveDigest,
 } from './base-image-chain-pr.mjs';
 import {
 	addedFindings,
+	addedPackages,
 	autoMergeOf,
 	autoMergeOutput,
 	removedFindings,
 	renderAutoMerge,
 	renderFindings,
+	renderNewPackages,
 	updatePins,
 } from './base-image-pin-pr.mjs';
 
@@ -79,16 +86,20 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_REBUILD_GATE_HOURS = 24;
 export const RETRY_MS = 7 * DAY_MS;
 
-/** The bases that n8n builds, with their pin, their OS source and its package manager. */
-export const TARGETS = BASE_PINS.map((spec) =>
-	spec.source === 'DEBIAN_IMAGE'
-		? { ...spec, target: 'base-debian', distro: 'debian' }
-		: { ...spec, target: 'base', distro: 'alpine' },
-);
+/**
+ * The bases that a dispatch rebuilds, with their pin, their OS source and its
+ * package manager. The Debian base gets its fixes from DEBIAN_SNAPSHOT and
+ * DEBIAN_UPGRADES (see base-image-upgrades.mjs), so it needs no dispatch.
+ */
+export const TARGETS = BASE_PINS.filter((spec) => spec.source === 'ALPINE_IMAGE').map((spec) => ({
+	...spec,
+	target: 'base',
+	distro: 'alpine',
+}));
 
 /**
- * Shell scripts that read "<package> <fixed version>" lines and print
- * "<package> <version>" when the repository has a version with the fix. Each
+ * A shell script that reads "<package> <fixed version>" lines and prints
+ * "<package> <version>" when the repository has a version with the fix. It
  * runs in the OS image, so it reads the repository and compares the versions
  * as the base build does.
  */
@@ -100,46 +111,13 @@ while read -r pkg fixed; do
   version=\${newest#"$pkg"-}
   [ "$(apk version -t "$version" "$fixed")" = "<" ] || echo "$pkg $version"
 done`,
-	debian: `apt-get update -qq >/dev/null || exit 3
-while read -r pkg fixed; do
-  version=$(apt-cache policy "$pkg" | awk '/Candidate:/ { print $2 }')
-  [ -n "$version" ] && [ "$version" != "(none)" ] || continue
-  if dpkg --compare-versions "$version" ge "$fixed"; then echo "$pkg $version"; fi
-done`,
 };
 
-// Both apt-get install commands in n8n-base can upgrade inherited packages.
-// libssl3t64 also upgrades its matching OpenSSL provider.
-const DEBIAN_UPGRADES = new Set([
-	'libc6',
-	'libc-bin',
-	'login.defs',
-	'passwd',
-	'ca-certificates',
-	'git',
-	'openssh-client',
-	'tini',
-	'tzdata',
-	'tar',
-	'gzip',
-	'graphicsmagick',
-	'libaio1t64',
-	'libatomic1',
-	'libstdc++6',
-	'libsasl2-2',
-	'libssl3t64',
-	'openssl-provider-legacy',
-	'liblz4-1',
-	'libzstd1',
-	'libxxhash0',
-	'zlib1g',
-	'libffi8',
-	'libgdbm6t64',
-	'libsqlite3-0',
-]);
-
-export const upgradesAtBuild = (source, pkg) =>
-	source === 'DEBIAN_IMAGE' && DEBIAN_UPGRADES.has(pkg);
+/**
+ * Whether a build of the base can fix a finding of an OS package: on Debian,
+ * DEBIAN_SNAPSHOT and DEBIAN_UPGRADES cover every package.
+ */
+export const upgradesAtBuild = (source) => source === 'DEBIAN_IMAGE';
 
 const keyOf = (finding) => `${finding.id} ${finding.pkg}`;
 
@@ -164,7 +142,8 @@ export function rebuildFindings(scans, source) {
 		const known = upstream ? sourceKeys(upstream) : new Set();
 		for (const finding of base.findings) {
 			const key = keyOf(finding);
-			if (known.has(key) && !upgradesAtBuild(source.source, finding.pkg)) continue;
+			// The upgrades PR covers the packages of the OS image (see base-image-upgrades.mjs).
+			if (known.has(key)) continue;
 			const entry = findings.get(key) ?? { ...finding, platforms: [] };
 			entry.platforms.push(platform);
 			findings.set(key, entry);
@@ -341,7 +320,7 @@ export async function planTarget(
 }
 
 /** The Markdown body of the rebuild PR. */
-export function renderBody(pins, { runUrl }) {
+export function renderBody(pins, { runUrl, otherBuild = [] }) {
 	// Each change from planTarget tells the hours of its gate.
 	const changes = pins.map((change) => ({ gateHours: DEFAULT_REBUILD_GATE_HOURS, ...change }));
 	const lines = [
@@ -349,6 +328,7 @@ export function renderBody(pins, { runUrl }) {
 		'',
 		renderAutoMerge(autoMergeOf(changes)),
 		'',
+		...renderNoBackport(otherBuild),
 	];
 	for (const change of changes) {
 		lines.push(
@@ -364,6 +344,7 @@ export function renderBody(pins, { runUrl }) {
 				`A manual run skipped the ${change.gateHours}-hour gate: this image is less than ${change.gateHours} hours old.`,
 				'',
 			);
+		lines.push(...renderNewPackages(addedPackages(change)));
 		lines.push(...renderFindings('Removed findings', removedFindings(change)));
 		const added = addedFindings(change);
 		if (added.length > 0) lines.push(...renderFindings('Added findings', added));
@@ -523,9 +504,10 @@ async function main() {
 	const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
 	const runUrl = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
 	const summary = ['## Base rebuild', '', ...notes, ''];
+	const otherBuild = await rebuiltFromOther(changes, imageDirsAt);
 	if (changes.length > 0) {
 		writeFileSync(BAKE_FILE, updatePins(hcl, changes));
-		const body = renderBody(changes, { runUrl });
+		const body = renderBody(changes, { runUrl, otherBuild });
 		writeFileSync(values.body, body);
 		summary.push('### The rebuild PR', '', body);
 	}
@@ -535,7 +517,7 @@ async function main() {
 	if (process.env.GITHUB_OUTPUT) {
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${changes.length > 0}\nalert=${events.length > 0}\n${autoMergeOutput(autoMergeOf(changes))}`,
+			`changed=${changes.length > 0}\nalert=${events.length > 0}\n${autoMergeOutput(autoMergeOf(changes))}${labelsOutput(otherBuild)}`,
 		);
 	}
 }

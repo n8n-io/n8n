@@ -1,196 +1,69 @@
 export const PACKAGE_TAGS = ['N8nPackage'];
 
-export const EXPORT_SUMMARY =
-	'Beta: Export agents, workflows, Skills, folders, projects, or Preferences as an n8n package';
+const BETA_NOTE = '**Beta** — Breaking changes can occur without a new major version.\n\n';
+
+export const EXPORT_SUMMARY = 'Beta: Export an n8n package';
 export const EXPORT_DESCRIPTION =
-	'**Beta** — breaking changes may still occur without major version bump.\n\n' +
-	'Export a gzipped tar archive (`.n8np`). The destination must support package format 1.\n' +
-	'Use `agentIds`, `workflowIds`, or `folderIds`, or use `projectIds` for whole projects.\n' +
-	'Do not combine these two groups. Each exported folder includes its nested\n' +
-	'folders. Whole projects include their agents when the agents module is enabled.\n' +
-	'Explicit agent selections require the agents module. Empty projects export\n' +
-	'project metadata only. `versionPolicy` selects the version for both agents and\n' +
-	'workflows and defaults to `latest`. `dependencyPolicy` applies to both entity\n' +
-	'types and defaults to `fail` when a required definition is absent from the\n' +
-	'package. The response is streamed as `application/gzip` with a `Content-Disposition`\n' +
-	'attachment header. Requires the n8n Packages feature to be licensed.\n\n' +
-	'API key scopes: `agent:export` is required for explicitly selected agents.\n' +
-	'`workflow:export` is required for explicitly selected workflows or folders.\n' +
-	'`project:export` is sufficient for whole-project exports, including their\n' +
-	'agents and workflows. Included dependencies need no additional API key scope.\n' +
-	"The caller's project permissions apply to all included entities. When\n" +
-	'`includeVariableValues` is true (the default) and exported entities reference\n' +
-	'variables, `variable:list` is also required. Exports that reference no variables\n' +
-	'do not need it.\n\n' +
-	'Agent definitions include referenced skills, custom tools, and schedules.\n' +
-	'Knowledge base files and runtime data are excluded.\n\n' +
-	'Preferences are saved AI instructions. Use `includePreferences` for the selected projects ' +
-	'or `preferenceIds` for individual project, instance, or personal Preferences. You can export ' +
-	'only your own personal Preferences. Both options require `aiPreference:export`.\n\n' +
-	'Skills you select with `skillIds` or `includeSkills` use the latest saved version. ' +
-	'Use `skillIds` for project or instance Skills, or set `includeSkills=true` to include all ' +
-	'Skills in the selected projects. Both options require `skill:export` and read access.\n\n' +
-	'When the export uses the published version of an Agent, it includes the exact Skill ' +
-	'versions recorded at publication. Agent drafts follow the latest saved Skill versions ' +
-	'by default. Enable the Agent and Skill Promotions preview to keep draft pins. The preview ' +
-	'also includes Skill availability settings for the Assistant and MCP.\n\n' +
-	'Synced Skills include saved content, frontmatter, and supporting files, but no source ' +
-	'connections, credentials, or pending updates.\n';
+	BETA_NOTE +
+	'Download a `.n8np` archive. The source needs a license for n8n packages. The destination must support format 1.\n\n' +
+	'Select at least one item. You can combine Agents, workflows, and folders, or export whole projects instead. You can also export Skills and Preferences separately or with either selection.\n\n' +
+	'**API key scopes by selection**\n\n' +
+	'- Agents require `agent:export`.\n' +
+	'- Workflows and folders require `workflow:export`.\n' +
+	'- Projects require `project:export`, which covers their Agents and workflows.\n' +
+	'- Selected Skills require `skill:export`.\n- Preferences require `aiPreference:export`.\n' +
+	'- Exporting referenced variable values requires `variable:list`.\n\n' +
+	'You need access to all included items. Dependencies require no extra export scopes.\n\n' +
+	'Agents include referenced Skills, custom tools, and schedules. The package excludes knowledge base files and runtime data. Synced Skills include saved content only.\n\n' +
+	'Skills selected with `skillIds` or `includeSkills` use their latest saved versions. When the export uses a published Agent version, it keeps the Skill versions recorded at publication. Draft Agents follow the latest saved Skill versions unless the Agent and Skill Promotions preview is on. The preview also includes Skill availability settings for n8n Assistant and MCP clients.';
 
 export const EXPORT_422_DESCRIPTION =
-	'A requested workflow cannot be exported because its stored data is invalid. ' +
-	'The message names the workflow and the invalid fields.';
-
-export const EXPORT_200_DESCRIPTION =
-	'A gzipped tar archive containing the exported package contents.';
+	'A workflow contains invalid data. The message identifies the workflow and fields to fix.';
+export const EXPORT_200_DESCRIPTION = 'Gzip-compressed tar archive (`.n8np`).';
 export const EXPORT_COUNTS_HEADER_DESCRIPTION =
-	'JSON-serialized per-entity counts of what actually ended up in the\n' +
-	'package (after folder bundling and auto-inclusion), e.g.\n' +
-	'`{"agents":1,"workflows":2,"folders":1,"credentials":0,"dataTables":0,"variables":0,"tags":0}`.\n';
+	'JSON counts include folder contents and dependencies added during export. For example, `{"agents":1,"workflows":2,"folders":1,"credentials":0,"dataTables":0,"variables":0,"tags":0}`. The `skills` and `preferences` counts are optional.';
 
-export const IMPORT_SUMMARY = 'Beta: Import an n8n package into a project';
+const UPLOAD_NOTE =
+	'Upload a format 1 `.n8np` archive in the `package` form field. `N8N_PAYLOAD_SIZE_MAX` sets the upload limit (default 16 MB).\n\n';
+
+const IMPORT_SCOPES =
+	'**API key scopes**\n\n' +
+	'Include the import scope for each type you select. Additional scopes depend on what the import changes.\n\n' +
+	'- Workflows require `workflow:import`. Publishing requires `workflow:activate` and unpublishing requires `workflow:deactivate`. Archiving, restoring, or deleting requires `workflow:delete`.\n' +
+	'- Selected Skills require `skill:import`. Changes require `skill:create`, `skill:update`, or `skill:delete`. To import availability settings, enable the Agent and Skill Promotions preview on the destination. Changing these settings requires `skill:update` on an existing Skill.\n' +
+	'- To import Preferences, enable them on the destination and grant `aiPreference:import`. Changes require `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`.\n' +
+	'- New projects require `project:create`. New data tables require `dataTable:create`.\n- New folders require `folder:create`. Folder changes require a license that supports folders.';
+
+export const IMPORT_SUMMARY = 'Beta: Import an n8n package';
 export const IMPORT_DESCRIPTION =
-	'**Beta** — breaking changes may still occur without major version bump.\n\n' +
-	'Imports Agent-only, workflow-only, Preference-only, Skill-only, mixed, and whole-project packages. The Agents module ' +
-	'must be active for packages that contain Agents. Send the gzip-compressed tar ' +
-	'archive (`.n8np`) as the multipart field `package`. Optional routing uses form fields `projectId` ' +
-	'and `folderId` (omit or send empty for defaults). Every optional mode/policy field ' +
-	'(credential, Agent, workflow, project, folder, data table, variable, and tag) takes its default ' +
-	'when omitted; the one non-fixed default is `folderConflictPolicy`, which follows ' +
-	'`projectConflictPolicy` on a project package. The required `conflictPolicy` ' +
-	'field controls matches for Agents, workflows, and Skills. It replaces `workflowConflictPolicy`; ' +
-	'the old field is rejected. `idPolicy` and `publishingPolicy` apply to Agents and workflows. ' +
-	'They replace the workflow-specific and Agent-specific fields, which are rejected. ' +
-	'Maximum upload size is `N8N_ENDPOINTS_PAYLOAD_SIZE_MAX` ' +
-	'MB (default 16).\n\n' +
-	'Only package format 1 is supported. The package must include `manifest.json` and every ' +
-	'file it references.\n\n' +
-	'Credential and dependency references are resolved before writes. Request bindings support ' +
-	'credential overrides only. Agent and workflow identities are matched automatically.\n\n' +
-	'Agent packages require `agent:import` and `agent:read`. Workflow packages require ' +
-	'`workflow:import`. Mixed packages require both import grants. A project package requires ' +
-	'`project:create` when it creates a project, and `project:update` when ' +
-	'`projectConflictPolicy=overwrite` changes the details of an existing project. An import ' +
-	'requires `folder:create` only when it creates a folder, and a license that supports ' +
-	'folders only when it creates, changes or removes a folder. It requires ' +
-	'`dataTable:create` only when it creates a data table. Planned Agent actions also ' +
-	'require `agent:create`, `agent:update`, `agent:publish`, or `agent:unpublish`. Skipped Agents ' +
-	'do not require write grants. Creating a Skill requires `skill:create`. Adding a version ' +
-	'or changing availability on an existing Skill requires `skill:update`. Removing a Skill ' +
-	'requires `skill:delete`. ' +
-	'When the import publishes a workflow, including a republish under ' +
-	'`preserve-published-state`, the API key needs `workflow:activate`. When it unpublishes ' +
-	'one, the key needs `workflow:deactivate`. Skipped workflows and workflows marked as ' +
-	'archived in the package need neither publication scope. Archiving or restoring a matched ' +
-	'workflow needs `workflow:delete`. Restoring and publishing a workflow requires both ' +
-	'`workflow:delete` and `workflow:activate`. Archiving or restoring a matched Agent needs ' +
-	'`agent:delete`. ' +
-	'Creating a missing credential requires `credential:create`. ' +
-	"Destination-project permissions and dependency scopes still apply. The caller's role in " +
-	'the target project must allow each folder and workflow that the import creates or ' +
-	'changes. Otherwise the import returns `folder-write-forbidden` or ' +
-	'`workflow-write-forbidden` before any write. A workflow package with folders checks ' +
-	'`folder:create` and `folder:update` first, and returns 403 when the role lacks them.\n\n' +
-	'The response contains Agent summaries in `agents`, source IDs in `bindings.agents`, and ' +
-	'totals in `counts.agents`. Definition import and publication have separate outcomes. ' +
-	'Check `agents[].publishing.state` and `workflows[].publishing.state` for publication ' +
-	'results, including `failed`. A publication failure retains the imported definition and ' +
-	'returns HTTP 200.\n\n' +
-	'Selecting or removing Skills requires `skill:import`. A Skill-only import needs no Agent ' +
-	'or workflow permissions. The import also includes Skills that imported Agents need. ' +
-	'Only project Skills need a target project. Imported Skills do not sync with the source. ' +
-	'A synced destination Skill blocks import even under `skip`. You cannot remove Skills in use. ' +
-	'Protected instances reject Skill changes. Availability settings for the Assistant and MCP ' +
-	'require the Agent and Skill Promotions preview on the destination.\n\n' +
-	'With `fail` or `new-version`, importing a Skill version for the first time can add a local ' +
-	'version even if the content is identical. With `skip`, the import can still add missing ' +
-	'versions that Agents pin. Both cases require `skill:update` on an existing Skill. Retries ' +
-	'reuse saved versions. Content changes affect all Agents that follow the latest version, ' +
-	'even outside the package. Pins and workflow references stay unchanged.\n\n' +
-	'Check `skills`, `skills[].snapshots`, `counts.skills`, and `agents[].skillRefs` for results. ' +
-	'If a later step fails, the error reports saved Skill changes.\n\n' +
-	'Selected-Agent exports use this endpoint. Agent content is rejected by `/import-selection`, ' +
-	'directory imports, and Promotions before writes.\n\n' +
-	'To import Preferences, enable them on the destination and grant `aiPreference:import`. ' +
-	'Changes also require `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`. ' +
-	'Preferences keep their IDs. Personal Preferences belong to the importing user. An ID owned ' +
-	'by another user blocks import. For project Preferences exported without their project, ' +
-	'set `projectId`. Protected environments block changes to shared Preferences.\n\n' +
-	'The import checks Preferences before writes and applies them after other content. ' +
-	'Conflicts appear as `preference-conflict` issues. If a later step fails, earlier changes ' +
-	'remain. The error includes completed results and counts.\n\n' +
-	'Example multipart fields: `conflictPolicy=new-version`, `idPolicy=source`, ' +
-	'`publishingPolicy=match-source`, ' +
-	'and `bindings={"credentials":{"source-credential":"target-credential"}}`.';
+	BETA_NOTE +
+	UPLOAD_NOTE +
+	'Set `conflictPolicy` to choose how to handle existing Agents, workflows, and Skills. Use `bindings` to map credentials before automatic matching. Packages with Agents require the Agents module.\n\n' +
+	'**Check the result**\n\n' +
+	'An HTTP 200 response can include publication failures. Check `agents[].publishing.state` and `workflows[].publishing.state`. The imported definitions stay saved. If a later step fails, check the error for completed Skill and Preference changes before you retry.\n\n' +
+	'**Skills and Preferences**\n\n' +
+	'Imported Skills are editable copies and receive no updates from external sources. Workflow references inside Skills keep their source IDs. Agent pins keep their original content. See `skills[].snapshots` and `agents[].skillRefs` for imported versions.\n\n' +
+	'Personal Preferences belong to you on the destination. An ID that belongs to another user blocks the import. To remove Preferences, list their IDs in `deletedPreferenceIds`.\n\n' +
+	IMPORT_SCOPES +
+	'\n- Agents require `agent:import` and `agent:read`. Changes can require `agent:create`, `agent:update`, `agent:publish`, or `agent:unpublish`. Archiving or restoring requires `agent:delete`.\n' +
+	'- Updating project details requires `project:update`. Creating credentials requires `credential:create`.\n\n' +
+	'Your project role must also allow each change.';
 
 export const IMPORT_409_DESCRIPTION =
-	'Import blocked by at least one conflict among the issues — an Agent or workflow identity conflict, ' +
-	'a Skill conflict, a folder conflict, a tag conflict (rename drift or name collision), a data table conflict ' +
-	'(id owned by another project, or a name that another table in the project has), a variable ' +
-	'whose bundled value differs from the resolved target, or a selected destination also named ' +
-	'for deletion. Skill conflicts, including Agent dependencies, return a `skill-conflict` issue.';
+	'At least one conflict blocks the import. Check `issues` for the affected items and conflict types.';
 export const IMPORT_422_DESCRIPTION =
-	'Import blocked by non-conflict issues only — for example unresolved credentials or ' +
-	'variables, invalid Agent definitions or dependencies, node types this instance does not have, ' +
-	"a delete the caller may not perform, a folder or workflow write that the caller's " +
-	'project role does not allow, or ' +
-	'variable stubs whose creation would exceed the instance variable quota.';
+	'Check `issues` for missing dependencies, invalid data, permission limits, or other problems that block the import.';
 
-export const IMPORT_SELECTION_SUMMARY =
-	'Beta: Import selected workflows, Skills, and Preferences from an n8n package';
+export const IMPORT_SELECTION_SUMMARY = 'Beta: Import selected workflows, Skills, and Preferences';
 export const IMPORT_SELECTION_DESCRIPTION =
-	'**Beta** — breaking changes may still occur without major version bump.\n\n' +
-	'Import selected workflows, Skills, and Preferences from a project package (`.n8np`). ' +
-	'Only package format 1 is supported. Send the archive as the multipart field ' +
-	'`package`. The import is **additive** (cherry-pick): it never removes a workflow the ' +
-	'selection omits. It creates or updates only the workflows named in ' +
-	'`selectedWorkflowIds`, and deletes only the destination workflows named in ' +
-	'`deletedWorkflowIds`. Use `selectedSkillIds` to import selected Skills and ' +
-	'`deletedSkillIds` for explicit removals. These fields are JSON arrays. Omitted Skill ' +
-	'lists leave Skills unchanged. Skill selections require `skill:import` and, for changes, ' +
-	'`skill:create`, `skill:update`, or `skill:delete`. No workflow permission is needed for ' +
-	'a Skill-only selection. Instance Skills keep their scope. Project Skills must belong to ' +
-	'the selected project. A synced destination Skill blocks import even under `skip`. ' +
-	'With `fail` or `new-version`, the first import of a Skill version can add a local version, ' +
-	'even if the content is identical. This requires `skill:update` on an existing Skill. ' +
-	'Importing availability settings for the Assistant or MCP requires the Agent and Skill ' +
-	'Promotions preview on the destination.\n\n' +
-	'`selectedProjectId` names the single source project the selection is scoped to (its id ' +
-	'as it appears in the package). The selected workflows are written into the instance ' +
-	'project whose id matches that source project, which is created if it does not yet exist; ' +
-	'there is no separate target-project field. `selectedWorkflowIds` are source ids within ' +
-	'that project; ids that belong to another project are dropped. `deletedWorkflowIds` are ' +
-	'destination ids in the same project; an absent id is a tolerated no-op, and a delete ' +
-	'needs the `workflow:delete` scope. A delete id must not match the destination id of a ' +
-	'selected workflow, including when `conflictPolicy=skip`. This overlap returns a ' +
-	'409 before any writes.\n\n' +
-	'The package must be a project package (a workflow package is rejected with a 400). The ' +
-	'cherry-pick conflict policies (folder, tag, and project) are fixed and are not accepted ' +
-	'here; only `conflictPolicy`, `preferenceConflictPolicy`, `idPolicy`, and `overwriteDeletionPolicy` ' +
-	'are configurable. Maximum upload size is `N8N_ENDPOINTS_PAYLOAD_SIZE_MAX` MB (default ' +
-	'16). ' +
-	'The API key also needs `project:create` when the selected project does not exist. The ' +
-	'import never changes an existing project, so it never needs `project:update`. It needs ' +
-	'`folder:create` and a license that supports folders only when it creates a folder for a ' +
-	'selected workflow, or a folder above it. ' +
-	'Packages that contain Agents are rejected before writes. Use the ordinary import endpoint ' +
-	'for selected-Agent exports. `conflictPolicy` replaces `workflowConflictPolicy`, and ' +
-	'`idPolicy` replaces `workflowIdPolicy`. The old fields are rejected. ' +
-	'Publication remains fixed to `match-source`. When `match-source` publishes a selected ' +
-	'workflow, the API key also needs `workflow:activate`. When it unpublishes one, the key ' +
-	'needs `workflow:deactivate`. Archiving or restoring a matched workflow also needs ' +
-	'`workflow:delete`. Restoring and publishing a workflow requires both `workflow:delete` ' +
-	'and `workflow:activate`.\n\n' +
-	'Use `selectedPreferenceIds` to import Preferences and `deletedPreferenceIds` to remove them. ' +
-	'Both require `aiPreference:import` and, for changes, `aiPreference:create`, ' +
-	'`aiPreference:update`, or `aiPreference:delete`. Skipped Preferences need no write permission.';
+	BETA_NOTE +
+	UPLOAD_NOTE +
+	'Use a project package without Agents. For packages with Agents, use `POST /n8n-packages/import`.\n\n' +
+	'Set `selectedProjectId` to one project in the package. n8n creates the project if its ID is missing on this instance. Existing project details stay unchanged.\n\n' +
+	'Send ID lists as JSON arrays. Use `selectedWorkflowIds=[]` to import no workflows. n8n merges only the folders on the paths to selected workflows.\n\n' +
+	'List items to remove in the deletion lists. With `new-version`, n8n can also archive or restore selected workflows to match the package. Workflow publication follows `match-source`.\n\n' +
+	IMPORT_SCOPES;
 
 export const IMPORT_SELECTION_409_DESCRIPTION =
-	'Import blocked by at least one conflict among the issues — for example a workflow ' +
-	'source-id conflict under `conflictPolicy=fail`, or a selected destination also ' +
-	'named for deletion (`workflow-removal-conflict`).';
-export const IMPORT_SELECTION_422_DESCRIPTION =
-	'Import blocked by non-conflict issues only — for example a delete the caller may not ' +
-	"perform (`workflow-removal-forbidden`), a folder or workflow write that the caller's " +
-	'project role does not allow, unresolved credentials, or node types this instance does ' +
-	'not have.';
+	'At least one conflict blocks the import. For example, a workflow selected for import also appears in `deletedWorkflowIds`.';
+export const IMPORT_SELECTION_422_DESCRIPTION = IMPORT_422_DESCRIPTION;

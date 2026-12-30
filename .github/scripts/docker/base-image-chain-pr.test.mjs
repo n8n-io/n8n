@@ -18,6 +18,7 @@ import {
 	planNodeChain,
 	planPins,
 	renderBody,
+	rebuiltFromOther,
 } from './base-image-chain-pr.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -98,6 +99,34 @@ describe('baseLag', () => {
 			async () => olderDebian,
 		);
 		assert.equal(lagging.lags, true);
+	});
+
+	it('lags when the upgrades of the base changed after the build', async () => {
+		// The refresh PRs change the list on master, so the test sets its own values.
+		const withList = (list) =>
+			hcl.replace(/(variable "ALPINE_UPGRADES" \{ default = ")[^"]*/, `$1${list}`);
+		const empty = withList('');
+		const upgraded = withList('busybox>=1.38.0-r13');
+		assert.notEqual(upgraded, empty);
+		const spec = { pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE', args: ['ALPINE_UPGRADES'] };
+		assert.equal((await baseLag(upgraded, spec, async () => empty)).lags, true);
+		assert.equal((await baseLag(upgraded, spec, async () => upgraded)).lags, false);
+		// The Debian base follows its snapshot and its list.
+		const debianSpec = {
+			pin: 'DEBIAN_RUNTIME_IMAGE',
+			source: 'DEBIAN_IMAGE',
+			args: ['DEBIAN_SNAPSHOT', 'DEBIAN_UPGRADES'],
+		};
+		const moved = hcl.replace(
+			/(variable "DEBIAN_SNAPSHOT" \{ default = ")[^"]+/,
+			'$120991231T000000Z',
+		);
+		assert.notEqual(moved, hcl);
+		assert.equal((await baseLag(moved, debianSpec, async () => hcl)).lags, true);
+		// A bake file from before the variable reads as an empty list.
+		const older = empty.replace('variable "ALPINE_UPGRADES" { default = "" }\n', '');
+		assert.notEqual(older, empty);
+		assert.equal((await baseLag(empty, spec, async () => older)).lags, false);
 	});
 
 	it('lags when the tag of the base has no commit', async () => {
@@ -469,6 +498,16 @@ describe('renderBody', () => {
 		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 	});
 
+	it('tells why a PR gets no backport labels', () => {
+		const changes = [{ source: 'RUNTIME_IMAGE', pinned: 'a', newest: 'b' }];
+		const runUrl = 'https://github.com/n8n-io/n8n/actions/runs/2';
+		assert.match(
+			renderBody(changes, { runUrl, otherBuild: ['RUNTIME_IMAGE'] }),
+			/^\*\*Backport labels: no\.\*\* The Dockerfile of `RUNTIME_IMAGE` changed after the build of the old pin\./m,
+		);
+		assert.doesNotMatch(renderBody(changes, { runUrl }), /Backport labels/);
+	});
+
 	it('explains that the Node update pins all images together', () => {
 		const body = renderBody([], {
 			runUrl: 'https://github.com/n8n-io/n8n/actions/runs/2',
@@ -476,6 +515,45 @@ describe('renderBody', () => {
 		});
 		assert.match(body, /images of the Node update/);
 		assert.match(body, /move to the new Node at once/);
+	});
+});
+
+describe('rebuiltFromOther', () => {
+	const [a, b] = ['a'.repeat(40), 'b'.repeat(40)];
+	const change = (source, image, from = a, to = b) => ({
+		source,
+		pinned: `${image}:26.15.1-${from}@${digest('1')}`,
+		newest: `${image}:26.15.1-${to}@${digest('2')}`,
+	});
+	const dirsAt = (trees) => async (commit) => new Map(Object.entries(trees[commit]));
+
+	it('finds the pins whose Dockerfile directory changed between the two builds', async () => {
+		const changes = [
+			change('RUNTIME_IMAGE', 'n8nio/base'),
+			change('N8N_BUILDER_IMAGE', 'n8nio/node-patched'),
+			change('PC_BUILDER_IMAGE', 'n8nio/node-pc'),
+		];
+		const same = { 'n8n-base': 'x', 'node-pc': 'y' };
+		assert.deepEqual(await rebuiltFromOther(changes, dirsAt({ [a]: same, [b]: same })), []);
+		assert.deepEqual(
+			await rebuiltFromOther(changes, dirsAt({ [a]: same, [b]: { ...same, 'n8n-base': 'z' } })),
+			['RUNTIME_IMAGE'],
+		);
+		assert.deepEqual(
+			await rebuiltFromOther(changes, dirsAt({ [a]: same, [b]: { ...same, 'node-pc': 'z' } })),
+			['N8N_BUILDER_IMAGE', 'PC_BUILDER_IMAGE'],
+		);
+	});
+
+	it('counts a pin that it cannot compare', async () => {
+		const noCommit = {
+			...change('RUNTIME_IMAGE', 'n8nio/base'),
+			pinned: `n8nio/base:26.15.1@${digest('1')}`,
+		};
+		const trees = dirsAt({ [a]: {}, [b]: { 'n8n-base': 'x' } });
+		assert.deepEqual(await rebuiltFromOther([noCommit], trees), ['RUNTIME_IMAGE']);
+		const missing = [change('RUNTIME_IMAGE', 'n8nio/base', a, a)];
+		assert.deepEqual(await rebuiltFromOther(missing, trees), ['RUNTIME_IMAGE']);
 	});
 });
 

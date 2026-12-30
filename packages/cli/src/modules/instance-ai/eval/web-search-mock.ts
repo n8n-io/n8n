@@ -2,6 +2,7 @@ import type { Logger } from '@n8n/backend-common';
 import { OperationalError } from '@n8n/errors';
 
 import { buildDateAnchors } from './date-anchors';
+import type { MockModel } from './mock-handler';
 import { generateJson } from './mock-utils';
 
 // ---------------------------------------------------------------------------
@@ -48,6 +49,8 @@ export interface WebSearchMockOptions {
 	now?: Date;
 	/** The IANA zone whose calendar day is "today" in the date anchors. Omitted: UTC. */
 	timeZone?: string;
+	/** A model chosen by the host, for example the model of an agent test chat. */
+	model?: MockModel;
 }
 
 const SEARCH_PROMPT = [
@@ -141,6 +144,7 @@ export function createWebSearchMock(
 					validateSearchResults,
 					logger,
 					signal,
+					options.model,
 				);
 				// A stopped search is not a failed generation. Do not keep it for a later call.
 				if (!results && signal?.aborted) {
@@ -148,6 +152,8 @@ export function createWebSearchMock(
 					throw new WebSearchStoppedError();
 				}
 				if (!results) {
+					// The user of a host model can repair it, so a later search asks the model again.
+					if (options.model) cache.delete(cacheKey);
 					logger.warn(`[EvalWebSearchMock] generation failed for query "${args.query}"`);
 					return {
 						query: args.query,

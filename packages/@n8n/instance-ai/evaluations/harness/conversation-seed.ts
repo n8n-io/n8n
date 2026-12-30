@@ -65,7 +65,7 @@ const SeedProjectSchema = z.object({
 		// case load rather than mid-run, where the create call returns a 400 that
 		// `createTeamProject` reports as a licensing/quota problem.
 		.max(255)
-		.refine((name) => name.trim() === name, { message: 'project name must be trimmed' }),
+		.refine((name) => name.trim() === name, { error: 'project name must be trimmed' }),
 });
 
 /** The restore DTO's own table schema (id 8–64 characters, name at most 128,
@@ -122,7 +122,7 @@ const seedMessageObjectSchema = z
 			.string()
 			.min(1)
 			.refine((v) => !Number.isNaN(Date.parse(v)), {
-				message: 'must be a parseable timestamp (e.g. an ISO 8601 string)',
+				error: 'must be a parseable timestamp (e.g. an ISO 8601 string)',
 			}),
 		content: z.array(SeedMessageBlockSchema).optional(),
 	})
@@ -177,7 +177,7 @@ export const ConversationSeedSchema = z.object({
 		.prefault([])
 		.refine(
 			(workflows) => new Set(workflows.map((workflow) => workflow.id)).size === workflows.length,
-			{ message: 'seed workflow ids must be unique — references resolve by id' },
+			{ error: 'seed workflow ids must be unique — references resolve by id' },
 		),
 	/** Data tables the history references, recreated (and id-rewritten) on restore. */
 	dataTables: z.array(SeedDataTableSchema).prefault([]),
@@ -220,7 +220,7 @@ export const ConversationSeedSchema = z.object({
 		.prefault([])
 		.refine(
 			(projects) => new Set(projects.map((project) => project.name)).size === projects.length,
-			{ message: 'seed project names must be unique — a case refers to them by name' },
+			{ error: 'seed project names must be unique — a case refers to them by name' },
 		),
 });
 

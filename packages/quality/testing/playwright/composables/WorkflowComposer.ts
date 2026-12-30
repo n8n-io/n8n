@@ -38,16 +38,6 @@ export class WorkflowComposer {
 		await this.n8n.canvas.saveNewWorkflow(workflowName);
 	}
 
-	/**
-	 * Creates a new workflow by clicking the add workflow button
-	 * Workflow is autosaved after a name update
-	 * @param workflowName - The name of the workflow to create
-	 */
-	async createWorkflowFromSidebar(workflowName = 'My New Workflow') {
-		await this.n8n.sideBar.addWorkflowFromUniversalAdd('Personal');
-		await this.n8n.canvas.saveNewWorkflow(workflowName);
-	}
-
 	async duplicateWorkflow(name: string, tag?: string): Promise<n8nPage> {
 		const menu = this.n8n.workflowMenu;
 		await menu.openDuplicate();
@@ -125,7 +115,7 @@ export class WorkflowComposer {
 				new URL(response.url()).searchParams.get('search') === projectNameOrEmail,
 			{ timeout: 20_000 },
 		);
-		await this.n8n.page.keyboard.type(projectNameOrEmail, { delay: 50 });
+		await this.n8n.page.keyboard.insertText(projectNameOrEmail);
 		await searchResponse;
 
 		const projectOption = this.n8n.page
@@ -154,7 +144,7 @@ export class WorkflowComposer {
 			},
 			{ timeout: 20_000 },
 		);
-		await this.n8n.page.keyboard.type(folderName, { delay: 50 });
+		await this.n8n.page.keyboard.insertText(folderName);
 		await folderSearchResponse;
 
 		const folderOption = this.n8n.resourceMoveModal.getFolderOption(folderName);

@@ -11,7 +11,7 @@ import { ExecutionLedgerRowWriter } from '../execution-ledger-row.writer';
 import { ExecutionLedgerModule } from '../execution-ledger.module';
 
 const collector = vi.hoisted(() => ({ imported: false }));
-vi.mock('../execution-ledger-metrics.service', async (importOriginal) => {
+vi.mock('../execution-ledger-metrics.collector', async (importOriginal) => {
 	collector.imported = true;
 	return await importOriginal();
 });

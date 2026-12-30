@@ -54,6 +54,10 @@ import { readFile as fsReadFile } from 'node:fs/promises';
 import path from 'path';
 import { v4 as uuid } from 'uuid';
 
+import {
+	getFieldsWithStringDefault,
+	omitBlankFieldsWithDefault,
+} from '@/credentials/credential-data-merge';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { WorkflowPublishBlockedError } from '@/errors/response-errors/workflow-publish-blocked.error';
@@ -757,6 +761,13 @@ export class SourceControlImportService {
 		return { tags: [], mappings: [] };
 	}
 
+	async getRemoteWorkflowTags(context: SourceControlContext, workflowId: string) {
+		const { tags, mappings } = await this.getRemoteTagsAndMappingsFromFile(context);
+		return tags.filter((tag) =>
+			mappings.some((mapping) => mapping.workflowId === workflowId && mapping.tagId === tag.id),
+		);
+	}
+
 	async getLocalTagsAndMappingsFromDb(context: SourceControlContext): Promise<ExportableTags> {
 		const localTags = await this.tagRepository.find({ select: ['id', 'name'] });
 		const localMappings = await this.workflowTagMappingRepository.find({
@@ -1420,6 +1431,9 @@ export class SourceControlImportService {
 				}
 
 				const newCredentialObject = new Credentials({ id, name }, type);
+				const fieldsWithDefault = getFieldsWithStringDefault(
+					this.credentialsService.getCredentialTypePropertiesWithParents(type),
+				);
 
 				if (existingCredential?.data) {
 					// Credential exists - merge expressions from remote while preserving local plain values
@@ -1432,13 +1446,16 @@ export class SourceControlImportService {
 					const mergedData = mergeRemoteCrendetialDataIntoLocalCredentialData({
 						local: localData,
 						remote: data,
+						fieldsWithDefault,
 					});
 					await newCredentialObject.setData(mergedData);
 				} else {
 					// This is a safe guard, in principle remote data should already be sanitized
 					// This prevents importing invalid data that should have not been synched in the first place
 					const sanitizedData = sanitizeCredentialData(data);
-					await newCredentialObject.setData(sanitizedData);
+					await newCredentialObject.setData(
+						omitBlankFieldsWithDefault(sanitizedData, fieldsWithDefault),
+					);
 				}
 
 				this.logger.debug(`Updating credential id ${newCredentialObject.id as string}`);

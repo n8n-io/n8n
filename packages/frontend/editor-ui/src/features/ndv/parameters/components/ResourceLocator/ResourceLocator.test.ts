@@ -575,6 +575,43 @@ describe('ResourceLocator', () => {
 		expect(queryByTestId('rlc-item')).not.toBeInTheDocument();
 	});
 
+	it('asks for a credential when the list needs a search filter', async () => {
+		nodeTypesStore.getNodeType = vi.fn().mockReturnValue({
+			displayName: 'Test Node',
+			credentials: [{ name: 'testAuth', required: true }],
+		});
+		const { getByTestId } = renderComponent({
+			props: {
+				node: TEST_NODE_NO_CREDENTIALS,
+				parameter: {
+					...TEST_PARAMETER_MULTI_MODE,
+					modes: TEST_PARAMETER_MULTI_MODE.modes?.map((mode) => ({
+						...mode,
+						typeOptions: { ...mode.typeOptions, searchFilterRequired: true },
+					})),
+				},
+			},
+		});
+
+		await fireEvent.focus(getByTestId('rlc-input'));
+
+		await waitFor(() =>
+			expect(getByTestId('rlc-error-container')).toHaveTextContent('Add your credential'),
+		);
+	});
+
+	it('clears the value only when a parameter that it depends on changes', async () => {
+		const { emitted, rerender } = renderComponent({ props: { dependentParametersValues: null } });
+
+		await rerender({ dependentParametersValues: 'document-1' });
+		expect(emitted('update:modelValue')).toBeUndefined();
+
+		await rerender({ dependentParametersValues: 'document-2' });
+		expect(emitted('update:modelValue')).toEqual([
+			[{ ...TEST_MODEL_VALUE, value: '', cachedResultName: '', cachedResultUrl: '' }],
+		]);
+	});
+
 	it('renders list items when skipCredentialsCheckInRLC is true even without credentials', async () => {
 		const TEST_ITEMS = [
 			{ name: 'Test Resource', value: 'test-resource', url: 'https://test.com/test-resource' },

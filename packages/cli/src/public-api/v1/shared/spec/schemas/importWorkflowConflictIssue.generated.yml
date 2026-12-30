@@ -15,4 +15,4 @@ required:
   - sourceWorkflowId
   - existingWorkflowId
   - name
-description: A workflow whose source id already matches one in the target project, under the `fail` conflict policy.
+description: A workflow with this source ID already exists in the destination project and `conflictPolicy` is `fail`.
