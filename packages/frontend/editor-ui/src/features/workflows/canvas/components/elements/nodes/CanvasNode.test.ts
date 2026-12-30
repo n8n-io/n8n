@@ -225,6 +225,28 @@ describe('CanvasNode', () => {
 	});
 
 	describe('toolbar', () => {
+		it('mounts after the node without a hover', async () => {
+			const { findByTestId, queryByTestId } = renderComponent({
+				props: { ...createCanvasNodeProps() },
+			});
+
+			expect(queryByTestId('canvas-node-toolbar')).not.toBeInTheDocument();
+			expect(await findByTestId('canvas-node-toolbar')).toBeInTheDocument();
+		});
+
+		it('mounts with the node when it shows the status icons', () => {
+			const { getByTestId } = renderComponent({
+				props: { ...createCanvasNodeProps() },
+				global: {
+					provide: createCanvasProvide({ isExperimentalNdvActive: true }),
+					// In this mode, both need a Vue Flow store.
+					stubs: { CanvasNodeRenderer: true, CanvasNodeToolbar: true },
+				},
+			});
+
+			expect(getByTestId('canvas-node-toolbar')).toBeInTheDocument();
+		});
+
 		it('should render toolbar when node is hovered', async () => {
 			const { getByTestId } = renderComponent({
 				props: {
@@ -233,7 +255,7 @@ describe('CanvasNode', () => {
 			});
 
 			const node = getByTestId('canvas-node');
-			await fireEvent.mouseOver(node);
+			await fireEvent.mouseEnter(node);
 
 			expect(getByTestId('canvas-node-toolbar')).toBeInTheDocument();
 			expect(getByTestId('execute-node-button')).toBeInTheDocument();
@@ -252,7 +274,7 @@ describe('CanvasNode', () => {
 			});
 
 			const node = getByTestId('canvas-node');
-			await fireEvent.mouseOver(node);
+			await fireEvent.mouseEnter(node);
 
 			expect(getByTestId('canvas-node-toolbar')).toBeInTheDocument();
 			expect(() => getByTestId('execute-node-button')).toThrow();
