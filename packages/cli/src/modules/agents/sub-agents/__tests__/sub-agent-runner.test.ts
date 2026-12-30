@@ -63,6 +63,7 @@ import type {
 } from '../sub-agent-source-resolver';
 import type { AgentSandboxFilesService } from '../../agent-sandbox-files.service';
 import { AgentSimulationGymProvider } from '../../simulation/gym/agent-simulation-gym';
+import { simulatorModel } from '../../simulation/__tests__/simulator-model.fixture';
 import { GymSimulationBackend } from '../../simulation/gym/gym-simulation-backend';
 import { SimulationBackendRegistry } from '../../simulation/simulation-backend-registry';
 import { SimulationSession } from '../../simulation/simulation-session';
@@ -271,6 +272,7 @@ describe('SubAgentRunner', () => {
 			testChatId: parentThreadId,
 			agent: { agentId: parentAgentId, projectId, name: 'Parent', instructions: '', tools: [] },
 			firstMessage: 'hi',
+			model: simulatorModel(),
 		});
 		const session = new SimulationSession({
 			testChatId: parentThreadId,
