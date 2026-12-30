@@ -3,23 +3,23 @@ properties:
   label:
     type: string
     minLength: 1
-    description: Human-readable name shown in the UI.
+    description: Human-readable name shown in the UI
     example: My destination
   enabled:
     type: boolean
-    description: Whether the destination currently receives events.
+    description: Whether the destination currently receives events
     example: true
   subscribedEvents:
     type: array
     items:
       type: string
-    description: Event names (or group prefixes, e.g. `n8n.workflow`, which matches all `n8n.workflow.*` events) this destination receives. Retrieve the full list of streamable event names from `GET /settings/log-streaming/event-types`.
+    description: Event names (or group prefixes, e.g. `n8n.workflow`, which matches all `n8n.workflow.*` events) this destination receives. Use `*` to receive all events. With an empty list, the destination receives no events. Retrieve the full list of streamable event names from `GET /settings/log-streaming/event-types`.
     example:
       - n8n.workflow
       - n8n.audit
   anonymizeAuditMessages:
     type: boolean
-    description: Whether audit message payloads are anonymized before being sent.
+    description: Whether audit message payloads are anonymized before being sent
     example: false
   circuitBreaker:
     type: object
@@ -28,12 +28,12 @@ properties:
         type: integer
         minimum: 0
         exclusiveMinimum: true
-        description: Maximum failures within the sliding window before the breaker opens.
+        description: Maximum failures within the sliding window before the breaker opens
       failureWindow:
         type: integer
         minimum: 0
         exclusiveMinimum: true
-        description: Sliding window, in milliseconds, over which failures are counted.
+        description: Sliding window, in milliseconds, over which failures are counted
     description: Circuit-breaker tuning for delivery. After repeated failures the destination stops sending for a cool-down window instead of hammering an unhealthy target. All fields are optional; sensible defaults apply when omitted.
   type:
     type: string
@@ -44,7 +44,7 @@ properties:
   dsn:
     type: string
     format: uri
-    description: Sentry DSN the events are sent to.
+    description: Sentry DSN the events are sent to
     example: https://examplePublicKey@o0.ingest.sentry.io/0
   id:
     type: string

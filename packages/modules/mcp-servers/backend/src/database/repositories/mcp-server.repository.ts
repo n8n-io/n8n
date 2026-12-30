@@ -1,4 +1,9 @@
-import type { McpServerPreviewAccess, McpServerToolKind, ProjectType } from '@n8n/api-types';
+import type {
+	DependencyVersion,
+	McpServerPreviewAccess,
+	McpServerToolKind,
+	ProjectType,
+} from '@n8n/api-types';
 import {
 	BaseRepository,
 	isUniqueConstraintError,
@@ -343,6 +348,75 @@ export class McpServerRepository {
 			const project = byId.get(server.projectId);
 			return project ? [{ server, project: { name: project.name, type: project.type } }] : [];
 		});
+	}
+
+	/**
+	 * The links from servers to the targets: each server that is not deleted and whose draft or
+	 * published version has a tool of `kind` for one of `targetIds`, with the versions that have it.
+	 */
+	async findUsages(
+		kind: McpServerToolKind,
+		targetIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Array<{ serverId: string; targetId: string; versions: DependencyVersion[] }>> {
+		if (targetIds.length === 0) return [];
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerTool, 'tool')
+			.innerJoin(McpServer, 'server', 'server.id = tool.serverId')
+			.select('tool.serverId', 'serverId')
+			.addSelect('tool.targetId', 'targetId')
+			.addSelect('tool.versionId', 'versionId')
+			.addSelect('server.draftVersionId', 'draftVersionId')
+			.addSelect('server.publishedVersionId', 'publishedVersionId')
+			.where('tool.kind = :kind AND tool.targetId IN (:...targetIds)', { kind, targetIds })
+			.andWhere('server.deletedAt IS NULL')
+			.andWhere(
+				'(tool.versionId = server.draftVersionId OR tool.versionId = server.publishedVersionId)',
+			)
+			.getRawMany<{
+				serverId: string;
+				targetId: string;
+				versionId: string;
+				draftVersionId: string | null;
+				publishedVersionId: string | null;
+			}>();
+		const usages = new Map<string, { serverId: string; targetId: string; versions: Set<string> }>();
+		for (const row of rows) {
+			const key = `${row.serverId}:${row.targetId}`;
+			const usage = usages.get(key) ?? {
+				serverId: row.serverId,
+				targetId: row.targetId,
+				versions: new Set<string>(),
+			};
+			// After a publish, the draft and the published version can be the same row.
+			if (row.versionId === row.draftVersionId) usage.versions.add('draft');
+			if (row.versionId === row.publishedVersionId) usage.versions.add('published');
+			usages.set(key, usage);
+		}
+		return [...usages.values()].map(({ serverId, targetId, versions }) => ({
+			serverId,
+			targetId,
+			versions: (['draft', 'published'] as const).filter((version) => versions.has(version)),
+		}));
+	}
+
+	/** The draft name and the project of each server that is not deleted. */
+	async findSummaries(
+		serverIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Array<{ id: string; name: string; projectId: string }>> {
+		if (serverIds.length === 0) return [];
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServer, 'server')
+			.innerJoin(McpServerVersion, 'draft', 'draft.id = server.draftVersionId')
+			.select('server.id', 'id')
+			.addSelect('draft.name', 'name')
+			.addSelect('server.projectId', 'projectId')
+			.where('server.id IN (:...serverIds)', { serverIds })
+			.andWhere('server.deletedAt IS NULL')
+			.getRawMany<{ id: string; name: string; projectId: string }>();
 	}
 
 	/** With `forServerId`, a slug that this server reserved counts as free. */

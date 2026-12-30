@@ -247,6 +247,16 @@ export {
 	type ProjectUsageSource,
 	type ProjectUsageWithPolicySource,
 } from './execution-limits/project-execution-usage.dto';
+export {
+	InstanceExecutionLimitStatusDto,
+	ListProjectExecutionLimitStatusQueryDto,
+	ProjectExecutionLimitStatusDto,
+	ProjectExecutionLimitStatusListDto,
+	ProjectExecutionLimitStatusListItemDto,
+	toInstanceExecutionLimitStatus,
+	toProjectExecutionLimitStatus,
+	toProjectExecutionLimitStatusListItem,
+} from './execution-limits/execution-limit-status.dto';
 
 export {
 	MODEL_USAGE_CALL_SORT_KEYS,
@@ -373,6 +383,7 @@ export {
 	DependencyListPublicDto,
 	ListDependenciesQueryDto,
 	type DependencyPublicType,
+	type PublicDependencyType,
 } from './dependencies/dependency-public.dto';
 export { TagIdsPublicDto, WorkflowTagsPublicDto } from './workflows/workflow-tags-public.dto';
 export { CreateWorkflowPublicDto } from './workflows/create-workflow-public.dto';
@@ -1105,3 +1116,14 @@ export {
 	customFieldsFilterSchema,
 	type CustomFieldsFilter,
 } from './custom-fields/custom-fields-filter.schema';
+export {
+	CreateCustomFieldPublicDto,
+	CustomFieldDefinitionListPublicDto,
+	CustomFieldDefinitionPublicDto,
+	customFieldDefinitionPublicSchema,
+	customFieldsFilterQueryPublicSchema,
+	customFieldValuesInputPublicSchema,
+	customFieldValuesPublicSchema,
+	ListCustomFieldsPublicQueryDto,
+	UpdateCustomFieldPublicDto,
+} from './custom-fields/custom-field-public.dto';

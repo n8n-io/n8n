@@ -285,8 +285,8 @@ export class ModuleRegistry {
 		}
 	}
 
-	async getPrometheusMetricsCollectors() {
-		const collectors = new Set<PrometheusMetricsCollectorClass>();
+	async getPrometheusMetricsCollectors(builtIns: readonly PrometheusMetricsCollectorClass[] = []) {
+		const collectors = new Set(builtIns);
 		for (const name of this.activeModules) {
 			const entry = this.moduleMetadata.get(name);
 			if (!entry) continue;

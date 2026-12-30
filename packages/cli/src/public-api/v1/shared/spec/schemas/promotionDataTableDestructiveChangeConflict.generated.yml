@@ -67,7 +67,7 @@ properties:
           reorder-columns: promotionDataTableReorderColumnsChange.generated.yml
           rename-table: promotionDataTableRenameTableChange.generated.yml
       type: object
-    minItems: 1
+    description: Every change that the import would make, destructive or not. Empty when the user cannot read the data table.
 required:
   - kind
   - code

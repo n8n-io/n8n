@@ -118,7 +118,8 @@ the CLI. Grep `idPolicy` to see every site a new import knob must touch.
 
 ### Skill snapshot planning (format 1)
 
-`SkillSnapshotPlanner.plan` takes scoped local IDs from package matching. Reuse copy IDs.
+`PackageSkillSnapshots` passes the source Skill ID to `SkillSnapshotPlanner.plan` for both
+direct selections and Agent dependencies. Reject IDs that belong to another scope.
 Explicit current choices override policy. Keeping current content imports only snapshots required
 by Agent pins. It can also append a preservation copy to keep the destination content current.
 Copies are unsynced. Apply items in plan order. Call `recheck` in the apply transaction before

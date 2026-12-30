@@ -1,5 +1,10 @@
 import { DEPENDENCY_PUBLIC_TYPES } from '@n8n/api-types';
-import type { DependencyListPublicDto, ResolvedDependenciesResult } from '@n8n/api-types';
+import type {
+	DependencyListPublicDto,
+	PublicDependencyType,
+	ResolvedDependenciesResult,
+	ResolvedDependency,
+} from '@n8n/api-types';
 
 import { paginateArray } from '@n8n/backend-services';
 
@@ -12,6 +17,7 @@ export function toDependencyListPublicDto(
 	pagination: { offset: number; limit: number },
 ): DependencyListPublicDto {
 	const dependencies = (result?.dependencies ?? [])
+		.filter(isPublicDependency)
 		.map(({ type, id, name, projectId }) => ({
 			type: DEPENDENCY_PUBLIC_TYPES[type],
 			id,
@@ -27,4 +33,10 @@ export function toDependencyListPublicDto(
 		...paginateArray(dependencies, pagination),
 		inaccessibleCount: result?.inaccessibleCount ?? 0,
 	};
+}
+
+function isPublicDependency(
+	dependency: ResolvedDependency,
+): dependency is ResolvedDependency & { type: PublicDependencyType } {
+	return dependency.type in DEPENDENCY_PUBLIC_TYPES;
 }

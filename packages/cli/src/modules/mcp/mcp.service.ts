@@ -991,6 +991,7 @@ export class McpService {
 						credentialGranted,
 						dataTableGranted: allowedToolNames?.has('search_data_tables') ?? true,
 						agentGranted: allowedToolNames?.has('search_agents') ?? true,
+						mcpServerGranted: allowedToolNames?.has('list_custom_mcp_servers') ?? true,
 					},
 				),
 			);

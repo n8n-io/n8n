@@ -120,6 +120,22 @@ describe('SkillAccessService', () => {
 		});
 	});
 
+	describe('filterReadable', () => {
+		it('keeps the skills that exist and that the user may read', async () => {
+			skills.findByIds.mockResolvedValue([
+				skillRow('skill_a', { projectId: PROJECT }),
+				skillRow('skill_b', { projectId: 'other-project' }),
+				skillRow('skill_c'),
+			]);
+			projectScope.getProjectIds.mockResolvedValue([PROJECT]);
+
+			await expect(
+				access.filterReadable(user, ['skill_a', 'skill_b', 'skill_c', 'skill_gone']),
+			).resolves.toEqual(['skill_a', 'skill_c']);
+			expect(projectScope.getProjectIds).toHaveBeenCalledWith(user, ['projectSkill:read'], {});
+		});
+	});
+
 	describe('assertCanEdit', () => {
 		it('names the skills the user cannot edit', async () => {
 			vi.mocked(hasGlobalScope).mockReturnValue(false);

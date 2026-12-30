@@ -1,5 +1,5 @@
 import type { CustomFieldValuesInput, CustomFieldValuesResponse } from '@n8n/api-types';
-import { ModuleRegistry } from '@n8n/backend-common';
+import { isEnvFeatureEnabled, ModuleRegistry } from '@n8n/backend-common';
 import type { CustomFieldResourceType, OperationContext } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 
@@ -12,12 +12,25 @@ import { Container, Service } from '@n8n/di';
 export class CustomFieldValuesProxyService {
 	constructor(private readonly moduleRegistry: ModuleRegistry) {}
 
-	private async valuesService() {
-		if (!this.moduleRegistry.isActive('custom-fields')) return null;
-		const { CustomFieldValuesService, isCustomFieldsFeatureEnabled } = await import(
-			'@n8n/backend-module-custom-fields'
+	/** Whether the module is active and its feature flag is on. */
+	isEnabled() {
+		return (
+			this.moduleRegistry.isActive('custom-fields') &&
+			isEnvFeatureEnabled('N8N_ENV_FEAT_CUSTOM_FIELDS')
 		);
-		return isCustomFieldsFeatureEnabled() ? Container.get(CustomFieldValuesService) : null;
+	}
+
+	private async valuesService() {
+		if (!this.isEnabled()) return null;
+		const { CustomFieldValuesService } = await import('@n8n/backend-module-custom-fields');
+		return Container.get(CustomFieldValuesService);
+	}
+
+	/** The service of the custom field definitions, or `null` when the feature is off. */
+	async definitionsService() {
+		if (!this.isEnabled()) return null;
+		const { CustomFieldsService } = await import('@n8n/backend-module-custom-fields');
+		return Container.get(CustomFieldsService);
 	}
 
 	/** Adds `customFields` to each item, with one batched read for all of them. */
@@ -25,13 +38,27 @@ export class CustomFieldValuesProxyService {
 		resource: CustomFieldResourceType,
 		items: T[],
 	): Promise<Array<T & { customFields?: CustomFieldValuesResponse }>> {
-		const service = items.length > 0 ? await this.valuesService() : null;
-		if (!service) return items;
-		const values = await service.getFor(
+		const values = await this.valuesFor(
 			resource,
 			items.map((item) => item.id),
 		);
+		if (!values) return items;
 		return items.map((item) => ({ ...item, customFields: values.get(item.id) ?? {} }));
+	}
+
+	async addToOne<T extends { id: string }>(
+		resource: CustomFieldResourceType,
+		item: T,
+	): Promise<T & { customFields?: CustomFieldValuesResponse }> {
+		const values = await this.valuesFor(resource, [item.id]);
+		if (!values) return item;
+		return { ...item, customFields: values.get(item.id) ?? {} };
+	}
+
+	private async valuesFor(resource: CustomFieldResourceType, resourceIds: string[]) {
+		if (resourceIds.length === 0) return null;
+		const service = await this.valuesService();
+		return service ? await service.getFor(resource, resourceIds) : null;
 	}
 
 	async listFilter<F extends { customFields?: unknown }>(filter: F | undefined) {

@@ -5,6 +5,7 @@ import { createEventBus } from '@n8n/utils/event-bus';
 import { WORKFLOW_HISTORY_VERSION_UNPUBLISH } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
+import { MCP_SERVER_VIEW } from '@n8n/frontend-module-mcp-servers';
 import * as workflowDependenciesApi from '@/app/api/workflow-dependencies';
 import WorkflowHistoryVersionUnpublishModal from './WorkflowHistoryVersionUnpublishModal.vue';
 
@@ -55,6 +56,21 @@ describe('WorkflowHistoryVersionUnpublishModal', () => {
 					{ type: 'workflowParent', id: 'parent-1', name: 'Order intake' },
 					{ type: 'errorWorkflowParent', id: 'wf-9', name: 'Billing sync' },
 					{ type: 'agentUsage', id: 'agent-1', name: 'Support agent', projectId: 'proj-1' },
+					{
+						type: 'mcpServerUsage',
+						id: 'server-1',
+						name: 'Sales tools',
+						projectId: 'proj-1',
+						versions: ['draft', 'published'],
+					},
+					// Only the server draft has the tool, and its preview runs the saved workflow.
+					{
+						type: 'mcpServerUsage',
+						id: 'server-2',
+						name: 'Draft assistant',
+						projectId: 'proj-1',
+						versions: ['draft'],
+					},
 				],
 				inaccessibleCount: 4,
 				inaccessibleAffectedCount: 2,
@@ -73,14 +89,19 @@ describe('WorkflowHistoryVersionUnpublishModal', () => {
 			'href',
 			`/${AGENT_BUILDER_VIEW}/proj-1/agent-1`,
 		);
+		expect(getByText('Sales tools').closest('a')).toHaveAttribute(
+			'href',
+			`/${MCP_SERVER_VIEW}/proj-1/server-1`,
+		);
+		expect(queryByText('Draft assistant')).not.toBeInTheDocument();
 		// This workflow's own dependencies keep working, so they stay out of the list
 		expect(queryByText('Slack account')).not.toBeInTheDocument();
 		expect(queryByText('Sub-workflow')).not.toBeInTheDocument();
-		// 5 dependents in the counts, 3 visible: the 2 hidden credentials do not count
+		// 6 dependents in the counts, 4 visible: the 2 hidden credentials do not count
 		expect(affected).toHaveTextContent('+2 not accessible to you');
 		expect(affected).toHaveTextContent('Used by');
 		expect(
-			getByText('5 resources use this workflow and may be affected by unpublishing it.'),
+			getByText('6 resources use this workflow and may be affected by unpublishing it.'),
 		).toBeInTheDocument();
 	});
 

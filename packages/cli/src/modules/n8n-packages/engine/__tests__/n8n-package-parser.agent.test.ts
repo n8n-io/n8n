@@ -372,15 +372,15 @@ describe('N8nPackageParser.getAgents', () => {
 });
 
 describe('N8nPackageParser.getSkills', () => {
-	const skillPath = 'project/skills/support_source_skill/skill.json';
+	const skillPath = 'skills/support_source_skill/skill.json';
 	let fixture: AgentPackageFixture;
 
 	beforeEach(() => {
 		fixture = looseAgentsFixture();
 	});
 
-	it('reads every skill with its scope and frontmatter', async () => {
-		const skills = await parser.getSkills(memoryReader(fixture));
+	it('reads every project skill with its scope and frontmatter', async () => {
+		const skills = await parser.getSkills(memoryReader(projectAgentsFixture()));
 		expect(skills.map(({ id }) => id)).toEqual(['support_source_skill', 'research_source_skill']);
 		expect(skills[0]).toMatchObject({
 			scope: 'project',
@@ -424,7 +424,7 @@ describe('N8nPackageParser.getSkills', () => {
 		fixture.manifest.skills[0].id = 'invalid id';
 		fixture.files[skillPath] = { ...(fixture.files[skillPath] as object), id: 'invalid id' };
 		await expect(parser.getSkills(memoryReader(fixture))).rejects.toThrow(
-			'project/skills/support_source_skill/skill-metadata.json failed schema validation',
+			'skills/support_source_skill/skill-metadata.json failed schema validation',
 		);
 	});
 });

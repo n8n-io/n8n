@@ -3,6 +3,11 @@ import { jsonParse } from 'n8n-workflow';
 import { z, type ZodRawShape } from 'zod';
 import { customFieldValuesInputSchema } from '../dto/custom-fields/custom-field-values.schema';
 import { customFieldsFilterSchema } from '../dto/custom-fields/custom-fields-filter.schema';
+import {
+	customFieldsFilterQueryPublicSchema,
+	customFieldValuesInputPublicSchema,
+	customFieldValuesPublicSchema,
+} from '../dto/custom-fields/custom-field-public.dto';
 import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
@@ -188,8 +193,8 @@ export type ListAgentsOptions = {
 
 export class RunAgentPublicDto extends Z.class(
 	{
-		message: z.string().trim().min(1).describe('The message to send to the agent.'),
-		sessionId: z.string().min(1).optional().describe('The session to continue.'),
+		message: z.string().trim().min(1).describe('The message to send to the agent'),
+		sessionId: z.string().min(1).optional().describe('The session to continue'),
 	},
 	{ strict: true },
 ) {}
@@ -472,6 +477,7 @@ export class CreateAgentPublicDto extends Z.class(
 		}).optional(),
 		tools: z.record(z.string(), createAgentToolEntrySchema).optional(),
 		availableInMCP: z.boolean().optional(),
+		customFields: customFieldValuesInputPublicSchema.optional(),
 	},
 	{ strict: true },
 ) {}
@@ -617,6 +623,7 @@ const agentBuilderStateShape = {
 export class AgentPublicDto extends Z.class({
 	...agentPublicShape,
 	parentFolder: workflowParentFolderPublicSchema.nullable(),
+	customFields: customFieldValuesPublicSchema.optional(),
 }) {}
 
 /** Single-agent response. `config` is the document `PUT` writes back. */
@@ -652,20 +659,24 @@ export class ListAgentsPublicQueryDto extends Z.class({
 	limit: publicApiPaginationSchema.limit,
 	/** Narrows the list to one project. */
 	projectId: z.string().min(1).optional(),
+	customFields: customFieldsFilterQueryPublicSchema,
 }) {}
 
 /** Row of the Public API `GET /agents`. `config` stays off the row: a list row is not a full-replace body. */
-export const agentListPublicItemSchema = z.object(agentPublicShape).pick({
-	id: true,
-	name: true,
-	projectId: true,
-	availableInMCP: true,
-	isArchived: true,
-	versionId: true,
-	activeVersionId: true,
-	createdAt: true,
-	updatedAt: true,
-});
+export const agentListPublicItemSchema = z
+	.object(agentPublicShape)
+	.pick({
+		id: true,
+		name: true,
+		projectId: true,
+		availableInMCP: true,
+		isArchived: true,
+		versionId: true,
+		activeVersionId: true,
+		createdAt: true,
+		updatedAt: true,
+	})
+	.extend({ customFields: customFieldValuesPublicSchema.optional() });
 
 export class AgentListPublicItemDto extends Z.class(agentListPublicItemSchema.shape) {}
 
@@ -759,7 +770,9 @@ const agentListItemShape = {
  */
 export class AgentListItemDto extends Z.class(agentListItemShape) {}
 
-const strippedAgentField = z.unknown().optional();
+// Accepted and ignored, so a retrieve body can be sent back. `readOnly` keeps
+// the field out of the n8n node and marks it as server-managed in the spec.
+const strippedAgentField = z.unknown().optional().meta({ readOnly: true });
 
 const updateAgentObjectSchema = z
 	.object({
@@ -845,7 +858,7 @@ export class UpdateAgentDto implements UpdateAgent {
  */
 const serverManagedAgentResponseFields: ZodRawShape = Object.fromEntries(
 	[...Object.keys(AgentPublicDto.schema.shape), ...Object.keys(AgentDto.schema.shape), 'adopted']
-		.filter((field) => field !== 'config' && field !== 'configHash')
+		.filter((field) => !['config', 'configHash', 'customFields'].includes(field))
 		.map((field) => [field, strippedAgentField]),
 );
 
@@ -855,8 +868,15 @@ const updateAgentPublicObjectSchema = z
 		// yet, so the round-trip accepts it. The handler turns a null config
 		// into a no-op for such an agent and rejects it for one with a config.
 		config: AgentJsonConfigSchema.nullable().meta(alsoNullable({ type: 'object' })),
-		baseConfigHash: z.string().nullable().optional(),
-		configHash: z.string().nullable().optional(),
+		baseConfigHash: z.string().nullable().optional().meta({
+			description:
+				'The concurrency token. Send the `configHash` value from the retrieve operation without changes, also when it is `null`. If the request contains this field, the server uses it and ignores `configHash`, also when this field is empty. A stale token returns a conflict.',
+		}),
+		configHash: z.string().nullable().optional().meta({
+			description:
+				'The concurrency token that the retrieve operation returns. Send it without changes, also when it is `null`. The server uses this field only when the request does not contain `baseConfigHash`.',
+		}),
+		customFields: customFieldValuesInputPublicSchema.optional(),
 		...serverManagedAgentResponseFields,
 	})
 	.strict();
@@ -871,9 +891,10 @@ const updateAgentPublicSchema = updateAgentPublicObjectSchema
 			});
 		}
 	})
-	.transform(({ config, baseConfigHash, configHash }) => ({
+	.transform(({ config, baseConfigHash, configHash, customFields }) => ({
 		config,
 		baseConfigHash: baseConfigHash !== undefined ? baseConfigHash : (configHash ?? null),
+		...(customFields ? { customFields } : {}),
 	}));
 
 type UpdateAgentPublic = z.infer<typeof updateAgentPublicSchema>;
@@ -887,6 +908,8 @@ export class UpdateAgentPublicDto implements UpdateAgentPublic {
 	declare config: UpdateAgentPublic['config'];
 
 	declare baseConfigHash: UpdateAgentPublic['baseConfigHash'];
+
+	declare customFields?: UpdateAgentPublic['customFields'];
 
 	static schema = updateAgentPublicSchema;
 

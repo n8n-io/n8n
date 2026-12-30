@@ -14,11 +14,16 @@ import {
 	WorkflowRepository,
 } from '@n8n/db';
 import type { User, WorkflowDependency, WorkflowEntity } from '@n8n/db';
-import { Service } from '@n8n/di';
-import { hasGlobalScope } from '@n8n/permissions';
+import { ModuleRegistry } from '@n8n/backend-common';
+import { Container, Service } from '@n8n/di';
+import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { In, type FindManyOptions } from '@n8n/typeorm';
 
-import { CredentialsFinderService, RoleService } from '@n8n/backend-services';
+import {
+	CredentialsFinderService,
+	McpServerUsageProviderProxy,
+	RoleService,
+} from '@n8n/backend-services';
 import { DataTableRepository } from '@n8n/backend-module-data-table';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
@@ -40,6 +45,9 @@ const RESOURCE_DEPENDENCY_TYPES: Record<
 	workflow: ['workflowCall', 'errorWorkflow'],
 	credential: ['credentialId'],
 	dataTable: ['dataTableId'],
+	// The index has no rows that point at an agent or a skill. Their dependents come from providers.
+	agent: [],
+	skill: [],
 };
 
 /**
@@ -61,6 +69,9 @@ export interface NodeTypeUsage {
 
 interface RawDepMaps {
 	agentUsageMap: Map<string, Set<string>>;
+	mcpServerUsageMap: Map<string, Set<string>>;
+	/** The server versions that have the tool for each link, keyed by `${resourceId}:${serverId}`. */
+	mcpServerVersions: Map<string, DependencyVersion[]>;
 	credMap: Map<string, Set<string>>;
 	dtMap: Map<string, Set<string>>;
 	subMap: Map<string, Set<string>>;
@@ -69,6 +80,7 @@ interface RawDepMaps {
 	errorWfParentMap: Map<string, Set<string>>;
 	allCredIds: Set<string>;
 	allAgentIds: Set<string>;
+	allMcpServerIds: Set<string>;
 	allWfIds: Set<string>;
 	allDtIds: Set<string>;
 	/** The versions that hold each link, keyed by `linkKey`. */
@@ -87,6 +99,8 @@ export class WorkflowDependencyQueryService {
 		private readonly projectRelationRepository: ProjectRelationRepository,
 		private readonly roleService: RoleService,
 		private readonly agentUsageProvider: AgentUsageProviderProxy,
+		private readonly mcpServerUsageProvider: McpServerUsageProviderProxy,
+		private readonly moduleRegistry: ModuleRegistry,
 	) {}
 
 	/**
@@ -159,6 +173,7 @@ export class WorkflowDependencyQueryService {
 				dataTableId: maps.dtMap.get(id)?.size ?? 0,
 				errorWorkflow: maps.errorWfMap.get(id)?.size ?? 0,
 				errorWorkflowParent: maps.errorWfParentMap.get(id)?.size ?? 0,
+				mcpServerUsage: maps.mcpServerUsageMap.get(id)?.size ?? 0,
 				workflowCall: maps.subMap.get(id)?.size ?? 0,
 				workflowParent: maps.parentMap.get(id)?.size ?? 0,
 			};
@@ -166,31 +181,49 @@ export class WorkflowDependencyQueryService {
 		return result;
 	}
 
-	/** Return resolved dependencies for each input resource, excluding inaccessible ones. */
+	/**
+	 * Return resolved dependencies for each input resource, excluding inaccessible ones. With
+	 * `includeMcpServers: false`, custom MCP servers stay out of the result, also out of the counts.
+	 */
 	async getResourceDependencies(
 		resourceIds: string[],
 		resourceType: DependencyResourceType,
 		user: User,
-		options: { listUnavailableCredentials?: boolean; includeVersions?: boolean } = {},
+		options: {
+			listUnavailableCredentials?: boolean;
+			includeVersions?: boolean;
+			includeMcpServers?: boolean;
+		} = {},
 	): Promise<DependenciesBatchResponse> {
 		const loaded = await this.loadDepsForResources(
 			resourceIds,
 			resourceType,
 			user,
 			options.includeVersions === true,
+			options.includeMcpServers !== false,
 		);
 		if (!loaded) return {};
 
 		const { accessibleInputIds, maps } = loaded;
 
 		// Check user access for each dependency type
-		const [accessibleWfIds, accessibleCredIds, accessibleDtIds, accessibleAgentProjectIds] =
-			await Promise.all([
-				this.filterByAccess([...maps.allWfIds], 'workflow', user),
-				this.filterByAccess([...maps.allCredIds], 'credential', user),
-				this.filterByAccess([...maps.allDtIds], 'dataTable', user),
-				maps.allAgentIds.size > 0 ? this.getAccessibleAgentProjectIds(user) : new Set<string>(),
-			]);
+		const [
+			accessibleWfIds,
+			accessibleCredIds,
+			accessibleDtIds,
+			accessibleAgentProjectIds,
+			accessibleMcpServerProjectIds,
+		] = await Promise.all([
+			this.filterByAccess([...maps.allWfIds], 'workflow', user),
+			this.filterByAccess([...maps.allCredIds], 'credential', user),
+			this.filterByAccess([...maps.allDtIds], 'dataTable', user),
+			maps.allAgentIds.size > 0
+				? this.getAccessibleProjectIds(user, 'agent:read')
+				: new Set<string>(),
+			maps.allMcpServerIds.size > 0
+				? this.getAccessibleProjectIds(user, 'mcpServer:read')
+				: new Set<string>(),
+		]);
 
 		// Only a credential's dependency details need each workflow's owning
 		// project (to link a "used in" workflow back to its project), so this never
@@ -215,7 +248,7 @@ export class WorkflowDependencyQueryService {
 		// Load all referenced resources (not just accessible ones) so that ids whose
 		// resource has been deleted — the index may still reference them — can be
 		// dropped instead of being reported as inaccessible.
-		const [credentials, workflows, dataTables, agents] = await Promise.all([
+		const [credentials, workflows, dataTables, agents, mcpServers] = await Promise.all([
 			maps.allCredIds.size > 0
 				? this.credentialsRepository.find({
 						where: { id: In([...maps.allCredIds]), usageScope: 'project' },
@@ -232,32 +265,25 @@ export class WorkflowDependencyQueryService {
 			maps.allAgentIds.size > 0
 				? this.agentUsageProvider.findAgentSummaries([...maps.allAgentIds])
 				: [],
+			maps.allMcpServerIds.size > 0
+				? this.mcpServerUsageProvider.findMcpServerSummaries([...maps.allMcpServerIds])
+				: [],
 		]);
 
 		const accessibleWfIdSet = new Set(accessibleWfIds);
 		const accessibleCredIdSet = new Set(accessibleCredIds);
 		const accessibleDtIdSet = new Set(accessibleDtIds);
 
-		const agentNames = new Map<string, { name: string; projectId: string }>();
+		const agentAccess = indexProjectResources(agents, accessibleAgentProjectIds);
+		const mcpServerAccess = indexProjectResources(mcpServers, accessibleMcpServerProjectIds);
 		const wfNames = new Map<string, { name: string; projectId?: string; archived: boolean }>();
 		const credNames = new Map<string, string>();
 		const unavailableCredNames = new Map<string, string>();
 		const dtNames = new Map<string, { name: string; projectId: string }>();
-		const existingAgentIds = new Set<string>();
 		const existingWfIds = new Set<string>();
 		const existingCredIds = new Set<string>();
 		const existingDtIds = new Set<string>();
 
-		for (const agent of agents) {
-			existingAgentIds.add(agent.id);
-			// `null` means global `agent:read`; otherwise access is limited to the listed projects.
-			if (accessibleAgentProjectIds === null || accessibleAgentProjectIds.has(agent.projectId)) {
-				agentNames.set(agent.id, {
-					name: agent.name ?? agent.id,
-					projectId: agent.projectId,
-				});
-			}
-		}
 		// Same usability rule as the node credential field, so a user with only
 		// see-rights sees the credential as unavailable in both places.
 		const listUnavailable =
@@ -298,13 +324,14 @@ export class WorkflowDependencyQueryService {
 			accessibleInputIds,
 			maps,
 			{
-				agentNames,
+				agents: agentAccess,
+				mcpServers: mcpServerAccess,
 				wfNames,
 				credNames,
 				unavailableCredNames,
 				dtNames,
 			},
-			{ existingAgentIds, existingWfIds, existingCredIds, existingDtIds },
+			{ existingWfIds, existingCredIds, existingDtIds },
 			options.includeVersions === true,
 		);
 	}
@@ -363,34 +390,56 @@ export class WorkflowDependencyQueryService {
 		resourceType: DependencyResourceType,
 		user: User,
 		includeVersions = false,
+		includeMcpServers = true,
 	): Promise<{ accessibleInputIds: string[]; maps: RawDepMaps } | null> {
 		const accessibleInputIds = await this.filterByAccess(resourceIds, resourceType, user);
 		if (accessibleInputIds.length === 0) return null;
 
-		const [rawDeps, agentDeps] = await Promise.all([
-			this.dependencyRepository.findDependenciesForResources(
-				accessibleInputIds,
-				RESOURCE_DEPENDENCY_TYPES[resourceType],
-				resourceType === 'workflow',
-				{},
-			),
-			this.loadAgentDeps(resourceType, accessibleInputIds),
+		const dependencyTypes = RESOURCE_DEPENDENCY_TYPES[resourceType];
+		const [rawDeps, agentDeps, mcpServerDeps, agentCallers] = await Promise.all([
+			dependencyTypes.length > 0
+				? this.dependencyRepository.findDependenciesForResources(
+						accessibleInputIds,
+						dependencyTypes,
+						resourceType === 'workflow',
+						{},
+					)
+				: [],
+			this.agentUsageProvider.findAgentUsages(resourceType, accessibleInputIds),
+			includeMcpServers
+				? this.mcpServerUsageProvider.findMcpServerUsages(resourceType, accessibleInputIds)
+				: [],
+			resourceType === 'agent' ? this.loadAgentCallers(accessibleInputIds) : [],
 		]);
 
-		if (rawDeps.length === 0 && agentDeps.length === 0) return null;
+		if (
+			rawDeps.length === 0 &&
+			agentDeps.length === 0 &&
+			mcpServerDeps.length === 0 &&
+			agentCallers.length === 0
+		) {
+			return null;
+		}
 
 		return {
 			accessibleInputIds,
-			maps: this.buildDepMaps(rawDeps, agentDeps, resourceType, includeVersions),
+			maps: this.buildDepMaps(
+				rawDeps,
+				{ agentDeps, mcpServerDeps, agentCallers },
+				resourceType,
+				includeVersions,
+			),
 		};
 	}
 
-	/** Agents using the resources, as `{ agentId, resourceId }` regardless of resource type. */
-	private async loadAgentDeps(
-		resourceType: DependencyResourceType,
-		resourceIds: string[],
-	): Promise<Array<{ agentId: string; resourceId: string }>> {
-		return await this.agentUsageProvider.findAgentUsages(resourceType, resourceIds);
+	/** The workflows that call the agents. Only a workflow of the agent's project can run it. */
+	private async loadAgentCallers(agentIds: string[]): Promise<AgentCaller[]> {
+		const [agents, calls] = await Promise.all([
+			this.agentUsageProvider.findAgentSummaries(agentIds),
+			this.dependencyRepository.findWorkflowsCallingAgents(agentIds, {}),
+		]);
+		const projectOf = new Map(agents.map((agent) => [agent.id, agent.projectId]));
+		return calls.filter((call) => projectOf.get(call.agentId) === call.ownerProjectId);
 	}
 
 	private buildDepMaps(
@@ -400,11 +449,21 @@ export class WorkflowDependencyQueryService {
 				'workflowId' | 'dependencyType' | 'dependencyKey' | 'publishedVersionId'
 			>
 		>,
-		agentDeps: Array<{ agentId: string; resourceId: string }>,
+		{
+			agentDeps,
+			mcpServerDeps,
+			agentCallers,
+		}: {
+			agentDeps: Array<{ agentId: string; resourceId: string }>;
+			mcpServerDeps: Array<{ serverId: string; resourceId: string; versions: DependencyVersion[] }>;
+			agentCallers: AgentCaller[];
+		},
 		resourceType: DependencyResourceType,
 		includeVersions: boolean,
 	): RawDepMaps {
 		const agentUsageMap = new Map<string, Set<string>>();
+		const mcpServerUsageMap = new Map<string, Set<string>>();
+		const mcpServerVersions = new Map<string, DependencyVersion[]>();
 		const credMap = new Map<string, Set<string>>();
 		const dtMap = new Map<string, Set<string>>();
 		const subMap = new Map<string, Set<string>>();
@@ -413,6 +472,7 @@ export class WorkflowDependencyQueryService {
 		const errorWfParentMap = new Map<string, Set<string>>();
 		const allCredIds = new Set<string>();
 		const allAgentIds = new Set<string>();
+		const allMcpServerIds = new Set<string>();
 		const allWfIds = new Set<string>();
 		const allDtIds = new Set<string>();
 		const versionMap = new Map<string, Set<DependencyVersion>>();
@@ -470,9 +530,27 @@ export class WorkflowDependencyQueryService {
 			addToSet(agentUsageMap, dep.resourceId, dep.agentId);
 			allAgentIds.add(dep.agentId);
 		}
+		for (const call of agentCallers) {
+			addToSet(parentMap, call.agentId, call.workflowId);
+			allWfIds.add(call.workflowId);
+			if (includeVersions) {
+				addToSet(
+					versionMap,
+					linkKey('workflowParent', call.agentId, call.workflowId),
+					call.publishedVersionId ? 'published' : 'draft',
+				);
+			}
+		}
+		for (const dep of mcpServerDeps) {
+			addToSet(mcpServerUsageMap, dep.resourceId, dep.serverId);
+			mcpServerVersions.set(`${dep.resourceId}:${dep.serverId}`, dep.versions);
+			allMcpServerIds.add(dep.serverId);
+		}
 
 		return {
 			agentUsageMap,
+			mcpServerUsageMap,
+			mcpServerVersions,
 			credMap,
 			dtMap,
 			subMap,
@@ -481,6 +559,7 @@ export class WorkflowDependencyQueryService {
 			errorWfParentMap,
 			allCredIds,
 			allAgentIds,
+			allMcpServerIds,
 			allWfIds,
 			allDtIds,
 			versionMap,
@@ -495,14 +574,14 @@ export class WorkflowDependencyQueryService {
 		resourceIds: string[],
 		maps: RawDepMaps,
 		accessMaps: {
-			agentNames: Map<string, { name: string; projectId: string }>;
+			agents: ProjectResourceAccess;
+			mcpServers: ProjectResourceAccess;
 			wfNames: Map<string, { name: string; projectId?: string; archived: boolean }>;
 			credNames: Map<string, string>;
 			unavailableCredNames: Map<string, string>;
 			dtNames: Map<string, { name: string; projectId: string }>;
 		},
 		existing: {
-			existingAgentIds: Set<string>;
 			existingWfIds: Set<string>;
 			existingCredIds: Set<string>;
 			existingDtIds: Set<string>;
@@ -514,6 +593,11 @@ export class WorkflowDependencyQueryService {
 		for (const resourceId of resourceIds) {
 			const dependencies: ResolvedDependency[] = [];
 			let inaccessibleCount = 0;
+			const inaccessibleCountByType: Partial<Record<ResolvedDependency['type'], number>> = {};
+			const countHidden = (type: ResolvedDependency['type']) => {
+				inaccessibleCount++;
+				inaccessibleCountByType[type] = (inaccessibleCountByType[type] ?? 0) + 1;
+			};
 			const inaccessibleAffectedIds = new Set<string>();
 
 			const versionsOf = (type: ResolvedDependency['type'], id: string) => {
@@ -525,21 +609,49 @@ export class WorkflowDependencyQueryService {
 					: {};
 			};
 
-			for (const id of maps.agentUsageMap.get(resourceId) ?? []) {
-				if (!existing.existingAgentIds.has(id)) continue;
-				const agent = accessMaps.agentNames.get(id);
-				if (agent) {
-					dependencies.push({
-						id,
-						name: agent.name,
-						type: 'agentUsage',
-						projectId: agent.projectId,
-					});
-				} else {
-					inaccessibleCount++;
-					inaccessibleAffectedIds.add(`agent:${id}`);
+			// Agents run the published workflow, so an unpublish affects them. A server is affected only
+			// when its published version has the tool: the preview of a draft runs the saved workflow.
+			const resolveProjectResource = (
+				ids: Set<string> | undefined,
+				access: ProjectResourceAccess,
+				type: 'agentUsage' | 'mcpServerUsage',
+				affectedKey: 'agent' | 'mcpServer',
+				versionsOf: (id: string) => DependencyVersion[] | undefined = () => undefined,
+			) => {
+				for (const id of ids ?? []) {
+					if (!access.existingIds.has(id)) continue;
+					const versions = versionsOf(id);
+					const resource = access.names.get(id);
+					if (resource) {
+						dependencies.push({
+							id,
+							name: resource.name,
+							type,
+							projectId: resource.projectId,
+							...(versions ? { versions } : {}),
+						});
+					} else {
+						countHidden(type);
+						if (!versions || versions.includes('published')) {
+							inaccessibleAffectedIds.add(`${affectedKey}:${id}`);
+						}
+					}
 				}
-			}
+			};
+
+			resolveProjectResource(
+				maps.agentUsageMap.get(resourceId),
+				accessMaps.agents,
+				'agentUsage',
+				'agent',
+			);
+			resolveProjectResource(
+				maps.mcpServerUsageMap.get(resourceId),
+				accessMaps.mcpServers,
+				'mcpServerUsage',
+				'mcpServer',
+				(id) => maps.mcpServerVersions.get(`${resourceId}:${id}`),
+			);
 
 			const resolve = (
 				ids: Set<string> | undefined,
@@ -562,7 +674,7 @@ export class WorkflowDependencyQueryService {
 							...versionsOf(type, id),
 						});
 					} else {
-						inaccessibleCount++;
+						countHidden(type);
 					}
 				}
 			};
@@ -584,7 +696,7 @@ export class WorkflowDependencyQueryService {
 							...versionsOf(type, id),
 						});
 					} else {
-						inaccessibleCount++;
+						countHidden(type);
 						if (type === 'workflowParent' || type === 'errorWorkflowParent') {
 							inaccessibleAffectedIds.add(`workflow:${id}`);
 						}
@@ -615,7 +727,7 @@ export class WorkflowDependencyQueryService {
 						...versionsOf('dataTableId', id),
 					});
 				} else {
-					inaccessibleCount++;
+					countHidden('dataTableId');
 				}
 			}
 
@@ -625,6 +737,7 @@ export class WorkflowDependencyQueryService {
 				...(inaccessibleAffectedIds.size > 0
 					? { inaccessibleAffectedCount: inaccessibleAffectedIds.size }
 					: {}),
+				...(inaccessibleCount > 0 ? { inaccessibleCountByType } : {}),
 			};
 		}
 
@@ -688,7 +801,28 @@ export class WorkflowDependencyQueryService {
 			case 'dataTable': {
 				return await this.filterDataTableIdsByAccess(ids, user);
 			}
+			case 'agent': {
+				// Without the agents module, no agent exists.
+				const [agents, projectIds] = await Promise.all([
+					this.agentUsageProvider.findAgentSummaries(ids),
+					this.getAccessibleProjectIds(user, 'agent:read'),
+				]);
+				return agents
+					.filter((agent) => projectIds === null || projectIds.has(agent.projectId))
+					.map((agent) => agent.id);
+			}
+			case 'skill': {
+				return await this.filterSkillIdsByAccess(ids, user);
+			}
 		}
+	}
+
+	/** Without the skills module or while skills are off, no skill is readable. */
+	private async filterSkillIdsByAccess(ids: string[], user: User): Promise<string[]> {
+		if (!this.moduleRegistry.isActive('skills')) return [];
+		const { SkillAccessService, SkillsGate } = await import('@/modules/skills/index.js');
+		if (!Container.get(SkillsGate).isEnabled) return [];
+		return await Container.get(SkillAccessService).filterReadable(user, ids);
 	}
 
 	private async filterDataTableIdsByAccess(ids: string[], user: User): Promise<string[]> {
@@ -707,14 +841,48 @@ export class WorkflowDependencyQueryService {
 		return dataTables.filter((dt) => accessibleProjectIds.has(dt.projectId)).map((dt) => dt.id);
 	}
 
-	private async getAccessibleAgentProjectIds(user: User): Promise<Set<string> | null> {
-		if (hasGlobalScope(user, 'agent:read')) return null;
+	/** The projects where the user has `scope`, or `null` for a global scope. */
+	private async getAccessibleProjectIds(user: User, scope: Scope): Promise<Set<string> | null> {
+		if (hasGlobalScope(user, scope)) return null;
 
-		const roles = await this.roleService.rolesWithScope('project', ['agent:read']);
+		const roles = await this.roleService.rolesWithScope('project', [scope]);
 		return new Set(
 			await this.projectRelationRepository.getAccessibleProjectsByRoles(user.id, roles),
 		);
 	}
+}
+
+/** A workflow that calls an agent, with the project that owns the workflow. */
+type AgentCaller = {
+	agentId: string;
+	workflowId: string;
+	ownerProjectId: string;
+	publishedVersionId: string | null;
+};
+
+/** The readable names of project resources (agents, servers), and the IDs of all that exist. */
+interface ProjectResourceAccess {
+	names: Map<string, { name: string; projectId: string }>;
+	existingIds: Set<string>;
+}
+
+/** `accessibleProjectIds` is `null` for a global scope, which can read every project. */
+function indexProjectResources(
+	resources: Array<{ id: string; name: string | null; projectId: string }>,
+	accessibleProjectIds: Set<string> | null,
+): ProjectResourceAccess {
+	const names = new Map<string, { name: string; projectId: string }>();
+	const existingIds = new Set<string>();
+	for (const resource of resources) {
+		existingIds.add(resource.id);
+		if (accessibleProjectIds === null || accessibleProjectIds.has(resource.projectId)) {
+			names.set(resource.id, {
+				name: resource.name ?? resource.id,
+				projectId: resource.projectId,
+			});
+		}
+	}
+	return { names, existingIds };
 }
 
 function linkKey(type: ResolvedDependency['type'], resourceId: string, id: string) {

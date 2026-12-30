@@ -31,6 +31,8 @@ export interface GenerateAgentScenarioSeedOptions {
 	now?: Date;
 	/** The IANA zone whose calendar day is "today" in the date anchors. Omitted: UTC. */
 	timeZone?: string;
+	/** Ends the generation, with no more attempts. */
+	signal?: AbortSignal;
 }
 
 const SYSTEM_PROMPT = `You are a test data planner for n8n AI agents. An agent (system prompt + tools) is exercised by sending it ONE opening user chat message; its tool calls are served by an API mock server. Your job is to produce that opening message, a consistent data context, and per-tool hints that guide the mock server to generate realistic, coherent responses.
@@ -136,7 +138,10 @@ export async function generateAgentScenarioSeed(
 			});
 			const result = await agent.generate(userPrompt, {
 				providerOptions: { anthropic: { maxTokens: 8192 } },
-				abortSignal: AbortSignal.timeout(SEED_LLM_TIMEOUT_MS),
+				abortSignal: AbortSignal.any([
+					AbortSignal.timeout(SEED_LLM_TIMEOUT_MS),
+					...(options.signal ? [options.signal] : []),
+				]),
 			});
 
 			const seed = parseSeed(extractText(result));
@@ -145,6 +150,7 @@ export async function generateAgentScenarioSeed(
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			warnings.push(`Seed generation attempt ${attempt} failed: ${message}`);
+			if (options.signal?.aborted) break;
 		}
 	}
 

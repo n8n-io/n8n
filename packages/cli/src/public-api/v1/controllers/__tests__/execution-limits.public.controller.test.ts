@@ -34,9 +34,12 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 			'deleteProjectExecutionLimit',
 			'getExecutionLimitScopePolicy',
 			'getInstanceExecutionLimit',
+			'getInstanceExecutionLimitStatus',
 			'getInstanceExecutionUsage',
 			'getProjectExecutionLimit',
+			'getProjectExecutionLimitStatus',
 			'getProjectExecutionUsage',
+			'listProjectExecutionLimitStatus',
 			'listProjectExecutionUsage',
 			'putExecutionLimitScopePolicy',
 			'putInstanceExecutionLimit',
@@ -53,8 +56,23 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 		expect(firstMatchingIndex === -1 || listIndex < firstMatchingIndex).toBe(true);
 	});
 
+	it('registers the project status list before any /projects/:projectId route that would match it', () => {
+		const paths = routeCases.map(({ route }) => route.path);
+		const listIndex = paths.indexOf('/projects/status');
+		const firstMatchingIndex = paths.findIndex((path) => /^\/projects\/:[^/]+$/.test(path));
+
+		expect(listIndex).toBeGreaterThanOrEqual(0);
+		expect(firstMatchingIndex === -1 || listIndex < firstMatchingIndex).toBe(true);
+	});
+
 	it('documents 404 for the usage route of one project', () => {
 		const route = metadata.routes.get('getProjectExecutionUsage');
+
+		expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
+	});
+
+	it('documents 404 for the status route of one project', () => {
+		const route = metadata.routes.get('getProjectExecutionLimitStatus');
 
 		expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
 	});
@@ -135,6 +153,15 @@ describe('ExecutionLimitsPublicController with the module disabled', () => {
 		await expect(controller.listProjectExecutionUsage(req, res, { limit: 10 })).rejects.toThrow(
 			ServiceUnavailableError,
 		);
+		await expect(controller.getInstanceExecutionLimitStatus()).rejects.toThrow(
+			ServiceUnavailableError,
+		);
+		await expect(controller.getProjectExecutionLimitStatus(req, res, 'p1')).rejects.toThrow(
+			ServiceUnavailableError,
+		);
+		await expect(
+			controller.listProjectExecutionLimitStatus(req, res, { limit: 10 }),
+		).rejects.toThrow(ServiceUnavailableError);
 		await expect(
 			controller.putInstanceExecutionLimit(req, res, {} as PutInstanceExecutionLimitDto),
 		).rejects.toThrow(ServiceUnavailableError);

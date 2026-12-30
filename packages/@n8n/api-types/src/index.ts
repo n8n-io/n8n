@@ -202,6 +202,7 @@ export {
 	roleMappingRuleIdParamSchema,
 	roleSlugParamSchema,
 	tagIdParamSchema,
+	customFieldIdParamSchema,
 	testRunIdParamSchema,
 	userIdParamSchema,
 	userIdentifierParamSchema,
@@ -240,6 +241,7 @@ export {
 	UPDATE_CREDENTIAL_DESCRIPTION_TOOL_DESCRIPTION,
 } from './schemas/credential-description.schema';
 export { EMPTY_CANVAS_GROUPS_FLAG } from './constants/empty-canvas-groups';
+export { DEPENDENCY_RESOURCE_TYPES } from './schemas/dependency.schema';
 export type {
 	DependencyType,
 	DependencyResourceType,

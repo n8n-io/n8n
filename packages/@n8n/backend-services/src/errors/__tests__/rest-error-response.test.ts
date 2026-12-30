@@ -14,8 +14,7 @@ describe('rest-error-response', () => {
 			status: 'created',
 		};
 		const skill = {
-			sourceSkillId: 'guide',
-			localId: 'guide',
+			skillId: 'guide',
 			name: 'Guide',
 			projectId: null,
 			status: 'created',
@@ -114,8 +113,7 @@ describe('rest-error-response', () => {
 	it('exposes validated Skill import results without other metadata', () => {
 		const skills = [
 			{
-				sourceSkillId: 's',
-				localId: 's',
+				skillId: 's',
 				name: 'Guide',
 				projectId: null,
 				status: 'created',

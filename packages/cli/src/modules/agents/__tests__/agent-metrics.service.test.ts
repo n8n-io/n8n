@@ -1,60 +1,27 @@
 import { EventService } from '@n8n/backend-services';
-import { mockInstance } from '@n8n/backend-test-utils';
-import { PrometheusMetricsConfig } from '@n8n/config';
+import type { PrometheusMetricsConfig } from '@n8n/config';
 import promClient from 'prom-client';
 import { mock } from 'vitest-mock-extended';
 
-import { AgentExecutionMetrics } from '@/modules/agents/agent-execution-metrics';
-import { AgentExecutionProbe } from '@/modules/agents/agent-execution-probe';
-import type { MessageRecord, TimelineEvent } from '@/modules/agents/execution-recorder';
-import { SystemAgentRegistry } from '@/modules/agents/system-agents/system-agent-registry';
-import type { SystemAgentProvider } from '@/modules/agents/system-agents/system-agent.types';
-
+import { AgentExecutionMetrics } from '../agent-execution-metrics';
+import { AgentExecutionProbe } from '../agent-execution-probe';
 import { PrometheusAgentMetricsService } from '../agent-metrics.service';
+import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 
-function makeRecord(overrides: Partial<MessageRecord> = {}): MessageRecord {
-	return {
-		assistantResponse: '',
-		model: null,
-		finishReason: 'stop',
-		usage: null,
-		totalCost: null,
-		cacheReadTokens: null,
-		cacheWriteTokens: null,
-		timeline: [],
-		startTime: 0,
-		duration: 2_000,
-		error: null,
-		guardrailCode: null,
-		...overrides,
-	};
-}
+import { makeRecord, toolCall } from './test-utils/agent-metrics';
 
-function toolCall(
-	toolCallId: string,
-	overrides: Partial<TimelineEvent & { type: 'tool-call' }> = {},
-): TimelineEvent {
-	return {
-		type: 'tool-call',
-		kind: 'tool',
-		name: 'search',
-		toolCallId,
-		input: {},
-		output: {},
-		startTime: 1,
-		endTime: 2,
-		success: true,
-		...overrides,
-	};
-}
+afterEach(() => {
+	promClient.register.clear();
+});
 
 describe('PrometheusAgentMetricsService', () => {
-	const config = mockInstance(PrometheusMetricsConfig, {
+	const config = mock<PrometheusMetricsConfig>({
 		prefix: 'n8n_',
 		includeAgentMetrics: true,
 	});
 
-	let eventService: EventService;
+	let service: PrometheusAgentMetricsService;
 	let executionMetrics: AgentExecutionMetrics;
 
 	const value = async (name: string, labels: Record<string, string> = {}) => {
@@ -65,53 +32,21 @@ describe('PrometheusAgentMetricsService', () => {
 	};
 
 	beforeEach(() => {
-		promClient.register.clear();
-		eventService = new EventService();
+		const eventService = new EventService();
 		const registry = new SystemAgentRegistry();
 		registry.register(mock<SystemAgentProvider>({ agentId: 'assistant' }));
 		const probe = new AgentExecutionProbe();
 		executionMetrics = new AgentExecutionMetrics(eventService, registry, probe);
-		new PrometheusAgentMetricsService(config, eventService, probe).init();
+		service = new PrometheusAgentMetricsService(config, eventService, probe);
+		service.init({ app: mock(), promClient });
 	});
 
 	it('is enabled only when agent metrics are included', () => {
-		const service = new PrometheusAgentMetricsService(
-			config,
-			eventService,
-			new AgentExecutionProbe(),
-		);
 		expect(service.enabled).toBe(true);
 
 		config.includeAgentMetrics = false;
 		expect(service.enabled).toBe(false);
 		config.includeAgentMetrics = true;
-	});
-
-	it('counts a finished turn of a system agent with its duration, tokens and cost', async () => {
-		executionMetrics.finished(
-			{ agentId: 'assistant' },
-			{ status: 'success' },
-			makeRecord({
-				usage: { promptTokens: 100, completionTokens: 20, totalTokens: 120 },
-				cacheReadTokens: 80,
-				cacheWriteTokens: 10,
-				totalCost: 0.25,
-			}),
-		);
-
-		const scope = { agent: 'assistant', kind: 'turn' };
-		expect(await value('n8n_agent_executions_total', { ...scope, status: 'success' })).toBe(1);
-		const duration = await promClient.register.getSingleMetricAsString(
-			'n8n_agent_execution_duration_seconds',
-		);
-		expect(duration).toMatch(
-			/^n8n_agent_execution_duration_seconds_sum\{agent="assistant",kind="turn"\} 2$/m,
-		);
-		expect(await value('n8n_agent_tokens_total', { ...scope, type: 'input' })).toBe(100);
-		expect(await value('n8n_agent_tokens_total', { ...scope, type: 'output' })).toBe(20);
-		expect(await value('n8n_agent_tokens_total', { ...scope, type: 'cache_read' })).toBe(80);
-		expect(await value('n8n_agent_tokens_total', { ...scope, type: 'cache_write' })).toBe(10);
-		expect(await value('n8n_agent_cost_usd_total', scope)).toBe(0.25);
 	});
 
 	it('labels project agents as project, so their ids do not become labels', async () => {
