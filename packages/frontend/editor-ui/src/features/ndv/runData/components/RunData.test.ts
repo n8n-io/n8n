@@ -55,6 +55,7 @@ import {
 	type ITaskData,
 	type ITaskMetadata,
 	type NodeHint,
+	NodeOperationError,
 } from 'n8n-workflow';
 import { setActivePinia } from 'pinia';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -2303,6 +2304,34 @@ describe('RunData', () => {
 	});
 
 	describe('node hints', () => {
+		it('should tell next to the error why the Gateway credits backup did not help', () => {
+			const { getByText, getByTestId } = render({
+				displayMode: 'table',
+				paneType: 'output',
+				runs: [
+					{
+						startTime: 0,
+						executionIndex: 0,
+						executionTime: 1,
+						source: [null],
+						executionStatus: 'error',
+						error: new NodeOperationError(nodes[0], 'Authorization failed'),
+						metadata: {
+							gatewayCreditsFallback: {
+								nodes: [],
+								ownFailure: 'noCredits',
+							},
+						},
+					},
+				],
+			});
+
+			expect(
+				getByText(/Gateway credits backup not used. You don't have enough Gateway credits left/),
+			).toBeInTheDocument();
+			expect(getByTestId('node-error-view')).toBeInTheDocument();
+		});
+
 		it("should render a location:'ndv' hint only in the output pane", () => {
 			const hints: NodeHint[] = [{ message: 'NDV hint', location: 'ndv' }];
 

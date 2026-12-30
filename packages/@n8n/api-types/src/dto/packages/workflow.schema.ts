@@ -5,6 +5,7 @@ const credentialReferenceSchema = z.object({
 	// Optional: a package that an older version exported has no name. The target sets the name by id on import.
 	name: z.string().optional(),
 	__aiGatewayManaged: z.boolean().optional(),
+	__aiGatewayFallback: z.boolean().optional(),
 });
 
 // Check only the fields that all nodes share. `parameters` must be an object,

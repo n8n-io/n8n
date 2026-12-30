@@ -67,7 +67,10 @@ describe('AgentExecutionThreadRepository test chat marker', () => {
 		const thread = await createThread();
 		const gym: TestChatSimulatorChoice = { simulator: 'gym', providers: ['slack'] };
 
-		await expect(repository.markTestChat(thread.id, gym)).resolves.toEqual(gym);
+		await expect(repository.markTestChat(thread.id, gym)).resolves.toEqual({
+			simulator: gym,
+			started: true,
+		});
 		await expect(repository.findTestChatState(thread.id)).resolves.toEqual({
 			testChat: true,
 			simulator: gym,
@@ -82,13 +85,25 @@ describe('AgentExecutionThreadRepository test chat marker', () => {
 
 		// The later turn learns the saved simulator, not its own.
 		await expect(repository.markTestChat(thread.id, llmMock)).resolves.toEqual({
-			simulator: 'gym',
+			simulator: { simulator: 'gym' },
+			started: false,
 		});
 		await expect(repository.findTestChatState(thread.id)).resolves.toEqual({
 			testChat: true,
 			simulator: { simulator: 'gym' },
 			hadWorld: false,
 		});
+	});
+
+	it('starts the test chat for one call only when many mark the thread at once', async () => {
+		const thread = await createThread();
+
+		const marks = await Promise.all(
+			Array.from({ length: 8 }, async () => await repository.markTestChat(thread.id, llmMock)),
+		);
+
+		expect(marks.map((mark) => mark?.simulator)).toEqual(Array(8).fill(llmMock));
+		expect(marks.filter((mark) => mark?.started)).toHaveLength(1);
 	});
 
 	it('marks that the chat had a world, and a later mark without a world keeps it', async () => {

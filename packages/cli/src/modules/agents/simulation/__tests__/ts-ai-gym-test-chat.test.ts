@@ -206,7 +206,7 @@ describe('a test chat on the TypeScript AI Gym', () => {
 				simulator: saved,
 				hadWorld: thread.hadWorld || !!hadWorld,
 			});
-			return saved;
+			return { simulator: saved, started: !thread.testChat };
 		});
 		const executionRepository = mock<AgentExecutionRepository>();
 		executionRepository.hasFinishedByThread.mockResolvedValue(false);
@@ -458,6 +458,21 @@ describe('a test chat on the TypeScript AI Gym', () => {
 			expect.objectContaining({ testChatId: 'chat-llm-mock' }),
 		);
 		expect(threads.get('chat-llm-mock')?.simulator).toEqual({ simulator: 'llm-mock' });
+	});
+
+	it('uses the AI Gym without the flag', async () => {
+		const slackApi = nock('https://slack.com').persist().post(/.*/).reply(200, { ok: true });
+		const session = await openTestChat(main({}), 'chat-default');
+
+		const post = await callTool(session, 'Send_Slack');
+
+		expect(session.takeDecision(post.toolCallId)).toMatchObject({
+			route: 'simulated',
+			reason: 'served_from_world',
+		});
+		expect(slackApi.isDone()).toBe(false);
+		expect(llmMock.openWorld).not.toHaveBeenCalled();
+		expect(threads.get('chat-default')?.simulator).toEqual({ simulator: 'gym' });
 	});
 
 	it('keeps the AI Gym on a main whose view of the flag differs', async () => {

@@ -158,6 +158,7 @@ export type {
 export type * from './interfaces';
 export * from './node-execution-context';
 export * from './node-execution-context/utils/execution-metadata';
+export { GatewayCreditsBackupRefusedError } from './node-execution-context/utils/request-helpers/gateway-credits-backup';
 export { toHttpRequestOptions } from './node-execution-context/utils/request-helpers/request-target';
 export { setDefaultNodeRequestGuard } from './node-execution-context/utils/request-helpers/request-guard';
 export { NoOpPollJobManager } from './noop-poll-job-manager';

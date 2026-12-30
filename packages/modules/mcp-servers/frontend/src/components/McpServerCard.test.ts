@@ -96,7 +96,7 @@ describe('McpServerCard', () => {
 			publishState: { ...server.publishState, status: 'unpublished', publishedVersionNumber: null },
 		});
 
-		await userEvent.click(screen.getByRole('button', { name: 'MCP server actions' }));
+		await userEvent.click(screen.getByRole('button', { name: 'More actions for Sales tools' }));
 		const item = await screen.findByRole('menuitem', { name: 'Copy share link' });
 		expect(item).toHaveAttribute('data-disabled');
 		expect(screen.getByRole('menuitem', { name: 'Copy server URL' })).not.toHaveAttribute(

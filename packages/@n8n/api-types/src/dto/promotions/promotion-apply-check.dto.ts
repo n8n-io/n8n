@@ -250,8 +250,10 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			id: sourceId,
 			name: z.string(),
 			consumers: consumersSchema,
-			/** Every change that the import would make, destructive or not. */
-			changes: z.array(promotionDataTableChangeSchema).min(1),
+			changes: z.array(promotionDataTableChangeSchema).meta({
+				description:
+					'Every change that the import would make, destructive or not. Empty when the user cannot read the data table.',
+			}),
 		})
 		.meta({ id: 'PromotionDataTableDestructiveChangeConflict' }),
 	/** The import refuses these workflows. `reason` holds the import detail, for logs and support. */
@@ -336,7 +338,12 @@ const promotionVariableShadowedWarningSchema = z.object({
 	consumers: consumersSchema,
 });
 
-export const promotionMissingDependencyKindSchema = z.enum(['credential', 'variable', 'workflow']);
+export const promotionMissingDependencyKindSchema = z.enum([
+	'credential',
+	'variable',
+	'workflow',
+	'dataTable',
+]);
 
 /**
  * Where a missing dependency stands for the user:
@@ -371,8 +378,8 @@ export const promotionMissingDependencyReasonSchema = z.enum([
 ]);
 
 /**
- * A credential, variable, sub-workflow or error workflow that a workflow of the operation uses,
- * and that is not on the branch after a Promote, or not usable on this instance after an Apply.
+ * A credential, variable, data table, sub-workflow or error workflow that a workflow of the operation
+ * uses, and that is not on the branch after a Promote, or not usable on this instance after an Apply.
  * It never names the owner of the dependency. It names the project only when the user can read it.
  */
 export const promotionMissingDependencySchema = z
@@ -419,7 +426,10 @@ export const promotionMissingDependencySchema = z
 	})
 	.meta({ id: 'PromotionMissingDependency' });
 
-/** A dependency that a workflow references and that does not exist on the source instance. */
+/**
+ * A dependency that a workflow references and that does not exist on the source instance. A data
+ * table that the user cannot read gives the same warning.
+ */
 export const promotionDependencyWarningSchema = z
 	.object({
 		kind: promotionMissingDependencyKindSchema,
@@ -461,7 +471,7 @@ export const promotionApplyCheckSchema = z
 		warnings: z.array(promotionApplyWarningSchema),
 		missingDependencies: z.array(promotionMissingDependencySchema).meta({
 			description:
-				'Every credential, variable, sub-workflow and error workflow that the applied workflows use, and that is not usable on this instance after the Apply. ' +
+				'Every credential, variable, data table, sub-workflow and error workflow that the applied workflows use, and that is not usable on this instance after the Apply. ' +
 				'An entry of the group `needs-action` can also be in `missingBindings`, `accessRequirements` or `conflicts`, which hold the details to resolve it. ' +
 				'An entry of the group `outside-access` is only in this list.',
 		}),

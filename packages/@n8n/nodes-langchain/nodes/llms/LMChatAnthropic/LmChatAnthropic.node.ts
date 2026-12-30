@@ -655,10 +655,13 @@ export class LmChatAnthropic implements INodeType {
 
 		const customHeader = getCustomCredentialHeader(credentials);
 		const clientOptions: NonNullable<ChatAnthropicInput['clientOptions']> = {
-			fetch: withoutHostEnvHeaders(aiClientFetch, {
-				'x-api-key': credentials.apiKey as string | undefined,
-				...(customHeader ? { [customHeader.name]: customHeader.value } : {}),
-			}),
+			fetch: withoutHostEnvHeaders(
+				this.helpers.withGatewayCreditsBackup('anthropicApi', aiClientFetch),
+				{
+					'x-api-key': credentials.apiKey as string | undefined,
+					...(customHeader ? { [customHeader.name]: customHeader.value } : {}),
+				},
+			),
 			// Explicit values for every option the SDK would otherwise read from the host environment.
 			...getAnthropicClientIdentity(),
 			// undici v7 and the SDK's bundled fetch types disagree structurally

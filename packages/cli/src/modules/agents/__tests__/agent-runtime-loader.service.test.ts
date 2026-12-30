@@ -278,6 +278,8 @@ describe('AgentRuntimeLoaderService', () => {
 		const instrumentation = reconstructionService.reconstructFromAgentEntity.mock.calls[1][5];
 		expect(instrumentation?.toolCallInterceptor).toBe(session.interceptor);
 		expect(instrumentation?.configureToolAdditionalData).toBeInstanceOf(Function);
+		// The signal that simulates human reviews.
+		expect(instrumentation?.onReviewSimulated).toBeInstanceOf(Function);
 	});
 
 	it('forwards previewChat, integrationType, user, and sandboxPrincipalHash to reconstruction', async () => {

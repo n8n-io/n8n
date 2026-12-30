@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readVariable, setVariable } from './base-image-candidates.mjs';
 import {
 	ALPINE_NEW_PACKAGES,
@@ -19,6 +20,7 @@ import {
 	renderSection,
 	renderUpgrades,
 	scopeFindings,
+	targetsOf,
 } from './base-image-upgrades.mjs';
 
 const HOUR = 60 * 60 * 1000;
@@ -128,6 +130,38 @@ describe('scopeFindings', () => {
 			scopeFindings(source, basePackages).map((f) => `${f.id} ${f.pkg} ${f.platforms.join('+')}`),
 			['CVE-1 busybox linux/amd64+linux/arm64', 'CVE-1 ssl_client linux/amd64'],
 		);
+	});
+
+	it('takes each finding of the OS image without a pinned base, less the packages that the image removes', () => {
+		const platform = (name) => ({
+			platform: name,
+			removed: [busybox],
+			added: [],
+			remaining: [sslClient, apkTools],
+		});
+		const source = { platforms: [platform('linux/amd64'), platform('linux/arm64')] };
+		assert.deepEqual(
+			scopeFindings(source, null, ['apk-tools']).map(
+				(f) => `${f.id} ${f.pkg} ${f.platforms.join('+')}`,
+			),
+			['CVE-1 ssl_client linux/amd64+linux/arm64', 'CVE-1 busybox linux/amd64+linux/arm64'],
+		);
+	});
+});
+
+describe('targetsOf', () => {
+	it('keeps the list of the runners out of the PR of the bases', () => {
+		const variables = (group) => targetsOf(group).map(({ variable }) => variable);
+		assert.deepEqual(variables('base'), ['ALPINE_UPGRADES', 'DEBIAN_UPGRADES']);
+		assert.deepEqual(variables('runners'), ['PYTHON_ALPINE_UPGRADES']);
+		assert.throws(() => targetsOf('node'), /node is not a group of upgrades: base, runners/);
+	});
+
+	it('names variables that the bake file has, so a plan can write them', () => {
+		for (const { variable } of [...targetsOf('base'), ...targetsOf('runners')]) {
+			const next = setVariable(hcl, variable, 'busybox>=1.38.0-r13');
+			assert.equal(readVariable(next, variable), 'busybox>=1.38.0-r13');
+		}
 	});
 });
 
@@ -443,12 +477,86 @@ describe('renderBody', () => {
 		assert.match(body, /\| `libc6` \| `=2\.41-12\+deb13u7` \| CVE-7 \(HIGH\) \|/);
 	});
 
+	it('tells that the runners PR needs no pin PR, and when a release branch keeps a package', () => {
+		const section = renderSection({
+			variable: 'PYTHON_ALPINE_UPGRADES',
+			current: parseUpgrades('busybox>=1.38.0-r13 sqlite-libs>=3.54.1-r1'),
+			next: parseUpgrades('busybox>=1.38.0-r13'),
+			findings: [busybox],
+			gateHours: 24,
+		});
+		const body = renderBody([section], { group: 'runners', runUrl });
+		assert.match(
+			body,
+			/^This PR upgrades inherited OS packages of the Alpine `n8nio\/runners` image/,
+		);
+		assert.match(body, /No pin PR is necessary\./);
+		assert.doesNotMatch(body, /the chain PR pins it/);
+		assert.match(body, /these packages leave the list: `sqlite-libs`\./);
+		assert.match(
+			body,
+			/Keep a package in the list of a release branch until the `PYTHON_IMAGE` of that branch has the fix\./,
+		);
+	});
+
 	it('makes the PR not ready for auto-merge when an upgrade adds a package', () => {
 		const body = renderBody([], { newPackages: ['libfoo'], runUrl });
 		assert.match(
 			body,
 			/\*\*Ready for auto-merge: no\.\*\* .* Reasons: an upgrade adds packages to the image \(libfoo\)\./,
 		);
+	});
+});
+
+describe('the upgrades of a run', () => {
+	const script = fileURLToPath(new URL('./base-image-upgrades.mjs', import.meta.url));
+
+	/** Runs the script for the runners in a new directory, and returns its outputs. */
+	function runRunners(bake, platforms) {
+		const dir = mkdtempSync(path.join(tmpdir(), 'upgrades-run-'));
+		try {
+			mkdirSync(path.join(dir, 'docker'));
+			writeFileSync(path.join(dir, 'docker/docker-bake.hcl'), bake);
+			writeFileSync(
+				path.join(dir, 'candidates.json'),
+				JSON.stringify([{ source: 'PYTHON_IMAGE', status: 'unverified', platforms }]),
+			);
+			const args = ['--group', 'runners', '--candidates', 'candidates.json', '--body', 'body.md'];
+			execFileSync(process.execPath, [script, ...args, '--plan', 'plan.json'], {
+				cwd: dir,
+				env: { ...process.env, GITHUB_OUTPUT: path.join(dir, 'output'), GITHUB_STEP_SUMMARY: '' },
+				stdio: 'ignore',
+			});
+			return {
+				bake: readFileSync(path.join(dir, 'docker/docker-bake.hcl'), 'utf8'),
+				output: readFileSync(path.join(dir, 'output'), 'utf8'),
+				plan: JSON.parse(readFileSync(path.join(dir, 'plan.json'), 'utf8')),
+			};
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	const amd64 = { platform: 'linux/amd64', removed: [], added: [], remaining: [] };
+	const arm64 = { ...amd64, platform: 'linux/arm64' };
+	const listed = setVariable(hcl, 'PYTHON_ALPINE_UPGRADES', 'busybox>=1.38.0-r13');
+
+	it('keeps the list when a platform of the OS image has no scan', () => {
+		// A Python update that fails the publisher check has no scans.
+		for (const platforms of [[], [amd64]]) {
+			const run = runRunners(listed, platforms);
+			assert.equal(run.bake, listed);
+			assert.match(run.output, /^changed=false$/m);
+			assert.deepEqual(run.plan, [
+				{ source: 'PYTHON_IMAGE', pr: [], gate: [], listed: ['busybox'] },
+			]);
+		}
+	});
+
+	it('empties the list when the scans of both platforms have no finding', () => {
+		const run = runRunners(listed, [amd64, arm64]);
+		assert.equal(readVariable(run.bake, 'PYTHON_ALPINE_UPGRADES'), '');
+		assert.match(run.output, /^changed=true$/m);
 	});
 });
 
