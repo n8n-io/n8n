@@ -1810,7 +1810,7 @@
 	"experiments.forceFirstWorkflow.welcome": "Your first workflow",
 	"experiments.forceFirstWorkflow.title": "Daily email digest",
 	"experiments.forceFirstWorkflow.headline": "Let's build a daily email digest together",
-	"experiments.forceFirstWorkflow.intro": "Before you explore n8n, we'll help you set up one small, useful automation. Answer 3 questions, connect your inbox, and it's ready.",
+	"experiments.forceFirstWorkflow.intro": "We'll help you set up one small, useful automation, ready in 2 minutes. Answer 3 questions, connect your inbox, and you're set.",
 	"experiments.forceFirstWorkflow.chat.testSuccess": "It works. Publish it so it runs on its own",
 	"experiments.forceFirstWorkflow.chat.testError": "That didn't work: {message}",
 	"experiments.forceFirstWorkflow.chat.testErrorGeneric": "That didn't work. Fix the node with a warning, then test again.",
