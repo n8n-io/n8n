@@ -5894,7 +5894,7 @@ describe('InstanceAiService — background task cancellation', () => {
 			reason?: string,
 			options?: { skipTasksDetachedFromTurn?: boolean },
 		) => void;
-		cancelBackgroundTask: (threadId: string, taskId: string) => void;
+		cancelBackgroundTask: (threadId: string, taskId: string) => 'cancelled' | 'not-found';
 		eventBus: { publish: Mock };
 		backgroundTasks: {
 			cancelThread: Mock;
@@ -5981,10 +5981,19 @@ describe('InstanceAiService — background task cancellation', () => {
 		);
 	});
 
+	it('reports not-found and publishes nothing when the task to cancel does not run', () => {
+		const service = createCancellationService();
+		service.backgroundTasks.cancelTask.mockReturnValue(undefined);
+
+		expect(service.cancelBackgroundTask('thread-a', 'task-1')).toBe('not-found');
+
+		expect(service.eventBus.publish).not.toHaveBeenCalled();
+	});
+
 	it('publishes a cancelled completion when a single background task is cancelled', () => {
 		const service = createCancellationService();
 
-		service.cancelBackgroundTask('thread-a', 'task-1');
+		expect(service.cancelBackgroundTask('thread-a', 'task-1')).toBe('cancelled');
 
 		expect(service.eventBus.publish).toHaveBeenCalledWith(
 			'thread-a',
