@@ -77,7 +77,7 @@ function evalRunOptions(runtime: ReconstructedAgentRuntime): AgentEvaluationRunt
 type EvalThreadDeletionRefs = Extract<
 	Awaited<ReturnType<AgentExecutionThreadRepository['deleteSession']>>,
 	{ status: 'deleted' }
->['refs'];
+>['refs'][number];
 
 @Service()
 export class AgentEvaluationService {
@@ -153,36 +153,26 @@ export class AgentEvaluationService {
 					await this.backgroundJobs.cancelForSession(entry.agentId, entry.threadId);
 				}
 
-				const externalCleanups: Array<{
-					threadId: string;
-					agentId: string;
-					refs: EvalThreadDeletionRefs;
-				}> = [];
-				await this.txRunner.run({}, async (ctx) => {
+				const deletion = await this.txRunner.run({}, async (ctx) => {
 					await this.backgroundJobRepository.deleteByParentThreadIds(
 						lineage.map((entry) => entry.threadId),
 						ctx,
 					);
-
-					for (const entry of [...lineage].reverse()) {
-						const deletion = await this.threads.deleteSession(
-							params.projectId,
-							entry.agentId,
-							entry.threadId,
-							params.userId,
-							ctx,
-						);
-						if (deletion?.status === 'deleted') {
-							externalCleanups.push({ ...entry, refs: deletion.refs });
-						}
-					}
+					return await this.threads.deleteSession(
+						params.projectId,
+						params.agentId,
+						rootThreadId,
+						params.userId,
+						ctx,
+					);
 				});
 
-				for (const { threadId, agentId, refs } of externalCleanups) {
-					if (refs.attachmentBinaryDataIds.length > 0) {
-						await this.chatAttachments.deleteStoredData(refs.attachmentBinaryDataIds, { threadId });
+				if (deletion?.status !== 'deleted') continue;
+				for (const { threadId, agentId, attachmentBinaryDataIds, executionLogs } of deletion.refs) {
+					if (attachmentBinaryDataIds.length > 0) {
+						await this.chatAttachments.deleteStoredData(attachmentBinaryDataIds, { threadId });
 					}
-					await this.deleteExternalExecutionLogs(agentId, threadId, refs.executionLogs);
+					await this.deleteExternalExecutionLogs(agentId, threadId, executionLogs);
 				}
 			} catch {
 				// Best-effort cleanup: ignore missing or already-removed eval threads.
