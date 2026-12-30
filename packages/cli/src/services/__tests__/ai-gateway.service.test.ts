@@ -14,7 +14,7 @@ import type { License } from '@/license';
 import { parseMcpRegistryServer } from '@/modules/mcp-registry/registry/mcp-registry.types';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import type { OwnershipService } from '@/services/ownership.service';
-import type { UrlService } from '@n8n/backend-services';
+import type { PostHogClient, UrlService } from '@n8n/backend-services';
 
 const INSTANCE_BASE_URL = 'https://my-n8n.example.com';
 
@@ -62,6 +62,7 @@ function makeService({
 		recognizes: vi.fn().mockReturnValue(true),
 		getParentTypes: vi.fn().mockReturnValue([]),
 	}),
+	postHogClient = mock<PostHogClient>(),
 } = {}) {
 	const globalConfig = {
 		aiAssistant: { baseUrl: baseUrl ?? undefined },
@@ -85,6 +86,7 @@ function makeService({
 		urlService,
 		outboundHttp,
 		credentialTypes,
+		postHogClient,
 	);
 }
 
@@ -168,6 +170,35 @@ describe('AiGatewayService', () => {
 			await expect(service.getGatewayConfig()).rejects.toThrow(UserError);
 		});
 	});
+
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	describe('isOwnCredentialBackupEnabled()', () => {
+		const withVariant = (read: () => Promise<unknown>) =>
+			makeService({
+				postHogClient: mock<PostHogClient>({
+					getFeatureFlagForInstance: vi.fn().mockImplementation(read),
+				}),
+			});
+
+		it('returns true only in the variant of the experiment', async () => {
+			await expect(withVariant(async () => 'variant').isOwnCredentialBackupEnabled()).resolves.toBe(
+				true,
+			);
+			for (const value of ['control', undefined, false, true]) {
+				await expect(withVariant(async () => value).isOwnCredentialBackupEnabled()).resolves.toBe(
+					false,
+				);
+			}
+		});
+
+		it('returns false when PostHog fails', async () => {
+			const service = withVariant(async () => {
+				throw new Error('PostHog is down');
+			});
+			await expect(service.isOwnCredentialBackupEnabled()).resolves.toBe(false);
+		});
+	});
+	// EOF Experiment cleanup
 
 	describe('isAvailable()', () => {
 		it('returns available:false when n8n Connect is not enabled', async () => {
