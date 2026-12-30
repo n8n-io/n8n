@@ -4017,23 +4017,29 @@ describe('executeWebhook onReceived response body', () => {
 			return response.body as unknown;
 		};
 
-		it('answers with the execution id, the resume URL and the variables', async () => {
+		it('answers with the execution id and the variables', async () => {
 			const body = await respondWithExpression({
-				responseData:
-					'={{ { projectId: $vars.project_id, executionId: $execution.id, resumeUrl: $execution.resumeUrl } }}',
-				nodeResponse: {
-					projectId: 'abc',
-					executionId: PLACEHOLDER_EMPTY_EXECUTION_ID,
-					resumeUrl: `${WAITING_URL}/${PLACEHOLDER_EMPTY_EXECUTION_ID}`,
-				},
+				responseData: '={{ { projectId: $vars.project_id, executionId: $execution.id } }}',
+				nodeResponse: { projectId: 'abc', executionId: PLACEHOLDER_EMPTY_EXECUTION_ID },
 			});
 
+			expect(body).toEqual({ projectId: 'abc', executionId: EXECUTION_ID });
+		});
+
+		it.each([
+			'={{ { url: $execution.resumeUrl } }}',
+			'={{ { url: $execution.resumeUrl, projectId: $vars.project_id } }}',
+			'={{ { url: $execution.resumeFormUrl, projectId: $vars.project_id } }}',
+			'={{ { url: $resumeWebhookUrl } }}',
+			'={{ { execution: $execution, projectId: $vars.project_id } }}',
+		])('answers without the resume token of a new execution for %s', async (responseData) => {
+			const body = await respondWithExpression({ responseData, nodeResponse: 'node response' });
+
 			const { resumeToken } = workflowRunner.run.mock.calls[0][0].executionData!;
-			expect(body).toEqual({
-				projectId: 'abc',
-				executionId: EXECUTION_ID,
-				resumeUrl: signedResumeUrl(resumeToken!),
-			});
+			expect(resumeToken).toEqual(expect.any(String));
+			// The body comes from the evaluation after the run starts, not from the node.
+			expect(JSON.stringify(body)).toContain(EXECUTION_ID);
+			expect(JSON.stringify(body)).not.toContain(resumeToken);
 		});
 
 		it.each([
