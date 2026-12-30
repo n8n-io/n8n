@@ -17,9 +17,9 @@ import { McpModule } from '@/modules/mcp/mcp.module';
 import type { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
 
 import { BUILT_IN_COLLECTORS } from '../prometheus/built-in-collectors';
-import { PrometheusCacheMetricsService } from '../prometheus/cache-metrics.service';
+import { CacheMetricsCollector } from '../prometheus/cache-metrics.collector';
 import { PrometheusMetricsService } from '../prometheus/prometheus.service';
-import { PrometheusVersionMetricsService } from '../prometheus/version-metrics.service';
+import { VersionMetricsCollector } from '../prometheus/version-metrics.collector';
 
 @Service()
 class MetricsModule {
@@ -32,7 +32,7 @@ class MetricsModule {
 			SecondCollector,
 			DisabledCollector,
 			FirstCollector,
-			PrometheusVersionMetricsService,
+			VersionMetricsCollector,
 		];
 	}
 }
@@ -105,20 +105,20 @@ describe('PrometheusMetricsService', () => {
 		});
 
 		it('skips disabled collectors and initializes the remaining collectors', async () => {
-			const cache = mockInstance(PrometheusCacheMetricsService, { enabled: false });
+			const cache = mockInstance(CacheMetricsCollector, { enabled: false });
 
 			await service.init(app);
 
 			expect(cache.init).not.toHaveBeenCalled();
-			expect(Container.get(PrometheusVersionMetricsService).init).toHaveBeenCalledOnce();
+			expect(Container.get(VersionMetricsCollector).init).toHaveBeenCalledOnce();
 		});
 
 		it.each(['main', 'worker', 'webhook'] as const)(
 			'serves core metrics without module collectors on %s',
 			async (instanceType) => {
 				await registry.initModules(instanceType);
-				const core = new PrometheusVersionMetricsService(mock({ prefix: 'test_' }));
-				Container.set(PrometheusVersionMetricsService, core);
+				const core = new VersionMetricsCollector(mock({ prefix: 'test_' }));
+				Container.set(VersionMetricsCollector, core);
 				await service.init(app);
 
 				expect(await scrapeMetrics()).toContain('test_version_info{');
@@ -129,7 +129,7 @@ describe('PrometheusMetricsService', () => {
 		it('serves core and enabled module metrics together once discovery finishes', async () => {
 			metadata.register('insights', { class: MetricsModule });
 			await registry.initModules('main');
-			const version = mockInstance(PrometheusVersionMetricsService, { enabled: true });
+			const version = mockInstance(VersionMetricsCollector, { enabled: true });
 			version.init.mockImplementation(() => {
 				new promClient.Gauge({ name: 'core_version', help: 'Core version' }).set(1);
 			});

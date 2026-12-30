@@ -375,7 +375,7 @@ export default defineConfig(
 		files: [
 			'./src/scheduling/system-tasks/system-task-runner.ts',
 			'./src/active-workflow-manager.ts',
-			'./src/metrics/prometheus/instance-role-metrics.service.ts',
+			'./src/metrics/prometheus/instance-role-metrics.collector.ts',
 			'./src/scaling/scaling.service.ts',
 			'./src/wait-tracker.ts',
 			'./src/workflows/publication/workflow-publication-outbox-consumer.ts',
@@ -438,7 +438,7 @@ export default defineConfig(
 			// These files own queries or read connection state. Review their database access directly.
 			'./src/metrics/prometheus/database-metric-query.service.ts',
 			'./src/metrics/prometheus/cached-metric-query.ts',
-			'./src/metrics/prometheus/db-pool-metrics.service.ts',
+			'./src/metrics/prometheus/db-pool-metrics.collector.ts',
 		],
 		rules: {
 			'@typescript-eslint/no-restricted-imports': [
