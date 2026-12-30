@@ -1,0 +1,16 @@
+packages/@n8n/instance-ai/src/tools/orchestration/__tests__/agent-build-metrics.test.ts
+  h_8a472ace01776f 297-309
+packages/@n8n/instance-ai/src/tools/orchestration/agent-build-metrics.ts
+  h_8a472ace01776f 19-20,164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1524fd0695b958beab6f734baa29705d17dd6eaa",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
