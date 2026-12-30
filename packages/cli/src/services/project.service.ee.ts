@@ -495,11 +495,20 @@ export class ProjectService {
 			return;
 		}
 
-		const canMoveCollections = await this.getProjectWithScope(user, targetProjectId, [
+		// A single collection move needs this permission in both projects, so the delete does too.
+		const canEditAgentsInSource = await this.getProjectWithScope(user, projectId, ['agent:update']);
+
+		if (!canEditAgentsInSource) {
+			throw new ForbiddenError(
+				"Can't move the knowledge collections of this project. You need permission to edit agents in this project.",
+			);
+		}
+
+		const canEditAgentsInTarget = await this.getProjectWithScope(user, targetProjectId, [
 			'agent:update',
 		]);
 
-		if (!canMoveCollections) {
+		if (!canEditAgentsInTarget) {
 			throw new ForbiddenError(
 				"Can't move the knowledge collections of this project. You need permission to edit agents in the target project.",
 			);
