@@ -33,6 +33,8 @@ Most specs need no `test.use()`. Add `@db:reset` to a describe block when each t
 
 The verified community node catalog and the version notifications are off in the projects that run `tests/e2e`. A spec that needs them sets the environment variable in its `capability`.
 
+By default, Playwright records a trace and a video only on the first retry. The `coverage` project keeps both for each failed attempt. Use `--trace on` to record a trace of each test. It does not change the video setting.
+
 An assertion can run before the app is ready. Use assertions that retry:
 
 ```typescript

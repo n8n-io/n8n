@@ -31,6 +31,9 @@ const E2E_USE = {
 	extraHTTPHeaders: { 'accept-encoding': 'identity' },
 	// For a server without `DISABLE_CATALOG_AND_VERSION_CHECKS_ENV`. The routes of a test still answer first.
 	launchOptions: { args: ['--host-resolver-rules=MAP api.n8n.io ~NOTFOUND'] },
+	trace: 'on-first-retry',
+	video: 'on-first-retry',
+	screenshot: 'only-on-failure',
 } as const;
 
 const e2eContainerUse = (config: N8NConfig) => ({
