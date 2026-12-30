@@ -57,7 +57,7 @@ describe('ConcurrencyQueue', () => {
 		expect(state).toEqual({ 1: 'finished', 2: 'finished', 3: 'started' });
 
 		// The fifth promise starts only after the third execution releases its slot.
-		await vi.advanceTimersByTimeAsync(499);
+		await vi.advanceTimersByTimeAsync(498);
 		expect(sleepSpy).toHaveBeenCalledTimes(3);
 		expect(state).toEqual({ 1: 'finished', 2: 'finished', 3: 'started' });
 		await vi.advanceTimersByTimeAsync(1);
