@@ -2,6 +2,9 @@
 /* eslint-disable n8n-local-rules/no-uncaught-json-parse */
 
 import type { ErrorReporter, FsByteStoreService } from 'n8n-core';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
 import { CorruptedExecutionDataError } from '../corrupted-execution-data.error';
@@ -35,6 +38,36 @@ it('should write the version-1 bundle at the stable execution-data key', async (
 	);
 	const [_, body] = fsByteStore.write.mock.calls[0];
 	expect(JSON.parse((body as Buffer).toString('utf-8'))).toEqual({ ...payload, version: 1 });
+});
+
+describe('hasBundleFolder', () => {
+	let storagePath: string;
+
+	beforeEach(async () => {
+		storagePath = await mkdtemp(path.join(tmpdir(), 'execution-data-'));
+		fsByteStore.getAbsolutePath.mockImplementation((key) => path.join(storagePath, key));
+	});
+
+	afterEach(async () => {
+		await rm(storagePath, { recursive: true, force: true });
+	});
+
+	it('should tell if the folder of the bundle is still on disk', async () => {
+		const kept = createExecutionRef(workflowId, 'kept');
+		const gone = createExecutionRef(workflowId, 'gone');
+		await mkdir(
+			path.join(storagePath, 'workflows', workflowId, 'executions', 'kept', 'execution_data'),
+			{
+				recursive: true,
+			},
+		);
+		await mkdir(path.join(storagePath, 'workflows', workflowId, 'executions', 'gone'), {
+			recursive: true,
+		});
+
+		expect(await store.hasBundleFolder(kept)).toBe(true);
+		expect(await store.hasBundleFolder(gone)).toBe(false);
+	});
 });
 
 it('should wrap a write failure in `ExecutionDataWriteError`', async () => {

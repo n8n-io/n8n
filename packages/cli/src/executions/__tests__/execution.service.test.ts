@@ -1829,9 +1829,10 @@ describe('ExecutionService', () => {
 				{ id: 'run-1', status: 'running' },
 				{ id: 'wait-1', status: 'waiting' },
 			] as never);
-			executionPersistence.findManyInWorkflows.mockResolvedValue([
-				mock<IExecutionBase>({ id: '10' }),
-			]);
+			executionPersistence.findManyInWorkflows.mockResolvedValue({
+				executions: [mock<IExecutionBase>({ id: '10' })],
+				lastReadId: '10',
+			});
 			executionRepository.countInWorkflows.mockResolvedValue(0);
 
 			await executionService.findManyAndCount(['wf-1'], {
@@ -1847,7 +1848,7 @@ describe('ExecutionService', () => {
 		});
 
 		it('should not exclude running executions when excludeRunning is false', async () => {
-			executionPersistence.findManyInWorkflows.mockResolvedValue([]);
+			executionPersistence.findManyInWorkflows.mockResolvedValue({ executions: [] });
 			executionRepository.countInWorkflows.mockResolvedValue(0);
 
 			await executionService.findManyAndCount(['wf-1'], {
@@ -1864,7 +1865,7 @@ describe('ExecutionService', () => {
 		});
 
 		it('should forward startedAfter and startedBefore to the query', async () => {
-			executionPersistence.findManyInWorkflows.mockResolvedValue([]);
+			executionPersistence.findManyInWorkflows.mockResolvedValue({ executions: [] });
 			executionRepository.countInWorkflows.mockResolvedValue(0);
 			const startedAfter = '2024-01-01T00:00:00.000Z';
 			const startedBefore = '2024-12-31T23:59:59.999Z';
@@ -1884,6 +1885,34 @@ describe('ExecutionService', () => {
 				['wf-1'],
 				expect.objectContaining({ startedAfter, startedBefore }),
 			);
+		});
+
+		it('should continue after the last row read when the data of the rows is gone', async () => {
+			executionPersistence.findManyInWorkflows.mockResolvedValue({
+				executions: [],
+				lastReadId: '7',
+			});
+			executionRepository.countInWorkflows.mockResolvedValue(3);
+
+			const result = await executionService.findManyAndCount(['wf-1'], {
+				limit: 2,
+				includeData: true,
+			});
+
+			expect(result).toEqual({ executions: [], count: 3, lastId: '7' });
+			expect(executionRepository.countInWorkflows).toHaveBeenCalledWith(
+				['wf-1'],
+				expect.objectContaining({ lastId: '7' }),
+			);
+		});
+
+		it('should end paging when no row was read', async () => {
+			executionPersistence.findManyInWorkflows.mockResolvedValue({ executions: [] });
+			executionRepository.countInWorkflows.mockResolvedValue(0);
+
+			const result = await executionService.findManyAndCount(['wf-1'], { limit: 2 });
+
+			expect(result).toEqual({ executions: [], count: 0, lastId: '0' });
 		});
 	});
 
