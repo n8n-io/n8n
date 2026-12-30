@@ -62,17 +62,24 @@ export function selectionHas(selection: string, name: string): boolean {
 }
 
 export function subSelection(selection: string, name: string): string {
+	return subField(selection, name).selection;
+}
+
+/** A field of a selection as a document, so its arguments read as the ones of a root field. */
+export function subField(selection: string, name: string, vars: Doc['vars'] = {}): Doc {
+	const doc: Doc = { op: 'query', field: name, alias: '', args: '', selection: '', vars };
 	const at = topLevel(selection, (ident) => ident === name);
-	if (at === undefined) return '';
+	if (at === undefined) return doc;
 	let i = skipSpace(selection, at + name.length);
 	if (selection[i] === '(') {
 		const end = findMatching(selection, i, '(', ')');
-		if (end === undefined) return '';
+		if (end === undefined) return doc;
+		doc.args = selection.slice(i + 1, end);
 		i = skipSpace(selection, end + 1);
 	}
-	if (selection[i] !== '{') return '';
-	const end = findMatching(selection, i, '{', '}');
-	return end === undefined ? '' : selection.slice(i + 1, end);
+	const end = selection[i] === '{' ? findMatching(selection, i, '{', '}') : undefined;
+	if (end !== undefined) doc.selection = selection.slice(i + 1, end);
+	return doc;
 }
 
 /** The position of the first top-level identifier that matches. */
@@ -147,6 +154,24 @@ export function argBool(doc: Doc, name: string): boolean | undefined {
 	);
 }
 
+/**
+ * A list of strings, as GraphQL reads it: one value is a list of one. An item that is not a string,
+ * or is longer than `max`, reads as `''`, so the caller can refuse it. `null` is absent.
+ */
+export function argStrings(doc: Doc, name: string, max: number): string[] | undefined {
+	const raw = findRawArg(doc.args, name);
+	if (raw !== undefined) return stringsValue(raw, doc.vars, max);
+	const input = findRawArg(doc.args, 'input');
+	if (input === undefined) return undefined;
+	return objectField(
+		input,
+		name,
+		doc.vars,
+		(value) => toStrings(value, max),
+		(field) => stringsValue(field, doc.vars, max),
+	);
+}
+
 /** A field of an object argument: a variable that holds an object, or an object literal. */
 function objectField<T>(
 	raw: string,
@@ -188,6 +213,21 @@ export function filterNestedEq(
 	const eq =
 		findRawArg(leaf.raw.slice(1, -1), 'eq') ?? findRawArg(leaf.raw.slice(1, -1), 'eqIgnoreCase');
 	return eq === undefined ? undefined : strValue(eq, doc.vars, max);
+}
+
+/**
+ * The strings of the list at `path` in the `filter` argument. An item that is not a string, or is
+ * longer than `max`, reads as `''`, which matches nothing. `undefined` when there is no value.
+ */
+export function filterStrings(doc: Doc, path: string[], max: number): string[] | undefined {
+	const node = filterNode(doc, path);
+	if (!node) return undefined;
+	return 'raw' in node ? stringsValue(node.raw, doc.vars, max) : toStrings(node.value, max);
+}
+
+/** `true` when the document has a `filter` argument, also one that is `null`. */
+export function hasFilter(doc: Doc): boolean {
+	return filterRaw(doc) !== undefined;
 }
 
 /**
@@ -264,6 +304,32 @@ function boolValue(raw: string, vars: Record<string, unknown>): boolean | undefi
 		return typeof value === 'boolean' ? value : undefined;
 	}
 	return raw === 'true' ? true : raw === 'false' ? false : undefined;
+}
+
+function stringsValue(
+	raw: string,
+	vars: Record<string, unknown>,
+	max: number,
+): string[] | undefined {
+	if (raw.startsWith('$')) return toStrings(vars[raw.slice(1)], max);
+	if (!raw.startsWith('[')) {
+		const value = strValue(raw, vars, max);
+		return value === undefined ? undefined : [value];
+	}
+	const source = raw.slice(1, -1);
+	const items: string[] = [];
+	for (let i = skipSpace(source, 0); i < source.length; ) {
+		const end = scanValueEnd(source, i);
+		if (end === undefined || end === i) break;
+		items.push(strValue(source.slice(i, end), vars, max) ?? '');
+		i = skipSpace(source, end);
+	}
+	return items;
+}
+
+function toStrings(value: unknown, max: number): string[] | undefined {
+	if (value === undefined || value === null) return undefined;
+	return (Array.isArray(value) ? value : [value]).map((item) => fitting(item, max) ?? '');
 }
 
 function toInt(value: unknown): number | undefined {

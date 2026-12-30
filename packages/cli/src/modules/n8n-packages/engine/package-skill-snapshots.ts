@@ -1,4 +1,4 @@
-import type { AgentJsonSkillConfig, ImportedSkillSummary } from '@n8n/api-types';
+import type { ImportedSkillSummary } from '@n8n/api-types';
 import { TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, UnexpectedError } from '@n8n/errors';
@@ -8,6 +8,7 @@ import { SkillService } from '@/modules/skills';
 
 import { throwWithSkillResults } from './import-blocked.error';
 import type { ImportPlan } from './import-orchestrator';
+import type { ResolvedAgentSkills } from '../entities/agent/agent-import.types';
 import { AgentImporter } from '../entities/agent/agent-importer';
 import { SkillImporter } from '../entities/skill/skill-importer';
 import type {
@@ -20,8 +21,7 @@ import {
 	type SnapshotSkillSelection,
 } from '../entities/skill/skill-snapshot-plan';
 import type { ImportRequest } from '../n8n-packages.types';
-import type { PackageManifest } from '../spec/manifest.schema';
-import type { PackageSkill } from '../spec/serialized/skill.schema';
+import type { SerializedVersionedSkill } from '../spec/serialized/skill-snapshot.schema';
 
 type SkillSnapshotImportResult = Awaited<ReturnType<SkillService['importSnapshots']>>;
 
@@ -39,34 +39,27 @@ export class PackageSkillSnapshots {
 
 	async plan(
 		request: ImportRequest,
-		manifest: PackageManifest,
-		skills: PackageSkill[],
-		selected: Array<{ skill: PackageSkill; projectId: string | null }>,
+		skills: SerializedVersionedSkill[],
+		selected: Array<{ skill: SerializedVersionedSkill; projectId: string | null }>,
 		deletedIds: string[],
 		plans: ImportPlan[],
 		options: { pendingProjectIds?: Set<string>; allowedProjectIds: Set<string> },
 	): Promise<SkillSelectionPlan> {
 		const { pendingProjectIds } = options;
-		const plan = await this.importer.planSelected(
-			request.user,
-			[],
-			deletedIds,
-			request.conflictPolicy,
-			options,
-		);
+		const plan = await this.importer.planRemovals(request.user, deletedIds, options);
 		plan.snapshotDependenciesOnly = selected.length === 0 && deletedIds.length === 0;
-		const selections = new Map<
-			string,
-			Omit<SnapshotSkillSelection, 'localId'> & { dependency: boolean }
-		>();
-		const add = (skill: PackageSkill, projectId: string | null, dependency: boolean) => {
-			if (!('snapshots' in skill)) throw new BadRequestError('Format 3 requires Skill snapshots.');
+		const selections = new Map<string, SnapshotSkillSelection & { dependency: boolean }>();
+		const add = (
+			skill: SerializedVersionedSkill,
+			projectId: string | null,
+			dependency: boolean,
+		) => {
 			if (!dependency && !skill.currentVersionId)
 				throw new BadRequestError('A selected Skill requires a current snapshot.');
+			// Keep the direct selection if an Agent also uses the Skill.
+			if (selections.has(skill.id)) return;
 			const target = { projectId: skill.scope === 'instance' ? null : projectId };
-			const key = JSON.stringify([skill.id, target.projectId]);
-			// A direct selection keeps its identity when an Agent also uses it.
-			if (!selections.has(key)) selections.set(key, { skill, target, dependency });
+			selections.set(skill.id, { skill, target, dependency });
 		};
 		for (const { skill, projectId } of selected) add(skill, projectId, false);
 		const agents = [];
@@ -80,66 +73,35 @@ export class PackageSkillSnapshots {
 				agents.push({ id: item.sourceAgentId, projectId, refs, existingId: item.existing?.id });
 				for (const ref of refs) {
 					const skill = skills.find(({ id }) => id === ref.id);
-					// Stryker disable next-line OptionalChaining: The reader validates all referenced manifest entries.
-					const entry = manifest.skills?.find(({ id }) => id === ref.id);
-					// Stryker disable next-line ConditionalExpression,LogicalOperator: The reader validates every Agent Skill reference.
-					if (!skill || !entry)
-						// Stryker disable next-line StringLiteral,CallExpression: This is a defensive check of the reader contract.
-						throw new BadRequestError('An Agent references a missing Skill.');
-					if (
-						skill.scope === 'project' &&
-						manifest.projects?.length &&
-						!manifest.projects.some(
-							(project) =>
-								project.id === projectId && entry.target.startsWith(`${project.target}/skills/`),
-						)
-					)
+					if (!skill) throw new BadRequestError('An Agent references a missing Skill.');
+					if (skill.sourceProjectId && skill.sourceProjectId !== projectId) {
 						throw new BadRequestError('An Agent references a Skill in another package project.');
+					}
 					add(skill, projectId, true);
 				}
 			}
 		}
-		const dependencies = [...selections.values()].filter(({ dependency }) => dependency);
-		const destinations = await this.importer.destinationSkills(dependencies);
-		const matches = new Map(
-			dependencies.map((selection, index) => [selection, destinations[index]]),
-		);
-		const resolved: SnapshotSkillSelection[] = [];
-		for (const selection of selections.values()) {
-			const { skill, target, dependency } = selection;
-			const destination = dependency ? matches.get(selection) : { skill };
-			if (!destination) {
+		for (const [skillId, { dependency }] of selections) {
+			if (deletedIds.includes(skillId)) {
 				plan.issues.push({
 					type: 'skill-conflict',
-					skillId: skill.id,
-					message: 'The destination Skill identity belongs to another scope.',
-				});
-				continue;
-			}
-			if (deletedIds.includes(destination.skill.id)) {
-				plan.issues.push({
-					type: 'skill-conflict',
-					skillId: skill.id,
+					skillId,
 					message: dependency
 						? 'An imported Agent requires this Skill.'
 						: 'A Skill cannot be imported and removed in the same request.',
 				});
-				continue;
 			}
-			resolved.push({ skill, target, localId: destination.skill.id });
 		}
-		// Resolve identity conflicts before checking content and Agent bindings.
 		if (plan.issues.length) return plan;
 		plan.snapshots = await this.planner.plan(request.user, {
-			skills: resolved,
+			skills: [...selections.values()],
 			agents,
 			conflictPolicy: request.conflictPolicy,
 			pendingProjectIds,
 		});
-		for (const { sourceSkillId, input, preview, status } of plan.snapshots.items) {
+		for (const { input, preview, status } of plan.snapshots.items) {
 			plan.outcomes.push({
-				sourceSkillId,
-				localId: input.skillId,
+				skillId: input.skillId,
 				name: preview.name,
 				projectId: input.target.projectId,
 				status,
@@ -151,7 +113,7 @@ export class PackageSkillSnapshots {
 	}
 
 	async apply(
-		request: ImportRequest,
+		request: Pick<ImportRequest, 'user'>,
 		plan: SkillSnapshotPlan,
 		scopes: ImportPlan[],
 	): Promise<AppliedSkillSelection> {
@@ -175,7 +137,8 @@ export class PackageSkillSnapshots {
 			}
 			await this.planner.recheck(request.user, plan, ctx);
 			const committed: ImportedSkillSummary[] = [];
-			for (const { sourceSkillId, input, preview, status, availability } of plan.items) {
+			const changedSkills = new Set<string>();
+			for (const { input, preview, status, availability, previousContentHash } of plan.items) {
 				const writes = preview.addedSnapshots.length > 0 || preview.preservationCopy !== null;
 				let result: SkillSnapshotImportResult;
 				if (writes) result = await this.skills.importSnapshots(request.user, input, ctx);
@@ -209,10 +172,16 @@ export class PackageSkillSnapshots {
 						ctx,
 					);
 				}
+				if (
+					previousContentHash &&
+					input.current !== 'keep' &&
+					result.mappings.get(input.current.originVersionId)?.contentHash !== previousContentHash
+				) {
+					changedSkills.add(input.skillId);
+				}
 				results.set(input.skillId, result);
 				committed.push({
-					sourceSkillId,
-					localId: input.skillId,
+					skillId: input.skillId,
 					name: preview.name,
 					projectId: input.target.projectId,
 					status,
@@ -230,18 +199,18 @@ export class PackageSkillSnapshots {
 					},
 				});
 			}
-			const agentSkillRefs = new Map<string, AgentJsonSkillConfig[]>();
+			const agentSkillRefs = new Map<string, ResolvedAgentSkills>();
 			for (const agent of plan.agents) {
-				agentSkillRefs.set(
-					agent.id,
-					agent.bindings.map(({ id, pin }) => {
+				agentSkillRefs.set(agent.id, {
+					followedSkillChanged: agent.bindings.some(({ id, pin }) => !pin && changedSkills.has(id)),
+					refs: agent.bindings.map(({ id, pin }) => {
 						if (!pin) return { type: 'skill', id };
 						const versionId = results.get(id)?.mappings.get(pin.originVersionId)?.versionId;
 						if (!versionId)
 							throw new UnexpectedError('The imported Skill snapshot has no mapping.');
 						return { type: 'skill', id, versionId };
 					}),
-				);
+				});
 			}
 			return { outcomes: committed, agentSkillRefs };
 		});

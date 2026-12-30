@@ -3,7 +3,10 @@ import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionMissingProjectSchema } from './promotion-apply-check.dto';
 import { promotionDisplayNameSchema } from './promotion-common.dto';
-import { promotionGitResultSchema } from './promotion-operations.dto';
+import {
+	promotionGitResultSchema,
+	promotionPromoteWarningSchema,
+} from './promotion-operations.dto';
 import { promotionProviderSummarySchema } from './promotion-provider.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
 import { Z, type DtoParseParams } from '../../zod-class';
@@ -62,7 +65,10 @@ export const promotionGitPromoteSettingsSchema = z
 	.object({
 		schemaVersion: z.literal(1),
 		baseBranchName: branchNameSchema,
-		createBranchOnPromotion: z.boolean(),
+		createBranchOnPromotion: z.boolean().meta({
+			description:
+				'When true, a promote with a `gitlab` provider pushes to a new branch created from `baseBranchName` and opens a merge request. A `git` provider has no reviews: the value is stored, but each promote pushes to `baseBranchName`. The instance review settings can override the value.',
+		}),
 	})
 	.strict();
 
@@ -249,11 +255,16 @@ export class PromotionEnvironmentListPublicDto extends Z.class({
 export const promotionEnvironmentProjectPublicSchema = z.object({
 	projectId: n8nIdSchema,
 	environmentId: n8nIdSchema,
+	warnings: z.array(promotionPromoteWarningSchema).optional(),
 });
 
 export class PromotionEnvironmentProjectPublicDto extends Z.class(
 	promotionEnvironmentProjectPublicSchema.shape,
 ) {}
+
+export class PromotionEnvironmentWarningsPublicDto extends Z.class({
+	warnings: z.array(promotionPromoteWarningSchema).optional(),
+}) {}
 
 export const PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE =
 	'promotions-project-has-open-reviews' as const;

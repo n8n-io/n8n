@@ -75,6 +75,7 @@ import type {
 	ReplyExpectation,
 } from '../../integration-tool-types';
 import { startTypingIndicator } from '../typing-indicator';
+import { safeEqual } from '../webhook/webhook-auth';
 import {
 	GRAPH_API_BASE_URL,
 	WhatsAppCredentialCheckService,
@@ -484,7 +485,7 @@ export class WhatsAppIntegration extends AgentChatIntegration {
 		const challenge = stringValue(context.query['hub.challenge']);
 		if (mode !== 'subscribe' || !token || !challenge) return undefined;
 
-		if (token !== this.deriveVerifyToken(context.agentId)) {
+		if (!safeEqual(token, this.deriveVerifyToken(context.agentId))) {
 			this.logger.debug('[WhatsAppIntegration] Refused a webhook handshake: wrong verify token', {
 				agentId: context.agentId,
 			});
@@ -566,6 +567,7 @@ export class WhatsAppIntegration extends AgentChatIntegration {
 		const webhookVerification = this.webhookVerification;
 		const setupTelemetry = this.setupTelemetry;
 		const agentId = ctx.agentId;
+		const expectedVerifyToken = config.verifyToken;
 		const deliveryFailureLimiter = new DeliveryFailureRecoveryLimiter(
 			DELIVERY_FAILURE_RECOVERY_WINDOW_MS,
 			DELIVERY_FAILURE_MAX_RECOVERIES,
@@ -580,6 +582,15 @@ export class WhatsAppIntegration extends AgentChatIntegration {
 			// `handleUnauthenticatedWebhook`. Record it too, so a later setup of
 			// the same agent still confirms the step.
 			protected override handleVerificationChallenge(request: Request): Response {
+				const { searchParams } = new URL(request.url);
+				const token = searchParams.get('hub.verify_token');
+				if (
+					searchParams.get('hub.mode') !== 'subscribe' ||
+					token === null ||
+					!safeEqual(token, expectedVerifyToken)
+				) {
+					return new Response('Forbidden', { status: 403 });
+				}
 				const response = super.handleVerificationChallenge(request);
 				if (response.status === 200) {
 					void webhookVerification.markVerified(agentId);

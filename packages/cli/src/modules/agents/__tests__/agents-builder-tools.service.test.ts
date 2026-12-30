@@ -49,6 +49,7 @@ import type { AgentsService } from '../agents.service';
 import { AgentsBuilderToolsService } from '../builder/agents-builder-tools.service';
 import type { BuilderModelLiveLookupService } from '../builder/builder-model-live-lookup.service';
 import { BUILDER_TOOLS } from '../builder/builder-tool-names';
+import type { VerifiedMcpEndpoint } from '../builder/verify-mcp-server.tool';
 import type { Agent, ProjectAgent } from '../entities/agent.entity';
 import type { AgentSecureRuntime } from '../runtime/agent-secure-runtime';
 import { getAgentConfigHash } from '../utils/agent-config-hash';
@@ -4501,14 +4502,22 @@ describe('AgentsBuilderToolsService', () => {
 	});
 
 	describe('MCP credential apply path', () => {
-		it('returns { applied: false } when a user holds the builder write lock', async () => {
-			const { service, agentWriteLockService } = makeService();
-			agentWriteLockService.ensureAgentEditable.mockRejectedValue(new LockedError('locked'));
+		const verifiedEndpoint = {
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp' as const,
+			authentication: 'bearerAuth' as const,
+		};
 
-			// applyCredentialToMcpServer is private but called from the
-			// agent_builder_verify_mcp_server tool context; invoke it directly to test the
-			// lock gate without spinning up the full MCP verification flow.
-			const result = await (
+		// applyCredentialToMcpServer is private but called from the
+		// agent_builder_verify_mcp_server tool context; invoke it directly without
+		// spinning up the full MCP verification flow.
+		async function applyCredential(
+			service: AgentsBuilderToolsService,
+			serverName: string,
+			credentialId: string,
+			verified: VerifiedMcpEndpoint,
+		) {
+			return await (
 				service as unknown as {
 					applyCredentialToMcpServer: (
 						agentId: string,
@@ -4516,34 +4525,27 @@ describe('AgentsBuilderToolsService', () => {
 						serverName: string,
 						credentialId: string,
 						user: User,
-					) => Promise<{ applied: boolean }>;
+						verified: VerifiedMcpEndpoint,
+					) => Promise<{ applied: boolean; config?: AgentJsonConfig; configHash?: string }>;
 				}
-			).applyCredentialToMcpServer(agentId, projectId, 'server-1', 'cred-1', user);
+			).applyCredentialToMcpServer(agentId, projectId, serverName, credentialId, user, verified);
+		}
+
+		it('returns { applied: false } when a user holds the builder write lock', async () => {
+			const { service, agentWriteLockService } = makeService();
+			agentWriteLockService.ensureAgentEditable.mockRejectedValue(new LockedError('locked'));
+
+			const result = await applyCredential(service, 'server-1', 'cred-1', verifiedEndpoint);
 
 			expect(result).toEqual({ applied: false });
 		});
 
 		it('returns the saved config and its hash when it applies the credential', async () => {
 			const { service, agentsService } = makeService();
-			const server = {
-				name: 'server-1',
-				url: 'https://example.test/mcp',
-				transport: 'streamableHttp' as const,
-				authentication: 'bearerAuth' as const,
-			};
+			const server = { name: 'server-1', ...verifiedEndpoint };
 			agentsService.findById.mockResolvedValue(makeAgent({ ...baseConfig, mcpServers: [server] }));
 
-			const result = await (
-				service as unknown as {
-					applyCredentialToMcpServer: (
-						agentId: string,
-						projectId: string,
-						serverName: string,
-						credentialId: string,
-						user: User,
-					) => Promise<{ applied: boolean; config?: AgentJsonConfig; configHash?: string }>;
-				}
-			).applyCredentialToMcpServer(agentId, projectId, 'server-1', 'cred-1', user);
+			const result = await applyCredential(service, 'server-1', 'cred-1', verifiedEndpoint);
 
 			expect(result.applied).toBe(true);
 			expect(result.config?.mcpServers).toEqual([
@@ -4551,6 +4553,28 @@ describe('AgentsBuilderToolsService', () => {
 			]);
 			expect(result.configHash).toBe(getAgentConfigHash(result.config!));
 		});
+
+		// The verified endpoint is https://example.test/mcp, but the stored same-name
+		// entry points elsewhere. The credential must not be written onto it.
+		it.each([
+			['URL', { url: 'https://other.test/mcp' }],
+			['transport', { transport: 'sse' as const }],
+			['authentication mode', { authentication: 'headerAuth' as const }],
+			['registry node', { metadata: { nodeTypeName: 'other.node' } }],
+		])(
+			'does not attach the credential to a same-name entry with a different %s',
+			async (_, diff) => {
+				const { service, agentsService } = makeService();
+				const stored = { name: 'notion', ...verifiedEndpoint, ...diff };
+				agentsService.findById.mockResolvedValue(
+					makeAgent({ ...baseConfig, mcpServers: [stored] }),
+				);
+
+				const result = await applyCredential(service, 'notion', 'cred-1', verifiedEndpoint);
+
+				expect(result).toEqual({ applied: false });
+			},
+		);
 	});
 
 	describe('config snapshot after an interactive tool resumes', () => {

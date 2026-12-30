@@ -9,7 +9,6 @@ import { Service } from '@n8n/di';
 import type { IConnections, INode } from 'n8n-workflow';
 import { ZodError } from 'zod';
 
-import { visitWorkflowCredentials } from '../credential/workflow-credential-references';
 import { PackageWorkflowInvalidError } from '../package-export.errors';
 import { definePackageSerializationPayload } from '../package-serialization.types';
 import { compareTagsByName } from '../tag/tag.types';
@@ -83,7 +82,7 @@ export class WorkflowSerializer {
 				name: workflow.name,
 				// Omit an empty description, so an old export keeps its blob hash.
 				...(workflow.description ? { description: workflow.description } : {}),
-				nodes: this.stripCredentialNames(workflow.nodes),
+				nodes: workflow.nodes,
 				connections: workflow.connections,
 				settings: workflow.settings ? { ...workflow.settings } : undefined,
 				parentFolderId: workflow.parentFolder?.id ?? null,
@@ -92,23 +91,6 @@ export class WorkflowSerializer {
 				...(tags ? { tagIds: tags.map((tag) => tag.id) } : {}),
 			}),
 		);
-	}
-
-	/**
-	 * Drops the display name from each credential reference, inline sub-workflows
-	 * included. A node resolves its credential by id and the target backfills the
-	 * name on import, so an exported name is only a copy that goes stale.
-	 */
-	private stripCredentialNames(nodes: INode[]): SerializedWorkflow['nodes'] {
-		// Clone so the live entity keeps its names for requirement extraction.
-		const copy = structuredClone(nodes);
-		visitWorkflowCredentials(copy, (_type, details) => {
-			if (details.name === undefined) return false;
-			const mutable: { name?: string } = details;
-			delete mutable.name;
-			return true;
-		});
-		return copy;
 	}
 
 	serializeForExport(workflow: WorkflowEntity, options: { includeTags: boolean }) {

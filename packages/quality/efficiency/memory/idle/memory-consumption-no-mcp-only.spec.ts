@@ -10,4 +10,4 @@ test.use({
 	},
 });
 
-runMemoryBaseline({ name: 'no-mcp-only', owner: 'Context' });
+runMemoryBaseline({ name: 'no-mcp-only', owner: 'AI Surfaces' });

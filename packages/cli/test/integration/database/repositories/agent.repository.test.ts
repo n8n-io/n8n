@@ -198,7 +198,6 @@ describe('AgentRepository', () => {
 				mock(),
 				mock(),
 				mock(),
-				mock(),
 				taskRepo,
 				mock(),
 				mock(),
@@ -493,6 +492,8 @@ describe('AgentRepository', () => {
 				transactionRunner,
 				Container.get(AgentSkillRefsService),
 				definitionService,
+				mock(),
+				mock(),
 			);
 			const readTask = taskRepo.findByIdAndAgentId.bind(taskRepo);
 			vi.spyOn(taskRepo, 'findByIdAndAgentId').mockImplementationOnce(async (id, agentId) => {
@@ -1305,6 +1306,24 @@ describe('AgentRepository', () => {
 
 			expect(page.count).toBe(agents.length);
 			expect(page.data).toHaveLength(1);
+		});
+	});
+
+	describe('runtime revision', () => {
+		it('advances the revision and keeps updatedAt', async () => {
+			const agent = await createAgent();
+			const before = await agentRepo.findOneByOrFail({ id: agent.id });
+
+			await agentRepo.bumpRuntimeRevision(agent.id);
+			await agentRepo.bumpRuntimeRevision(agent.id);
+
+			expect(await agentRepo.findRuntimeRevision(agent.id)).toBe(before.runtimeRevision + 2);
+			const after = await agentRepo.findOneByOrFail({ id: agent.id });
+			expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
+		});
+
+		it('returns null for an agent that does not exist', async () => {
+			expect(await agentRepo.findRuntimeRevision(uuid())).toBeNull();
 		});
 	});
 

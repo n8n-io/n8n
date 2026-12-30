@@ -283,11 +283,20 @@ export class ImportService {
 
 				// Each workflow carries its own clearance: one token per subject, so a batch cannot
 				// have one cleared workflow vouch for another.
+				// Do not write the version counter of the file. A file exported before later changes has a
+				// lower counter, and the workflow index then keeps the rows of the newer version.
+				// The database increases the counter when the imported content is different.
+				workflow.versionCounter = undefined;
 				const workflowId = await this.workflowRepository.upsertImportedContent(workflow, {
 					...ctx,
 					policyCleared: cleared,
 				});
-				insertedWorkflows.push({ ...workflow, id: workflowId }); // Collect inserted workflow with correct ID, for indexing later.
+				const { versionCounter } = await tx.findOneOrFail(WorkflowEntity, {
+					select: { versionCounter: true },
+					where: { id: workflowId },
+				});
+				// Collect inserted workflow with correct ID and stored counter, for indexing later.
+				insertedWorkflows.push({ ...workflow, id: workflowId, versionCounter });
 
 				if (shouldActivate) {
 					workflowsToActivate.push({ workflowId, versionId: versionIdToActivate });

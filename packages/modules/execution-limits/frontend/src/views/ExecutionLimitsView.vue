@@ -7,10 +7,13 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 
+import { useExecutionLimitsAccess } from '../composables/useExecutionLimitsAccess';
 import { EXECUTION_LIMITS_DOCS_URL } from '../execution-limits.constants';
 import InstancePolicySection from '../instance/InstancePolicySection.vue';
+import ProjectPoliciesSection from '../policies/ProjectPoliciesSection.vue';
 
 const i18n = useI18n();
+const { canReadProjectPolicies } = useExecutionLimitsAccess();
 const router = useRouter();
 const settingsStore = useSettingsStore();
 const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
@@ -41,6 +44,7 @@ onMounted(() => {
 			</template>
 		</N8nSettingsPageHeader>
 		<InstancePolicySection />
+		<ProjectPoliciesSection v-if="canReadProjectPolicies" />
 	</N8nSettingsLayout>
 </template>
 

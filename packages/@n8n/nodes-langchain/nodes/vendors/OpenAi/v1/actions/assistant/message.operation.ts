@@ -204,11 +204,14 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		timeout: timeout ?? 10000,
 		baseURL,
 		...getOpenAiClientIdentity(credentials.organizationId),
-		fetch: withoutHostEnvHeaders(aiClientFetch, {
-			...bearerAuthHeaders(credentials.apiKey),
-			...organizationHeaders(credentials.organizationId),
-			...defaultHeaders,
-		}),
+		fetch: withoutHostEnvHeaders(
+			this.helpers.withGatewayCreditsBackup('openAiApi', aiClientFetch),
+			{
+				...bearerAuthHeaders(credentials.apiKey),
+				...organizationHeaders(credentials.organizationId),
+				...defaultHeaders,
+			},
+		),
 		fetchOptions: {
 			dispatcher: getProxyAgent(
 				baseURL,

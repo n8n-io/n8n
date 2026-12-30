@@ -2545,6 +2545,7 @@ describe('agent-run-reducer', () => {
 	describe('durable-log replay (block replace semantics + interrupted facts)', () => {
 		const RUN = 'run-dl';
 		const AGENT = 'orchestrator-run-dl';
+		const RUN_START = { ...makeRunStart(RUN, AGENT), ts: Date.parse('2026-01-01T00:00:00Z') };
 
 		function makeTextBlock(
 			text: string,
@@ -2610,7 +2611,7 @@ describe('agent-run-reducer', () => {
 		it('mid-block reconnect deep-equals the never-disconnected state (text)', () => {
 			// Never disconnected: the full delta stream, then the closing block.
 			let live = createInitialState(AGENT);
-			live = reduceEvent(live, makeRunStart(RUN, AGENT));
+			live = reduceEvent(live, RUN_START);
 			for (const text of ['AAA', 'BBB', 'CCC']) {
 				live = reduceEvent(live, makeTextDelta(RUN, AGENT, text, 'msg-open'));
 			}
@@ -2619,7 +2620,7 @@ describe('agent-run-reducer', () => {
 			// Reconnected mid-block: partial deltas seen live, then the replayed
 			// block (deltas are never persisted, so the tail is never re-sent).
 			let reconnected = createInitialState(AGENT);
-			reconnected = reduceEvent(reconnected, makeRunStart(RUN, AGENT));
+			reconnected = reduceEvent(reconnected, RUN_START);
 			for (const text of ['AAA', 'BBB']) {
 				reconnected = reduceEvent(reconnected, makeTextDelta(RUN, AGENT, text, 'msg-open'));
 			}
@@ -2630,14 +2631,14 @@ describe('agent-run-reducer', () => {
 
 		it('mid-block reconnect deep-equals the never-disconnected state (reasoning)', () => {
 			let live = createInitialState(AGENT);
-			live = reduceEvent(live, makeRunStart(RUN, AGENT));
+			live = reduceEvent(live, RUN_START);
 			for (const text of ['deep ', 'thoughts', '...']) {
 				live = reduceEvent(live, makeReasoningDelta(RUN, AGENT, text, 'msg-open'));
 			}
 			live = reduceEvent(live, makeReasoningBlock('deep thoughts...', 'msg-open'));
 
 			let reconnected = createInitialState(AGENT);
-			reconnected = reduceEvent(reconnected, makeRunStart(RUN, AGENT));
+			reconnected = reduceEvent(reconnected, RUN_START);
 			for (const text of ['deep ', 'thoughts']) {
 				reconnected = reduceEvent(reconnected, makeReasoningDelta(RUN, AGENT, text, 'msg-open'));
 			}
@@ -2651,13 +2652,13 @@ describe('agent-run-reducer', () => {
 			// buffer): the client holds only the segment's tail when the block
 			// arrives, so the entry is a SUFFIX of the block, not a prefix.
 			let suffixOnly = createInitialState(AGENT);
-			suffixOnly = reduceEvent(suffixOnly, makeRunStart(RUN, AGENT));
+			suffixOnly = reduceEvent(suffixOnly, RUN_START);
 			suffixOnly = reduceEvent(suffixOnly, makeTextDelta(RUN, AGENT, ' 4', 'msg-open'));
 			suffixOnly = reduceEvent(suffixOnly, makeTextDelta(RUN, AGENT, ' 5', 'msg-open'));
 			suffixOnly = reduceEvent(suffixOnly, makeTextBlock('1 2 3 4 5', 'msg-open'));
 
 			let blockOnly = createInitialState(AGENT);
-			blockOnly = reduceEvent(blockOnly, makeRunStart(RUN, AGENT));
+			blockOnly = reduceEvent(blockOnly, RUN_START);
 			blockOnly = reduceEvent(blockOnly, makeTextBlock('1 2 3 4 5', 'msg-open'));
 
 			expect(suffixOnly).toEqual(blockOnly);
@@ -2665,13 +2666,13 @@ describe('agent-run-reducer', () => {
 
 		it('reasoning-block heals a suffix-only attacher to deep-equal the block-only state', () => {
 			let suffixOnly = createInitialState(AGENT);
-			suffixOnly = reduceEvent(suffixOnly, makeRunStart(RUN, AGENT));
+			suffixOnly = reduceEvent(suffixOnly, RUN_START);
 			suffixOnly = reduceEvent(suffixOnly, makeReasoningDelta(RUN, AGENT, 'oughts', 'msg-open'));
 			suffixOnly = reduceEvent(suffixOnly, makeReasoningDelta(RUN, AGENT, '...', 'msg-open'));
 			suffixOnly = reduceEvent(suffixOnly, makeReasoningBlock('deep thoughts...', 'msg-open'));
 
 			let blockOnly = createInitialState(AGENT);
-			blockOnly = reduceEvent(blockOnly, makeRunStart(RUN, AGENT));
+			blockOnly = reduceEvent(blockOnly, RUN_START);
 			blockOnly = reduceEvent(blockOnly, makeReasoningBlock('deep thoughts...', 'msg-open'));
 
 			expect(suffixOnly).toEqual(blockOnly);

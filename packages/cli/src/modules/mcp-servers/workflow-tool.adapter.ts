@@ -22,9 +22,11 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
+import { parseTraceParent } from '@opentelemetry/core';
 import type { INodeExecutionData } from 'n8n-workflow';
 
 import { ExecutionService } from '@/executions/execution.service';
+import { listenToWorkflowTrace } from '@/observability/workflow-trace-listener';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-loader.service';
 import { collectResultItems } from '@/workflows/callable/callable-workflow-result';
@@ -109,6 +111,17 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		private readonly executionService: ExecutionService,
 	) {
 		super();
+	}
+
+	async canAddWorkflows(user: User, projectId: string): Promise<boolean> {
+		return await userHasScopes(
+			user,
+			['workflow:list', 'workflow:read', 'workflow:execute'],
+			false,
+			{
+				projectId,
+			},
+		);
 	}
 
 	async list(
@@ -264,10 +277,24 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		input: unknown,
 		options: WorkflowToolRunOptions,
 	): Promise<WorkflowToolRunResult> {
-		const result = await this.runner.run(projectId, workflowId, input, {
-			...options,
-			supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
-		});
+		const run = async () =>
+			await this.runner.run(projectId, workflowId, input, {
+				...options,
+				supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+			});
+		// A sub-workflow also starts inside the run, so keep the trace of each execution.
+		const traceparents = new Map<string, string>();
+		const result = options.collectTrace
+			? await listenToWorkflowTrace((id, traceparent) => traceparents.set(id, traceparent), run)
+			: await run();
+		if ('executionId' in result) {
+			if (!options.collectTrace) return result;
+			const traceparent = traceparents.get(result.executionId);
+			return {
+				...result,
+				spanContext: (traceparent && parseTraceParent(traceparent)) || undefined,
+			};
+		}
 		if (result.status !== 'refused') return result;
 		return {
 			status: 'refused',

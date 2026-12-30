@@ -1,5 +1,6 @@
 import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
 import type { CredentialsRepository, User, WorkflowRepository } from '@n8n/db';
+import { ExecuteWorkflowTrigger } from 'n8n-nodes-base/nodes/ExecuteWorkflow/ExecuteWorkflowTrigger/ExecuteWorkflowTrigger.node';
 import type {
 	INode,
 	IConnections,
@@ -7,7 +8,12 @@ import type {
 	INodeTypeDescription,
 	ICredentialType,
 } from 'n8n-workflow';
-import { deepCopy, NodeConnectionTypes } from 'n8n-workflow';
+import {
+	deepCopy,
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+	NodeConnectionTypes,
+	Workflow,
+} from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialTypes } from '@/credential-types';
@@ -328,6 +334,48 @@ describe('WorkflowValidationService', () => {
 
 			return nodeType;
 		};
+
+		describe('Execute Workflow Trigger', () => {
+			const trigger = {
+				...createNode('Child', EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE),
+				typeVersion: 1.1,
+			};
+
+			beforeEach(() => {
+				mockNodeTypes.getByNameAndVersion.mockReturnValue(new ExecuteWorkflowTrigger());
+			});
+
+			it('explains how to define inputs or accept all data when no inputs are configured', async () => {
+				const workflow = new Workflow({
+					nodes: [{ ...trigger, parameters: {} }],
+					connections: {},
+					active: false,
+					nodeTypes: mockNodeTypes,
+				});
+
+				const result = await service.validateForActivation(workflow.nodes, {}, mockNodeTypes);
+
+				expect(result.isValid).toBe(false);
+				expect(result.error).toContain(
+					'Define at least one field in workflowInputs.values or set inputSource to "passthrough" to accept all data from the calling workflow.',
+				);
+			});
+
+			it('reports a missing name when a declared input has a blank name', async () => {
+				const parameters = { workflowInputs: { values: [{ name: '', type: 'string' }] } };
+				const workflow = new Workflow({
+					nodes: [{ ...trigger, parameters }],
+					connections: {},
+					active: false,
+					nodeTypes: mockNodeTypes,
+				});
+
+				const result = await service.validateForActivation(workflow.nodes, {}, mockNodeTypes);
+
+				expect(result.isValid).toBe(false);
+				expect(result.error).toContain('Missing or invalid required parameters: name');
+			});
+		});
 
 		it('should return valid for workflow with no connected nodes', async () => {
 			const nodes = {

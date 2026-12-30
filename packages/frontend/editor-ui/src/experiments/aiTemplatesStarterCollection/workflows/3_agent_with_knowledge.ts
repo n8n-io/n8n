@@ -132,11 +132,6 @@ export const AGENT_WITH_KNOWLEDGE: WorkflowDataCreate = {
 		},
 		{
 			parameters: {
-				model: {
-					__rl: true,
-					mode: 'list',
-					value: 'gpt-4o-mini',
-				},
 				options: {},
 			},
 			type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',

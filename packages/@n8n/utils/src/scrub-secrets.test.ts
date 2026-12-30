@@ -229,6 +229,38 @@ describe('scrubSecretsInText', () => {
 		expect(performance.now() - start).toBeLessThan(500);
 	});
 
+	it.each([
+		['private-key headers with no END line', '-----BEGIN PRIVATE KEY-----\n'.repeat(40_000)],
+		['a dash-joined run of JWT starts', 'eyJ-'.repeat(32_000)],
+		['a dash-joined run of Discord token starts', 'M-'.repeat(32_000)],
+		['quoted secret fields with an open placeholder', '"token":"[REDACTED:\n'.repeat(12_000)],
+		[
+			'escaped secret fields with an open placeholder',
+			'\\"token\\":\\"[REDACTED:\n'.repeat(10_000),
+		],
+	])('scrubs %s in linear time', (_name, input) => {
+		const start = performance.now();
+		scrubSecretsInText(input);
+		expect(performance.now() - start).toBeLessThan(500);
+	});
+
+	it('redacts a cut-off key before a full one, and tokens that follow a dash', () => {
+		const key = `-----BEGIN PRIVATE KEY-----\n${'FAKEKEYMATERIAL'}\n-----END PRIVATE KEY-----`;
+		const out = scrubSecretsInText(`-----BEGIN RSA PRIVATE KEY-----\nCUTOFFMATERIAL\n${key}`);
+		expect(out).not.toContain('CUTOFFMATERIAL');
+		expect(out).not.toContain('FAKEKEYMATERIAL');
+
+		const jwt = `${join('eyJ', 'hbGciOiJIUzI1NiJ9')}.${join('eyJ', 'zdWIiOiIxMjMifQ')}.${'c2lnbmF0dXJl'}`;
+		expect(scrubSecretsInText(`id-${jwt}`)).toBe('id-[REDACTED]');
+		expect(scrubSecretsInText(join('sk-', jwt))).toBe('sk-[REDACTED]');
+		expect(scrubSecretsInText(join('id-eyJ', 'hbGci-OiJIUzI1NiJ9.eyJzdWIi.c2ln'))).toBe(
+			'id-[REDACTED]',
+		);
+
+		const discord = join('MTI', '3NDU2Nzg5MDEyMzQ1Njc4.Gh1jKl.abcdefghijklmnopqrstuvwxyz1');
+		expect(scrubSecretsInText(`bot-${discord}`)).toBe('bot-[REDACTED]');
+	});
+
 	it('leaves typed redaction markers untouched instead of nesting them', () => {
 		expect(scrubSecretsInText('[REDACTED:secret:1]')).toBe('[REDACTED:secret:1]');
 		expect(scrubSecretsInText('[REDACTED:password:2]')).toBe('[REDACTED:password:2]');

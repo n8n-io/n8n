@@ -100,6 +100,9 @@ responses:
                       - type
                       - projectId
                       - projectName
+                  transferTo:
+                    type: string
+                    nullable: true
                   publishingError:
                     type: string
                   publishingErrorDetails:

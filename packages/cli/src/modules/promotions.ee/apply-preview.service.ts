@@ -9,8 +9,10 @@ import { Service } from '@n8n/di';
 
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import { VariableRequirementsExtractor } from '@/modules/n8n-packages/entities/variable/variable-requirements.extractor';
-import type { PackageDirectoryInventory } from '@/modules/n8n-packages';
-import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
+import {
+	DataTableRequirementsExtractor,
+	type PackageDirectoryInventory,
+} from '@/modules/n8n-packages';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
@@ -49,14 +51,20 @@ import {
 import { DerivedPackageReader, type CommitPackageFiles } from './derived-package';
 import { LocalPackageEntities } from './local-package-entities.service';
 import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
-import { exportInstancePackage, type InstancePackage } from './instance-package';
+import {
+	applyComparisonShas,
+	exportInstancePackage,
+	type InstancePackage,
+} from './instance-package';
 import {
 	collectCredentialReferences,
+	collectDataTableReferences,
 	collectVariableReferences,
 	collectWorkflowReferences,
 	compare,
 } from './package-references';
 import { buildPreview, previewRevision, resourceKey, type PreviewSide } from './promotion-preview';
+import { applyComparisonSha } from './workflow-blob-without-credential-names';
 
 export type ApplyPreview = {
 	resources: PromotionResource[];
@@ -192,6 +200,7 @@ export class ApplyPreviewService {
 		private readonly localEntities: LocalPackageEntities,
 		private readonly dependencyCheck: ApplyDependencyCheckService,
 		private readonly credentialSelection: PromotionCredentialSelectionService,
+		private readonly dataTableExtractor: DataTableRequirementsExtractor,
 	) {}
 
 	/**
@@ -381,6 +390,7 @@ export class ApplyPreviewService {
 		const [tags, tables, credentialNames, workflowNames] = await Promise.all([
 			this.localEntities.tags(unexported('tag')),
 			this.localEntities.dataTables(
+				user,
 				unexported('dataTable').map(({ id }) => id),
 				tableProjectId,
 			),
@@ -441,12 +451,14 @@ export class ApplyPreviewService {
 		};
 		const workflows = collectWorkflowReferences(scoped);
 		const credentials = collectCredentialReferences(scoped);
+		const dataTables = collectDataTableReferences(scoped, this.dataTableExtractor);
 		const check = toPreviewCheck({
 			plan,
 			inventory,
 			credentials,
 			variables: collectVariableReferences(scoped, this.variableExtractor),
 			workflows,
+			dataTables,
 			moves,
 			dependencies: await this.dependencyCheck.facts({
 				plan,
@@ -454,11 +466,36 @@ export class ApplyPreviewService {
 				applied: scoped.workflows,
 				references: workflows,
 				credentialReferences: credentials,
+				dataTableReferences: dataTables,
 				wholeInstance: selection === undefined,
 				selectionOpen,
 			}),
 		});
-		return await filterCredentialExpressions(plan.request.user, check);
+		const { user } = plan.request;
+		return await filterCredentialExpressions(user, await this.hideUnreadableSchemas(user, check));
+	}
+
+	/**
+	 * A schema change names the columns on this instance, so only a user who can read the table gets
+	 * them. Any other user can still confirm the change, but does not see the columns.
+	 */
+	private async hideUnreadableSchemas(
+		user: User,
+		check: PromotionPreviewCheck,
+	): Promise<PromotionPreviewCheck> {
+		const changedIds = check.conflicts.flatMap((conflict) =>
+			conflict.code === 'destructive-change' ? conflict.id : [],
+		);
+		if (changedIds.length === 0) return check;
+		const tables = await this.localEntities.dataTables(user, changedIds, null);
+		return {
+			...check,
+			conflicts: check.conflicts.map((conflict): PromotionBindingConflict => {
+				if (conflict.code !== 'destructive-change') return conflict;
+				if (typeof tables.get(conflict.id)?.content === 'string') return conflict;
+				return { ...conflict, changes: [] };
+			}),
+		};
 	}
 
 	/**
@@ -489,7 +526,11 @@ export class ApplyPreviewService {
 	}
 }
 
-/** Compares this instance with the package files at the branch commit, by the rules of the operation. */
+/**
+ * Compares this instance with the package files at the branch commit, by the rules of the operation.
+ * Workflows compare without credential names: Apply writes the name on this instance into each
+ * node, so a name from the branch never stays.
+ */
 function compareWithBranch({
 	operation,
 	projectIds,
@@ -509,14 +550,17 @@ function compareWithBranch({
 		projectIds,
 		base: {
 			manifest: instance.manifest,
-			blobByPath: new Map(instance.files.map(({ path, blobSha }) => [path, blobSha])),
+			blobByPath: applyComparisonShas(instance),
 		},
 		desired: {
 			ownedCredentials: visibleCredentialIds !== undefined,
 			visibleCredentialIds,
 			manifest,
 			blobByPath: new Map(
-				[...files].map(([path, content]) => [`${PACKAGE_SUBFOLDER}/${path}`, gitBlobSha(content)]),
+				[...files].map(([path, content]) => [
+					`${PACKAGE_SUBFOLDER}/${path}`,
+					applyComparisonSha(path, content),
+				]),
 			),
 		},
 	});

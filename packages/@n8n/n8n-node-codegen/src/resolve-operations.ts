@@ -80,6 +80,47 @@ function paginationErrors(
 		.map((name) => `pagination: "${operationId}" has no query parameter "${name}".`);
 }
 
+function splitItemsErrors(rows: OperationRow[]): string[] {
+	return rows
+		.filter((row) => row.splitItems && (row.operation.paginated || row.pagination))
+		.map(
+			(row) =>
+				`splitItems: "${row.operation.operationId}" has pagination, which already gives one item for each element.`,
+		);
+}
+
+function topLevelErrors(rows: OperationRow[]): string[] {
+	return rows.flatMap(({ operation, topLevel = [] }) =>
+		topLevel.flatMap((name) => {
+			const parameter = operation.parameters.find((candidate) => candidate.name === name);
+			if (!parameter) return [`topLevel: "${operation.operationId}" has no field "${name}".`];
+			return parameter.required
+				? [
+						`topLevel: "${name}" of "${operation.operationId}" is required, so it is at the top level.`,
+					]
+				: [];
+		}),
+	);
+}
+
+function displayOptionsErrors(rows: OperationRow[]): string[] {
+	return rows
+		.filter((row) => !row.excludeReason)
+		.flatMap(({ operation, fields, topLevel = [] }) =>
+			operation.parameters
+				.filter(
+					(parameter) =>
+						fields[parameter.name]?.displayOptions &&
+						!parameter.required &&
+						!topLevel.includes(parameter.name),
+				)
+				.map(
+					(parameter) =>
+						`fields: "${parameter.name}" of "${operation.operationId}" has displayOptions, but only a required field or a field in topLevel can have them.`,
+				),
+		);
+}
+
 function entryErrors(
 	rows: OperationRow[],
 	entries: Record<string, OverridesEntry>,
@@ -182,16 +223,28 @@ export function resolveOperations(
 			summary,
 			flatten,
 			pagination,
+			splitItems,
+			topLevel,
 			eslintDisable,
 			fields,
+			omitFields,
 			default: isDefault,
 		} = entries[operation.operationId] ?? {};
+		const resolved = flattened(operation, flatten);
 		return {
-			operation: { ...flattened(operation, flatten), summary: summary ?? operation.summary },
+			operation: {
+				...resolved,
+				summary: summary ?? operation.summary,
+				parameters: resolved.parameters.filter(
+					({ name, required }) => required || !omitFields?.includes(name),
+				),
+			},
 			resource: resourceOf(operation.tag),
 			excludeReason: exclude,
 			isDefault: isDefault === true,
 			pagination,
+			splitItems,
+			topLevel,
 			eslintDisable,
 			fields: { ...shared?.fields, ...fields },
 		};
@@ -201,6 +254,9 @@ export function resolveOperations(
 		rows,
 		errors: [
 			...entryErrors(rows, entries, options),
+			...splitItemsErrors(rows),
+			...topLevelErrors(rows),
+			...displayOptionsErrors(rows),
 			...nodeErrors(rows),
 			...defaultErrors(rows, defaultResource),
 		],

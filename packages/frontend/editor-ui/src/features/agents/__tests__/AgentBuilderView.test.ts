@@ -594,6 +594,11 @@ const { baseTextMock } = vi.hoisted(() => ({
 
 baseTextMock.mockImplementation(baseTextFn);
 
+const { useShownTestChatMock } = vi.hoisted(() => ({ useShownTestChatMock: vi.fn() }));
+vi.mock('@/features/agents/composables/useTestWorldNodeParameterLists', () => ({
+	useShownTestChat: useShownTestChatMock,
+}));
+
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({ baseText: baseTextMock }),
 	i18n: { baseText: baseTextMock },
@@ -7498,6 +7503,20 @@ describe('AgentBuilderView — three-column shell', () => {
 		expect(vm.localConfig.tools).toEqual(tools);
 	});
 
+	it('offers Gateway credits actions to a blank Agent only outside the Assistant', async () => {
+		const offersActions = (wrapper: Awaited<ReturnType<typeof renderView>>) =>
+			wrapper.findComponent({ name: 'AgentCapabilitiesSection' }).props('offerGatewayActions');
+
+		const standalone = await renderView();
+		expect(offersActions(standalone)).toBe(true);
+		standalone.unmount();
+
+		const artifact = await renderView({
+			props: { artifactMode: true, artifactProjectId: 'p1', artifactAgentId: 'a1' },
+		});
+		expect(offersActions(artifact)).toBe(false);
+	});
+
 	it('shows applied skills and opens a skill modal from the Skills section', async () => {
 		const skill = {
 			name: 'summarize_notes',
@@ -8590,6 +8609,34 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		commitAgentTestRunActionsMock.mockReset();
 		agentPermissionsMock.canUpdate.value = true;
 		agentPermissionsMock.canExecute.value = true;
+	});
+
+	it.each([
+		['the preview is open', true, { projectId: 'p1', agentId: 'a1' }],
+		['the preview is closed', false, null],
+	])(
+		'shows the test chat to the node tool lists only while %s',
+		async (_case, previewOpen, shown) => {
+			if (previewOpen) routeQuery[OPEN_PREVIEW_PARAM] = 'true';
+			const wrapper = await renderView({
+				seedStores: () => {
+					usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: 'test' } };
+				},
+			});
+
+			const shownChat = useShownTestChatMock.mock.lastCall?.[0] as () => unknown;
+			expect(shownChat()).toEqual(shown === null ? null : expect.objectContaining(shown));
+			wrapper.unmount();
+		},
+	);
+
+	it('shows no test chat to the node tool lists when the safe-testing flag is off', async () => {
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
+		const wrapper = await renderView();
+
+		const shownChat = useShownTestChatMock.mock.lastCall?.[0] as () => unknown;
+		expect(shownChat()).toBeNull();
+		wrapper.unmount();
 	});
 
 	it('is a complete no-op when the safe-testing flag is off', async () => {

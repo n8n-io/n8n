@@ -12,6 +12,7 @@ import type { IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 import type { AgentJsonConfig, InstanceAiEvalAgentPinnedClock } from '@n8n/api-types';
 
 import type { AgentBackgroundJobStatus } from '../entities/agent-background-job.entity';
+import type { WakeupTimersToolService } from '../scheduling/wakeup-timer-tools';
 import type { ReferencedToolKind } from '../tool-registry';
 
 /**
@@ -62,7 +63,10 @@ export interface AgentEvaluationPreparation {
 	tools: AgentEvaluationToolSummary[];
 	skippedFeatures: AgentEvaluationSkippedFeature[];
 	buildRuntime(
-		instrumentation: Omit<AgentRuntimeInstrumentation, 'transformDelegatedAgentConfig'>,
+		instrumentation: Omit<
+			AgentRuntimeInstrumentation,
+			'transformDelegatedAgentConfig' | 'wakeupTimers'
+		>,
 		abortSignal?: AbortSignal,
 	): Promise<AgentEvaluationRuntime>;
 }
@@ -82,11 +86,18 @@ export interface AgentMcpToolCallSettledContext extends McpToolCallSettledEvent 
 }
 
 /**
+ * Set on the review paths of a test chat and its sub-agents. The run takes each human review
+ * as approved and does not start the review workflow, so no reviewer gets a request.
+ */
+export interface SimulatedReview {
+	/** Called for each tool call whose review was simulated. */
+	onSimulated: (toolCallId: string) => void;
+}
+
+/**
  * Optional per-run overrides for how an agent runtime reaches the outside
  * world. Set by the Instance AI eval execution path and by test runs (safe
- * testing) — never present for live chat, published, task, or workflow-node runs. Callers must build the
- * runtime uncached (bypass AgentRuntimeCacheService) when passing this, so an
- * instrumented runtime can never be served to a normal run.
+ * testing) — never present for live chat, published, task, or workflow-node runs.
  */
 export interface AgentRuntimeInstrumentation {
 	/** Replaces the default proxy-aware transport for the agent's model calls. */
@@ -125,6 +136,11 @@ export interface AgentRuntimeInstrumentation {
 	 */
 	toolCallInterceptor?: ToolCallInterceptor;
 	/**
+	 * When set, the run and its sub-agents simulate each human review as approved, and call this
+	 * with the ID of the tool call. Set by test chats only: an evaluation starts its reviews.
+	 */
+	onReviewSimulated?: (toolCallId: string) => void;
+	/**
 	 * Leaves out the model provider's own tools (native web search and any
 	 * configured `providerTools`). They run inside the provider's call, where no
 	 * seam can see them. Web search uses the fallback `web_search` tool instead.
@@ -141,6 +157,15 @@ export interface AgentRuntimeInstrumentation {
 	 * case that pins its date. One clock serves every turn of the run.
 	 */
 	memoryClock?: MemoryClock;
+	/**
+	 * Replaces the persistent scheduler-backed wakeup timer service during eval
+	 * runs so the Agent can schedule, list, and cancel timers against the eval
+	 * world and its pinned clock without arming real timers.
+	 */
+	wakeupTimers?: {
+		service: WakeupTimersToolService;
+		now?: () => Date;
+	};
 	/**
 	 * Receives the usage of every model call of the sub-agents, delegated and
 	 * background, nested ones too. The parent's usage does not include it.

@@ -413,7 +413,14 @@ function moveResource() {
 			<template #actions>
 				<span :class="$style.cellContent" @click.stop>
 					<span data-row-menu data-test-id="credential-card-actions">
-						<N8nActionDropdown :items="actions" placement="bottom-end" @select="onAction" />
+						<N8nActionDropdown
+							:items="actions"
+							:aria-label="
+								locale.baseText('generic.moreActionsFor', { interpolate: { name: data.name } })
+							"
+							placement="bottom-end"
+							@select="onAction"
+						/>
 					</span>
 				</span>
 			</template>

@@ -1167,6 +1167,33 @@ describe('Telemetry', () => {
 			instanceSettings.installId = undefined;
 		});
 
+		test('keeps the MCP OAuth summary and signed-out probes at instance level on Cloud', () => {
+			telemetry.setUserCloudId('cloud-user-123');
+			const { OAUTH_FLOW_SUMMARY, USER_CONNECTED_TO_MCP_SERVER } = TELEMETRY_EVENT.MCP;
+			const summary = {
+				steps: [{ step: 'authorize', outcome: 'unavailable', count: 2 } as const],
+				matched_handshakes: 0,
+			};
+			const probe = {
+				request_category: 'get_probe',
+				mcp_connection_status: 'error',
+				http_status: 401,
+			} as const;
+			telemetry.track(OAUTH_FLOW_SUMMARY, summary);
+			telemetry.track(USER_CONNECTED_TO_MCP_SERVER, probe);
+			for (const [event, properties] of [
+				[OAUTH_FLOW_SUMMARY, summary],
+				[USER_CONNECTED_TO_MCP_SERVER, probe],
+			] as const) {
+				expect(mockRudderStack.track).toHaveBeenCalledWith({
+					userId: instanceId,
+					event: event.name,
+					properties: { ...properties, instance_id: instanceId, version_cli: expect.any(String) },
+					context: { ip: '0.0.0.0' },
+				});
+			}
+		});
+
 		test('should add install_id next to instance_id on tracked events', () => {
 			telemetry.track('Test Event', { user_id: '1234' });
 

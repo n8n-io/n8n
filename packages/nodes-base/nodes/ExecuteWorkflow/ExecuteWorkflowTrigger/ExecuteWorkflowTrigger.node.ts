@@ -40,7 +40,7 @@ export class ExecuteWorkflowTrigger implements INodeType {
 		hints: [
 			{
 				message:
-					"This workflow isn't set to accept any input data. Fill out the workflow input schema or change the workflow to accept any data passed to it.",
+					'No input fields are defined. Define input fields or select “Accept all data” under Input data mode.',
 				// This condition checks if we have no input fields, which gets a bit awkward:
 				// For WORKFLOW_INPUTS: keys() only contains `VALUES` if at least one value is provided
 				// For JSON_EXAMPLE: We remove all whitespace and check if we're left with an empty object. Note that we already error if the example is not valid JSON
@@ -150,7 +150,7 @@ export class ExecuteWorkflowTrigger implements INodeType {
 				placeholder: 'Add field',
 				type: 'fixedCollection',
 				description:
-					'Define expected input fields. If no inputs are provided, all data from the calling workflow will be passed through.',
+					'Define at least one input field. To accept all data from the calling workflow, select “Accept all data” under Input data mode.',
 				typeOptions: {
 					multipleValues: true,
 					sortable: true,

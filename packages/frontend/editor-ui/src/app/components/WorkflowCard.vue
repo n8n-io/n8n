@@ -941,6 +941,9 @@ const tags = computed(
 					<span data-row-menu data-test-id="workflow-card-actions">
 						<N8nActionDropdown
 							:items="actions"
+							:aria-label="
+								locale.baseText('generic.moreActionsFor', { interpolate: { name: data.name } })
+							"
 							placement="bottom-end"
 							activator-icon-size="medium"
 							@select="onAction"

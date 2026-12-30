@@ -58,7 +58,7 @@ export class WorkflowsPage extends BasePage {
 	async deleteWorkflow(workflowItem: Locator) {
 		await this.openWorkflowCardActions(workflowItem);
 		await this.actionDropdown.getAction('delete').click();
-		await this.page.getByRole('button', { name: 'delete' }).click();
+		await this.baseModal.clickButton('Yes, delete');
 	}
 
 	async search(searchTerm: string) {
@@ -88,7 +88,7 @@ export class WorkflowsPage extends BasePage {
 	async unpublishWorkflow(workflowItem: Locator) {
 		await this.openWorkflowCardActions(workflowItem);
 		await this.page.getByRole('menuitem', { name: 'Unpublish' }).click();
-		await this.page.getByRole('button', { name: 'Unpublish' }).click();
+		await this.baseModal.clickButton('Unpublish');
 	}
 
 	async openFilters() {

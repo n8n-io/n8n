@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { hook, parseHookLine } from './control';
+import { hitCount, hook, parseHookLine } from './control';
 import type { Container } from '../process';
 
 describe('parseHookLine', () => {
@@ -43,6 +43,19 @@ describe('parseHookLine', () => {
 		'[other] 2026-11-10T16:00:00.000Z pid=1 hit p',
 	])('ignores %j', (line) => {
 		expect(parseHookLine(line)).toBeUndefined();
+	});
+});
+
+describe('hitCount', () => {
+	const log = [
+		'[fault-harness] 2026-11-10T16:00:01.000Z pid=1 hit p {}',
+		'[fault-harness] 2026-11-10T16:00:05.000Z pid=1 hit q {}',
+		'[fault-harness] 2026-11-10T16:00:06.000Z pid=1 release p {}',
+		'[fault-harness] 2026-11-10T16:00:07.000Z pid=1 hit p {}',
+	].join('\n');
+
+	it('counts the hits of the point and ignores other points and events', () => {
+		expect(hitCount(log, 'p')).toBe(2);
 	});
 });
 

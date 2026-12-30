@@ -24,8 +24,7 @@ function toWorkflow(
 		connections: snapshot.connections,
 		nodeGroups: snapshot.nodeGroups,
 		settings: snapshot.settings,
-		// The diff compares tags in order, but the tags of a workflow have no order.
-		tags: snapshot.tags && [...snapshot.tags].sort((a, b) => a.name.localeCompare(b.name)),
+		tags: snapshot.tags,
 		isArchived: snapshot.isArchived,
 	});
 }

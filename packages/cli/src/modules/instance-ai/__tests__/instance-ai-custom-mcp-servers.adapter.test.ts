@@ -126,7 +126,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 			]);
 
 			expect(access.resolveProjectId).toHaveBeenCalledWith(['mcpServer:update'], 'project-1');
-			expect(tools.workflowNames).toHaveBeenCalledWith('project-1', ['workflow-1']);
+			expect(tools.workflowNames).toHaveBeenCalledWith(user, 'project-1', ['workflow-1']);
 			expect(tools.findCandidates).not.toHaveBeenCalled();
 		});
 	});
@@ -196,9 +196,14 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 
 			await createService().addTools(ref, ids(100));
 
-			expect(tools.addWorkflowTools).toHaveBeenCalledWith('project-1', SERVER_ID, ids(100), actor, {
-				allowDraft: true,
-			});
+			expect(tools.addWorkflowTools).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				SERVER_ID,
+				ids(100),
+				actor,
+				{ allowDraft: true },
+			);
 		});
 
 		it('refuses a server description over the limit', async () => {
@@ -307,11 +312,12 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 		for (const call of access.resolveProjectId.mock.calls) {
 			expect(call).toEqual([['mcpServer:update'], 'project-1']);
 		}
-		expect(tools.findCandidates).toHaveBeenCalledWith('project-1', SERVER_ID, {
+		expect(tools.findCandidates).toHaveBeenCalledWith(user, 'project-1', SERVER_ID, {
 			query: 'lead',
 			limit: 20,
 		});
 		expect(tools.addWorkflowTools).toHaveBeenCalledWith(
+			user,
 			'project-1',
 			SERVER_ID,
 			['workflow-1'],
@@ -320,6 +326,7 @@ describe('InstanceAiCustomMcpServersAdapterService', () => {
 		);
 		// The Assistant wrote the text, so the tool keeps the draft source of an AI draft.
 		expect(tools.updateTool).toHaveBeenCalledWith(
+			user,
 			'project-1',
 			SERVER_ID,
 			TOOL_ID,

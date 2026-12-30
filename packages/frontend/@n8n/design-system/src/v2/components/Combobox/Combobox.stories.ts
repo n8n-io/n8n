@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { computed, onUnmounted, reactive, ref } from 'vue';
 
 import N8nButton from '@n8n/design-system/components/N8nButton/Button.vue';
@@ -302,7 +303,7 @@ const storyContainerStyle = 'max-width: 400px';
 const meta = {
 	title: 'Experimental/Combobox',
 	component: Combobox,
-	tags: ['autodocs'],
+	tags: ['autodocs', 'visual'],
 	parameters: {
 		docs: {
 			source: { type: 'dynamic' },
@@ -314,6 +315,10 @@ const meta = {
 			options: ['trigger', 'content'],
 			description:
 				'How the menu width is chosen. Default is trigger, which matches the input. Content width tokens override this.',
+		},
+		maxlength: {
+			control: 'number',
+			description: 'Maximum number of characters allowed in the search input.',
 		},
 	},
 } satisfies GenericMeta<typeof Combobox>;
@@ -340,12 +345,27 @@ export const Items = {
 		modelValue: undefined,
 	},
 	parameters: {
+		visual: { states: [{ name: 'focus', action: 'focus', selector: 'input' }] },
 		docs: {
 			description: {
 				story:
 					'Items as `{ label, value }` objects. The selected model value is the item `value`, while `label` is shown in the list and trigger.',
 			},
 		},
+	},
+} satisfies Story;
+
+/** The open list, for the visual tests. The list teleports to `body`, so the screenshot is of the viewport. */
+export const ItemsOpen = {
+	...Items,
+	name: 'Items open',
+	parameters: { visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole('button'));
+		await waitFor(
+			async () =>
+				await expect(within(document.body).getByRole('option', { name: 'Backlog' })).toBeVisible(),
+		);
 	},
 } satisfies Story;
 
@@ -566,8 +586,21 @@ export const Empty = {
 	},
 } satisfies Story;
 
+/** Longer than the timers of the async stories, so their `play` sees the loaded state. */
+const ASYNC_LOAD_TIMEOUT_MS = 5000;
+
 export const AsyncItems = {
 	name: 'Async Items',
+	// The items load after a timer. Wait for them, so the screenshot shows the loaded state.
+	play: async ({ canvasElement }) => {
+		await waitFor(
+			async () =>
+				await expect(
+					within(canvasElement).getByRole('button', { name: 'Reload items' }),
+				).toBeVisible(),
+			{ timeout: ASYNC_LOAD_TIMEOUT_MS },
+		);
+	},
 	render: () => ({
 		components: { Combobox, N8nButton },
 		setup() {
@@ -630,6 +663,14 @@ export const AsyncItems = {
 
 export const RemoteSearch = {
 	name: 'Remote Search',
+	// The first search runs after a timer. Wait for its results, so the screenshot shows them.
+	play: async ({ canvasElement }) => {
+		await waitFor(
+			async () =>
+				await expect(within(canvasElement).queryByText('Searching…')).not.toBeInTheDocument(),
+			{ timeout: ASYNC_LOAD_TIMEOUT_MS },
+		);
+	},
 	render: () => ({
 		components: { Combobox },
 		setup() {
@@ -802,6 +843,48 @@ export const Multiple = {
 			description: {
 				story:
 					'Multiple selection adds values from the list only. Typed text filters the list. A comma, paste, blur, or tab does not create a tag.',
+			},
+		},
+	},
+} satisfies Story;
+
+export const MaxLength = {
+	name: 'Max Length',
+	render: () => ({
+		components: { Combobox, N8nInputLabel },
+		setup() {
+			const singleValue = ref<string>();
+			const multipleValue = ref<string[]>([]);
+			return { singleValue, multipleValue, fruitItems };
+		},
+		template: `
+		<div style="${storyContainerStyle}; display: flex; flex-direction: column; gap: var(--spacing--lg);">
+			<N8nInputLabel label="Single (8 characters)">
+				<Combobox
+					:items="fruitItems"
+					v-model="singleValue"
+					:maxlength="8"
+					placeholder="Type up to 8 characters"
+				/>
+			</N8nInputLabel>
+			<N8nInputLabel label="Multiple (8 characters)">
+				<Combobox
+					:items="fruitItems"
+					v-model="multipleValue"
+					:maxlength="8"
+					multiple
+					clearable
+					placeholder="Type up to 8 characters"
+				/>
+			</N8nInputLabel>
+		</div>
+		`,
+	}),
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'`maxlength` limits the search input in single and multiple mode. Extra characters are not entered.',
 			},
 		},
 	},
@@ -1053,6 +1136,7 @@ export const WithHeaderAndFooterActions = {
 				{
 					label: 'Create new fruit',
 					value: CREATE_FRUIT_VALUE,
+					alwaysVisible: true,
 					icon: { type: 'icon' as const, value: 'plus' },
 					onSelect: (event: Event) => {
 						event.preventDefault();

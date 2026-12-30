@@ -1075,13 +1075,17 @@ describe('GymSimulationBackend', () => {
 			const reply = await world.handleRequest(request, toolCall);
 
 			expect(reply).toEqual(madeUp(reason));
-			expect(fallback.backend.openWorld).toHaveBeenCalledWith(openInput);
+			expect(fallback.backend.openWorld).toHaveBeenCalledWith({
+				...openInput,
+				signal: expect.any(AbortSignal),
+			});
 			expect(fallback.world.handleRequest).toHaveBeenCalledWith(request, {
 				...toolCall,
 				signal: expect.any(AbortSignal),
 			});
 			expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
 				agent_id: 'agent-1',
+				thread_id: 'chat-1',
 				user_id: 'user-1',
 				...(vendor ? { vendor } : {}),
 				node_type: toolCall.nodeType,
@@ -1103,6 +1107,7 @@ describe('GymSimulationBackend', () => {
 				);
 				expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
 					agent_id: 'agent-1',
+					thread_id: 'chat-1',
 					user_id: 'user-1',
 					protocol: request.protocol,
 					served_by: 'llm-mock',
@@ -1128,6 +1133,7 @@ describe('GymSimulationBackend', () => {
 			expect(telemetry.track).toHaveBeenCalledTimes(1);
 			expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
 				agent_id: 'agent-1',
+				thread_id: 'chat-1',
 				user_id: 'user-1',
 				protocol: 'mcp',
 				served_by: 'llm-mock',
@@ -1145,11 +1151,25 @@ describe('GymSimulationBackend', () => {
 			expect(fallback.backend.openWorld).not.toHaveBeenCalled();
 			expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
 				agent_id: 'agent-1',
+				thread_id: 'chat-1',
 				user_id: 'user-1',
 				vendor: 'slack',
 				node_type: 'n8n-nodes-base.slackTool',
 				protocol: 'http',
 				served_by: 'gym',
+			});
+		});
+
+		it('serves the reply when telemetry throws', async () => {
+			const { backend, telemetry } = setup();
+			telemetry.track.mockImplementation(() => {
+				throw new Error('telemetry down');
+			});
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.handleRequest(post('hi'), writeCall)).resolves.toMatchObject({
+				outcome: 'served',
+				source: 'world_state',
 			});
 		});
 
@@ -1254,6 +1274,8 @@ describe('GymSimulationBackend', () => {
 				);
 				expect(telemetry.track).not.toHaveBeenCalled();
 				expect(vi.getTimerCount()).toBe(0);
+				// The user does not pay for a world that no call waits for.
+				expect(fallback.backend.openWorld.mock.calls[0][0].signal?.aborted).toBe(true);
 			});
 
 			it('reports the call as unavailable and stops the LLM mock when its reply never comes', async () => {
@@ -1282,6 +1304,104 @@ describe('GymSimulationBackend', () => {
 
 				await expect(reply).resolves.toEqual(madeUp('gym_unknown_host'));
 				expect(vi.getTimerCount()).toBe(0);
+			});
+		});
+
+		describe('when parallel calls wait for one LLM mock world', () => {
+			const request = get('/v1/items', 'api.example.com');
+
+			/** An LLM mock whose worlds open on demand, and stop with their signal as the real one does. */
+			function slowMock() {
+				const fallback = llmMock();
+				const opens: Array<{ signal?: AbortSignal; finish: () => void }> = [];
+				fallback.backend.openWorld.mockImplementation(
+					async ({ signal }) =>
+						await new Promise((resolve, reject) => {
+							signal?.addEventListener('abort', () => reject(new Error('stopped')));
+							opens.push({ signal, finish: () => resolve(fallback.world) });
+						}),
+				);
+				return { ...fallback, opens };
+			}
+
+			beforeEach(() => {
+				vi.useFakeTimers();
+			});
+
+			afterEach(() => {
+				vi.useRealTimers();
+			});
+
+			it.each(['stops', 'times out'])(
+				'serves the second call when the first one %s',
+				async (end) => {
+					const { backend: mockBackend, opens } = slowMock();
+					const { backend } = setup({ fallback: mockBackend });
+					const world = await backend.openWorld(openInput);
+					const run = new AbortController();
+
+					const first = world.handleRequest(request, { ...call, signal: run.signal });
+					const firstEnd = first.catch((error: Error) => error.message);
+					await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS / 2);
+					const second = world.handleRequest(request, call);
+					await vi.advanceTimersByTimeAsync(0);
+					if (end === 'stops') run.abort();
+					else await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS / 2);
+
+					await expect(firstEnd).resolves.toEqual(
+						end === 'stops'
+							? 'The test run was stopped.'
+							: expect.objectContaining({ outcome: 'unavailable' }),
+					);
+					expect(opens[0].signal?.aborted).toBe(false);
+					opens[0].finish();
+					await expect(second).resolves.toEqual(madeUp('gym_unknown_host'));
+					expect(opens).toHaveLength(1);
+					expect(vi.getTimerCount()).toBe(0);
+				},
+			);
+
+			it('stops the setup when the last call stops, and a later call starts it again', async () => {
+				const { backend: mockBackend, opens } = slowMock();
+				const { backend } = setup({ fallback: mockBackend });
+				const world = await backend.openWorld(openInput);
+				const runs = [new AbortController(), new AbortController()];
+				const calls = runs.map(
+					async ({ signal }) => await world.handleRequest(request, { ...call, signal }),
+				);
+				const ends = Promise.allSettled(calls);
+				await vi.advanceTimersByTimeAsync(0);
+
+				runs[0].abort();
+				expect(opens[0].signal?.aborted).toBe(false);
+				runs[1].abort();
+				expect(opens[0].signal?.aborted).toBe(true);
+				const later = world.handleRequest(request, call);
+				await ends;
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(opens).toHaveLength(2);
+				opens[1].finish();
+				await expect(later).resolves.toEqual(madeUp('gym_unknown_host'));
+			});
+
+			it('closes a world that opens after the last call stopped', async () => {
+				const fallback = llmMock();
+				let open!: (world: SimulationWorld) => void;
+				fallback.backend.openWorld.mockReturnValue(new Promise((resolve) => (open = resolve)));
+				const { backend } = setup({ fallback: fallback.backend });
+				const world = await backend.openWorld(openInput);
+				const run = new AbortController();
+				const stopped = world.handleRequest(request, { ...call, signal: run.signal });
+				const end = expect(stopped).rejects.toThrow('stopped');
+				await vi.advanceTimersByTimeAsync(0);
+
+				run.abort();
+				await end;
+				open(fallback.world);
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(fallback.backend.closeWorld).toHaveBeenCalledWith('mock-world-1');
 			});
 		});
 
@@ -1336,6 +1456,24 @@ describe('GymSimulationBackend', () => {
 			await expect(world.handleRequest(get('/v1/items', 'api.example.com'), call)).resolves.toEqual(
 				{ outcome: 'unsupported' },
 			);
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		it('never asks the LLM mock for a lookup of node settings, and records nothing', async () => {
+			const fallback = llmMock();
+			const { backend, telemetry } = setup({ fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+			const lookup = { ...call, lookup: true };
+
+			await expect(
+				world.handleRequest(get('/v1/items', 'api.example.com'), lookup),
+			).resolves.toEqual({
+				outcome: 'unsupported',
+				detail: 'The test world does not have api.example.com.',
+			});
+			await world.handleRequest(post('hi'), { ...lookup, nodeType: 'n8n-nodes-base.slackTool' });
+
+			expect(fallback.backend.openWorld).not.toHaveBeenCalled();
 			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 
@@ -1407,6 +1545,18 @@ describe('GymSimulationBackend', () => {
 				SIMULATED,
 				expect.objectContaining({ served_by: 'llm-mock', fallback_reason: 'gym_not_loaded' }),
 			);
+		});
+
+		it('answers no lookup of node settings', async () => {
+			const fallback = llmMock();
+			const { backend } = setup({ ...options, fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.handleRequest(post('hi'), { ...call, lookup: true })).resolves.toEqual({
+				outcome: 'unavailable',
+				detail: 'The test world did not load on this instance.',
+			});
+			expect(fallback.world.handleRequest).not.toHaveBeenCalled();
 		});
 
 		it('records an MCP tool call, but not the tool listing that comes before it', async () => {

@@ -202,14 +202,8 @@ describe('WorkflowCard', () => {
 
 	it('should open card actions menu and not open workflow, open only on card action', async () => {
 		const data = createWorkflow();
-		const { getByTestId } = renderComponent({ props: { data } });
-		const cardActions = getByTestId('workflow-card-actions');
-
-		expect(cardActions).toBeInTheDocument();
-
-		const cardActionsOpener = within(cardActions).getByRole('button');
-		expect(cardActionsOpener).toBeInTheDocument();
-
+		const { getByRole } = renderComponent({ props: { data } });
+		const cardActionsOpener = getByRole('button', { name: 'More actions for My Workflow' });
 		const controllingId = cardActionsOpener.getAttribute('aria-controls');
 
 		await userEvent.click(cardActionsOpener);

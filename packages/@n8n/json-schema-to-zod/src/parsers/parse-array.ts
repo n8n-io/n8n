@@ -1,4 +1,4 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseSchema } from './parse-schema';
 import type { JsonSchemaObject, Refs } from '../types';
@@ -7,9 +7,11 @@ import { extendSchemaWithMessage } from '../utils/extend-schema';
 export const parseArray = (jsonSchema: JsonSchemaObject & { type: 'array' }, refs: Refs) => {
 	if (Array.isArray(jsonSchema.items)) {
 		return z.tuple(
-			jsonSchema.items.map((v, i) =>
-				parseSchema(v, { ...refs, path: [...refs.path, 'items', i] }),
-			) as [z.ZodTypeAny],
+			jsonSchema.items.map((v, i) => {
+				const item = parseSchema(v, { ...refs, path: [...refs.path, 'items', i] });
+				// A zod 4 tuple accepts a shorter array when its last items are optional.
+				return item._zod.optin !== undefined ? item.nonoptional() : item;
+			}) as [z.ZodType],
 		);
 	}
 

@@ -391,6 +391,7 @@ const { isOpen } = useTimelineItemExpansion({
 }
 
 .fixButton {
+	flex-shrink: 0;
 	align-self: flex-start;
 }
 </style>

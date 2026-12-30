@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
 
 import N8nCheckbox from '../../v2/components/Checkbox/Checkbox.vue';
@@ -19,6 +20,7 @@ type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
 
 const meta = {
 	title: 'Core/DropdownMenu',
+	tags: ['visual'],
 	component: DropdownMenu,
 	parameters: {
 		docs: {
@@ -32,6 +34,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'button' },
+				{ name: 'focus', action: 'focus', selector: 'button' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { DropdownMenu },
 		setup() {
@@ -1342,6 +1352,11 @@ export const PagedAsyncSearchRoot: Story = {
 	},
 };
 
+/** Open the menu to see the previous results for one second. Clear loading to end the search. */
+export const SlowSearch: Story = {
+	args: { items: allUsers.slice(0, 3), searchable: true, loading: true },
+};
+
 export const LazyLoadingSubmenu: Story = {
 	render: () => ({
 		components: { DropdownMenu },
@@ -1539,3 +1554,26 @@ export const CustomEmptyState: Story = {
 		items: [] as Array<DropdownMenuItemProps<string>>,
 	},
 };
+
+/*
+ * Open states for the visual tests. Each story clicks the trigger of an
+ * existing story and waits until the menu shows. The menu teleports to
+ * `body`, so the screenshot is of the full viewport.
+ */
+const openStory = (story: Story): Story => ({
+	...story,
+	parameters: { ...story.parameters, visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getAllByRole('button')[0]);
+		await waitFor(async () => await expect(within(document.body).getByRole('menu')).toBeVisible());
+	},
+});
+
+export const DefaultOpen = openStory(Default);
+export const WithSectionHeaderOpen = openStory(WithSectionHeader);
+export const WithCheckedItemsOpen = openStory(WithCheckedItems);
+export const WithDisabledItemsOpen = openStory(WithDisabledItems);
+export const WithBadgesAndShortcutsOpen = openStory(WithBadgesAndShortcuts);
+export const WithCustomLeadingSlotOpen = openStory(WithCustomLeadingSlot);
+export const SearchableRootOpen = openStory(SearchableRoot);
+export const EmptyStateOpen = openStory(EmptyState);
