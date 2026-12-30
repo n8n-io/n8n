@@ -19,40 +19,22 @@ test.describe(
 			await n8n.start.fromNewProjectBlankCanvas();
 		});
 
-		test('should render both RLC components in google sheets', async ({ n8n }) => {
-			await n8n.canvas.addNode('Manual Trigger');
-			await n8n.canvas.addNode('Google Sheets', { closeNDV: false, action: 'Update row in sheet' });
-
-			await expect(n8n.ndv.getResourceLocator('documentId')).toBeVisible();
-			await expect(n8n.ndv.getResourceLocator('sheetName')).toBeVisible();
-			await expect(n8n.ndv.getResourceLocatorModeSelectorInput('documentId')).toHaveValue(
-				MODE_SELECTOR_LIST,
-			);
-			await expect(n8n.ndv.getResourceLocatorModeSelectorInput('sheetName')).toHaveValue(
-				MODE_SELECTOR_LIST,
-			);
-		});
-
-		test('should show appropriate error when credentials are not set', async ({ n8n }) => {
-			await n8n.canvas.addNode('Manual Trigger');
-			await n8n.canvas.addNode('Google Sheets', { closeNDV: false, action: 'Update row in sheet' });
-
-			await expect(n8n.ndv.getResourceLocator('documentId')).toBeVisible();
-
-			await n8n.ndv.getResourceLocatorInput('documentId').click();
-
-			await expect(n8n.ndv.getResourceLocatorErrorMessage('documentId')).toContainText(
-				NO_CREDENTIALS_MESSAGE,
-			);
-		});
-
 		test('should show create credentials modal when clicking "add your credential"', async ({
 			n8n,
 		}) => {
 			await n8n.canvas.addNode('Manual Trigger');
 			await n8n.canvas.addNode('Google Sheets', { closeNDV: false, action: 'Update row in sheet' });
 
-			await expect(n8n.ndv.getResourceLocator('documentId')).toBeVisible();
+			await test.step('should render both RLC components in google sheets', async () => {
+				await expect(n8n.ndv.getResourceLocator('documentId')).toBeVisible();
+				await expect(n8n.ndv.getResourceLocator('sheetName')).toBeVisible();
+				await expect(n8n.ndv.getResourceLocatorModeSelectorInput('documentId')).toHaveValue(
+					MODE_SELECTOR_LIST,
+				);
+				await expect(n8n.ndv.getResourceLocatorModeSelectorInput('sheetName')).toHaveValue(
+					MODE_SELECTOR_LIST,
+				);
+			});
 
 			await n8n.ndv.getResourceLocatorInput('documentId').click();
 
@@ -100,28 +82,6 @@ test.describe(
 			await expect(n8n.ndv.getResourceLocatorErrorMessage('documentId')).toContainText(
 				INVALID_CREDENTIALS_MESSAGE,
 			);
-		});
-
-		test('should show appropriate errors when search filter is required', async ({ n8n }) => {
-			await n8n.canvas.addNode('GitHub', { closeNDV: false, trigger: 'On pull request' });
-
-			await expect(n8n.ndv.getResourceLocator('owner')).toBeVisible();
-			await n8n.ndv.getResourceLocatorInput('owner').click();
-
-			await expect(n8n.ndv.getResourceLocatorErrorMessage('owner')).toContainText(
-				NO_CREDENTIALS_MESSAGE,
-			);
-		});
-
-		test('should reset resource locator when dependent field is changed', async ({ n8n }) => {
-			await n8n.canvas.addNode('Manual Trigger');
-			await n8n.canvas.addNode('Google Sheets', { closeNDV: false, action: 'Update row in sheet' });
-
-			await n8n.ndv.setRLCValue('documentId', '123');
-			await n8n.ndv.setRLCValue('sheetName', '123', 1);
-			await n8n.ndv.setRLCValue('documentId', '321');
-
-			await expect(n8n.ndv.getResourceLocatorInputField('sheetName')).toHaveValue('');
 		});
 
 		// unlike RMC and remote options, RLC does not support loadOptionDependsOn

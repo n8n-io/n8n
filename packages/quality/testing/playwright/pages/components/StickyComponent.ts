@@ -24,6 +24,10 @@ export class StickyComponent extends BasePage {
 		return this.page.getByTestId('sticky');
 	}
 
+	getSelectedStickies(): Locator {
+		return this.page.locator('.vue-flow__node.selected').filter({ has: this.getStickies() });
+	}
+
 	getStickyByContent(content: string): Locator {
 		return this.getStickies().filter({ hasText: content });
 	}

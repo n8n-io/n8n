@@ -2,40 +2,40 @@ import { INSTANCE_MEMBER_CREDENTIALS } from '../../../../config/test-users';
 import { test, expect } from '../../../../fixtures/base';
 import type { n8nPage } from '../../../../pages/n8nPage';
 
-test.use({ capability: { env: { TEST_ISOLATION: 'viewer-permissions' } } });
-
 const MEMBER_EMAIL = INSTANCE_MEMBER_CREDENTIALS[0].email;
+const NODE_NAME = 'Edit Fields';
 
 // Helper to set up a project with a workflow and sign in as member with specified role
 async function setupProjectWithWorkflowAndSignInAsMember({
 	n8n,
 	roleSlug,
-	nodeName,
 }: {
 	n8n: n8nPage;
 	roleSlug: string;
-	nodeName: string;
 }): Promise<void> {
-	await n8n.navigate.toHome();
+	const project = await n8n.api.projects.createProject();
+	await n8n.api.projects.addUserToProjectByEmail(project.id, MEMBER_EMAIL, roleSlug);
 
-	// Create project and add member with role
-	const { projectId, projectName: createdProjectName } = await n8n.projectComposer.createProject();
-	await n8n.api.projects.addUserToProjectByEmail(projectId, MEMBER_EMAIL, roleSlug);
+	const workflow = await n8n.api.workflows.createWorkflow(
+		{
+			name: 'Shared workflow',
+			nodes: [
+				{
+					id: 'set',
+					name: NODE_NAME,
+					type: 'n8n-nodes-base.set',
+					typeVersion: 3.4,
+					position: [0, 0],
+					parameters: {},
+				},
+			],
+			connections: {},
+		},
+		project.id,
+	);
 
-	// Create workflow with node
-	await n8n.sideBar.clickProjectMenuItem(createdProjectName);
-	await n8n.workflows.clickNewWorkflowButtonFromProject();
-	await n8n.canvas.addNode(nodeName, { closeNDV: true });
-	await n8n.canvas.waitForWorkflowSaved();
-
-	// Sign in as member and navigate to the workflow
 	await n8n.api.signin('member', 0);
-	await n8n.navigate.toHome();
-	await n8n.sideBar.clickProjectMenuItem(createdProjectName);
-	await n8n.workflows.cards.getWorkflows().first().click();
-	await expect(n8n.canvas.canvasPane()).toBeVisible();
-	await expect(n8n.canvas.getLoadingMask()).toBeHidden({ timeout: 30000 });
-	await expect(n8n.canvas.getLoadingMask()).not.toBeAttached();
+	await n8n.start.fromExistingWorkflow(workflow.id);
 }
 
 test.describe(
@@ -75,14 +75,13 @@ test.describe(
 			await setupProjectWithWorkflowAndSignInAsMember({
 				n8n,
 				roleSlug: readOnlyRole.slug,
-				nodeName: 'Edit Fields (Set)',
 			});
 
 			// Attempt to drag - node should not move (no workflow:update scope)
-			const node = n8n.canvas.nodeByName('Edit Fields');
+			const node = n8n.canvas.nodeByName(NODE_NAME);
 			const initialPosition = await node.boundingBox();
 
-			await n8n.canvas.dragNodeToRelativePosition('Edit Fields', 100, 50);
+			await n8n.canvas.dragNodeToRelativePosition(NODE_NAME, 100, 50);
 
 			const finalPosition = await node.boundingBox();
 
@@ -95,7 +94,6 @@ test.describe(
 			await setupProjectWithWorkflowAndSignInAsMember({
 				n8n,
 				roleSlug: readOnlyRole.slug,
-				nodeName: 'Edit Fields (Set)',
 			});
 
 			// Copy SHOULD work (useful for copying to another workflow)
@@ -104,6 +102,9 @@ test.describe(
 			// Paste should NOT work (requires workflow:update)
 			const nodeCountBefore = await n8n.canvas.getCanvasNodes().count();
 			await n8n.page.keyboard.press('ControlOrMeta+V');
+			// A paste is not immediate, so a check that it does not occur must wait
+			// eslint-disable-next-line playwright/no-wait-for-timeout
+			await n8n.page.waitForTimeout(1000);
 			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(nodeCountBefore);
 		});
 
@@ -111,14 +112,13 @@ test.describe(
 			await setupProjectWithWorkflowAndSignInAsMember({
 				n8n,
 				roleSlug: editorRole.slug,
-				nodeName: 'Edit Fields (Set)',
 			});
 
 			// Drag should work
-			const node = n8n.canvas.nodeByName('Edit Fields');
+			const node = n8n.canvas.nodeByName(NODE_NAME);
 			const initialPosition = await node.boundingBox();
 
-			await n8n.canvas.dragNodeToRelativePosition('Edit Fields', 100, 50);
+			await n8n.canvas.dragNodeToRelativePosition(NODE_NAME, 100, 50);
 
 			// Position SHOULD change
 			await expect.poll(async () => (await node.boundingBox())?.x).not.toBe(initialPosition?.x);

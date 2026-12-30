@@ -178,10 +178,6 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.getOutputPanel().getByTestId('ndv-data-container');
 	}
 
-	getOutputDataValues() {
-		return this.getOutputDataContainer().locator('[class*=value_]');
-	}
-
 	async setPinnedData(data: object | string) {
 		const pinnedData = typeof data === 'string' ? data : JSON.stringify(data);
 		await this.getEditPinnedDataButton().click();
@@ -196,6 +192,10 @@ export class NodeDetailsViewPage extends BasePage {
 
 	async savePinnedData() {
 		await this.getRunDataPaneHeader().locator('button:visible').filter({ hasText: 'Save' }).click();
+	}
+
+	async cancelPinnedDataEdit() {
+		await this.getRunDataPaneHeader().getByRole('button', { name: 'Cancel' }).click();
 	}
 
 	getAssignmentCollectionAdd(paramName: string) {
@@ -269,6 +269,10 @@ export class NodeDetailsViewPage extends BasePage {
 
 	async typeInExpressionEditor(text: string, parameterName?: string) {
 		await this.inlineExpressionEditor.type(text, parameterName);
+	}
+
+	async fillExpressionEditor(text: string, parameterName?: string) {
+		await this.inlineExpressionEditor.fill(text, parameterName);
 	}
 
 	getParameterInput(parameterName: string, index?: number) {
@@ -442,6 +446,10 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.container.getByTestId(`remove-field-button-${fieldName}`);
 	}
 
+	getResourceMapperAddAllFieldsOption() {
+		return this.actionDropdown.getAction('addAllFields');
+	}
+
 	getResourceMapperRemoveAllFieldsOption() {
 		return this.actionDropdown.getAction('removeAllFields');
 	}
@@ -478,10 +486,6 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.inlineExpressionEditor.getOutput();
 	}
 
-	getInlineExpressionEditorItemInput() {
-		return this.inlineExpressionEditor.getItemInput();
-	}
-
 	getInlineExpressionEditorItemPrevButton() {
 		return this.inlineExpressionEditor.getItemPrevButton();
 	}
@@ -506,10 +510,6 @@ export class NodeDetailsViewPage extends BasePage {
 		await this.inlineExpressionEditor.openModal(parameterName);
 	}
 
-	getExpressionEditorModalInput() {
-		return this.inlineExpressionEditor.getModalInput();
-	}
-
 	async fillExpressionEditorModalInput(text: string) {
 		await this.inlineExpressionEditor.fillModalInput(text);
 	}
@@ -522,28 +522,8 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.getNodeParameters().getByText('Add Field To Sort By');
 	}
 
-	async toggleCodeMode(switchTo: 'Run Once for Each Item' | 'Run Once for All Items') {
-		await this.getParameterInput('mode').click();
-		await this.getVisiblePopoverOption(switchTo).click();
-		// eslint-disable-next-line playwright/no-wait-for-timeout
-		await this.page.waitForTimeout(2500);
-	}
-
 	getCopyInputButton() {
 		return this.container.getByTestId('copy-input');
-	}
-
-	getOutputPagination() {
-		return this.outputPanel.getPagination();
-	}
-
-	getOutputPaginationPages() {
-		return this.getOutputPagination().getByTestId('pagination-item');
-	}
-
-	async navigateToOutputPage(pageNumber: number): Promise<void> {
-		const pages = this.getOutputPaginationPages();
-		await pages.nth(pageNumber - 1).click();
 	}
 
 	async setParameterInputValue(parameterName: string, value: string): Promise<void> {
@@ -652,10 +632,6 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.container.getByTestId('node-execute-button');
 	}
 
-	getTriggerPanelExecuteButton() {
-		return this.container.getByTestId('trigger-execute-button');
-	}
-
 	async openCodeEditorFullscreen() {
 		await this.codeNodeEditor.openFullscreen();
 	}
@@ -706,10 +682,6 @@ export class NodeDetailsViewPage extends BasePage {
 		await this.container.getByTestId('tab-settings').click();
 	}
 
-	getNodeVersion() {
-		return this.container.getByTestId('node-version');
-	}
-
 	async searchOutputData(searchTerm: string) {
 		// Focus the search input to expand it (it has opacity:0 when collapsed)
 		const searchInput = this.outputPanel.getSearchInput();
@@ -717,19 +689,6 @@ export class NodeDetailsViewPage extends BasePage {
 		// Wait for the search input to become visible after focus triggers expansion
 		await searchInput.waitFor({ state: 'visible' });
 		await searchInput.fill(searchTerm);
-	}
-
-	/**
-	 * Type multiple values into the first available text parameter field
-	 * Useful for testing multiple parameter changes
-	 */
-	async fillFirstAvailableTextParameterMultipleTimes(values: string[]) {
-		const firstTextField = this.getNodeParameters().locator('input[type="text"]').first();
-		await firstTextField.click();
-
-		for (const value of values) {
-			await firstTextField.fill(value);
-		}
 	}
 
 	getFloatingNodeByPosition(position: 'inputMain' | 'outputMain' | 'inputSub' | 'outputSub') {
@@ -740,30 +699,11 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.container.getByTestId('node-title-container');
 	}
 
-	/** The text input the node title turns into once you click it. */
-	getNodeNameInput(): Locator {
-		return this.getNodeNameContainer().getByTestId('inline-edit-input');
-	}
-
-	/** Clicks the node title and waits for its rename input to take focus. */
-	async focusNodeNameInput(): Promise<void> {
-		await this.getNodeNameContainer().getByTestId('inline-edit-preview').click();
-		await expect(this.getNodeNameInput()).toBeFocused();
-	}
-
 	async clickFloatingNodeByPosition(
 		position: 'inputMain' | 'outputMain' | 'inputSub' | 'outputSub',
 	) {
 		// eslint-disable-next-line playwright/no-force-option
 		await this.getFloatingNodeByPosition(position).click({ force: true });
-	}
-
-	async navigateToNextFloatingNodeWithKeyboard() {
-		await this.page.keyboard.press('Shift+Meta+Alt+ArrowRight');
-	}
-
-	async navigateToPreviousFloatingNodeWithKeyboard() {
-		await this.page.keyboard.press('Shift+Meta+Alt+ArrowLeft');
 	}
 
 	async verifyFloatingNodeName(
@@ -773,10 +713,6 @@ export class NodeDetailsViewPage extends BasePage {
 	) {
 		const floatingNode = this.getFloatingNodeByPosition(position).nth(index);
 		await expect(floatingNode).toHaveAttribute('data-node-name', nodeName);
-	}
-
-	async getFloatingNodeCount(position: 'inputMain' | 'outputMain' | 'inputSub' | 'outputSub') {
-		return await this.getFloatingNodeByPosition(position).count();
 	}
 
 	getAddSubNodeButton(connectionType: string, index: number = 0) {
@@ -795,6 +731,10 @@ export class NodeDetailsViewPage extends BasePage {
 
 	getFloatingNode() {
 		return this.container.getByTestId('floating-node');
+	}
+
+	getFixedCollection(collectionName: string) {
+		return this.container.getByTestId(`fixed-collection-${collectionName}`);
 	}
 
 	async addItemToFixedCollection(collectionName: string) {
@@ -843,16 +783,6 @@ export class NodeDetailsViewPage extends BasePage {
 		const picker = this.getFixedCollectionPropertyPicker(index);
 		await picker.locator('input').click();
 		await this.getVisiblePopoverOption(propertyName, { exact: true }).click();
-	}
-
-	getParameterItemWithText(text: string) {
-		return this.container.getByTestId('parameter-item').getByText(text);
-	}
-
-	getParameterInputWithIssues(parameterPath: string) {
-		return this.container.locator(
-			`[data-test-id="parameter-input-field"][title*="${parameterPath}"][title*="has issues"]`,
-		);
 	}
 
 	getResourceLocator(paramName: string) {
@@ -911,10 +841,6 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.container.getByTestId('radio-button-expression').nth(index);
 	}
 
-	async setRLCValue(paramName: string, value: string, index = 0): Promise<void> {
-		await this.resourceLocator.setValue(paramName, value, index);
-	}
-
 	async clickNodeCreatorInsertOneButton() {
 		await this.nodeCreator.clickInsertOneLink();
 	}
@@ -933,10 +859,6 @@ export class NodeDetailsViewPage extends BasePage {
 
 	getAiOutputModeRadios() {
 		return this.getAiOutputModeToggle().locator('[role="radio"]');
-	}
-
-	getWebhookUrlsContainer() {
-		return this.container.getByText('Webhook URLs').locator('..');
 	}
 
 	getCredentialLabel(credentialType: string) {

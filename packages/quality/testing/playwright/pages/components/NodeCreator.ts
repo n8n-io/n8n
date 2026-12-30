@@ -29,16 +29,20 @@ export class NodeCreator {
 		return this.getRoot().getByTestId('item-iterator-item');
 	}
 
+	/** The creator ignores the keyboard until it has an active item. */
+	getActiveItem(): Locator {
+		// An item has the class itself, a category has it on its child.
+		return this.getRoot().locator(
+			'[data-keyboard-nav-id][class*="_active_"], [data-keyboard-nav-id] > [class*="_active_"]',
+		);
+	}
+
 	getCategoryItems(): Locator {
 		return this.page.getByTestId('node-creator-category-item');
 	}
 
 	getActiveSubcategory(): Locator {
 		return this.page.getByTestId('nodes-list-header').first();
-	}
-
-	getNoResults(): Locator {
-		return this.page.getByTestId('node-creator-no-results');
 	}
 
 	getNoTriggersCallout(): Locator {

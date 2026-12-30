@@ -6,16 +6,6 @@ export class CanvasComposer {
 	constructor(private readonly n8n: n8nPage) {}
 
 	/**
-	 * Pin the data on a node. Then close the node.
-	 * @param nodeName - The name of the node to pin the data on.
-	 */
-	async pinNodeData(nodeName: string) {
-		await this.n8n.canvas.openNode(nodeName);
-		await this.n8n.ndv.togglePinData();
-		await this.n8n.ndv.close();
-	}
-
-	/**
 	 * Copy selected nodes and verify success toast
 	 */
 	async copySelectedNodesWithToast(): Promise<void> {
@@ -116,24 +106,5 @@ export class CanvasComposer {
 		await this.n8n.page.reload();
 		await expect(this.n8n.canvas.getNodeViewLoader()).toBeHidden();
 		await expect(this.n8n.canvas.getLoadingMask()).toBeHidden();
-	}
-
-	/**
-	 * Wait for workflow save to complete and URL to be updated with the workflow ID.
-	 * Use this when you need the workflow URL/ID immediately after saving.
-	 * @returns The workflow URL after save
-	 */
-	async waitForWorkflowSaveAndUrl(): Promise<string> {
-		const isNewWorkflow = this.n8n.navigate.currentUrl().includes('/workflow/new');
-
-		if (isNewWorkflow) {
-			await this.n8n.canvas.waitForWorkflowSaved();
-			// Wait for URL to update after response
-			await this.n8n.page.waitForURL(/\/workflow\/[a-zA-Z0-9]+$/);
-		} else {
-			await this.n8n.canvas.waitForWorkflowSaved();
-		}
-
-		return this.n8n.navigate.currentUrl();
 	}
 }
