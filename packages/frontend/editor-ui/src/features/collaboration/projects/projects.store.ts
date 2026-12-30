@@ -37,7 +37,7 @@ import type {
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { hasRole } from '@/app/utils/rbac/checks';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
-import { fetchProjectCollections } from '@/features/shared/knowledge/collections.api';
+import { fetchProjectCollectionCount } from '@/features/shared/knowledge/collections.api';
 import {
 	getProjectWorkflowReviewSettings,
 	updateProjectWorkflowReviewSettings,
@@ -49,7 +49,7 @@ export type ResourceCounts = {
 	dataTables: number;
 	/**
 	 * The number of shared knowledge collections.
-	 * It is only set when the collections feature is on.
+	 * It is missing when the collections can't be read, for example when the agents module is off.
 	 */
 	collections?: number;
 };
@@ -366,24 +366,29 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 		return undefined;
 	};
 
-	const getResourceCounts = async (
-		projectId: string,
-		options: { includeCollections?: boolean } = {},
-	): Promise<ResourceCounts> => {
+	// Count the collections also when the collections switch is off. They stay in the project,
+	// and a delete without a transfer removes them.
+	const countProjectCollections = async (projectId: string): Promise<number | undefined> => {
+		try {
+			return await fetchProjectCollectionCount(rootStore.restApiContext, projectId);
+		} catch {
+			return undefined;
+		}
+	};
+
+	const getResourceCounts = async (projectId: string): Promise<ResourceCounts> => {
 		const [credentials, workflows, dataTables, collections] = await Promise.all([
 			credentialsApi.getAllCredentials(rootStore.restApiContext, { filter: { projectId } }),
 			workflowsApi.getWorkflows(rootStore.restApiContext, { projectId }),
 			dataTableApi.fetchDataTablesApi(rootStore.restApiContext, projectId),
-			options.includeCollections
-				? fetchProjectCollections(rootStore.restApiContext, projectId)
-				: undefined,
+			countProjectCollections(projectId),
 		]);
 
 		return {
 			credentials: credentials.length,
 			workflows: workflows.count,
 			dataTables: dataTables.count,
-			...(collections ? { collections: collections.length } : {}),
+			...(collections === undefined ? {} : { collections }),
 		};
 	};
 

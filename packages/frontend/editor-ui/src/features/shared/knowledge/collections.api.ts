@@ -37,6 +37,20 @@ export async function fetchProjectCollections(
 	);
 }
 
+/** How many collections the project owns. The server answers also when collections are off. */
+export async function fetchProjectCollectionCount(
+	context: IRestApiContext,
+	projectId: string,
+): Promise<number> {
+	const { count } = await makeRestApiRequest<{ count: number }>(
+		context,
+		'GET',
+		`/projects/${projectId}/knowledge/collections/count`,
+	);
+
+	return count;
+}
+
 export async function updateCollectionsSettings(
 	context: IRestApiContext,
 	payload: KnowledgeCollectionsSettingsDto,
