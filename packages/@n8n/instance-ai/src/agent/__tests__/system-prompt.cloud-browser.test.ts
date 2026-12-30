@@ -38,6 +38,12 @@ describe('getSystemPrompt — cloud browser', () => {
 		expect(section).not.toContain('n8n Assistant can reuse');
 	});
 
+	it('tells the model to ask before it continues a partial task', () => {
+		expect(cloudBrowserSection()).toContain(
+			'Say what is done and what is not done, and ask the user before you start another task for the rest.',
+		);
+	});
+
 	it('explains each state that a running browser task can have', () => {
 		const section = cloudBrowserSection();
 
