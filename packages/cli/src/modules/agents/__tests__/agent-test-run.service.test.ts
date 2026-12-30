@@ -883,6 +883,42 @@ describe('AgentTestRunService', () => {
 			expect(release).toHaveBeenCalledTimes(1);
 		});
 
+		it.each([
+			['before its agent starts', 0, 1],
+			['after its agent started', 1, 0],
+		])('keeps the chat a test chat when the turn ends %s', async (_, admitted, kept) => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			const session = mock<SimulationSession>({ worldId: 'world-1' });
+			session.admittedTurns.mockReturnValueOnce(0).mockReturnValue(admitted);
+			simulationSessions.openForDraftRun.mockResolvedValue(session);
+			const release = vi.fn();
+			simulationSessions.holdTestChat.mockResolvedValue({
+				signal: new AbortController().signal,
+				release,
+			});
+			// A stop, and also a runtime that does not load.
+			agentExecutionOrchestratorService.executeForChat.mockImplementation(async function* (config) {
+				await config.simulation?.('session-1');
+				yield* [];
+				throw new Error('ended early');
+			});
+
+			await expect(
+				service.executePreparedDraftRun({ ...preparedDraftRunInput, onChunk: vi.fn() }),
+			).rejects.toThrow('ended early');
+
+			expect(simulationSessions.keepUnstartedTestChat).toHaveBeenCalledTimes(kept);
+			if (kept) {
+				expect(simulationSessions.keepUnstartedTestChat).toHaveBeenCalledWith(
+					expect.objectContaining({ testChatId: 'session-1' }),
+				);
+				// The next turn waits for the lock and then sees the marker.
+				expect(simulationSessions.keepUnstartedTestChat.mock.invocationCallOrder[0]).toBeLessThan(
+					release.mock.invocationCallOrder[0],
+				);
+			}
+		});
+
 		it('stores the same decision that it streams, with its evidence', async () => {
 			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
 			const session = mock<SimulationSession>({ worldId: 'world-1' });

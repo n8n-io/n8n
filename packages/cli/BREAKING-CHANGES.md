@@ -62,6 +62,10 @@ n8n accepts each SAML assertion only once.
 
 ## n8n Packages (preview)
 
+The `/api/v1/n8n-packages/import` and `/api/v1/n8n-packages/import-selection` endpoints now keep the original Skill ID.
+In each `skills` entry, `skillId` replaces `sourceSkillId` and `localId`.
+Update API clients to read `skillId` in both successful responses and error responses that include completed Skill changes.
+
 Package manifest requirements now use `usedBy: [{ "kind": "workflow", "id": "workflow-id" }]`.
 The `usedByWorkflows` field is no longer supported.
 Re-export packages after upgrading.

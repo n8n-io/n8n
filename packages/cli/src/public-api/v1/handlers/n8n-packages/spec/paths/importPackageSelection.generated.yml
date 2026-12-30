@@ -127,9 +127,7 @@ responses:
               items:
                 type: object
                 properties:
-                  sourceSkillId:
-                    type: string
-                  localId:
+                  skillId:
                     type: string
                   name:
                     type: string
@@ -150,8 +148,7 @@ responses:
                   snapshots:
                     $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
-                  - sourceSkillId
-                  - localId
+                  - skillId
                   - name
                   - projectId
                   - status
@@ -236,9 +233,7 @@ responses:
               items:
                 type: object
                 properties:
-                  sourceSkillId:
-                    type: string
-                  localId:
+                  skillId:
                     type: string
                   name:
                     type: string
@@ -259,8 +254,7 @@ responses:
                   snapshots:
                     $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
-                  - sourceSkillId
-                  - localId
+                  - skillId
                   - name
                   - projectId
                   - status
@@ -343,9 +337,7 @@ responses:
               items:
                 type: object
                 properties:
-                  sourceSkillId:
-                    type: string
-                  localId:
+                  skillId:
                     type: string
                   name:
                     type: string
@@ -366,8 +358,7 @@ responses:
                   snapshots:
                     $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
-                  - sourceSkillId
-                  - localId
+                  - skillId
                   - name
                   - projectId
                   - status

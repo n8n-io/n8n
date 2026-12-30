@@ -220,7 +220,9 @@ describe('replaceInvalidCredentials', () => {
 
 	afterEach(() => vi.clearAllMocks());
 
-	function makeWorkflow(credentials: Record<string, { id: string | null; name: string }>) {
+	function makeWorkflow(
+		credentials: Record<string, { id: string | null; name: string; __aiGatewayFallback?: boolean }>,
+	) {
 		return {
 			nodes: [
 				{
@@ -236,6 +238,74 @@ describe('replaceInvalidCredentials', () => {
 			connections: {},
 		} as unknown as IWorkflowBase;
 	}
+
+	it('should keep the backup choice of each node when a credential name resolves from the cache', async () => {
+		credentialsRepository.findByNameAndTypeInProject.mockResolvedValueOnce([
+			{ id: 'cred-1', name: 'My Cred' } as CredentialsEntity,
+		]);
+
+		const workflow = makeWorkflow({
+			openAiApi: { id: null, name: 'My Cred', __aiGatewayFallback: true },
+		});
+		workflow.nodes.push({
+			...workflow.nodes[0],
+			id: 'node-2',
+			name: 'HTTP Request 2',
+			credentials: { openAiApi: { id: null, name: 'My Cred' } },
+		});
+		await replaceInvalidCredentials(workflow, 'project-1');
+
+		expect(credentialsRepository.findByNameAndTypeInProject).toHaveBeenCalledTimes(1);
+		expect(workflow.nodes[0].credentials!.openAiApi).toEqual({
+			id: 'cred-1',
+			name: 'My Cred',
+			__aiGatewayFallback: true,
+		});
+		expect(workflow.nodes[1].credentials!.openAiApi).toEqual({ id: 'cred-1', name: 'My Cred' });
+	});
+
+	it('should keep the Gateway credits backup choice when the credential ID resolves', async () => {
+		credentialsRepository.findOneBy.mockResolvedValueOnce({
+			id: 'cred-1',
+			name: 'Renamed Cred',
+		} as CredentialsEntity);
+
+		const workflow = makeWorkflow({
+			openAiApi: { id: 'cred-1', name: 'My Cred', __aiGatewayFallback: true },
+		});
+		await replaceInvalidCredentials(workflow, 'project-1');
+
+		expect(workflow.nodes[0].credentials!.openAiApi).toEqual({
+			id: 'cred-1',
+			name: 'Renamed Cred',
+			__aiGatewayFallback: true,
+		});
+	});
+
+	it('should not copy the Gateway credits backup choice from a cached reference', async () => {
+		credentialsRepository.findOneBy.mockResolvedValueOnce({
+			id: 'cred-1',
+			name: 'My Cred',
+		} as CredentialsEntity);
+
+		const workflow = makeWorkflow({
+			openAiApi: { id: 'cred-1', name: 'My Cred', __aiGatewayFallback: true },
+		});
+		workflow.nodes.push({
+			...workflow.nodes[0],
+			id: 'node-2',
+			name: 'Second',
+			credentials: { openAiApi: { id: 'cred-1', name: 'My Cred' } },
+		});
+		await replaceInvalidCredentials(workflow, 'project-1');
+
+		expect(workflow.nodes[0].credentials!.openAiApi).toEqual({
+			id: 'cred-1',
+			name: 'My Cred',
+			__aiGatewayFallback: true,
+		});
+		expect(workflow.nodes[1].credentials!.openAiApi).toEqual({ id: 'cred-1', name: 'My Cred' });
+	});
 
 	it('should resolve credentials by name scoped to the given project', async () => {
 		const cred = { id: 'cred-1', name: 'My Cred' } as CredentialsEntity;
@@ -309,7 +379,7 @@ describe('replaceInvalidCredentials', () => {
 			credentialsRepository.findByNameAndTypeInProject.mockResolvedValue([
 				{ id: 'replacement', name: 'My Cred' } as CredentialsEntity,
 			]);
-			const credentials = { httpHeaderAuth: { id: 'deleted', name: 'My Cred' } };
+			const credentials = { openAiApi: { id: 'deleted', name: 'My Cred' } };
 			const stored = makeWorkflow(credentials);
 			const workflow = makeWorkflow({ ...credentials });
 			const original = workflow.nodes[0];
@@ -317,7 +387,7 @@ describe('replaceInvalidCredentials', () => {
 				...original,
 				id: 'node-2',
 				name: 'New node',
-				credentials: { ...credentials },
+				credentials: { openAiApi: { ...credentials.openAiApi, __aiGatewayFallback: true } },
 			};
 			workflow.nodes = order === 'first' ? [original, added] : [added, original];
 
@@ -326,8 +396,12 @@ describe('replaceInvalidCredentials', () => {
 				usableIds: new Set(),
 			});
 
-			expect(original.credentials?.httpHeaderAuth.id).toBe('deleted');
-			expect(added.credentials.httpHeaderAuth.id).toBe('replacement');
+			expect(original.credentials?.openAiApi).toEqual({ id: 'deleted', name: 'My Cred' });
+			expect(added.credentials.openAiApi).toEqual({
+				id: 'replacement',
+				name: 'My Cred',
+				__aiGatewayFallback: true,
+			});
 		},
 	);
 

@@ -21,9 +21,9 @@ const NANOID_REGEX = /^[A-Za-z0-9]{16}$/;
 export const executionIdParamSchema = numericIdParamSchema('The ID of the execution');
 
 export const workflowIdParamSchema = stringIdParamSchema('The ID of the workflow');
-export const agentIdParamSchema = stringIdParamSchema('The ID of the agent.');
-export const agentExecutionIdParamSchema = stringIdParamSchema('The ID of the agent execution.');
-export const agentVersionIdParamSchema = stringIdParamSchema('The ID of the agent version.');
+export const agentIdParamSchema = stringIdParamSchema('The ID of the agent');
+export const agentExecutionIdParamSchema = stringIdParamSchema('The ID of the agent execution');
+export const agentVersionIdParamSchema = stringIdParamSchema('The ID of the agent version');
 export const skillIdParamSchema = stringIdParamSchema('The ID of the skill.');
 export const workflowVersionIdParamSchema = stringIdParamSchema('The ID of the workflow version');
 export const testRunIdParamSchema = stringIdParamSchema('The ID of the test run');
@@ -82,7 +82,7 @@ export const columnIdParamSchema = z
 	.meta({ format: 'nanoid', param: { description: 'The ID of the column' } });
 export const variableIdParamSchema = stringIdParamSchema('The ID of the variable');
 export const logStreamingDestinationIdParamSchema = stringIdParamSchema(
-	'The id of the log streaming destination.',
+	'The ID of the log streaming destination',
 );
 export const nodeTypePolicyIdParamSchema = stringIdParamSchema(
 	'The ID of the node type policy document.',

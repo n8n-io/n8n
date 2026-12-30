@@ -308,6 +308,15 @@ export async function replaceInvalidCredentials<T extends Pick<IWorkflowBase, 'n
 			// AI Gateway managed credentials have no real DB record — skip, handled at execution time
 			if (nodeCredentials.__aiGatewayManaged) continue;
 
+			// Keep the Gateway credits backup choice when the reference is resolved again.
+			// A cached reference can come from another node, so take the choice from this node only.
+			const keepBackup = (resolved: INodeCredentialsDetails): INodeCredentialsDetails => {
+				const { __aiGatewayFallback: _cachedBackup, ...reference } = resolved;
+				return typeof nodeCredentials !== 'string' && nodeCredentials.__aiGatewayFallback === true
+					? { ...reference, __aiGatewayFallback: true }
+					: reference;
+			};
+
 			// Check if Node applies old credentials style
 			if (typeof nodeCredentials === 'string' || nodeCredentials.id === null) {
 				const name = typeof nodeCredentials === 'string' ? nodeCredentials : nodeCredentials.name;
@@ -326,7 +335,7 @@ export async function replaceInvalidCredentials<T extends Pick<IWorkflowBase, 'n
 							name: credentials[0].name,
 						};
 						cache.set(cacheKey, resolvedCredential);
-						node.credentials[nodeCredentialType] = { ...resolvedCredential };
+						node.credentials[nodeCredentialType] = keepBackup(resolvedCredential);
 						continue;
 					}
 
@@ -337,7 +346,7 @@ export async function replaceInvalidCredentials<T extends Pick<IWorkflowBase, 'n
 					});
 				} else {
 					// get credentials from cache
-					node.credentials[nodeCredentialType] = { ...cachedCredential };
+					node.credentials[nodeCredentialType] = keepBackup(cachedCredential);
 				}
 				continue;
 			}
@@ -360,7 +369,7 @@ export async function replaceInvalidCredentials<T extends Pick<IWorkflowBase, 'n
 			};
 			const cachedFallback = cache.get(idAndNameCacheKey);
 			if (cachedFallback !== undefined) {
-				node.credentials[nodeCredentialType] = { ...fallbackForNode(cachedFallback) };
+				node.credentials[nodeCredentialType] = keepBackup(fallbackForNode(cachedFallback));
 				continue;
 			}
 
@@ -378,7 +387,7 @@ export async function replaceInvalidCredentials<T extends Pick<IWorkflowBase, 'n
 						name: credentials.name,
 					};
 					cache.set(idCacheKey, resolvedCredential);
-					node.credentials[nodeCredentialType] = { ...resolvedCredential };
+					node.credentials[nodeCredentialType] = keepBackup(resolvedCredential);
 					continue;
 				}
 				if (keepIfMissing) {
@@ -403,7 +412,7 @@ export async function replaceInvalidCredentials<T extends Pick<IWorkflowBase, 'n
 						credentialCacheKey(['id', nodeCredentialType, credsByName[0].id]),
 						resolvedCredential,
 					);
-					node.credentials[nodeCredentialType] = { ...fallbackForNode(resolvedCredential) };
+					node.credentials[nodeCredentialType] = keepBackup(fallbackForNode(resolvedCredential));
 					continue;
 				}
 
@@ -413,7 +422,7 @@ export async function replaceInvalidCredentials<T extends Pick<IWorkflowBase, 'n
 			}
 
 			// get credentials from cache
-			node.credentials[nodeCredentialType] = { ...cachedById };
+			node.credentials[nodeCredentialType] = keepBackup(cachedById);
 		}
 	}
 
