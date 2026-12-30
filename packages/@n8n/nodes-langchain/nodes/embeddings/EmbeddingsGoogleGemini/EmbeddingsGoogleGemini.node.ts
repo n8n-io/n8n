@@ -104,9 +104,12 @@ export class EmbeddingsGoogleGemini implements INodeType {
 				default: '',
 			},
 			{
+				// Keep the existing model label when changing how the options are loaded.
+				// eslint-disable-next-line n8n-nodes-base/node-param-display-name-wrong-for-dynamic-options
 				displayName: 'Model',
 				name: 'modelName',
 				type: 'options',
+				// eslint-disable-next-line n8n-nodes-base/node-param-description-wrong-for-dynamic-options
 				description:
 					'The model which will generate the embeddings. <a href="https://developers.generativeai.google/api/rest/generativelanguage/models/list">Learn more</a>.',
 				typeOptions: {
