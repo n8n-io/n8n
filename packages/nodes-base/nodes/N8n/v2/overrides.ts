@@ -1,6 +1,7 @@
 import type { INodeProperties } from 'n8n-workflow';
 
 import {
+	LDAP_DEFAULT_CONFIGURATION,
 	LOGSTREAMING_CB_DEFAULT_FAILURE_WINDOW_MS,
 	LOGSTREAMING_CB_DEFAULT_MAX_FAILURES,
 } from '@n8n/constants';
@@ -135,7 +136,6 @@ export const overrides = {
 	'*': {
 		fields: {
 			workflowId: workflowIdLocator,
-			aiPreferenceId: { displayName: 'AI Preference ID' },
 			idempotencyKey: {
 				hint: 'Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}',
 			},
@@ -364,10 +364,35 @@ export const overrides = {
 		},
 	},
 
-	getLdapConfiguration: { exclude: 'Not reviewed yet' },
-	getLdapSync: { exclude: 'Not reviewed yet' },
-	runLdapSync: { exclude: 'Not reviewed yet' },
-	updateLdapConfiguration: { exclude: 'Not reviewed yet' },
+	getLdapConfiguration: { default: true },
+	runLdapSync: { fields: { type: { default: 'dry' } } },
+	updateLdapConfiguration: {
+		fields: {
+			loginEnabled: {
+				default: true,
+				hint: 'If you turn this off, n8n deletes the LDAP identities of all users',
+			},
+			loginLabel: { placeholder: 'LDAP Username or email address' },
+			connectionUrl: { placeholder: 'ldap.example.com' },
+			connectionSecurity: { default: LDAP_DEFAULT_CONFIGURATION.connectionSecurity },
+			connectionPort: { default: LDAP_DEFAULT_CONFIGURATION.connectionPort },
+			baseDn: { placeholder: 'dc=example,dc=com' },
+			bindingAdminDn: { placeholder: 'cn=admin,dc=example,dc=com', required: false },
+			bindingAdminPassword: { typeOptions: { password: true }, required: false },
+			firstNameAttribute: { placeholder: 'givenName' },
+			lastNameAttribute: { placeholder: 'sn' },
+			emailAttribute: { placeholder: 'mail' },
+			loginIdAttribute: { placeholder: 'mail' },
+			ldapIdAttribute: { placeholder: 'uid' },
+			userFilter: { placeholder: '(objectClass=inetOrgPerson)', required: false },
+			synchronizationInterval: { default: LDAP_DEFAULT_CONFIGURATION.synchronizationInterval },
+			searchTimeout: { default: LDAP_DEFAULT_CONFIGURATION.searchTimeout },
+			enforceEmailUniqueness: { default: LDAP_DEFAULT_CONFIGURATION.enforceEmailUniqueness },
+			linkExistingAccountsByEmail: {
+				default: LDAP_DEFAULT_CONFIGURATION.linkExistingAccountsByEmail,
+			},
+		},
+	},
 
 	getOtelSettings: {
 		default: true,
@@ -398,11 +423,59 @@ export const overrides = {
 		},
 	},
 
-	getOidcConfiguration: { exclude: 'Not reviewed yet' },
-	setOidcConfiguration: { exclude: 'Not reviewed yet' },
+	getOidcConfiguration: { default: true },
+	setOidcConfiguration: {
+		fields: {
+			clientSecret: { typeOptions: { password: true } },
+			discoveryEndpoint: {
+				placeholder: 'https://accounts.google.com/.well-known/openid-configuration',
+			},
+			prompt: { default: 'select_account' },
+			authenticationContextClassReference: { hint: 'For example ["mfa", "pwd"]' },
+			additionalScopes: { required: false },
+		},
+	},
 
-	getSamlConfiguration: { exclude: 'Not reviewed yet' },
-	updateSamlConfiguration: { exclude: 'Not reviewed yet' },
+	getSamlConfiguration: { default: true },
+	updateSamlConfiguration: {
+		fields: {
+			mapping: {
+				default: JSON.stringify(
+					{
+						email: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress',
+						firstName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/firstname',
+						lastName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/lastname',
+						userPrincipalName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn',
+						emailVerified: '',
+						n8nInstanceRole: '',
+						n8nProjectRoles: [],
+					},
+					null,
+					2,
+				),
+			},
+			metadata: { typeOptions: { rows: 4 }, required: false },
+			metadataUrl: { placeholder: 'https://idp.example.com/metadata', required: false },
+			loginBinding: { default: 'redirect' },
+			loginLabel: { required: false },
+			wantAssertionsSigned: { default: true },
+			wantMessageSigned: { default: true },
+			signingPrivateKey: { typeOptions: { password: true, rows: 4 }, required: false },
+			signingCertificate: { typeOptions: { rows: 4 }, required: false },
+			acsBinding: { default: 'post' },
+			signatureConfig: {
+				default: JSON.stringify(
+					{
+						prefix: 'ds',
+						location: { reference: '/samlp:Response/saml:Issuer', action: 'after' },
+					},
+					null,
+					2,
+				),
+			},
+			relayState: { required: false },
+		},
+	},
 
 	createSkill: { exclude: 'Not reviewed yet' },
 	deleteSkill: { exclude: 'Not reviewed yet' },
