@@ -52,7 +52,7 @@ const askSelectedChosen = ref(false);
 const selectorValue = computed<AgentApproval | undefined>(() => {
 	// TODO: NODE-6045 - overhaul custom mcp client to support the new permission system fully
 	const { categories, tools } = props.modelValue;
-	if (categories.read === 'require_approval' && categories.write === 'require_approval') {
+	if (categories.read === 'require_approval' || categories.write === 'require_approval') {
 		return { mode: 'global' };
 	}
 

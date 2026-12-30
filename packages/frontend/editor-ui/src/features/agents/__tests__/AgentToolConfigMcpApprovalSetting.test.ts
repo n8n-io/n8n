@@ -198,6 +198,18 @@ describe('AgentToolConfigMcpApprovalSetting', () => {
 		expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([allAllowed()]);
 	});
 
+	it('does not show Disabled when only write category requires approval', async () => {
+		const wrapper = renderComponent({
+			modelValue: {
+				categories: { read: 'always_allow', write: 'require_approval' },
+			},
+		});
+		await flushPromises();
+
+		const select = wrapper.findComponent({ name: 'N8nSelect' });
+		expect(select.props('modelValue')).toBe('global');
+	});
+
 	it('maps selected approval tools to exact-name overrides', async () => {
 		const wrapper = renderComponent();
 		await flushPromises();
