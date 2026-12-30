@@ -16,7 +16,8 @@ import type { AgentValidationSummary, OrchestrationContext } from '../../types';
  * - `agent_build`: each successful config change.
  * - `agent_verification`: after each successful config change, whether the
  *   agent passes the Publish validation with at least one capability.
- * - `agent_test`: each Preview test result.
+ * - `agent_test`: each Preview test result. A test that is not available to the user ran nothing,
+ *   so it does not count.
  */
 
 /** Same values as the old build-agent `activity` input, derived from what the run did. */
@@ -160,6 +161,7 @@ export function recordAgentBuilderToolResult(
 		}
 		if (isTest) {
 			const test = readAgentTestResult(toolCall);
+			if (test.status === 'unavailable') return;
 			await emitBuilderMetric(context.tracing, 'agent_test', {
 				success: test.status === 'completed',
 				status: test.status,

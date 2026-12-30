@@ -294,4 +294,17 @@ describe('agent build metrics', () => {
 
 		expect(metricCalls('agent_test')).toEqual([{ agent_id: 'agent-1', ...expected }]);
 	});
+
+	it('does not record agent_test when the test is not available', async () => {
+		const { context } = makeContext();
+		recordAgentBuilderToolResult(context, 'agent-1', {
+			toolName: AGENT_BUILDER_TEST_TOOL_NAME,
+			isError: false,
+			configMutated: false,
+			output: { status: 'unavailable', code: 'test_run_unavailable' },
+		});
+		await flushDetached();
+
+		expect(emitBuilderMetric).not.toHaveBeenCalled();
+	});
 });
