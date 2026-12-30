@@ -18,6 +18,7 @@ import {
 	planNodeChain,
 	planPins,
 	renderBody,
+	rebuiltFromOther,
 } from './base-image-chain-pr.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -497,6 +498,16 @@ describe('renderBody', () => {
 		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 	});
 
+	it('tells why a PR gets no backport labels', () => {
+		const changes = [{ source: 'RUNTIME_IMAGE', pinned: 'a', newest: 'b' }];
+		const runUrl = 'https://github.com/n8n-io/n8n/actions/runs/2';
+		assert.match(
+			renderBody(changes, { runUrl, otherBuild: ['RUNTIME_IMAGE'] }),
+			/^\*\*Backport labels: no\.\*\* The Dockerfile of `RUNTIME_IMAGE` changed after the build of the old pin\./m,
+		);
+		assert.doesNotMatch(renderBody(changes, { runUrl }), /Backport labels/);
+	});
+
 	it('explains that the Node update pins all images together', () => {
 		const body = renderBody([], {
 			runUrl: 'https://github.com/n8n-io/n8n/actions/runs/2',
@@ -504,6 +515,45 @@ describe('renderBody', () => {
 		});
 		assert.match(body, /images of the Node update/);
 		assert.match(body, /move to the new Node at once/);
+	});
+});
+
+describe('rebuiltFromOther', () => {
+	const [a, b] = ['a'.repeat(40), 'b'.repeat(40)];
+	const change = (source, image, from = a, to = b) => ({
+		source,
+		pinned: `${image}:26.15.1-${from}@${digest('1')}`,
+		newest: `${image}:26.15.1-${to}@${digest('2')}`,
+	});
+	const dirsAt = (trees) => async (commit) => new Map(Object.entries(trees[commit]));
+
+	it('finds the pins whose Dockerfile directory changed between the two builds', async () => {
+		const changes = [
+			change('RUNTIME_IMAGE', 'n8nio/base'),
+			change('N8N_BUILDER_IMAGE', 'n8nio/node-patched'),
+			change('PC_BUILDER_IMAGE', 'n8nio/node-pc'),
+		];
+		const same = { 'n8n-base': 'x', 'node-pc': 'y' };
+		assert.deepEqual(await rebuiltFromOther(changes, dirsAt({ [a]: same, [b]: same })), []);
+		assert.deepEqual(
+			await rebuiltFromOther(changes, dirsAt({ [a]: same, [b]: { ...same, 'n8n-base': 'z' } })),
+			['RUNTIME_IMAGE'],
+		);
+		assert.deepEqual(
+			await rebuiltFromOther(changes, dirsAt({ [a]: same, [b]: { ...same, 'node-pc': 'z' } })),
+			['N8N_BUILDER_IMAGE', 'PC_BUILDER_IMAGE'],
+		);
+	});
+
+	it('counts a pin that it cannot compare', async () => {
+		const noCommit = {
+			...change('RUNTIME_IMAGE', 'n8nio/base'),
+			pinned: `n8nio/base:26.15.1@${digest('1')}`,
+		};
+		const trees = dirsAt({ [a]: {}, [b]: { 'n8n-base': 'x' } });
+		assert.deepEqual(await rebuiltFromOther([noCommit], trees), ['RUNTIME_IMAGE']);
+		const missing = [change('RUNTIME_IMAGE', 'n8nio/base', a, a)];
+		assert.deepEqual(await rebuiltFromOther(missing, trees), ['RUNTIME_IMAGE']);
 	});
 });
 

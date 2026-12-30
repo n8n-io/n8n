@@ -388,6 +388,26 @@ describe('renderBody', () => {
 		assert.match(body, /New packages: `libfido2`\./);
 	});
 
+	it('tells why the PR gets no backport labels', () => {
+		const pins = [
+			{
+				source: 'RUNTIME_IMAGE',
+				pinned: 'n8nio/base:26.13.0-a@sha256:1',
+				newest: 'n8nio/base:26.13.0-b@sha256:2',
+				publishedAt: '2026-11-24T02:30:00Z',
+				runUrl: 'https://github.com/n8n-io/n8n/actions/runs/7',
+				gateSkipped: false,
+				platforms: [{ platform: 'linux/amd64', removed: [openssh] }],
+			},
+		];
+		const runUrl = 'https://github.com/n8n-io/n8n/actions/runs/8';
+		assert.match(
+			renderBody(pins, { runUrl, otherBuild: ['RUNTIME_IMAGE'] }),
+			/^\*\*Backport labels: no\.\*\* The Dockerfile of `RUNTIME_IMAGE` changed/m,
+		);
+		assert.doesNotMatch(renderBody(pins, { runUrl }), /Backport labels/);
+	});
+
 	it('lists the findings that the rebuilt base adds', () => {
 		const body = renderBody(
 			[
