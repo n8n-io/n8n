@@ -1259,10 +1259,11 @@ const canSave = computed(
 		savesAvailabilityOnly.value ||
 		(formIsValid.value && !validationErrors.value.name && !isReadOnly.value),
 );
+const hasContentChanges = computed(() => !isEqual(skill.value, initialSkill.value));
 const hasChanges = computed(
 	() =>
 		!isEditing.value ||
-		!isEqual(skill.value, initialSkill.value) ||
+		hasContentChanges.value ||
 		assistantAvailabilityChanged.value ||
 		availableToMCPChanged.value ||
 		(showAvailabilitySelect.value && availableTo.value !== savedTarget.value) ||
@@ -1307,7 +1308,7 @@ const updateComparisonSkill = computed(() => {
 });
 
 function requestSkillRefresh() {
-	if (!isEqual(skill.value, initialSkill.value)) confirmRefreshOpen.value = true;
+	if (hasContentChanges.value) confirmRefreshOpen.value = true;
 	else void refreshSkillContent();
 }
 
@@ -1915,9 +1916,7 @@ async function submit(
 		});
 	} catch {
 		// The caller reports its own errors. Keep the modal open with the user's edits.
-		isSaving.value = false;
-		void checkForUpdates();
-		return false;
+		result = { saved: false };
 	} finally {
 		isSaving.value = false;
 	}

@@ -4239,18 +4239,17 @@ describe('Skill updates while the editor is open', () => {
 				skillRefsEnabled: true,
 				canCreateInstanceSkills: true,
 				onConfirm,
-				...(source === 'settings'
-					? {
-							settings: {
+				settings:
+					source === 'settings'
+						? {
 								latestVersion: 1,
 								initialScope: 'project:p1',
 								scopeOptions: [
-									{ value: 'project:p1', label: 'Marketing' },
-									{ value: 'instance', label: 'Global' },
+									{ value: 'project:p1', label: 'Marketing', icon: 'layers' },
+									{ value: 'instance', label: 'Global', icon: 'globe' },
 								],
-							},
-						}
-					: {}),
+							}
+						: undefined,
 			});
 			await flushPromises();
 			getSkillDetail.mockResolvedValue({
@@ -4333,28 +4332,33 @@ describe('Skill updates while the editor is open', () => {
 		expect(getSkillDetail).not.toHaveBeenCalled();
 	});
 
-	it('keeps the unsaved draft and shows the newer version after a refused save', async () => {
-		getSkillDetail.mockResolvedValue({
-			...makeDetail({ id: 'tone', name: 'Tone', scope: 'instance' }),
-			latestVersion: 3,
-			skill: { ...SAVED_SKILL, description: 'Saved by someone else' },
-		});
-		const onConfirm = vi.fn().mockResolvedValue({ saved: false });
-		const { getByTestId, findByText } = renderModal({
-			skill: SAVED_SKILL,
-			skillId: 'tone',
-			onConfirm,
-			settings: { latestVersion: 2 },
-		});
-		const description = getByTestId('agent-skill-description-input').querySelector('input')!;
-		await userEvent.clear(description);
-		await userEvent.type(description, 'My unsaved draft');
-		await userEvent.click(getByTestId('agent-skill-create-save'));
+	it.each(['refused', 'rejected'])(
+		'keeps the draft and shows the newer version after a %s save',
+		async (failure) => {
+			getSkillDetail.mockResolvedValue({
+				...makeDetail({ id: 'tone', name: 'Tone', scope: 'instance' }),
+				latestVersion: 3,
+				skill: { ...SAVED_SKILL, description: 'Saved by someone else' },
+			});
+			const onConfirm = vi.fn();
+			if (failure === 'rejected') onConfirm.mockRejectedValue(new Error('Save failed'));
+			else onConfirm.mockResolvedValue({ saved: false });
+			const { getByTestId, findByText } = renderModal({
+				skill: SAVED_SKILL,
+				skillId: 'tone',
+				onConfirm,
+				settings: { latestVersion: 2 },
+			});
+			const description = getByTestId('agent-skill-description-input').querySelector('input')!;
+			await userEvent.clear(description);
+			await userEvent.type(description, 'My unsaved draft');
+			await userEvent.click(getByTestId('agent-skill-create-save'));
 
-		expect(await findByText('agents.builder.skills.updates.available')).toBeVisible();
-		expect(description).toHaveValue('My unsaved draft');
-		expect(useUIStore().closeModal).not.toHaveBeenCalled();
-	});
+			expect(await findByText('agents.builder.skills.updates.available')).toBeVisible();
+			expect(description).toHaveValue('My unsaved draft');
+			expect(useUIStore().closeModal).not.toHaveBeenCalled();
+		},
+	);
 
 	it('keeps edits through review and cancellation, then loads the latest content after confirmation', async () => {
 		const latest = {

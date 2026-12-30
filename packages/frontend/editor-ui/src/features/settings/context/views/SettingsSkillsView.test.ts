@@ -1956,8 +1956,8 @@ describe('SettingsSkillsView', () => {
 				skill: detail().skill,
 				skillHash: 'hash-3',
 			});
-			const { getByText } = renderView();
-			await userEvent.click(await getByText('research-search'));
+			const { findByText } = renderView();
+			await userEvent.click(await findByText('research-search'));
 			await new Promise(process.nextTick);
 			lastModalData().onRefresh?.({
 				...detail(),
