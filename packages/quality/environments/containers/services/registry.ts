@@ -4,6 +4,7 @@ import { cloudflared } from './cloudflared';
 import { createEnginePostgresHelper, enginePostgres } from './engine-postgres';
 import { engineTaskRunner } from './engine-task-runner';
 import { gitea, createGiteaHelper } from './gitea';
+import { gym, createGymHelper } from './gym';
 import { kafka, createKafkaHelper } from './kafka';
 import { kent, createKentHelper } from './kent';
 import { keycloak, createKeycloakHelper } from './keycloak';
@@ -54,6 +55,7 @@ export const services: Record<ServiceName, Service<ServiceResult>> = {
 	azurite,
 	vault,
 	kent,
+	gym,
 	postgresExporter,
 	cadvisor,
 	sandbox,
@@ -76,6 +78,7 @@ export const helperFactories: Partial<HelperFactories> = {
 	azurite: createAzuriteHelper,
 	vault: createVaultHelper,
 	kent: createKentHelper,
+	gym: createGymHelper,
 	npmRegistry: createNpmRegistryHelper,
 	redisCluster: createRedisClusterHelper,
 };

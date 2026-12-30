@@ -536,6 +536,7 @@ async function createContainer(
 		customCaCerts,
 		user,
 		n8nContainer: {
+			extraHosts,
 			readOnlyRootfs,
 			tmpfs,
 			platform,
@@ -625,6 +626,8 @@ async function createContainer(
 			}
 		})
 		.withNetwork(network);
+
+	if (extraHosts) container.withExtraHosts(extraHosts);
 
 	const sqliteArchive = shared.sqliteTemplate && createReadStream(shared.sqliteTemplate);
 	if (sqliteArchive) {
@@ -884,6 +887,7 @@ export async function createN8NInstances(
 	};
 
 	const engineShared: SharedConfig = {
+		n8nContainer: { extraHosts: n8nContainer?.extraHosts },
 		projectName,
 		environment: withCoverageEnv(engineEnvironment ?? {}),
 		network,
