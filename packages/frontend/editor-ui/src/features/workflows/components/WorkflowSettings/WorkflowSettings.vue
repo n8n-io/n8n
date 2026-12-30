@@ -2480,12 +2480,17 @@ onBeforeUnmount(() => {
 }
 
 .timeout-fields {
+	$two-digit-field-with-unit-width: 6.5rem;
+
 	display: grid;
-	// Each field keeps room for its value and its unit, so the fields wrap.
-	grid-template-columns: repeat(auto-fit, minmax(var(--spacing--4xl), 1fr));
+	grid-template-columns: repeat(auto-fit, minmax($two-digit-field-with-unit-width, 1fr));
 	gap: var(--spacing--3xs);
 	// The horizontal row has no vertical padding. This keeps wrapped fields off the row edges.
 	padding-block: var(--spacing--2xs);
+
+	&.control > :global(.n8n-input) {
+		--input--padding: var(--spacing--2xs);
+	}
 
 	// The narrow row has its own padding.
 	.narrow & {
