@@ -78,7 +78,7 @@ describe('promoteDependencyLines', () => {
 			'  Workflow "Send alert": used by Weekly report',
 			'',
 			'Cannot be promoted (1)',
-			'Move these dependencies from your personal project to a team project.',
+			'Move these dependencies to a team project or ask the owner to move them.',
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
 			'',
 			'Warnings (1)',
@@ -90,7 +90,7 @@ describe('promoteDependencyLines', () => {
 	it('leaves out a group that has no entry', () => {
 		expect(promoteDependencyLines([PERSONAL], [])).toEqual([
 			'Cannot be promoted (1)',
-			'Move these dependencies from your personal project to a team project.',
+			'Move these dependencies to a team project or ask the owner to move them.',
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
 		]);
 	});

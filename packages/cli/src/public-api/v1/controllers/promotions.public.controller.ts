@@ -103,7 +103,7 @@ const REMOVAL_NOTE =
 	'For Promote, close any open reviews that include the linked project first. n8n pushes a commit that removes the project from the base branch. The provider needs push access. If the host rejects the push, the operation still succeeds. Check `warnings` and remove any remaining files manually. Other Git errors stop the operation. If the push succeeds but the operation fails, retry the request.';
 
 const PROMOTE_NOTE =
-	'Check `status` before reading `counts`. For `missing-dependencies`, review `missingDependencies` and set `confirmMissingDependencies` to push without them. Send `revision` as `expectedPreviewRevision` to confirm only the reviewed list. If the result is `preview-changed`, review the changes again. Only `promoted` means n8n pushed changes. See `git.branchName` for the branch.';
+	'Check `status`. For `preview-changed`, review the changes again. For `missing-dependencies`, review `missingDependencies` and set `confirmMissingDependencies` to push without them. Only `promoted` means n8n pushed changes. See `counts` and `git.branchName` for the result.';
 
 const APPLY_NOTE =
 	"To apply only what you reviewed, send `expectedSource` with the environment ID, branch name, and full commit SHA. Send the preview's `revision` as `expectedPreviewRevision`.\n\n" +
@@ -691,7 +691,7 @@ export class PromotionsPublicController {
 		BETA_NOTE +
 			'\n\nInstance owners and admins can push team projects to the instance Promote environment. Projects with their own Promote environment and personal projects are excluded. n8n rejects workflows moved to personal projects and workflows or folders moved between team projects while the original project still exists.\n\n' +
 			REVIEW_NOTE +
-			'\n\n' +
+			'\n\nTo stop if missing dependencies or warnings change, send the `revision` from `getPromoteCheck` as `expectedPreviewRevision`.\n\n' +
 			PROMOTE_NOTE +
 			'\n\n' +
 			BUSY_NOTE,
@@ -946,7 +946,7 @@ export class PromotionsPublicController {
 			"\n\nPush the selected changes to the project's Promote branch or the instance default. n8n always pushes project details, even if you omit all three ID lists. Selected folders include their parents. Credentials must belong to this project. Secret values stay on the instance.\n\n" +
 			'Archived workflows stay archived. Selecting a deleted workflow removes it from the branch. Move workflows back to their original project before promoting them. If the branch already matches the selection, n8n returns HTTP 400 with `Nothing to promote`.\n\n' +
 			REVIEW_NOTE +
-			'\n\n' +
+			'\n\nTo promote only what you reviewed, call `getPromotionChanges` with `direction=promote`. Send its `revision` as `expectedPreviewRevision`.\n\n' +
 			PROMOTE_NOTE +
 			'\n\n' +
 			BUSY_NOTE,

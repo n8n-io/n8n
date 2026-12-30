@@ -5,7 +5,7 @@ summary: 'Beta: Import an n8n package'
 description: |-
   **Beta** — Breaking changes are possible before the next major release.
 
-  Upload a format 1 `.n8np` archive in the `package` form field. `N8N_ENDPOINTS_PAYLOAD_SIZE_MAX` sets the upload limit (default 16 MB).
+  Upload a format 1 `.n8np` archive in the `package` form field. `N8N_PAYLOAD_SIZE_MAX` sets the upload limit (default 16 MB).
 
   Set `conflictPolicy` to choose how to handle existing Agents, workflows, and Skills. Use `bindings` to map credentials before automatic matching. Packages with Agents require the Agents module.
 

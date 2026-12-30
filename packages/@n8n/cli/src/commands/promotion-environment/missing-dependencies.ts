@@ -114,7 +114,7 @@ export function promoteDependencyLines(
 			// The user cannot move a dependency that is in the personal project of another user.
 			description: personal.some(({ accessible }) => !accessible)
 				? 'Ask someone with access to move these dependencies from a personal project to a team project.'
-				: 'Move these dependencies from your personal project to a team project.',
+				: 'Move these dependencies to a team project or ask the owner to move them.',
 			entries: personal,
 		},
 	];

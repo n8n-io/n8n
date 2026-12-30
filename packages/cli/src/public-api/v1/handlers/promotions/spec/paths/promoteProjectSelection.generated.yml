@@ -11,7 +11,9 @@ description: |-
 
   When reviews are on, GitLab opens a merge request if the instance or environment requires approval. Generic Git always pushes to the base branch.
 
-  Check `status` before reading `counts`. For `missing-dependencies`, review `missingDependencies` and set `confirmMissingDependencies` to push without them. Send `revision` as `expectedPreviewRevision` to confirm only the reviewed list. If the result is `preview-changed`, review the changes again. Only `promoted` means n8n pushed changes. See `git.branchName` for the branch.
+  To promote only what you reviewed, call `getPromotionChanges` with `direction=promote`. Send its `revision` as `expectedPreviewRevision`.
+
+  Check `status`. For `preview-changed`, review the changes again. For `missing-dependencies`, review `missingDependencies` and set `confirmMissingDependencies` to push without them. Only `promoted` means n8n pushed changes. See `counts` and `git.branchName` for the result.
 
   HTTP 423 means another operation is running on the environment. Retry when it finishes.
 

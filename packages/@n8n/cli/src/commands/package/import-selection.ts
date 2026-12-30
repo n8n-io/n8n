@@ -9,7 +9,7 @@ import { BaseCommand } from '../../base-command';
 export default class PackageImportSelection extends BaseCommand {
 	static override description =
 		'Import selected workflows, Skills, and Preferences from a project package\n\n' +
-		"Use the project ID from the package. n8n creates the project if it's missing. Only items listed for removal are deleted or archived. Use package import for packages with Agents.";
+		"Use the project ID from the package. n8n creates the project if it's missing. With new-version, selected workflows keep the archive status from the package. Use package import for packages with Agents.";
 
 	static override examples = [
 		'<%= config.bin %> package import-selection --file=export.n8np --selected-project-id=<id> --selected-workflow-ids=<id1>,<id2>',

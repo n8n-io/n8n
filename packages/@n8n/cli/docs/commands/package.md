@@ -179,11 +179,14 @@ Your license must support folder or variable changes if the import makes them.
 
 ### Import results
 
-A successful import can still include publication failures. Check
-`agents[].publishing.state` and `workflows[].publishing.state`. The imported
-versions stay saved. If an earlier version stays active, `state` is `unchanged`
-and `skippedPublishReason` explains why. If no version is active, look for
-`blocked` and `blockedReason`.
+An import can succeed even if publication fails. The imported versions stay
+saved. Check `workflows[].publishing` and `agents[].publishing` for details.
+
+| `state` | What happened |
+|---------|---------------|
+| `failed` | n8n tried to publish or unpublish and failed. Check `error` for the cause. |
+| `blocked` | No version is active. Check `blockedReason` to see why n8n blocked publication. |
+| `unchanged` with `skippedPublishReason` | n8n blocked publication and kept an earlier version active. |
 
 Agent results include the source and destination IDs in `bindings.agents`
 and totals in `counts.agents`. Check `channels` for each Agent.

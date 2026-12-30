@@ -344,7 +344,7 @@ n8n-cli promotion-environment promote-check env-1 --json
 
 ```text
 Cannot be promoted (2)
-Move these dependencies from your personal project to a team project.
+Move these dependencies to a team project or ask the owner to move them.
   Credential "My token" (httpHeaderAuth): used by Invoices
   Workflow "Notify owner": used by Weekly report
 
@@ -441,7 +441,7 @@ You do not have access to these dependencies.
   Workflow "Send alert": used by Weekly report
 
 Cannot be promoted (1)
-Move these dependencies from your personal project to a team project.
+Move these dependencies to a team project or ask the owner to move them.
   Credential "My token" (httpHeaderAuth): used by Invoices
 
 Warnings (1)
@@ -731,15 +731,15 @@ a `blocked` result needs only a confirmation when all of these are true:
   `project-deletion` entries, and you passed `--confirm-destructive-changes`.
 - No entry of `check.missingDependencies` has `blocking: true`.
 
-`check.missingProjects` never stops an Apply. Then run the Continue command of
-the same kind (`apply-continue <id>`, or `apply-selection-continue <projectId>`
-with the same `-w` and `--folder` flags). Build its flags from the result:
+`check.missingProjects` never stops an Apply. Run `apply-continue <id>` or
+`apply-selection-continue <projectId>`. For a selection, repeat the same
+`-w`, `--folder`, and `--credential` flags. Use the values from the blocked Apply result.
 
 | Flag | Value |
 |------|-------|
-| `--expected-environment-id` | Environment ID from the preview. |
-| `--expected-branch` | Branch name from the preview. |
-| `--expected-commit-sha` | Full commit SHA from the preview (40 or 64 lowercase hex characters). |
+| `--expected-environment-id` | `environmentId` |
+| `--expected-branch` | `git.branchName` |
+| `--expected-commit-sha` | `git.commitSha` |
 | `--confirm-missing-dependencies` | No value. |
 
 Keep the `--expected-preview-revision` and `--confirm-destructive-changes`

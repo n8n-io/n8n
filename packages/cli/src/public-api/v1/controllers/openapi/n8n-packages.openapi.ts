@@ -23,7 +23,7 @@ export const EXPORT_COUNTS_HEADER_DESCRIPTION =
 	'JSON counts by item type, including folder contents and dependencies added during export.';
 
 const UPLOAD_NOTE =
-	'Upload a format 1 `.n8np` archive in the `package` form field. `N8N_ENDPOINTS_PAYLOAD_SIZE_MAX` sets the upload limit (default 16 MB).\n\n';
+	'Upload a format 1 `.n8np` archive in the `package` form field. `N8N_PAYLOAD_SIZE_MAX` sets the upload limit (default 16 MB).\n\n';
 
 const IMPORT_SCOPES =
 	'**API key scopes**\n\n' +
