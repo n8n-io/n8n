@@ -211,4 +211,78 @@ describe('useLimitPolicyStore', () => {
 			expect(store.policies).toEqual([policy('1'), updated]);
 		});
 	});
+
+	describe('createPolicy', () => {
+		const body = { name: 'Policy 5', periodUnit: 'month' as const, maxExecutions: null };
+
+		it('sends the policy, adds it to the list and returns it', async () => {
+			const created = { ...policy('5'), maxExecutions: null, projectCount: 0 };
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce(firstPage).mockResolvedValueOnce(created);
+			const store = useLimitPolicyStore();
+			await store.fetchPolicies();
+
+			const result = await store.createPolicy(body);
+
+			expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+				useRootStore().restApiContext,
+				'POST',
+				'/execution-limits/policies',
+				body,
+			);
+			expect(result).toEqual(created);
+			expect(store.policies).toEqual([policy('1'), policy('2'), created]);
+		});
+
+		it('throws and keeps the list when the request fails', async () => {
+			const error = new Error('Conflict');
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce(firstPage).mockRejectedValueOnce(error);
+			const store = useLimitPolicyStore();
+			await store.fetchPolicies();
+
+			await expect(store.createPolicy(body)).rejects.toThrow(error);
+			expect(store.policies).toEqual(firstPage.data);
+		});
+	});
+
+	describe('duplicatePolicy', () => {
+		it('sends the name of the copy and adds the copy to the list', async () => {
+			const copy = { ...policy('5'), name: 'Policy 2 copy', projectCount: 0 };
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce(firstPage).mockResolvedValueOnce(copy);
+			const store = useLimitPolicyStore();
+			await store.fetchPolicies();
+
+			const result = await store.duplicatePolicy('2', { name: 'Policy 2 copy' });
+
+			expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+				useRootStore().restApiContext,
+				'POST',
+				'/execution-limits/policies/2/duplicate',
+				{ name: 'Policy 2 copy' },
+			);
+			expect(result).toEqual(copy);
+			expect(store.policies).toEqual([policy('1'), policy('2'), copy]);
+		});
+	});
+
+	describe('deletePolicy', () => {
+		it('removes the open policy from the list and clears the current policy', async () => {
+			vi.mocked(makeRestApiRequest)
+				.mockResolvedValueOnce(firstPage)
+				.mockResolvedValueOnce(policy('2'))
+				.mockResolvedValueOnce(undefined);
+			const store = useLimitPolicyStore();
+			await store.fetchPolicies();
+			await store.fetchPolicy('2');
+
+			await store.deletePolicy('2');
+
+			expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+				useRootStore().restApiContext,
+				'DELETE',
+				'/execution-limits/policies/2',
+			);
+			expect(store.policies).toEqual([policy('1')]);
+			expect(store.currentPolicy).toBeNull();
+		});
+	});
 });

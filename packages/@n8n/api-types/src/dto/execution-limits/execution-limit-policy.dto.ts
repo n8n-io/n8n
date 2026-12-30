@@ -13,6 +13,7 @@ import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 const MAX_PROJECTS_PER_REQUEST = 100;
 const MAX_PROJECT_ID_LENGTH = 36;
 
+export const EXECUTION_LIMIT_POLICY_NAME_MAX_LENGTH = 128;
 export const EXECUTION_LIMIT_POLICY_DESCRIPTION_MAX_LENGTH = 255;
 
 const TOO_MANY_PROJECTS = `A request can change at most ${MAX_PROJECTS_PER_REQUEST} projects`;
@@ -34,7 +35,7 @@ const policyDescriptionSchema = z
 	});
 
 const policyFieldsShape = {
-	name: z.string().trim().min(1).max(128).meta({
+	name: z.string().trim().min(1).max(EXECUTION_LIMIT_POLICY_NAME_MAX_LENGTH).meta({
 		description: 'The name of the policy. Each policy has a different name.',
 		example: 'Standard team',
 	}),

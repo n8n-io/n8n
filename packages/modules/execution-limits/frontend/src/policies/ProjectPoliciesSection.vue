@@ -6,21 +6,28 @@ import {
 	N8nEmptyState,
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
+	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 
 import LimitPolicyCard from '../components/LimitPolicyCard.vue';
+import { useExecutionLimitsAccess } from '../composables/useExecutionLimitsAccess';
 import { EXECUTION_LIMITS_POLICY_VIEW } from '../execution-limits.constants';
+import LimitPolicyNameDialog from './LimitPolicyNameDialog.vue';
 import { useLimitPolicyStore } from './limit-policy.store';
 
 const i18n = useI18n();
 const toast = useToast();
 const telemetry = useTelemetry();
 const store = useLimitPolicyStore();
+const router = useRouter();
+const { canUpdateExecutionLimits } = useExecutionLimitsAccess();
 
 const isLoadingMore = ref(false);
+const isCreateOpen = ref(false);
 
 onMounted(async () => {
 	try {
@@ -44,13 +51,31 @@ async function loadMore() {
 		isLoadingMore.value = false;
 	}
 }
+
+async function createPolicy(name: string) {
+	const policy = await store.createPolicy({ name, periodUnit: 'month', maxExecutions: null });
+	await router.push({ name: EXECUTION_LIMITS_POLICY_VIEW, params: { policyId: policy.id } });
+}
 </script>
 
 <template>
-	<N8nSettingsSection
-		:title="i18n.baseText('executionLimits.policies.title')"
-		:description="i18n.baseText('executionLimits.policies.description')"
-	>
+	<N8nSettingsSection :description="i18n.baseText('executionLimits.policies.description')">
+		<template #title>
+			<div :class="$style.title">
+				<N8nText tag="h2" step="md" color="text-dark">
+					{{ i18n.baseText('executionLimits.policies.title') }}
+				</N8nText>
+				<N8nButton
+					v-if="canUpdateExecutionLimits"
+					variant="outline"
+					size="small"
+					:label="i18n.baseText('executionLimits.policies.create')"
+					icon="plus"
+					data-test-id="limit-policies-create"
+					@click="isCreateOpen = true"
+				/>
+			</div>
+		</template>
 		<N8nEmptyState
 			v-if="store.policies?.length === 0"
 			:icon="{ type: 'icon', value: 'folder' }"
@@ -85,5 +110,24 @@ async function loadMore() {
 			data-test-id="limit-policies-load-more"
 			@click="loadMore"
 		/>
+		<LimitPolicyNameDialog
+			v-model:open="isCreateOpen"
+			:title="i18n.baseText('executionLimits.policyName.create.title')"
+			:description="i18n.baseText('executionLimits.policyName.create.description')"
+			:submit-label="i18n.baseText('executionLimits.policies.create')"
+			initial-name=""
+			action="created"
+			:error-title="i18n.baseText('executionLimits.policy.create.error')"
+			:submit="createPolicy"
+		/>
 	</N8nSettingsSection>
 </template>
+
+<style lang="scss" module>
+.title {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--xs);
+}
+</style>

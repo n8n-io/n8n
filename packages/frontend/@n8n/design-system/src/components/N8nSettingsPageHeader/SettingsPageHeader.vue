@@ -154,7 +154,7 @@ if (import.meta.env.DEV) {
 	grid-template-rows: auto;
 	grid-template-columns: auto minmax(0, 1fr) auto;
 	align-items: center;
-	column-gap: var(--spacing--sm);
+	column-gap: 0;
 	row-gap: var(--spacing--2xs);
 
 	/* The title and the description use the middle column. */
@@ -166,11 +166,13 @@ if (import.meta.env.DEV) {
 	> .leading {
 		grid-row: 1 / -1;
 		grid-column: 1;
+		margin-inline-end: var(--spacing--sm);
 	}
 
 	> .actions {
 		grid-row: 1 / -1;
 		grid-column: 3;
+		margin-inline-start: var(--spacing--sm);
 	}
 }
 

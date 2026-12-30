@@ -181,6 +181,7 @@ describe('ExecutionLimitsView', () => {
 		await waitAllPromises();
 
 		expect(queryByRole('heading', { name: 'Project policies' })).not.toBeInTheDocument();
+		expect(queryByRole('button', { name: 'Create policy' })).not.toBeInTheDocument();
 		expect(policiesRequests()).toHaveLength(0);
 	});
 
