@@ -23,6 +23,7 @@ const showMessage = vi.hoisted(() => vi.fn(() => ({ close: vi.fn() })));
 const getNodeById = vi.hoisted(() => vi.fn());
 const allNodes = vi.hoisted((): INodeUi[] => []);
 const getGatewayModelPrices = vi.hoisted(() => vi.fn());
+const getGatewayCreditsBackupAvailability = vi.hoisted(() => vi.fn());
 const canServeCredentialType = vi.hoisted(() => vi.fn((_type: string) => true));
 const isNodeTypeRestricted = vi.hoisted(() => vi.fn((_type: string) => false));
 
@@ -32,6 +33,11 @@ vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal
 }));
 
 vi.mock('@/features/ai/assistant/assistant.api', () => ({ getGatewayModelPrices }));
+
+vi.mock('@/features/credentials/credentials.api', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	getGatewayCreditsBackupAvailability,
+}));
 
 // The models.dev list price of the current model. GPT-5.5 (large) blended: 11.25.
 // Kimi K3.1 Pro (4.00) saves 64%, Qwen 4 Max (2.25) saves 80%.
@@ -94,6 +100,12 @@ describe('ByokModelSuggestion', () => {
 		getNodeById.mockReturnValue({ id: 'new' });
 		allNodes.splice(0, allNodes.length, openAiChatModel);
 		getGatewayModelPrices.mockResolvedValue(PRICES);
+		getGatewayCreditsBackupAvailability.mockResolvedValue({ unavailableReason: null });
+		mockedStore(useCredentialsStore).getCredentialById = vi.fn(() => ({
+			id: 'cred-1',
+			updatedAt: '2026-01-01',
+			isManaged: false,
+		})) as never;
 	});
 
 	function renderToastMessage() {
@@ -287,6 +299,17 @@ describe('ByokModelSuggestion', () => {
 		renderComponent({ props: { node: openAiChatModel } });
 		await flushPromises();
 
+		expect(getGatewayModelPrices).not.toHaveBeenCalled();
+		expect(screen.queryByTestId('byok-model-suggestion')).not.toBeInTheDocument();
+	});
+
+	it('shows nothing for a credential with a custom URL', async () => {
+		setVariant('variant');
+		getGatewayCreditsBackupAvailability.mockResolvedValue({ unavailableReason: 'customUrl' });
+		renderComponent({ props: { node: openAiChatModel } });
+		await flushPromises();
+
+		expect(getGatewayCreditsBackupAvailability).toHaveBeenCalledWith(expect.anything(), 'cred-1');
 		expect(getGatewayModelPrices).not.toHaveBeenCalled();
 		expect(screen.queryByTestId('byok-model-suggestion')).not.toBeInTheDocument();
 	});
