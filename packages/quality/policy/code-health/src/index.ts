@@ -4,6 +4,7 @@ import type { RuleSettingsMap } from '@n8n/rules-engine';
 import type { CodeHealthContext } from './context.js';
 import { AgentsInstanceAiBoundaryRule } from './rules/agents-instance-ai-boundary.rule.js';
 import { AdrConventionsRule } from './rules/adr-conventions.rule.js';
+import { BackendModuleDependenciesRule } from './rules/backend-module-dependencies.rule.js';
 import { CatalogViolationsRule } from './rules/catalog-violations.rule.js';
 import { DockerConventionsRule } from './rules/docker-conventions.rule.js';
 import { EditorFeatureFoldersRule } from './rules/editor-feature-folders.rule.js';
@@ -44,6 +45,7 @@ export { MigrationTimestampRule } from './rules/migration-timestamp.rule.js';
 export { RepositoryCompositionRule } from './rules/repository-composition.rule.js';
 export { SingleInstanceLibsRule } from './rules/single-instance-libs.rule.js';
 export { SingleInstanceLockfileRule } from './rules/single-instance-lockfile.rule.js';
+export { BackendModuleDependenciesRule } from './rules/backend-module-dependencies.rule.js';
 export { SkillsModuleBoundaryRule } from './rules/skills-module-boundary.rule.js';
 export { StaleOverridesRule } from './rules/stale-overrides.rule.js';
 export { SubpathPurityRule } from './rules/subpath-purity.rule.js';
@@ -54,6 +56,11 @@ export { WorkflowPrTargetSafetyRule } from './rules/workflow-pr-target-safety.ru
 
 const defaultRuleSettings: RuleSettingsMap = {
 	'agents-instance-ai-boundary': {
+		enabled: true,
+		severity: 'error',
+		options: {},
+	},
+	'backend-module-dependencies': {
 		enabled: true,
 		severity: 'error',
 		options: {},
@@ -245,6 +252,7 @@ function mergeSettings(defaults: RuleSettingsMap, overrides?: RuleSettingsMap): 
 export function createDefaultRunner(settings?: RuleSettingsMap): RuleRunner<CodeHealthContext> {
 	const runner = new RuleRunner<CodeHealthContext>();
 	runner.registerRule(new AgentsInstanceAiBoundaryRule());
+	runner.registerRule(new BackendModuleDependenciesRule());
 	runner.registerRule(new SkillsModuleBoundaryRule());
 	runner.registerRule(new KnowledgeModuleBoundaryRule());
 	runner.registerRule(new RepositoryCompositionRule());
