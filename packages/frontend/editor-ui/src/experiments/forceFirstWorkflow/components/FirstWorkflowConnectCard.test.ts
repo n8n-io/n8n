@@ -32,12 +32,14 @@ describe('FirstWorkflowConnectCard', () => {
 		).toBeInTheDocument();
 	});
 
-	it('offers to connect Slack for the destination', () => {
+	it('offers to connect Slack to read it and to send the digest there', () => {
 		const { getByTestId, getByText } = renderCard('slack');
 
 		expect(getByTestId('first-workflow-connect-button')).toHaveTextContent('Connect with Slack');
 		expect(
-			getByText('Connect Slack so the workflow can post your digest there'),
+			getByText(
+				'Connect Slack to add your DMs and mentions to the digest. You get it in Slack too.',
+			),
 		).toBeInTheDocument();
 	});
 

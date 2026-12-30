@@ -15,6 +15,9 @@ const NAMES: DigestNodeNames = {
 	build: 'List the unread emails',
 	ai: 'Group by priority',
 	send: 'Email me the digest',
+	slackAccount: 'Get my Slack account',
+	slackDms: 'Get my Slack DMs',
+	slackMentions: 'Get my Slack mentions',
 	slack: 'Send the digest to Slack',
 };
 
@@ -227,77 +230,144 @@ describe('buildDailyInboxDigestWorkflow', () => {
 		const mailboxCredential = { id: 'cred-1', name: 'Gmail account' };
 		const withSlack = (overrides: Partial<typeof DEFAULT_DIGEST_OPTIONS> = {}) =>
 			build({ shownSteps: ['trigger', 'read', 'build', 'send', 'slack'], ...overrides });
+		const nodeNamed = (workflow: ReturnType<typeof build>, name: string) =>
+			workflow.nodes?.find((node) => node.name === name);
+		const digestValue = (workflow: ReturnType<typeof build>) =>
+			(
+				nodeNamed(workflow, NAMES.build)?.parameters as {
+					assignments: { assignments: Array<{ value: string }> };
+				}
+			).assignments.assignments[0].value;
 
 		it('has no Slack node until the user adds Slack', () => {
 			expect(nodeTypes(build())).not.toContain('n8n-nodes-base.slack');
+			expect(nodeTypes(build())).not.toContain('n8n-nodes-base.httpRequest');
 		});
 
-		it('sends the digest to Slack next to the email', () => {
+		it('reads Slack between the inbox and the digest, and sends the digest next to the email', () => {
 			const workflow = withSlack();
 
-			expect(nodeTypes(workflow)).toEqual([
-				'n8n-nodes-base.scheduleTrigger',
-				'n8n-nodes-base.gmail',
-				'n8n-nodes-base.set',
-				'n8n-nodes-base.gmail',
-				'n8n-nodes-base.slack',
+			expect(workflow.nodes?.map((node) => node.name)).toEqual([
+				NAMES.trigger,
+				NAMES.read,
+				NAMES.slackAccount,
+				NAMES.slackDms,
+				NAMES.slackMentions,
+				NAMES.build,
+				NAMES.send,
+				NAMES.slack,
 			]);
-			expect(workflow.nodes?.at(-1)?.parameters).toMatchObject({
+			const next = (name: string) =>
+				workflow.connections?.[name]?.main[0]?.map((connection) => connection.node);
+			expect(next(NAMES.read)).toEqual([NAMES.slackAccount]);
+			expect(next(NAMES.slackAccount)).toEqual([NAMES.slackDms]);
+			expect(next(NAMES.slackDms)).toEqual([NAMES.slackMentions]);
+			expect(next(NAMES.slackMentions)).toEqual([NAMES.build]);
+			expect(next(NAMES.build)).toEqual([NAMES.send, NAMES.slack]);
+		});
+
+		it('finds the Slack account of the user with the Slack credential', () => {
+			const account = nodeNamed(withSlack({ slackCredential }), NAMES.slackAccount);
+
+			expect(account?.type).toBe('n8n-nodes-base.httpRequest');
+			expect(account?.parameters).toMatchObject({
+				url: 'https://slack.com/api/auth.test',
+				authentication: 'predefinedCredentialType',
+				nodeCredentialType: 'slackOAuth2Api',
+			});
+			expect(account?.credentials).toEqual({ slackOAuth2Api: slackCredential });
+		});
+
+		it('searches the direct messages and the mentions of the user since yesterday', () => {
+			const workflow = withSlack();
+			const queryOf = (name: string) =>
+				(nodeNamed(workflow, name)?.parameters as { query: string }).query;
+
+			expect(nodeNamed(workflow, NAMES.slackDms)?.parameters).toMatchObject({
+				authentication: 'oAuth2',
 				resource: 'message',
-				operation: 'post',
-				select: 'channel',
+				operation: 'search',
 			});
+			expect(queryOf(NAMES.slackDms)).toContain('to:me after:');
+			expect(queryOf(NAMES.slackMentions)).toContain(
+				`$("${NAMES.slackAccount}").first().json.user_id`,
+			);
 		});
 
-		it('runs the email and the Slack node from the digest step', () => {
-			expect(withSlack().connections?.['List the unread emails']).toEqual({
-				main: [
-					[
-						{ node: 'Email me the digest', type: 'main', index: 0 },
-						{ node: 'Send the digest to Slack', type: 'main', index: 0 },
-					],
-				],
-			});
+		it('keeps the email digest when Slack fails', () => {
+			const workflow = withSlack();
+
+			for (const name of [NAMES.slackAccount, NAMES.slackDms, NAMES.slackMentions]) {
+				expect(nodeNamed(workflow, name)).toMatchObject({
+					executeOnce: true,
+					alwaysOutputData: true,
+					onError: 'continueRegularOutput',
+				});
+			}
 		});
 
-		it('gives the Slack node the Slack credential, and never the mailbox one', () => {
-			const slack = withSlack({ mailboxCredential, slackCredential }).nodes?.at(-1);
-			const email = withSlack({ mailboxCredential, slackCredential }).nodes?.at(-2);
+		it('adds the Slack messages to the digest, each one once', () => {
+			const value = digestValue(withSlack());
 
-			expect(slack?.credentials).toEqual({ slackOAuth2Api: slackCredential });
-			expect(email?.credentials).toEqual({ gmailOAuth2: mailboxCredential });
+			expect(value).toContain(`$("${NAMES.slackDms}").all()`);
+			expect(value).toContain(`$("${NAMES.slackMentions}").all()`);
+			expect(value).toContain('permalink');
+			expect(value).toContain('Nothing new in your inbox or in Slack right now.');
+			expect(digestValue(build())).not.toContain('Slack');
 		});
 
-		it('sets the chosen channel, and none before the user chooses', () => {
-			const withChannel = withSlack({
-				slackTarget: { kind: 'channel', id: 'C123', name: 'daily-digest' },
-			}).nodes?.at(-1);
-			const withoutTarget = withSlack().nodes?.at(-1);
-
-			expect(withChannel?.parameters).toMatchObject({
-				select: 'channel',
-				channelId: { mode: 'list', value: 'C123', cachedResultName: 'daily-digest' },
-			});
-			expect(withoutTarget?.parameters).toMatchObject({
-				select: 'channel',
-				channelId: { value: '' },
-			});
-		});
-
-		it('sends a direct message when the user chose a person', () => {
-			const slack = withSlack({
-				slackTarget: { kind: 'user', id: 'U123', name: 'Ada Lovelace' },
-			}).nodes?.at(-1);
+		it('sends the digest only to the user, by the ID of their Slack account', () => {
+			const slack = nodeNamed(withSlack(), NAMES.slack);
 
 			expect(slack?.parameters).toMatchObject({
+				resource: 'message',
+				operation: 'post',
 				select: 'user',
-				user: { mode: 'list', value: 'U123', cachedResultName: 'Ada Lovelace' },
+				user: {
+					mode: 'id',
+					value: `={{ $("${NAMES.slackAccount}").first().json.user_id }}`,
+				},
 			});
 			expect(slack?.parameters).not.toHaveProperty('channelId');
 		});
 
+		it('gives the Slack nodes the Slack credential, and never the mailbox one', () => {
+			const workflow = withSlack({ mailboxCredential, slackCredential });
+
+			for (const name of [NAMES.slackDms, NAMES.slackMentions, NAMES.slack]) {
+				expect(nodeNamed(workflow, name)?.credentials).toEqual({ slackOAuth2Api: slackCredential });
+			}
+			expect(nodeNamed(workflow, NAMES.send)?.credentials).toEqual({
+				gmailOAuth2: mailboxCredential,
+			});
+		});
+
 		it('sets no Slack credential before Slack is connected', () => {
-			expect(withSlack({ mailboxCredential }).nodes?.at(-1)?.credentials).toBeUndefined();
+			expect(nodeNamed(withSlack({ mailboxCredential }), NAMES.slack)?.credentials).toBeUndefined();
+		});
+
+		it('moves the digest and the delivery to the right, to make room for the Slack nodes', () => {
+			const x = (workflow: ReturnType<typeof build>, name: string) =>
+				nodeNamed(workflow, name)?.position?.[0];
+
+			expect(x(withSlack(), NAMES.slackMentions)).toBe(960);
+			expect(x(withSlack(), NAMES.build)).toBe(1200);
+			expect(x(withSlack(), NAMES.send)).toBe(1440);
+			expect(x(build(), NAMES.build)).toBe(480);
+		});
+
+		it('tells the AI step about the Slack messages', () => {
+			const ai = nodeNamed(
+				build({
+					format: 'priority',
+					shownSteps: ['trigger', 'read', 'build', 'ai', 'send', 'slack'],
+				}),
+				NAMES.ai,
+			);
+
+			expect(
+				(ai?.parameters as { options: { systemMessage: string } }).options.systemMessage,
+			).toContain('Slack messages');
 		});
 	});
 
@@ -308,6 +378,9 @@ describe('buildDailyInboxDigestWorkflow', () => {
 			build: 'Build',
 			ai: 'Write',
 			send: 'Send',
+			slackAccount: 'Slack account',
+			slackDms: 'Slack DMs',
+			slackMentions: 'Slack mentions',
 			slack: 'Slack',
 		});
 
@@ -485,7 +558,7 @@ describe('buildDailyInboxDigestWorkflow', () => {
 				],
 			});
 			expect(workflow.nodes?.at(-1)?.parameters).toMatchObject({
-				text: `={{ $json.mergedResponse || $(${JSON.stringify(workflow.nodes?.[2]?.name)}).first().json.digest }}`,
+				text: `={{ $json.mergedResponse || $(${JSON.stringify(NAMES.build)}).first().json.digest }}`,
 			});
 		});
 
