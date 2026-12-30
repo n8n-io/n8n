@@ -57,6 +57,14 @@ describe('Prometheus collector ownership', () => {
 		);
 	});
 
+	it.each([
+		"import Queue = require('@/modules/agents/agent-queue-metrics.collector');",
+		'const Queue = require(`@/modules/agents/agent-queue-metrics.collector`);',
+	])('rejects a runtime dependency in the built-in list: %s', (dependency) => {
+		const file = write(`${core}/built-in-collectors.ts`, dependency);
+		expect(analyze()).toEqual([expect.objectContaining({ file, line: 1 })]);
+	});
+
 	it('rejects central imports through a barrel outside core', () => {
 		write(
 			'packages/cli/src/services/index.ts',
@@ -121,6 +129,26 @@ describe('Prometheus collector ownership', () => {
 			export class UsageModule { async prometheusMetrics() { return [Sample]; } }`,
 		],
 		[
+			'arrow field',
+			`import { Sample } from '@/modules/agents/metrics.service';
+			export class UsageModule { prometheusMetrics = async () => [Sample]; }`,
+		],
+		[
+			'function field with a foreign import',
+			`export class UsageModule {
+				prometheusMetrics = async function () {
+					const { Sample } = await import('@/modules/agents/metrics.service');
+					return [Sample];
+				};
+			}`,
+		],
+		[
+			'field with a helper',
+			`import { Sample } from '@/modules/agents/metrics.service';
+			const load = async () => [Sample];
+			export class UsageModule { prometheusMetrics = load; }`,
+		],
+		[
 			'conditional',
 			`export class UsageModule {
 			async prometheusMetrics() {
@@ -145,12 +173,27 @@ describe('Prometheus collector ownership', () => {
 		expect(analyze()).toEqual([]);
 	});
 
+	it('accepts a field that imports and returns its own collector', () => {
+		write(`${agents}/metrics.service.ts`, collector);
+		write(
+			`${agents}/agents.module.ts`,
+			`export class AgentsModule {
+				prometheusMetrics = async () => {
+					const { Sample } = await import('./metrics.service.js');
+					return [Sample];
+				};
+			}`,
+		);
+		expect(analyze()).toEqual([]);
+	});
+
 	it('accepts core collectors that use shared services and module status', () => {
 		write(
 			`${core}/workflow-engine-metrics.collector.ts`,
 			`
 			import { ModuleRegistry } from '@n8n/backend-common';
 			import type { Engine } from '@/modules/engine-v2';
+			import type Queue = require('@/modules/agents/queue');
 			export class WorkflowEngineMetricsCollector implements PrometheusMetricsCollector {
 				get enabled() { return this.moduleRegistry.isActive('engine-v2'); }
 			}`,

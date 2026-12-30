@@ -40,9 +40,10 @@ async prometheusMetrics() {
 The `prometheus-collector-ownership` rule checks production TypeScript in the CLI and backend modules.
 It identifies classes that implement `PrometheusMetricsCollector` or end in `MetricsCollector`. It checks
 direct runtime imports and re-exports, including literal `import()` and `require()` calls. It ignores
-type-only imports and does not follow transitive dependencies or computed paths. Use the direct
-import and return pattern above, not a barrel or a helper. The rule cannot infer ownership from
-metric names or events. Update `FEATURE_OWNERS` for collectors that use only shared services.
+type-only imports and does not follow transitive dependencies or computed paths. Define the hook as
+a method or a class field with an inline function. Use the direct import and return pattern above,
+not a barrel or a helper. The rule cannot infer ownership from metric names or events. Update
+`FEATURE_OWNERS` for collectors that use only shared services.
 
 ## Usage
 

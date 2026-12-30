@@ -1,7 +1,12 @@
 import { BaseRule } from '@n8n/rules-engine';
 import type { Violation } from '@n8n/rules-engine';
-import { Node, Project, SyntaxKind } from 'ts-morph';
-import type { MethodDeclaration } from 'ts-morph';
+import { Node, Project, SyntaxKind, ts } from 'ts-morph';
+import type {
+	ArrowFunction,
+	ClassInstanceMemberTypes,
+	FunctionExpression,
+	MethodDeclaration,
+} from 'ts-morph';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -41,8 +46,10 @@ function moduleOf(rootDir: string, filePath: string) {
 	);
 }
 
+type MetricsHook = MethodDeclaration | ArrowFunction | FunctionExpression;
+
 // Match const { Collector } = await import('./file.js'); return [Collector];
-function hookImports(hook: MethodDeclaration) {
+function hookImports(hook: MetricsHook) {
 	const imports = new Map<string, { name: string; specifier: string }>();
 	for (const declaration of hook.getVariableDeclarations()) {
 		const bindings = declaration.getNameNode();
@@ -61,17 +68,37 @@ function hookImports(hook: MethodDeclaration) {
 	return imports;
 }
 
+function hookReturns(hook: MetricsHook) {
+	const body = hook.getBody();
+	if (body && !Node.isBlock(body)) return [body];
+	return hook
+		.getDescendantsOfKind(SyntaxKind.ReturnStatement)
+		.filter(
+			(statement) =>
+				statement.getFirstAncestor((node) => ts.isFunctionLike(node.compilerNode)) === hook,
+		);
+}
+
 function checkHook(
-	hook: MethodDeclaration,
+	member: ClassInstanceMemberTypes,
 	resolve: (specifier: string) => string | undefined,
 	report: (line: number, reason: string) => void,
 	registered: Set<string>,
 ) {
+	const hook = Node.isPropertyDeclaration(member) ? member.getInitializer() : member;
+	if (
+		!Node.isMethodDeclaration(hook) &&
+		!Node.isArrowFunction(hook) &&
+		!Node.isFunctionExpression(hook)
+	) {
+		report(member.getStartLineNumber(), 'Define the hook as a method or an inline function.');
+		return;
+	}
+
 	const imports = hookImports(hook);
-	for (const statement of hook.getDescendantsOfKind(SyntaxKind.ReturnStatement)) {
-		if (statement.getFirstAncestor(Node.isFunctionLikeDeclaration) !== hook) continue;
-		const array = statement.getExpressionIfKind(SyntaxKind.ArrayLiteralExpression);
-		if (!array) {
+	for (const statement of hookReturns(hook)) {
+		const array = Node.isReturnStatement(statement) ? statement.getExpression() : statement;
+		if (!Node.isArrayLiteralExpression(array)) {
 			report(statement.getStartLineNumber(), 'Return an array of collector classes.');
 			continue;
 		}
@@ -130,7 +157,7 @@ export class PrometheusCollectorOwnershipRule extends BaseRule<CodeHealthContext
 			};
 			let hasCollector = false;
 			for (const cls of file.getClasses()) {
-				const hook = entry && owner && cls.getInstanceMethod('prometheusMetrics');
+				const hook = entry && owner && cls.getInstanceMember('prometheusMetrics');
 				if (hook) checkHook(hook, resolveOwned, report, registered);
 
 				const name = cls.getName();
