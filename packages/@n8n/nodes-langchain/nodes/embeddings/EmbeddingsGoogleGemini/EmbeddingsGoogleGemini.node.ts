@@ -28,9 +28,14 @@ async function listModels(this: ILoadOptionsFunctions): Promise<INodePropertyOpt
 	let pageToken: string | undefined;
 
 	for (let page = 0; page < maxPages; page++) {
-		const response: GoogleModelPage = await apiRequest.call(this, 'GET', requestPath`/v1beta/models`, {
-			qs: pageToken ? { pageToken } : undefined,
-		});
+		const response: GoogleModelPage = await apiRequest.call(
+			this,
+			'GET',
+			requestPath`/v1beta/models`,
+			{
+				qs: pageToken ? { pageToken } : undefined,
+			},
+		);
 
 		for (const model of response.models ?? []) {
 			if (model.name.includes('embedding')) {
@@ -44,7 +49,10 @@ async function listModels(this: ILoadOptionsFunctions): Promise<INodePropertyOpt
 		}
 	}
 
-	throw new NodeOperationError(this.getNode(), `Google Gemini model list exceeded ${maxPages} pages`);
+	throw new NodeOperationError(
+		this.getNode(),
+		`Google Gemini model list exceeded ${maxPages} pages`,
+	);
 }
 
 export class EmbeddingsGoogleGemini implements INodeType {
