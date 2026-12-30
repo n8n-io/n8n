@@ -234,6 +234,8 @@ async function refreshCachedWorkflow() {
 	const workflowId = props.modelValue.value;
 	try {
 		await workflowsListStore.fetchWorkflow(`${workflowId}`);
+		// The user can change the field during the fetch
+		if (props.modelValue?.value !== workflowId || props.modelValue.mode !== 'list') return;
 		onInputChange(workflowId);
 	} catch (e) {
 		// keep old cached value
