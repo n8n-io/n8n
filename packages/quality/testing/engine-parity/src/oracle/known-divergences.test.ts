@@ -170,6 +170,92 @@ it('recognizes repeated items passed through a No Op after a call', async () => 
 	expect(result.known).toEqual(['SUB_WORKFLOW_TERMINALS']);
 });
 
+function outputRunner(
+	name: EngineRunner['name'],
+	outputs: Record<string, Array<Record<string, number | number[]>>>,
+): EngineRunner {
+	return {
+		...runner(name, []),
+		async run() {
+			const runData = Object.fromEntries(
+				Object.entries(outputs).map(([key, items], index) => [
+					key,
+					[
+						{
+							startTime: 0,
+							executionTime: 0,
+							executionIndex: index,
+							source: [],
+							data: { main: [items.map((json) => ({ json }))] },
+						},
+					],
+				]),
+			);
+			return { kind: 'ran', status: 'success', runData };
+		},
+	};
+}
+
+it.each([false, true])(
+	'checks items from Split Out after a call (wrong value: %s)',
+	async (wrong) => {
+		const ir = branchingCall();
+		ir.nodes.push({
+			key: 'Split',
+			catalogId: 'splitOut',
+			via: 'chain',
+			params: { fieldToSplitOut: 'list', include: 'noOtherFields', options: {} },
+		});
+		ir.edges.push({ from: 'Call', out: 0, to: 'Split', in: 0 });
+		const result = await checkCase(
+			toParityCase(ir),
+			{
+				v1: outputRunner('v1', { Call: [], Split: [] }),
+				v2: outputRunner('v2', {
+					Call: [{ list: [1, 2], n: 3 }],
+					Split: [{ list: 1 }, { list: wrong ? 3 : 2 }],
+				}),
+			},
+			ruleSets.subWorkflows,
+		);
+		expect(result.failures.map(({ kind }) => kind)).toEqual(wrong ? ['terminal', 'items'] : []);
+	},
+);
+
+it.each([2, 3])('checks %i copies from two Merge Append inputs', async (copies) => {
+	const ir = branchingCall();
+	ir.nodes.push({
+		key: 'Join',
+		catalogId: 'merge.append',
+		via: 'merge',
+		params: { mode: 'append', numberInputs: 2 },
+	});
+	for (const [index, key] of ['Left', 'Right'].entries()) {
+		ir.nodes.push({ key, catalogId: 'noOp', params: {}, via: 'chain' });
+		ir.edges.push(
+			{ from: 'Call', out: 0, to: key, in: 0 },
+			{ from: key, out: 0, to: 'Join', in: index },
+		);
+	}
+	const items = [{ n: 1 }];
+	const result = await checkCase(
+		toParityCase(ir),
+		{
+			v1: outputRunner('v1', { Call: [], Left: [], Right: [], Join: [] }),
+			v2: outputRunner('v2', {
+				Call: items,
+				Left: items,
+				Right: items,
+				Join: Array.from({ length: copies }, () => ({ n: 1 })),
+			}),
+		},
+		ruleSets.subWorkflows,
+	);
+	expect(result.failures.map(({ kind }) => kind)).toEqual(
+		copies === 2 ? [] : ['terminal', 'items'],
+	);
+});
+
 it('reports downstream item changes that the extra child output does not explain', async () => {
 	const ir = branchingCall();
 	const parent = handWrittenCases['sub-workflow'].ir;

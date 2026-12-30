@@ -4,6 +4,7 @@ import { getChildNodes } from 'n8n-workflow';
 import type { IrNode, ParityCase } from '../grammar/ir';
 import type { RawOutcome } from '../runners/runner';
 import type { Diff } from './compare';
+import { canonical } from './normalize';
 
 type Runs = { v1?: RawOutcome; v2?: RawOutcome };
 
@@ -70,19 +71,40 @@ function childTerminalItems(
 	);
 }
 
-function explainsOutput(source: Diff, next: Diff, node: IrNode): boolean {
-	const side = extraItemsOn(source);
-	if (!side || extraItemsOn(next) !== side) return false;
-	const input = source[side];
+// The generator splits one top-level field with the default options.
+function splitItems(input: unknown[], { fieldToSplitOut: field, include }: IrNode['params']) {
+	if (typeof field !== 'string') return [];
+	return input.flatMap((encoded) => {
+		if (typeof encoded !== 'string') return [];
+		const item: unknown = JSON.parse(encoded);
+		if (!isRecord(item) || !Object.hasOwn(item, field)) return [];
+		const value = item[field];
+		const parts: unknown[] =
+			value !== null && typeof value === 'object' ? Object.values(value) : [value];
+		return parts.map((part) => {
+			if (include === 'allOtherFields') return canonical({ ...item, [field]: part });
+			if (part !== null && typeof part === 'object') return canonical({ ...part });
+			return canonical({ [field]: part });
+		});
+	});
+}
+
+function explainsOutput(sources: Diff[], next: Diff, node: IrNode): boolean {
+	const side = extraItemsOn(next);
+	if (!side) return false;
+	const input: unknown[] = sources.flatMap((change) =>
+		extraItemsOn(change) === side ? change[side] : [],
+	);
 	const output = next[side];
-	if (!Array.isArray(input) || !Array.isArray(output) || output.length > input.length) return false;
+	if (!Array.isArray(output)) return false;
 
 	// Set can change each item but cannot add more items. Disabled nodes pass items through.
 	if (!node.flags?.disabled && (node.catalogId === 'set.manual' || node.catalogId === 'set.raw')) {
-		return true;
+		return output.length <= input.length;
 	}
 	// The diffs contain canonical JSON strings. Use each input item at most once.
-	const remaining: unknown[] = [...input];
+	const remaining =
+		node.catalogId === 'splitOut' && !node.flags?.disabled ? splitItems(input, node.params) : input;
 	for (const item of output) {
 		const index = remaining.indexOf(item);
 		if (index === -1) return false;
@@ -107,8 +129,19 @@ function matchesChildTerminals(diff: Diff, parityCase: ParityCase, diffs: Diff[]
 			if (edge.from !== source.node || edge.out !== source.output) continue;
 			const target = nodes.find((node) => node.key === edge.to);
 			if (!target) continue;
+			// Retry the merge when another input becomes explained. Count each edge once.
+			const sources =
+				target.catalogId === 'merge.append' && !target.flags?.disabled
+					? edges
+							.filter((input) => input.to === target.key)
+							.flatMap((input) =>
+								[...explained].filter(
+									(change) => change.node === input.from && change.output === input.out,
+								),
+							)
+					: [source];
 			for (const next of changes) {
-				if (next.node === edge.to && explainsOutput(source, next, target)) {
+				if (next.node === edge.to && explainsOutput(sources, next, target)) {
 					explained.add(next);
 				}
 			}
