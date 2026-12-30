@@ -285,8 +285,8 @@ export class ModuleRegistry {
 		}
 	}
 
-	async getPrometheusMetricsCollectors() {
-		const collectors = new Set<PrometheusMetricsCollectorClass>();
+	async getPrometheusMetricsCollectors(builtIns: readonly PrometheusMetricsCollectorClass[] = []) {
+		const collectors = new Set(builtIns);
 		for (const name of this.activeModules) {
 			const entry = this.moduleMetadata.get(name);
 			if (!entry) continue;
@@ -301,6 +301,14 @@ export class ModuleRegistry {
 	async registerFoldSteps() {
 		for (const ModuleClass of this.moduleMetadata.getClasses()) {
 			await Container.get(ModuleClass).registerFoldSteps?.();
+		}
+	}
+
+	/** Calls `ready` on each active module. Call it once the process can take work. */
+	async readyModules() {
+		for (const [moduleName, moduleEntry] of this.moduleMetadata.getEntries()) {
+			if (!this.activeModules.includes(moduleName)) continue;
+			await Container.get(moduleEntry.class).ready?.();
 		}
 	}
 

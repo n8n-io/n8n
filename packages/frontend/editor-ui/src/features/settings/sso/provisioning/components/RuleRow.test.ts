@@ -3,6 +3,7 @@ import { screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { BLOCK_ACCESS_ASSIGNMENT } from '@n8n/api-types';
+import { i18nInstance, setLanguage } from '@n8n/i18n';
 import type { AllRolesMap } from '@n8n/permissions';
 import type { RoleMappingRuleResponse } from '@n8n/rest-api-client/api/roleMappingRule';
 import RuleRow from './RuleRow.vue';
@@ -159,6 +160,31 @@ describe('RuleRow — assign dropdown', () => {
 		renderRow({ rule: makeRule({ type: 'instance' }), type: 'instance' });
 
 		expect(screen.queryByTestId(`role-${BLOCK_ACCESS_ASSIGNMENT}`)).toBeNull();
+	});
+
+	// IAM-2220: Use the English text so the test does not depend on translation key names.
+	it('localizes the project label and picker placeholder', ({ onTestFinished }) => {
+		const originalLocale = i18nInstance.global.locale.value;
+		const messages: Record<string, unknown> = { ...i18nInstance.global.getLocaleMessage('en') };
+		for (const [key, text] of Object.entries(messages)) {
+			if (text === 'assign') messages[key] = 'attribuer';
+			if (text === 'in') messages[key] = 'dans';
+			if (text === 'Select proj...') messages[key] = 'Sélectionner un projet...';
+		}
+		i18nInstance.global.setLocaleMessage('fr-test', messages);
+		setLanguage('fr-test');
+		onTestFinished(() => {
+			setLanguage(originalLocale);
+			i18nInstance.global.setLocaleMessage('fr-test', {});
+		});
+
+		renderRow({ rule: makeRule({ type: 'project' }), type: 'project' });
+
+		expect(screen.getByText('attribuer')).toBeInTheDocument();
+		expect.soft(screen.getByTestId('rule-row')).toHaveTextContent('dans');
+		expect
+			.soft(screen.getByTestId('rule-project-select'))
+			.toHaveAttribute('placeholder', 'Sélectionner un projet...');
 	});
 
 	it('does not offer Block access on a project rule', () => {

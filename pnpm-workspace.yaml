@@ -38,29 +38,6 @@ minimumReleaseAgeExclude:
   - '@ai-sdk/anthropic'
   # Security patch (Aikido) newer than the minimumReleaseAge window; allow it in.
   - '@xmldom/xmldom'
-  # Remove after 2026-12-19 21:08 UTC, when TypeScript 7.1.2 and its native packages are 48 hours old.
-  - 'typescript@7.1.2'
-  - '@typescript/typescript-aix-ppc64@7.1.2'
-  - '@typescript/typescript-android-arm64@7.1.2'
-  - '@typescript/typescript-darwin-arm64@7.1.2'
-  - '@typescript/typescript-darwin-x64@7.1.2'
-  - '@typescript/typescript-freebsd-arm64@7.1.2'
-  - '@typescript/typescript-freebsd-x64@7.1.2'
-  - '@typescript/typescript-linux-arm64@7.1.2'
-  - '@typescript/typescript-linux-arm@7.1.2'
-  - '@typescript/typescript-linux-loong64@7.1.2'
-  - '@typescript/typescript-linux-mips64el@7.1.2'
-  - '@typescript/typescript-linux-ppc64@7.1.2'
-  - '@typescript/typescript-linux-riscv64@7.1.2'
-  - '@typescript/typescript-linux-s390x@7.1.2'
-  - '@typescript/typescript-linux-x64@7.1.2'
-  - '@typescript/typescript-netbsd-arm64@7.1.2'
-  - '@typescript/typescript-netbsd-x64@7.1.2'
-  - '@typescript/typescript-openbsd-arm64@7.1.2'
-  - '@typescript/typescript-openbsd-x64@7.1.2'
-  - '@typescript/typescript-sunos-x64@7.1.2'
-  - '@typescript/typescript-win32-arm64@7.1.2'
-  - '@typescript/typescript-win32-x64@7.1.2'
 
 packages:
   - packages/*
@@ -121,7 +98,7 @@ catalog:
   '@codemirror/lint': 6.9.2
   '@codemirror/search': 6.5.11
   '@codemirror/state': 6.5.3
-  '@codemirror/view': 6.39.8
+  '@codemirror/view': 6.39.17
   '@confluentinc/kafka-javascript': 1.9.1
   '@daytona/sdk': 0.205.1
   '@e965/xlsx': 0.20.3
@@ -248,7 +225,7 @@ catalog:
   express: 5.2.1
   fast-check: ^3.23.2
   fast-glob: 3.3.3
-  fast-json-patch: ^3.1.1
+  fast-json-patch: ^3.1.3
   fastest-levenshtein: 1.0.16
   fflate: 0.8.3
   file-type: 21.3.3
@@ -318,7 +295,8 @@ catalog:
   title-case: 3.0.3
   tmp-promise: 3.0.3
   ts-morph: ^27.0.2
-  tsdown: ^0.16.5
+  tsdown: ^0.23.10
+  tsrs: 7.1.0
   tsx: ^4.23.15
   turndown: ^7.2.4
   typescript-eslint: 8.70.0
@@ -347,7 +325,7 @@ catalog:
   '@types/parseurl': 1.3.3
   pg-copy-streams: 7.0.0
   '@types/pg-copy-streams': 1.2.5
-  '@n8n/sandbox-client': 1.7.0
+  '@n8n/sandbox-client': 1.8.0
   '@sigstore/bundle': 5.0.1
   '@sigstore/protobuf-specs': 0.5.2
   '@sigstore/verify': 4.1.4
@@ -417,15 +395,13 @@ catalogs:
     '@storybook/vue3-vite': ^10.6.2
     eslint-plugin-storybook: ^10.6.2
     storybook: ^10.6.2
+  # Only for packages with a tool that loads the JS API of `typescript` 7 (e.g. tsdown).
   typescript:
-    tsdown: ^0.23.10
     typescript: 7.1.2
-  # Side-by-side TS7: tsgo `tsc` for typecheck/build, plus the real TS6 JS API
-  # (as `typescript`) for tooling that needs the programmatic compiler API —
-  # e.g. @typescript-eslint/typescript-estree, which TS7 does not yet provide.
-  # See scripts/typescript-migration/README.md "Choosing the TypeScript catalog".
+  # Packages type-check and build with `tsrs`. This catalog gives the TS6 JS API
+  # (as `typescript`) to tools that still need it
+  # (e.g. @vue/compiler-sfc, @typescript-eslint/*, unplugin-dts, @typescript/vfs).
   typescript-tooling:
-    '@typescript/native': 'npm:typescript@7.1.2'
     typescript: 'npm:@typescript/typescript6@6.0.2'
   undici-v6:
     undici: ^6.29.2
@@ -547,7 +523,7 @@ overrides:
   '@opentelemetry/sdk-node@<=0.217.0': 0.217.0
   '@daytona/sdk@0.205.1>@opentelemetry/sdk-trace-base': 'catalog:'
   langsmith: 0.6.0
-  hono: 4.13.24
+  hono: 4.13.28
   css-what: 8.1.0
   '@opentelemetry/instrumentation-http': 0.223.2
   moment: 2.31.0
@@ -624,6 +600,7 @@ patchedDependencies:
   '@google/generative-ai@0.24.0': patches/@google__generative-ai@0.24.0.patch
   '@langchain/google-genai@2.1.24': patches/@langchain__google-genai@2.1.24.patch
   weaviate-client@3.9.0: patches/weaviate-client@3.9.0.patch
+  playwright@1.66.0: patches/playwright@1.66.0.patch
 
 allowBuilds:
   '@biomejs/biome': false

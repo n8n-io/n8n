@@ -31,7 +31,6 @@ import type { AgentCustomToolsService } from '../agent-custom-tools.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
 import { AgentDefinitionService } from '../agent-definition.service';
 import { AgentPublishService } from '../agent-publish.service';
-import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
 import { AgentSetupCompletionService } from '../agent-setup-completion.service';
 import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
@@ -126,7 +125,6 @@ function makeService({ isKnowledgeActive = true } = {}) {
 	const taskSnapshotRepository = mock<AgentTaskSnapshotRepository>();
 	const agentTaskRepository = mock<AgentTaskRepository>();
 	const customToolsService = mock<AgentCustomToolsService>();
-	const runtimeCacheService = mock<AgentRuntimeCacheService>();
 	const chatIntegrationService = mock<ChatIntegrationService>();
 	const taskService = mock<AgentTaskService>();
 	const wakeupTimerService = mock<AgentWakeupTimerService>();
@@ -140,7 +138,6 @@ function makeService({ isKnowledgeActive = true } = {}) {
 	transactionRunner.run.mockImplementation(async (_ctx, fn) => await fn(ctx));
 	taskSnapshotRepository.findByVersionId.mockResolvedValue([]);
 	agentTaskRepository.replaceForAgent.mockResolvedValue(false);
-	Container.set(AgentRuntimeCacheService, runtimeCacheService);
 	const agentPolicyService = mock<AgentPolicyService>();
 	const knowledgeFileRepository = mock<KnowledgeFileRepository>();
 	knowledgeFileRepository.getKnowledgeTotals.mockResolvedValue({ fileCount: 0, totalBytes: 0 });
@@ -180,7 +177,6 @@ function makeService({ isKnowledgeActive = true } = {}) {
 		logger,
 		agentRepository,
 		agentHistoryRepository,
-		runtimeCacheService,
 		agentValidationService,
 		credentialsService,
 		telemetry,
@@ -234,7 +230,6 @@ function makeService({ isKnowledgeActive = true } = {}) {
 		taskSnapshotRepository,
 		agentTaskRepository,
 		customToolsService,
-		runtimeCacheService,
 		chatIntegrationService,
 		taskService,
 		wakeupTimerService,
@@ -366,7 +361,6 @@ describe('AgentPublishService', () => {
 			agentRepository,
 			agentHistoryRepository,
 			agentValidationService,
-			runtimeCacheService,
 			eventService,
 			agentUpdateBroadcaster,
 			telemetry,
@@ -393,7 +387,6 @@ describe('AgentPublishService', () => {
 		expect(agentValidationService.validateAgentConfiguration).not.toHaveBeenCalled();
 		expect(agentRepository.setActiveVersionFenced).not.toHaveBeenCalled();
 		expect(agentHistoryRepository.recordPublisher).not.toHaveBeenCalled();
-		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 		expect(eventService.emit).not.toHaveBeenCalled();
 		expect(agentUpdateBroadcaster.notify).not.toHaveBeenCalled();
 		expect(telemetry.track).not.toHaveBeenCalled();
@@ -568,7 +561,6 @@ describe('AgentPublishService', () => {
 				service,
 				agentRepository,
 				chatIntegrationService,
-				runtimeCacheService,
 				eventService,
 				agentUpdateBroadcaster,
 				telemetry,
@@ -584,7 +576,6 @@ describe('AgentPublishService', () => {
 			);
 
 			expect(agentRepository.setActiveVersionFenced).not.toHaveBeenCalled();
-			expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 			expect(chatIntegrationService.syncToConfig).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalled();
 			expect(agentUpdateBroadcaster.notify).not.toHaveBeenCalled();
@@ -685,7 +676,6 @@ describe('AgentPublishService', () => {
 			agentHistoryRepository,
 			agentTaskRepository,
 			taskSnapshotRepository,
-			runtimeCacheService,
 			chatIntegrationService,
 			agentValidationService,
 			telemetry,
@@ -757,7 +747,6 @@ describe('AgentPublishService', () => {
 			ctx,
 		);
 		expect(agent.activeVersionId).toBe(versionId);
-		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 		expect(eventService.emit).toHaveBeenCalledWith('agent-saved', { agentId });
 		expect(agentUpdateBroadcaster.notify).toHaveBeenCalledWith(
 			{ projectId, agentId, source: 'builder' },
@@ -832,8 +821,7 @@ describe('AgentPublishService', () => {
 	});
 
 	it('rejects publishing when a configured task body is missing', async () => {
-		const { service, agentRepository, runtimeCacheService, telemetry, agentValidationService } =
-			makeService();
+		const { service, agentRepository, telemetry, agentValidationService } = makeService();
 		const agent = makeAgent({
 			schema: {
 				...schema,
@@ -857,12 +845,11 @@ describe('AgentPublishService', () => {
 		);
 
 		expect(agent.activeVersionId).toBeNull();
-		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 		expect(telemetry.track).not.toHaveBeenCalled();
 	});
 
 	it('rejects publishing a saved version with a missing skill', async () => {
-		const { service, agentRepository, runtimeCacheService, agentValidationService } = makeService();
+		const { service, agentRepository, agentValidationService } = makeService();
 		const agent = makeAgent({
 			schema: {
 				...schema,
@@ -886,7 +873,6 @@ describe('AgentPublishService', () => {
 		);
 
 		expect(agent.activeVersionId).toBeNull();
-		expect(runtimeCacheService.clearRuntimes).not.toHaveBeenCalled();
 	});
 
 	it('avoids duplicate history inserts and preserves the draft across unpublish', async () => {

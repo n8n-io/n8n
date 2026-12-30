@@ -10,7 +10,6 @@ import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
-import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentSaveCompletionService } from '../agent-save-completion.service';
 import { AgentSkillsService } from '../agent-skills.service';
 import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
@@ -76,7 +75,6 @@ describe('AgentSkillsService', () => {
 	let skillAccess: Mocked<SkillAccessService>;
 	let skillRefs: FakeAgentSkillRefsService;
 	let transactionRunner: Mocked<TransactionRunner>;
-	let runtimeCacheService: Mocked<AgentRuntimeCacheService>;
 	let modificationTelemetry: Mocked<AgentModificationTelemetryService>;
 	let agentUpdateBroadcaster: Mocked<AgentUpdateBroadcaster>;
 	let projectScopeService: Mocked<ProjectScopeService>;
@@ -95,8 +93,6 @@ describe('AgentSkillsService', () => {
 		agentRepository = mock<AgentRepository>();
 		skillService = mock<SkillService>();
 		skillRefs = createAgentSkillRefsService();
-		runtimeCacheService = mock<AgentRuntimeCacheService>();
-		Container.set(AgentRuntimeCacheService, runtimeCacheService);
 		agentRepository.saveDraftFenced.mockResolvedValue(true);
 		modificationTelemetry = mock<AgentModificationTelemetryService>();
 		agentUpdateBroadcaster = mock<AgentUpdateBroadcaster>();
@@ -179,7 +175,6 @@ describe('AgentSkillsService', () => {
 			expect(skillRefs.replaceDraftRefs).toHaveBeenCalledWith(agent, refs, {});
 			expect(transactionRunner.run).toHaveBeenCalledTimes(1);
 			expect(agentRepository.saveDraftFenced).toHaveBeenCalledTimes(1);
-			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledTimes(1);
 			expect(result.configHash).toBe(getAgentConfigHash(composeJsonConfig(agent, refs)));
 		});
 
@@ -643,7 +638,6 @@ describe('AgentSkillsService', () => {
 			);
 			// The other agents get a refresh after the commit. This agent gets the save completion.
 			expect(skillService.refreshFollowingAgents).toHaveBeenCalledWith(['agent-2'], 'push-ref-1');
-			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 			expect(agentUpdateBroadcaster.notify).toHaveBeenCalledWith(
 				{ projectId, agentId, source: 'user' },
 				'push-ref-1',
@@ -888,7 +882,6 @@ describe('AgentSkillsService', () => {
 				allowArchivedUpdate: false,
 			});
 			expect(skillService.delete).not.toHaveBeenCalled();
-			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 		});
 
 		it('rejects a skill that is not attached to the agent', async () => {

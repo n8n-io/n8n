@@ -76,7 +76,11 @@ export function getSecretsProxy(additionalData: IWorkflowExecuteAdditionalData):
 				return false;
 			},
 			ownKeys() {
-				return externalSecretsProxy.listProviders();
+				const providers = externalSecretsProxy.listProviders();
+				if (!externalSecretProviderKeysAccessibleByCredential) return providers;
+				return providers.filter((provider) =>
+					externalSecretProviderKeysAccessibleByCredential.has(provider),
+				);
 			},
 		},
 	);

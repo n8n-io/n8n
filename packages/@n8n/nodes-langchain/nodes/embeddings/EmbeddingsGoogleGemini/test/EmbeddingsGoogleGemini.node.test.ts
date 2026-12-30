@@ -38,6 +38,7 @@ describe('EmbeddingsGoogleGemini', () => {
 			validateRedirectSync: vi.fn(),
 		};
 		const ctx = mockDeep<ISupplyDataFunctions>();
+		ctx.helpers.withGatewayCreditsBackup.mockImplementation((_type, fetchFn) => fetchFn);
 		ctx.getNode.mockReturnValue(nodeDef);
 		ctx.getCredentials.mockResolvedValue({
 			apiKey: 'test-key',
@@ -65,6 +66,7 @@ describe('EmbeddingsGoogleGemini', () => {
 		vi.useFakeTimers();
 		try {
 			const ctx = mockDeep<ISupplyDataFunctions>();
+			ctx.helpers.withGatewayCreditsBackup.mockImplementation((_type, fetchFn) => fetchFn);
 			ctx.getNode.mockReturnValue(nodeDef);
 			ctx.getCredentials.mockResolvedValue({ apiKey: 'test-key', host: 'https://gemini.test' });
 			ctx.getNodeParameter.mockReturnValue('models/gemini-embedding-001');

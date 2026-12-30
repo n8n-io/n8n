@@ -94,7 +94,7 @@ const forceFirstWorkflowStep = z.enum([
 	'test',
 	'publish',
 ]);
-const assistantMentionKind = z.enum(['workflow', 'node', 'group', 'agent']);
+const assistantMentionKind = z.enum(['workflow', 'node', 'group', 'agent', 'gateway_action']);
 const assistantMentionTriggerSource = z.enum(['typed', 'button']);
 /** Cap on the query text the empty-search event carries; the emitter cuts to it after redaction. */
 export const ASSISTANT_MENTION_QUERY_TEXT_MAX_LENGTH = 100;
@@ -115,6 +115,7 @@ const assistantMentionCounts = z
 		node: mentionCount,
 		group: mentionCount,
 		agent: mentionCount,
+		gateway_action: mentionCount,
 	})
 	.describe('Picker mentions attached to the message, by kind');
 // Shared by the send and response events so context cuts use the same columns.
@@ -1221,18 +1222,18 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	USER_SELECTED_AI_ASSISTANT_MENTION: {
 		name: 'User selected AI Assistant mention',
 		description:
-			'The user selected a workflow, node, canvas group, or agent from the n8n Assistant mention picker. A pick of a mention that is already staged also counts, so every open ends in this event or in "User dismissed AI Assistant mention picker". The event contains interaction metadata but no resource names or IDs.',
+			'The user selected a workflow, node, canvas group, agent, or Gateway credits action from the n8n Assistant mention picker. A pick of a mention that is already staged also counts, so every open ends in this event or in "User dismissed AI Assistant mention picker". The event contains interaction metadata but no resource names or IDs.',
 		properties: z.object({
 			thread_id: assistantMentionThreadId,
 			kind: assistantMentionKind,
 			mode: z.enum(['browse', 'search']),
-			source: z.enum(['artifacts', 'workflows', 'agents']),
+			source: z.enum(['artifacts', 'workflows', 'agents', 'gateway_actions']),
 			result_position: z
 				.number()
 				.int()
 				.positive()
 				.describe(
-					'One-based position in the list the user picked from: search results, the browse list (open workflow tabs first, then recent workflows, then agents), or a submenu',
+					'One-based position in the list the user picked from: search results, the browse list (open workflow tabs first, then recent workflows, then agents), or a submenu, such as the Gateway credits actions',
 				),
 			query_length: z.number().int().nonnegative(),
 			already_artifact: z.boolean(),
@@ -1247,7 +1248,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 	USER_REMOVED_AI_ASSISTANT_MENTION: {
 		name: 'User removed AI Assistant mention',
 		description:
-			'The user removed workflow, node, canvas group, or agent context that they added through the n8n Assistant mention picker.',
+			'The user removed workflow, node, canvas group, agent, or Gateway credits action context that they added through the n8n Assistant mention picker.',
 		properties: z.object({
 			thread_id: assistantMentionThreadId,
 			kind: assistantMentionKind,

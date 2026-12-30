@@ -28,7 +28,9 @@ export async function createConnection(
 		baseCredentials.allowPublicKeyRetrieval = true;
 	}
 
-	return await mysql2.createConnection(baseCredentials);
+	// Write values in a form that reads the same with and without NO_BACKSLASH_ESCAPES.
+	// Set after the credentials, so that this option always applies.
+	return await mysql2.createConnection({ ...baseCredentials, noBackslashEscapes: true });
 }
 
 export async function searchTables(

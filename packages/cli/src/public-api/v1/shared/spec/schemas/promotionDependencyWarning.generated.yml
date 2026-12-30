@@ -6,6 +6,7 @@ properties:
       - credential
       - variable
       - workflow
+      - dataTable
   code:
     type: string
     enum:

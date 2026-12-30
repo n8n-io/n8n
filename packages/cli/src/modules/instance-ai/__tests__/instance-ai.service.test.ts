@@ -251,7 +251,7 @@ import { UNLIMITED_CREDITS, type InstanceAiHandoffContext } from '@n8n/api-types
 import { getModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import { ModuleRegistry } from '@n8n/backend-common';
 import type { InstanceAiConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import {
@@ -2197,7 +2197,7 @@ type ResolveConfirmationServiceInternals = {
 		dropPendingConfirmation: Mock;
 	};
 	pendingConfirmationRepo: {
-		isPastExpiry: Mock<(...args: [string, string, Date]) => Promise<boolean>>;
+		isPastExpiry: Mock<(...args: [string, string, Date, OperationContext]) => Promise<boolean>>;
 	};
 	agentMemory: { getThreadProjectId: Mock };
 	eventService: { emit: Mock };
@@ -2458,6 +2458,7 @@ describe('InstanceAiService — resolveConfirmation', () => {
 			'req-1',
 			'user-1',
 			expect.any(Date),
+			{},
 		);
 		expect(service.runState.resolvePendingConfirmation).not.toHaveBeenCalled();
 		expect(service.suspendedRunRestorer.resolveOrphanedConfirmation).not.toHaveBeenCalled();

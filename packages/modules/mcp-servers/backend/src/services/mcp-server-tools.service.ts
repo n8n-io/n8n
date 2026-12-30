@@ -22,9 +22,11 @@ import {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
+import { McpObservability } from '@n8n/backend-services/observability';
 import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError, PaymentRequiredError } from '@n8n/errors';
+import { isDeepStrictEqual } from 'node:util';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
 import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
@@ -57,6 +59,7 @@ import { diffCapabilities } from '../utils/mcp-server-changeset';
 import type {
 	McpServerActor,
 	McpServerBuilderAction,
+	McpServerEventMap,
 	McpServerToolDraftStatus,
 	McpServerToolUpdatedField,
 } from '../utils/mcp-server-events';
@@ -253,6 +256,7 @@ export class McpServerToolsService {
 		private readonly nodes: NodeToolPort,
 		private readonly skills: SkillPort,
 		private readonly drafts: McpServerDraftsService,
+		private readonly observability: McpObservability,
 	) {}
 
 	/** Whether the n8n Assistant can write tool drafts for the user. */
@@ -463,7 +467,7 @@ export class McpServerToolsService {
 		actor: McpServerActor,
 		draftVersionId?: string,
 	): Promise<McpServerToolResponse[]> {
-		return await this.withFailureEvent(
+		return await this.trackBuilderAction(
 			'add_tool',
 			actor,
 			{ serverId, toolKind: 'skill' },
@@ -619,15 +623,22 @@ export class McpServerToolsService {
 
 	/** The names of these workflows of the project, with no check. Unknown IDs are left out. */
 	async workflowNames(
+		user: User,
 		projectId: string,
 		workflowIds: string[],
 	): Promise<Array<{ workflowId: string; name: string }>> {
+		await this.assertCanAddWorkflows(user, projectId);
 		const workflows = await this.workflows.list(projectId, workflowIds);
 		return workflows.map(({ workflowId, name }) => ({ workflowId, name }));
 	}
 
 	/** Every workflow that the project owns, with the reason when it cannot be a tool of this server. */
-	async listCandidates(projectId: string, serverId: string): Promise<McpServerToolCandidate[]> {
+	async listCandidates(
+		user: User,
+		projectId: string,
+		serverId: string,
+	): Promise<McpServerToolCandidate[]> {
+		await this.assertCanAddWorkflows(user, projectId);
 		const server = await this.findServer(projectId, serverId);
 		const [workflows, tools] = await Promise.all([
 			this.workflows.list(projectId),
@@ -649,10 +660,12 @@ export class McpServerToolsService {
 	 * Without `includeUnusable`, the page has only the workflows that can be a tool.
 	 */
 	async findCandidates(
+		user: User,
 		projectId: string,
 		serverId: string,
 		{ query, limit, includeUnusable = false }: McpServerToolCandidateQuery,
 	): Promise<McpServerToolCandidatePage> {
+		await this.assertCanAddWorkflows(user, projectId);
 		const server = await this.findServer(projectId, serverId);
 		const [workflows, tools] = await Promise.all([
 			this.workflows.list(projectId),
@@ -722,6 +735,7 @@ export class McpServerToolsService {
 	 * before publishing it. If one workflow cannot be a tool, nothing is saved.
 	 */
 	async addWorkflowTools(
+		user: User,
 		projectId: string,
 		serverId: string,
 		workflowIds: string[],
@@ -735,11 +749,12 @@ export class McpServerToolsService {
 			draftVersionId?: string;
 		},
 	): Promise<McpServerToolResponse[]> {
-		return await this.withFailureEvent(
+		return await this.trackBuilderAction(
 			'add_tool',
 			actor,
 			{ serverId, toolKind: 'workflow' },
 			async () => {
+				await this.assertCanAddWorkflows(user, projectId);
 				const server = await this.findServer(projectId, serverId);
 				const existing = await this.tools.listByVersion(server.versionId);
 				const added = targetIdsOf(existing, 'workflow');
@@ -860,7 +875,7 @@ export class McpServerToolsService {
 			draftVersionId?: string;
 		},
 	): Promise<McpServerToolResponse> {
-		return await this.withFailureEvent(
+		return await this.trackBuilderAction(
 			'add_tool',
 			actor,
 			{ serverId, toolKind: 'agent' },
@@ -915,7 +930,7 @@ export class McpServerToolsService {
 		actor: McpServerActor,
 		draftVersionId?: string,
 	): Promise<McpServerToolResponse> {
-		return await this.withFailureEvent(
+		return await this.trackBuilderAction(
 			'add_tool',
 			actor,
 			{ serverId, toolKind: 'node' },
@@ -956,7 +971,7 @@ export class McpServerToolsService {
 		draftVersionId?: string,
 	): Promise<McpServerToolResponse> {
 		const meta: { serverId: string; toolKind?: McpServerToolKind } = { serverId };
-		return await this.withFailureEvent('update_tool', actor, meta, async () => {
+		return await this.trackBuilderAction('update_tool', actor, meta, async () => {
 			const tool = await this.findTool(projectId, serverId, toolId);
 			meta.toolKind = tool.kind;
 			if (tool.kind !== 'node') throw new BadRequestError('Only a node tool has a node.');
@@ -1031,6 +1046,7 @@ export class McpServerToolsService {
 	 * A change of only the input settings keeps `draftSource`, because it is not the tool text.
 	 */
 	async updateTool(
+		user: User,
 		projectId: string,
 		serverId: string,
 		toolId: string,
@@ -1039,7 +1055,7 @@ export class McpServerToolsService {
 		draftSource: Extract<McpServerToolDraftSource, 'ai' | 'edited'> = 'edited',
 	): Promise<McpServerToolResponse> {
 		const meta: { serverId: string; toolKind?: McpServerToolKind } = { serverId };
-		const saved = await this.withFailureEvent('update_tool', actor, meta, async () => {
+		const saved = await this.trackBuilderAction('update_tool', actor, meta, async () => {
 			const tool = await this.findTool(projectId, serverId, toolId);
 			meta.toolKind = tool.kind;
 			if (tool.kind === 'skill') {
@@ -1053,10 +1069,10 @@ export class McpServerToolsService {
 			const { inputs, draftVersionId, ...textChanges } = changes;
 			const textChanged =
 				textChanges.toolName !== undefined || textChanges.description !== undefined;
-			const toolData =
-				inputs && Object.keys(inputs).length > 0
-					? await this.inputSettingsChange(projectId, tool, inputs)
-					: undefined;
+			let toolData: WorkflowToolData | undefined;
+			if (inputs && Object.keys(inputs).length > 0) {
+				toolData = await this.inputSettingsChange(user, projectId, tool, inputs);
+			}
 			const fields: McpServerToolUpdatedField[] = [
 				...(textChanges.toolName !== undefined ? (['tool_name'] as const) : []),
 				...(textChanges.description !== undefined ? (['description'] as const) : []),
@@ -1101,6 +1117,7 @@ export class McpServerToolsService {
 	 * declared trigger input type. Other inputs keep their settings.
 	 */
 	private async inputSettingsChange(
+		user: User,
 		projectId: string,
 		tool: McpServerTool,
 		inputs: NonNullable<UpdateMcpServerToolDto['inputs']>,
@@ -1108,6 +1125,7 @@ export class McpServerToolsService {
 		if (tool.kind !== 'workflow' || !tool.targetId) {
 			throw new BadRequestError('Only a workflow tool has input settings.');
 		}
+		await this.assertCanAddWorkflows(user, projectId);
 		const declared = new Map(
 			(await this.workflows.listInputs(projectId, tool.targetId)).map((field) => [
 				field.name,
@@ -1155,16 +1173,12 @@ export class McpServerToolsService {
 			throw new McpServerNodeToolTextFixedError();
 		}
 		if (tool.kind === 'agent') await this.assertCanAddAgents(user, projectId);
-		const startedAt = Date.now();
-		const track = (status: McpServerToolDraftStatus) =>
-			this.events.emit('mcp-server-tool-drafted', {
-				...actor,
-				serverId: tool.serverId,
-				field: field ?? 'both',
-				stage: 'tool',
-				status,
-				durationMs: Math.max(0, Date.now() - startedAt),
-			});
+		if (tool.kind === 'workflow') await this.assertCanAddWorkflows(user, projectId);
+		const track = this.draftTracker(actor, {
+			serverId: tool.serverId,
+			field: field ?? 'both',
+			stage: 'tool',
+		});
 		if (!(await this.textDrafts.isAvailable(user))) {
 			track('not_available');
 			return {
@@ -1191,7 +1205,7 @@ export class McpServerToolsService {
 		if (drafted.status === 'not_available') {
 			return { status: 'not_available', tool: toToolResponse(tool, null) };
 		}
-		const updated =
+		const updated = await this.trackDraftSave(track, async () =>
 			options?.persist === false
 				? await this.previewDraft(tool, drafted.draft)
 				: await this.saveToolDraft(
@@ -1201,8 +1215,8 @@ export class McpServerToolsService {
 						actor,
 						field,
 						options?.draftVersionId,
-					);
-		track('drafted');
+					),
+		);
 		return {
 			status: 'drafted',
 			tool: toToolResponse(updated, null),
@@ -1304,16 +1318,11 @@ export class McpServerToolsService {
 	): Promise<McpServerWorkflowToolDraftResponse> {
 		await this.assertCanAddAgents(user, projectId);
 		const server = await this.findServer(projectId, serverId);
-		const startedAt = Date.now();
-		const track = (status: McpServerToolDraftStatus) =>
-			this.events.emit('mcp-server-tool-drafted', {
-				...actor,
-				serverId: server.id,
-				field: input.field ?? 'both',
-				stage: 'add_step',
-				status,
-				durationMs: Math.max(0, Date.now() - startedAt),
-			});
+		const track = this.draftTracker(actor, {
+			serverId: server.id,
+			field: input.field ?? 'both',
+			stage: 'add_step',
+		});
 		if (!(await this.textDrafts.isAvailable(user))) {
 			track('not_available');
 			return { status: 'not_available' };
@@ -1338,9 +1347,10 @@ export class McpServerToolsService {
 			{ serverId: server.id, track },
 		);
 		if (drafted.status === 'not_available') return { status: 'not_available' };
-		const response = await this.addStepDraftResponse(server.versionId, drafted.draft);
-		track('drafted');
-		return response;
+		return await this.trackDraftSave(
+			track,
+			async () => await this.addStepDraftResponse(server.versionId, drafted.draft),
+		);
 	}
 
 	/**
@@ -1359,17 +1369,13 @@ export class McpServerToolsService {
 		},
 		actor: McpServerActor,
 	): Promise<McpServerWorkflowToolDraftResponse> {
+		await this.assertCanAddWorkflows(user, projectId);
 		const server = await this.findServer(projectId, serverId);
-		const startedAt = Date.now();
-		const track = (status: McpServerToolDraftStatus) =>
-			this.events.emit('mcp-server-tool-drafted', {
-				...actor,
-				serverId: server.id,
-				field: input.field ?? 'both',
-				stage: 'add_step',
-				status,
-				durationMs: Math.max(0, Date.now() - startedAt),
-			});
+		const track = this.draftTracker(actor, {
+			serverId: server.id,
+			field: input.field ?? 'both',
+			stage: 'add_step',
+		});
 		if (!(await this.textDrafts.isAvailable(user))) {
 			track('not_available');
 			return { status: 'not_available' };
@@ -1409,9 +1415,10 @@ export class McpServerToolsService {
 		if (drafted.status === 'not_available') {
 			return { status: 'not_available' };
 		}
-		const response = await this.addStepDraftResponse(server.versionId, drafted.draft);
-		track('drafted');
-		return response;
+		return await this.trackDraftSave(
+			track,
+			async () => await this.addStepDraftResponse(server.versionId, drafted.draft),
+		);
 	}
 
 	private async addStepDraftResponse(
@@ -1431,6 +1438,36 @@ export class McpServerToolsService {
 			response.inputDescriptions = draft.inputDescriptions;
 		}
 		return response;
+	}
+
+	/** Starts the clock of one draft call. The result records its outcome. */
+	private draftTracker(
+		actor: McpServerActor,
+		draft: Pick<McpServerEventMap['mcp-server-tool-drafted'], 'serverId' | 'field' | 'stage'>,
+	): (status: McpServerToolDraftStatus) => void {
+		const startedAt = Date.now();
+		return (status) => {
+			const durationMs = Math.max(0, Date.now() - startedAt);
+			this.events.emit('mcp-server-tool-drafted', { ...actor, ...draft, status, durationMs });
+			const { field, stage } = draft;
+			this.observability.recordDraft({ outcome: status, field, stage, durationMs });
+		};
+	}
+
+	/** The model wrote a valid draft, but the call works only when n8n can also use the draft. */
+	private async trackDraftSave<T>(
+		track: (status: McpServerToolDraftStatus) => void,
+		save: () => Promise<T>,
+	): Promise<T> {
+		let saved: T;
+		try {
+			saved = await save();
+		} catch (error) {
+			track('save_failed');
+			throw error;
+		}
+		track('drafted');
+		return saved;
 	}
 
 	private async runDraftModelCall(
@@ -1587,7 +1624,7 @@ export class McpServerToolsService {
 		draftVersionId?: string,
 	): Promise<void> {
 		const meta: { serverId: string; toolKind?: McpServerToolKind } = { serverId };
-		await this.withFailureEvent('remove_tool', actor, meta, async () => {
+		await this.trackBuilderAction('remove_tool', actor, meta, async () => {
 			const tool = await this.findTool(projectId, serverId, toolId);
 			meta.toolKind = tool.kind;
 			const deleted = await this.saveDraft(
@@ -1652,16 +1689,20 @@ export class McpServerToolsService {
 		return counts;
 	}
 
-	private async withFailureEvent<T>(
+	/** Counts the action, and also sends the telemetry event of a failed one. */
+	private async trackBuilderAction<T>(
 		action: McpServerBuilderAction,
 		actor: McpServerActor,
 		meta: { serverId: string; toolKind?: McpServerToolKind },
 		fn: () => Promise<T>,
 	): Promise<T> {
 		try {
-			return await fn();
+			const result = await fn();
+			this.observability.recordBuilderAction({ action, source: actor.source });
+			return result;
 		} catch (error) {
 			const { errorReason, errorName } = classifyMcpServerBuilderError(error);
+			this.observability.recordBuilderAction({ action, source: actor.source, errorReason });
 			this.events.emit('mcp-server-builder-action-failed', {
 				...actor,
 				action,
@@ -1675,10 +1716,18 @@ export class McpServerToolsService {
 		}
 	}
 
+	private async assertCanAddWorkflows(user: User, projectId: string): Promise<void> {
+		if (!(await this.workflows.canAddWorkflows(user, projectId))) {
+			throw new ForbiddenError(
+				'You need the permission to list, read, and execute the workflows of this project.',
+			);
+		}
+	}
+
 	/**
-	 * Refuses a restore that adds an agent to the draft when the user cannot add agents. Runs before
-	 * the save transaction, because the scope check reads on its own connection. The save then
-	 * refuses the restore when the draft is no longer `draftVersionId`.
+	 * A restore needs the same permissions as adding an agent or workflow tool or changing its
+	 * workflow inputs. Text-only changes need no extra permissions. Check before the transaction,
+	 * because scope checks use a separate connection. The save then checks `draftVersionId`.
 	 */
 	async assertCanRestoreAgents(
 		user: User,
@@ -1689,17 +1738,30 @@ export class McpServerToolsService {
 			draftVersionId,
 		}: { projectId: string; serverId: string; versionId: string; draftVersionId: string },
 	): Promise<void> {
-		const agentsOf = async (id: string) =>
-			(await this.tools.listByVersionAndKind(id, 'agent')).filter(
-				(tool) => tool.serverId === serverId,
+		const toolsOf = async (id: string) =>
+			(await this.tools.listByVersion(id)).filter(
+				(tool) => tool.serverId === serverId && (tool.kind === 'agent' || tool.kind === 'workflow'),
 			);
-		const restored = await agentsOf(versionId);
+		const restored = await toolsOf(versionId);
 		if (restored.length === 0) return;
 
-		const currentIds = targetIdsOf(await agentsOf(draftVersionId), 'agent');
-		if (restored.some((tool) => !currentIds.has(tool.targetId))) {
+		const current = await toolsOf(draftVersionId);
+		const currentAgentIds = targetIdsOf(current, 'agent');
+		if (restored.some((tool) => tool.kind === 'agent' && !currentAgentIds.has(tool.targetId))) {
 			await this.assertCanAddAgents(user, projectId);
 		}
+
+		const currentByKey = new Map(current.map((tool) => [tool.key, tool]));
+		const needsWorkflowPermission = restored.some((tool) => {
+			if (tool.kind !== 'workflow') return false;
+			const before = currentByKey.get(tool.key);
+			return (
+				before?.kind !== 'workflow' ||
+				before.targetId !== tool.targetId ||
+				!isDeepStrictEqual(readInputSettings(before.toolData), readInputSettings(tool.toolData))
+			);
+		});
+		if (needsWorkflowPermission) await this.assertCanAddWorkflows(user, projectId);
 	}
 
 	private async assertCanAddAgents(user: User, projectId: string): Promise<void> {

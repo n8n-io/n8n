@@ -49,6 +49,14 @@ export class AgentExecutionThread extends WithTimestampsAndStringId {
 	})
 	testChatSimulator: TestChatSimulatorChoice | null;
 
+	/** Set when a test chat first has a simulated world. Only such a chat can lose its world. */
+	@Column({
+		type: 'boolean',
+		default: false,
+		comment: 'True after a test chat had a simulated world. Only such a chat can lose its world.',
+	})
+	testChatHadWorld: boolean;
+
 	@ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
 	@JoinColumn({ name: 'ownerId', foreignKeyConstraintName: 'FK_agent_execution_threads_owner' })
 	owner: Relation<User> | null;

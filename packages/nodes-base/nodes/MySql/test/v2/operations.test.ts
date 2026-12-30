@@ -33,9 +33,12 @@ const mySqlMockNode: INode = {
 	},
 };
 
+// Formats as the node's pool does, with mode-independent escaping
+const formatPool = mysql2.createPool({ noBackslashEscapes: true });
+
 const fakeConnection = {
 	format(query: string, values: any[]) {
-		return mysql2.format(query, values);
+		return formatPool.format(query, values);
 	},
 	query: vi.fn(async (_query = '') => [{}]),
 	release: vi.fn(),
@@ -58,6 +61,10 @@ const emptyInputItems = [{ json: {}, pairedItem: { item: 0, input: undefined } }
 describe('Test MySql V2, operations', () => {
 	afterEach(() => {
 		vi.clearAllMocks();
+	});
+
+	afterAll(async () => {
+		await formatPool.end();
 	});
 
 	it('should have all operations', () => {
@@ -284,15 +291,11 @@ describe('Test MySql V2, operations', () => {
 
 		const fakeConnectionCopy = { ...fakeConnection };
 
-		fakeConnectionCopy.query = vi.fn(async (query?: string) => {
-			const result = [];
-			if (query?.toLowerCase().includes('select')) {
-				result.push([{ id: 1, name: 'test 1' }]);
-			} else {
-				result.push({});
-			}
-			return result;
-		});
+		// The four statements run as one batch: three results without rows, then the SELECT rows
+		fakeConnectionCopy.query = vi.fn(async () => [
+			[{}, {}, {}, [{ id: 1, name: 'test 1' }]],
+			[undefined, undefined, undefined, [{ name: 'id' }, { name: 'name' }]],
+		]);
 		const pool = createFakePool(fakeConnectionCopy);
 
 		const connectionQuerySpy = vi.spyOn(fakeConnectionCopy, 'query');
@@ -325,13 +328,10 @@ describe('Test MySql V2, operations', () => {
 			},
 		]);
 
-		expect(connectionQuerySpy).toBeCalledTimes(4);
-		expect(connectionQuerySpy).toBeCalledWith('DROP TABLE IF EXISTS `test_table`');
-		expect(connectionQuerySpy).toBeCalledWith('create table `test_table` (id INT, name TEXT)');
+		expect(connectionQuerySpy).toBeCalledTimes(1);
 		expect(connectionQuerySpy).toBeCalledWith(
-			"insert into `test_table` (id, name) values (1, 'test 1')",
+			"DROP TABLE IF EXISTS `test_table`;\ncreate table `test_table` (id INT, name TEXT);\ninsert into `test_table` (id, name) values (1, 'test 1');\nselect * from `test_table`;\n",
 		);
-		expect(connectionQuerySpy).toBeCalledWith('select * from `test_table`');
 	});
 	it('executeQuery, should parse numbers', async () => {
 		const nodeParameters: IDataObject = {
@@ -1239,7 +1239,7 @@ describe('Test MySql V2, operations', () => {
 
 		expect(connectionQuerySpy).toBeCalledTimes(1);
 		expect(connectionQuerySpy).toBeCalledWith(
-			"INSERT HIGH_PRIORITY IGNORE INTO `test_table` (`id`, `name`) VALUES ('2','name 2')",
+			"INSERT HIGH_PRIORITY IGNORE INTO `test_table` (`id`, `name`) VALUES ('2','name 2');",
 		);
 	});
 
@@ -1430,7 +1430,7 @@ describe('Test MySql V2, operations', () => {
 
 		expect(poolQuerySpy).toBeCalledTimes(1);
 		expect(poolQuerySpy).toBeCalledWith(
-			"INSERT INTO `test_table`(`id`, `name`) VALUES(42,'test 4') ON DUPLICATE KEY UPDATE `name` = 'test 4';INSERT INTO `test_table`(`id`, `name`) VALUES(88,'test 88') ON DUPLICATE KEY UPDATE `name` = 'test 88'",
+			"INSERT INTO `test_table`(`id`, `name`) VALUES(42,'test 4') ON DUPLICATE KEY UPDATE `name` = 'test 4'\n;\nINSERT INTO `test_table`(`id`, `name`) VALUES(88,'test 88') ON DUPLICATE KEY UPDATE `name` = 'test 88'",
 		);
 	});
 

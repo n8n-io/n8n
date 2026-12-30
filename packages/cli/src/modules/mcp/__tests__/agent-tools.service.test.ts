@@ -22,7 +22,6 @@ import {
 	type TransactionRunner,
 } from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
-import { Container } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -61,7 +60,6 @@ import { AgentModificationTelemetryService } from '@/modules/agents/agent-modifi
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
 import { AgentSaveCompletionService } from '@/modules/agents/agent-save-completion.service';
 import type { AgentSkillVersionTelemetryService } from '@/modules/agents/agent-skill-version-telemetry.service';
-import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import type { AgentSetupCompletionService } from '@/modules/agents/agent-setup-completion.service';
 import { AgentSkillsService } from '@/modules/agents/agent-skills.service';
 import type { AgentUpdateBroadcaster } from '@/modules/agents/agent-update-broadcaster';
@@ -260,7 +258,6 @@ describe('McpAgentToolsService', () => {
 
 	const useRealCustomToolPersistence = (agent: ProjectAgent) => {
 		const agentRepository = mock<AgentRepository>();
-		const runtimeCacheService = mock<AgentRuntimeCacheService>();
 		const lifecycleTelemetry = mock<TelemetryProxy>();
 		const modificationTelemetry = new AgentModificationTelemetryService(
 			lifecycleTelemetry,
@@ -293,7 +290,6 @@ describe('McpAgentToolsService', () => {
 		);
 		const transactionRunner = mock<TransactionRunner>();
 		transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
-		Container.set(AgentRuntimeCacheService, runtimeCacheService);
 		const customToolsService = new AgentCustomToolsService(
 			mockLogger(),
 			agentRepository,
@@ -2350,6 +2346,40 @@ describe('McpAgentToolsService', () => {
 				ok: true,
 				tools: [{ name: 'echo', description: 'Echo' }],
 			});
+		});
+
+		it('rejects toolPermissions keys that match no tool of the server', async () => {
+			outboundHttp.transport.mockReturnValue({ asCustomFetch: () => vi.fn() } as never);
+			listMcpServerToolsMock.mockResolvedValue([{ name: 'echo', description: 'Echo' }]);
+
+			const result = await callTool('verify_agent_mcp_server', {
+				...input,
+				toolPermissions: {
+					categories: { read: 'always_allow', write: 'blocked' },
+					tools: { srv_echo: 'blocked', ecoh: 'blocked' },
+				},
+			});
+
+			expect(result.isError).toBe(true);
+			expect(result.structuredContent).toMatchObject({ ok: false });
+			expect(JSON.stringify(result.structuredContent)).toContain('ecoh');
+			expect(JSON.stringify(result.structuredContent)).not.toContain('srv_echo,');
+			expect(JSON.stringify(result.structuredContent)).toContain('Valid tool names: echo');
+		});
+
+		it('accepts raw and server-prefixed toolPermissions keys', async () => {
+			outboundHttp.transport.mockReturnValue({ asCustomFetch: () => vi.fn() } as never);
+			listMcpServerToolsMock.mockResolvedValue([{ name: 'echo', description: 'Echo' }]);
+
+			const result = await callTool('verify_agent_mcp_server', {
+				...input,
+				toolPermissions: {
+					categories: { read: 'always_allow', write: 'blocked' },
+					tools: { srv_echo: 'blocked' },
+				},
+			});
+
+			expect(result.structuredContent).toMatchObject({ ok: true });
 		});
 
 		it('requires a credential for authenticated servers', async () => {

@@ -5,6 +5,7 @@ import N8nPulse from './Pulse.vue';
 export default {
 	title: 'Core/Pulse',
 	component: N8nPulse,
+	tags: ['visual'],
 	argTypes: {},
 	parameters: {
 		docs: {

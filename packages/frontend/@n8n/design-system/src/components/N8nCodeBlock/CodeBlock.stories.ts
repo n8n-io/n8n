@@ -5,6 +5,7 @@ import N8nCodeBlock from './CodeBlock.vue';
 
 const meta = {
 	title: 'Core/CodeBlock',
+	tags: ['visual'],
 	component: N8nCodeBlock,
 	argTypes: {
 		language: {

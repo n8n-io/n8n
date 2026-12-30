@@ -7,13 +7,18 @@ import { parseExecutionCursor } from '@/executions/execution-cursor';
 import type { ExecutionListService } from '@/executions/execution-list.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { WorkflowAccessError } from '../mcp.errors';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
 import { createLimitSchema, isoDateTimeSchema } from './schemas';
 import { getMcpWorkflow } from './workflow-validation.utils';
 
-const MAX_RESULTS = 200;
+/**
+ * One search of engine v2 executions returns at most 100, and it refuses a larger
+ * limit. The executions list of the editor has the same limit.
+ */
+const MAX_RESULTS = 100;
 
 const inputSchema = {
 	workflowId: z.string().optional().describe('Filter executions by workflow ID'),
@@ -187,11 +192,14 @@ export const createSearchExecutionsTool = (
 				nextCursor: null,
 				error: error.message,
 			};
-			return {
-				content: [{ type: 'text', text: JSON.stringify(output) }],
-				structuredContent: output,
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: JSON.stringify(output) }],
+					structuredContent: output,
+					isError: true,
+				},
+				error,
+			);
 		}
 	},
 });

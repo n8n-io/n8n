@@ -1,13 +1,15 @@
-import type { PrometheusClient, PrometheusMetricsCollector } from '@n8n/decorators';
+import type {
+	PrometheusMetricsCollector,
+	PrometheusMetricsCollectorOptions,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import type express from 'express';
 
 @Service()
 export class FirstCollector implements PrometheusMetricsCollector {
 	readonly enabled = true;
 
-	init(_app: express.Application, client: PrometheusClient) {
-		new client.Gauge({
+	init({ promClient }: PrometheusMetricsCollectorOptions) {
+		new promClient.Gauge({
 			name: 'module_first',
 			help: 'First module gauge',
 		}).set(1);
@@ -18,8 +20,8 @@ export class FirstCollector implements PrometheusMetricsCollector {
 export class SecondCollector implements PrometheusMetricsCollector {
 	readonly enabled = true;
 
-	init(_app: express.Application, client: PrometheusClient) {
-		new client.Gauge({
+	init({ promClient }: PrometheusMetricsCollectorOptions) {
+		new promClient.Gauge({
 			name: 'module_second',
 			help: 'Second module gauge',
 		}).set(2);

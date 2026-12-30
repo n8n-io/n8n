@@ -111,7 +111,12 @@ describe('HttpSimulator', () => {
 	it('gives the model of the chat to the mock', async () => {
 		await simulator.respond({ url: 'https://api.unknown.test/items' }, node, scope);
 
-		expect(createLlmMockHandler).toHaveBeenCalledWith({ model, redactSecrets: true, chat: true });
+		expect(createLlmMockHandler).toHaveBeenCalledWith({
+			// Without `plain`, an endpoint that refuses reasoning settings answers no request.
+			model: { ...model, plain: true },
+			redactSecrets: true,
+			chat: true,
+		});
 	});
 
 	it('makes one mock for each chat and one more for another chat', async () => {

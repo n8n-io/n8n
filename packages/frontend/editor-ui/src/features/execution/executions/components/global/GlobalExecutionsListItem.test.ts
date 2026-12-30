@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import { fireEvent, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { WAIT_INDEFINITELY, type ExecutionSummary } from 'n8n-workflow';
 import type { SelfHealingResultOutcome } from '@n8n/api-types';
 import GlobalExecutionsListItem from './GlobalExecutionsListItem.vue';
@@ -94,14 +95,15 @@ describe('GlobalExecutionsListItem', () => {
 		expect(emitted().retryOriginal).toBeTruthy();
 	});
 
-	it('should emit delete event on delete dropdown item click', async () => {
-		const { getByTestId, emitted } = renderComponent({
+	// LIGO-1702
+	it('emits delete from the actions menu labeled with the execution ID', async () => {
+		const { getByRole, emitted } = renderComponent({
+			global: { stubs: { N8nButton: false } },
 			props: {
 				execution: {
 					status: 'error',
-					id: 123,
-					stoppedAt: undefined,
-				} as unknown as ExecutionSummary,
+					id: '123',
+				} as ExecutionSummary,
 				workflowPermissions: {},
 				executionPermissions: {
 					delete: true,
@@ -109,8 +111,8 @@ describe('GlobalExecutionsListItem', () => {
 			},
 		});
 
-		await fireEvent.click(getByTestId('execution-actions-menu'));
-		await fireEvent.click(getByTestId('execution-delete-dropdown-item'));
+		await userEvent.click(getByRole('button', { name: 'More actions for execution 123' }));
+		await userEvent.click(getByRole('menuitem', { name: 'Delete' }));
 		expect(emitted().delete).toBeTruthy();
 	});
 

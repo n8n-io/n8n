@@ -51,7 +51,7 @@ defineExpose({
 					:class="[$style.buttonGroupDropdown]"
 					icon="chevron-down"
 					:variant="variant ?? 'solid'"
-					:aria-label="i18n.baseText('node.moreActions')"
+					:aria-label="i18n.baseText('projects.create.moreOptions')"
 					data-test-id="add-resource"
 				/>
 			</template>

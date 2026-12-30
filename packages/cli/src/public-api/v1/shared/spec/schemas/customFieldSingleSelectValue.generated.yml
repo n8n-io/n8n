@@ -1,0 +1,19 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - single-select
+  value:
+    type: object
+    properties:
+      id:
+        type: string
+      label:
+        type: string
+    required:
+      - id
+      - label
+required:
+  - type
+  - value

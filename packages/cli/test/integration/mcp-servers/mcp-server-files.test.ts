@@ -1,7 +1,12 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { CUSTOM_MCP_SERVERS_FLAG, CUSTOM_MCP_SERVERS_FLAG_VARIANT } from '@n8n/api-types';
+import {
+	CUSTOM_MCP_SERVERS_FLAG,
+	CUSTOM_MCP_SERVERS_FLAG_VARIANT,
+	KNOWLEDGE_FILE_CONTENT_MAX_BYTES,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { McpServerFilePort } from '@n8n/backend-module-mcp-servers';
 import { clearMcpServerTables, createMcpServer } from '@n8n/backend-module-mcp-servers/testing';
 import {
 	CacheService,
@@ -15,6 +20,9 @@ import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
 import { DataSource } from '@n8n/typeorm';
+import { context, propagation, trace } from '@opentelemetry/api';
+import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import type { AddressInfo } from 'node:net';
 import { v7 as uuidv7 } from 'uuid';
 import { mock } from 'vitest-mock-extended';
@@ -388,5 +396,108 @@ describe('Files with a real MCP client', () => {
 			client.callTool({ name: 'read_resource', arguments: { uri: 'n8n://files/x' } }),
 		).rejects.toThrow('Unknown tool');
 		await client.close();
+	});
+});
+
+describe('Spans of the file calls', () => {
+	const exporter = new InMemorySpanExporter();
+
+	beforeEach(() => {
+		exporter.reset();
+		new NodeTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }).register();
+	});
+
+	afterEach(() => {
+		trace.disable();
+		context.disable();
+		propagation.disable();
+	});
+
+	/** The file spans below the span with this name. The root span ends after the response. */
+	async function fileSpansBelow(parentName: string) {
+		return await vi.waitFor(() => {
+			const spans = exporter.getFinishedSpans();
+			const parent = spans.find((span) => span.name === parentName);
+			if (!parent) throw new Error(`The span "${parentName}" has not ended`);
+			return spans
+				.filter(
+					(span) =>
+						span.name.startsWith('file ') &&
+						span.parentSpanContext?.spanId === parent.spanContext().spanId,
+				)
+				.map(({ name, attributes }) => ({ name, attributes }));
+		});
+	}
+
+	const LIST = {
+		name: 'file list',
+		attributes: { 'n8n.file.operation': 'list', 'n8n.file.count': 1 },
+	};
+	const TEXT = 'Refunds für 30 days.';
+	const readOf = (fileId: string) => ({
+		name: 'file read',
+		attributes: {
+			'n8n.file.operation': 'read',
+			'n8n.file.id': fileId,
+			'n8n.file.text_size': Buffer.byteLength(TEXT),
+			'n8n.file.truncated': false,
+		},
+	});
+
+	it('records resources/list and resources/read below the root span', async () => {
+		const file = await uploadFile('policy.md', TEXT);
+		const client = await connect(viewer);
+
+		await client.listResources();
+		await client.readResource({ uri: `n8n://files/${file.id}` });
+		await client.close();
+
+		expect(await fileSpansBelow('resources/list')).toContainEqual(LIST);
+		expect(await fileSpansBelow('resources/read')).toContainEqual(readOf(file.id));
+	});
+
+	it('records the resource tools below the tool span', async () => {
+		const file = await uploadFile('policy.md', TEXT);
+		const client = await connect(viewer);
+
+		await client.callTool({ name: 'list_resources', arguments: {} });
+		await client.callTool({
+			name: 'read_resource',
+			arguments: { uri: `n8n://files/${file.id}` },
+		});
+		await client.close();
+
+		expect(await fileSpansBelow('execute_tool list_resources')).toContainEqual(LIST);
+		expect(await fileSpansBelow('execute_tool read_resource')).toContainEqual(readOf(file.id));
+	});
+
+	it('records the size after the cut for a file that is too long', async () => {
+		const file = await uploadFile('long.txt', 'a'.repeat(KNOWLEDGE_FILE_CONTENT_MAX_BYTES + 1));
+		const client = await connect(viewer);
+
+		await client.readResource({ uri: `n8n://files/${file.id}` });
+		await client.close();
+
+		const { name, attributes } = readOf(file.id);
+		expect(await fileSpansBelow('resources/read')).toContainEqual({
+			name,
+			attributes: {
+				...attributes,
+				'n8n.file.text_size': KNOWLEDGE_FILE_CONTENT_MAX_BYTES,
+				'n8n.file.truncated': true,
+			},
+		});
+	});
+
+	it('records no span for a list or a read outside an MCP call', async () => {
+		const file = await uploadFile('policy.md', TEXT);
+		const files = Container.get(McpServerFilePort);
+		const ref = { projectId: project.id, serverId };
+		exporter.reset();
+
+		expect(await files.list(ref)).toHaveLength(1);
+		expect(await files.read({ ...ref, fileId: file.id })).toMatchObject({ content: TEXT });
+
+		expect(exporter.getFinishedSpans()).toEqual([]);
 	});
 });

@@ -1,4 +1,4 @@
-import * as z from 'zod/v3';
+import * as z from 'zod';
 
 import { parseAllOf } from './parse-all-of';
 import { parseAnyOf } from './parse-any-of';
@@ -19,7 +19,7 @@ import { parseString } from './parse-string';
 import type { ParserSelector, Refs, JsonSchemaObject, JsonSchema } from '../types';
 import { its } from '../utils/its';
 
-const addDescribes = (jsonSchema: JsonSchemaObject, zodSchema: z.ZodTypeAny): z.ZodTypeAny => {
+const addDescribes = (jsonSchema: JsonSchemaObject, zodSchema: z.ZodType): z.ZodType => {
 	if (jsonSchema.description) {
 		zodSchema = zodSchema.describe(jsonSchema.description);
 	}
@@ -27,15 +27,23 @@ const addDescribes = (jsonSchema: JsonSchemaObject, zodSchema: z.ZodTypeAny): z.
 	return zodSchema;
 };
 
-const addDefaults = (jsonSchema: JsonSchemaObject, zodSchema: z.ZodTypeAny): z.ZodTypeAny => {
+const addDefaults = (jsonSchema: JsonSchemaObject, zodSchema: z.ZodType): z.ZodType => {
 	if (jsonSchema.default !== undefined) {
-		zodSchema = zodSchema.default(jsonSchema.default);
+		// A valid default becomes a prefault that LangChain sees as optional; an invalid one stays required.
+		if (zodSchema.safeParse(jsonSchema.default).success) {
+			zodSchema = zodSchema
+				.prefault(jsonSchema.default)
+				.meta({ default: jsonSchema.default })
+				.optional();
+		} else {
+			zodSchema = zodSchema.meta({ default: jsonSchema.default });
+		}
 	}
 
 	return zodSchema;
 };
 
-const addAnnotations = (jsonSchema: JsonSchemaObject, zodSchema: z.ZodTypeAny): z.ZodTypeAny => {
+const addAnnotations = (jsonSchema: JsonSchemaObject, zodSchema: z.ZodType): z.ZodType => {
 	if (jsonSchema.readOnly) {
 		zodSchema = zodSchema.readonly();
 	}
@@ -83,7 +91,7 @@ export const parseSchema = (
 	jsonSchema: JsonSchema,
 	refs: Refs = { seen: new Map(), path: [] },
 	blockMeta?: boolean,
-): z.ZodTypeAny => {
+): z.ZodType => {
 	if (typeof jsonSchema !== 'object') return jsonSchema ? z.any() : z.never();
 
 	if (refs.parserOverride) {

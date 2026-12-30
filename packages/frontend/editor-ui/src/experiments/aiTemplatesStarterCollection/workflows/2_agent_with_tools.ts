@@ -260,11 +260,6 @@ export const AGENT_WITH_TOOLS: WorkflowDataCreate = {
 		},
 		{
 			parameters: {
-				model: {
-					__rl: true,
-					mode: 'list',
-					value: 'gpt-4.1-mini',
-				},
 				options: {},
 			},
 			type: '@n8n/n8n-nodes-langchain.lmChatOpenAi',

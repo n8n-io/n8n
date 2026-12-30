@@ -33,7 +33,7 @@ export class KnowledgeStorageUsageService {
 		private readonly config: KnowledgeConfig,
 	) {}
 
-	/** The own files of the agent plus its collections, while collections are on. */
+	/** The own files of the agent, plus its linked collections while collections are on. */
 	async getAgentUsedBytes(agentId: string, ctx: OperationContext): Promise<number> {
 		const collectionsEnabled = await this.availabilityService.isCollectionsEnabled();
 		const usedBytes = await this.getUsedBytesByAgentId([agentId], collectionsEnabled, ctx);
@@ -91,13 +91,15 @@ export class KnowledgeStorageUsageService {
 		if (linkedIds.has(collectionId)) return;
 
 		const ownTotals = await this.fileRepository.getKnowledgeTotalsByAgentIds([agentId], ctx);
+		const privateIds = await this.collectionRepository.findPrivateIdsByAgentIds([agentId], ctx);
+		const usedIds = [...linkedIds, ...privateIds.values()];
 		const fileTotals = await this.collectionRepository.findFileTotals(
-			[...linkedIds, collectionId],
+			[...usedIds, collectionId],
 			ctx,
 		);
 		const limitBytes = this.config.maxTotalSizeBytes;
 		const usedBytes =
-			(ownTotals.get(agentId)?.totalBytes ?? 0) + sumCollectionBytes(linkedIds, fileTotals);
+			(ownTotals.get(agentId)?.totalBytes ?? 0) + sumCollectionBytes(usedIds, fileTotals);
 		const requiredBytes = sumCollectionBytes([collectionId], fileTotals);
 		if (usedBytes + requiredBytes > limitBytes) {
 			throw agentStorageLimitError({
@@ -169,6 +171,28 @@ export class KnowledgeStorageUsageService {
 		}));
 	}
 
+	/**
+	 * The private collection of each agent, plus its linked collections while collections are
+	 * on. The private collection has own files, which count also while collections are off.
+	 */
+	private async findCountedCollectionIds(
+		agentIds: string[],
+		collectionsEnabled: boolean,
+		ctx: OperationContext,
+	): Promise<Map<string, string[]>> {
+		const collectionIdsByAgentId = collectionsEnabled
+			? await this.collectionRepository.findCollectionIdsByAgentIds(agentIds, ctx)
+			: new Map<string, string[]>();
+		const privateIds = await this.collectionRepository.findPrivateIdsByAgentIds(agentIds, ctx);
+		for (const [agentId, privateId] of privateIds) {
+			collectionIdsByAgentId.set(agentId, [
+				...(collectionIdsByAgentId.get(agentId) ?? []),
+				privateId,
+			]);
+		}
+		return collectionIdsByAgentId;
+	}
+
 	/** The same few queries for any number of agents. A collection that two links reach counts once. */
 	private async getUsedBytesByAgentId(
 		agentIds: string[],
@@ -176,9 +200,11 @@ export class KnowledgeStorageUsageService {
 		ctx: OperationContext,
 	): Promise<Map<string, number>> {
 		const ownTotals = await this.fileRepository.getKnowledgeTotalsByAgentIds(agentIds, ctx);
-		const collectionIdsByAgentId = collectionsEnabled
-			? await this.collectionRepository.findCollectionIdsByAgentIds(agentIds, ctx)
-			: new Map<string, string[]>();
+		const collectionIdsByAgentId = await this.findCountedCollectionIds(
+			agentIds,
+			collectionsEnabled,
+			ctx,
+		);
 		const fileTotals = await this.collectionRepository.findFileTotals(
 			[...new Set([...collectionIdsByAgentId.values()].flat())],
 			ctx,

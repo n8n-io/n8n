@@ -115,6 +115,27 @@ describe('decideSuccessors', () => {
 		expect(decisions).toEqual({ toQueue: [], toSeed: [], toSkip: [] });
 	});
 
+	it('leaves a merge undecided while a predecessor failed and its handler has not decided', () => {
+		// a failed, and b completed first. a's handler can still give a another
+		// run, so m waits for it instead of running on b's data alone.
+		const decisions = decideLoopless(
+			makeGraph([
+				{ from: 'trigger', to: 'a' },
+				{ from: 'trigger', to: 'b' },
+				{ from: 'a', to: 'm', inputIndex: 0 },
+				{ from: 'b', to: 'm', inputIndex: 1 },
+			]),
+			keyFor('b'),
+			makeSteps(
+				summary('trigger', 'completed', [true]),
+				summary('a', 'failed'),
+				summary('b', 'completed', [true]),
+			),
+		);
+
+		expect(decisions).toEqual({ toQueue: [], toSeed: [], toSkip: [] });
+	});
+
 	/** The diamond with both branches into m's slot 0: a same-slot convergence. */
 	const converging = makeGraph([
 		{ from: 'trigger', to: 'if' },

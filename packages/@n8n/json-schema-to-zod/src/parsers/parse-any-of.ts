@@ -1,4 +1,4 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseSchema } from './parse-schema';
 import type { JsonSchemaObject, JsonSchema, Refs } from '../types';
@@ -13,7 +13,7 @@ export const parseAnyOf = (jsonSchema: JsonSchemaObject & { anyOf: JsonSchema[] 
 			: z.union(
 					jsonSchema.anyOf.map((schema, i) =>
 						parseSchema(schema, { ...refs, path: [...refs.path, 'anyOf', i] }),
-					) as [z.ZodTypeAny, z.ZodTypeAny],
+					) as [z.ZodType, z.ZodType],
 				)
 		: z.any();
 };

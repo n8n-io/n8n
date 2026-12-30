@@ -677,12 +677,16 @@ export class Telemetry implements TelemetryTracker {
 
 		const { instanceId, installId } = this.instanceSettings;
 		const { user_id } = properties;
+		// Neither a signed-out MCP request nor an OAuth summary identifies the Cloud owner.
+		const instanceOnly =
+			eventName === TELEMETRY_EVENT.MCP.OAUTH_FLOW_SUMMARY.name ||
+			(eventName === TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER.name && !user_id);
 		const updatedProperties = {
 			...(eventName === USER_CALLED_MCP_TOOL_EVENT
 				? redactTelemetryProperties(properties)
 				: properties),
 			instance_id: instanceId,
-			...(installId && { install_id: installId }),
+			...(installId && !instanceOnly && { install_id: installId }),
 			user_id: user_id ?? undefined,
 			version_cli: N8N_VERSION,
 		};
@@ -691,7 +695,8 @@ export class Telemetry implements TelemetryTracker {
 			userId: `${instanceId}${user_id ? `#${user_id}` : ''}`,
 			event: eventName,
 			properties: updatedProperties,
-			context: this.userCloudId ? { traits: { user_cloud_id: this.userCloudId } } : {},
+			context:
+				this.userCloudId && !instanceOnly ? { traits: { user_cloud_id: this.userCloudId } } : {},
 		};
 
 		// Build the actual payload that will be sent to RudderStack (with fake IP)

@@ -88,6 +88,25 @@ describe('LlmMockSimulationBackend', () => {
 		]);
 	});
 
+	it('stops the scenario call and opens no world when the turn stops', async () => {
+		const { backend } = setup();
+		vi.mocked(generateAgentScenarioSeed).mockReturnValue(new Promise(() => {}));
+		const turn = new AbortController();
+
+		const opening = backend.openWorld({
+			ownerId: 'user-1',
+			testChatId: 'chat-1',
+			agent,
+			firstMessage: 'hi',
+			signal: turn.signal,
+		});
+		await vi.waitFor(() => expect(generateAgentScenarioSeed).toHaveBeenCalled());
+		turn.abort();
+
+		await expect(opening).rejects.toThrow('stopped');
+		expect(vi.mocked(generateAgentScenarioSeed).mock.lastCall?.[0].signal?.aborted).toBe(true);
+	});
+
 	it('seeds a new world from the first message and answers HTTP with made-up replies', async () => {
 		const { backend, httpMock } = setup();
 		httpMock.mockResolvedValue({ statusCode: 200, headers: {}, body: { ok: true, ts: '1.2' } });
@@ -130,6 +149,29 @@ describe('LlmMockSimulationBackend', () => {
 			status: 200,
 			headers: {},
 			body: { ok: true, ts: '1.2' },
+		});
+	});
+
+	it('makes no LLM call for a lookup of node settings', async () => {
+		const { backend, httpMock, mcpFetch, webSearch } = setup();
+		const world = await backend.openWorld({
+			ownerId: 'user-1',
+			testChatId: 'chat-1',
+			agent,
+			firstMessage: 'hi',
+		});
+
+		const reply = await world.handleRequest(
+			{ protocol: 'http', method: 'GET', url: 'https://slack.com/api/conversations.list' },
+			{ toolName: 'node_settings_lookup', nodeType: 'n8n-nodes-base.slack', lookup: true },
+		);
+
+		expect(httpMock).not.toHaveBeenCalled();
+		expect(mcpFetch).not.toHaveBeenCalled();
+		expect(webSearch).not.toHaveBeenCalled();
+		expect(reply).toEqual({
+			outcome: 'unsupported',
+			detail: 'The test world does not have this list yet.',
 		});
 	});
 

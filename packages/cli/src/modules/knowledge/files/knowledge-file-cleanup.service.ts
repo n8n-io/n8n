@@ -14,7 +14,7 @@ import { registerKnowledgeByteStores } from './register-knowledge-byte-stores';
 export const STORED_FILE_DELETE_ATTEMPTS = 3;
 const STORED_FILE_DELETE_RETRY_INTERVAL_MS = 500;
 
-/** Deletes stored knowledge bytes without requiring AgentFile entity metadata. */
+/** Deletes stored knowledge bytes without requiring the entity metadata of the module. */
 @Service()
 export class KnowledgeFileCleanupService {
 	private readonly logger: Logger;
@@ -29,9 +29,17 @@ export class KnowledgeFileCleanupService {
 		this.logger = logger.scoped('knowledge');
 	}
 
-	/** Deletes stored bytes without removing the file rows. */
+	/**
+	 * Deletes the stored bytes of the files of the agent in `agent_files` and in its
+	 * private collection, without removing the file rows.
+	 */
 	async deleteStoredBytes(scope: KnowledgeConsumerScope): Promise<void> {
-		const files = await this.fileCleanupRepository.findStorageReferencesByAgentId(scope.agentId);
+		const files = [
+			...(await this.fileCleanupRepository.findStorageReferencesByAgentId(scope.agentId)),
+			...(await this.fileCleanupRepository.findPrivateCollectionStorageReferencesByAgentId(
+				scope.agentId,
+			)),
+		];
 		if (files.length === 0) {
 			return;
 		}

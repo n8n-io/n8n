@@ -2,14 +2,16 @@
   "name": "@n8n/fault-harness",
   "private": true,
   "version": "0.1.0",
-  "description": "Runs n8n stacks under test control: in-process hooks, signals and probes",
+  "description": "Runs n8n stacks under test control: in-process hooks, signals, probes and scenarios",
   "main": "src/index.ts",
   "scripts": {
     "test": "vitest run --passWithNoTests",
     "test:unit": "vitest run --passWithNoTests",
     "test:docker": "vitest run --config vitest.docker.config.ts",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
+    "scenarios": "tsx src/cli/run.ts",
+    "chaos": "tsx src/cli/chaos.ts",
+    "typecheck": "tsrs --fast --noEmit",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "oxlint --quiet",
@@ -30,7 +32,8 @@
     "@types/node": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsx": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:",
     "zod": "catalog:"
   }

@@ -1980,14 +1980,22 @@ describe('WorkflowExecuteAdditionalData', () => {
 				return () => finish(runWithData);
 			};
 
-			const runChild = async (abortSignal: AbortSignal, doNotWaitToFinish = false) =>
-				await executeWorkflow(
+			const runChild = async (abortSignal: AbortSignal, doNotWaitToFinish = false) => {
+				const options = mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish });
+				options.abortSignal = abortSignal;
+				return await executeWorkflow(
 					mock<IExecuteWorkflowInfo>({ id: 'workflow-123' }),
 					mock<IWorkflowExecuteAdditionalData>(),
-					mockExecuteOptions({ loadedWorkflowData: undefined, doNotWaitToFinish, abortSignal }),
+					options,
 				);
+			};
 
 			beforeEach(() => {
+				workflowPreExecute.run.mockClear();
+				activeExecutions.addNewRun.mockClear();
+				activeExecutions.finalizeExecution.mockClear();
+				executionPersistenceMock.saveExecutionOutcome.mockClear();
+				processRunExecutionData.mockClear();
 				activeExecutions.stopExecution.mockClear();
 				activeExecutions.attachWorkflowExecution.mockClear();
 			});
@@ -2008,15 +2016,50 @@ describe('WorkflowExecuteAdditionalData', () => {
 				await running;
 			});
 
-			it('stops the sub-workflow at once when the parent has already aborted', async () => {
-				const finish = startPendingChild();
-				const parent = new AbortController();
-				parent.abort();
+			it.each([false, true])(
+				'does not create a child after the parent stops (detached: %s)',
+				async (detached) => {
+					const parent = new AbortController();
+					parent.abort();
 
-				const running = runChild(parent.signal);
-				await vi.waitFor(() => expect(activeExecutions.stopExecution).toHaveBeenCalled());
-				finish();
-				await running;
+					await expect(runChild(parent.signal, detached)).rejects.toMatchObject({
+						name: 'AbortError',
+					});
+					expect(workflowPreExecute.run).not.toHaveBeenCalled();
+					expect(activeExecutions.addNewRun).not.toHaveBeenCalled();
+				},
+			);
+
+			it('does not create a child if the parent stops during admission', async () => {
+				const parent = new AbortController();
+				workflowPreExecute.run.mockImplementationOnce(async () => {
+					parent.abort();
+					return await Promise.resolve({ admission });
+				});
+
+				await expect(runChild(parent.signal)).rejects.toMatchObject({ name: 'AbortError' });
+				expect(activeExecutions.addNewRun).not.toHaveBeenCalled();
+			});
+
+			it('records an awaited child as canceled if the parent stops during registration', async () => {
+				const parent = new AbortController();
+				activeExecutions.addNewRun.mockImplementationOnce(async () => {
+					parent.abort();
+					return await Promise.resolve(EXECUTION_ID);
+				});
+
+				await expect(runChild(parent.signal)).rejects.toThrow(
+					'The execution was cancelled manually',
+				);
+				expect(processRunExecutionData).not.toHaveBeenCalled();
+				expect(executionPersistenceMock.saveExecutionOutcome).toHaveBeenCalledWith(
+					EXECUTION_ID,
+					expect.objectContaining({ status: 'canceled' }),
+				);
+				expect(activeExecutions.finalizeExecution).toHaveBeenCalledWith(
+					EXECUTION_ID,
+					expect.objectContaining({ status: 'canceled' }),
+				);
 			});
 
 			it('does not stop a sub-workflow that has already finished', async () => {

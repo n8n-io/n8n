@@ -47,6 +47,7 @@ import { RequireNodeDescriptionFieldsRule } from './require-node-description-fie
 import { RequireVersionRule } from './require-version.js';
 import { ResourceOperationPatternRule } from './resource-operation-pattern.js';
 import { SingleCredentialPerNodeRule } from './single-credential-per-node.js';
+import { SingleRegularNodeRule } from './single-regular-node.js';
 import { TriggerNodeConventionsRule } from './trigger-node-conventions.js';
 import { ValidAuthorRule } from './valid-author.js';
 import { ValidCodexFileRule } from './valid-codex-file.js';
@@ -88,6 +89,7 @@ export const rules = {
 	'resource-operation-pattern': ResourceOperationPatternRule,
 	'non-required-fields-in-collection': NonRequiredFieldsInCollectionRule,
 	'single-credential-per-node': SingleCredentialPerNodeRule,
+	'single-regular-node': SingleRegularNodeRule,
 	'trigger-node-conventions': TriggerNodeConventionsRule,
 	'credential-documentation-url': CredentialDocumentationUrlRule,
 	'node-class-description-icon-missing': NodeClassDescriptionIconMissingRule,

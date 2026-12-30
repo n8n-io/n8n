@@ -6,8 +6,9 @@ import {
 	REPEAT_MS,
 	STALE_MS,
 	WAIT_MS,
-	findPublishedRun,
+	chainsOf,
 	isReady,
+	upgradesCovered,
 	nodeMismatch,
 	planAlerts,
 	renderAlerts,
@@ -137,6 +138,8 @@ describe('planAlerts', () => {
 		const skipped = result('ALPINE_IMAGE', 'ready', { gateSkipped: true, autoMerge: false });
 		const { alerts } = planAlerts([skipped], {}, { now, manual: true, actor: 'octocat' });
 		assert.match(alerts[0], /manual run by @octocat skipped the 72-hour gate/);
+		const longer = planAlerts([{ ...skipped, gateHours: 96 }], {}, { now, manual: true });
+		assert.match(longer.alerts[0], /a manual run skipped the 96-hour gate/);
 		assert.match(alerts[0], /The pin is in the review PR\./);
 		assert.deepEqual(planAlerts([skipped], {}, { now }).alerts, []);
 		const node = { ...skipped, group: 'node' };
@@ -319,6 +322,145 @@ describe('isReady', () => {
 	});
 });
 
+describe('planAlerts for a Python update', () => {
+	const waiting = {
+		source: 'PYTHON_VERSION',
+		status: 'python-waiting',
+		platforms: [],
+		waiting: { version: '3.15.3', tags: ['python:3.15.3-slim-trixie'], security: false },
+	};
+
+	it('alerts after 3 days when a Python pin does not publish the new tag', () => {
+		const first = planAlerts([waiting], {}, { now });
+		const early = planAlerts([waiting], first.state, { now: now + 2 * DAY });
+		const late = planAlerts([waiting], first.state, { now: now + NODE_WAIT_MS });
+		assert.deepEqual(first.alerts, []);
+		assert.deepEqual(early.alerts, []);
+		assert.deepEqual(late.alerts, [
+			'Python `3.15.3` waits for 3 days, because these tags are missing: `python:3.15.3-slim-trixie`. Check the tags, or update the Python pins by hand.',
+		]);
+	});
+
+	it('alerts when the Python check fails for 2 runs, and keeps the start of the wait', () => {
+		const failed = {
+			source: 'PYTHON_VERSION',
+			status: 'python-check-failed',
+			platforms: [],
+			error: 'unauthorized',
+		};
+		const first = planAlerts([waiting], {}, { now });
+		const once = planAlerts([failed], first.state, { now: now + DAY });
+		const twice = planAlerts([failed], once.state, { now: now + 2 * DAY });
+		assert.deepEqual(once.alerts, []);
+		assert.deepEqual(once.state.pythonWaiting, first.state.pythonWaiting);
+		assert.deepEqual(twice.alerts, [
+			'The refresh could not check for a Python update for 2 runs: unauthorized. It opens no Python PR until it can.',
+		]);
+	});
+
+	it('does not repeat the waiting alert early after a run that could not check for a Python update', () => {
+		const failed = {
+			source: 'PYTHON_VERSION',
+			status: 'python-check-failed',
+			platforms: [],
+			error: 'timeout',
+		};
+		const first = planAlerts([waiting], {}, { now });
+		const late = planAlerts([waiting], first.state, { now: now + NODE_WAIT_MS });
+		const gap = planAlerts([failed], late.state, { now: now + NODE_WAIT_MS + DAY });
+		const after = planAlerts([waiting], gap.state, { now: now + NODE_WAIT_MS + 2 * DAY });
+		assert.equal(late.alerts.length, 1);
+		assert.deepEqual(after.alerts, []);
+	});
+
+	it('names the Python PR for a manual run that skipped the gate', () => {
+		const skipped = result('PYTHON_IMAGE', 'ready', { gateSkipped: true, group: 'python' });
+		const { alerts } = planAlerts([skipped], {}, { now, manual: true });
+		assert.match(alerts[0], /The pin is in the Python PR\./);
+	});
+
+	it('sends no version-update alert for a Python pin that has no fix', () => {
+		const { alerts } = planAlerts([result('PYTHON_IMAGE', 'no-upstream-fix')], {}, { now });
+		assert.deepEqual(alerts, []);
+	});
+});
+
+describe('planAlerts for the package upgrades', () => {
+	const stale = withRemaining('ALPINE_IMAGE', 'no-upstream-fix', [
+		finding('CVE-1', 'HIGH', 'busybox'),
+		finding('CVE-2', 'HIGH', 'musl'),
+	]);
+	const old = {
+		findings: {
+			'ALPINE_IMAGE CVE-1 busybox': ago(STALE_MS),
+			'ALPINE_IMAGE CVE-2 musl': ago(STALE_MS),
+		},
+	};
+
+	it('sends no 7-day alert for a finding that the upgrades of the base cover', () => {
+		const covered = new Map([['ALPINE_IMAGE', new Set(['busybox'])]]);
+		const { alerts, state } = planAlerts([stale], old, { now, covered });
+		assert.equal(alerts.length, 1);
+		assert.match(
+			alerts[0],
+			/1 finding fixable for 7 days or more without a new digest: CVE-2 \(HIGH: musl\)\./,
+		);
+		// The count of the covered finding goes on, in case the upgrade stops.
+		assert.equal(state.findings['ALPINE_IMAGE CVE-1 busybox'], ago(STALE_MS));
+	});
+
+	it('reads the covered packages from the bake file on master and from the open upgrades PR', async () => {
+		const bake = (alpine, debian) =>
+			`variable "ALPINE_UPGRADES" { default = "${alpine}" }\nvariable "DEBIAN_UPGRADES" { default = "${debian}" }\n`;
+		const prs = [{ branch: 'base-image-refresh/upgrades', sha: 'c'.repeat(40) }];
+		const asked = [];
+		const covered = await upgradesCovered(bake('busybox>=1.38.0-r13', ''), prs, async (sha) => {
+			asked.push(sha);
+			return bake('ssl_client>=1.38.0-r13', 'libc6=2.41-12+deb13u7');
+		});
+		assert.deepEqual(asked, ['c'.repeat(40)]);
+		assert.deepEqual([...covered.get('ALPINE_IMAGE')].sort(), ['busybox', 'ssl_client']);
+		assert.deepEqual([...covered.get('DEBIAN_IMAGE')], ['libc6']);
+		const none = await upgradesCovered(bake('', ''), [], async () => {
+			throw new Error('no PR to read');
+		});
+		assert.equal(none.get('ALPINE_IMAGE').size, 0);
+	});
+
+	it('reads the covered packages of the runners from their own PR', async () => {
+		const bake = (alpine, python) =>
+			`variable "ALPINE_UPGRADES" { default = "${alpine}" }\nvariable "PYTHON_ALPINE_UPGRADES" {\n  default = "${python}"\n}\n`;
+		const bakes = {
+			base: bake('busybox>=1.38.0-r13', ''),
+			runners: bake('', 'sqlite-libs>=3.54.1-r1'),
+		};
+		const prs = [
+			{ branch: 'base-image-refresh/upgrades', sha: 'base' },
+			{ branch: 'base-image-refresh/runners-upgrades', sha: 'runners' },
+		];
+		const covered = await upgradesCovered(bake('', 'zlib>=1.4-r0'), prs, async (sha) => bakes[sha]);
+		assert.deepEqual([...covered.get('PYTHON_IMAGE')].sort(), ['sqlite-libs', 'zlib']);
+		assert.deepEqual([...covered.get('ALPINE_IMAGE')], ['busybox']);
+	});
+
+	const upgradesBranches = ['base-image-refresh/upgrades', 'base-image-refresh/runners-upgrades'];
+	for (const branch of upgradesBranches) {
+		it(`alerts when the PR of ${branch} stays open for 48 hours`, () => {
+			const pr = {
+				number: 45006,
+				url: 'https://github.com/n8n-io/n8n/pull/45006',
+				branch,
+				createdAt: ago(WAIT_MS),
+				ready: true,
+				failedChecks: [],
+			};
+			assert.deepEqual(planAlerts([], {}, { now, prs: [pr] }).alerts, [
+				'<https://github.com/n8n-io/n8n/pull/45006|#45006> is open for 2 days without a merge.',
+			]);
+		});
+	}
+});
+
 describe('planAlerts for a Node update that waits', () => {
 	const waiting = (security = false) => ({
 		source: 'NODE_VERSION',
@@ -362,6 +504,21 @@ describe('planAlerts for a Node update that waits', () => {
 		const late = planAlerts([waiting()], gap.state, { now: now + NODE_WAIT_MS });
 		assert.deepEqual(gap.state.nodeWaiting, first.state.nodeWaiting);
 		assert.match(late.alerts[0], /^Node `26\.14\.2` waits for 3 days/);
+	});
+
+	it('does not repeat the waiting alert early after a run that could not check for a Node update', () => {
+		const failed = {
+			source: 'NODE_VERSION',
+			status: 'node-check-failed',
+			platforms: [],
+			error: 'timeout',
+		};
+		const first = planAlerts([waiting()], {}, { now });
+		const late = planAlerts([waiting()], first.state, { now: now + NODE_WAIT_MS });
+		const gap = planAlerts([failed], late.state, { now: now + NODE_WAIT_MS + DAY });
+		const after = planAlerts([waiting()], gap.state, { now: now + NODE_WAIT_MS + 2 * DAY });
+		assert.equal(late.alerts.length, 1);
+		assert.deepEqual(after.alerts, []);
 	});
 
 	it('starts again for a new version, and forgets a version that no longer waits', () => {
@@ -464,30 +621,45 @@ describe('planAlerts for the refresh PRs and the chains', () => {
 	});
 });
 
-describe('findPublishedRun', () => {
-	const hcl = readFileSync(new URL('../../../docker/docker-bake.hcl', import.meta.url), 'utf8');
-	const run = (sha, subject) => ({ head_sha: sha.repeat(40), head_commit: { message: subject } });
-	const runs = [
-		run('a', 'fix(core): Something else (#45010)'),
-		run('b', 'build: Update base image digests with fewer OS findings (#45009)'),
-		run('c', 'build: Update base image digests with fewer OS findings (#45008)'),
-	];
-
-	it('skips a refresh run that published no image', async () => {
-		const found = await findPublishedRun(runs, 'build-base-image.yml', {
-			bakeFileAt: async () => hcl,
-			resolve: (tag) => (tag.includes('c'.repeat(40)) ? digest('e') : null),
+describe('chainsOf', () => {
+	it('makes one chain for each publish run, so each base names the run that published it', () => {
+		const run = (char) => ({
+			head_sha: char.repeat(40),
+			html_url: `https://github.com/n8n-io/n8n/actions/runs/${char}`,
+			updated_at: `2026-11-2${char === 'a' ? 1 : 2}T00:00:00Z`,
 		});
-		assert.equal(found.run.head_sha, 'c'.repeat(40));
-		assert.equal(found.publishedHcl, hcl);
+		const chains = chainsOf('build-base-image.yml', [
+			{ source: 'RUNTIME_IMAGE', run: run('a') },
+			{ source: 'DEBIAN_RUNTIME_IMAGE', run: run('b') },
+		]);
+		assert.deepEqual(chains, [
+			{
+				workflow: 'build-base-image.yml',
+				sha: 'a'.repeat(40),
+				runUrl: 'https://github.com/n8n-io/n8n/actions/runs/a',
+				publishedAt: '2026-11-21T00:00:00Z',
+				lagging: ['RUNTIME_IMAGE'],
+			},
+			{
+				workflow: 'build-base-image.yml',
+				sha: 'b'.repeat(40),
+				runUrl: 'https://github.com/n8n-io/n8n/actions/runs/b',
+				publishedAt: '2026-11-22T00:00:00Z',
+				lagging: ['DEBIAN_RUNTIME_IMAGE'],
+			},
+		]);
 	});
 
-	it('finds no run when no refresh run published', async () => {
-		const found = await findPublishedRun(runs, 'build-base-image.yml', {
-			bakeFileAt: async () => hcl,
-			resolve: () => null,
-		});
-		assert.equal(found, null);
+	it('keeps the pins of one run in one chain', () => {
+		const run = { head_sha: 'a'.repeat(40), html_url: 'u', updated_at: 't' };
+		const chains = chainsOf('build-base-image.yml', [
+			{ source: 'RUNTIME_IMAGE', run },
+			{ source: 'DEBIAN_RUNTIME_IMAGE', run },
+		]);
+		assert.deepEqual(
+			chains.map((chain) => chain.lagging),
+			[['RUNTIME_IMAGE', 'DEBIAN_RUNTIME_IMAGE']],
+		);
 	});
 });
 
