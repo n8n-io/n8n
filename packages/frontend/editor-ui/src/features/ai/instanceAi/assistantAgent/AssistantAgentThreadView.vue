@@ -142,7 +142,11 @@ import { buildThreadArtifactsContext, createDisplayedExecutionReader } from '../
 import { isArtifactTab, isSavedArtifactTab, useCanvasPreview } from '../useCanvasPreview';
 import { provideOpenResource } from '@/features/ai/instanceAi/openResourceContext';
 import { toAgentPreviewComposerAttachment } from './assistantAgentPreviewHandoff';
+import { chatTokensToPlainText } from '@n8n/utils/chat-tokens';
+import InstanceAiGatewayActionsOffer from '../components/InstanceAiGatewayActionsOffer.vue';
+import { useGatewayActionsOffer } from '../composables/useGatewayActionsOffer';
 import { useMentionGatewayActions } from '@/features/ai/instanceAi/composables/useMentionGatewayActions';
+import { useGatewayActionsCard } from '../composables/useGatewayActionsCard';
 import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
 import {
 	fetchAssistantAgentThreadTabs,
@@ -842,12 +846,44 @@ const mentionInput = computed(() =>
 	mentions.menuOpen.value ? panel.value?.getInputElement() : null,
 );
 
+// --- Gateway credits actions: the @ menu section and the offer under the reply ---
 // An action picked in the @ menu stays out of the offer until the draft is sent.
 const menuGatewayActionSlugs = ref<string[]>([]);
 const mentionGatewayActions = useMentionGatewayActions({
 	menuOpen: () => mentions.menuOpen.value,
 	attachedSlugs: mentions.gatewayActionSlugs,
 });
+const gatewayActionsOffer = useGatewayActionsOffer({
+	artifactTurns: () => thread.artifactTurns,
+	requestText: () =>
+		chatTokensToPlainText(
+			panel.value?.messages.findLast((message) => message.role === 'user')?.content ?? '',
+		),
+	isStreaming: () => panel.value?.isBusy ?? true,
+	canSend: () => !creditsStore.isOutOfCredits,
+	attachedSlugs: mentions.gatewayActionSlugs,
+	hiddenSlugs: menuGatewayActionSlugs,
+});
+
+const {
+	active: activeGatewayActionsOffer,
+	dismiss: dismissGatewayActionsOffer,
+	addAll: addAllGatewayActions,
+} = useGatewayActionsCard(gatewayActionsOffer, async (text, attachments) => {
+	if (!panel.value) return false;
+	messageTelemetry.expectHostSend({
+		text,
+		authorship: { kind: 'prefill', prefillType: 'gateway_actions_offer' },
+	});
+	// Send outside the composer to preserve the draft and its attachments.
+	return (await panel.value.sendHostMessage(text, { attachments })) === 'sent';
+});
+
+/** The @ menu lists every action that fits, so "More tools" opens it. */
+function openGatewayActionsMenu(): void {
+	panel.value?.focusInput();
+	mentions.handleMenuOpenChange(true);
+}
 
 function handleGatewayActionMention(
 	action: GatewayActionChip,
@@ -1404,13 +1440,22 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							/>
 						</template>
 						<!-- Passed only with an offer, so the chat keeps its empty state and spacing. -->
-						<template v-if="activeFixWithAiOffer" #inline-offers>
+						<template v-if="activeFixWithAiOffer || activeGatewayActionsOffer" #inline-offers>
 							<InstanceAiFixWithAiPanel
+								v-if="activeFixWithAiOffer"
 								:node-name="activeFixWithAiOffer.errors[0].nodeName"
 								:error-message="activeFixWithAiOffer.errors[0].errorMessage"
 								:failed-count="activeFixWithAiOffer.errors.length"
 								@fix-with-ai="handleFixWithAiFromOffer"
 								@dismiss="dismissFixWithAiOffer"
+							/>
+							<InstanceAiGatewayActionsOffer
+								v-if="activeGatewayActionsOffer"
+								:chips="activeGatewayActionsOffer.chips"
+								:show-more-tools="mentions.canUseMentions.value && !activePostPublishWorkflowId"
+								@add-all="addAllGatewayActions"
+								@dismiss="dismissGatewayActionsOffer"
+								@more-tools="openGatewayActionsMenu"
 							/>
 						</template>
 						<template v-if="activePostPublishWorkflowId" #composer-replacement>

@@ -29,7 +29,13 @@ import { instrumentedRunGap } from '../tools/instrumented-run-guard';
 import { findWorkflowToolWorkflows } from '../tools/workflow-tool-workflow-resolver';
 import { nodeSimulationGap } from './non-http-node-types';
 import { SafeTestingFlagGate } from './safe-testing-flag-gate';
-import { countBy, noBlockedReasons, safeTrack, telemetryBackend } from './safe-testing-telemetry';
+import {
+	countBy,
+	noBlockedReasons,
+	safeTrack,
+	telemetryBackend,
+	telemetrySource,
+} from './safe-testing-telemetry';
 import { SimulationBackendRegistry } from './simulation-backend-registry';
 import {
 	type HeldActionDescriptor,
@@ -239,8 +245,9 @@ export class SimulationSessionService {
 	 * Call it when a turn ends before its agent started, for example because the user stopped it or
 	 * the runtime did not load. The turn stays in the chat as a finished one, and a chat with a
 	 * finished turn and no marker runs live. So a new test chat gets its marker here. Never throws.
+	 * `source` is the run source of the turn, for telemetry only.
 	 */
-	async keepUnstartedTestChat(owner: SessionOwner): Promise<void> {
+	async keepUnstartedTestChat(owner: SessionOwner, source?: string): Promise<void> {
 		const key = sessionKey(owner);
 		const cached = this.sessions.get(key);
 		if (!cached || cached.marked) return;
@@ -249,7 +256,7 @@ export class SimulationSessionService {
 			const saved = await this.threadRepository.markTestChat(owner.testChatId, cached.choice);
 			if (saved && sameChoice(saved.simulator, cached.choice)) {
 				cached.marked = true;
-				if (saved.started) cached.trackStart();
+				if (saved.started) cached.trackStart(source);
 				return;
 			}
 		} catch (error) {
@@ -794,7 +801,7 @@ export class SimulationSessionService {
 			testChatId: owner.testChatId,
 			...init,
 			// Runs before each turn's agent starts. Without the marker a later turn could run live.
-			markTestChat: async () => {
+			markTestChat: async (source) => {
 				// Once for each session with a world, in the same statement as the marker. A later
 				// turn without a world, on any main, then knows that the chat lost one.
 				const markWorld = init.world !== undefined && !entry.worldMarked;
@@ -810,14 +817,15 @@ export class SimulationSessionService {
 					throw new UserError('This test chat changed its simulator. Send the message again.');
 				}
 				// Not `entry.marked`: another main can have started the chat after this session opened.
-				if (saved.started) entry.trackStart();
+				if (saved.started) entry.trackStart(source);
 			},
 			saveWorld: async () => await this.saveWorld(entry),
 		});
 		const entry: CachedSession = {
 			session,
 			key,
-			trackStart: () => this.trackTestRunStarted(owner, init.world, init.capabilities),
+			trackStart: (source) =>
+				this.trackTestRunStarted(owner, source, init.world, init.capabilities),
 			...state,
 		};
 		this.sessions.set(key, entry);
@@ -1213,6 +1221,7 @@ export class SimulationSessionService {
 
 	private trackTestRunStarted(
 		input: SessionOwner,
+		source: string | undefined,
 		world: SimulationWorld | undefined,
 		capabilities: ToolTestCapability[],
 	): void {
@@ -1223,6 +1232,8 @@ export class SimulationSessionService {
 			agent_id: input.agentId,
 			project_id: input.projectId,
 			user_id: input.user.id,
+			thread_id: input.testChatId,
+			source: telemetrySource(source),
 			backend: telemetryBackend(world?.backend),
 			world_opened: world !== undefined,
 			simulated_tool_count: capabilities.length - blockedReasons.length,
@@ -1510,7 +1521,7 @@ interface CachedSession {
 	/** True after this session stored the test chat marker of its thread. */
 	marked: boolean;
 	/** Tracks the start of the test chat. Call it once, with the first marker. */
-	trackStart: () => void;
+	trackStart: (source?: string) => void;
 	/** True after this session stored on its thread that the chat had a world. */
 	worldMarked?: boolean;
 	/** The simulator of the chat. It does not change for the life of the chat. */

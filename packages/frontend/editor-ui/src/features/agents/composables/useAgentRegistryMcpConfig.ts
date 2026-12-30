@@ -22,6 +22,7 @@ import type {
 	McpToolSettings,
 } from '@/features/shared/toolsConnection/types';
 
+import { defaultAgentMcpToolPermissions } from './useMcpServerAdapter';
 import { useAgentMcpDiscovery } from './useAgentMcpDiscovery';
 import {
 	isAiGatewayMcpEntry,
@@ -44,6 +45,14 @@ export type AgentRegistryMcpDraft = Pick<
 	| 'connectionTimeoutMs'
 	| 'approvalRoute'
 >;
+
+export function registryMcpDefaults(nodeTypeName: string, supportsToolApproval = true) {
+	return {
+		metadata: { nodeTypeName },
+		toolPermissions: defaultAgentMcpToolPermissions(supportsToolApproval),
+		connectionTimeoutMs: DEFAULT_AGENT_MCP_CONNECTION_TIMEOUT_MS,
+	};
+}
 
 export interface AgentRegistryMcpModalData {
 	kind: 'registryMcpServer';

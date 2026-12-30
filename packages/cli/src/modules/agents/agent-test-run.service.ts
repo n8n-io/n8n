@@ -36,6 +36,7 @@ import {
 	noRoutes,
 	safeTrack,
 	telemetryBackend,
+	telemetrySource,
 } from './simulation/safe-testing-telemetry';
 import type { SimulationSession } from './simulation/simulation-session';
 import {
@@ -324,6 +325,7 @@ export class AgentTestRunService {
 			turnAdmitted: simulation.turnAdmitted,
 			releaseTestChat: simulation.release,
 			run: execution,
+			turnSource: () => execution.source,
 		});
 	}
 
@@ -338,11 +340,17 @@ export class AgentTestRunService {
 		await this.assertCanRunDraft(execution.user, execution.projectId);
 		let executionId: string | undefined;
 		const simulation = this.simulationResolver(execution, '', chatMode === 'test');
+		let { source } = execution;
 		const stream = this.agentExecutionOrchestratorService.resumeForChat({
 			...execution,
 			usePublishedVersion: false,
 			integrationType: N8N_CHAT_INTEGRATION_TYPE,
-			simulation: simulation.resolve,
+			simulation: async (threadId) => {
+				const session = await simulation.resolve(threadId);
+				// Before the turn starts, because the turn ends the suspended run.
+				if (session) source ??= await this.suspendedRunSource(threadId);
+				return session;
+			},
 			onExecutionRecorded: (id) => {
 				executionId = id;
 				onExecutionRecorded?.(id);
@@ -356,6 +364,7 @@ export class AgentTestRunService {
 			turnAdmitted: simulation.turnAdmitted,
 			releaseTestChat: simulation.release,
 			run: execution,
+			turnSource: () => source,
 		});
 	}
 
@@ -518,7 +527,13 @@ export class AgentTestRunService {
 	// The user is required: without one the flag and the test chat marker cannot be checked,
 	// so a missing user must never quietly mean a live run.
 	private simulationResolver(
-		execution: { user: User; agentId: string; projectId: string; abortSignal?: AbortSignal },
+		execution: {
+			user: User;
+			agentId: string;
+			projectId: string;
+			abortSignal?: AbortSignal;
+			source?: string;
+		},
 		message: string,
 		testRunRequested = false,
 	) {
@@ -565,7 +580,9 @@ export class AgentTestRunService {
 			turnAdmitted,
 			release: async () => {
 				// Under the lock, so the next turn sees the marker.
-				if (chat && !turnAdmitted()) await this.simulationSessions.keepUnstartedTestChat(chat);
+				if (chat && !turnAdmitted()) {
+					await this.simulationSessions.keepUnstartedTestChat(chat, execution.source);
+				}
 				await hold?.release();
 			},
 		};
@@ -582,6 +599,7 @@ export class AgentTestRunService {
 			turnAdmitted,
 			releaseTestChat,
 			run,
+			turnSource,
 		}: DraftRunConsumptionOptions & {
 			simulation?: () => SimulationSession | undefined;
 			turnAdmitted?: () => boolean;
@@ -589,6 +607,8 @@ export class AgentTestRunService {
 			releaseTestChat?: () => Promise<void>;
 			/** Absent for runs outside the test chat, e.g. the public API. */
 			run?: DraftRunIds;
+			/** The run source of the turn, known once the session is resolved. */
+			turnSource?: () => string | undefined;
 		},
 	): Promise<PreparedDraftRunResult> {
 		const state: DraftRunState = {
@@ -613,7 +633,27 @@ export class AgentTestRunService {
 			await releaseTestChat?.();
 			const session = simulation?.();
 			// A turn that fails before admission never ran, so it has no event.
-			if (session && turnAdmitted?.() && run) this.trackTestRunTurn(session, run, state, status);
+			if (session && turnAdmitted?.() && run) {
+				this.trackTestRunTurn(session, run, turnSource?.(), state, status);
+			}
+		}
+	}
+
+	/**
+	 * The preview chat and a finished workflow tool resume a run without a source. The execution of
+	 * the resumed turn then takes the source of the suspended run, so telemetry does too. Never
+	 * fails the turn.
+	 */
+	private async suspendedRunSource(threadId: string): Promise<string | undefined> {
+		try {
+			return (
+				(await this.agentExecutionService.findLatestSuspendedRun(threadId))?.source ?? undefined
+			);
+		} catch (error) {
+			this.logger.warn('[SafeTesting] Could not read the source of a resumed test chat turn', {
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return undefined;
 		}
 	}
 
@@ -621,6 +661,7 @@ export class AgentTestRunService {
 	private trackTestRunTurn(
 		session: SimulationSession,
 		run: DraftRunIds,
+		source: string | undefined,
 		state: DraftRunState,
 		status: TurnStatus,
 	): void {
@@ -629,6 +670,8 @@ export class AgentTestRunService {
 			agent_id: run.agentId,
 			project_id: run.projectId,
 			user_id: run.user.id,
+			thread_id: session.testChatId,
+			source: telemetrySource(source),
 			backend: telemetryBackend(session.backend),
 			status,
 			tool_call_count: calls.length,

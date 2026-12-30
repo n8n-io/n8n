@@ -13,7 +13,7 @@ import {
 } from '@n8n/scheduler';
 import { InstanceSettings } from 'n8n-core';
 
-import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
+import { SchedulerMetricsCollector } from '@/metrics/prometheus/scheduler-metrics.collector';
 
 import { AgentQualityCheckScheduledJobOwner } from './agent-quality-check-scheduled-job-owner';
 import { AgentScheduledJobOwner } from './agent-scheduled-job-owner';
@@ -44,7 +44,7 @@ export class DurableScheduler implements Scheduler {
 		globalConfig: GlobalConfig,
 		scheduleTriggerTaskHandler: ScheduleTriggerTaskHandler,
 		pollTriggerTaskHandler: PollTriggerTaskHandler,
-		metrics: PrometheusSchedulerMetricsService,
+		metrics: SchedulerMetricsCollector,
 		workflowOwner: WorkflowScheduledJobOwner,
 		agentOwner: AgentScheduledJobOwner,
 		systemTaskOwner: SystemTaskScheduledJobOwner,

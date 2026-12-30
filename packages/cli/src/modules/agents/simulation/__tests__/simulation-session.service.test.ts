@@ -194,7 +194,7 @@ describe('SimulationSessionService', () => {
 			const { service, threadRepository, telemetry } = setup({ backend });
 			const session = await service.openForDraftRun(openInput);
 
-			await service.keepUnstartedTestChat(openInput);
+			await service.keepUnstartedTestChat(openInput, 'instance-ai');
 
 			// No turn used the world, so a restart must not tell the user that it was lost.
 			expect(threadRepository.markTestChat).toHaveBeenCalledExactlyOnceWith('chat-1', {
@@ -202,7 +202,11 @@ describe('SimulationSessionService', () => {
 			});
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED,
-				expect.objectContaining({ world_opened: failure === undefined }),
+				expect.objectContaining({
+					world_opened: failure === undefined,
+					thread_id: 'chat-1',
+					source: 'instance-ai',
+				}),
 			);
 
 			await service.keepUnstartedTestChat(openInput);
@@ -918,14 +922,16 @@ describe('SimulationSessionService', () => {
 		const { service, telemetry } = setup({ backend: llmBackend() });
 		const session = await service.openForDraftRun(openInput);
 
-		await session!.markTestChat();
-		await session!.markTestChat();
+		await session!.markTestChat('chat');
+		await session!.markTestChat('instance-ai');
 
 		expect(telemetry.track).toHaveBeenCalledTimes(1);
 		expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED, {
 			agent_id: 'agent-1',
 			project_id: 'project-1',
 			user_id: 'user-1',
+			thread_id: 'chat-1',
+			source: 'chat',
 			backend: 'llm-mock',
 			world_opened: true,
 			simulated_tool_count: 4,
@@ -937,6 +943,28 @@ describe('SimulationSessionService', () => {
 			},
 		});
 	});
+
+	it.each([
+		{ turnSource: 'instance-ai', tracked: 'instance-ai' },
+		{ turnSource: undefined, tracked: 'unknown' },
+	])(
+		'tracks the source of the turn that starts the chat ($tracked), not of the turn that opened it',
+		async ({ turnSource, tracked }) => {
+			const { service, telemetry, threadRepository } = setup({ backend: llmBackend() });
+			// The first turn opens the session, and fails before it starts.
+			const opened = await service.openForDraftRun(openInput);
+			threadRepository.markTestChat.mockRejectedValueOnce(new Error('database down'));
+			await expect(opened!.markTestChat('chat')).rejects.toThrow('database down');
+
+			const session = await service.openForDraftRun(openInput);
+			await session!.markTestChat(turnSource);
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED,
+				expect.objectContaining({ thread_id: 'chat-1', source: tracked }),
+			);
+		},
+	);
 
 	it('marks the chat and starts the turn when telemetry throws', async () => {
 		const { service, telemetry, threadRepository, logger } = setup({ backend: llmBackend() });
