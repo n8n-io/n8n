@@ -1,0 +1,20 @@
+packages/cli/src/modules/promotions.ee/promote-dependency-check.service.ts
+  h_9b272a633435fb 56
+packages/cli/src/modules/promotions.ee/promote-dependency-check.ts
+  h_9b272a633435fb 166,182
+packages/cli/src/modules/promotions.ee/promote-preview.service.ts
+  h_9b272a633435fb 217
+packages/modules/promotions/frontend/src/promotionPreview.tree.ts
+  h_9b272a633435fb 16-17,181,301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f15c1ffb4e62b55ce566b9d7193e4143353abed5",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
