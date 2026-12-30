@@ -27,6 +27,7 @@ import { buildDateAnchors } from './date-anchors';
 import { findMockQuirks } from './mock-quirks';
 import { hostModelOptions, MockModelError, modelErrorText } from './mock-utils';
 import { extractNodeConfig, extractRedactedNodeConfig } from './node-config';
+import { findPlaceholderIds, identifierRules } from './placeholder-identifiers';
 import {
 	applyProviderShapeNormalizers,
 	findProviderShapeViolation,
@@ -187,7 +188,8 @@ export interface MockHandlerOptions {
 	redactSecrets?: boolean;
 	/**
 	 * Set for the test chat of an agent. The host owns the calls and can save them. Each write keeps a
-	 * short copy of its reply, so a later request gets the IDs that the mock made up.
+	 * short copy of its reply, so a later request gets the IDs that the mock made up. A placeholder
+	 * for an ID gets the error of the real API.
 	 */
 	testChat?: { calls: CallMemory };
 	/**
@@ -799,10 +801,10 @@ async function generateMockResponse(
 		'Generate the response for this EXACT endpoint and method.',
 	];
 
+	// Strip raw binary bytes (Buffers, FormData) BEFORE secret redaction so the
+	// LLM prompt always sees a JSON-safe structure even for multipart uploads.
+	const binarySafe = redactBinaryBody(request.body, getContentType(request.headers));
 	if (request.body) {
-		// Strip raw binary bytes (Buffers, FormData) BEFORE secret redaction so the
-		// LLM prompt always sees a JSON-safe structure even for multipart uploads.
-		const binarySafe = redactBinaryBody(request.body, getContentType(request.headers));
 		// A text body has no key names for `redactSecretKeys`, so read it as JSON or as a form first.
 		const sanitized = redactSecretKeys(
 			context.redactSecrets ? redactSecretBodyStrings(binarySafe) : binarySafe,
@@ -872,6 +874,11 @@ async function generateMockResponse(
 			);
 		}
 		sections.push(context.priorWrites);
+	}
+
+	if (context.testChat) {
+		const rules = identifierRules(findPlaceholderIds({ ...request, body: binarySafe }));
+		sections.push('', '## Identifiers of this request', rules);
 	}
 
 	// Anchors go last — the model's API knowledge carries training-era dates, so these

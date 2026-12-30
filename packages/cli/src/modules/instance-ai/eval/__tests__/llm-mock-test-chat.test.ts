@@ -27,6 +27,7 @@ function fakeProvider() {
 	/** The prompt of each request for a made-up reply, with the tool results that it carries. */
 	const http: string[] = [];
 	const mcp: string[] = [];
+	const seeds: string[] = [];
 	/** One submission for each turn of the model, or a list of parallel ones. */
 	const submissions: Array<Submission | Submission[]> = [];
 	const mcpReplies: object[] = [];
@@ -60,7 +61,10 @@ function fakeProvider() {
 			});
 		const json = (value: object) => reply([{ type: 'text', text: JSON.stringify(value) }]);
 		const { messages } = JSON.parse(body) as { messages: unknown };
-		if (body.includes('test data planner')) return json(SEED);
+		if (body.includes('test data planner')) {
+			seeds.push(JSON.stringify(messages));
+			return json(SEED);
+		}
 		if (body.includes('design the tool catalog')) return json(LIST);
 		if (gate) {
 			gate.onHeld();
@@ -87,7 +91,7 @@ function fakeProvider() {
 		}));
 		return reply(calls, 'tool_use');
 	};
-	return { fetch, http, mcp, submissions, mcpReplies, refusal, hold };
+	return { fetch, http, mcp, seeds, submissions, mcpReplies, refusal, hold };
 }
 
 function setup() {
@@ -403,6 +407,66 @@ describe('LLM mock of one test chat', () => {
 				});
 			}
 		});
+	});
+
+	describe('tells the model how to treat an identifier', () => {
+		it('names the field of a placeholder and never shows its value', async () => {
+			const { backend, input, submissions, http, mcp } = setup();
+			const world = await backend.openWorld(input);
+			const value = 'live-value-77a1 {{ $json.id }}';
+			const encoded = encodeURIComponent(value);
+			const url = `https://api.notes.example/${encoded}/x?session_id=${encoded}`;
+			submissions.push({ type: 'json', body: { ok: true } });
+
+			await send(world, 'POST', url, { session_id: value, nested: { auth_id: [value] } });
+			await callTool(world, 'create_page', { session_id: value });
+
+			const sectionOf = (prompt = '') =>
+				prompt.split('## Identifiers of this request')[1].split('## Date anchors')[0];
+			expect(sectionOf(http[0])).toContain('session_id, auth_id, the URL path');
+			expect(sectionOf(mcp[0])).toContain('session_id');
+			expect(sectionOf(http[0]) + sectionOf(mcp[0])).not.toContain('live-value');
+		});
+
+		it('does not read an uploaded file byte by byte', async () => {
+			const { backend, input, submissions, http } = setup();
+			const world = await backend.openWorld(input);
+			submissions.push({ type: 'json', body: { ok: true } });
+			const file = Buffer.from('made-up file');
+			const entries = vi.spyOn(Object, 'entries');
+
+			await send(world, 'POST', 'https://slack.com/api/files.upload', { channel: 'TODO', file });
+
+			expect(entries).not.toHaveBeenCalledWith(file);
+			entries.mockRestore();
+			expect(http[0]).toContain('needs an identifier, in: channel.');
+		});
+
+		it('plans no failure that the user did not ask for', async () => {
+			const { backend, input, seeds } = setup();
+			await backend.openWorld(input);
+
+			expect(seeds[0]).toContain('Plan no error');
+			expect(seeds[0].indexOf('Plan no error')).toBeLessThan(seeds[0].indexOf('## Date anchors'));
+		});
+
+		it.each([
+			['your-channel', 'needs an identifier, in: channel. The setup of the caller is not complete'],
+			['C042ABCDEF', 'Any other identifier is VALID'],
+		])(
+			'gives the rule for the channel %s of an HTTP request and an MCP call',
+			async (channel, rule) => {
+				const { backend, input, submissions, http, mcp } = setup();
+				const world = await backend.openWorld(input);
+				submissions.push({ type: 'json', body: { ok: true } });
+
+				await send(world, 'POST', POST_MESSAGE, { channel, text: 'hi' });
+				await callTool(world, 'create_page', { channel });
+
+				expect(http[0]).toContain(rule);
+				expect(mcp[0]).toContain(rule);
+			},
+		);
 	});
 
 	describe('asks the model no more than it needs', () => {
