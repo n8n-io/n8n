@@ -879,6 +879,47 @@ describe('RunData', () => {
 		expect(getByTestId('ndv-data-pagination')).toBeInTheDocument();
 	});
 
+	it('goes back to the last page when a new run has fewer pages', async () => {
+		const items = (length: number) =>
+			Array.from({ length }, (_, id) => ({ json: { id: `item-${id}` } }));
+		const { getByTestId, findByText } = render({
+			defaultRunItems: items(100),
+			displayMode: 'json',
+		});
+
+		await userEvent.click(within(getByTestId('ndv-data-pagination')).getByText('4'));
+		expect(await findByText('"item-75"')).toBeInTheDocument();
+
+		const executionStateStore = useWorkflowExecutionStateStore(
+			createWorkflowDocumentId(workflowsStore.workflowId),
+		);
+		executionStateStore.setWorkflowExecutionData(
+			createTestWorkflowExecutionResponse({
+				status: 'success',
+				data: createRunExecutionData({
+					resultData: {
+						runData: {
+							'Test Node': [
+								{
+									startTime: 0,
+									executionIndex: 0,
+									executionTime: 1,
+									data: { main: [items(50)] },
+									source: [null],
+								},
+							],
+						},
+					},
+				}),
+			}),
+		);
+
+		expect(await findByText('"item-25"')).toBeInTheDocument();
+		expect(
+			within(getByTestId('ndv-data-pagination')).getAllByTestId('pagination-item'),
+		).toHaveLength(2);
+	});
+
 	describe('automatic built-in display modes', () => {
 		const binaryItem = {
 			json: {},
