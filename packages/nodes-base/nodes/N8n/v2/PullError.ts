@@ -6,16 +6,20 @@ import {
 	type INodeExecutionData,
 } from 'n8n-workflow';
 
-export async function throwPullConflictError(
+export async function throwPullError(
 	this: IExecuteSingleFunctions,
 	items: INodeExecutionData[],
 	{ statusCode, body }: IN8nHttpFullResponse,
 ): Promise<INodeExecutionData[]> {
-	if (
-		statusCode !== 409 ||
-		!Array.isArray(body) ||
-		this.getNodeParameter('operation') !== 'pullSourceControl'
-	) {
+	if (this.getNodeParameter('operation') !== 'pullSourceControl') {
+		return items;
+	}
+
+	if (statusCode === 400 && typeof body === 'string' && body !== '') {
+		throw new NodeApiError(this.getNode(), {}, { httpCode: String(statusCode), message: body });
+	}
+
+	if (statusCode !== 409 || !Array.isArray(body)) {
 		return items;
 	}
 

@@ -59,7 +59,7 @@ export const properties: INodeProperties[] = [
 				displayName: "Include",
 				name: "include",
 				type: "options",
-				default: "",
+				default: "schemas",
 				options: [
 					{
 						name: "Schemas",

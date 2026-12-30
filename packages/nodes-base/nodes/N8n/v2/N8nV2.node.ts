@@ -12,7 +12,7 @@ import { getGlobalRoles, getProjectRoles } from '../shared/Roles';
 import { searchWorkflows } from '../shared/WorkflowLocator';
 import { sendArrayBodyAsJson, splitArrayResponse } from './ArrayPayloads';
 import { publicApiErrorRouting } from './PublicApiError';
-import { throwPullConflictError } from './PullConflictError';
+import { throwPullError } from './PullError';
 import { properties } from './generated/properties.generated';
 
 const resourceRouting = {
@@ -20,7 +20,7 @@ const resourceRouting = {
 	send: { preSend: [sendArrayBodyAsJson] },
 	output: {
 		postReceive: [
-			throwPullConflictError,
+			throwPullError,
 			...(publicApiErrorRouting.output?.postReceive ?? []),
 			splitArrayResponse,
 		],

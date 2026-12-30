@@ -33,4 +33,15 @@ describe('N8nV2', () => {
 
 		expect(missing).toEqual([]);
 	});
+
+	it('should select schemas when the user adds Include to Discover', () => {
+		const include = fields.find(
+			({ name, displayOptions }) =>
+				name === 'options' && displayOptions?.show?.resource?.includes('discover'),
+		);
+
+		expect(include?.options).toContainEqual(
+			expect.objectContaining({ name: 'include', default: 'schemas' }),
+		);
+	});
 });

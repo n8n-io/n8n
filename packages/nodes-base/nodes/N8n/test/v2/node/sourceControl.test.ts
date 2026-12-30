@@ -45,4 +45,23 @@ describe('N8nV2 source control operations', () => {
 			),
 		),
 	);
+
+	harness.setupTest(
+		failsWith(
+			'Invalid workflow ids: first',
+			testData(
+				'should fail with the reason that the server gives when it rejects the pull',
+				{ resource: 'sourceControl', operation: 'pullSourceControl' },
+				[
+					{
+						method: 'post',
+						path: '/source-control/pull',
+						statusCode: 400,
+						responseBody: 'Invalid workflow ids: first',
+					},
+				],
+				[],
+			),
+		),
+	);
 });

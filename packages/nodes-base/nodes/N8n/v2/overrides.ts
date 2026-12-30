@@ -209,7 +209,7 @@ export const overrides = {
 
 	listDataTables: { default: true },
 
-	getDiscover: { default: true, splitItems: true },
+	getDiscover: { default: true, splitItems: true, fields: { include: { default: 'schemas' } } },
 
 	getTestRuns: {
 		default: true,
