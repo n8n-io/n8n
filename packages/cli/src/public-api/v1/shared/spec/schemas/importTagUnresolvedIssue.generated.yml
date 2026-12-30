@@ -14,29 +14,29 @@ properties:
       - permission-denied
   sourceId:
     type: string
-    description: Tag id as it appears in the package. Absent for `permission-denied`.
+    description: Tag ID in the package. Omitted for `permission-denied`.
   name:
     type: string
-    description: The (trimmed) package tag name. Absent for `permission-denied`.
+    description: Tag name without leading or trailing spaces. Omitted for `permission-denied`.
   missingScope:
     type: string
     enum:
       - tag:create
       - tag:update
-    description: 'For `permission-denied`: the global scope the importing user lacks.'
+    description: Missing global permission.
   existingTagId:
     type: string
-    description: Id of the contested target tag — the different tag currently holding the wanted name, or the target tag a blocked reconcile would re-key. Absent when two package tags collide with each other rather than over a target tag.
+    description: ID of the existing tag that uses the requested name. Omitted if the conflict is between package tags.
   existingName:
     type: string
-    description: 'For `rename-drift`: the current name of the same-id target tag.'
+    description: Current name of the tag with the same ID.
   usedBy:
     type: array
     items:
       $ref: packageRequirementConsumer.generated.yml
-    description: Package consumers that reference the source tag. This excludes skipped consumers and workflows attached to the contested target tag.
+    description: Items in the package that use this tag, excluding skipped items.
 required:
   - type
   - kind
   - usedBy
-description: "A tag referenced by the package's workflows that could not be resolved on the target instance. `kind` distinguishes the cause: `rename-drift` (the same-id target tag carries a different name — under `tagConflictPolicy=fail`, or `rename` when the package name is held by another tag), `name-collision` (the id is free but the name belongs to a different tag under `tagMissingMode=create` with `tagConflictPolicy=fail`; also raised when two package tags collide with each other, or when the target tag a reconcile would re-key is claimed by another package tag), `invalid-name` / `invalid-id` (the package tag's name or id cannot be written on this instance), or `permission-denied` (the importing user lacks the global `tag:create` / `tag:update` scope the plan needs)."
+description: '`rename-drift` means the same ID has a different name. `name-collision` means two tags use the same name. `invalid-name` and `invalid-id` identify invalid tag data. `permission-denied` means you need `tag:create` or `tag:update`.'

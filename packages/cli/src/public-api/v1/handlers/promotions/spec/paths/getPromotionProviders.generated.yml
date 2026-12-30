@@ -3,9 +3,9 @@ tags:
   - Promotions
 summary: 'Beta: List promotion providers'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes are possible before the next major release.
 
-  Returns a cursor-paginated list of providers, without their public configuration.
+  Get a provider by ID to see its configuration.
 
   Requires the `promotions:readProviders` API key scope.
 x-required-scope: promotions:readProviders

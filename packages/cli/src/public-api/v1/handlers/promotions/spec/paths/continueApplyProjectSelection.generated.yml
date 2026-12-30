@@ -1,11 +1,19 @@
 operationId: continueApplyProjectSelection
 tags:
   - Promotions
-summary: 'Beta: Continue applying a selection after binding setup'
+summary: 'Beta: Continue applying selected project changes'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes are possible before the next major release.
 
-  Rechecks the project's Apply source and the current bindings for the selection. Resend the full selection: workflowIds and folderIds. Send the required expectedSource with the environmentId, branchName, and full commitSha from the reviewed Apply result. Optionally send expectedPreviewRevision with the revision of the reviewed Apply preview. Send `confirmDestructiveChanges: true` to also apply destructive data table changes. Send `confirmMissingDependencies: true` to continue without the entries of `check.missingDependencies` that have `blocking: false`. Without it, an Apply that has such an entry returns `blocked` and changes nothing. An entry with `blocking: true` stops the Apply with or without the confirmation. Apply never creates a credential of another project. The workflow keeps its reference to the credential, and the credential stays missing. The two confirmations are independent. With expectedPreviewRevision, they cover only what the reviewed preview showed. The server does not keep a session. Status `source-changed` or `preview-changed` requires a new Apply review. Status `blocked` returns every blocker again, before import writes. Status `applied` includes counts, warnings and `missingDependencies`: the confirmed entries, which are still missing on this instance. Inspect status before reading counts. Unselected content stays unchanged. Requires the same Apply environment and permissions as the initial selection apply. The importer checks user write permissions. Another operation on the same environment returns 423.
+  Resend the same `workflowIds`, `folderIds`, and `credentialIds`. Set `confirmDestructiveChanges` only if you accept the loss of values in removed or retyped columns.
+
+  Send `expectedSource` with `environmentId`, `branchName`, and the full `commitSha` from the blocked result. Include `expectedPreviewRevision` to limit confirmations to the reviewed changes.
+
+  Resolve all dependencies marked `blocking: true`. To proceed without the others, set `confirmMissingDependencies`. You can't publish affected workflows until the dependencies are available.
+
+  If `status` is `source-changed` or `preview-changed`, get a new preview. For `blocked`, see `check` for remaining issues. Only `applied` includes counts.
+
+  HTTP 423 means another operation is running on the environment. Retry when it finishes.
 
   Requires the `promotions:apply` API key scope.
 x-required-scope: promotions:apply
@@ -36,14 +44,14 @@ requestBody:
               type: string
               minLength: 1
               maxLength: 36
-            description: Folders of the project on the branch. Apply creates a selected folder, or moves and renames it to match the branch.
+            description: Folder IDs to create, move, or rename to match the branch.
           credentialIds:
             type: array
             items:
               type: string
               minLength: 1
               maxLength: 36
-            description: Credentials of the project on the branch. Apply updates only the name, description and expressions of a selected credential, so its secrets stay. A credential that does not exist in the project blocks Apply.
+            description: IDs of existing project credentials. Apply updates their names, descriptions, and expressions. Secrets and settings stay unchanged. A missing credential blocks Apply.
           expectedSource:
             type: object
             properties:
@@ -65,13 +73,13 @@ requestBody:
           expectedPreviewRevision:
             type: string
             pattern: ^[0-9a-f]{64}$
-            description: The `revision` of the reviewed preview. The operation builds the preview again. When it differs, the operation returns status `preview-changed` and changes nothing.
+            description: Send the reviewed `revision`. If the preview changes, n8n returns `preview-changed` and makes no changes.
           confirmDestructiveChanges:
             type: boolean
-            description: 'Also applies destructive data table changes, which a `destructive-change` conflict reports: removed or retyped columns. The values in those columns are removed. Rows and other columns are kept. On a full apply, also deletes the team projects that a `project-deletion` conflict reports, with everything in them. Without `expectedPreviewRevision`, the confirmation covers every such change and deletion when Continue runs, including those that are not in the reviewed result.'
+            description: Allow changes that remove columns or change their type. Both delete all values in those columns. For an instance Apply, this also deletes the listed team projects and all their contents. Without `expectedPreviewRevision`, you also confirm changes since your review.
           confirmMissingDependencies:
             type: boolean
-            description: 'Continues without the entries of `check.missingDependencies` that have `blocking: false`. Without it, such an entry returns status `blocked`. Without `expectedPreviewRevision`, it covers every such entry when Continue runs, including those that are not in the reviewed result.'
+            description: 'Continue without missing dependencies marked `blocking: false`. Without `expectedPreviewRevision`, you also confirm dependencies that went missing after your review.'
         required:
           - expectedSource
         additionalProperties: false

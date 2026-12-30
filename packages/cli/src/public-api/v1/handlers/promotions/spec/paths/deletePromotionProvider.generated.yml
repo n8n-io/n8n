@@ -3,9 +3,9 @@ tags:
   - Promotions
 summary: 'Beta: Delete a promotion provider'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes are possible before the next major release.
 
-  A provider used by an environment cannot be deleted.
+  Remove this provider from all environments first.
 
   Requires the `promotions:manageProviders` API key scope.
 x-required-scope: promotions:manageProviders

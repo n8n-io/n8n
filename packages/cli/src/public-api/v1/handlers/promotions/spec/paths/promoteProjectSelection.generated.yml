@@ -1,11 +1,19 @@
 operationId: promoteProjectSelection
 tags:
   - Promotions
-summary: "Beta: Promote a selection of a project's workflows and folders"
+summary: 'Beta: Promote selected workflows, folders, and credentials'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes are possible before the next major release.
 
-  Promotes a chosen set of a team project's workflows and folders to the branch of the project's Promote environment. The project's own details (name, icon, description and telemetry tags) are always written, so a request without workflowIds and folderIds promotes only the project. A selected folder is written with the folders above it; a renamed or moved folder moves the workflows inside it on the branch, without changing their content. Status 400 with 'Nothing to promote' means the branch already matches the selection. Send ids only; the server reads each one now, so the push carries the current state. Live and archived workflows the project owns are exported, so an archived id stays on the branch as archived; an id whose workflow is gone from the instance leaves the branch, matching the project's change list. A workflow that moved into or out of the project since the branch was written is refused with 400; move it back first. A deletion the branch does not hold under this project rejects the whole request before any write. Requires a Promote environment to resolve for the project (its own Promote environment, otherwise the instance Promote environment). Optionally send expectedPreviewRevision with the revision of the reviewed Promote preview. Status `preview-changed` means the project on this instance or its branch changed since that review, and nothing was pushed. Promote does not write a credential of another project, or of a personal project, to the branch. A credential, sub-workflow or error workflow that a selected workflow uses is a missing dependency when a personal project owns it, or when another team project owns it and the branch does not hold it. When the selection has missing dependencies, send confirmMissingDependencies to promote without them. Without it, status `missing-dependencies` returns them in `missingDependencies`, and nothing is pushed. With expectedPreviewRevision, the confirmation covers exactly the lists of the reviewed preview. Status `promoted` includes counts and git, and lists the confirmed entries in `missingDependencies`. Inspect status before reading counts. When reviews are on and approval is always required, GitLab pushes to a new branch and opens a merge request. Generic Git always pushes to the base branch, even if the saved setting says to create a branch. Instance owners and admins can always promote. Project admins and editors can promote their project. A custom project role with the promotions:promote scope can promote its project. Another operation on the same environment returns 423.
+  Push the selected changes to the project's Promote branch or the instance default. n8n always pushes project details, even if you omit all three ID lists. Selected folders include their parents. Credentials must belong to this project. Secret values stay on the instance.
+
+  Archived workflows stay archived. Selecting a deleted workflow removes it from the branch. Move workflows back to their original project before promoting them. If the branch already matches the selection, n8n returns HTTP 400 with `Nothing to promote`.
+
+  When reviews are on, GitLab opens a merge request if the instance or environment requires approval. Generic Git always pushes to the base branch.
+
+  Check `status` before reading `counts`. For `missing-dependencies`, review `missingDependencies` and set `confirmMissingDependencies` to push without them. Send `revision` as `expectedPreviewRevision` to confirm only the reviewed list. If the result is `preview-changed`, review the changes again. Only `promoted` means n8n pushed changes. See `git.branchName` for the branch.
+
+  HTTP 423 means another operation is running on the environment. Retry when it finishes.
 
   Requires the `promotions:promote` API key scope.
 x-required-scope: promotions:promote
@@ -35,26 +43,26 @@ requestBody:
               type: string
               minLength: 1
               maxLength: 36
-            description: Folders of the project to promote. Promote writes a selected folder with its current name and place, even when it is empty.
+            description: Folder IDs to promote. Includes empty folders and preserves their names and locations.
           credentialIds:
             type: array
             items:
               type: string
               minLength: 1
               maxLength: 36
-            description: Credentials that the project owns, to promote without a selected workflow that uses them. Promote writes a credential under the folder of its owner project. It never writes secret values.
+            description: IDs of credentials this project owns. You can promote them separately from workflows. Secret values stay on this instance.
           commitMessage:
             type: string
             minLength: 1
             maxLength: 1000
-            description: Message for the promotion commit. If you omit it, the commit uses a generated message.
+            description: Git commit message. By default, n8n generates one.
           expectedPreviewRevision:
             type: string
             pattern: ^[0-9a-f]{64}$
-            description: The `revision` of the reviewed preview. The operation builds the preview again. When it differs, the operation returns status `preview-changed` and changes nothing.
+            description: Send the reviewed `revision`. If the preview changes, n8n returns `preview-changed` and makes no changes.
           confirmMissingDependencies:
             type: boolean
-            description: Promotes without the dependencies in `missingDependencies`. Without it, a Promote that has missing dependencies returns status `missing-dependencies` and pushes nothing. Without `expectedPreviewRevision`, it covers every missing dependency when the Promote runs, including those that are not in the reviewed result.
+            description: Push without missing dependencies. Otherwise, n8n returns `missing-dependencies` and pushes nothing. Without `expectedPreviewRevision`, you also confirm dependencies that went missing after your review.
         additionalProperties: false
 responses:
   '200':

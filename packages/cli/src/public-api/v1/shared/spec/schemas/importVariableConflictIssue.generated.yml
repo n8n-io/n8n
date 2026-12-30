@@ -9,7 +9,7 @@ properties:
     description: Name of the variable whose value differs.
   projectId:
     type: string
-    description: Project owning the resolved variable. Absent when it resolved at the global scope.
+    description: Project that owns the variable. Omitted for global variables.
   usedBy:
     type: array
     items:
@@ -18,4 +18,4 @@ required:
   - type
   - name
   - usedBy
-description: A variable that resolved in the target project or the global scope, but whose value differs from the one the package bundles for it, under `variableConflictPolicy=fail`. Also reported under `overwrite`, once per scope, when the projects of a package resolve one row and disagree about the value it should hold. Values are never reported — only the name and the scope the variable was found in.
+description: Under `fail`, the package value differs from the existing value. Under `overwrite`, different projects would set the same variable to different values. The response omits the values.

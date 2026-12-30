@@ -1,11 +1,11 @@
 operationId: getPromotionProvider
 tags:
   - Promotions
-summary: 'Beta: Retrieve a promotion provider'
+summary: 'Beta: Get a promotion provider'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes are possible before the next major release.
 
-  Returns the provider with its public configuration. Secrets are never returned.
+  Returns the public configuration without secrets.
 
   Requires the `promotions:readProviders` API key scope.
 x-required-scope: promotions:readProviders

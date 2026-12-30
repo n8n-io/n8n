@@ -3,9 +3,11 @@ tags:
   - Promotions
 summary: 'Beta: Update a promotion provider'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes are possible before the next major release.
 
-  Renames the provider, and replaces its credentials when `auth` is sent. A Git host provider can also update its base URL. A different API destination requires `auth` in the same request. Changed credentials and host settings are validated before they save. If another request changes the credentials or configuration before this update saves, the update returns 409. Reload the provider and try again. For GitLab, the service uses n8n as the Git transport username. Its auth.username is optional. The service ignores any supplied username. Plain Git token authentication requires auth.username. New credentials apply to every environment that uses this provider. The authentication method cannot change. A change of the base URL returns 423 while another operation runs on an environment that uses this provider.
+  Include `auth` to replace credentials for every environment that uses this provider. You can't change the authentication method. Changing the GitLab API destination also requires `auth`. n8n verifies the new credentials and host settings before saving.
+
+  If the provider changed during the update (HTTP 409), reload it and retry. Wait for active operations to finish before changing the base URL (HTTP 423).
 
   Requires the `promotions:manageProviders` API key scope.
 x-required-scope: promotions:manageProviders

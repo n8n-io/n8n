@@ -1,11 +1,13 @@
 operationId: disconnectPromotionCheckout
 tags:
   - Promotions
-summary: "Beta: Remove an environment's local checkout"
+summary: 'Beta: Disconnect a promotion environment'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes are possible before the next major release.
 
-  Removes the local checkout on this instance, asks the other main instances to remove theirs, and keeps the environment, its credentials, and the trusted SSH host keys. Another operation on the same environment returns 423.
+  Removes the local checkout and asks other main instances to remove theirs. The environment, credentials, and trusted SSH host keys stay in place.
+
+  HTTP 423 means another operation is running on the environment. Retry when it finishes.
 
   Requires the `promotions:manageEnvironments` API key scope.
 x-required-scope: promotions:manageEnvironments

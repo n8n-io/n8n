@@ -19,35 +19,32 @@ describe('the help of --expected-preview-revision', () => {
 		{
 			name: 'promote',
 			commandClass: PromotionEnvironmentPromote,
-			description: 'Revision of the reviewed Promote check, from `promote-check <id> --json`',
+			description: 'Revision from `promote-check <id> --json`',
 		},
 		{
 			name: 'promote-selection',
 			commandClass: PromotionEnvironmentPromoteSelection,
-			description:
-				'Revision of the reviewed Promote preview, from `list-changes <projectId> promote --json`',
+			description: 'Revision from `list-changes <projectId> promote --json`',
 		},
 		{
 			name: 'apply',
 			commandClass: PromotionEnvironmentApply,
-			description: 'Revision of the reviewed Apply preview, from `list-apply-changes <id> --json`',
+			description: 'Revision from `list-apply-changes <id> --json`',
 		},
 		{
 			name: 'apply-continue',
 			commandClass: PromotionEnvironmentApplyContinue,
-			description: 'Revision of the reviewed Apply preview, from `list-apply-changes <id> --json`',
+			description: 'Revision from `list-apply-changes <id> --json`',
 		},
 		{
 			name: 'apply-selection',
 			commandClass: PromotionEnvironmentApplySelection,
-			description:
-				'Revision of the reviewed Apply preview, from `list-changes <projectId> apply --json`',
+			description: 'Revision from `list-changes <projectId> apply --json`',
 		},
 		{
 			name: 'apply-selection-continue',
 			commandClass: PromotionEnvironmentApplySelectionContinue,
-			description:
-				'Revision of the reviewed Apply preview, from `list-changes <projectId> apply --json`',
+			description: 'Revision from `list-changes <projectId> apply --json`',
 		},
 	])('names only the command that gives the revision of $name', ({ commandClass, description }) => {
 		const help = commandClass.flags.expectedPreviewRevision.description;

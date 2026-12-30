@@ -1,11 +1,11 @@
 operationId: getPromotionReview
 tags:
   - Promotions
-summary: 'Beta: Retrieve a promotion review'
+summary: 'Beta: Get a promotion review'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes are possible before the next major release.
 
-  Returns one promotion review with the same fields as the list. Reads the merge request from the Git host now. Returns 404 when the Inbox of the key owner does not show the review.
+  Fetches the latest merge request details from the Git host. Returns HTTP 404 if the review isn't in your Inbox.
 
   Requires the `promotions:readReviews` API key scope.
 x-required-scope: promotions:readReviews
@@ -32,7 +32,7 @@ responses:
               enum:
                 - open
                 - closed
-              description: The Inbox tab of the review. `closed` covers the merged and the closed reviews.
+              description: Inbox tab. `closed` includes merged and closed reviews.
             reviewState:
               type: string
               enum:
@@ -40,7 +40,7 @@ responses:
                 - changes_requested
                 - merged
                 - closed
-              description: The state of the review. `open` and `changes_requested` come from the Git host. `merged` and `closed` are final.
+              description: The Git host reports `open` and `changes_requested`. `merged` and `closed` are final.
             reviewType:
               type: string
               enum:
@@ -106,15 +106,15 @@ responses:
                 - unreachable
                 - no_connection
                 - null
-              description: Why the Git host data is missing. Then `title`, `webUrl` and `headCommitSha` are NULL, and `hasConflicts` is false without a check. NULL when the Git host answered.
+              description: Why n8n couldn't read the merge request, or `null` on success. On error, `title`, `webUrl`, and `headCommitSha` are `null`. n8n sets `hasConflicts` to `false` without checking.
             headCommitSha:
               type: string
               nullable: true
-              description: The head of the merge request on the Git host. It differs from `runCommitSha` after a push on the Git host.
+              description: Latest commit on the merge request. A later push can make it differ from `runCommitSha`.
             runCommitSha:
               type: string
               nullable: true
-              description: The commit that n8n pushed in the newest promotion.
+              description: Commit n8n pushed in the latest promotion.
             hasConflicts:
               type: boolean
             createdAt:

@@ -1,11 +1,11 @@
 operationId: getPromotionEnvironmentApplyPackageProjects
 tags:
   - Promotions
-summary: 'Beta: List the team projects in the package of an Apply environment'
+summary: 'Beta: List team projects on the Apply branch'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes are possible before the next major release.
 
-  Reads the package at the Apply branch tip and returns its team projects. `missing` is true when no project on this instance has the ID of the project. A project Apply environment can link a project only when its package holds exactly one project. Link it with `POST /promotions/environments/{promotionEnvironmentId}/projects/{projectId}`. When `missing` is true, create the project with `POST /projects` first. `git` is null when the branch has no package yet. Requires an Apply environment.
+  `missing` means no project on this instance has that ID. Create it with `POST /projects` before linking it. A project environment can link only to a package with exactly one project. If the branch has no package, `git` is `null`.
 
   Requires the `promotions:readEnvironments` API key scope.
 x-required-scope: promotions:readEnvironments

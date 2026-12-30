@@ -375,7 +375,7 @@ describe('missing dependencies of a blocked Apply', () => {
 	const CONTINUE = `  n8n-cli promotion-environment apply-continue env-1 --expected-environment-id=env-1 --expected-branch=release --expected-commit-sha=${SHA}`;
 	const OUTSIDE_ACCESS_LIST = [
 		'Outside your access (1)',
-		'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+		'These dependencies are missing from the branch or belong to a project you cannot access.',
 		'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
 	];
 
@@ -486,12 +486,12 @@ describe('missing dependencies of a blocked Apply', () => {
 				'  Outside your access: 0',
 				'',
 				'Needs your action (2)',
-				'Resolve these dependencies on this instance. An entry that stops the Apply must be resolved before you apply.',
+				'Resolve any dependency marked "stops the Apply" before continuing.',
 				'  Credential "Billing API" (httpHeaderAuth): not on this instance; stops the Apply; used by Weekly report',
 				'  Workflow "Send alert": archived on this instance; used by Weekly report',
 				'',
 				'Outside your access (1)',
-				'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+				'These dependencies are missing from the branch or belong to a project you cannot access.',
 				'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
 				'',
 				'Run with --json for the details. After you resolve them, run:',
@@ -526,7 +526,7 @@ describe('missing dependencies of a blocked Apply', () => {
 				'  Outside your access: 1',
 				'',
 				'Outside your access (2)',
-				'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+				'These dependencies are missing from the branch or belong to a project you cannot access.',
 				'  Credential "Shared CRM" (hubspotApi): this project cannot use it; stops the Apply; used by Weekly report',
 				'  Credential "Old CRM" (hubspotApi): not on this instance; used by Weekly report',
 				'',
@@ -675,7 +675,7 @@ describe.each([
 				'Apply needs a confirmation. Nothing was imported.',
 				'',
 				'Outside your access (1)',
-				'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+				'These dependencies are missing from the branch or belong to a project you cannot access.',
 				'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
 				'',
 				'Run with --json for the details.',
@@ -742,7 +742,7 @@ describe('promotion-environment apply-continue command', () => {
 	const CONTINUE = `  n8n-cli promotion-environment apply-continue env-1 --expected-environment-id=env-1 --expected-branch=release --expected-commit-sha=${SHA}`;
 	const OUTSIDE_ACCESS_LIST = [
 		'Outside your access (1)',
-		'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+		'These dependencies are missing from the branch or belong to a project you cannot access.',
 		'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
 	];
 	const projectDeletion = (name: string) => ({

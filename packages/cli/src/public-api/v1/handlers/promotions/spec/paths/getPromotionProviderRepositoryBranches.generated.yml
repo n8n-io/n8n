@@ -1,11 +1,13 @@
 operationId: getPromotionProviderRepositoryBranches
 tags:
   - Promotions
-summary: 'Beta: List branches of a promotion repository'
+summary: 'Beta: List GitLab branches'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes are possible before the next major release.
 
-  Lists branches of the selected GitLab repository and identifies its default branch. Pass the URL-encoded fullPath from repository discovery, or the repositoryPath of a saved GitLab environment, as repositoryId. GitLab project IDs are also accepted, but environments do not store them. Supports branch search and cursor pagination. The limit is an upper bound. GitLab returns at most 100 items per page. Follow nextCursor even when a page has fewer items than the requested limit. A saved environment is not required. Invalid credentials and inaccessible repositories return errors, not empty lists. If a response is too large, restart the list with a smaller limit and no cursor.
+  Use the URL-encoded `fullPath` or `remote.repositoryPath` as `repositoryId`. You can also use the GitLab project ID. The response identifies the default branch.
+
+  GitLab returns up to 100 results per page. Follow `nextCursor` even on short pages. If the response is too large, retry with a smaller `limit` and no cursor.
 
   Requires the `promotions:manageProviders` API key scope.
 x-required-scope: promotions:manageProviders
@@ -23,7 +25,7 @@ parameters:
       minLength: 1
       maxLength: 256
     required: true
-    description: The URL-encoded fullPath of the repository. A GitLab project ID is also accepted.
+    description: URL-encoded repository `fullPath` or GitLab project ID.
     name: repositoryId
     in: path
   - schema:

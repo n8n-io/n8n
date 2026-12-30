@@ -60,7 +60,7 @@ const MISSING_ON_SOURCE = {
 
 const PROMOTE_LISTS = [
 	'In another project (1)',
-	'These dependencies are in other projects that you can access. This Promote does not include them.',
+	'You can access these projects, but this promotion excludes their dependencies.',
 	'  Credential "Billing API" (httpHeaderAuth): used by Weekly report',
 	'',
 	'Outside your access (1)',
@@ -76,7 +76,7 @@ const PROMOTED_LISTS = [
 ];
 const WARNINGS = [
 	'Warnings (1)',
-	'These references point to something that does not exist on the source instance, or that you cannot access.',
+	'The source instance lacks these resources or you cannot access them.',
 	'  Variable "API_URL": used by Weekly report',
 ];
 
@@ -116,7 +116,7 @@ const OUTSIDE_ACCESS = {
 	accessible: false,
 };
 const OUTSIDE_ACCESS_ON_APPLY =
-	'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.';
+	'These dependencies are missing from the branch or belong to a project you cannot access.';
 const APPLY_LISTS = [
 	'Outside your access (1)',
 	OUTSIDE_ACCESS_ON_APPLY,
@@ -675,7 +675,7 @@ describe.each([
 					...APPLY_COUNTS(0),
 					'',
 					'Needs your action (1)',
-					'Resolve these dependencies on this instance. An entry that stops the Apply must be resolved before you apply.',
+					'Resolve any dependency marked "stops the Apply" before continuing.',
 					'  Credential "Billing API" (httpHeaderAuth): not on this instance; stops the Apply; used by Weekly report',
 					'',
 					...APPLY_LISTS,
@@ -828,7 +828,7 @@ describe('the help of --confirm-missing-dependencies', () => {
 		'tells that the confirmation covers more than the reviewed list without a revision',
 		(commandClass) => {
 			expect(commandClass.flags.confirmMissingDependencies.description).toContain(
-				'Without --expected-preview-revision, the flag confirms each missing dependency when the command runs. This includes a dependency that was not in the list that you reviewed.',
+				'Without --expected-preview-revision, you also confirm dependencies that went missing after your review.',
 			);
 		},
 	);

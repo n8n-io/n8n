@@ -3,9 +3,13 @@ tags:
   - Promotions
 summary: 'Beta: Update a promotion environment'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes are possible before the next major release.
 
-  Updates the name, provider, remote, or settings. A remote replaces the whole saved remote, and settings replace the whole saved settings. The settings must match the direction of the environment, so `createBranchOnPromotion` is always required for Promote. GitLab environments store a repository path and derive remoteUrl from the provider. Plain Git environments keep the full remote URL. A new provider type or repository closes the open promotion reviews of the environment in n8n. Their merge requests stay open on the Git host. If the provider changes during the update, the update returns 409. Reload the environment and try again. An environment with scope projects cannot share its provider with any other environment. A change that would share it also returns 409. Direction and scope cannot change. A change of the remote, provider, or branch returns 423 while another operation runs on the environment.
+  Change the name, provider, remote, or settings. Direction and scope are fixed. Send the full `remote` or `settings` object to replace it. Promote settings require `createBranchOnPromotion`.
+
+  Changing the repository or provider type closes reviews in n8n. The merge requests stay open on the Git host.
+
+  If the provider changed during the update, reload and retry (HTTP 409). Project environments can't share a provider (HTTP 409). Wait for active operations to finish before changing the remote, provider, or branch (HTTP 423).
 
   Requires the `promotions:manageEnvironments` API key scope.
 x-required-scope: promotions:manageEnvironments
@@ -74,7 +78,7 @@ requestBody:
                     maxLength: 255
                   createBranchOnPromotion:
                     type: boolean
-                    description: 'When true, a promote with a `gitlab` provider pushes to a new branch created from `baseBranchName` and opens a merge request. A `git` provider has no reviews: the value is stored, but each promote pushes to `baseBranchName`. The instance review settings can override the value.'
+                    description: For GitLab, push to a new branch from `baseBranchName` and open a merge request. Instance review settings take precedence. Generic Git always pushes to `baseBranchName`.
                 required:
                   - schemaVersion
                   - baseBranchName
