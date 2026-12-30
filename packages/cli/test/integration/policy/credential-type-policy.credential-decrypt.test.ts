@@ -3,7 +3,7 @@
  * whichever node asks, and with no node asking at all. The trio of cases is the point — a lock
  * keyed on the asking node would pass the first refusal and fail the other two.
  */
-import { createTeamProject, testDb } from '@n8n/backend-test-utils';
+import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { ProjectRepository, type Project, type User } from '@n8n/db';
 import { PolicyCheckMetadata } from '@n8n/decorators';
@@ -16,7 +16,7 @@ CredentialsHelper.prototype.applyDefaultsAndOverwrites = async (_, decryptedData
 	decryptedDataOriginal;
 
 import { saveCredential, shareCredentialWithProjects } from '../shared/db/credentials';
-import { createOwner } from '../shared/db/users';
+import { createMember, createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { denyRule, putCredentialTypePolicy } from './shared/credential-type-policy';
@@ -37,6 +37,7 @@ const testServer = utils.setupTestServer({
 
 let owner: User;
 let ownerAgent: SuperAgentTest;
+let shareeAgent: SuperAgentTest;
 let additionalData: IWorkflowExecuteAdditionalData;
 let ownerProject: Project;
 let shareeProject: Project;
@@ -88,6 +89,11 @@ beforeAll(async () => {
 	ownerProject = await createTeamProject('OAuth policy owner project', owner);
 	shareeProject = await createTeamProject('OAuth policy sharee project', owner);
 	blockedProject = await createTeamProject('OAuth policy blocked project', owner);
+
+	// Exercise OAuth as a different user with credential-read access in the sharee project.
+	const shareeMember = await createMember();
+	await linkUserToProject(shareeMember, shareeProject, 'project:admin');
+	shareeAgent = testServer.authAgentFor(shareeMember);
 
 	const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
 		owner.id,
@@ -187,7 +193,7 @@ describe('OAuth credential type project policy', () => {
 		);
 		await shareCredentialWithProjects(allowedCredential, [shareeProject]);
 
-		const allowedResponse = await ownerAgent
+		const allowedResponse = await shareeAgent
 			.get('/oauth2-credential/auth')
 			.query({ id: allowedCredential.id })
 			.expect(200);
