@@ -545,10 +545,6 @@ export class CanvasPage extends BasePage {
 		return this.getProductionChecklistActionItem('Track time saved');
 	}
 
-	getEvaluationsActionItem(): Locator {
-		return this.getProductionChecklistActionItem('Test reliability of AI steps');
-	}
-
 	async duplicateNode(nodeName: string): Promise<void> {
 		await this.nodeByName(nodeName).click({ button: 'right' });
 		await this.clickContextMenuAction('duplicate');

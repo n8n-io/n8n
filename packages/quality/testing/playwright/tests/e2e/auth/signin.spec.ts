@@ -8,8 +8,6 @@ test.describe(
 	},
 	() => {
 		test('should login and logout @auth:none', async ({ n8n }) => {
-			await n8n.goToRoot();
-
 			await n8n.signIn.goto();
 
 			await n8n.signIn.loginWithEmailAndPassword(
@@ -18,6 +16,9 @@ test.describe(
 			);
 
 			await expect(n8n.sideBar.getSettings()).toBeVisible();
+
+			await n8n.sideBar.clickSignout();
+			await expect(n8n.page).toHaveURL(/\/signin/);
 		});
 	},
 );

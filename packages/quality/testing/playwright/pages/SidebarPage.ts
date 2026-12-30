@@ -79,20 +79,6 @@ export class SidebarPage extends BasePage {
 		}
 	}
 
-	async openNewCredentialDialogForProject(projectName: string) {
-		await this.universalAdd();
-		await expect(this.visibleNavigationMenu).toBeVisible();
-		// "New credential" only has a submenu when team projects exist; otherwise it's
-		// a direct route to create the credential in the personal project.
-		const submenu = this.getVisibleNavigationSubmenu('New credential');
-		if ((await submenu.count()) > 0) {
-			await submenu.hover();
-			await this.getVisibleNavigationLink(projectName, '/credentials/create').click();
-		} else {
-			await this.visibleNavigationMenu.getByText('New credential', { exact: true }).click();
-		}
-	}
-
 	getProjectMenuItems(): Locator {
 		return this.container.getByTestId('project-menu-item');
 	}
@@ -129,30 +115,8 @@ export class SidebarPage extends BasePage {
 		return this.page.getByTestId('about-modal');
 	}
 
-	getWhatsNewMenuItem(): Locator {
-		return this.page.getByTestId('main-sidebar-account-whats-new');
-	}
-
-	async clickWhatsNewMenuItem(): Promise<void> {
-		await this.openAccountMenu();
-		await this.getWhatsNewMenuItem().click();
-	}
-
-	getAdminPanel(): Locator {
-		return this.page.getByTestId('main-sidebar-account-cloud-console');
-	}
-
 	getTrialBanner(): Locator {
 		return this.page.getByTestId('banners-TRIAL');
-	}
-
-	getTemplatesLink(): Locator {
-		return this.container.getByTestId('main-sidebar-templates').locator('a');
-	}
-
-	// The sidebar no longer lists updates; the nudge is the one in the What's new modal.
-	getVersionUpdateItem(): Locator {
-		return this.page.getByTestId('whats-new-modal-next-versions-link');
 	}
 
 	getSourceControlPushButton(): Locator {

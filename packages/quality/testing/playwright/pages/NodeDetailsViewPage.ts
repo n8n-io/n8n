@@ -48,14 +48,6 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.credentials.getQuickConnectEmptyState();
 	}
 
-	credentialDropdownCreateNewCredential() {
-		return this.credentials.getCreateNewOption();
-	}
-
-	getCredentialOptionByText(text: string) {
-		return this.credentials.getOptionByText(text);
-	}
-
 	getCredentialDropdownOptions() {
 		return this.credentials.getDropdownOptions();
 	}
@@ -863,42 +855,6 @@ export class NodeDetailsViewPage extends BasePage {
 
 	getCredentialLabel(credentialType: string) {
 		return this.credentials.getLabelByText(credentialType);
-	}
-
-	getFilterComponent(paramName: string) {
-		return this.container.getByTestId(`filter-${paramName}`);
-	}
-
-	getFilterConditions(paramName: string) {
-		return this.getFilterComponent(paramName).getByTestId('filter-condition');
-	}
-
-	getFilterConditionLeft(paramName: string, index: number = 0) {
-		return this.getFilterComponent(paramName).getByTestId('filter-condition-left').nth(index);
-	}
-
-	getFilterConditionLeftInput(paramName: string, index: number = 0) {
-		return this.getFilterConditionLeft(paramName, index).locator('input');
-	}
-
-	getFilterConditionOperator(paramName: string, index: number = 0) {
-		return this.getFilterComponent(paramName).getByTestId('filter-operator-select').nth(index);
-	}
-
-	getFilterConditionRemove(paramName: string, index: number = 0) {
-		return this.getFilterComponent(paramName).getByTestId('filter-remove-condition').nth(index);
-	}
-
-	getFilterConditionAdd(paramName: string) {
-		return this.getFilterComponent(paramName).getByTestId('filter-add-condition');
-	}
-
-	async addFilterCondition(paramName: string) {
-		await this.getFilterConditionAdd(paramName).click();
-	}
-
-	async removeFilterCondition(paramName: string, index: number) {
-		await this.getFilterConditionRemove(paramName, index).click();
 	}
 
 	getWebhookTestEvent() {

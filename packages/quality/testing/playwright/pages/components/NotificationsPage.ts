@@ -113,19 +113,6 @@ export class NotificationsPage {
 	}
 
 	/**
-	 * Get all visible notification texts.
-	 * @returns Array of notification title texts
-	 */
-	async getAllNotificationTexts(): Promise<string[]> {
-		try {
-			const titles = this.page.getByRole('alert').locator('.el-notification__title');
-			return await titles.allTextContents();
-		} catch {
-			return [];
-		}
-	}
-
-	/**
 	 * Nuclear option: Close everything as fast as possible.
 	 * No waiting, no error handling, just close and move on.
 	 */

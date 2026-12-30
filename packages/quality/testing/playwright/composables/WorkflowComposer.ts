@@ -38,16 +38,6 @@ export class WorkflowComposer {
 		await this.n8n.canvas.saveNewWorkflow(workflowName);
 	}
 
-	/**
-	 * Creates a new workflow by clicking the add workflow button
-	 * Workflow is autosaved after a name update
-	 * @param workflowName - The name of the workflow to create
-	 */
-	async createWorkflowFromSidebar(workflowName = 'My New Workflow') {
-		await this.n8n.sideBar.addWorkflowFromUniversalAdd('Personal');
-		await this.n8n.canvas.saveNewWorkflow(workflowName);
-	}
-
 	async duplicateWorkflow(name: string, tag?: string): Promise<n8nPage> {
 		const menu = this.n8n.workflowMenu;
 		await menu.openDuplicate();
