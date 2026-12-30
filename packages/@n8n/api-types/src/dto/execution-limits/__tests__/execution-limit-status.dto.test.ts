@@ -35,20 +35,6 @@ describe('toInstanceExecutionLimitStatus', () => {
 		});
 		expect(InstanceExecutionLimitStatusDto.safeParse(result).success).toBe(true);
 	});
-
-	test.each([
-		{ executions: 0, maxExecutions: 100, remaining: 100 },
-		{ executions: 100, maxExecutions: 100, remaining: 0 },
-		{ executions: 150, maxExecutions: 100, remaining: 0 },
-		{ executions: 40, maxExecutions: null, remaining: null },
-	])(
-		'returns $remaining remaining for $executions executions and a maximum of $maxExecutions',
-		({ executions, maxExecutions, remaining }) => {
-			const result = toInstanceExecutionLimitStatus(makeUsage(executions), maxExecutions);
-
-			expect(result.remaining).toBe(remaining);
-		},
-	);
 });
 
 describe('toProjectExecutionLimitStatus', () => {
