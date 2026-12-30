@@ -475,8 +475,20 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
+      # create-pull-request only adds labels, so an open PR keeps the labels of an earlier run.
+      # Remove them before the update: if this fails, the PR does not get the new pins.
+      - name: Remove the backport labels of the open rebuild PR
+        if: steps.rebuild.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false' && steps.rebuild.outputs.labels == ''
+        shell: bash # Sets pipefail.
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: base-image-refresh/rebuild
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq '.[] | "\(.number)/labels/" + (.labels[].name | select(startswith("Backport to ")) | @uri)' |
+            while read -r label; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$label" > /dev/null; done
+
       - name: Open the rebuild PR
-        id: rebuild-pr
         if: steps.rebuild.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
@@ -491,16 +503,6 @@ jobs:
           delete-branch: true
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
-
-      # create-pull-request only adds labels, so an open PR keeps the labels of an earlier run.
-      - name: Remove the backport labels of an earlier run
-        if: steps.rebuild-pr.outputs.pull-request-number != '' && steps.rebuild.outputs.labels == ''
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          LABELS: repos/${{ github.repository }}/issues/${{ steps.rebuild-pr.outputs.pull-request-number }}/labels
-        run: |
-          gh api "$LABELS" --jq '.[].name | select(startswith("Backport to ")) | @uri' |
-            while read -r label; do gh api -X DELETE "$LABELS/$label" > /dev/null; done
 
       - name: Send the alerts
         if: steps.rebuild.outputs.alert == 'true' && needs.refresh.outputs.preview == 'false'
@@ -674,8 +676,20 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
+      # create-pull-request only adds labels, so an open PR keeps the labels of an earlier run.
+      # Remove them before the update: if this fails, the PR does not get the new pins.
+      - name: Remove the backport labels of the open chain PR
+        if: steps.chain.outputs.changed == 'true' && steps.chain.outputs.labels == ''
+        shell: bash # Sets pipefail.
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ steps.chain.outputs.branch }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq '.[] | "\(.number)/labels/" + (.labels[].name | select(startswith("Backport to ")) | @uri)' |
+            while read -r label; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$label" > /dev/null; done
+
       - name: Open the chain PR
-        id: chain-pr
         if: steps.chain.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
@@ -690,13 +704,3 @@ jobs:
           delete-branch: true
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
-
-      # create-pull-request only adds labels, so an open PR keeps the labels of an earlier run.
-      - name: Remove the backport labels of an earlier run
-        if: steps.chain-pr.outputs.pull-request-number != '' && steps.chain.outputs.labels == ''
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          LABELS: repos/${{ github.repository }}/issues/${{ steps.chain-pr.outputs.pull-request-number }}/labels
-        run: |
-          gh api "$LABELS" --jq '.[].name | select(startswith("Backport to ")) | @uri' |
-            while read -r label; do gh api -X DELETE "$LABELS/$label" > /dev/null; done

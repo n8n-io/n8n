@@ -354,11 +354,11 @@ export function planAlerts(
 		const [labels, copies] = [pr.labels.length, pr.backports.length];
 		if (copies < labels && age >= WAIT_MS && due(`backport-missing ${pr.number}`)) {
 			alerts.push(
-				`${link} has ${labels} backport label${labels === 1 ? '' : 's'}, but ${copies} backport PR${copies === 1 ? '' : 's'}. Run "Util: Backport pull request changes" for it.`,
+				`${link} has ${labels} backport label${labels === 1 ? '' : 's'}, but ${copies} backport PR${copies === 1 ? '' : 's'}. Beta and Stable share one PR while they are the same release. Otherwise, run "Util: Backport pull request changes" for it.`,
 			);
 		}
 		// A person can add the labels after the merge.
-		if (pr.noBackport && labels === 0 && due(`no-backport ${pr.number}`)) {
+		if (pr.noBackport && labels === 0 && due(`backport-labels ${pr.number}`)) {
 			alerts.push(
 				`${link} merged without backport labels, because a Dockerfile changed. A person decides how the release branches get these images.`,
 			);
@@ -368,6 +368,9 @@ export function planAlerts(
 	// After a failed lookup, the next run starts at the same time again, so it loses no PR.
 	const since = state.lastRun ?? new Date(now - DAY_MS).toISOString();
 	next.lastRun = merged.prs ? iso : since;
+	if (!merged.prs) {
+		for (const key of Object.keys(lastAlert)) if (key.startsWith('backport-')) keepLastAlert(key);
+	}
 	const news = (merged.prs ?? [])
 		.filter(({ mergedAt }) => Date.parse(mergedAt) > Date.parse(since))
 		.filter(({ mergedAt }) => Date.parse(mergedAt) <= now)
@@ -521,7 +524,7 @@ async function backportIssues(query) {
 export async function collectMerged(now) {
 	const since = new Date(now - BACKPORT_WINDOW_MS).toISOString();
 	const [pulls, open, closed] = await Promise.all([
-		refreshPulls('state=closed&per_page=30'),
+		refreshPulls('state=closed&per_page=100'),
 		backportIssues('state=open'),
 		backportIssues(`state=closed&since=${since}`),
 	]);

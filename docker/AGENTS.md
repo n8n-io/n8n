@@ -128,8 +128,9 @@ command, update `removes` in `base-image-upgrades.mjs`. The list has its own PR
 (`base-image-refresh/runners-upgrades`), because it can go to a release branch,
 and the lists of `n8nio/base` cannot. The next build of the runners image takes a
 change of the list. No pin PR is necessary. A package leaves the list on master
-when `PYTHON_IMAGE` has the fix. Keep the package in the list of a release branch
-until the `PYTHON_IMAGE` of that branch has the fix.
+when `PYTHON_IMAGE` has the fix. The backport labels copy the removal to the
+release branches too. If the backport of `PYTHON_IMAGE` stops, that branch can lose
+the fix. `#updates-security` gets an alert for the stopped backport.
 
 The refresh sets the backport labels of its PRs, and `backport.yml` copies each
 merged PR to the release branches:

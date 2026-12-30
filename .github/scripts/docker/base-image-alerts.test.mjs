@@ -666,6 +666,17 @@ describe('planAlerts for the backports', () => {
 		assert.deepEqual(alertsOf(pr, first.state, now + REPEAT_MS), [conflict]);
 	});
 
+	it('does not repeat an alert early after a run that could not read the merged PRs', () => {
+		const conflict = mergedPr({ labels: [], backports: [copy(49000, '2.x', { draft: true })] });
+		const unlabelled = mergedPr({ number: 48861, labels: [], noBackport: true });
+		const merged = { prs: [conflict, unlabelled] };
+		const first = planAlerts([], {}, { now, merged });
+		assert.equal(first.alerts.length, 2);
+		// A failed lookup gives an empty list (see collect).
+		const failed = planAlerts([], first.state, { now: now + DAY, merged: [] });
+		assert.deepEqual(planAlerts([], failed.state, { now: now + 2 * DAY, merged }).alerts, []);
+	});
+
 	it('alerts at once on a backport with failed checks', () => {
 		const backports = [copy(49001, 'release-candidate/3.7.x', { failedChecks: ['E2E'] })];
 		assert.deepEqual(alertsOf(mergedPr({ labels: [], backports })), [
@@ -687,7 +698,7 @@ describe('planAlerts for the backports', () => {
 			mergedPr({ mergedAt, backports: [copy(49000, '2.x', { state: 'merged' })] });
 		assert.deepEqual(alertsOf(pr(ago(DAY))), []);
 		assert.deepEqual(alertsOf(pr(ago(WAIT_MS))), [
-			`${source} has 2 backport labels, but 1 backport PR. Run "Util: Backport pull request changes" for it.`,
+			`${source} has 2 backport labels, but 1 backport PR. Beta and Stable share one PR while they are the same release. Otherwise, run "Util: Backport pull request changes" for it.`,
 		]);
 		// The lookup of the closed backports covers only 14 days.
 		assert.deepEqual(alertsOf(pr(ago(15 * DAY))), []);
