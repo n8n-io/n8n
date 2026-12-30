@@ -28,6 +28,23 @@ describe('urlsCheck', () => {
 		it('ignores punctuation around URLs', () => {
 			expect(detect('(see example.com).')).toEqual(['example.com']);
 			expect(detect('go to https://example.com/a then stop.')).toEqual(['https://example.com/a']);
+			expect(detect('Check out https://example.com.')).toEqual(['https://example.com']);
+			expect(detect('Read [the docs](https://example.com) now.')).toEqual(['https://example.com']);
+			expect(detect('(example.com/path).')).toEqual(['example.com/path']);
+			expect(detect('[example.com/path]')).toEqual(['example.com/path']);
+			expect(detect('(1.2.3.4:8080/x).')).toEqual(['1.2.3.4:8080/x']);
+		});
+
+		it('preserves balanced parentheses and single-colon scheme prefixes', () => {
+			expect(detect('https://en.wikipedia.org/wiki/Rust_(programming_language)')).toEqual([
+				'https://en.wikipedia.org/wiki/Rust_(programming_language)',
+			]);
+			expect(detect('[wiki](https://en.wikipedia.org/wiki/Rust_(programming_language))')).toEqual([
+				'https://en.wikipedia.org/wiki/Rust_(programming_language)',
+			]);
+			expect(detect('javascript:alert(1)')).toEqual(['javascript:alert(1)']);
+			expect(detect('javascript:;')).toEqual(['javascript:']);
+			expect(detect('data:,')).toEqual(['data:']);
 		});
 
 		it('detects the domain part of an email address', () => {
