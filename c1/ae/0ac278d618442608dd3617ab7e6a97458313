@@ -1,0 +1,16 @@
+packages/quality/testing/engine-parity/src/oracle/known-divergences.test.ts
+  h_8fb27e0cdf6d1e 173-258
+packages/quality/testing/engine-parity/src/oracle/known-divergences.ts
+  h_8fb27e0cdf6d1e 7,74-97,99,103,106-107,132-142,144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c1ae0ac278d618442608dd3617ab7e6a97458313",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

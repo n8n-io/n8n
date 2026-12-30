@@ -1,0 +1,30 @@
+packages/nodes-base/nodes/N8n/v2/N8nV2.node.ts
+  s_f9158cbafaa5e9::t_bb4cdc0655ef2b 15,23
+packages/nodes-base/nodes/N8n/test/v2/N8nV2.node.test.ts
+  s_f9158cbafaa5e9::t_be18e104b25501 40
+  s_f9158cbafaa5e9::t_f853b531367928 36-39,41-46
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_f9158cbafaa5e9::t_bb4cdc0655ef2b 212
+packages/nodes-base/nodes/N8n/v2/PullError.ts
+  s_f9158cbafaa5e9::t_bb4cdc0655ef2b 9,14-22
+packages/nodes-base/nodes/N8n/test/v2/node/sourceControl.test.ts
+  s_f9158cbafaa5e9::t_f853b531367928 48-66
+packages/nodes-base/nodes/N8n/v2/generated/discover.generated.ts
+  ai_agent 62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "9f0f346a64c4f89b3ce497a3e725148bae46e065",
+  "prompts": {},
+  "sessions": {
+    "s_f9158cbafaa5e9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4269930a-c586-41fc-866c-2d32b5307035",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}
