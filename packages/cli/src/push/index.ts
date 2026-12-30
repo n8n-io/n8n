@@ -3,8 +3,7 @@ import { inProduction, Logger, TypedEmitter } from '@n8n/backend-common';
 import type { PushSender } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
-import { Container, Service } from '@n8n/di';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { Service } from '@n8n/di';
 import { toMb } from '@n8n/utils/number/bytes';
 import type { Application } from 'express';
 import { ServerResponse } from 'http';
@@ -15,25 +14,25 @@ import { Server as WSServer } from 'ws';
 
 import { AuthService } from '@/auth/auth.service';
 import { BadRequestError, InternalServerError } from '@n8n/errors';
-import { EventService, MAX_PUBSUB_PAYLOAD_BYTES, Publisher } from '@n8n/backend-services';
+import { MAX_PUBSUB_PAYLOAD_BYTES, Publisher } from '@n8n/backend-services';
 import { routedPath } from '@/utils/request-path';
 
 import { validateSseOrigin, validateWebSocketOrigin } from './origin-validator';
 import {
+	getPushBackend,
 	isPushResponse,
 	isSSEPushRequest,
 	isWebSocketPush,
 	isWebSocketPushRequest,
 } from './push-helpers';
+import { PushSessionService } from './push-session.service';
 import { PushConfig } from './push.config';
-import { SSEPush } from './sse.push';
 import {
 	type OnPushMessage,
 	type PushResponse,
 	type SSEPushRequest,
 	type WebSocketPushRequest,
 } from './types';
-import { WebSocketPush } from './websocket.push';
 
 type PushEvents = {
 	editorUiConnected: string;
@@ -53,11 +52,7 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 
 	isBidirectional = this.useWebSockets;
 
-	private backend = this.useWebSockets ? Container.get(WebSocketPush) : Container.get(SSEPush);
-
-	private isSessionRecheckRunning = false;
-
-	private isSessionRecheckPending = false;
+	private backend = getPushBackend(this.config);
 
 	constructor(
 		private readonly config: PushConfig,
@@ -65,19 +60,12 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 		private readonly logger: Logger,
 		private readonly authService: AuthService,
 		private readonly publisher: Publisher,
-		eventService: EventService,
+		private readonly pushSessionService: PushSessionService,
 	) {
 		super();
 		this.logger = this.logger.scoped('push');
 
 		if (this.useWebSockets) this.backend.on('message', (msg) => this.emit('message', msg));
-
-		this.backend.on('ping', async () => {
-			if (this.isSessionRecheckPending)
-				await this.closeConnectionsOfSessionsEndedWhileDisconnected();
-		});
-
-		eventService.on('user-logged-out', async ({ user }) => await this.onUserLoggedOut(user.id));
 	}
 
 	getBackend() {
@@ -182,13 +170,13 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 				return;
 			}
 			backend.add(pushRef, user.id, ws, authSession);
-			void this.closeIfSessionEnded(authSession.token, () =>
+			void this.pushSessionService.closeIfSessionEnded(authSession.token, () =>
 				backend.closeConnection(pushRef, user.id, ws),
 			);
 		} else {
 			const connection = { req, res };
 			backend.add(pushRef, user.id, connection, authSession);
-			void this.closeIfSessionEnded(authSession.token, () =>
+			void this.pushSessionService.closeIfSessionEnded(authSession.token, () =>
 				backend.closeConnection(pushRef, user.id, connection),
 			);
 		}
@@ -238,64 +226,6 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 	@OnShutdown()
 	onShutdown() {
 		this.backend.closeAllConnections();
-	}
-
-	private async closeIfSessionEnded(sessionToken: string, close: () => void) {
-		try {
-			if (await this.authService.hasSessionEnded(sessionToken)) close();
-		} catch (error) {
-			this.logger.warn('Could not check the session of a push connection', {
-				error: ensureError(error).message,
-			});
-			close();
-		}
-	}
-
-	private async onUserLoggedOut(userId: User['id']) {
-		this.backend.closeConnectionsOfUser(userId);
-
-		if (!this.instanceSettings.isMultiMain) return;
-
-		try {
-			await this.publisher.publishCommand({
-				command: 'close-push-connections',
-				payload: { userId },
-			});
-		} catch (error) {
-			this.logger.warn('Could not tell the other mains to close push connections', {
-				error: ensureError(error).message,
-			});
-		}
-	}
-
-	@OnPubSubEvent('close-push-connections', { instanceType: 'main' })
-	handleClosePushConnections({ userId }: { userId: User['id'] }) {
-		this.backend.closeConnectionsOfUser(userId);
-	}
-
-	@OnPubSubEvent('pubsub-reconnected', { instanceType: 'main' })
-	async closeConnectionsOfSessionsEndedWhileDisconnected() {
-		if (!this.instanceSettings.isMultiMain) return;
-
-		if (this.isSessionRecheckRunning) {
-			this.isSessionRecheckPending = true;
-			return;
-		}
-
-		this.isSessionRecheckRunning = true;
-		this.isSessionRecheckPending = false;
-		try {
-			await this.backend.closeConnectionsOfEndedSessions(
-				async (sessionTokens) => await this.authService.findEndedSessions(sessionTokens),
-			);
-		} catch (error) {
-			this.isSessionRecheckPending = true;
-			this.logger.warn('Could not recheck the sessions of the open push connections', {
-				error: ensureError(error).message,
-			});
-		} finally {
-			this.isSessionRecheckRunning = false;
-		}
 	}
 
 	/**

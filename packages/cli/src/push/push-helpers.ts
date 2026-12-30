@@ -1,6 +1,8 @@
+import { Container } from '@n8n/di';
 import type { Request, Response } from 'express';
 
-import type { SSEPush } from './sse.push';
+import type { PushConfig } from './push.config';
+import { SSEPush } from './sse.push';
 import type { PushRequest, PushResponse, SSEPushRequest, WebSocketPushRequest } from './types';
 import { WebSocketPush } from './websocket.push';
 
@@ -15,6 +17,10 @@ export function isSSEPushRequest(req: Request): req is SSEPushRequest {
 
 export function isWebSocketPushRequest(req: Request): req is WebSocketPushRequest {
 	return isPushRequest(req) && 'ws' in req && req.ws !== undefined;
+}
+
+export function getPushBackend({ backend }: PushConfig): SSEPush | WebSocketPush {
+	return backend === 'websocket' ? Container.get(WebSocketPush) : Container.get(SSEPush);
 }
 
 export function isWebSocketPush(backend: SSEPush | WebSocketPush): backend is WebSocketPush {
