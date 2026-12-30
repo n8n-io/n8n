@@ -101,9 +101,9 @@ export class ListProjectExecutionLimitStatusQueryDto extends Z.class({
 	cursor: z.string().optional(),
 }) {}
 
-/** Same structure as `ExecutionUsage` in the execution limits backend module. */
+/** The fields of `ExecutionUsage` in the execution limits backend module that the status needs. */
 export type ExecutionUsageSource = {
-	period: { unit: ExecutionLimitPeriodUnit; firstDay: string; resetsAt: Date };
+	period: { unit: ExecutionLimitPeriodUnit; resetsAt: Date };
 	executions: number;
 };
 

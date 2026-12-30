@@ -705,6 +705,7 @@ describe('Internal API /rest/execution-limits/projects/.../status', () => {
 				await createTeamProject(),
 				await createTeamProject(),
 				await createTeamProject(),
+				await createTeamProject(),
 			];
 			for (const project of projects) {
 				await givePolicy(project.id, { name: null, periodUnit: 'month', maxExecutions: 10 });
@@ -717,7 +718,7 @@ describe('Internal API /rest/execution-limits/projects/.../status', () => {
 				.query({ skip: 2, take: 1 });
 
 			expect(response.statusCode).toBe(200);
-			expect(response.body.data.count).toBe(3);
+			expect(response.body.data.count).toBe(4);
 			expect(
 				response.body.data.data.map(({ projectId }: { projectId: string }) => projectId),
 			).toEqual([sortedIds[2]]);
