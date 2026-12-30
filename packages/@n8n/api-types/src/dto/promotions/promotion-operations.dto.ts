@@ -23,7 +23,7 @@ export class PromotePackageDto extends Z.class(
 		expectedPreviewRevision: expectedPreviewRevisionSchema.meta({
 			description:
 				'The `revision` of the reviewed Promote check. The Promote reads the check again. ' +
-				'When it differs, the Promote returns status `preview-changed` and pushes nothing.',
+				'When it differs, the Promote returns 409 with status `preview-changed` and pushes nothing.',
 		}),
 		confirmMissingDependencies: confirmPromoteMissingDependenciesSchema,
 	},
@@ -61,45 +61,55 @@ export const promotionPromoteWarningSchema = z.object({
 export type PromotionPromoteWarning = z.infer<typeof promotionPromoteWarningSchema>;
 
 /** Describes the instance that handled the request, not any other instance. */
-const promotedResultSchema = z.object({
-	status: z.literal('promoted'),
-	environmentId: n8nIdSchema,
-	counts: promotePackageCountsSchema,
-	git: promotionGitResultSchema,
-	/** Set when the push opened a review for the promotion branch. */
-	review: promotionReviewResultSchema.optional(),
-	/** The push succeeded, but a follow-up step did not. The admin can finish it on the host. */
-	warnings: z.array(promotionPromoteWarningSchema).optional(),
-	missingDependencies: z.array(promotionMissingDependencySchema).meta({
-		description: 'The confirmed missing dependencies. The branch does not hold them.',
-	}),
-});
+const promotedResultSchema = z
+	.object({
+		status: z.literal('promoted'),
+		environmentId: n8nIdSchema,
+		counts: promotePackageCountsSchema,
+		git: promotionGitResultSchema,
+		/** Set when the push opened a review for the promotion branch. */
+		review: promotionReviewResultSchema.optional(),
+		/** The push succeeded, but a follow-up step did not. The admin can finish it on the host. */
+		warnings: z.array(promotionPromoteWarningSchema).optional(),
+		missingDependencies: z.array(promotionMissingDependencySchema).meta({
+			description: 'The confirmed missing dependencies. The branch does not hold them.',
+		}),
+	})
+	.meta({ id: 'PromotionPromotedResult' });
 
 export type PromotedResult = z.infer<typeof promotedResultSchema>;
 
-/** The result of a Promote, of a project or of the instance. Read `status` before the other fields. */
-export const promotePackageResultSchema = z.discriminatedUnion('status', [
-	promotedResultSchema.meta({ id: 'PromotionPromotedResult' }),
-	/** The projects or the branch changed after the reviewed preview. Nothing was pushed. */
-	z
-		.object({ status: z.literal('preview-changed'), environmentId: n8nIdSchema })
-		.meta({ id: 'PromotionPromotePreviewChangedResult' }),
-	/** Nothing was pushed. */
-	z
-		.object({
-			status: z.literal('missing-dependencies'),
-			environmentId: n8nIdSchema,
-			missingDependencies: z.array(promotionMissingDependencySchema).min(1),
-			dependencyWarnings: z.array(promotionDependencyWarningSchema),
-		})
-		.meta({ id: 'PromotionPromoteMissingDependenciesResult' }),
-]);
-
-export const PromotePackageResultDto = {
-	name: 'PromotePackageResultDto',
-	schema: promotePackageResultSchema,
-	parse: (value: unknown) => promotePackageResultSchema.parse(value),
+/** The body of a completed Promote. */
+export const PromotedResultDto = {
+	name: 'PromotedResultDto',
+	schema: promotedResultSchema,
+	parse: (value: unknown) => promotedResultSchema.parse(value),
 };
+
+/** The projects or the branch changed after the reviewed preview. Nothing was pushed. */
+const promotePreviewChangedResultSchema = z
+	.object({ status: z.literal('preview-changed'), environmentId: n8nIdSchema })
+	.meta({ id: 'PromotionPromotePreviewChangedResult' });
+
+/** Nothing was pushed. */
+const promoteMissingDependenciesResultSchema = z
+	.object({
+		status: z.literal('missing-dependencies'),
+		environmentId: n8nIdSchema,
+		missingDependencies: z.array(promotionMissingDependencySchema).min(1),
+		dependencyWarnings: z.array(promotionDependencyWarningSchema),
+	})
+	.meta({ id: 'PromotionPromoteMissingDependenciesResult' });
+
+/**
+ * Each outcome of a Promote, of a project or of the instance. The public API returns only
+ * `promoted` as a success. It returns the other outcomes in `meta.result` of an error.
+ */
+export const promotePackageResultSchema = z.discriminatedUnion('status', [
+	promotedResultSchema,
+	promotePreviewChangedResultSchema,
+	promoteMissingDependenciesResultSchema,
+]);
 
 export type PromotePackageResultDto = z.infer<typeof promotePackageResultSchema>;
 
@@ -180,7 +190,7 @@ const confirmApplyMissingDependenciesSchema = z
 	.meta({
 		description:
 			'Continues without the entries of `check.missingDependencies` that have `blocking: false`. ' +
-			'Without it, such an entry returns status `blocked`. ' +
+			'Without it, such an entry returns 422 with status `blocked`. ' +
 			'Without `expectedPreviewRevision`, it covers every such entry when Continue runs, including those that are not in the reviewed result.',
 	});
 
@@ -250,36 +260,96 @@ const applyPackageIdentitySchema = z.object({
 	git: promotionGitResultSchema,
 });
 
-export const applyPackageResultSchema = z.discriminatedUnion('status', [
-	applyPackageIdentitySchema
-		.extend({
-			status: z.literal('applied'),
-			counts: applyPackageCountsSchema,
-			warnings: z.array(promotionApplyWarningSchema),
-			missingDependencies: z.array(promotionMissingDependencySchema).meta({
-				description: 'The confirmed missing dependencies. They are still missing on this instance.',
-			}),
-		})
-		.meta({ id: 'PromotionAppliedResult' }),
-	applyPackageIdentitySchema
-		.extend({
-			status: z.literal('blocked'),
-			check: promotionApplyCheckSchema,
-		})
-		.meta({ id: 'PromotionApplyBlockedResult' }),
-	applyPackageIdentitySchema
-		.extend({ status: z.literal('source-changed') })
-		.meta({ id: 'PromotionApplySourceChangedResult' }),
-	/** This instance changed after the reviewed preview. Nothing was imported. */
-	applyPackageIdentitySchema
-		.extend({ status: z.literal('preview-changed') })
-		.meta({ id: 'PromotionApplyPreviewChangedResult' }),
-]);
+const appliedResultSchema = applyPackageIdentitySchema
+	.extend({
+		status: z.literal('applied'),
+		counts: applyPackageCountsSchema,
+		warnings: z.array(promotionApplyWarningSchema),
+		missingDependencies: z.array(promotionMissingDependencySchema).meta({
+			description: 'The confirmed missing dependencies. They are still missing on this instance.',
+		}),
+	})
+	.meta({ id: 'PromotionAppliedResult' });
 
-export const ApplyPackageResultDto = {
-	name: 'ApplyPackageResultDto',
-	schema: applyPackageResultSchema,
-	parse: (value: unknown) => applyPackageResultSchema.parse(value),
+export type AppliedResult = z.infer<typeof appliedResultSchema>;
+
+/** The body of a completed Apply. */
+export const AppliedResultDto = {
+	name: 'AppliedResultDto',
+	schema: appliedResultSchema,
+	parse: (value: unknown) => appliedResultSchema.parse(value),
 };
 
+const applyBlockedResultSchema = applyPackageIdentitySchema
+	.extend({
+		status: z.literal('blocked'),
+		check: promotionApplyCheckSchema,
+	})
+	.meta({ id: 'PromotionApplyBlockedResult' });
+
+const applySourceChangedResultSchema = applyPackageIdentitySchema
+	.extend({ status: z.literal('source-changed') })
+	.meta({ id: 'PromotionApplySourceChangedResult' });
+
+/** This instance changed after the reviewed preview. Nothing was imported. */
+const applyPreviewChangedResultSchema = applyPackageIdentitySchema
+	.extend({ status: z.literal('preview-changed') })
+	.meta({ id: 'PromotionApplyPreviewChangedResult' });
+
+/**
+ * Each outcome of an Apply. The public API returns only `applied` as a success. It returns
+ * the other outcomes in `meta.result` of an error.
+ */
+export const applyPackageResultSchema = z.discriminatedUnion('status', [
+	appliedResultSchema,
+	applyBlockedResultSchema,
+	applySourceChangedResultSchema,
+	applyPreviewChangedResultSchema,
+]);
+
 export type ApplyPackageResultDto = z.infer<typeof applyPackageResultSchema>;
+
+/** The `meta.code` of an error for a Promote or an Apply that stopped before it changed anything. */
+export const PROMOTIONS_NOT_COMPLETED_CODE = 'promotions-not-completed' as const;
+
+const notCompletedMetaSchema = <T extends z.ZodType>(result: T) =>
+	z.object({ code: z.literal(PROMOTIONS_NOT_COMPLETED_CODE), result });
+
+/** The Apply results come first, because a Promote `preview-changed` would drop their `git`. */
+export const promotionNotCompletedMetaSchema = notCompletedMetaSchema(
+	z.union([
+		applyBlockedResultSchema,
+		applySourceChangedResultSchema,
+		applyPreviewChangedResultSchema,
+		promotePreviewChangedResultSchema,
+		promoteMissingDependenciesResultSchema,
+	]),
+);
+
+export type PromotionNotCompletedMeta = z.infer<typeof promotionNotCompletedMetaSchema>;
+
+/** `meta` is optional: other causes of the same HTTP status return only a message. */
+export class PromoteConflictErrorDto extends Z.class({
+	message: z.string(),
+	meta: notCompletedMetaSchema(promotePreviewChangedResultSchema).optional(),
+}) {}
+
+export class PromoteUnprocessableErrorDto extends Z.class({
+	message: z.string(),
+	meta: notCompletedMetaSchema(promoteMissingDependenciesResultSchema).optional(),
+}) {}
+
+export class ApplyConflictErrorDto extends Z.class({
+	message: z.string(),
+	meta: notCompletedMetaSchema(
+		z.discriminatedUnion('status', [
+			applySourceChangedResultSchema,
+			applyPreviewChangedResultSchema,
+		]),
+	).optional(),
+}) {}
+
+export class ApplyUnprocessableErrorDto extends Z.class({
+	message: z.string(),
+	meta: notCompletedMetaSchema(applyBlockedResultSchema).optional(),
+}) {}

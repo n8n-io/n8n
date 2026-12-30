@@ -3,6 +3,7 @@ import {
 	isWorkflowPublishBlockedDetails,
 	PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE,
 	PROMOTIONS_WORKFLOWS_MOVED_CROSS_PROJECT_CODE,
+	promotionNotCompletedMetaSchema,
 } from '@n8n/api-types';
 
 import { RestErrorKind, type RestErrorDescriptor } from './rest-error-classifier';
@@ -66,6 +67,9 @@ export function serializePublicApiError(descriptor: RestErrorDescriptor): {
 			if (descriptor.meta?.code === PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE) {
 				body.meta = { code: PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE };
 			}
+			// A Promote or an Apply that stopped tells the caller why, and what to send to continue.
+			const notCompleted = promotionNotCompletedMetaSchema.safeParse(descriptor.meta);
+			if (notCompleted.success) body.meta = notCompleted.data;
 			return {
 				status: descriptor.status,
 				body: {

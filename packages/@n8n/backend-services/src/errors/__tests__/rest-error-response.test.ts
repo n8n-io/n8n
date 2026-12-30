@@ -95,6 +95,27 @@ describe('rest-error-response', () => {
 		});
 	});
 
+	it('returns the result of a stopped Apply without other metadata', () => {
+		const result = {
+			status: 'source-changed',
+			environmentId: 'env1',
+			git: { branchName: 'main', commitSha: 'a'.repeat(40) },
+		};
+		const code = 'promotions-not-completed';
+		const descriptor = classifyRestError(
+			new ConflictError('Nothing was applied', undefined, {
+				code,
+				result: { ...result, internal: 'Private metadata' },
+				internal: 'Private metadata',
+			}),
+		);
+
+		expect(serializePublicApiError(descriptor)).toEqual({
+			status: 409,
+			body: { message: 'Nothing was applied', meta: { code, result } },
+		});
+	});
+
 	it('leaves internal-only meta out of both response formats', () => {
 		const error = new AiPreferenceScopeFullError('user', { limit: 50, actual: 50 });
 		const descriptor = classifyRestError(error);

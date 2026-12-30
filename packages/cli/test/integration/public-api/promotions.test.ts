@@ -1,4 +1,4 @@
-import { ApplyPackageResultDto, type ContinueApplyPackageDto } from '@n8n/api-types';
+import { applyPackageResultSchema, type ContinueApplyPackageDto } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { OutboundHttp, SsrfProtectionService, type DnsResolver } from '@n8n/backend-network';
@@ -2178,7 +2178,7 @@ describe('Promotions in Public API', () => {
 		}
 	});
 
-	it('passes the confirmation and the reviewed revision to Promote, and returns its status', async () => {
+	it('passes the confirmation and the reviewed revision to Promote, and returns 422 for missing dependencies', async () => {
 		const environmentId = randomUUID();
 		const refused = {
 			status: 'missing-dependencies' as const,
@@ -2195,8 +2195,11 @@ describe('Promotions in Public API', () => {
 				.post(`/promotions/environments/${environmentId}/promote`)
 				.send({ confirmMissingDependencies: false, expectedPreviewRevision: reviewedRevision });
 
-			expect(response.status, JSON.stringify(response.body)).toBe(200);
-			expect(response.body).toEqual(refused);
+			expect(response.status, JSON.stringify(response.body)).toBe(422);
+			expect(response.body).toEqual({
+				message: expect.stringContaining('Nothing was promoted'),
+				meta: { code: 'promotions-not-completed', result: refused },
+			});
 			expect(promote).toHaveBeenCalledWith(
 				environmentId,
 				expect.objectContaining({ id: owner.id }),
@@ -2981,7 +2984,7 @@ describe('Promotions in Public API', () => {
 
 			// A project admin holds both scopes by default, with no setting.
 			expect(await statusOf('promote', billing.id)).toBe(200);
-			expect(await statusOf('apply', billing.id)).toBe(200);
+			expect(await statusOf('apply', billing.id)).toBe(409);
 			expect(promote).toHaveBeenCalledWith(billing.id, expect.objectContaining({ id: member.id }), {
 				workflowIds: ['w1'],
 			});
@@ -3275,7 +3278,7 @@ describe('Promotions in Public API', () => {
 				expect(first.status, JSON.stringify(first.body)).toBe(400);
 				expect(JSON.stringify(first.body)).toContain('confirmMissingDependencies');
 				expect(initial).not.toHaveBeenCalled();
-				expect(continued.status, JSON.stringify(continued.body)).toBe(200);
+				expect(continued.status, JSON.stringify(continued.body)).toBe(409);
 				expect(continuation).toHaveBeenCalledWith(
 					'proj1',
 					expect.objectContaining({ id: owner.id }),
@@ -3289,9 +3292,14 @@ describe('Promotions in Public API', () => {
 			}
 		});
 
-		it.each(['blocked', 'applied', 'source-changed'] as const)(
-			'returns the %s contract through both selective apply routes with only the apply scope',
-			async (status) => {
+		it.each([
+			['applied', 200],
+			['source-changed', 409],
+			['preview-changed', 409],
+			['blocked', 422],
+		] as const)(
+			'returns the %s outcome with HTTP %i through both selective apply routes with only the apply scope',
+			async (status, httpStatus) => {
 				const consumers = [
 					{
 						project: { id: 'project1', name: 'Orders' },
@@ -3320,7 +3328,7 @@ describe('Promotions in Public API', () => {
 						consumers,
 					},
 				];
-				const result = ApplyPackageResultDto.parse({
+				const result = applyPackageResultSchema.parse({
 					status,
 					missingDependencies: confirmed,
 					environmentId: selectionBody.expectedSource.environmentId,
@@ -3384,8 +3392,15 @@ describe('Promotions in Public API', () => {
 						const response = await agent
 							.post(`/promotions/projects/proj1/${route}`)
 							.send(selectionBody);
-						expect(response.status, JSON.stringify(response.body)).toBe(200);
-						expect(response.body).toEqual(result);
+						expect(response.status, JSON.stringify(response.body)).toBe(httpStatus);
+						expect(response.body).toEqual(
+							status === 'applied'
+								? result
+								: {
+										message: expect.stringContaining('Nothing was applied'),
+										meta: { code: 'promotions-not-completed', result },
+									},
+						);
 						if (status === 'applied') expect(response.body.missingDependencies).toEqual(confirmed);
 					}
 					expect(initial).toHaveBeenCalledWith(
@@ -3493,7 +3508,7 @@ describe('Promotions in Public API', () => {
 			});
 			try {
 				const response = await agent.post(`/promotions/environments/${id}/apply`);
-				expect(response.status, JSON.stringify(response.body)).toBe(200);
+				expect(response.status, JSON.stringify(response.body)).toBe(409);
 				expect(initial).toHaveBeenCalledWith(
 					id,
 					expect.objectContaining({ id: owner.id }),
@@ -3527,7 +3542,7 @@ describe('Promotions in Public API', () => {
 				expect(first.status, JSON.stringify(first.body)).toBe(400);
 				expect(JSON.stringify(first.body)).toContain('confirmMissingDependencies');
 				expect(initial).not.toHaveBeenCalled();
-				expect(continued.status, JSON.stringify(continued.body)).toBe(200);
+				expect(continued.status, JSON.stringify(continued.body)).toBe(409);
 				expect(continuation).toHaveBeenCalledWith(
 					id,
 					expect.objectContaining({ id: owner.id }),
@@ -3541,9 +3556,14 @@ describe('Promotions in Public API', () => {
 			}
 		});
 
-		it.each(['blocked', 'applied', 'source-changed'] as const)(
-			'returns the %s contract through both Apply routes with only the pull API-key scope',
-			async (status) => {
+		it.each([
+			['applied', 200],
+			['source-changed', 409],
+			['preview-changed', 409],
+			['blocked', 422],
+		] as const)(
+			'returns the %s outcome with HTTP %i through both Apply routes with only the pull API-key scope',
+			async (status, httpStatus) => {
 				const id = await createEnvironment(testServer.publicApiAgentFor(owner));
 				const restrictedOwner = await createOwnerWithApiKey({ scopes: ['promotions:apply'] });
 				const agent = testServer.publicApiAgentFor(restrictedOwner);
@@ -3575,7 +3595,7 @@ describe('Promotions in Public API', () => {
 						consumers,
 					},
 				];
-				const result = ApplyPackageResultDto.parse({
+				const result = applyPackageResultSchema.parse({
 					status,
 					missingDependencies: confirmed,
 					environmentId: id,
@@ -3636,8 +3656,15 @@ describe('Promotions in Public API', () => {
 						const response = await agent
 							.post(`/promotions/environments/${id}/${route}`)
 							.send(reviewedBody);
-						expect(response.status, JSON.stringify(response.body)).toBe(200);
-						expect(response.body).toEqual(result);
+						expect(response.status, JSON.stringify(response.body)).toBe(httpStatus);
+						expect(response.body).toEqual(
+							status === 'applied'
+								? result
+								: {
+										message: expect.stringContaining('Nothing was applied'),
+										meta: { code: 'promotions-not-completed', result },
+									},
+						);
 						if (status === 'applied') expect(response.body.missingDependencies).toEqual(confirmed);
 					}
 					expect(initial).toHaveBeenCalledWith(

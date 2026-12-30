@@ -1,7 +1,12 @@
 import '../../controllers';
 
 import {
-	ApplyPackageResultDto,
+	AppliedResultDto,
+	ApplyConflictErrorDto,
+	ApplyUnprocessableErrorDto,
+	PromoteConflictErrorDto,
+	PromotedResultDto,
+	PromoteUnprocessableErrorDto,
 	PromotionBranchListPublicDto,
 	PromotionRepositoryListPublicDto,
 } from '@n8n/api-types';
@@ -32,59 +37,45 @@ describe('generated OpenAPI spec is up to date', () => {
 	);
 });
 
-describe('Apply response documentation', () => {
-	it.each(['applyPackage', 'continueApplyPackage'])(
-		'%s exposes all outcomes and the required gates',
-		(handler) => {
+describe('Promote and Apply response documentation', () => {
+	it.each([
+		[
+			'applyPackage',
+			'promotions:apply',
+			AppliedResultDto,
+			ApplyConflictErrorDto,
+			ApplyUnprocessableErrorDto,
+		],
+		[
+			'continueApplyPackage',
+			'promotions:apply',
+			AppliedResultDto,
+			ApplyConflictErrorDto,
+			ApplyUnprocessableErrorDto,
+		],
+		[
+			'promotePackage',
+			'promotions:promote',
+			PromotedResultDto,
+			PromoteConflictErrorDto,
+			PromoteUnprocessableErrorDto,
+		],
+	] as const)(
+		'%s documents only the completed result as 200, and the other outcomes as 409 and 422',
+		(handler, scope, completed, conflict, unprocessable) => {
 			const route = Container.get(ControllerRegistryMetadata)
 				.getControllerMetadata(PromotionsPublicController as never)
 				.routes.get(handler);
-			expect(route?.responseDto).toBe(ApplyPackageResultDto);
-			expect(route?.accessScope).toEqual({ scope: 'promotions:apply', globalOnly: true });
-			expect(route?.apiKeyScope).toBe('promotions:apply');
+			expect(route?.responseDto).toBe(completed);
+			expect(route?.accessScope).toEqual({ scope, globalOnly: true });
+			expect(route?.apiKeyScope).toBe(scope);
 			expect(route?.licenseFeature).toBe('feat:promotions');
-			const artifacts = getGeneratedArtifacts();
-			const outputPath = `handlers/promotions/spec/paths/${handler}.generated.yml`;
-			const operation = parse(
-				artifacts.find((artifact) => artifact.outputPath === outputPath)!.content,
-			) as OpenAPIV3.OperationObject;
-			const response = operation.responses['200'] as OpenAPIV3.ResponseObject;
-			const schema = response.content?.['application/json'].schema as OpenAPIV3.ReferenceObject;
-			expect(schema).toEqual({
-				$ref: '../../../../shared/spec/schemas/applyPackageResultDto.generated.yml',
-			});
-			const schemaPath = path.posix.normalize(
-				path.posix.join(path.posix.dirname(outputPath), schema.$ref),
+			expect(route?.errorResponses).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ status: 409, dto: conflict }),
+					expect.objectContaining({ status: 422, dto: unprocessable }),
+				]),
 			);
-			const result = parse(
-				artifacts.find((artifact) => artifact.outputPath === schemaPath)!.content,
-			) as OpenAPIV3.SchemaObject;
-			const outcomes = (result.oneOf as OpenAPIV3.ReferenceObject[]).map(
-				({ $ref }) =>
-					parse(
-						artifacts.find(
-							(artifact) =>
-								artifact.outputPath ===
-								path.posix.normalize(path.posix.join(path.posix.dirname(schemaPath), $ref)),
-						)!.content,
-					) as OpenAPIV3.SchemaObject,
-			);
-			expect(outcomes).toHaveLength(4);
-			for (const [status, fields] of [
-				['applied', ['counts', 'warnings']],
-				['blocked', ['check']],
-				['source-changed', []],
-				['preview-changed', []],
-			] as const) {
-				const outcome = outcomes.find(
-					(candidate) =>
-						(candidate.properties?.status as OpenAPIV3.SchemaObject).enum?.[0] === status,
-				);
-				expect(outcome?.required).toEqual(
-					expect.arrayContaining(['status', 'environmentId', 'git', ...fields]),
-				);
-				if (status !== 'applied') expect(outcome?.properties).not.toHaveProperty('counts');
-			}
 		},
 	);
 });

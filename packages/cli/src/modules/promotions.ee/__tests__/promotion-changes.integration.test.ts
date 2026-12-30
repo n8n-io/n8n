@@ -978,11 +978,14 @@ describe('resources in the preview', () => {
 		const agent = server.publicApiAgentWithCookie(editor);
 		const endpoint = `/promotions/projects/${project.id}/changes/apply`;
 		const loadPreview = async () => (await agent.get(endpoint).expect(200)).body;
-		const applyShown = async (preview: {
-			source: { environmentId: string; branchName: string };
-			commitSha: string;
-			revision: string;
-		}) =>
+		const applyShown = async (
+			httpStatus: number,
+			preview: {
+				source: { environmentId: string; branchName: string };
+				commitSha: string;
+				revision: string;
+			},
+		) =>
 			(
 				await agent
 					.post(`/promotions/projects/${project.id}/apply`)
@@ -995,7 +998,7 @@ describe('resources in the preview', () => {
 						},
 						expectedPreviewRevision: preview.revision,
 					})
-					.expect(200)
+					.expect(httpStatus)
 			).body;
 
 		const stale = await loadPreview();
@@ -1009,12 +1012,14 @@ describe('resources in the preview', () => {
 			expect.objectContaining({ after: expect.objectContaining({ name: 'Invoice' }) }),
 		]);
 		await workflowRepository.update(workflow.id, { name: 'Invoice (edited again)' });
-		expect(await applyShown(stale)).toMatchObject({ status: 'preview-changed' });
+		expect(await applyShown(409, stale)).toMatchObject({
+			meta: { result: { status: 'preview-changed' } },
+		});
 		expect(await workflowRepository.findOneByOrFail({ id: workflow.id })).toMatchObject({
 			name: 'Invoice (edited again)',
 		});
 
-		expect(await applyShown(await loadPreview())).toMatchObject({ status: 'applied' });
+		expect(await applyShown(200, await loadPreview())).toMatchObject({ status: 'applied' });
 		expect(await projects.findOneByOrFail({ id: project.id })).toMatchObject({
 			name: 'Billing',
 			description: 'Invoices and payments',
@@ -1099,14 +1104,20 @@ describe('resources in the preview', () => {
 		const agent = server.publicApiAgentWithCookie(projectAdmin);
 		const loadPreview = async () =>
 			(await agent.get(`/promotions/projects/${project.id}/changes/promote`).expect(200)).body;
-		const promoteShown = async (preview: { revision: string }) =>
+		const promoteShown = async (httpStatus: number, preview: { revision: string }) =>
 			(
 				await agent
 					.post(`/promotions/projects/${project.id}/promote`)
 					.send({ workflowIds: [invoice.id], expectedPreviewRevision: preview.revision })
-					.expect(200)
+					.expect(httpStatus)
 			).body;
-		const stopped = { status: 'preview-changed', environmentId: environments.promote.id };
+		const stopped = {
+			message: expect.any(String),
+			meta: {
+				code: 'promotions-not-completed',
+				result: { status: 'preview-changed', environmentId: environments.promote.id },
+			},
+		};
 
 		// A colleague edits a workflow of the project during the review.
 		const beforeEdit = await loadPreview();
@@ -1121,7 +1132,7 @@ describe('resources in the preview', () => {
 		]);
 		await workflowRepository.update(invoice.id, { name: 'Invoice (edited again)' });
 		const head = await remoteHead();
-		expect(await promoteShown(beforeEdit)).toEqual(stopped);
+		expect(await promoteShown(409, beforeEdit)).toEqual(stopped);
 		expect(await remoteHead()).toBe(head);
 
 		// A release manager promotes the project during the review. An instance admin created
@@ -1158,7 +1169,7 @@ describe('resources in the preview', () => {
 		await releaseAgent.get(`/promotions/projects/${otherProject.id}/changes/promote`).expect(403);
 		const promotedHead = await remoteHead();
 		expect(promotedHead).not.toBe(head);
-		expect(await promoteShown(beforePromotion)).toEqual(stopped);
+		expect(await promoteShown(409, beforePromotion)).toEqual(stopped);
 		expect(await remoteHead()).toBe(promotedHead);
 
 		// An admin turns on a new branch for each Promote during the review. The confirmation
@@ -1172,14 +1183,14 @@ describe('resources in the preview', () => {
 		});
 		const beforeSetting = await loadPreview();
 		await environmentRepository.updateEnvironment(id, providerId, promoteSettings(true), {});
-		expect(await promoteShown(beforeSetting)).toEqual(stopped);
+		expect(await promoteShown(409, beforeSetting)).toEqual(stopped);
 		expect(await remoteHead()).toBe(promotedHead);
 		await environmentRepository.updateEnvironment(id, providerId, promoteSettings(false), {});
 
 		// A rename only labels the preview, so the Promote goes ahead.
 		const beforeRename = await loadPreview();
 		await environmentRepository.updateEnvironment(id, providerId, { name: 'Production' }, {});
-		expect(await promoteShown(beforeRename)).toMatchObject({ status: 'promoted' });
+		expect(await promoteShown(200, beforeRename)).toMatchObject({ status: 'promoted' });
 		expect(changedResources(await loadPreview())).toEqual([]);
 	}, 60_000);
 
@@ -1307,9 +1318,9 @@ describe('resources in the preview', () => {
 			expect.objectContaining({ ...missingTable, reason: 'not-on-branch', blocking: false }),
 		]);
 		const applyPath = `/promotions/projects/${project.id}/apply`;
-		const { body: blocked } = await agent.post(applyPath).send({ workflowIds }).expect(200);
+		const { body: blocked } = await agent.post(applyPath).send({ workflowIds }).expect(422);
 
-		expect(blocked).toMatchObject({ status: 'blocked' });
+		expect(blocked.meta.result).toMatchObject({ status: 'blocked' });
 		expect(await workflows.findOneByOrFail({ id: active.id })).toMatchObject({
 			name: 'Import orders (local)',
 		});
@@ -1379,10 +1390,11 @@ describe('resources in the preview', () => {
 				.post(`${endpoint}/details`)
 				.send({ commitSha: preview.commitSha, keys: [tableKey] })
 				.expect(200);
-			const { body: blocked } = await agent
+			const { body: refusal } = await agent
 				.post(`/promotions/projects/${project.id}/apply`)
 				.send({ workflowIds: [workflow.id] })
-				.expect(200);
+				.expect(422);
+			const blocked = refusal.meta.result;
 			expect(blocked.status).toBe('blocked');
 			const inPreview = preview.resources.find(({ key }: PromotionResource) => key === tableKey);
 			return {
@@ -1727,14 +1739,17 @@ describe('resources in the preview', () => {
 		await Container.get(WorkflowRepository).update(charge.id, { name: 'Charge customers (local)' });
 		const loadCheck = async (user: User, operation: 'preview' | 'apply') => {
 			const userAgent = server.publicApiAgentWithCookie(user);
-			const { body } =
-				operation === 'preview'
-					? await userAgent.get(`/promotions/projects/${project.id}/changes/apply`).expect(200)
-					: await userAgent
-							.post(`/promotions/projects/${project.id}/apply`)
-							.send({ workflowIds: [charge.id] })
-							.expect(200);
-			return body.check;
+			if (operation === 'preview') {
+				const { body } = await userAgent
+					.get(`/promotions/projects/${project.id}/changes/apply`)
+					.expect(200);
+				return body.check;
+			}
+			const { body } = await userAgent
+				.post(`/promotions/projects/${project.id}/apply`)
+				.send({ workflowIds: [charge.id] })
+				.expect(422);
+			return body.meta.result.check;
 		};
 		const missingCredential = (check: { missingBindings: Array<{ sourceId?: string }> }) =>
 			check.missingBindings.find((binding) => binding.sourceId === credential.id);

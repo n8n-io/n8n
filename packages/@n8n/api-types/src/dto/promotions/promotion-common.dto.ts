@@ -47,7 +47,7 @@ export const expectedPreviewRevisionSchema = z
 	.meta({
 		description:
 			'The `revision` of the reviewed preview. The operation builds the preview again. ' +
-			'When it differs, the operation returns status `preview-changed` and changes nothing.',
+			'When it differs, the operation returns 409 with status `preview-changed` and changes nothing.',
 	});
 
 export const confirmPromoteMissingDependenciesSchema = z
@@ -56,6 +56,6 @@ export const confirmPromoteMissingDependenciesSchema = z
 	.meta({
 		description:
 			'Promotes without the dependencies in `missingDependencies`. ' +
-			'Without it, a Promote that has missing dependencies returns status `missing-dependencies` and pushes nothing. ' +
+			'Without it, a Promote that has missing dependencies returns 422 with status `missing-dependencies` and pushes nothing. ' +
 			'Without `expectedPreviewRevision`, it covers every missing dependency when the Promote runs, including those that are not in the reviewed result.',
 	});

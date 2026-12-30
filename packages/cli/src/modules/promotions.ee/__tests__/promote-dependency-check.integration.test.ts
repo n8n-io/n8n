@@ -357,9 +357,9 @@ describe('Missing dependencies of a project Promote', () => {
 		const refused = await agent
 			.post(promotePath(alpha.id))
 			.send({ workflowIds: [caller.id] })
-			.expect(200);
+			.expect(422);
 
-		expect(refused.body).toEqual({
+		expect(refused.body.meta.result).toEqual({
 			status: 'missing-dependencies',
 			environmentId: environment.id,
 			missingDependencies: [
@@ -369,7 +369,7 @@ describe('Missing dependencies of a project Promote', () => {
 			dependencyWarnings: [],
 		});
 		// The owner can read Beta, so each entry of the result names it.
-		for (const entry of refused.body.missingDependencies) {
+		for (const entry of refused.body.meta.result.missingDependencies) {
 			expect(entry).toMatchObject({ project: { id: beta.id, name: beta.name } });
 		}
 		expect(await branchHead(remoteUrl)).toBe(head);
@@ -386,7 +386,7 @@ describe('Missing dependencies of a project Promote', () => {
 
 		expect(confirmed.body).toMatchObject({
 			status: 'promoted',
-			missingDependencies: refused.body.missingDependencies,
+			missingDependencies: refused.body.meta.result.missingDependencies,
 		});
 		expect(await branchHead(remoteUrl)).not.toBe(head);
 		const manifest = await branchManifest(remoteUrl);
@@ -741,9 +741,9 @@ describe('Missing dependencies of an instance Promote', () => {
 		const personalProject = await getPersonalProject(owner);
 		expectNoTraceOf(personalProject, check.body);
 
-		const refused = await agent.post(promotePath(environment.id)).send({}).expect(200);
+		const refused = await agent.post(promotePath(environment.id)).send({}).expect(422);
 
-		expect(refused.body).toEqual({
+		expect(refused.body.meta.result).toEqual({
 			status: 'missing-dependencies',
 			environmentId: environment.id,
 			missingDependencies,
@@ -834,8 +834,11 @@ describe('Missing dependencies of an instance Promote', () => {
 		const stale = await agent
 			.post(promotePath(environment.id))
 			.send({ expectedPreviewRevision: check.body.revision })
-			.expect(200);
-		expect(stale.body).toEqual({ status: 'preview-changed', environmentId: environment.id });
+			.expect(409);
+		expect(stale.body.meta.result).toEqual({
+			status: 'preview-changed',
+			environmentId: environment.id,
+		});
 		expect(await branchHead(remoteUrl)).toBe(head);
 
 		// A warning needs no confirmation.
@@ -879,8 +882,8 @@ describe('Missing dependencies of an instance Promote', () => {
 			{ kind: 'credential', id: credential.id },
 			{ kind: 'workflow', id: subWorkflow.id },
 		]);
-		const refused = await agent.post(promotePath(environment.id)).send({}).expect(200);
-		expect(refused.body).toMatchObject({
+		const refused = await agent.post(promotePath(environment.id)).send({}).expect(422);
+		expect(refused.body.meta.result).toMatchObject({
 			status: 'missing-dependencies',
 			missingDependencies: check.body.missingDependencies,
 		});

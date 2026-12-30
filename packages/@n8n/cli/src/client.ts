@@ -275,6 +275,15 @@ export class ApiError extends Error {
 	}
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null;
+
+function notCompletedResult(details: unknown): Record<string, unknown> | undefined {
+	if (!isRecord(details) || !isRecord(details.meta)) return undefined;
+	const { code, result } = details.meta;
+	return code === 'promotions-not-completed' && isRecord(result) ? result : undefined;
+}
+
 /** Older servers answer 204 without a body. */
 type PromotionWarningsResult = { warnings?: Array<{ message: string }> };
 
@@ -387,6 +396,20 @@ export class N8nClient {
 		}
 
 		return (await this.readBody(response)) as T;
+	}
+
+	/**
+	 * A Promote or an Apply that stopped before it changed anything is an error with the
+	 * result in `meta`. Older servers send the same result with status 200.
+	 */
+	private async postPromotion<T extends { status?: string }>(path: string, body: unknown) {
+		try {
+			return await this.post<T>(path, body);
+		} catch (error) {
+			const result = error instanceof ApiError ? notCompletedResult(error.details) : undefined;
+			if (result === undefined) throw error;
+			return result as T;
+		}
 	}
 
 	private async readBody(response: Response): Promise<unknown> {
@@ -555,7 +578,10 @@ export class N8nClient {
 			confirmMissingDependencies?: boolean;
 		},
 	) {
-		return await this.post<PromotePackageResult>(`/promotions/environments/${id}/promote`, body);
+		return await this.postPromotion<PromotePackageResult>(
+			`/promotions/environments/${id}/promote`,
+			body,
+		);
 	}
 
 	async getPromoteCheck(id: string) {
@@ -571,7 +597,7 @@ export class N8nClient {
 		expectedSource?: PromotionExpectedSource,
 		expectedPreviewRevision?: string,
 	) {
-		return await this.post<ApplyPackageResult>(`/promotions/environments/${id}/apply`, {
+		return await this.postPromotion<ApplyPackageResult>(`/promotions/environments/${id}/apply`, {
 			// Dropped by JSON serialization when undefined, so the branch tip is applied.
 			expectedSource,
 			expectedPreviewRevision,
@@ -585,12 +611,15 @@ export class N8nClient {
 		expectedPreviewRevision?: string,
 		confirmMissingDependencies?: boolean,
 	) {
-		return await this.post<ApplyPackageResult>(`/promotions/environments/${id}/apply/continue`, {
-			expectedSource,
-			confirmDestructiveChanges,
-			expectedPreviewRevision,
-			confirmMissingDependencies,
-		});
+		return await this.postPromotion<ApplyPackageResult>(
+			`/promotions/environments/${id}/apply/continue`,
+			{
+				expectedSource,
+				confirmDestructiveChanges,
+				expectedPreviewRevision,
+				confirmMissingDependencies,
+			},
+		);
 	}
 
 	async listProjectPromotionChanges(projectId: string, direction: PromotionDirection) {
@@ -606,13 +635,16 @@ export class N8nClient {
 		expectedPreviewRevision?: string,
 		confirmMissingDependencies?: boolean,
 	) {
-		return await this.post<PromoteSelectionResult>(`/promotions/projects/${projectId}/promote`, {
-			...selection,
-			// Dropped by JSON serialization when undefined, so the server defaults apply.
-			commitMessage,
-			expectedPreviewRevision,
-			confirmMissingDependencies,
-		});
+		return await this.postPromotion<PromoteSelectionResult>(
+			`/promotions/projects/${projectId}/promote`,
+			{
+				...selection,
+				// Dropped by JSON serialization when undefined, so the server defaults apply.
+				commitMessage,
+				expectedPreviewRevision,
+				confirmMissingDependencies,
+			},
+		);
 	}
 
 	async applyProjectSelection(
@@ -621,7 +653,7 @@ export class N8nClient {
 		expectedSource?: PromotionExpectedSource,
 		expectedPreviewRevision?: string,
 	) {
-		return await this.post<ApplyPackageResult>(`/promotions/projects/${projectId}/apply`, {
+		return await this.postPromotion<ApplyPackageResult>(`/promotions/projects/${projectId}/apply`, {
 			...selection,
 			// Dropped by JSON serialization when undefined, so the branch tip is applied.
 			expectedSource,
@@ -637,13 +669,16 @@ export class N8nClient {
 		expectedPreviewRevision?: string,
 		confirmMissingDependencies?: boolean,
 	) {
-		return await this.post<ApplyPackageResult>(`/promotions/projects/${projectId}/apply/continue`, {
-			...selection,
-			expectedSource,
-			confirmDestructiveChanges,
-			expectedPreviewRevision,
-			confirmMissingDependencies,
-		});
+		return await this.postPromotion<ApplyPackageResult>(
+			`/promotions/projects/${projectId}/apply/continue`,
+			{
+				...selection,
+				expectedSource,
+				confirmDestructiveChanges,
+				expectedPreviewRevision,
+				confirmMissingDependencies,
+			},
+		);
 	}
 
 	// ─── Promotion reviews ─────────────────────────────────────────

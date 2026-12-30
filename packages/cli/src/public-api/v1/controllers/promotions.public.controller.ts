@@ -1,7 +1,9 @@
 import {
+	AppliedResultDto,
+	ApplyConflictErrorDto,
 	ApplyPackageDto,
-	ApplyPackageResultDto,
 	ApplySelectionDto,
+	ApplyUnprocessableErrorDto,
 	ContinueApplyPackageDto,
 	ContinueApplySelectionDto,
 	CreatePromotionEnvironmentDto,
@@ -13,9 +15,11 @@ import {
 	ListPromotionReviewsQueryDto,
 	MAX_ITEMS_PER_PAGE,
 	MAX_PROMOTION_DISCOVERY_ITEMS_PER_PAGE,
+	PromoteConflictErrorDto,
+	PromotedResultDto,
 	PromotePackageDto,
-	PromotePackageResultDto,
 	PromoteSelectionRequestDto,
+	PromoteUnprocessableErrorDto,
 	PromotionCheckoutPublicDto,
 	PromotionEnvironmentListPublicDto,
 	PromotionEnvironmentProjectListPublicDto,
@@ -47,6 +51,8 @@ import {
 	promotionProviderIdParamSchema,
 	promotionRepositoryIdParamSchema,
 	promotionReviewIdParamSchema,
+	type AppliedResult,
+	type PromotedResult,
 	type PromotionDirection,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
@@ -85,10 +91,24 @@ import {
 import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 import type { PublicApiRequest } from '@/public-api/public-api-client';
 
+import { toAppliedResult, toPromotedResult } from './promotions.mapper';
+
 const tags = ['Promotions'];
 
 /** Promotions is a preview feature, so every endpoint carries the Beta note of the n8n packages API. */
 const BETA_NOTE = '**Beta** — breaking changes may still occur without major version bump.\n\n';
+
+const PROMOTE_409_DESCRIPTION =
+	'Nothing was pushed. The content changed after the reviewed preview, or the request conflicts with the current state. For a changed preview, `meta.result.status` is `preview-changed`.';
+
+const PROMOTE_422_DESCRIPTION =
+	'Nothing was pushed. The Promote has missing dependencies that the request does not confirm. `meta.result.status` is `missing-dependencies`.';
+
+const APPLY_409_DESCRIPTION =
+	'The Apply conflicts with the current state. When the branch or this instance changed after the review, nothing was imported and `meta.result.status` is `source-changed` or `preview-changed`.';
+
+const APPLY_422_DESCRIPTION =
+	'The Apply cannot process the package. When the check found blockers, nothing was imported, `meta.result.status` is `blocked` and `meta.result.check` has the blockers.';
 
 const REVIEW_NOTE =
 	'When reviews are on and approval is always required, GitLab pushes to a new branch and opens a merge request. Generic Git always pushes to the base branch, even if the saved setting says to create a branch. ';
@@ -654,12 +674,17 @@ export class PromotionsPublicController {
 		BETA_NOTE +
 			'Exports every team project, commits it, and pushes to the configured base branch or a new timestamped branch. ' +
 			REVIEW_NOTE +
-			"While project environments are on, each team project that promotes to its own environment is left out. The response reports the target branch in `git.branchName`. Personal projects are ignored. A workflow on the branch that moved to a personal project is refused with 400, because the destination would delete it. A workflow or folder on the branch that moved to another team project is refused with 400 while its old project still exists, because Apply can't move it between projects. Promote does not write a credential of a personal project to the branch. A credential, sub-workflow or error workflow of a personal project that a promoted workflow uses is a missing dependency: the branch does not hold it after the Promote. When the Promote has missing dependencies, send confirmMissingDependencies to promote without them. Without it, status `missing-dependencies` returns them in `missingDependencies`, and nothing is pushed. Optionally send expectedPreviewRevision with the `revision` of the Promote check, so that the confirmation covers exactly the reviewed lists. Status `preview-changed` means the lists changed since that check, and nothing was pushed. Status `promoted` includes counts and git, and lists the confirmed entries in `missingDependencies`. Inspect status before reading counts. Requires a Promote environment with instance scope. Only instance owners and admins can promote all team projects. Another operation on the same environment returns 423.",
+			"While project environments are on, each team project that promotes to its own environment is left out. The response reports the target branch in `git.branchName`. Personal projects are ignored. A workflow on the branch that moved to a personal project is refused with 400, because the destination would delete it. A workflow or folder on the branch that moved to another team project is refused with 400 while its old project still exists, because Apply can't move it between projects. Promote does not write a credential of a personal project to the branch. A credential, sub-workflow or error workflow of a personal project that a promoted workflow uses is a missing dependency: the branch does not hold it after the Promote. When the Promote has missing dependencies, send confirmMissingDependencies to promote without them. Without it, response 422 with status `missing-dependencies` returns them in `meta.result.missingDependencies`, and nothing is pushed. Optionally send expectedPreviewRevision with the `revision` of the Promote check, so that the confirmation covers exactly the reviewed lists. Response 409 with status `preview-changed` means the lists changed since that check, and nothing was pushed. Status `promoted` includes counts and git, and lists the confirmed entries in `missingDependencies`. Response 200 means that the Promote completed. When it stops with 409 or 422 and `meta.code` is `promotions-not-completed`, `meta.result` has the status and the details. Requires a Promote environment with instance scope. Only instance owners and admins can promote all team projects. Another operation on the same environment returns 423.",
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, PromotePackageResultDto)
+	@ApiResponse(200, PromotedResultDto)
 	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
+	@ApiErrorResponse(409, { dto: PromoteConflictErrorDto, description: PROMOTE_409_DESCRIPTION })
+	@ApiErrorResponse(422, {
+		dto: PromoteUnprocessableErrorDto,
+		description: PROMOTE_422_DESCRIPTION,
+	})
 	@ApiErrorResponse(423)
 	@ApiErrorResponse(503)
 	async promotePackage(
@@ -668,8 +693,13 @@ export class PromotionsPublicController {
 		@Param('promotionEnvironmentId', promotionEnvironmentIdParamSchema)
 		promotionEnvironmentId: string,
 		@Body input: PromotePackageDto,
-	): Promise<PromotePackageResultDto> {
-		return await (await this.promotionsService()).promote(promotionEnvironmentId, req.user, input);
+	): Promise<PromotedResult> {
+		const result = await (await this.promotionsService()).promote(
+			promotionEnvironmentId,
+			req.user,
+			input,
+		);
+		return toPromotedResult(result);
 	}
 
 	@Get('/environments/:promotionEnvironmentId/promote/check')
@@ -702,14 +732,17 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Apply a package to the instance')
 	@ApiDescription(
 		BETA_NOTE +
-			'Checks the full package at the configured branch tip. While project environments are on, projects that apply from their own environment are left out. Optionally send expectedSource with the environmentId, branchName, and full commitSha from the reviewed change preview; status `source-changed` means the branch moved since that review and nothing was imported. Optionally send expectedPreviewRevision with the `revision` of the reviewed preview; status `preview-changed` means this instance changed since that review and nothing was imported. Returns status `blocked` before import writes if bindings need setup, if the import conflicts with this instance, if the apply would delete team projects that the package does not hold, or if a dependency is missing: an entry of `check.missingDependencies` with `blocking: true`, or an entry with `blocking: false` that Continue did not confirm. `check.missingDependencies` lists every credential, variable, data table, sub-workflow and error workflow that the applied workflows use and that is not usable on this instance after the Apply. The group `needs-action` holds what you can resolve, and the group `outside-access` holds what is in a project that you cannot access, or what the branch does not hold in a project (reason `not-on-branch`). Resolve an entry with `blocking: true` before you apply again. To apply without an entry with `blocking: false`, send `confirmMissingDependencies: true` with Continue. Apply never creates a credential of another project. The workflow keeps its reference to the credential. Retain environmentId and git for Continue. Status `applied` includes counts, warnings and `missingDependencies`: the confirmed entries, which are still missing on this instance. Inspect status before reading counts. Existing target variable values, including empty strings, are preserved. Workflows and folders move within their project to match the branch, and folders take the name on the branch. Apply cannot move a workflow or folder between projects. It returns a `moved` conflict in `blocked` with both projects, unless both projects apply from their own environment. For a personal project, the conflict gives only the ID. Requires an Apply environment with instance scope. Only instance owners and admins can apply the whole instance. Apply returns `blocked` for a folder or workflow that the role in the project cannot create or change. Granular API-key write scopes are not passed to the importer. Another operation on the same environment returns 423.',
+			'Checks the full package at the configured branch tip. While project environments are on, projects that apply from their own environment are left out. Optionally send expectedSource with the environmentId, branchName, and full commitSha from the reviewed change preview; 409 with status `source-changed` means the branch moved since that review and nothing was imported. Optionally send expectedPreviewRevision with the `revision` of the reviewed preview; 409 with status `preview-changed` means this instance changed since that review and nothing was imported. Returns status `blocked` before import writes if bindings need setup, if the import conflicts with this instance, if the apply would delete team projects that the package does not hold, or if a dependency is missing: an entry of `check.missingDependencies` with `blocking: true`, or an entry with `blocking: false` that Continue did not confirm. `check.missingDependencies` lists every credential, variable, data table, sub-workflow and error workflow that the applied workflows use and that is not usable on this instance after the Apply. The group `needs-action` holds what you can resolve, and the group `outside-access` holds what is in a project that you cannot access, or what the branch does not hold in a project (reason `not-on-branch`). Resolve an entry with `blocking: true` before you apply again. To apply without an entry with `blocking: false`, send `confirmMissingDependencies: true` with Continue. Apply never creates a credential of another project. The workflow keeps its reference to the credential. Retain environmentId and git for Continue. Status `applied` includes counts, warnings and `missingDependencies`: the confirmed entries, which are still missing on this instance. Response 200 means that the Apply completed. When it stops with 409 or 422 and `meta.code` is `promotions-not-completed`, `meta.result` has the status and the details. Existing target variable values, including empty strings, are preserved. Workflows and folders move within their project to match the branch, and folders take the name on the branch. Apply cannot move a workflow or folder between projects. It returns a `moved` conflict in `blocked` with both projects, unless both projects apply from their own environment. For a personal project, the conflict gives only the ID. Requires an Apply environment with instance scope. Only instance owners and admins can apply the whole instance. Apply returns `blocked` for a folder or workflow that the role in the project cannot create or change. Granular API-key write scopes are not passed to the importer. Another operation on the same environment returns 423.',
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, ApplyPackageResultDto)
+	@ApiResponse(200, AppliedResultDto)
 	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
-	@ApiErrorResponse(409)
-	@ApiErrorResponse(422)
+	@ApiErrorResponse(409, { dto: ApplyConflictErrorDto, description: APPLY_409_DESCRIPTION })
+	@ApiErrorResponse(422, {
+		dto: ApplyUnprocessableErrorDto,
+		description: APPLY_422_DESCRIPTION,
+	})
 	@ApiErrorResponse(423)
 	@ApiErrorResponse(503)
 	async applyPackage(
@@ -718,14 +751,15 @@ export class PromotionsPublicController {
 		@Param('promotionEnvironmentId', promotionEnvironmentIdParamSchema)
 		promotionEnvironmentId: string,
 		@Body input: ApplyPackageDto,
-	): Promise<ApplyPackageResultDto> {
-		return await (await this.promotionsService()).apply(
+	): Promise<AppliedResult> {
+		const result = await (await this.promotionsService()).apply(
 			promotionEnvironmentId,
 			req.user,
 			input,
 			req.publicApiClient,
 			req.ctx,
 		);
+		return toAppliedResult(result);
 	}
 
 	@Post('/environments/:promotionEnvironmentId/apply/continue')
@@ -735,13 +769,16 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Continue Apply after binding setup')
 	@ApiDescription(
 		BETA_NOTE +
-			'Rechecks the configured source and current target bindings. While project environments are on, projects that apply from their own environment are left out. Send expectedSource with the environmentId, branchName, and full commitSha from the reviewed Apply result. Send `confirmDestructiveChanges: true` to also apply destructive data table changes and delete the reported team projects. Send `confirmMissingDependencies: true` to continue without the entries of `check.missingDependencies` that have `blocking: false`. Without it, an Apply that has such an entry returns `blocked` and changes nothing. An entry with `blocking: true` stops the Apply with or without the confirmation. Apply never creates a credential of another project. The workflow keeps its reference to the credential, and the credential stays missing. The two confirmations are independent. Send expectedPreviewRevision to confirm only what the reviewed preview showed. Status `source-changed` or `preview-changed` requires a new Apply review. Status `blocked` returns every blocker again, without import writes. Status `applied` includes counts, warnings and `missingDependencies`: the confirmed entries, which are still missing on this instance. Inspect status before reading counts. Existing target variable values are preserved. Requires the same instance environment and permissions as Apply. Apply returns `blocked` for a folder or workflow that the role in the project cannot create or change. Granular API-key write scopes are not passed to the importer. No server session or exactly-once guarantee is provided. Another operation on the same environment returns 423.',
+			'Rechecks the configured source and current target bindings. While project environments are on, projects that apply from their own environment are left out. Send expectedSource with the environmentId, branchName, and full commitSha from the reviewed Apply result. Send `confirmDestructiveChanges: true` to also apply destructive data table changes and delete the reported team projects. Send `confirmMissingDependencies: true` to continue without the entries of `check.missingDependencies` that have `blocking: false`. Without it, an Apply that has such an entry returns 422 with status `blocked` and changes nothing. An entry with `blocking: true` stops the Apply with or without the confirmation. Apply never creates a credential of another project. The workflow keeps its reference to the credential, and the credential stays missing. The two confirmations are independent. Send expectedPreviewRevision to confirm only what the reviewed preview showed. Response 409 with status `source-changed` or `preview-changed` requires a new Apply review. Response 422 with status `blocked` returns every blocker again, without import writes. Status `applied` includes counts, warnings and `missingDependencies`: the confirmed entries, which are still missing on this instance. Response 200 means that the Apply completed. When it stops with 409 or 422 and `meta.code` is `promotions-not-completed`, `meta.result` has the status and the details. Existing target variable values are preserved. Requires the same instance environment and permissions as Apply. Apply returns `blocked` for a folder or workflow that the role in the project cannot create or change. Granular API-key write scopes are not passed to the importer. No server session or exactly-once guarantee is provided. Another operation on the same environment returns 423.',
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, ApplyPackageResultDto)
+	@ApiResponse(200, AppliedResultDto)
 	@ApiErrorResponse(404)
-	@ApiErrorResponse(409)
-	@ApiErrorResponse(422)
+	@ApiErrorResponse(409, { dto: ApplyConflictErrorDto, description: APPLY_409_DESCRIPTION })
+	@ApiErrorResponse(422, {
+		dto: ApplyUnprocessableErrorDto,
+		description: APPLY_422_DESCRIPTION,
+	})
 	@ApiErrorResponse(423)
 	@ApiErrorResponse(503)
 	async continueApplyPackage(
@@ -750,14 +787,15 @@ export class PromotionsPublicController {
 		@Param('promotionEnvironmentId', promotionEnvironmentIdParamSchema)
 		promotionEnvironmentId: string,
 		@Body input: ContinueApplyPackageDto,
-	): Promise<ApplyPackageResultDto> {
-		return await (await this.promotionsService()).continueApply(
+	): Promise<AppliedResult> {
+		const result = await (await this.promotionsService()).continueApply(
 			promotionEnvironmentId,
 			req.user,
 			input,
 			req.publicApiClient,
 			req.ctx,
 		);
+		return toAppliedResult(result);
 	}
 
 	// -- Change preview ------------------------------------------------------
@@ -885,15 +923,19 @@ export class PromotionsPublicController {
 	@ApiSummary("Beta: Promote a selection of a project's workflows and folders")
 	@ApiDescription(
 		BETA_NOTE +
-			"Promotes a chosen set of a team project's workflows and folders to the branch of the project's Promote environment. The project's own details (name, icon, description and telemetry tags) are always written, so a request without workflowIds and folderIds promotes only the project. A selected folder is written with the folders above it; a renamed or moved folder moves the workflows inside it on the branch, without changing their content. Status 400 with 'Nothing to promote' means the branch already matches the selection. Send ids only; the server reads each one now, so the push carries the current state. Live and archived workflows the project owns are exported, so an archived id stays on the branch as archived; an id whose workflow is gone from the instance leaves the branch, matching the project's change list. A workflow that moved into or out of the project since the branch was written is refused with 400; move it back first. A deletion the branch does not hold under this project rejects the whole request before any write. Requires a Promote environment to resolve for the project (its own Promote environment, otherwise the instance Promote environment). Optionally send expectedPreviewRevision with the revision of the reviewed Promote preview. Status `preview-changed` means the project on this instance or its branch changed since that review, and nothing was pushed. Promote does not write a credential of another project, or of a personal project, to the branch. A credential, sub-workflow or error workflow that a selected workflow uses is a missing dependency when a personal project owns it, or when another team project owns it and the branch does not hold it. When the selection has missing dependencies, send confirmMissingDependencies to promote without them. Without it, status `missing-dependencies` returns them in `missingDependencies`, and nothing is pushed. With expectedPreviewRevision, the confirmation covers exactly the lists of the reviewed preview. Status `promoted` includes counts and git, and lists the confirmed entries in `missingDependencies`. Inspect status before reading counts. " +
+			"Promotes a chosen set of a team project's workflows and folders to the branch of the project's Promote environment. The project's own details (name, icon, description and telemetry tags) are always written, so a request without workflowIds and folderIds promotes only the project. A selected folder is written with the folders above it; a renamed or moved folder moves the workflows inside it on the branch, without changing their content. Status 400 with 'Nothing to promote' means the branch already matches the selection. Send ids only; the server reads each one now, so the push carries the current state. Live and archived workflows the project owns are exported, so an archived id stays on the branch as archived; an id whose workflow is gone from the instance leaves the branch, matching the project's change list. A workflow that moved into or out of the project since the branch was written is refused with 400; move it back first. A deletion the branch does not hold under this project rejects the whole request before any write. Requires a Promote environment to resolve for the project (its own Promote environment, otherwise the instance Promote environment). Optionally send expectedPreviewRevision with the revision of the reviewed Promote preview. Response 409 with status `preview-changed` means the project on this instance or its branch changed since that review, and nothing was pushed. Promote does not write a credential of another project, or of a personal project, to the branch. A credential, sub-workflow or error workflow that a selected workflow uses is a missing dependency when a personal project owns it, or when another team project owns it and the branch does not hold it. When the selection has missing dependencies, send confirmMissingDependencies to promote without them. Without it, response 422 with status `missing-dependencies` returns them in `meta.result.missingDependencies`, and nothing is pushed. With expectedPreviewRevision, the confirmation covers exactly the lists of the reviewed preview. Status `promoted` includes counts and git, and lists the confirmed entries in `missingDependencies`. Response 200 means that the Promote completed. When it stops with 409 or 422 and `meta.code` is `promotions-not-completed`, `meta.result` has the status and the details. " +
 			REVIEW_NOTE +
 			'Instance owners and admins can always promote. Project admins and editors can promote their project. A custom project role with the promotions:promote scope can promote its project. Another operation on the same environment returns 423.',
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, PromotePackageResultDto)
+	@ApiResponse(200, PromotedResultDto)
 	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
-	@ApiErrorResponse(409)
+	@ApiErrorResponse(409, { dto: PromoteConflictErrorDto, description: PROMOTE_409_DESCRIPTION })
+	@ApiErrorResponse(422, {
+		dto: PromoteUnprocessableErrorDto,
+		description: PROMOTE_422_DESCRIPTION,
+	})
 	@ApiErrorResponse(423)
 	@ApiErrorResponse(503)
 	async promoteProjectSelection(
@@ -901,12 +943,13 @@ export class PromotionsPublicController {
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 		@Body input: PromoteSelectionRequestDto,
-	): Promise<PromotePackageResultDto> {
-		return await (await this.promotionsService()).promoteProjectSelection(
+	): Promise<PromotedResult> {
+		const result = await (await this.promotionsService()).promoteProjectSelection(
 			projectId,
 			req.user,
 			input,
 		);
+		return toPromotedResult(result);
 	}
 
 	// -- Selective apply -----------------------------------------------------
@@ -918,14 +961,17 @@ export class PromotionsPublicController {
 	@ApiSummary("Beta: Apply a selection of a project's workflows and folders")
 	@ApiDescription(
 		BETA_NOTE +
-			"Applies selected changes from the project's Apply branch. The project's name, icon, description and telemetry tags always come from the branch, so a request without workflowIds and folderIds applies only the project. The server imports the selected workflow IDs present on the branch for this project. It removes a selected workflow owned by this project when the branch does not hold it. Duplicate or invalid IDs reject the whole request. Unselected content stays unchanged. A selected workflow or folder is created, or moved within the project to match the branch, together with the folders above it, and those folders take the name on the branch; other folders stay as they are. Optionally send expectedSource with the environmentId, branchName, and full commitSha from the reviewed change preview. Status `source-changed` means the source changed since that review and nothing was imported. Optionally send expectedPreviewRevision with the revision of the reviewed Apply preview. Status `preview-changed` means this instance changed since that review and nothing was imported. Status `blocked` returns the blockers before import writes: bindings that need setup, conflicts with this instance, and missing dependencies (an entry of `check.missingDependencies` with `blocking: true`, or an entry with `blocking: false` that Continue did not confirm). `check.missingDependencies` lists every credential, variable, data table, sub-workflow and error workflow that the applied workflows use and that is not usable on this instance after the Apply. The group `needs-action` holds what you can resolve, and the group `outside-access` holds what is in a project that you cannot access, or what the branch does not hold in a project (reason `not-on-branch`). Resolve an entry with `blocking: true` before you apply again. To apply without an entry with `blocking: false`, send `confirmMissingDependencies: true` with Continue. Apply never creates a credential of another project. The workflow keeps its reference to the credential. Apply cannot move a selected workflow or a folder of this project between projects. It returns a `moved` conflict in `blocked` with both projects. For a personal project, the conflict gives only the ID. Retain environmentId and git for Continue. Status `applied` includes counts, warnings and `missingDependencies`: the confirmed entries, which are still missing on this instance. Inspect status before reading counts. Requires an Apply environment for the project: its own Apply environment, otherwise the instance Apply environment. The importer checks user write permissions. Instance owners and admins can always apply. Project admins and editors can apply into their project. A custom project role with the promotions:apply scope can apply into its project. Another operation on the same environment returns 423.",
+			"Applies selected changes from the project's Apply branch. The project's name, icon, description and telemetry tags always come from the branch, so a request without workflowIds and folderIds applies only the project. The server imports the selected workflow IDs present on the branch for this project. It removes a selected workflow owned by this project when the branch does not hold it. Duplicate or invalid IDs reject the whole request. Unselected content stays unchanged. A selected workflow or folder is created, or moved within the project to match the branch, together with the folders above it, and those folders take the name on the branch; other folders stay as they are. Optionally send expectedSource with the environmentId, branchName, and full commitSha from the reviewed change preview. Response 409 with status `source-changed` means the source changed since that review and nothing was imported. Optionally send expectedPreviewRevision with the revision of the reviewed Apply preview. Response 409 with status `preview-changed` means this instance changed since that review and nothing was imported. Status `blocked` returns the blockers before import writes: bindings that need setup, conflicts with this instance, and missing dependencies (an entry of `check.missingDependencies` with `blocking: true`, or an entry with `blocking: false` that Continue did not confirm). `check.missingDependencies` lists every credential, variable, data table, sub-workflow and error workflow that the applied workflows use and that is not usable on this instance after the Apply. The group `needs-action` holds what you can resolve, and the group `outside-access` holds what is in a project that you cannot access, or what the branch does not hold in a project (reason `not-on-branch`). Resolve an entry with `blocking: true` before you apply again. To apply without an entry with `blocking: false`, send `confirmMissingDependencies: true` with Continue. Apply never creates a credential of another project. The workflow keeps its reference to the credential. Apply cannot move a selected workflow or a folder of this project between projects. It returns a `moved` conflict in `blocked` with both projects. For a personal project, the conflict gives only the ID. Retain environmentId and git for Continue. Status `applied` includes counts, warnings and `missingDependencies`: the confirmed entries, which are still missing on this instance. Response 200 means that the Apply completed. When it stops with 409 or 422 and `meta.code` is `promotions-not-completed`, `meta.result` has the status and the details. Requires an Apply environment for the project: its own Apply environment, otherwise the instance Apply environment. The importer checks user write permissions. Instance owners and admins can always apply. Project admins and editors can apply into their project. A custom project role with the promotions:apply scope can apply into its project. Another operation on the same environment returns 423.",
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, ApplyPackageResultDto)
+	@ApiResponse(200, AppliedResultDto)
 	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
-	@ApiErrorResponse(409)
-	@ApiErrorResponse(422)
+	@ApiErrorResponse(409, { dto: ApplyConflictErrorDto, description: APPLY_409_DESCRIPTION })
+	@ApiErrorResponse(422, {
+		dto: ApplyUnprocessableErrorDto,
+		description: APPLY_422_DESCRIPTION,
+	})
 	@ApiErrorResponse(423)
 	@ApiErrorResponse(503)
 	async applyProjectSelection(
@@ -933,14 +979,15 @@ export class PromotionsPublicController {
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 		@Body input: ApplySelectionDto,
-	): Promise<ApplyPackageResultDto> {
-		return await (await this.promotionsService()).applyProjectSelection(
+	): Promise<AppliedResult> {
+		const result = await (await this.promotionsService()).applyProjectSelection(
 			projectId,
 			req.user,
 			input,
 			req.publicApiClient,
 			req.ctx,
 		);
+		return toAppliedResult(result);
 	}
 
 	@Post('/projects/:projectId/apply/continue')
@@ -950,14 +997,17 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Continue applying a selection after binding setup')
 	@ApiDescription(
 		BETA_NOTE +
-			"Rechecks the project's Apply source and the current bindings for the selection. Resend the full selection: workflowIds and folderIds. Send the required expectedSource with the environmentId, branchName, and full commitSha from the reviewed Apply result. Optionally send expectedPreviewRevision with the revision of the reviewed Apply preview. Send `confirmDestructiveChanges: true` to also apply destructive data table changes. Send `confirmMissingDependencies: true` to continue without the entries of `check.missingDependencies` that have `blocking: false`. Without it, an Apply that has such an entry returns `blocked` and changes nothing. An entry with `blocking: true` stops the Apply with or without the confirmation. Apply never creates a credential of another project. The workflow keeps its reference to the credential, and the credential stays missing. The two confirmations are independent. With expectedPreviewRevision, they cover only what the reviewed preview showed. The server does not keep a session. Status `source-changed` or `preview-changed` requires a new Apply review. Status `blocked` returns every blocker again, before import writes. Status `applied` includes counts, warnings and `missingDependencies`: the confirmed entries, which are still missing on this instance. Inspect status before reading counts. Unselected content stays unchanged. Requires the same Apply environment and permissions as the initial selection apply. The importer checks user write permissions. Another operation on the same environment returns 423.",
+			"Rechecks the project's Apply source and the current bindings for the selection. Resend the full selection: workflowIds and folderIds. Send the required expectedSource with the environmentId, branchName, and full commitSha from the reviewed Apply result. Optionally send expectedPreviewRevision with the revision of the reviewed Apply preview. Send `confirmDestructiveChanges: true` to also apply destructive data table changes. Send `confirmMissingDependencies: true` to continue without the entries of `check.missingDependencies` that have `blocking: false`. Without it, an Apply that has such an entry returns 422 with status `blocked` and changes nothing. An entry with `blocking: true` stops the Apply with or without the confirmation. Apply never creates a credential of another project. The workflow keeps its reference to the credential, and the credential stays missing. The two confirmations are independent. With expectedPreviewRevision, they cover only what the reviewed preview showed. The server does not keep a session. Response 409 with status `source-changed` or `preview-changed` requires a new Apply review. Response 422 with status `blocked` returns every blocker again, before import writes. Status `applied` includes counts, warnings and `missingDependencies`: the confirmed entries, which are still missing on this instance. Response 200 means that the Apply completed. When it stops with 409 or 422 and `meta.code` is `promotions-not-completed`, `meta.result` has the status and the details. Unselected content stays unchanged. Requires the same Apply environment and permissions as the initial selection apply. The importer checks user write permissions. Another operation on the same environment returns 423.",
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, ApplyPackageResultDto)
+	@ApiResponse(200, AppliedResultDto)
 	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
-	@ApiErrorResponse(409)
-	@ApiErrorResponse(422)
+	@ApiErrorResponse(409, { dto: ApplyConflictErrorDto, description: APPLY_409_DESCRIPTION })
+	@ApiErrorResponse(422, {
+		dto: ApplyUnprocessableErrorDto,
+		description: APPLY_422_DESCRIPTION,
+	})
 	@ApiErrorResponse(423)
 	@ApiErrorResponse(503)
 	async continueApplyProjectSelection(
@@ -965,14 +1015,15 @@ export class PromotionsPublicController {
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 		@Body input: ContinueApplySelectionDto,
-	): Promise<ApplyPackageResultDto> {
-		return await (await this.promotionsService()).continueApplyProjectSelection(
+	): Promise<AppliedResult> {
+		const result = await (await this.promotionsService()).continueApplyProjectSelection(
 			projectId,
 			req.user,
 			input,
 			req.publicApiClient,
 			req.ctx,
 		);
+		return toAppliedResult(result);
 	}
 
 	/** The route accepts a key with either scope. The direction decides which one this call needs. */
