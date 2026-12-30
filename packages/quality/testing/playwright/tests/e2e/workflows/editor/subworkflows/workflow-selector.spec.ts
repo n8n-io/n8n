@@ -57,7 +57,8 @@ test.describe(
 
 			const items = n8n.ndv.getResourceLocatorItems();
 
-			await expect(items.filter({ hasText: 'Search DB' })).toHaveCount(0);
+			await expect(items.filter({ hasText: 'Get_Weather' }).first()).toBeVisible();
+			await expect(items.filter({ hasText: 'Search_DB' })).toHaveCount(0);
 
 			await n8n.ndvComposer.selectFirstFilteredWorkflow();
 			const inputField = n8n.ndv.getResourceLocatorInputField('workflowId');
@@ -66,15 +67,17 @@ test.describe(
 
 		test('should render sub-workflow links correctly', async ({ n8n }) => {
 			await n8n.ndvComposer.selectWorkflowFromList('workflowId', 'Search_DB');
+			await expect(n8n.ndv.getResourceLocatorInputField('workflowId')).toHaveValue(/Search_DB/);
 			const link = n8n.ndv.getResourceLocatorLink('workflowId');
 			await expect(link).toBeVisible();
 
-			await n8n.ndv.getExpressionModeToggle().click();
+			await n8n.ndvComposer.switchToExpressionMode('workflowId');
 			await expect(link).toBeHidden();
 		});
 
 		test('should switch to ID mode on expression', async ({ n8n }) => {
 			await n8n.ndvComposer.selectWorkflowFromList('workflowId', 'Search_DB');
+			await expect(n8n.ndv.getResourceLocatorInputField('workflowId')).toHaveValue(/Search_DB/);
 			const modeSelector = n8n.ndv.getResourceLocatorModeSelectorInput('workflowId');
 			await expect(modeSelector).toHaveValue('From list');
 

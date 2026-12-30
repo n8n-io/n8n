@@ -50,7 +50,7 @@ test.describe(
 				const { projectName } = await n8n.projectComposer.createProject();
 				await n8n.sideBar.addWorkflowFromUniversalAdd(projectName);
 				await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-				await n8n.canvas.waitForSaveWorkflowCompleted();
+				await n8n.canvas.waitForWorkflowSaved();
 
 				await n8n.canvas.addNode(EXECUTE_WORKFLOW_NODE_NAME, { action: 'Execute A Sub Workflow' });
 
@@ -68,7 +68,7 @@ test.describe(
 				});
 
 				await subn8n.ndv.clickBackToCanvasButton();
-				await subn8n.canvas.waitForSaveWorkflowCompleted();
+				await subn8n.canvas.waitForWorkflowSaved();
 
 				await subn8n.navigate.toWorkflows();
 				await subn8n.sideBar.clickProjectMenuItem(projectName);
@@ -94,7 +94,7 @@ test.describe(
 
 				await n8n.workflows.clickNewWorkflowButtonFromOverview();
 				await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-				await n8n.canvas.waitForSaveWorkflowCompleted();
+				await n8n.canvas.waitForWorkflowSaved();
 
 				// Wait for URL to update with workflow ID after save
 				await n8n.page.waitForURL(/\/workflow\/[^/]+$/);
@@ -107,7 +107,7 @@ test.describe(
 					apiKey: NOTION_API_KEY,
 				});
 				await n8n.ndv.close();
-				await n8n.canvas.waitForSaveWorkflowCompleted();
+				await n8n.canvas.waitForWorkflowSaved();
 
 				await n8n.sideBar.clickProjectMenuItem(projectName);
 				await n8n.navigate.toCredentials();

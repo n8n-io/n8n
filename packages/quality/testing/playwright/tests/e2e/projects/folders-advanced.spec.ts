@@ -16,6 +16,8 @@ test.describe(
 				const workflowCard = n8n.workflows.cards.getWorkflow(workflowName);
 				await n8n.workflows.cards.openCardActions(workflowCard);
 				await n8n.workflows.cards.getCardAction('duplicate').click();
+				// The dialog ignores the button until it has loaded the suggested name
+				await expect(n8n.workflowMenu.getDuplicateNameInput()).toHaveValue(/\S/);
 				const duplicatePage = await n8n.start.fromNewPage(async () => {
 					await n8n.modal.clickButton('Duplicate');
 				});
@@ -36,6 +38,8 @@ test.describe(
 				const workflowCard = n8n.workflows.cards.getWorkflow(workflowName);
 				await n8n.workflows.cards.openCardActions(workflowCard);
 				await n8n.workflows.cards.getCardAction('duplicate').click();
+				// The dialog ignores the button until it has loaded the suggested name
+				await expect(n8n.workflowMenu.getDuplicateNameInput()).toHaveValue(/\S/);
 
 				const duplicatePage = await n8n.start.fromNewPage(async () => {
 					await n8n.modal.clickButton('Duplicate');
@@ -58,6 +62,8 @@ test.describe(
 				await n8n.navigate.toCanvas(workflowId);
 
 				await n8n.workflowMenu.openDuplicate();
+				// The dialog ignores the button until it has loaded the suggested name
+				await expect(n8n.workflowMenu.getDuplicateNameInput()).toHaveValue(/\S/);
 				const duplicatePage = await n8n.start.fromNewPage(async () => {
 					await n8n.modal.clickButton('Duplicate');
 				});

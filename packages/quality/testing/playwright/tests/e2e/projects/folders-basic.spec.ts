@@ -129,7 +129,7 @@ test.describe(
 			// Change name to trigger save
 			await n8n.canvas.setWorkflowName('Workflow in Folder');
 			await n8n.page.keyboard.press('Enter');
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 			await n8n.navigate.toFolder(folder.id, projectId);
 			await expect(n8n.workflows.cards.getWorkflows()).toBeVisible();
 		});

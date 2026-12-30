@@ -127,11 +127,11 @@ export class CanvasComposer {
 		const isNewWorkflow = this.n8n.navigate.currentUrl().includes('/workflow/new');
 
 		if (isNewWorkflow) {
-			await this.n8n.canvas.waitForSaveWorkflowCompleted();
+			await this.n8n.canvas.waitForWorkflowSaved();
 			// Wait for URL to update after response
 			await this.n8n.page.waitForURL(/\/workflow\/[a-zA-Z0-9]+$/);
 		} else {
-			await this.n8n.canvas.waitForSaveWorkflowCompleted();
+			await this.n8n.canvas.waitForWorkflowSaved();
 		}
 
 		return this.n8n.navigate.currentUrl();

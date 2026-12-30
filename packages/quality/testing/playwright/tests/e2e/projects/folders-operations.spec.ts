@@ -120,7 +120,7 @@ test.describe(
 				await n8n.workflows.cards.getCardAction('move').click();
 
 				await expect(n8n.workflows.moveFolderModal()).toBeVisible();
-				await n8n.workflows.moveFolderDropdown().click();
+				await n8n.workflows.openMoveFolderDropdown();
 				await n8n.workflows.moveFolderOption(destinationFolder.name).click();
 				await n8n.workflows.moveFolderConfirmButton().click();
 
@@ -150,7 +150,7 @@ test.describe(
 				await n8n.workflows.cards.getCardAction('move').click();
 
 				await expect(n8n.workflows.moveFolderModal()).toBeVisible();
-				await n8n.workflows.moveFolderDropdown().click();
+				await n8n.workflows.openMoveFolderDropdown();
 				await n8n.workflows.moveFolderOption(destinationFolder.name).click();
 				await n8n.workflows.moveFolderConfirmButton().click();
 
@@ -177,7 +177,7 @@ test.describe(
 				await n8n.breadcrumbs.getActionDropdownItem('move').click();
 
 				await expect(n8n.workflows.moveFolderModal()).toBeVisible();
-				await n8n.workflows.moveFolderDropdown().click();
+				await n8n.workflows.openMoveFolderDropdown();
 				await n8n.workflows.moveFolderOption(destinationFolder.name).click();
 				await n8n.workflows.moveFolderConfirmButton().click();
 
@@ -206,7 +206,7 @@ test.describe(
 				await n8n.breadcrumbs.getActionDropdownItem('move').click();
 
 				await expect(n8n.workflows.moveFolderModal()).toBeVisible();
-				await n8n.workflows.moveFolderDropdown().click();
+				await n8n.workflows.openMoveFolderDropdown();
 				await n8n.workflows.moveFolderOption(destinationFolder.name).click();
 				await n8n.workflows.moveFolderConfirmButton().click();
 
@@ -237,7 +237,7 @@ test.describe(
 				await n8n.workflows.cards.getCardAction('move').click();
 
 				await expect(n8n.workflows.moveFolderModal()).toBeVisible();
-				await n8n.workflows.moveFolderDropdown().click();
+				await n8n.workflows.openMoveFolderDropdown();
 
 				const rootOption = 'No folder (project root)';
 				await n8n.workflows.moveFolderOption(rootOption).click();
@@ -264,7 +264,7 @@ test.describe(
 				await n8n.workflows.cards.getCardAction('moveToFolder').click();
 
 				await expect(n8n.workflows.moveFolderModal()).toBeVisible();
-				await n8n.workflows.moveFolderDropdown().click();
+				await n8n.workflows.openMoveFolderDropdown();
 				await n8n.workflows.moveFolderOption(destinationFolder.name).click();
 				await n8n.workflows.moveFolderConfirmButton().click();
 
@@ -292,7 +292,7 @@ test.describe(
 				await n8n.workflows.cards.getCardAction('moveToFolder').click();
 
 				await expect(n8n.workflows.moveFolderModal()).toBeVisible();
-				await n8n.workflows.moveFolderDropdown().click();
+				await n8n.workflows.openMoveFolderDropdown();
 				await n8n.workflows.moveFolderOption(destinationFolder.name).click();
 				await n8n.workflows.moveFolderConfirmButton().click();
 

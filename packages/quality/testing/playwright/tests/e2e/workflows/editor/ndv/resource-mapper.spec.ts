@@ -103,9 +103,11 @@ test.describe(
 			});
 
 			// Set a unique fieldId so dependentParametersValues differs between nodes
+			const firstReload = n8n.page.waitForResponse('**/resource-mapper-fields');
 			await n8n.ndv.setupHelper.setParameter('fieldId', 'table1');
 
 			// Wait for resource mapper fields to reload after fieldId change
+			await firstReload;
 			await expect(n8n.ndv.getResourceMapperParameterInputs()).toHaveCount(3);
 
 			// Fill resource mapper values on first node
@@ -123,9 +125,11 @@ test.describe(
 			});
 
 			// Set a different fieldId to trigger dependentParametersValues change on navigation
+			const secondReload = n8n.page.waitForResponse('**/resource-mapper-fields');
 			await n8n.ndv.setupHelper.setParameter('fieldId', 'table2');
 
 			// Wait for resource mapper fields to reload
+			await secondReload;
 			await expect(n8n.ndv.getResourceMapperParameterInputs()).toHaveCount(3);
 
 			// Fill resource mapper values on second node

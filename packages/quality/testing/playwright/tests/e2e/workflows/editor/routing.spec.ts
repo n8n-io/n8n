@@ -3,6 +3,14 @@ import {
 	SCHEDULE_TRIGGER_NODE_NAME,
 } from '../../../../config/constants';
 import { test, expect } from '../../../../fixtures/base';
+import type { n8nPage } from '../../../../pages/n8nPage';
+
+/** Keeps the changes unsaved: the autosave request does not get a response. */
+async function holdAutosave(n8n: n8nPage) {
+	await n8n.page.route('**/rest/workflows/*', async (route) => {
+		if (route.request().method() !== 'PATCH') await route.fallback();
+	});
+}
 
 test.describe(
 	'Routing',
@@ -12,6 +20,7 @@ test.describe(
 	() => {
 		test('should ask to save unsaved changes before leaving route', async ({ n8n }) => {
 			await n8n.start.fromImportedWorkflow('manual-trigger-with-code.json');
+			await holdAutosave(n8n);
 			await n8n.canvas.addNode(EDIT_FIELDS_SET_NODE_NAME, { closeNDV: true });
 
 			await n8n.sideBar.clickHomeButton();
@@ -28,7 +37,13 @@ test.describe(
 			await n8n.goHome();
 			await n8n.sideBar.addWorkflowFromUniversalAdd('Personal');
 
+			// The first save changes the URL, which closes the node creator
+			const saved = n8n.page.waitForURL(/\/workflow\/(?!new)[^?]+$/);
 			await n8n.canvas.importWorkflow('manual-trigger-with-code.json', 'Test Workflow');
+			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
+			await saved;
+
+			await holdAutosave(n8n);
 
 			await n8n.canvas.addNode(EDIT_FIELDS_SET_NODE_NAME, { closeNDV: false });
 
@@ -63,7 +78,7 @@ test.describe(
 			const ndvUrl = n8n.page.url();
 
 			await n8n.page.keyboard.press('Escape');
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 
 			await expect(n8n.ndv.container).toBeHidden();
 
@@ -81,7 +96,7 @@ test.describe(
 			const ndvUrl = n8n.page.url();
 
 			await n8n.page.keyboard.press('Escape');
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 
 			await expect(n8n.ndv.container).toBeHidden();
 
@@ -100,7 +115,7 @@ test.describe(
 			const workflowName = 'Test Existing Workflow';
 			await n8n.canvas.setWorkflowName(workflowName);
 			await n8n.canvas.addNode(SCHEDULE_TRIGGER_NODE_NAME, { closeNDV: true });
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 
 			// Get the workflow ID from the URL
 			const workflowId = n8n.canvas.getWorkflowIdFromUrl();

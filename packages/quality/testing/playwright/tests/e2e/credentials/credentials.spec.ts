@@ -330,6 +330,7 @@ test.describe(
 			await n8n.canvas.credentialModal.fillField('apiKey', '1234567890');
 
 			const saveBtn = n8n.canvas.credentialModal.getSaveButton();
+			await n8n.canvas.credentialModal.waitForSaveEnabled();
 			await saveBtn.click();
 
 			const errorNotification = n8n.notifications.getErrorNotifications();

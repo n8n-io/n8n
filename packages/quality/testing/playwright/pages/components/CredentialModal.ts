@@ -124,6 +124,11 @@ export class CredentialModal extends BaseModal {
 		]);
 	}
 
+	/** The test ID of the save button is on a wrapper, which is always enabled. */
+	async waitForSaveEnabled(): Promise<void> {
+		await expect(this.getSaveButton().getByRole('button')).toBeEnabled();
+	}
+
 	async save(): Promise<void> {
 		await this.getSaveButton().click();
 		await this.waitForSaveComplete();
@@ -150,7 +155,7 @@ export class CredentialModal extends BaseModal {
 		}
 
 		if (!options?.skipSave) {
-			await expect(this.getSaveButton()).toBeEnabled();
+			await this.waitForSaveEnabled();
 			await this.save();
 		}
 
