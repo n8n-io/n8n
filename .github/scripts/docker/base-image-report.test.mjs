@@ -267,6 +267,44 @@ describe('statusOf', () => {
 		assert.notEqual(statusOf('CVE-1 busybox', debian, ctx([state])).status, 'pr-open');
 	});
 
+	it('gives the states of the package upgrades of the Alpine runners image', () => {
+		const packages = ['busybox', 'sqlite-libs', 'zlib', 'musl'];
+		const inPython = {
+			source: 'PYTHON_IMAGE',
+			status: 'no-upstream-fix',
+			platforms: [
+				platform(
+					[],
+					packages.map((pkg) => finding('CVE-1', 'HIGH', pkg)),
+				),
+			],
+		};
+		const link = 'https://github.com/n8n-io/n8n/pull/45008';
+		const ctx = {
+			...context([inPython], new Set(packages.map((pkg) => `CVE-1 ${pkg}`))),
+			prs: [
+				{ branch: 'base-image-refresh/upgrades', url: 'https://github.com/n8n-io/n8n/pull/45006' },
+				{ branch: 'base-image-refresh/runners-upgrades', url: link },
+			],
+			upgrades: [
+				{ source: 'ALPINE_IMAGE', pr: ['CVE-1 musl'], gate: [], listed: [] },
+				{
+					source: 'PYTHON_IMAGE',
+					pr: ['CVE-1 busybox'],
+					gate: ['CVE-1 sqlite-libs'],
+					listed: ['zlib'],
+				},
+			],
+		};
+		const runners = IMAGES.find((image) => image.name === 'runners');
+		assert.deepEqual(statusOf('CVE-1 busybox', runners, ctx), { status: 'pr-open', link });
+		assert.equal(statusOf('CVE-1 sqlite-libs', runners, ctx).status, 'in-package-gate');
+		// The list on master has zlib: the next build of the runners image takes it.
+		assert.equal(statusOf('CVE-1 zlib', runners, ctx).status, 'needs-rebuild');
+		// The upgrades of the base do not apply to the runners.
+		assert.equal(statusOf('CVE-1 musl', runners, ctx).status, 'no-upstream-fix');
+	});
+
 	it('reports a rebuild for every package of the Debian base, which the snapshot covers', () => {
 		const result = {
 			source: 'ALPINE_IMAGE',

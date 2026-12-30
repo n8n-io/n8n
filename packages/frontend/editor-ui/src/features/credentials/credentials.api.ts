@@ -1,4 +1,4 @@
-import type { CredentialOptionsRequestDto } from '@n8n/api-types';
+import type { CredentialOptionsRequestDto, GatewayCreditsBackupAvailability } from '@n8n/api-types';
 import type {
 	CredentialFetchScope,
 	CredentialPayload,
@@ -159,6 +159,15 @@ export async function getCredentialData(
 		includeData: true,
 	});
 }
+
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+export async function getGatewayCreditsBackupAvailability(
+	context: IRestApiContext,
+	id: string,
+): Promise<GatewayCreditsBackupAvailability> {
+	return await makeRestApiRequest(context, 'GET', `/credentials/${id}/gateway-credits-backup`);
+}
+// EOF Experiment cleanup
 
 // Get OAuth1 Authorization URL using the stored credentials
 export async function oAuth1CredentialAuthorize(
