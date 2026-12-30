@@ -976,9 +976,9 @@ export class AgentsBuilderToolsService {
 					'Preview chat, not channel integrations (triggers, platform context, delivery, or ' +
 					'replies). When the result has simulated: true, external tool calls were simulated or ' +
 					'blocked, so no real emails, messages, or writes were sent, and the result reports how ' +
-					'each tool call ran (simulated, blocked, or local). Without it, the run used the real ' +
-					'configured tools and credentials, so external side effects are possible: say so, and ' +
-					'do not repeat the same check. Always describe simulated ' +
+					'each tool call ran (simulated, blocked, or local). If the agent ran without it, the run ' +
+					'used the real configured tools and credentials, so external side effects are ' +
+					'possible: say so, and do not repeat the same check. Always describe simulated ' +
 					'actions honestly as what the agent would have done in the test run (for example, ' +
 					'"in the test run it would have sent an email"), never as completed real actions. ' +
 					'Omit sessionId to start a new test conversation. To continue one, pass the exact ' +
