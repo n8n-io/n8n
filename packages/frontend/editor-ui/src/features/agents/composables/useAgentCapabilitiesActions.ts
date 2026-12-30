@@ -671,13 +671,6 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 						if (result?.saved) editorSkillHash = result.skillHash;
 						return result;
 					}
-					agent.value = {
-						...agent.value,
-						skills: {
-							...(agent.value.skills ?? {}),
-							[skillId]: sanitizedSkill,
-						},
-					};
 					scheduleSkillSave({
 						skillId,
 						baseSkillHash: editorSkillHash,

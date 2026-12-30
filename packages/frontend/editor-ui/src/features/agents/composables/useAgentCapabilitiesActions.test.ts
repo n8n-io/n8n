@@ -374,7 +374,7 @@ describe('useAgentCapabilitiesActions', () => {
 		});
 	});
 
-	it('persists a skill rename without scheduling a config save', () => {
+	it('keeps the saved name until the skill rename succeeds', () => {
 		const skill: AgentSkill = { name: 'PR Reviewer', description: '', instructions: 'Review.' };
 		const { actions, scheduleConfigUpdate, scheduleSkillSave, agent } = makeActions({
 			skills: [{ type: 'skill', id: 's1' }],
@@ -392,7 +392,7 @@ describe('useAgentCapabilitiesActions', () => {
 			skill: expect.objectContaining({ name: 'Renamed skill' }),
 		});
 		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
-		expect(agent.value.skills?.s1?.name).toBe('Renamed skill');
+		expect(agent.value.skills?.s1?.name).toBe('PR Reviewer');
 	});
 
 	it.each([0, 1, 2, 3])(
