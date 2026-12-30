@@ -490,15 +490,15 @@ describe('buildFromJson()', () => {
 			warnings: [],
 		};
 
-		type BuildOptions = { previewChat?: boolean; versionId?: string };
+		type BuildOptions = { previewChat?: boolean; versionId?: string; removed?: boolean };
 
 		const build = async (
 			model: MockLanguageModelV3,
 			instructions: string,
-			{ previewChat = true, versionId }: BuildOptions = {},
+			{ previewChat = true, versionId, removed = false }: BuildOptions = {},
 		) =>
 			await buildFromJson(
-				makeConfig({ skills: [{ type: 'skill', id: 'word', versionId }] }),
+				makeConfig({ skills: removed ? [] : [{ type: 'skill', id: 'word', versionId }] }),
 				{},
 				{
 					model,
@@ -506,7 +506,9 @@ describe('buildFromJson()', () => {
 					credentialProvider: makeMockCredentialProvider(),
 					memoryFactory: makeMockMemoryFactory(),
 					previewChat,
-					skills: { word: { name: 'Word', description: 'Return one word.', instructions } },
+					skills: removed
+						? {}
+						: { word: { name: 'Word', description: 'Return one word.', instructions } },
 				},
 			);
 
@@ -552,6 +554,18 @@ describe('buildFromJson()', () => {
 			expect(JSON.stringify(prompt.at(-1))).toContain('Return CHEESE.');
 		});
 
+		it('gives the agent the pinned text when the pin moves to another version', async () => {
+			const prompt = await askAgain('Return CHEESE.', {
+				versionId: 'c6fc0102-072f-46dc-a22e-3ca2b0cfd780',
+			});
+			expect(JSON.stringify(prompt.at(-1))).toContain('Return CHEESE.');
+		});
+
+		it('tells the agent to stop following a removed skill', async () => {
+			const prompt = await askAgain('', { removed: true });
+			expect(JSON.stringify(prompt.at(-1))).toContain('is no longer available');
+		});
+
 		it('loads the saved skill on demand in a new thread', async () => {
 			const { calls } = await readSkill('Return CHEESE.');
 			expect(JSON.stringify(calls[0].prompt)).not.toContain('Return CHEESE.');
@@ -560,7 +574,11 @@ describe('buildFromJson()', () => {
 
 		it.each([
 			['an unchanged skill', 'Return BUTTER.', {}],
-			['a pinned version', 'Return CHEESE.', { versionId: 'c6fc0102-072f-46dc-a22e-3ca2b0cfd780' }],
+			[
+				'a pinned version that did not change',
+				'Return BUTTER.',
+				{ versionId: 'c6fc0102-072f-46dc-a22e-3ca2b0cfd780' },
+			],
 			['a non-preview run', 'Return CHEESE.', { previewChat: false }],
 		] as const)(
 			'skips the preview update for %s',

@@ -506,11 +506,9 @@ function getConfiguredSkillSource(
 	refs: AgentJsonSkillConfig[],
 	skills: Record<string, AgentSkill>,
 	createRegistry: (skills: RuntimeSkill[]) => RuntimeSkillSource['registry'],
-	followUpdates: boolean,
+	checkSkillUpdates: boolean,
 ): RuntimeSkillSource {
 	const seen = new Set<string>();
-	// Skills without a pinned version. A test chat refreshes them after a save.
-	const followed = new Set<string>();
 	const configured: RuntimeSkill[] = [];
 	const referencesBySkillId = new Map<
 		string,
@@ -520,7 +518,6 @@ function getConfiguredSkillSource(
 	for (const ref of refs) {
 		if (seen.has(ref.id)) continue;
 		seen.add(ref.id);
-		if (!ref.versionId) followed.add(ref.id);
 		const skill = skills[ref.id];
 		if (!skill) throw new Error(`Skill "${ref.id}" not found in stored skill bodies`);
 		const textFiles = (skill.references ?? []).filter((file) => !file.isBinary);
@@ -541,12 +538,10 @@ function getConfiguredSkillSource(
 	const skillsById = new Map(configured.map((skill) => [skill.id, skill]));
 	return {
 		registry: createRegistry(configured),
-		// A previous load_skill result can still be in the thread after a skill save.
-		...(followUpdates && followed.size > 0
-			? {
-					shouldAppendSkillUpdates: (skillId: string) => followed.has(skillId),
-					includeSkillContentInUpdates: true,
-				}
+		// A load_skill result in the thread can be out of date after a skill save,
+		// a version pin change or a removal. Check every skill the model loaded.
+		...(checkSkillUpdates
+			? { shouldAppendSkillUpdates: () => true, includeSkillContentInUpdates: true }
 			: {}),
 		loadSkill: async (skillId) => (await Promise.resolve(skillsById.get(skillId))) ?? null,
 		loadFile: async (skillId, filePath) => {
