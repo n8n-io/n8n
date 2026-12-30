@@ -703,20 +703,17 @@ export class CredentialsService {
 			excludeResolvable?: boolean;
 		},
 	): Promise<WorkflowCredentialResult[]> {
-		// necessary to get the scopes
-		const projectRelations = await this.projectService.getProjectRelationsForUser(user);
-
-		// get all credentials the user has access to (including global credentials)
-		const allCredentials = await this.credentialsFinderService.findCredentialsForUser(user, [
-			'credential:read',
-		]);
-
-		// get all credentials the workflow or project has access to
-		const credentialIdsForWorkflow = new Set(
+		const [projectRelations, allCredentials, workflowCredentials] = await Promise.all([
+			// necessary to get the scopes
+			this.projectService.getProjectRelationsForUser(user),
+			// get all credentials the user has access to (including global credentials)
+			this.credentialsFinderService.findCredentialsForUser(user, ['credential:read']),
+			// get all credentials the workflow or project has access to
 			'workflowId' in options
-				? (await this.findAllCredentialIdsForWorkflow(options.workflowId)).map((c) => c.id)
-				: (await this.findAllCredentialIdsForProject(options.projectId)).map((c) => c.id),
-		);
+				? this.findAllCredentialIdsForWorkflow(options.workflowId)
+				: this.findAllCredentialIdsForProject(options.projectId),
+		]);
+		const credentialIdsForWorkflow = new Set(workflowCredentials.map((c) => c.id));
 
 		const personalRouteCredentialIds = options.excludePersonalRoute
 			? new Set<string>()
