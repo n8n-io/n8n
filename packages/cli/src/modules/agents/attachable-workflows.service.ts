@@ -51,7 +51,6 @@ export class AttachableWorkflowsService {
 	constructor(
 		private readonly workflowFinderService: WorkflowFinderService,
 		private readonly workflowRepository: WorkflowRepository,
-		private readonly projectService: ProjectService,
 	) {}
 
 	async list(user: User, projectId: string, searchTerm = ''): Promise<AttachableWorkflow[]> {
