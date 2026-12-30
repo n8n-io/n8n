@@ -371,7 +371,15 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 	const countProjectCollections = async (projectId: string): Promise<number | undefined> => {
 		try {
 			return await fetchProjectCollectionCount(rootStore.restApiContext, projectId);
-		} catch {
+		} catch (error) {
+			// Make sure that an unexpected error stops the dialog, so a project never looks empty by mistake.
+			const isCountUnavailable =
+				error instanceof ResponseError &&
+				(error.httpStatusCode === 403 || error.httpStatusCode === 404);
+			if (!isCountUnavailable) {
+				throw error;
+			}
+
 			return undefined;
 		}
 	};

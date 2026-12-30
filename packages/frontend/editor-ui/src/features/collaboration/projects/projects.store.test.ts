@@ -653,4 +653,14 @@ describe('useProjectsStore.getResourceCounts', () => {
 
 		expect(counts).toEqual({ credentials: 1, workflows: 2, dataTables: 0 });
 	});
+
+	it('fails when the collection count fails for an unexpected reason', async () => {
+		vi.mocked(collectionsApi.fetchProjectCollectionCount).mockRejectedValue(
+			new ResponseError('Internal Server Error', { httpStatusCode: 500 }),
+		);
+
+		await expect(useProjectsStore().getResourceCounts('project-1')).rejects.toThrow(
+			'Internal Server Error',
+		);
+	});
 });
