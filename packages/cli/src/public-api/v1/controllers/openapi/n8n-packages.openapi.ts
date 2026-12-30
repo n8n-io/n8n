@@ -14,7 +14,8 @@ export const EXPORT_DESCRIPTION =
 	'- Selected Skills require `skill:export`.\n- Preferences require `aiPreference:export`.\n' +
 	'- Exporting referenced variable values requires `variable:list`.\n\n' +
 	'You need access to all included items. Dependencies require no extra export scopes.\n\n' +
-	'Agents include referenced Skills, custom tools, and schedules. The package excludes knowledge base files and runtime data. Without the Agent and Skill Promotions preview, exported Agents lose their Skill pins and follow the latest saved versions. The preview preserves pins and includes Skill availability settings for n8n Assistant and MCP clients. Synced Skills include saved content only.';
+	'Agents include referenced Skills, custom tools, and schedules. The package excludes knowledge base files and runtime data. Synced Skills include saved content only.\n\n' +
+	'Skills selected with `skillIds` or `includeSkills` use their latest saved versions. When the export uses a published Agent version, it keeps the Skill versions recorded at publication. Draft Agents follow the latest saved Skill versions unless the Agent and Skill Promotions preview is on. The preview also includes Skill availability settings for n8n Assistant and MCP clients.';
 
 export const EXPORT_422_DESCRIPTION =
 	'A workflow contains invalid data. The message identifies the workflow and fields to fix.';

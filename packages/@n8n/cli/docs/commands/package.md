@@ -64,9 +64,14 @@ With `ignore-unpublished`, use `reference-only` to list unpublished
 dependencies as requirements. Otherwise, a missing dependency stops the export.
 
 Skills have no published versions. Skills you select with `--skill-id` or
-`--include-skills` use the latest saved version. Without the Agent and Skill
-Promotions preview, exported Agents lose their Skill pins and follow the latest
-saved versions. With the preview, the package includes the exact versions they pin.
+`--include-skills` use the latest saved version.
+
+When the export uses the published version of an Agent, it includes the exact
+Skill versions recorded at publication.
+
+`latest` exports the draft even if the Agent has a published version.
+Agent drafts follow the latest saved Skill versions by default. Enable the
+Agent and Skill Promotions preview to keep draft pins.
 
 With the Agent and Skill Promotions preview enabled, each exported Skill includes
 its n8n Assistant and MCP client availability in `skill-metadata.json`. If the preview

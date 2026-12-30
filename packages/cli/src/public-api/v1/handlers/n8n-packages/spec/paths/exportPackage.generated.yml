@@ -20,7 +20,9 @@ description: |-
 
   You need access to all included items. Dependencies require no extra export scopes.
 
-  Agents include referenced Skills, custom tools, and schedules. The package excludes knowledge base files and runtime data. Without the Agent and Skill Promotions preview, exported Agents lose their Skill pins and follow the latest saved versions. The preview preserves pins and includes Skill availability settings for n8n Assistant and MCP clients. Synced Skills include saved content only.
+  Agents include referenced Skills, custom tools, and schedules. The package excludes knowledge base files and runtime data. Synced Skills include saved content only.
+
+  Skills selected with `skillIds` or `includeSkills` use their latest saved versions. When the export uses a published Agent version, it keeps the Skill versions recorded at publication. Draft Agents follow the latest saved Skill versions unless the Agent and Skill Promotions preview is on. The preview also includes Skill availability settings for n8n Assistant and MCP clients.
 
   Requires one of these API key scopes: `project:export`, `workflow:export`, `agent:export`, `aiPreference:export`, `skill:export`.
 x-required-scope: project:export,workflow:export,agent:export,aiPreference:export,skill:export
@@ -124,6 +126,8 @@ requestBody:
               `latest` exports drafts. `published-strict` requires published versions. `prefer-published` uses drafts only when no published version exists. `ignore-unpublished` skips unpublished workflows and Agents.
 
               The version determines which dependencies to export. Workflow names, settings, and tags always use their current values, as do Agent names and MCP availability.
+
+              Skills selected with `skillIds` or `includeSkills` use their latest saved versions. When the export uses a published Agent version, it keeps the Skill versions recorded at publication. Draft Agents follow the latest saved Skill versions unless the Agent and Skill Promotions preview is on.
             example: latest
           credentialExportPolicy:
             type: string

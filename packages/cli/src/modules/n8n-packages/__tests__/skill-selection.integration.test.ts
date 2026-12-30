@@ -380,7 +380,7 @@ it.each(['follower', 'selected', 'pins only', 'distinct pins'] as const)(
 	},
 );
 
-it('exports a pinned Agent as a follower of the latest version without the preview flag', async () => {
+it('exports a pinned Agent draft as a follower of the latest version without preview', async () => {
 	const source = await createTeamProject('Pins without the preview flag', owner);
 	const { id, versionId: pinnedVersionId } = await createSkill({ projectId: source.id, content });
 	await createSkillVersion(id, { ...content, instructions: 'Version 2.' });

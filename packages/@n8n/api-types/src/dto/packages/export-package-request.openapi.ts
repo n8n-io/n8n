@@ -49,7 +49,8 @@ export const exportPackageRequestFieldDocs = {
 	versionPolicy: {
 		description:
 			'`latest` exports drafts. `published-strict` requires published versions. `prefer-published` uses drafts only when no published version exists. `ignore-unpublished` skips unpublished workflows and Agents.\n\n' +
-			'The version determines which dependencies to export. Workflow names, settings, and tags always use their current values, as do Agent names and MCP availability.',
+			'The version determines which dependencies to export. Workflow names, settings, and tags always use their current values, as do Agent names and MCP availability.\n\n' +
+			'Skills selected with `skillIds` or `includeSkills` use their latest saved versions. When the export uses a published Agent version, it keeps the Skill versions recorded at publication. Draft Agents follow the latest saved Skill versions unless the Agent and Skill Promotions preview is on.',
 		example: 'latest' as const,
 	},
 	credentialExportPolicy: {
