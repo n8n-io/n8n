@@ -1,3 +1,4 @@
+import { configureGlobalAxiosDefaults } from '@n8n/backend-network';
 import FormData from 'form-data';
 import type { IHttpRequestOptions, INode, IRequestOptions } from 'n8n-workflow';
 import nock from 'nock';
@@ -24,6 +25,9 @@ describe('isSimHost', () => {
 });
 
 describe('createSimRequestGuard', () => {
+	// Production registers the query serializer when it loads the core request helpers.
+	beforeAll(configureGlobalAxiosDefaults);
+
 	// The tenant answers a request where the HTTP client opens its connection. `nock` stands in
 	// for it there, so each test sees the request as n8n's own client sent it.
 	let seen: Array<{

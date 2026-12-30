@@ -114,6 +114,8 @@ export interface StepView {
 	 */
 	actionContext: JsonValue | null;
 	status: StepStatus;
+	/** True when the step is `waiting` only for the actions of its round. It still runs. */
+	awaitsActions: boolean;
 	/** Outputs of a completed step, indexed by output slot; `null` until it completes. */
 	outputs: StepSlots | null;
 	/** Where the outputs' items came from. Only a loop node that ran states it. Otherwise `null`. */
@@ -149,6 +151,14 @@ export interface StepJournalEntryView {
 	createdAt: string;
 }
 
+/** Which journal entries of one step a read returns. */
+export interface StepJournalFilter {
+	/** The attempt of the step that wrote the entries. */
+	attempt: number;
+	/** The round in which the entries were written. All rounds when absent. */
+	round?: number;
+}
+
 /** An execution with its steps, read as one query so the two cannot disagree. */
 export interface ExecutionWithStepsView extends ExecutionView {
 	/** Every step of the execution, graph steps and spawned steps, oldest first. Empty if it has run none yet. */
@@ -167,6 +177,8 @@ export interface StepProgressView {
 	nodeId: string;
 	iteration: number;
 	status: StepStatus;
+	/** True when the step is `waiting` only for the actions of its round. It still runs. */
+	awaitsActions: boolean;
 	createdAt: string;
 	updatedAt: string;
 }
@@ -230,4 +242,14 @@ export interface ExecutionViewStore {
 	 * @throws {ExecutionNotFoundError} if absent.
 	 */
 	loadExecutionProgressView(id: string): Promise<ExecutionProgressView>;
+
+	/**
+	 * The journal entries of one step of an execution that match `filter`, in
+	 * the order of `id`, which is the order of the writes. Empty when none match.
+	 */
+	loadStepJournal(
+		executionId: string,
+		stepId: string,
+		filter: StepJournalFilter,
+	): Promise<StepJournalEntryView[]>;
 }

@@ -6,6 +6,7 @@ import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { ILoadOptionsFunctions, INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 import { EmbeddingsNvidia } from '../EmbeddingsNvidia/EmbeddingsNvidia.node';
 import { NvidiaEmbeddings } from '../EmbeddingsNvidia/helpers';
 import { NVIDIA_EMBEDDING_MODELS, searchModels } from '../EmbeddingsNvidia/methods/searchModels';
@@ -18,6 +19,7 @@ vi.mock('@n8n/ai-utilities', async () => {
 	const actual = await vi.importActual('@n8n/ai-utilities');
 	return {
 		...actual,
+		aiClientFetch: vi.fn(),
 		logWrapper: vi.fn().mockImplementation(() => vi.fn()),
 		getProxyAgent: vi.fn().mockImplementation(() => new MockProxyAgent()),
 	};
@@ -102,6 +104,12 @@ describe('EmbeddingsNvidia', () => {
 	});
 
 	describe('supplyData', () => {
+		it('should wire the guarded, bounded aiClientFetch into the embeddings', async () => {
+			await node.supplyData.call(setupMockContext(), 0);
+
+			await expectFetchReachesBoundedFetch(MockedNvidiaEmbeddings, vi.mocked(aiClientFetch));
+		});
+
 		it('should pass the credential url to the embeddings configuration', async () => {
 			const ctx = setupMockContext();
 
@@ -113,7 +121,7 @@ describe('EmbeddingsNvidia', () => {
 					apiKey: 'test-key',
 					model: 'nvidia/llama-3.2-nv-embedqa-1b-v2',
 					configuration: expect.objectContaining({
-						fetch: aiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'https://integrate.api.nvidia.com/v1',
 						fetchOptions: { dispatcher: expect.any(MockProxyAgent) },
 					}),

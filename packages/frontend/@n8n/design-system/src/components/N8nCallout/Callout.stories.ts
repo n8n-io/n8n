@@ -7,6 +7,7 @@ import N8nMarkdown from '../N8nMarkdown';
 
 const meta = {
 	title: 'Core/Callout',
+	tags: ['visual'],
 	component: N8nCallout,
 	argTypes: {
 		theme: {

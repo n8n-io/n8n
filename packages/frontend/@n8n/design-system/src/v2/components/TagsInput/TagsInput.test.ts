@@ -318,7 +318,6 @@ describe('v2/components/TagsInput', () => {
 
 			await waitFor(() => {
 				const activeTag = wrapper.container.querySelector('[data-state="active"]');
-				expect(activeTag).toBeTruthy();
 				expect(activeTag).toHaveTextContent('beta');
 			});
 		});

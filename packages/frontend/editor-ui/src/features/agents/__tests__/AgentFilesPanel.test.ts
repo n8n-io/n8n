@@ -61,6 +61,7 @@ function mountPanel(
 				N8nActionDropdown: actionDropdownStub,
 				ActionDropdown: actionDropdownStub,
 				AgentModal: AgentModalTestStub,
+				I18nT: { template: '<span><slot name="time" /></span>' },
 			},
 		},
 		...options,
@@ -353,6 +354,9 @@ describe('AgentFilesPanel', () => {
 				const upload = wrapper.get(`[data-testid="${testId}"]`);
 				expect(upload.attributes('aria-disabled')).toBe('true');
 				expect(upload.attributes('disabled')).toBeUndefined();
+				expect(wrapper.get(`[id="${upload.attributes('aria-describedby')}"]`).text()).toBe(
+					'Needs a code sandbox',
+				);
 				await userEvent.hover(upload.element);
 				expect(await screen.findAllByText('Needs a code sandbox')).not.toHaveLength(0);
 				wrapper.unmount();

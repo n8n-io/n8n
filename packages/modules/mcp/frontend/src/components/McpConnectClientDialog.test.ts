@@ -83,14 +83,24 @@ describe('McpConnectClientDialog', () => {
 		mcpStore.connectPopoverOpen = true;
 	});
 
-	it('should default to Claude.ai and show the web setup steps', async () => {
+	it('should show the deep link and ~/.n8n-werk/mcp.json config when picking Werk', async () => {
+		renderComponent({ pinia });
+		await pickClient('Werk');
+
+		expect(body().getByTestId('mcp-connect-one-click')).toHaveAttribute(
+			'href',
+			'werk://mcp/install?name=n8n&url=https%3A%2F%2Facme.app.n8n.cloud%2Fmcp-server%2Fhttp',
+		);
+		expect(body().getByText('Server URL')).toBeInTheDocument();
+		expect(body().getByText(/~\/\.n8n-werk\/mcp\.json/)).toBeInTheDocument();
+	});
+
+	it('should default to Claude.ai and show its web setup steps', async () => {
 		renderComponent({ pinia });
 
-		// The dialog root is renderless; wait for its content instead.
-		await waitFor(() => {
-			expect(body().getByTestId('mcp-connect-client-picker-trigger')).toBeInTheDocument();
-		});
-		expect(body().getByTestId('mcp-connect-client-picker-trigger')).toHaveTextContent('Claude.ai');
+		const picker = await body().findByTestId('mcp-connect-client-picker-trigger');
+		expect(picker).toHaveTextContent('Claude.ai');
+
 		// Web client: one-click connector + mandatory server URL, no CLI/auth steps.
 		expect(body().getByTestId('mcp-connect-one-click')).toHaveAttribute(
 			'href',
@@ -99,6 +109,20 @@ describe('McpConnectClientDialog', () => {
 		expect(body().getByText('Server URL')).toBeInTheDocument();
 		expect(body().queryByText('Or configure manually')).not.toBeInTheDocument();
 		expect(body().queryByText('Authenticate')).not.toBeInTheDocument();
+	});
+
+	it('should show one-click deep link and Nod steps without a config snippet when picking Nod', async () => {
+		renderComponent({ pinia });
+		await pickClient('Nod');
+
+		expect(body().getByTestId('mcp-connect-one-click')).toHaveAttribute(
+			'href',
+			'nod://mcp/install?name=n8n&url=https%3A%2F%2Facme.app.n8n.cloud%2Fmcp-server%2Fhttp',
+		);
+		expect(
+			body().getByText('In Nod, go to Apps, click Connect an MCP server, and paste this URL.'),
+		).toBeInTheDocument();
+		expect(body().queryByText('Configure')).not.toBeInTheDocument();
 	});
 
 	it('should switch to IDE setup steps when picking Cursor', async () => {
@@ -179,14 +203,10 @@ describe('McpConnectClientDialog', () => {
 		};
 
 		it('should track the server URL copy of a web client', async () => {
-			// Claude.ai is the default client.
 			renderComponent({ pinia });
-			await waitFor(() => {
-				expect(body().getByTestId('connection-parameter-value')).toBeInTheDocument();
-			});
 
 			await userEvent.click(
-				within(body().getByTestId('connection-parameter-value')).getByRole('button'),
+				within(await body().findByTestId('connection-parameter-value')).getByRole('button'),
 			);
 
 			expect(copySpy).toHaveBeenCalledWith('https://acme.app.n8n.cloud/mcp-server/http');
@@ -389,9 +409,10 @@ describe('McpConnectClientDialog', () => {
 		it('shows the prompt for the selected client and tracks the copy', async () => {
 			const entryPoints = provideEntryPoints('connection_row');
 			renderComponent({ pinia });
+			await pickClient('Werk');
 
 			const prompt = await body().findByTestId('mcp-connect-preferences-prompt');
-			expect(prompt).toHaveTextContent('Teach Claude.ai how you build');
+			expect(prompt).toHaveTextContent('Teach Werk how you build');
 			expect(prompt).toHaveTextContent('Interview me about how I like to build in n8n');
 
 			await userEvent.click(within(prompt).getByTestId('mcp-config-snippet-copy'));
@@ -399,7 +420,7 @@ describe('McpConnectClientDialog', () => {
 			expect(copySpy).toHaveBeenCalledWith(
 				expect.stringContaining('Interview me about how I like to build in n8n'),
 			);
-			expect(entryPoints.trackPromptCopied).toHaveBeenCalledWith('claude-ai');
+			expect(entryPoints.trackPromptCopied).toHaveBeenCalledWith('n8n-werk');
 		});
 
 		it('hides the prompt for ChatGPT, which has its own setup steps', async () => {

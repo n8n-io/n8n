@@ -15,7 +15,6 @@ the format.
 |------------------|--------------------------------------------------------------------------------------------------------|------------------|
 | `security/`      | backend packages, nodes, and the frontend render surface                                               | SEC-1811         |
 | `backend/`       | `cli`, `@n8n/db`, `core`, `workflow`, node packages                                                    | CAP-975          |
-| `db-migrations/` | `@n8n/db` migrations + their tests in `cli`                                                            | CET-1493         |
 | `frontend/`      | `packages/frontend`                                                                                    | COREEX-13        |
 | `qa-dx/`         | `.github`, `docker`, `scripts`, `patches`, `packages/quality`, the lint/test/TS config packages, baselines | DEVP-2154        |
 | `testing/`       | any package with a test suite                                                                          | DEVP-2153        |

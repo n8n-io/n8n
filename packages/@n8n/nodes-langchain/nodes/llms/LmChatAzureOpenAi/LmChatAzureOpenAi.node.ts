@@ -19,10 +19,12 @@ import {
 
 import {
 	azureAuthHeaders,
+	foundryAuthHeaders,
 	getAnthropicClientIdentity,
 	getOpenAiClientIdentity,
 	withoutHostEnvHeaders,
 } from '../../../utils/host-env-guard';
+import { createEntraAzureClient } from '../../../utils/azure-entra-client';
 import { parseExtraBody } from '../shared/extra-body';
 import { setupApiKeyAuthentication } from './credentials/api-key';
 import { makeAzureFoundryFailedAttemptHandler } from './error-handling';
@@ -258,7 +260,14 @@ export class LmChatAzureOpenAi implements INodeType {
 				const foundryURL = modelConfig.azureFoundryBaseURL;
 				const configuration: ClientOptions = {
 					baseURL: foundryURL,
-					fetch: aiClientFetch,
+					fetch: withoutHostEnvHeaders(
+						aiClientFetch,
+						foundryAuthHeaders({
+							apiKey: modelConfig.azureOpenAIApiKey,
+							tokenProvider: modelConfig.azureADTokenProvider,
+						}),
+					),
+					...getOpenAiClientIdentity(),
 					fetchOptions: {
 						dispatcher: getProxyAgent(
 							foundryURL,
@@ -325,6 +334,28 @@ export class LmChatAzureOpenAi implements INodeType {
 				modelConfig.azureOpenAIEndpoint ||
 				`https://${modelConfig.azureOpenAIApiInstanceName}.openai.azure.com`;
 
+			const classicConfiguration: ClientOptions = {
+				fetch: withoutHostEnvHeaders(
+					aiClientFetch,
+					azureAuthHeaders({
+						apiKey: modelConfig.azureOpenAIApiKey,
+						tokenProvider: modelConfig.azureADTokenProvider,
+					}),
+				),
+				...getOpenAiClientIdentity(),
+				fetchOptions: {
+					// Same host the client dials, so NO_PROXY and the egress filter apply to it.
+					dispatcher: getProxyAgent(
+						azureOpenAIEndpoint,
+						{
+							headersTimeout: timeout,
+							bodyTimeout: timeout,
+						},
+						this.helpers.getSecureEgressFilter(),
+					),
+				},
+			};
+
 			const model = new AzureChatOpenAI({
 				// The classic route never asks for Responses; the check above already refused the
 				// toggle. LangChain can still pick it from the model name, which is why that case
@@ -340,36 +371,37 @@ export class LmChatAzureOpenAi implements INodeType {
 				// reading AZURE_OPENAI_API_KEY when Entra ID is used
 				azureOpenAIApiKey: modelConfig.azureOpenAIApiKey ?? '',
 				azureOpenAIEndpoint,
+				// Always derived from the endpoint above, so AZURE_OPENAI_BASE_PATH in the host
+				// environment is never used. LangChain appends the deployment name to it.
+				azureOpenAIBasePath: `${azureOpenAIEndpoint.replace(/\/+$/, '')}/openai/deployments`,
 				timeout,
 				maxRetries: options.maxRetries ?? 2,
 				callbacks: [new N8nLlmTracing(this, { tokensUsageParser: openAiTokensUsageParser })],
-				configuration: {
-					fetch: withoutHostEnvHeaders(
-						aiClientFetch,
-						azureAuthHeaders({
-							apiKey: modelConfig.azureOpenAIApiKey,
-							tokenProvider: modelConfig.azureADTokenProvider,
-						}),
-					),
-					...getOpenAiClientIdentity(),
-					fetchOptions: {
-						// Same host the client dials, so NO_PROXY and the egress filter apply to it.
-						dispatcher: getProxyAgent(
-							azureOpenAIEndpoint,
-							{
-								headersTimeout: timeout,
-								bodyTimeout: timeout,
-							},
-							this.helpers.getSecureEgressFilter(),
-						),
-					},
-				},
+				configuration: classicConfiguration,
 				modelKwargs: hasModelKwargs ? modelKwargs : undefined,
 				onFailedAttempt: makeN8nLlmFailedAttemptHandler(
 					this,
 					makeAzureFoundryFailedAttemptHandler(modelName, false, 'classic'),
 				),
 			});
+
+			if (modelConfig.azureADTokenProvider) {
+				// Built here so the client gets no API key, not the one in AZURE_OPENAI_API_KEY
+				const client = createEntraAzureClient({
+					endpoint: azureOpenAIEndpoint,
+					deployment: modelName,
+					apiVersion: modelConfig.azureOpenAIApiVersion,
+					tokenProvider: modelConfig.azureADTokenProvider,
+					timeout,
+					configuration: classicConfiguration,
+				});
+				const delegates = model as unknown as {
+					completions: { client: unknown };
+					responses: { client: unknown };
+				};
+				delegates.completions.client = client;
+				delegates.responses.client = client;
+			}
 
 			this.logger.info(`Azure OpenAI client initialized for deployment: ${modelName}`);
 

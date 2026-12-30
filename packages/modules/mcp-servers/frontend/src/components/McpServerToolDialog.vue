@@ -70,6 +70,7 @@ const props = withDefaults(
 		detailLoading?: boolean;
 		detailError?: boolean;
 		canUpdate: boolean;
+		canUpdateInputs?: boolean;
 		/** The builder can edit, and the n8n Assistant can write drafts. */
 		canGenerate?: boolean;
 		/** The first draft after the add runs. */
@@ -95,6 +96,7 @@ const props = withDefaults(
 		detail: null,
 		detailLoading: false,
 		detailError: false,
+		canUpdateInputs: undefined,
 		canGenerate: false,
 		drafting: false,
 		saving: false,
@@ -335,8 +337,9 @@ const titleHint = computed(() =>
 		? i18n.baseText('mcpServers.tools.row.toolNameHint')
 		: '',
 );
+const canEditInputs = computed(() => props.canUpdate && (props.canUpdateInputs ?? true));
 const inputErrors = computed<Record<string, string>>(() => {
-	if (!props.canUpdate || props.drafting) return {};
+	if (!canEditInputs.value || props.drafting) return {};
 	const errors: Record<string, string> = {};
 	for (const field of displayedDetail.value?.inputs ?? []) {
 		const current = inputSettings.value[field.name];
@@ -436,7 +439,7 @@ async function handleSave() {
 	if (trimmedDescription !== props.tool.description) {
 		changes.description = trimmedDescription;
 	}
-	const inputs = changedInputs();
+	const inputs = canEditInputs.value ? changedInputs() : {};
 	if (Object.keys(inputs).length > 0) {
 		changes.inputs = inputs;
 	}
@@ -522,6 +525,7 @@ async function handleSave() {
 			:fixed-raw-values="fixedRawValues"
 			:input-errors="inputErrors"
 			:can-update="canUpdate"
+			:can-update-inputs="canEditInputs"
 			:show-generate="showGenerate"
 			:drafting="drafting"
 			:generating-description="isGeneratingDescription"

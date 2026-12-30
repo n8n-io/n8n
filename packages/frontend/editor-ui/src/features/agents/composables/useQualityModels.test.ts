@@ -1,12 +1,13 @@
 import type { ModelComparisonReport, ModelComparisonSummary } from '@n8n/api-types';
 import { flushPromises } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computed, effectScope, reactive, ref } from 'vue';
 
 import { useQualityModels } from './useQualityModels';
 
 const NOW_KEY = 'openai/gpt-4o@c1';
 const TRIED_KEY = 'anthropic/claude-sonnet-4@c2';
+const OTHER_KEY = 'google/gemini-2.5-pro@c3';
 
 const state = vi.hoisted(() => ({
 	summaries: [] as unknown[],
@@ -20,9 +21,21 @@ const comparisons = vi.hoisted(() => ({
 	cancel: vi.fn(),
 	remove: vi.fn(),
 }));
+const flag = vi.hoisted(() => ({ on: true }));
+vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
+	useAgentsModelComparisonFlag: () => ({
+		get value() {
+			return flag.on;
+		},
+	}),
+}));
 const goldCases = vi.hoisted(() => ({ load: vi.fn(), goldCases: [{ id: 'g1' }, { id: 'g2' }] }));
 const showError = vi.hoisted(() => vi.fn());
 const startPolling = vi.hoisted(() => vi.fn());
+/** The fetch of each polling, so a test can run it. */
+const pollFetches = vi.hoisted(() => [] as Array<() => Promise<{ status: string }>>);
+/** Whether each polling still runs, so a test can end it. */
+const pollStates = vi.hoisted(() => [] as Array<{ value: boolean }>);
 
 vi.mock('@/features/agents/agentComparisons.store', () => ({
 	useAgentComparisonsStore: () => ({
@@ -59,7 +72,19 @@ vi.mock('@/features/agents/composables/useComparisonRunTiles', () => ({
 	useComparisonRunTiles: () => ({ tiles: ref([]), settled: ref(false) }),
 }));
 vi.mock('@/features/agents/composables/useComparisonPolling', () => ({
-	useComparisonPolling: () => ({ start: startPolling, stop: vi.fn() }),
+	useComparisonPolling: (fetch: () => Promise<{ status: string }>) => {
+		pollFetches.push(fetch);
+		const polling = { value: false };
+		pollStates.push(polling);
+		return {
+			polling,
+			start: () => {
+				polling.value = true;
+				startPolling();
+			},
+			stop: vi.fn(),
+		};
+	},
 }));
 vi.mock('@n8n/stores/users.store', () => ({ useUsersStore: () => ({ currentUserId: 'user-1' }) }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
@@ -71,9 +96,12 @@ const summary = (
 ): ModelComparisonSummary => ({
 	id,
 	status: 'completed',
+	trigger: 'manual',
 	createdAt: '2026-12-10T10:00:00Z',
 	baselineModelKey: NOW_KEY,
 	modelKeys: [TRIED_KEY],
+	modelKeysWithRuns: [TRIED_KEY],
+	replaying: false,
 	repeats: 1,
 	totalRuns: 4,
 	finishedRuns: 4,
@@ -120,6 +148,8 @@ function setup(currentModelKey: string | undefined = NOW_KEY) {
 describe('useQualityModels', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		pollFetches.length = 0;
+		pollStates.length = 0;
 		state.summaries = [];
 		state.reports = reactive({}) as Record<string, unknown>;
 		comparisons.list.mockResolvedValue(undefined);
@@ -131,6 +161,216 @@ describe('useQualityModels', () => {
 		comparisons.remove.mockResolvedValue(undefined);
 		goldCases.load.mockResolvedValue(undefined);
 		credentials.byProvider = {};
+		flag.on = true;
+	});
+
+	describe('scheduled checks', () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('is checking while the newest comparison is a scheduled check that runs', async () => {
+			state.summaries = [
+				summary('cmp-1'),
+				summary('check', {
+					trigger: 'schedule',
+					status: 'running',
+					createdAt: '2026-12-11T10:00:00Z',
+				}),
+			];
+			state.reports = { 'cmp-1': report('cmp-1') };
+
+			const { isChecking, checkRun, scope } = setup();
+			await flushPromises();
+
+			expect(isChecking.value).toBe(true);
+			expect(checkRun.value).toBeDefined();
+			scope.stop();
+		});
+
+		it('is not checking while a user replays a scheduled check, and keeps its rows', async () => {
+			state.summaries = [
+				summary('check', {
+					trigger: 'schedule',
+					status: 'running',
+					replaying: true,
+					createdAt: '2026-12-11T10:00:00Z',
+				}),
+			];
+
+			const { isChecking, tried, scope } = setup();
+			await flushPromises();
+
+			expect(isChecking.value).toBe(false);
+			expect(tried.value.map(({ comparisonId }) => comparisonId)).toEqual(['check']);
+			scope.stop();
+		});
+
+		it('starts no poll when the tab closes while it loads', async () => {
+			vi.useFakeTimers();
+			let finishList: () => void = () => {};
+			comparisons.list.mockReturnValueOnce(new Promise<void>((resolve) => (finishList = resolve)));
+			const { scope } = setup();
+			await flushPromises();
+
+			scope.stop();
+			finishList();
+			await flushPromises();
+			const calls = comparisons.list.mock.calls.length;
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			expect(comparisons.list.mock.calls.length).toBe(calls);
+		});
+
+		it('is not checking while a comparison that the builder started runs', async () => {
+			state.summaries = [summary('cmp-1', { status: 'running' })];
+
+			const { isChecking, checkRun, scope } = setup();
+			await flushPromises();
+
+			expect(isChecking.value).toBe(false);
+			expect(checkRun.value).toBeUndefined();
+			scope.stop();
+		});
+
+		it('loads the report of a completed check once for all its rows', async () => {
+			state.summaries = [
+				summary('check', {
+					trigger: 'schedule',
+					modelKeys: [TRIED_KEY, OTHER_KEY],
+					modelKeysWithRuns: [TRIED_KEY, OTHER_KEY],
+				}),
+			];
+			comparisons.load.mockImplementation(async () => report('check'));
+
+			const { tried, scope } = setup();
+			await flushPromises();
+			expect(tried.value).toHaveLength(2);
+
+			await Promise.all(pollFetches.map(async (fetch) => await fetch()));
+
+			expect(comparisons.load).toHaveBeenCalledTimes(1);
+			scope.stop();
+		});
+
+		it('does not load again a report that is over', async () => {
+			state.summaries = [summary('cmp-1')];
+			state.reports = { 'cmp-1': report('cmp-1') };
+
+			const { scope } = setup();
+			await flushPromises();
+			await Promise.all(pollFetches.map(async (fetch) => await fetch()));
+
+			expect(comparisons.load).not.toHaveBeenCalled();
+			scope.stop();
+		});
+
+		it('polls a finished check again when a user replays it', async () => {
+			vi.useFakeTimers();
+			state.summaries = [summary('check', { trigger: 'schedule' })];
+			state.reports['check'] = report('check');
+			const { scope } = setup();
+			await flushPromises();
+			// The check ended, so the poll of its row ended.
+			for (const polling of pollStates) polling.value = false;
+			const polls = pollFetches.length;
+
+			// The replay: the list says it runs, the report page wrote a running report and closed.
+			state.summaries = [
+				summary('check', { trigger: 'schedule', status: 'running', replaying: true }),
+			];
+			state.reports['check'] = report('check', { status: 'running' });
+			await vi.advanceTimersByTimeAsync(30_000);
+
+			expect(pollFetches.length).toBe(polls + 1);
+			scope.stop();
+		});
+
+		it('loads a finished report again while the list says it runs', async () => {
+			state.summaries = [
+				summary('check', { trigger: 'schedule', status: 'running', replaying: true }),
+			];
+			state.reports['check'] = report('check');
+
+			const { scope } = setup();
+			await flushPromises();
+			comparisons.load.mockClear();
+			await Promise.all(pollFetches.map(async (fetch) => await fetch()));
+
+			expect(comparisons.load).toHaveBeenCalledWith('project-1', 'agent-1', 'check');
+			scope.stop();
+		});
+
+		it('keeps a row that still polls', async () => {
+			vi.useFakeTimers();
+			state.summaries = [summary('cmp-1', { status: 'running' })];
+			state.reports['cmp-1'] = report('cmp-1', { status: 'running' });
+			const { scope } = setup();
+			await flushPromises();
+			const polls = pollFetches.length;
+
+			await vi.advanceTimersByTimeAsync(30_000);
+
+			expect(pollFetches.length).toBe(polls);
+			scope.stop();
+		});
+
+		it('lists the comparisons again as soon as the running check is over', async () => {
+			state.summaries = [
+				summary('check', { trigger: 'schedule', status: 'running', modelKeys: [TRIED_KEY] }),
+			];
+			state.reports['check'] = report('check', { status: 'running' });
+
+			const { scope } = setup();
+			await flushPromises();
+			const calls = comparisons.list.mock.calls.length;
+
+			state.reports['check'] = report('check', { status: 'completed' });
+			await flushPromises();
+
+			expect(comparisons.list.mock.calls.length).toBe(calls + 1);
+			scope.stop();
+		});
+
+		it('lists the comparisons again every 30 seconds', async () => {
+			vi.useFakeTimers();
+			const { scope } = setup();
+			await flushPromises();
+			const calls = comparisons.list.mock.calls.length;
+
+			await vi.advanceTimersByTimeAsync(30_000);
+
+			expect(comparisons.list.mock.calls.length).toBe(calls + 1);
+			scope.stop();
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(comparisons.list.mock.calls.length).toBe(calls + 1);
+		});
+
+		it('shows no error toast when a background poll fails', async () => {
+			vi.useFakeTimers();
+			const { scope } = setup();
+			await flushPromises();
+			showError.mockClear();
+			comparisons.list.mockRejectedValue(new Error('offline'));
+
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			expect(showError).not.toHaveBeenCalled();
+			scope.stop();
+		});
+
+		it('does not poll when the flag is off', async () => {
+			vi.useFakeTimers();
+			flag.on = false;
+			const { scope } = setup();
+			await flushPromises();
+			const calls = comparisons.list.mock.calls.length;
+
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			expect(comparisons.list.mock.calls.length).toBe(calls);
+			scope.stop();
+		});
 	});
 
 	it('makes a row for each model that was tried alone on the model of now, with its numbers', async () => {
@@ -275,6 +515,29 @@ describe('useQualityModels', () => {
 
 		expect(comparisons.cancel).toHaveBeenCalledWith('project-1', 'agent-1', 'cmp-1');
 		expect(comparisons.remove).toHaveBeenCalledWith('project-1', 'agent-1', 'cmp-1');
+		scope.stop();
+	});
+
+	it('does not remove a scheduled check, which backs the rows of other models', async () => {
+		state.summaries = [summary('cmp-1', { trigger: 'schedule' })];
+		state.reports = { 'cmp-1': report('cmp-1', { trigger: 'schedule' }) };
+		const { tried, remove, scope } = setup();
+		await flushPromises();
+
+		expect(tried.value[0]?.removable).toBe(false);
+		await remove(TRIED_KEY);
+
+		expect(comparisons.remove).not.toHaveBeenCalled();
+		scope.stop();
+	});
+
+	it('lets the builder remove the row of a comparison that the builder started', async () => {
+		state.summaries = [summary('cmp-1')];
+		state.reports = { 'cmp-1': report('cmp-1') };
+		const { tried, scope } = setup();
+		await flushPromises();
+
+		expect(tried.value[0]?.removable).toBe(true);
 		scope.stop();
 	});
 

@@ -38,7 +38,11 @@ import {
 	telemetryBackend,
 } from './simulation/safe-testing-telemetry';
 import type { SimulationSession } from './simulation/simulation-session';
-import { SimulationSessionService } from './simulation/simulation-session.service';
+import {
+	SimulationSessionService,
+	type SessionOwner,
+	type TestChatHold,
+} from './simulation/simulation-session.service';
 import { findPendingStandardApproval, parseStandardApprovalSuspension } from './standard-approval';
 import type { AgentExecutionStreamChunk } from './types/agent-steering';
 import { draftChatMemoryResourceId, publicApiMemoryResourceId } from './utils/agent-memory-scope';
@@ -318,6 +322,7 @@ export class AgentTestRunService {
 			onChunk,
 			simulation: simulation.session,
 			turnAdmitted: simulation.turnAdmitted,
+			releaseTestChat: simulation.release,
 			run: execution,
 		});
 	}
@@ -349,6 +354,7 @@ export class AgentTestRunService {
 			onChunk,
 			simulation: simulation.session,
 			turnAdmitted: simulation.turnAdmitted,
+			releaseTestChat: simulation.release,
 			run: execution,
 		});
 	}
@@ -512,29 +518,56 @@ export class AgentTestRunService {
 	// The user is required: without one the flag and the test chat marker cannot be checked,
 	// so a missing user must never quietly mean a live run.
 	private simulationResolver(
-		execution: { user: User; agentId: string; projectId: string },
+		execution: { user: User; agentId: string; projectId: string; abortSignal?: AbortSignal },
 		message: string,
 		testRunRequested = false,
 	) {
 		let resolved: SimulationSession | undefined;
 		let admittedBefore = 0;
-		const { user } = execution;
+		let hold: TestChatHold | undefined;
+		let chat: SessionOwner | undefined;
+		const { user, abortSignal } = execution;
+		const turnAdmitted = () => resolved !== undefined && resolved.admittedTurns() > admittedBefore;
 		return {
 			resolve: async (threadId: string) => {
-				resolved = await this.simulationSessions.openForDraftRun({
+				const owner = {
 					user,
 					agentId: execution.agentId,
 					projectId: execution.projectId,
 					testChatId: threadId,
-					message,
-					testRunRequested,
-				});
+				};
+				chat = owner;
+				const open = async () =>
+					await this.simulationSessions.openForDraftRun({
+						...owner,
+						message,
+						testRunRequested,
+						...(abortSignal ? { signal: abortSignal } : {}),
+					});
+				// A Run of held actions on another main must not save the world during the turn.
+				if (await this.simulationSessions.needsTestChatLock({ ...owner, testRunRequested })) {
+					hold ??= await this.simulationSessions.holdTestChat(owner);
+				}
+				let opened = await open();
+				// The chat became a test chat after the check. Open it again under the lock, because a
+				// Run could save the world between the first open and the lock.
+				if (opened && !hold) {
+					hold = await this.simulationSessions.holdTestChat(owner);
+					opened = await open();
+				}
+				// Only now: a turn that fails to get the lock must not save the session it opened first.
+				resolved = opened;
 				// A chat keeps its session, so earlier turns are already in the count.
 				admittedBefore = resolved?.admittedTurns() ?? 0;
 				return resolved;
 			},
 			session: () => resolved,
-			turnAdmitted: () => resolved !== undefined && resolved.admittedTurns() > admittedBefore,
+			turnAdmitted,
+			release: async () => {
+				// Under the lock, so the next turn sees the marker.
+				if (chat && !turnAdmitted()) await this.simulationSessions.keepUnstartedTestChat(chat);
+				await hold?.release();
+			},
 		};
 	}
 
@@ -547,10 +580,13 @@ export class AgentTestRunService {
 			onChunk,
 			simulation,
 			turnAdmitted,
+			releaseTestChat,
 			run,
 		}: DraftRunConsumptionOptions & {
 			simulation?: () => SimulationSession | undefined;
 			turnAdmitted?: () => boolean;
+			/** Gives back the lock of the test chat after the world of the turn is saved. */
+			releaseTestChat?: () => Promise<void>;
 			/** Absent for runs outside the test chat, e.g. the public API. */
 			run?: DraftRunIds;
 		},
@@ -574,6 +610,7 @@ export class AgentTestRunService {
 			status = state.endedAs ?? result.status;
 			return result;
 		} finally {
+			await releaseTestChat?.();
 			const session = simulation?.();
 			// A turn that fails before admission never ran, so it has no event.
 			if (session && turnAdmitted?.() && run) this.trackTestRunTurn(session, run, state, status);

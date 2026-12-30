@@ -2,11 +2,12 @@ import { testDb, testModules } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import type { InstanceSettingsLoaderConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
+import { DataSource, type Repository } from '@n8n/typeorm';
 import { MessageEventBusDestinationTypeNames } from 'n8n-workflow';
 
 import { InstanceBootstrappingError } from '@/instance-settings-loader/instance-bootstrapping.error';
 import { LogStreamingInstanceSettingsLoader } from '@/instance-settings-loader/loaders/log-streaming.instance-settings-loader';
-import { EventDestinationsRepository } from '@/modules/log-streaming.ee/database/repositories/event-destination.repository';
+import { EventDestinations } from '@/modules/log-streaming.ee/database/entities';
 
 beforeAll(async () => {
 	await testModules.loadModules(['log-streaming']);
@@ -22,7 +23,7 @@ describe('LogStreamingInstanceSettingsLoader → event_destinations roundtrip', 
 		InstanceSettingsLoaderConfig,
 		'logStreamingManagedByEnv' | 'logStreamingDestinations'
 	>;
-	let repository: EventDestinationsRepository;
+	let repository: Repository<EventDestinations>;
 	let loader: LogStreamingInstanceSettingsLoader;
 
 	const setConfig = (overrides: Partial<InstanceSettingsLoaderConfig>) => {
@@ -34,7 +35,7 @@ describe('LogStreamingInstanceSettingsLoader → event_destinations roundtrip', 
 	};
 
 	beforeEach(async () => {
-		repository = Container.get(EventDestinationsRepository);
+		repository = Container.get(DataSource).getRepository(EventDestinations);
 		loader = Container.get(LogStreamingInstanceSettingsLoader);
 
 		const config = Container.get(GlobalConfig).instanceSettingsLoader;

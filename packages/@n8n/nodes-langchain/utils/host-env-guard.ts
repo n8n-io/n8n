@@ -7,6 +7,9 @@
  * that off. A client built from a credential must only use what the credential
  * (and the node) configured, so each call site passes explicit values for every
  * such option and sends its requests through `withoutHostEnvHeaders`.
+ *
+ * `@n8n/ai-utilities` keeps a small copy of the fetch wrapper for its own
+ * suppliers (`src/utils/host-env-guard.ts`); keep the two in step.
  */
 
 type FetchInput = Parameters<typeof fetch>[0];
@@ -19,18 +22,23 @@ const HEADER_LIST_ENV_VARS = ['OPENAI_CUSTOM_HEADERS', 'ANTHROPIC_CUSTOM_HEADERS
 /** Headers an OpenAI client derives from an organization or project option. */
 const OPENAI_IDENTITY_HEADERS = ['openai-organization', 'openai-project'];
 
-/** Headers the SDKs set themselves for every request; an environment entry with the same value must not remove them. */
-const PROTOCOL_HEADERS = new Set([
-	'content-type',
-	'accept',
-	'user-agent',
-	'content-length',
-	'anthropic-version',
-	'anthropic-beta',
-]);
+/**
+ * Headers the SDKs set themselves for every request. The requests need them, so when an
+ * environment entry replaced the SDK's own value, the value here is put in its place
+ * (`null` removes the header, where the SDK or `fetch` default is fine without it).
+ */
+const PROTOCOL_HEADER_VALUES: Record<string, string | null> = {
+	'content-type': 'application/json',
+	accept: 'application/json',
+	'user-agent': 'n8n',
+	'anthropic-version': '2023-06-01',
+	'anthropic-beta': null,
+	'content-length': null,
+};
 
-function isProtocolHeader(name: string): boolean {
-	return PROTOCOL_HEADERS.has(name) || name.startsWith('x-stainless-');
+function protocolHeaderValue(name: string): string | null | undefined {
+	if (name.startsWith('x-stainless-')) return null;
+	return PROTOCOL_HEADER_VALUES[name];
 }
 
 /** What the host environment would add to a request: lower-cased header name to the values it supplies. */
@@ -51,6 +59,22 @@ function getHostEnvHeaders(): Map<string, Set<string>> {
 		}
 	}
 	return entries;
+}
+
+/**
+ * Whether an outgoing header value is made only of values the environment supplied. The SDKs
+ * join the values of a name that is listed twice (in another letter case) with `, `.
+ */
+function isHostValue(value: string, hostValues: Set<string>): boolean {
+	const trimmed = value.trim();
+	if (hostValues.has(trimmed)) return true;
+	const parts = trimmed.split(', ');
+	if (parts.length < 2) return false;
+	// An entry can hold commas itself (`east, west`), so its own pieces count as supplied too
+	const supplied = new Set(
+		[...hostValues].flatMap((entry) => entry.split(',').map((p) => p.trim())),
+	);
+	return parts.every((part) => hostValues.has(part.trim()) || supplied.has(part.trim()));
 }
 
 /** A header value the credential supplies, or a function that produces it per request (for tokens). */
@@ -85,10 +109,14 @@ export function withoutHostEnvHeaders(
 
 		const headers = new Headers(source);
 		for (const [name, hostValues] of getHostEnvHeaders()) {
-			if (isProtocolHeader(name)) continue;
 			const current = headers.get(name);
-			if (current === null || !hostValues.has(current.trim())) continue;
+			if (current === null || !isHostValue(current, hostValues)) continue;
 			headers.delete(name);
+			const protocolValue = protocolHeaderValue(name);
+			if (protocolValue !== undefined) {
+				if (protocolValue !== null) headers.set(name, protocolValue);
+				continue;
+			}
 			const credentialValue = restore.get(name);
 			if (credentialValue !== undefined) {
 				headers.set(
@@ -124,6 +152,16 @@ export function azureAuthHeaders(auth: {
 	if (apiKey) return { 'api-key': apiKey };
 	if (tokenProvider) return { authorization: async () => `Bearer ${await tokenProvider()}` };
 	return {};
+}
+
+/** The auth header an OpenAI client sends to a Foundry endpoint: a bearer key or token, per request for a token. */
+export function foundryAuthHeaders(auth: {
+	apiKey?: string;
+	tokenProvider?: () => Promise<string>;
+}): Record<string, CredentialHeaderValue> {
+	const { apiKey, tokenProvider } = auth;
+	if (tokenProvider) return { authorization: async () => `Bearer ${await tokenProvider()}` };
+	return bearerAuthHeaders(apiKey);
 }
 
 /**

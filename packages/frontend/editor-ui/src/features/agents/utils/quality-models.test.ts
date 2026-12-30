@@ -20,15 +20,20 @@ const summary = (
 	createdAt: string,
 	modelKeys: string[],
 	baselineModelKey = NOW_KEY,
+	overrides: Partial<ModelComparisonSummary> = {},
 ): ModelComparisonSummary => ({
 	id,
 	status: 'completed',
+	trigger: 'manual',
 	createdAt,
 	baselineModelKey,
 	modelKeys,
+	modelKeysWithRuns: modelKeys,
+	replaying: false,
 	repeats: 1,
 	totalRuns: 4,
 	finishedRuns: 4,
+	...overrides,
 });
 
 const option = (model: string, overrides: Partial<AgentModelOption['metadata']> = {}) =>
@@ -85,7 +90,10 @@ describe('pickTriedComparisons', () => {
 			NOW_KEY,
 		);
 
-		expect(picked.map(({ id }) => id)).toEqual(['b', 'new-a']);
+		expect(picked.map(({ summary: { id }, modelKey }) => [id, modelKey])).toEqual([
+			['b', 'google/b@c3'],
+			['new-a', 'anthropic/a@c2'],
+		]);
 	});
 
 	it('leaves out comparisons of another baseline and comparisons of several candidates', () => {
@@ -99,7 +107,92 @@ describe('pickTriedComparisons', () => {
 			NOW_KEY,
 		);
 
-		expect(picked.map(({ id }) => id)).toEqual(['single']);
+		expect(picked.map(({ summary: { id } }) => id)).toEqual(['single']);
+	});
+
+	it('gives a row for each model of a completed scheduled check', () => {
+		const picked = pickTriedComparisons(
+			[
+				summary('check', '2026-12-02T10:00:00Z', ['anthropic/a@c2', 'google/b@c3'], NOW_KEY, {
+					trigger: 'schedule',
+				}),
+			],
+			NOW_KEY,
+		);
+
+		expect(picked.map(({ summary: { id }, modelKey }) => [id, modelKey])).toEqual([
+			['check', 'anthropic/a@c2'],
+			['check', 'google/b@c3'],
+		]);
+	});
+
+	it('keeps the rows of a scheduled check while a user replays it', () => {
+		const picked = pickTriedComparisons(
+			[
+				summary('check', '2026-12-02T10:00:00Z', ['anthropic/a@c2'], NOW_KEY, {
+					trigger: 'schedule',
+					status: 'running',
+					replaying: true,
+				}),
+			],
+			NOW_KEY,
+		);
+
+		expect(picked.map(({ summary: { id } }) => id)).toEqual(['check']);
+	});
+
+	it('keeps the older result of a model that a cap-stopped check did not run', () => {
+		const picked = pickTriedComparisons(
+			[
+				summary('manual-b', '2026-12-01T10:00:00Z', ['google/b@c3']),
+				summary('check', '2026-12-02T10:00:00Z', ['anthropic/a@c2', 'google/b@c3'], NOW_KEY, {
+					trigger: 'schedule',
+					modelKeysWithRuns: ['anthropic/a@c2'],
+				}),
+			],
+			NOW_KEY,
+		);
+
+		expect(picked.map(({ summary: { id }, modelKey }) => [id, modelKey])).toEqual([
+			['check', 'anthropic/a@c2'],
+			['manual-b', 'google/b@c3'],
+		]);
+	});
+
+	it('keeps a newer manual result of a model over an older scheduled check', () => {
+		const picked = pickTriedComparisons(
+			[
+				summary('check', '2026-12-02T10:00:00Z', ['anthropic/a@c2', 'google/b@c3'], NOW_KEY, {
+					trigger: 'schedule',
+				}),
+				summary('manual-a', '2026-12-03T10:00:00Z', ['anthropic/a@c2']),
+			],
+			NOW_KEY,
+		);
+
+		expect(picked.map(({ summary: { id }, modelKey }) => [id, modelKey])).toEqual([
+			['manual-a', 'anthropic/a@c2'],
+			['check', 'google/b@c3'],
+		]);
+	});
+
+	it('keeps the rows of before while a scheduled check runs or after it failed', () => {
+		const picked = pickTriedComparisons(
+			[
+				summary('manual-a', '2026-12-01T10:00:00Z', ['anthropic/a@c2']),
+				summary('running', '2026-12-02T10:00:00Z', ['anthropic/a@c2'], NOW_KEY, {
+					trigger: 'schedule',
+					status: 'running',
+				}),
+				summary('failed', '2026-12-03T10:00:00Z', ['anthropic/a@c2'], NOW_KEY, {
+					trigger: 'schedule',
+					status: 'failed',
+				}),
+			],
+			NOW_KEY,
+		);
+
+		expect(picked.map(({ summary: { id } }) => id)).toEqual(['manual-a']);
 	});
 
 	it('gives no row while the agent has no model', () => {
@@ -215,6 +308,28 @@ describe('rowTile', () => {
 		expect(tile.phase).toBe('running');
 		expect(tile.focusLineId).toBe('thread-a');
 		expect(tile.startedAt).toBe(1000);
+	});
+
+	it('gives each model its own line in an example of several models, with the model in the label', () => {
+		const tile = rowTile([
+			{
+				id: 'thread-a',
+				title: 'Where is my order?',
+				phase: 'running',
+				lines: [
+					{ ...line('agent', 'openai/a@c1', 'Looking'), label: 'openai/a' },
+					{ ...line('agent', 'openai/b@c1', 'Waiting'), label: 'openai/b' },
+				],
+				focusLineId: 'openai/b@c1',
+				startedAt: 1000,
+			},
+		]);
+
+		expect(tile.lines.map(({ id, label }) => ({ id, label }))).toEqual([
+			{ id: 'thread-a:openai/a@c1', label: 'Where is my order? · openai/a' },
+			{ id: 'thread-a:openai/b@c1', label: 'Where is my order? · openai/b' },
+		]);
+		expect(tile.focusLineId).toBe('thread-a:openai/b@c1');
 	});
 
 	it('has no focus and no start time before any example started', () => {

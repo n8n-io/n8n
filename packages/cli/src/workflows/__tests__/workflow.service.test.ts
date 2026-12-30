@@ -62,6 +62,7 @@ import type { WorkflowHistoryService } from '@/workflows/workflow-history/workfl
 import type { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
 
 import type { WorkflowValidationService } from '@/workflows/workflow-validation.service';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 import type { NodeGroupRulesFlagGate } from '@/workflows/node-group-rules-flag-gate';
 
 import { WorkflowService } from '@/workflows/workflow.service';
@@ -154,6 +155,9 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock<CustomFieldValuesProxyService>({
+					listFilter: async (filter) => filter,
+				}), // customFieldValues
 			);
 		});
 
@@ -631,6 +635,9 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock<CustomFieldValuesProxyService>({
+					listFilter: async (filter) => filter,
+				}), // customFieldValues
 			);
 
 			vi.clearAllMocks();
@@ -1899,6 +1906,9 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock<CustomFieldValuesProxyService>({
+					listFilter: async (filter) => filter,
+				}), // customFieldValues
 			);
 
 			// Bypass validation internals
@@ -2763,6 +2773,9 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				workflowIndexServiceMock,
 				mock(), // WorkflowVersionedSettingsService
+				mock<CustomFieldValuesProxyService>({
+					listFilter: async (filter) => filter,
+				}), // customFieldValues
 			);
 		});
 
@@ -2955,6 +2968,9 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock<CustomFieldValuesProxyService>({
+					listFilter: async (filter) => filter,
+				}), // customFieldValues
 			);
 		});
 
@@ -3304,6 +3320,9 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock<CustomFieldValuesProxyService>({
+					listFilter: async (filter) => filter,
+				}), // customFieldValues
 			);
 		});
 
@@ -3482,6 +3501,9 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock<CustomFieldValuesProxyService>({
+					listFilter: async (filter) => filter,
+				}), // customFieldValues
 			);
 		});
 
@@ -3677,6 +3699,9 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock<CustomFieldValuesProxyService>({
+					listFilter: async (filter) => filter,
+				}), // customFieldValues
 			);
 		});
 
@@ -3882,6 +3907,9 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock<CustomFieldValuesProxyService>({
+					listFilter: async (filter) => filter,
+				}), // customFieldValues
 			);
 		});
 
@@ -3992,6 +4020,9 @@ describe('WorkflowService', () => {
 				mock(), // projectScopeService
 				mock(),
 				mock(), // WorkflowVersionedSettingsService
+				mock<CustomFieldValuesProxyService>({
+					listFilter: async (filter) => filter,
+				}), // customFieldValues
 			);
 
 			vi.mocked(WorkflowHelpers.removeDefaultValues).mockImplementation((settings) => settings);

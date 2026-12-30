@@ -49,6 +49,11 @@ async function loadMocks() {
 
 type Mocks = Awaited<ReturnType<typeof loadMocks>>;
 
+const LOOKUP_UNSUPPORTED: SimulatedReply = {
+	outcome: 'unsupported',
+	detail: 'The test world does not have this list yet.',
+};
+
 /** Tool kinds the LLM mock can answer. n8n blocks the other kinds before they get here. */
 const SERVED_KINDS = new Set<ToolTestCapability['kind']>(['node', 'workflow', 'mcp', 'web_search']);
 
@@ -86,18 +91,22 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 		);
 	}
 
-	async openWorld({ agent, firstMessage }: OpenWorldInput): Promise<SimulationWorld> {
+	async openWorld({ agent, firstMessage, signal }: OpenWorldInput): Promise<SimulationWorld> {
 		const mocks = await loadMocks();
 		const scenarioHints = mocks.truncateForLlm(
 			mocks.redactSecretValuePatterns(firstMessage),
 			MAX_SCENARIO_HINT_CHARS,
 		);
-		const seed = await mocks.generateAgentScenarioSeed({
-			agentName: agent.name,
-			instructions: agent.instructions,
-			tools: seedTools(agent),
-			scenarioHints,
-		});
+		const seed = await untilStopped(
+			mocks.generateAgentScenarioSeed({
+				agentName: agent.name,
+				instructions: agent.instructions,
+				tools: seedTools(agent),
+				scenarioHints,
+				...(signal ? { signal } : {}),
+			}),
+			signal,
+		);
 		return await this.buildWorld(mocks, `llm-mock-${randomUUID()}`, agent, seed, scenarioHints);
 	}
 
@@ -200,6 +209,9 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 				// The mock writes nothing, but a held send or change shows as held in the test chat.
 				const evidence = heldWriteEvidence(call);
 				if (signal?.aborted) throw stoppedError();
+				// A lookup takes only the state of a world, and every reply here is made up. So the
+				// mock does not pay for a reply that n8n would not use.
+				if (call.lookup) return LOOKUP_UNSUPPORTED;
 				if (request.protocol === 'web_search') {
 					const body = await untilStopped(webSearch(request.args, { signal }), signal);
 					if (body.note === WEB_SEARCH_MOCK_FAILURE_NOTE) {
@@ -367,6 +379,8 @@ async function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined
 		const onAbort = () => reject(stoppedError());
 		signal.addEventListener('abort', onAbort, { once: true });
 		work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+		// The abort event does not fire again for a signal that is already aborted.
+		if (signal.aborted) onAbort();
 	});
 }
 

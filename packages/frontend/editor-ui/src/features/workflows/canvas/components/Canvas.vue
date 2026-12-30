@@ -2407,7 +2407,7 @@ defineExpose({
 					<MiniMap
 						v-show="isMinimapVisible"
 						data-test-id="canvas-minimap"
-						aria-label="n8n Minimap"
+						:aria-label="i18n.baseText('canvas.minimap')"
 						:height="120"
 						:width="200"
 						position="bottom-left"

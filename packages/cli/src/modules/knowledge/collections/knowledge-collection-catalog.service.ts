@@ -1,6 +1,7 @@
 import type {
 	AgentKnowledgeCollectionDto,
 	CreateKnowledgeCollectionDto,
+	KnowledgeCollectionAgentUsageDto,
 	KnowledgeCollectionDto,
 	KnowledgeCollectionListResponse,
 	KnowledgeCollectionTransferPreviewDto,
@@ -34,6 +35,7 @@ import type { KnowledgeCollection } from '../entities';
 import { KnowledgeFileCleanupService } from '../files/knowledge-file-cleanup.service';
 import type { KnowledgeWriteRunner } from '../files/knowledge-file.service';
 import { separateDatabaseContent } from '../files/knowledge-file-store';
+import { KnowledgeStorageUsageService } from '../files/knowledge-storage-usage.service';
 import { KnowledgeAvailabilityService } from '../knowledge-availability.service';
 import type { KnowledgeCollectionAgent } from '../knowledge-collection-usage';
 import { KnowledgeCollectionUsageProxy } from '../knowledge-collection-usage-proxy';
@@ -96,6 +98,7 @@ export class KnowledgeCollectionCatalogService {
 		private readonly projectDeletionRepository: KnowledgeProjectDeletionRepository,
 		private readonly telemetry: TelemetryProxy,
 		private readonly collectionsSettings: KnowledgeCollectionsSettingsService,
+		private readonly storageUsage: KnowledgeStorageUsageService,
 		logger: Logger,
 	) {
 		this.logger = logger.scoped('knowledge');
@@ -167,6 +170,51 @@ export class KnowledgeCollectionCatalogService {
 				if (attempt >= MAX_INSERT_ATTEMPTS) {
 					throw error;
 				}
+			}
+		}
+	}
+
+	/**
+	 * Returns the private collection of the agent. The first call creates it, with
+	 * its owner row, in the personal project of the service account of the agent.
+	 * The caller checks access to the agent: the project routes do not show this collection.
+	 */
+	async getOrCreatePrivateAgentCollection({
+		agentId,
+		agentName,
+		identityId,
+		createdById,
+	}: {
+		agentId: string;
+		agentName: string;
+		identityId: string;
+		createdById: string | null;
+	}): Promise<KnowledgeCollection> {
+		const existing = await this.collectionRepository.findPrivateByAgentId(agentId, {});
+		if (existing) {
+			return existing;
+		}
+
+		const { id: projectId } =
+			await this.projectRepository.getPersonalProjectForUserOrFail(identityId);
+		await this.collectionsSettings.saveOnIfUnset();
+
+		for (let attempt = 1; ; attempt++) {
+			const slug = await this.findFreeSlug(agentName);
+			await this.collectionRepository.insertPrivateOrIgnore(
+				{ name: `agent-${agentId}`, slug, projectId, agentId, createdById },
+				{},
+			);
+
+			// A concurrent first upload can insert the collection first. The insert then does nothing.
+			const collection = await this.collectionRepository.findPrivateByAgentId(agentId, {});
+			if (collection) {
+				return collection;
+			}
+
+			// Another collection took the slug after the check. Try again with a new slug.
+			if (attempt >= MAX_INSERT_ATTEMPTS) {
+				throw new UnexpectedError('Could not create the private knowledge collection of the agent');
 			}
 		}
 	}
@@ -456,7 +504,7 @@ export class KnowledgeCollectionCatalogService {
 	): Promise<KnowledgeCollection> {
 		await this.assertCanAccessProject(user, projectId, scope);
 
-		const collection = await this.collectionRepository.findByIdAndProjectId(
+		const collection = await this.collectionRepository.findSharedByIdAndProjectId(
 			collectionId,
 			projectId,
 			{},
@@ -468,10 +516,14 @@ export class KnowledgeCollectionCatalogService {
 		return collection;
 	}
 
-	/** The ids of the agents that use the collection. */
-	async listAgentIds(user: User, ref: KnowledgeCollectionRef): Promise<string[]> {
+	/** The agents that use the collection and are not archived, with their storage use, by name. */
+	async listAgentsWithUsage(
+		user: User,
+		ref: KnowledgeCollectionRef,
+	): Promise<KnowledgeCollectionAgentUsageDto[]> {
 		await this.getInProject(user, ref, 'agent:read');
-		return await this.collectionRepository.findAgentIds(ref.collectionId, {});
+		const agents = await this.storageUsage.getUsageOfCollectionAgents(ref.collectionId, {});
+		return agents.sort((a, b) => a.name.localeCompare(b.name));
 	}
 
 	/** Counts the collections that an agent can search, without a permission check. */
@@ -480,7 +532,7 @@ export class KnowledgeCollectionCatalogService {
 	}
 
 	/**
-	 * The collections that the project owns, by name, each with its file count and
+	 * The collections that the project owns, by name, each with its file count and size and
 	 * whether the agent uses it. Without an agent, as for an agent that is not saved
 	 * yet, no collection is used.
 	 */
@@ -507,14 +559,15 @@ export class KnowledgeCollectionCatalogService {
 				name,
 				description: description ?? '',
 				fileCount: fileTotals.get(id)?.fileCount ?? 0,
+				totalSizeBytes: fileTotals.get(id)?.totalFileSizeBytes ?? 0,
 				usedByAgent: usedIds.has(id),
 			}))
 			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 
 	/**
-	 * Adds the agent to the collection. A repeat add changes nothing. The caller
-	 * checks that the agent is in the project and is not archived.
+	 * Adds the agent to the collection. A repeat add changes nothing and has no storage
+	 * check. The caller checks that the agent is in the project and is not archived.
 	 */
 	async addAgent(
 		user: User,
@@ -532,6 +585,9 @@ export class KnowledgeCollectionCatalogService {
 			) {
 				throw new NotFoundError('Knowledge collection not found');
 			}
+
+			// `getInProject` refuses while collections are off, so here they count.
+			await this.storageUsage.assertAgentHasRoomForCollection(agentId, collectionId, ctx);
 
 			return await this.collectionRepository.addAgent(collectionId, agentId, ctx);
 		});

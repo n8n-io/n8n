@@ -5,20 +5,23 @@ import type {
 	ClaimableLease,
 	HeldLeaseToken,
 	LeaseHoldEnding,
+	LeaseHolderFence,
 	LeaseKindRepository,
 	LeaseRepository,
 	LeaseSessionRepository,
 	StoredLeaseKey,
 	TransactionRunner,
 } from '@n8n/db';
+import { OperationalError } from '@n8n/errors';
 import type { LeaseMetrics } from '@n8n/leases';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 
 import { backoffSeconds, jitteredRuntimeBackoffSeconds } from './claim-backoff';
 import type { FenceBound } from './fence-bound';
 import { HeldLease } from './held-lease';
 import { canonicalLeaseKey } from './lease-key';
 import type { LeaseSessionListener, SessionClock } from './lease-session-manager';
-import { track } from './promises';
+import { settled, track } from './promises';
 
 export interface LeaseClaimerDeps {
 	kind: string;
@@ -37,6 +40,7 @@ export interface LeaseClaimerDeps {
 		| 'renewJitterRatio'
 		| 'handoverSeconds'
 		| 'disarmGraceSeconds'
+		| 'shutdownGraceSeconds'
 		| 'marginSeconds'
 	>;
 	leases: LeaseRepository;
@@ -66,12 +70,19 @@ function messageOf(error: unknown): string {
 	}
 }
 
+interface FailedRelease {
+	lease: HeldLease;
+	ending: LeaseHoldEnding;
+}
+
 export class LeaseClaimer implements LeaseSessionListener {
 	private readonly heldLeasesByKey = new Map<string, HeldLease>();
 
 	private readonly holdersInFlight = new Set<Promise<void>>();
 
 	private readonly keysWithUnfinishedHolders = new Map<string, StoredLeaseKey>();
+
+	private readonly failedReleases: FailedRelease[] = [];
 
 	// Leases not yet ended; `heldLeasesByKey` keeps an aborted lease until its holder returns.
 	private heldCount = 0;
@@ -84,13 +95,19 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private queuedCheckSessionId: string | undefined;
 
+	private retryRun: Promise<void> | undefined;
+
 	private abandonedReadPending = false;
 
 	private stopped = false;
 
+	private stopping: Promise<void> | undefined;
+
 	private pollTimer: NodeJS.Timeout | undefined;
 
 	private pollInFlight: Promise<void> | undefined;
+
+	private unconfirmedClaim: LeaseHolderFence[] = [];
 
 	private lastSuccessfulCheckStartMs = 0;
 
@@ -105,6 +122,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	onSessionRenewed(sessionId: string): void {
 		if (this.stopped) return;
+		// One run at a time, because a release that timed out can still hold a pooled connection.
+		if (this.retryRun === undefined) {
+			this.retryRun = this.retryFailedReleases().finally(() => {
+				this.retryRun = undefined;
+			});
+		}
 		if (this.checkingHeldLeases) {
 			// Queue one follow-up check so a renewal during a running check is not dropped.
 			this.queuedCheckSessionId = sessionId;
@@ -125,12 +148,118 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	async stop(): Promise<void> {
+		this.stopping ??= this.shutDown();
+		await this.stopping;
+	}
+
+	private async shutDown(): Promise<void> {
 		this.stopped = true;
 		clearTimeout(this.pollTimer);
 		this.pollTimer = undefined;
 		for (const lease of this.heldLeasesByKey.values()) lease.abort('shutdown');
-		// The session manager stops after this, so no claim transaction may still be open.
-		await Promise.all([this.pollInFlight, ...this.holdersInFlight]);
+		await this.waitForRoundAndHolders();
+		await this.releaseSession();
+	}
+
+	/** Waits at most the shutdown grace, then warns for each holder and claim round still running. */
+	private async waitForRoundAndHolders(): Promise<void> {
+		const { kind, logger } = this.deps;
+		const { shutdownGraceSeconds } = this.deps.config;
+		const roundAndHolders = Promise.all([this.pollInFlight, ...this.holdersInFlight]);
+		await settled(
+			withTimeout(roundAndHolders, shutdownGraceSeconds * 1000, () => new Error('timeout')),
+		);
+		for (const key of this.keysWithUnfinishedHolders.values()) {
+			logger.warn('Lease holder did not return within the shutdown grace', {
+				kind,
+				key,
+				shutdownGraceSeconds,
+			});
+		}
+		if (this.pollInFlight) {
+			logger.warn('Lease claim round did not finish within the shutdown grace', {
+				kind,
+				shutdownGraceSeconds,
+			});
+		}
+	}
+
+	private async releaseSession(): Promise<void> {
+		const { kind, leases, logger, metrics, session } = this.deps;
+		// Failed releases go first, because the session release gives back each row still in the session.
+		await this.retryRun;
+		let databaseAnswers = true;
+		for (const { lease, ending } of this.failedReleases.splice(0)) {
+			if (databaseAnswers) databaseAnswers = await this.releaseOrWarn(lease, ending);
+		}
+		const sessionId = session.currentSessionId;
+		if (sessionId !== undefined) {
+			const fencingTokens = [...this.heldLeasesByKey.values()]
+				.filter((lease) => lease.leaseSessionId === sessionId && this.startTimedOut(lease))
+				.map((lease) => lease.fencingToken);
+			const startFailed =
+				fencingTokens.length > 0 ? { fencingTokens, error: this.startTimeoutError } : null;
+			try {
+				await leases.releaseAllOfSession(kind, sessionId, startFailed, {});
+			} catch (error) {
+				logger.warn('Failed to release the leases of the session', { kind, sessionId, error });
+				metrics.recordError(kind, 'release');
+			}
+		}
+	}
+
+	/** Keeps a release that throws or times out, so the next renewal sends it again, and returns its error. */
+	private async releaseError(lease: HeldLease, ending: LeaseHoldEnding): Promise<unknown> {
+		const { kind, config, leases, metrics } = this.deps;
+		const timeoutMs = config.heldLeaseCheckTimeoutMs;
+		let releaseError: unknown;
+		try {
+			const write = leases.releaseIfStillHeld(lease.fence, ending, timeoutMs, {});
+			// The database timeout cannot end a write on a dead connection, so the release also gives up on its own.
+			await withTimeout(write, timeoutMs, () => new OperationalError('Lease release timed out'));
+		} catch (error) {
+			releaseError = error ?? new OperationalError('Lease release failed');
+			metrics.recordError(kind, 'release');
+			this.failedReleases.push({ lease, ending });
+		}
+		return releaseError;
+	}
+
+	/** Returns false if the release failed. */
+	private async releaseOrWarn(lease: HeldLease, ending: LeaseHoldEnding): Promise<boolean> {
+		const error = await this.releaseError(lease, ending);
+		if (error !== undefined) {
+			this.deps.logger.warn('Failed to release lease', {
+				kind: this.deps.kind,
+				key: lease.key,
+				error,
+			});
+		}
+		return error === undefined;
+	}
+
+	private async retryFailedReleases(): Promise<void> {
+		let failedAgain = 0;
+		let lastError: unknown;
+		for (const failed of this.failedReleases.splice(0)) {
+			// Kept for the shutdown pass in `releaseSession`.
+			if (this.stopped) this.failedReleases.push(failed);
+			else {
+				const error = await this.releaseError(failed.lease, failed.ending);
+				if (error !== undefined) {
+					failedAgain++;
+					lastError = error;
+				}
+			}
+		}
+		if (failedAgain > 0) {
+			const { kind, logger } = this.deps;
+			logger.warn('Failed to send failed lease releases again', {
+				kind,
+				failedAgain,
+				error: lastError,
+			});
+		}
 	}
 
 	private async checkHeldLeases(sessionId: string): Promise<void> {
@@ -258,6 +387,9 @@ export class LeaseClaimer implements LeaseSessionListener {
 		const sessionId = session.currentSessionId;
 		if (sessionId === undefined) return false;
 
+		// Runs before the next claim, which can reuse the token of a rolled-back claim on the same row.
+		await this.releaseUnconfirmedClaim();
+
 		const filter = this.claimableFilter(sessionId);
 		if (!(await leases.hasClaimableWithoutLocking(filter, {}))) {
 			// Every round with a session writes the gauges, because the host drops writes until its metrics start.
@@ -290,6 +422,12 @@ export class LeaseClaimer implements LeaseSessionListener {
 				};
 			});
 			await leases.assignToSession(kind, sessionId, assignments, ctx);
+			this.unconfirmedClaim = assignments.map(({ id, fencingToken }) => ({
+				leaseKind: kind,
+				id,
+				leaseSessionId: sessionId,
+				fencingToken,
+			}));
 			return rows.map((row, i) => ({
 				row,
 				fencingToken: assignments[i].fencingToken,
@@ -297,6 +435,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				lockReadAtMs,
 			}));
 		});
+		this.unconfirmedClaim = [];
 
 		// Counts every committed claim, also one not started because the claimer stopped or the session changed.
 		if (claimed.length > 0) metrics.recordClaims(kind, claimed.length);
@@ -308,6 +447,25 @@ export class LeaseClaimer implements LeaseSessionListener {
 		metrics.setLeasesHeld(kind, this.heldCount);
 		metrics.setLeasesReady(kind, this.readyCount);
 		return claimed.length === config.claimBatch;
+	}
+
+	private async releaseUnconfirmedClaim(): Promise<void> {
+		if (this.unconfirmedClaim.length > 0) {
+			const { kind, leases, kinds, txRunner } = this.deps;
+			await txRunner.run({}, async (ctx) => {
+				// The kind lock waits for a claim commit that is still in progress, so the releases see its result.
+				await kinds.lockAndFetchTokenCounter(kind, ctx);
+				for (const fence of this.unconfirmedClaim) {
+					await leases.releaseIfStillHeld(
+						fence,
+						{ type: 'start-given-back' },
+						this.deps.config.heldLeaseCheckTimeoutMs,
+						ctx,
+					);
+				}
+			});
+			this.unconfirmedClaim = [];
+		}
 	}
 
 	private claimableFilter(sessionId: string): ClaimableFilter {
@@ -350,6 +508,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 				const { session } = this.deps;
 				return session.currentSessionId === leaseSessionId ? session.remainingMs : undefined;
 			},
+			readyTimeoutMs: this.deps.startTimeoutSeconds * 1000,
 			fenceBound: this.deps.fenceBound,
 		});
 		const canonicalKey = canonicalLeaseKey(lease.key);
@@ -359,17 +518,20 @@ export class LeaseClaimer implements LeaseSessionListener {
 		track(this.holdersInFlight, this.runHolder(lease, failedStartAttempts));
 	}
 
+	private get startTimeoutError(): string {
+		return `Holder did not become ready within ${this.deps.startTimeoutSeconds} seconds`;
+	}
+
+	private startTimedOut(lease: HeldLease): boolean {
+		return !lease.isReady && lease.getEndReason() === 'start-timeout';
+	}
+
 	private endingOf(lease: HeldLease, threw: boolean, message: string): LeaseHoldEnding {
 		const endReason = lease.getEndReason();
+		if (this.startTimedOut(lease)) return { type: 'start-failed', error: this.startTimeoutError };
 		if (!lease.isReady) {
 			// A lost session or a shutdown aborts the holder before it had a fair start.
 			if (endReason === 'lost' || endReason === 'shutdown') return { type: 'start-given-back' };
-			if (endReason === 'start-timeout') {
-				return {
-					type: 'start-failed',
-					error: `Holder did not become ready within ${this.deps.startTimeoutSeconds} seconds`,
-				};
-			}
 			return { type: 'start-failed', error: threw ? message : 'Holder returned before ready' };
 		}
 		if (endReason === undefined && threw) {
@@ -386,8 +548,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 	}
 
 	private async runHolder(lease: HeldLease, failedStartAttempts: number): Promise<void> {
-		const { kind, hold, leases, logger, startTimeoutSeconds, config, maxFailedStarts, metrics } =
-			this.deps;
+		const { kind, hold, logger, startTimeoutSeconds, config, maxFailedStarts, metrics } = this.deps;
 		let threw = false;
 		let message = '';
 		const startTimer = setTimeout(() => {
@@ -416,25 +577,20 @@ export class LeaseClaimer implements LeaseSessionListener {
 		}
 		// The lease stays registered during the release write, so a later abort must not arm a warning.
 		lease.signal.removeEventListener('abort', onAbort);
-		clearTimeout(startTimer);
 		clearTimeout(graceTimer);
 		await lease.readyCallSettled();
+		clearTimeout(startTimer);
 		const ending = this.endingOf(lease, threw, message);
 		// The claim already wrote the attempt, so the lease leaves the claim set also when the release fails.
 		if (ending.type === 'start-failed' && failedStartAttempts === maxFailedStarts) {
 			metrics.recordParked(kind);
 		}
-		try {
-			await leases.releaseIfStillHeld(lease.fence, ending, {});
-		} catch (error) {
-			logger.warn('Failed to release lease', { kind, key: lease.key, error });
-			metrics.recordError(kind, 'release');
-		}
+		await this.releaseOrWarn(lease, ending);
 		lease.finish();
 		const canonicalKey = canonicalLeaseKey(lease.key);
 		// Guards against a claim that returns a key whose holder has not finished.
 		if (this.heldLeasesByKey.get(canonicalKey) === lease) this.heldLeasesByKey.delete(canonicalKey);
-		// Remove the key only after the holder and its release settle, so this process never runs two holders for one key.
+		// Remove the key only after the holder returns and its release settles or times out, so this process never runs two holders for one key.
 		this.keysWithUnfinishedHolders.delete(canonicalKey);
 	}
 

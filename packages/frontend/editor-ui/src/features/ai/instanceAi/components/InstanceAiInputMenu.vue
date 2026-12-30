@@ -3,6 +3,7 @@ import { computed, ref, useTemplateRef, watch } from 'vue';
 import {
 	N8nButton,
 	N8nDropdownMenu,
+	N8nExternalLink,
 	N8nIcon,
 	N8nIconButton,
 	N8nNodeIcon,
@@ -20,6 +21,9 @@ import {
 	useInstanceAiInputMenuItems,
 } from '../composables/useInstanceAiInputMenuItems';
 import { useLocalBrowserCoachmark } from '../composables/useLocalBrowserCoachmark';
+
+const VIRTUAL_BROWSER_DOCS_URL =
+	'https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant/virtual-browser';
 
 const props = withDefaults(
 	defineProps<{ disabled?: boolean; isStreaming?: boolean; projectId?: string }>(),
@@ -112,9 +116,18 @@ const menuAnchor = useTemplateRef<HTMLElement>('menuAnchor');
 					<N8nText bold step="sm" color="text-dark">{{
 						i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.title')
 					}}</N8nText>
-					<N8nText step="2xs" color="text-base">{{
-						i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.body')
-					}}</N8nText>
+					<N8nText step="2xs" color="text-base">
+						{{ i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.body') }}
+						<N8nExternalLink
+							inline
+							size="xsmall"
+							:href="VIRTUAL_BROWSER_DOCS_URL"
+							data-test-id="instance-ai-local-browser-coachmark-docs"
+							data-attr="instance-ai-local-browser-coachmark-docs"
+						>
+							{{ i18n.baseText('generic.learnMore') }}
+						</N8nExternalLink>
+					</N8nText>
 					<N8nButton
 						size="small"
 						variant="outline"

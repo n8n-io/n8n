@@ -15,7 +15,7 @@ type ProxyConnectOpts = Parameters<HttpsProxyAgent<string>['connect']>[1];
  * verified against the proxy hostname. A private proxy CA is trusted through the
  * process trust store (`NODE_EXTRA_CA_CERTS`), not through a per-request option.
  */
-const CONNECTION_OPTION_KEYS = [
+export const CONNECTION_OPTION_KEYS = [
 	'keepAlive',
 	'keepAliveMsecs',
 	'keepAliveInitialDelay',

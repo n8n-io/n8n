@@ -50,11 +50,6 @@ export const AGENT_WITH_MEMORY: WorkflowDataCreate = {
 			typeVersion: 1.2,
 			position: [160, 240],
 			parameters: {
-				model: {
-					__rl: true,
-					mode: 'list',
-					value: 'gpt-4.1-mini',
-				},
 				options: {},
 			},
 		},

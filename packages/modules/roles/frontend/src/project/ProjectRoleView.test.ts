@@ -715,6 +715,44 @@ describe('ProjectRoleView', () => {
 		});
 	});
 
+	describe('promotions:approveReviews scope dependency', () => {
+		beforeEach(() => {
+			capabilityRegistry.provide(capabilities.environmentsSettings, {
+				isPromotionsEnabled: () => true,
+			} as never);
+		});
+
+		it('checks promotions:readReviews when promotions:approveReviews is checked', async () => {
+			const { getByTestId } = renderComponent();
+			await waitFor(() =>
+				expect(getByTestId('scope-checkbox-promotions:approveReviews')).toBeInTheDocument(),
+			);
+			const approve = getByTestId('scope-checkbox-promotions:approveReviews');
+			const read = getByTestId('scope-checkbox-promotions:readReviews');
+			expect(read).not.toBeChecked();
+
+			await userEvent.click(approve);
+
+			expect(approve).toBeChecked();
+			expect(read).toBeChecked();
+		});
+
+		it('keeps promotions:approveReviews when promotions:readReviews is unchecked', async () => {
+			const { getByTestId } = renderComponent();
+			await waitFor(() =>
+				expect(getByTestId('scope-checkbox-promotions:approveReviews')).toBeInTheDocument(),
+			);
+			const approve = getByTestId('scope-checkbox-promotions:approveReviews');
+			const read = getByTestId('scope-checkbox-promotions:readReviews');
+			await userEvent.click(approve);
+
+			await userEvent.click(read);
+
+			expect(read).not.toBeChecked();
+			expect(approve).toBeChecked();
+		});
+	});
+
 	describe('App scopes', () => {
 		it('hides App scopes when the module is inactive', async () => {
 			const { getByTestId, queryByTestId } = renderComponent();

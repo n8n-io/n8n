@@ -113,4 +113,19 @@ describe('LimitPolicyCard', () => {
 
 		expect(emitted().select).toBeUndefined();
 	});
+
+	it('is not a button and shows no chevron when it is not clickable', async () => {
+		const { getByTestId, queryByRole, emitted } = renderComponent({
+			props: { ...baseProps, clickable: false },
+		});
+
+		await fireEvent.click(getByTestId('limit-policy-card'));
+
+		expect(queryByRole('button')).not.toBeInTheDocument();
+		expect(getByTestId('limit-policy-card')).not.toHaveAttribute('tabindex');
+		expect(
+			getByTestId('limit-policy-card').querySelector('[data-icon="chevron-right"]'),
+		).toBeNull();
+		expect(emitted().select).toBeUndefined();
+	});
 });

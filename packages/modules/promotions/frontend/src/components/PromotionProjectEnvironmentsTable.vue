@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
 	N8nActionDropdown,
-	N8nButton,
 	N8nIcon,
 	N8nIconButton,
 	N8nInfoTip,
@@ -16,18 +15,23 @@ import type {
 	PromotionEnvironmentProject,
 	PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
+import PromotionProjectPicker, { type PromotionProjectPage } from './PromotionProjectPicker.vue';
 import {
 	promotionDirectionIcon,
 	promotionEnvironmentBranch,
 	promotionRepositoryLabel,
 } from '../promotionsSettings.utils';
 
-const props = defineProps<{
+defineProps<{
 	environments: PromotionEnvironmentSummary[];
 	loading: boolean;
-	/** A removal or a link reloads the whole table, so every row waits for it. */
+	/** A change reloads the whole table, so every row waits for it. */
 	busy?: boolean;
-	linkingId?: string;
+	fetchProjects: (
+		environment: PromotionEnvironmentSummary,
+		search: string,
+		skip: number,
+	) => Promise<PromotionProjectPage>;
 }>();
 
 defineSlots<{ empty?: () => unknown }>();
@@ -35,8 +39,10 @@ defineSlots<{ empty?: () => unknown }>();
 const emit = defineEmits<{
 	edit: [environment: PromotionEnvironmentSummary];
 	remove: [environment: PromotionEnvironmentSummary];
-	link: [environment: PromotionEnvironmentSummary];
-	unlink: [environment: PromotionEnvironmentSummary, project: PromotionEnvironmentProject];
+	change: [
+		environment: PromotionEnvironmentSummary,
+		project: PromotionEnvironmentProject | undefined,
+	];
 }>();
 
 const i18n = useI18n();
@@ -91,69 +97,47 @@ const headers = computed<Array<TableHeader<PromotionEnvironmentSummary>>>(() => 
 	},
 ]);
 
-const REMOVE_PROJECT_PREFIX = 'remove-project:';
+type RowAction = 'edit' | 'remove';
 
-type RowAction = 'edit' | 'remove' | `${typeof REMOVE_PROJECT_PREFIX}${string}`;
-
-const projectOf = (environment: PromotionEnvironmentSummary, action: RowAction) =>
-	environment.projects.find((project) => `${REMOVE_PROJECT_PREFIX}${project.id}` === action);
-
-const actions = computed(
-	() =>
-		new Map(
-			props.environments.map((environment) => {
-				const hasSeveralProjects = environment.projects.length > 1;
-				const items: Array<ActionDropdownItem<RowAction>> = [
-					{
-						label: i18n.baseText('settings.promotions.projectEnvironments.menu.editEnvironment'),
-						id: 'edit',
-					},
-					...environment.projects.map(
-						(project): ActionDropdownItem<RowAction> => ({
-							label: hasSeveralProjects
-								? i18n.baseText(
-										'settings.promotions.projectEnvironments.removeProject.menu.named',
-										{
-											interpolate: { project: project.name },
-										},
-									)
-								: i18n.baseText('settings.promotions.projectEnvironments.removeProject.menu'),
-							id: `${REMOVE_PROJECT_PREFIX}${project.id}`,
-							testId: 'promotion-project-environment-remove-project',
-						}),
-					),
-					{
-						label: i18n.baseText('settings.promotions.projectEnvironments.menu.removeEnvironment'),
-						id: 'remove',
-						variant: 'destructive',
-						divided: true,
-					},
-				];
-				return [environment.id, items];
-			}),
-		),
-);
+const actions = computed<Array<ActionDropdownItem<RowAction>>>(() => [
+	{
+		label: i18n.baseText('settings.promotions.projectEnvironments.menu.editEnvironment'),
+		id: 'edit',
+	},
+	{
+		label: i18n.baseText('settings.promotions.projectEnvironments.menu.removeEnvironment'),
+		id: 'remove',
+		variant: 'destructive',
+		divided: true,
+	},
+]);
 
 const menus = new Map<string, Element>();
+const pickers = new Map<string, Element>();
 
-function trackMenu(environmentId: string, element: Element | ComponentPublicInstance | null) {
-	if (element instanceof Element) menus.set(environmentId, element);
-	else menus.delete(environmentId);
+function track(
+	elements: Map<string, Element>,
+	environmentId: string,
+	element: Element | ComponentPublicInstance | null,
+) {
+	if (element instanceof Element) elements.set(environmentId, element);
+	else elements.delete(environmentId);
 }
 
-function focusMenuIfPresent(environmentId: string): boolean {
-	const button = menus.get(environmentId)?.querySelector('button');
+function focusIn(elements: Map<string, Element>, environmentId: string): boolean {
+	const button = elements.get(environmentId)?.querySelector('button');
 	button?.focus();
 	return !!button;
 }
 
-defineExpose({ focusMenuIfPresent });
+const focusMenuIfPresent = (environmentId: string) => focusIn(menus, environmentId);
+const focusPickerIfPresent = (environmentId: string) => focusIn(pickers, environmentId);
+
+defineExpose({ focusMenuIfPresent, focusPickerIfPresent });
 
 function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
-	const project = projectOf(environment, action);
-	if (project) emit('unlink', environment, project);
-	else if (action === 'edit') emit('edit', environment);
-	else if (action === 'remove') emit('remove', environment);
+	if (action === 'edit') emit('edit', environment);
+	else emit('remove', environment);
 }
 </script>
 
@@ -206,60 +190,32 @@ function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 			</N8nText>
 		</template>
 		<template #[`item.projects`]="{ item }">
-			<div v-if="item.projects.length > 0">
+			<div v-if="item.projects.length > 1">
 				<N8nText v-for="project in item.projects" :key="project.id" :class="$style.wrap">
 					{{ project.name }}
 				</N8nText>
 			</div>
-			<N8nButton
-				v-else
-				variant="outline"
-				size="small"
-				:disabled="busy"
-				:loading="item.id === linkingId"
-				:aria-label="
-					i18n.baseText('settings.promotions.projectEnvironments.addProject.button.label', {
-						interpolate: { environment: item.name },
-					})
-				"
-				data-test-id="promotion-project-environment-link"
-				@click="emit('link', item)"
-			>
-				{{ i18n.baseText('settings.promotions.projectEnvironments.addProject.button') }}
-			</N8nButton>
+			<span v-else :ref="(element) => track(pickers, item.id, element)" :class="$style.picker">
+				<PromotionProjectPicker
+					:environment-name="item.name"
+					:project="item.projects[0]"
+					:fetch-page="(search, skip) => fetchProjects(item, search, skip)"
+					:disabled="busy"
+					@select="emit('change', item, $event)"
+				/>
+			</span>
 		</template>
 		<template #[`item.actions`]="{ item }">
 			<span
-				:ref="(element) => trackMenu(item.id, element)"
+				:ref="(element) => track(menus, item.id, element)"
 				data-test-id="promotion-project-environment-menu"
 			>
 				<N8nActionDropdown
-					:items="actions.get(item.id) ?? []"
+					:items="actions"
 					:disabled="busy"
 					placement="bottom-end"
 					@select="onAction($event, item)"
 				>
-					<template #menuItem="action">
-						<template v-if="projectOf(item, action.id)">
-							<span aria-hidden="true">{{ action.label }}</span>
-							<span :class="$style.srOnly">
-								{{
-									i18n.baseText(
-										item.projects.length > 1
-											? 'settings.promotions.projectEnvironments.removeProject.menu.label'
-											: 'settings.promotions.projectEnvironments.removeProject.menu.label.single',
-										{
-											interpolate: {
-												project: projectOf(item, action.id)?.name ?? '',
-												environment: item.name,
-											},
-										},
-									)
-								}}
-							</span>
-						</template>
-						<template v-else>{{ action.label }}</template>
-					</template>
 					<template #activator>
 						<N8nIconButton
 							variant="ghost"
@@ -317,8 +273,10 @@ function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 	overflow-wrap: break-word;
 }
 
-.srOnly {
-	@include utils.utils-sr-only;
+/* The picker trigger can shrink below its text, so long project names end in an ellipsis. */
+.picker {
+	display: flex;
+	min-width: 0;
 }
 
 /* The cover cell has no padding or height. Match the height and inset of a row. */

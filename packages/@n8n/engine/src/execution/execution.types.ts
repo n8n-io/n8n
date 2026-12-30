@@ -110,12 +110,11 @@ export const STEP_KINDS = ['graph', 'spawned'] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
 /**
- * A settled step has stopped running, and its worker is done with it. Planning
- * decisions are made over settled predecessors only, so they hold no matter
- * when they're computed.
+ * A settled step has stopped running, and its worker is done with it.
  *
  * Only the orchestrator decides what a `failed` step means for its execution,
- * when it handles the step's settled event.
+ * when it handles the step's settled event. So planning reads ended steps
+ * only (`isEndedStepStatus`).
  */
 export const SETTLED_STEP_STATUSES = ['completed', 'failed', 'skipped', 'cancelled'] as const;
 
@@ -123,6 +122,21 @@ export type SettledStepStatus = (typeof SETTLED_STEP_STATUSES)[number];
 
 export function isSettledStatus(status: StepStatus): status is SettledStepStatus {
 	return (SETTLED_STEP_STATUSES as readonly StepStatus[]).includes(status);
+}
+
+/**
+ * An ended step has settled, and its status does not change again. Planning
+ * decisions are made over ended predecessors only, so they hold no matter
+ * when they're computed.
+ *
+ * A `failed` step has settled, but has not ended: its handler can still give
+ * it another run, so planning waits for that handler. If the failure ends the
+ * execution, nothing after the step is planned.
+ */
+export const ENDED_STEP_STATUSES = ['completed', 'skipped', 'cancelled'] as const;
+
+export function isEndedStepStatus(status: StepStatus): boolean {
+	return (ENDED_STEP_STATUSES as readonly StepStatus[]).includes(status);
 }
 
 /**
@@ -208,6 +222,8 @@ export const DEFAULT_TRIGGER_OUTPUTS: TriggerOutputs = [];
  *
  * Each node maps to the outputs of each of its passes, iteration 0 first. A
  * node outside a loop has one pass. A node inside a loop has one per pass.
+ * A node without edges runs only as a spawned step, so it has one pass, and
+ * every spawned step of it completes with that pass.
  */
 export type SeededSteps = Record<string, StepSlots[]>;
 
@@ -219,10 +235,11 @@ export type SeededSteps = Record<string, StepSlots[]>;
  *
  * The executor produces the first two variants (`ExecutorWaitDeclaration`). A
  * deadline can end the wait. A resume request can end it. A declaration can
- * name both, and then the first of the two ends it. A deadline comes paired
- * with the slots it emits, because the step is never re-run. The engine writes
- * the other variants itself, when it suspends a step on a sub-execution or on
- * the actions of a round.
+ * name both, and then the first of the two ends it. Such a deadline comes
+ * paired with the slots it emits, because the step is not run again. The
+ * engine writes the other variants itself: when it suspends a step on a
+ * sub-execution or on the actions of a round, and between two runs of a step
+ * that failed (`RetryWaitDeclaration`).
  */
 export type WaitDeclaration =
 	| {
@@ -232,12 +249,14 @@ export type WaitDeclaration =
 			outputsAtDeadline: StepSlots;
 			/** Which resume request may end the wait early. If absent, none can. */
 			resumeBinding?: ResumeBinding;
+			retry?: never;
 	  }
 	| {
 			/** No deadline, so only a resume request ends this wait. */
 			resumeAt?: never;
 			outputsAtDeadline?: never;
 			resumeBinding: ResumeBinding;
+			retry?: never;
 	  }
 	| {
 			/**
@@ -248,6 +267,7 @@ export type WaitDeclaration =
 			resumeAt?: never;
 			outputsAtDeadline?: never;
 			resumeBinding?: never;
+			retry?: never;
 	  }
 	| {
 			/**
@@ -259,16 +279,40 @@ export type WaitDeclaration =
 			resumeAt?: never;
 			outputsAtDeadline?: never;
 			resumeBinding?: never;
-	  };
+			retry?: never;
+	  }
+	| RetryWaitDeclaration;
 
 /**
- * The waits an executor may declare. A wait on a sub-execution or on a round is
- * the engine's own: an executor asks for one with a sub-execution or an actions
- * declaration.
+ * The wait of a failed step before its next run. The orchestrator writes it
+ * when it decides that the step runs again. Its deadline runs the node again,
+ * so it captures no outputs, and no resume request can end it.
+ */
+export interface RetryWaitDeclaration {
+	/** The next run, ISO-8601. */
+	resumeAt: string;
+	retry: true;
+	outputsAtDeadline?: never;
+	resumeBinding?: never;
+	subExecutionId?: never;
+	round?: never;
+}
+
+export function isRetryWaitDeclaration(
+	wait: WaitDeclaration | null | undefined,
+): wait is RetryWaitDeclaration {
+	return wait?.retry === true;
+}
+
+/**
+ * The waits an executor may declare. A wait on a sub-execution or on a round,
+ * and the wait before a retry, are the engine's own: an executor asks for the
+ * first two with a sub-execution or an actions declaration, and for the third
+ * by failing.
  */
 export type ExecutorWaitDeclaration = Exclude<
 	WaitDeclaration,
-	{ subExecutionId: string } | { round: number }
+	{ subExecutionId: string } | { round: number } | RetryWaitDeclaration
 >;
 
 /**
@@ -345,13 +389,17 @@ export type SubExecutionOutcome =
 	| { status: 'failed' | 'cancelled'; error: StepError };
 
 /**
- * What ended a step's wait, recorded on the row when it resumed. A deadline
- * carries nothing: the declaration already holds the outputs to emit. A request
- * carries the outputs the node's resume path produced where the request
- * arrived, and the engine emits them unread. Neither runs node code. A
- * sub-execution resume does, see `SubExecutionResumeCause`. A round resume does
- * too: every action of `round` settled, and the node runs again with the
- * continuation.
+ * What ended a step's wait, recorded on the row when it resumed.
+ *
+ * - `deadline`: carries nothing. After an executor's wait, the engine emits the
+ *   outputs in the declaration, and no node code runs. After a retry wait, the
+ *   node runs again.
+ * - `request`: carries the outputs that the node's resume path produced where
+ *   the request arrived. The engine emits them unread, and no node code runs.
+ * - `round`: every action of `round` settled. The node runs again with the
+ *   continuation.
+ * - `subExecution`: the sub-execution ended. The node runs again, see
+ *   `SubExecutionResumeCause`.
  */
 export type ResumeCause =
 	| { kind: 'deadline' }
@@ -387,6 +435,14 @@ export interface StepError {
 	 * `attachStepErrorDetails`.
 	 */
 	details?: JsonValue;
+	/**
+	 * `engine` when the engine wrote the error itself and the node did not
+	 * throw it: the worker of the step stopped, or a sub-execution could not
+	 * start. Such a step never runs again.
+	 *
+	 * TODO(BLOX-7161): replace this with better error information.
+	 */
+	origin?: 'engine';
 }
 
 export interface StepKey {

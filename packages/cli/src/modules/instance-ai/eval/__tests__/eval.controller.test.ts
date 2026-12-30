@@ -350,6 +350,11 @@ describe('InstanceAiEvalController', () => {
 			evalThreadRestore.restoreSeedArtifacts.mockImplementation(
 				EvalThreadRestoreService.prototype.restoreSeedArtifacts.bind(evalThreadRestore),
 			);
+			// Make sure the seed checks run for real, so an invalid seed still fails before any create.
+			Object.assign(evalThreadRestore, {
+				assertSeedIsRestorable: EvalThreadRestoreService.prototype['assertSeedIsRestorable'],
+			});
+			evalThreadRestore.restoreKnowledgeCollections.mockResolvedValue([]);
 			evalThreadRestore.restoreAgents.mockResolvedValue([]);
 			evalThreadRestore.attachKnowledgeFiles.mockResolvedValue(0);
 			evalThreadRestore.publishSeedWorkflows.mockResolvedValue([]);
@@ -388,6 +393,7 @@ describe('InstanceAiEvalController', () => {
 				agentIds: [],
 				folderIds: [],
 				knowledgeFileCount: 0,
+				knowledgeCollectionIds: [],
 			});
 		});
 

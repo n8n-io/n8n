@@ -14,7 +14,6 @@ import {
 	PROJECT_CHAT_USER_ROLE_SLUG,
 	PERSONAL_SPACE_PUBLISHING_SETTING,
 	PERSONAL_SPACE_SHARING_SETTING,
-	PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
 	GLOBAL_OWNER_ROLE_SLUG,
 	GLOBAL_ADMIN_ROLE_SLUG,
 	GLOBAL_MEMBER_ROLE_SLUG,
@@ -957,6 +956,7 @@ describe('AuthRolesService', () => {
 			describe('promotion project access', () => {
 				const DEFAULT_PROMOTION_SCOPES = [
 					'promotions:apply',
+					'promotions:approveReviews',
 					'promotions:promote',
 					'promotions:readReviews',
 				];
@@ -972,7 +972,7 @@ describe('AuthRolesService', () => {
 						| Role
 						| undefined;
 
-				test('should give only admin and editor roles promote, apply and readReviews without any setting', async () => {
+				test('should give only admin and editor roles all promotion scopes without any setting', async () => {
 					setupDefaultMocks(createAllScopes());
 
 					await authRolesService.init();
@@ -1020,28 +1020,22 @@ describe('AuthRolesService', () => {
 					}
 				});
 
-				test('should add approveReviews to the roles that the approve setting names', async () => {
+				test('should ignore the rows of the removed who-can settings', async () => {
 					setupDefaultMocks(createAllScopes());
-					mockEntityManager.findBy.mockResolvedValue([
-						{
-							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanApprove,
-							value: 'projectAdmins',
+					mockEntityManager.findBy.mockResolvedValue(
+						['whoCanPromote', 'whoCanApprove', 'whoCanApply'].map((name) => ({
+							key: `promotions.${name}`,
+							value: 'instanceAdmins',
 							loadOnStartup: true,
-						},
-					]);
+						})),
+					);
 
 					await authRolesService.init();
 
-					for (const [slug, expected] of [
-						[
-							PROJECT_ADMIN_ROLE_SLUG,
-							[...DEFAULT_PROMOTION_SCOPES, 'promotions:approveReviews'].sort(),
-						],
-						[PROJECT_EDITOR_ROLE_SLUG, DEFAULT_PROMOTION_SCOPES],
-					] as const) {
+					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG]) {
 						expect({ slug, scopes: promotionScopesOf(createdRole(slug)) }).toEqual({
 							slug,
-							scopes: expected,
+							scopes: DEFAULT_PROMOTION_SCOPES,
 						});
 					}
 				});

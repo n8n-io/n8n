@@ -7232,6 +7232,47 @@ describe('TelemetryEventRelay', () => {
 	});
 
 	describe('workflow review events', () => {
+		it.each([
+			{
+				event: 'project-workflow-review-settings-updated' as const,
+				changedSetting: 'required_by_project',
+				role: 'global:member',
+			},
+			{
+				event: 'project-workflow-review-required-by-instance-updated' as const,
+				changedSetting: 'required_by_instance',
+				role: 'global:owner',
+			},
+		])(
+			'should track $changedSetting changes with both requirements after the change',
+			({ event, changedSetting, role }) => {
+				eventService.emit(event, {
+					user: { id: 'user123', role: { slug: role } },
+					projectId: 'project-1',
+					requiredByProject: true,
+					requiredByInstance: false,
+				});
+
+				const payload = {
+					user_id: 'user123',
+					user_role: role,
+					project_id: 'project-1',
+					changed_setting: changedSetting,
+					required_by_project: true,
+					required_by_instance: false,
+				};
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.WORKFLOW_REVIEWS.USER_UPDATED_PROJECT_WORKFLOW_REVIEW_REQUIREMENT,
+					payload,
+				);
+				expect(
+					TELEMETRY_EVENT.WORKFLOW_REVIEWS.USER_UPDATED_PROJECT_WORKFLOW_REVIEW_REQUIREMENT.getValidationError(
+						payload,
+					),
+				).toBeNull();
+			},
+		);
+
 		it('should track a workflow submitted for review, with how many reviewers were asked', () => {
 			eventService.emit('workflow-review-requested', {
 				user: { id: 'user123' },

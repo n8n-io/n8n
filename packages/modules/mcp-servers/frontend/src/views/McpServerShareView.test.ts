@@ -96,7 +96,7 @@ describe('McpServerShareView', () => {
 			expect(screen.getByTestId('mcp-share-who').querySelector('strong')).toHaveTextContent(
 				'Marketing',
 			);
-			expect(screen.getByTestId('mcp-client-setup')).toBeInTheDocument();
+			expect(screen.getByTestId('mcp-client-setup-picker-trigger')).toHaveTextContent('Claude.ai');
 			expect(screen.queryByTestId('mcp-share-tools')).not.toBeInTheDocument();
 			expect(screen.queryByText('Pipeline numbers for the sales team.')).not.toBeInTheDocument();
 		});

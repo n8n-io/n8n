@@ -16,8 +16,7 @@ import type {
 	ISupplyDataFunctions,
 	IWebhookFunctions,
 } from 'n8n-workflow';
-import type { ZodObject } from 'zod/v3';
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { getConnectedTools } from '@utils/helpers';
 import { type N8nOutputParser } from '@utils/output_parsers/N8nOutputParser';
@@ -29,13 +28,8 @@ import { type N8nOutputParser } from '@utils/output_parsers/N8nOutputParser';
  * Retrieve the output parser schema.
  * If the parser does not return a valid schema, default to a schema with a single text field.
  */
-export function getOutputParserSchema(
-	outputParser: N8nOutputParser,
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-): ZodObject<any, any, any, any> {
-	const schema =
-		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		(outputParser.getSchema() as ZodObject<any, any, any, any>) ?? z.object({ text: z.string() });
+export function getOutputParserSchema(outputParser: N8nOutputParser): z.ZodObject {
+	const schema = (outputParser.getSchema() as z.ZodObject) ?? z.object({ text: z.string() });
 	return schema;
 }
 

@@ -7,10 +7,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AllowAllAdmittance } from '../../admittance';
 import { mintIdentityToken, SharedSecretIdentityVerifier } from '../../auth';
 import { createDataSource, createStores } from '../../database';
-import { WorkflowStepExecution } from '../../database/entities';
+import { WorkflowStepExecution, WorkflowStepRound } from '../../database/entities';
 import { generateId } from '../../database/generate-id';
 import type { IStepExecutor } from '../../dependencies';
-import type { StartExecutionResult } from '../../execution';
+import type { ActionsDeclaration, StartExecutionResult } from '../../execution';
 import type { WorkflowGraph } from '../../graph';
 import { createInMemoryWorkQueueFactory } from '../../queue';
 import { noopExecutionResponseSender } from '../../response-channel';
@@ -312,6 +312,148 @@ describe('running step with no worker (integration)', () => {
 				attempt: 2,
 				outputs: [[{ json: { run: 2 } }]],
 			});
+		});
+	});
+
+	describe('a round of actions', () => {
+		/** The agent declares one action for the tool, then completes with the outcome of the action. */
+		const agentGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+				{ id: 'agent', name: 'Agent', type: 'v1-node' },
+				{ id: 'tool', name: 'Tool', type: 'v1-node' },
+			],
+			edges: [{ from: 'trigger', to: 'agent', outputIndex: 0, inputIndex: 0 }],
+		};
+		const round: ActionsDeclaration = {
+			actions: [{ nodeId: 'tool', inputs: { kind: 'inputItem', itemIndex: 0 }, context: null }],
+			payload: 'round 0',
+		};
+
+		async function startExecution(
+			runtime: ReturnType<typeof createRuntime>,
+			executionGraph: WorkflowGraph,
+		): Promise<string> {
+			const response = await request(runtime.app)
+				.post('/api/workflow-executions')
+				.set({
+					authorization: `Bearer ${mintIdentityToken(secret, { cpId: 'cp-1', tenantId: 'tenant-1' })}`,
+				})
+				.send({
+					workflowId: 'wf-1',
+					graph: executionGraph,
+					workflow: {},
+					triggerOutputs: [[{ json: {} }]],
+					executionId: generateId(),
+					callerContext: { hostMode: 'trigger' },
+				})
+				.expect(201);
+			return (response.body as StartExecutionResult).executionId;
+		}
+
+		it('fails a running spawned step that no worker runs, and continues its declaring step with the failure', async () => {
+			let release!: () => void;
+			const held = new Promise<void>((resolve) => (release = resolve));
+			const execute = vi
+				.fn<IStepExecutor['execute']>()
+				.mockImplementation(async ({ node, continuation }) => {
+					if (node.id === 'tool') {
+						await held;
+						return { outputs: [[{ json: { late: true } }]] };
+					}
+					if (continuation) return { outputs: [[{ json: { done: true } }]] };
+					return { actions: round };
+				});
+			// Two handlers: the tool holds one, and the agent needs the other.
+			const runtime = createRuntime({ execute }, 2);
+
+			runtime.start();
+			let executionId = '';
+			try {
+				executionId = await startExecution(runtime, agentGraph);
+				await waitForCompletion(executionId);
+			} finally {
+				release();
+				await runtime.stop();
+			}
+
+			expect(execute.mock.calls.filter(([{ node }]) => node.id === 'tool')).toHaveLength(1);
+			const agentContinuations = execute.mock.calls
+				.filter(([{ node }]) => node.id === 'agent')
+				.map(([{ continuation }]) => continuation);
+			expect(agentContinuations).toEqual([
+				undefined,
+				[
+					{
+						payload: 'round 0',
+						actions: [
+							expect.objectContaining({
+								nodeId: 'tool',
+								outcome: {
+									status: 'failed',
+									error: expect.objectContaining({
+										name: STALE_RUNNING_STEP_ERROR_NAME,
+									}) as unknown,
+								},
+							}),
+						],
+					},
+				],
+			]);
+		});
+
+		it('runs an idempotent declaring step again after the last round when no worker runs it, and keeps the round', async () => {
+			let release!: () => void;
+			const held = new Promise<void>((resolve) => (release = resolve));
+			let continuedRuns = 0;
+			const execute = vi
+				.fn<IStepExecutor['execute']>()
+				.mockImplementation(async ({ node, continuation }) => {
+					if (node.id === 'tool') return { outputs: [[{ json: { answer: 42 } }]] };
+					if (!continuation) return { actions: round };
+					// The first run after the round is the one whose worker stopped.
+					if (++continuedRuns === 1) await held;
+					return { outputs: [[{ json: { run: continuedRuns } }]] };
+				});
+			const idempotentAgentGraph: WorkflowGraph = {
+				...agentGraph,
+				nodes: agentGraph.nodes.map((node) =>
+					node.id === 'agent' ? { ...node, idempotent: true } : node,
+				),
+			};
+			// Two handlers: the stopped run holds one, and the next run needs the other.
+			const runtime = createRuntime({ execute }, 2);
+
+			runtime.start();
+			let executionId = '';
+			try {
+				executionId = await startExecution(runtime, idempotentAgentGraph);
+				await waitForCompletion(executionId);
+			} finally {
+				release();
+				await runtime.stop();
+			}
+
+			const calls = execute.mock.calls.map(([{ node, continuation }]) => [
+				node.id,
+				continuation?.length,
+			]);
+			expect(calls).toEqual([
+				['agent', undefined],
+				['tool', undefined],
+				['agent', 1],
+				['agent', 1],
+			]);
+			const { stepStore } = createStores(dataSource, staleness);
+			const [agentStep] = await stepStore.loadGraphStepsByNodeIds(executionId, ['agent']);
+			expect(agentStep).toMatchObject({
+				status: 'completed',
+				attempt: 2,
+				outputs: [[{ json: { run: 2 } }]],
+			});
+			expect(
+				await dataSource.getRepository(WorkflowStepRound).count({ where: { executionId } }),
+			).toBe(1);
 		});
 	});
 });

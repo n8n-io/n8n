@@ -34,6 +34,7 @@ export const IMPORT_PACKAGE_REQUEST_FORM_FIELDS = [
 	'variableMissingMode',
 	'variableConflictPolicy',
 	'variableParentPolicy',
+	'skillParentPolicy',
 	'tagMissingMode',
 	'tagConflictPolicy',
 ] as const;
@@ -185,6 +186,9 @@ export class ImportPackageRequestDto extends Z.class(
 		).meta(importPackageRequestFieldDocs.variableConflictPolicy),
 		variableParentPolicy: optionalEnumNoDefault(['project', 'global']).meta(
 			importPackageRequestFieldDocs.variableParentPolicy,
+		),
+		skillParentPolicy: optionalEnumNoDefault(['project', 'global']).meta(
+			importPackageRequestFieldDocs.skillParentPolicy,
 		),
 		tagMissingMode: optionalEnum(['create', 'do-nothing'], 'create').meta(
 			importPackageRequestFieldDocs.tagMissingMode,

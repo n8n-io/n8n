@@ -4,6 +4,7 @@ import {
 	computed,
 	getCurrentInstance,
 	nextTick,
+	provide,
 	ref,
 	useAttrs,
 	useCssModule,
@@ -35,6 +36,7 @@ import type {
 	ComboboxSlots,
 	ComboboxValue,
 } from './Combobox.types';
+import { ComboboxSearchTermKey } from './Combobox.context';
 import N8nComboboxItem from './ComboboxItem.vue';
 import {
 	ComboboxAnchor,
@@ -144,7 +146,12 @@ function onModelValueUpdate(value: ComboboxValue | ComboboxValue[] | undefined) 
 }
 
 function onSearchTermUpdate(value: string) {
+	searchTerm.value = value;
 	emit('update:searchTerm', value);
+}
+
+function onInputKeydown(event: KeyboardEvent) {
+	if (event.key === 'Escape') emit('escape');
 }
 
 function onOpenUpdate(open: boolean) {
@@ -306,6 +313,7 @@ function getDisplayValue(value: unknown): string {
 }
 
 const searchTerm = ref(getDisplayValue(rootModelValue.value));
+provide(ComboboxSearchTermKey, searchTerm);
 
 function hasValue(value: ComboboxValue | ComboboxValue[] | undefined): boolean {
 	if (props.multiple) {
@@ -531,6 +539,8 @@ function onInputBlur() {
 							:placeholder="inputProps.placeholder"
 							:auto-focus="inputProps.autoFocus"
 							:disabled="inputProps.disabled"
+							:maxlength="props.maxlength"
+							@keydown="onInputKeydown"
 							@keydown.enter.prevent
 						/>
 					</ComboboxInput>
@@ -555,11 +565,13 @@ function onInputBlur() {
 				:placeholder="placeholder"
 				:auto-focus="props.autoFocus"
 				:display-value="getDisplayValue"
+				:maxlength="props.maxlength"
 				v-bind="inputAttrs"
 				@mousedown="onInputMouseDown"
 				@focus="onInputFocus"
 				@mouseup="onInputMouseUp"
 				@blur="onInputBlur"
+				@keydown="onInputKeydown"
 				@update:model-value="onSearchTermUpdate"
 			/>
 

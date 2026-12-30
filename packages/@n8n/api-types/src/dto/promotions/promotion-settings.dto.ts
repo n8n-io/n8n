@@ -1,26 +1,13 @@
-import {
-	promotionProjectAccessSchema,
-	type PromotionProjectAccessSettings,
-} from '@n8n/permissions';
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
-
-const ACCESS_OPTIONS =
-	'`instanceAdmins`: only instance owners and admins. `projectAdmins`: also project admins, in their projects. `projectAdminsAndEditors`: also project admins and editors, in their projects.';
-
-const accessSchema = promotionProjectAccessSchema;
-
-const whoCanApprove = accessSchema.meta({
-	description: `Who can approve the promotion reviews of a project. Project admins and editors can always see the reviews of their project. ${ACCESS_OPTIONS}`,
-});
 
 export const promotionRequireApprovalSchema = z.enum(['whenConfigured', 'alwaysRequired']);
 export type PromotionRequireApproval = z.infer<typeof promotionRequireApprovalSchema>;
 
 const requireApproval = promotionRequireApprovalSchema.meta({
 	description:
-		'Whether a promote needs a review. `whenConfigured`: each Promote environment uses its own review setting. `alwaysRequired`: every promote with a `gitlab` provider pushes a new branch and opens a merge request. A `git` provider has no reviews, so each Promote environment keeps its own setting.',
+		'Whether a promote needs a review. `whenConfigured`: each Promote environment with a `gitlab` provider uses its own review setting. `alwaysRequired`: every promote with a `gitlab` provider pushes a new branch and opens a merge request. A `git` provider has no reviews, so a promote with a `git` provider always pushes to the base branch.',
 });
 
 const reviewsEnabled = z.boolean().meta({
@@ -33,7 +20,6 @@ const projectEnvironments = z.boolean().meta({
 });
 
 export class PromotionSettingsPublicDto extends Z.class({
-	whoCanApprove,
 	reviewsEnabled,
 	requireApproval,
 	projectEnvironments,
@@ -42,7 +28,6 @@ export class PromotionSettingsPublicDto extends Z.class({
 /** Only the settings to change, so a change never overwrites a newer value of another setting. */
 export class UpdatePromotionSettingsDto extends Z.class(
 	{
-		whoCanApprove: whoCanApprove.optional(),
 		reviewsEnabled: reviewsEnabled.optional(),
 		requireApproval: requireApproval.optional(),
 		projectEnvironments: projectEnvironments.optional(),
@@ -50,7 +35,7 @@ export class UpdatePromotionSettingsDto extends Z.class(
 	{ strict: true },
 ) {}
 
-export type PromotionSettings = PromotionProjectAccessSettings & {
+export type PromotionSettings = {
 	reviewsEnabled: boolean;
 	requireApproval: PromotionRequireApproval;
 	projectEnvironments: boolean;

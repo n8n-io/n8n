@@ -170,7 +170,8 @@
 	},
 	"active": false,
 	"settings": {
-		"executionOrder": "v1"
+		"executionOrder": "v1",
+		"timezone": "Etc/UTC"
 	},
 	"versionId": "6a1d2c4e-8f3b-4c51-9e7a-1b2c3d4e5f60",
 	"meta": {

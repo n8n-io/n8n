@@ -42,6 +42,8 @@ const props = withDefaults(
 		layout?: AgentRunLayout;
 		/** Keep the standard surface when it finishes: only the status carries the colour. */
 		plain?: boolean;
+		/** The user paused the updates: the elapsed time and the light stop where they are. */
+		paused?: boolean;
 	}>(),
 	{ focusLineId: undefined, startedAt: undefined, density: 'regular', layout: 'stack' },
 );
@@ -50,6 +52,15 @@ const emit = defineEmits<{ select: [event: AgentRunLineSelectEvent] }>();
 
 const i18n = useI18n();
 const now = useNow({ interval: 1000 });
+/** The time when the user paused the updates. The elapsed time stays at it. */
+const pausedAt = ref<number | null>(null);
+watch(
+	() => props.paused,
+	(paused) => {
+		pausedAt.value = paused ? now.value.getTime() : null;
+	},
+	{ immediate: true },
+);
 
 const VERDICT_STATUS_KEYS = {
 	achieved: 'agentRunTile.status.achieved',
@@ -82,7 +93,7 @@ const status = computed(() => {
 	if (props.phase === 'running') {
 		return props.startedAt === undefined
 			? i18n.baseText('agentRunTile.status.running')
-			: formatElapsed(now.value.getTime() - props.startedAt);
+			: formatElapsed((pausedAt.value ?? now.value.getTime()) - props.startedAt);
 	}
 	// In columns the verdicts sit in their columns, under the models in the header.
 	if (columns.value) return '';
@@ -161,6 +172,7 @@ const settles = computed(() => props.phase === 'done' && !(columns.value && ende
 			{
 				[$style.quiet]: columns,
 				[$style.running]: running,
+				[$style.paused]: paused,
 				[$style.pop]: settles && !columns,
 				[$style.settle]: settles && columns,
 				[$style.success]: !plain && phase === 'done' && tone === 'success',
@@ -365,6 +377,10 @@ const settles = computed(() => props.phase === 'done' && !(columns.value && ende
 .running .swirl {
 	opacity: 1;
 	animation-play-state: running;
+}
+
+.running.paused .swirl {
+	animation-play-state: paused;
 }
 
 // Many rows run at once in a comparison: the light is slower and softer, and fades out gently.

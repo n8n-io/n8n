@@ -81,6 +81,11 @@ export interface OpenWorldInput extends SimulatorScope {
 	ownerId: string;
 	testChatId: string;
 	agent: SimulatedAgent;
+	/**
+	 * Aborts when the turn that opens the world stops. Then `openWorld` rejects and spends no more
+	 * model tokens. The signal is for the open only: a world lives longer than the turn.
+	 */
+	signal?: AbortSignal;
 	/** Can seed the world. */
 	firstMessage: string;
 	/** Set when this world replaces a world of earlier turns that the chat lost. */
@@ -174,6 +179,11 @@ export interface ToolCallContext {
 	actionMode?: ToolActionMode;
 	/** Aborts when the run stops, so a backend can stop waiting on (and paying for) a reply. */
 	signal?: AbortSignal;
+	/**
+	 * Set for a lookup of node settings, for example the items of a dropdown in the editor. Answer
+	 * it from the state of the world only. Do not make up a reply, and do not count it as a call.
+	 */
+	lookup?: boolean;
 }
 
 export type SimulatedReply =

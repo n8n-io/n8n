@@ -23,6 +23,8 @@ const comparison = (id: string, overrides: Partial<ComparisonRow> = {}) =>
 		agentId: 'agent-1',
 		createdBy: 'user-1',
 		status: 'completed',
+		trigger: 'manual',
+		spendCapUsd: null,
 		baseline: { model: 'openai/gpt-4o-mini', credential: 'c1' },
 		models: [
 			{ model: 'openai/gpt-4o', credential: 'c1' },
@@ -32,6 +34,7 @@ const comparison = (id: string, overrides: Partial<ComparisonRow> = {}) =>
 		error: null,
 		startedAt: null,
 		finishedAt: null,
+		replayedAt: null,
 		createdAt: new Date('2026-12-04T10:00:00.000Z'),
 		updatedAt: new Date('2026-12-04T10:00:00.000Z'),
 		...overrides,
@@ -91,7 +94,12 @@ describe('ModelComparisonService', () => {
 			const report = await service().get(user, 'project-1', 'agent-1', 'cmp-1');
 
 			expect(comparisons.find).toHaveBeenCalledWith('agent-1', 'cmp-1');
-			expect(report).toMatchObject({ id: 'cmp-1', totalRuns: 2, finishedRuns: 1 });
+			expect(report).toMatchObject({
+				id: 'cmp-1',
+				trigger: 'manual',
+				totalRuns: 2,
+				finishedRuns: 1,
+			});
 		});
 
 		it('leaves out the title of a case whose session the user cannot read', async () => {
@@ -158,10 +166,21 @@ describe('ModelComparisonService', () => {
 	describe('list', () => {
 		it('lists the comparisons of the agent with the progress of each, in one count query', async () => {
 			comparisons.listByAgent.mockResolvedValue([
-				comparison('cmp-2', { status: 'running' }),
+				comparison('cmp-2', { status: 'running', trigger: 'schedule' }),
 				comparison('cmp-1'),
 			]);
-			runs.countByComparisons.mockResolvedValue(new Map([['cmp-2', { total: 3, finished: 2 }]]));
+			runs.countByComparisons.mockResolvedValue(
+				new Map([
+					[
+						'cmp-2',
+						{
+							total: 3,
+							finished: 2,
+							modelKeysWithRuns: ['openai/gpt-4o-mini@c1', 'anthropic/claude-sonnet-4@c2'],
+						},
+					],
+				]),
+			);
 
 			const list = await service().list('project-1', 'agent-1');
 
@@ -173,14 +192,46 @@ describe('ModelComparisonService', () => {
 				{
 					id: 'cmp-2',
 					status: 'running',
+					trigger: 'schedule',
 					createdAt: '2026-12-04T10:00:00.000Z',
 					baselineModelKey: 'openai/gpt-4o-mini@c1',
 					modelKeys: ['openai/gpt-4o@c1', 'anthropic/claude-sonnet-4@c2'],
+					// The baseline is not a candidate, and a candidate with no run has no numbers.
+					modelKeysWithRuns: ['anthropic/claude-sonnet-4@c2'],
+					replaying: false,
 					repeats: 2,
 					totalRuns: 3,
 					finishedRuns: 2,
 				},
-				expect.objectContaining({ id: 'cmp-1', totalRuns: 0, finishedRuns: 0 }),
+				expect.objectContaining({
+					id: 'cmp-1',
+					totalRuns: 0,
+					finishedRuns: 0,
+					modelKeysWithRuns: [],
+				}),
+			]);
+		});
+	});
+
+	describe('list of a replay', () => {
+		it('says that a comparison runs as a replay', async () => {
+			comparisons.listByAgent.mockResolvedValue([
+				comparison('replayed', {
+					status: 'running',
+					trigger: 'schedule',
+					replayedAt: new Date('2026-12-05T10:00:00Z'),
+				}),
+				comparison('done', { replayedAt: new Date('2026-12-05T10:00:00Z') }),
+				comparison('check', { status: 'running', trigger: 'schedule', replayedAt: null }),
+			]);
+			runs.countByComparisons.mockResolvedValue(new Map());
+
+			const list = await service().list('project-1', 'agent-1');
+
+			expect(list.map(({ id, replaying }) => [id, replaying])).toEqual([
+				['replayed', true],
+				['done', false],
+				['check', false],
 			]);
 		});
 	});

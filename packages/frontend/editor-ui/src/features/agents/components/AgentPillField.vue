@@ -112,44 +112,46 @@ watch(
 					</span>
 				</AgentChipButton>
 			</div>
-			<slot v-if="!hideAdd && $slots.add" name="add" />
-			<N8nDropdownMenu
-				v-else-if="!hideAdd"
-				v-model="open"
-				:items="items"
-				:disabled="disabled || !items.length"
-				:teleported="false"
-				:modal="false"
-				placement="bottom-end"
-				width="var(--spacing--5xl)"
-				@select="select"
-			>
-				<template #trigger>
-					<N8nTooltip
-						as-child
-						:disabled="open || disabled || !items.length"
-						:content-class="$style.addTooltip"
-						:disable-hoverable-content="true"
-						:content="addLabel"
-						:teleported="true"
-					>
-						<N8nButton
-							variant="ghost"
-							size="small"
-							:icon-only="!showAddLabel"
-							:disabled="disabled || !items.length"
-							:aria-label="addLabel"
-							:data-testid="`${testId}-add`"
+			<div v-if="!hideAdd" :class="$style.addControl">
+				<slot v-if="$slots.add" name="add" />
+				<N8nDropdownMenu
+					v-else
+					v-model="open"
+					:items="items"
+					:disabled="disabled || !items.length"
+					:teleported="false"
+					:modal="false"
+					placement="bottom-end"
+					width="var(--spacing--5xl)"
+					@select="select"
+				>
+					<template #trigger>
+						<N8nTooltip
+							as-child
+							:disabled="open || disabled || !items.length"
+							:content-class="$style.addTooltip"
+							:disable-hoverable-content="true"
+							:content="addLabel"
+							:teleported="true"
 						>
-							<template #icon><N8nIcon icon="plus" :size="16" /></template>
-							<template v-if="showAddLabel">{{ addLabel }}</template>
-						</N8nButton>
-					</N8nTooltip>
-				</template>
-				<template v-if="$slots['item-leading']" #item-leading="slotProps"
-					><slot name="item-leading" v-bind="slotProps"
-				/></template>
-			</N8nDropdownMenu>
+							<N8nButton
+								variant="ghost"
+								size="small"
+								:icon-only="!showAddLabel"
+								:disabled="disabled || !items.length"
+								:aria-label="addLabel"
+								:data-testid="`${testId}-add`"
+							>
+								<template #icon><N8nIcon icon="plus" :size="16" /></template>
+								<template v-if="showAddLabel">{{ addLabel }}</template>
+							</N8nButton>
+						</N8nTooltip>
+					</template>
+					<template v-if="$slots['item-leading']" #item-leading="slotProps"
+						><slot name="item-leading" v-bind="slotProps"
+					/></template>
+				</N8nDropdownMenu>
+			</div>
 		</template>
 	</div>
 </template>
@@ -183,11 +185,23 @@ watch(
 	border-radius: 0;
 	padding: 0;
 }
+/* Top-aligned, then centered on one pill row: when the pills wrap, the label
+   stays with the first row and the extra rows flow below. */
 .labelInfo {
+	align-self: start;
 	display: flex;
 	flex-direction: column;
+	justify-content: center;
 	gap: var(--spacing--5xs);
+	min-height: var(--height--md);
 	overflow-wrap: anywhere;
+}
+/* Like the label, the add control centers on the first pill row. */
+.addControl {
+	align-self: start;
+	display: flex;
+	align-items: center;
+	min-height: var(--height--md);
 }
 .description {
 	font-size: var(--font-size--2xs);

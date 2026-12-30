@@ -44,27 +44,47 @@ export function numbersOf(
 	};
 }
 
+/** A row of a tried model: the comparison that has its newest result, and the model. */
+export interface TriedComparison {
+	summary: ModelComparisonSummary;
+	modelKey: string;
+}
+
 /**
- * The comparisons that become rows: the newest comparison of each model that was tried alone, on the
- * model that the agent runs now. A comparison with more than one candidate is left out, because a
- * row stands for one model. The newest comes first.
+ * The rows of the tried models: the newest result of each model, on the model that the agent runs now.
+ * The newest comes first.
  */
 export function pickTriedComparisons(
 	summaries: ModelComparisonSummary[],
 	currentModelKey: string | undefined,
-): ModelComparisonSummary[] {
+): TriedComparison[] {
 	if (!currentModelKey) return [];
 	const newestFirst = [...summaries].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 	const seen = new Set<string>();
-	const picked: ModelComparisonSummary[] = [];
+	const picked: TriedComparison[] = [];
 	for (const summary of newestFirst) {
-		const [candidate, ...others] = summary.modelKeys;
-		if (summary.baselineModelKey !== currentModelKey || !candidate || others.length > 0) continue;
-		if (seen.has(candidate)) continue;
-		seen.add(candidate);
-		picked.push(summary);
+		if (summary.baselineModelKey !== currentModelKey) continue;
+		for (const modelKey of rowModelKeys(summary)) {
+			if (seen.has(modelKey)) continue;
+			seen.add(modelKey);
+			picked.push({ summary, modelKey });
+		}
 	}
 	return picked;
+}
+
+/**
+ * The models that a comparison gives rows for. A comparison of the builder gives a row when it has one
+ * model. A scheduled check gives a row for each of its models that has a finished run, but only once it
+ * is completed: while it runs or after it failed, the rows keep the results of before. The cap can stop
+ * a check before a model runs, and that model keeps its result of before too. A check that a user
+ * replays keeps its rows, as a comparison of the builder does.
+ */
+function rowModelKeys(summary: ModelComparisonSummary): string[] {
+	if (summary.trigger === 'schedule') {
+		return summary.status === 'completed' || summary.replaying ? summary.modelKeysWithRuns : [];
+	}
+	return summary.modelKeys.length === 1 ? summary.modelKeys : [];
 }
 
 /** The model key of a model that a provider offers, run with the credential of that provider. */
@@ -126,9 +146,9 @@ export interface RowTile {
 }
 
 /**
- * One run tile for the model of a row, from the tiles of the comparison (one for each example, with
- * the line of that model). The example is the lane, so the lines get the id and the title of the
- * example.
+ * One run tile for the models of a row, from the tiles of the comparison (one for each example, with
+ * a line for each model). The example is the lane, so the lines get the id and the title of the
+ * example. An example of several models (a scheduled check) adds the model to the id and the label.
  */
 export function rowTile(
 	tiles: Array<
@@ -136,14 +156,29 @@ export function rowTile(
 	>,
 ): RowTile {
 	const started = tiles.flatMap(({ startedAt }) => (startedAt === undefined ? [] : [startedAt]));
+	const laneOf = (tile: (typeof tiles)[number]) => {
+		const agentLines = tile.lines.filter((line) => line.role === 'agent');
+		const several = agentLines.length > 1;
+		const idOf = (lineId: string) => (several ? `${tile.id}:${lineId}` : tile.id);
+		return {
+			lines: agentLines.map((line) => ({
+				...line,
+				id: idOf(line.id),
+				label: several ? `${tile.title} · ${line.label}` : tile.title,
+			})),
+			focusLineId:
+				tile.focusLineId === undefined
+					? undefined
+					: several && agentLines.some(({ id }) => id === tile.focusLineId)
+						? idOf(tile.focusLineId)
+						: tile.id,
+		};
+	};
+	const lanes = tiles.map(laneOf);
 	return {
 		phase: combinePhases(tiles.map(({ phase }) => phase)),
-		lines: tiles.flatMap((tile) =>
-			tile.lines
-				.filter((line) => line.role === 'agent')
-				.map((line) => ({ ...line, id: tile.id, label: tile.title })),
-		),
-		focusLineId: tiles.find((tile) => tile.focusLineId !== undefined)?.id,
+		lines: lanes.flatMap(({ lines }) => lines),
+		focusLineId: lanes.find(({ focusLineId }) => focusLineId !== undefined)?.focusLineId,
 		startedAt: started.length > 0 ? Math.min(...started) : undefined,
 	};
 }

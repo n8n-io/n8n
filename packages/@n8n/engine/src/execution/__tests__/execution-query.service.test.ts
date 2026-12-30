@@ -8,6 +8,7 @@ import type {
 	ExecutionView,
 	ExecutionProgressView,
 	ExecutionWithStepsView,
+	StepJournalEntryView,
 	StepView,
 } from '../execution-view-store';
 
@@ -20,6 +21,7 @@ function makeViewStore(overrides: Partial<ExecutionViewStore> = {}): ExecutionVi
 		loadExecutionWithStepsView: vi.fn(),
 		loadLatestExecutionWithStepsView: vi.fn(),
 		loadExecutionProgressView: vi.fn(),
+		loadStepJournal: vi.fn().mockResolvedValue([]),
 		...overrides,
 	};
 }
@@ -140,5 +142,21 @@ describe('ExecutionQueryService', () => {
 			progress,
 		);
 		expect(viewStore.loadExecutionProgressView).toHaveBeenCalledWith('exec-1');
+	});
+
+	it('getStepJournal loads the entries that match the filter', async () => {
+		const entries = [{ id: 'entry-1' }] as StepJournalEntryView[];
+		const viewStore = makeViewStore({ loadStepJournal: vi.fn().mockResolvedValue(entries) });
+
+		await expect(
+			new ExecutionQueryService(viewStore).getStepJournal('exec-1', 'step-a', {
+				attempt: 2,
+				round: 1,
+			}),
+		).resolves.toBe(entries);
+		expect(viewStore.loadStepJournal).toHaveBeenCalledWith('exec-1', 'step-a', {
+			attempt: 2,
+			round: 1,
+		});
 	});
 });

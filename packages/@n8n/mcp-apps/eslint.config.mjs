@@ -3,7 +3,7 @@ import { frontendConfig } from '@n8n/eslint-config/frontend';
 
 export default defineConfig(
 	{
-		ignores: ['vite.config.mts', 'vitest.config.mts', 'vize-check.config.mjs', 'dist/**'],
+		ignores: ['vite.config.mts', 'vitest.config.mts', 'dist/**'],
 	},
 	frontendConfig,
 	{

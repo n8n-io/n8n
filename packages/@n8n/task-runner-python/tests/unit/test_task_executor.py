@@ -1,4 +1,5 @@
 import ast
+import builtins
 import pytest
 import json
 from unittest.mock import MagicMock, patch
@@ -23,6 +24,7 @@ from src.constants import (
     SIGTERM_EXIT_CODE,
 )
 from src.config.security_config import SecurityConfig
+from src.config.task_runner_config import TaskRunnerConfig
 from src.message_types.pipe import (
     PipeResultMessage,
     PipeErrorMessage,
@@ -291,6 +293,25 @@ class TestFilterBuiltins:
         assert "eval" not in result
         assert "len" in result
         assert result["__import__"] is not None
+
+    def test_default_deny_list_removes_lazy_import(self, monkeypatch):
+        # Python 3.15 adds this builtin. Set it, so that the test also has an
+        # effect on an older Python.
+        monkeypatch.setattr(builtins, "__lazy_import__", object(), raising=False)
+        monkeypatch.setenv("N8N_RUNNERS_GRANT_TOKEN", "test-token")
+        monkeypatch.delenv("N8N_RUNNERS_BUILTINS_DENY", raising=False)
+        monkeypatch.delenv("N8N_RUNNERS_BUILTINS_DENY_FILE", raising=False)
+        config = SecurityConfig(
+            stdlib_allow=set(),
+            external_allow=set(),
+            builtins_deny=TaskRunnerConfig.from_env().builtins_deny,
+            runner_env_deny=False,
+        )
+
+        result = TaskExecutor._filter_builtins(config)
+
+        assert "__lazy_import__" not in result
+        assert "len" in result
 
 
 def _run_with_guard(code: str, namespace: dict | None = None) -> dict:

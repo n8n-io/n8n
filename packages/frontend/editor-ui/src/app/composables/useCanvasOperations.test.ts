@@ -3181,7 +3181,7 @@ describe('useCanvasOperations', () => {
 			hasDataRef.value = false;
 		});
 
-		it('should only pin pinnable nodes when mix of pinnable and non-pinnable nodes are selected', () => {
+		it('should only pin pinnable nodes when mix of pinnable and non-pinnable nodes are selected', async () => {
 			const historyStore = mockedStore(useHistoryStore);
 
 			const pinnableNode1 = createTestNode({ id: '1', name: 'PinnableNode1' });
@@ -3207,7 +3207,7 @@ describe('useCanvasOperations', () => {
 			getInputDataWithPinnedMock.mockReturnValue([{ json: { test: 'data' } }]);
 
 			const { toggleNodesPinned } = useCanvasOperations();
-			toggleNodesPinned(['1', '2', '3'], 'pin-icon-click');
+			await toggleNodesPinned(['1', '2', '3'], 'pin-icon-click');
 
 			expect(historyStore.startRecordingUndo).toHaveBeenCalled();
 			expect(historyStore.stopRecordingUndo).toHaveBeenCalled();
@@ -3216,7 +3216,7 @@ describe('useCanvasOperations', () => {
 			expect(unsetDataMock).not.toHaveBeenCalled();
 		});
 
-		it('should correctly unpin pinnable nodes when mix of pinnable and non-pinnable nodes are selected', () => {
+		it('should correctly unpin pinnable nodes when mix of pinnable and non-pinnable nodes are selected', async () => {
 			const historyStore = mockedStore(useHistoryStore);
 
 			const pinnableNode1 = createTestNode({ id: '1', name: 'PinnableNode1' });
@@ -3239,7 +3239,7 @@ describe('useCanvasOperations', () => {
 			});
 
 			const { toggleNodesPinned } = useCanvasOperations();
-			toggleNodesPinned(['1', '2', '3'], 'pin-icon-click');
+			await toggleNodesPinned(['1', '2', '3'], 'pin-icon-click');
 
 			expect(historyStore.startRecordingUndo).toHaveBeenCalled();
 			expect(historyStore.stopRecordingUndo).toHaveBeenCalled();
@@ -3248,7 +3248,7 @@ describe('useCanvasOperations', () => {
 			expect(setDataMock).not.toHaveBeenCalled();
 		});
 
-		it('should handle case where all nodes are non-pinnable', () => {
+		it('should handle case where all nodes are non-pinnable', async () => {
 			const historyStore = mockedStore(useHistoryStore);
 
 			const nonPinnableNode1 = createTestNode({ id: '1', name: 'NonPinnableNode1' });
@@ -3260,7 +3260,7 @@ describe('useCanvasOperations', () => {
 			canPinNodeMock.mockReturnValue(false);
 
 			const { toggleNodesPinned } = useCanvasOperations();
-			toggleNodesPinned(['1', '2'], 'pin-icon-click');
+			await toggleNodesPinned(['1', '2'], 'pin-icon-click');
 
 			expect(historyStore.startRecordingUndo).toHaveBeenCalled();
 			expect(historyStore.stopRecordingUndo).toHaveBeenCalled();
@@ -3270,7 +3270,7 @@ describe('useCanvasOperations', () => {
 			expect(unsetDataMock).not.toHaveBeenCalled();
 		});
 
-		it('should not pin a selection that contains a restricted node type', () => {
+		it('should not pin a selection that contains a restricted node type', async () => {
 			const historyStore = mockedStore(useHistoryStore);
 			const toast = useToast();
 
@@ -3291,7 +3291,7 @@ describe('useCanvasOperations', () => {
 				(name) => ({ name, available: name !== 'n8n-nodes-base.slack' }),
 			);
 
-			useCanvasOperations().toggleNodesPinned(['1', '2'], 'pin-icon-click');
+			await useCanvasOperations().toggleNodesPinned(['1', '2'], 'pin-icon-click');
 
 			expect(setDataMock).not.toHaveBeenCalled();
 			expect(unsetDataMock).not.toHaveBeenCalled();

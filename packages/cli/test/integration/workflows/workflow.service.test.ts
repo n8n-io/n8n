@@ -23,8 +23,10 @@ import {
 	WorkflowRepository,
 	WorkflowTagMappingRepository,
 	ProjectRepository,
+	WorkflowDependency,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { UserError } from '@n8n/errors';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { INode, INodeType } from 'n8n-workflow';
@@ -39,6 +41,7 @@ import type { ExternalHooks } from '@/external-hooks';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
 import {
@@ -62,6 +65,7 @@ import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-hi
 import { WorkflowValidationService } from '@/workflows/workflow-validation.service';
 import { ErrorWorkflowValidationService } from '@/workflows/error-workflow-validation.service';
 import { WorkflowService } from '@/workflows/workflow.service';
+import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
 
 import { createCustomRoleWithScopeSlugs, cleanupRolesAndScopes } from '../shared/db/roles';
 import { createOwner, createMember } from '../shared/db/users';
@@ -89,6 +93,8 @@ const nodeTypes = mockInstance(NodeTypes);
 const webhookServiceMock = mockInstance(WebhookService);
 const workflowPublishGuard = mock<WorkflowPublishGuardProxy>();
 const workflowPublicationNotifier = mock<WorkflowPublicationNotifier>();
+const workflowCustomFields = mock<CustomFieldValuesProxyService>();
+workflowCustomFields.listFilter.mockImplementation(async (filter) => filter);
 const externalHooks = mock<ExternalHooks>();
 mockInstance(MessageEventBus);
 mockInstance(Telemetry);
@@ -149,8 +155,9 @@ beforeAll(async () => {
 		Container.get(ExecutionBlockedWorkflowsProviderProxy), // executionBlockedWorkflowsProvider
 		mock(),
 		Container.get(ProjectScopeService), // projectScopeService
-		mock(),
+		Container.get(WorkflowIndexService), // workflowIndexService
 		Container.get(WorkflowVersionedSettingsService), // WorkflowVersionedSettingsService
+		workflowCustomFields,
 	);
 });
 
@@ -182,6 +189,7 @@ afterEach(async () => {
 		'WorkflowPublishedVersion',
 		'WorkflowPublicationRetryState',
 		'WorkflowPublicationOutbox',
+		'WorkflowDependency',
 		'WorkflowEntity',
 		'WorkflowHistory',
 		'WorkflowPublishHistory',
@@ -527,6 +535,20 @@ describe('activateWorkflow()', () => {
 			{ kind: 'user', user: expect.objectContaining({ id: owner.id }) },
 		);
 		expect(updatedWorkflow.activeVersionId).toBe(workflow.versionId);
+	});
+
+	test('should index the node types of the activated version', async () => {
+		const owner = await createOwner();
+		const workflow = await createWorkflowWithHistory({}, owner);
+
+		await workflowService.activateWorkflow(owner, workflow.id);
+
+		const rows = await Container.get(DataSource).getRepository(WorkflowDependency).findBy({
+			workflowId: workflow.id,
+			publishedVersionId: workflow.versionId,
+			dependencyType: 'nodeType',
+		});
+		expect(rows.map((row) => row.dependencyKey)).toEqual(workflow.nodes.map((node) => node.type));
 	});
 
 	test('should activate current workflow version if no version provided', async () => {
@@ -890,6 +912,36 @@ describe('workflow publication outbox', () => {
 				where: { workflowId: workflow.id },
 			});
 			expect(publishedVersion).toBeNull();
+		});
+
+		test('should index the nodes of the version, not the nodes a hook adds', async () => {
+			const owner = await createOwner();
+			const workflow = await createWorkflowWithHistory({}, owner);
+			externalHooks.run.mockImplementation(async (hookName, hookParameters) => {
+				if (hookName !== 'workflow.activate') return;
+				const [candidate] = hookParameters as unknown as [WorkflowEntity];
+				candidate.nodes.push({
+					id: 'hook-node',
+					name: 'Added by hook',
+					type: 'n8n-nodes-base.errorTrigger',
+					typeVersion: 1,
+					position: [0, 0],
+					parameters: {},
+				});
+			});
+
+			try {
+				await workflowService.activateWorkflow(owner, workflow.id);
+			} finally {
+				externalHooks.run.mockReset();
+			}
+
+			const rows = await Container.get(DataSource).getRepository(WorkflowDependency).findBy({
+				workflowId: workflow.id,
+				publishedVersionId: workflow.versionId,
+				dependencyType: 'nodeType',
+			});
+			expect(rows.map((row) => row.dependencyKey)).toEqual(workflow.nodes.map((node) => node.type));
 		});
 
 		test('should supersede the pending outbox record when activating a new version', async () => {
@@ -1483,6 +1535,25 @@ describe('publishAsSystem()', () => {
 		// No lifecycle hook fires: the workflow's active state did not change, and
 		// hook consumers must not observe a phantom user-less activation.
 		expect(externalHooks.run).not.toHaveBeenCalled();
+	});
+
+	it('indexes the node types of the system-authored version', async () => {
+		const owner = await createOwner();
+		const workflow = await createActiveWorkflow({}, owner);
+
+		const result = await workflowService.publishAsSystem(
+			workflow.id,
+			{ nodes: systemNodes(), connections: {} },
+			workflow.activeVersionId as string,
+		);
+
+		if (!result.published) throw new Error('expected a publish');
+		const rows = await Container.get(DataSource).getRepository(WorkflowDependency).findBy({
+			workflowId: workflow.id,
+			publishedVersionId: result.versionId,
+			dependencyType: 'nodeType',
+		});
+		expect(rows.map((row) => row.dependencyKey)).toEqual(['n8n-nodes-base.scheduleTrigger']);
 	});
 
 	it('returns superseded for a workflow without an active version and writes nothing', async () => {

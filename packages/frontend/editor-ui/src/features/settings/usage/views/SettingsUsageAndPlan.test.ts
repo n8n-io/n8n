@@ -170,8 +170,7 @@ describe('SettingsUsageAndPlan', () => {
 		await userEvent.click(getByRole('button', { name: /activate/i }));
 
 		await waitFor(() => {
-			expect(usageStore.activateLicense).toHaveBeenCalledTimes(1);
-			expect(usageStore.activateLicense).toHaveBeenLastCalledWith('test-key-123', undefined);
+			expect(usageStore.activateLicense).toHaveBeenCalledExactlyOnceWith('test-key-123', undefined);
 		});
 
 		const successDialog = await findByRole('dialog', { name: 'License activated' });
@@ -244,11 +243,11 @@ describe('SettingsUsageAndPlan', () => {
 
 			await waitFor(() => {
 				expect(usageStore.activateLicense).toHaveBeenCalledTimes(2);
-				expect(usageStore.activateLicense).toHaveBeenLastCalledWith(
-					'test-key-123',
-					'https://example.com/eula.pdf',
-				);
 			});
+			expect(usageStore.activateLicense).toHaveBeenLastCalledWith(
+				'test-key-123',
+				'https://example.com/eula.pdf',
+			);
 
 			expect(await findByTestId('license-activation-success-dialog')).toHaveTextContent(
 				'Restart n8n to make all licensed features available.',
@@ -318,17 +317,12 @@ describe('SettingsUsageAndPlan', () => {
 			const acceptButton = await findByTestId('eula-accept-button');
 			await userEvent.click(acceptButton);
 
-			// Verify the activation key was preserved and sent with EULA acceptance
+			// The second request must keep the original key and include the EULA URL.
 			await waitFor(() => {
-				expect(usageStore.activateLicense).toHaveBeenCalledTimes(2);
-				// First call without EULA
-				expect(usageStore.activateLicense).toHaveBeenNthCalledWith(1, 'test-key-123', undefined);
-				// Second call with EULA URL - key should still be present
-				expect(usageStore.activateLicense).toHaveBeenNthCalledWith(
-					2,
-					'test-key-123',
-					'https://example.com/eula.pdf',
-				);
+				expect(usageStore.activateLicense.mock.calls).toStrictEqual([
+					['test-key-123', undefined],
+					['test-key-123', 'https://example.com/eula.pdf'],
+				]);
 			});
 		});
 
@@ -431,12 +425,12 @@ describe('SettingsUsageAndPlan', () => {
 				await waitFor(
 					() => {
 						expect(usageStore.activateLicense).toHaveBeenCalledTimes(2);
-						expect(usageStore.activateLicense).toHaveBeenLastCalledWith(
-							'query-param-key',
-							'https://example.com/eula.pdf',
-						);
 					},
 					{ timeout: 2000 },
+				);
+				expect(usageStore.activateLicense).toHaveBeenLastCalledWith(
+					'query-param-key',
+					'https://example.com/eula.pdf',
 				);
 
 				expect(mockReplace).toHaveBeenCalledWith({ query: {} });
@@ -530,10 +524,7 @@ describe('SettingsUsageAndPlan', () => {
 
 			await waitFor(
 				() => {
-					const input = document.querySelector('input') as HTMLInputElement;
-					expect(input).toBeTruthy();
-					expect(input).toBeVisible();
-					expect(input.placeholder).toBe('Activation key');
+					expect(document.querySelector('input[placeholder="Activation key"]')).toBeVisible();
 				},
 				{ timeout: 2000 },
 			);

@@ -1489,6 +1489,8 @@ watch(
 		await loadRemoteParameterOptions();
 		// Credentials changed again while loading — a newer run will validate the fresh results.
 		if (!node.value || node.value.credentials !== newCredentials) return;
+		// A test world list does not show the real values, so it cannot tell if the value is still valid.
+		if (nodeTypesStore.isParameterListSourceActive) return;
 		const hadCredentials = oldCredentials !== undefined && Object.keys(oldCredentials).length > 0;
 		if (
 			!hadCredentials ||

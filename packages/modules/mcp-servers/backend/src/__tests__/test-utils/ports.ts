@@ -14,8 +14,10 @@ import type { WorkflowToolPort } from '../../ports/workflow-tool.port';
 
 /** One mock for each port, in the shape that `McpServerAdapters.resolve()` returns. */
 export function mockMcpServerPorts() {
+	const workflows = mock<WorkflowToolPort>();
+	workflows.canAddWorkflows.mockResolvedValue(true);
 	return {
-		workflows: mock<WorkflowToolPort>(),
+		workflows,
 		agents: mock<AgentToolPort>(),
 		nodes: mock<NodeToolPort>(),
 		textDrafts: mock<TextDraftPort>(),
