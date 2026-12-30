@@ -969,10 +969,18 @@ export class KnowledgeCollectionCatalogService {
  */
 function nameWithSlug({ name, slug }: KnowledgeCollection, copyNumber = 1): string {
 	const suffix = copyNumber === 1 ? ` (${slug})` : ` (${slug}) ${copyNumber}`;
-	const nameCharacters = Array.from(name);
-	const cutName = nameCharacters
-		.slice(0, KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH - suffix.length)
-		.join('');
+	const maxNameLength = KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH - suffix.length;
+
+	let cutName = '';
+	// Count length as the API does, and never cut an emoji in half.
+	// for-of gives one whole emoji per loop, but its length is 2.
+	for (const character of name) {
+		if (cutName.length + character.length > maxNameLength) {
+			break;
+		}
+
+		cutName += character;
+	}
 
 	return `${cutName}${suffix}`;
 }

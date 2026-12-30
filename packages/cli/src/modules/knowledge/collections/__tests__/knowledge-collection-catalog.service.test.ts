@@ -1,4 +1,3 @@
-import { KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH } from '@n8n/api-types';
 import type { UpdateKnowledgeCollectionDto } from '@n8n/api-types';
 import type { EventService, ProjectScopeService, TelemetryProxy } from '@n8n/backend-services';
 import type {
@@ -1143,13 +1142,16 @@ describe('KnowledgeCollectionCatalogService', () => {
 			expect(changes?.name).toBe('HR policies (hr_policies_slug)');
 		});
 
-		it('shortens a long name so that the new name has at most 128 characters', async () => {
+		it('shortens a long name to fit the API limit without splitting an emoji', async () => {
 			const { service, collectionRepository } = makeService();
+			// 64 emojis are 128 characters for the API, the longest valid name.
 			collectionRepository.findSharedByProjectId.mockResolvedValue([
-				sharedCollection('c1', '😀'.repeat(130), 'hr_policies_slug'),
+				sharedCollection('c1', '😀'.repeat(64), 'hr_policies_slug'),
 			]);
+
+			// We force the name to be taken in the target project, so the service will try to append the slug.
 			collectionRepository.existsByProjectIdAndName.mockImplementation(
-				async (_projectId, name) => name === '😀'.repeat(130),
+				async (_projectId, name) => name === '😀'.repeat(64),
 			);
 
 			await service.transferAllInProject(sourceId, targetId, transactionCtx, {
@@ -1158,8 +1160,12 @@ describe('KnowledgeCollectionCatalogService', () => {
 
 			const [, , , changes] = collectionRepository.transferShared.mock.calls[0];
 			const newName = changes?.name ?? '';
-			expect(newName.endsWith('😀 (hr_policies_slug)')).toBe(true);
-			expect(Array.from(newName)).toHaveLength(KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH);
+
+			// The suffix " (hr_policies_slug)" is 19 characters, so 128 - 19 = 109 are left for the name.
+			// Each emoji is 2 characters: 54 emojis (108) fit, 55 (110) do not. The name has 64 emojis,
+			// so the service must cut it to 54 emojis and append the suffix. The total is 127 characters.
+			expect(newName).toBe(`${'😀'.repeat(54)} (hr_policies_slug)`);
+			expect(newName.length).toBe(127);
 		});
 
 		it('sends no event before the returned function runs', async () => {
