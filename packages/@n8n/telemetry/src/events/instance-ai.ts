@@ -649,9 +649,9 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			thread_id: z.string(),
 			task_id: z.string().describe('The id of the background job that runs the task'),
 			outcome: z
-				.enum(['succeeded', 'blocked', 'denied', 'failed', 'cancelled', 'unreported'])
+				.enum(['succeeded', 'partial', 'blocked', 'denied', 'failed', 'cancelled', 'unreported'])
 				.describe(
-					"How the task ended. 'unreported' means the browser agent did not name an outcome in its report",
+					"How the task ended. 'partial' means the task did some of the work, but not all of it. 'unreported' means the browser agent did not name an outcome in its report",
 				),
 			duration_ms: z
 				.number()
