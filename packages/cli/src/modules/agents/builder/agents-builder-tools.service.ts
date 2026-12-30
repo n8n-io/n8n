@@ -1000,9 +1000,9 @@ export class AgentsBuilderToolsService {
 					'replies). When the result has simulated: true, external tool calls were simulated or ' +
 					'blocked, so no real emails, messages, or writes were sent, and the result reports how ' +
 					'each tool call ran (simulated, blocked, or local). When testing from the Assistant ' +
-					'is not available yet, the tool returns status "unavailable" and does not run the ' +
-					'message. That is not an error: do not retry, and follow the nextStep in the ' +
-					'result. Always describe simulated ' +
+					'is not available yet, the tool returns status "unavailable", and its message says ' +
+					'what did not run. That is not an error: do not retry, and follow the nextStep in ' +
+					'the result. Always describe simulated ' +
 					'actions honestly as what the agent would have done in the test run (for example, ' +
 					'"in the test run it would have sent an email"), never as completed real actions. ' +
 					'Omit sessionId to start a new test conversation. To continue one, pass the exact ' +

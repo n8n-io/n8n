@@ -9,7 +9,7 @@ export const AGENT_SAFE_TESTING_TEST_VARIANT = 'test';
 /**
  * Whether a value of the flag turns safe testing on. The flag can be a boolean or multivariate, so
  * `true` and the `test` variant turn it on. Every other value keeps it off. The backend and the
- * editor both use this check, so they cannot disagree.
+ * editor both use this check, so they make the same decision for the same value.
  */
 export function isAgentSafeTestingEnabled(flagValue: unknown): boolean {
 	return flagValue === true || flagValue === AGENT_SAFE_TESTING_TEST_VARIANT;
