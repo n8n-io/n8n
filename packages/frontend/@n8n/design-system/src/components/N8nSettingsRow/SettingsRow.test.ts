@@ -89,6 +89,25 @@ describe('N8nSettingsRow', () => {
 		expect(itemStyle(container).getPropertyValue('--n8n-item--actions-width')).toBe('40%');
 	});
 
+	it('gives a filled action the width that actionFill sets', () => {
+		const { container } = render(N8nSettingsRow, {
+			props: { title: 'Title', actionFill: '50%' },
+			slots: { action: '<button>Do</button>' },
+		});
+
+		expect(itemStyle(container).getPropertyValue('--n8n-item--actions-width')).toBe('50%');
+	});
+
+	it('fills the default width when action-fill has no value', () => {
+		const { container } = render({
+			components: { N8nSettingsRow },
+			template:
+				'<N8nSettingsRow title="Title" action-fill><template #action>Do</template></N8nSettingsRow>',
+		});
+
+		expect(itemStyle(container).getPropertyValue('--n8n-item--actions-width')).toBe('40%');
+	});
+
 	it('keeps the custom max-width as the cap of a filled action', () => {
 		const { container } = render(N8nSettingsRow, {
 			props: { title: 'Title', actionFill: true, actionMaxWidth: '12rem' },

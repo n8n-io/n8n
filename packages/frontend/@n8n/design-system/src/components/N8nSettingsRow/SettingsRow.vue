@@ -25,8 +25,9 @@ export interface SettingsRowProps {
 	 * Horizontal layout only: let the action grow to fill its available width up to
 	 * `actionMaxWidth` (Figma "fill"). Default `false` hugs the action to its content (Figma
 	 * "hug"). Pair with a slot child that is `width: 100%` so it visibly fills the slot.
+	 * `true` fills 40% of the row. A CSS width, for example `50%`, fills that width instead.
 	 */
-	actionFill?: boolean;
+	actionFill?: boolean | string;
 	/** Bottom divider. The last row in a group auto-hides its divider via CSS. */
 	showDivider?: boolean;
 	/** Show the leading visual slot. Implicitly true when the `visual` slot is filled. */
@@ -161,10 +162,11 @@ const itemStyle = computed(() => {
 		return undefined;
 	}
 	const maxWidth = props.actionMaxWidth === false ? 'none' : props.actionMaxWidth;
+	const fillWidth = props.actionFill === true ? '40%' : props.actionFill;
 	return {
 		'--n8n-item--actions-max-width': maxWidth,
-		/** A filled action takes 40%, so the text keeps enough room for a one-line description. */
-		'--n8n-item--actions-width': props.actionFill ? '40%' : 'auto',
+		/** A filled action takes 40% by default, so the text keeps enough room for a one-line description. */
+		'--n8n-item--actions-width': fillWidth || 'auto',
 	};
 });
 
