@@ -6,6 +6,7 @@ import {
 	defaultState,
 	eachIssueNewestFirst,
 	findIssue,
+	issueUrl,
 	KIND,
 	newIssue,
 	put,
@@ -23,8 +24,11 @@ import {
 	filterFields,
 	filterIsNull,
 	filterNestedEq,
+	filterStrings,
+	hasFilter,
 	parseDocument,
 	selectionHas,
+	subField,
 	subSelection,
 } from './graphql-document';
 
@@ -37,7 +41,10 @@ const CONTENT_TYPE = 'application/json; charset=utf-8';
 const MAX_QUERY_BYTES = 2048;
 const MAX_PAGE = 50;
 
-/** Root fields that the reference Gym serves and this Gym does not. They get a 501. */
+/**
+ * Root fields that this Gym does not serve, and the reference Gym or a list of the node reads. They
+ * get a 501.
+ */
 const UNSERVED_FIELDS = new Set([
 	'organization',
 	'user',
@@ -49,6 +56,7 @@ const UNSERVED_FIELDS = new Set([
 	'attachment',
 	'attachments',
 	'customers',
+	'customerNeeds',
 	'initiatives',
 	'issueArchive',
 	'issueUnarchive',
@@ -61,6 +69,7 @@ const UNSERVED_FIELDS = new Set([
 	'webhookUpdate',
 	'webhookDelete',
 	'issueLabelCreate',
+	'issueRelations',
 	'projectCreate',
 	'fileUpload',
 	'commentUpdate',
@@ -147,7 +156,7 @@ function runQuery(context: ServiceContext, doc: Doc): ServiceReply | undefined {
 			if (id === undefined) return gqlError(400, 'BAD_USER_INPUT', 'invalid input', 'Missing id');
 			const issue = findIssue(context, id);
 			if (!issue) return entityNotFound('Entity not found: Issue');
-			return data(doc, issueOf(context, issue, doc.selection));
+			return data(doc, issueOf(context, issue, doc.selection, doc.vars));
 		}
 		case 'issues':
 			return listIssues(context, doc);
@@ -156,58 +165,99 @@ function runQuery(context: ServiceContext, doc: Doc): ServiceReply | undefined {
 	if (!list) return undefined;
 	const unread = unreadFilter(doc, LIST_FILTER);
 	if (unread) return filterNotImplemented(doc, unread, LIST_FILTER);
-	const teamId = filterNestedEq(doc, 'team', 'id', 64);
+	const teamId = filterNestedEq(doc, 'team', 'id', MAX_FILTER_TEXT);
 	const includeArchived = argBool(doc, 'includeArchived') ?? false;
-	const records = context.store.list(list.kind);
-	return listPage(context, doc, list.render, (visit) => {
-		// Newest first, as the reference Gym lists the records of a kind.
-		for (let at = records.length - 1; at >= 0; at--) {
-			const record = records[at];
-			if (!includeArchived && str(record.archivedAt)) continue;
-			if (teamId !== undefined && record.teamId !== teamId) continue;
-			if (!visit(record)) return;
-		}
-	});
+	const page = connectionOf(context, doc, list.render, (visit) =>
+		eachNewestFirst(
+			context,
+			list.kind,
+			(record) =>
+				(includeArchived || !str(record.archivedAt)) &&
+				(teamId === undefined || record.teamId === teamId),
+			visit,
+		),
+	);
+	return data(doc, page);
+}
+
+/** The records of a kind that `keep` takes, the newest first, until `visit` returns `false`. */
+function eachNewestFirst(
+	context: ServiceContext,
+	kind: string,
+	keep: (record: StoredRecord) => boolean,
+	visit: (record: StoredRecord) => boolean,
+) {
+	const records = context.store.list(kind);
+	for (let at = records.length - 1; at >= 0; at--) {
+		if (keep(records[at]) && !visit(records[at])) return;
+	}
 }
 
 /**
- * The filter fields that this Gym reads, as `outer: [inner fields]`, each with `eq` or
- * `eqIgnoreCase`. Another field or operator gets a 501, so a filter is never ignored.
+ * The filter fields that this Gym reads, down to each operator and its value: one text or a list.
+ * Another field, operator or value gets a 501, so a filter is never ignored.
  */
-type FilterShape = Readonly<Record<string, readonly string[]>>;
+interface FilterShape {
+	readonly [field: string]: FilterShape | 'text' | 'list';
+}
 
-const ISSUE_FILTER: FilterShape = { team: ['id', 'name', 'key'], state: ['type'] };
-const LIST_FILTER: FilterShape = { team: ['id'] };
-const FILTER_OPERATORS = ['eq', 'eqIgnoreCase'];
+const EQ: FilterShape = { eq: 'text', eqIgnoreCase: 'text' };
+const ISSUE_FILTER: FilterShape = {
+	team: { id: EQ, name: EQ, key: EQ },
+	state: { id: EQ, type: EQ },
+	assignee: { id: EQ },
+	labels: { some: { id: { in: 'list' } } },
+};
+const LIST_FILTER: FilterShape = { team: { id: EQ } };
+const MAX_FILTER_TEXT = 128;
 
 /**
  * The first part of the filter that `shape` does not cover, as a dotted path. A supported field
  * that is `null` filters nothing, as in GraphQL.
  */
-function unreadFilter(doc: Doc, shape: FilterShape): string | undefined {
-	for (const outer of filterFields(doc) ?? []) {
-		const inners = Object.hasOwn(shape, outer) ? shape[outer] : undefined;
-		if (inners && filterIsNull(doc, outer)) continue;
-		const innerFields = filterFields(doc, outer);
-		if (!inners || !innerFields) return outer;
-		for (const inner of innerFields) {
-			if (inners.includes(inner) && filterIsNull(doc, outer, inner)) continue;
-			const operators = filterFields(doc, outer, inner);
-			if (!inners.includes(inner) || !operators) return `${outer}.${inner}`;
-			const operator = operators.find((name) => !FILTER_OPERATORS.includes(name));
-			if (operator) return `${outer}.${inner}.${operator}`;
+function unreadFilter(doc: Doc, shape: FilterShape, path: string[] = []): string | undefined {
+	const fields = filterFields(doc, ...path);
+	if (path.length === 0) {
+		if (!hasFilter(doc) || filterIsNull(doc)) return undefined;
+		if (!fields) return 'value';
+	} else if (!fields?.length) {
+		return path.join('.');
+	}
+	for (const field of fields ?? []) {
+		const at = [...path, field];
+		const inner = Object.hasOwn(shape, field) ? shape[field] : undefined;
+		if (!inner) return at.join('.');
+		if (filterIsNull(doc, ...at)) continue;
+		if (typeof inner === 'object') {
+			const unread = unreadFilter(doc, inner, at);
+			if (unread) return unread;
+			continue;
 		}
+		const value =
+			inner === 'list'
+				? filterStrings(doc, at, MAX_FILTER_TEXT)
+				: filterNestedEq(doc, at[0], at[1], MAX_FILTER_TEXT);
+		if (value === undefined) return at.join('.');
 	}
 	return undefined;
 }
 
+/** Each field of the shape with its operators, for example `team.id (eq or eqIgnoreCase)`. */
+function supportedFilters(shape: FilterShape, path: string[] = []): string[] {
+	return Object.entries(shape).flatMap(([field, inner]) => {
+		if (typeof inner !== 'object') return [];
+		const at = [...path, field];
+		const operators = Object.keys(inner).filter((name) => typeof inner[name] !== 'object');
+		return operators.length > 0
+			? [`${at.join('.')} (${operators.join(' or ')})`]
+			: supportedFilters(inner, at);
+	});
+}
+
 function filterNotImplemented(doc: Doc, unread: string, shape: FilterShape): ServiceReply {
-	const supported = Object.entries(shape).flatMap(([outer, inners]) =>
-		inners.map((inner) => `${outer}.${inner}`),
-	);
 	return notImplemented(
 		'Linear',
-		`does not support the ${doc.field} filter ${unread} yet. It supports ${supported.join(', ')} with ${FILTER_OPERATORS.join(' or ')}`,
+		`does not support the ${doc.field} filter ${unread} yet. It supports ${supportedFilters(shape).join(', ')}`,
 	);
 }
 
@@ -215,22 +265,34 @@ function listIssues(context: ServiceContext, doc: Doc): ServiceReply {
 	const unread = unreadFilter(doc, ISSUE_FILTER);
 	if (unread) return filterNotImplemented(doc, unread, ISSUE_FILTER);
 	const where = issueFilter(context, doc);
-	return listPage(context, doc, issueOf, (visit) =>
+	const render: Render = (_c, issue, selection) => issueOf(context, issue, selection, doc.vars);
+	const page = connectionOf(context, doc, render, (visit) =>
 		eachIssueNewestFirst(context, (issue) => !where(issue) || visit(issue)),
 	);
+	return data(doc, page);
 }
 
-/** The team and state filters of the reference Gym for `issues`. */
+/** The filters of `issues`. An issue must match each of them. */
 function issueFilter(context: ServiceContext, doc: Doc): (issue: StoredRecord) => boolean {
-	const teamId = filterNestedEq(doc, 'team', 'id', 64);
-	const teamName = filterNestedEq(doc, 'team', 'name', 128);
-	const teamKey = filterNestedEq(doc, 'team', 'key', 64);
-	const stateType = filterNestedEq(doc, 'state', 'type', 64);
+	const eq = (outer: string, inner: string) => filterNestedEq(doc, outer, inner, MAX_FILTER_TEXT);
+	const teamId = eq('team', 'id');
+	const teamName = eq('team', 'name');
+	const teamKey = eq('team', 'key');
+	const stateId = eq('state', 'id');
+	const stateType = eq('state', 'type');
+	const assigneeId = eq('assignee', 'id');
+	// `some` with `in`: at least one label of the issue is in the list. An empty list matches nothing.
+	const anyLabel = filterStrings(doc, ['labels', 'some', 'id', 'in'], MAX_FILTER_TEXT);
 	const includeArchived = argBool(doc, 'includeArchived') ?? false;
 	const lower = (value: unknown) => str(value).toLowerCase();
+	// An issue without a state or an assignee holds `''`, so an empty ID must match nothing.
+	const hasId = (value: unknown, id: string) => id !== '' && value === id;
 	return (issue) => {
 		if (!includeArchived && str(issue.archivedAt)) return false;
 		if (teamId !== undefined && issue.teamId !== teamId) return false;
+		if (stateId !== undefined && !hasId(issue.stateId, stateId)) return false;
+		if (assigneeId !== undefined && !hasId(issue.assigneeId, assigneeId)) return false;
+		if (anyLabel && !labelIds(issue).some((id) => anyLabel.includes(id))) return false;
 		// An empty string is a filter value too: it matches no team or state, not all of them.
 		if (teamName !== undefined || teamKey !== undefined) {
 			const team = context.store.get(KIND.team, str(issue.teamId));
@@ -246,12 +308,13 @@ function issueFilter(context: ServiceContext, doc: Doc): (issue: StoredRecord) =
 	};
 }
 
-function listPage(
+/** One page of a list, with the `first` and `after` of the list. */
+function connectionOf(
 	context: ServiceContext,
 	doc: Doc,
 	render: Render,
 	walk: (visit: (record: StoredRecord) => boolean) => void,
-): ServiceReply {
+): Record<string, unknown> {
 	const first = argInt(doc, 'first') ?? MAX_PAGE;
 	const limit = first <= 0 ? 0 : Math.min(first, MAX_PAGE);
 	const after = argStr(doc, 'after', 64) ?? '';
@@ -281,7 +344,7 @@ function listPage(
 				nodes.length > 0 ? Buffer.from(`c:${skip + nodes.length}`).toString('base64') : null,
 		};
 	}
-	return data(doc, connection);
+	return connection;
 }
 
 function decodeCursor(cursor: string): number {
@@ -398,7 +461,10 @@ function commentCreate(context: ServiceContext, doc: Doc): ServiceReply {
 	};
 	put(context, KIND.comment, id, comment);
 	context.recordChange('comment.created', { type: 'comment', id });
-	return data(doc, { success: true, comment: commentOf(context, comment) });
+	return data(doc, {
+		success: true,
+		comment: commentOf(context, comment, subSelection(doc.selection, 'comment')),
+	});
 }
 
 function attachmentLinkUrl(context: ServiceContext, doc: Doc): ServiceReply {
@@ -413,7 +479,10 @@ function attachmentLinkUrl(context: ServiceContext, doc: Doc): ServiceReply {
 	const attachment = { id, issueId: issue.id, url, title, createdAt: isoNow(context) };
 	put(context, KIND.attachment, id, attachment);
 	context.recordChange('attachment.created', { type: 'attachment', id });
-	return data(doc, { success: true, attachment: attachmentOf(attachment) });
+	return data(doc, {
+		success: true,
+		attachment: attachmentOf(context, attachment, subSelection(doc.selection, 'attachment')),
+	});
 }
 
 function issueArgument(
@@ -456,7 +525,7 @@ function issuePayload(context: ServiceContext, doc: Doc, issue: StoredRecord): S
 	const payload: Record<string, unknown> = {};
 	if (selectionHas(doc.selection, 'success')) payload.success = true;
 	if (selectionHas(doc.selection, 'issue')) {
-		payload.issue = issueOf(context, issue, subSelection(doc.selection, 'issue'));
+		payload.issue = issueOf(context, issue, subSelection(doc.selection, 'issue'), doc.vars);
 	}
 	return data(doc, payload);
 }
@@ -519,7 +588,15 @@ function labelOf(context: ServiceContext, label: StoredRecord, selection = '') {
 	]);
 }
 
-function commentOf(context: ServiceContext, comment: StoredRecord) {
+/** The issue of a comment or an attachment, with the fields that the node asks for. */
+const parentIssueOf = (context: ServiceContext, id: unknown) =>
+	nested(context, KIND.issue, id, (issue) => issueOf(context, issue, 'id identifier title'));
+
+/** A field that the reference Gym does not give is in the reply only when the selection names it. */
+const named = (selection: string, fields: Array<[string, () => unknown]>) =>
+	selection.trim() === '' ? {} : pick(selection, fields);
+
+function commentOf(context: ServiceContext, comment: StoredRecord, selection: string) {
 	return {
 		id: str(comment.id),
 		body: str(comment.body),
@@ -527,20 +604,53 @@ function commentOf(context: ServiceContext, comment: StoredRecord) {
 		createdAt: str(comment.createdAt),
 		updatedAt: str(comment.updatedAt),
 		user: nested(context, KIND.user, comment.userId, (user) => userOf(user)),
+		...named(selection, [
+			['url', () => commentUrl(context, comment)],
+			['issue', () => parentIssueOf(context, comment.issueId)],
+		]),
 	};
 }
 
-function attachmentOf(attachment: StoredRecord) {
+/** The page of the issue, with the anchor of the comment: the start of its ID. */
+const commentUrl = (context: ServiceContext, comment: StoredRecord) =>
+	nested(
+		context,
+		KIND.issue,
+		comment.issueId,
+		(issue) => `${issueUrl(context, issue)}#comment-${str(comment.id).slice(0, 8)}`,
+	);
+
+function attachmentOf(context: ServiceContext, attachment: StoredRecord, selection: string) {
 	return {
 		id: str(attachment.id),
 		title: str(attachment.title),
 		url: str(attachment.url),
 		subtitle: optional(attachment.subtitle),
 		createdAt: str(attachment.createdAt),
+		...named(selection, [
+			// Nothing changes an attachment after its creation.
+			['updatedAt', () => str(attachment.createdAt)],
+			['issue', () => parentIssueOf(context, attachment.issueId)],
+		]),
 	};
 }
 
-function issueOf(context: ServiceContext, issue: StoredRecord, selection = '') {
+function issueOf(
+	context: ServiceContext,
+	issue: StoredRecord,
+	selection = '',
+	vars: Doc['vars'] = {},
+): Record<string, unknown> {
+	/** The records of a kind that belong to the issue, as a page of the nested list `field`. */
+	const ofIssue = (field: string, kind: string, render: Render) => () =>
+		connectionOf(context, subField(selection, field, vars), render, (visit) =>
+			eachNewestFirst(
+				context,
+				kind,
+				(record) => record.issueId === issue.id && !str(record.archivedAt),
+				visit,
+			),
+		);
 	return pick(selection, [
 		['id', () => str(issue.id)],
 		['identifier', () => str(issue.identifier)],
@@ -577,8 +687,9 @@ function issueOf(context: ServiceContext, issue: StoredRecord, selection = '') {
 				}),
 			}),
 		],
-		['attachments', () => ({ nodes: [] })],
-		['comments', () => ({ nodes: [] })],
+		['attachments', ofIssue('attachments', KIND.attachment, attachmentOf)],
+		['comments', ofIssue('comments', KIND.comment, commentOf)],
+		// The node does not read these lists of an issue.
 		['relations', () => ({ nodes: [] })],
 		['needs', () => ({ nodes: [] })],
 		['history', () => ({ nodes: [] })],

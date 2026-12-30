@@ -55,14 +55,12 @@ export interface AgentQueueGauges {
 }
 
 /**
- * Lightweight bridge between the agents module and the Prometheus collector.
- * It has no dependencies, so the collector can load it without the module.
- * The module pushes events and registers gauge providers; the collector
- * listens and reads the gauges at scrape time.
+ * The agent queue records events and registers gauge providers here.
+ * The Prometheus collector listens for events and reads the gauges at scrape time.
  */
 @Service()
 export class AgentQueueMetrics {
-	private readonly listeners: Array<(event: AgentQueueMetricEvent) => void> = [];
+	private readonly listeners: ((event: AgentQueueMetricEvent) => void)[] = [];
 
 	private gauges: AgentQueueGauges = {
 		localTurns: () => 0,

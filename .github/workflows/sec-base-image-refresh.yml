@@ -319,8 +319,9 @@ jobs:
   # The repository is public, so anyone signed in to GitHub can download the report.
   report:
     name: Publish the Trivy report of the released images
-    needs: refresh
-    # A failed PR or alert step of the refresh must not stop the report.
+    # The report reads the upgrades plan of the rebuild job.
+    needs: [refresh, rebuild]
+    # A failed PR or alert step of the refresh, or a failed rebuild, must not stop the report.
     if: ${{ !cancelled() && needs.refresh.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -355,10 +356,20 @@ jobs:
         with:
           name: base-image-candidates
 
+      # The rebuild job can fail before it writes a plan. Then the report has no states of that plan.
+      - name: Download the upgrades plans
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: base-image-upgrades*
+          merge-multiple: true
+
       - name: Scan the released images
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node .github/scripts/docker/base-image-report.mjs --candidates base-image-candidates.json --out report
+        run: |
+          node .github/scripts/docker/base-image-report.mjs --candidates base-image-candidates.json \
+            --out report --upgrades base-image-upgrades.json --upgrades base-image-upgrades-runners.json
 
       # A skipped line fails the scan step, but the reports of the other lines are complete.
       - name: Upload the report
@@ -492,6 +503,98 @@ jobs:
           path: base-image-rebuild-state.json
           retention-days: 30
           overwrite: true
+
+      # The upgrades run after the rebuild alerts and state, so a failure here loses no alert.
+      - name: Reset the bake file for the upgrades PR
+        run: git checkout -- docker/docker-bake.hcl
+
+      # Upgrade the inherited OS packages of the base that have a fix, before a new
+      # digest of the OS image comes. The package gate uses UPSTREAM_GATE_HOURS.
+      - name: Plan the package upgrades
+        id: upgrades
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node .github/scripts/docker/base-image-upgrades.mjs --group base \
+            --candidates base-image-candidates.json --body upgrades-pr.md --plan base-image-upgrades.json
+
+      # The report reads the plan: which findings the upgrades PR fixes, and which wait for the gate.
+      # The report can run without it, so a failed upload must not stop the upgrades PR.
+      - name: Upload the upgrades plan
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: base-image-upgrades
+          path: base-image-upgrades.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Generate GitHub App token for the upgrades PRs
+        id: upgrades-token
+        if: needs.refresh.outputs.preview == 'false'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.N8N_ASSISTANT_APP_ID }}
+          private-key: ${{ secrets.N8N_ASSISTANT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open the upgrades PR
+        if: steps.upgrades.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.upgrades-token.outputs.token }}
+          add-paths: docker/docker-bake.hcl
+          commit-message: 'build: Upgrade the OS packages of n8nio/base that have a fix'
+          title: 'build: Upgrade the OS packages of n8nio/base that have a fix'
+          body-path: upgrades-pr.md
+          branch: base-image-refresh/upgrades
+          base: master
+          labels: ${{ env.PR_LABELS }}
+          delete-branch: true
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+
+      - name: Reset the bake file for the runners upgrades PR
+        run: git checkout -- docker/docker-bake.hcl
+
+      # The Alpine runners image builds on PYTHON_IMAGE. Its list has its own PR, because
+      # it can go to a release branch, and the lists of n8nio/base cannot.
+      - name: Plan the package upgrades of the runners
+        id: runners-upgrades
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node .github/scripts/docker/base-image-upgrades.mjs --group runners \
+            --candidates base-image-candidates.json --body runners-upgrades-pr.md \
+            --plan base-image-upgrades-runners.json
+
+      - name: Upload the upgrades plan of the runners
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: base-image-upgrades-runners
+          path: base-image-upgrades-runners.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Open the runners upgrades PR
+        if: steps.runners-upgrades.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.upgrades-token.outputs.token }}
+          add-paths: docker/docker-bake.hcl
+          commit-message: 'build: Upgrade the OS packages of n8nio/runners that have a fix'
+          title: 'build: Upgrade the OS packages of n8nio/runners that have a fix'
+          body-path: runners-upgrades-pr.md
+          branch: base-image-refresh/runners-upgrades
+          base: master
+          labels: ${{ env.PR_LABELS }}
+          delete-branch: true
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
 
       - name: Alert on failure
         if: failure() && github.ref == 'refs/heads/master'

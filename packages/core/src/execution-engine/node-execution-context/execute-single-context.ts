@@ -64,6 +64,7 @@ export class ExecuteSingleContext extends BaseExecuteContext implements IExecute
 				runExecutionData,
 				connectionInputData,
 				mode,
+				this.getGatewayCreditsBackupContext(),
 			),
 			...getBinaryHelperFunctions(additionalData, workflow.id, runExecutionData),
 

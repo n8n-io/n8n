@@ -258,9 +258,10 @@ export type SamlSsoLogin = z.infer<typeof SamlSsoLoginSchema>;
 
 /**
  * What only the n8n SSO login reads, under the key of its surface. Each protocol has its own part,
- * because one issuer can serve both an OIDC and a SAML login. The SSO client stays out of
- * `authentication.client`, because a provider often registers a different client for triggers.
- * Only the SSO settings save writes this block.
+ * because one issuer can serve both an OIDC and a SAML login. The OIDC save can also copy the SSO
+ * client to `authentication.client` for triggers, but a client that an admin set there stays,
+ * because a provider often registers a different client for triggers. Only the SSO settings save
+ * writes this block.
  */
 export const SsoLoginSettingsSchema = z.object({
 	oidc: OidcSsoLoginSchema.optional(),

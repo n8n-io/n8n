@@ -8,6 +8,7 @@ import {
 	WAIT_MS,
 	chainsOf,
 	isReady,
+	upgradesCovered,
 	nodeMismatch,
 	planAlerts,
 	renderAlerts,
@@ -382,6 +383,82 @@ describe('planAlerts for a Python update', () => {
 		const { alerts } = planAlerts([result('PYTHON_IMAGE', 'no-upstream-fix')], {}, { now });
 		assert.deepEqual(alerts, []);
 	});
+});
+
+describe('planAlerts for the package upgrades', () => {
+	const stale = withRemaining('ALPINE_IMAGE', 'no-upstream-fix', [
+		finding('CVE-1', 'HIGH', 'busybox'),
+		finding('CVE-2', 'HIGH', 'musl'),
+	]);
+	const old = {
+		findings: {
+			'ALPINE_IMAGE CVE-1 busybox': ago(STALE_MS),
+			'ALPINE_IMAGE CVE-2 musl': ago(STALE_MS),
+		},
+	};
+
+	it('sends no 7-day alert for a finding that the upgrades of the base cover', () => {
+		const covered = new Map([['ALPINE_IMAGE', new Set(['busybox'])]]);
+		const { alerts, state } = planAlerts([stale], old, { now, covered });
+		assert.equal(alerts.length, 1);
+		assert.match(
+			alerts[0],
+			/1 finding fixable for 7 days or more without a new digest: CVE-2 \(HIGH: musl\)\./,
+		);
+		// The count of the covered finding goes on, in case the upgrade stops.
+		assert.equal(state.findings['ALPINE_IMAGE CVE-1 busybox'], ago(STALE_MS));
+	});
+
+	it('reads the covered packages from the bake file on master and from the open upgrades PR', async () => {
+		const bake = (alpine, debian) =>
+			`variable "ALPINE_UPGRADES" { default = "${alpine}" }\nvariable "DEBIAN_UPGRADES" { default = "${debian}" }\n`;
+		const prs = [{ branch: 'base-image-refresh/upgrades', sha: 'c'.repeat(40) }];
+		const asked = [];
+		const covered = await upgradesCovered(bake('busybox>=1.38.0-r13', ''), prs, async (sha) => {
+			asked.push(sha);
+			return bake('ssl_client>=1.38.0-r13', 'libc6=2.41-12+deb13u7');
+		});
+		assert.deepEqual(asked, ['c'.repeat(40)]);
+		assert.deepEqual([...covered.get('ALPINE_IMAGE')].sort(), ['busybox', 'ssl_client']);
+		assert.deepEqual([...covered.get('DEBIAN_IMAGE')], ['libc6']);
+		const none = await upgradesCovered(bake('', ''), [], async () => {
+			throw new Error('no PR to read');
+		});
+		assert.equal(none.get('ALPINE_IMAGE').size, 0);
+	});
+
+	it('reads the covered packages of the runners from their own PR', async () => {
+		const bake = (alpine, python) =>
+			`variable "ALPINE_UPGRADES" { default = "${alpine}" }\nvariable "PYTHON_ALPINE_UPGRADES" {\n  default = "${python}"\n}\n`;
+		const bakes = {
+			base: bake('busybox>=1.38.0-r13', ''),
+			runners: bake('', 'sqlite-libs>=3.54.1-r1'),
+		};
+		const prs = [
+			{ branch: 'base-image-refresh/upgrades', sha: 'base' },
+			{ branch: 'base-image-refresh/runners-upgrades', sha: 'runners' },
+		];
+		const covered = await upgradesCovered(bake('', 'zlib>=1.4-r0'), prs, async (sha) => bakes[sha]);
+		assert.deepEqual([...covered.get('PYTHON_IMAGE')].sort(), ['sqlite-libs', 'zlib']);
+		assert.deepEqual([...covered.get('ALPINE_IMAGE')], ['busybox']);
+	});
+
+	const upgradesBranches = ['base-image-refresh/upgrades', 'base-image-refresh/runners-upgrades'];
+	for (const branch of upgradesBranches) {
+		it(`alerts when the PR of ${branch} stays open for 48 hours`, () => {
+			const pr = {
+				number: 45006,
+				url: 'https://github.com/n8n-io/n8n/pull/45006',
+				branch,
+				createdAt: ago(WAIT_MS),
+				ready: true,
+				failedChecks: [],
+			};
+			assert.deepEqual(planAlerts([], {}, { now, prs: [pr] }).alerts, [
+				'<https://github.com/n8n-io/n8n/pull/45006|#45006> is open for 2 days without a merge.',
+			]);
+		});
+	}
 });
 
 describe('planAlerts for a Node update that waits', () => {

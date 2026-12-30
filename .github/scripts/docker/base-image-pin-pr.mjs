@@ -25,6 +25,7 @@ import { pathToFileURL } from 'node:url';
 import {
 	SEVERITIES,
 	gateHoursOf,
+	moveSnapshot,
 	notPinnedReason,
 	reviewReasons,
 } from './base-image-candidates.mjs';
@@ -60,8 +61,7 @@ export function titleOf(group, results) {
 /**
  * The auto-merge decision of a refresh PR, from the pins that it changes. Each
  * script that opens a PR writes it to the PR body and to `auto-merge` in
- * $GITHUB_OUTPUT. No step merges on this decision yet. Each pin tells the
- * hours of its gate in `gateHours`.
+ * $GITHUB_OUTPUT. Each pin tells the hours of its gate in `gateHours`.
  */
 export function autoMergeOf(pins) {
 	const reasons = [...new Set(pins.flatMap((pin) => reviewReasons(pin)))];
@@ -266,6 +266,9 @@ function main() {
 	const results = selectGroup(JSON.parse(readFileSync(values.candidates, 'utf8')), values.group);
 	if (results.length > 0) {
 		let hcl = updatePins(readFileSync(BAKE_FILE, 'utf8'), results);
+		// DEBIAN_SNAPSHOT is never older than the build time of DEBIAN_IMAGE.
+		for (const result of results.filter((entry) => entry.newestCreated))
+			hcl = moveSnapshot(hcl, result.newestCreated);
 		if (values.group === 'node') hcl = updateNodeVersion(hcl, results[0].nodePatch);
 		writeFileSync(BAKE_FILE, hcl);
 		if (pythonUpdateOf(values.group, results) === 'minor') {

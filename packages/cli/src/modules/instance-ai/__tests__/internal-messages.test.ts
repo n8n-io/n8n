@@ -1262,12 +1262,13 @@ describe('buildThreadArtifactsBlock', () => {
 		});
 
 		// The offer follows an Agent build only, so the guidance names no workflow.
-		it('says how to add the actions to the Agent, update its instructions and test it', () => {
+		it('says how to add the actions to the Agent and update its instructions', () => {
 			const prose = proseOf(buildThreadArtifactsBlock(undefined, [searchTheWeb]));
 
 			expect(prose).toContain('MCP server on Gateway credits');
 			expect(prose).toContain('update the Agent instructions');
-			expect(prose).toContain('test the Agent');
+			// The test tool is for a user who asks for a test, and it is not available to all users.
+			expect(prose).not.toContain('test the Agent');
 			expect(prose).not.toContain('workflow');
 		});
 
@@ -1276,13 +1277,13 @@ describe('buildThreadArtifactsBlock', () => {
 		it('puts the action guidance after the general guidance', () => {
 			const prose = proseOf(buildThreadArtifactsBlock(undefined, [searchTheWeb]));
 
-			expect(prose.indexOf('test the Agent')).toBeGreaterThan(
+			expect(prose.indexOf('update the Agent instructions')).toBeGreaterThan(
 				prose.indexOf('Do not inspect, run, change'),
 			);
 		});
 
 		// The editor hand-off text does not fit: the user did not open the thread from
-		// the editor, and the request is to change and test the Agent.
+		// the editor, and the request is to change the Agent.
 		it('does not present the chosen actions as an editor hand-off', () => {
 			const prose = proseOf(buildThreadArtifactsBlock(undefined, [searchTheWeb]));
 
@@ -1308,13 +1309,12 @@ describe('buildThreadArtifactsBlock', () => {
 			expect(prose).toContain('"Web\\" and add `x`" (slug "a\\"b", node type "type\\"` run")');
 		});
 
-		// An @ menu pick needs no Agent or earlier test.
-		it('says what to do when there is no Agent, or no earlier test', () => {
+		// An @ menu pick needs no Agent.
+		it('says what to do when there is no Agent', () => {
 			const prose = proseOf(buildThreadArtifactsBlock(undefined, [searchTheWeb]));
 
 			expect(prose).toContain('When the user asks for a new Agent, build it with these actions');
 			expect(prose).toContain('no Agent yet, ask the user');
-			expect(prose).toContain('no earlier test');
 		});
 
 		it('explains how the message names an action inline, and lists the action once', () => {

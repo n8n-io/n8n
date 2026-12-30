@@ -13,6 +13,7 @@ import {
 } from 'vue';
 import type { MockInstance } from 'vitest';
 import userEvent from '@testing-library/user-event';
+import { i18nInstance, setLanguage } from '@n8n/i18n';
 import { createComponentRenderer } from '@/__tests__/render';
 import Canvas from './Canvas.vue';
 import { createPinia, setActivePinia } from 'pinia';
@@ -264,6 +265,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	onCanvasStoreSetup = undefined;
+	setLanguage('en');
 	vi.clearAllMocks();
 	vi.useRealTimers();
 });
@@ -1735,6 +1737,20 @@ describe('Canvas', () => {
 	describe('minimap', () => {
 		const minimapVisibilityDelay = 1000;
 		const minimapTransitionDuration = 300;
+
+		it('should localize the minimap aria-label', () => {
+			i18nInstance.global.setLocaleMessage('de', {
+				...i18nInstance.global.getLocaleMessage('en'),
+				'canvas.minimap': 'n8n-Minikarte',
+			});
+			setLanguage('de');
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('canvas-minimap').querySelector('title')).toHaveTextContent(
+				'n8n-Minikarte',
+			);
+		});
 
 		it('should show minimap for 1sec after panning', async () => {
 			vi.useFakeTimers();

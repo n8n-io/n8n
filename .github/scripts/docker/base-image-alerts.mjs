@@ -7,7 +7,7 @@
  * publisher check failed, a publish time stays missing, a version update is
  * necessary, a finding stays fixable for 7 days without a new digest, a
  * manual run skipped the upstream gate, a refresh PR has failed checks, the
- * daily, the review, the Node, the Python or the rebuild PR stays open for 48
+ * daily, the review, the Node, the Python, the rebuild or an upgrades PR stays open for 48
  * hours, a chain stops for 48 hours after master published its images, a newer
  * Node version waits for 3 days (48 hours for a security release) because a
  * Node pin does not publish its tag, or a newer Python version waits for 3 days
@@ -28,7 +28,8 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { readNodeVersion } from '../resolve-node-version.mjs';
-import { NODE_PINS, gateHoursOf, readPin } from './base-image-candidates.mjs';
+import { NODE_PINS, gateHoursOf, readPin, readVariable } from './base-image-candidates.mjs';
+import { UPGRADE_TARGETS, parseUpgrades } from './base-image-upgrades.mjs';
 import { READY_LINE } from './base-image-pin-pr.mjs';
 import {
 	BASE_WORKFLOW,
@@ -58,6 +59,16 @@ export const NODE_BRANCH = `${REFRESH_BRANCH}node`;
 export const PYTHON_BRANCH = `${REFRESH_BRANCH}python`;
 export const REBUILD_BRANCH = `${REFRESH_BRANCH}rebuild`;
 
+/** The branch of the upgrades PR of each group of UPGRADE_TARGETS. */
+const UPGRADES_BRANCHES = {
+	base: `${REFRESH_BRANCH}upgrades`,
+	runners: `${REFRESH_BRANCH}runners-upgrades`,
+};
+
+/** The branch of the PR that upgrades the packages of an OS image, or undefined without upgrades. */
+export const upgradesBranchOf = (source) =>
+	UPGRADES_BRANCHES[UPGRADE_TARGETS.find((target) => target.source === source)?.group];
+
 /** The PRs that get the open-PR alert. The chain alert covers the chain PRs. */
 const OPEN_ALERT_BRANCHES = new Set([
 	DAILY_BRANCH,
@@ -65,6 +76,7 @@ const OPEN_ALERT_BRANCHES = new Set([
 	NODE_BRANCH,
 	PYTHON_BRANCH,
 	REBUILD_BRANCH,
+	...Object.values(UPGRADES_BRANCHES),
 ]);
 
 /** Whether the body of a refresh PR tells that it is ready for auto-merge. */
@@ -113,13 +125,15 @@ export function nodeMismatch(hcl) {
 /**
  * The alerts of one run, and the state for the next run. `state` is the state
  * of the last run, or an empty object. `prs` are the open refresh PRs,
- * `chains` the newest publish of each chain workflow (see collectChains), and
- * `node` the Node pins that are not on NODE_VERSION (see nodeMismatch).
+ * `chains` the newest publish of each chain workflow (see collectChains),
+ * `node` the Node pins that are not on NODE_VERSION (see nodeMismatch), and
+ * `covered` maps each OS image to the packages that the upgrades lists
+ * cover (see upgradesCovered).
  */
 export function planAlerts(
 	results,
 	state,
-	{ now, manual = false, actor, prs = [], chains = [], node = null },
+	{ now, manual = false, actor, prs = [], chains = [], node = null, covered = new Map() },
 ) {
 	const iso = new Date(now).toISOString();
 	const lastAlert = state.lastAlert ?? {};
@@ -252,13 +266,19 @@ export function planAlerts(
 		}
 
 		// A finding is stale when the newest digest still has it 7 days after a run first saw it.
-		// The version-update alert already covers a source that a newer patch fixes.
+		// The version-update alert already covers a source that a newer patch fixes, and the
+		// upgrades PR removes a finding of a package that the upgrades lists cover.
 		const stale = new Map();
 		for (const finding of unique(result.platforms.flatMap((platform) => platform.remaining))) {
 			const key = `${source} ${finding.id} ${finding.pkg}`;
 			const firstSeen = state.findings?.[key] ?? iso;
 			next.findings[key] = firstSeen;
-			if (result.status === 'version-update' || now - Date.parse(firstSeen) < STALE_MS) continue;
+			if (
+				result.status === 'version-update' ||
+				covered.get(source)?.has(finding.pkg) ||
+				now - Date.parse(firstSeen) < STALE_MS
+			)
+				continue;
 			if (!due(`stale ${key}`)) continue;
 			const entry = stale.get(finding.id) ?? { ...finding, packages: [] };
 			entry.packages.push(finding.pkg);
@@ -327,6 +347,7 @@ const REFRESH_BRANCHES = [
 	NODE_BRANCH,
 	PYTHON_BRANCH,
 	REBUILD_BRANCH,
+	...Object.values(UPGRADES_BRANCHES),
 	...Object.keys(CHAIN).map(chainBranchOf),
 	NODE_CHAIN.branch,
 ];
@@ -353,6 +374,7 @@ export async function collectPullRequests() {
 				number: pr.number,
 				url: pr.html_url,
 				branch: pr.head.ref,
+				sha: pr.head.sha,
 				createdAt: pr.created_at,
 				ready: isReady(pr.body),
 				failedChecks: [...new Set(failedChecks)],
@@ -424,6 +446,29 @@ export function chainsOf(workflow, changes) {
 	return [...byRun.values()];
 }
 
+/**
+ * The packages that the upgrades cover, for each OS image: its upgrades list
+ * in the bake file on master, and in the open upgrades PR of its group.
+ * `bakeAt(sha)` returns the bake file at a commit.
+ */
+export async function upgradesCovered(hcl, prs, bakeAt) {
+	const bakes = new Map();
+	for (const branch of Object.values(UPGRADES_BRANCHES)) {
+		const pr = prs.find((entry) => entry.branch === branch);
+		bakes.set(branch, pr?.sha ? [hcl, await bakeAt(pr.sha)] : [hcl]);
+	}
+	return new Map(
+		UPGRADE_TARGETS.map(({ source, variable, op }) => [
+			source,
+			new Set(
+				bakes
+					.get(upgradesBranchOf(source))
+					.flatMap((bake) => [...parseUpgrades(readVariable(bake, variable), op).keys()]),
+			),
+		]),
+	);
+}
+
 /** The Slack text of the alerts. */
 export function renderAlerts(alerts, { runUrl }) {
 	return [
@@ -464,11 +509,14 @@ async function main() {
 
 	// The PR steps of the run change the bake file, so read the committed one.
 	const hcl = execFileSync('git', ['show', 'HEAD:docker/docker-bake.hcl'], { encoding: 'utf8' });
+	const prs = await collect('refresh PRs', collectPullRequests);
+	const covered = await collect('package upgrades', () => upgradesCovered(hcl, prs, bakeFileAt));
 	const { alerts, state: next } = planAlerts(results, state, {
 		now: Date.now(),
 		manual: values.manual,
 		actor: values.actor,
-		prs: await collect('refresh PRs', collectPullRequests),
+		prs,
+		covered: covered instanceof Map ? covered : new Map(),
 		chains: await collect('chains', () => collectChains(hcl)),
 		node: await collect('Node pins', async () => nodeMismatch(hcl)),
 	});

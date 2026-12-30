@@ -60,11 +60,11 @@ export type SerializedSkillSnapshot = z.infer<typeof serializedSkillSnapshotSche
 export type SerializedSkillFiles = z.infer<typeof serializedVersionedSkillSchema>;
 export type SerializedVersionedSkill = SerializedSkillFiles & SkillPlacement;
 
-/** A package with only pinned references has no current snapshot. */
+/** For pins alone, a new destination Skill uses the last required snapshot in package order. */
 export function packageSkillName({
 	snapshots,
 	currentVersionId,
 }: Pick<SerializedVersionedSkill, 'snapshots' | 'currentVersionId'>): string {
 	const current = snapshots.find(({ versionId }) => versionId === currentVersionId);
-	return (current ?? snapshots[0]).skill.name;
+	return (current ?? snapshots[snapshots.length - 1]).skill.name;
 }

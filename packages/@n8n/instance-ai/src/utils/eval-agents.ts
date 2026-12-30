@@ -333,6 +333,11 @@ export function createEvalAgent(
 		resolvedModel?: ModelConfig;
 		/** Thinking effort for a pinned `model` or a `resolvedModel`. Ignored without one. */
 		effort?: AnthropicThinkingEffort;
+		/**
+		 * Send the model no reasoning setting and no label from the environment. Set it for the model
+		 * of a user: a custom endpoint can refuse a setting that the user's own agent does not send.
+		 */
+		plain?: boolean;
 		instructions: string;
 		cache?: boolean;
 		modelFetch?: FetchFn;
@@ -348,7 +353,8 @@ export function createEvalAgent(
 		);
 	const agent = new Agent(name).model(model);
 	// The SDK accepts only `[A-Za-z0-9._-]` in a caller id.
-	if (requestLabelsEnabled()) agent.functionId(name.replace(/[^A-Za-z0-9._-]+/g, '-'));
+	if (!options.plain && requestLabelsEnabled())
+		agent.functionId(name.replace(/[^A-Za-z0-9._-]+/g, '-'));
 	if (options.modelFetch) agent.modelFetch(options.modelFetch);
 	if (options.telemetry) agent.telemetry(options.telemetry);
 
@@ -359,7 +365,7 @@ export function createEvalAgent(
 	}
 
 	const effort = resolveEvalEffort(options);
-	applyAgentThinking(agent, model, effort);
+	if (!options.plain) applyAgentThinking(agent, model, effort);
 	// `configuration()` replaces the defaults it was given before: put any other default option in this call.
 	agent.configuration({
 		...usageLogHooks(name, effort),
@@ -404,6 +410,17 @@ function providerError(error: unknown): unknown {
 function isProviderError(error: unknown): boolean {
 	const apiError = providerError(error);
 	return isRecord(apiError) && typeof apiError.isRetryable === 'boolean';
+}
+
+/**
+ * What a log may say about a failed call to the model of a user: the HTTP status and the error type.
+ * Never the provider's text. It can repeat the key, a header value or a part of them in any form.
+ */
+export function evalErrorSummary(error: unknown): string {
+	const cause = error instanceof EvalModelCallError ? providerError(error.cause) : error;
+	const status = isRecord(cause) && typeof cause.statusCode === 'number' ? cause.statusCode : 0;
+	const type = cause instanceof Error ? cause.name : typeof cause;
+	return `model call failed (${status ? `HTTP ${status}, ` : ''}${type})`;
 }
 
 /** False only for a model error the provider marked as permanent (bad key, bad request). */
