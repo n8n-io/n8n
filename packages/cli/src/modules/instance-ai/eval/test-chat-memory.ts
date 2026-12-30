@@ -35,35 +35,20 @@ export function rememberCall(memory: CallMemory, service: string, call: string):
 	const lines = [...(memory.get(service) ?? [])];
 	const line = redactSecretValuePatterns(call.slice(0, MAX_CHARS_PER_SERVICE));
 	const last = lines.at(-1);
-	const isRepeated = last?.replace(COUNT, '') === line;
-	if (last !== undefined && isRepeated) lines[lines.length - 1] = joinCalls(last, line);
-	else lines.push(line);
-
-	while (lines.length > 1 && lines.join('\n').length > MAX_CHARS_PER_SERVICE) {
-		// First join a call with a later identical one, so repeated reads do not push out the writes.
-		const calls = lines.map((entry) => entry.replace(COUNT, ''));
-		const repeated = calls.findIndex((entry, index) => calls.lastIndexOf(entry) > index);
-		if (repeated === -1) {
-			lines.shift();
-			continue;
-		}
-		const later = calls.indexOf(calls[repeated], repeated + 1);
-		lines[later] = joinCalls(lines[repeated], lines[later]);
-		lines.splice(repeated, 1);
+	// Only for calls in a row: a call in between can have changed what the earlier one did.
+	if (last?.replace(COUNT, '') === line) {
+		const times = Number(COUNT.exec(last)?.[1] ?? 1) + 1;
+		lines[lines.length - 1] = `[${times} times] ${line}`;
+	} else {
+		lines.push(line);
 	}
+	while (lines.length > 1 && lines.join('\n').length > MAX_CHARS_PER_SERVICE) lines.shift();
 	memory.delete(service);
 	memory.set(service, lines);
 	for (const oldest of memory.keys()) {
 		if (memory.size <= MAX_SERVICES) return;
 		memory.delete(oldest);
 	}
-}
-
-function joinCalls(earlier: string, later: string): string {
-	const count = [earlier, later]
-		.map((line) => Number(COUNT.exec(line)?.[1] ?? 1))
-		.reduce((sum, times) => sum + times);
-	return `[${count} times] ${later.replace(COUNT, '')}`;
 }
 
 /** The memory of a saved test chat. It is empty for a chat saved without one. */
