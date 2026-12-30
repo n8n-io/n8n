@@ -1110,7 +1110,9 @@ async function onPublished() {
 		}
 	}
 
-	:global(.vue-flow__transformationpane) {
+	// The pane that pans and zooms the nodes. Vue Flow 2 names it `viewport`, and it scales from its
+	// top left corner.
+	:global(.vue-flow__viewport) {
 		translate: var(--canvas--shift-x, 0) var(--canvas--shift-y, 0);
 		scale: var(--canvas--scale, 1);
 
