@@ -156,7 +156,7 @@ describe('openSkill', () => {
 		const onRemove = vi.fn();
 
 		const data = await open({ skillId: 'skill-1', onRemove, removeLabel: 'Remove from server' });
-		data.onRemove?.('skill-1');
+		await data.onRemove?.('skill-1');
 
 		expect(data.removeLabel).toBe('Remove from server');
 		expect(onRemove).toHaveBeenCalledTimes(1);
