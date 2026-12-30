@@ -214,7 +214,8 @@ continue one, pass the exact `sessionId` from an earlier
 
 Before a live test, the tool asks for confirmation if the Agent can send messages or change data.
 The card lists the tools that can do this. Approval starts the test with the original message and
-applies only to that test conversation. Do not ask again when you continue the same `sessionId`.
+applies only to those tools in that conversation. The tool asks again if the Agent gains a new
+write tool or a write tool changes.
 If the result has `status: "denied"`, tell the user the test did not run. Do not retry unless they ask.
 Simulated tests and tests with only read tools or no tools do not need this confirmation.
 

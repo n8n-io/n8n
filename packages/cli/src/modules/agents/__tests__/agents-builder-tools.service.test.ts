@@ -3548,6 +3548,90 @@ describe('AgentsBuilderToolsService', () => {
 			);
 		});
 
+		it('asks before continuing a read-only conversation after a write tool is added', async () => {
+			const { tool, agentsService, agentTestRunService } = liveTest({
+				...baseConfig,
+				tools: [getTool],
+			});
+			const first = await tool.handler!({ message: 'Get details' }, ctx);
+			expect(first).toMatchObject({ status: 'completed', sessionId: 'session-1' });
+			expect(ctx.suspend).not.toHaveBeenCalled();
+
+			agentsService.findById.mockResolvedValue({
+				...makeAgent({ ...baseConfig, tools: [getTool, postTool] }),
+				revision: 2,
+			});
+			const input = { message: 'Send an update', sessionId: 'session-1' };
+			await tool.handler!(input, ctx);
+
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(1);
+			const [card, { continuation }] = ctx.suspend.mock.calls[0];
+			expect(card.message).toContain('Send update');
+			expect(card.message).not.toContain('Get details');
+
+			const result = await tool.handler!(input, {
+				...ctx,
+				continuation,
+				resumeData: { approved: true },
+			});
+			expect(result).toMatchObject({ status: 'completed', sessionId: 'session-1' });
+			expect(result).not.toHaveProperty('sessionNote');
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(2);
+			expect(agentTestRunService.executeDraftRun).toHaveBeenLastCalledWith(
+				expect.objectContaining(input),
+			);
+		});
+
+		it('keeps approval across read-only edits but asks again if an approved tool changes', async () => {
+			const { tool, agentsService, agentTestRunService } = liveTest({
+				...baseConfig,
+				tools: [postTool],
+			});
+			const input = { message: 'Send an update' };
+			await tool.handler!(input, ctx);
+			const [, { continuation }] = ctx.suspend.mock.calls[0];
+			await tool.handler!(input, { ...ctx, continuation, resumeData: { approved: true } });
+
+			agentsService.findById.mockResolvedValue({
+				...makeAgent({ ...baseConfig, tools: [postTool, getTool] }),
+				revision: 2,
+			});
+			const followUp = { message: 'Continue', sessionId: 'session-1' };
+			await tool.handler!(followUp, ctx);
+			expect(ctx.suspend).toHaveBeenCalledTimes(1);
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(2);
+
+			const changedTool = {
+				...postTool,
+				node: { ...postTool.node, nodeParameters: { method: 'PUT' } },
+			};
+			agentsService.findById.mockResolvedValue({
+				...makeAgent({ ...baseConfig, tools: [changedTool, getTool] }),
+				revision: 3,
+			});
+			await tool.handler!(followUp, ctx);
+
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(2);
+			expect(ctx.suspend.mock.calls[1][0].message).toContain('Send update');
+		});
+
+		it('asks again before starting a new conversation if an approved session is gone', async () => {
+			const { tool, agentTestRunService } = liveTest({ ...baseConfig, tools: [postTool] });
+			const input = { message: 'Send an update' };
+			await tool.handler!(input, ctx);
+			const [, { continuation }] = ctx.suspend.mock.calls[0];
+			await tool.handler!(input, { ...ctx, continuation, resumeData: { approved: true } });
+			agentTestRunService.executeDraftRun.mockResolvedValueOnce({ status: 'session_not_found' });
+
+			await tool.handler!({ message: 'Continue', sessionId: 'session-1' }, ctx);
+
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(2);
+			expect(agentTestRunService.executeDraftRun).toHaveBeenLastCalledWith(
+				expect.objectContaining({ sessionId: 'session-1' }),
+			);
+			expect(ctx.suspend.mock.calls[1][0].message).toContain('Send update');
+		});
+
 		it('asks before replacing a missing session without connecting to discover MCP tools', async () => {
 			const { tool, agentTestRunService } = liveTest({
 				...baseConfig,
@@ -3579,7 +3663,7 @@ describe('AgentsBuilderToolsService', () => {
 
 			await tool.handler!(input, ctx);
 
-			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(1);
+			expect(agentTestRunService.executeDraftRun).not.toHaveBeenCalled();
 			const [card, { continuation }] = ctx.suspend.mock.calls[0];
 			expect(card.message).toContain('Support');
 			expect(card.message).toContain('send_invoice');

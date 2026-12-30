@@ -1,4 +1,6 @@
 import { isRecord } from '@n8n/utils/is-record';
+import { LruCache } from '@n8n/utils/lru-cache';
+import { createHash } from 'node:crypto';
 import {
 	DELEGATE_SUB_AGENT_TOOL_NAME,
 	isAbortError,
@@ -112,6 +114,7 @@ import {
 	type VerifiedMcpEndpoint,
 } from './verify-mcp-server.tool';
 import { AgentSkillRefsService } from '../agent-skill-refs.service';
+import type { Agent } from '../entities/agent.entity';
 import { composeJsonConfig } from '../json-config/agent-config-composition';
 import {
 	assignCredentialToNodeTools,
@@ -389,7 +392,15 @@ type CallAgentContext = InterruptibleToolContext<
 	ApprovalResumePayload
 >;
 
-const liveTestContinuationSchema = z.object({ liveTestRevision: z.number().int() }).strict();
+const liveTestContinuationSchema = z
+	.object({
+		liveTestRevision: z.number().int(),
+		// Older checkpoints have no tool list. Ask again before a live write.
+		writeToolHashes: z.array(z.string()).default([]),
+	})
+	.strict();
+
+type LiveTestApproval = z.infer<typeof liveTestContinuationSchema>;
 
 const PUBLISH_CONFIRMATION_SCHEMA = ASSISTANT_CONFIRMATION_SCHEMA.extend({
 	approvalDetails: instanceAiApprovalDetailsSchema,
@@ -413,16 +424,25 @@ const publishContinuationSchema = z
 
 type PublishContinuation = z.infer<typeof publishContinuationSchema>;
 
+// Keep tool settings and custom code out of the approval cache and the checkpoint.
+function liveTestTool(name: string, definition: unknown) {
+	const hash = createHash('sha256')
+		.update(JSON.stringify([name, definition]))
+		.digest('hex');
+	return { name, hash };
+}
+
 /** Check the draft without building tools or connecting to external services. */
-function liveTestWriteTools(config: AgentJsonConfig): string[] {
+function liveTestWriteTools(config: AgentJsonConfig, customTools: Agent['tools']) {
 	const channels = (config.integrations ?? []).filter(
 		(entry) => hasChannelRuntime(entry) && !isDraftIntegration(entry),
 	);
-	const names = getIntegrationToolConnectionDescriptors(channels).map(
-		({ actionToolName }) => actionToolName,
+	const tools = getIntegrationToolConnectionDescriptors(channels).map(
+		({ actionToolName, integration }) => liveTestTool(actionToolName, integration),
 	);
-	if (config.subAgents?.agents?.some((ref) => ref.enabled !== false)) {
-		names.push(DELEGATE_SUB_AGENT_TOOL_NAME);
+	const delegates = config.subAgents?.agents?.filter((ref) => ref.enabled !== false);
+	if (delegates?.length) {
+		tools.push(liveTestTool(DELEGATE_SUB_AGENT_TOOL_NAME, delegates));
 	}
 	for (const tool of config.tools ?? []) {
 		if (tool.enabled === false) continue;
@@ -441,7 +461,9 @@ function liveTestWriteTools(config: AgentJsonConfig): string[] {
 				nodeParameters: node?.nodeParameters,
 			}) === 'write_hold'
 		) {
-			names.push(toolName);
+			tools.push(
+				liveTestTool(toolName, tool.type === 'custom' ? [tool, customTools[tool.id]] : tool),
+			);
 		}
 	}
 	// Discovery would contact the server. Name it instead when the draft allows unknown writes.
@@ -449,7 +471,7 @@ function liveTestWriteTools(config: AgentJsonConfig): string[] {
 		if (!server.url.trim()) continue;
 		const permissions = server.toolPermissions;
 		if (permissions?.categories.write !== 'blocked') {
-			names.push(`tools on ${server.name}`);
+			tools.push(liveTestTool(`tools on ${server.name}`, server));
 			continue;
 		}
 		for (const [toolName, permission] of Object.entries(permissions.tools ?? {})) {
@@ -457,11 +479,11 @@ function liveTestWriteTools(config: AgentJsonConfig): string[] {
 				permission !== 'blocked' &&
 				classifyToolAction({ toolName, kind: 'mcp' }) === 'write_hold'
 			) {
-				names.push(`${toolName} on ${server.name}`);
+				tools.push(liveTestTool(`${toolName} on ${server.name}`, server));
 			}
 		}
 	}
-	return names;
+	return tools;
 }
 
 /** An agent_builder_call_agent continuation that carries a sessionNote across an approval. */
@@ -627,6 +649,9 @@ export interface BuilderTools {
 
 @Service()
 export class AgentsBuilderToolsService {
+	// A restart or eviction requires a new confirmation.
+	private readonly liveTestApprovals = new LruCache<string, Set<string>>(1000);
+
 	constructor(
 		private readonly agentsService: AgentsService,
 		private readonly agentConfigService: AgentConfigService,
@@ -1045,8 +1070,8 @@ export class AgentsBuilderToolsService {
 					'not by default after a build. It runs the draft agent in ' +
 					'Preview chat, not channel integrations (triggers, platform context, delivery, or ' +
 					'replies). Before a live test that can send messages or change data, this tool asks ' +
-					'for confirmation once per test conversation. If denied, tell the user the test did ' +
-					'not run. Do not retry unless they ask. When the result has simulated: true, ' +
+					'for confirmation of the current tools in this conversation. If denied, tell the user ' +
+					'the test did not run. Do not retry unless they ask. When the result has simulated: true, ' +
 					'external tool calls were simulated or ' +
 					'blocked, so no real emails, messages, or writes were sent, and the result reports how ' +
 					'each tool call ran (simulated, blocked, or local). If the agent ran without it, the run ' +
@@ -1102,7 +1127,7 @@ export class AgentsBuilderToolsService {
 							credentialProvider,
 							user,
 							simulate,
-							liveTest.data?.liveTestRevision,
+							liveTest.data,
 						);
 
 						if ('confirmation' in test) {
@@ -1145,11 +1170,22 @@ export class AgentsBuilderToolsService {
 		credentialProvider: CredentialProvider,
 		user: User,
 		simulate: boolean,
-		approvedRevision?: number,
+		approval?: LiveTestApproval,
 	) {
 		// A chat that started simulated stays simulated without this, so it never resumes live.
 		const chatMode = simulate ? { chatMode: 'test' as const } : {};
-		if (ctx.resumeData === undefined || approvedRevision !== undefined) {
+		if (ctx.resumeData === undefined || approval) {
+			const sessionKey = (id: string) => JSON.stringify([user.id, projectId, agentId, id]);
+			const card = simulate ? undefined : await this.liveTestConfirmation(user, agentId, projectId);
+			const confirmed = approval && new Set(approval.writeToolHashes);
+			if (card) {
+				const { liveTestRevision, writeToolHashes } = card.continuation;
+				if (approval && approval.liveTestRevision !== liveTestRevision) return card;
+				const approved =
+					confirmed ?? (sessionId && this.liveTestApprovals.get(sessionKey(sessionId)));
+				if (!approved || !writeToolHashes.every((hash) => approved.has(hash))) return card;
+			}
+
 			const execute = async (id: string | undefined) =>
 				await this.agentTestRunService.executeDraftRun({
 					agentId,
@@ -1162,17 +1198,18 @@ export class AgentsBuilderToolsService {
 					...chatMode,
 					...(ctx.abortSignal ? { abortSignal: ctx.abortSignal } : {}),
 				});
-			if (sessionId && approvedRevision === undefined) {
-				// A missing session starts a new conversation, so it needs the same check as a new test.
-				const result = await execute(sessionId);
-				if (result.status !== 'session_not_found') return { result };
+			let result = await execute(sessionId);
+			const missingSession = result.status === 'session_not_found' ? sessionId : undefined;
+			if (missingSession) {
+				this.liveTestApprovals.delete(sessionKey(missingSession));
+				// A previous conversation's approval does not cover a new conversation.
+				if (card && !approval) return card;
+				result = await execute(undefined);
 			}
-			if (!simulate) {
-				const card = await this.liveTestConfirmation(user, agentId, projectId, approvedRevision);
-				if (card) return card;
+			if (card && confirmed && 'sessionId' in result && !result.simulation) {
+				this.liveTestApprovals.set(sessionKey(result.sessionId), confirmed);
 			}
-			const result = await execute(undefined);
-			if (!sessionId) return { result };
+			if (!missingSession) return { result };
 			return {
 				result,
 				sessionNote:
@@ -1197,25 +1234,19 @@ export class AgentsBuilderToolsService {
 		};
 	}
 
-	private async liveTestConfirmation(
-		user: User,
-		agentId: string,
-		projectId: string,
-		approvedRevision?: number,
-	) {
+	private async liveTestConfirmation(user: User, agentId: string, projectId: string) {
 		await this.agentTestRunService.assertCanRunDraft(user, projectId);
 		const agent = await this.agentsService.findById(agentId, projectId);
 		if (!agent) throw new Error('Agent not found');
-		if (approvedRevision !== undefined && approvedRevision === agent.revision) return;
 
 		const refs = await this.agentSkillRefs.refsForDraft(agent, {});
 		const config = composeJsonConfig(agent, refs);
 		if (!config) return;
-		const tools = liveTestWriteTools(config);
+		const tools = liveTestWriteTools(config, agent.tools);
 		if (refs.length > 0 && (await this.workflowsInSkillsFlagGate.isEnabled())) {
 			const skills = await this.agentSkillRefs.skillsForRefs(refs, {});
 			for (const { tool } of findSkillWorkflowTools(config, skills)) {
-				tools.push(tool.workflow);
+				tools.push(liveTestTool(tool.workflow, tool));
 			}
 		}
 		if (!tools.length) return;
@@ -1225,9 +1256,12 @@ export class AgentsBuilderToolsService {
 				requestId: nanoid(),
 				severity: 'warning' as const,
 				resourceName: agent.name,
-				message: `This test conversation uses real tools. These tools can send messages or change data: ${tools.join(', ')}.`,
+				message: `This test conversation uses real tools. These tools can send messages or change data: ${tools.map(({ name }) => name).join(', ')}.`,
 			},
-			continuation: { liveTestRevision: agent.revision },
+			continuation: {
+				liveTestRevision: agent.revision,
+				writeToolHashes: tools.map(({ hash }) => hash),
+			},
 		};
 	}
 
