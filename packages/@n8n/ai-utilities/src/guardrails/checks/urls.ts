@@ -29,6 +29,7 @@ function ipToInt(ip: string): number {
 function findDomainCandidates(text: string): string[] {
 	const runPattern = /(?<![\w.-])[\w.-]+/g;
 	const pathPattern = /\/[^\s]*/y;
+	const portPattern = /:\d+/y;
 	const domainShape = /^[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,}/;
 	const found: string[] = [];
 
@@ -55,14 +56,22 @@ function findDomainCandidates(text: string): string[] {
 			if (!match) continue;
 
 			let domain = match[0];
-			// A path only belongs to the domain when it directly follows it, at the end of the run
+			// A port and a path only belong to the domain when they directly follow it,
+			// at the end of the run
 			if (isLast && domain.length === candidate.length) {
-				pathPattern.lastIndex = runEnd;
+				let cursor = runEnd;
+				portPattern.lastIndex = cursor;
+				const port = portPattern.exec(text);
+				if (port) {
+					domain += port[0];
+					cursor += port[0].length;
+				}
+				pathPattern.lastIndex = cursor;
 				const path = pathPattern.exec(text);
 				if (path) {
 					domain += path[0];
 					// Do not look for further domains inside the path
-					runPattern.lastIndex = runEnd + path[0].length;
+					runPattern.lastIndex = cursor + path[0].length;
 				}
 			}
 			found.push(domain);
@@ -72,31 +81,85 @@ function findDomainCandidates(text: string): string[] {
 	return found;
 }
 
+/** Characters that commonly end a sentence or a markup link right after a URL */
+const TRAILING_CHARACTERS = '.,;:!?';
+
+/** Names of the schemes that take a single colon and no slashes */
+const SINGLE_COLON_SCHEMES = /^(?:data|javascript|vbscript|mailto)$/i;
+
+/**
+ * Strip characters that trail a detected URL but belong to the surrounding text:
+ * sentence punctuation, and closing parentheses or square brackets without a
+ * matching opening one. Balanced parentheses belong to the URL (for example
+ * Wikipedia-style paths or javascript:alert(1)) and balanced brackets belong to
+ * an IPv6 host, and a single-colon scheme keeps its colon when only punctuation
+ * followed it.
+ */
+function stripTrailing(url: string): string {
+	let opens = 0;
+	let closes = 0;
+	let squareOpens = 0;
+	let squareCloses = 0;
+	for (const ch of url) {
+		if (ch === '(') opens++;
+		else if (ch === ')') closes++;
+		else if (ch === '[') squareOpens++;
+		else if (ch === ']') squareCloses++;
+	}
+	let closersLeft = Math.max(0, closes - opens);
+	let squareClosersLeft = Math.max(0, squareCloses - squareOpens);
+
+	let end = url.length;
+	while (end > 0) {
+		const ch = url[end - 1];
+		if (ch === ':' && SINGLE_COLON_SCHEMES.test(url.slice(0, end - 1))) {
+			// Keep the scheme colon: javascript:; becomes javascript:
+			break;
+		}
+		if (TRAILING_CHARACTERS.includes(ch)) {
+			end--;
+			continue;
+		}
+		if (ch === ']' && squareClosersLeft > 0) {
+			squareClosersLeft--;
+			end--;
+			continue;
+		}
+		if (ch === ')' && closersLeft > 0) {
+			closersLeft--;
+			end--;
+			continue;
+		}
+		break;
+	}
+	return end === url.length ? url : url.slice(0, end);
+}
+
 /**
  * Detect URLs in text using robust regex patterns.
  */
 function detectUrls(text: string): string[] {
-	// Pattern for cleaning trailing punctuation (] must be escaped)
-	const PUNCTUATION_CLEANUP = /[.,;:!?)\\]]+$/;
-
 	const detectedUrls: string[] = [];
 
-	// Pattern 1: URLs with schemes (highest priority)
+	// Pattern 1: URLs with schemes (highest priority). The look-behind keeps a scheme
+	// keyword inside a longer word from matching on its own.
 	const schemePatterns = [
-		/https?:\/\/[^\s<>"{}|\\^`[\]]+/gi,
-		/ftp:\/\/[^\s<>"{}|\\^`[\]]+/gi,
-		/data:[^\s<>"{}|\\^`[\]]+/gi,
-		/javascript:[^\s<>"{}|\\^`[\]]+/gi,
-		/vbscript:[^\s<>"{}|\\^`[\]]+/gi,
-		/mailto:[^\s<>"{}|\\^`[\]]+/gi,
+		/(?<![A-Za-z0-9])https?:\/\/[^\s<>"{}|\\^`[\]]+/gi,
+		/(?<![A-Za-z0-9])ftp:\/\/[^\s<>"{}|\\^`[\]]+/gi,
+		/(?<![A-Za-z0-9])data:[^\s<>"{}|\\^`[\]]+/gi,
+		/(?<![A-Za-z0-9])javascript:[^\s<>"{}|\\^`[\]]+/gi,
+		/(?<![A-Za-z0-9])vbscript:[^\s<>"{}|\\^`[\]]+/gi,
+		/(?<![A-Za-z0-9])mailto:[^\s<>"{}|\\^`[\]]+/gi,
+		// An IPv6 literal in brackets: the character classes above exclude brackets,
+		// so URLs with an IPv6 host need their own pattern
+		/(?<![A-Za-z0-9])(?:https?|ftp):\/\/\[[0-9a-f:.]+\](?::\d+)?(?:\/[^\s<>"{}|\\^`[\]]*)?/gi,
 	];
 
 	const schemeUrls = new Set<string>();
 	for (const pattern of schemePatterns) {
 		const matches = text.match(pattern) || [];
 		for (let match of matches) {
-			// Clean trailing punctuation
-			match = match.replace(PUNCTUATION_CLEANUP, '');
+			match = stripTrailing(match);
 			if (match) {
 				detectedUrls.push(match);
 				// Track the domain part to avoid duplicates
@@ -112,8 +175,7 @@ function detectUrls(text: string): string[] {
 	const domainMatches = findDomainCandidates(text);
 
 	for (let match of domainMatches) {
-		// Clean trailing punctuation
-		match = match.replace(PUNCTUATION_CLEANUP, '');
+		match = stripTrailing(match);
 		if (match) {
 			// Extract just the domain part for comparison
 			const domainPart = match.split('/')[0].split('?')[0].split('#')[0].toLowerCase();
@@ -129,8 +191,7 @@ function detectUrls(text: string): string[] {
 	const ipMatches = text.match(ipPattern) || [];
 
 	for (let match of ipMatches) {
-		// Clean trailing punctuation
-		match = match.replace(PUNCTUATION_CLEANUP, '');
+		match = stripTrailing(match);
 		if (match) {
 			// Extract IP part for comparison
 			const ipPart = match.split('/')[0].split('?')[0].split('#')[0].toLowerCase();
