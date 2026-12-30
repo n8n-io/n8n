@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { registerVitePreloadErrorHandler } from '@/app/plugins/vitePreloadError';
+import {
+	registerVitePreloadErrorHandler,
+	reloadAfterFailedNavigation,
+} from '@/app/plugins/vitePreloadError';
 import { isModalPrefetchRunning } from '@/app/composables/usePrefetchModals';
 
 vi.mock('@/app/composables/usePrefetchModals', () => ({
@@ -8,8 +11,8 @@ vi.mock('@/app/composables/usePrefetchModals', () => ({
 
 const STORAGE_KEY = 'n8n:vite-preload-reloaded-at';
 
-function dispatchPreloadError() {
-	const event = new Event('vite:preloadError', { cancelable: true });
+function dispatchPreloadError(payload = new Error('Failed to fetch')) {
+	const event = Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload });
 	window.dispatchEvent(event);
 	return event;
 }
@@ -78,5 +81,17 @@ describe('registerVitePreloadErrorHandler', () => {
 		expect(reloadSpy).not.toHaveBeenCalled();
 		expect(event.defaultPrevented).toBe(false);
 		expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
+	});
+
+	it('reloads when a navigation fails with an error that the prefetch hid', () => {
+		vi.mocked(isModalPrefetchRunning).mockReturnValue(true);
+		const error = new Error('Failed to fetch');
+		dispatchPreloadError(error);
+
+		expect(reloadAfterFailedNavigation(new Error('Another error'))).toBe(false);
+		expect(reloadSpy).not.toHaveBeenCalled();
+
+		expect(reloadAfterFailedNavigation(error)).toBe(true);
+		expect(reloadSpy).toHaveBeenCalledTimes(1);
 	});
 });
