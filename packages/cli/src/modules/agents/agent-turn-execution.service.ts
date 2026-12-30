@@ -9,6 +9,7 @@ import type {
 	ThreadTitleUpdate,
 	StreamChunk,
 } from '@n8n/agents';
+import { isRuntimeSkillUpdate } from '@n8n/agents';
 import { runWithModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
@@ -389,21 +390,18 @@ export class AgentTurnExecutionService {
 			if (
 				config.chatSurface === 'preview' &&
 				chunk.type === 'message' &&
-				chunk.message.type === 'custom' &&
-				'type' in chunk.message.data &&
-				chunk.message.data.type === 'n8n:runtime-skill-update'
+				isRuntimeSkillUpdate(chunk.message)
 			) {
 				// Keep skill instructions in model memory. The chat only needs the name.
 				const { change, skillId, name } = chunk.message.data.skillUpdate;
 				if (change === 'updated' && name) {
-					const event = {
+					const recorded = recorder.recordHostEvent('skill-updated', name, skillId);
+					yield {
 						type: 'host-event',
 						name: 'skill-updated',
 						key: skillId,
-						payload: name,
-					} as const;
-					recorder.record(event);
-					yield event;
+						payload: recorded.payload,
+					};
 				}
 				continue;
 			}

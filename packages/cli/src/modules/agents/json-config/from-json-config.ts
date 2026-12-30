@@ -252,13 +252,8 @@ export async function buildFromJson(
 		config.skills ?? [],
 		options.skills ?? {},
 		createRuntimeSkillRegistry,
+		options.previewChat === true,
 	);
-	if (options.previewChat && config.skills?.length) {
-		// A previous load_skill result can still be in the thread after a skill save.
-		const followed = new Set(config.skills.filter((ref) => !ref.versionId).map((ref) => ref.id));
-		configuredSkillSource.shouldAppendSkillUpdates = (skillId) => followed.has(skillId);
-		configuredSkillSource.includeSkillContentInUpdates = true;
-	}
 	agent.instructions(buildInstructions(config, options));
 
 	// Tools
@@ -511,8 +506,11 @@ function getConfiguredSkillSource(
 	refs: AgentJsonSkillConfig[],
 	skills: Record<string, AgentSkill>,
 	createRegistry: (skills: RuntimeSkill[]) => RuntimeSkillSource['registry'],
+	followUpdates: boolean,
 ): RuntimeSkillSource {
 	const seen = new Set<string>();
+	// Skills without a pinned version. A test chat refreshes them after a save.
+	const followed = new Set<string>();
 	const configured: RuntimeSkill[] = [];
 	const referencesBySkillId = new Map<
 		string,
@@ -522,6 +520,7 @@ function getConfiguredSkillSource(
 	for (const ref of refs) {
 		if (seen.has(ref.id)) continue;
 		seen.add(ref.id);
+		if (!ref.versionId) followed.add(ref.id);
 		const skill = skills[ref.id];
 		if (!skill) throw new Error(`Skill "${ref.id}" not found in stored skill bodies`);
 		const textFiles = (skill.references ?? []).filter((file) => !file.isBinary);
@@ -542,6 +541,13 @@ function getConfiguredSkillSource(
 	const skillsById = new Map(configured.map((skill) => [skill.id, skill]));
 	return {
 		registry: createRegistry(configured),
+		// A previous load_skill result can still be in the thread after a skill save.
+		...(followUpdates && followed.size > 0
+			? {
+					shouldAppendSkillUpdates: (skillId: string) => followed.has(skillId),
+					includeSkillContentInUpdates: true,
+				}
+			: {}),
 		loadSkill: async (skillId) => (await Promise.resolve(skillsById.get(skillId))) ?? null,
 		loadFile: async (skillId, filePath) => {
 			const reference = referencesBySkillId.get(skillId)?.get(filePath);

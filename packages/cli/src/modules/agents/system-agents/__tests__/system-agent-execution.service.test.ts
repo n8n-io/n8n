@@ -388,7 +388,11 @@ describe('SystemAgentExecutionService', () => {
 				context.prepared.push(await config.prepare());
 				try {
 					for (const chunk of chunks) {
-						if (chunk.type !== 'message-steered') recorder.record(chunk);
+						if (chunk.type === 'host-event') {
+							recorder.recordHostEvent(chunk.name, chunk.payload, chunk.key);
+						} else if (chunk.type !== 'message-steered') {
+							recorder.record(chunk);
+						}
 						yield chunk;
 					}
 				} finally {

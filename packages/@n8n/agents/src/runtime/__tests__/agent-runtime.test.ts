@@ -10267,30 +10267,41 @@ describe('AgentRuntime — mid-run observation', () => {
 		expect(await memory.getCursor(PERSISTENCE.threadId)).not.toBeNull();
 	});
 
-	it('tells the model once when a loaded skill changes or becomes unavailable', async () => {
-		const skillSource = (instructions?: string): RuntimeSkillSource => ({
-			...createRuntimeSkillSource(
-				instructions
-					? [{ id: 'hub-1', name: 'Triage', description: 'Triage cases.', instructions }]
-					: [],
-			),
-			shouldAppendSkillUpdates: (id) => id === 'hub-1',
+	const triageSource = (
+		instructions?: string,
+		extra: Partial<RuntimeSkillSource> = {},
+	): RuntimeSkillSource => ({
+		...createRuntimeSkillSource(
+			instructions
+				? [{ id: 'hub-1', name: 'Triage', description: 'Triage cases.', instructions }]
+				: [],
+		),
+		shouldAppendSkillUpdates: (id) => id === 'hub-1',
+		...extra,
+	});
+
+	async function runSkillAgent(memory: InMemoryMemory, source: RuntimeSkillSource, input: string) {
+		// No observational memory: its compaction would hide the load result.
+		const runtime = new AgentRuntime({
+			name: 'skill-update-agent',
+			model: 'openai/gpt-4o-mini',
+			instructions: 'You are a test assistant.',
+			memory,
+			skillSource: source,
+			tools: createRuntimeSkillTools(source),
 		});
+		await runtime.generate(input, { persistence: PERSISTENCE });
+		await runtime.dispose();
+	}
+
+	const lastSentMessages = () => JSON.stringify(generateText.mock.calls.at(-1)?.[0].messages);
+
+	it('tells the model once when a loaded skill changes or becomes unavailable', async () => {
+		const skillSource = (instructions?: string) => triageSource(instructions);
 		const memory = new InMemoryMemory();
-		const run = async (source: RuntimeSkillSource, input: string) => {
-			// No observational memory: its compaction would hide the load result.
-			const runtime = new AgentRuntime({
-				name: 'skill-update-agent',
-				model: 'openai/gpt-4o-mini',
-				instructions: 'You are a test assistant.',
-				memory,
-				skillSource: source,
-				tools: createRuntimeSkillTools(source),
-			});
-			await runtime.generate(input, { persistence: PERSISTENCE });
-			await runtime.dispose();
-		};
-		const sentText = () => JSON.stringify(generateText.mock.calls.at(-1)?.[0].messages);
+		const run = async (source: RuntimeSkillSource, input: string) =>
+			await runSkillAgent(memory, source, input);
+		const sentText = lastSentMessages;
 
 		const original = skillSource('Use the inbox queue.');
 		generateText
@@ -10322,29 +10333,12 @@ describe('AgentRuntime — mid-run observation', () => {
 	});
 
 	it('sends the current skill text with the update when the source asks for it', async () => {
-		const skillSource = (instructions?: string): RuntimeSkillSource => ({
-			...createRuntimeSkillSource(
-				instructions
-					? [{ id: 'hub-1', name: 'Triage', description: 'Triage cases.', instructions }]
-					: [],
-			),
-			shouldAppendSkillUpdates: (id) => id === 'hub-1',
-			includeSkillContentInUpdates: true,
-		});
+		const skillSource = (instructions?: string) =>
+			triageSource(instructions, { includeSkillContentInUpdates: true });
 		const memory = new InMemoryMemory();
-		const run = async (source: RuntimeSkillSource, input: string) => {
-			const runtime = new AgentRuntime({
-				name: 'skill-update-agent',
-				model: 'openai/gpt-4o-mini',
-				instructions: 'You are a test assistant.',
-				memory,
-				skillSource: source,
-				tools: createRuntimeSkillTools(source),
-			});
-			await runtime.generate(input, { persistence: PERSISTENCE });
-			await runtime.dispose();
-		};
-		const sentText = () => JSON.stringify(generateText.mock.calls.at(-1)?.[0].messages);
+		const run = async (source: RuntimeSkillSource, input: string) =>
+			await runSkillAgent(memory, source, input);
+		const sentText = lastSentMessages;
 
 		generateText
 			.mockResolvedValueOnce(makeGenerateWithToolCall('load', 'load_skill', { skillId: 'hub-1' }))
@@ -10367,6 +10361,7 @@ describe('AgentRuntime — mid-run observation', () => {
 		generateText.mockResolvedValueOnce(makeGenerateSuccess('Back.'));
 		await run(skillSource('Use the escalation queue.'), 'Restored case');
 		expect(sentText()).toContain('Use the escalation queue.');
+		expect(sentText()).toContain('is available again. Use these instructions in place');
 
 		const updates = (await memory.getMessages(PERSISTENCE.threadId)).flatMap((message) =>
 			isRuntimeSkillUpdate(message) ? [message.data.skillUpdate] : [],

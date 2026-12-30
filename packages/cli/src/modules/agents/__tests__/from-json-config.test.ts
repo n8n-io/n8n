@@ -490,11 +490,12 @@ describe('buildFromJson()', () => {
 			warnings: [],
 		};
 
+		type BuildOptions = { previewChat?: boolean; versionId?: string };
+
 		const build = async (
 			model: MockLanguageModelV3,
 			instructions: string,
-			previewChat = true,
-			versionId?: string,
+			{ previewChat = true, versionId }: BuildOptions = {},
 		) =>
 			await buildFromJson(
 				makeConfig({ skills: [{ type: 'skill', id: 'word', versionId }] }),
@@ -533,10 +534,10 @@ describe('buildFromJson()', () => {
 			return { messages, calls: model.doGenerateCalls };
 		}
 
-		async function askAgain(instructions: string, previewChat = true, versionId?: string) {
+		async function askAgain(instructions: string, options: BuildOptions = {}) {
 			const { messages } = await readSkill('Return BUTTER.');
 			const model = new MockLanguageModelV3({ doGenerate: answer });
-			const agent = await build(model, instructions, previewChat, versionId);
+			const agent = await build(model, instructions, options);
 			await agent.generate([
 				...messages,
 				{ role: 'user', content: [{ type: 'text', text: 'What is the word?' }] },
@@ -558,13 +559,13 @@ describe('buildFromJson()', () => {
 		});
 
 		it.each([
-			['an unchanged skill', 'Return BUTTER.', true, undefined],
-			['a pinned version', 'Return CHEESE.', true, 'c6fc0102-072f-46dc-a22e-3ca2b0cfd780'],
-			['a non-preview run', 'Return CHEESE.', false, undefined],
+			['an unchanged skill', 'Return BUTTER.', {}],
+			['a pinned version', 'Return CHEESE.', { versionId: 'c6fc0102-072f-46dc-a22e-3ca2b0cfd780' }],
+			['a non-preview run', 'Return CHEESE.', { previewChat: false }],
 		] as const)(
 			'skips the preview update for %s',
-			async (_, instructions, previewChat, versionId) => {
-				const prompt = await askAgain(instructions, previewChat, versionId);
+			async (_, instructions, options: BuildOptions) => {
+				const prompt = await askAgain(instructions, options);
 				expect(JSON.stringify(prompt.at(-1))).toContain('What is the word?');
 				expect(JSON.stringify(prompt)).not.toContain('Return CHEESE.');
 			},

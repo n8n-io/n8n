@@ -55,6 +55,7 @@ import type { GuardrailModelCallOutcome, GuardrailStop } from '../../types/sdk/g
 import { isRuntimeContextCue } from '../../sdk/message';
 import { detectLoadedSkills, detectSeenSkillVersions } from '../../skills/loaded-skills';
 import { formatLoadedSkill } from '../../skills/tools';
+import type { RuntimeSkillContent } from '../../skills/types';
 import type {
 	AgentMessage,
 	ContentToolCall,
@@ -222,6 +223,12 @@ type ToolBatchSettlement<T> = { suspended: false } | { suspended: true; result: 
  *   which uses Set-based source tracking to identify turn-only messages.
  *   The list serializes with id-based sets so it can survive process restarts.
  */
+type RuntimeSkillUpdate = CustomAgentMessages['runtimeSkillUpdate']['skillUpdate'];
+
+function skillUpdateMessage(skillUpdate: RuntimeSkillUpdate): CustomAgentMessage {
+	return { type: 'custom', data: { type: 'n8n:runtime-skill-update', skillUpdate } };
+}
+
 export class AgentRuntime {
 	private config: AgentRuntimeConfig;
 
@@ -1264,32 +1271,41 @@ export class AgentRuntime {
 			if (current === seen || (seen === undefined && current !== null)) continue;
 			const label = JSON.stringify(entry?.name ?? skillId);
 			const id = JSON.stringify(skillId);
-			let skillUpdate: CustomAgentMessages['runtimeSkillUpdate']['skillUpdate'];
 			if (!entry) {
-				skillUpdate = {
-					skillId,
-					version: null,
-					change: 'unavailable',
-					content: `Skill ${label} (id ${id}) is no longer available. Do not follow its earlier instructions or reference content.`,
-				};
-			} else {
-				const restored = seen === null;
-				const skill = source.includeSkillContentInUpdates ? await source.loadSkill(skillId) : null;
-				let content = restored
-					? `Skill ${label} (id ${id}) is available again. Load it with load_skill before you follow it.`
+				updates.push(
+					skillUpdateMessage({
+						skillId,
+						version: null,
+						change: 'unavailable',
+						content: `Skill ${label} (id ${id}) is no longer available. Do not follow its earlier instructions or reference content.`,
+					}),
+				);
+				continue;
+			}
+			const restored = seen === null;
+			let skill: RuntimeSkillContent | null = null;
+			if (source.includeSkillContentInUpdates) {
+				// Same lazy setup as load_skill.
+				await source.prepare?.();
+				skill = await source.loadSkill(skillId);
+			}
+			const intro = restored
+				? `Skill ${label} (id ${id}) is available again.`
+				: `Skill ${label} (id ${id}) changed.`;
+			const content = skill
+				? `${intro} Use these instructions in place of the earlier copy.\n\n${formatLoadedSkill(skill, entry, source.registry)}`
+				: restored
+					? `${intro} Load it with load_skill before you follow it.`
 					: `Skill ${label} (id ${id}) changed after you loaded it. Load it again with load_skill before you follow it. Do not use the earlier copy.`;
-				if (skill) {
-					content = `Skill ${label} (id ${id}) changed. Use these instructions in place of the earlier copy.\n\n${formatLoadedSkill(skill, entry, source.registry)}`;
-				}
-				skillUpdate = {
+			updates.push(
+				skillUpdateMessage({
 					skillId,
 					version: entry.hash,
 					name: entry.name,
 					change: restored ? 'restored' : 'updated',
 					content,
-				};
-			}
-			updates.push({ type: 'custom', data: { type: 'n8n:runtime-skill-update', skillUpdate } });
+				}),
+			);
 		}
 		if (updates.length > 0) ctx.list.addInput(updates);
 		return updates;
