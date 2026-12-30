@@ -12,6 +12,9 @@ import type { IExecuteData, IWorkflowExecuteAdditionalData } from 'n8n-workflow'
 
 import { CredentialsHelper } from '@/credentials-helper';
 
+CredentialsHelper.prototype.applyDefaultsAndOverwrites = async (_, decryptedDataOriginal) =>
+	decryptedDataOriginal;
+
 import { saveCredential, shareCredentialWithProjects } from '../shared/db/credentials';
 import { createOwner } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
@@ -151,7 +154,7 @@ describe('OAuth credential type project policy', () => {
 		clientSecret: 'client_secret',
 		authUrl: 'https://test.domain/oauth2/auth',
 		accessTokenUrl: 'https://test.domain/oauth2/token',
-		 authQueryParameters: 'access_type=offline',
+		authQueryParameters: 'access_type=offline',
 	};
 
 	const allowOAuthRule = {
