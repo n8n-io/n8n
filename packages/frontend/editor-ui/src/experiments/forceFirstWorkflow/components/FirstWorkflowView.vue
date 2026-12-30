@@ -1,6 +1,12 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
-import { useElementSize, useMediaQuery, useResizeObserver, useStorage } from '@vueuse/core';
+import {
+	useElementBounding,
+	useElementSize,
+	useMediaQuery,
+	useResizeObserver,
+	useStorage,
+} from '@vueuse/core';
 import { useRouter } from 'vue-router';
 import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -168,7 +174,7 @@ useSkipPublishModal(workflowId);
 // swap it for a loading view.
 const latestWorkflow = ref<Pick<IWorkflowDb, 'nodes' | 'connections'>>();
 const isCanvasLoaded = ref(false);
-// The first nodes fade in behind the chat while it slides to the left.
+// The first nodes fade in, so they do not jump onto the canvas.
 const hasShownNodes = ref(false);
 const testRequest = ref(0);
 const isTesting = ref(false);
@@ -380,9 +386,7 @@ const FIT_FILL_SHARE = 0.9;
 const canvasArea = useTemplateRef<HTMLElement>('canvasArea');
 const chatCard = useTemplateRef<HTMLElement>('chatCard');
 const { width: canvasWidth, height: canvasHeight } = useElementSize(canvasArea);
-const { width: chatWidth } = useElementSize(chatCard, undefined, { box: 'border-box' });
-// The place of the chat in the layout. Its bounding box would also count the slide from the centre.
-const chatRight = computed(() => (chatCard.value?.offsetLeft ?? 0) + chatWidth.value);
+const { right: chatRight } = useElementBounding(chatCard);
 // On a small screen the chat is a sheet below the canvas, and the canvas ends above it.
 const isChatBesideCanvas = useMediaQuery('(min-width: 48rem)');
 
@@ -914,7 +918,7 @@ async function onPublished() {
 			<main :class="$style.stage">
 				<section
 					ref="chatCard"
-					:class="[$style.chat, { [$style.chatCentered]: !hasStarted }, 'ignore-key-press-canvas']"
+					:class="[$style.chat, 'ignore-key-press-canvas']"
 					data-test-id="first-workflow-chat"
 				>
 					<!-- When the intro folds away, the name of the workflow stays at the top, over the chat. -->
@@ -1071,9 +1075,9 @@ async function onPublished() {
 .view {
 	--chat--width: 28rem;
 	--chat--height: 36rem;
-	// The reveal of the page and the slide of the chat take longer than a step, so they read as soft.
+	// The reveal of the page and of the first nodes take longer than a step, so they read as soft.
 	--reveal--duration: calc(var(--duration--base) * 1.5);
-	--slide--duration: calc(var(--duration--base) * 1.75);
+	--nodes-in--duration: calc(var(--duration--base) * 1.75);
 
 	position: relative;
 	width: 100%;
@@ -1101,8 +1105,8 @@ async function onPublished() {
 
 		@media (prefers-reduced-motion: no-preference) {
 			transition:
-				opacity var(--slide--duration) var(--easing--ease-out-quint) var(--duration--snappy),
-				translate var(--slide--duration) var(--easing--ease-out-quint) var(--duration--snappy);
+				opacity var(--nodes-in--duration) var(--easing--ease-out-quint) var(--duration--snappy),
+				translate var(--nodes-in--duration) var(--easing--ease-out-quint) var(--duration--snappy);
 		}
 	}
 
@@ -1129,7 +1133,7 @@ async function onPublished() {
 	opacity: 1;
 }
 
-// The first nodes come in from the left, where the chat leaves the room for them.
+// The first nodes come in from the left, from the side of the chat.
 .nodesShown {
 	:global(.vue-flow__nodes),
 	:global(.vue-flow__edges) {
@@ -1153,17 +1157,11 @@ async function onPublished() {
 }
 
 .stage {
-	container-type: inline-size;
 	display: flex;
 	flex: 1;
-	align-items: center;
+	align-items: flex-end;
 	min-height: 0;
 	padding: 0 var(--spacing--md) var(--spacing--md);
-
-	// On a small screen the chat is a sheet at the bottom.
-	@media (max-width: 47.999rem) {
-		align-items: flex-end;
-	}
 }
 
 // The chat floats at the left. It has one height for every step, so it does not jump when a step
@@ -1192,26 +1190,13 @@ async function onPublished() {
 	@media (prefers-reduced-motion: no-preference) {
 		animation: chat-in var(--reveal--duration) var(--easing--ease-out-quint) both;
 	}
-
-	@media (min-width: 48rem) and (prefers-reduced-motion: no-preference) {
-		transition: translate var(--slide--duration) var(--easing--ease-out-quint);
-	}
 }
 
-// The chat rises in when the page opens. It uses `transform`, so it does not touch the `translate`
-// that slides it to the left.
+// The chat rises in when the page opens.
 @keyframes chat-in {
 	from {
 		opacity: 0;
-		transform: translateY(var(--spacing--sm)) scale(0.98);
-	}
-}
-
-// Before the first answer the canvas is empty, so the chat starts in the centre. It moves to the
-// left when the first answer puts nodes on the canvas.
-@media (min-width: 48rem) {
-	.chatCentered {
-		translate: calc(50cqi - 50%) 0;
+		transform: translateY(var(--spacing--sm));
 	}
 }
 
