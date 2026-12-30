@@ -808,7 +808,7 @@ describe('OauthService', () => {
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
 			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
 			const mockCredential = mock<CredentialsEntity>({ id: 'credential-id' });
-			credentialsRepository.findOneBy.mockResolvedValue(mockCredential as any);
+			credentialsFinderService.findById.mockResolvedValue(mockCredential);
 			const req = mock<AuthenticatedRequest>({
 				user: mock<User>({ id: 'user-id' }),
 			});
@@ -886,7 +886,7 @@ describe('OauthService', () => {
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
 			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
 			const mockCredential = mock<CredentialsEntity>({ id: 'credential-id' });
-			credentialsRepository.findOneBy.mockResolvedValue(mockCredential as any);
+			credentialsFinderService.findById.mockResolvedValue(mockCredential);
 			const req = mock<AuthenticatedRequest>({
 				user: mock<User>({ id: 'user-id' }),
 			});
@@ -1016,7 +1016,7 @@ describe('OauthService', () => {
 					bindingHash: 'dynamic-hash',
 				});
 				browserBindingService.verifyBinding.mockReturnValueOnce({ ok: true });
-				credentialsRepository.findOneBy.mockResolvedValueOnce(
+				credentialsFinderService.findById.mockResolvedValueOnce(
 					mock<CredentialsEntity>({ id: 'credential-id' }),
 				);
 				const req = mock<AuthenticatedRequest>({ user: undefined as any });
@@ -1608,7 +1608,7 @@ describe('OauthService', () => {
 			});
 
 			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
-			credentialsRepository.findOneBy.mockResolvedValue(mockCredential);
+			credentialsFinderService.findById.mockResolvedValue(mockCredential);
 			vi.mocked(WorkflowExecuteAdditionalData.getBase).mockResolvedValue(mockAdditionalData);
 			credentialsHelper.getDecrypted.mockResolvedValue(mockDecryptedData);
 			credentialsHelper.applyDefaultsAndOverwrites.mockResolvedValue(mockOAuthCredentials);
@@ -1681,7 +1681,7 @@ describe('OauthService', () => {
 			});
 
 			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
-			credentialsRepository.findOneBy.mockResolvedValue(mockCredential);
+			credentialsFinderService.findById.mockResolvedValue(mockCredential);
 			vi.mocked(WorkflowExecuteAdditionalData.getBase).mockResolvedValue(mockAdditionalData);
 			credentialsHelper.getDecrypted.mockResolvedValue(mockDecryptedData);
 			credentialsHelper.applyDefaultsAndOverwrites.mockResolvedValue(mockOAuthCredentials);
@@ -1731,7 +1731,7 @@ describe('OauthService', () => {
 			});
 
 			cipher.decryptV2.mockResolvedValue(JSON.stringify(csrfData));
-			credentialsRepository.findOneBy.mockResolvedValue(mockCredential);
+			credentialsFinderService.findById.mockResolvedValue(mockCredential);
 
 			await expect(service.resolveCredential(req)).rejects.toThrow('Unauthorized');
 		});
