@@ -20,6 +20,7 @@ import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInst
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { injectCanvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { useGatewayCreditsByokFallbackStore } from '@/experiments/gatewayCreditsByokFallback/stores/gatewayCreditsByokFallback.store';
 import { useByokModelSuggestionsStore } from '@/experiments/byokModelSuggestions/stores/byokModelSuggestions.store';
 import {
 	SUGGESTED_MODELS,
@@ -59,6 +60,7 @@ const instanceAiReady = useInstanceAiReady();
 const instanceAiCapability = useInstanceAiEditorCapability();
 const settingsStore = useSettingsStore();
 const store = useByokModelSuggestionsStore();
+const backupStore = useGatewayCreditsByokFallbackStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 
 function getLatestVersion(nodeType: string): number | undefined {
@@ -66,11 +68,12 @@ function getLatestVersion(nodeType: string): number | undefined {
 	return Array.isArray(version) ? Math.max(...version) : version;
 }
 
-const ownCredentialType = computed(() => {
+const ownCredential = computed(() => {
 	const type = getOwnCredentialType(props.node.credentials);
 	const id = type && props.node.credentials?.[type]?.id;
+	const credential = id ? credentialsStore.getCredentialById(id) : undefined;
 	// n8n made and pays for a managed credential, such as the free OpenAI credits.
-	return id && credentialsStore.getCredentialById(id)?.isManaged ? undefined : type;
+	return credential?.isManaged ? undefined : credential;
 });
 
 const availableModels = computed(() =>
@@ -96,21 +99,36 @@ const isReferencedByName = computed(() =>
 	),
 );
 
-/**
- * Whether a suggestion can apply. The prices then decide if a model is cheap enough.
- * Outside the experiment this is false, so n8n does not load prices.
- */
-const canSuggest = computed(
+/** Whether the node can get a suggestion. Outside the experiment this is always false. */
+const isNodeSuitable = computed(
 	() =>
 		store.isInExperiment &&
 		aiGateway.isEnabled.value &&
 		(aiGateway.balance.value ?? 0) > 0 &&
 		isSuggestibleChatModel(props.node.type) &&
 		!usesProviderFeatures(props.node.parameters) &&
-		!!ownCredentialType.value &&
 		availableModels.value.length > 0 &&
 		currentCatalogIds.value.length > 0 &&
 		!isReferencedByName.value,
+);
+
+watch(
+	() => (isNodeSuitable.value ? ownCredential.value : undefined),
+	(credential) => {
+		if (credential) void backupStore.checkAvailability(credential);
+	},
+	{ immediate: true },
+);
+
+/**
+ * Whether a suggestion can apply. The prices then decide if a model is cheap enough.
+ * A custom URL is often a company proxy, and its prices are not the list prices.
+ */
+const canSuggest = computed(
+	() =>
+		isNodeSuitable.value &&
+		!!ownCredential.value &&
+		backupStore.usesDefaultUrl(ownCredential.value),
 );
 
 // The ids are a new array after each parameter edit, so compare them by value.

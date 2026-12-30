@@ -144,7 +144,7 @@ export function getCurrentModel(parameters: INodeParameters | undefined): string
 
 /**
  * Options for a saved prompt, a stored conversation, and a custom endpoint. Newer OpenAI
- * nodes set the endpoint on the credential, and the editor does not have that value.
+ * nodes set the endpoint on the credential, which the server checks.
  */
 const PROVIDER_OPTIONS = ['promptConfig', 'conversationId', 'baseURL'];
 
