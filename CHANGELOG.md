@@ -1,3 +1,16 @@
+## [3.8.4](https://github.com/n8n-io/n8n/compare/n8n@3.8.3...n8n@3.8.4) (2026-12-30)
+
+
+### Bug Fixes
+
+* **core:** Run Assistant agent tests when safe testing is off ([#49014](https://github.com/n8n-io/n8n/issues/49014)) ([fd8f592](https://github.com/n8n-io/n8n/commit/fd8f5925ce037b76d3487a2f4044d8d40e28e9e7))
+
+
+### Features
+
+* **ai-builder:** Let the Assistant cancel its background tasks ([#49012](https://github.com/n8n-io/n8n/issues/49012)) ([72e0062](https://github.com/n8n-io/n8n/commit/72e006202c519c9600926d163e89af7dec9b0c18))
+
+
 ## [3.8.3](https://github.com/n8n-io/n8n/compare/n8n@3.8.2...n8n@3.8.3) (2026-12-30)
 
 
