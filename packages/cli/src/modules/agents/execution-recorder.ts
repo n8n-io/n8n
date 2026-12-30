@@ -22,6 +22,7 @@ import {
 } from 'n8n-workflow';
 
 import type { ToolRegistry, ToolRegistryEntry } from './tool-registry';
+import type { AgentExecutionStreamChunk, SteeredMessageEvent } from './types/agent-steering';
 import { readableAgentErrorMessage } from './utils/readable-agent-error';
 
 /** Cap on child trace characters persisted per delegation. Tighter than the
@@ -526,12 +527,11 @@ export class ExecutionRecorder {
 	}
 
 	/** Feed a stream chunk into the recorder. */
-	record(
-		chunk:
-			| StreamChunk
-			| ((StreamChunk & { type: 'tool-result' }) & { simulation?: ToolCallSimulation }),
-	): void {
+	record(chunk: Exclude<AgentExecutionStreamChunk, SteeredMessageEvent>): void {
 		switch (chunk.type) {
+			case 'host-event':
+				this.recordHostEvent(chunk.name, chunk.payload, chunk.key);
+				break;
 			case 'text-delta':
 				this.flushReasoningBuffer();
 				if (this.textStartTime === null) {

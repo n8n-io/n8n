@@ -386,6 +386,28 @@ export class AgentTurnExecutionService {
 				continue;
 			}
 
+			if (
+				config.chatSurface === 'preview' &&
+				chunk.type === 'message' &&
+				chunk.message.type === 'custom' &&
+				'type' in chunk.message.data &&
+				chunk.message.data.type === 'n8n:runtime-skill-update'
+			) {
+				// Keep skill instructions in model memory. The chat only needs the name.
+				const { change, skillId, name } = chunk.message.data.skillUpdate;
+				if (change === 'updated' && name) {
+					const event = {
+						type: 'host-event',
+						name: 'skill-updated',
+						key: skillId,
+						payload: name,
+					} as const;
+					recorder.record(event);
+					yield event;
+				}
+				continue;
+			}
+
 			// The runtime reports an abort mid-stream as a plain abort error chunk. When
 			// shutdown or a lost heartbeat interrupted the turn, report that reason
 			// instead, so the chat replies show the "send it again" text.
