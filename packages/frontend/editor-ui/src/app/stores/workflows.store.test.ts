@@ -13,7 +13,11 @@ import type { IWorkflowDb, IWorkflowSettings } from '@/Interface';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { useUIStore } from '@/app/stores/ui.store';
 import * as apiUtils from '@n8n/rest-api-client';
-import { createTestWorkflow, createTestWorkflowExecutionResponse } from '@/__tests__/mocks';
+import {
+	createTestNode,
+	createTestWorkflow,
+	createTestWorkflowExecutionResponse,
+} from '@/__tests__/mocks';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import type { WorkflowHistory } from '@n8n/rest-api-client';
 import type { WorkflowPublicationStatus } from '@n8n/api-types';
@@ -743,6 +747,33 @@ describe('useWorkflowsStore', () => {
 	});
 
 	describe('updateWorkflow', () => {
+		it.each([
+			{ saved: 'the published content', path: 'orders', expected: true },
+			{ saved: 'other content', path: 'invoices', expected: false },
+		])('compares $saved with the published version after a save', async ({ path, expected }) => {
+			const node = createTestNode({ id: 'node-a', parameters: { path: 'orders' } });
+			const activeVersion = {
+				versionId: 'live',
+				nodes: [node],
+				connections: {},
+				nodeGroups: [],
+			} as unknown as WorkflowHistory;
+			workflowsStore.setWorkflowId('w1');
+			const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId('w1'));
+			workflowDocumentStore.setActiveState({ activeVersionId: 'live', activeVersion });
+			vi.spyOn(apiUtils, 'makeRestApiRequest').mockResolvedValue(
+				createTestWorkflow({
+					id: 'w1',
+					versionId: 'v2',
+					nodes: [{ ...node, parameters: { path } }],
+				}),
+			);
+
+			await workflowsStore.updateWorkflow('w1', { nodes: [], connections: {} });
+
+			expect(workflowDocumentStore.isSavedContentPublished).toBe(expected);
+		});
+
 		it('takes the version-scoped settings of the saved workflow and keeps the local live settings', async () => {
 			workflowsStore.setWorkflowId('w1');
 			const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId('w1'));
