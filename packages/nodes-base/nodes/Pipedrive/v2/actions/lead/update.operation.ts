@@ -15,13 +15,9 @@ import {
 	flattenCustomFieldsToRoot,
 	nestRootCustomFields,
 } from '../../helpers';
-import {
-	customFieldsCollection,
-	rawCustomFieldKeysOption,
-	visibleToOption,
-} from '../common.description';
+import { customFieldsCollection, visibleToOption } from '../common.description';
 import { currencies } from '../../../utils';
-import { loadLeadCustomProperties } from './customProperties';
+import { leadRawCustomFieldKeysOption, loadLeadCustomProperties } from './customProperties';
 
 const properties: INodeProperties[] = [
 	{
@@ -150,7 +146,7 @@ const properties: INodeProperties[] = [
 			customFieldsCollection,
 		],
 	},
-	rawCustomFieldKeysOption,
+	leadRawCustomFieldKeysOption,
 ];
 
 const displayOptions = {
