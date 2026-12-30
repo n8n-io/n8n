@@ -1,3 +1,4 @@
+import { EventService } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	createWorkflow,
@@ -16,13 +17,18 @@ import {
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-import { KnowledgeCollection, KnowledgeFile } from '@/modules/knowledge/entities';
+import {
+	AgentKnowledgeDependency,
+	KnowledgeCollection,
+	KnowledgeFile,
+} from '@/modules/knowledge/entities';
 import { KnowledgeFileStore } from '@/modules/knowledge/files/knowledge-file-store';
 import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
 import { KnowledgeProjectDeletionRepository } from '@/modules/knowledge/repositories/knowledge-project-deletion.repository';
 import { ProjectService } from '@/services/project.service.ee';
 import { UserService } from '@/services/user.service';
 
+import { createAgent } from '../shared/db/agents';
 import { createMember, createOwner } from '../shared/db/users';
 import { setupTestServer } from '../shared/utils';
 
@@ -150,6 +156,28 @@ describe('stored content of collection files when a project or a user is deleted
 			});
 			expect(await readStoredContent(file)).not.toBeNull();
 			expect(await hasDeletionMarker(project.id)).toBe(false);
+		});
+
+		it('tells the agents of another project that they lost a moved collection', async () => {
+			const refunds = await createCollection(project.id, 'Refunds');
+			// The delete removes the agents of the deleted project first, so use an agent of a third project.
+			const marketing = await createTeamProject('Marketing', owner);
+			const agent = await createAgent({ projectId: marketing.id });
+			await Container.get(DataSource)
+				.getRepository(AgentKnowledgeDependency)
+				.insert({ agentId: agent.id, knowledgeCollectionId: refunds.id });
+			const target = await createTeamProject('Sales', owner);
+			const emit = vi.spyOn(Container.get(EventService), 'emit');
+
+			await Container.get(ProjectService).deleteProject(owner, project.id, {
+				migrateToProject: target.id,
+			});
+
+			expect(emit).toHaveBeenCalledWith('knowledge-collection-removed-from-agents', {
+				collectionId: refunds.id,
+				agentIds: [agent.id],
+				reason: 'moved',
+			});
 		});
 
 		it('adds a number to the name when the target project has the name with the slug too', async () => {
