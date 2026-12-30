@@ -778,6 +778,19 @@ describe('PromotionPreviewView', () => {
 			await waitFor(() => expect(router.currentRoute.value.name).toBe(INBOX_VIEW));
 		});
 
+		// LIGO-1697
+		it('should explain why Promote is disabled when the user hovers over it', async () => {
+			const { getByRole, findByRole } = await renderBlocked(true);
+			const promoteButton = getByRole('button', { name: 'Promote changes' });
+			expect(promoteButton).toBeVisible();
+
+			await userEvent.hover(promoteButton);
+
+			expect(await findByRole('tooltip', { hidden: true })).toHaveTextContent(
+				'The changes of this project are in an open review. You can promote again when the review is merged or closed.',
+			);
+		});
+
 		it('should ask for an admin when the user cannot read the review', async () => {
 			const { getByTestId, queryByText } = await renderBlocked(false);
 
