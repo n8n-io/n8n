@@ -59,7 +59,8 @@ export const IMPORT_SELECTION_DESCRIPTION =
 	UPLOAD_NOTE +
 	'Use a project package without Agents. For packages with Agents, use `POST /n8n-packages/import`.\n\n' +
 	'Set `selectedProjectId` to one project in the package. n8n creates the project if its ID is missing on this instance. Existing project details stay unchanged.\n\n' +
-	'Send ID lists as JSON arrays. Send `selectedWorkflowIds=[]` if you have no workflows to import. Only IDs in the deletion lists are removed. Workflow publication follows `match-source`.\n\n' +
+	'Send ID lists as JSON arrays. Use `selectedWorkflowIds=[]` to import no workflows. n8n merges only the folders on the paths to selected workflows.\n\n' +
+	'List items to remove in the deletion lists. With `new-version`, n8n can also archive or restore selected workflows to match the package. Workflow publication follows `match-source`.\n\n' +
 	IMPORT_SCOPES;
 
 export const IMPORT_SELECTION_409_DESCRIPTION =

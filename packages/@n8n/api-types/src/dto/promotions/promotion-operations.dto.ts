@@ -178,7 +178,7 @@ const confirmApplyMissingDependenciesSchema = z.boolean().optional().meta({
 
 const confirmDestructiveChangesSchema = z.boolean().optional().meta({
 	description:
-		'Allow changes that remove columns or change their type. Both delete all values in those columns. For an instance Apply, this also deletes the listed team projects and all their contents. Without `expectedPreviewRevision`, you also confirm changes since your review.',
+		'Allow column removals and type changes. Both delete all values in those columns. An instance Apply also deletes team projects missing from the branch and all their contents, unless they have their own Apply environment. Without `expectedPreviewRevision`, you also confirm changes since your review, including deletion of new projects.',
 });
 
 /** Continue must name the source that the paused Apply reported. */

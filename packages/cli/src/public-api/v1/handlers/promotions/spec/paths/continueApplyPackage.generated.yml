@@ -5,7 +5,7 @@ summary: 'Beta: Continue a blocked instance Apply'
 description: |-
   **Beta** — Breaking changes are possible before the next major release.
 
-  Set `confirmDestructiveChanges` only if you accept the listed project deletions and data loss from removed or retyped columns. This deletes all content in those projects. Projects with their own Apply environment are excluded.
+  With `confirmDestructiveChanges`, n8n deletes team projects missing from the branch and all their contents. Projects with their own Apply environment are excluded. Without `expectedPreviewRevision`, n8n can also delete projects created since your review. Removing columns or changing their type deletes all values in them.
 
   Send `expectedSource` with `environmentId`, `branchName`, and the full `commitSha` from the blocked result. Include `expectedPreviewRevision` to limit confirmations to the reviewed changes.
 
@@ -57,7 +57,7 @@ requestBody:
             description: Send the reviewed `revision`. If the preview changes, n8n returns `preview-changed` and makes no changes.
           confirmDestructiveChanges:
             type: boolean
-            description: Allow changes that remove columns or change their type. Both delete all values in those columns. For an instance Apply, this also deletes the listed team projects and all their contents. Without `expectedPreviewRevision`, you also confirm changes since your review.
+            description: Allow column removals and type changes. Both delete all values in those columns. An instance Apply also deletes team projects missing from the branch and all their contents, unless they have their own Apply environment. Without `expectedPreviewRevision`, you also confirm changes since your review, including deletion of new projects.
           confirmMissingDependencies:
             type: boolean
             description: 'Continue without missing dependencies marked `blocking: false`. Without `expectedPreviewRevision`, you also confirm dependencies that went missing after your review.'

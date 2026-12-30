@@ -781,7 +781,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Continue a blocked instance Apply')
 	@ApiDescription(
 		BETA_NOTE +
-			'\n\nSet `confirmDestructiveChanges` only if you accept the listed project deletions and data loss from removed or retyped columns. This deletes all content in those projects. Projects with their own Apply environment are excluded.\n\n' +
+			'\n\nWith `confirmDestructiveChanges`, n8n deletes team projects missing from the branch and all their contents. Projects with their own Apply environment are excluded. Without `expectedPreviewRevision`, n8n can also delete projects created since your review. Removing columns or changing their type deletes all values in them.\n\n' +
 			CONTINUE_NOTE +
 			'\n\n' +
 			BUSY_NOTE,

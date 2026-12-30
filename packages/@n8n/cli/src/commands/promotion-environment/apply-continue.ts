@@ -33,7 +33,7 @@ export default class PromotionEnvironmentApplyContinue extends PromotionApplyCom
 		...expectedPreviewRevisionFlag('apply'),
 		confirmDestructiveChanges: Flags.boolean({
 			description:
-				'Delete the listed team projects and all their contents. Also allow column removals and type changes, which delete all values in those columns.',
+				'Delete team projects missing from the branch and all their contents. Projects with their own Apply environment are excluded. Without --expected-preview-revision, this can include projects created since your review. Also allow column removals and type changes. Both delete all values in those columns.',
 			aliases: ['confirm-destructive-changes'],
 		}),
 		...confirmMissingDependenciesFlag('Apply'),

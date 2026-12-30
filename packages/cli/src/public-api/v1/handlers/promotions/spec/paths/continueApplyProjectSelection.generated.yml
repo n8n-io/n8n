@@ -76,7 +76,7 @@ requestBody:
             description: Send the reviewed `revision`. If the preview changes, n8n returns `preview-changed` and makes no changes.
           confirmDestructiveChanges:
             type: boolean
-            description: Allow changes that remove columns or change their type. Both delete all values in those columns. For an instance Apply, this also deletes the listed team projects and all their contents. Without `expectedPreviewRevision`, you also confirm changes since your review.
+            description: Allow column removals and type changes. Both delete all values in those columns. An instance Apply also deletes team projects missing from the branch and all their contents, unless they have their own Apply environment. Without `expectedPreviewRevision`, you also confirm changes since your review, including deletion of new projects.
           confirmMissingDependencies:
             type: boolean
             description: 'Continue without missing dependencies marked `blocking: false`. Without `expectedPreviewRevision`, you also confirm dependencies that went missing after your review.'

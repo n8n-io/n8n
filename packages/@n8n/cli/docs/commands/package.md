@@ -132,20 +132,20 @@ n8n-cli package import --file=export.n8np --conflict-policy=fail --bindings='{"c
 | Flag | Description |
 |------|-------------|
 | `--file` | Required path to the `.n8np` file. |
-| `--skill-id` | Import only this Skill. Repeat to select more Skills. Omit to use the package selection. |
+| `--skill-id` | Select a Skill directly. Repeat for more or omit to use the package selection. n8n also imports Skills needed by Agents it creates or updates. |
 | `--delete-skill-id` | Delete an unused destination Skill. Repeat to delete more Skills. |
 | `--conflict-policy` | For existing Agents and workflows, `new-version` (CLI default) saves the imported version, `skip` keeps the current version, and `fail` stops the import. See [Skills](#skills) for Skill conflicts. |
 | `-p, --project-id` | Destination project ID. Defaults to your personal project. Alias `--project`. |
 | `--folder-id` | Destination folder ID. Defaults to the project root. Alias `--folder`. |
-| `--publishing-policy` | `preserve-published-state` (default) keeps new items unpublished. It republishes updates only if the destination was published and the package includes the published source version. `match-source` follows the source. `publish-all` and `unpublish-all` apply to all imported Agents and workflows. Skipped items keep their state. |
+| `--publishing-policy` | Choose which Agents and workflows to publish. See [Publishing policies](#publishing-policies). |
 | `--id-policy` | `source` uses package IDs for new Agents and workflows. Matches keep their destination IDs. Other ID conflicts block the import. |
 | `--missing-node-type-mode` | If a node type or version is missing, `fail` (default) stops the import. `import-anyway` saves affected Agents and workflows without publishing them. |
 | `--project-conflict-policy` | For a matching project ID, `merge` (default) keeps project details, `overwrite` updates the supplied details, and `fail` stops the import. **By default, `overwrite` also removes missing workflows.** |
 | `--folder-conflict-policy` | Defaults to `--project-conflict-policy` for project packages and `merge` otherwise. `merge` reuses existing folders. `fail` stops on a match. `overwrite` requires `--project-conflict-policy=overwrite`. It removes missing workflows at the project root and in package folders. It removes other folders only if empty. |
 | `--overwrite-deletion-policy` | With folder overwrite, `archive` (default) keeps workflows and execution history recoverable. `hard-delete` permanently deletes both. Check `removedWorkflows[].deletion` for workflows that stayed archived because n8n could not delete them immediately. |
 | `--credential-matching-mode` | `id-only` (default) matches by ID. `name-and-type` requires an exact name and type. `type-only` accepts any credential of that type. For the last two modes, n8n checks project, shared, then global credentials and uses the most recently updated match in the first matching group. |
-| `--credential-missing-mode` | `create-stub` (default) creates an empty credential. `create-with-values` uses available package values or creates an empty credential. `must-preexist` stops the import. Complete any credentials in `credentials.incomplete` before publishing workflows. |
-| `--credential-conflict-policy` | `keep-existing` (default) preserves credentials. `overwrite` updates names and expressions for credentials the destination projects own. It preserves secrets, arrays, and OAuth connections. `fail` stops the import if a credential would change. Both `overwrite` and `fail` require permission to update credentials to compare values. |
+| `--credential-missing-mode` | `create-stub` (default) creates an empty credential. `create-with-values` uses available package values or creates an empty credential. `must-preexist` stops the import if a credential is missing. Complete the credentials in `credentials.stubbed` and `credentials.incomplete` before publishing affected workflows or Agents. |
+| `--credential-conflict-policy` | `keep-existing` (default) preserves credentials. `overwrite` updates names and expressions for credentials the destination projects own. It can replace or clear descriptions. It preserves secrets, arrays, and OAuth connections. `fail` stops the import if even a description would change. Both `overwrite` and `fail` require permission to update credentials to compare values. |
 | `--data-table-matching-mode` | `by-id` matches tables by ID within the project, even after a rename. |
 | `--data-table-missing-mode` | `create` (default) creates an empty table with the package ID and columns. `must-preexist` stops the import. `do-nothing` skips missing tables. The import never copies rows. |
 | `--data-table-schema-conflict-policy` | `keep-existing` (default) requires matching column names and types but allows extra columns. `fail` rejects any difference. `overwrite` changes the table for all workflows and deletes values in removed or retyped columns. `overwrite-non-destructive` rejects those changes. Renames preserve values when the package includes column IDs. |
@@ -156,6 +156,17 @@ n8n-cli package import --file=export.n8np --conflict-policy=fail --bindings='{"c
 | `--tag-missing-mode` | `create` (default) adds missing tags with their package IDs and names. `do-nothing` skips them. |
 | `--tag-conflict-policy` | `skip` (default) omits conflicting tags. `fail` stops the import. `rename` uses the package name for a matching ID or the package ID for a matching name. If the ID and name match different tags, `rename` stops the import. |
 | `--bindings` | Map package credential IDs to destination IDs before automatic matching. For example, `{"credentials":{"sourceId":"destinationId"}}`. |
+
+### Publishing policies
+
+| Policy | Effect on imported Agents and workflows |
+|--------|-----------------------------------------|
+| `preserve-published-state` (default) | Keep new items unpublished. Republish an update only if the destination was published and the package includes the active source version. |
+| `match-source` | Publish the version active on the source. If the package omits that version, leave publication unchanged. If the source has no published version, unpublish the matching item. |
+| `publish-all` | Publish all imported items. |
+| `unpublish-all` | Leave all imported items unpublished. |
+
+Skipped items keep their status. Archived Agents and workflows stay unpublished.
 
 ### Import permissions
 
@@ -294,15 +305,16 @@ Import selected workflows, Skills, and Preferences from a `.n8np` project packag
 Use `--selected-project-id` to choose one source project. n8n uses the same ID
 on the destination and creates the project if needed.
 
-Separate IDs with commas or repeat the list flags. Only items in the deletion
-lists are removed. See [Preferences](#preferences) for Preference flags.
+Separate IDs with commas or repeat the list flags. Use the deletion lists to
+remove items. With `new-version`, n8n can also archive or restore selected
+workflows to match the package. See [Preferences](#preferences) for Preference flags.
 
 The following policies are fixed.
 
 | Resource | Policy |
 |----------|--------|
 | Projects | Merge the selected project with the target project. |
-| Folders | Merge all packaged folders in the selected project, including folders with no selected workflows. |
+| Folders | Merge only the folders on the path from the project root to each selected workflow. |
 | Tags | Create missing tags referenced by imported workflows. Skip tag conflicts. |
 | Data tables | Match referenced tables by ID. Create missing tables. Reject incompatible schemas. |
 | Credentials | Match referenced credentials by ID. They must already exist. Keep their current names and values. |
@@ -333,7 +345,7 @@ n8n-cli package import-selection --file=project.n8np --selected-project-id=<id> 
 
 See [Import permissions](#import-permissions) for the scopes each change requires.
 Existing project details stay unchanged, so you don't need `project:update`.
-Workflow publication follows `match-source`.
+Workflow publication follows [`match-source`](#publishing-policies).
 
 When the import is blocked, the command exits non-zero and lists the blocking
 issues.

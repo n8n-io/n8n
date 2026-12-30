@@ -441,7 +441,7 @@ properties:
         type: array
         items:
           type: string
-        description: Package IDs of new credentials that may lack values. Complete them before publishing workflows that use them.
+        description: Package IDs of new credentials that may lack values. Complete them before publishing workflows or Agents that use them.
       updated:
         type: array
         items:

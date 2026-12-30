@@ -50,7 +50,8 @@ export default class PromotionEnvironmentCreateMissingProjects extends BaseComma
 			multiple: true,
 		}),
 		admin: Flags.string({
-			description: 'Add a project admin with <projectId>=<userId>. Repeat to add more admins.',
+			description:
+				'Add one admin per project with <projectId>=<userId>. Repeat for other projects.',
 			multiple: true,
 		}),
 	};

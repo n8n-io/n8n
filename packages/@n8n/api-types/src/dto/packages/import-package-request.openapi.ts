@@ -17,7 +17,7 @@ export const importPackageRequestFieldDocs = {
 	},
 	skillIds: {
 		description:
-			'JSON array of Skill IDs to import. Omit to use the package selection or send `[]` to skip all Skills.',
+			'JSON array of Skill IDs to import directly. Omit to use the package selection or send `[]` to select none. n8n still imports Skills needed by Agents it creates or updates.',
 	},
 	deletedSkillIds: {
 		description:
@@ -40,11 +40,11 @@ export const importPackageRequestFieldDocs = {
 		description:
 			'`create-stub` creates an empty credential. `create-with-values` uses available package values or creates an empty credential if none are available. `must-preexist` stops the import if a credential is missing.\n\n' +
 			"Creating credentials requires `credential:create`. With `id-only`, multiple projects can't create the same missing credential.\n\n" +
-			'Check `credentials.incomplete` for credentials that need more information before you can publish workflows.',
+			'Complete the credentials in `credentials.stubbed` and `credentials.incomplete` before publishing affected workflows or Agents.',
 	},
 	credentialConflictPolicy: {
 		description:
-			'`keep-existing` leaves credentials unchanged. `overwrite` updates the name and expression values of credentials the destination projects own. It preserves secrets, other settings, arrays, and OAuth connections. It skips managed, end-user, and instance credentials. `fail` returns HTTP 409 if `overwrite` would change a credential.\n\n' +
+			'`keep-existing` leaves credentials unchanged. `overwrite` updates names and expressions for credentials the destination projects own. It can also replace or clear descriptions. It preserves secrets, other settings, arrays, and OAuth connections. It skips managed, end-user, and instance credentials. `fail` returns HTTP 409 if anything would change, even just a description.\n\n' +
 			'Both `overwrite` and `fail` require permission to update credentials to compare values, even if they match. Changes also require the `credential:update` API key scope.',
 	},
 	bindings: {
@@ -61,8 +61,9 @@ export const importPackageRequestFieldDocs = {
 	},
 	publishingPolicy: {
 		description:
-			"`preserve-published-state` keeps new Agents and workflows unpublished. It republishes an update only if the destination was published and the package includes the published source version. `match-source` follows the source's publication status. Both leave publication unchanged if the published source version is missing from the package.\n\n" +
-			'`publish-all` publishes imported Agents and workflows. `unpublish-all` leaves them unpublished. Skipped items keep their status. Archived workflows stay unpublished.',
+			'`preserve-published-state` keeps new items unpublished. It republishes updates only if the destination was published and the package includes the published source version.\n\n' +
+			'`match-source` publishes the version active on the source. If the package omits that version, publication stays unchanged. If the source has no published version, n8n unpublishes the matching Agent or workflow.\n\n' +
+			'`publish-all` publishes imported items. `unpublish-all` leaves them unpublished. Skipped items keep their status. Archived Agents and workflows stay unpublished.',
 	},
 	idPolicy: {
 		description:

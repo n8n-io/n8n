@@ -866,8 +866,8 @@ n8n-cli promotion-environment apply env-2 \
 | `--expected-commit-sha` | Full commit SHA from the preview (40 or 64 lowercase hex characters). |
 | `--expected-preview-revision` | `revision` from `list-apply-changes env-2 --json`. |
 
-By default, the command applies the latest commit. To apply a specific commit,
-pass the environment ID, branch, and full commit SHA together. Include
+Apply always uses the latest commit. Pass the environment ID, branch, and full
+commit SHA together to stop if any of them changed since your review. Include
 `--expected-preview-revision` to check for changes on this instance.
 
 | Result | Exit code | What happened |
@@ -1015,14 +1015,13 @@ changes and delete projects:
 
 - Removed or retyped columns. The values in those columns are removed. Rows and
   other columns are kept.
-- Team projects that the package does not hold. Each project is deleted with
-  everything in it. You can't undo this.
+- Team projects missing from the branch, except those with their own Apply
+  environment. n8n deletes each project and all its contents. You can't undo this.
 
-Without `--expected-preview-revision`, the flag applies all such changes when
-the command runs. This includes changes and projects that the blocked Apply did
-not report. With `--expected-preview-revision`, the flag covers only the changes
-and project deletions of the preview that you reviewed. Without the flag, a
-destructive change or a project deletion blocks the command, and it exits `4`.
+Continue checks for changes again. Without `--expected-preview-revision`,
+you also confirm changes since your review, including deletion of new projects.
+Pass the preview revision to stop if the preview changed. Without
+`--confirm-destructive-changes`, these changes block the command (exit code `4`).
 
 Add `--confirm-missing-dependencies` to apply without the missing dependencies
 that do not stop the Apply. See
@@ -1149,10 +1148,11 @@ n8n-cli promotion-environment create-missing-projects env-2 --admin proj-abc=use
 
 Projects are matched by ID, not by name. Each project is created empty, with the
 ID, name, icon, description, and telemetry tags from the package. You become its
-project admin. Use `--admin <projectId>=<userId>` to add another user as project
-admin of a new project. Nothing else is imported. For a project Apply
-environment, link the new project with `add-project`. Then apply changes to each
-project with `apply-selection`.
+project admin. Use `--admin <projectId>=<userId>` to add one more admin per
+project. If you repeat a project ID, only the last user gets the role.
+
+For a project Apply environment, link the new project with `add-project`.
+Then apply changes to each project with `apply-selection`.
 
 Without `-p`, the command creates every missing project. Each result has the
 status `created`, `already-exists`, `failed`, or `admin-failed`. For

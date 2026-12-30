@@ -175,7 +175,7 @@ const importCredentialSummarySchema = z
 		}),
 		incomplete: z.array(z.string()).meta({
 			description:
-				'Package IDs of new credentials that may lack values. Complete them before publishing workflows that use them.',
+				'Package IDs of new credentials that may lack values. Complete them before publishing workflows or Agents that use them.',
 		}),
 		updated: z.array(z.string()).meta({
 			description:

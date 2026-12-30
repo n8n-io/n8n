@@ -35,7 +35,8 @@ export default class PackageImport extends BaseCommand {
 		}),
 
 		skillId: Flags.string({
-			description: 'Skill ID to import. Repeat to select more Skills.',
+			description:
+				'Skill ID to import directly. Repeat for more. Imported Agents can add other Skills.',
 			multiple: true,
 			aliases: ['skill-id'],
 		}),
@@ -63,7 +64,9 @@ export default class PackageImport extends BaseCommand {
 		})(),
 		publishingPolicy: Flags.option({
 			description:
-				'By default, keep new Agents and workflows unpublished. Republish updates only if the destination was published and the package includes the published source version. Use match-source to follow the source, or publish-all or unpublish-all to set the same status for all imports.',
+				'By default, keep new items unpublished. Republish active items only if the package includes the active source version. ' +
+				'With match-source, publish that version if included. If omitted, keep the current status. If the source has no published version, unpublish the matching item. ' +
+				'Use publish-all or unpublish-all for all imports. Skipped items keep their status. Archived items stay unpublished.',
 			options: [
 				'preserve-published-state',
 				'match-source',
@@ -108,13 +111,13 @@ export default class PackageImport extends BaseCommand {
 		})(),
 		credentialMissingMode: Flags.option({
 			description:
-				'Create an empty credential (default), use available package values, or require an existing credential. Creation requires credential:create.',
+				'Create an empty credential (default), use available package values, or require an existing credential. Creation requires credential:create. Before publishing, complete credentials in credentials.stubbed and credentials.incomplete.',
 			options: ['must-preexist', 'create-stub', 'create-with-values'] as const,
 			aliases: ['credential-missing-mode'],
 		})(),
 		credentialConflictPolicy: Flags.option({
 			description:
-				'Keep existing credentials (default), overwrite their names and expressions, or fail if they differ. Overwrite preserves secrets and OAuth connections. Both overwrite and fail require credential:update to compare values.',
+				'Keep existing credentials (default), overwrite names, descriptions, and expressions, or fail if they differ. Overwrite can clear descriptions but preserves secrets and OAuth connections. Both overwrite and fail require permission to update credentials to compare values.',
 			options: ['keep-existing', 'overwrite', 'fail'] as const,
 			aliases: ['credential-conflict-policy'],
 		})(),
