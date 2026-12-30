@@ -1764,9 +1764,6 @@ importers:
       turndown:
         specifier: 'catalog:'
         version: 7.2.4
-      uuid:
-        specifier: 'catalog:'
-        version: 11.1.1
       zod:
         specifier: 3.25.76
         version: 3.25.76
