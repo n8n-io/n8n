@@ -15,7 +15,7 @@ import { RSA_TEST_CERTIFICATE } from '@/modules/sso-saml/__tests__/saml-signing-
 import { SAML_PREFERENCES_DB_KEY } from '@/modules/sso-saml/constants';
 import { SamlService } from '@/modules/sso-saml/saml.service.ee';
 import { SamlTrustedSourceSyncService } from '@/modules/sso-saml/saml-trusted-source-sync.service';
-import { SamlValidator } from '@/modules/sso-saml/saml-validator';
+import { SamlValidator } from '@/modules/inbound-auth-core/saml/saml-validator';
 import { setCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
 
 import { sampleMetadata } from './sample-metadata';

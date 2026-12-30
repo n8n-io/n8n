@@ -3,10 +3,9 @@ import { Service } from '@n8n/di';
 import type express from 'express';
 import promBundle from 'express-prom-bundle';
 import { DateTime } from 'luxon';
-import { assert } from 'n8n-workflow';
-import promClient, { Gauge } from 'prom-client';
+import type { Gauge } from 'prom-client';
 
-import type { PrometheusMetricsCollector } from './base';
+import type { PrometheusMetricsCollector, PrometheusMetricsCollectorOptions } from './base';
 
 /**
  * Instruments Express routes with `express-prom-bundle` for HTTP request duration metrics,
@@ -23,12 +22,7 @@ export class PrometheusRouteMetricsService implements PrometheusMetricsCollector
 		return this.config.includeApiEndpoints;
 	}
 
-	init(app?: express.Application) {
-		assert(
-			app,
-			"PrometheusRouteMetricsService is initialized through the app middleware. 'app' must be defined.",
-		);
-
+	init({ app, promClient }: PrometheusMetricsCollectorOptions) {
 		const gauge = new promClient.Gauge({
 			name: `${this.config.prefix}last_activity`,
 			help: 'last instance activity (backend request) in Unix time (seconds).',

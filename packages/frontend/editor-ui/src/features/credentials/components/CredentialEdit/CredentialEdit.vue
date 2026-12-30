@@ -1756,6 +1756,7 @@ const { width } = useElementSize(credNameRef);
 						:disabled="
 							isSaving ||
 							savedCredentialNeedsLoad ||
+							!credentialName ||
 							(!isNewCredential && !hasUnsavedChanges && !isTesting) ||
 							!requiredPropertiesFilled
 						"

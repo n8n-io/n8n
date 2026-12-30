@@ -1,5 +1,5 @@
-import type { ModuleInterface, ModuleMetadata, SystemTaskMetadata } from '@n8n/decorators';
-import { Container } from '@n8n/di';
+import { type ModuleInterface, ModuleMetadata, type SystemTaskMetadata } from '@n8n/decorators';
+import { Container, Service } from '@n8n/di';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
@@ -32,6 +32,36 @@ describe('getModuleEntryUrl', () => {
 	});
 });
 
+describe('getPrometheusMetricsCollectors', () => {
+	it('loads collectors only on demand and only from active modules', async () => {
+		@Service()
+		class Collector {
+			enabled = true;
+			init = vi.fn();
+		}
+		const load = vi.fn(async () => [Collector]);
+		@Service()
+		class TestModule implements ModuleInterface {
+			prometheusMetrics = load;
+		}
+		const metadata = new ModuleMetadata();
+		metadata.register('insights', { class: TestModule });
+		metadata.register('agents', { class: TestModule });
+		metadata.register('sso-oidc', { class: TestModule, licenseFlag: 'feat:oidc' });
+		metadata.register('mcp', { class: TestModule, instanceTypes: ['worker'] });
+		const license = mock<LicenseState>();
+		license.isLicensed.mockReturnValue(false);
+		const registry = new ModuleRegistry(metadata, license, mock(), mock(), mock());
+
+		await registry.initModules('main', ['insights', 'sso-oidc', 'mcp']);
+		expect(load).not.toHaveBeenCalled();
+		const collectors = await registry.getPrometheusMetricsCollectors();
+		expect(collectors).toHaveLength(1);
+		expect(collectors[0]).toBe(Container.get(Collector));
+		expect(load).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('eligibleModules', () => {
 	it('should not include opt-in modules by default', () => {
 		const eligible = Container.get(ModuleRegistry).eligibleModules;
@@ -48,6 +78,15 @@ describe('eligibleModules', () => {
 	it('should include durable-leases when N8N_ENABLED_MODULES names it', () => {
 		process.env.N8N_ENABLED_MODULES = 'durable-leases';
 		expect(Container.get(ModuleRegistry).eligibleModules).toContain('durable-leases');
+	});
+
+	it('should not include model-catalog by default', () => {
+		expect(Container.get(ModuleRegistry).eligibleModules).not.toContain('model-catalog');
+	});
+
+	it('should include model-catalog when N8N_ENABLED_MODULES names it', () => {
+		process.env.N8N_ENABLED_MODULES = 'model-catalog';
+		expect(Container.get(ModuleRegistry).eligibleModules).toContain('model-catalog');
 	});
 
 	it('should include policy-infrastructure by default', () => {
@@ -90,6 +129,7 @@ describe('eligibleModules', () => {
 		'type-availability-policies',
 		'execution-ledger',
 		'execution-limits',
+		'custom-fields',
 	])('should include %s by default', (moduleName) => {
 		expect(Container.get(ModuleRegistry).eligibleModules).toContain(moduleName);
 	});
@@ -214,6 +254,7 @@ describe('eligibleModules', () => {
 			'type-availability-policies',
 			'execution-ledger',
 			'execution-limits',
+			'custom-fields',
 		]);
 	});
 
@@ -268,6 +309,7 @@ describe('eligibleModules', () => {
 			'type-availability-policies',
 			'execution-ledger',
 			'execution-limits',
+			'custom-fields',
 			'engine-v2',
 		]);
 	});

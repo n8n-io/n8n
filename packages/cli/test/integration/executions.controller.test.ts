@@ -28,7 +28,7 @@ import {
 	getAllExecutions,
 } from './shared/db/executions';
 import { createCustomRoleWithScopeSlugs } from './shared/db/roles';
-import { createMember, createOwner } from './shared/db/users';
+import { createMember, createOwner, createUser } from './shared/db/users';
 import { setupTestServer } from './shared/utils';
 
 mockInstance(WaitTracker);
@@ -224,6 +224,24 @@ describe('GET /executions/:id', () => {
 		expect(response.body.data).toBeDefined();
 	});
 
+	test('names the person who started the execution, without the raw account ID', async () => {
+		const person = await createUser({ firstName: 'Ada', lastName: 'Lovelace' });
+		const workflow = await createWorkflow({}, owner);
+		const execution = await createExecution({ startedById: person.id }, workflow);
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.get(`/executions/${execution.id}`)
+			.expect(200);
+
+		expect(response.body.data.runBy).toEqual({
+			kind: 'user',
+			firstName: 'Ada',
+			lastName: 'Lovelace',
+		});
+		expect(response.body.data).not.toHaveProperty('startedById');
+	});
+
 	describe('push session fields', () => {
 		const PUSH_REF = 'push-ref-of-the-owner';
 		const PUSH_REF_USER_ID = 'user-id-of-the-owner';
@@ -377,6 +395,7 @@ describe('GET /executions/:id', () => {
 				locateResume: vi.fn(),
 				resolveStep: vi.fn(),
 				readApprovalCallback: vi.fn(),
+				getStepJournal: vi.fn(),
 			});
 		});
 
@@ -412,6 +431,7 @@ describe('GET /executions/:id', () => {
 			createdAt: '2026-08-25T10:00:00.000Z',
 			updatedAt: '2026-08-25T10:00:05.000Z',
 			finishedAt: '2026-08-25T10:00:05.000Z',
+			deadline: null,
 			steps,
 		});
 
@@ -474,6 +494,7 @@ describe('GET /executions/:id', () => {
 						nodeId: 'trigger-id',
 						iteration: 0,
 						status: 'completed',
+						awaitsActions: false,
 						outputs: [[{ json: { hello: 'world' } }]],
 						outputSources: null,
 						error: null,
@@ -540,6 +561,7 @@ describe('GET /executions/:id', () => {
 						nodeId: 'trigger-id',
 						iteration: 0,
 						status: 'completed',
+						awaitsActions: false,
 						createdAt: '2026-08-25T10:00:00.000Z',
 						updatedAt: '2026-08-25T10:00:00.250Z',
 					},
@@ -548,6 +570,7 @@ describe('GET /executions/:id', () => {
 						nodeId: 'http-id',
 						iteration: 0,
 						status: 'running',
+						awaitsActions: false,
 						createdAt: '2026-08-25T10:00:01.000Z',
 						updatedAt: '2026-08-25T10:00:01.000Z',
 					},

@@ -149,7 +149,22 @@ condition.
 | `@n8n/design-system/style.css`    | The component styles.                                                                        |
 | `@n8n/design-system/theme.css`    | The design tokens, the CSS reset, four `@font-face` rules, and the element-plus overrides.   |
 | `@n8n/design-system/css/*`        | The SCSS sources: mixins, token maps, and one stylesheet per component. You must add `sass`. |
+| `@n8n/design-system/node-icons/*` | The built-in node icons as plain SVG files. See [Node icons](#node-icons).                   |
 | `@n8n/design-system/package.json` | The manifest.                                                                                |
+
+### Node icons
+
+Each built-in node icon `node:<name>` is available as the plain SVG file
+`node-icons/<name>.svg`. Use it in tools that run outside the editor. You do not need Vue
+or a build tool:
+
+```js
+const file = require.resolve('@n8n/design-system/node-icons/http-request.svg');
+const svg = fs.readFileSync(file, 'utf8');
+```
+
+The SVGs use `currentColor`. The matching colours are the
+`--node--icon--color--<iconColor>` tokens in `theme.css`.
 
 ## Develop the package
 
@@ -159,7 +174,7 @@ Run these commands from this directory.
 | ---------------- | ---------------------------------------------------------------------- |
 | `pnpm dev`       | It starts Storybook on http://localhost:6006.                          |
 | `pnpm build`     | It builds `dist`. Build the workspace dependencies first — see step 2. |
-| `pnpm typecheck` | It runs `vize check` on `src`.                                         |
+| `pnpm typecheck` | It runs `tsrs --fast` on `src`. Vize maps the `.vue` files into it.    |
 | `pnpm test`      | It runs the unit tests one time.                                       |
 | `pnpm lint`      | It lints `src`. `pnpm lint:fix` applies the fixes.                     |
 | `pnpm clean`     | It removes `dist` and `.turbo`.                                        |
@@ -217,21 +232,38 @@ to an absolute path.
 #### Visual tests in CI
 
 The `Visual tests` check runs on a PR that changes the design system, the storybook package,
-the shared frontend sources they use, or the lockfile. It renders the base branch and your
-branch in the same job, and compares them. It is not a required check yet.
+the shared frontend sources they use, or the lockfile. It compares the screenshots of your branch
+with the base branch. It is not a required check yet.
+
+The first line of the job summary tells where the base screenshots come from:
+
+- "Baseline: `master` run <link>": the job downloaded the screenshots that a `master` run of
+  `Test: Visual baseline` stored for the same visual inputs as your base. This saves the time of
+  a second render.
+- "Baseline: rendered in this run": the job found no usable stored baseline, so it rendered the
+  base branch itself, before your branch. This happens when no baseline matches, when the stored
+  baseline is incomplete or unreadable, or when the lookup or the download fails. A warning in the
+  job log gives the reason for the last three. The result is the same. Only the job takes longer.
 
 To read the result:
 
-1. Open the `Visual tests / Render screenshots` job and read its summary. It counts the changed
-   and new screenshots and the errors, and lists each one by its story file and name.
-2. Download the `visual-test-diffs` artifact from the summary page of the run. Each changed
+1. Read the "Visual tests" comment on the PR. It counts the changed and new screenshots and the
+   errors. It lists each screenshot by component, with its story, state and theme, and tells how
+   much each one differs. Each run updates the same comment. A PR with no difference has no
+   comment: when the differences are gone, the comment is deleted. A PR from a fork gets none
+   either: read the summary of the `Visual tests / Render screenshots` job, which always has the
+   full list.
+2. Select a story in the comment to see its changed pixels, before and after. The page needs a
+   GitHub login and stays for 14 days. To get the files, download the `visual-test-diffs`
+   artifact with the link in the comment. Each changed
    screenshot has a folder with `base.png` (the base branch), `head.png` (your PR) and
-   `diff.png` (the changed pixels). A new screenshot has only `head.png`.
+   `diff.png` (the changed pixels). A new screenshot has only `head.png`. A screenshot with
+   another size has no `diff.png`.
 3. An error, for example a story that does not render or does not become stable, fails the
    check. Fix it in your PR. The label does not approve errors.
 
-If the summary says "Base render failed", run the job again before you approve. If it warns
-that the PR changes the visual test tooling, review those files with care.
+If the comment or the summary says "Base render failed", run the job again before you approve.
+If it warns that the PR changes the visual test tooling, review those files with care.
 
 To approve the changed and new screenshots, a person with write access adds the
 `visual:approved` label. This can be the PR author. The `Visual tests / Visual tests` job then
@@ -284,7 +316,14 @@ export const Clock: Story = {
 Make each story deterministic. Use fixed data, not random values. The tests turn off
 transitions, animations, and the text caret. They also fix `Date` at `2026-01-01T12:00:00Z`, so
 `new Date()` and `Date.now()` give the same value on each run. Timers such as `setTimeout` stay
-real.
+real. Before each story, they move the pointer to the bottom-right corner, so no hover state
+stays from an earlier test. They give a bare `code`, `kbd`, `pre` and `samp` the design system's
+monospace font, because the generic `monospace` font can change from run to run.
+
+Before each screenshot, the tests wait until all `N8nIcon` icons of the story load. If an icon
+does not load in 10 seconds, or its load fails, the story fails and takes no more screenshots.
+The error gives the story and the icon. An icon name that does not exist is not an error: the
+screenshot shows the fallback icon or an empty space. The tests do not wait for images.
 
 #### Add states with `parameters.visual`
 

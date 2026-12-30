@@ -167,6 +167,17 @@ export class PersonRepository {
 		});
 	}
 
+	/** The id and name of each person in `ids`. Loads no relations. */
+	async getNamesByIds(
+		ids: string[],
+	): Promise<Array<Pick<Person, 'id' | 'firstName' | 'lastName'>>> {
+		if (ids.length === 0) return [];
+		return await this.table.find({
+			select: ['id', 'firstName', 'lastName'],
+			where: { id: In(ids) },
+		});
+	}
+
 	/** The id and email of each person in `ids` who has accepted their invite. */
 	async getEmailsByIds(ids: string[]): Promise<Array<Pick<Person, 'id' | 'email'>>> {
 		return await this.table.find({
@@ -264,6 +275,30 @@ export class PersonRepository {
 
 	async findManyByIds(ids: string[]): Promise<Person[]> {
 		return await this.table.find({ where: { id: In(ids) }, order: { id: 'ASC' } });
+	}
+
+	async findAnalyticsUserId(personId: string, ctx: OperationContext = {}): Promise<string | null> {
+		const person = await this.table.managerFor(ctx).findOne(Person, {
+			where: { id: personId },
+			select: ['id', 'analyticsUserId'],
+		});
+		return person?.analyticsUserId ?? null;
+	}
+
+	/**
+	 * Stores the analytics user id only when the person has none, and returns the
+	 * stored id. When another process wrote an id first, it returns that id, not
+	 * the given one. Returns `null` when the person does not exist.
+	 */
+	async setAnalyticsUserIdIfUnset(
+		personId: string,
+		analyticsUserId: string,
+		ctx: OperationContext = {},
+	): Promise<string | null> {
+		await this.table
+			.managerFor(ctx)
+			.update(Person, { id: personId, analyticsUserId: IsNull() }, { analyticsUserId });
+		return await this.findAnalyticsUserId(personId, ctx);
 	}
 
 	/**

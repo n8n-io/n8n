@@ -86,7 +86,7 @@ requestBody:
                 minItems: 1
             required:
               - filters
-            description: Filter conditions to match rows for update.
+            description: Filter conditions that select the rows to update
           data:
             type: object
             additionalProperties:
@@ -101,11 +101,11 @@ requestBody:
           returnData:
             type: boolean
             default: false
-            description: Set to true to return the updated row(s). Set to false to return true on success.
+            description: Whether to return the updated rows. When this is off, the operation returns true on success.
           dryRun:
             type: boolean
             default: false
-            description: Set to true to preview the change without saving it.
+            description: Whether to preview the change without saving it
         required:
           - filter
           - data

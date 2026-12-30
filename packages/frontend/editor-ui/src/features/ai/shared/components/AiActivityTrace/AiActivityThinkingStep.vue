@@ -10,29 +10,19 @@ const props = withDefaults(
 		segments: AiThinkingSegment[];
 		active: boolean;
 		awaitingInput?: boolean;
-		durationSec?: number;
 		/** Replaces the rotating thinking words while active. */
 		activityLabel?: string;
 		/** Replaces the generic "Thinking" while active. */
 		idleLabel?: string;
-		/** Replaces "Thought for Ns" when done. */
-		settledLabel?: string;
 		testId?: string;
 	}>(),
 	{
 		awaitingInput: false,
-		durationSec: undefined,
 		activityLabel: undefined,
 		idleLabel: undefined,
-		settledLabel: undefined,
 		testId: 'ai-thinking-step',
 	},
 );
-
-const slots = defineSlots<{
-	/** Shows before the segments. */
-	prepend?: () => unknown;
-}>();
 
 const { label, labelKey, meta } = useThinkingLabel(() => props);
 
@@ -41,7 +31,7 @@ const visibleSegments = computed(() =>
 	props.segments.filter((segment) => segment.content.trim().length > 0),
 );
 
-const hasContent = computed(() => visibleSegments.value.length > 0 || Boolean(slots.prepend));
+const hasContent = computed(() => visibleSegments.value.length > 0);
 </script>
 
 <template>
@@ -69,7 +59,6 @@ const hasContent = computed(() => visibleSegments.value.length > 0 || Boolean(sl
 			</span>
 		</template>
 		<div :class="$style.panel">
-			<slot name="prepend" />
 			<div
 				v-for="(segment, index) in visibleSegments"
 				:key="segment.id ?? index"

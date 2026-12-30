@@ -6,6 +6,7 @@ import {
 	type AgentJsonTaskConfig,
 } from '@n8n/api-types';
 import {
+	N8nBadge,
 	N8nButton,
 	N8nHoverCard,
 	N8nIcon,
@@ -335,9 +336,9 @@ defineExpose({ reloadTasks });
 							@click="emit('open-channel', { type: channel.type, connected: channel.connected })"
 						>
 							<template #status>
-								<N8nText v-if="state === 'suggested'" step="2xs" color="text-light">
+								<N8nBadge v-if="state === 'suggested'" variant="filled" size="xxsmall">
 									{{ i18n.baseText('agents.chatChip.suggested.tag') }}
-								</N8nText>
+								</N8nBadge>
 								<span
 									v-else-if="state === 'live'"
 									role="img"

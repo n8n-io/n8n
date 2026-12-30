@@ -36,7 +36,7 @@ const clientName = z
 	.string()
 	.describe('Name of the AI client from its OAuth registration or initialize handshake');
 const clientBrand = z
-	.enum(['claude', 'cursor', 'vscode', 'openai', 'mistral', 'nod'])
+	.enum(['claude', 'cursor', 'vscode', 'openai', 'mistral', 'nod', 'werk'])
 	.nullable()
 	.describe('Client brand matched from MCP_CLIENT_BRAND_MATCHERS in @n8n/api-types, or null');
 const clientType = z
@@ -222,9 +222,16 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 					'add_step: step 2 of the add modal, before the tool exists, also when the builder goes back and adds nothing. tool: a draft for a saved tool. Absent in events from before this property',
 				),
 			status: z
-				.enum(['drafted', 'invalid_answer', 'model_failed', 'no_credits', 'not_available'])
+				.enum([
+					'drafted',
+					'invalid_answer',
+					'model_failed',
+					'no_credits',
+					'not_available',
+					'save_failed',
+				])
 				.describe(
-					'drafted: the tool has the new text. invalid_answer: the answer broke the rules. model_failed: the model call failed. no_credits: the person has no Assistant credits left, so no model call ran. not_available: the Assistant cannot write drafts',
+					'drafted: the tool has the new text. invalid_answer: the answer broke the rules. model_failed: the model call failed. no_credits: the person has no Assistant credits left, so no model call ran. not_available: the Assistant cannot write drafts. save_failed: the answer was valid, but n8n could not save or show it',
 				),
 			duration_ms: z
 				.number()
@@ -539,6 +546,8 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 					'update_server',
 					'change_url',
 					'delete_server',
+					'publish_server',
+					'unpublish_server',
 					'add_tool',
 					'update_tool',
 					'remove_tool',
@@ -547,7 +556,7 @@ export const CUSTOM_MCP_SERVERS_TELEMETRY = defineTelemetryEvents({
 			error_reason: z
 				.enum(['validation', 'conflict', 'not_found', 'permission', 'unexpected'])
 				.describe(
-					'Error category mapped from the error base class: validation (BadRequestError), conflict (ConflictError), not_found (NotFoundError), permission (ForbiddenError), or unexpected (any other error)',
+					'Error category mapped from the error base class: validation (BadRequestError, or UnprocessableRequestError when a broken tool blocks a publish), conflict (ConflictError), not_found (NotFoundError), permission (ForbiddenError), or unexpected (any other error)',
 				),
 			error_name: z
 				.string()

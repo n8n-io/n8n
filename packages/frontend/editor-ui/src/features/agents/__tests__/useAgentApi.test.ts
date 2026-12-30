@@ -12,6 +12,7 @@ import {
 	generateAgentTestScenarios,
 	getAgentBackgroundJobs,
 	getAgentBudgetSpend,
+	getChatModelNodes,
 	getAgentChatQueue,
 	getAgentTaskCancellation,
 	getAgentHitlChannels,
@@ -57,6 +58,24 @@ const restApiContext = { baseUrl: '/rest', pushRef: 'push-ref' };
 describe('useAgentApi', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	it('loads the installed chat model nodes of a project from the catalog', async () => {
+		const nodes = [
+			{
+				nodeType: 'CUSTOM.gatewayChatModel',
+				displayName: 'Gateway Chat Model',
+				credentialTypes: ['gatewayApi'],
+			},
+		];
+		vi.mocked(makeRestApiRequest).mockResolvedValueOnce(nodes);
+
+		await expect(getChatModelNodes(restApiContext, 'project/1')).resolves.toEqual(nodes);
+		expect(makeRestApiRequest).toHaveBeenCalledExactlyOnceWith(
+			restApiContext,
+			'GET',
+			'/projects/project%2F1/agents/v2/catalog/chat-model-nodes',
+		);
 	});
 
 	it('looks up Slack access options with the selected credential, search, and cursor', async () => {

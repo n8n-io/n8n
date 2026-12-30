@@ -119,6 +119,8 @@ export class SelfHealingAgentService {
 			agent,
 			input: message,
 			runOptions,
+			// The cost of an investigation counts for the workflow and the execution that failed.
+			modelCallContext: { workflowId: input.baseline.workflowId, executionId: input.executionId },
 			...(tracing
 				? {
 						withTurnContext: async <T>(run: () => Promise<T>) =>

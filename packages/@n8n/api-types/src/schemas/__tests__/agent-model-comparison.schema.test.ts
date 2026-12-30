@@ -3,6 +3,7 @@ import {
 	MODEL_COMPARISON_MAX_REPEATS,
 	MODEL_COMPARISON_MAX_RUNS,
 	MODEL_COMPARISON_MIN_REPEATS,
+	SaveQualityCheckScheduleDto,
 	StartModelComparisonDto,
 } from '../agent-model-comparison.schema';
 
@@ -61,5 +62,19 @@ describe('StartModelComparisonDto', () => {
 		['credential', { ...MODEL, credential: 'c'.repeat(65) }],
 	])('rejects a %s name that is too long', (_field, model) => {
 		expect(StartModelComparisonDto.safeParse({ models: [model] }).success).toBe(false);
+	});
+});
+
+describe('SaveQualityCheckScheduleDto', () => {
+	it.each([
+		[{ cadence: 'weekly', spendCapUsd: 5 }, true],
+		[{ cadence: 'monthly', spendCapUsd: 100 }, true],
+		[{ cadence: 'disabled', spendCapUsd: 1 }, true],
+		[{ cadence: 'daily', spendCapUsd: 5 }, false],
+		[{ cadence: 'weekly', spendCapUsd: 0 }, false],
+		[{ cadence: 'weekly', spendCapUsd: 100.01 }, false],
+		[{ cadence: 'weekly' }, false],
+	])('validates %j as %s', (input, ok) => {
+		expect(SaveQualityCheckScheduleDto.safeParse(input).success).toBe(ok);
 	});
 });

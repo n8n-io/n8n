@@ -22,7 +22,29 @@ const stepFields = {
 	/** Loop iteration this step ran at; `0` for a node outside a loop. */
 	iteration: z.number().int().nonnegative(),
 	at: z.string().datetime(),
+	/**
+	 * Only on the events of a spawned step: the step that declared its action.
+	 * Absent for a graph step.
+	 */
+	spawnedBy: z.object({ stepId: z.string().min(1) }).optional(),
 };
+
+/**
+ * Set when this run of the step wrote entries to the step journal. The entries
+ * of this attempt and round are final. A consumer that shows them reads them
+ * from the data plane (`GET /:id/steps/:stepId/journal`). Absent when the run
+ * wrote none.
+ */
+const journalRef = z
+	.object({ attempt: z.number().int().positive(), round: z.number().int().nonnegative() })
+	.optional();
+
+/**
+ * The attempt that failed. The engine always sets it. The orchestrator does not
+ * know if the run wrote entries to the step journal, or in which rounds, so a
+ * consumer reads all entries of the attempt.
+ */
+const failedJournalRef = z.object({ attempt: z.number().int().positive() }).optional();
 
 /**
  * The error a failed step recorded, as persisted. `details` is opaque to the
@@ -56,7 +78,18 @@ export const lifecycleEventSchema = z.discriminatedUnion('type', [
 		/** The latest deadline among the waiting steps that only a deadline can end, ISO-8601. */
 		lastDeadline: z.string().datetime().optional(),
 	}),
-	z.object({ type: z.literal('step:started'), ...stepFields }),
+	z.object({
+		type: z.literal('step:started'),
+		...stepFields,
+		/**
+		 * Only on the start of a spawned step: the context of its action, as the
+		 * declaring step wrote it. Opaque to the engine.
+		 *
+		 * Absent when the step resumes from a wait, and when the serialized event
+		 * was over the execution channel's frame limit.
+		 */
+		actionContext: z.custom<JsonValue>().optional(),
+	}),
 	z.object({
 		type: z.literal('step:completed'),
 		...stepFields,
@@ -72,6 +105,7 @@ export const lifecycleEventSchema = z.discriminatedUnion('type', [
 		 * them from the data plane.
 		 */
 		outputs: z.array(z.custom<JsonValue>()).optional(),
+		journalRef,
 	}),
 	z.object({
 		type: z.literal('step:failed'),
@@ -82,9 +116,21 @@ export const lifecycleEventSchema = z.discriminatedUnion('type', [
 		 * then `stack`; the message always arrives.
 		 */
 		error: stepErrorSchema,
+		journalRef: failedJournalRef,
 	}),
 	/** The step paused until a deadline or a resume request. It has no outcome yet. */
-	z.object({ type: z.literal('step:waiting'), ...stepFields }),
+	z.object({ type: z.literal('step:waiting'), ...stepFields, journalRef }),
+	/**
+	 * The step declared actions, and the engine recorded them as round `round`.
+	 * The step continues when the spawned steps of the round settle. It has no
+	 * outcome yet. The events of the spawned steps follow this event.
+	 */
+	z.object({
+		type: z.literal('step:round-recorded'),
+		...stepFields,
+		round: z.number().int().nonnegative(),
+		journalRef,
+	}),
 ]);
 
 /** Body of the host's lifecycle event endpoint. */

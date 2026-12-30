@@ -33,6 +33,10 @@ import {
 import { agentSkillSchema } from '../agents/agent-skill.schema';
 import type { AgentBackgroundJobDto } from '../agents/background-job';
 import { clientMintedAgentIdSchema } from '../agents/dto';
+import {
+	KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH,
+	KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH,
+} from '../knowledge/collections/create-knowledge-collection.dto';
 import type { McpToolPermissions } from './mcp-tool-permissions.schema';
 import { threadTitleSearchSchema } from './thread-title-search.schema';
 import { Z } from '../zod-class';
@@ -1933,12 +1937,25 @@ export const instanceAiElementAttachmentSchema = appPreviewElementSchema.extend(
 });
 export type InstanceAiElementAttachment = z.infer<typeof instanceAiElementAttachmentSchema>;
 
+/** A Gateway credits action that the user selected for a workflow or agent. */
+export const instanceAiGatewayActionAttachmentSchema = z.object({
+	type: z.literal('gateway-action'),
+	/** The MCP registry slug, for example `n8n-connect-search-the-web`. */
+	slug: z.string().min(1).max(128),
+	nodeTypeName: z.string().min(1).max(255),
+	title: z.string().min(1).max(255),
+});
+export type InstanceAiGatewayActionAttachment = z.infer<
+	typeof instanceAiGatewayActionAttachmentSchema
+>;
+
 /** A resource reference attachable to a message (as opposed to a binary file). */
 export const instanceAiResourceAttachmentSchema = z.discriminatedUnion('type', [
 	instanceAiWorkflowAttachmentSchema,
 	instanceAiAgentAttachmentSchema,
 	instanceAiNodesAttachmentSchema,
 	instanceAiElementAttachmentSchema,
+	instanceAiGatewayActionAttachmentSchema,
 ]);
 export type InstanceAiResourceAttachment = z.infer<typeof instanceAiResourceAttachmentSchema>;
 
@@ -2368,6 +2385,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'mcp_server_build_prompt',
 	'mcp_server_suggestion',
 	'post_publish_error_notifications',
+	'gateway_actions_offer', // Experiment cleanup (171_gateway_credits_adoption_nudges)
 ] as const;
 export type InstanceAiPrefillType = (typeof INSTANCE_AI_PREFILL_TYPES)[number];
 
@@ -2612,6 +2630,10 @@ export interface InstanceAiAgentNode {
 	};
 	/** Why a `cancelled` run stopped — lets the UI attribute it (user vs timeout vs shutdown). */
 	cancellationReason?: InstanceAiCancellationReason;
+	/** Root only. When the first run of the message started, as an ISO string. */
+	startedAt?: string;
+	/** Root only. When the last run of the message finished, as an ISO string. */
+	completedAt?: string;
 }
 
 /** Semantic cause of a cancelled run, mapped from the backend's run-finish reason. */
@@ -3052,6 +3074,9 @@ export interface InstanceAiAdminSettingsResponse {
 	sandboxEnvConfigured: boolean;
 	searchEnvConfigured: boolean;
 	searchDisabled: boolean;
+	searchNative?: boolean;
+	/** Whether the current model connection supports native search, independent of permissions. */
+	searchNativeAvailable?: boolean;
 	n8nSandboxServiceUrl: string | null;
 	envManaged: InstanceAiEnvManagedFields;
 	browserUseEnabled: boolean;
@@ -3062,7 +3087,7 @@ export interface InstanceAiAdminSettingsResponse {
 }
 
 export type InstanceAiComponentSource = 'ui' | 'env' | 'none';
-export type InstanceAiWebSearchSource = InstanceAiComponentSource | 'disabled';
+export type InstanceAiWebSearchSource = InstanceAiComponentSource | 'disabled' | 'native';
 
 export type InstanceAiSetupStateInput = Pick<
 	InstanceAiAdminSettingsResponse,
@@ -3077,6 +3102,7 @@ export type InstanceAiSetupStateInput = Pick<
 	| 'searchCredentialId'
 	| 'searchEnvConfigured'
 	| 'searchDisabled'
+	| 'searchNative'
 >;
 
 export interface InstanceAiSetupState {
@@ -3122,7 +3148,9 @@ export function deriveInstanceAiSetupState(
 			? 'env'
 			: settings.searchDisabled
 				? 'disabled'
-				: 'none';
+				: settings.searchNative
+					? 'native'
+					: 'none';
 	return {
 		modelSource,
 		sandboxSource,
@@ -3190,6 +3218,7 @@ export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	modelName: z.string().trim().min(1).nullable().optional(),
 	modelApiFormat: instanceAiModelApiFormatSchema.optional(),
 	searchDisabled: z.boolean().optional(),
+	searchNative: z.boolean().optional(),
 	n8nSandboxServiceUrl: z.url().nullable().optional(),
 	browserUseEnabled: z.boolean().optional(),
 	cloudBrowserEnabled: z.boolean().optional(),
@@ -3227,6 +3256,7 @@ export class InstanceAiVerifySandboxRequest extends Z.class({
 }) {}
 
 export class InstanceAiVerifySearchRequest extends Z.class({
+	native: z.literal(true).optional(),
 	connection: instanceAiConnectionSchema.optional(),
 }) {}
 
@@ -4170,7 +4200,7 @@ const isControlCharacter = (character: string) => {
 const isPlainFileName = (name: string) =>
 	!/[\\/]/.test(name) && ![...name].some(isControlCharacter);
 
-const utf8ByteLength = (value: string) => new TextEncoder().encode(value).length;
+export const utf8ByteLength = (value: string) => new TextEncoder().encode(value).length;
 
 /** A synthetic document attached to a seeded agent as an uploaded knowledge
  *  file. Text only: a seed carries no binary, so a PDF cannot be seeded. */
@@ -4276,6 +4306,35 @@ export const instanceAiEvalSeedAgentSchema = z
 
 export type InstanceAiEvalSeedAgent = z.infer<typeof instanceAiEvalSeedAgentSchema>;
 
+/** The most knowledge collections one seed can declare. */
+export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT = 5;
+
+/** The most seed agents one knowledge collection can link to. */
+export const INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_AGENT_COUNT = 5;
+
+/** A shared knowledge collection a seed creates in the thread's project, fills
+ *  with text documents, and links to the seed agents named in `agentIds`.
+ *  Restoring it needs the collections feature, the knowledge module and the
+ *  agent sandbox. */
+export const instanceAiEvalSeedKnowledgeCollectionSchema = z
+	.object({
+		/** The collection name. Unique within the seed, as it is within a project. */
+		name: z.string().trim().min(1).max(KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH),
+		/** What the agents read to decide when to search the collection. */
+		description: z.string().trim().min(1).max(KNOWLEDGE_COLLECTION_DESCRIPTION_MAX_LENGTH),
+		files: instanceAiEvalSeedKnowledgeFilesSchema,
+		/** Ids of seed agents that get the collection. An empty list leaves it unlinked. */
+		agentIds: z
+			.array(instanceAiEvalSeedArtifactIdSchema)
+			.max(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_AGENT_COUNT)
+			.prefault([]),
+	})
+	.strict();
+
+export type InstanceAiEvalSeedKnowledgeCollection = z.infer<
+	typeof instanceAiEvalSeedKnowledgeCollectionSchema
+>;
+
 /** Cross-agent, so the agent schema can't own it: the total size of the seeded
  *  knowledge files. Empty when the seed is within the limit. */
 export function findSeedKnowledgeFileIssues(
@@ -4359,6 +4418,15 @@ export class InstanceAiEvalRestoreThreadRequest extends Z.class({
 				}
 			}
 		}),
+
+	/** Shared knowledge collections created in the thread's project and linked to
+	 *  the seed agents. Names are unique and every `agentIds` entry is a seed agent
+	 *  id; the endpoint runs `findSeedKnowledgeCollectionIssues` on the whole payload. */
+	knowledgeCollections: z
+		.array(instanceAiEvalSeedKnowledgeCollectionSchema)
+		.max(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT)
+		.optional(),
+
 	/** Append a unique suffix to each seed data table's name (default true — safe
 	 *  for id-remapped seed workflows). False keeps the EXACT declared name so a
 	 *  freshly-built workflow's by-name references resolve. */

@@ -7,6 +7,7 @@ import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 import { LmChatMoonshot } from '../LmChatMoonshot.node';
 
 vi.mock('@langchain/openai');
@@ -15,7 +16,6 @@ vi.mock('@n8n/ai-utilities');
 const MockedChatOpenAI = vi.mocked(ChatOpenAI);
 const mockedMakeN8nLlmFailedAttemptHandler = vi.mocked(makeN8nLlmFailedAttemptHandler);
 const mockedGetProxyAgent = vi.mocked(getProxyAgent);
-const mockedAiClientFetch = vi.mocked(aiClientFetch);
 
 describe('LmChatMoonshot', () => {
 	let node: LmChatMoonshot;
@@ -78,6 +78,12 @@ describe('LmChatMoonshot', () => {
 	});
 
 	describe('supplyData', () => {
+		it('should wire the guarded, bounded aiClientFetch into ChatOpenAI', async () => {
+			await node.supplyData.call(setupMockContext(), 0);
+
+			await expectFetchReachesBoundedFetch(MockedChatOpenAI, vi.mocked(aiClientFetch));
+		});
+
 		it('should create ChatOpenAI with Moonshot base URL', async () => {
 			const ctx = setupMockContext();
 
@@ -92,7 +98,7 @@ describe('LmChatMoonshot', () => {
 					callbacks: expect.arrayContaining([expect.any(Object)]),
 					onFailedAttempt: expect.any(Function),
 					configuration: expect.objectContaining({
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'https://api.moonshot.ai/v1',
 					}),
 				}),

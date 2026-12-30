@@ -24,11 +24,14 @@ import {
 	Tracing,
 	SentryTracing,
 	buildBeforeSendTransaction,
+	REPLACED_TRANSACTION_ATTRIBUTE,
 	buildTracesSampler,
 	shouldIgnoreIncomingRequest,
 	shouldIgnoreOutgoingRequest,
 	DEFAULT_SLOW_SPAN_THRESHOLD_MS,
 } from '@/observability';
+
+import { getErrorTrace } from './error-trace';
 
 type SentryIntegration = 'Redis' | 'Postgres' | 'Http' | 'Express';
 
@@ -139,6 +142,8 @@ const EVENT_REDACTION_OPTIONS: RedactionOptions = {
 	redactSensitiveKeys: true,
 };
 
+const TAG_REDACTION_OPTIONS = { ...EVENT_REDACTION_OPTIONS, redactSensitiveKeys: false };
+
 const URL_PLACEHOLDER = 'REDACTED';
 const URL_QUERY_REDACTION_OPTIONS = { ...EVENT_REDACTION_OPTIONS, placeholder: URL_PLACEHOLDER };
 
@@ -236,6 +241,15 @@ function extractStackFrames(stack: string): string {
 	return firstNewline !== -1 ? stack.slice(firstNewline + 1) : stack;
 }
 
+/** Sentry prefers this trace context to the one of its own scope. */
+function withErrorTrace(options?: ErrorReportingOptions) {
+	const errorTrace = getErrorTrace();
+	if (!errorTrace) return options;
+	const { traceId, spanId, onError } = errorTrace;
+	onError?.();
+	return { ...options, contexts: { trace: { trace_id: traceId, span_id: spanId } } };
+}
+
 @Service()
 export class ErrorReporter {
 	private expirationTimer?: NodeJS.Timeout;
@@ -255,6 +269,11 @@ export class ErrorReporter {
 	private beforeSendFilter?: (event: ErrorEvent, hint: EventHint) => boolean;
 
 	private sentryActive = false;
+
+	private sentry?: Pick<typeof Sentry, 'getActiveSpan' | 'getRootSpan'>;
+
+	/** Root spans of the transactions that another trace of n8n replaces. */
+	private readonly replacedRootSpans = new WeakSet<Sentry.Span>();
 
 	constructor(
 		private readonly logger: Logger,
@@ -373,6 +392,7 @@ export class ErrorReporter {
 		Error.stackTraceLimit = 50;
 
 		const sentry = await import('@sentry/node');
+		this.sentry = sentry;
 		const {
 			init,
 			captureException,
@@ -412,7 +432,7 @@ export class ErrorReporter {
 
 		const profilingIntegration = profilingEnabled ? await this.getProfilingIntegration() : [];
 
-		init({
+		const client = init({
 			dsn,
 			release,
 			environment,
@@ -475,15 +495,24 @@ export class ErrorReporter {
 			],
 		});
 
+		// Sentry sends a span that ends after its transaction as a transaction of its own.
+		client?.on('spanEnd', (span) => {
+			if (this.replacedRootSpans.has(sentry.getRootSpan(span))) {
+				span.setAttribute(REPLACED_TRANSACTION_ATTRIBUTE, true);
+			}
+		});
+
 		setTag('server_type', serverType);
 
 		if (serverName) {
 			setUser({ id: serverName });
 		}
 
-		this.report = (error, options) => {
+		this.report = (error, reportingOptions) => {
 			if (!shouldReportError(error)) return;
 			if (error instanceof Error && !this.reserveError(error)) return;
+
+			const options = withErrorTrace(reportingOptions);
 
 			try {
 				if (options?.shouldIsolate) {
@@ -507,6 +536,15 @@ export class ErrorReporter {
 		};
 		this.sentryActive = true;
 		this.beforeSendFilter = beforeSendFilter;
+	}
+
+	/** Sentry does not send the transaction of the current request, because another trace of n8n replaces it. */
+	skipActiveTransaction() {
+		const span = this.sentry?.getActiveSpan();
+		const rootSpan = span && this.sentry?.getRootSpan(span);
+		if (!rootSpan) return;
+		rootSpan.setAttribute(REPLACED_TRANSACTION_ATTRIBUTE, true);
+		this.replacedRootSpans.add(rootSpan);
 	}
 
 	isSentryActive() {
@@ -746,6 +784,10 @@ export class ErrorReporter {
 					exception.value = redactText(exception.value, EVENT_REDACTION_OPTIONS).text;
 				}
 			}
+		}
+
+		if (event.tags) {
+			event.tags = redactDeep(event.tags, TAG_REDACTION_OPTIONS).value as ErrorEvent['tags'];
 		}
 
 		if (isRecord(event.extra)) {

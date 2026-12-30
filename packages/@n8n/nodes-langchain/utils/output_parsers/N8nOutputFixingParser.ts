@@ -67,11 +67,9 @@ export class N8nOutputFixingParser extends BaseOutputParser {
 				})) as string | AIMessage;
 
 				const resultText =
-					typeof result === 'string'
-						? result
-						: typeof result.text === 'string'
-							? toParserInputText(result)
-							: result.content.toString();
+					typeof result === 'string' || typeof result.text === 'string'
+						? toParserInputText(result)
+						: result.content.toString();
 				const parsed = await this.outputParser.parse(resultText, callbacks);
 
 				// Add the successfully parsed output to the context

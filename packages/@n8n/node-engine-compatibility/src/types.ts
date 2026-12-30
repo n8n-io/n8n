@@ -140,6 +140,8 @@ export interface SubWorkflowResolveResult {
 	graph: WorkflowGraph;
 	workflow: WorkflowDocument;
 	triggerOutputs: TriggerOutputs | null;
+	/** The sub-execution's own deadline, ISO-8601, from its workflow's settings. `null` means none. */
+	deadline?: string | null;
 	/**
 	 * Whether a failure of the sub-execution resolves an error workflow. The
 	 * host decides, because the engine does not read the workflow settings.

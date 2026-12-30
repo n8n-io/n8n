@@ -3,6 +3,8 @@ import type { AuthenticatedRequest } from '@n8n/db';
 import { Body, Get, Patch, Query, RestController } from '@n8n/decorators';
 import type { Response } from 'express';
 
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
+
 import { AgentMcpAccessService } from './agent-mcp-access.service';
 
 /**
@@ -16,11 +18,15 @@ import { AgentMcpAccessService } from './agent-mcp-access.service';
  */
 @RestController('/mcp/agents')
 export class AgentMcpAccessController {
-	constructor(private readonly agentMcpAccessService: AgentMcpAccessService) {}
+	constructor(
+		private readonly agentMcpAccessService: AgentMcpAccessService,
+		private readonly customFieldValues: CustomFieldValuesProxyService,
+	) {}
 
 	@Get('/')
 	async getMcpAgents(req: AuthenticatedRequest, res: Response, @Query query: ListAgentsQueryDto) {
-		res.json(await this.agentMcpAccessService.getAgents(req.user, query));
+		const filter = await this.customFieldValues.listFilter(query.filter);
+		res.json(await this.agentMcpAccessService.getAgents(req.user, { ...query, filter }));
 	}
 
 	@Patch('/toggle-access')

@@ -268,46 +268,14 @@ describe('useChatInputFocus', () => {
 		});
 	});
 
-	describe('form field focus detection', () => {
-		it('should not trigger when focused on input element', () => {
-			vi.mocked(canvasUtils.shouldIgnoreCanvasShortcut).mockReturnValue(true);
+	it('does not focus the chat input when canvas shortcuts are ignored', () => {
+		vi.mocked(canvasUtils.shouldIgnoreCanvasShortcut).mockReturnValue(true);
 
-			useChatInputFocus(mockInputRef);
+		useChatInputFocus(mockInputRef);
 
-			dispatchKeydown('a');
+		dispatchKeydown('a');
 
-			expect(focusSpy).not.toHaveBeenCalled();
-		});
-
-		it('should not trigger when focused on textarea element', () => {
-			vi.mocked(canvasUtils.shouldIgnoreCanvasShortcut).mockReturnValue(true);
-
-			useChatInputFocus(mockInputRef);
-
-			dispatchKeydown('a');
-
-			expect(focusSpy).not.toHaveBeenCalled();
-		});
-
-		it('should not trigger when focused on contenteditable element', () => {
-			vi.mocked(canvasUtils.shouldIgnoreCanvasShortcut).mockReturnValue(true);
-
-			useChatInputFocus(mockInputRef);
-
-			dispatchKeydown('a');
-
-			expect(focusSpy).not.toHaveBeenCalled();
-		});
-
-		it('should not trigger when focused inside .ignore-key-press-canvas', () => {
-			vi.mocked(canvasUtils.shouldIgnoreCanvasShortcut).mockReturnValue(true);
-
-			useChatInputFocus(mockInputRef);
-
-			dispatchKeydown('a');
-
-			expect(focusSpy).not.toHaveBeenCalled();
-		});
+		expect(focusSpy).not.toHaveBeenCalled();
 	});
 
 	describe('modal detection', () => {

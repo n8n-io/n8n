@@ -3,7 +3,7 @@ tags:
   - DataTable
 summary: List all data tables
 description: |-
-  Retrieve a list of all data tables with optional filtering, sorting, and pagination. Each table includes `sizeBytes`, the value the `size` sort option orders by.
+  Retrieve a list of all data tables with optional filtering, sorting, and pagination. Each table includes `sizeBytes`. The `size` sort option orders by the disk space of each table. When the data tables are near the storage limit, the disk space can be higher than `sizeBytes`, so the order can differ from the `sizeBytes` values.
 
   Requires the `dataTable:list` API key scope.
 x-required-scope: dataTable:list
@@ -104,7 +104,7 @@ responses:
                     description: Timestamp when the table was last updated
                   sizeBytes:
                     type: integer
-                    description: Physical storage in bytes, including indexes and internal overhead. Not reduced immediately by row deletion, and may be a few seconds stale.
+                    description: Storage in bytes that the table uses, including its indexes. When all data tables together are near the storage limit, only the rows that exist are counted, so deleting rows reduces it. Otherwise it can stay the same after rows are deleted. The value may be a few seconds stale.
                 required:
                   - id
                   - name

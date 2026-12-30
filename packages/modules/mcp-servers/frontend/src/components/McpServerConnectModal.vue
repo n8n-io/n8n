@@ -22,7 +22,6 @@ const props = defineProps<{
 		McpServerResponse,
 		'id' | 'name' | 'slug' | 'project' | 'publishedSlug' | 'publishState'
 	>;
-	/** The test URL needs the update scope, so a person without it sees only the production URL. */
 	canUseTestUrl: boolean;
 }>();
 

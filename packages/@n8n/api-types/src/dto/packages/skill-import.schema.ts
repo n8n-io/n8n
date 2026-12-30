@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 export const skillImportIssueSchema = z.object({
@@ -11,8 +9,7 @@ export const skillImportIssueSchema = z.object({
 export type SkillImportIssue = z.infer<typeof skillImportIssueSchema>;
 
 export const importedSkillSummarySchema = z.object({
-	sourceSkillId: z.string(),
-	localId: z.string(),
+	skillId: z.string(),
 	name: z.string(),
 	projectId: z.string().nullable(),
 	status: z.enum(['created', 'updated', 'unchanged', 'skipped', 'deleted']),
@@ -31,7 +28,7 @@ export const importedSkillSummarySchema = z.object({
 			currentVersionId: z.guid(),
 			copyPolicy: z.literal('independent-unsynced'),
 		})
-		.openapi('SkillSnapshotImportSummary')
+		.meta({ id: 'SkillSnapshotImportSummary' })
 		.optional(),
 });
 

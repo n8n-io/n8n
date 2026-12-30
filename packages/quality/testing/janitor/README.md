@@ -247,9 +247,10 @@ Full test tasks include `CHANGED_FILES` in the cache key. For changed-file
 coverage, Janitor checks the cache separately for each package with source files
 to measure. It uses only that package's sorted source paths for the cache check
 and the full test run. If planning fails, it uses the complete change list.
-Packages without source changes use the cache warmup input (`.github/cache-warm`).
-Scoped tests always get the original file list. Full coverage and runs without
-coverage do not need a file list for the full task.
+For packages without source changes, Janitor checks the full coverage key
+that master uses. A hit restores the full report. On a miss, a package that
+needs a full test run uses the merge queue key without coverage. Scoped tests
+always get the original file list.
 
 ```bash
 VITEST_SHARD=1/2 janitor test-run --full-task=test:unit \

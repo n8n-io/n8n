@@ -33,6 +33,7 @@ import {
 	withChunkIdleTimeout,
 } from '../streaming/stream-stall';
 import type { StreamWriterGuard } from '../streaming/stream-writer-guard';
+import { WebSources } from '../streaming/web-sources';
 import type { ToolCallBatchResult } from '../../types/runtime/tool-execution';
 
 /**
@@ -322,6 +323,8 @@ export class StreamSink implements RunOutputSink<void> {
 					)
 				: result.stream;
 
+		// Do not expose links when an output check can still block or change the reply.
+		const sources = this.options?.onWebSources && !this.buffering ? new WebSources() : undefined;
 		for await (const rawChunk of chunkStream) {
 			const chunk =
 				rawChunk.type === 'error'
@@ -341,9 +344,16 @@ export class StreamSink implements RunOutputSink<void> {
 			if (!this.captureStreamChunk(chunk, attemptState)) continue;
 			// Before the write, so preparation is not held up by a slow consumer.
 			if (chunk.type === 'tool-input-start') ctx.onToolInputStart?.(chunk.toolName);
+			if (sources && chunk.type === 'source') sources.addResult(chunk);
+			if (sources && chunk.type === 'text-end' && chunk.citations?.length) {
+				const delta = sources.links(this.partialText, chunk.citations);
+				if (delta) await this.guard.write({ type: 'text-delta', id: chunk.id, delta });
+			}
 			await this.writeStreamChunk(chunk);
 		}
 
+		const links = sources?.list();
+		if (links?.length) this.options?.onWebSources?.(links);
 		return await this.resolveModelTurn(result, ctx, idleMs, turnAbort);
 	}
 

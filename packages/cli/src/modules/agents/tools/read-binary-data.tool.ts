@@ -11,8 +11,7 @@ import { z } from 'zod/v3';
 
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import { resolveSandboxFileRefs } from '../agent-sandbox-files.service';
-
-export const READ_BINARY_DATA_TOOL_NAME = 'read_binary_data';
+import { READ_BINARY_DATA_TOOL_NAME } from './built-in-tool-names';
 
 // ponytail: a fixed cap keeps one text file inside the tool result budget; page through text if larger files are needed.
 export const MAX_TEXT_FILE_BYTES = 200_000;

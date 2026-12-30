@@ -5,19 +5,20 @@ import AgentPanel from './AgentPanel.vue';
  * Credential selection is handled inside the model picker — no separate
  * credential field.
  */
-import { computed, ref, useId, watch } from 'vue';
+import { computed, reactive, ref, useId, watch } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { N8nCallout, N8nIconButton, N8nMarkdownEditor, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 import { getDebounceTime } from '@n8n/composables/useDebounce';
-import { AGENT_CREDENTIAL_MODELS_WAIT_TIMEOUT, DEBOUNCE_TIME } from '@/app/constants/durations';
+import { DEBOUNCE_TIME } from '@/app/constants/durations';
 import { useToast } from '@n8n/composables/useToast';
 import { useAgentProjectId } from '../composables/useAgentProjectId';
 import { useUsersStore } from '@n8n/stores/users.store';
 import shared from '../styles/agent-panel.module.scss';
-import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+import { AI_GATEWAY_MANAGED_TAG, type AgentCatalogModel } from '@n8n/api-types';
 import { useAgentModelCredentials } from '../composables/useAgentModelCredentials';
+import { useAgentModelPickerState } from '../composables/useAgentModelPickerState';
 import { useModelCatalog } from '../composables/useModelCatalog';
 import {
 	AGENT_MODEL_PROVIDERS,
@@ -28,6 +29,12 @@ import {
 	isAgentModelProvider,
 	type AgentModelsByProvider,
 } from '../model-providers';
+import {
+	CHAT_MODEL_NODE_PROVIDER,
+	installedNodeTypeOf,
+	type InstalledChatModelSelection,
+} from '@/features/agents/model-providers';
+import { useInstalledChatModels } from '@/features/agents/composables/useInstalledChatModels';
 import { resolveModelCapabilities } from '../provider-capabilities';
 import type { AgentJsonConfig } from '../types';
 import { parseModelString, modelToString, sanitizeModelId } from '../utils/model-string';
@@ -36,14 +43,11 @@ import { normalizePromptCachingForModelChange } from '../utils/promptCaching';
 import { normalizeReasoningForModelChange } from '../utils/reasoning';
 import AgentModelSelector from './AgentModelSelector.vue';
 import AgentModelPicker from './model-picker/AgentModelPicker.vue';
-import { toPickerModels, type ModelPickerProvider } from './model-picker/modelPicker.utils';
+import type {
+	ModelPickerProviderId,
+	ModelPickerSelection,
+} from '@/features/agents/components/model-picker/modelPicker.utils';
 import { useAgentModelPickerFlag } from '@/features/agents/composables/useAgentModelPickerFlag';
-import { useCredentialsStore } from '@/features/credentials/credentials.store';
-import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
-import { getAiGatewayBalancePill } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
-import { useSettingsStore } from '@n8n/stores/settings.store';
-import { getResourcePermissions } from '@n8n/permissions';
-import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 
 const props = withDefaults(
 	defineProps<{
@@ -81,21 +85,20 @@ const {
 	getModelInfo,
 	ensureLoaded,
 	getModelsForPicker,
+	getCatalogForPicker,
 	getDefaultModelForPicker,
 	getVerifiedModels,
+	getVerificationStatus,
 	loadVerifiedModels,
 	isLoading,
 } = useModelCatalog();
 
 const projectId = useAgentProjectId(() => props.projectId);
 const isModelPickerEnabled = useAgentModelPickerFlag();
-const credentialsStore = useCredentialsStore();
-
-const aiGatewayStore = useAiGatewayStore();
-const settingsStore = useSettingsStore();
 
 const {
 	credentialsByProvider,
+	isLoading: credentialsLoading,
 	getCredentialsForProvider,
 	selectCredential,
 	supportsManagedCredits,
@@ -109,17 +112,32 @@ watch(
 	{ immediate: true },
 );
 
-// The old selector loads these when it mounts. The new picker needs them for
-// the Gateway credits option and its balance.
-watch(
-	isModelPickerEnabled,
-	(enabled) => {
-		if (!enabled || !settingsStore.isAiGatewayEnabled) return;
-		void aiGatewayStore.fetchConfig();
-		void aiGatewayStore.fetchWallet();
-	},
-	{ immediate: true },
-);
+const installedChatModels = useInstalledChatModels(projectId, () => props.config?.credential);
+
+/** Set when the agent runs a chat model node from a community package or a custom extension. */
+const selectedInstalledModel = computed<InstalledChatModelSelection | null>(() => {
+	const parsed = parseModelString(modelToString(props.config?.model));
+	const credentialId = props.config?.credential;
+	if (parsed?.provider !== CHAT_MODEL_NODE_PROVIDER || !credentialId) return null;
+	const nodeType = installedChatModels.groupOfCredential(credentialId)?.nodeType ?? null;
+	return { nodeType, model: parsed.name, credentialId };
+});
+
+function onInstalledModelChange({ model, credentialId }: InstalledChatModelSelection) {
+	defaultModelHint.value = false;
+	const modelId = `${CHAT_MODEL_NODE_PROVIDER}/${model}`;
+	emit('update:config', {
+		model: modelId,
+		credential: credentialId,
+		// The node's model list has no reasoning flag, so reasoning stays as it is.
+		...settingsForModelChange(modelId, undefined),
+	});
+}
+
+/** Like for Ollama, the credential selects the model list, so a model pick saves it. */
+function onSelectInstalledCredential(nodeType: string, credentialId: string) {
+	installedChatModels.selectCredential(nodeType, credentialId);
+}
 
 const configProvider = computed<AgentModelProvider | null>(() => {
 	const parsed = parseModelString(modelToString(props.config?.model));
@@ -186,7 +204,50 @@ const selectedAgent = computed<AgentModelOption | null>(() => {
 	};
 });
 
-const pickerRows = computed(() => toPickerModels(pickerModels.value));
+function settingsForModelChange(
+	model: string,
+	supportsReasoning: AgentCatalogModel['reasoning'],
+): Partial<AgentJsonConfig> {
+	const capabilities = resolveModelCapabilities(model);
+	const webSearchChanges = normalizeWebSearchForModelChange(props.config, capabilities.webSearch);
+	const webSearchConfig =
+		'config' in webSearchChanges ? webSearchChanges.config : props.config?.config;
+	const promptCachingChanges = normalizePromptCachingForModelChange(
+		webSearchConfig,
+		capabilities.promptCaching,
+	);
+	const normalizedConfig =
+		'config' in promptCachingChanges ? promptCachingChanges.config : webSearchConfig;
+	const reasoningChanges = normalizeReasoningForModelChange(normalizedConfig, supportsReasoning);
+	return { ...webSearchChanges, ...promptCachingChanges, ...reasoningChanges };
+}
+
+function onPickerChange(selection: Pick<ModelPickerSelection, 'provider' | 'model'>) {
+	const nodeType = installedNodeTypeOf(selection.provider);
+	if (nodeType === undefined) {
+		if (isAgentModelProvider(selection.provider)) {
+			onModelChange({ provider: selection.provider, model: selection.model });
+		}
+		return;
+	}
+	const credentialId = installedChatModels.groups.value.find(
+		(group) => group.nodeType === nodeType,
+	)?.credentialId;
+	if (credentialId) onInstalledModelChange({ nodeType, model: selection.model, credentialId });
+}
+
+function onPickerSelectCredential(provider: ModelPickerProviderId, credentialId: string) {
+	const nodeType = installedNodeTypeOf(provider);
+	if (nodeType === undefined) {
+		if (isAgentModelProvider(provider)) onSelectCredential(provider, credentialId);
+		return;
+	}
+	onSelectInstalledCredential(nodeType, credentialId);
+	// Like a built-in provider in the new picker, the node that the agent runs binds it at once.
+	if (selectedInstalledModel.value?.nodeType === nodeType) {
+		emit('update:config', { credential: credentialId });
+	}
+}
 
 /** Personal credentials win. With none, the managed fallback is OpenAI only. */
 function defaultProviderFor(
@@ -207,67 +268,6 @@ const defaultModelKey = computed(() => {
 	return model ? `${model.provider}/${model.model}` : undefined;
 });
 
-const gatewayCreditsName = computed(() =>
-	i18n.baseText('aiGateway.credentialMode.n8nConnect.title'),
-);
-
-const selectedCredentialName = computed(() => {
-	const provider = selectedAgent.value?.provider;
-	const credentialId = provider ? pickerCredentials.value?.[provider] : undefined;
-	if (!credentialId) return undefined;
-	return credentialId === AI_GATEWAY_MANAGED_TAG
-		? gatewayCreditsName.value
-		: credentialsStore.getCredentialById(credentialId)?.name;
-});
-
-/** Each provider with a way to pay for it: Gateway credits first, then the credentials. */
-const pickerProviders = computed<ModelPickerProvider[]>(() =>
-	AGENT_MODEL_PROVIDERS.flatMap((provider) => {
-		const selectedId = pickerCredentials.value?.[provider] ?? null;
-		const credentials = [
-			...(supportsManagedCredits(provider) || selectedId === AI_GATEWAY_MANAGED_TAG
-				? [{ id: AI_GATEWAY_MANAGED_TAG, name: gatewayCreditsName.value }]
-				: []),
-			...getCredentialsForProvider(provider).map(({ id, name }) => ({ id, name })),
-		];
-		return credentials.length > 0 ? [{ provider, credentials, selectedId }] : [];
-	}),
-);
-
-/**
- * The credential cannot run the agent's model: the list that its provider confirmed
- * for it lacks the model. A list that is loading, failed or unverified does not count.
- */
-const isModelUnavailable = computed(() => {
-	const selected = selectedAgent.value;
-	const credentialId = selected ? pickerCredentials.value?.[selected.provider] : undefined;
-	if (!selected || !credentialId) return false;
-	const models = getVerifiedModels(selected.provider, credentialId);
-	return models
-		? !models.some((model) => sanitizeModelId(selected.provider, model.id) === selected.model)
-		: false;
-});
-
-const gatewayBalance = computed(() => getAiGatewayBalancePill(aiGatewayStore.balance, i18n));
-
-/**
- * The agent has no credential that it can run with: the bound credential is
- * gone, Gateway credits no longer serve its provider, or the agent has none.
- * An unbound Gateway credits default does not count.
- */
-const isCredentialMissing = computed(() => {
-	const selected = selectedAgent.value;
-	if (!selected || credentialsByProvider.value === null) return false;
-	const bound = props.config?.credential;
-	if (bound === AI_GATEWAY_MANAGED_TAG) {
-		if (!settingsStore.isAiGatewayEnabled) return true;
-		// Before the gateway config loads, no provider looks served.
-		return aiGatewayStore.config !== null && !supportsManagedCredits(selected.provider);
-	}
-	// The menus list the project's usable credentials, so the check reads the same map.
-	return !(bound && credentialsStore.getUsableCredentialById(bound));
-});
-
 function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' = 'user') {
 	const credentialId =
 		source === 'user'
@@ -279,18 +279,8 @@ function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' =
 	}
 	const modelName = sanitizeModelId(selection.provider, selection.model);
 	const model = `${selection.provider}/${modelName}`;
-	const capabilities = resolveModelCapabilities(model);
-	const webSearchChanges = normalizeWebSearchForModelChange(props.config, capabilities.webSearch);
-	const webSearchConfig =
-		'config' in webSearchChanges ? webSearchChanges.config : props.config?.config;
-	const promptCachingChanges = normalizePromptCachingForModelChange(
-		webSearchConfig,
-		capabilities.promptCaching,
-	);
-	const normalizedConfig =
-		'config' in promptCachingChanges ? promptCachingChanges.config : webSearchConfig;
-	const reasoningChanges = normalizeReasoningForModelChange(
-		normalizedConfig,
+	const settingsChanges = settingsForModelChange(
+		model,
 		getModelInfo(selection.provider, modelName, credentialId)?.reasoning,
 	);
 	// A default applied by the resolver surfaces a hint so the user knows they
@@ -305,9 +295,7 @@ function onModelChange(selection: AgentModelSelection, source: 'user' | 'auto' =
 		{
 			model,
 			credential: credentialId,
-			...webSearchChanges,
-			...promptCachingChanges,
-			...reasoningChanges,
+			...settingsChanges,
 		},
 		// A pending agent must not be persisted just because a default model was
 		// auto-applied — let the host apply it to the draft without autosaving.
@@ -359,6 +347,21 @@ watch(
 	{ immediate: true },
 );
 
+/**
+ * A new agent has no model until its default arrives: first the credentials, then the model
+ * list of the default provider. The picker shows its placeholders meanwhile, not an empty choice.
+ * A failed fetch ends the wait, so the user can pick a model.
+ */
+const defaultModelLoading = computed(() => {
+	if (props.disabled || modelToString(props.config?.model)) return false;
+	if (!initialDefaultSeeded.value) return credentialsLoading.value;
+	const provider = pendingDefaultProvider.value;
+	const credentialId = provider ? effectiveCredentials.value?.[provider] : undefined;
+	if (!provider || !credentialId || !projectId.value) return false;
+	const status = getVerificationStatus(projectId.value, provider, credentialId);
+	return status === 'idle' || status === 'loading';
+});
+
 function onSelectCredential(provider: AgentModelProvider, credentialId: string | null) {
 	// The old selector stages an Ollama credential until the user picks a model of that server.
 	// The new picker binds it at once when the agent runs Ollama, as for other providers.
@@ -378,37 +381,31 @@ function applyCredential(provider: AgentModelProvider, credentialId: string | nu
 	}
 }
 
-const projectsStore = useProjectsStore();
-const canCreateCredential = computed(() => {
-	const project = [
-		projectsStore.currentProject,
-		projectsStore.personalProject,
-		...projectsStore.myProjects,
-	].find((candidate) => candidate?.id === projectId.value);
-	return !!getResourcePermissions(project?.scopes).credential.create;
-});
-
-/** The picker reads the usable credentials, which only a fetch writes. Fetch them before the selection. */
-async function onCredentialCreated(provider: AgentModelProvider, credentialId: string) {
-	try {
-		await (projectId.value
-			? credentialsStore.fetchUsableCredentials({ projectId: projectId.value, forAgent: true })
-			: credentialsStore.refreshUsableCredentials());
-	} catch (error) {
-		showError(error, i18n.baseText('agents.builder.credentials.refreshError'));
-	}
-	// A staged Ollama credential would override the new one in the picker.
-	if (provider === 'ollama') pendingOllamaCredential.value = null;
-	// Not onSelectCredential: it only stages an Ollama credential.
-	applyCredential(provider, credentialId);
-	// The picker waits for this, so it does not show the public list first and then swap it.
-	// The user cannot close the dialog meanwhile, so a slow provider gets a time limit.
-	// After it, the list updates when the provider answers.
-	await Promise.race([
-		loadVerifiedModels(provider, credentialId),
-		new Promise<void>((resolve) => setTimeout(resolve, AGENT_CREDENTIAL_MODELS_WAIT_TIMEOUT)),
-	]);
-}
+// Reactive, so the template reads its refs without .value.
+const picker = reactive(
+	useAgentModelPickerState({
+		projectId,
+		selected: selectedAgent,
+		installedGroups: installedChatModels.groups,
+		installedSelected: selectedInstalledModel,
+		boundCredential: () => props.config?.credential,
+		credentials: pickerCredentials,
+		models: pickerModels,
+		modelCredentials: {
+			credentialsByProvider,
+			isLoading: credentialsLoading,
+			getCredentialsForProvider,
+			supportsManagedCredits,
+		},
+		catalog: { getCatalogForPicker, getVerifiedModels, loadVerifiedModels },
+		// Not onSelectCredential: it only stages an Ollama credential.
+		useCredential: (provider, credentialId) => {
+			// A staged Ollama credential would override the new one in the picker.
+			if (provider === 'ollama') pendingOllamaCredential.value = null;
+			applyCredential(provider, credentialId);
+		},
+	}),
+);
 
 const instructions = ref(props.config?.instructions ?? '');
 const instructionsEditor = ref<InstanceType<typeof N8nMarkdownEditor>>();
@@ -469,21 +466,24 @@ defineExpose({ focusInstructions, focusModel });
 						v-if="isModelPickerEnabled"
 						ref="modelPicker"
 						:disabled="props.disabled"
-						:models="pickerRows"
-						:selected="selectedAgent"
-						:credential-name="selectedCredentialName"
-						:credential-missing="isCredentialMissing"
-						:model-unavailable="isModelUnavailable"
-						:providers="pickerProviders"
-						:gateway-balance="gatewayBalance"
+						:models="picker.rows"
+						:catalog="picker.catalog"
+						:selected="picker.selection"
+						:credential-name="picker.selectedCredentialName"
+						:credential-missing="picker.isCredentialMissing"
+						:model-unavailable="picker.isModelUnavailable"
+						:providers="picker.providers"
+						:gateway-balance="picker.gatewayBalance"
 						:default-model-key="defaultModelKey"
-						:can-create-credential="canCreateCredential"
+						:can-create-credential="picker.canCreateCredential"
+						:providers-loading="picker.providersLoading"
+						:default-loading="defaultModelLoading"
 						:project-id="projectId"
 						:is-loading="isLoading"
 						data-testid="agent-model-picker"
-						@change="onModelChange"
-						@select-credential="onSelectCredential"
-						@credential-created="onCredentialCreated"
+						@change="onPickerChange"
+						@select-credential="onPickerSelectCredential"
+						@credential-created="picker.onCredentialCreated"
 					/>
 					<AgentModelSelector
 						v-else
@@ -497,9 +497,13 @@ defineExpose({ focusInstructions, focusModel });
 						:warn-missing-credentials="true"
 						:bound-credential-id="props.config?.credential ?? null"
 						require-bound-managed-credential
+						:installed-chat-models="installedChatModels.groups.value"
+						:selected-installed-model="selectedInstalledModel"
 						data-testid="agent-model-selector"
 						@change="onModelChange"
 						@select-credential="onSelectCredential"
+						@change-installed="onInstalledModelChange"
+						@select-installed-credential="onSelectInstalledCredential"
 						@close="pendingOllamaCredential = null"
 					/>
 					<N8nCallout

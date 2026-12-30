@@ -1,3 +1,4 @@
+import type { McpObservability } from '@n8n/backend-services/observability';
 import type { McpServerNodeTool } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
@@ -79,6 +80,7 @@ function setup(existing: McpServerTool[] = []) {
 		ports.nodes,
 		ports.skills,
 		fakeMcpServerDrafts(),
+		mock<McpObservability>(),
 	);
 	return { service, tools, nodes: ports.nodes, events };
 }
@@ -255,7 +257,7 @@ describe('McpServerToolsService node tool reads and edits', () => {
 		const { service, tools } = setup([toolRow()]);
 
 		await expect(
-			service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'other_name' }, ACTOR),
+			service.updateTool(USER, PROJECT_ID, SERVER_ID, TOOL_ID, { toolName: 'other_name' }, ACTOR),
 		).rejects.toThrow(BadRequestError);
 		expect(tools.updateInVersion).not.toHaveBeenCalled();
 	});

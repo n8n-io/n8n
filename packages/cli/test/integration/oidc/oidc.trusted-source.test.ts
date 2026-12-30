@@ -9,19 +9,22 @@ vi.mock('openid-client', async () => ({
 
 import type { OidcConfigDto } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
-import { CacheService } from '@n8n/backend-services';
+import { CacheService, EventService } from '@n8n/backend-services';
 import { testDb } from '@n8n/backend-test-utils';
 import { DbLockService, PersonRepository, SettingsRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { OperationalError, UserError } from '@n8n/errors';
+import { isSsoTriggerUnavailable, type TrustedSource } from '@n8n/inbound-auth';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { Cipher } from 'n8n-core';
 import type * as openidClient from 'openid-client';
+import type { MockInstance } from 'vitest';
 
 import { AUTH_COOKIE_NAME } from '@/constants';
 import { SSO_LOGIN_FAILED_REDIRECT_PATH } from '@/modules/provisioning.ee/constants';
 
 import { TrustedSourceEntity } from '@/modules/inbound-auth-core/database/entities/trusted-source.entity';
+import { TrustedSourceDbDirectory } from '@/modules/inbound-auth-core/trusted-source-directory.service';
 import {
 	SsoTrustedSourceConflictError,
 	TrustedSourceDbStore,
@@ -202,6 +205,142 @@ describe('OIDC settings as a trusted source', () => {
 		const row = await rows.findOneByOrFail({ issuer: ISSUER });
 		expect(row.config).not.toContain('sso-secret');
 		expect(await Container.get(Cipher).decryptV2(row.config)).toContain('sso-secret');
+	});
+
+	describe('with the SSO source on triggers', () => {
+		const ssoClient = {
+			kind: 'registered',
+			clientId: 'sso-client',
+			clientSecret: 'sso-secret',
+			scopes: ['openid', 'email', 'profile'],
+		};
+		const clientOf = ({ config: { authentication } }: TrustedSource) =>
+			authentication.type === 'oauth2' ? authentication.client : undefined;
+
+		/** What the trusted-source picker of a trigger lists. */
+		const picker = async (capability?: 'verify-jwt' | 'redirect-login') =>
+			await Container.get(TrustedSourceDbDirectory).listTrustedSources({
+				surface: 'trigger',
+				capability,
+			});
+
+		/** Records the discovery documents of the provider, as a discovery run does. */
+		const discover = async (source: TrustedSource) => {
+			const token = await store.claimDiscovery(source);
+			if (!token) throw new Error('The discovery of the source is claimed');
+			const endpoint = (name: string) => `${ISSUER}/protocol/openid-connect/${name}`;
+			const fetchedAt = new Date().toISOString();
+			await store.recordDiscovery(source, token, {
+				status: 'healthy',
+				lastError: null,
+				metadata: {
+					version: 1,
+					documents: [
+						{
+							kind: 'openid-configuration',
+							fetchedAt,
+							document: {
+								issuer: ISSUER,
+								authorization_endpoint: endpoint('auth'),
+								token_endpoint: endpoint('token'),
+								jwks_uri: endpoint('certs'),
+							},
+						},
+					],
+				},
+			});
+		};
+
+		beforeEach(() => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE_TRIGGERS', 'true');
+		});
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		it('shows no SSO source in the picker while SSO is not configured', async () => {
+			expect(await picker()).toEqual([]);
+		});
+
+		it('accepts the source on the trigger surface with the SSO client, so the picker of each trigger lists it', async () => {
+			await oidcService.updateConfig(settings());
+
+			const source = await ssoSource();
+			expect(source.config.surfaces.trigger).toEqual({ audiences: ['sso-client'] });
+			expect(clientOf(source)).toEqual(ssoClient);
+
+			await discover(source);
+			const listed = [{ id: source.id, name: 'SSO (OIDC)' }];
+			expect(await picker('verify-jwt')).toEqual(listed);
+			expect(await picker('redirect-login')).toEqual(listed);
+		});
+
+		it('adds what an admin source for the issuer lacks and keeps its own trigger settings', async () => {
+			const admin = await store.create({
+				name: 'Okta triggers',
+				issuer: ISSUER,
+				config: {
+					version: 3,
+					authentication: { type: 'oauth2' },
+					surfaces: { trigger: { audiences: ['api://n8n'] }, 'public-api': {} },
+				},
+			});
+
+			await oidcService.updateConfig(settings());
+
+			const source = await ssoSource();
+			expect(source.id).toBe(admin.id);
+			expect(source.config.surfaces.trigger).toEqual({ audiences: ['api://n8n'] });
+			expect(source.config.surfaces['public-api']).toEqual({});
+			expect(clientOf(source)).toEqual(ssoClient);
+		});
+
+		it('follows a new client of the OIDC login', async () => {
+			await oidcService.updateConfig(settings());
+
+			await oidcService.updateConfig(
+				settings({ clientId: 'new-client', clientSecret: 'new-secret' }),
+			);
+
+			const source = await ssoSource();
+			expect(source.config.surfaces.trigger).toEqual({ audiences: ['new-client'] });
+			expect(clientOf(source)).toEqual({
+				...ssoClient,
+				clientId: 'new-client',
+				clientSecret: 'new-secret',
+			});
+		});
+
+		it('keeps the source on triggers when the login is turned off, and the triggers refuse it', async () => {
+			await oidcService.updateConfig(settings());
+
+			await oidcService.updateConfig(settings({ loginEnabled: false }));
+
+			const source = await ssoSource();
+			expect(source.config.surfaces.trigger).toEqual({ audiences: ['sso-client'] });
+			expect(isSsoTriggerUnavailable(source.config, 'bearer')).toBe(true);
+		});
+
+		it('takes the source off the triggers on the next save with the flag off', async () => {
+			await oidcService.updateConfig(settings());
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE_TRIGGERS', 'false');
+
+			await oidcService.updateConfig(settings({ prompt: 'login' }));
+
+			const source = await ssoSource();
+			expect(source.config.surfaces).toEqual({ 'sso-login': { audiences: ['sso-client'] } });
+			expect(clientOf(source)).toBeUndefined();
+			expect(await picker()).toEqual([]);
+		});
+
+		it('deletes the source with the OIDC login when it has no surface of its own', async () => {
+			await oidcService.updateConfig(settings());
+
+			await store.removeSsoLogin('oidc');
+
+			expect(await rows.count()).toBe(0);
+		});
 	});
 
 	describe('a failed save changes nothing', () => {
@@ -399,20 +538,45 @@ describe('OIDC settings as a trusted source', () => {
 		const hasAuthCookie = (response: { headers: Record<string, unknown> }) =>
 			setCookies(response).some((cookie) => cookie.startsWith(`${AUTH_COOKIE_NAME}=`));
 
-		/** Starts a login and returns the state and nonce cookies for the callback. */
+		/** The cookies that a browser keeps from a response: the last value of each name. */
+		const keptCookies = (response: { headers: Record<string, unknown> }) => {
+			const kept = new Map<string, string>();
+			for (const cookie of setCookies(response)) {
+				const [pair] = cookie.split(';');
+				kept.set(pair.slice(0, pair.indexOf('=')), pair);
+			}
+			return [...kept.values()].join('; ');
+		};
+
+		/** What the callback needs from a start: its state and nonce cookies, and its state. */
+		type LoginStart = { cookies: string; state: string };
+
+		/** The start that a redirect to the provider sends: the kept cookies and the state of the URL. */
+		const startOf = (response: { headers: Record<string, unknown> }, url: string): LoginStart => ({
+			cookies: keptCookies(response),
+			state: new URL(url).searchParams.get('state') ?? '',
+		});
+
+		/** Starts a login and returns what the callback needs. */
 		const startLogin = async () => {
 			const response = await testServer.authlessAgent.get('/sso/oidc/login').expect(302);
 			expect(response.headers.location).toMatch(/^https:\/\/idp\.example\.com\/authorize\?/);
-			return setCookies(response)
-				.map((cookie) => cookie.split(';')[0])
-				.join('; ');
+			return startOf(response, response.headers.location);
 		};
 
-		const callback = async (cookies: string) =>
+		/** The provider sends the user back with a code and the state of `start`. */
+		const callback = async ({ cookies, state }: LoginStart, status = 302) =>
 			await testServer.authlessAgent
-				.get('/sso/oidc/callback?code=auth-code&state=any')
+				.get(`/sso/oidc/callback?code=auth-code&state=${encodeURIComponent(state)}`)
 				.set('Cookie', cookies)
-				.expect(302);
+				.expect(status);
+
+		let emit: MockInstance<EventService['emit']>;
+		/** The payloads of the fallback events, in the order that the steps sent them. */
+		const fallbacks = () =>
+			emit.mock.calls
+				.filter(([name]) => name === 'oidc-login-fallback-used')
+				.map(([, payload]) => payload);
 
 		beforeEach(async () => {
 			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', 'true');
@@ -426,10 +590,12 @@ describe('OIDC settings as a trusted source', () => {
 					async (_server: URL, clientId: string, clientSecret: string) =>
 						new realClient.Configuration(providerDocument, clientId, clientSecret),
 				);
+			emit = vi.spyOn(Container.get(EventService), 'emit');
 		});
 
 		afterEach(() => {
 			vi.unstubAllEnvs();
+			emit.mockRestore();
 		});
 
 		it('logs the user in with the settings of the source and live discovery', async () => {
@@ -448,6 +614,7 @@ describe('OIDC settings as a trusted source', () => {
 			);
 			const [configuration] = authorizationCodeGrantMock.mock.calls[0];
 			expect(configuration.serverMetadata().token_endpoint).toBe('https://idp.example.com/token');
+			expect(fallbacks()).toEqual([]);
 		});
 
 		it('logs the user in when discovery of the source failed and stored no documents', async () => {
@@ -459,18 +626,86 @@ describe('OIDC settings as a trusted source', () => {
 
 			expect(response.headers.location).toBe('/');
 			expect(hasAuthCookie(response)).toBe(true);
+			expect(fallbacks()).toEqual([]);
 		});
 
-		it('refuses the callback and a new login, with no session, when no source holds the login', async () => {
-			const cookies = await startLogin();
-			await rows.delete({ id: (await ssoSource()).id });
+		it('logs the user in with the settings row when no source holds the login', async () => {
+			await store.removeSsoLogin('oidc');
 
-			const response = await callback(cookies);
+			const response = await callback(await startLogin());
+
+			expect(response.headers.location).toBe('/');
+			expect(hasAuthCookie(response)).toBe(true);
+			expect(fallbacks()).toEqual([{ reason: 'no-holder', stage: 'login-start' }]);
+		});
+
+		it('starts the login again with the settings row when the code exchange fails, and logs the user in', async () => {
+			authorizationCodeGrantMock.mockRejectedValueOnce(new Error('invalid_grant'));
+
+			const restart = await callback(await startLogin());
+
+			expect(restart.headers.location).toMatch(/^https:\/\/idp\.example\.com\/authorize\?/);
+			expect(hasAuthCookie(restart)).toBe(false);
+
+			const response = await callback(startOf(restart, restart.headers.location));
+
+			expect(response.headers.location).toBe('/');
+			expect(hasAuthCookie(response)).toBe(true);
+			expect(authorizationCodeGrantMock).toHaveBeenCalledTimes(2);
+			expect(fallbacks()).toEqual([{ reason: 'code-exchange-failed', stage: 'callback' }]);
+		});
+
+		it('fails a restarted login that fails again, and does not start it a third time', async () => {
+			authorizationCodeGrantMock.mockRejectedValue(new Error('invalid_grant'));
+
+			const restart = await callback(await startLogin());
+			const response = await callback(startOf(restart, restart.headers.location));
+
+			expect(response.headers.location.endsWith(SSO_LOGIN_FAILED_REDIRECT_PATH)).toBe(true);
+			expect(hasAuthCookie(response)).toBe(false);
+			expect(fallbacks()).toEqual([{ reason: 'code-exchange-failed', stage: 'callback' }]);
+		});
+
+		it('fails the callback, with no fallback, when its state is not the state of the start', async () => {
+			const { cookies } = await startLogin();
+
+			const response = await callback({ cookies, state: 'n8n_state:other' });
 
 			expect(response.headers.location.endsWith(SSO_LOGIN_FAILED_REDIRECT_PATH)).toBe(true);
 			expect(hasAuthCookie(response)).toBe(false);
 			expect(authorizationCodeGrantMock).not.toHaveBeenCalled();
-			await testServer.authlessAgent.get('/sso/oidc/login').expect(403);
+			expect(fallbacks()).toEqual([]);
+		});
+
+		it('refuses the login, with no fallback, when the source turns the login off', async () => {
+			const start = await startLogin();
+			// Only a direct source write makes the source and the settings row differ.
+			await store.saveSsoLogin({
+				name: 'SSO (OIDC)',
+				issuer: ISSUER,
+				protocol: 'oidc',
+				config: fromOidcSettings(settings({ loginEnabled: false })),
+			});
+
+			const response = await callback(start);
+
+			expect(response.headers.location.endsWith(SSO_LOGIN_FAILED_REDIRECT_PATH)).toBe(true);
+			expect(hasAuthCookie(response)).toBe(false);
+			expect(authorizationCodeGrantMock).not.toHaveBeenCalled();
+			expect(fallbacks()).toEqual([]);
+		});
+
+		it('shows the admin which settings the connection test used, and why', async () => {
+			await store.removeSsoLogin('oidc');
+			const start = await testServer.authAgentFor(owner).post('/sso/oidc/config/test').expect(200);
+
+			const response = await callback(startOf(start, start.body.data.url), 200);
+
+			expect(response.text).toContain('<li><strong>Source:</strong> Saved OIDC settings</li>');
+			expect(response.text).toContain(
+				"<li><strong>Fallback reason:</strong> There isn't exactly one trusted source for OIDC login.</li>",
+			);
+			expect(fallbacks()).toEqual([{ reason: 'no-holder', stage: 'test' }]);
 		});
 	});
 });

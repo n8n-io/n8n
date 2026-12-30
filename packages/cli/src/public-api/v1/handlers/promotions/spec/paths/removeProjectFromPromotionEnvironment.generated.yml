@@ -5,7 +5,7 @@ summary: 'Beta: Unlink a project from a promotion environment'
 description: |-
   **Beta** — breaking changes may still occur without major version bump.
 
-  Unlinks a team project from a project-scoped environment. The project then uses the default environment of that direction. The unlink changes nothing in Git, and the repository of the project environment keeps its last content. A project that is not linked returns 204. While project environments are off, the request returns 403. Without `project:update` on the project, the request returns 403. When the project is linked to another environment of that direction, the request returns 409. Open promotion reviews of a Promote environment that hold the project return 409. Close them first. For a Promote unlink, another operation on the project environment returns 423.
+  Unlinks a team project from a project-scoped environment. The project then uses the default environment of that direction. For a Promote environment, n8n first removes the project from the base branch of its repository with a commit. The provider credentials need push access to that base branch. When the Git host rejects the push, for example on a protected branch, the unlink still succeeds, and `warnings` says that the files of the project are still in the repository. Remove them by hand if needed. Other Git errors stop the unlink as for a Promote (400 or 503), and nothing changes. An unlink from an Apply environment changes nothing in Git. A project that is not linked returns 200 without `warnings`. While project environments are off, the request returns 403. Without `project:update` on the project, the request returns 403. When the project is linked to another environment of that direction, the request returns 409. Open promotion reviews of a Promote environment that hold the project return 409. Close them first. For a Promote unlink, another operation on the project environment returns 423. When n8n pushed the removal but cannot unlink the project after it, the request returns 503 or 500 with a message that says so. Remove the project again.
 
   Requires the `promotions:manageEnvironments` API key scope.
 x-required-scope: promotions:manageEnvironments
@@ -24,8 +24,14 @@ parameters:
     name: projectId
     in: path
 responses:
-  '204':
+  '200':
     description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/promotionEnvironmentWarningsPublicDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
   '401':
     $ref: ../../../../shared/spec/responses/unauthorized.yml
   '403':
@@ -38,5 +44,7 @@ responses:
     $ref: ../../../../shared/spec/responses/locked.yml
   '429':
     $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '500':
+    $ref: ../../../../shared/spec/responses/internalServerError.yml
   '503':
     $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

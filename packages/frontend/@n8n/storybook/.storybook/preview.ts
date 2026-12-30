@@ -12,6 +12,7 @@ import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
 import { applyN8nTheme } from './applyN8nTheme';
+import { trackIconLoads } from './iconLoads';
 import { ThemedDocsContainer } from './ThemedDocsContainer';
 import './storybook.scss';
 
@@ -38,7 +39,7 @@ function hasAppliedTheme(): boolean {
 }
 
 setup((app) => {
-	app.provide(IconBodyLoaderKey, loadLucideIconBody);
+	app.provide(IconBodyLoaderKey, trackIconLoads(loadLucideIconBody));
 
 	const pinia = createPinia();
 	app.use(pinia);

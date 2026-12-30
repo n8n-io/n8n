@@ -1,6 +1,8 @@
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { getResourcePermissions } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router';
 
 /** Whether the PostHog flag turns custom MCP servers on. No provider means off. */
 export function isCustomMcpServersFlagEnabled() {
@@ -15,6 +17,21 @@ export function isCustomMcpServersEnabled() {
 	);
 }
 
+export function canOpenProjectRoute(
+	to: RouteLocationNormalized,
+	permission: 'canList' | 'canRead',
+): true | RouteLocationRaw {
+	const { projectId } = to.params;
+	return (
+		(isCustomMcpServersEnabled() &&
+			typeof projectId === 'string' &&
+			getMcpServerPermissions(projectId)[permission]) || {
+			name: VIEWS.PROJECTS_WORKFLOWS,
+			params: { projectId },
+		}
+	);
+}
+
 /** Reads reactive state, so call it in a `computed`. */
 export function getMcpServerPermissions(projectId: string) {
 	const permissions = capabilityRegistry.use(capabilities.projectPermissions);
@@ -25,12 +42,20 @@ export function getMcpServerPermissions(projectId: string) {
 	return {
 		canList: Boolean(mcpServer?.list),
 		canRead: Boolean(mcpServer?.read),
+		canPreviewAsMember:
+			writable && Boolean(mcpServer?.connect) && Boolean(resources.workflow?.execute),
 		canCreate: writable && Boolean(mcpServer?.create),
 		canUpdate: writable && Boolean(mcpServer?.update),
 		canDelete: writable && Boolean(mcpServer?.delete),
 		canPublish: writable && Boolean(mcpServer?.publish),
 		canCreateWorkflow: writable && Boolean(resources.workflow?.create),
 		canCreateAgent: writable && Boolean(resources.agent?.create),
+		canAddWorkflows:
+			writable &&
+			Boolean(mcpServer?.update) &&
+			Boolean(resources.workflow?.list) &&
+			Boolean(resources.workflow?.read) &&
+			Boolean(resources.workflow?.execute),
 		canAddAgents:
 			writable &&
 			Boolean(mcpServer?.update) &&

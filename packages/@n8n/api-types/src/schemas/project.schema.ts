@@ -1,5 +1,3 @@
-import '../openapi-extend';
-
 import { assignableProjectRoleSchema } from '@n8n/permissions';
 import { z } from 'zod';
 

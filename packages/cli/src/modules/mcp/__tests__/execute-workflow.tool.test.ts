@@ -504,6 +504,9 @@ describe('execute-workflow MCP tool', () => {
 				const runCall = (workflowRunner.run as Mock).mock
 					.calls[0][0] as IWorkflowExecutionDataProcess;
 				expect(runCall.startNodes).toEqual([{ name: 'WebhookNode', sourceData: null }]);
+				// The MCP caller started the run, not an HTTP request.
+				expect(runCall.executionMode).toBe('webhook');
+				expect(runCall.triggerUserId).toBe('user-1');
 				expect(runCall.pinData).toMatchObject({
 					WebhookNode: [
 						{

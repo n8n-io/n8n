@@ -30,6 +30,7 @@ import { BadRequestError, UnsupportedMediaTypeError } from '@n8n/errors';
 import { License } from '@/license';
 import { assertContentType } from '@/public-api/media-types/content-type';
 import { sendBinaryResponse } from '@/public-api/media-types/binary-response';
+import { sendJsonStreamResponse } from '@/public-api/media-types/json-stream-response';
 import type { RequestBodyHandler } from '@/public-api/media-types/request-body';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { USER_QUOTA_FORBIDDEN_MESSAGE } from '@/public-api/constants';
@@ -225,6 +226,10 @@ export class PublicApiControllerRegistry {
 
 				const body = route.responseDto ? route.responseDto.parse(result) : result;
 				await this.storeIdempotencyResponse(res, successStatus, body);
+				if (route.streamJsonResponse) {
+					await sendJsonStreamResponse(res, successStatus, body);
+					return;
+				}
 				res.status(successStatus).json(body);
 			};
 

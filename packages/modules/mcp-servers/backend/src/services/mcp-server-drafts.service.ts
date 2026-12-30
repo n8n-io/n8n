@@ -21,6 +21,7 @@ import { McpServerUrlChangedError } from '../errors/mcp-server-url-changed.error
 export type McpServerDraft = {
 	serverId: string;
 	versionId: string;
+	slug: string;
 	previous: McpServerRecord;
 	ctx: OperationContext;
 };
@@ -164,7 +165,7 @@ export class McpServerDraftsService {
 			);
 			await this.tools.copyVersion(serverId, source.versionId, version.id, ctx);
 			const result = apply
-				? await apply({ serverId, versionId: version.id, previous, ctx })
+				? await apply({ serverId, versionId: version.id, slug, previous, ctx })
 				: (undefined as T);
 			// The fence: if another save moved the draft after the read, nothing changes.
 			if (!(await this.servers.moveDraft(serverId, previous.draftVersionId, version.id, ctx))) {

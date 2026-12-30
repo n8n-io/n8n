@@ -5,7 +5,7 @@ import type { WorkflowExecution, WorkflowStepExecution } from '../entities';
 import { TypeOrmExecutionViewStore } from '../typeorm-execution-view-store';
 
 describe('TypeOrmExecutionViewStore', () => {
-	it('joins only the graph steps into the steps of the execution view', async () => {
+	it('joins the graph steps and the spawned steps into the steps of the execution view', async () => {
 		const view = { id: 'exec-1', steps: [] };
 		const query = {
 			select: vi.fn().mockReturnThis(),
@@ -30,7 +30,7 @@ describe('TypeOrmExecutionViewStore', () => {
 		expect(query.leftJoin).toHaveBeenCalledWith(
 			'workflow_step_execution',
 			'step',
-			"step.execution_id = execution.id AND step.kind = 'graph'",
+			'step.execution_id = execution.id',
 		);
 	});
 });

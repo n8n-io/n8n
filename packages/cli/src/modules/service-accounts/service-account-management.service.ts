@@ -10,6 +10,7 @@ import {
 	GLOBAL_MEMBER_ROLE,
 	type OperationContext,
 	Person,
+	ProjectRelationRepository,
 	type Role,
 	RoleRepository,
 	type ServiceAccount,
@@ -19,7 +20,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
-import { isBuiltInRole, SERVICE_ACCOUNT_ALLOWED_SCOPES } from '@n8n/permissions';
+import { checkServiceAccountRole, isBuiltInRole } from '@n8n/permissions';
 import { randomUUID } from 'node:crypto';
 import { validate as isUuid } from 'uuid';
 
@@ -27,8 +28,6 @@ import { OAuthClientCredentialRepository } from '@/modules/oauth-server/database
 import { OAuthClientRepository } from '@/modules/oauth-server/database/repositories/oauth-client.repository';
 import { OwnershipService } from '@/services/ownership.service';
 import { ServiceAccountService } from '@/services/service-account.service';
-
-const allowedScopes: ReadonlySet<string> = new Set(SERVICE_ACCOUNT_ALLOWED_SCOPES);
 
 /**
  * Manages the standalone service accounts: create, read, update, disable,
@@ -47,6 +46,7 @@ export class ServiceAccountManagementService {
 		private readonly serviceAccountService: ServiceAccountService,
 		private readonly ownershipService: OwnershipService,
 		private readonly credentialRepository: OAuthClientCredentialRepository,
+		private readonly projectRelationRepository: ProjectRelationRepository,
 	) {}
 
 	/**
@@ -104,14 +104,19 @@ export class ServiceAccountManagementService {
 			accounts.map(({ id }) => id),
 			{},
 		);
-		const lastUsedAt = await this.credentialRepository.findLastUsedAtByClientIds(
-			[...clientIds.values()],
-			{},
-		);
+		const [lastUsedAt, projects] = await Promise.all([
+			this.credentialRepository.findLastUsedAtByClientIds([...clientIds.values()], {}),
+			this.projectRelationRepository.findTeamProjectsByUserIds(accounts.map(({ id }) => id)),
+		]);
 		return {
 			items: accounts.map((account) => {
 				const clientId = clientIds.get(account.id) ?? null;
-				return toResponse(account, clientId, clientId ? lastUsedAt.get(clientId) : undefined);
+				return toResponse(
+					account,
+					clientId,
+					clientId ? lastUsedAt.get(clientId) : undefined,
+					projects.get(account.id) ?? [],
+				);
 			}),
 			count,
 		};
@@ -122,10 +127,18 @@ export class ServiceAccountManagementService {
 		const account = await this.findStandaloneOrFail(id);
 		const clientIds = await this.oauthClientRepository.findServiceAccountClientIds([id], {});
 		const clientId = clientIds.get(id) ?? null;
-		const lastUsedAt = clientId
-			? await this.credentialRepository.findLastUsedAtByClientIds([clientId], {})
-			: new Map<string, Date>();
-		return toResponse(account, clientId, clientId ? lastUsedAt.get(clientId) : undefined);
+		const [lastUsedAt, projects] = await Promise.all([
+			clientId
+				? this.credentialRepository.findLastUsedAtByClientIds([clientId], {})
+				: new Map<string, Date>(),
+			this.projectRelationRepository.findTeamProjectsByUserIds([id]),
+		]);
+		return toResponse(
+			account,
+			clientId,
+			clientId ? lastUsedAt.get(clientId) : undefined,
+			projects.get(id) ?? [],
+		);
 	}
 
 	/**
@@ -280,7 +293,7 @@ export class ServiceAccountManagementService {
 	 */
 	private async resolveRole(slug: string): Promise<Role> {
 		if (isBuiltInRole(slug)) {
-			if (slug !== GLOBAL_MEMBER_ROLE.slug) {
+			if (!checkServiceAccountRole({ slug, scopes: [] }).ok) {
 				throw new BadRequestError(`A service account cannot have the role "${slug}"`);
 			}
 			return GLOBAL_MEMBER_ROLE;
@@ -294,12 +307,11 @@ export class ServiceAccountManagementService {
 			throw new ForbiddenError(`The role "${slug}" is not available in your current license.`);
 		}
 
-		const notAllowed = role.scopes
-			.map((scope) => scope.slug)
-			.filter((scope) => !allowedScopes.has(scope));
-		if (notAllowed.length > 0) {
+		const check = checkServiceAccountRole({ slug, scopes: role.scopes.map((scope) => scope.slug) });
+
+		if (!check.ok && check.reason === 'scopes') {
 			throw new BadRequestError(
-				`A service account cannot have the role "${slug}", because the role holds scopes that a service account cannot have: ${notAllowed.join(', ')}. Remove them from the role, or use another role.`,
+				`A service account cannot have the role "${slug}", because the role holds scopes that a service account cannot have: ${check.scopes.join(', ')}. Remove them from the role, or use another role.`,
 			);
 		}
 		return role;
@@ -310,6 +322,7 @@ function toResponse(
 	account: ServiceAccount,
 	clientId: string | null,
 	lastUsedAt: Date | undefined,
+	projects: { id: string; name: string }[],
 ): ServiceAccountResponse {
 	const { createdBy } = account.details;
 	return {
@@ -320,6 +333,7 @@ function toResponse(
 		clientId,
 		disabled: account.disabled,
 		lastUsedAt: lastUsedAt?.toISOString() ?? null,
+		projects,
 		createdAt: account.createdAt.toISOString(),
 		createdBy: createdBy ? toCreator(createdBy) : null,
 	};

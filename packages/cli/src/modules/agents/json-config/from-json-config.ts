@@ -53,8 +53,8 @@ import {
 import { buildVectorStore } from '@/modules/knowledge/vector-stores/factory';
 import { createVectorStoreErrorSanitizer } from '@/modules/knowledge/vector-stores/error-sanitizer';
 import type { FinishKnowledgeToolCall } from '../agent-knowledge-usage-tracker';
+import { WEB_SEARCH_TOOL_NAME } from '../tools/built-in-tool-names';
 
-const WEB_SEARCH_TOOL_NAME = 'web_search';
 const WEB_SEARCH_INPUT_SCHEMA = z.object({
 	query: z.string().min(1).describe('Search query'),
 	maxResults: z.number().int().min(1).max(10).optional().describe('Maximum number of results'),
@@ -125,8 +125,7 @@ export interface BuildFromJsonOptions {
 	/**
 	 * When provided, each entry in `config.mcpServers` is built into an
 	 * `McpClient` and attached to the agent via `agent.mcp(client)`. The
-	 * platform layer is responsible for tracking returned clients for
-	 * teardown when the runtime is evicted.
+	 * platform layer is responsible for closing the runtime when the run ends.
 	 *
 	 */
 	buildMcpClient?: McpClientBuilder;
@@ -161,9 +160,7 @@ export interface BuildFromJsonOptions {
 	attachAuthPendingMcpServers?: boolean;
 	/**
 	 * Build for the in-app preview chat, which appends
-	 * {@link PREVIEW_SELF_MODIFICATION_POLICY} to the instructions. Runtimes
-	 * built with this differ from every other surface, so callers must keep
-	 * them on their own cache key.
+	 * {@link PREVIEW_SELF_MODIFICATION_POLICY} to the instructions.
 	 */
 	previewChat?: boolean;
 	/** Called when each vector store search starts. The returned function gets the size of the output that the model gets. */

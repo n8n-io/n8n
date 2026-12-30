@@ -81,8 +81,6 @@ export type BranchPackage = Readonly<{
 	branchName: string;
 	commitSha: string | null;
 	files: PackageFile[];
-	/** Whether the branch holds a package manifest. It can list other projects when `files` is empty. */
-	hasManifest: boolean;
 	/**
 	 * The package derived from the slice of the project at `commitSha`, with the import limits on
 	 * the slice. `null` when the branch has no commit or no package.

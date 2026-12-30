@@ -56,12 +56,7 @@ describe('McpServerConnectionRecorder', () => {
 
 			await recorder.recordUse(server, 'user-1', 'client-1');
 
-			expect(connections.insertFirstUse).toHaveBeenCalledWith(
-				key,
-				'sales-tools',
-				'Claude Code',
-				NOW,
-			);
+			expect(connections.insertFirstUse).toHaveBeenCalledWith(key, server, 'Claude Code', NOW);
 			expect(events.emit).toHaveBeenCalledWith('mcp-server-connected', {
 				serverId: 'server-1',
 				userId: 'user-1',
@@ -97,7 +92,7 @@ describe('McpServerConnectionRecorder', () => {
 
 			expect(connections.insertFirstUse).toHaveBeenCalledWith(
 				{ ...key, target: 'preview' },
-				'sales-tools',
+				server,
 				'Claude Code',
 				NOW,
 			);
@@ -115,12 +110,7 @@ describe('McpServerConnectionRecorder', () => {
 
 			await recorder.recordUse(server, 'user-1', 'client-1');
 
-			expect(connections.insertFirstUse).toHaveBeenCalledWith(
-				key,
-				'sales-tools',
-				'Unknown client',
-				NOW,
-			);
+			expect(connections.insertFirstUse).toHaveBeenCalledWith(key, server, 'Unknown client', NOW);
 		});
 
 		it('cuts a long name to the 255 characters of the column', async () => {
@@ -128,12 +118,7 @@ describe('McpServerConnectionRecorder', () => {
 
 			await recorder.recordUse(server, 'user-1', 'client-1');
 
-			expect(connections.insertFirstUse).toHaveBeenCalledWith(
-				key,
-				'sales-tools',
-				'a'.repeat(255),
-				NOW,
-			);
+			expect(connections.insertFirstUse).toHaveBeenCalledWith(key, server, 'a'.repeat(255), NOW);
 		});
 
 		it('sends no event when another main wrote the row first', async () => {

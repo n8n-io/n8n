@@ -6,7 +6,7 @@ import { N8nBadge, N8nButton, N8nText } from '@n8n/design-system';
 import { N8nDataTableServer } from '@n8n/design-system/legacy';
 import type { TableHeader } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
-import TimeAgo from '@/app/components/TimeAgo.vue';
+import { creatorName } from '@/features/settings/users/users.utils';
 
 type BadgeVariant = 'success' | 'warning' | 'subtle';
 
@@ -104,13 +104,35 @@ const formatDate = (iso: string) => dateformat(iso, 'd mmm yyyy');
 			</N8nBadge>
 		</template>
 		<template #[`item.createdAt`]="{ item }">
-			<N8nText color="text-dark">{{ formatDate(item.createdAt) }}</N8nText>
+			<div :class="$style.cell">
+				<N8nText color="text-dark">{{ formatDate(item.createdAt) }}</N8nText>
+				<N8nText
+					v-if="creatorName(item.createdBy)"
+					step="xs"
+					color="text-light"
+					:class="$style.ellipsis"
+					:data-test-id="`client-secret-created-by-${item.id}`"
+					>{{
+						i18n.baseText('settings.serviceAccounts.secrets.createdBy', {
+							interpolate: { name: creatorName(item.createdBy) },
+						})
+					}}</N8nText
+				>
+			</div>
 		</template>
 		<template #[`item.lastUsedAt`]="{ item }">
-			<N8nText color="text-dark">
-				<TimeAgo v-if="item.lastUsedAt" :date="item.lastUsedAt" capitalize />
-				<template v-else>{{ i18n.baseText('settings.serviceAccounts.secrets.never') }}</template>
-			</N8nText>
+			<div v-if="item.lastUsedAt" :class="$style.cell">
+				<N8nText color="text-dark">{{ formatDate(item.lastUsedAt) }}</N8nText>
+				<N8nText
+					step="xs"
+					color="text-light"
+					:data-test-id="`client-secret-last-used-time-${item.id}`"
+					>{{ dateformat(item.lastUsedAt, 'HH:MM') }}</N8nText
+				>
+			</div>
+			<N8nText v-else color="text-dark">{{
+				i18n.baseText('settings.serviceAccounts.secrets.never')
+			}}</N8nText>
 		</template>
 		<template #[`item.expiresAt`]="{ item }">
 			<N8nText :color="item.expiresAt ? 'text-dark' : 'text-light'">
@@ -140,11 +162,14 @@ const formatDate = (iso: string) => dateformat(iso, 'd mmm yyyy');
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/utils';
 
-.name {
+.name,
+.cell {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--5xs);
 	min-width: 0;
+	/* The cells have no vertical padding. Two lines would touch the row border without this. */
+	padding-block: var(--spacing--xs);
 }
 
 .ellipsis {

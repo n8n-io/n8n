@@ -132,6 +132,7 @@ export class OAuthClientCredentialsService {
 			client.id,
 			audience,
 			scopes,
+			'client-credentials',
 		);
 
 		const credentialId = match.id;

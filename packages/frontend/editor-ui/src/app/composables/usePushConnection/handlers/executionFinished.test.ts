@@ -129,36 +129,36 @@ describe('refreshWalletAfterBilledRun()', () => {
 		setActivePinia(createTestingPinia());
 	});
 
-	it('does nothing when the AI gateway is disabled', () => {
+	it('does nothing when the AI gateway is disabled', async () => {
 		const settingsStore = mockedStore(useSettingsStore);
 		settingsStore.isAiGatewayEnabled = false;
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 
-		refreshWalletAfterBilledRun(documentId);
+		await refreshWalletAfterBilledRun(documentId);
 
 		expect(aiGatewayStore.fetchWallet).not.toHaveBeenCalled();
 	});
 
-	it('does not refresh the wallet when no node used a managed credential', () => {
+	it('does not refresh the wallet when no node used a managed credential', async () => {
 		const settingsStore = mockedStore(useSettingsStore);
 		settingsStore.isAiGatewayEnabled = true;
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 		aiGatewayStore.hasGatewayManagedCredential.mockReturnValue(false);
 		stubWorkflowNodes([mock<INodeUi>({ disabled: false })]);
 
-		refreshWalletAfterBilledRun(documentId);
+		await refreshWalletAfterBilledRun(documentId);
 
 		expect(aiGatewayStore.fetchWallet).not.toHaveBeenCalled();
 	});
 
-	it('force-refreshes the wallet when a node used a managed credential', () => {
+	it('force-refreshes the wallet when a node used a managed credential', async () => {
 		const settingsStore = mockedStore(useSettingsStore);
 		settingsStore.isAiGatewayEnabled = true;
 		const aiGatewayStore = mockedStore(useAiGatewayStore);
 		aiGatewayStore.hasGatewayManagedCredential.mockReturnValue(true);
 		stubWorkflowNodes([mock<INodeUi>({ disabled: false })]);
 
-		refreshWalletAfterBilledRun(documentId);
+		await refreshWalletAfterBilledRun(documentId);
 
 		expect(aiGatewayStore.fetchWallet).toHaveBeenCalledWith({ force: true });
 	});
@@ -1677,5 +1677,161 @@ describe('low Gateway credits balance toast', () => {
 			'canvas_chat',
 			expect.objectContaining({ level: 'low' }),
 		);
+	});
+});
+
+describe('executionFinished with the Gateway credits backup', () => {
+	const executionId = 'exec-backup';
+	const executionStart = new Date('2026-01-01T10:00:00.000Z');
+
+	function finishWith(
+		runData: Record<string, unknown>,
+		status: 'success' | 'error' | 'waiting' = 'success',
+	) {
+		vi.spyOn(
+			useWorkflowExecutionStateStore(documentId),
+			'activeExecutionId',
+			'get',
+		).mockReturnValue(executionId);
+		vi.spyOn(useWorkflowsStore(), 'fetchExecutionDataById').mockResolvedValue({
+			id: executionId,
+			workflowId: '1',
+			finished: true,
+			mode: 'manual',
+			status,
+			startedAt: executionStart,
+			createdAt: executionStart,
+			workflowData: mock<IWorkflowDb>({ id: '1', nodes: [], connections: {} }),
+			data: createRunExecutionData({
+				resultData: {
+					runData: runData as never,
+					...(status === 'error' && { error: new Error('Send email failed') as never }),
+				},
+				...(status === 'waiting' && { waitTill: new Date() }),
+			}),
+		});
+		return executionFinished(
+			{ type: 'executionFinished', data: { executionId, workflowId: '1', status } },
+			opts,
+		);
+	}
+
+	const task = (metadata?: object, startTime = executionStart.getTime() + 1000) => ({
+		executionStatus: 'success' as const,
+		executionTime: 0,
+		startTime,
+		executionIndex: 0,
+		source: [],
+		...(metadata && { metadata }),
+	});
+
+	let fetchWallet: ReturnType<typeof vi.spyOn>;
+
+	beforeEach(() => {
+		setActivePinia(createTestingPinia({ stubActions: false }));
+		mockShowMessage.mockClear();
+		fetchWallet = vi.spyOn(useAiGatewayStore(), 'fetchWallet').mockResolvedValue(undefined);
+	});
+
+	it('warns that the run used Gateway credits and refreshes the wallet', async () => {
+		await finishWith({
+			'Draft reply': [task({ gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } })],
+		});
+
+		expect(mockShowMessage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: 'warning',
+				title: 'Ran on Gateway credits as a backup',
+			}),
+		);
+		expect(fetchWallet).toHaveBeenCalledWith({ force: true });
+	});
+
+	it('warns also when a later node fails after the backup ran', async () => {
+		await finishWith(
+			{ 'Draft reply': [task({ gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } })] },
+			'error',
+		);
+
+		expect(mockShowMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Ran on Gateway credits as a backup' }),
+		);
+		expect(fetchWallet).toHaveBeenCalledWith({ force: true });
+	});
+
+	it('tells why the backup did not help, and keeps the wallet', async () => {
+		await finishWith(
+			{
+				'Draft reply': [
+					task({
+						gatewayCreditsFallback: {
+							nodes: [],
+							failures: [{ node: 'OpenAI Chat Model', reason: 'customUrl' }],
+						},
+					}),
+				],
+			},
+			'error',
+		);
+
+		expect(mockShowMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Gateway credits backup not used' }),
+		);
+		expect(fetchWallet).not.toHaveBeenCalled();
+	});
+
+	// A waiting execution has not finished, so the warning waits for its last part.
+	it('shows no backup warning while the execution waits', async () => {
+		await finishWith(
+			{ 'Draft reply': [task({ gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } })] },
+			'waiting',
+		);
+
+		expect(mockShowMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Ran on Gateway credits as a backup' }),
+		);
+		expect(fetchWallet).not.toHaveBeenCalled();
+	});
+
+	// A partial run gets the tasks of the earlier run again, with their metadata.
+	it('shows no backup warning for a task of an earlier run that a partial run reuses', async () => {
+		const earlierRun = executionStart.getTime() - 60_000;
+		await finishWith({
+			'Draft reply': [
+				task({ gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } }, earlierRun),
+			],
+			'Send email': [task()],
+		});
+
+		expect(mockShowMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Ran on Gateway credits as a backup' }),
+		);
+		expect(fetchWallet).not.toHaveBeenCalled();
+	});
+
+	it('shows no backup warning for a normal run', async () => {
+		await finishWith({ 'Draft reply': [task()] });
+
+		expect(mockShowMessage).not.toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Ran on Gateway credits as a backup' }),
+		);
+		expect(fetchWallet).not.toHaveBeenCalled();
+	});
+
+	it('closes the backup warning of an earlier run after a normal run', async () => {
+		const close = vi.fn();
+		mockShowMessage.mockImplementation((options: { title?: string }) =>
+			options.title === 'Ran on Gateway credits as a backup' ? { close } : undefined,
+		);
+		try {
+			await finishWith({
+				'Draft reply': [task({ gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } })],
+			});
+			await finishWith({ 'Draft reply': [task()] });
+
+			expect(close).toHaveBeenCalledTimes(1);
+		} finally {
+			mockShowMessage.mockReset();
+		}
 	});
 });

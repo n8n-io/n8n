@@ -27,6 +27,10 @@ import {
 	type AgentConfigSetting,
 } from './agent-modification-telemetry.service';
 import { AgentPolicyService } from './agent-policy.service';
+import {
+	findReservedToolNameCollisions,
+	findReservedVectorStoreToolNameCollisions,
+} from './tools/reserved-tool-names';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import type { Agent, ProjectAgent } from './entities/agent.entity';
 import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
@@ -74,6 +78,49 @@ export interface ConfigReplacement {
 	changedSettings: AgentConfigSetting[];
 }
 
+/** Returns an error when a vector store tool name collides with a configured tool. */
+function findVectorStoreToolNameError(config: AgentJsonConfig): string | undefined {
+	const collisions = findVectorStoreToolNameCollisions(config);
+	if (collisions.length === 0) return undefined;
+	return `Vector store tool name collides with an existing tool: ${collisions.join(', ')}`;
+}
+
+/** The built-in tool names that the tools and vector stores of `config` use. */
+function getReservedToolNamesInUse(config: AgentJsonConfig): Set<string> {
+	return new Set([
+		...findReservedToolNameCollisions(config).map(({ name }) => name),
+		...findReservedVectorStoreToolNameCollisions(config).map(({ toolName }) => toolName),
+	]);
+}
+
+/**
+ * Returns an error when `config` adds a built-in tool name that `storedConfig` does not use.
+ * A name that `storedConfig` already uses is allowed, so the user can still save the agent.
+ */
+function findNewReservedToolNameError(
+	config: AgentJsonConfig,
+	storedConfig: AgentJsonConfig | null,
+): string | undefined {
+	const namesInStoredConfig = storedConfig ? getReservedToolNamesInUse(storedConfig) : new Set();
+	const isNew = (name: string) => !namesInStoredConfig.has(name);
+
+	const newToolNames = findReservedToolNameCollisions(config)
+		.map(({ name }) => name)
+		.filter(isNew);
+	if (newToolNames.length > 0) {
+		return `Tool name is reserved for a built-in tool: ${newToolNames.join(', ')}`;
+	}
+
+	const newVectorStoreToolNames = findReservedVectorStoreToolNameCollisions(config)
+		.map(({ toolName }) => toolName)
+		.filter(isNew);
+	if (newVectorStoreToolNames.length > 0) {
+		return `Vector store tool name is reserved for a built-in tool: ${newVectorStoreToolNames.join(', ')}`;
+	}
+
+	return undefined;
+}
+
 @Service()
 export class AgentConfigPreparationService {
 	constructor(
@@ -111,6 +158,10 @@ export class AgentConfigPreparationService {
 			user,
 			baseline,
 		);
+		const reservedToolNameError = findNewReservedToolNameError(validatedConfig, previousConfig);
+		if (reservedToolNameError) {
+			throw new UserError(`Invalid agent config: ${reservedToolNameError}`);
+		}
 		await this.assertUsableCredentialChanges(validatedConfig, baseline, user);
 		const previousSchema = entity.schema ? toAgentDocument(entity.schema, previousSkillRefs) : null;
 		const existingTaskIds = await this.reconcileConfigReferences(
@@ -180,6 +231,8 @@ export class AgentConfigPreparationService {
 			result.config.integrations ?? [],
 		);
 		prepared.config = reconcileNativeWebSearch(result.config);
+		const reservedToolNameError = findNewReservedToolNameError(prepared.config, previousConfig);
+		if (reservedToolNameError) throw new UserError(reservedToolNameError);
 		await assertHumanReviewSettingsAllowed(prepared.config, previousConfig);
 		await assertToolGuardrailsAllowed(prepared.config, previousConfig);
 		this.validateSubAgentRefs(prepared.config.subAgents?.agents ?? [], agentId);
@@ -232,6 +285,11 @@ export class AgentConfigPreparationService {
 			}
 			await this.validateAgentDestinations(prepared.config, projectId, user, planned);
 			await normalizeWorkflowToolRefs(this.workflowRepository, prepared.config, projectId);
+			// Check tool names after normalization resolves legacy workflow references.
+			const toolNameError =
+				findNewReservedToolNameError(prepared.config, previousConfig) ??
+				findVectorStoreToolNameError(prepared.config);
+			if (toolNameError) throw new UserError(toolNameError);
 			await this.validateWorkflowDestinations(prepared.config, projectId, user, planned);
 		}
 		return { definition: prepared, credentialProvider };
@@ -269,13 +327,19 @@ export class AgentConfigPreparationService {
 		planned: PlannedAgentDestinations,
 	): Promise<void> {
 		const refs = extractAgentWorkflowRefs(config);
-		const workflows = await findWorkflowToolWorkflows(this.workflowRepository, refs, projectId);
+		const workflows = await findWorkflowToolWorkflows(
+			this.workflowRepository,
+			refs,
+			projectId,
+			true,
+		);
 		const localIds = refs.map(
 			(ref) => workflows.get(ref.workflowId ?? ref.workflow)?.id ?? ref.workflowId,
 		);
 		if (localIds.some((id) => !id))
 			throw new UserError('A workflow tool references a missing workflow.');
-		const ids = new Set(localIds.filter((id): id is string => id !== undefined));
+		const toolRefIds = new Set(localIds.filter((id): id is string => id !== undefined));
+		const ids = new Set(toolRefIds);
 		// Tool guardrails ride the approvals module: while it is off, a stale
 		// check workflow in stored guardrails must not block the save.
 		if (await isHumanReviewEnabled(Container.get(AgentsConfig))) {
@@ -304,9 +368,22 @@ export class AgentConfigPreparationService {
 			['workflow:read'],
 			projectId,
 		);
+
 		const existing = await finder.findExistingWorkflowIds([...ids]);
+		// Workflow tool references may target a workflow in another project when
+		// that workflow has the caller policy "any". These do not need read access.
+		const foreignCallableIds = new Set(
+			(toolRefIds.size > 0
+				? await this.workflowRepository.findIdsWithAnyCallerPolicy([...toolRefIds])
+				: []
+			)
+				.filter((row) => row.ownerProjectId !== projectId)
+				.map((row) => row.id),
+		);
 		for (const id of ids) {
 			if (readable.has(id) && (!projectLocal.has(id) || local.has(id))) continue;
+			// Allow workflow tool references to workflows that are callable from any project, even without explicit read access.
+			if (toolRefIds.has(id) && foreignCallableIds.has(id)) continue;
 			const destination = planned.workflows?.get(id);
 			if (
 				!existing.has(id) &&
@@ -411,6 +488,9 @@ export class AgentConfigPreparationService {
 			);
 		}
 		await normalizeWorkflowToolRefs(this.workflowRepository, validatedConfig, projectId);
+		// Check tool names after normalization resolves legacy workflow references.
+		const toolNameError = findVectorStoreToolNameError(validatedConfig);
+		if (toolNameError) throw new UserError(`Invalid agent config: ${toolNameError}`);
 
 		return { validatedConfig, credentialProvider };
 	}

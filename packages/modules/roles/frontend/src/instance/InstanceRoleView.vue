@@ -26,7 +26,7 @@ import {
 } from './instanceRoleScopes';
 
 const rolesStore = useRolesStore();
-const hiddenResources = useHiddenRoleResources();
+const hiddenResources = useHiddenRoleResources('instance');
 const router = useRouter();
 const { deleteBlockedReason } = useRoleDeleteGuard();
 const { showMessage, showError } = useToast();

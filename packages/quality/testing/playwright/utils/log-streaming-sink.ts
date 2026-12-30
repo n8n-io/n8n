@@ -6,7 +6,7 @@ import { nanoid } from 'nanoid';
 const PROXY_INTERNAL_URL = 'http://proxyserver:1080';
 
 /** A request body recorded by MockServer can be a raw string or a wrapped object. */
-function parseBody(body: unknown): unknown {
+export function parseBody(body: unknown): unknown {
 	if (body === undefined || body === null) return undefined;
 	if (typeof body === 'string') {
 		try {

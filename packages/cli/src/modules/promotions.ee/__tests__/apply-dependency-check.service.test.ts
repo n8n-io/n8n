@@ -1,3 +1,5 @@
+import type { ModuleRegistry } from '@n8n/backend-common';
+import type { DataTable, DataTableService } from '@n8n/backend-module-data-table';
 import type { CredentialsFinderService } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
 import type {
@@ -18,12 +20,15 @@ import type {
 	PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
 import type { BlockingIssue } from '@/modules/n8n-packages/n8n-packages.types';
-import type { PackageRequirements } from '@/modules/n8n-packages';
 import type { ProjectService } from '@/services/project.service.ee';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { ApplyDependencyCheckService } from '../apply-dependency-check.service';
-import type { CredentialReference, WorkflowReference } from '../package-references';
+import type {
+	CredentialReference,
+	DataTableReference,
+	WorkflowReference,
+} from '../package-references';
 
 const userWith = (...scopes: Scope[]) =>
 	({ role: { slug: 'custom', scopes: scopes.map((slug) => ({ slug })) } }) as User;
@@ -43,6 +48,8 @@ describe('ApplyDependencyCheckService', () => {
 	const credentialsRepository = mock<CredentialsRepository>();
 	const credentialsFinder = mock<CredentialsFinderService>();
 	const workflowFinder = mock<WorkflowFinderService>();
+	const dataTableService = mock<DataTableService>();
+	const moduleRegistry = mock<ModuleRegistry>();
 	const service = new ApplyDependencyCheckService(
 		workflowRepository,
 		sharedWorkflowRepository,
@@ -52,11 +59,13 @@ describe('ApplyDependencyCheckService', () => {
 		credentialsFinder,
 		workflowFinder,
 		mock<GlobalConfig>({ workflows: { callerPolicyDefaultOption: 'none' } }),
+		dataTableService,
+		moduleRegistry,
 	);
 
 	/**
 	 * The package holds the projects `alpha`, `beta` and `gamma`. Beta holds `on-branch` and the
-	 * credential `beta-key`. By default, the plan does not find `beta-key` and creates no project.
+	 * credential `beta-key`. The data table `on-branch` has a file. By default, the plan does not find `beta-key` and creates no project.
 	 */
 	const facts = async ({
 		user = userWith(),
@@ -68,7 +77,7 @@ describe('ApplyDependencyCheckService', () => {
 		issues = [],
 		createdProjectIds = [],
 		credentialReferences = [],
-		requirements = {},
+		dataTableReferences = [],
 	}: {
 		user?: User;
 		references?: WorkflowReference[];
@@ -79,13 +88,11 @@ describe('ApplyDependencyCheckService', () => {
 		issues?: BlockingIssue[];
 		createdProjectIds?: string[];
 		credentialReferences?: CredentialReference[];
-		/** The requirement rows of the derived manifest. */
-		requirements?: PackageRequirements;
+		dataTableReferences?: DataTableReference[];
 	}) =>
 		await service.facts({
 			plan: {
 				request: { user },
-				manifest: { requirements },
 				projectPlan: {
 					items: createdProjectIds.map((sourceProjectId) => ({
 						action: 'create',
@@ -110,10 +117,12 @@ describe('ApplyDependencyCheckService', () => {
 					{ projectId: 'gamma', credential: { id: 'gamma-key' } },
 					{ projectId: null, credential: { id: 'top-level-key' } },
 				],
+				dataTables: [{ dataTable: { id: 'on-branch' } }],
 			} as unknown as PackageDirectoryInventory,
 			applied: [{ id: 'applied', name: 'Applied', projectId: 'alpha' }] as InventoryWorkflow[],
 			references,
 			credentialReferences,
+			dataTableReferences,
 			wholeInstance,
 			selectionOpen,
 		});
@@ -129,6 +138,24 @@ describe('ApplyDependencyCheckService', () => {
 			async (ids) => new Set(ids),
 		);
 		workflowFinder.findWorkflowIdsWithScopeForUser.mockImplementation(async (ids) => new Set(ids));
+		moduleRegistry.isActive.mockReturnValue(true);
+		dataTableService.findDataTablesByIds.mockResolvedValue([]);
+	});
+
+	it('gives the project on this instance of each referenced data table without a file on the branch', async () => {
+		const local = [
+			{ id: 'on-branch', projectId: 'alpha' },
+			{ id: 'local', projectId: 'beta' },
+		] as DataTable[];
+		dataTableService.findDataTablesByIds.mockImplementation(async (ids) =>
+			local.filter(({ id }) => ids.includes(id)),
+		);
+
+		const result = await facts({
+			dataTableReferences: ['on-branch', 'local', 'deleted'].map((id) => ({ id, workflows: [] })),
+		});
+
+		expect([...result.dataTableProjectIds]).toEqual([['local', 'beta']]);
 	});
 
 	it('reads the names on this instance of the referenced workflows that the user can read', async () => {
@@ -147,39 +174,6 @@ describe('ApplyDependencyCheckService', () => {
 			['workflow:read'],
 		);
 		expect([...result.workflowNames]).toEqual([['readable', 'Helper']]);
-	});
-
-	it('names a dependency by its committed name when this instance cannot, and prefers the local name', async () => {
-		workflowRepository.findByIds.mockResolvedValue([
-			{ id: 'readable', name: 'Helper here', isArchived: false },
-			{ id: 'hidden', name: 'Secret helper', isArchived: false },
-		] as WorkflowEntity[]);
-		workflowFinder.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['readable']));
-		credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
-		const references = ['readable', 'hidden', 'deleted'].map((id) => ({ id, workflows: [] }));
-
-		const result = await facts({
-			references,
-			requirements: {
-				workflows: [
-					{ id: 'readable', name: 'Helper', usedBy: [] },
-					{ id: 'hidden', name: 'Hidden', usedBy: [] },
-					{ id: 'deleted', name: 'Notify', usedBy: [] },
-				],
-				// A derived row without a committed name has the id as its name.
-				credentials: [
-					{ id: 'beta-key', name: 'Beta key', type: 'httpHeaderAuth', usedBy: [] },
-					{ id: 'gamma-key', name: 'gamma-key', type: 'httpHeaderAuth', usedBy: [] },
-				],
-			},
-		});
-
-		expect(Object.fromEntries(result.workflowNames)).toEqual({
-			readable: 'Helper here',
-			hidden: 'Hidden',
-			deleted: 'Notify',
-		});
-		expect(Object.fromEntries(result.credentialNames)).toEqual({ 'beta-key': 'Beta key' });
 	});
 
 	it('gives the default caller policy and the applied workflows, and reads no workflow without a reference', async () => {

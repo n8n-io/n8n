@@ -176,7 +176,12 @@ const IdentityV1Schema = z.object({
 	missingSubIdentity: z.enum(['accept', 'refuse']).default('accept'),
 });
 export const IdentitySchema = IdentityV1Schema.extend({
-	provision: z.object({ person: z.enum(['off', 'jit']).default('off') }).prefault({}),
+	provision: z
+		.object({
+			person: z.enum(['off', 'jit']).default('off'),
+			service: z.enum(['off', 'jit']).default('off'),
+		})
+		.prefault({}),
 });
 export type TrustedSourceIdentity = z.infer<typeof IdentitySchema>;
 
@@ -253,9 +258,10 @@ export type SamlSsoLogin = z.infer<typeof SamlSsoLoginSchema>;
 
 /**
  * What only the n8n SSO login reads, under the key of its surface. Each protocol has its own part,
- * because one issuer can serve both an OIDC and a SAML login. The SSO client stays out of
- * `authentication.client`, because a provider often registers a different client for triggers.
- * Only the SSO settings save writes this block.
+ * because one issuer can serve both an OIDC and a SAML login. The OIDC save can also copy the SSO
+ * client to `authentication.client` for triggers, but a client that an admin set there stays,
+ * because a provider often registers a different client for triggers. Only the SSO settings save
+ * writes this block.
  */
 export const SsoLoginSettingsSchema = z.object({
 	oidc: OidcSsoLoginSchema.optional(),
@@ -315,6 +321,8 @@ export const TrustedSourceConfigSchema = z
 		const { authentication, identity } = config;
 		const provisionPerson =
 			config.version === 1 ? config.identity.provision.human : config.identity.provision.person;
+		// Stryker disable next-line ConditionalExpression,StringLiteral: a v1 document has no service setting, so the branch only narrows the type
+		const provisionService = config.version === 1 ? 'off' : config.identity.provision.service;
 		if (
 			authentication.type === 'oauth2' &&
 			authentication.discovery.mode === 'manual' &&
@@ -347,7 +355,10 @@ export const TrustedSourceConfigSchema = z
 				path: ['identity', 'linkByEmail'],
 			});
 		}
-		if (provisionPerson === 'jit' && identity.roleMapping.mode === 'off') {
+		if (
+			(provisionPerson === 'jit' || provisionService === 'jit') &&
+			identity.roleMapping.mode === 'off'
+		) {
 			ctx.addIssue({
 				code: 'custom',
 				message: 'jit provisioning requires a role-mapping mode',
@@ -475,7 +486,7 @@ export const configMigrations: Record<number, ConfigMigration> = {
 					: config.surfaces,
 			identity: {
 				...config.identity,
-				provision: { person: config.identity.provision.human },
+				provision: { person: config.identity.provision.human, service: 'off' },
 			},
 		};
 	},

@@ -971,24 +971,59 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(await store.loadFailedGraphSteps(executionId)).toEqual([]);
 	});
 
-	it('TypeOrmStepStore.failWaitingStep fails a waiting step and persists the error', async () => {
+	it.each<[ExecutionStatus, StepStatus, boolean]>([
+		['running', 'failed', true],
+		['waiting', 'failed', true],
+		['completed', 'cancelled', false],
+		['failed', 'cancelled', false],
+		['cancelled', 'cancelled', false],
+	])(
+		'TypeOrmStepStore.failWaitingStep in a %s execution moves a waiting step to %s',
+		async (executionStatus, stepStatus, recorded) => {
+			const executionId = await createExecution({ status: executionStatus });
+			const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
+			const { id } = await seedStep({
+				executionId,
+				nodeId: 'a',
+				iteration: 0,
+				status: 'waiting',
+				waitDeclaration: { subExecutionId: 'exec-sub' },
+			});
+
+			const error = { name: 'Error', message: 'admittance rejected' };
+			expect(await store.failWaitingStep(id, error)).toBe(recorded);
+
+			const found = await dataSource
+				.getRepository(WorkflowStepExecution)
+				.findOneOrFail({ where: { id } });
+			expect(found.status).toBe(stepStatus);
+			expect(found.error).toEqual(recorded ? error : null);
+		},
+	);
+
+	it('TypeOrmStepStore.failWaitingStep waits out a concurrently committing cancellation and cancels the step', async () => {
 		const executionId = await createExecution();
 		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
-		const { id } = await seedStep({
+		const { id } = await seedStep({ executionId, nodeId: 'a', iteration: 0, status: 'waiting' });
+
+		const cancellation = dataSource.createQueryRunner();
+		await cancellation.connect();
+		await cancellation.startTransaction();
+		await cancellation.query("UPDATE workflow_execution SET status = 'cancelled' WHERE id = $1", [
 			executionId,
-			nodeId: 'a',
-			status: 'waiting',
-			waitDeclaration: { subExecutionId: 'exec-sub' },
-		});
+		]);
 
-		const error = { name: 'Error', message: 'admittance rejected' };
-		expect(await store.failWaitingStep(id, error)).toBe(true);
+		const fail = store.failWaitingStep(id, { name: 'Error', message: 'x' });
+		try {
+			await waitUntilQueryBlocksOnLock('FOR SHARE');
+			await cancellation.commitTransaction();
+		} finally {
+			if (cancellation.isTransactionActive) await cancellation.rollbackTransaction();
+			await cancellation.release();
+			await Promise.allSettled([fail]);
+		}
 
-		const found = await dataSource
-			.getRepository(WorkflowStepExecution)
-			.findOneOrFail({ where: { id } });
-		expect(found.status).toBe('failed');
-		expect(found.error).toEqual(error);
+		expect((await store.loadStep(id)).status).toBe('cancelled');
 	});
 
 	it.each(['queued', 'running'] as const)(
@@ -2172,5 +2207,74 @@ describe('workflow_step_execution table (integration)', () => {
 				status: ['completed'],
 			}),
 		).resolves.toBeUndefined();
+	});
+
+	describe('TypeOrmStepStore.scheduleRetry', () => {
+		const error = { name: 'NodeApiError', message: 'service unavailable' };
+		const wait = { resumeAt: '2099-01-01T00:00:00.000Z', retry: true } as const;
+
+		async function failedStep(executionId: string) {
+			const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
+			const { id } = await seedStep({ executionId, nodeId: 'a', status: 'running' });
+			await store.failStep(id, 1, error);
+			return { store, id };
+		}
+
+		it('moves the failed step to a retry wait, adds 1 to its attempt and clears the failed run', async () => {
+			const executionId = await createExecution();
+			const { store, id } = await failedStep(executionId);
+
+			expect(await store.scheduleRetry(id, 1, wait)).toBe(true);
+
+			expect(await store.loadStep(id)).toMatchObject({
+				status: 'waiting',
+				attempt: 2,
+				waitDeclaration: wait,
+				resumeCause: null,
+				outputs: null,
+				error: null,
+			});
+			// The sweep fires the wait from `wait_till`.
+			const row = await dataSource.getRepository(WorkflowStepExecution).findOneOrFail({
+				where: { id },
+			});
+			expect(row.waitTill).toEqual(new Date(wait.resumeAt));
+		});
+
+		it('gives one failure one more run, not two', async () => {
+			const executionId = await createExecution();
+			const { store, id } = await failedStep(executionId);
+
+			const results = await Promise.all([
+				store.scheduleRetry(id, 1, wait),
+				store.scheduleRetry(id, 1, wait),
+			]);
+
+			expect(results.filter(Boolean)).toHaveLength(1);
+			expect((await store.loadStep(id)).attempt).toBe(2);
+		});
+
+		it('writes nothing once the execution has ended', async () => {
+			const executionId = await createExecution();
+			const { store, id } = await failedStep(executionId);
+			await dataSource.getRepository(WorkflowExecution).update(executionId, { status: 'failed' });
+
+			expect(await store.scheduleRetry(id, 1, wait)).toBe(false);
+			expect((await store.loadStep(id)).status).toBe('failed');
+		});
+
+		it('lets the wait sweep queue the step at the deadline', async () => {
+			const executionId = await createExecution();
+			const { store, id } = await failedStep(executionId);
+			await store.scheduleRetry(id, 1, { ...wait, resumeAt: '2020-01-01T00:00:00.000Z' });
+
+			const due = await store.resumeDueSteps(new Date(), 10);
+
+			expect(due.map((step) => step.id)).toContain(id);
+			expect(await store.loadStep(id)).toMatchObject({
+				status: 'queued',
+				resumeCause: { kind: 'deadline' },
+			});
+		});
 	});
 });

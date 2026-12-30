@@ -21,7 +21,7 @@ import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { computed, ref, useId, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 
 import CreateMcpServerDialog from '../components/CreateMcpServerDialog.vue';
 import McpServerConnectModal from '../components/McpServerConnectModal.vue';
@@ -50,7 +50,7 @@ import {
 	MCP_SERVER_VIEW,
 	MCP_SERVERS_LIST_VIEW,
 } from '../mcp-servers.constants';
-import { getMcpServerPermissions } from '../mcp-servers.permissions';
+import { canOpenProjectRoute, getMcpServerPermissions } from '../mcp-servers.permissions';
 
 const props = withDefaults(
 	defineProps<{
@@ -97,6 +97,14 @@ const serverId = computed(() =>
 );
 const permissions = computed(() => getMcpServerPermissions(projectId.value));
 const connections = useMcpServerConnections(projectId, serverId);
+
+onBeforeRouteUpdate((to) => props.artifactMode || canOpenProjectRoute(to, 'canRead'));
+
+const canUseTestUrl = computed(
+	() =>
+		permissions.value.canUpdate ||
+		(permissions.value.canPreviewAsMember && connections.data.value?.previewAccess === 'members'),
+);
 /** The Assistant changes the server, so a project viewer does not get it. Artifact mode is already in the Assistant. */
 const canUseAssistant = computed(
 	() => !props.artifactMode && assistant.available.value && permissions.value.canUpdate,
@@ -212,6 +220,7 @@ const menuActions = computed(() => {
 /** Keeps a response only while the route still shows the server that it is for. */
 function applyResponse(response: McpServerResponse) {
 	if (response.id !== serverId.value) return;
+	if (server.value?.slug !== response.slug) void connections.load();
 	latestFetch.invalidate();
 	server.value = response;
 }
@@ -381,7 +390,6 @@ async function onRename(changes: { name?: string; slug?: string; expectedSlug?: 
 				changes.slug ? 'mcpServers.rename.urlSuccess' : 'mcpServers.rename.success',
 			),
 		});
-		if (changes.slug) await connections.load();
 	} catch (error) {
 		if (changes.slug && error instanceof ResponseError && error.httpStatusCode === 409) {
 			const result = await checkMcpServerSlug(
@@ -643,6 +651,7 @@ defineExpose({ refresh });
 						:key="serverId"
 						:project-id="projectId"
 						:server-id="serverId"
+						:can-use-test-url="canUseTestUrl"
 						:assistant-available="canUseAssistant"
 						:refresh-key="contentsRefreshKey"
 						@build-with-assistant="onBuildWithAssistant"
@@ -666,7 +675,7 @@ defineExpose({ refresh });
 				<McpServerConnectModal
 					v-model:open="connectOpen"
 					:server="server"
-					:can-use-test-url="permissions.canUpdate"
+					:can-use-test-url="canUseTestUrl"
 				/>
 				<McpServerPublishDialog
 					v-model:open="publishOpen"

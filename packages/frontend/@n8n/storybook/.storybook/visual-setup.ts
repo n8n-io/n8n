@@ -5,8 +5,10 @@
  * `vitest/browser` only works inside a Vitest browser run.
  */
 import { isRecord } from '@n8n/utils/is-record';
-import { afterEach, expect, inject, vi } from 'vitest';
+import { afterEach, beforeEach, expect, inject, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+
+import { resetIconLoads, waitForIconLoads } from './iconLoads';
 
 type VisualState = {
 	/** Part of the screenshot name: `<story id>-<name>-<theme>`. */
@@ -133,6 +135,11 @@ async function matchScreenshot(
 /*
  * Screenshots must not depend on timing: no transitions, no animations and no
  * blinking text caret. The style applies before each story renders.
+ *
+ * A bare `code`, `kbd`, `pre` or `samp` gets the browser's generic `monospace`
+ * font, and the container's Chromium picks a different one from run to run. So
+ * give them the design system's monospace font. `:where()` has no specificity,
+ * so a component rule that sets a font still wins.
  */
 const freezeStyle = document.createElement('style');
 freezeStyle.dataset.visualTests = '';
@@ -141,6 +148,9 @@ freezeStyle.textContent = `
 	transition: none !important;
 	animation: none !important;
 	caret-color: transparent !important;
+}
+:where(code, kbd, pre, samp) {
+	font-family: var(--font-family--monospace);
 }
 `;
 document.head.appendChild(freezeStyle);
@@ -152,6 +162,28 @@ document.head.appendChild(freezeStyle);
  * load, so code that reads the date at import time gets it too.
  */
 vi.setSystemTime(new Date('2026-01-01T12:00:00Z'));
+
+/*
+ * The real pointer stays where the last test left it, for example at the centre
+ * of `body`, where `unhover` moves it. An element of the next story under that
+ * point then shows its hover state, depending on test order. So park the pointer
+ * in the bottom-right corner before each story renders.
+ */
+beforeEach(async () => {
+	resetIconLoads();
+
+	const corner = document.createElement('div');
+	corner.style.cssText = 'position: fixed; right: 0; bottom: 0; width: 1px; height: 1px;';
+	document.body.appendChild(corner);
+	try {
+		// `force`: before the story renders, Playwright does not see the element as
+		// visible, and an open modal sets `pointer-events: none` on `body`. Without
+		// it, the hover waits until the test times out.
+		await userEvent.hover(corner, { force: true });
+	} finally {
+		corner.remove();
+	}
+});
 
 afterEach(async (context) => {
 	// Report the story's own failure, not a screenshot of a broken render.
@@ -170,6 +202,7 @@ afterEach(async (context) => {
 	// Layout starts the downloads of the web fonts the story uses. Then wait for them.
 	canvas.getBoundingClientRect();
 	await document.fonts.ready;
+	await waitForIconLoads(story.id);
 
 	await matchScreenshot(target, canvas, `${story.id}-${theme}`);
 
@@ -180,6 +213,8 @@ afterEach(async (context) => {
 		} else {
 			await focusWithKeyboard(element, story.id, visualState);
 		}
+		// The state can show an icon that the story did not show before.
+		await waitForIconLoads(story.id);
 
 		await matchScreenshot(target, canvas, `${story.id}-${visualState.name}-${theme}`);
 

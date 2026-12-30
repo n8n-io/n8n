@@ -1,3 +1,7 @@
+// Global mocks in test/setup-mocks.ts replace `node:fs` with vi auto-mocks, which breaks the
+// express view lookup of the connection test. The real fs lets the ACS handler render it.
+vi.unmock('node:fs');
+
 import type { SamlPreferences } from '@n8n/api-types';
 import { PersonRepository, SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -5,7 +9,7 @@ import { randomBytes } from 'crypto';
 import { jsonParse } from 'n8n-workflow';
 import type { IdentityProviderInstance } from 'samlify';
 
-import { AUTH_COOKIE_NAME } from '@/constants';
+import { AUTH_COOKIE_NAME, TEMPLATES_DIR } from '@/constants';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import {
@@ -22,7 +26,9 @@ import {
 	getServiceProviderReturnUrl,
 } from '@/modules/sso-saml/service-provider.ee';
 
-import { createMember } from '../shared/db/users';
+import { createHandlebarsEngine } from '@/utils/handlebars.util';
+
+import { createMember, createOwner } from '../shared/db/users';
 import * as utils from '../shared/utils/';
 
 const IDP_ENTITY_ID = 'https://idp.example.com/metadata';
@@ -556,5 +562,118 @@ describe('POST /sso/saml/acs when the trusted source decides the login', () => {
 			expect(response.body.message).toBe('SAML Authentication failed: SAML login is not enabled');
 			expect(hasAuthCookie(response)).toBe(false);
 		});
+	});
+});
+
+describe('POST /sso/saml/acs with a response that fails a check', () => {
+	/** The message of a refused response, as on master before the check moved. */
+	const REFUSED =
+		'SAML Authentication failed: SAML Authentication failed. Could not parse SAML response.';
+
+	/** A signed response with an attribute value that changed after the signature. */
+	const changedAfterSignature = async () => {
+		const xml = Buffer.from(await createLoginResponse(), 'base64').toString('utf8');
+		const changed = xml.replace('>Saml</saml:AttributeValue>', '>Changed</saml:AttributeValue>');
+		if (changed === xml) throw new Error('The response has no first name to change');
+		return Buffer.from(changed, 'utf8').toString('base64');
+	};
+	const notXml = async () => Buffer.from('not a SAML response', 'utf8').toString('base64');
+	const notSamlSchema = async () =>
+		Buffer.from(
+			'<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_a" Version="2.0"><samlp:Unknown/></samlp:Response>',
+			'utf8',
+		).toString('base64');
+
+	describe.each([
+		{ loginReads: 'the SAML settings', flag: 'false' },
+		{ loginReads: 'the trusted source', flag: 'true' },
+	])('when the login reads $loginReads', ({ flag }) => {
+		beforeEach(async () => {
+			vi.stubEnv('N8N_ENV_FEAT_SSO_TRUSTED_SOURCE', flag);
+			await writeTrustedSourceLogin();
+		});
+
+		afterEach(() => vi.unstubAllEnvs());
+
+		test.each([
+			{
+				name: 'a signature that does not match the document',
+				samlResponse: changedAfterSignature,
+				message: `${REFUSED} FAILED_TO_VERIFY_SIGNATURE`,
+			},
+			{
+				name: 'an issuer that is not the identity provider',
+				samlResponse: async () => await createLoginResponse({}, undefined, otherIdp),
+				message: `${REFUSED} ERR_UNMATCH_ISSUER`,
+			},
+			{
+				name: 'a document that is not XML',
+				samlResponse: notXml,
+				message: `${REFUSED} ERR_INVALID_XML`,
+			},
+			{
+				name: 'a document that the SAML schema does not allow',
+				samlResponse: notSamlSchema,
+				message: `${REFUSED} Invalid SAML metadata`,
+			},
+		])('refuses $name with the same message as before', async ({ samlResponse, message }) => {
+			const response = await postLoginResponse(await samlResponse());
+
+			expect(response.status).toBe(401);
+			expect(response.body.message).toBe(message);
+			expect(hasAuthCookie(response)).toBe(false);
+		});
+	});
+});
+
+describe('POST /sso/saml/acs for a connection test with settings that are not saved', () => {
+	beforeAll(() => {
+		// The ACS handler renders the result of a connection test with handlebars.
+		testServer.app.engine('handlebars', createHandlebarsEngine());
+		testServer.app.set('view engine', 'handlebars');
+		testServer.app.set('views', TEMPLATES_DIR);
+	});
+
+	/** Starts a connection test with the metadata of `provider`, as the SSO page does before a save. */
+	const startConnectionTest = async (provider: IdentityProviderInstance) => {
+		const ownerAgent = testServer.authAgentFor(await createOwner());
+		const response = await ownerAgent
+			.post('/sso/saml/config/test')
+			.send({ metadata: provider.getMetadata(), loginBinding: 'redirect' })
+			.expect(200);
+		const relayState = new URL(response.body.data as string).searchParams.get('RelayState');
+		if (!relayState) throw new Error('The connection test gave no RelayState');
+		return relayState;
+	};
+
+	const postTestResponse = async (relayState: string, samlResponse: string) =>
+		await testServer.authlessAgent
+			.post('/sso/saml/acs')
+			.type('form')
+			.send({ RelayState: relayState, SAMLResponse: samlResponse });
+
+	test('shows the attributes of a response from the provider under test', async () => {
+		// The saved settings name the first provider.
+		const relayState = await startConnectionTest(otherIdp);
+
+		const response = await postTestResponse(
+			relayState,
+			await createLoginResponse({}, undefined, otherIdp),
+		);
+
+		expect(response.status).toBe(200);
+		expect(response.text).toContain('SAML Connection Test was successful');
+		expect(hasAuthCookie(response)).toBe(false);
+	});
+
+	test('shows the refusal of a response from the provider of the saved settings', async () => {
+		const relayState = await startConnectionTest(otherIdp);
+
+		const response = await postTestResponse(relayState, await createLoginResponse());
+
+		expect(response.status).toBe(200);
+		expect(response.text).toContain('SAML Connection Test failed');
+		expect(response.text).toContain('ERR_UNMATCH_ISSUER');
+		expect(hasAuthCookie(response)).toBe(false);
 	});
 });

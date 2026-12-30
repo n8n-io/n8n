@@ -56,6 +56,7 @@ const REASON_SPECIFIC_KEYS: Record<string, BaseTextKey> = {
 	not_in_project: 'agents.builder.validation.issue.tool.workflow.notInProject' as BaseTextKey,
 	restricted_by_inline_tool:
 		'agents.builder.validation.issue.restrictedByInlineTool' as BaseTextKey,
+	chat_model_node_not_installed: 'agents.builder.validation.issue.chatModelNodeNotInstalled',
 };
 
 export function isHttpRequestUrlValidationIssue(issue: AgentConfigValidationIssue): boolean {

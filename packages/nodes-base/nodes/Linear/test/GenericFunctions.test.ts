@@ -7,7 +7,13 @@ import type {
 } from 'n8n-workflow';
 import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 
-import { capitalizeFirstLetter, linearApiRequest, sort } from '../GenericFunctions';
+import {
+	capitalizeFirstLetter,
+	getCredentialType,
+	linearApiRequest,
+	linearApiRequestAllItems,
+	sort,
+} from '../GenericFunctions';
 
 describe('Linear -> GenericFunctions', () => {
 	const mockHttpRequestWithAuthentication = vi.fn();
@@ -99,6 +105,72 @@ describe('Linear -> GenericFunctions', () => {
 			await expect(
 				linearApiRequest.call(mockExecuteFunctions, { query: '{ viewer { id } }' }),
 			).rejects.toThrow('Node "Linear" does not have any credentials of type "linearApi" set');
+		});
+
+		it.each([
+			['apiToken', 'linearApi'],
+			['oAuth2', 'linearOAuth2Api'],
+			['clientCredentials', 'linearClientCredentialsOAuth2Api'],
+		])('should use the %s credential for authentication method %s', async (method, expected) => {
+			setupMockFunctions(method);
+			mockHttpRequestWithAuthentication.mockResolvedValue({});
+
+			await linearApiRequest.call(mockExecuteFunctions, { query: '{ viewer { id } }' });
+
+			expect(mockExecuteFunctions.helpers.httpRequestWithAuthentication).toHaveBeenCalledWith(
+				expected,
+				expect.anything(),
+			);
+		});
+	});
+
+	describe('linearApiRequestAllItems', () => {
+		const ctx = {
+			getNodeParameter: vi.fn().mockReturnValue('apiToken'),
+			getNode: vi.fn().mockReturnValue({}),
+			helpers: { httpRequestWithAuthentication: mockHttpRequestWithAuthentication },
+		} as unknown as IExecuteFunctions;
+		const page = (from: number, size: number, hasNextPage: boolean) => ({
+			data: {
+				issues: {
+					nodes: Array.from({ length: size }, (_, index) => ({ id: from + index })),
+					pageInfo: { hasNextPage, endCursor: `cursor-${from + size}` },
+				},
+			},
+		});
+
+		it('keeps the version 1 behavior: pages of 50 and the complete last page', async () => {
+			mockHttpRequestWithAuthentication.mockReset();
+			mockHttpRequestWithAuthentication
+				.mockResolvedValueOnce(page(0, 50, true))
+				.mockResolvedValueOnce(page(50, 50, true));
+
+			const result = await linearApiRequestAllItems.call(
+				ctx,
+				'data.issues',
+				{
+					query: 'query',
+					variables: {},
+				},
+				70,
+			);
+
+			expect(result).toHaveLength(100);
+			const firstBody = mockHttpRequestWithAuthentication.mock.calls[0][1].body;
+			expect(firstBody.variables.first).toBe(50);
+		});
+	});
+
+	describe('getCredentialType', () => {
+		it('should map each authentication method to its credential type', () => {
+			expect(getCredentialType('apiToken')).toBe('linearApi');
+			expect(getCredentialType('oAuth2')).toBe('linearOAuth2Api');
+			expect(getCredentialType('clientCredentials')).toBe('linearClientCredentialsOAuth2Api');
+		});
+
+		it('should fall back to OAuth2 for unknown methods', () => {
+			expect(getCredentialType('somethingElse')).toBe('linearOAuth2Api');
+			expect(getCredentialType('')).toBe('linearOAuth2Api');
 		});
 	});
 

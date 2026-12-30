@@ -197,6 +197,7 @@ jobs:
         uses: ./.github/actions/load-n8n-docker
         with:
           cache-sha: ${{ inputs.cache-sha }}
+          include-runners: 'false'
 
       # Host OOMs and disk exhaustion leave no application trace — sample host
       # + container telemetry every 60s and ship it with the results artifact.

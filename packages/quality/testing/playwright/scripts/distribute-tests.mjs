@@ -21,20 +21,29 @@
  * the full suite ships. Never skip a test on uncertainty.
  *
  * Usage:
+ *   node distribute-tests.mjs --select-impact --files=<files> # Impact selection before Docker prep
+ *   node distribute-tests.mjs --matrix 20 --orchestrate --from-impact # Pack using PLAYWRIGHT_IMPACT_SELECTION
  *   node distribute-tests.mjs --matrix <shards> --orchestrate  # GitHub Actions matrix with images
  *   node distribute-tests.mjs --matrix <shards> --orchestrate --include-metadata
  *   node distribute-tests.mjs --matrix <shards>                # Simple matrix (no distribution)
  *   node distribute-tests.mjs <shards> <index>                 # Specs for a single shard
  */
 
-import { distributeShards } from '@n8n/test-impact';
+import {
+	BOOT_SPEC,
+	decodeImpactMap,
+	distributeShards,
+	selectRepresentatives,
+	stripDependencyFiles,
+} from '@n8n/test-impact';
 import { execFileSync } from 'child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
+import { planRun } from './devhub-scheduler.mjs';
 import { getRequiredImages } from './distribution-images.mjs';
 import { buildArgs, resolveMapPath } from './select-affected-e2e.mjs';
 
@@ -45,7 +54,7 @@ const JANITOR_CLI = path.resolve(__dirname, '..', '..', 'janitor', 'dist', 'cli.
 const DISTRIBUTION_REPORTER = path.resolve(__dirname, 'distribution-counter-reporter.ts');
 const PLAYWRIGHT_CLI = createRequire(import.meta.url).resolve('@playwright/test/cli');
 const PLAYWRIGHT_PREFIX = path.relative(REPO_ROOT, PLAYWRIGHT_DIR) + path.sep;
-const CONTAINER_STARTUP_TIME = 22_500; // 22.5s average per fixture
+const CONTAINER_STARTUP_TIME = 19_000; // Mean multi-main stack startup in PR CI, December 2026 (ms)
 
 // Specs excluded from orchestrated distribution. Under coverage instrumentation
 // (no container reuse + slower execution), high-flake specs balloon into
@@ -203,9 +212,16 @@ function loadMetrics(metricsPath, rootDir) {
 	const file = path.resolve(rootDir, metricsPath);
 	try {
 		const { specs = {} } = JSON.parse(readFileSync(file, 'utf8'));
-		return Object.fromEntries(
-			Object.entries(specs).map(([specPath, data]) => [specPath, data?.avgDuration]),
-		);
+		const metrics = {};
+		for (const [spec, data] of Object.entries(specs)) {
+			const { avgDuration, flakyRate } = data ?? {};
+			if (!Number.isSafeInteger(avgDuration) || avgDuration <= 0 || avgDuration > 86_400_000)
+				continue;
+			metrics[spec] = { avgDuration };
+			if (Number.isFinite(flakyRate) && flakyRate >= 0 && flakyRate <= 1)
+				metrics[spec].flakyRate = flakyRate;
+		}
+		return metrics;
 	} catch (error) {
 		console.error(`Warning: Cannot read metrics file ${file}: ${String(error)}`);
 		return {};
@@ -239,6 +255,56 @@ function discoverSpecs(project, grepInvert) {
 	}
 }
 
+const MIN_SPECS_FOR_REPRESENTATIVE_SELECTION = 30;
+
+/** @returns {import('@n8n/test-impact').InternedImpactMap} */
+function readImpactMap() {
+	const file = resolveMapPath();
+	if (!file) throw new Error('Missing impact map');
+	return JSON.parse(readFileSync(file, 'utf8'));
+}
+
+function representativeSelectionContext(files, specs) {
+	if (
+		specs.size < MIN_SPECS_FOR_REPRESENTATIVE_SELECTION ||
+		stripDependencyFiles(files).length !== files.length
+	)
+		return;
+	try {
+		const map = readImpactMap();
+		// Startup hits expand to every mapped spec before project and quarantine filters.
+		if (map.specs.every((path) => path === BOOT_SPEC || specs.has(path))) return;
+		const changed = files.filter((file) => Object.hasOwn(map.files, file));
+		if (map.sha && changed.length) return { sha: map.sha, changed };
+	} catch (error) {
+		console.error('Representative spec selection: keep original specs:', error);
+	}
+}
+
+function selectRepresentativeSpecs(specs, context) {
+	if (!context || specs.length < MIN_SPECS_FOR_REPRESENTATIVE_SELECTION) return specs;
+	try {
+		const map = readImpactMap();
+		if (
+			!map.sha ||
+			map.sha !== context.sha ||
+			!Array.isArray(context.changed) ||
+			!context.changed.length
+		) {
+			console.error(
+				'Representative spec selection: keep original specs because the coverage context does not match',
+			);
+			return specs;
+		}
+		const selected = selectRepresentatives(specs, decodeImpactMap(map), context.changed);
+		console.error(`Representative spec selection: ${specs.length} → ${selected.length} specs`);
+		return selected;
+	} catch (error) {
+		console.error('Representative spec selection: keep original specs:', error);
+		return specs;
+	}
+}
+
 /**
  * Resolve the impact decision for a CI run: union AST + V8 selection over the
  * changed-files partition, OR broad if either analyzer bails.
@@ -268,13 +334,20 @@ function resolveImpactAllowlist(filesCsv, base) {
 		unionSize: union.size,
 	});
 
-	return union;
+	return {
+		specs: union,
+		representativeSelection: internal.length
+			? undefined
+			: representativeSelectionContext(external, union),
+	};
 }
 
 const args = process.argv.slice(2);
 const matrixMode = args.includes('--matrix');
 const orchestrateMode = args.includes('--orchestrate');
 const impactMode = args.includes('--impact');
+const selectImpactMode = args.includes('--select-impact');
+const fromImpact = args.includes('--from-impact');
 const includeMetadata = args.includes('--include-metadata');
 const project =
 	args.find((a) => a.startsWith('--project='))?.slice('--project='.length) ?? 'multi-main:e2e';
@@ -285,42 +358,106 @@ const filesArg = args.find((a) => a.startsWith('--files='))?.slice('--files='.le
 const baseArg = args.find((a) => a.startsWith('--base='))?.slice('--base='.length) || undefined;
 const shards = parseInt(args.find((a) => !a.startsWith('-')) ?? '');
 
-if (!shards || shards < 1) {
+if (!selectImpactMode && (!shards || shards < 1)) {
 	console.error('Usage: node distribute-tests.mjs --matrix <shards> [--orchestrate] [--impact]');
 	console.error('       node distribute-tests.mjs <shards> <index>');
 	process.exit(1);
 }
 
-let impactSpecs = null;
-let impactEmpty = false;
-if (impactMode && filesArg) {
-	impactSpecs = resolveImpactAllowlist(filesArg, baseArg);
-	impactEmpty = impactSpecs !== null && impactSpecs.size === 0;
-} else if (impactMode) {
+function parseImpactSelection(raw) {
+	const parsed = JSON.parse(raw ?? '');
+	if (parsed?.mode === 'broad') return null;
+	if (
+		parsed?.mode === 'scoped' &&
+		Array.isArray(parsed.specs) &&
+		parsed.specs.every((specPath) => typeof specPath === 'string')
+	) {
+		return {
+			specs: new Set(parsed.specs),
+			representativeSelection: parsed.representativeSelection,
+		};
+	}
+	throw new Error('Expected a valid impact selection');
+}
+
+let impact = null;
+if (fromImpact) {
+	impact = parseImpactSelection(process.env.PLAYWRIGHT_IMPACT_SELECTION);
+} else if ((impactMode || selectImpactMode) && filesArg) {
+	impact = resolveImpactAllowlist(filesArg, baseArg);
+} else if (impactMode || selectImpactMode) {
 	console.error('Impact: no --files provided — running full suite');
 }
 
-const skipEmptyOrchestration = matrixMode && orchestrateMode && impactEmpty;
+const impactSpecs = impact?.specs ?? null;
+const impactEmpty = impactSpecs?.size === 0;
+
+async function selectImpact() {
+	if (impactSpecs === null) return { mode: 'broad' };
+	const { orchestration } = (await import('../janitor.config.mjs')).default;
+	const specFilter = orchestration.specFilter ?? '';
+	const specs = [...impactSpecs]
+		.filter((specPath) => specPath.startsWith(specFilter) && !QUARANTINE.has(specPath))
+		.sort((a, b) => a.localeCompare(b));
+	if (!specs.length && process.env.PLAYWRIGHT_FORCE_E2E === 'true') return { mode: 'broad' };
+	return { mode: 'scoped', specs, representativeSelection: impact?.representativeSelection };
+}
+
+function scheduledMatrix(plan, specs) {
+	const scheduler = JSON.stringify({
+		run: plan.run,
+		specs: plan.specs,
+		attempt: process.env.GITHUB_RUN_ATTEMPT,
+	});
+	appendFileSync(process.env.GITHUB_OUTPUT, 'scheduler=' + scheduler + '\n');
+	const images = getRequiredImages(
+		specs.flatMap((s) => s.capabilities),
+		specs.flatMap((s) => s.services),
+	).join(' ');
+	console.error(
+		'DevHub: %d specs on %d runners, %d missing timings',
+		specs.length,
+		plan.shardCount,
+		plan.missingTimings,
+	);
+	return Array.from({ length: plan.shardCount }, (_, i) => ({
+		shard: i + 1,
+		images,
+		schedulerAttempt: process.env.GITHUB_RUN_ATTEMPT,
+	}));
+}
 
 async function orchestrate() {
 	const { orchestration, rootDir } = (await import('../janitor.config.mjs')).default;
-	const specs = discoverSpecs(project, grepInvert)
-		.filter(
-			({ path: specPath }) =>
-				specPath.startsWith(orchestration.specFilter ?? '') &&
-				!QUARANTINE.has(specPath) &&
-				(!impactSpecs || impactSpecs.has(specPath)),
-		)
+	const runnable = discoverSpecs(project, grepInvert).filter(
+		({ path }) => path.startsWith(orchestration.specFilter ?? '') && !QUARANTINE.has(path),
+	);
+	const specs = runnable
+		.filter(({ path }) => !impactSpecs || impactSpecs.has(path))
 		// The order of the specs changes the packing.
 		.sort((a, b) => a.path.localeCompare(b.path));
 	const metrics = {
 		...loadMetrics(orchestration.metricsPath, rootDir),
 		...loadMetrics(process.env.PLAYWRIGHT_LIVE_METRICS, rootDir),
 	};
-	return distributeShards(specs, shards, metrics, orchestration);
+	// The coverage map includes hits from tests that --grep-invert can exclude.
+	const selected =
+		grepInvert || specs.length === runnable.length
+			? specs
+			: selectRepresentativeSpecs(specs, impact?.representativeSelection);
+	if (matrixMode && args.includes('--devhub')) {
+		const plan = await planRun(selected, shards, metrics);
+		if (plan) return { matrix: scheduledMatrix(plan, selected) };
+	}
+	const durations = Object.fromEntries(
+		Object.entries(metrics).map(([path, data]) => [path, data.avgDuration]),
+	);
+	return distributeShards(selected, shards, durations, orchestration);
 }
 
-if (matrixMode) {
+if (selectImpactMode) {
+	console.log(JSON.stringify(await selectImpact()));
+} else if (matrixMode) {
 	if (!orchestrateMode) {
 		const matrix = Array.from({ length: shards }, (_, i) => ({
 			shard: i + 1,
@@ -328,15 +465,15 @@ if (matrixMode) {
 			images: '',
 		}));
 		console.log(JSON.stringify(matrix));
-	} else if (skipEmptyOrchestration) {
+	} else if (impactEmpty) {
 		console.error('\n⏭️  No specs to run — impact selection matched 0 specs. Skipping.\n');
 		console.log(JSON.stringify([{ shard: 1, specs: '', images: '', skip: true }]));
 	} else {
 		const result = await orchestrate();
 
-		const shardsWithSpecs = result.shards;
-
-		if (shardsWithSpecs.length === 0) {
+		if (result.matrix) {
+			console.log(JSON.stringify(result.matrix));
+		} else if (result.shards.length === 0) {
 			console.error(
 				'\n⏭️  No specs to run — all filtered out by discovery/impact/quarantine. Skipping.\n',
 			);
@@ -344,7 +481,7 @@ if (matrixMode) {
 		} else {
 			console.error('\n📊 Shard Distribution:');
 			let maxShardTime = 0;
-			for (const shard of shardsWithSpecs) {
+			for (const shard of result.shards) {
 				const overhead = shard.fixtureCount * CONTAINER_STARTUP_TIME;
 				const totalTime = shard.testTime + overhead;
 				maxShardTime = Math.max(maxShardTime, totalTime);
@@ -362,9 +499,10 @@ if (matrixMode) {
 				`  Expected wall-clock: ~${(maxShardTime / 60_000).toFixed(1)} min (longest shard)\n`,
 			);
 
-			const matrix = shardsWithSpecs.map((shard) => ({
+			const matrix = result.shards.map((shard) => ({
 				shard: shard.shard,
 				specs: shard.specs.join(' '),
+				staticAttempt: args.includes('--devhub') ? process.env.GITHUB_RUN_ATTEMPT : undefined,
 				images: getRequiredImages(shard.capabilities, shard.services).join(' '),
 				...(includeMetadata
 					? {

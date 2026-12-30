@@ -105,7 +105,7 @@ import SkillsTable from '../components/SkillsTable.vue';
 import SkillSourceDeleteDialog from '../components/SkillSourceDeleteDialog.vue';
 import SkillSourceCredentialDialog from '../components/SkillSourceCredentialDialog.vue';
 import SkillZipImportDialog from '@/features/settings/context/components/SkillZipImportDialog.vue';
-import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncEnabled';
+import { useSkillsDiscoverExperiment } from '@/experiments/skillsDiscover/useSkillsDiscoverExperiment';
 import {
 	CONTEXT_DEFAULT_SORT_BY,
 	PREFERENCES_PAGE_SIZES,
@@ -114,7 +114,6 @@ import {
 import {
 	canWriteInstanceSkillScope,
 	canWriteProjectSkillScope,
-	getSkillCatalogTargets,
 	keepSortOnClear,
 	preferenceUserName,
 	toSortOption,
@@ -171,7 +170,7 @@ const skillTelemetry = useSkillTelemetry(route.query.skillsFrom);
 const { showError, showMessage } = useToast();
 const { scopeDisplay } = useSkillScopeDisplay();
 const { failedSkillReason, reasonText } = useSkillSourceReasons();
-const skillSyncEnabled = useSkillSyncEnabled();
+const { skillSyncEnabled, catalogEnabled, catalogTargets } = useSkillsDiscoverExperiment();
 const rbacStore = useRBACStore();
 const canManageSkillSync = computed(() => rbacStore.hasScope('skill:manage'));
 const skillSyncManagedByEnv = computed(
@@ -196,16 +195,11 @@ async function onSkillSyncEnabledChange(enabled: boolean) {
 }
 const {
 	showRecommendedSkills,
-	showDiscovery,
 	hasVariant: hasRecommendedSkillsVariant,
 	trackExposure: trackRecommendedSkillsExposure,
 	trackSkillAdded: trackRecommendedSkillAdded,
 	forgetDeletedSkill: forgetDeletedRecommendedSkill,
 } = useRecommendedSkillsExperiment();
-const catalogTargets = computed(getSkillCatalogTargets);
-const catalogEnabled = computed(
-	() => skillSyncEnabled.value && showDiscovery.value && catalogTargets.value.length > 0,
-);
 const connectOpen = ref(false);
 const catalogPreset = ref<SkillSourcePreset>();
 const catalogSourcesState = ref<'loading' | 'ready' | 'error'>('loading');
@@ -308,7 +302,14 @@ const agentItems = computed(() =>
 );
 const creators = ref<SkillUserDto[]>([]);
 const loadFailed = ref(false);
-const mcpSkillsEnabled = computed(() => posthogStore.isFeatureEnabled(MCP_SKILLS_EXTENSION_FLAG));
+const mcpSkillsEnabled = computed(() => {
+	const { mcp } = settingsStore.moduleSettings;
+	return (
+		mcp?.mcpAccessEnabled === true &&
+		mcp.skillsEnabled &&
+		posthogStore.isFeatureEnabled(MCP_SKILLS_EXTENSION_FLAG)
+	);
+});
 
 // The empty states describe the rows on screen, so they follow the query that loaded
 // them, not the live search input.
@@ -954,10 +955,16 @@ function scopeLock(
 ): Pick<AgentSkillModalData, 'scopeLockedReason'> {
 	// A synced skill moves only with its source, until the user stops syncing it.
 	if (detail.syncedFrom) {
+		const offKey = detail.syncedFrom.canStopSyncing
+			? 'settings.context.skills.synced.scopeLockedSyncOffCanStop'
+			: 'settings.context.skills.synced.scopeLockedSyncOff';
 		return {
-			scopeLockedReason: i18n.baseText('settings.context.skills.synced.scopeLocked', {
-				interpolate: { repo: detail.syncedFrom.label },
-			}),
+			scopeLockedReason: i18n.baseText(
+				skillSyncEnabled.value ? 'settings.context.skills.synced.scopeLocked' : offKey,
+				{
+					interpolate: { repo: detail.syncedFrom.label },
+				},
+			),
 		};
 	}
 	if (!detail.canDelete) {
@@ -1480,15 +1487,13 @@ onMounted(async () => {
 	initialLoadComplete.value = true;
 	// Once for the visit, not once for each page. A failed load reports nothing, so a zero
 	// here is an empty list and never a broken one.
-	if (!loadFailed.value && showRecommendedSkills.value) {
-		skillTelemetry.track(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILLS, {
+	if (!loadFailed.value && (activeView.value === 'discover' || showRecommendedSkills.value)) {
+		const trackView =
+			activeView.value === 'discover' ? skillTelemetry.trackDiscover : skillTelemetry.track;
+		trackView(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILLS, {
 			...skillTelemetry.context,
 			count: skillsStore.count,
-			view: catalogDetailOpen.value
-				? 'detail'
-				: activeView.value === 'discover'
-					? 'discover'
-					: 'installed',
+			view: catalogDetailOpen.value ? 'detail' : activeView.value,
 		});
 	} else if (!loadFailed.value) {
 		telemetry.track(TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILLS, { count: skillsStore.count });

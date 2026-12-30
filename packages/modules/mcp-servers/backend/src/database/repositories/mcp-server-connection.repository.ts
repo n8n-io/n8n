@@ -6,7 +6,7 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, LessThan } from '@n8n/typeorm';
+import { DataSource, In, LessThan, Not } from '@n8n/typeorm';
 
 import { McpServerBlock } from '../entities/mcp-server-block.entity';
 import { McpServerConnection } from '../entities/mcp-server-connection.entity';
@@ -49,13 +49,12 @@ export class McpServerConnectionRepository {
 	}
 
 	/**
-	 * Writes the row of a first use, only while the version that the URL of `key.target` serves (the
-	 * published version, or the draft for the preview) still has `expectedSlug` and the server is
-	 * not deleted. Returns `false` when the row already exists or the server moved to another URL.
+	 * Writes a first use only if the URL still serves the same slug. A request that started with
+	 * member access must not add a test connection after the switch goes back to editors.
 	 */
 	async insertFirstUse(
 		key: McpServerConnectionKey,
-		expectedSlug: string,
+		expected: Pick<McpServer, 'slug' | 'previewAccess'>,
 		clientName: string,
 		usedAt: Date,
 		ctx: OperationContext = {},
@@ -77,8 +76,11 @@ export class McpServerConnectionRepository {
 					.select('server.id')
 					.where('server.id = :serverId AND version.slug = :slug AND server.deletedAt IS NULL', {
 						serverId: key.serverId,
-						slug: expectedSlug,
+						slug: expected.slug,
 					});
+				if (key.target === 'preview' && expected.previewAccess === 'members') {
+					query.andWhere('server.previewAccess = :access', { access: 'members' });
+				}
 				if (manager.connection.options.type === 'postgres') {
 					query.setLock('pessimistic_read');
 				}
@@ -154,8 +156,6 @@ export class McpServerConnectionRepository {
 			.select('connection.serverId', 'serverId')
 			.addSelect('COUNT(DISTINCT connection.userId)', 'count')
 			.where('connection.serverId IN (:...serverIds)', { serverIds })
-			// The connections list shows the server URL only, so the count does too.
-			.andWhere("connection.target = 'published'")
 			.andWhere('block.userId IS NULL')
 			.groupBy('connection.serverId')
 			.getRawMany<{ serverId: string; count: string | number }>();
@@ -179,6 +179,15 @@ export class McpServerConnectionRepository {
 			.andWhere('block.userId IS NULL')
 			.getRawOne<{ count: string | number }>();
 		return Number(row?.count ?? 0);
+	}
+
+	/** Removes test connections of people who can no longer use the test URL. */
+	async deletePreviewExcept(serverId: string, editorIds: string[], ctx: OperationContext) {
+		await this.table.managerFor(ctx).delete(McpServerConnection, {
+			serverId,
+			target: 'preview',
+			userId: Not(In(editorIds)),
+		});
 	}
 
 	/** Deletes every client of the person on the server. */

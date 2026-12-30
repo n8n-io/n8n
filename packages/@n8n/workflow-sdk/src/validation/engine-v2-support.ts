@@ -69,6 +69,20 @@ export function isEngineV2NodeSettingCode(code: string): code is EngineV2NodeSet
 }
 
 /**
+ * Settings that engine v2 does not support on a sub-node yet. The only v2 way is to
+ * remove the setting: the error settings that the node rules give as the v2 way are
+ * not supported on a tool either.
+ */
+const SUB_NODE_SETTING_TEXT: Partial<Record<EngineV2ReasonCode, string>> = {
+	SUB_NODE_RETRY_ON_FAIL:
+		'engine v2 does not support Retry On Fail on a sub-node yet. Remove `retryOnFail` from this node. ' +
+		`If the workflow must retry, ${V1_FALLBACK}.`,
+	SUB_NODE_EXECUTE_ONCE:
+		'engine v2 does not support Execute Once on a sub-node yet. Remove `executeOnce` from this node. ' +
+		`If the node must run only once, ${V1_FALLBACK}.`,
+};
+
+/**
  * Selects the engine to validate for. The workflow's `settings.engineType` wins, because
  * it selects the engine that runs the workflow. `engine` applies only to a workflow
  * without one, and v1 applies when both are missing.
@@ -105,6 +119,10 @@ export function formatEngineV2Message(reason: EngineV2Reason): string {
 	if (isEngineV2NodeSettingCode(reason.code)) {
 		const alternative = ENGINE_V2_NODE_SETTING_RULES[reason.code].text;
 		return `${nodePrefix(reason, alternative)}${alternative}`;
+	}
+	const subNodeText = SUB_NODE_SETTING_TEXT[reason.code];
+	if (subNodeText !== undefined) {
+		return `${nodePrefix(reason, subNodeText)}${subNodeText}`;
 	}
 
 	const message = `${nodePrefix(reason, reason.message)}${reason.message}`;

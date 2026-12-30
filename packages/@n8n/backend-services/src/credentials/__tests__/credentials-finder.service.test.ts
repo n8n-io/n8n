@@ -524,6 +524,25 @@ describe('CredentialsFinderService', () => {
 		});
 	});
 
+	describe('findTeamOwnedCredentialIds', () => {
+		it('returns the credentials that a team project owns', async () => {
+			accessRepository.findTeamProjectCredentialIds.mockResolvedValue(new Set(['cred-team']));
+
+			await expect(
+				service.findTeamOwnedCredentialIds(['cred-team', 'cred-personal']),
+			).resolves.toEqual(new Set(['cred-team']));
+			expect(accessRepository.findTeamProjectCredentialIds).toHaveBeenCalledWith(
+				['cred-team', 'cred-personal'],
+				['credential:owner'],
+			);
+		});
+
+		it('queries nothing for empty input', async () => {
+			await expect(service.findTeamOwnedCredentialIds([])).resolves.toEqual(new Set());
+			expect(accessRepository.findTeamProjectCredentialIds).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('findUnusableCredentialsForUser', () => {
 		it('short-circuits empty input', async () => {
 			await expect(service.findUnusableCredentialsForUser(member, [])).resolves.toEqual([]);

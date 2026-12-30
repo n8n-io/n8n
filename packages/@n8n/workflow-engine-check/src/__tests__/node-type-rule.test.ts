@@ -46,14 +46,14 @@ describe('node type rule', () => {
 			reason: { code: 'FORM_NODE', severity: 'blocking' },
 		},
 		{
-			case: 'a langchain node through the package prefix',
-			node: node('@n8n/n8n-nodes-langchain.agent', 3),
+			case: 'an AI node of the main flow',
+			node: node('@n8n/n8n-nodes-langchain.chainLlm', 1.7),
 			reason: { code: 'AI_NODE', severity: 'blocking' },
 		},
 		{
-			case: 'a langchain node with its own entry, not the package prefix',
-			node: node('@n8n/n8n-nodes-langchain.mcpTrigger', 2),
-			reason: { code: 'MCP_SERVER_TRIGGER', severity: 'blocking' },
+			case: 'a vector store in the main flow',
+			node: node('@n8n/n8n-nodes-langchain.vectorStoreInMemory', 1.3),
+			reason: { code: 'AI_NODE', severity: 'blocking' },
 		},
 		{
 			case: 'a trigger that can wait for its run, whatever its settings',
@@ -108,7 +108,7 @@ describe('node type rule', () => {
 			nodes: [
 				manualTrigger,
 				node('@n8n/n8n-nodes-langchain.chatTrigger', 1.1, { name: 'Chat', disabled: true }),
-				node('@n8n/n8n-nodes-langchain.agent', 3),
+				node('@n8n/n8n-nodes-langchain.chainLlm', 1.7),
 			],
 			connections: { Chat: main('Node') },
 			eligible: true,
@@ -161,7 +161,7 @@ describe('node type rule', () => {
 			[
 			  "n8n-nodes-base.form: FORM_NODE CET-331",
 			  "n8n-nodes-base.formTrigger: FORM_NODE CET-331",
-			  "@n8n/n8n-nodes-langchain.chat: CHAT_NODE CET-522",
+			  "@n8n/n8n-nodes-langchain.chat: CHAT_NODE CET-1187",
 			  "@n8n/n8n-nodes-langchain.chatTrigger: CHAT_NODE CET-291",
 			  "@n8n/n8n-nodes-langchain.mcpTrigger: MCP_SERVER_TRIGGER CET-781",
 			  "@n8n/n8n-nodes-langchain.microsoftAgent365Trigger: MICROSOFT_AGENT365_TRIGGER CET-787",
@@ -174,38 +174,103 @@ describe('node type rule', () => {
 			  "n8n-nodes-base.rabbitmqTrigger: TRIGGER_WAITS_FOR_RUN CET-299",
 			  "n8n-nodes-base.amqpTrigger: TRIGGER_WAITS_FOR_RUN CET-299",
 			  "n8n-nodes-base.mqttTrigger: TRIGGER_WAITS_FOR_RUN CET-299",
-			  "@n8n/n8n-nodes-langchain.: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.alibabaCloud: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.anthropic: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.chainLlm: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.chainRetrievalQa: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.chainSummarization: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.customModelEndpoint: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.databricksAiAgent: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.googleGemini: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.guardrails: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.informationExtractor: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.mcpClient: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.memoryManager: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.minimax: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.moonshot: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.ollama: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.openAi: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.sentimentAnalysis: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.textClassifier: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.toolExecutor: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.chatHubVectorStorePGVector: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.chatHubVectorStorePinecone: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.chatHubVectorStoreQdrant: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.vectorStoreAzureAISearch: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.vectorStoreChromaDB: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.vectorStoreDatabricks: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.vectorStoreInMemory: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.vectorStoreMilvus: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.vectorStoreMongoDBAtlas: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.vectorStoreOracleDBVector: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.vectorStorePGVector: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.vectorStorePinecone: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.vectorStoreQdrant: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.vectorStoreRedis: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.vectorStoreSupabase: AI_NODE CET-780",
+			  "@n8n/n8n-nodes-langchain.vectorStoreWeaviate: AI_NODE CET-780",
 			]
 		`);
 	});
 });
 
 describe('isNodeTypeSupported', () => {
-	it.each(
-		NODE_TYPE_DENYLIST.filter((entry) => !entry.type.endsWith('.')).map((entry) => entry.type),
-	)('refuses the denylisted type %s', (type) => {
-		expect(isNodeTypeSupported(type)).toBe(false);
-	});
+	it.each(NODE_TYPE_DENYLIST.map((entry) => entry.type))(
+		'refuses the denylisted type %s',
+		(type) => {
+			expect(isNodeTypeSupported(type)).toBe(false);
+		},
+	);
 
 	it.each([
-		['an AI node, through the package prefix', '@n8n/n8n-nodes-langchain.agent'],
 		['a community node', 'n8n-nodes-acme.example'],
 		['a type with no package', 'example'],
 	])('refuses %s', (_case, type) => {
 		expect(isNodeTypeSupported(type)).toBe(false);
 	});
 
-	it.each(['n8n-nodes-base.set', 'n8n-nodes-base.webhook', 'n8n-nodes-base.splitInBatches'])(
-		'accepts %s',
-		(type) => {
-			expect(isNodeTypeSupported(type)).toBe(true);
-		},
-	);
+	it.each([
+		'n8n-nodes-base.set',
+		'n8n-nodes-base.webhook',
+		'n8n-nodes-base.splitInBatches',
+		// The sub-node rules check the version of the AI Agent.
+		'@n8n/n8n-nodes-langchain.agent',
+		// A sub-node cannot be in the main flow, so the sub-node denylist decides.
+		'@n8n/n8n-nodes-langchain.lmChatOpenAi',
+	])('accepts %s', (type) => {
+		expect(isNodeTypeSupported(type)).toBe(true);
+	});
+
+	it.each([
+		['@n8n/n8n-nodes-langchain.lmChatOpenAi', 'ai_languageModel'],
+		['@n8n/n8n-nodes-langchain.toolCalculator', 'ai_tool'],
+		['@n8n/n8n-nodes-langchain.toolThink', 'ai_tool'],
+		['n8n-nodes-base.slackTool', 'ai_tool'],
+	])('accepts the sub-node %s on %s', (type, connectionType) => {
+		expect(isNodeTypeSupported(type, connectionType)).toBe(true);
+	});
+
+	it.each([
+		['@n8n/n8n-nodes-langchain.toolWorkflow', 'ai_tool'],
+		['@n8n/n8n-nodes-langchain.memoryBufferWindow', 'ai_memory'],
+		['@n8n/n8n-nodes-langchain.lmOpenAi', 'ai_languageModel'],
+		['n8n-nodes-base.messageAnAgentTool', 'ai_tool'],
+		['n8n-nodes-acme.acmeTool', 'ai_tool'],
+	])('refuses the sub-node %s on %s', (type, connectionType) => {
+		expect(isNodeTypeSupported(type, connectionType)).toBe(false);
+	});
+
+	it('uses the node-type rule for the main connection type', () => {
+		expect(isNodeTypeSupported('@n8n/n8n-nodes-langchain.chainLlm', 'main')).toBe(false);
+		expect(isNodeTypeSupported('n8n-nodes-base.set', 'main')).toBe(true);
+	});
 
 	// The editor asks before the node exists, so the answer must match what the check says later.
 	it.each([
 		...NODE_TYPE_DENYLIST.map((entry) => entry.type),
 		'@n8n/n8n-nodes-langchain.agent',
+		'@n8n/n8n-nodes-langchain.chainLlm',
+		'@n8n/n8n-nodes-langchain.lmChatOpenAi',
 		'n8n-nodes-acme.example',
 		'n8n-nodes-base.set',
 		'n8n-nodes-base.httpRequest',

@@ -23,6 +23,7 @@ import { AiGatewayService } from '@/services/ai-gateway.service';
 import { createAiMcpFetch } from '@/utils/ai-proxy-fetch';
 import type { AuthFetchDomainPolicy } from '@/utils/auth-fetch';
 
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { createMcpAuthFetch } from './mcp-auth-fetch';
 import { findUsableMcpCredential } from './mcp-credential-access';
 import {
@@ -34,6 +35,7 @@ import {
 	toAgentMcpTransport,
 } from './mcp-registry-connection';
 import { McpRegistryService } from './registry/mcp-registry.service';
+import { isAiGatewayAction } from './registry/mcp-registry.types';
 
 const discoveryTimeoutMs = 10_000;
 
@@ -119,6 +121,7 @@ export class McpConnectionDiscoveryService {
 		private readonly oauthService: OauthService,
 		private readonly outboundHttp: OutboundHttp,
 		private readonly aiGatewayService: AiGatewayService,
+		private readonly gatewayActions: GatewayActionsFlagGate,
 	) {
 		this.logger = logger.scoped('mcp-registry');
 	}
@@ -189,7 +192,10 @@ export class McpConnectionDiscoveryService {
 		source: McpRegistryDiscoveryRequest,
 	): Promise<PreparedDiscovery> {
 		const server = await this.registryService.get(source.slug);
-		if (server?.status !== 'active') {
+		if (
+			server?.status !== 'active' ||
+			(isAiGatewayAction(server) && !(await this.gatewayActions.isEnabled(user)))
+		) {
 			throw new NotFoundError('MCP registry server not found');
 		}
 		const connection = resolveMcpRegistryConnection(server);

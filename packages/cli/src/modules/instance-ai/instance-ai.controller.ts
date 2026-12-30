@@ -49,6 +49,7 @@ import {
 } from '@n8n/instance-ai/parsers';
 import type { NextFunction, Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
+import { AssistantCloudBrowserTelemetryService } from './assistant-agent/assistant-cloud-browser-telemetry.service';
 import { InstanceAiBrowserSessionService } from './browser/instance-ai-browser-session.service';
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
 import { DurableEventLog } from './event-bus/durable-event-log';
@@ -100,6 +101,7 @@ export class InstanceAiController {
 		private readonly telemetry: TelemetryProxy,
 		private readonly cloudBrowserService: InstanceAiCloudBrowserService,
 		private readonly eventService: EventService,
+		private readonly cloudBrowserTelemetry: AssistantCloudBrowserTelemetryService,
 	) {
 		this.instanceAiConfig = globalConfig.instanceAi;
 	}
@@ -739,6 +741,7 @@ export class InstanceAiController {
 	) {
 		this.requireInstanceAiEnabled();
 		await this.cloudBrowserService.deleteSavedLogin(req.user.id, savedLoginId);
+		this.cloudBrowserTelemetry.trackSavedLoginDeleted(req.user.id);
 		return { ok: true };
 	}
 

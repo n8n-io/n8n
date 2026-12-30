@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
@@ -156,7 +154,7 @@ export const promotionGitSshKeyAuthUpdateSchema = z
 export const promotionGitTokenAuthInputSchema = z
 	.object({
 		authType: z.literal('token'),
-		username: promotionUsernameSchema.optional().openapi({
+		username: promotionUsernameSchema.optional().meta({
 			description:
 				'Required for plain Git token authentication. For GitLab, the service ignores this field and uses n8n for Git transport.',
 		}),
@@ -164,17 +162,18 @@ export const promotionGitTokenAuthInputSchema = z
 	})
 	.strict();
 
-const promotionGitTokenAuthVariant =
-	promotionGitTokenAuthInputSchema.openapi('PromotionGitTokenAuth');
+const promotionGitTokenAuthVariant = promotionGitTokenAuthInputSchema.meta({
+	id: 'PromotionGitTokenAuth',
+});
 
 export const promotionProviderAuthInputSchema = z.discriminatedUnion('authType', [
-	promotionGitSshKeyAuthInputSchema.openapi('PromotionGitSshKeyAuth'),
+	promotionGitSshKeyAuthInputSchema.meta({ id: 'PromotionGitSshKeyAuth' }),
 	promotionGitTokenAuthVariant,
 ]);
 export type PromotionProviderAuthInput = z.infer<typeof promotionProviderAuthInputSchema>;
 
 export const promotionProviderAuthUpdateSchema = z.discriminatedUnion('authType', [
-	promotionGitSshKeyAuthUpdateSchema.openapi('PromotionGitSshKeyAuthUpdate'),
+	promotionGitSshKeyAuthUpdateSchema.meta({ id: 'PromotionGitSshKeyAuthUpdate' }),
 	promotionGitTokenAuthVariant,
 ]);
 export type PromotionProviderAuthUpdate = z.infer<typeof promotionProviderAuthUpdateSchema>;
@@ -218,7 +217,7 @@ const updatePromotionProviderSchema = z
 			message: 'At least one field is required',
 		},
 	)
-	.openapi({ minProperties: 1 });
+	.meta({ minProperties: 1 });
 
 type UpdatePromotionProvider = z.infer<typeof updatePromotionProviderSchema>;
 

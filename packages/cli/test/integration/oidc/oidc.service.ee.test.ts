@@ -45,6 +45,12 @@ import { OidcService } from '@/modules/sso-oidc/oidc.service.ee';
 import { createCustomRoleWithScopes, createScope } from '@test-integration/db/roles';
 import { createUser, createUserShell } from '@test-integration/db/users';
 
+/** The result of a callback that signed the user in. Fails the test when the login starts again. */
+const signedIn = (result: Awaited<ReturnType<OidcService['loginUser']>>) => {
+	if ('restart' in result) throw new Error('The callback started the login again');
+	return result;
+};
+
 beforeAll(async () => {
 	// Each settings save also writes the trusted source of the provider.
 	await testModules.loadModules(['inbound-auth-core']);
@@ -658,7 +664,9 @@ describe('OIDC service', () => {
 				email: 'user2@example.com',
 			});
 
-			const { user } = await oidcService.loginUser(callbackUrl, state.signed, nonce.signed);
+			const { user } = signedIn(
+				await oidcService.loginUser(callbackUrl, state.signed, nonce.signed),
+			);
 			expect(user).toBeDefined();
 			expect(user.email).toEqual('user2@example.com');
 
@@ -704,7 +712,9 @@ describe('OIDC service', () => {
 				email: 'user2@example.com',
 			});
 
-			const { user } = await oidcService.loginUser(callbackUrl, state.signed, nonce.signed);
+			const { user } = signedIn(
+				await oidcService.loginUser(callbackUrl, state.signed, nonce.signed),
+			);
 			expect(user).toBeDefined();
 			expect(user.email).toEqual('user2@example.com');
 			expect(user.id).toEqual(createdUser.id);
@@ -743,7 +753,9 @@ describe('OIDC service', () => {
 				email: 'user1@example.com',
 			});
 
-			const { user } = await oidcService.loginUser(callbackUrl, state.signed, nonce.signed);
+			const { user } = signedIn(
+				await oidcService.loginUser(callbackUrl, state.signed, nonce.signed),
+			);
 			expect(user).toBeDefined();
 			expect(user.email).toEqual('user1@example.com');
 		});
@@ -773,7 +785,9 @@ describe('OIDC service', () => {
 				mocked_oidc_client.TokenEndpointResponseHelpers);
 			fetchUserInfoMock.mockResolvedValueOnce({ email_verified: true, email: invitee.email });
 
-			const { user } = await oidcService.loginUser(callbackUrl, state.signed, nonce.signed);
+			const { user } = signedIn(
+				await oidcService.loginUser(callbackUrl, state.signed, nonce.signed),
+			);
 
 			expect(user.id).toBe(invitee.id);
 			expect(
@@ -824,7 +838,9 @@ describe('OIDC service', () => {
 				email: 'user3@example.com',
 			});
 
-			const { user } = await oidcService.loginUser(callbackUrl, state.signed, nonce.signed);
+			const { user } = signedIn(
+				await oidcService.loginUser(callbackUrl, state.signed, nonce.signed),
+			);
 			expect(user).toBeDefined();
 			expect(user.email).toEqual('user3@example.com');
 		});
@@ -1149,7 +1165,9 @@ describe('OIDC service', () => {
 					email: 'new-instance-role-user@example.com',
 				});
 
-				const { user } = await oidcService.loginUser(callbackUrl, state.signed, nonce.signed);
+				const { user } = signedIn(
+					await oidcService.loginUser(callbackUrl, state.signed, nonce.signed),
+				);
 				expect(user).toBeDefined();
 				expect(user.email).toEqual('new-instance-role-user@example.com');
 
@@ -1187,7 +1205,9 @@ describe('OIDC service', () => {
 					email: 'new-project-role-user@example.com',
 				});
 
-				const { user } = await oidcService.loginUser(callbackUrl, state.signed, nonce.signed);
+				const { user } = signedIn(
+					await oidcService.loginUser(callbackUrl, state.signed, nonce.signed),
+				);
 				expect(user).toBeDefined();
 				expect(user.email).toEqual('new-project-role-user@example.com');
 
@@ -1224,7 +1244,9 @@ describe('OIDC service', () => {
 					email: 'new-both-provisioning-user@example.com',
 				});
 
-				const { user } = await oidcService.loginUser(callbackUrl, state.signed, nonce.signed);
+				const { user } = signedIn(
+					await oidcService.loginUser(callbackUrl, state.signed, nonce.signed),
+				);
 				expect(user).toBeDefined();
 				expect(user.email).toEqual('new-both-provisioning-user@example.com');
 
@@ -1284,7 +1306,9 @@ describe('OIDC service', () => {
 						email: 'oidc-expr-instance-role@example.com',
 					});
 
-					const { user } = await oidcService.loginUser(callbackUrl, state.signed, nonce.signed);
+					const { user } = signedIn(
+						await oidcService.loginUser(callbackUrl, state.signed, nonce.signed),
+					);
 					expect(user).toBeDefined();
 
 					const personFromDB = await personRepository.findOne({
@@ -1337,7 +1361,9 @@ describe('OIDC service', () => {
 						email: 'oidc-expr-custom-role@example.com',
 					});
 
-					const { user } = await oidcService.loginUser(callbackUrl, state.signed, nonce.signed);
+					const { user } = signedIn(
+						await oidcService.loginUser(callbackUrl, state.signed, nonce.signed),
+					);
 					expect(user).toBeDefined();
 
 					const personFromDB = await personRepository.findOne({
@@ -1384,7 +1410,9 @@ describe('OIDC service', () => {
 						email: 'oidc-expr-project-role@example.com',
 					});
 
-					const { user } = await oidcService.loginUser(callbackUrl, state.signed, nonce.signed);
+					const { user } = signedIn(
+						await oidcService.loginUser(callbackUrl, state.signed, nonce.signed),
+					);
 					expect(user).toBeDefined();
 
 					const projectRole = await getProjectRoleForUser(project.id, user.id);
@@ -1510,7 +1538,9 @@ describe('OIDC service', () => {
 				fetchUserInfoMock.mockReset();
 				authorizationCodeGrantMock.mockResolvedValueOnce(mockTokens);
 
-				const { user } = await oidcService.loginUser(callbackUrl, state.signed, nonce.signed);
+				const { user } = signedIn(
+					await oidcService.loginUser(callbackUrl, state.signed, nonce.signed),
+				);
 
 				expect(fetchUserInfoMock).not.toHaveBeenCalled();
 				const personFromDB = await personRepository.findOneOrFail({ where: { id: user.id } });

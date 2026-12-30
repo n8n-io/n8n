@@ -75,6 +75,7 @@ export function checkPromoteDependencies(facts: PromoteDependencyFacts): Promote
 	const consumersOfRow = consumerLookup(facts.manifest);
 	addCredentialRows(facts, consumersOfRow, result);
 	addWorkflowRows(facts, consumersOfRow, result);
+	addDataTableRows(facts, consumersOfRow, result);
 	addVariableRows(facts, consumersOfRow, result);
 	// The revision hashes both lists, so their order must not depend on the order of the rows.
 	result.missingDependencies.sort(byKindAndId);
@@ -197,6 +198,21 @@ export function ownPersonalWorkflowIds(facts: PromoteDependencyFacts): Set<strin
 		if (owner?.type === 'personal' && owner.id === facts.userPersonalProjectId) ids.add(id);
 	}
 	return ids;
+}
+
+/** The export writes no file for a data table that does not exist or that the user cannot read. */
+function addDataTableRows(
+	{ manifest }: PromoteDependencyFacts,
+	consumersOfRow: ConsumersOfRow,
+	result: PromoteDependencyCheck,
+) {
+	const exported = new Set((manifest.dataTables ?? []).map(({ id }) => id));
+	for (const { id, name, usedBy } of manifest.requirements?.dataTables ?? []) {
+		if (exported.has(id)) continue;
+		const consumers = consumersOfRow(usedBy);
+		if (consumers.length === 0) continue;
+		result.warnings.push({ kind: 'dataTable', code: 'missing-on-source', id, name, consumers });
+	}
 }
 
 /** A variable never belongs to another project, so it gives only a warning. */

@@ -243,10 +243,6 @@ export class SkillService {
 		return await this.sourceRepository.isLinked(skillId, ctx);
 	}
 
-	async countFollowingAgents(skillId: string): Promise<number> {
-		return (await this.skillUsage.findFollowingAgentIds(skillId, {})).length;
-	}
-
 	/** The caller checks delete access before opening its transaction. */
 	async assertCanDelete(skillId: string, ctx: OperationContext = {}): Promise<void> {
 		this.assertWritable();
@@ -1656,7 +1652,6 @@ export class SkillService {
 	private async toListItems(user: User, skills: Skill[]): Promise<SkillListItem[]> {
 		const writable = !this.instanceWriteAccess.isReadOnly();
 		const ids = skills.map((skill) => skill.id);
-		const skillSyncOn = this.skillSyncGate.isEnabled;
 		const [latest, usage, projects, creators, canEdit, canDelete, synced] = await Promise.all([
 			this.skillRepository.findLatestSummaries(ids),
 			this.skillUsage.countUsingAgents(ids),
@@ -1690,8 +1685,8 @@ export class SkillService {
 				canEdit: writable && canEdit(skill) && !synced.has(skill.id),
 				canDelete: writable && canDelete(skill),
 				// Stop syncing needs the update permission of the scope that the skill shares with its source.
-				// The route answers 404 while Skill Sync is off.
-				canStopSyncing: writable && skillSyncOn && synced.has(skill.id) && canEdit(skill),
+				// It stays available while Skill Sync is off so editors can still unlock a synced skill.
+				canStopSyncing: writable && synced.has(skill.id) && canEdit(skill),
 				syncState: synced.get(skill.id)?.state ?? null,
 				sourceId: synced.get(skill.id)?.sourceId ?? null,
 				createdAt: skill.createdAt.toISOString(),

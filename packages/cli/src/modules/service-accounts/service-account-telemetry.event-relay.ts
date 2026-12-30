@@ -67,6 +67,15 @@ export class ServiceAccountTelemetryEventRelay extends EventRelay {
 						service_account_id: serviceAccountId,
 					},
 				),
+			'trusted-source-service-account-provisioned': ({ serviceAccountId, sourceId, role }) =>
+				this.telemetry.track(
+					TELEMETRY_EVENT.SERVICE_ACCOUNTS.TRUSTED_SOURCE_PROVISIONED_SERVICE_ACCOUNT,
+					{
+						service_account_id: serviceAccountId,
+						source_id: sourceId,
+						role_type: roleTypeOf(role),
+					},
+				),
 		});
 	}
 }

@@ -291,11 +291,8 @@ describe('FixedCollectionParameterLegacy.vue', () => {
 
 			await waitFor(() => {
 				const options = document.querySelectorAll('.optional-value-item');
-				expect(options.length).toBe(2);
-
-				const optionTexts = Array.from(options).map((opt) => opt.textContent?.trim());
-				expect(optionTexts).toContain('Placeholder');
-				expect(optionTexts).toContain('Required Field');
+				const optionTexts = Array.from(options, (opt) => opt.textContent?.trim());
+				expect(optionTexts.sort()).toEqual(['Placeholder', 'Required Field']);
 			});
 		});
 

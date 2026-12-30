@@ -7,6 +7,8 @@ import type { RelatedAgentRun } from 'n8n-workflow';
 
 import { AgentRepository } from './repositories/agent.repository';
 
+type FoundAgentRun = Extract<ExecutionAgentRun, { status: 'found' }>;
+
 /** Names the agent that started an execution, for the execution page. */
 @Service()
 export class AgentRunAttributionService {
@@ -43,11 +45,48 @@ export class AgentRunAttributionService {
 			agentId: agent.id,
 			projectId: agent.projectId,
 			name: agent.name,
+			personalisation: agent.personalisation,
 			// An instance agent has no project, so no page to open.
 			canOpen:
 				agent.projectId !== null &&
 				(await this.projectScopeService.hasScopes(user, agent.projectId, ['agent:read'])),
 		};
+	}
+
+	/**
+	 * The agent of each service account in `accountIds`, for a page of executions.
+	 * An account that belongs to no agent is not in the result. Reads the projects the
+	 * viewer can open agents in with one query.
+	 * Returns an empty map when the agents module is not active.
+	 */
+	async resolveAccounts(user: User, accountIds: string[]): Promise<Map<string, FoundAgentRun>> {
+		if (accountIds.length === 0 || !this.moduleRegistry.isActive('agents')) return new Map();
+
+		const agents = await this.agentRepository.findNamesAndProjectsByIdentityIds(accountIds);
+
+		// One query for all projects: the executions page reloads this list every few seconds.
+		// `null` means a global scope, so the viewer can open every project agent.
+		const hasProjectAgent = agents.some(({ projectId }) => projectId !== null);
+		const openable = hasProjectAgent
+			? await this.projectScopeService.getProjectIds(user, ['agent:read'])
+			: [];
+		const openableProjects = openable === null ? null : new Set(openable);
+
+		return new Map(
+			agents.map((agent) => [
+				agent.identityId,
+				{
+					status: 'found',
+					agentId: agent.id,
+					projectId: agent.projectId,
+					name: agent.name,
+					personalisation: agent.personalisation,
+					canOpen:
+						agent.projectId !== null &&
+						(openableProjects === null || openableProjects.has(agent.projectId)),
+				},
+			]),
+		);
 	}
 
 	/** The name of the person who asked the agent. None when the account is gone or has no name. */

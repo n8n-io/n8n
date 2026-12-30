@@ -15,9 +15,9 @@ const settings: OidcConfigDto = {
 	rpInitiatedLogoutEnabled: true,
 };
 
-const parse = (input: OidcConfigDto) => {
+const parse = (input: OidcConfigDto, options?: { onTriggers?: boolean }) => {
 	const config = migrateToLatest(
-		trustedSourceConfigSchemaFor('admin').parse(fromOidcSettings(input)),
+		trustedSourceConfigSchemaFor('admin').parse(fromOidcSettings(input, options)),
 		{ managedBy: 'admin' },
 	);
 	const { authentication } = config;
@@ -83,6 +83,21 @@ describe('fromOidcSettings', () => {
 		expect(config['sso-login']?.oidc?.discoveryEndpoint).toBe(
 			'HTTPS://IdP.example.com/custom/metadata',
 		);
+	});
+
+	it('accepts the source on the trigger surface with the SSO client when the source is on triggers', () => {
+		const config = parse(settings, { onTriggers: true });
+
+		expect(config.surfaces).toEqual({
+			'sso-login': { audiences: ['sso-client'] },
+			trigger: { audiences: ['sso-client'] },
+		});
+		expect(config.authentication.client).toEqual({
+			kind: 'registered',
+			clientId: 'sso-client',
+			clientSecret: 'sso-secret',
+			scopes: ['openid', 'email', 'profile'],
+		});
 	});
 });
 

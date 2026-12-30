@@ -11,7 +11,6 @@ import { ProjectRepository, type Project, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { Cipher } from 'n8n-core';
 import { rm } from 'node:fs/promises';
-import { onTestFinished } from 'vitest';
 
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import { createMember } from '@test-integration/db/users';
@@ -20,17 +19,24 @@ import { PromotionEnvironmentRepository } from '../../database/repositories/prom
 import { PromotionProviderRepository } from '../../database/repositories/promotion-provider.repository';
 import { instancePromotionExportRequest } from '../../instance-package';
 import { PromotionCredentialSelectionService } from '../../promotion-credential-selection.service';
-import { PromotionSettingsService } from '../../promotion-settings.service';
 
-export async function createPromotingProjectAdmin(owner: User, project: Project) {
-	const settings = Container.get(PromotionSettingsService);
-	onTestFinished(async () => {
-		await settings.update(owner, { whoCanPromote: 'instanceAdmins' });
-	});
-	await settings.update(owner, { whoCanPromote: 'projectAdmins' });
+export async function createProjectAdmin(project: Project) {
 	const projectAdmin = await createMember();
 	await linkUserToProject(projectAdmin, project, 'project:admin');
 	return projectAdmin;
+}
+
+/**
+ * Gives the `git` provider reviews, and returns the function that takes them away again.
+ * A local test remote works only with a `git` provider, because a `gitlab` remote must use
+ * the host of the provider. Tests of promotion branches and reviews on a local remote call this.
+ */
+export function giveGenericGitReviews(): () => void {
+	const capabilities: { git: { supportsReviews: boolean } } = promotionProviderTypeCapabilities;
+	capabilities.git.supportsReviews = true;
+	return () => {
+		capabilities.git.supportsReviews = false;
+	};
 }
 
 /** Stores a token provider as the providers API does, without the checks against the host. */

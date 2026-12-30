@@ -449,14 +449,14 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 			oauthClientId: 'client-1',
 			clientName: 'Claude Code',
 		});
-		// The Test URL uses the draft slug, so a publish does not end its connections.
-		await createMcpServerConnection({
+		const preview = {
 			serverId: server.id,
 			userId: roleUsers['project:admin'].id,
 			oauthClientId: 'client-1',
 			clientName: 'Claude Code',
-			target: 'preview',
-		});
+			target: 'preview' as const,
+		};
+		await createMcpServerConnection(preview);
 		await createMcpServerBlock({
 			serverId: server.id,
 			userId: roleUsers['project:viewer'].id,
@@ -472,10 +472,13 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 			name: 'Revenue tools',
 			slug: 'revenue-tools',
 		});
-		// The save changes only the draft: the connections stay until the publish.
-		expect(await findMcpServerConnections(server.id)).toHaveLength(4);
+		// Only the test URL moves when the draft changes.
+		const remaining = await findMcpServerConnections(server.id);
+		expect(remaining.map(({ target }) => target)).toEqual(['published', 'published', 'published']);
 		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
 
+		// The admin reconnects at the new test URL before publish.
+		await createMcpServerConnection(preview);
 		await publish(response.body.data.draftVersionId);
 		// Old slug stays reserved so no other server can take it.
 		expect(

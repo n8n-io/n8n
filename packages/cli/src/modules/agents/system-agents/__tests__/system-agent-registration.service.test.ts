@@ -5,6 +5,7 @@ import { mock } from 'vitest-mock-extended';
 import type { ServiceAccountService } from '@/services/service-account.service';
 
 import type { AgentServiceAccountService } from '../../agent-service-account.service';
+import type { CloudBrowserAvailabilityService } from '../../cloud-browser/cloud-browser-availability.service';
 import type { AgentRepository } from '../../repositories/agent.repository';
 import { SystemAgentRegistrationService } from '../system-agent-registration.service';
 import { SystemAgentRegistry } from '../system-agent-registry';
@@ -29,6 +30,7 @@ describe('SystemAgentRegistrationService', () => {
 			serviceAccountService,
 			transactionRunner,
 			agentServiceAccount,
+			mock<CloudBrowserAvailabilityService>(),
 		);
 		const provider = {
 			agentId: 'other-agent',

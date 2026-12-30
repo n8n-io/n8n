@@ -1,4 +1,5 @@
 import { getModelUsageSink, setModelUsageSink } from '@n8n/ai-utilities/model-usage';
+import { ModuleRegistry } from '@n8n/backend-common';
 import { ModuleMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 
@@ -7,7 +8,8 @@ import { ModelUsageConfig } from '../model-usage.config';
 import { ModelUsageModule } from '../model-usage.module';
 
 describe('ModelUsageModule', () => {
-	const entry = Container.get(ModuleMetadata).get('model-usage');
+	const metadata = Container.get(ModuleMetadata);
+	const entry = metadata.get('model-usage');
 	const collector = { start: vi.fn(), shutdown: vi.fn() };
 
 	beforeEach(() => {
@@ -35,6 +37,36 @@ describe('ModelUsageModule', () => {
 	it('runs on main and workers, not on webhook processes', () => {
 		expect(entry?.instanceTypes).toEqual(['main', 'worker']);
 	});
+
+	it.each([true, false])(
+		'tells the frontend whether capture is on (%s) and the retention period',
+		async (enabled) => {
+			Container.set(ModelUsageConfig, { enabled, retentionDays: 14 });
+
+			await expect(new ModelUsageModule().settings()).resolves.toEqual({
+				enabled,
+				retentionDays: 14,
+			});
+		},
+	);
+
+	it.each([
+		['main', true],
+		['main', false],
+		['worker', true],
+		['worker', false],
+	] as const)(
+		'uses the capture setting for metrics on %s (capture: %s)',
+		async (instanceType, enabled) => {
+			Container.set(ModuleMetadata, metadata);
+			Container.set(ModelUsageConfig, { enabled, retentionDays: 31 });
+			const registry = Container.get(ModuleRegistry);
+			await registry.initModules(instanceType, ['model-usage']);
+
+			const collectors = await registry.getPrometheusMetricsCollectors();
+			expect(collectors).toMatchObject([{ enabled }]);
+		},
+	);
 
 	it('registers the model usage entity', async () => {
 		const { ModelUsageEntity } = await import('../database/entities/model-usage.entity.js');

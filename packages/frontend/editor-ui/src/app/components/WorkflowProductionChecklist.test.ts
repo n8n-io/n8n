@@ -1379,6 +1379,7 @@ describe('WorkflowProductionChecklist', () => {
 					mcpManagedByEnv: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: true,
+					skillsEnabled: false,
 				},
 			});
 
@@ -1463,6 +1464,7 @@ describe('WorkflowProductionChecklist', () => {
 					mcpManagedByEnv: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: true,
+					skillsEnabled: false,
 				},
 			});
 			vi.spyOn(usersStore, 'isAdmin', 'get').mockReturnValue(true);
@@ -1492,6 +1494,7 @@ describe('WorkflowProductionChecklist', () => {
 					mcpManagedByEnv: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: true,
+					skillsEnabled: false,
 				},
 			});
 			vi.spyOn(usersStore, 'isAdmin', 'get').mockReturnValue(false);
@@ -1518,6 +1521,7 @@ describe('WorkflowProductionChecklist', () => {
 					mcpManagedByEnv: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: true,
+					skillsEnabled: false,
 				},
 			});
 			vi.spyOn(usersStore, 'isAdmin', 'get').mockReturnValue(true);
@@ -1548,6 +1552,7 @@ describe('WorkflowProductionChecklist', () => {
 					mcpManagedByEnv: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: true,
+					skillsEnabled: false,
 				},
 			});
 
@@ -1575,6 +1580,7 @@ describe('WorkflowProductionChecklist', () => {
 					mcpManagedByEnv: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: true,
+					skillsEnabled: false,
 				},
 			});
 
@@ -1607,6 +1613,7 @@ describe('WorkflowProductionChecklist', () => {
 					mcpManagedByEnv: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: true,
+					skillsEnabled: false,
 				},
 			});
 
@@ -1637,6 +1644,7 @@ describe('WorkflowProductionChecklist', () => {
 					mcpManagedByEnv: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: true,
+					skillsEnabled: false,
 				},
 			});
 			vi.spyOn(usersStore, 'isAdmin', 'get').mockReturnValue(true);
@@ -1667,6 +1675,7 @@ describe('WorkflowProductionChecklist', () => {
 					mcpManagedByEnv: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: true,
+					skillsEnabled: false,
 				},
 			});
 

@@ -10,7 +10,7 @@ ARG DISTROLESS_BASE_IMAGE
 FROM ${NODE_IMAGE} AS node-source
 FROM node-source AS pnpm-builder
 # pnpm deploy drops the packageManager field. Match the root package.json.
-ARG PNPM_VERSION=12.4.2
+ARG PNPM_VERSION=12.29.0
 RUN npm i -g "pnpm@${PNPM_VERSION}"
 
 FROM pnpm-builder AS javascript-runner-builder
@@ -25,9 +25,11 @@ RUN node -e "const pkg = require('./package.json'); \
     delete pkg.devDependencies; \
     require('fs').writeFileSync('./package.json', JSON.stringify(pkg, null, 2));"
 
+# Keep additions in a separate virtual store. Otherwise pnpm add prunes the
+# deployed packages that are no longer in package.json, including n8n-workflow.
 # Keep moment for existing workflows. The host install checks the release age
 # of the deployed dependencies before pnpm resolves them again here.
-RUN rm -f node_modules/.modules.yaml && \
+RUN echo 'virtualStoreDir: node_modules/.pnpm-extensions' > pnpm-workspace.yaml && \
     pnpm add moment@2.31.0 --save-prod --no-lockfile --config.minimum-release-age=0
 
 # Use the native binary that the expression runtime loads on this platform.
@@ -83,7 +85,10 @@ RUN set -eu; \
 
 # Alpine: keep the Python image and the tools to extend both runners.
 FROM ${PYTHON_IMAGE} AS alpine
+# Inherited packages with a fix, as pkg>=version (see docker-bake.hcl).
+ARG PYTHON_ALPINE_UPGRADES
 RUN apk add --no-cache ca-certificates tini libstdc++ libatomic libc6-compat && \
+    if [ -n "$PYTHON_ALPINE_UPGRADES" ]; then apk add --no-cache --upgrade $PYTHON_ALPINE_UPGRADES; fi && \
     python -m pip uninstall --yes pip && apk del apk-tools && \
     addgroup -g 1000 -S runner && adduser -u 1000 -S -G runner -h /home/runner -D runner
 COPY --from=node-source /usr/local/bin/node /usr/local/bin/node

@@ -2,6 +2,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import type { ServiceAccountCredentialResponse, ServiceAccountResponse } from '@n8n/api-types';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { createComponentRenderer } from '@/__tests__/render';
 import SettingsServiceAccountView from '@/features/settings/users/views/SettingsServiceAccountView.vue';
 
@@ -13,18 +14,34 @@ const api = vi.hoisted(() => ({
 	disableServiceAccount: vi.fn(),
 	enableServiceAccount: vi.fn(),
 	deleteServiceAccount: vi.fn(),
+	updateServiceAccount: vi.fn(),
 }));
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	...api,
 }));
 
-const router = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock('vue-router', async (importOriginal) => ({
-	...(await importOriginal<typeof import('vue-router')>()),
-	useRoute: () => ({ params: { serviceAccountId: 'sa-1' }, query: {} }),
-	useRouter: () => router,
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+/** Most tests are about the secrets, so they open that tab. The identity tests clear the query. */
+/**
+ * Most tests are about the secrets, so they open that tab. The identity tests clear the query.
+ * The route is reactive, so that a test can change the tab.
+ */
+const state = vi.hoisted(() => ({
+	route: undefined as unknown as { params: Record<string, string>; query: Record<string, string> },
 }));
+vi.mock('vue-router', async (importOriginal) => {
+	const { reactive } = await import('vue');
+	state.route = reactive({ params: { serviceAccountId: 'sa-1' }, query: {} });
+	return {
+		...(await importOriginal<typeof import('vue-router')>()),
+		useRoute: () => state.route,
+		useRouter: () => router,
+	};
+});
+
+// The admin can change the account.
+vi.mock('@/app/utils/rbac/permissions', () => ({ hasPermission: () => true }));
 
 vi.mock('@/app/composables/useDocumentTitle', () => ({
 	useDocumentTitle: () => ({ set: vi.fn() }),
@@ -70,6 +87,7 @@ vi.mock('@n8n/design-system', async () => {
 			template: `
 				<div v-if="open" role="alertdialog">
 					<h2>{{ title }}</h2>
+					<slot />
 					<button data-test-id="confirm-action" @click="$emit('action')">{{ actionLabel }}</button>
 					<button data-test-id="confirm-cancel" @click="$emit('cancel')" />
 				</div>
@@ -86,6 +104,7 @@ const account = (overrides: Partial<ServiceAccountResponse> = {}): ServiceAccoun
 	clientId: 'client-1',
 	disabled: false,
 	lastUsedAt: null,
+	projects: [],
 	createdAt: '2026-01-01T00:00:00.000Z',
 	createdBy: null,
 	...overrides,
@@ -115,11 +134,13 @@ const renderComponent = createComponentRenderer(SettingsServiceAccountView, {
 describe('SettingsServiceAccountView', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		state.route.query = { tab: 'secrets' };
 		api.getServiceAccount.mockResolvedValue(account());
 		api.getServiceAccountCredentials.mockResolvedValue([]);
 	});
 
 	it('shows the account and its client ID', async () => {
+		state.route.query = {};
 		renderComponent();
 
 		expect(
@@ -261,6 +282,30 @@ describe('SettingsServiceAccountView', () => {
 		expect(toast.showError).not.toHaveBeenCalled();
 	});
 
+	it('names the secret and its creation in the revoke dialog', async () => {
+		api.getServiceAccountCredentials.mockResolvedValue([
+			credential('c1', {
+				name: 'Design team',
+				createdAt: new Date(2026, 11, 14, 9, 28).toISOString(),
+				createdBy: { id: 'u-1', firstName: 'Jan', lastName: 'Ostrowka', email: 'jan@example.com' },
+			}),
+			credential('c2', { createdAt: new Date(2026, 11, 15, 10, 5).toISOString() }),
+		]);
+		renderComponent();
+
+		await userEvent.click(await screen.findByTestId('revoke-client-secret-c1'));
+		const details = screen.getByTestId('revoke-client-secret-details');
+		expect(details).toHaveTextContent('Design team');
+		expect(details).toHaveTextContent('Created 14 Dec 2026, 09:28 by Jan Ostrowka');
+
+		await userEvent.click(screen.getByTestId('confirm-cancel'));
+		await userEvent.click(screen.getByTestId('revoke-client-secret-c2'));
+		// n8n created the second secret, so its line has no name.
+		expect(screen.getByTestId('revoke-client-secret-details')).toHaveTextContent(
+			/Created 15 Dec 2026, 10:05$/,
+		);
+	});
+
 	it('revokes a secret after a confirmation', async () => {
 		api.getServiceAccountCredentials.mockResolvedValue([credential('c1')]);
 		renderComponent();
@@ -336,6 +381,88 @@ describe('SettingsServiceAccountView', () => {
 			expect(api.deleteServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
 		);
 		expect(router.push).toHaveBeenCalledWith({ name: 'UsersSettings', query: { tab: 'service' } });
+	});
+
+	it('opens on the Identity tab, and puts the secrets tab in the URL', async () => {
+		state.route.query = {};
+		renderComponent();
+
+		expect(await screen.findByTestId('service-account-identity')).toBeInTheDocument();
+		expect(screen.queryByTestId('client-secrets-empty-state')).not.toBeInTheDocument();
+
+		await userEvent.click(
+			screen.getByText('Client secrets', { selector: '[role="tab"] *, [role="tab"]' }),
+		);
+
+		expect(router.replace).toHaveBeenCalledWith({ query: { tab: 'secrets' } });
+	});
+
+	it('shows the new name in the header after the identity changes', async () => {
+		state.route.query = {};
+		api.updateServiceAccount.mockResolvedValue(account({ name: 'Release bot' }));
+		renderComponent();
+		const name = await screen.findByRole('textbox', { name: 'Name' });
+
+		await userEvent.clear(name);
+		await userEvent.type(name, 'Release bot');
+		await userEvent.tab();
+
+		expect(
+			await screen.findByRole('heading', { level: 1, name: 'Release bot' }),
+		).toBeInTheDocument();
+	});
+
+	it('shows the new name in the header when the save ends after a tab change', async () => {
+		state.route.query = {};
+		const answer = createDeferredPromise<ServiceAccountResponse>();
+		api.updateServiceAccount.mockReturnValue(answer.promise);
+		renderComponent();
+		const name = await screen.findByRole('textbox', { name: 'Name' });
+
+		await userEvent.clear(name);
+		await userEvent.type(name, 'Release bot');
+		await userEvent.tab();
+		// The user opens the secrets before the save returns.
+		state.route.query = { tab: 'secrets' };
+		await screen.findByTestId('client-secrets-empty-state');
+		answer.resolve(account({ name: 'Release bot' }));
+
+		expect(
+			await screen.findByRole('heading', { level: 1, name: 'Release bot' }),
+		).toBeInTheDocument();
+	});
+
+	it('tells that a disabled account cannot sign in, and enables it from the notice', async () => {
+		api.getServiceAccount.mockResolvedValue(account({ disabled: true }));
+		renderComponent();
+
+		const notice = await screen.findByTestId('service-account-disabled-notice');
+		expect(notice).toHaveTextContent(
+			'This account can’t sign in or access resources while disabled',
+		);
+		api.getServiceAccount.mockResolvedValue(account());
+		await userEvent.click(screen.getByTestId('service-account-enable'));
+
+		await waitFor(() =>
+			expect(api.enableServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
+		);
+		await waitFor(() =>
+			expect(screen.queryByTestId('service-account-disabled-notice')).not.toBeInTheDocument(),
+		);
+	});
+
+	it('shows no disabled notice for an enabled account', async () => {
+		renderComponent();
+		await screen.findByRole('heading', { level: 1 });
+
+		expect(screen.queryByTestId('service-account-disabled-notice')).not.toBeInTheDocument();
+	});
+
+	it('shows the client ID next to the secrets, without a second title', async () => {
+		renderComponent();
+
+		expect(await screen.findByTestId('client-secrets-client-id')).toBeInTheDocument();
+		expect(screen.queryByRole('heading', { name: 'Client secrets' })).not.toBeInTheDocument();
 	});
 
 	it('shows an error when the account cannot load', async () => {

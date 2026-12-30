@@ -937,8 +937,7 @@ describe('CredentialEdit', () => {
 			});
 
 			await waitFor(() => {
-				expect(externalSecretsStore.fetchSecretsForProject).toHaveBeenCalledTimes(1);
-				expect(externalSecretsStore.fetchSecretsForProject).toHaveBeenCalledWith(
+				expect(externalSecretsStore.fetchSecretsForProject).toHaveBeenCalledExactlyOnceWith(
 					'personal-project',
 				);
 			});
@@ -1952,6 +1951,48 @@ describe('CredentialEdit', () => {
 
 			return { credentialsStore, pinia, uiStore };
 		};
+
+		test('keeps Save disabled until the default name loads, then saves with that name', async () => {
+			const { credentialsStore, pinia } = setupNewCredential({
+				name: 'testApi',
+				displayName: 'Test API',
+				properties: [
+					{
+						name: 'apiKey',
+						displayName: 'API Key',
+						type: 'string',
+						placeholder: 'Enter key',
+						default: '',
+						required: true,
+					},
+				],
+			});
+			let resolveName: (name: string) => void = () => {};
+			credentialsStore.getNewCredentialName.mockReturnValue(
+				new Promise<string>((resolve) => {
+					resolveName = resolve;
+				}),
+			);
+			const view = renderComponent({
+				props: { activeId: 'testApi', modalName: CREDENTIAL_EDIT_MODAL_KEY, mode: 'new' },
+				pinia,
+			});
+			await userEvent.type(await view.findByPlaceholderText('Enter key'), 'key');
+			const save = within(view.getByTestId('credential-save-button')).getByRole('button');
+
+			expect(save).toBeDisabled();
+
+			resolveName('Test API account');
+			await waitFor(() => expect(save).toBeEnabled());
+			await userEvent.click(save);
+			await waitFor(() =>
+				expect(credentialsStore.createNewCredential).toHaveBeenCalledWith(
+					expect.objectContaining({ name: 'Test API account' }),
+					'personal-project',
+					undefined,
+				),
+			);
+		});
 
 		// A user can click outside the dialog to dismiss a password manager popup.
 		test('does not discard an unsaved token when the user clicks the dialog overlay', async () => {

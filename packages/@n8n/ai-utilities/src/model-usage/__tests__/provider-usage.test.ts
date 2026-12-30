@@ -96,6 +96,41 @@ describe('parseProviderUsage', () => {
 		});
 	});
 
+	it('counts reasoning as output when a compatible server leaves it out of completion_tokens', () => {
+		// xAI Grok: reasoning only in the details and the total.
+		const usage = parseProviderUsage({
+			model: 'grok-4',
+			usage: {
+				prompt_tokens: 32,
+				completion_tokens: 9,
+				total_tokens: 135,
+				completion_tokens_details: { reasoning_tokens: 94 },
+			},
+		});
+
+		expect(usage).toMatchObject({ inputTokens: 32, outputTokens: 103, reasoningTokens: 94 });
+	});
+
+	it('does not count a part of the total that is neither output nor reasoning as output', () => {
+		const usage = parseProviderUsage({
+			usage: { prompt_tokens: 32, completion_tokens: 9, total_tokens: 50 },
+		});
+
+		expect(usage).toMatchObject({ inputTokens: 32, outputTokens: 9 });
+	});
+
+	it('counts reasoning as output also when a compatible server reports no total', () => {
+		const usage = parseProviderUsage({
+			usage: {
+				prompt_tokens: 32,
+				completion_tokens: 9,
+				completion_tokens_details: { reasoning_tokens: 94 },
+			},
+		});
+
+		expect(usage).toMatchObject({ outputTokens: 94, reasoningTokens: 94 });
+	});
+
 	it('reads an OpenAI Responses result, with cached and reasoning tokens', () => {
 		expect(
 			parseProviderUsage({
@@ -444,6 +479,39 @@ describe('parseProviderUsage', () => {
 				outputTokens: 1300,
 			});
 		});
+
+		it('skips a usage key that is not usage, such as one in echoed metadata', () => {
+			const body = JSON.stringify({
+				id: 'resp_big',
+				object: 'response',
+				output: [{ type: 'image_generation_call', result: image }],
+				usage: { input_tokens: 10, output_tokens: 1300 },
+				metadata: { usage: 'billing' },
+			});
+
+			const expected = { provider: 'openai', providerResponseId: 'resp_big', outputTokens: 1300 };
+			expect(parseProviderUsage(body)).toMatchObject(expected);
+			expect(readInChunks(body, 4096)).toMatchObject(expected);
+		});
+
+		it('reads the usage of a completed event over 1 MB whose keys follow the response', () => {
+			// The key order of servers built on the openai-python types.
+			const body = sse({
+				type: 'response.completed',
+				response: {
+					id: 'resp_big',
+					object: 'response',
+					output: [{ type: 'image_generation_call', result: image }],
+					usage: { input_tokens: 10, output_tokens: 1300 },
+					metadata: {},
+				},
+				sequence_number: 42,
+			});
+
+			const expected = { provider: 'openai', providerResponseId: 'resp_big', outputTokens: 1300 };
+			expect(parseProviderUsage(body)).toMatchObject(expected);
+			expect(readInChunks(body, 4096)).toMatchObject(expected);
+		});
 	});
 
 	it('reads bytes given as a Uint8Array or an ArrayBuffer', () => {
@@ -695,6 +763,45 @@ describe('createUsageReader', () => {
 			expect(usage).toMatchObject({ outputTokens: 1 + 1 + 4, estimated: true });
 		});
 
+		it('counts legacy function calling: functions in the request, function_call in the stream', () => {
+			const functions = [{ name: 'lookup', parameters: { type: 'object' } }];
+			const legacy = sse(
+				chunk({ role: 'assistant', function_call: { name: 'lookup', arguments: '' } }),
+				chunk({ function_call: { arguments: '{"q":"x"}' } }),
+			);
+
+			const usage = readInChunks(legacy, 1_000_000, {
+				requestBody: { messages: [{ role: 'user', content: 'Hi' }], functions },
+			});
+
+			expect(usage).toMatchObject({
+				// "Hi", 3 tokens to frame it, 3 to start the answer, and the functions.
+				inputTokens: 1 + 3 + 3 + Math.ceil(JSON.stringify(functions).length / 4),
+				// "lookup" is 6 characters, and `{"q":"x"}` is 9.
+				outputTokens: 2 + 3,
+				estimated: true,
+			});
+		});
+
+		it('counts the legacy function calls of earlier assistant messages as input', () => {
+			const usage = readInChunks(body, 1_000_000, {
+				requestBody: {
+					messages: [
+						{ role: 'user', content: 'Hi' },
+						{
+							role: 'assistant',
+							content: null,
+							function_call: { name: 'look up', arguments: 'q' },
+						},
+					],
+				},
+				countTokens: words,
+			});
+
+			// "Hi" and the call `look upq`, 3 tokens each to frame them, 3 to start the answer.
+			expect(usage).toMatchObject({ inputTokens: 1 + 2 + 3 + 3 + 3 });
+		});
+
 		it('counts a failing token counter by length, and never throws', () => {
 			const failing: TokenCounter = () => {
 				throw new Error('tokenizer failed');
@@ -744,6 +851,29 @@ describe('createUsageReader', () => {
 
 			expect(
 				readInChunks(reasoning, 1_000_000, { requestBody: request, countTokens: words }),
+			).toMatchObject({ outputTokens: 2 + 1 });
+		});
+
+		it('counts the reasoning field when the reasoning_content field is empty', () => {
+			const empty = sse(
+				chunk({ reasoning_content: '', reasoning: 'think hard' }),
+				chunk({ content: 'Hi' }),
+			);
+
+			expect(
+				readInChunks(empty, 1_000_000, { requestBody: request, countTokens: words }),
+			).toMatchObject({ outputTokens: 2 + 1 });
+		});
+
+		it('counts reasoning once when a server streams it in both reasoning fields', () => {
+			// Some vLLM versions sent both names during the rename.
+			const both = sse(
+				chunk({ reasoning_content: 'think hard', reasoning: 'think hard' }),
+				chunk({ content: 'Hi' }),
+			);
+
+			expect(
+				readInChunks(both, 1_000_000, { requestBody: request, countTokens: words }),
 			).toMatchObject({ outputTokens: 2 + 1 });
 		});
 

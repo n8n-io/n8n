@@ -46,6 +46,36 @@ describe('getMcpClientCatalog with a server name', () => {
 		expect(JSON.parse(atob(params.get('config')!))).toEqual({ url });
 	});
 
+	it('should name the server in the n8n Werk deep link and config snippet', () => {
+		const werk = clients.get('n8n-werk')!;
+		expect(werk.deepLink).toBe(
+			'werk://mcp/install?name=sales-tools&url=https%3A%2F%2Facme.app.n8n.cloud%2Fmcp-servers%2Fsales-tools',
+		);
+		expect(JSON.parse(werk.configSnippet!)).toEqual({
+			mcpServers: { 'sales-tools': { url: SERVER_URL } },
+		});
+	});
+
+	it('should name the server in the Nod deep link without a config snippet', () => {
+		const nod = clients.get('nod')!;
+		expect(nod.deepLink).toBe(
+			'nod://mcp/install?name=sales-tools&url=https%3A%2F%2Facme.app.n8n.cloud%2Fmcp-servers%2Fsales-tools',
+		);
+		expect(nod.configSnippet).toBeUndefined();
+	});
+
+	it('should encode special characters in n8n Werk and Nod deep links', () => {
+		const special = clientsOf(
+			getMcpClientCatalog('https://x.test/mcp?a=1&b=2', { serverName: 'a&url=evil' }),
+		);
+		expect(special.get('n8n-werk')?.deepLink).toBe(
+			'werk://mcp/install?name=a%26url%3Devil&url=https%3A%2F%2Fx.test%2Fmcp%3Fa%3D1%26b%3D2',
+		);
+		expect(special.get('nod')?.deepLink).toBe(
+			'nod://mcp/install?name=a%26url%3Devil&url=https%3A%2F%2Fx.test%2Fmcp%3Fa%3D1%26b%3D2',
+		);
+	});
+
 	it('should name the server in the VS Code deep link', () => {
 		const encoded = clients.get('vscode')!.deepLink!.replace('vscode:mcp/install?', '');
 		expect(JSON.parse(decodeURIComponent(encoded))).toEqual({

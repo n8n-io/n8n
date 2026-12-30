@@ -30,6 +30,7 @@ function toLiveView(jobId: string, view: ServerLiveView): CloudBrowserLiveView {
 			liveViewUrl: view.liveViewUrl,
 			windowId: jobId,
 			userHasTakenOver: view.userInControl,
+			...(view.loginProfile && { loginProfile: view.loginProfile }),
 		};
 	}
 	return view;

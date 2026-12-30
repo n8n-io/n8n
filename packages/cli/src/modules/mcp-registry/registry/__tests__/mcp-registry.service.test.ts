@@ -23,6 +23,7 @@ import {
 	firecrawlMockServer,
 	linearMockServer,
 	notionMockServer,
+	readWebPageAiGatewayActionMockServer,
 } from '../mock-servers';
 
 const DB_NOW = new Date('2026-05-01T00:00:00.000Z');
@@ -157,6 +158,40 @@ describe('McpRegistryService', () => {
 			expect(firecrawl?.aiGateway?.slug).toBe('n8n-connect-firecrawl');
 			expect(bySlugs.map(({ slug, aiGateway }) => ({ slug, paired: !!aiGateway }))).toEqual([
 				{ slug: 'firecrawl', paired: true },
+			]);
+		});
+	});
+
+	// The actions are part of an experiment. Only callers that checked the flag ask for them.
+	describe('Gateway credits actions in discovery', () => {
+		function createActionService() {
+			const created = createService({
+				storedServers: [notionMockServer, readWebPageAiGatewayActionMockServer],
+				aiGateway: { enabled: true },
+			});
+			const loader = Object.create(McpRegistryNodeLoader.prototype) as McpRegistryNodeLoader;
+			loader.isSupportedCredentialType = vi.fn().mockReturnValue(true);
+			created.loadNodesAndCredentials.loaders[MCP_REGISTRY_PACKAGE_NAME] = loader;
+			return created;
+		}
+
+		it('leaves actions out of search and list by default', async () => {
+			const { service } = createActionService();
+
+			expect(await service.search(['read web page'])).toEqual([]);
+			expect((await service.list(10)).map((result) => result.slug)).toEqual(['notion']);
+		});
+
+		it('includes actions when the caller asks for them', async () => {
+			const { service } = createActionService();
+			const options = { includeGatewayActions: true };
+
+			expect((await service.search(['read web page'], options)).map((r) => r.slug)).toEqual([
+				'n8n-connect-read-web-page',
+			]);
+			expect((await service.list(10, options)).map((r) => r.slug)).toEqual([
+				'notion',
+				'n8n-connect-read-web-page',
 			]);
 		});
 	});

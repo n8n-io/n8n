@@ -108,6 +108,7 @@ import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { resolveContributedComponent } from '@/app/utils/resolveContributedComponent';
 import { isBuiltInDisplayMode, PANE_DEFAULT_DISPLAY_MODE } from '@/features/ndv/shared/ndv.utils';
+import { FAILURE_REASON_TEXTS } from '@/experiments/gatewayCreditsByokFallback/gatewayCreditsBackupFailure';
 import { useRunDataDisplayModes } from '@/features/ndv/runData/composables/useRunDataDisplayModes';
 
 const LazyRunDataTable = defineAsyncComponent(async () => await import('./RunDataTable.vue'));
@@ -482,6 +483,23 @@ const executionHints = computed(() => {
 
 	return [];
 });
+
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+const gatewayCreditsBackupHints = computed<NodeHint[]>(() => {
+	const reason =
+		currentNodeRunData.value?.[props.runIndex]?.metadata?.gatewayCreditsFallback?.ownFailure;
+	if (!reason) return [];
+	return [
+		{
+			message: i18n.baseText('experiments.gatewayCreditsByokFallback.notUsed.hint', {
+				interpolate: { reason: i18n.baseText(FAILURE_REASON_TEXTS[reason]) },
+			}),
+			type: 'warning',
+			location: 'outputPane',
+		},
+	];
+});
+// EOF Experiment cleanup
 
 const workflowExecution = computed(
 	() => props.workflowExecution ?? currentExecution.value?.data ?? undefined,
@@ -1020,7 +1038,9 @@ const nodeHints = computed<NodeHint[]>(() => {
 					hasMultipleInputItems,
 				});
 
-				return executionHints.value.concat(hints, genericHints).filter(shouldHintBeDisplayed);
+				return executionHints.value
+					.concat(gatewayCreditsBackupHints.value, hints, genericHints)
+					.filter(shouldHintBeDisplayed);
 			}
 		}
 	} catch (error) {
@@ -1926,7 +1946,8 @@ defineExpose({ enterEditMode });
 
 			<div v-else-if="editMode.enabled" :class="$style.editMode">
 				<N8nText v-if="previousExecutionDataUsedInEditMode" class="mb-2xs" size="small"
-					>{{ i18n.baseText('runData.pinData.insertedExecutionData') }}
+					><span aria-hidden="true">💡</span>
+					{{ i18n.baseText('runData.pinData.insertedExecutionData') }}
 				</N8nText>
 				<div :class="[$style.editModeBody, 'ignore-key-press-canvas']">
 					<JsonEditor

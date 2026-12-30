@@ -8,7 +8,8 @@ import {
 	type UpdateMcpServerDto,
 } from '@n8n/api-types';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
-import type { OperationContext, User } from '@n8n/db';
+import { McpObservability } from '@n8n/backend-services/observability';
+import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
 
@@ -30,7 +31,7 @@ import type {
 	McpServerBuilderAction,
 	McpServerUpdatedField,
 } from '../utils/mcp-server-events';
-import { McpServerDraftsService } from './mcp-server-drafts.service';
+import { McpServerDraftsService, type McpServerDraft } from './mcp-server-drafts.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerPublishService } from './mcp-server-publish.service';
 import { McpServerToolsService } from './mcp-server-tools.service';
@@ -74,6 +75,7 @@ export class McpServersService {
 		private readonly publishing: McpServerPublishService,
 		private readonly files: McpServerFilePort,
 		private readonly toolsService: McpServerToolsService,
+		private readonly observability: McpObservability,
 	) {}
 
 	async create(
@@ -81,7 +83,7 @@ export class McpServersService {
 		dto: CreateMcpServerDto,
 		actor: McpServerActor,
 	): Promise<McpServerResponse> {
-		const created = await this.withFailureEvent('create_server', actor, {}, async () => {
+		const created = await this.trackBuilderAction('create_server', actor, {}, async () => {
 			if (!(await this.servers.projectExists(projectId))) {
 				throw new NotFoundError('Project not found');
 			}
@@ -130,6 +132,25 @@ export class McpServersService {
 		return await this.withProject(await this.find(projectId, serverId));
 	}
 
+	/** The Assistant and n8n MCP need the same draft review and connection URLs. */
+	async getWithChangeset(projectId: string, serverId: string) {
+		// A save can change the draft between the two reads. Retry the pair once.
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const [server, changeset] = await Promise.all([
+				this.get(projectId, serverId),
+				this.publishing.changeset(projectId, serverId),
+			]);
+			if (server.draftVersionId !== changeset.draftVersionId) continue;
+			return {
+				...server,
+				serverUrl: this.resources.serverUrl({ slug: server.publishedSlug ?? server.slug }),
+				previewUrl: this.resources.previewUrl(server),
+				changeset,
+			};
+		}
+		throw new McpServerDraftChangedError();
+	}
+
 	/** Publishes the draft that the dialog showed. See `McpServerPublishService.publish`. */
 	async publish(
 		projectId: string,
@@ -137,7 +158,14 @@ export class McpServersService {
 		dto: PublishMcpServerDto,
 		actor: McpServerActor,
 	): Promise<McpServerResponse> {
-		return await this.withProject(await this.publishing.publish(projectId, serverId, dto, actor));
+		const published = await this.trackBuilderAction(
+			'publish_server',
+			actor,
+			{ serverId },
+			async () => await this.publishing.publish(projectId, serverId, dto, actor),
+		);
+		// The version is live. A failed read of the response is not a failed builder action.
+		return await this.withProject(published);
 	}
 
 	async unpublish(
@@ -145,14 +173,27 @@ export class McpServersService {
 		serverId: string,
 		actor: McpServerActor,
 	): Promise<McpServerResponse> {
-		if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
-		const { server, versionNumber } = await this.drafts.unpublish(
-			projectId,
-			serverId,
-			actor.userId,
+		const unpublished = await this.trackBuilderAction(
+			'unpublish_server',
+			actor,
+			{ serverId },
+			async () => {
+				if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
+				const { server, versionNumber } = await this.drafts.unpublish(
+					projectId,
+					serverId,
+					actor.userId,
+				);
+				this.events.emit('mcp-server-unpublished', {
+					...actor,
+					serverId,
+					projectId,
+					versionNumber,
+				});
+				return server;
+			},
 		);
-		this.events.emit('mcp-server-unpublished', { ...actor, serverId, projectId, versionNumber });
-		return await this.withProject(server);
+		return await this.withProject(unpublished);
 	}
 
 	async revert(
@@ -178,9 +219,7 @@ export class McpServersService {
 			projectId,
 			serverId,
 			{ userId: user.id, seenDraftVersionId: draftVersionId, revert: true },
-			async ({ previous, ctx }) => {
-				await this.onDraftSlugChange(previous.slug, previous.publishedSlug, ctx);
-			},
+			this.onDraftSlugChange,
 		);
 		return await this.withProject(server);
 	}
@@ -204,11 +243,12 @@ export class McpServersService {
 			versionId,
 			draftVersionId,
 		});
-		const { server } = await this.drafts.save(projectId, serverId, {
-			userId: user.id,
-			seenDraftVersionId: draftVersionId,
-			restoreVersionId: versionId,
-		});
+		const { server } = await this.drafts.save(
+			projectId,
+			serverId,
+			{ userId: user.id, seenDraftVersionId: draftVersionId, restoreVersionId: versionId },
+			this.onDraftSlugChange,
+		);
 		return await this.withProject(server);
 	}
 
@@ -219,7 +259,7 @@ export class McpServersService {
 		actor: McpServerActor,
 	): Promise<McpServerResponse> {
 		const action: McpServerBuilderAction = dto.slug !== undefined ? 'change_url' : 'update_server';
-		const updated = await this.withFailureEvent(action, actor, { serverId }, async () => {
+		const updated = await this.trackBuilderAction(action, actor, { serverId }, async () => {
 			if (dto.name === undefined && dto.description === undefined && dto.slug === undefined) {
 				throw new BadRequestError('Give a name, a description, or a URL to change.');
 			}
@@ -261,9 +301,7 @@ export class McpServersService {
 						...(slugChanged && { slug }),
 					},
 				},
-				async ({ previous, ctx }) => {
-					if (slugChanged) await this.onDraftSlugChange(previous.slug, slug, ctx);
-				},
+				this.onDraftSlugChange,
 			);
 
 			if (updatedFields.length > 0) {
@@ -282,7 +320,7 @@ export class McpServersService {
 
 	/** Also deletes the refresh tokens of the server at once, so no client keeps a way back in. */
 	async delete(projectId: string, serverId: string, actor: McpServerActor): Promise<void> {
-		await this.withFailureEvent('delete_server', actor, { serverId }, async () => {
+		await this.trackBuilderAction('delete_server', actor, { serverId }, async () => {
 			const server = await this.find(projectId, serverId);
 			// Count before the delete, so a failed count does not report a deleted server as failed.
 			const toolCounts = await this.tools.countByVersions([server.versionId]);
@@ -324,23 +362,29 @@ export class McpServersService {
 			: { available: false, reason: status };
 	}
 
-	/** The test URL follows the draft. Clear both URLs in the save so old tokens cannot return. */
-	private async onDraftSlugChange(previous: string, slug: string | null, ctx: OperationContext) {
-		if (slug === null || slug === previous) return;
-		await this.refreshTokens.deleteForResource(this.resources.previewUrl({ slug: previous }), ctx);
+	/** The test URL moves with the draft. Production connections stay until publish. */
+	private readonly onDraftSlugChange = async (draft: McpServerDraft) => {
+		const { serverId, previous, slug, ctx } = draft;
+		if (slug === previous.slug) return;
+		await this.connections.deleteForServer(serverId, ctx, 'preview');
+		await this.refreshTokens.deleteForResource(this.resources.previewUrl(previous), ctx);
 		await this.refreshTokens.deleteForResource(this.resources.previewUrl({ slug }), ctx);
-	}
+	};
 
-	private async withFailureEvent<T>(
+	/** Counts the action, and also sends the telemetry event of a failed one. */
+	private async trackBuilderAction<T>(
 		action: McpServerBuilderAction,
 		actor: McpServerActor,
 		meta: { serverId?: string },
 		fn: () => Promise<T>,
 	): Promise<T> {
 		try {
-			return await fn();
+			const result = await fn();
+			this.observability.recordBuilderAction({ action, source: actor.source });
+			return result;
 		} catch (error) {
 			const { errorReason, errorName } = classifyMcpServerBuilderError(error);
+			this.observability.recordBuilderAction({ action, source: actor.source, errorReason });
 			this.events.emit('mcp-server-builder-action-failed', {
 				...actor,
 				action,

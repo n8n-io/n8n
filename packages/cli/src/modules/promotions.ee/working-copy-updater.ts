@@ -1,7 +1,6 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
-import { InstanceSettings } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
@@ -9,19 +8,23 @@ import path from 'node:path';
 import { z } from 'zod/v3';
 
 import { BadRequestError, InternalServerError, UserError } from '@n8n/errors';
-import { readWorkflowMetadataFile } from '@/modules/n8n-packages';
+import {
+	packageSkillName,
+	readWorkflowMetadataFile,
+	readSkillFiles,
+	SKILL_METADATA_FILE_NAME,
+	skillMetadataFilePath,
+} from '@/modules/n8n-packages';
 import {
 	entityIdOfSegment,
 	PACKAGE_ENTITY_LAYOUT,
 	workflowMetadataFilePath,
 } from '@/modules/n8n-packages/io/manifest-entry';
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
-import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import type { ManifestEntry, PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
 import { containerMoves, isUnder, projectHolding, staleWorkflowTargets } from './branch-placement';
 import type { BranchLayout, ContainerMove } from './branch-placement';
-import { rewriteImportManifestAfterRemoval, writeImportManifest } from './import-manifest-bridge';
 import { isMissingDirectory } from './promotion-working-directory.service';
 import { PromotionsWorkflowsMovedCrossProjectError } from './promotions-selective-push.error';
 
@@ -82,7 +85,6 @@ export type ScannedBranch = {
 @Service()
 export class WorkingCopyUpdater {
 	constructor(
-		private readonly instanceSettings: InstanceSettings,
 		private readonly logger: Logger,
 		private readonly packageImportConfig: PackageImportConfig,
 	) {
@@ -151,8 +153,8 @@ export class WorkingCopyUpdater {
 
 	/**
 	 * Removes the folders that the branch names for the project ID, whatever the project is
-	 * called now, then writes the import manifest again. False when the branch does not hold
-	 * the project. `beforeWrite` runs just before the first removal and can stop it by throwing.
+	 * called now. False when the branch does not hold the project. `beforeWrite` runs just before
+	 * the first removal and can stop it with an error.
 	 */
 	async removeProjectFolder(
 		exportFolder: string,
@@ -191,7 +193,6 @@ export class WorkingCopyUpdater {
 		for (const folder of folders) {
 			await fs.rm(path.join(projectsFolder, folder.name), { recursive: true });
 		}
-		await rewriteImportManifestAfterRemoval(exportFolder, this.instanceSettings.instanceId);
 		return true;
 	}
 
@@ -229,13 +230,23 @@ export class WorkingCopyUpdater {
 				const target = path.posix.dirname(relativeFile);
 
 				const kind = ENTITY_FILES[entry.name as keyof typeof ENTITY_FILES];
-				if (kind !== undefined) {
-					const { entry, isArchived } = await this.readEntityFile(
-						fullPath,
+				if (kind === 'skills') {
+					if (!entries.some((item) => item.name === SKILL_METADATA_FILE_NAME && item.isFile())) {
+						throw new BadRequestError(
+							`Missing file at ${skillMetadataFilePath(target)}. Export the package again.`,
+						);
+					}
+					await this.assertWithinEntryLimit(resolvedBase, relativeFile);
+					await this.assertWithinEntryLimit(resolvedBase, skillMetadataFilePath(target));
+					const skill = await readSkillFiles(
+						{ readFile: async (relative) => await fs.readFile(path.join(resolvedBase, relative)) },
 						target,
-						relativeFile,
-						kind,
 					);
+					collected.skills.push({ id: skill.id, name: packageSkillName(skill), target });
+					continue;
+				}
+				if (kind !== undefined) {
+					const { entry, isArchived } = await this.readEntityFile(fullPath, target, relativeFile);
 					// Only a workflow entry carries the flag; the other kinds list id, name and target.
 					if (kind === 'workflows') {
 						collected.workflows.push({ ...entry, isArchived });
@@ -292,9 +303,8 @@ export class WorkingCopyUpdater {
 	}
 
 	/**
-	 * Two dependency files sharing an id in one collection would make the import
-	 * manifest write reject a duplicate late, as an opaque 500. Catch it here as a
-	 * clear bad request, matching the entity check.
+	 * Two dependency files with the same id in one collection make the next read of the
+	 * branch fail. Stop here with a clear bad request, as the entity check does.
 	 */
 	private assertUniqueDependencyIds(dependencies: DependencyRef[]): void {
 		const seen = new Map<string, string>();
@@ -314,7 +324,6 @@ export class WorkingCopyUpdater {
 		file: string,
 		target: string,
 		relativeFile: string,
-		kind: keyof BranchLayout,
 	): Promise<{ entry: ManifestEntry; isArchived: boolean }> {
 		let raw: string;
 		try {
@@ -333,8 +342,7 @@ export class WorkingCopyUpdater {
 			);
 		}
 
-		const nameSource = isRecord(parsed) && kind === 'skills' ? parsed.skill : parsed;
-		const name = isRecord(nameSource) ? nameSource.name : undefined;
+		const name = isRecord(parsed) ? parsed.name : undefined;
 
 		if (!isRecord(parsed) || typeof parsed.id !== 'string' || typeof name !== 'string') {
 			throw new BadRequestError(
@@ -482,9 +490,7 @@ export class WorkingCopyUpdater {
 	 * Overlay the staging export onto `exportFolder`. Pass `branch` from
 	 * `assertSelectionFitsBranch` for the same folder and selection.
 	 * File work runs on a copy, then the copy replaces the
-	 * export, so a failed write leaves the working copy untouched. After overlay,
-	 * write an import inventory of the remaining files. Delete that write with
-	 * import-manifest-bridge when import walks entity files.
+	 * export, so a failed write leaves the working copy untouched.
 	 */
 	async applySelection(
 		exportFolder: string,
@@ -543,10 +549,9 @@ export class WorkingCopyUpdater {
 					force: true,
 				});
 			}
-			// Drop a renamed dependency's old file so it does not collide on id with
-			// the new one when the import manifest is written. Remove only that file,
-			// not the directory, so a sibling dependency sharing it is not dropped;
-			// remove the directory once it is empty.
+			// Remove the old file of a renamed dependency. Otherwise it has the same id as the new
+			// file in the commit. Remove only that file, because another dependency can use the
+			// same directory. Remove the directory when it is empty.
 			const { renamedInScope, outOfScopeInStaging } = this.partitionChangedDependencies(
 				dependencies,
 				staging,
@@ -562,13 +567,6 @@ export class WorkingCopyUpdater {
 			await this.relocateBranchContainers(workFolder, moves);
 
 			await this.overlayDirectory(stagingFolder, workFolder, outOfScopeInStaging);
-			await writeImportManifest({
-				exportFolder: workFolder,
-				staging,
-				sourceId: this.instanceSettings.instanceId,
-				selectedWorkflowIds: selection.workflowIds,
-				containerMoves: moves,
-			});
 
 			const backupPath = path.join(tempBase, `.${path.basename(exportFolder)}-bak-${randomUUID()}`);
 			await fs.rename(exportFolder, backupPath);
@@ -807,7 +805,7 @@ export class WorkingCopyUpdater {
 
 				const fullPath = path.join(dir, entry.name);
 				const relative = path.relative(src, fullPath).split(path.sep).join('/');
-				if (relative === MANIFEST_FILE || keptFiles.has(relative)) continue;
+				if (keptFiles.has(relative)) continue;
 
 				const destPath = await this.resolveContained(dest, relative, verified);
 				if (entry.isDirectory()) {

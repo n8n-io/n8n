@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends KnowledgeFileListItem">
-import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, ref, shallowRef, useId, useTemplateRef, watch } from 'vue';
 import {
 	N8nActionDropdown,
 	N8nButton,
@@ -19,6 +19,7 @@ import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import {
 	formatKnowledgeFileSize,
 	getKnowledgeFileKind,
+	getKnowledgeFileTypeLabel,
 	type KnowledgeFileKind,
 	type KnowledgeFileListItem,
 	type KnowledgeFileSummary,
@@ -76,6 +77,8 @@ const viewerCanDelete = computed(
 	() => canChange.value && (!isMutating.value || isDeletingViewedFile.value),
 );
 
+const uploadReasonId = useId();
+
 const isUploadDisabled = computed(
 	() => props.disabled || props.loading || isMutating.value || !!props.uploadDisabledReason,
 );
@@ -110,24 +113,16 @@ const FILE_ICONS: Record<KnowledgeFileKind, IconName> = {
 	other: 'file',
 };
 
-const FILE_TYPE_KEYS: Record<KnowledgeFileKind, BaseTextKey> = {
-	csv: 'agents.builder.files.type.csv',
-	pdf: 'agents.builder.files.type.pdf',
-	markdown: 'agents.builder.files.type.markdown',
-	txt: 'agents.builder.files.type.txt',
-	other: 'agents.builder.files.type.file',
-};
-
 function getFileIcon(file: T) {
 	return FILE_ICONS[getKnowledgeFileKind(file)];
 }
 
 function getFileType(file: T) {
-	return i18n.baseText(FILE_TYPE_KEYS[getKnowledgeFileKind(file)]);
+	return getKnowledgeFileTypeLabel(file);
 }
 
 function formatFileSize(bytes: number) {
-	return formatKnowledgeFileSize(bytes, i18n);
+	return formatKnowledgeFileSize(bytes);
 }
 
 function formatDate(fullDate: string) {
@@ -193,6 +188,9 @@ function onFilesSelected(event: Event) {
 
 <template>
 	<div :class="$style.panel" data-testid="agent-files-panel">
+		<span v-if="props.uploadDisabledReason" :id="uploadReasonId" :class="$style.srOnly">
+			{{ props.uploadDisabledReason }}
+		</span>
 		<N8nEmptyState
 			v-if="!props.loading && props.files.length === 0"
 			:icon="{ type: 'icon', value: 'file' }"
@@ -212,6 +210,7 @@ function onFilesSelected(event: Event) {
 					<N8nButton
 						:disabled="isUploadDisabled"
 						:focusable-when-disabled="!!props.uploadDisabledReason"
+						:aria-describedby="props.uploadDisabledReason ? uploadReasonId : undefined"
 						data-testid="agent-files-empty-upload"
 						@click="openFilePicker"
 					>
@@ -309,6 +308,7 @@ function onFilesSelected(event: Event) {
 					icon="plus"
 					:disabled="isUploadDisabled"
 					:focusable-when-disabled="!!props.uploadDisabledReason"
+					:aria-describedby="props.uploadDisabledReason ? uploadReasonId : undefined"
 					:aria-label="uploadButtonLabel"
 					data-testid="agent-files-upload"
 					@click="openFilePicker"
@@ -331,6 +331,11 @@ function onFilesSelected(event: Event) {
 
 <style module lang="scss">
 @use '@n8n/design-system/css/mixins/_focus.scss' as focus;
+@use '@n8n/design-system/css/mixins/utils';
+
+.srOnly {
+	@include utils.utils-sr-only;
+}
 
 .panel {
 	display: flex;

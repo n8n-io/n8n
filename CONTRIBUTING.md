@@ -7,6 +7,7 @@ Great that you are here and you want to contribute to n8n
 - [Contributing to n8n](#contributing-to-n8n)
   - [Contents](#contents)
   - [Code of conduct](#code-of-conduct)
+  - [GitHub issues and comments](#github-issues-and-comments)
   - [Directory structure](#directory-structure)
   - [Development setup](#development-setup)
     - [Dev Container](#dev-container)
@@ -54,6 +55,14 @@ Conduct which can be found in the file [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 By participating, you are expected to uphold this code. Please report
 unacceptable behavior to jan@n8n.io.
 
+## GitHub issues and comments
+
+When you report a bug, describe what happened and what you expected to happen. Give clear steps to reproduce the problem.
+
+Do not use GitHub issue bodies or comments to direct or manipulate automated triage agents. This includes instructions hidden in formatting or HTML comments.
+
+Clearly labeled logs, code snippets, and reproduction steps are welcome.
+
 ## Directory structure
 
 n8n is split up in different modules which are all in a single mono repository.
@@ -93,7 +102,7 @@ If you already have VS Code and Docker installed, you can click [here](https://v
 [pnpm](https://pnpm.io/) is required for development. Install it globally with npm:
 
 ```bash
-npm i -g pnpm@12.4.2
+npm i -g pnpm@12.29.0
 ```
 
 The root [package.json](package.json) pins the exact version in its `packageManager` field. Always install that version, and update your global install when the pin changes.
@@ -201,6 +210,10 @@ checked out and set up:
    pnpm build
    ```
 
+   Use `pnpm build:checked` to build and run all workspace type checks together.
+   Use `pnpm typecheck:frontend` to check the editor, shared frontend packages, and frontend modules.
+   Both commands build dependencies and reuse cached results after each edit.
+
 ### Start
 
 To start n8n execute:
@@ -237,6 +250,11 @@ backend, and refresh the frontend on each change you make. The root `pnpm dev`
 does not exist: it prints a notice and exits with code 0.
 Given the size of the code base and the number of modules, we recommend only watching the modules you're
 actively working on.
+
+**Windows:** use [WSL 2](https://learn.microsoft.com/windows/wsl/install) for the
+`dev` and `watch` scripts. They run `tsrs --watch`, which does not support Windows
+yet ([tsrs #1295](https://github.com/oxc-project/tsrs/issues/1295)). Builds and type
+checks work on Windows.
 
 The dev servers default to 5678 (backend) and 8080 (editor). Set `N8N_PORT` and
 `N8N_EDITOR_PORT` to relocate them, for example to run a second instance beside

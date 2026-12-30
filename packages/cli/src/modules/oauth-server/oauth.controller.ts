@@ -39,6 +39,7 @@ import { OAuthServerLocalAuthorizationServer } from './oauth-local-authorization
 import type { OAuthFlowOutcome } from './oauth-server.events';
 import { OAuthServerConfig } from './oauth-server.config';
 import { OAuthServerService } from './oauth-server.service';
+import { oauthFlowContext } from './oauth-flow-context';
 import { buildOAuthClientLimitReachedMessage } from './oauth.errors';
 import { OAuthHelpers } from './oauth.helpers';
 
@@ -135,11 +136,22 @@ const authorizationRequestParamsSchema = z.object({
  * so that every invalid request gets a direct error response.
  */
 const authorizationRequestValidator: RequestHandler = (req, res, next) => {
-	const result = authorizationRequestParamsSchema.safeParse(
-		req.method === 'POST' ? req.body : req.query,
-	);
+	const params: unknown = req.method === 'POST' ? req.body : req.query;
+	const resource = isRecord(params) ? params.resource : undefined;
+	const context = { reported: false };
+	if (typeof resource === 'string') {
+		res.on('finish', () => {
+			if (context.reported || res.statusCode < 400) return;
+			oauthServerService.recordRejectedRequest(
+				'authorize',
+				res.statusCode === 400 ? 'invalid_request' : 'error',
+				resource,
+			);
+		});
+	}
+	const result = authorizationRequestParamsSchema.safeParse(params);
 	if (result.success) {
-		next();
+		oauthFlowContext.run(context, next);
 		return;
 	}
 	res.setHeader('Cache-Control', 'no-store');
@@ -180,6 +192,15 @@ const logTokenFailures: RequestHandler = (req, res, next) => {
 			// The SDK's handler parses the form body before it responds, so the
 			// request body is populated by the time this runs.
 			const requestBody = isRecord(req.body) ? req.body : {};
+			const grantType = requestBody.grant_type;
+			if (grantType === 'authorization_code' || grantType === 'refresh_token') {
+				const { error } = errorBody;
+				oauthServerService.recordRejectedRequest(
+					grantType === 'authorization_code' ? 'token' : 'refresh',
+					error === 'invalid_grant' || error === 'invalid_request' ? error : 'error',
+					requestBody.resource,
+				);
+			}
 			// A `client_secret_basic` request has no `client_id` field; its id is the
 			// Basic username.
 			const clientId =
@@ -196,7 +217,7 @@ const logTokenFailures: RequestHandler = (req, res, next) => {
 		}
 		return originalJson(body);
 	};
-	next();
+	oauthFlowContext.run({ reported: false }, next);
 };
 
 /** A header with the Basic scheme is the authentication method, also when it does not parse. */

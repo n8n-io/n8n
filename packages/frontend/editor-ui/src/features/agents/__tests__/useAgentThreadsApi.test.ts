@@ -36,7 +36,7 @@ describe('useAgentThreadsApi', () => {
 			restApiContext,
 			'GET',
 			'/projects/project-1/agents/v2/agent-1/threads?limit=20&cursor=cursor-1' +
-				(previewOnly ? '&previewOnly=true' : ''),
+				(previewOnly ? '&previewOnly=true' : '&excludeReplays=true'),
 		);
 		expect(result).toBe(response);
 	});
@@ -57,7 +57,22 @@ describe('useAgentThreadsApi', () => {
 		expect(makeRestApiRequest).toHaveBeenCalledWith(
 			restApiContext,
 			'GET',
-			'/projects/project-1/agents/v2/agent-1/threads?limit=20&status=error&origin=slack&updatedAfter=2026-01-01T00%3A00%3A00.000Z&updatedBefore=2026-01-02T00%3A00%3A00.000Z',
+			'/projects/project-1/agents/v2/agent-1/threads?limit=20&status=error&origin=slack&updatedAfter=2026-01-01T00%3A00%3A00.000Z&updatedBefore=2026-01-02T00%3A00%3A00.000Z&excludeReplays=true',
+		);
+	});
+
+	it('lists the replays of model comparisons only when the filter shows them', async () => {
+		vi.mocked(makeRestApiRequest).mockResolvedValueOnce({ threads: [], nextCursor: null });
+
+		await listThreads(restApiContext, 'project-1', 'agent-1', {
+			limit: 20,
+			filters: { ...defaultAgentSessionFilters(), showReplays: true },
+		});
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			restApiContext,
+			'GET',
+			'/projects/project-1/agents/v2/agent-1/threads?limit=20',
 		);
 	});
 

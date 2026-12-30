@@ -1,21 +1,21 @@
 import {
 	ExecutionLimitScopePolicyDto,
-	ExecutionUsageDto,
 	InstanceExecutionLimitDto,
-	ListProjectExecutionUsageQueryDto,
+	InstanceExecutionLimitStatusDto,
+	ListProjectExecutionLimitStatusQueryDto,
 	ProjectExecutionLimitDto,
-	ProjectExecutionUsageDto,
-	ProjectExecutionUsageListDto,
+	ProjectExecutionLimitStatusDto,
+	ProjectExecutionLimitStatusListDto,
 	PutExecutionLimitScopePolicyDto,
 	PutInstanceExecutionLimitDto,
 	PutProjectExecutionLimitDto,
 	executionLimitPolicyScopeParamSchema,
 	projectIdParamSchema,
 	toExecutionLimitScopePolicy,
-	toExecutionUsage,
+	toInstanceExecutionLimitStatus,
 	toProjectExecutionLimit,
-	toProjectExecutionUsage,
-	toProjectExecutionUsageListItem,
+	toProjectExecutionLimitStatus,
+	toProjectExecutionLimitStatusListItem,
 	type ExecutionLimitPolicyAssignableScope,
 } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
@@ -43,10 +43,7 @@ import { ServiceUnavailableError } from '@n8n/errors';
 import type { Response } from 'express';
 
 import type { PublicApiRequest } from '@/public-api/public-api-client';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 
 import { publicApiActor } from './execution-limit-write-actor';
 
@@ -54,14 +51,16 @@ const tags = ['ExecutionLimits'];
 
 const PREVIEW = '**Preview** — breaking changes may still occur without major version bump.\n\n';
 
-const PROJECT_USAGE_RULES = [
-	'Only workflow executions in the trigger, webhook, CLI, retry, and evaluation modes count. Each one counts one time, when it starts. Manual, chat, sub-workflow, error workflow, and agent executions do not count, and neither do executions that n8n Assistant starts. An execution that the limit blocks does not count.',
-	'A period uses UTC days. A day starts at 00:00 UTC, a week starts on Monday, and a month is the calendar month. Each project counts over the period of its own policy, so `periodUnit`, `periodStart`, and `resetsAt` can be different for each project.',
-	'`source` shows where the limit comes from: `policy` for a named policy, with its `policyId` and `policyName`, or `project` for the limits of this project only. `policyId` and `policyName` are `null` when `source` is not `policy`.',
-	'When the policy has no maximum, `maxExecutions` and `remaining` are `null`.',
-	'`workflowExecutions` can be above `maxExecutions`, for example after the limit was lowered. `remaining` is then 0.',
-	'A project with no executions in the period has `workflowExecutions: 0`.',
-	'The count can be a few seconds behind the latest executions.',
+const COUNTED_EXECUTIONS =
+	'Only workflow executions in the trigger, webhook, CLI, retry, and evaluation modes count. Each one counts one time, when it starts. Manual, chat, sub-workflow, error workflow, and agent executions do not count, and neither do executions that n8n Assistant starts. An execution that the limit blocks does not count.';
+
+const COUNT_DELAY = 'The count can be a few seconds behind the latest executions.';
+
+const STATUS_RULES = [
+	COUNTED_EXECUTIONS,
+	'A period uses UTC days. A day starts at 00:00 UTC, a week starts on Monday, and a month is the calendar month. `resetsAt` is the start of the next period.',
+	'`remaining` is the number of executions left in the current period. It is never below 0, for example after the limit was lowered. It is `null` when there is no maximum.',
+	COUNT_DELAY,
 ]
 	.map((rule) => `- ${rule}`)
 	.join('\n');
@@ -106,67 +105,67 @@ export class ExecutionLimitsPublicController {
 		return await (await this.service()).getInstanceLimits();
 	}
 
-	@Get('/instance/usage')
+	@Get('/instance/status')
 	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
 	@ApiKeyScope('executionLimit:read')
 	@GlobalScope('executionLimit:read')
-	@ApiSummary('Preview: Retrieve the instance execution usage')
+	@ApiSummary('Preview: Retrieve the status of the instance execution limit')
 	@ApiDescription(
-		`${PREVIEW}Returns the instance execution usage for the current period: the period unit, the start date of the period, the time of the next reset, the instance execution limit, the workflow executions counted, and the executions that remain. Executions that the limit blocked are not counted. When the instance has no limit, \`maxExecutions\` and \`remaining\` are \`null\`.`,
+		`${PREVIEW}Returns the instance execution limit and its status in the current period: the period unit, the limit, the executions that remain, and the start of the next period. If no limit was ever set, returns \`periodUnit: month\` and \`maxExecutions: null\`.\n\n${STATUS_RULES}`,
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, ExecutionUsageDto)
+	@ApiResponse(200, InstanceExecutionLimitStatusDto)
 	@ApiErrorResponse(503)
-	async getInstanceExecutionUsage(): Promise<ExecutionUsageDto> {
+	async getInstanceExecutionLimitStatus(): Promise<InstanceExecutionLimitStatusDto> {
 		const { usage, maxExecutions } = await (await this.service()).getInstanceUsage();
 
-		return toExecutionUsage(usage, maxExecutions);
+		return toInstanceExecutionLimitStatus(usage, maxExecutions);
 	}
 
 	// Routes register in declaration order, so this route must stay above any `/projects/:projectId` route.
-	@Get('/projects/usage')
+	@Get('/projects/status')
 	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
 	@ApiKeyScope('executionLimit:read')
 	@GlobalScope('executionLimit:read')
-	@ApiSummary('Preview: List the execution usage of projects')
+	@ApiSummary('Preview: List the execution limit status of projects')
 	@ApiDescription(
-		`${PREVIEW}Returns a cursor-paginated list of the team projects that have a policy, sorted by project ID. Each item has the execution usage of the current period of the project against the limit of its policy. A project with a policy that has no maximum is in the list. Projects with no policy and personal projects are not in the list. When no project has a policy, the response is \`{ "data": [], "nextCursor": null }\`.\n\n${PROJECT_USAGE_RULES}`,
+		`${PREVIEW}Returns a cursor-paginated list of the team projects that have a policy, sorted by project ID. Each item has the shape of \`GET /execution-limits/projects/{projectId}/status\`, and \`policy\` is never \`null\`. A project with a policy that has no maximum is in the list. Projects with no policy and personal projects are not in the list. When no project has a policy, the response is \`{ "data": [], "nextCursor": null }\`.\n\n${STATUS_RULES}`,
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, ProjectExecutionUsageListDto)
+	@ApiResponse(200, ProjectExecutionLimitStatusListDto)
 	@ApiErrorResponse(503)
-	async listProjectExecutionUsage(
+	async listProjectExecutionLimitStatus(
 		_req: PublicApiRequest,
 		_res: Response,
-		@Query query: ListProjectExecutionUsageQueryDto,
-	): Promise<ProjectExecutionUsageListDto> {
+		@Query query: ListProjectExecutionLimitStatusQueryDto,
+	): Promise<ProjectExecutionLimitStatusListDto> {
 		const { offset, limit } = resolveOffsetPagination(query);
 		const { items, count } = await (await this.service()).listProjectUsage({ offset, limit });
 
 		return {
-			data: items.map((item) => toProjectExecutionUsageListItem(item)),
+			data: items.map((item) => toProjectExecutionLimitStatusListItem(item)),
 			nextCursor: encodeNextCursor({ offset, limit, numberOfTotalRecords: count }),
 		};
 	}
 
-	@Get('/projects/:projectId/usage')
+	@Get('/projects/:projectId/status')
 	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
 	@ApiKeyScope('executionLimit:read')
 	@GlobalScope('executionLimit:read')
-	@ApiSummary('Preview: Retrieve the execution usage of a project')
+	@ApiSummary('Preview: Retrieve the execution limit status of a project')
 	@ApiDescription(
-		`${PREVIEW}Returns the execution usage of one project for the current period of its policy: the period unit, the start date, the next reset, the limit, the executions counted, the executions that remain, and the policy. A personal project uses the policy of the \`personalProjects\` scope.\n\n${PROJECT_USAGE_RULES}\n- With no policy, returns 200 with \`source: none\`, and every field except \`source\` and \`projectId\` is \`null\`.\n- Returns 404 for an unknown project.`,
+		`${PREVIEW}Returns the limit of one project and its status in the current period of its policy. \`policy\` has the fields of \`GET /execution-limits/projects/{projectId}\`, and adds \`remaining\` and \`resetsAt\`. A personal project uses the policy of the \`personalProjects\` scope. The status does not show the instance limit. To get it, use \`GET /execution-limits/instance/status\`.\n\n${STATUS_RULES}\n- When the project has limits of its own, \`policy.id\` and \`policy.name\` are \`null\`.\n- With no policy, returns 200 with \`policy: null\`.\n- Returns 404 for an unknown project.`,
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, ProjectExecutionUsageDto)
+	@ApiResponse(200, ProjectExecutionLimitStatusDto)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(503)
-	async getProjectExecutionUsage(
+	async getProjectExecutionLimitStatus(
 		_req: PublicApiRequest,
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
-	): Promise<ProjectExecutionUsageDto> {
-		return toProjectExecutionUsage(await (await this.service()).getProjectUsage(projectId));
+	): Promise<ProjectExecutionLimitStatusDto> {
+		return toProjectExecutionLimitStatus(await (await this.service()).getProjectUsage(projectId));
 	}
 
 	@Put('/instance')
@@ -266,7 +265,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the execution limit policy of a scope')
 	@ApiDescription(
-		`${PREVIEW}Returns the named policy of the scope in \`policy\`, with its \`id\`, \`name\`, \`periodUnit\`, and \`maxExecutions\`. When the scope has no policy, \`policy\` is \`null\`. Supported scopes are \`newProjects\` and \`personalProjects\`. Another scope returns 400.`,
+		`${PREVIEW}Returns the named policy of the scope in \`policy\`, with its \`id\`, \`name\`, \`description\`, \`periodUnit\`, and \`maxExecutions\`. When the scope has no policy, \`policy\` is \`null\`. Supported scopes are \`newProjects\` and \`personalProjects\`. Another scope returns 400.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ExecutionLimitScopePolicyDto)

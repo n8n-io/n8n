@@ -5358,6 +5358,7 @@ describe('POST /workflows/:workflowId/run', () => {
 				locateResume: vi.fn(),
 				resolveStep: vi.fn(),
 				readApprovalCallback: vi.fn(),
+				getStepJournal: vi.fn(),
 			});
 		});
 
@@ -5597,6 +5598,7 @@ describe('POST /workflows/:workflowId/run', () => {
 				locateResume: vi.fn(),
 				resolveStep: vi.fn(),
 				readApprovalCallback: vi.fn(),
+				getStepJournal: vi.fn(),
 			});
 		});
 

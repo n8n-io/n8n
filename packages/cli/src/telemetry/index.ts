@@ -300,10 +300,26 @@ export class Telemetry implements TelemetryTracker {
 			read_only_instance: sourceControlPreferences.branchReadOnly,
 			team_projects: (await Container.get(ProjectRepository).getProjectCounts()).team,
 			project_role_count: await Container.get(ProjectRelationRepository).countPeopleByRole(),
-			...summarizeFootprint(await Container.get(InstanceRegistryProxyService).getAllInstances()),
+			...summarizeFootprint(await Container.get(InstanceRegistryProxyService).getAllInstances(), {
+				countWorkerPools: this.globalConfig.queue.workerPool.enabled,
+			}),
+			...(await this.countWorkflowsByEngine()),
 		};
 
 		this.track('pulse', pulsePacket);
+	}
+
+	/**
+	 * Workflow counts by engine, without archived workflows. Sent also when the
+	 * `engine-v2` module is off, because v2 workflows then fail and do not run on v1.
+	 * The query reads the engine from the workflow settings, so it does not need the module.
+	 */
+	private async countWorkflowsByEngine() {
+		return {
+			workflows_by_engine: await this.workflowRepository.getCountByEngine({
+				excludeArchived: true,
+			}),
+		};
 	}
 
 	private flushPublicApiInvocations() {
@@ -661,12 +677,16 @@ export class Telemetry implements TelemetryTracker {
 
 		const { instanceId, installId } = this.instanceSettings;
 		const { user_id } = properties;
+		// Neither a signed-out MCP request nor an OAuth summary identifies the Cloud owner.
+		const instanceOnly =
+			eventName === TELEMETRY_EVENT.MCP.OAUTH_FLOW_SUMMARY.name ||
+			(eventName === TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER.name && !user_id);
 		const updatedProperties = {
 			...(eventName === USER_CALLED_MCP_TOOL_EVENT
 				? redactTelemetryProperties(properties)
 				: properties),
 			instance_id: instanceId,
-			...(installId && { install_id: installId }),
+			...(installId && !instanceOnly && { install_id: installId }),
 			user_id: user_id ?? undefined,
 			version_cli: N8N_VERSION,
 		};
@@ -675,7 +695,8 @@ export class Telemetry implements TelemetryTracker {
 			userId: `${instanceId}${user_id ? `#${user_id}` : ''}`,
 			event: eventName,
 			properties: updatedProperties,
-			context: this.userCloudId ? { traits: { user_cloud_id: this.userCloudId } } : {},
+			context:
+				this.userCloudId && !instanceOnly ? { traits: { user_cloud_id: this.userCloudId } } : {},
 		};
 
 		// Build the actual payload that will be sent to RudderStack (with fake IP)

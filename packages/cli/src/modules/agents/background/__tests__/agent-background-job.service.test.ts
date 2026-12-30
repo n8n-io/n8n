@@ -21,11 +21,15 @@ import { encodeReviewRequester } from '../../approval/review-requester';
 import { APPROVAL_EXPIRED_ERROR } from '../../approval/approval-expiry';
 import type { AgentExecutionUpdateBroadcaster } from '../../agent-execution-update-broadcaster';
 import { AgentChatExecutionService } from '../../agent-chat-execution.service';
-import type { AgentBackgroundJobRepository } from '../../repositories/agent-background-job.repository';
+import type {
+	AgentBackgroundJobRepository,
+	ExpectedBackgroundJobState,
+} from '../../repositories/agent-background-job.repository';
 import type { AgentExecutionRepository } from '../../repositories/agent-execution.repository';
 import type { AgentMessageRepository } from '../../repositories/agent-message.repository';
 import type { AgentFileBridge } from '../../agent-file-bridge.service';
 import type { SystemAgentRegistry } from '../../system-agents/system-agent-registry';
+import type { SystemAgentProvider } from '../../system-agents/system-agent.types';
 import type { AgentMessageEntity } from '../../entities/agent-message.entity';
 import type { AgentExecution } from '../../entities/agent-execution.entity';
 import {
@@ -987,6 +991,87 @@ describe('registerSubAgentJob', () => {
 	});
 });
 
+describe('stopLocalRuns', () => {
+	it('fails each local job, then stops it, also when one settle write fails', async () => {
+		const { service } = setup();
+		const first = new AbortController();
+		const second = new AbortController();
+		service.registerAbortController('job-1', first);
+		service.registerAbortController('job-2', second);
+		const settle = vi
+			.spyOn(service, 'settle')
+			.mockRejectedValueOnce(new Error('database closed'))
+			.mockResolvedValueOnce(true);
+
+		await expect(service.stopLocalRuns('shut down')).resolves.toBe(1);
+
+		expect(settle).toHaveBeenCalledWith(
+			'job-1',
+			{ status: 'failed', error: 'shut down' },
+			{ status: 'running' },
+		);
+		expect(settle).toHaveBeenCalledWith(
+			'job-2',
+			{ status: 'failed', error: 'shut down' },
+			{ status: 'running' },
+		);
+		expect(first.signal.aborted).toBe(true);
+		expect(second.signal.aborted).toBe(true);
+	});
+
+	it('guards each shutdown settle with the run expected state and skips jobs already unregistered', async () => {
+		const { service } = setup();
+		const first = new AbortController();
+		const second = new AbortController();
+		const third = new AbortController();
+		const firstTimeout = new Date('2026-12-22T12:00:00.000Z');
+		const secondTimeout = new Date('2026-12-22T12:05:00.000Z');
+		const firstExpected: ExpectedBackgroundJobState = {
+			status: 'running',
+			timeoutAt: firstTimeout,
+		};
+		const secondExpected: ExpectedBackgroundJobState = {
+			status: 'running',
+			timeoutAt: secondTimeout,
+		};
+		const thirdExpected: ExpectedBackgroundJobState = {
+			status: 'running',
+			timeoutAt: new Date('2026-12-22T12:10:00.000Z'),
+		};
+
+		service.registerAbortController('job-1', first, firstExpected);
+		service.registerAbortController('job-2', second, secondExpected);
+		service.registerAbortController('job-3', third, thirdExpected);
+
+		const settle = vi.spyOn(service, 'settle').mockImplementation(async (jobId) => {
+			if (jobId === 'job-1') {
+				// While job-1 is settling, job-2 finishes its local run (e.g., suspends and
+				// resumes on another process) and unregisters its controller.
+				service.unregisterAbortController('job-2', second);
+			}
+			return true;
+		});
+
+		await expect(service.stopLocalRuns('shut down')).resolves.toBe(2);
+
+		expect(settle).toHaveBeenCalledTimes(2);
+		expect(settle).toHaveBeenCalledWith(
+			'job-1',
+			{ status: 'failed', error: 'shut down' },
+			{ status: 'running', timeoutAt: firstTimeout },
+		);
+		expect(settle).not.toHaveBeenCalledWith('job-2', expect.anything(), expect.anything());
+		expect(settle).toHaveBeenCalledWith(
+			'job-3',
+			{ status: 'failed', error: 'shut down' },
+			{ status: 'running', timeoutAt: thirdExpected.timeoutAt },
+		);
+		expect(first.signal.aborted).toBe(true);
+		expect(second.signal.aborted).toBe(false);
+		expect(third.signal.aborted).toBe(true);
+	});
+});
+
 describe('settle', () => {
 	afterEach(() => {
 		Container.reset();
@@ -1534,6 +1619,70 @@ describe('result consumption updates', () => {
 		expect(updateBroadcaster.notifyBackgroundJobsUpdated).toHaveBeenCalledTimes(2);
 		expect(jobRepository.markMailConsumed.mock.invocationCallOrder[0]).toBeLessThan(
 			updateBroadcaster.notifyBackgroundJobsUpdated.mock.invocationCallOrder[1],
+		);
+	});
+});
+
+describe('the end of a job, for the system agent that started it', () => {
+	afterEach(() => Container.reset());
+
+	const systemAgentJob = (overrides: Partial<AgentBackgroundJob> = {}) =>
+		makeJob({ parentResourceId: 'system-chat:user-1', ...overrides });
+
+	const setupWithSystemAgent = () => {
+		const context = setup();
+		const onBackgroundJobEnded = vi.fn();
+		context.systemAgents.get.calledWith('agent-1').mockReturnValue({
+			onBackgroundJobEnded,
+		} as unknown as SystemAgentProvider);
+		Container.set(AgentWakeService, mock<AgentWakeService>());
+		return { ...context, onBackgroundJobEnded };
+	};
+
+	it('tells the system agent once, with the settled job', async () => {
+		const { service, jobRepository, onBackgroundJobEnded } = setupWithSystemAgent();
+		const settledJob = systemAgentJob({ status: 'completed' });
+		jobRepository.findById.mockResolvedValue(settledJob);
+
+		await service.settle('job-1', { status: 'completed', result: 'done' });
+
+		expect(onBackgroundJobEnded.mock.calls).toEqual([
+			[{ userId: 'user-1', threadId: 'thread-1' }, settledJob],
+		]);
+	});
+
+	it('does not tell the system agent when another writer settled the job first', async () => {
+		const { service, jobRepository, onBackgroundJobEnded } = setupWithSystemAgent();
+		jobRepository.settleIfActive.mockResolvedValue(false);
+		jobRepository.findById.mockResolvedValue(systemAgentJob({ status: 'completed' }));
+
+		await service.settle('job-1', { status: 'completed', result: 'done' });
+
+		expect(onBackgroundJobEnded).not.toHaveBeenCalled();
+	});
+
+	it('tells the system agent that a job it cancelled ended', async () => {
+		const { service, jobRepository, onBackgroundJobEnded } = setupWithSystemAgent();
+		jobRepository.findByParentThread.mockResolvedValue([systemAgentJob()]);
+
+		await service.cancelForUser('agent-1', 'thread-1', 'job-1');
+
+		expect(onBackgroundJobEnded).toHaveBeenCalledTimes(1);
+		expect(onBackgroundJobEnded).toHaveBeenCalledWith(
+			{ userId: 'user-1', threadId: 'thread-1' },
+			expect.objectContaining({ id: 'job-1', status: 'cancelled', settledAt: expect.any(Date) }),
+		);
+	});
+
+	it('settles the job when the system agent hook fails', async () => {
+		const { service, jobRepository, onBackgroundJobEnded } = setupWithSystemAgent();
+		onBackgroundJobEnded.mockImplementation(() => {
+			throw new Error('telemetry down');
+		});
+		jobRepository.findById.mockResolvedValue(systemAgentJob({ status: 'completed' }));
+
+		await expect(service.settle('job-1', { status: 'completed', result: 'done' })).resolves.toBe(
+			true,
 		);
 	});
 });

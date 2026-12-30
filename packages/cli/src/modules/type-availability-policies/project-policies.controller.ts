@@ -48,7 +48,7 @@ export class ProjectPoliciesController {
 	async listProjectPolicies(req: AuthenticatedRequest): Promise<ProjectPoliciesResponse> {
 		assertCanManageBothKinds(req.user);
 
-		return await this.summarize();
+		return await this.summarize(req.user);
 	}
 
 	/** Gives a team project its own policy of both kinds. Returns the same entry as the list. */
@@ -67,7 +67,7 @@ export class ProjectPoliciesController {
 		// Missing only when the project was deleted after the policy was created.
 		const {
 			projects: [summary],
-		} = await this.summarize(dto.projectId);
+		} = await this.summarize(req.user, dto.projectId);
 		ProjectNotFoundError.isDefinedAndNotNull(summary, dto.projectId);
 		return summary;
 	}
@@ -77,11 +77,12 @@ export class ProjectPoliciesController {
 	 * counts of a project without a policy.
 	 */
 	private async summarize(
+		user: User,
 		projectId?: string,
 	): Promise<{ projects: ProjectPolicySummary[]; instance: ProjectPoliciesResponse['instance'] }> {
 		const [projects, node, credential] = await Promise.all([
 			this.projectRepository.findTeamProjectsWithMemberCount(projectId),
-			this.summarizeNodeTypes(projectId),
+			this.summarizeNodeTypes(user, projectId),
 			this.service.summarizeProjectPolicies(
 				CREDENTIAL_TYPES_KIND,
 				Object.keys(this.credentialTypes.getKnownTypes()),
@@ -139,11 +140,11 @@ export class ProjectPoliciesController {
 		return { success: true };
 	}
 
-	private async summarizeNodeTypes(projectId?: string) {
+	private async summarizeNodeTypes(user: User, projectId?: string) {
 		return await this.service.summarizeProjectPolicies(
 			NODE_TYPES_KIND,
 			Object.keys(this.nodeTypes.getKnownTypes()),
-			await this.listedNodeTypes.filter(),
+			await this.listedNodeTypes.filter(user),
 			projectId,
 		);
 	}

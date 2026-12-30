@@ -4,8 +4,9 @@ import {
 	type McpServerBlockResponse,
 	type McpServerConnectionsResponse,
 	type McpServerPerson,
+	type McpServerPreviewAccess,
 } from '@n8n/api-types';
-import { EventService } from '@n8n/backend-services';
+import { EventService, RoleService } from '@n8n/backend-services';
 import { isPerson, TransactionRunner, UserRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
@@ -18,7 +19,10 @@ import { McpServerRepository } from '../database/repositories/mcp-server.reposit
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { RefreshTokenPort } from '../ports/refresh-token.port';
 import type { McpServerActor } from '../utils/mcp-server-events';
-import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
+import {
+	EDITOR_PREVIEW_SCOPES,
+	McpServerProtectedResource,
+} from './mcp-server-protected-resource.service';
 
 // An id that is not a UUID cannot exist, and Postgres refuses it in a uuid column.
 const isServerId = (id: string) => mcpServerSchema.shape.id.safeParse(id).success;
@@ -44,6 +48,7 @@ export class McpServerAccessService {
 		private readonly connections: McpServerConnectionRepository,
 		private readonly blocks: McpServerBlockRepository,
 		private readonly users: UserRepository,
+		private readonly roles: RoleService,
 		private readonly resources: McpServerProtectedResource,
 		private readonly refreshTokens: RefreshTokenPort,
 		private readonly txRunner: TransactionRunner,
@@ -52,20 +57,19 @@ export class McpServerAccessService {
 
 	async list(projectId: string, serverId: string): Promise<McpServerConnectionsResponse> {
 		const server = await this.findServer(projectId, serverId);
-		const [allConnections, blocks] = await Promise.all([
+		const [connections, blocks] = await Promise.all([
 			this.connections.listByServer(server.id),
 			this.blocks.listByServer(server.id),
 		]);
-		// The connections of the preview URL get their own mark in a later change. Until then the
-		// list shows the connections of the server URL only.
-		const connections = allConnections.filter((connection) => connection.target === 'published');
 		const people = await this.people([
 			...connections.map((connection) => connection.userId),
 			...blocks.map((block) => block.userId),
 		]);
 		const personOf = (userId: string) => people.get(userId) ?? this.unknownPerson(userId);
 		return {
+			previewAccess: server.previewAccess,
 			connections: connections.map((connection) => ({
+				target: connection.target,
 				...personOf(connection.userId),
 				oauthClientId: connection.oauthClientId,
 				clientName: connection.clientName,
@@ -74,6 +78,33 @@ export class McpServerAccessService {
 			})),
 			blocks: blocks.map((block) => toBlockResponse(block, personOf(block.userId))),
 		};
+	}
+
+	async updatePreviewAccess(
+		projectId: string,
+		serverId: string,
+		previewAccess: McpServerPreviewAccess,
+	): Promise<void> {
+		if (!isServerId(serverId)) throw new McpServerNotFoundError();
+		const editors = previewAccess === 'editors' ? await this.previewEditorIds(projectId) : null;
+		await this.txRunner.run({}, async (ctx) => {
+			if (!(await this.servers.setPreviewAccess(projectId, serverId, previewAccess, ctx))) {
+				throw new McpServerNotFoundError();
+			}
+			if (editors) await this.connections.deletePreviewExcept(serverId, editors, ctx);
+		});
+	}
+
+	private async previewEditorIds(projectId: string) {
+		const [globalRoleSlugs, projectRoleSlugs] = await Promise.all([
+			this.roles.rolesWithScope('global', EDITOR_PREVIEW_SCOPES),
+			this.roles.rolesWithScope('project', EDITOR_PREVIEW_SCOPES),
+		]);
+		return await this.users.findIdsWithGlobalOrProjectRoles({
+			projectIds: [projectId],
+			globalRoleSlugs,
+			projectRoleSlugs,
+		});
 	}
 
 	/**

@@ -37,21 +37,32 @@ export function isAboveInstanceLimit(
 	);
 }
 
-/** True when the name, the period and the maximum stay the same. */
+/** True when the name, the description, the period and the maximum stay the same. */
 export function isSamePolicy(
 	a: ExecutionLimitPolicyValues,
 	b: ExecutionLimitPolicyValues,
 ): boolean {
-	return a.name === b.name && a.periodUnit === b.periodUnit && a.maxExecutions === b.maxExecutions;
+	return (
+		a.name === b.name &&
+		(a.description ?? null) === (b.description ?? null) &&
+		a.periodUnit === b.periodUnit &&
+		a.maxExecutions === b.maxExecutions
+	);
 }
 
 /** The values that the audit keeps. A row also has ids that must not reach the audit JSON. */
 export function toPolicyValues({
 	name,
+	description,
 	periodUnit,
 	maxExecutions,
 }: ExecutionLimitPolicyValues): ExecutionLimitPolicyValues {
-	return { name, periodUnit, maxExecutions };
+	return {
+		name,
+		...(description !== undefined && { description }),
+		periodUnit,
+		maxExecutions,
+	};
 }
 
 type AuditTarget = Pick<ExecutionLimitAuditEntry, 'projectId' | 'scope'>;

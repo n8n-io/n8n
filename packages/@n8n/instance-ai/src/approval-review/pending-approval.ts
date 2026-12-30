@@ -85,15 +85,15 @@ function isSkillActionRequiringReview(
 	);
 }
 
-/**
- * A deleted custom MCP server cuts off every AI client that uses it, and a removed tool breaks
- * the clients that call it. Both always ask the user.
- */
-function isCustomMcpServerRemoval(approval: Pick<PendingApproval, 'toolName' | 'args'>): boolean {
+/** Only a person can approve a removal, a change to production, or a draft reset. */
+function isCustomMcpServerActionRequiringReview(
+	approval: Pick<PendingApproval, 'toolName' | 'args'>,
+): boolean {
 	return (
 		approval.toolName === DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS &&
 		isRecord(approval.args) &&
-		(approval.args.action === 'delete' || approval.args.action === 'remove-tool')
+		typeof approval.args.action === 'string' &&
+		['delete', 'remove-tool', 'publish', 'unpublish', 'revert'].includes(approval.args.action)
 	);
 }
 
@@ -137,7 +137,7 @@ export function routeApproval(
 	if (
 		ALWAYS_ASK_TOOLS.has(approval.toolName) ||
 		isSkillActionRequiringReview(approval) ||
-		isCustomMcpServerRemoval(approval)
+		isCustomMcpServerActionRequiringReview(approval)
 	) {
 		return 'always-ask';
 	}

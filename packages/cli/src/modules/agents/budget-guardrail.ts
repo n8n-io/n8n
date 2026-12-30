@@ -1,4 +1,5 @@
 import {
+	budgetMonthKey,
 	createBudgetGuardrail,
 	type BudgetGuardrailOptions,
 	type ExecutionOptions,
@@ -18,6 +19,7 @@ import { Logger } from '@n8n/backend-common';
 import { Container, Service } from '@n8n/di';
 
 import { AgentBudgetAlertService } from './agent-budget-alert.service';
+import type { ToolGuardrailApprovalContext } from './guardrail-approval';
 import { classifyGatewayError } from './utils/gateway-error-classifier';
 import {
 	AgentBudgetSpendRepository,
@@ -137,6 +139,13 @@ export interface BudgetAttachInput {
 	 * runs have no saved agent, so they leave it unset.
 	 */
 	alertAgentId?: string;
+	/**
+	 * A human-review configuration the monthly threshold alert routes to in
+	 * addition to the email. The {@link approvalContext} must be set too.
+	 */
+	alertConfigurationId?: string;
+	/** Routing identity for the review; required when {@link alertConfigurationId} is set. */
+	approvalContext?: ToolGuardrailApprovalContext;
 	/** Session cap from the root agent. Used only when `useRootSessionCap` is set. */
 	rootSessionCapUsd?: number;
 	/**
@@ -205,13 +214,59 @@ function monthlyAlertNotice(
 	if (alertThresholdPercent === undefined || emailAgentId === undefined) return previewNotice;
 	const alertService = resolveAlertService();
 	if (!alertService) return previewNotice;
+	const monthlyBudgetUsd = positiveUsd(input.budget?.monthlyBudgetUsd);
+	const wantsReview =
+		input.alertConfigurationId !== undefined &&
+		input.approvalContext !== undefined &&
+		monthlyBudgetUsd !== undefined;
 	return (notice) => {
 		previewNotice?.(notice);
-		alertService.notifyMonthlyThreshold({
-			agentId: emailAgentId,
+		void deliverMonthlyAlert(
+			alertService,
+			emailAgentId,
 			alertThresholdPercent,
-		});
+			monthlyBudgetUsd,
+			wantsReview,
+			input,
+		);
 	};
+}
+
+/**
+ * Reads the month total at the crossing and forwards the notice to the alert
+ * service. The read runs only when a review is configured; the email path
+ * needs no month spend. Fire-and-forget so the model call never waits on it.
+ */
+async function deliverMonthlyAlert(
+	alertService: AgentBudgetAlertService,
+	agentId: string,
+	alertThresholdPercent: number,
+	monthlyBudgetUsd: number | undefined,
+	wantsReview: boolean,
+	input: BudgetAttachInput,
+): Promise<void> {
+	if (!wantsReview || monthlyBudgetUsd === undefined) {
+		alertService.notifyMonthlyThreshold({ agentId, alertThresholdPercent });
+		return;
+	}
+	let monthSpendUsd: number | undefined;
+	try {
+		const ledger = input.ledger ?? Container.get(AgentSpendLedger);
+		monthSpendUsd = await ledger.read(budgetMonthKey(agentId));
+	} catch (error) {
+		Container.get(Logger).warn('Failed to read the month spend for the budget alert review', {
+			agentId,
+			error: error instanceof Error ? error.message : String(error),
+		});
+	}
+	alertService.notifyMonthlyThreshold({
+		agentId,
+		alertThresholdPercent,
+		alertConfigurationId: input.alertConfigurationId,
+		approvalContext: input.approvalContext,
+		monthlyBudgetUsd,
+		...(monthSpendUsd !== undefined ? { monthSpendUsd } : {}),
+	});
 }
 
 /**

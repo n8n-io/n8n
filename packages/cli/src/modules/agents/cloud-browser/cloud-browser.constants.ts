@@ -6,6 +6,12 @@ export const CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS = 15 * Time.minutes.toMillise
 /** A session stays open this long while the user has control of it. */
 export const CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS = 30 * Time.minutes.toMilliseconds;
 
+/**
+ * The most time that the save offer waits for the user's saved login of the site. The client
+ * waits only 2 seconds for the offer, so after this the offer comes without the date.
+ */
+export const CLOUD_BROWSER_SAVED_LOGIN_LOOKUP_TIMEOUT_MS = 1 * Time.seconds.toMilliseconds;
+
 export const CLOUD_BROWSER_START_SESSION_TOOL_NAME = 'browser_start_session';
 
 export const CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME = 'browser_request_user_action';
@@ -22,7 +28,7 @@ export const CLOUD_BROWSER_CREDENTIAL_TOOLS: ReadonlySet<string> = new Set([
  * Toolkit tools the model gets in the cloud browser. A tool that is not in this list stays
  * hidden, so a new toolkit tool reaches the cloud browser only after someone adds it here.
  */
-export const CLOUD_BROWSER_TOOLKIT_TOOLS: ReadonlySet<string> = new Set([
+export const CLOUD_BROWSER_TOOLKIT_TOOL_NAMES: ReadonlySet<string> = new Set([
 	// Navigation
 	'browser_navigate',
 	'browser_back',
@@ -55,7 +61,7 @@ export function isCloudBrowserTool(toolName: string): boolean {
 	return (
 		toolName === CLOUD_BROWSER_START_SESSION_TOOL_NAME ||
 		toolName === CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME ||
-		CLOUD_BROWSER_TOOLKIT_TOOLS.has(toolName)
+		CLOUD_BROWSER_TOOLKIT_TOOL_NAMES.has(toolName)
 	);
 }
 

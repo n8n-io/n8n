@@ -3,9 +3,12 @@ import {
 	DEFAULT_AGENTS_LIST_LIMIT,
 	N8N_CHAT_INTEGRATION_TYPE,
 	isCredentialAgentIntegration,
+	isDraftIntegration,
+	resolveAgentPersonalisation,
 } from '@n8n/api-types';
 import type {
 	AgentIntegrationConfig,
+	AgentPersonalisation,
 	AgentListFilter,
 	AgentsListSortBy,
 	AgentVectorStoreProvider,
@@ -14,6 +17,7 @@ import type {
 } from '@n8n/api-types';
 import {
 	AgentTagMapping,
+	applyCustomFieldsFilter,
 	BaseRepository,
 	FolderRepository,
 	chunkIds,
@@ -39,6 +43,7 @@ import {
 	type ProjectScoped,
 } from '../entities/agent.entity';
 import { AgentBackgroundJob } from '../entities/agent-background-job.entity';
+import { AgentTaskSnapshot } from '../entities/agent-task-snapshot.entity';
 import type { AgentDefinitionMetadata } from '../utils/agent-definition';
 
 export interface AgentListResult {
@@ -88,6 +93,14 @@ export type AgentIntegrationState = Pick<Agent, 'integrations' | 'versionId' | '
 
 export type AgentImportIdentity = Pick<Agent, 'id' | 'name' | 'projectId'>;
 
+/** What the execution pages show of the agent that started a run. */
+export type AgentNameAndProject = {
+	id: string;
+	name: string;
+	projectId: string | null;
+	personalisation: AgentPersonalisation;
+};
+
 export type AgentSummaryFilters = {
 	parentFolderId?: string | null;
 	query?: string;
@@ -105,6 +118,16 @@ export class AgentRepository extends BaseRepository<Agent> {
 		private readonly serviceAccountRepository: ServiceAccountRepository,
 	) {
 		super(Agent, dataSource.manager, transactions);
+	}
+
+	/** Locks the agent row until the transaction ends. Only PostgreSQL takes the lock. */
+	async lockById(id: string, ctx: OperationContext): Promise<void> {
+		const manager = this.managerFor(ctx);
+		await manager.findOne(Agent, {
+			where: { id },
+			lock:
+				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
+		});
 	}
 
 	async removeAfterApprovalCleanup(
@@ -142,6 +165,34 @@ export class AgentRepository extends BaseRepository<Agent> {
 			// The row lock also serializes new job references with the final delete.
 			await manager.remove(agent);
 		});
+	}
+
+	/**
+	 * Mark the cached runtimes of an agent stale on every process. The bump is
+	 * not an edit of the agent, so it keeps `updatedAt`.
+	 */
+	async bumpRuntimeRevision(agentId: string, ctx: OperationContext = {}): Promise<void> {
+		const manager = this.managerFor(ctx);
+		const updatedAt = manager.connection.driver.escape('updatedAt');
+		const runtimeRevision = manager.connection.driver.escape('runtimeRevision');
+		await manager
+			.createQueryBuilder()
+			.update(Agent)
+			.set({
+				runtimeRevision: () => `${runtimeRevision} + 1`,
+				updatedAt: () => updatedAt,
+			})
+			.where({ id: agentId })
+			.execute();
+	}
+
+	/** The runtime revision of an agent, or null when the agent is gone. */
+	async findRuntimeRevision(agentId: string, ctx: OperationContext = {}): Promise<number | null> {
+		const row = await this.managerFor(ctx).findOne(Agent, {
+			select: { id: true, runtimeRevision: true },
+			where: { id: agentId },
+		});
+		return row?.runtimeRevision ?? null;
 	}
 
 	/**
@@ -547,6 +598,9 @@ export class AgentRepository extends BaseRepository<Agent> {
 		if (filter?.projectId) {
 			query.andWhere('agent.projectId = :filterProjectId', { filterProjectId: filter.projectId });
 		}
+		if (filter?.customFields) {
+			applyCustomFieldsFilter(query, 'agent', 'agent.id', filter.customFields);
+		}
 	}
 
 	/**
@@ -672,17 +726,33 @@ export class AgentRepository extends BaseRepository<Agent> {
 	}
 
 	/**
-	 * Reads the name and project of an agent, by its ID or by its service account.
-	 * Reads project and instance agents: an instance agent has no project. Loads no relations.
+	 * Reads the name, project and personalisation of an agent, by its ID or by its
+	 * service account. Reads project and instance agents: an instance agent has no
+	 * project. Loads no relations.
 	 */
 	async findNameAndProject(
 		by: { id: string } | { identityId: string },
-	): Promise<{ id: string; name: string; projectId: string | null } | null> {
+	): Promise<AgentNameAndProject | null> {
 		const agent = await this.findOne({
-			select: { id: true, name: true, projectId: true },
+			select: ['id', 'name', 'projectId', 'schema'],
 			where: by,
 		});
-		return agent ? { id: agent.id, name: agent.name, projectId: agent.projectId } : null;
+		return agent ? toNameAndProject(agent) : null;
+	}
+
+	/**
+	 * Reads the agent of each service account in `identityIds`, project or instance
+	 * agent. An instance agent has no project. Loads no relations.
+	 */
+	async findNamesAndProjectsByIdentityIds(
+		identityIds: string[],
+	): Promise<Array<AgentNameAndProject & { identityId: string }>> {
+		if (identityIds.length === 0) return [];
+		const agents = await this.find({
+			select: ['identityId', 'id', 'name', 'projectId', 'schema'],
+			where: { identityId: In(identityIds) },
+		});
+		return agents.map((agent) => ({ ...toNameAndProject(agent), identityId: agent.identityId }));
 	}
 
 	async moveToFolder(
@@ -1259,6 +1329,37 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return agents.filter((agent) => (agent.integrations ?? []).some((i) => i.type === type));
 	}
 
+	/** Counts published project agents that have an enabled task or a connected channel. */
+	async countLive(): Promise<number> {
+		const query = this.createQueryBuilder('agent');
+		const enabledTask = query
+			.subQuery()
+			.select('1')
+			.from(AgentTaskSnapshot, 'snapshot')
+			.where('snapshot.versionId = agent.activeVersionId')
+			.andWhere('snapshot.enabled = :enabled')
+			.getQuery();
+		const { entities, raw } = await query
+			.select(['agent.id', 'agent.integrations'])
+			.addSelect(`CASE WHEN EXISTS ${enabledTask} THEN 1 ELSE 0 END`, 'has_enabled_task')
+			.where(projectScopeSql)
+			.andWhere('agent.activeVersionId IS NOT NULL')
+			.setParameter('enabled', true)
+			.getRawAndEntities<{ has_enabled_task: number }>();
+
+		return entities.filter(
+			(agent, index) =>
+				raw[index].has_enabled_task === 1 ||
+				(agent.integrations ?? []).some(
+					(integration) =>
+						isCredentialAgentIntegration(integration) &&
+						// Legacy `schedule` entries have no `credentialId`, and `isDraftIntegration` throws on them.
+						typeof integration.credentialId === 'string' &&
+						!isDraftIntegration(integration),
+				),
+		).length;
+	}
+
 	/**
 	 * Finds agents within a project whose `integrations` JSON column contains an
 	 * entry matching the given `type` + `credentialId`, excluding `excludeAgentId`.
@@ -1432,6 +1533,24 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return agents.filter(isProjectAgent);
 	}
 
+	/** The name of each agent among `ids`, in all scopes, archived agents included. */
+	async findNamesByIds(
+		ids: string[],
+		ctx: OperationContext = {},
+	): Promise<Array<Pick<Agent, 'id' | 'name'>>> {
+		const agents: Array<Pick<Agent, 'id' | 'name'>> = [];
+		// In batches: a page of model calls can name more agents than SQLite allows bound parameters.
+		for (const chunk of chunkIds([...new Set(ids)])) {
+			agents.push(
+				...(await this.managerFor(ctx).find(Agent, {
+					where: { id: In(chunk) },
+					select: ['id', 'name'],
+				})),
+			);
+		}
+		return agents;
+	}
+
 	/** The project of each agent, to send an update push to the right project. */
 	async findProjectIdsByIds(
 		ids: string[],
@@ -1533,6 +1652,21 @@ export class AgentRepository extends BaseRepository<Agent> {
 			};
 		});
 	}
+}
+
+/**
+ * Keeps only the icon and gradient of the stored config. A stored value that is
+ * not valid gets the default, so the response does not carry it.
+ */
+function toNameAndProject(
+	agent: Pick<Agent, 'id' | 'name' | 'projectId' | 'schema'>,
+): AgentNameAndProject {
+	return {
+		id: agent.id,
+		name: agent.name,
+		projectId: agent.projectId,
+		personalisation: resolveAgentPersonalisation(agent.schema?.personalisation),
+	};
 }
 
 function projectAgentOrNull(agent: Agent | null): ProjectAgent | null {

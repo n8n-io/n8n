@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import { useGatewayCreditsAdoptionNudgesStore } from '@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store';
+import { isAiGatewayMcpEntry } from '../utils/mcpRegistryCredentialRefs';
+import { useAgentToolTelemetry } from '../composables/useAgentToolTelemetry';
+import { useBlankAgentGatewayActions } from '../composables/useBlankAgentGatewayActions';
+import InstanceAiGatewayActionsOffer from '@/features/ai/instanceAi/components/InstanceAiGatewayActionsOffer.vue';
+
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { useToast } from '@n8n/composables/useToast';
@@ -18,7 +24,7 @@ import {
 import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, onMounted, ref, watch, type FunctionalComponent } from 'vue';
+import { computed, onMounted, ref, shallowRef, watch, type FunctionalComponent } from 'vue';
 import type { AgentJsonConfig, AgentJsonMcpServerConfig, AgentJsonToolRef } from '../types';
 import type { AgentSkill, CustomToolEntry } from '../types';
 import type { AgentListItem } from '../agent.types';
@@ -30,6 +36,7 @@ import { useAgentCapabilityIssueMessages } from '../composables/useAgentCapabili
 import { toolRefToNode } from '../composables/useAgentToolRefAdapter';
 import { AGENT_SUB_AGENTS_MODAL_KEY } from '../constants';
 import { formatToolNameForDisplay } from '../utils/toolDisplayName';
+import { testWorldValuesInUse, testWorldValuesMessage } from '../utils/testWorldValues';
 import { findSkillWorkflows } from '@/features/agents/utils/skillWorkflows';
 import { useSkillWorkflowNames } from '@/features/agents/composables/useSkillWorkflowToolNames';
 import {
@@ -71,6 +78,7 @@ const props = withDefaults(
 		outdatedSkillIds?: string[];
 		supportsActivation?: boolean;
 		disabled?: boolean;
+		offerGatewayActions?: boolean;
 		projectId: string;
 		agentId: string;
 		isPublished: boolean;
@@ -90,6 +98,7 @@ const props = withDefaults(
 	}>(),
 	{
 		disabled: false,
+		offerGatewayActions: false,
 		showSkillWorkflows: true,
 		supportsActivation: false,
 		taskRefs: () => [],
@@ -147,6 +156,82 @@ const {
 } = useProjectAgentsList(projectIdRef);
 
 const mcpServers = computed(() => props.config?.mcpServers ?? []);
+const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
+// The MCP servers that the Agent had when it opened. Null until its config loads.
+const serverNamesOnOpen = shallowRef<Set<string> | null>(null);
+watch(
+	[() => props.agentId, () => props.config],
+	([agentId, config], [previousAgentId]) => {
+		if (!config) serverNamesOnOpen.value = null;
+		else if (!serverNamesOnOpen.value || agentId !== previousAgentId) {
+			serverNamesOnOpen.value = new Set(mcpServers.value.map(({ name }) => name));
+		}
+	},
+	{ immediate: true },
+);
+/** The Gateway credits tools added since the Agent opened. Only these are highlighted. */
+const newGatewayCreditsServerNames = computed(() => {
+	if (!adoptionNudgesStore.shouldShowNudges) return new Set<string>();
+	return new Set(
+		mcpServers.value
+			.filter((server) => isAiGatewayMcpEntry(server) && !serverNamesOnOpen.value?.has(server.name))
+			.map(({ name }) => name),
+	);
+});
+
+const canOfferTools = computed(
+	() =>
+		props.offerGatewayActions &&
+		!props.disabled &&
+		showSection('tools') &&
+		props.tools.length === 0 &&
+		mcpServers.value.length === 0,
+);
+const {
+	chips: blankAgentGatewayActions,
+	addAll: addAllBlankAgentGatewayActions,
+	dismiss: dismissBlankAgentGatewayActions,
+} = useBlankAgentGatewayActions({
+	projectId: () => props.projectId,
+	agentId: () => props.agentId,
+	isBlank: () => canOfferTools.value,
+});
+
+const toolTelemetry = useAgentToolTelemetry(() => props.agentId);
+
+async function addBlankAgentGatewayActions(): Promise<void> {
+	if (!canOfferTools.value) return;
+	const { projectId, agentId } = props;
+	blankAgentGatewayActions.value.forEach(() =>
+		toolTelemetry.trackAddStarted('gateway_action', 'gateway_credits_card'),
+	);
+	const { servers, failed } = await addAllBlankAgentGatewayActions();
+	// Discovery can finish after navigation or a manual edit.
+	if (props.projectId !== projectId || props.agentId !== agentId || !canOfferTools.value) return;
+	if (servers.length === 0) {
+		toast.showError(
+			new Error(i18n.baseText('agents.builder.gatewayActions.addFailed.message')),
+			i18n.baseText('agents.builder.gatewayActions.addFailed.title'),
+		);
+		return;
+	}
+	emit('update:config', { mcpServers: [...mcpServers.value, ...servers] });
+	if (failed.length > 0) {
+		toast.showMessage({
+			type: 'warning',
+			title: i18n.baseText('agents.builder.gatewayActions.addPartlyFailed.title'),
+			message: i18n.baseText('agents.builder.gatewayActions.addPartlyFailed.message', {
+				interpolate: { tools: failed.join(', ') },
+			}),
+			duration: 0,
+		});
+	}
+}
+
+function isNewGatewayCreditsTool(target: ToolOpenTarget): boolean {
+	return target.kind === 'mcpServer' && newGatewayCreditsServerNames.value.has(target.serverName);
+}
+
 const selectedSubAgentRefs = computed(() => props.config?.subAgents?.agents ?? []);
 const selectedSubAgentIds = computed(() =>
 	selectedSubAgentRefs.value.map(({ agentId }) => agentId),
@@ -398,6 +483,11 @@ function toolEntryReasons(entry: CapabilityToolEntry): string[] {
 	return toolIssueMessages.value.get(entry.index) ?? [];
 }
 
+function testWorldValueWarnings(tool: AgentJsonToolRef): string[] {
+	const message = testWorldValuesMessage(i18n, testWorldValuesInUse(tool));
+	return message ? [message] : [];
+}
+
 function buildCapabilityToolRows(entries: CapabilityToolEntry[]): ToolRow[] {
 	return buildToolRows(
 		entries.map((entry) => {
@@ -405,7 +495,10 @@ function buildCapabilityToolRows(entries: CapabilityToolEntry[]): ToolRow[] {
 			const reasons = toolEntryReasons(entry);
 			const warningReasons =
 				entry.kind === 'tool' && entry.tool.enabled !== false
-					? (toolWarningMessages.value.get(entry.index) ?? [])
+					? [
+							...(toolWarningMessages.value.get(entry.index) ?? []),
+							...testWorldValueWarnings(entry.tool),
+						]
 					: [];
 			return {
 				index: entry.index,
@@ -827,6 +920,7 @@ function openExistingSubAgentModal(subAgent: {
 							:restriction="tool.restriction"
 							:disabled="props.disabled"
 							:class="$style.capabilityChip"
+							:highlighted="isNewGatewayCreditsTool(tool.tool.openTarget)"
 							data-testid="agent-capabilities-tool-row"
 							@click="emit('open-tool', tool.tool.openTarget)"
 						>
@@ -846,6 +940,7 @@ function openExistingSubAgentModal(subAgent: {
 							:restriction="tool.restriction"
 							:disabled="props.disabled"
 							:class="$style.capabilityChip"
+							:highlighted="isNewGatewayCreditsTool(tool.tool.openTarget)"
 							data-testid="agent-capabilities-tool-row"
 							@click="emit('open-tool', tool.tool.openTarget)"
 						>
@@ -1004,6 +1099,14 @@ function openExistingSubAgentModal(subAgent: {
 					</AgentItemContextMenu>
 				</div>
 			</component>
+			<InstanceAiGatewayActionsOffer
+				v-if="section === 'tools' && blankAgentGatewayActions.length > 0"
+				:chips="blankAgentGatewayActions"
+				show-more-tools
+				@add-all="addBlankAgentGatewayActions"
+				@dismiss="dismissBlankAgentGatewayActions"
+				@more-tools="emit('add-tool', 'tools')"
+			/>
 		</template>
 		<hr v-if="props.rowVariant === 'chipRow'" :class="$style.divider" aria-hidden="true" />
 		<AgentWebSearchSection

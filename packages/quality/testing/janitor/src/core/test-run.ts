@@ -96,26 +96,27 @@ export function tasksFor(task: string, dryRun: DryRunTask[]): DryRunTask[] {
 	return dryRun.filter((t) => t.task === task && t.command !== '<NONEXISTENT>');
 }
 
-/** Pure planning step: see the module comment for the order of the checks. */
+/** Check scoped task availability once, only if a package needs it. */
 export function planTestRun(
 	fullTasks: DryRunTask[],
-	scopedPackages: ReadonlySet<string>,
 	decide: (task: DryRunTask) => ScopeResult,
-	allowSkip: boolean,
+	getScopedPackages?: () => ReadonlySet<string>,
 ): PlannedPackage[] {
+	let scopedPackages: ReadonlySet<string> | undefined;
 	return fullTasks.map((task) => {
 		if (task.cache.status === 'HIT') {
 			return { name: task.package, decision: 'cached', reason: 'turbo cache hit' };
 		}
 		const scope = decide(task);
-		if (scope.kind === 'skip' && !allowSkip) {
+		if (scope.kind === 'skip' && !getScopedPackages) {
 			return { name: task.package, decision: 'full', reason: 'Job has no scoped task' };
 		}
 		if (scope.kind === 'skip')
 			return { name: task.package, decision: 'skip', reason: scope.reason };
 		if (scope.kind === 'full')
 			return { name: task.package, decision: 'full', reason: scope.reason };
-		if (!scopedPackages.has(task.package)) {
+		scopedPackages ??= getScopedPackages?.();
+		if (!scopedPackages?.has(task.package)) {
 			return { name: task.package, decision: 'full', reason: 'No scoped task' };
 		}
 		return {
@@ -141,6 +142,7 @@ interface TestCommands {
 export interface TestRunDeps extends TestCommands {
 	coverage?: {
 		fallback: TestCommands;
+		withoutCoverage: TestCommands;
 		forPackage(task: DryRunTask): TestCommands | undefined;
 	};
 	decide(task: DryRunTask): ScopeResult;
@@ -161,7 +163,11 @@ function applyCoveragePlan(
 	const reports = new Map<string, TestCommands>();
 	for (const entry of fullTasks) {
 		const commands = coverage.forPackage(entry);
-		if (!commands) continue;
+		if (!commands) {
+			// Replay a full master result on a hit. On a miss, there is no source to measure.
+			if (entry.cache.status !== 'HIT') reports.set(entry.package, coverage.withoutCoverage);
+			continue;
+		}
 		const filters = [`--filter=${entry.package}`];
 		const tasks = commands.dryRun(args.fullTask, flags, filters, args.taskArgs);
 		const covered = tasksFor(args.fullTask, tasks).find((task) => task.package === entry.package);
@@ -176,13 +182,12 @@ export function runTestRun(args: TestRunArgs, deps: TestRunDeps): number {
 	const fullFlags = args.turboFlags.filter((flag) => flag !== '--only');
 	// A dry run writes no summary; keep `--summarize` for the real runs only.
 	const dry = (flags: string[]) => flags.filter((flag) => !isSummarize(flag));
+	const dryRun = (task: string, flags: string[]) =>
+		tasksFor(task, deps.dryRun(task, dry(flags), args.filters, args.taskArgs));
 	let plan: PlannedPackage[];
 	let reports: Map<string, TestCommands>;
 	try {
-		const fullTasks = tasksFor(
-			args.fullTask,
-			deps.dryRun(args.fullTask, dry(fullFlags), args.filters, args.taskArgs),
-		);
+		const fullTasks = dryRun(args.fullTask, fullFlags);
 		if (fullTasks.length === 0 && args.filters.length > 0 && args.filters.every(isPackageName)) {
 			deps.log(
 				`[janitor:test-run] no package in ${args.filters.join(' ')} defines ${args.fullTask}`,
@@ -192,15 +197,14 @@ export function runTestRun(args: TestRunArgs, deps: TestRunDeps): number {
 		reports = deps.coverage
 			? applyCoveragePlan(fullTasks, deps.coverage, args, dry(fullFlags))
 			: new Map();
-		const scopedPackages = new Set(
-			args.scopedTask
-				? tasksFor(
-						args.scopedTask,
-						deps.dryRun(args.scopedTask, dry(args.turboFlags), args.filters, args.taskArgs),
-					).map((t) => t.package)
-				: [],
+		const { scopedTask } = args;
+		plan = planTestRun(
+			fullTasks,
+			deps.decide,
+			scopedTask
+				? () => new Set(dryRun(scopedTask, args.turboFlags).map((t) => t.package))
+				: undefined,
 		);
-		plan = planTestRun(fullTasks, scopedPackages, deps.decide, args.scopedTask !== undefined);
 	} catch (error) {
 		deps.log(`[janitor:test-run] could not plan (${(error as Error).message}), running full task`);
 		const fallback = deps.coverage?.fallback ?? deps;
@@ -252,8 +256,9 @@ export function testCommands(
 	changedFiles: string[] | null,
 	env: NodeJS.ProcessEnv = process.env,
 ): Pick<TestRunDeps, 'dryRun' | 'run' | 'coverage'> {
-	const commands = (files?: string): TestCommands => {
-		const taskEnv = (task: string) => (task === fullTask ? { ...env, CHANGED_FILES: files } : env);
+	const commands = (files?: string, overrides?: NodeJS.ProcessEnv): TestCommands => {
+		const fullEnv = { ...env, ...overrides, CHANGED_FILES: files };
+		const taskEnv = (task: string) => (task === fullTask ? fullEnv : env);
 		return { dryRun: spawnDryRun(cwd, taskEnv), run: spawnRun(cwd, taskEnv) };
 	};
 	if (env.COVERAGE_ENABLED !== 'true' || env.COVERAGE_SCOPE !== 'changed-files' || !changedFiles) {
@@ -261,8 +266,9 @@ export function testCommands(
 	}
 	const files = [...new Set(changedFiles)].sort();
 	return {
-		...commands('.github/cache-warm'),
+		...commands(undefined, { COVERAGE_SCOPE: 'all' }),
 		coverage: {
+			withoutCoverage: commands(undefined, { COVERAGE_SCOPE: 'all', COVERAGE_ENABLED: 'false' }),
 			fallback: commands(files.join('\n')),
 			forPackage(entry) {
 				const sources = files.filter(

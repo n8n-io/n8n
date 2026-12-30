@@ -161,23 +161,11 @@ jobs:
       n8n_version: ${{ needs.determine-version-info.outputs.version }}
       release_type: ${{ needs.determine-version-info.outputs.release_type }}
       create_attestations: true
-    secrets: inherit
-
-  test-release-smoke:
-    name: Run release smoke tests
-    needs: [determine-version-info, publish-to-docker-hub]
-    if: github.event.pull_request.merged == true
-    permissions:
-      contents: read
-      packages: read
-      id-token: write
-    uses: ./.github/workflows/test-release-smoke.yml
-    with:
-      channel: ${{ needs.determine-version-info.outputs.release_type == 'rc' && 'rc' || needs.determine-version-info.outputs.track }}
-      n8n_image: ${{ format('{0}@{1}', needs.publish-to-docker-hub.outputs.n8n_image, needs.publish-to-docker-hub.outputs.n8n_digest) }}
-      n8n_pc_image: ${{ format('{0}@{1}', needs.publish-to-docker-hub.outputs.n8n_pc_image, needs.publish-to-docker-hub.outputs.n8n_pc_digest) }}
-      runners_image: ${{ format('{0}@{1}', needs.publish-to-docker-hub.outputs.runners_image, needs.publish-to-docker-hub.outputs.runners_digest) }}
-      runners_distroless_image: ${{ format('{0}@{1}', needs.publish-to-docker-hub.outputs.runners_distroless_image, needs.publish-to-docker-hub.outputs.runners_distroless_digest) }}
+      smoke_channel: ${{ needs.determine-version-info.outputs.release_type == 'rc' && 'rc' || needs.determine-version-info.outputs.track }}
+    secrets:
+      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+      DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
   build-daytona-snapshot:
     name: Build Daytona snapshot
@@ -240,7 +228,7 @@ jobs:
 
   create-github-release:
     name: Create GitHub Release
-    needs: [determine-version-info, publish-to-npm, publish-to-docker-hub, test-release-smoke]
+    needs: [determine-version-info, publish-to-npm, publish-to-docker-hub]
     if: github.event.pull_request.merged == true
     permissions:
       contents: write
@@ -388,7 +376,6 @@ jobs:
         determine-version-info,
         publish-to-npm,
         publish-to-docker-hub,
-        test-release-smoke,
         build-daytona-snapshot,
         create-github-release,
         move-track-tag,

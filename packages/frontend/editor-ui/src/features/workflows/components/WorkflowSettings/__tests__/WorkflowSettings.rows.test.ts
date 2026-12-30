@@ -90,6 +90,7 @@ describe('WorkflowSettings rows', () => {
 					mcpManagedByEnv: false,
 					autoExposeNewWorkflows: false,
 					preferencesEnabled: false,
+					skillsEnabled: false,
 				},
 				otel: { enabled: true },
 			};
@@ -531,7 +532,7 @@ describe('WorkflowSettings rows', () => {
 			}
 		});
 
-		it('shows the id of a stored workflow that is not in the list and does not search for it', async () => {
+		it('shows the id of a stored workflow that the lookup does not find and does not search for it', async () => {
 			context.workflowDocumentStore.setSettings({
 				executionOrder: 'v1',
 				errorWorkflow: 'wf-missing',
@@ -557,6 +558,7 @@ describe('WorkflowSettings rows', () => {
 						triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
 					},
 				],
+				[{ ids: ['wf-missing'], select: ['id', 'name', 'active'] }],
 			]);
 		});
 
@@ -619,7 +621,7 @@ describe('WorkflowSettings rows', () => {
 		});
 
 		// The combobox emits the selected name on mount. That name is not a search.
-		it('shows the name of a stored workflow from the list and loads the list once', async () => {
+		it('shows the name of a stored workflow and loads the list once', async () => {
 			context.workflowDocumentStore.setSettings({
 				executionOrder: 'v1',
 				errorWorkflow: 'wf-a',
@@ -644,6 +646,7 @@ describe('WorkflowSettings rows', () => {
 						triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
 					},
 				],
+				[{ ids: ['wf-a'], select: ['id', 'name', 'active'] }],
 			]);
 		});
 

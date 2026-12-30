@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import dateformat from 'dateformat';
 import {
 	MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS,
 	type ServiceAccountCredentialCreatedResponse,
@@ -19,6 +20,7 @@ import {
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nSettingsSection,
+	N8nTabs,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
@@ -33,6 +35,7 @@ import {
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { SERVICE_ACCOUNT_ROUTE_PARAM } from '@/features/settings/users/users.constants';
+import { creatorName } from '@/features/settings/users/users.utils';
 import {
 	useServiceAccountActions,
 	useServiceAccountMenu,
@@ -40,6 +43,7 @@ import {
 import type { ServiceAccountAction } from '@/features/settings/users/users.types';
 import ClientSecretRevealDialog from '@/features/settings/users/components/ClientSecretRevealDialog.vue';
 import ClientSecretsTable from '@/features/settings/users/components/ClientSecretsTable.vue';
+import ServiceAccountIdentity from '@/features/settings/users/components/ServiceAccountIdentity.vue';
 import GenerateClientSecretDialog from '@/features/settings/users/components/GenerateClientSecretDialog.vue';
 
 const route = useRoute();
@@ -87,6 +91,40 @@ const { request, confirm, cancel, confirmDialog } = useServiceAccountActions({
 function onAction(action: ServiceAccountAction) {
 	// The page has no "open" item: the user is on the page already.
 	if (account.value && action !== 'open') void request(action, account.value);
+}
+
+type AccountTab = 'identity' | 'secrets';
+/** The tab is in the URL, so a reload or a link opens the same tab. Identity is the default. */
+const activeTab = computed<AccountTab>(() =>
+	route.query.tab === 'secrets' ? 'secrets' : 'identity',
+);
+const tabOptions = computed(() => [
+	{ value: 'identity' as const, label: i18n.baseText('settings.serviceAccounts.tabs.identity') },
+	{ value: 'secrets' as const, label: i18n.baseText('settings.serviceAccounts.tabs.secrets') },
+]);
+
+function onTabChange(tab: AccountTab) {
+	void router.replace({
+		query: { ...route.query, tab: tab === 'secrets' ? 'secrets' : undefined },
+	});
+}
+
+function onUpdated(updated: ServiceAccountResponse) {
+	account.value = updated;
+	documentTitle.set(updated.name);
+}
+
+/** "Created {date}, {time} by {name}", without the name when no user created the secret. */
+function createdLine(credential: ServiceAccountCredentialResponse): string {
+	const date = dateformat(credential.createdAt, 'd mmm yyyy, HH:MM');
+	const name = creatorName(credential.createdBy);
+	return name
+		? i18n.baseText('settings.serviceAccounts.secrets.revokeDialog.createdBy', {
+				interpolate: { date, name },
+			})
+		: i18n.baseText('settings.serviceAccounts.secrets.revokeDialog.created', {
+				interpolate: { date },
+			});
 }
 
 function goBack() {
@@ -148,14 +186,17 @@ onMounted(load);
 </script>
 
 <template>
+	<!-- Full width for the table of secrets. The other parts stay in the centered column. -->
 	<N8nSettingsLayout
 		show-back
+		full-width
 		:back-label="i18n.baseText('settings.serviceAccounts.detail.back')"
 		data-test-id="service-account-page"
 		@back="goBack"
 	>
 		<N8nEmptyState
 			v-if="accountFailed"
+			:class="$style.column"
 			:icon="{ type: 'icon', value: 'triangle-alert' }"
 			:heading="i18n.baseText('settings.serviceAccounts.detail.loadError')"
 			:description="i18n.baseText('settings.serviceAccounts.detail.loadError.description')"
@@ -195,20 +236,55 @@ onMounted(load);
 				</template>
 			</N8nSettingsPageHeader>
 
-			<N8nSettingsSection :title="i18n.baseText('settings.serviceAccounts.secrets.title')">
+			<div :class="$style.column">
+				<N8nCallout
+					v-if="account.disabled"
+					theme="danger"
+					data-test-id="service-account-disabled-notice"
+				>
+					{{ i18n.baseText('settings.serviceAccounts.detail.disabledNotice') }}
+					<template #trailingContent>
+						<N8nButton
+							variant="ghost"
+							size="small"
+							:label="i18n.baseText('settings.serviceAccounts.actions.enable')"
+							data-test-id="service-account-enable"
+							@click="onAction('enable')"
+						/>
+					</template>
+				</N8nCallout>
+
+				<N8nTabs
+					:model-value="activeTab"
+					:options="tabOptions"
+					data-test-id="service-account-tabs"
+					@update:model-value="onTabChange"
+				/>
+
+				<!-- v-show keeps the tab mounted, so a save that ends after a tab change still updates
+					the page. -->
+				<ServiceAccountIdentity
+					v-show="activeTab === 'identity'"
+					:account="account"
+					@updated="onUpdated"
+				/>
+			</div>
+
+			<!-- No section title: the tab already names the section. -->
+			<N8nSettingsSection v-if="activeTab === 'secrets'">
 				<div :class="$style.toolbar">
-					<div :class="$style.clientId">
+					<!-- The client ID is next to the secrets, because an integration needs both. -->
+					<div v-if="account.clientId" :class="$style.clientId">
 						<N8nText color="text-dark">{{
 							i18n.baseText('settings.serviceAccounts.secrets.clientId')
 						}}</N8nText>
 						<N8nCopyInput
-							v-if="account.clientId"
 							:value="account.clientId"
 							:label="i18n.baseText('settings.serviceAccounts.secrets.clientId')"
 							:copy-label="i18n.baseText('settings.serviceAccounts.createDialog.copy')"
 							:copied-label="i18n.baseText('settings.serviceAccounts.createDialog.copied')"
 							:class="$style.clientIdInput"
-							data-test-id="service-account-client-id"
+							data-test-id="client-secrets-client-id"
 						/>
 					</div>
 					<div :class="$style.counter">
@@ -321,7 +397,17 @@ onMounted(load);
 				@update:open="(open: boolean) => !open && !revokeInProgress && (revoking = null)"
 				@cancel="!revokeInProgress && (revoking = null)"
 				@action="onRevoke"
-			/>
+			>
+				<!-- Names the secret, so that the admin revokes the right one. -->
+				<div
+					v-if="revoking"
+					:class="$style.revokeDetails"
+					data-test-id="revoke-client-secret-details"
+				>
+					<N8nText bold color="text-dark">{{ revoking.name }}</N8nText>
+					<N8nText step="xs" color="text-base">{{ createdLine(revoking) }}</N8nText>
+				</div>
+			</N8nAlertDialog>
 		</template>
 	</N8nSettingsLayout>
 </template>
@@ -348,19 +434,35 @@ onMounted(load);
 
 .clientId {
 	display: flex;
-	flex: 1;
 	align-items: center;
 	gap: var(--spacing--sm);
 }
 
 .clientIdInput {
-	flex: 1;
-	max-width: 480px;
+	width: 360px;
+}
+
+.revokeDetails {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+}
+
+.column {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--lg);
+	width: 100%;
+	/* The width of the page header, so that the notice, the tabs and Identity line up with it. */
+	max-width: var(--settings-content--max-width, 45rem);
+	margin-inline: auto;
 }
 
 .counter {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--sm);
+	/* Stays on the right, also without a client ID. */
+	margin-inline-start: auto;
 }
 </style>

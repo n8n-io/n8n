@@ -1,5 +1,3 @@
-import './openapi-extend';
-
 import { z } from 'zod';
 
 export const redactionFloorSchema = z.enum(['off', 'production', 'all']);

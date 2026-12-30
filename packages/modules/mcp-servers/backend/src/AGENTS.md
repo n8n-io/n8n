@@ -9,7 +9,7 @@ Read the [modules AGENTS.md](../../../AGENTS.md) and the
 - The five tables: `mcp_server`, `mcp_server_tool`, `mcp_server_tool_call`, `mcp_server_connection`, and `mcp_server_block`.
 - The REST routes for builders, overview listing, share pages, connections, blocks, and tool call logs.
 - The versions of each server: every save writes a draft version, and a publish (`McpServerPublishService`) makes the draft the next numbered version that the server URL serves. The changeset route compares the draft with the published version by the stable tool `key`.
-- The stateless MCP runtime endpoints and their per-server concurrency cap. The production URL (`/mcp-servers/:slug`) serves the published version. The test URL (`/mcp-servers/:slug/preview`) serves the draft to users who can edit the server.
+- The stateless MCP runtime endpoints and their per-server concurrency cap. The production URL (`/mcp-servers/:slug`) serves the published version. The test URL (`/mcp-servers/:slug/preview`) serves the draft. By default, only users who can edit the server can use it. When `previewAccess` is `members`, project members with the connect scope and the `workflow:execute` scope can use it too. A block applies to both URLs.
 - The OAuth protected resource resolver for AI client sign-in (`McpServerProtectedResource`). Each URL is a separate protected resource with its own token audience. `McpServerServed` names the server and the URL target.
 
 The module does not own workflow execution, agent runs, the n8n Assistant model, or OAuth client and
@@ -97,6 +97,7 @@ This package exposes three entrypoints in `package.json`:
 | `createMcpServerConnection`, `findMcpServerConnection`, `findMcpServerConnections`, `updateMcpServerConnectionLastUsedAt` | Create, read, and update connection rows       | `packages/cli/test/integration/mcp-servers/`                 |
 | `createMcpServerBlock`, `findMcpServerBlocks`                                                            | Create and read block rows                                      | `packages/cli/test/integration/mcp-servers/`                 |
 | `createMcpServerToolCall`, `findMcpServerToolCalls`                                                      | Create and read tool call log rows                              | `packages/cli/test/integration/mcp-servers/`                 |
+| `beforeMcpServerToolLookup`                                                                              | Run a callback before each tool lookup, to pause a request      | `packages/cli/test/integration/mcp-servers/`                 |
 | `clearMcpServerTables`                                                                                   | Delete all rows from the five module tables between test cases  | `packages/cli/test/integration/mcp-servers/`                 |
 
 Do not add symbols to `src/index.ts` or `src/testing/index.ts` unless a package outside this

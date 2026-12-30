@@ -59,6 +59,12 @@ it('lists attached tools with icons and shows selected tools as removable pills'
 		expect.objectContaining({ label: 'Server', icon: { type: 'icon', value: 'mcp' } }),
 	]);
 	expect(wrapper.getComponent(AgentPillField).props('label')).toBe('Which tools require this');
+	// The label block and the add control top-align with the first pill row
+	// when the pills wrap.
+	expect(wrapper.get('.labelInfo').text()).toContain('Which tools require this');
+	expect(wrapper.get('.addControl').find('[data-testid="agent-hitl-tool-add"]').exists()).toBe(
+		true,
+	);
 	await wrapper.setProps({ modelValue: ['tool:node:send_message', 'tool:workflow:Write'] });
 	const tags = wrapper.findAll('[data-testid="agent-hitl-tool-pill"]');
 	expect(tags.map((tag) => tag.element.tagName)).toEqual(['SPAN', 'SPAN']);

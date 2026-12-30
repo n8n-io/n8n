@@ -11,12 +11,20 @@ import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-a
 export type ExecutionLimits = Omit<ResolvedProjectLimit, 'policy'>;
 
 /** What an admin sets on a shared policy. */
-export type SharedPolicyInput = ExecutionLimits & { name: string };
+export type SharedPolicyInput = ExecutionLimits & { name: string; description: string | null };
+
+/** What a caller passes for a shared policy. */
+export type SharedPolicyRequest = Omit<SharedPolicyInput, 'description'> & {
+	description?: string | null;
+};
 
 /** A named policy that an admin can give to many projects. */
 export type SharedPolicy = SharedPolicyInput & { id: string };
 
-export type SharedPolicyWithProjectCount = SharedPolicy & { projectCount: number };
+export type SharedPolicyWithProjectCount = SharedPolicy & {
+	projectCount: number;
+	scopes: AssignablePolicyScope[];
+};
 
 export type ProjectOfPolicy = { id: string; name: string };
 
@@ -48,8 +56,14 @@ export type ExecutionLimitAuditAction =
 	| 'assigned'
 	| 'unassigned';
 
-/** What the audit keeps of a policy. A `null` name means the limits of a project or the instance. */
-export type ExecutionLimitPolicyValues = ExecutionLimits & { name: string | null };
+/**
+ * What the audit keeps of a policy. A `null` name means the limits of a project or the instance.
+ * Only a named policy and a scope row have a description. Older audit rows have none.
+ */
+export type ExecutionLimitPolicyValues = ExecutionLimits & {
+	name: string | null;
+	description?: string | null;
+};
 
 /** One action on one policy, with the values before and after. */
 export type ExecutionLimitAuditEntry = {

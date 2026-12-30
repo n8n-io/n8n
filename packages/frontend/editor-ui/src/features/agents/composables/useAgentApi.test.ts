@@ -4,6 +4,7 @@ import type { IRestApiContext } from '@n8n/rest-api-client';
 import {
 	cancelSystemAgentBackgroundJob,
 	getSystemAgentBackgroundJobLiveView,
+	getSystemAgentBackgroundJobLoginToSave,
 	returnSystemAgentBackgroundJobBrowserControl,
 	takeSystemAgentBackgroundJobBrowserControl,
 } from './useAgentApi';
@@ -69,22 +70,47 @@ describe('useAgentApi system agent background jobs', () => {
 	});
 
 	it.each([
-		['with the note', 'Use the work account.', { note: 'Use the work account.' }],
-		['without a note', undefined, {}],
-	])('gives control of the browser of a job back %s', async (_, note, body) => {
-		await returnSystemAgentBackgroundJobBrowserControl(
-			context,
-			'assistant',
-			'thread/1',
-			'job 1',
-			note,
-		);
+		[
+			'with the note, and asks to save the login',
+			{ note: 'Use the work account.', shouldSaveLogin: true },
+			{ note: 'Use the work account.', shouldSaveLogin: true },
+		],
+		[
+			'without a note, and says that the user skipped the offer to save the login',
+			{ shouldSaveLogin: false },
+			{ shouldSaveLogin: false },
+		],
+		['without options', undefined, {}],
+	])('gives control of the browser of a job back %s', async (_, options, body) => {
+		makeRestApiRequest.mockResolvedValue({ userInControl: false, loginWillBeSaved: true });
 
+		await expect(
+			returnSystemAgentBackgroundJobBrowserControl(
+				context,
+				'assistant',
+				'thread/1',
+				'job 1',
+				options,
+			),
+		).resolves.toEqual({ userInControl: false, loginWillBeSaved: true });
 		expect(makeRestApiRequest).toHaveBeenCalledWith(
 			context,
 			'POST',
 			'/agents/system/assistant/chat/thread%2F1/background-tasks/job%201/cloud-browser/return-control',
 			body,
+		);
+	});
+
+	it('gets the login that the user can save from the encoded system chat path', async () => {
+		makeRestApiRequest.mockResolvedValue({ domain: 'github.com' });
+
+		await expect(
+			getSystemAgentBackgroundJobLoginToSave(context, 'assistant', 'thread/1', 'job 1'),
+		).resolves.toEqual({ domain: 'github.com' });
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/agents/system/assistant/chat/thread%2F1/background-tasks/job%201/cloud-browser/login-to-save',
 		);
 	});
 });

@@ -65,6 +65,7 @@ export const LOG_SCOPES = [
 	'inbound-auth',
 	'knowledge',
 	'model-usage',
+	'model-catalog',
 ] as const;
 
 export type LogScope = (typeof LOG_SCOPES)[number];

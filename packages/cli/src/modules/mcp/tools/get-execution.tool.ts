@@ -5,6 +5,7 @@ import type { IPinData, IRunData, IRunExecutionData } from 'n8n-workflow';
 import { jsonStringify, replaceCircularReferences } from 'n8n-workflow';
 import z from 'zod';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { WorkflowAccessError } from '../mcp.errors';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
@@ -218,10 +219,13 @@ export const createGetExecutionTool = (
 
 			const safeOutput = replaceCircularReferences(output);
 
-			return {
-				content: [{ type: 'text', text: JSON.stringify(safeOutput) }],
-				structuredContent: safeOutput,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: JSON.stringify(safeOutput) }],
+					structuredContent: safeOutput,
+				},
+				error,
+			);
 		}
 	},
 });

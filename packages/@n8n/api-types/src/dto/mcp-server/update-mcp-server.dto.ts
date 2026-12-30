@@ -1,6 +1,7 @@
 import {
 	mcpServerDescriptionSchema,
 	mcpServerNameSchema,
+	mcpServerPreviewAccessSchema,
 	mcpServerSlugSchema,
 	mcpServerDraftVersionIdSchema,
 } from '../../schemas/mcp-server.schema';
@@ -15,5 +16,11 @@ export class UpdateMcpServerDto extends Z.class(
 		/** The draft version id that the client last saw. If the draft moved since, n8n answers 409. */
 		draftVersionId: mcpServerDraftVersionIdSchema.optional(),
 	},
+	{ strict: true },
+) {}
+
+/** Server settings apply immediately, without a draft save. */
+export class UpdateMcpServerSettingsDto extends Z.class(
+	{ previewAccess: mcpServerPreviewAccessSchema },
 	{ strict: true },
 ) {}
