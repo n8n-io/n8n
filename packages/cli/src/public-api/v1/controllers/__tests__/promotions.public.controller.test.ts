@@ -1,5 +1,6 @@
 import {
 	ListPromotionRepositoriesQueryDto,
+	type AppliedResult,
 	type ApplyPackageDto,
 	type ApplySelectionDto,
 	type ContinueApplyPackageDto,
@@ -74,6 +75,12 @@ describe('Promotion operation context', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		moduleRegistry.isActive.mockReturnValue(true);
+
+		const applied = mock<AppliedResult>({ status: 'applied' });
+		promotionsService.apply.mockResolvedValue(applied);
+		promotionsService.continueApply.mockResolvedValue(applied);
+		promotionsService.applyProjectSelection.mockResolvedValue(applied);
+		promotionsService.continueApplyProjectSelection.mockResolvedValue(applied);
 	});
 
 	type Route = {
