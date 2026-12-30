@@ -3315,16 +3315,16 @@ describe('AgentsBuilderToolsService', () => {
 			expect(result).not.toHaveProperty('sessionNote');
 		});
 
-		it('describes itself as a simulated test run and prompts honest phrasing', () => {
+		it('describes simulated and live runs and prompts honest phrasing', () => {
 			const { service } = makeService();
 			const tool = getCallAgentTool(service);
 
-			expect(tool.description).toContain('simulated test run');
+			expect(tool.description).toContain('real configured tools and credentials');
 			expect(tool.description).toContain('no real emails, messages, or writes were sent');
 			expect(tool.description).toContain('in the test run it would have sent an email');
 		});
 
-		it('always requests test mode and returns structured previews for simulated email and Slack calls', async () => {
+		it('requests test mode with the safe testing flag on and returns structured previews for simulated email and Slack calls', async () => {
 			const { service, agentTestRunService, agentsService } = makeService();
 			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
 			agentsService.findById.mockResolvedValue({
@@ -3437,7 +3437,7 @@ describe('AgentsBuilderToolsService', () => {
 			});
 		});
 
-		it('fails closed without running live when test runs are unavailable', async () => {
+		it('does not fall back to a live run when a simulated run fails', async () => {
 			const { service, agentTestRunService } = makeService();
 			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
 			agentTestRunService.executeDraftRun.mockRejectedValue(
@@ -3456,33 +3456,45 @@ describe('AgentsBuilderToolsService', () => {
 			});
 		});
 
-		it('does not run the draft when the safe testing flag is off', async () => {
+		it('runs live when the safe testing flag is off', async () => {
 			const { service, agentTestRunService, safeTestingFlagGate } = makeService();
 			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
 			safeTestingFlagGate.isEnabled.mockResolvedValue(false);
+			const completed = {
+				status: 'completed' as const,
+				response: 'Sent.',
+				sessionId: 'session-1',
+				executionId: 'execution-1',
+			};
+			agentTestRunService.executeDraftRun.mockResolvedValue(completed);
 
 			const result = await getCallAgentTool(service).handler!({ message: 'Send an email' }, ctx);
 
-			expect(agentTestRunService.executeDraftRun).not.toHaveBeenCalled();
-			expect(result).toEqual({
-				status: 'error',
-				code: 'test_run_unavailable',
-				message: expect.stringContaining('Test runs are not available'),
-			});
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(1);
+			expect(agentTestRunService.executeDraftRun.mock.calls[0][0]).not.toHaveProperty('chatMode');
+			expect(result).toEqual(completed);
 		});
 
-		it('does not resume an approval when the safe testing flag is off', async () => {
+		it('resumes an approval without test mode when the safe testing flag is off', async () => {
 			const { service, agentTestRunService, safeTestingFlagGate } = makeService();
 			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
 			safeTestingFlagGate.isEnabled.mockResolvedValue(false);
+			agentTestRunService.resumeDraftApproval.mockResolvedValue({
+				status: 'completed',
+				response: 'Deleted.',
+				sessionId: 'session-1',
+				executionId: 'execution-2',
+			});
 
 			const result = await getCallAgentTool(service).handler!(
 				{ message: 'Delete it' },
 				{ ...ctx, resumeData: { approved: true }, continuation: { runId: 'run-1' } },
 			);
 
-			expect(agentTestRunService.resumeDraftApproval).not.toHaveBeenCalled();
-			expect(result).toMatchObject({ status: 'error', code: 'test_run_unavailable' });
+			expect(agentTestRunService.resumeDraftApproval.mock.calls[0][0]).not.toHaveProperty(
+				'chatMode',
+			);
+			expect(result).toMatchObject({ status: 'completed', response: 'Deleted.' });
 		});
 
 		it('resumes an approval in test mode', async () => {

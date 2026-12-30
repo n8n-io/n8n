@@ -972,12 +972,13 @@ export class AgentsBuilderToolsService {
 			.legacyNames(...getLegacyBuilderToolNames(BUILDER_TOOLS.CALL_AGENT))
 			.description(
 				'Call this tool only when the user asks to test the agent or reports a problem with it, ' +
-					'not by default after a build. It runs the draft agent in a simulated test run in ' +
+					'not by default after a build. It runs the draft agent in ' +
 					'Preview chat, not channel integrations (triggers, platform context, delivery, or ' +
 					'replies). When the result has simulated: true, external tool calls were simulated or ' +
 					'blocked, so no real emails, messages, or writes were sent, and the result reports how ' +
-					'each tool call ran (simulated, blocked, or local). When test runs are not available, ' +
-					'the tool returns an error and nothing runs. Always describe simulated ' +
+					'each tool call ran (simulated, blocked, or local). If the agent ran without it, the run ' +
+					'used the real configured tools and credentials, so external side effects are ' +
+					'possible: say so, and do not repeat the same check. Always describe simulated ' +
 					'actions honestly as what the agent would have done in the test run (for example, ' +
 					'"in the test run it would have sent an email"), never as completed real actions. ' +
 					'Omit sessionId to start a new test conversation. To continue one, pass the exact ' +
@@ -1008,15 +1009,9 @@ export class AgentsBuilderToolsService {
 					}
 
 					const previewPath = buildAgentTestPath(projectId, agentId);
-					// The assistant never runs the draft live: without the safe testing flag it fails closed.
-					if (!(await this.safeTestingFlagGate.isEnabled(user))) {
-						return {
-							status: 'error',
-							code: 'test_run_unavailable',
-							message: `Test runs are not available, so this message did not run. To try the agent, the user can open Preview chat at ${previewPath}.`,
-						};
-					}
 					try {
+						// Safe testing is optional. Without it, the test runs live, like Preview chat does.
+						const simulate = await this.safeTestingFlagGate.isEnabled(user);
 						const { result, sessionNote } = await this.runDraftTest(
 							ctx,
 							agentId,
@@ -1025,6 +1020,7 @@ export class AgentsBuilderToolsService {
 							sessionId || undefined,
 							credentialProvider,
 							user,
+							simulate,
 						);
 
 						return await this.formatDraftTestResult(
@@ -1063,7 +1059,10 @@ export class AgentsBuilderToolsService {
 		sessionId: string | undefined,
 		credentialProvider: CredentialProvider,
 		user: User,
+		simulate: boolean,
 	): Promise<{ result: AgentTestRunResult; sessionNote?: string }> {
+		// A chat that started simulated stays simulated without this, so it never resumes live.
+		const chatMode = simulate ? { chatMode: 'test' as const } : {};
 		if (ctx.resumeData === undefined) {
 			const execute = async (id: string | undefined) =>
 				await this.agentTestRunService.executeDraftRun({
@@ -1074,7 +1073,7 @@ export class AgentsBuilderToolsService {
 					credentialProvider,
 					user,
 					source: 'instance-ai',
-					chatMode: 'test',
+					...chatMode,
 					...(ctx.abortSignal ? { abortSignal: ctx.abortSignal } : {}),
 				});
 			const result = await execute(sessionId);
@@ -1097,7 +1096,7 @@ export class AgentsBuilderToolsService {
 				approved: ctx.resumeData.approved,
 				user,
 				source: 'instance-ai',
-				chatMode: 'test',
+				...chatMode,
 				...(ctx.abortSignal ? { abortSignal: ctx.abortSignal } : {}),
 			}),
 			...(noted.success ? { sessionNote: noted.data.sessionNote } : {}),
