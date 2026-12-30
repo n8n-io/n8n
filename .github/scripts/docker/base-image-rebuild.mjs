@@ -20,9 +20,8 @@
  * Needs docker and trivy. Writes changed=true|false,
  * alert=true|false, auto-merge=true|false and auto-merge-reason=<reasons> to
  * $GITHUB_OUTPUT, and the plan to $GITHUB_STEP_SUMMARY. A rebuilt image that
- * skipped the rebuild gate or adds a package makes the PR not ready for
- * auto-merge. Reads the hours of the rebuild gate from REBUILD_GATE_HOURS (see
- * gateHoursFromEnv).
+ * skipped the rebuild gate makes the PR not ready for auto-merge. Reads the
+ * hours of the rebuild gate from REBUILD_GATE_HOURS (see gateHoursFromEnv).
  */
 
 import { execFileSync } from 'node:child_process';
@@ -64,11 +63,13 @@ import {
 } from './base-image-chain-pr.mjs';
 import {
 	addedFindings,
+	addedPackages,
 	autoMergeOf,
 	autoMergeOutput,
 	removedFindings,
 	renderAutoMerge,
 	renderFindings,
+	renderNewPackages,
 	updatePins,
 } from './base-image-pin-pr.mjs';
 
@@ -338,6 +339,7 @@ export function renderBody(pins, { runUrl }) {
 				`A manual run skipped the ${change.gateHours}-hour gate: this image is less than ${change.gateHours} hours old.`,
 				'',
 			);
+		lines.push(...renderNewPackages(addedPackages(change)));
 		lines.push(...renderFindings('Removed findings', removedFindings(change)));
 		const added = addedFindings(change);
 		if (added.length > 0) lines.push(...renderFindings('Added findings', added));

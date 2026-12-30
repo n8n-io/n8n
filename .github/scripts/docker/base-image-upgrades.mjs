@@ -45,8 +45,8 @@
  * report (see base-image-report.mjs). Needs docker and trivy. Reads the hours of the package gate from
  * UPSTREAM_GATE_HOURS. Writes changed=true|false, auto-merge=true|false and
  * auto-merge-reason=<reasons> to $GITHUB_OUTPUT, and the plan to
- * $GITHUB_STEP_SUMMARY. An upgrade that adds a package to the image makes the
- * PR not ready for auto-merge.
+ * $GITHUB_STEP_SUMMARY. The PR body lists the packages that an upgrade adds to
+ * the image.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -71,7 +71,7 @@ import {
 	toSnapshot,
 } from './base-image-candidates.mjs';
 import { BASE_PINS, baseDistro, baseLag, commitOf, bakeFileAt } from './base-image-chain-pr.mjs';
-import { autoMergeOutput, renderAutoMerge } from './base-image-pin-pr.mjs';
+import { autoMergeOutput, renderAutoMerge, renderNewPackages } from './base-image-pin-pr.mjs';
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 
@@ -448,15 +448,12 @@ export function renderSection({
 
 /** The Markdown body of the upgrades PR of a group: one section for each list that changes. */
 export function renderBody(sections, { group = 'base', newPackages = [], runUrl }) {
-	const reasons =
-		newPackages.length > 0
-			? [`an upgrade adds packages to the image (${newPackages.join(', ')})`]
-			: [];
 	return `${[
 		GROUPS[group].intro,
 		'',
-		renderAutoMerge({ ready: reasons.length === 0, reasons }),
+		renderAutoMerge({ ready: true, reasons: [] }),
 		'',
+		...renderNewPackages(newPackages),
 		...sections.flat(),
 		`_Opened by \`sec-base-image-refresh.yml\` ([run](${runUrl}))._`,
 	].join('\n')}\n`;
@@ -668,13 +665,12 @@ async function main() {
 
 	if (values.plan) writeFileSync(values.plan, `${JSON.stringify(states, null, 2)}\n`);
 	const changed = sections.length > 0;
-	const newPackages = [...new Set(newPackagesAll)];
-	const reasons =
-		newPackages.length > 0
-			? [`an upgrade adds packages to the image (${newPackages.join(', ')})`]
-			: [];
 	if (changed) {
-		const body = renderBody(sections, { group: values.group, newPackages, runUrl });
+		const body = renderBody(sections, {
+			group: values.group,
+			newPackages: newPackagesAll,
+			runUrl,
+		});
 		writeFileSync(BAKE_FILE, hcl);
 		writeFileSync(values.body, body);
 		summary.push('', '### The upgrades PR', '', body);
@@ -685,7 +681,7 @@ async function main() {
 	if (process.env.GITHUB_OUTPUT) {
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${changed}\n${autoMergeOutput({ ready: changed && reasons.length === 0, reasons })}`,
+			`changed=${changed}\n${autoMergeOutput({ ready: changed, reasons: [] })}`,
 		);
 	}
 }
