@@ -127,7 +127,11 @@ export class ExecutionsPublicController {
 			return { data: [], nextCursor: null };
 		}
 
-		const { executions, count } = await this.executionService.findManyAndCount(
+		const {
+			executions,
+			count,
+			lastId: newLastId,
+		} = await this.executionService.findManyAndCount(
 			query.workflowId ? [query.workflowId] : sharedWorkflowsIds,
 			{
 				status: query.status,
@@ -142,8 +146,6 @@ export class ExecutionsPublicController {
 				maxDataSizeBytes: query.ignoreDataSizeLimit ? 0 : this.executionsConfig.maxDisplaySize,
 			},
 		);
-
-		const newLastId = executions.length === 0 ? '0' : executions.at(-1)!.id;
 
 		if (query.includeData) {
 			const redactableExecutions = executions.filter(isRedactableExecution);

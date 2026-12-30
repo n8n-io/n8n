@@ -12,7 +12,7 @@ import {
 	type ExecutionRef,
 	toWorkflowSnapshot,
 } from '@n8n/backend-services';
-import { DatabaseConfig, ExecutionsConfig } from '@n8n/config';
+import { DatabaseConfig, DeploymentConfig, ExecutionsConfig } from '@n8n/config';
 import { assertClearedFor, type PolicyCleared } from '@n8n/decorators';
 import { Time } from '@n8n/constants';
 import type {
@@ -134,6 +134,7 @@ export class ExecutionPersistence {
 		private readonly errorReporter: ErrorReporter,
 		private readonly eventService: EventService,
 		private readonly executionLedger: ExecutionLedger,
+		private readonly deploymentConfig: DeploymentConfig,
 	) {}
 
 	/**
@@ -591,6 +592,8 @@ export class ExecutionPersistence {
 	 * Read entities together with their data bundles, reporting which entities had no readable
 	 * bundle. An id lands in `unreadableIds` only on permanent loss - a missing bundle or a
 	 * corrupt one - since transient store failures propagate as throws instead.
+	 * `lastReadId` is the id of the last entity that the query found, also when its bundle
+	 * was not readable.
 	 */
 	private async readMultiple(
 		queryParams: FindManyOptions<ExecutionEntity>,
@@ -602,6 +605,7 @@ export class ExecutionPersistence {
 	): Promise<{
 		executions: IExecutionFlattedDb[] | IExecutionResponse[] | IExecutionBase[];
 		unreadableIds: string[];
+		lastReadId?: string;
 	}> {
 		queryParams.relations ??= [];
 		if (Array.isArray(queryParams.relations)) {
@@ -614,24 +618,26 @@ export class ExecutionPersistence {
 
 		// A narrowing `select` must still include the fields we route and read by: `storedAt` (else
 		// every execution defaults to the fs store) and `id`/`workflowId` (else no bundle resolves).
+		// `status` goes into the report of a missing bundle (see `reportMissingBundles`).
 		// With the guard active also `jsonSizeBytes` (to decide) and `workflowVersionId` (for the
 		// skipped response). An undefined `select` loads all columns, so no action.
 		if (queryParams.select) {
 			const guardFields = max > 0 ? (['jsonSizeBytes', 'workflowVersionId'] as const) : [];
 			if (Array.isArray(queryParams.select)) {
-				for (const field of ['id', 'workflowId', 'storedAt', ...guardFields] as const) {
+				for (const field of ['id', 'workflowId', 'storedAt', 'status', ...guardFields] as const) {
 					if (!queryParams.select.includes(field)) queryParams.select.push(field);
 				}
 			} else {
 				queryParams.select.id = true;
 				queryParams.select.workflowId = true;
 				queryParams.select.storedAt = true;
+				queryParams.select.status = true;
 				for (const field of guardFields) queryParams.select[field] = true;
 			}
 		}
 
 		const entities = await this.executionRepository.find(queryParams);
-		if (entities.length === 0) return { executions: [], unreadableIds: [] };
+		if (entities.length === 0) return { executions: [], unreadableIds: [], lastReadId: undefined };
 
 		const assembledById = new Map<string, Awaited<ReturnType<typeof this.assembleExecution>>>();
 
@@ -656,7 +662,7 @@ export class ExecutionPersistence {
 							? await this.dbStore.readMany(refs)
 							: await this.jsonStore.readMany(refs.map((ref) => ({ ...ref, storedAt: location })));
 					const missing = group.filter((e) => !bundles.has(e.id));
-					if (missing.length > 0) this.executionRepository.reportInvalidExecutions(missing);
+					await this.reportMissingBundles(missing);
 					unreadableBundles = missing.length;
 
 					const settled = await Promise.allSettled(
@@ -711,7 +717,52 @@ export class ExecutionPersistence {
 		return {
 			executions: executions as IExecutionFlattedDb[] | IExecutionResponse[] | IExecutionBase[],
 			unreadableIds,
+			lastReadId: entities.at(-1)?.id,
 		};
+	}
+
+	/**
+	 * Sorts executions with a missing bundle by what n8n can tell about the loss:
+	 * - `fs` with the bundle folder still on disk: a process outside n8n possibly removed the
+	 *   file, for example a pruner that deletes old files but keeps folders.
+	 * - `s3` or `az`: n8n cannot tell a removal by the store from data loss.
+	 * On Cloud, pruners run on `fs` and `az` storage, so the usual cause there is pruning. This goes
+	 * to the log only. Cloud does not use `s3`. In all other cases of these two, no pruner is known
+	 * to run, so this goes to the error reporter at warning level.
+	 * - `db`, or `fs` without the bundle folder: real data loss. This goes to the error reporter.
+	 */
+	private async reportMissingBundles(missing: ExecutionEntity[]) {
+		if (missing.length === 0) return;
+
+		const folderKept = await Promise.all(
+			missing.map(
+				async (e) =>
+					e.storedAt === 'fs' &&
+					(await this.jsonStore.hasBundleFolder({ workflowId: e.workflowId, executionId: e.id })),
+			),
+		);
+		const isInObjectStore = (e: ExecutionEntity) => e.storedAt === 's3' || e.storedAt === 'az';
+
+		const isCloud = this.deploymentConfig.type === 'cloud';
+
+		const missingWithFolder = missing.filter((_, i) => folderKept[i]);
+		const prunedOnCloud = (e: ExecutionEntity) => isCloud && e.storedAt === 'az';
+		const azureOnCloud = missing.filter(prunedOnCloud);
+		const otherObjectStore = missing.filter((e) => isInObjectStore(e) && !prunedOnCloud(e));
+		const lost = missing.filter((e, i) => !folderKept[i] && !isInObjectStore(e));
+
+		if (missingWithFolder.length > 0) {
+			if (isCloud) {
+				this.executionRepository.logMissingFilesystemData(missingWithFolder);
+			} else {
+				this.executionRepository.reportMissingFilesystemData(missingWithFolder);
+			}
+		}
+		if (azureOnCloud.length > 0) this.executionRepository.logMissingObjectStoreData(azureOnCloud);
+		if (otherObjectStore.length > 0) {
+			this.executionRepository.reportMissingObjectStoreData(otherObjectStore);
+		}
+		if (lost.length > 0) this.executionRepository.reportInvalidExecutions(lost);
 	}
 
 	/** Find an execution scoped to accessible workflows, with unflattened data and annotation. */
@@ -753,7 +804,13 @@ export class ExecutionPersistence {
 		return await this.executionRepository.findStatusesByIds(ids);
 	}
 
-	/** Find executions scoped to the given workflows, with data per `storedAt`. */
+	/**
+	 * Find executions scoped to the given workflows, with data per `storedAt`.
+	 *
+	 * The result does not include executions whose data is not readable. `lastReadId` is the id
+	 * of the last row that the query found, also when the result does not include that row. Page
+	 * on from `lastReadId`, so that rows without data do not stop the paging or come back again.
+	 */
 	async findManyInWorkflows(
 		workflowIds: string[],
 		options: {
@@ -766,27 +823,36 @@ export class ExecutionPersistence {
 			startedBefore?: string;
 		},
 		maxDataSizeBytes?: number,
-	): Promise<IExecutionBase[]> {
-		return await this.findMultipleExecutions(
-			{
-				select: [
-					'id',
-					'mode',
-					'retryOf',
-					'retrySuccessId',
-					'startedAt',
-					'stoppedAt',
-					'workflowId',
-					'waitTill',
-					'finished',
-					'status',
-				],
-				where: this.executionRepository.getFindManyInWorkflowsCondition(workflowIds, options),
-				order: { id: 'DESC' },
-				take: options.limit,
-			},
-			{ includeData: options.includeData, unflattenData: true, maxDataSizeBytes },
-		);
+	): Promise<{ executions: IExecutionBase[]; lastReadId?: string }> {
+		const queryParams: FindManyOptions<ExecutionEntity> = {
+			select: [
+				'id',
+				'mode',
+				'retryOf',
+				'retrySuccessId',
+				'startedAt',
+				'stoppedAt',
+				'workflowId',
+				'waitTill',
+				'finished',
+				'status',
+			],
+			where: this.executionRepository.getFindManyInWorkflowsCondition(workflowIds, options),
+			order: { id: 'DESC' },
+			take: options.limit,
+		};
+		const readOptions = { includeData: options.includeData, unflattenData: true, maxDataSizeBytes };
+
+		if (!options.includeData) {
+			const executions = await this.executionRepository.findMultipleExecutions(
+				queryParams,
+				readOptions,
+			);
+			return { executions, lastReadId: executions.at(-1)?.id };
+		}
+
+		const { executions, lastReadId } = await this.readMultiple(queryParams, readOptions);
+		return { executions: executions as IExecutionBase[], lastReadId };
 	}
 
 	/**

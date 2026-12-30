@@ -9,13 +9,14 @@ import {
 	type ExecutionDataJsonStore,
 	type ExecutionDataPayload,
 } from '@n8n/backend-services';
-import type { DatabaseConfig, ExecutionsConfig } from '@n8n/config';
+import type { DatabaseConfig, DeploymentConfig, ExecutionsConfig } from '@n8n/config';
 import {
 	ExecutionEntity,
 	In,
 	Not,
 	type CreateExecutionPayload,
 	type EntityManager,
+	type ExecutionDataStorageLocation,
 	type ExecutionRepository,
 	type OperationContext,
 	type Transaction,
@@ -103,9 +104,17 @@ describe('ExecutionPersistence', () => {
 
 	const createPersistenceService = (
 		modeTag: 'db' | 'fs' | 's3' | 'az',
-		dbType: DatabaseConfig['type'] = 'postgresdb',
-		ledger = disabledLedger,
-		retention = new ExecutionRetentionService(),
+		{
+			dbType = 'postgresdb',
+			ledger = disabledLedger,
+			retention = new ExecutionRetentionService(),
+			deploymentType = 'default',
+		}: {
+			dbType?: DatabaseConfig['type'];
+			ledger?: ExecutionLedger;
+			retention?: ExecutionRetentionService;
+			deploymentType?: string;
+		} = {},
 	) =>
 		new ExecutionPersistence(
 			executionRepository,
@@ -119,12 +128,13 @@ describe('ExecutionPersistence', () => {
 			errorReporter,
 			eventService,
 			ledger,
+			mock<DeploymentConfig>({ type: deploymentType }),
 		);
 
 	it('keeps retained execution payloads when deletion is requested', async () => {
 		const retention = new ExecutionRetentionService();
 		retention.register('consumer', async () => ['123']);
-		const service = createPersistenceService('fs', 'postgresdb', disabledLedger, retention);
+		const service = createPersistenceService('fs', { retention });
 		await expect(
 			service.hardDelete({ executionId: '123', workflowId: 'workflow', storedAt: 'fs' }),
 		).rejects.toThrow('required by pending work');
@@ -136,7 +146,7 @@ describe('ExecutionPersistence', () => {
 	it('checks retention for every target before the first batch of a criteria delete', async () => {
 		const retention = new ExecutionRetentionService();
 		retention.register('consumer', async () => ['exec-2']);
-		const service = createPersistenceService('db', 'postgresdb', disabledLedger, retention);
+		const service = createPersistenceService('db', { retention });
 		const { hardDeletionBatchSize } = executionRepository;
 		Object.assign(executionRepository, { hardDeletionBatchSize: 1 });
 		onTestFinished(() => {
@@ -160,7 +170,7 @@ describe('ExecutionPersistence', () => {
 	it('checks retention for the workflow before the first batch of a workflow delete', async () => {
 		const retention = new ExecutionRetentionService();
 		retention.register('consumer', async () => ['exec-2']);
-		const service = createPersistenceService('db', 'postgresdb', disabledLedger, retention);
+		const service = createPersistenceService('db', { retention });
 		executionRepository.hasWorkflowExecutionAmong.mockResolvedValue(true);
 
 		await expect(service.hardDeleteByWorkflowId('wf-1')).rejects.toThrow(
@@ -488,7 +498,7 @@ describe('ExecutionPersistence', () => {
 			])(
 				'converts SQLite unique-violation ($name) into DuplicateExecutionError',
 				async ({ code, message }) => {
-					const sqlitePersistence = createPersistenceService('db', 'sqlite');
+					const sqlitePersistence = createPersistenceService('db', { dbType: 'sqlite' });
 					const sqliteError = new QueryFailedError(
 						'Query',
 						[],
@@ -627,7 +637,7 @@ describe('ExecutionPersistence', () => {
 		});
 
 		describe('execution ledger', () => {
-			const persistence = createPersistenceService('db', 'postgresdb', executionLedger);
+			const persistence = createPersistenceService('db', { ledger: executionLedger });
 			let mockTx: ReturnType<typeof createMockTransaction>;
 
 			beforeEach(() => {
@@ -1439,7 +1449,7 @@ describe('ExecutionPersistence', () => {
 			});
 
 			it('should take a pessimistic row lock to re-verify conditions on the data-only path (postgres)', async () => {
-				const executionPersistence = createPersistenceService('fs', 'postgresdb');
+				const executionPersistence = createPersistenceService('fs');
 				mockEntity('fs');
 				jsonStore.read.mockResolvedValue(existingBundle);
 
@@ -1461,7 +1471,7 @@ describe('ExecutionPersistence', () => {
 			});
 
 			it('should not take a lock on the data-only path under sqlite', async () => {
-				const executionPersistence = createPersistenceService('fs', 'sqlite');
+				const executionPersistence = createPersistenceService('fs', { dbType: 'sqlite' });
 				mockEntity('fs');
 				jsonStore.read.mockResolvedValue(existingBundle);
 
@@ -1946,7 +1956,7 @@ describe('ExecutionPersistence', () => {
 			version: 1 as const,
 		});
 
-		const makeEntity = (id: string, storedAt: 'db' | 'fs') =>
+		const makeEntity = (id: string, storedAt: ExecutionDataStorageLocation) =>
 			({
 				id,
 				workflowId: wf,
@@ -2030,20 +2040,62 @@ describe('ExecutionPersistence', () => {
 			expect(result.map((e) => e.id)).toEqual(['a', 'b', 'c']);
 		});
 
-		it('should report missing bundles from both stores and drop them from the result', async () => {
-			const executionPersistence = createPersistenceService('db');
+		it('should log fs and Azure data on Cloud, warn about S3 data, report lost data, and drop all', async () => {
+			const executionPersistence = createPersistenceService('db', { deploymentType: 'cloud' });
 			const dbA = makeEntity('a', 'db');
-			const dbB = makeEntity('b', 'db'); // missing
-			const fsC = makeEntity('c', 'fs'); // missing
-			executionRepository.find.mockResolvedValue([dbA, dbB, fsC]);
+			const dbB = makeEntity('b', 'db'); // missing in the database
+			const fsC = { ...makeEntity('c', 'fs'), status: 'waiting' } as ExecutionEntity; // folder kept
+			const fsD = makeEntity('d', 'fs'); // folder gone
+			const azE = makeEntity('e', 'az'); // missing in the object store
+			const s3F = makeEntity('f', 's3'); // missing in the object store, no pruner on Cloud
+			executionRepository.find.mockResolvedValue([dbA, dbB, fsC, fsD, azE, s3F]);
 			dbStore.readMany.mockResolvedValue(new Map([['a', makeBundle('a')]]));
 			jsonStore.readMany.mockResolvedValue(new Map());
+			jsonStore.hasBundleFolder.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 
 			const result = await executionPersistence.findMultipleExecutions({}, { includeData: true });
 
+			expect(jsonStore.hasBundleFolder).toHaveBeenCalledTimes(2);
+			expect(jsonStore.hasBundleFolder).toHaveBeenNthCalledWith(1, {
+				workflowId: wf,
+				executionId: 'c',
+			});
+			expect(jsonStore.hasBundleFolder).toHaveBeenNthCalledWith(2, {
+				workflowId: wf,
+				executionId: 'd',
+			});
+			expect(executionRepository.logMissingFilesystemData).toHaveBeenCalledExactlyOnceWith([fsC]);
+			expect(executionRepository.logMissingObjectStoreData).toHaveBeenCalledExactlyOnceWith([azE]);
+			expect(executionRepository.reportMissingObjectStoreData).toHaveBeenCalledExactlyOnceWith([
+				s3F,
+			]);
+			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledTimes(2);
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([dbB]);
-			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([fsC]);
+			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([fsD]);
+			expect(executionRepository.reportMissingFilesystemData).not.toHaveBeenCalled();
 			expect(result.map((e) => e.id)).toEqual(['a']);
+		});
+
+		it('should warn about missing fs data and object store data when the deployment is not Cloud', async () => {
+			const executionPersistence = createPersistenceService('db');
+			const fsA = makeEntity('a', 'fs'); // folder kept
+			const azB = makeEntity('b', 'az'); // missing in the object store
+			executionRepository.find.mockResolvedValue([fsA, azB]);
+			jsonStore.readMany.mockResolvedValue(new Map());
+			jsonStore.hasBundleFolder.mockResolvedValueOnce(true);
+
+			const result = await executionPersistence.findMultipleExecutions({}, { includeData: true });
+
+			expect(executionRepository.reportMissingFilesystemData).toHaveBeenCalledExactlyOnceWith([
+				fsA,
+			]);
+			expect(executionRepository.reportMissingObjectStoreData).toHaveBeenCalledExactlyOnceWith([
+				azB,
+			]);
+			expect(executionRepository.logMissingFilesystemData).not.toHaveBeenCalled();
+			expect(executionRepository.logMissingObjectStoreData).not.toHaveBeenCalled();
+			expect(executionRepository.reportInvalidExecutions).not.toHaveBeenCalled();
+			expect(result).toEqual([]);
 		});
 
 		it('should add metadata relation (not executionData) when none was supplied', async () => {
@@ -2110,7 +2162,7 @@ describe('ExecutionPersistence', () => {
 			);
 
 			const findArg = executionRepository.find.mock.calls[0][0];
-			expect(findArg?.select).toEqual(['id', 'mode', 'workflowId', 'storedAt']);
+			expect(findArg?.select).toEqual(['id', 'mode', 'workflowId', 'storedAt', 'status']);
 		});
 
 		it('should force-select routing fields when a caller-provided object `select` omits them', async () => {
@@ -2123,7 +2175,13 @@ describe('ExecutionPersistence', () => {
 			);
 
 			const findArg = executionRepository.find.mock.calls[0][0];
-			expect(findArg?.select).toEqual({ mode: true, id: true, workflowId: true, storedAt: true });
+			expect(findArg?.select).toEqual({
+				mode: true,
+				id: true,
+				workflowId: true,
+				storedAt: true,
+				status: true,
+			});
 		});
 
 		it('should not touch `select` when the caller did not narrow columns', async () => {
@@ -2197,7 +2255,9 @@ describe('ExecutionPersistence', () => {
 			executionRepository.findMultipleExecutions.mockResolvedValue([]);
 			const options = { limit: 10 };
 
-			await executionPersistence.findManyInWorkflows([wf], options);
+			const result = await executionPersistence.findManyInWorkflows([wf], options);
+
+			expect(result).toEqual({ executions: [], lastReadId: undefined });
 
 			expect(executionRepository.getFindManyInWorkflowsCondition).toHaveBeenCalledWith(
 				[wf],
@@ -2242,8 +2302,42 @@ describe('ExecutionPersistence', () => {
 			expect(jsonStore.readMany).toHaveBeenCalledWith([
 				{ workflowId: wf, executionId: 'exec-1', storedAt: 's3' },
 			]);
-			expect(result).toHaveLength(1);
-			expect(result[0].id).toBe('exec-1');
+			expect(result.executions.map((e) => e.id)).toEqual(['exec-1']);
+			expect(result.lastReadId).toBe('exec-1');
+		});
+
+		it('should return the id of the last row read when the data of that row is gone', async () => {
+			const executionPersistence = createPersistenceService('db');
+			const entity = (id: string) =>
+				({
+					id,
+					workflowId: wf,
+					storedAt: 'fs',
+					metadata: [],
+					status: 'success',
+				}) as unknown as ExecutionEntity;
+			executionRepository.find.mockResolvedValue([entity('exec-3'), entity('exec-2')]);
+			jsonStore.readMany.mockResolvedValue(
+				new Map([
+					[
+						'exec-3',
+						{
+							data: '[{},{}]',
+							workflowData: { id: wf, name: 'wf', nodes: [], connections: {} },
+							workflowVersionId: 'v1',
+							version: 1 as const,
+						},
+					],
+				]),
+			);
+
+			const result = await executionPersistence.findManyInWorkflows([wf], {
+				limit: 2,
+				includeData: true,
+			});
+
+			expect(result.executions.map((e) => e.id)).toEqual(['exec-3']);
+			expect(result.lastReadId).toBe('exec-2');
 		});
 	});
 
@@ -2497,7 +2591,7 @@ describe('ExecutionPersistence', () => {
 		});
 
 		it('should throw instead of looping on when executions keep being added', async () => {
-			const sqlitePersistence = createPersistenceService('db', 'sqlite');
+			const sqlitePersistence = createPersistenceService('db', { dbType: 'sqlite' });
 			executionRepository.findForDeletionByWorkflowId.mockResolvedValue([executionRow('exec-1')]);
 
 			await expect(sqlitePersistence.hardDeleteByWorkflowId('wf-1')).rejects.toThrow(
@@ -2510,7 +2604,7 @@ describe('ExecutionPersistence', () => {
 		});
 
 		it('should succeed when the deletion converges exactly on the last allowed batch', async () => {
-			const sqlitePersistence = createPersistenceService('db', 'sqlite');
+			const sqlitePersistence = createPersistenceService('db', { dbType: 'sqlite' });
 			for (let i = 0; i < 20_000; i++) {
 				executionRepository.findForDeletionByWorkflowId.mockResolvedValueOnce([
 					executionRow('exec-1'),

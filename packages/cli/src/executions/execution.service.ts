@@ -990,7 +990,7 @@ export class ExecutionService {
 			startedAfter?: string;
 			startedBefore?: string;
 		},
-	): Promise<{ executions: IExecutionBase[]; count: number }> {
+	): Promise<{ executions: IExecutionBase[]; count: number; lastId: string }> {
 		const excludedExecutionsIds = options.excludeRunning
 			? this.activeExecutions
 					.getActiveExecutions()
@@ -1008,19 +1008,22 @@ export class ExecutionService {
 			startedBefore: options.startedBefore,
 		};
 
-		const executions = await this.executionPersistence.findManyInWorkflows(
+		const { executions, lastReadId } = await this.executionPersistence.findManyInWorkflows(
 			workflowIds,
 			listOptions,
 			options.maxDataSizeBytes,
 		);
 
-		const newLastId = executions.length === 0 ? '0' : executions.at(-1)!.id;
+		// Page on from the last row read, not from the last row returned. The result does not
+		// include rows whose data is gone. If the next page starts from a returned row, it reads
+		// those rows again, or the paging stops when no row was returned.
+		const lastId = lastReadId ?? '0';
 		const count = await this.executionRepository.countInWorkflows(workflowIds, {
 			...listOptions,
-			lastId: newLastId,
+			lastId,
 		});
 
-		return { executions, count };
+		return { executions, count, lastId };
 	}
 
 	async deleteOne(executionId: string, sharedWorkflowIds: string[]) {
