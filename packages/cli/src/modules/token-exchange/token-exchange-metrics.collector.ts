@@ -18,7 +18,7 @@ import { Service } from '@n8n/di';
  * - `n8n_token_exchange_identity_linked_total` — identities linked to existing users
  */
 @Service()
-export class PrometheusTokenExchangeMetricsService implements PrometheusMetricsCollector {
+export class TokenExchangeMetricsCollector implements PrometheusMetricsCollector {
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
 		private readonly eventService: EventService,

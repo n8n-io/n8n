@@ -3,10 +3,10 @@ import { PrometheusMetricsConfig } from '@n8n/config';
 import type { PrometheusClient } from '@n8n/decorators';
 import { mock } from 'vitest-mock-extended';
 
-import { PrometheusModelUsageMetricsService } from '../model-usage-metrics.service';
+import { ModelUsageMetricsCollector } from '../model-usage-metrics.collector';
 import { ModelUsageConfig } from '../model-usage.config';
 
-describe('PrometheusModelUsageMetricsService', () => {
+describe('ModelUsageMetricsCollector', () => {
 	let events: EventService;
 	const metrics = new Map<string, Counter>();
 
@@ -23,7 +23,7 @@ describe('PrometheusModelUsageMetricsService', () => {
 	beforeEach(() => {
 		metrics.clear();
 		events = new EventService();
-		const service = new PrometheusModelUsageMetricsService(
+		const service = new ModelUsageMetricsCollector(
 			new PrometheusMetricsConfig(),
 			events,
 			new ModelUsageConfig(),

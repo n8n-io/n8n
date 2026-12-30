@@ -60,10 +60,10 @@ export class McpModule implements ModuleInterface {
 	}
 
 	async prometheusMetrics() {
-		const { PrometheusMcpPostSaveMetricsService } = await import(
-			'./prometheus-mcp-post-save-metrics.service.js'
+		const { McpPostSaveMetricsCollector } = await import(
+			'./mcp-post-save-metrics.collector.js'
 		);
-		return [PrometheusMcpPostSaveMetricsService];
+		return [McpPostSaveMetricsCollector];
 	}
 
 	@OnShutdown()

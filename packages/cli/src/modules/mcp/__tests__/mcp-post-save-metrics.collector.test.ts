@@ -6,9 +6,9 @@ import type express from 'express';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { PrometheusMcpPostSaveMetricsService } from '../prometheus-mcp-post-save-metrics.service';
+import { McpPostSaveMetricsCollector } from '../mcp-post-save-metrics.collector';
 
-describe('PrometheusMcpPostSaveMetricsService', () => {
+describe('McpPostSaveMetricsCollector', () => {
 	const config = mockInstance(PrometheusMetricsConfig, {
 		prefix: 'n8n_',
 		includeMcpPostSaveMetrics: true,
@@ -16,7 +16,7 @@ describe('PrometheusMcpPostSaveMetricsService', () => {
 	const eventService = mock<EventService>();
 	const app = mock<express.Application>();
 
-	let service: PrometheusMcpPostSaveMetricsService;
+	let service: McpPostSaveMetricsCollector;
 	let client: PrometheusClient;
 	let counterCtor: Mock;
 	let counterInc: Mock;
@@ -24,7 +24,7 @@ describe('PrometheusMcpPostSaveMetricsService', () => {
 	beforeEach(() => {
 		Object.assign(config, { prefix: 'n8n_', includeMcpPostSaveMetrics: true });
 
-		service = new PrometheusMcpPostSaveMetricsService(config, eventService);
+		service = new McpPostSaveMetricsCollector(config, eventService);
 
 		counterCtor = vi.fn();
 		counterInc = vi.fn();

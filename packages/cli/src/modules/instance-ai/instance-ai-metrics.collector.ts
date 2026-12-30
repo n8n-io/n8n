@@ -14,7 +14,7 @@ import { InstanceAiRunProbe } from './instance-ai-run-probe';
  * `instance-ai-run-finished` event emitted when a run is finalized.
  */
 @Service()
-export class PrometheusInstanceAiMetricsService implements PrometheusMetricsCollector {
+export class InstanceAiMetricsCollector implements PrometheusMetricsCollector {
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
 		private readonly eventService: EventService,

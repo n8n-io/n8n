@@ -18,7 +18,7 @@ import { AgentExecutionProbe } from './agent-execution-probe';
  * turn from a delegated run, which counts for the agent at the root of its tree.
  */
 @Service()
-export class PrometheusAgentMetricsService implements PrometheusMetricsCollector {
+export class AgentMetricsCollector implements PrometheusMetricsCollector {
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
 		private readonly eventService: EventService,

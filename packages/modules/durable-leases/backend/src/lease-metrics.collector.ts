@@ -9,7 +9,7 @@ import { Service } from '@n8n/di';
 import { LeaseMetricsSink } from './lease-metrics-sink';
 
 @Service()
-export class PrometheusLeaseMetricsService implements PrometheusMetricsCollector {
+export class LeaseMetricsCollector implements PrometheusMetricsCollector {
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
 		private readonly sink: LeaseMetricsSink,

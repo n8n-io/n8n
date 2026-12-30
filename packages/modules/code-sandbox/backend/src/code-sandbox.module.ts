@@ -34,9 +34,9 @@ export class CodeSandboxModule implements ModuleInterface {
 	}
 
 	async prometheusMetrics() {
-		const { PrometheusCodeSandboxMetricsService } = await import(
-			'./code-sandbox-metrics.service.js'
+		const { CodeSandboxMetricsCollector } = await import(
+			'./code-sandbox-metrics.collector.js'
 		);
-		return [PrometheusCodeSandboxMetricsService];
+		return [CodeSandboxMetricsCollector];
 	}
 }

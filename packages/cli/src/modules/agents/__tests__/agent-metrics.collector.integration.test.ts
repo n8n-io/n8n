@@ -18,7 +18,7 @@ import { WebhookServer } from '@/webhooks/webhook-server';
 import { AgentExecutionMetrics } from '../agent-execution-metrics';
 import { AgentsSettingsService } from '../agents-settings.service';
 import { AgentsModule } from '../agents.module';
-import { PrometheusLiveAgentMetricsService } from '../live-agent-metrics.service';
+import { LiveAgentMetricsCollector } from '../live-agent-metrics.collector';
 import { AgentQueueMetrics } from '../queue/agent-queue-metrics';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
@@ -37,7 +37,7 @@ async function initAgents(instanceType: InstanceType, enabled: boolean) {
 	Object.assign(Container.get(InstanceSettings), { instanceType });
 	mockInstance(DbConnection);
 	mockInstance(AgentsSettingsService).getEnabled.mockResolvedValue(enabled);
-	mockInstance(PrometheusLiveAgentMetricsService, { enabled: false });
+	mockInstance(LiveAgentMetricsCollector, { enabled: false });
 	mockInstance(DatabaseMetricQueryService).activeWorkflowCount.mockReturnValue(mock());
 	const metrics = Container.get(GlobalConfig).endpoints.metrics;
 	metrics.enable = true;

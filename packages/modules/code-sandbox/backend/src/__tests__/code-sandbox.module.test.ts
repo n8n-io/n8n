@@ -12,7 +12,7 @@ import { InvalidCodeSandboxConfigError } from '../errors/invalid-code-sandbox-co
 import { ScopeClient } from '../scope-client';
 
 const loadCollector = vi.hoisted(() => vi.fn());
-vi.mock('../code-sandbox-metrics.service', async (importOriginal) => {
+vi.mock('../code-sandbox-metrics.collector', async (importOriginal) => {
 	loadCollector();
 	return await importOriginal();
 });

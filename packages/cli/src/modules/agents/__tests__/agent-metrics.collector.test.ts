@@ -5,7 +5,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { AgentExecutionMetrics } from '../agent-execution-metrics';
 import { AgentExecutionProbe } from '../agent-execution-probe';
-import { PrometheusAgentMetricsService } from '../agent-metrics.service';
+import { AgentMetricsCollector } from '../agent-metrics.collector';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 
@@ -15,13 +15,13 @@ afterEach(() => {
 	promClient.register.clear();
 });
 
-describe('PrometheusAgentMetricsService', () => {
+describe('AgentMetricsCollector', () => {
 	const config = mock<PrometheusMetricsConfig>({
 		prefix: 'n8n_',
 		includeAgentMetrics: true,
 	});
 
-	let service: PrometheusAgentMetricsService;
+	let service: AgentMetricsCollector;
 	let executionMetrics: AgentExecutionMetrics;
 
 	const value = async (name: string, labels: Record<string, string> = {}) => {
@@ -37,7 +37,7 @@ describe('PrometheusAgentMetricsService', () => {
 		registry.register(mock<SystemAgentProvider>({ agentId: 'assistant' }));
 		const probe = new AgentExecutionProbe();
 		executionMetrics = new AgentExecutionMetrics(eventService, registry, probe);
-		service = new PrometheusAgentMetricsService(config, eventService, probe);
+		service = new AgentMetricsCollector(config, eventService, probe);
 		service.init({ app: mock(), promClient });
 	});
 

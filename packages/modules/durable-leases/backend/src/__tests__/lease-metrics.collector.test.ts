@@ -4,11 +4,11 @@ import promClient from 'prom-client';
 import { mock } from 'vitest-mock-extended';
 
 import { LeaseMetricsSink } from '../lease-metrics-sink';
-import { PrometheusLeaseMetricsService } from '../lease-metrics.service';
+import { LeaseMetricsCollector } from '../lease-metrics.collector';
 
-describe('PrometheusLeaseMetricsService', () => {
+describe('LeaseMetricsCollector', () => {
 	let config: PrometheusMetricsConfig;
-	let collector: PrometheusLeaseMetricsService;
+	let collector: LeaseMetricsCollector;
 	let metrics: LeaseMetrics;
 
 	const names = [
@@ -43,7 +43,7 @@ describe('PrometheusLeaseMetricsService', () => {
 		config.includeLeaseMetrics = true;
 		const sink = new LeaseMetricsSink();
 		metrics = sink.resolve();
-		collector = new PrometheusLeaseMetricsService(config, sink);
+		collector = new LeaseMetricsCollector(config, sink);
 	});
 
 	afterEach(() => {

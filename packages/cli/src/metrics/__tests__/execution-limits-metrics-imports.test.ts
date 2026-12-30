@@ -14,7 +14,7 @@ import { mock } from 'vitest-mock-extended';
 import { DatabaseMetricQueryService } from '@/metrics/prometheus/database-metric-query.service';
 import { WebhookServer } from '@/webhooks/webhook-server';
 
-vi.mock('../../../../modules/execution-limits/backend/src/execution-limits-metrics.service', () => {
+vi.mock('../../../../modules/execution-limits/backend/src/execution-limits-metrics.collector', () => {
 	throw new Error('Unexpected import of the execution limits collector');
 });
 
