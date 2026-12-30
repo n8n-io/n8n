@@ -31,7 +31,7 @@ describe('ExecutionPersistence', () => {
 		// Moves the data of a new execution from the database to an `fs` bundle.
 		const createFsExecution = async () => {
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
-			const executionId = await Container.get(ExecutionPersistence).createRecordWithoutRun({
+			const executionId = await Container.get(ExecutionPersistence).create({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: workflow,

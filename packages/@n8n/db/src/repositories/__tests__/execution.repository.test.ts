@@ -5,7 +5,7 @@ import type { SqliteConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { SelectQueryBuilder } from '@n8n/typeorm';
 import { In, LessThan, LessThanOrEqual, MoreThanOrEqual, And, Not } from '@n8n/typeorm';
-import { ErrorReporter, shouldReportError } from 'n8n-core';
+import { ErrorReporter } from 'n8n-core';
 import type { IRunExecutionData, IWorkflowBase } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
 import { mock } from 'vitest-mock-extended';
@@ -285,7 +285,7 @@ describe('ExecutionRepository', () => {
 					executions: [{ id: '42', storedAt: 'fs', status: 'success', jsonSizeBytes: 1024 }],
 				},
 			});
-			expect(shouldReportError(error)).toBe(true);
+			expect(error).toMatchObject({ level: 'error', shouldReport: true });
 			expect(options).toEqual({ level: 'warning', fingerprint: ['executions-without-fs-bundle'] });
 		});
 	});
@@ -332,7 +332,7 @@ describe('ExecutionRepository', () => {
 				},
 			});
 			// A warning level on the error itself would stop it before Sentry.
-			expect(shouldReportError(error)).toBe(true);
+			expect(error).toMatchObject({ level: 'error', shouldReport: true });
 			expect(options).toEqual({
 				level: 'warning',
 				fingerprint: ['executions-without-object-store-data'],

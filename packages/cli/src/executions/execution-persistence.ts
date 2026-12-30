@@ -12,12 +12,7 @@ import {
 	type ExecutionRef,
 	toWorkflowSnapshot,
 } from '@n8n/backend-services';
-<<<<<<< HEAD
-import { DatabaseConfig, ExecutionsConfig } from '@n8n/config';
-=======
 import { DatabaseConfig, DeploymentConfig, ExecutionsConfig } from '@n8n/config';
-import { assertClearedFor, type PolicyCleared } from '@n8n/decorators';
->>>>>>> a312a7d6a (fix(API, core): Handle executions whose stored data is missing (#48941))
 import { Time } from '@n8n/constants';
 import type {
 	CreateExecutionPayload,
