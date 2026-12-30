@@ -828,11 +828,14 @@ export class LmChatOpenAi implements INodeType {
 			(configuration.defaultHeaders ?? {}) as Record<string, string>,
 		);
 		configuration.defaultHeaders = mergedHeaders;
-		configuration.fetch = withoutHostEnvHeaders(aiClientFetch, {
-			...bearerAuthHeaders(credentials.apiKey),
-			...organizationHeaders(credentials.organizationId),
-			...mergedHeaders,
-		});
+		configuration.fetch = withoutHostEnvHeaders(
+			this.helpers.withGatewayCreditsBackup('openAiApi', aiClientFetch),
+			{
+				...bearerAuthHeaders(credentials.apiKey),
+				...organizationHeaders(credentials.organizationId),
+				...mergedHeaders,
+			},
+		);
 
 		// Extra options to send to OpenAI, that are not directly supported by LangChain
 		const modelKwargs: Record<string, unknown> = {};

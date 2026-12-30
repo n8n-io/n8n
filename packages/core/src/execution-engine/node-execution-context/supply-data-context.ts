@@ -4,6 +4,7 @@ import type {
 	AINodeConnectionType,
 	CloseFunction,
 	ExecutionBaseError,
+	GatewayCreditsBackupFailureReason,
 	IExecuteData,
 	IGetNodeParameterOptions,
 	INode,
@@ -64,6 +65,14 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 		{ used: boolean; attempted: boolean; credentialIds: readonly string[] }
 	>();
 
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	/** Why the Gateway credits backup did not help, for each failed request of this context. */
+	private readonly backupFailures: GatewayCreditsBackupFailureReason[] = [];
+
+	/** The number of `backupFailures` at 'input' time, per run index. Later ones are of the run. */
+	private readonly backupFailuresAtInput = new Map<number, number>();
+	// EOF Experiment cleanup
+
 	constructor(
 		workflow: Workflow,
 		node: INode,
@@ -104,6 +113,9 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 				runExecutionData,
 				connectionInputData,
 				mode,
+				this.getGatewayCreditsBackupContext(this.hints, (reason) =>
+					this.backupFailures.push(reason),
+				),
 			),
 			...getSSHTunnelFunctions(),
 			...getFileSystemHelperFunctions(node),
@@ -320,6 +332,7 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 			: [];
 
 		if (type === 'input') {
+			this.backupFailuresAtInput.set(currentNodeRunIndex, this.backupFailures.length);
 			this.dynamicCredentialsFlagsAtInput.set(currentNodeRunIndex, {
 				used: additionalData.currentNodeUsedDynamicCredentials === true,
 				attempted: additionalData.currentNodeAttemptedDynamicCredentials === true,
@@ -343,6 +356,18 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 				return;
 			}
 			taskData.metadata = metadata;
+			// Experiment cleanup (171_gateway_credits_adoption_nudges)
+			// The failed run gets its own reason, so that the editor does not have to find the run
+			// of the root node.
+			const failuresAtInput = this.backupFailuresAtInput.get(currentNodeRunIndex) ?? 0;
+			const reason = this.backupFailures.slice(failuresAtInput).at(-1);
+			if (reason && data instanceof Error) {
+				taskData.metadata = {
+					...metadata,
+					gatewayCreditsFallback: { nodes: [], ownFailure: reason },
+				};
+			}
+			// EOF Experiment cleanup
 			taskData.source = source;
 		}
 		taskData = taskData!;
