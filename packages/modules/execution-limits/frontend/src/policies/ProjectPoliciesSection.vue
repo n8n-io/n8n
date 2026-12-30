@@ -12,6 +12,7 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { onMounted, ref } from 'vue';
 
 import LimitPolicyCard from '../components/LimitPolicyCard.vue';
+import { EXECUTION_LIMITS_POLICY_VIEW } from '../execution-limits.constants';
 import { useLimitPolicyStore } from './limit-policy.store';
 
 const i18n = useI18n();
@@ -63,9 +64,9 @@ async function loadMore() {
 				:key="policy.id"
 				:title="policy.name"
 				icon="folder"
-				:clickable="false"
 				:period-unit="policy.periodUnit"
 				:max-executions="policy.maxExecutions"
+				:to="{ name: EXECUTION_LIMITS_POLICY_VIEW, params: { policyId: policy.id } }"
 			>
 				<template #details>
 					{{
