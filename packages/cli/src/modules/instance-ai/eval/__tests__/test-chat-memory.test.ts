@@ -1,4 +1,4 @@
-import { digest } from '../test-chat-memory';
+import { type CallMemory, digest, rememberCall } from '../test-chat-memory';
 
 describe('digest', () => {
 	it.each(['', ' '.repeat(600)])('keeps each digit of a large integer (%j)', (filler) => {
@@ -31,5 +31,56 @@ describe('digest', () => {
 		const token = `eyJ${'a'.repeat(500)}.${'b'.repeat(500)}.${'c'.repeat(100)}`;
 
 		expect(digest(`${'x '.repeat(290)}${token}`)).not.toContain('eyJ');
+	});
+
+	it('hides a secret that has the form of an issue key, and shows an issue key', () => {
+		const text = digest({
+			password: 'HUNTER-22',
+			api_key: 'PROD-1234',
+			sessionKey: 'ABC-9',
+			key: 'OPS-12',
+			issueKey: 'OPS-13',
+		});
+
+		for (const secret of ['HUNTER-22', 'PROD-1234', 'ABC-9']) expect(text).not.toContain(secret);
+		expect(text).toContain('OPS-12');
+		expect(text).toContain('OPS-13');
+	});
+});
+
+describe('rememberCall', () => {
+	const append = 'POST /rows reply: {"ok":true} body: {"row":"A"}';
+	const remember = (calls: string[]) => {
+		const memory: CallMemory = new Map();
+		for (const call of calls) rememberCall(memory, 'sheets.example', call);
+		return memory.get('sheets.example') ?? [];
+	};
+
+	it('counts each identical call', () => {
+		expect(remember([append, append])).toEqual([`[2 times] ${append}`]);
+		expect(remember([append, append, append])).toEqual([`[3 times] ${append}`]);
+	});
+
+	it('keeps the order of identical calls with another call between them', () => {
+		const other = 'POST /rows reply: {"ok":true} body: {"row":"B"}';
+
+		expect(remember([append, other, append, append])).toEqual([
+			append,
+			other,
+			`[2 times] ${append}`,
+		]);
+	});
+
+	it('keeps a write when many identical reads follow it', () => {
+		const reads = [1, 2].map((page) => `get_page({"page":${page}}) -> ${'text '.repeat(60)}`);
+		const lines = remember([append, ...Array.from({ length: 100 }, () => reads).flat()]);
+
+		expect(lines[0]).toBe(append);
+		expect(lines.join('\n').length).toBeLessThanOrEqual(6_000);
+		const count = (read: string) =>
+			lines
+				.filter((line) => line.endsWith(read))
+				.reduce((sum, line) => sum + Number(/^\[(\d+) times\]/.exec(line)?.[1] ?? 1), 0);
+		expect(reads.map(count)).toEqual([100, 100]);
 	});
 });

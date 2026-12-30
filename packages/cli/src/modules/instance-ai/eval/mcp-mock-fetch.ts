@@ -284,7 +284,9 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 		signal?: AbortSignal,
 	): Promise<{ text: string; isError: boolean }> {
 		const callKey = `${toolName}:${JSON.stringify(args ?? {})}`;
-		const last = lastCallByServer.get(server.name);
+		// In a test chat a call leaves this map when it ends, so each call in progress has its own place.
+		const slot = testChat ? `${server.name}\n${callKey}` : server.name;
+		const last = lastCallByServer.get(slot);
 		let cached = last?.key === callKey ? last.result : undefined;
 		if (!cached) {
 			cached = new SharedWork(
@@ -340,7 +342,7 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 					}
 					// One entry for each generation, also when several requests wait for it.
 					if (generated && testChat && !stop.aborted) {
-						const call = `${toolName}(${digest(args ?? {}, 300)}) -> ${digest(generated.text)}`;
+						const call = `${toolName}(${digest(args ?? {}, 300)}) -> ${generated.isError ? 'error: ' : ''}${digest(generated.text)}`;
 						rememberCall(testChat.calls, server.name, call);
 					}
 					return (
@@ -352,16 +354,15 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 				},
 				(work) => {
 					// Do not repeat the failure to a later identical call.
-					if (lastCallByServer.get(server.name)?.result === work)
-						lastCallByServer.delete(server.name);
+					if (lastCallByServer.get(slot)?.result === work) lastCallByServer.delete(slot);
 				},
 			);
 			const call = { key: callKey, result: cached };
-			lastCallByServer.set(server.name, call);
+			lastCallByServer.set(slot, call);
 			if (testChat) {
 				// Only calls at the same time share a result. A later identical call can make a new object.
 				const forget = () => {
-					if (lastCallByServer.get(server.name) === call) lastCallByServer.delete(server.name);
+					if (lastCallByServer.get(slot) === call) lastCallByServer.delete(slot);
 				};
 				void cached.result.then(forget, forget);
 			}

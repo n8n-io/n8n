@@ -307,6 +307,62 @@ describe('LLM mock of one test chat', () => {
 			expect(http).toHaveLength(6);
 		});
 
+		it('shows two identical appends as two', async () => {
+			const { backend, input, submissions, http, mcpReplies, mcp } = setup();
+			const world = await backend.openWorld(input);
+			for (let i = 0; i < 2; i++) {
+				submissions.push({ type: 'json', body: { ok: true } });
+				await send(world, 'POST', 'https://sheets.example/rows', { row: 'A' });
+				mcpReplies.push({ text: 'ok' });
+				await callTool(world, 'append_row', { row: 'A' });
+			}
+			submissions.push({ type: 'json', body: { rows: ['A', 'A'] } });
+			await send(world, 'GET', 'https://sheets.example/rows');
+			await callTool(world, 'get_rows', {});
+
+			expect(http.at(-1)).toContain('[2 times] POST /rows');
+			expect(mcp.at(-1)).toContain('[2 times] append_row');
+		});
+
+		it('shares an MCP call in progress also when another call started after it', async () => {
+			const { backend, input, mcpReplies, mcp, hold } = setup();
+			const world = await backend.openWorld(input);
+			await callTool(world, 'list_pages', {});
+			const { held, release } = hold(2);
+			mcpReplies.push({ text: 'one' }, { text: 'two' }, { text: 'three' });
+			const calls = ['A', 'B', 'A'].map(
+				async (title) => await callTool(world, 'create_page', { title }),
+			);
+			await held;
+			release();
+			const [first, , duplicate] = await Promise.all(calls);
+
+			expect(duplicate).toEqual(first);
+			expect(mcp).toHaveLength(3);
+		});
+
+		it('marks a failed MCP call as failed', async () => {
+			const { backend, input, mcpReplies, mcp } = setup();
+			const world = await backend.openWorld(input);
+			mcpReplies.push({ text: 'Page limit reached', isError: true });
+			await callTool(world, 'create_page', { title: 'v2' });
+			await callTool(world, 'list_pages', {});
+
+			expect(mcp.at(-1)).toContain('-> error: Page limit reached');
+		});
+
+		it('hides a token that the end of a long text cuts', async () => {
+			const { backend, input, submissions } = setup();
+			const world = await backend.openWorld(input);
+			const token = `eyJ${'a'.repeat(300)}.${'b'.repeat(300)}.${'c'.repeat(300)}`;
+			submissions.push({ type: 'json', body: { ok: true } });
+			await send(world, 'POST', `https://notes.example/pages?x=${'y'.repeat(400)}&next=${token}`, {
+				text: `${'z '.repeat(200)}${token}`,
+			});
+
+			await expect(backend.saveWorld(world.worldId)).resolves.not.toContain('eyJ');
+		});
+
 		it('makes a second object for an identical second MCP call', async () => {
 			const { backend, input, mcpReplies } = setup();
 			const world = await backend.openWorld(input);
