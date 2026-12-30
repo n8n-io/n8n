@@ -174,7 +174,7 @@ describe('N8nDropdownMenu', () => {
 				const { container, getByRole, findByRole } = render(DropdownMenu, {
 					props: { items: createItems(3), ...props },
 				});
-				container.style.overflowY = 'auto';
+				container.setAttribute('style', 'overflow-y: auto');
 				Object.defineProperty(container, 'scrollHeight', { value: 500 });
 
 				await userEvent.click(getByRole('button'));
