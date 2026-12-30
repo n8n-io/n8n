@@ -13,7 +13,7 @@ import { ModelUsageConfig } from './model-usage.config';
  * them on their way to the database. Each main and each worker counts its own calls.
  */
 @Service()
-export class PrometheusModelUsageMetricsService implements PrometheusMetricsCollector {
+export class ModelUsageMetricsCollector implements PrometheusMetricsCollector {
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
 		private readonly eventService: EventService,

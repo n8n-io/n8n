@@ -3,16 +3,16 @@ import { PrometheusMetricsConfig } from '@n8n/config';
 import promClient from 'prom-client';
 import { mock } from 'vitest-mock-extended';
 
-import { PrometheusCodeSandboxMetricsService } from '../code-sandbox-metrics.service';
+import { CodeSandboxMetricsCollector } from '../code-sandbox-metrics.collector';
 
-describe('PrometheusCodeSandboxMetricsService', () => {
+describe('CodeSandboxMetricsCollector', () => {
 	let eventService: EventService;
 
 	beforeEach(() => {
 		eventService = new EventService();
 		const config = new PrometheusMetricsConfig();
 		config.prefix = 'test_';
-		const service = new PrometheusCodeSandboxMetricsService(config, eventService);
+		const service = new CodeSandboxMetricsCollector(config, eventService);
 		service.init({ app: mock(), promClient });
 	});
 

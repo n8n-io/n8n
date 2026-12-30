@@ -10,7 +10,7 @@ import { InstanceSettings } from 'n8n-core';
 
 /** Metrics for the execution usage held in memory. */
 @Service()
-export class PrometheusExecutionLimitsMetricsService implements PrometheusMetricsCollector {
+export class ExecutionLimitsMetricsCollector implements PrometheusMetricsCollector {
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
 		private readonly instanceSettings: InstanceSettings,

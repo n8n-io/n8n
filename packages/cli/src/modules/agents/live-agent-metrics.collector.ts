@@ -13,7 +13,7 @@ import { AgentRepository } from './repositories/agent.repository';
 
 /** Reports the live agent count, cached for `activeWorkflowCountInterval`. */
 @Service()
-export class PrometheusLiveAgentMetricsService implements PrometheusMetricsCollector {
+export class LiveAgentMetricsCollector implements PrometheusMetricsCollector {
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
 		private readonly cachedQueries: CachedMetricQueryFactory,

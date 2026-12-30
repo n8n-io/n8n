@@ -7,7 +7,7 @@ import type {
 import { Service } from '@n8n/di';
 
 @Service()
-export class PrometheusMcpPostSaveMetricsService implements PrometheusMetricsCollector {
+export class McpPostSaveMetricsCollector implements PrometheusMetricsCollector {
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
 		private readonly eventService: EventService,
