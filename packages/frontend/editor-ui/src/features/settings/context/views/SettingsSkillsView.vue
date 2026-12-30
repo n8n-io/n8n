@@ -35,7 +35,7 @@ import {
 	type SkillCatalogEntry,
 } from '@n8n/api-types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { mcpServerUsageNotice } from '@n8n/frontend-module-mcp-servers';
+import { mcpServerUsageNotice } from '@/app/utils/mcpServerUsageNotice';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { getDebounceTime } from '@n8n/composables/useDebounce';

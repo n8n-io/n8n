@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 	mcpServerUsageNotice: vi.fn(),
 }));
 
-vi.mock('@n8n/frontend-module-mcp-servers', () => ({
+vi.mock('@/app/utils/mcpServerUsageNotice', () => ({
 	mcpServerUsageNotice: mocks.mcpServerUsageNotice,
 }));
 

@@ -30,8 +30,6 @@ import type {
 	McpServerToolDraftSource,
 	McpServerToolResponse,
 	McpServerUrlTarget,
-	McpServerUsage,
-	McpServerUsageKind,
 	McpServerVersionResponse,
 	McpServerWorkflowToolDraftResponse,
 	McpServersSettingsDto,
@@ -55,15 +53,6 @@ export async function listMcpServers(
 ): Promise<McpServerListItem[]> {
 	const endpoint = projectId ? `/projects/${projectId}/mcp-servers` : '/mcp-servers';
 	return await makeRestApiRequest(context, 'GET', endpoint);
-}
-
-/** The servers whose draft or published version uses the workflow, agent, or skill. */
-export async function getMcpServerUsage(
-	context: IRestApiContext,
-	kind: McpServerUsageKind,
-	targetId: string,
-): Promise<McpServerUsage> {
-	return await makeRestApiRequest(context, 'GET', '/mcp-servers/used-by', { kind, targetId });
 }
 
 export async function getMcpServer(

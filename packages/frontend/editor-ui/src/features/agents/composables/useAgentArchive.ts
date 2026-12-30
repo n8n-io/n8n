@@ -1,4 +1,4 @@
-import { mcpServerUsageNotice } from '@n8n/frontend-module-mcp-servers';
+import { mcpServerUsageNotice } from '@/app/utils/mcpServerUsageNotice';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';

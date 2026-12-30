@@ -1,6 +1,5 @@
 import type { McpObservability } from '@n8n/backend-services/observability';
 import type { EventService, ProjectScopeService } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -101,18 +100,7 @@ function setup() {
 		mock(),
 		mock<McpObservability>(),
 	);
-	return {
-		service,
-		servers,
-		tools,
-		connections,
-		events,
-		refreshTokens,
-		drafts,
-		files,
-		publishing,
-		projectScopeService,
-	};
+	return { service, servers, tools, connections, events, refreshTokens, drafts, files, publishing };
 }
 
 it('keeps the production URL on the published slug while the Test URL follows the draft', async () => {
@@ -457,25 +445,5 @@ describe('McpServersService telemetry', () => {
 				errorName: 'McpServerNotFoundError',
 			});
 		});
-	});
-});
-
-describe('listUsing', () => {
-	const user = mock<User>();
-	const salesTools = { id: 'server-a', name: 'Sales tools', projectId: 'project-1' };
-
-	it.each<[string, string[] | null]>([
-		['the projects where the user can read servers', ['project-1']],
-		['every project for a global scope', null],
-	])('looks for the servers that use the resource in %s', async (_case, projectIds) => {
-		const { service, servers, projectScopeService } = setup();
-		projectScopeService.getProjectIds.mockResolvedValue(projectIds);
-		servers.listUsing.mockResolvedValue([salesTools]);
-
-		await expect(service.listUsing(user, 'workflow', 'wf-1')).resolves.toEqual({
-			servers: [salesTools],
-		});
-		expect(projectScopeService.getProjectIds).toHaveBeenCalledWith(user, ['mcpServer:read']);
-		expect(servers.listUsing).toHaveBeenCalledWith('workflow', 'wf-1', projectIds);
 	});
 });

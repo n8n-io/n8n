@@ -11,10 +11,12 @@ export {
 } from './mcp-servers.constants';
 export { useOpenCreateMcpServerDialog } from './composables/useCreateMcpServerDialog';
 export { listMcpServers } from './mcp-servers.api';
-export { mcpServerUsageNotice } from './mcp-server-usage';
 
 // Lazy, so the shell's eager import of this entry keeps the view out of the boot chunk.
 export const loadMcpServerView = async () => (await import('./views/McpServerView.vue')).default;
 /** The welcome state of a new Assistant thread on a server: an intro and one suggestion. */
 export const loadMcpServerAssistantIntro = async () =>
 	(await import('./components/McpServerAssistantIntro.vue')).default;
+/** The warning before an archive or a delete: the custom MCP servers that use the resource. */
+export const loadMcpServerUsageNotice = async () =>
+	(await import('./components/McpServerUsageNotice.vue')).default;

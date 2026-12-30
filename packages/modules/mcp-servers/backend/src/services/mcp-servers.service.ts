@@ -4,8 +4,6 @@ import {
 	type McpServerListItem,
 	type McpServerResponse,
 	type McpServerSlugAvailability,
-	type McpServerUsage,
-	type McpServerUsageKind,
 	type PublishMcpServerDto,
 	type UpdateMcpServerDto,
 } from '@n8n/api-types';
@@ -128,15 +126,6 @@ export class McpServersService {
 			await this.servers.listInProjects(projectIds),
 			(projectId) => readable === null || readable.has(projectId),
 		);
-	}
-
-	/**
-	 * The servers whose draft or published version uses the workflow, agent, or skill, in the
-	 * projects where `user` can read servers. Servers in other projects stay out of the answer.
-	 */
-	async listUsing(user: User, kind: McpServerUsageKind, targetId: string): Promise<McpServerUsage> {
-		const projectIds = await this.projectScopeService.getProjectIds(user, ['mcpServer:read']);
-		return { servers: await this.servers.listUsing(kind, targetId, projectIds) };
 	}
 
 	async get(projectId: string, serverId: string): Promise<McpServerResponse> {

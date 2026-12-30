@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { N8nAlertDialog } from '@n8n/design-system';
-import { mcpServerUsageNotice } from '@n8n/frontend-module-mcp-servers';
+import { mcpServerUsageNotice } from '@/app/utils/mcpServerUsageNotice';
 import { useI18n } from '@n8n/i18n';
 import { computed, onBeforeUnmount, ref, type VNode } from 'vue';
 

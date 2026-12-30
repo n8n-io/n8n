@@ -123,8 +123,7 @@ vi.mock('@/app/composables/useDependencies', () => ({
 }));
 
 const mcpServers = vi.hoisted(() => ({ mcpServerUsageNotice: vi.fn(async () => null) }));
-vi.mock('@n8n/frontend-module-mcp-servers', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@n8n/frontend-module-mcp-servers')>()),
+vi.mock('@/app/utils/mcpServerUsageNotice', () => ({
 	mcpServerUsageNotice: mcpServers.mcpServerUsageNotice,
 }));
 

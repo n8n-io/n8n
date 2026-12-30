@@ -54,8 +54,7 @@ const saveAsMock = vi.fn();
 const usageNoticeMock = vi.fn();
 
 vi.mock('file-saver', () => ({ saveAs: (...args: unknown[]) => saveAsMock(...args) }));
-vi.mock('@n8n/frontend-module-mcp-servers', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@n8n/frontend-module-mcp-servers')>()),
+vi.mock('@/app/utils/mcpServerUsageNotice', () => ({
 	mcpServerUsageNotice: async (...args: unknown[]) => await usageNoticeMock(...args),
 }));
 
