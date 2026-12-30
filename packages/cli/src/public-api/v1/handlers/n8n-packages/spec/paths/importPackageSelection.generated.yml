@@ -20,8 +20,8 @@ description: |-
   Include the import scope for each type you select. Additional scopes depend on what the import changes.
 
   - Workflows require `workflow:import`. Publishing requires `workflow:activate` and unpublishing requires `workflow:deactivate`. Archiving, restoring, or deleting requires `workflow:delete`.
-  - Selected Skills require `skill:import`. Changes require `skill:create`, `skill:update`, or `skill:delete`.
-  - Preferences require `aiPreference:import`. Changes require `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`.
+  - Selected Skills require `skill:import`. Changes require `skill:create`, `skill:update`, or `skill:delete`. To import availability settings, enable the Agent and Skill Promotions preview on the destination. Changing these settings requires `skill:update` on an existing Skill.
+  - To import Preferences, enable them on the destination and grant `aiPreference:import`. Changes require `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`.
   - New projects require `project:create`. New data tables require `dataTable:create`.
   - New folders require `folder:create`. Folder changes require a license that supports folders.
 
@@ -49,7 +49,7 @@ requestBody:
           package:
             type: string
             format: binary
-            description: Gzip-compressed tar archive (`.n8np`, format 1).
+            description: Gzip-compressed tar archive (`.n8np`).
           selectedPreferenceIds:
             type: string
             description: JSON array of Preference IDs to import. Project Preferences must belong to `selectedProjectId`. Omit to skip Preferences.
@@ -79,7 +79,7 @@ requestBody:
             description: |-
               For matching workflows, `new-version` saves a new version, `skip` keeps the existing version, and `fail` stops the import. Changing archive status requires `workflow:delete`.
 
-              A synced destination Skill always blocks import. `skip` keeps the current content. `new-version` applies the package content. `fail` stops the import if the content differs. With `new-version` or `fail`, a new source version can create a local version even if the content matches. This requires `skill:update` for existing Skills. Retries reuse that version.
+              A synced destination Skill always blocks import. `skip` keeps the current content and availability settings. `new-version` applies both from the package. `fail` stops the import if either differs. With `new-version` or `fail`, a new source version can create a local version even if the content matches. This requires `skill:update` for existing Skills. Retries reuse that version.
           idPolicy:
             type: string
             enum:

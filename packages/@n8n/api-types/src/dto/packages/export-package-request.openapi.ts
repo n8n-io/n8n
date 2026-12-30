@@ -3,7 +3,7 @@ import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 export const exportPackageRequestFieldDocs = {
 	preferenceIds: {
 		description:
-			'Preference IDs to export. You can export your own personal Preferences and project Preferences you can access.',
+			'IDs of saved AI instructions (Preferences) to export. You can select instance Preferences, your personal Preferences, and project Preferences you can access.',
 	},
 	includePreferences: {
 		description:
@@ -54,7 +54,7 @@ export const exportPackageRequestFieldDocs = {
 	},
 	credentialExportPolicy: {
 		description:
-			"`expression-values-only` exports expressions and any values needed to show those fields. `expressions-and-settings` also exports switches, dropdowns, multiple selections, numbers, and allowed domain settings. It excludes secrets and lists omitted fields in `omittedFields`, which older versions of n8n can't read.\n\n" +
+			"`expression-values-only` exports expressions and any values needed to show those fields. Older versions of n8n can read this credential file structure. `expressions-and-settings` also exports switches, dropdowns, multiple selections, numbers, and allowed domain settings. It excludes secrets and lists omitted fields in `omittedFields`, which older versions of n8n can't read.\n\n" +
 			"`no-values` exports only the credential ID, name, type, and description. This also applies to credentials you can't update.",
 		example: 'expression-values-only' as const,
 	},

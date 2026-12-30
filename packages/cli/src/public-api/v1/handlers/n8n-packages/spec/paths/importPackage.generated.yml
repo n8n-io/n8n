@@ -24,8 +24,8 @@ description: |-
   Include the import scope for each type you select. Additional scopes depend on what the import changes.
 
   - Workflows require `workflow:import`. Publishing requires `workflow:activate` and unpublishing requires `workflow:deactivate`. Archiving, restoring, or deleting requires `workflow:delete`.
-  - Selected Skills require `skill:import`. Changes require `skill:create`, `skill:update`, or `skill:delete`.
-  - Preferences require `aiPreference:import`. Changes require `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`.
+  - Selected Skills require `skill:import`. Changes require `skill:create`, `skill:update`, or `skill:delete`. To import availability settings, enable the Agent and Skill Promotions preview on the destination. Changing these settings requires `skill:update` on an existing Skill.
+  - To import Preferences, enable them on the destination and grant `aiPreference:import`. Changes require `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`.
   - New projects require `project:create`. New data tables require `dataTable:create`.
   - New folders require `folder:create`. Folder changes require a license that supports folders.
   - Agents require `agent:import` and `agent:read`. Changes can require `agent:create`, `agent:update`, `agent:publish`, or `agent:unpublish`. Archiving or restoring requires `agent:delete`.
@@ -57,7 +57,7 @@ requestBody:
           package:
             type: string
             format: binary
-            description: Gzip-compressed tar archive (`.n8np`, format 1).
+            description: Gzip-compressed tar archive (`.n8np`).
           skillIds:
             type: string
             description: JSON array of Skill IDs to import directly. Omit to use the package selection or send `[]` to select none. n8n still imports Skills needed by Agents it creates or updates.
@@ -118,7 +118,7 @@ requestBody:
             description: |-
               For existing Agents and workflows, `new-version` saves the imported version, `skip` keeps the existing version, and `fail` stops the import. `new-version` also matches the archive status in the package.
 
-              A synced destination Skill always blocks import. `skip` keeps the current content. `new-version` applies the package content. `fail` stops the import if the content differs. With `new-version` or `fail`, a new source version can create a local version even if the content matches. This requires `skill:update` for existing Skills. Retries reuse that version.
+              A synced destination Skill always blocks import. `skip` keeps the current content and availability settings. `new-version` applies both from the package. `fail` stops the import if either differs. With `new-version` or `fail`, a new source version can create a local version even if the content matches. This requires `skill:update` for existing Skills. Retries reuse that version.
 
               A missing version pinned by an Agent can require `skill:update` even with `skip`. New Skill versions affect all Agents that follow the latest version.
           publishingPolicy:

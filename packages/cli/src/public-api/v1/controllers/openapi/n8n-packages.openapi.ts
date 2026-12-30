@@ -5,7 +5,7 @@ const BETA_NOTE = '**Beta** — Breaking changes can occur without a new major v
 export const EXPORT_SUMMARY = 'Beta: Export an n8n package';
 export const EXPORT_DESCRIPTION =
 	BETA_NOTE +
-	'Download a `.n8np` archive (format 1). The source needs a license for n8n packages. The destination must support format 1.\n\n' +
+	'Download a `.n8np` archive. The source needs a license for n8n packages. The destination must support format 1.\n\n' +
 	'Select at least one item. You can combine Agents, workflows, and folders, or export whole projects instead. You can also export Skills and Preferences separately or with either selection.\n\n' +
 	'**API key scopes by selection**\n\n' +
 	'- Agents require `agent:export`.\n' +
@@ -14,7 +14,7 @@ export const EXPORT_DESCRIPTION =
 	'- Selected Skills require `skill:export`.\n- Preferences require `aiPreference:export`.\n' +
 	'- Exporting referenced variable values requires `variable:list`.\n\n' +
 	'You need access to all included items. Dependencies require no extra export scopes.\n\n' +
-	'Agents include referenced Skills, custom tools, and schedules. The package excludes knowledge base files and runtime data. Agents follow the latest Skill version unless the Agent Skill promotions preview preserves a pinned version. Synced Skills include saved content only.';
+	'Agents include referenced Skills, custom tools, and schedules. The package excludes knowledge base files and runtime data. Without the Agent and Skill Promotions preview, exported Agents lose their Skill pins and follow the latest saved versions. The preview preserves pins and includes Skill availability settings for n8n Assistant and MCP clients. Synced Skills include saved content only.';
 
 export const EXPORT_422_DESCRIPTION =
 	'A workflow contains invalid data. The message identifies the workflow and fields to fix.';
@@ -29,8 +29,8 @@ const IMPORT_SCOPES =
 	'**API key scopes**\n\n' +
 	'Include the import scope for each type you select. Additional scopes depend on what the import changes.\n\n' +
 	'- Workflows require `workflow:import`. Publishing requires `workflow:activate` and unpublishing requires `workflow:deactivate`. Archiving, restoring, or deleting requires `workflow:delete`.\n' +
-	'- Selected Skills require `skill:import`. Changes require `skill:create`, `skill:update`, or `skill:delete`.\n' +
-	'- Preferences require `aiPreference:import`. Changes require `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`.\n' +
+	'- Selected Skills require `skill:import`. Changes require `skill:create`, `skill:update`, or `skill:delete`. To import availability settings, enable the Agent and Skill Promotions preview on the destination. Changing these settings requires `skill:update` on an existing Skill.\n' +
+	'- To import Preferences, enable them on the destination and grant `aiPreference:import`. Changes require `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`.\n' +
 	'- New projects require `project:create`. New data tables require `dataTable:create`.\n- New folders require `folder:create`. Folder changes require a license that supports folders.';
 
 export const IMPORT_SUMMARY = 'Beta: Import an n8n package';

@@ -5,7 +5,7 @@ summary: 'Beta: Export an n8n package'
 description: |-
   **Beta** — Breaking changes can occur without a new major version.
 
-  Download a `.n8np` archive (format 1). The source needs a license for n8n packages. The destination must support format 1.
+  Download a `.n8np` archive. The source needs a license for n8n packages. The destination must support format 1.
 
   Select at least one item. You can combine Agents, workflows, and folders, or export whole projects instead. You can also export Skills and Preferences separately or with either selection.
 
@@ -20,7 +20,7 @@ description: |-
 
   You need access to all included items. Dependencies require no extra export scopes.
 
-  Agents include referenced Skills, custom tools, and schedules. The package excludes knowledge base files and runtime data. Agents follow the latest Skill version unless the Agent Skill promotions preview preserves a pinned version. Synced Skills include saved content only.
+  Agents include referenced Skills, custom tools, and schedules. The package excludes knowledge base files and runtime data. Without the Agent and Skill Promotions preview, exported Agents lose their Skill pins and follow the latest saved versions. The preview preserves pins and includes Skill availability settings for n8n Assistant and MCP clients. Synced Skills include saved content only.
 
   Requires one of these API key scopes: `project:export`, `workflow:export`, `agent:export`, `aiPreference:export`, `skill:export`.
 x-required-scope: project:export,workflow:export,agent:export,aiPreference:export,skill:export
@@ -40,7 +40,7 @@ requestBody:
               format: uuid
             minItems: 1
             maxItems: 300
-            description: Preference IDs to export. You can export your own personal Preferences and project Preferences you can access.
+            description: IDs of saved AI instructions (Preferences) to export. You can select instance Preferences, your personal Preferences, and project Preferences you can access.
           includePreferences:
             type: boolean
             description: Include Preferences from the selected projects. Requires `projectIds`. Use `preferenceIds` for instance and personal Preferences.
@@ -133,7 +133,7 @@ requestBody:
               - no-values
             default: expression-values-only
             description: |-
-              `expression-values-only` exports expressions and any values needed to show those fields. `expressions-and-settings` also exports switches, dropdowns, multiple selections, numbers, and allowed domain settings. It excludes secrets and lists omitted fields in `omittedFields`, which older versions of n8n can't read.
+              `expression-values-only` exports expressions and any values needed to show those fields. Older versions of n8n can read this credential file structure. `expressions-and-settings` also exports switches, dropdowns, multiple selections, numbers, and allowed domain settings. It excludes secrets and lists omitted fields in `omittedFields`, which older versions of n8n can't read.
 
               `no-values` exports only the credential ID, name, type, and description. This also applies to credentials you can't update.
             example: expression-values-only

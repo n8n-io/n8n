@@ -1,7 +1,7 @@
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
 const skillConflictPolicy =
-	'A synced destination Skill always blocks import. `skip` keeps the current content. `new-version` applies the package content. `fail` stops the import if the content differs. With `new-version` or `fail`, a new source version can create a local version even if the content matches. This requires `skill:update` for existing Skills. Retries reuse that version.';
+	'A synced destination Skill always blocks import. `skip` keeps the current content and availability settings. `new-version` applies both from the package. `fail` stops the import if either differs. With `new-version` or `fail`, a new source version can create a local version even if the content matches. This requires `skill:update` for existing Skills. Retries reuse that version.';
 
 const deletionPolicy =
 	"`archive` keeps workflows and execution history recoverable. `hard-delete` permanently deletes both. Check `removedWorkflows[].deletion` because a workflow can stay archived if n8n can't delete it immediately.";
@@ -23,7 +23,7 @@ export const importPackageRequestFieldDocs = {
 		description:
 			"JSON array of destination Skill IDs to delete. You can't delete synced Skills or Skills that are still in use.",
 	},
-	package: { description: 'Gzip-compressed tar archive (`.n8np`, format 1).' },
+	package: { description: 'Gzip-compressed tar archive (`.n8np`).' },
 	projectId: {
 		description:
 			'Destination project ID for Agents and workflows. Defaults to your personal project. For standalone project Preferences, specify a team or personal project.',
