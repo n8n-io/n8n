@@ -103,28 +103,27 @@ function buildListResponse(withModelSelection: boolean) {
 	};
 }
 
-function buildTechniqueResponse(technique: Exclude<Technique, typeof LIST_SENTINEL>) {
-	const documentation =
-		technique === MODEL_SELECTION_TECHNIQUE
-			? MODEL_SELECTION_GUIDE
-			: bestPracticesRegistry[technique]?.getDocumentation();
+function buildDocumentationResponse(technique: Technique, documentation: string) {
+	return {
+		text: documentation,
+		hasDocumentation: true,
+		structured: {
+			technique,
+			message: `Best-practices documentation for "${technique}" retrieved.`,
+			documentation,
+		},
+	};
+}
 
-	if (documentation !== undefined) {
-		return {
-			text: documentation,
-			hasDocumentation: true,
-			structured: {
-				technique,
-				message: `Best-practices documentation for "${technique}" retrieved.`,
-				documentation,
-			},
-		};
+function buildTechniqueResponse(technique: Exclude<Technique, typeof LIST_SENTINEL>) {
+	if (technique === MODEL_SELECTION_TECHNIQUE) {
+		return buildDocumentationResponse(technique, MODEL_SELECTION_GUIDE);
 	}
 
-	const description =
-		technique === MODEL_SELECTION_TECHNIQUE
-			? MODEL_SELECTION_DESCRIPTION
-			: TechniqueDescription[technique];
+	const doc = bestPracticesRegistry[technique];
+	if (doc) return buildDocumentationResponse(technique, doc.getDocumentation());
+
+	const description = TechniqueDescription[technique];
 	const message = `Technique "${technique}" (${description}) does not have detailed best-practices documentation yet — proceed with general n8n knowledge.`;
 	return { text: message, hasDocumentation: false, structured: { technique, message } };
 }
