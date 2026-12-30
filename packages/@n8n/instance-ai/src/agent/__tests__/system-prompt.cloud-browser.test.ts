@@ -60,6 +60,16 @@ describe('getSystemPrompt — cloud browser', () => {
 		);
 	});
 
+	it('tells the model when to cancel a task', () => {
+		const section = cloudBrowserSection();
+
+		expect(section).toContain(
+			'call `workflow_builder_task_control` with `action: "cancel-task"` and the `taskId` from `<running-tasks>`',
+		);
+		expect(section).toContain('In all other cases, ask the user before you cancel');
+		expect(section).toContain('Never cancel a task only because it has waited for a long time');
+	});
+
 	it('names the start tool when the cloud browser is on', () => {
 		expect(cloudBrowserSection()).toContain(ORCHESTRATION_TOOL_IDS.START_CLOUD_BROWSER_TASK);
 	});

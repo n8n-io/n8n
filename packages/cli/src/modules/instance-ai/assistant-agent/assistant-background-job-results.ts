@@ -143,7 +143,7 @@ function taskLines(
  * n8n's own lines about the logins of a browser job, outside the untrusted report, so a page
  * cannot fake them. The system prompt tells the Assistant how to pass them on.
  */
-function loginResultLines(logins: SystemAgentCloudBrowserLoginResult[]): string[] {
+export function loginResultLines(logins: SystemAgentCloudBrowserLoginResult[]): string[] {
 	return Object.entries(LOGIN_RESULT_LABELS).flatMap(([status, label]) => {
 		const sites = logins
 			.filter((login) => login.status === status)
