@@ -542,8 +542,6 @@ export default defineConfig({
 									'!@/modules/',
 									'!@/modules/agents/',
 									'!@/modules/agents/agent-execution-probe',
-									'!@/modules/agents/queue/',
-									'!@/modules/agents/queue/agent-queue-metrics',
 									'!@/services/',
 									'!@/services/database-independent-routes.service',
 								],

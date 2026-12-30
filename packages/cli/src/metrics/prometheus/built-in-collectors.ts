@@ -1,7 +1,6 @@
 import type { PrometheusMetricsCollectorClass } from '@n8n/decorators';
 
 import { ActiveWorkflowMetricsCollector } from './active-workflow-metrics.collector';
-import { AgentQueueMetricsCollector } from './agent-queue-metrics.collector';
 import { CacheMetricsCollector } from './cache-metrics.collector';
 import { DbPoolMetricsCollector } from './db-pool-metrics.collector';
 import { DefaultMetricsCollector } from './default-metrics.collector';
@@ -55,5 +54,4 @@ export const BUILT_IN_COLLECTORS: readonly PrometheusMetricsCollectorClass[] = [
 	MemoryGuardMetricsCollector,
 	LicenseMetricsCollector,
 	SsoLoginMetricsCollector,
-	AgentQueueMetricsCollector,
 ];
