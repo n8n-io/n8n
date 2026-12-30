@@ -48,6 +48,7 @@ erDiagram
 }
 "execution_entity" {
   bigint binaryDataSizeBytes
+  VARCHAR_32_ bundleFileName
   datetime_3_ createdAt
   varchar_255_ deduplicationKey
   datetime_3_ deletedAt

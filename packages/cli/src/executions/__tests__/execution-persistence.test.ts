@@ -20,7 +20,7 @@ import {
 	type OperationContext,
 	type Transaction,
 } from '@n8n/db';
-import { QueryFailedError } from '@n8n/typeorm';
+import { type FindOperator, QueryFailedError } from '@n8n/typeorm';
 import type { BinaryDataService, ErrorReporter, StorageConfig } from 'n8n-core';
 import type { IBinaryData, IRunExecutionData, IWorkflowBase } from 'n8n-workflow';
 import { createEmptyRunExecutionData } from 'n8n-workflow';
@@ -49,8 +49,46 @@ describe('ExecutionPersistence', () => {
 		pruneDataHardDeleteBuffer: 1,
 	});
 
+	/** Rows that the delete lookup returns. An id without an entry reads as a `db` row. */
+	const storedRows = new Map<
+		string,
+		{ workflowId: string; storedAt: string; bundleFileName: string }
+	>();
+	const storeRows = (
+		targets: Array<{
+			executionId: string;
+			workflowId: string;
+			storedAt: string;
+			bundleFileName?: string;
+		}>,
+	) => {
+		for (const { executionId, workflowId, storedAt, bundleFileName } of targets) {
+			storedRows.set(executionId, {
+				workflowId,
+				storedAt,
+				bundleFileName: bundleFileName ?? 'bundle.json',
+			});
+		}
+	};
+
 	beforeEach(() => {
 		vi.clearAllMocks();
+		executionRepository.reserveId.mockResolvedValue('exec-1');
+		storedRows.clear();
+		executionRepository.find.mockImplementation(
+			async (options) =>
+				((options?.where as { id: FindOperator<string> }).id.value as unknown as string[]).map(
+					(id) => ({
+						id,
+						...(storedRows.get(id) ?? {
+							workflowId: 'wf-1',
+							storedAt: 'db',
+							bundleFileName: 'bundle.json',
+						}),
+					}),
+				) as never,
+		);
+		executionRepository.deleteWithBundleFileNames.mockResolvedValue([]);
 	});
 
 	const workflowData = mock<IWorkflowBase>({
@@ -83,7 +121,26 @@ describe('ExecutionPersistence', () => {
 		});
 		mockTx.update.mockResolvedValue({ affected: 1, generatedMaps: [], raw: {} });
 		mockTx.delete.mockResolvedValue({ affected: 1, raw: {} });
+		mockTx.createQueryBuilder.mockReturnValue(createMockInsertBuilder() as never);
 		return mockTx;
+	};
+
+	const createMockInsertBuilder = () => {
+		const builder = {
+			inserted: {} as Record<string, unknown>,
+			insert: vi.fn(() => builder),
+			into: vi.fn(() => builder),
+			values: vi.fn((values: Record<string, unknown>) => {
+				builder.inserted = values;
+				return builder;
+			}),
+			execute: vi.fn(async () => ({
+				identifiers: [{ id: builder.inserted.id }],
+				generatedMaps: [],
+				raw: {},
+			})),
+		};
+		return builder;
 	};
 
 	const createMockTx = (tx: EntityManager) =>
@@ -130,7 +187,7 @@ describe('ExecutionPersistence', () => {
 		).rejects.toThrow('required by pending work');
 		expect(binaryDataService.deleteMany).not.toHaveBeenCalled();
 		expect(jsonStore.delete).not.toHaveBeenCalled();
-		expect(executionRepository.deleteByIds).not.toHaveBeenCalled();
+		expect(executionRepository.deleteWithBundleFileNames).not.toHaveBeenCalled();
 	});
 
 	it('checks retention for every target before the first batch of a criteria delete', async () => {
@@ -154,7 +211,7 @@ describe('ExecutionPersistence', () => {
 				deleteConditions: { ids: ['exec-1', 'exec-2'] },
 			}),
 		).rejects.toThrow('required by pending work');
-		expect(executionRepository.deleteByIds).not.toHaveBeenCalled();
+		expect(executionRepository.deleteWithBundleFileNames).not.toHaveBeenCalled();
 	});
 
 	it('checks retention for the workflow before the first batch of a workflow delete', async () => {
@@ -168,7 +225,7 @@ describe('ExecutionPersistence', () => {
 		);
 		expect(executionRepository.hasWorkflowExecutionAmong).toHaveBeenCalledWith('wf-1', ['exec-2']);
 		expect(executionRepository.findForDeletionByWorkflowId).not.toHaveBeenCalled();
-		expect(executionRepository.deleteByIds).not.toHaveBeenCalled();
+		expect(executionRepository.deleteWithBundleFileNames).not.toHaveBeenCalled();
 	});
 
 	describe('create', () => {
@@ -326,78 +383,134 @@ describe('ExecutionPersistence', () => {
 
 		describe('filesystem mode', () => {
 			const executionPersistence = createPersistenceService('fs');
+			const newFileName = expect.stringMatching(/^bundle-[0-9a-f]{16}\.json$/) as string;
 
-			it('should create execution with `storedAt: fs` and write data to filesystem', async () => {
-				const mockTx = mock<EntityManager>();
-				mockTx.insert.mockResolvedValue({
-					identifiers: [{ id: 'exec-2' }],
-					generatedMaps: [],
-					raw: {},
-				});
-				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
+			beforeEach(() => {
+				jsonStore.write.mockReset().mockResolvedValue(123);
+				executionRepository.findOne.mockReset();
+				executionRepository.runInTransaction = createMockRunInTransaction(createMockTransaction());
+			});
+
+			it('writes to a new file under the reserved id before the insert transaction', async () => {
+				const mockTx = createMockTransaction();
+				const insert = createMockInsertBuilder();
+				mockTx.createQueryBuilder.mockReturnValue(insert as never);
+				executionRepository.runInTransaction = vi.fn(
+					async (
+						_ctx: OperationContext,
+						callback: (em: EntityManager, ctx: OperationContext) => Promise<unknown>,
+					) => {
+						expect(jsonStore.write).toHaveBeenCalledOnce();
+						return await callback(mockTx, txCtx);
+					},
+				) as unknown as typeof executionRepository.runInTransaction;
 
 				const executionId = await executionPersistence.createRecordWithoutRun(createPayload);
 
-				expect(executionId).toBe('exec-2');
-				expect(mockTx.insert).toHaveBeenCalledWith(
-					ExecutionEntity,
-					expect.objectContaining({
-						storedAt: 'fs',
-					}),
-				);
-				expect(mockTx.insert).toHaveBeenCalledTimes(1);
-				const expectedWorkflowSnapshot = {
-					id: workflowData.id,
-					name: workflowData.name,
-					nodes: workflowData.nodes,
-					connections: workflowData.connections,
-					settings: workflowData.settings,
-					nodeGroups: workflowData.nodeGroups,
-				};
+				expect(executionId).toBe('exec-1');
 				expect(jsonStore.write).toHaveBeenCalledWith(
-					{ workflowId: 'workflow-123', executionId: 'exec-2' },
+					{ workflowId: 'workflow-123', executionId: 'exec-1', bundleFileName: newFileName },
 					expect.objectContaining({
-						workflowData: expectedWorkflowSnapshot,
+						workflowData: {
+							id: workflowData.id,
+							name: workflowData.name,
+							nodes: workflowData.nodes,
+							connections: workflowData.connections,
+							settings: workflowData.settings,
+							nodeGroups: workflowData.nodeGroups,
+						},
 						workflowVersionId: 'version-abc',
 					}),
 					'fs',
 				);
-			});
-
-			it('propagates the error when the filesystem write fails', async () => {
-				const mockTx = mock<EntityManager>();
-				mockTx.insert.mockResolvedValue({
-					identifiers: [{ id: 'exec-3' }],
-					generatedMaps: [],
-					raw: {},
+				const [written] = jsonStore.write.mock.calls[0];
+				expect(insert.into).toHaveBeenCalledWith(ExecutionEntity, expect.arrayContaining(['id']));
+				expect(insert.inserted).toMatchObject({
+					id: 'exec-1',
+					storedAt: 'fs',
+					bundleFileName: written.bundleFileName,
+					jsonSizeBytes: 123,
+					binaryDataSizeBytes: 0,
 				});
-
-				const fsWriteError = new Error('Filesystem write failed');
-				jsonStore.write.mockRejectedValue(fsWriteError);
-
-				executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
-
-				await expect(executionPersistence.createRecordWithoutRun(createPayload)).rejects.toThrow(
-					fsWriteError,
-				);
+				expect(mockTx.update).not.toHaveBeenCalled();
+				expect(mockTx.insert).not.toHaveBeenCalled();
 			});
 
-			it('removes a filesystem blob when the database transaction fails after writing it', async () => {
-				const mockTx = createMockTransaction();
-				const commitError = new Error('Commit failed');
-				jsonStore.write.mockResolvedValue(123);
-				executionRepository.runInTransaction.mockImplementation(async (_ctx, callback) => {
-					await callback(mockTx, {});
-					throw commitError;
+			it('propagates a write failure without opening the insert transaction', async () => {
+				const writeError = new Error('Filesystem write failed');
+				jsonStore.write.mockRejectedValue(writeError);
+
+				await expect(executionPersistence.createRecordWithoutRun(createPayload)).rejects.toBe(
+					writeError,
+				);
+
+				expect(executionRepository.runInTransaction).not.toHaveBeenCalled();
+				// A failed write can still have stored the file.
+				const [ref] = jsonStore.write.mock.calls[0];
+				expect(jsonStore.delete).toHaveBeenCalledWith([{ ...ref, storedAt: 'fs' }]);
+			});
+
+			it('deletes the written file when the insert transaction fails', async () => {
+				const insertError = new Error('Insert failed');
+				executionRepository.runInTransaction = vi
+					.fn()
+					.mockRejectedValue(insertError) as unknown as typeof executionRepository.runInTransaction;
+				executionRepository.findOne.mockResolvedValue(null);
+
+				await expect(executionPersistence.createRecordWithoutRun(createPayload)).rejects.toBe(
+					insertError,
+				);
+
+				const [written] = jsonStore.write.mock.calls[0];
+				expect(jsonStore.delete).toHaveBeenCalledWith([
+					expect.objectContaining({ ...written, storedAt: 'fs' }),
+				]);
+			});
+
+			it('keeps the written file when the row that points to it committed', async () => {
+				const commitError = new Error('Connection lost after commit');
+				executionRepository.runInTransaction = vi
+					.fn()
+					.mockRejectedValue(commitError) as unknown as typeof executionRepository.runInTransaction;
+				executionRepository.findOne.mockImplementation(async () => {
+					const [written] = jsonStore.write.mock.calls[0];
+					return { id: 'exec-1', bundleFileName: written.bundleFileName } as ExecutionEntity;
 				});
 
 				await expect(executionPersistence.createRecordWithoutRun(createPayload)).rejects.toBe(
 					commitError,
 				);
 
-				expect(jsonStore.delete).toHaveBeenCalledWith([
-					{ workflowId: 'workflow-123', executionId: 'exec-1', storedAt: 'fs' },
-				]);
+				expect(jsonStore.delete).not.toHaveBeenCalled();
+			});
+
+			it('inserts data that the caller wrote and leaves its cleanup to the caller', async () => {
+				const writtenData =
+					await executionPersistence.writeExecutionDataBeforeInsert(createPayload);
+				jsonStore.write.mockClear();
+				executionRepository.reserveId.mockClear();
+				const insertError = new Error('Insert failed');
+				executionRepository.runInTransaction = vi
+					.fn()
+					.mockRejectedValue(insertError) as unknown as typeof executionRepository.runInTransaction;
+
+				await expect(
+					executionPersistence.createRecordWithoutRun(createPayload, txCtx, { writtenData }),
+				).rejects.toBe(insertError);
+
+				expect(executionRepository.reserveId).not.toHaveBeenCalled();
+				expect(jsonStore.write).not.toHaveBeenCalled();
+				expect(jsonStore.delete).not.toHaveBeenCalled();
+			});
+
+			it('discards written data that no row points to', async () => {
+				const writtenData =
+					await executionPersistence.writeExecutionDataBeforeInsert(createPayload);
+				executionRepository.findOne.mockResolvedValue(null);
+
+				await executionPersistence.deleteIfUnreferenced(writtenData);
+
+				expect(jsonStore.delete).toHaveBeenCalledWith([writtenData]);
 			});
 		});
 
@@ -1063,7 +1176,7 @@ describe('ExecutionPersistence', () => {
 				expect(result).toBe(true);
 				expect(executionRepository.findOne).toHaveBeenCalledWith({
 					where: { id: executionId },
-					select: ['id', 'workflowId', 'storedAt', 'workflowVersionId'],
+					select: ['id', 'workflowId', 'storedAt', 'workflowVersionId', 'bundleFileName'],
 				});
 				expect(mockTx.update).toHaveBeenCalledWith(
 					ExecutionEntity,
@@ -1277,97 +1390,82 @@ describe('ExecutionPersistence', () => {
 				expect(result).toBe(false);
 				expect(executionRepository.findOne).toHaveBeenCalledWith({
 					where: { id: executionId, status: 'waiting' },
-					select: ['id', 'workflowId', 'storedAt', 'workflowVersionId'],
+					select: ['id', 'workflowId', 'storedAt', 'workflowVersionId', 'bundleFileName'],
 				});
 				expect(executionRepository.manager.transaction).not.toHaveBeenCalled();
 			});
 		});
 
 		describe('data updates on fs-mode executions', () => {
-			it('should overwrite a fresh bundle on fs without reading the existing one', async () => {
+			const newFileName = expect.stringMatching(/^bundle-[0-9a-f]{16}\.json$/) as string;
+			const row = (bundleFileName: string) =>
+				({ id: executionId, bundleFileName }) as unknown as ExecutionEntity;
+			const writtenFileName = (call = 0) => jsonStore.write.mock.calls[call][0].bundleFileName;
+
+			beforeEach(() => {
+				jsonStore.write.mockResolvedValue(123);
+				jsonStore.delete.mockReset();
+				executionRepository.update.mockResolvedValue(affected(1));
+			});
+
+			const mockEntityWithFileName = (bundleFileName: string, workflowVersionId = 'v-entity') =>
+				executionRepository.findOne.mockResolvedValueOnce({
+					id: executionId,
+					workflowId,
+					storedAt: 'fs',
+					workflowVersionId,
+					bundleFileName,
+				} as unknown as ExecutionEntity);
+
+			it('writes a full overwrite to a new file and moves the row to it in one guarded update', async () => {
 				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
+				mockEntityWithFileName('bundle.json');
 
-				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				const payload = {
+				const result = await executionPersistence.updateExistingExecution(executionId, {
 					data: runData,
 					workflowData,
-					status: 'success' as const,
-				};
-
-				const result = await executionPersistence.updateExistingExecution(executionId, payload);
+					status: 'success',
+				});
 
 				expect(result).toBe(true);
-				expect(mockTx.update).toHaveBeenCalledWith(
-					ExecutionEntity,
-					{ id: executionId },
-					{ status: 'success' },
-				);
-				// full overwrite goes through the fast path for fs too (a write is a full replace),
-				// skipping the read
+				expect(jsonStore.read).not.toHaveBeenCalled();
 				expect(jsonStore.write).toHaveBeenCalledWith(
-					{ workflowId, executionId },
+					{ workflowId, executionId, bundleFileName: newFileName },
 					expect.objectContaining({
 						data: expect.any(String) as string,
-						workflowData: {
-							id: workflowData.id,
-							name: workflowData.name,
-							nodes: workflowData.nodes,
-							connections: workflowData.connections,
-							settings: workflowData.settings,
-							nodeGroups: workflowData.nodeGroups,
-						},
 						// from the entity row, not the incoming workflowData.versionId
 						workflowVersionId: 'v-entity',
 					}),
 					'fs',
 				);
-				expect(jsonStore.read).not.toHaveBeenCalled();
-			});
-
-			it('falls back to read-merge on full overwrite when the entity has no version id, preserving the bundle value', async () => {
-				const executionPersistence = createPersistenceService('fs');
-				// pre-migration row: workflowVersionId was never backfilled, so it's null on the entity
-				executionRepository.findOne.mockResolvedValue({
-					id: executionId,
-					workflowId,
-					storedAt: 'fs',
-					workflowVersionId: null,
-				} as unknown as Awaited<ReturnType<ExecutionRepository['findOne']>>);
-				jsonStore.read.mockResolvedValue(existingBundle); // bundle still holds the real version id
-
-				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				await executionPersistence.updateExistingExecution(executionId, {
-					data: runData,
-					workflowData,
-				});
-
-				// must read the bundle (read-merge) to recover the real version id, rather than take the
-				// no-read fast path and clobber it with the entity's null
-				expect(jsonStore.read).toHaveBeenCalled();
-				expect(jsonStore.write).toHaveBeenCalledWith(
-					{ workflowId, executionId },
-					expect.objectContaining({ workflowVersionId: existingBundle.workflowVersionId }),
-					'fs',
+				expect(executionRepository.update).toHaveBeenCalledExactlyOnceWith(
+					{ id: executionId, bundleFileName: 'bundle.json' },
+					{
+						status: 'success',
+						jsonSizeBytes: 123,
+						binaryDataSizeBytes: 0,
+						bundleFileName: writtenFileName(),
+					},
 				);
+				expect(jsonStore.delete).toHaveBeenCalledExactlyOnceWith([
+					{ workflowId, executionId, bundleFileName: 'bundle.json', storedAt: 'fs' },
+				]);
+				expect(executionRepository.manager.transaction).not.toHaveBeenCalled();
 			});
 
-			it('should preserve fields not supplied in a partial payload', async () => {
+			it('reads and replaces the file that the row names', async () => {
 				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
+				mockEntityWithFileName('bundle-a.json');
 				jsonStore.read.mockResolvedValue(existingBundle);
-
-				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
 
 				await executionPersistence.updateExistingExecution(executionId, { data: runData });
 
+				expect(jsonStore.read).toHaveBeenCalledWith(
+					{ workflowId, executionId, bundleFileName: 'bundle-a.json' },
+					'fs',
+				);
 				expect(jsonStore.write).toHaveBeenCalledWith(
-					{ workflowId, executionId },
+					{ workflowId, executionId, bundleFileName: newFileName },
 					expect.objectContaining({
 						// partial update reads & preserves both workflowData and version id from the bundle
 						workflowData: existingBundle.workflowData,
@@ -1375,196 +1473,44 @@ describe('ExecutionPersistence', () => {
 					}),
 					'fs',
 				);
-			});
-
-			it('should read the full bundle on a data-only update', async () => {
-				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
-				jsonStore.read.mockResolvedValue(existingBundle);
-
-				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				await executionPersistence.updateExistingExecution(executionId, { data: runData });
-
-				// Only db mode can select a subset of columns. A blob store fetches whole bundles, so
-				// there is no narrower read to route this to.
-				expect(jsonStore.read).toHaveBeenCalledWith({ workflowId, executionId }, 'fs');
-				expect(dbStore.readWorkflowData).not.toHaveBeenCalled();
-			});
-
-			it('should apply requireStatus condition and skip the fs write when no rows match', async () => {
-				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
-
-				const mockTx = mock<EntityManager>();
-				mockTx.update.mockResolvedValue({ affected: 0, generatedMaps: [], raw: {} });
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				const result = await executionPersistence.updateExistingExecution(
-					executionId,
-					{ data: runData, status: 'success' },
-					{ requireStatus: 'waiting' },
+				expect(executionRepository.update).toHaveBeenCalledWith(
+					{ id: executionId, bundleFileName: 'bundle-a.json' },
+					{ jsonSizeBytes: 123, binaryDataSizeBytes: 0, bundleFileName: writtenFileName() },
 				);
-
-				expect(result).toBe(false);
-				expect(mockTx.update).toHaveBeenCalledWith(
-					ExecutionEntity,
-					{ id: executionId, status: 'waiting' },
-					{ status: 'success' },
-				);
-				expect(jsonStore.read).not.toHaveBeenCalled();
-				expect(jsonStore.write).not.toHaveBeenCalled();
+				expect(jsonStore.delete).toHaveBeenCalledWith([
+					{ workflowId, executionId, bundleFileName: 'bundle-a.json', storedAt: 'fs' },
+				]);
 			});
 
-			it('should still write the bundle when the payload contains no entity fields', async () => {
+			it('falls back to read-merge on full overwrite when the entity has no version id, preserving the bundle value', async () => {
 				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
-				jsonStore.read.mockResolvedValue(existingBundle);
-				jsonStore.write.mockResolvedValue(512);
+				// pre-migration row: workflowVersionId was never backfilled, so it's null on the entity
+				executionRepository.findOne.mockResolvedValueOnce({
+					id: executionId,
+					workflowId,
+					storedAt: 'fs',
+					workflowVersionId: null,
+					bundleFileName: 'bundle.json',
+				} as unknown as ExecutionEntity);
+				jsonStore.read.mockResolvedValue(existingBundle); // bundle still holds the real version id
 
-				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				const result = await executionPersistence.updateExistingExecution(executionId, {
+				await executionPersistence.updateExistingExecution(executionId, {
 					data: runData,
+					workflowData,
 				});
 
-				expect(result).toBe(true);
-				expect(jsonStore.write).toHaveBeenCalled();
-				// No caller-supplied entity columns, so the only entity-row update is the bundle size.
-				expect(mockTx.update).toHaveBeenCalledTimes(1);
-				expect(mockTx.update).toHaveBeenCalledWith(
-					ExecutionEntity,
-					{ id: executionId },
-					{ jsonSizeBytes: 512, binaryDataSizeBytes: 0 },
+				expect(jsonStore.read).toHaveBeenCalled();
+				expect(jsonStore.write).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.objectContaining({ workflowVersionId: existingBundle.workflowVersionId }),
+					'fs',
 				);
 			});
 
-			it('should skip the fs write on a data-only update when conditions do not match', async () => {
+			it('writes the caller conditions into the guarded update', async () => {
 				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
-
-				const mockTx = createMockTransaction();
-				mockTx.findOne.mockResolvedValue(null);
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				const result = await executionPersistence.updateExistingExecution(
-					executionId,
-					{ data: runData },
-					{ requireNotFinished: true },
-				);
-
-				expect(result).toBe(false);
-				expect(mockTx.update).not.toHaveBeenCalled();
-				expect(jsonStore.read).not.toHaveBeenCalled();
-				expect(jsonStore.write).not.toHaveBeenCalled();
-			});
-
-			it('should take a pessimistic row lock to re-verify conditions on the data-only path (postgres)', async () => {
-				const executionPersistence = createPersistenceService('fs', 'postgresdb');
-				mockEntity('fs');
+				mockEntityWithFileName('bundle-a.json');
 				jsonStore.read.mockResolvedValue(existingBundle);
-
-				const mockTx = createMockTransaction();
-				mockTx.findOne.mockResolvedValue({ id: executionId });
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				await executionPersistence.updateExistingExecution(
-					executionId,
-					{ data: runData },
-					{ requireNotFinished: true },
-				);
-
-				expect(mockTx.findOne).toHaveBeenCalledWith(ExecutionEntity, {
-					where: { id: executionId, finished: false },
-					select: ['id'],
-					lock: { mode: 'pessimistic_write' },
-				});
-			});
-
-			it('should not take a lock on the data-only path under sqlite', async () => {
-				const executionPersistence = createPersistenceService('fs', 'sqlite');
-				mockEntity('fs');
-				jsonStore.read.mockResolvedValue(existingBundle);
-
-				const mockTx = createMockTransaction();
-				mockTx.findOne.mockResolvedValue({ id: executionId });
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				await executionPersistence.updateExistingExecution(
-					executionId,
-					{ data: runData },
-					{ requireNotFinished: true },
-				);
-
-				expect(mockTx.findOne).toHaveBeenCalledWith(ExecutionEntity, {
-					where: { id: executionId, finished: false },
-					select: ['id'],
-				});
-			});
-
-			it('should perform the fs write on a data-only update when conditions match', async () => {
-				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
-				jsonStore.read.mockResolvedValue(existingBundle);
-
-				const mockTx = createMockTransaction();
-				mockTx.findOne.mockResolvedValue({ id: executionId });
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				const result = await executionPersistence.updateExistingExecution(
-					executionId,
-					{ data: runData },
-					{ requireNotFinished: true },
-				);
-
-				expect(result).toBe(true);
-				expect(mockTx.findOne).toHaveBeenCalled();
-				expect(jsonStore.write).toHaveBeenCalled();
-			});
-
-			it('propagates the error when the fs write fails', async () => {
-				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
-				jsonStore.read.mockResolvedValue(existingBundle);
-
-				const writeError = new Error('disk full');
-				jsonStore.write.mockRejectedValue(writeError);
-
-				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				await expect(
-					executionPersistence.updateExistingExecution(executionId, {
-						data: runData,
-						status: 'success',
-					}),
-				).rejects.toBe(writeError);
-			});
-
-			it('should throw MissingExecutionDataError when the fs bundle is missing', async () => {
-				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
-				jsonStore.read.mockResolvedValue(null);
-
-				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				await expect(
-					executionPersistence.updateExistingExecution(executionId, { data: runData }),
-				).rejects.toBeInstanceOf(MissingExecutionDataError);
-
-				expect(jsonStore.write).not.toHaveBeenCalled();
-			});
-
-			it('should apply requireNotFinished condition', async () => {
-				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
-				jsonStore.read.mockResolvedValue(existingBundle);
-
-				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
 
 				await executionPersistence.updateExistingExecution(
 					executionId,
@@ -1572,62 +1518,37 @@ describe('ExecutionPersistence', () => {
 					{ requireNotFinished: true },
 				);
 
-				expect(mockTx.update).toHaveBeenCalledWith(
-					ExecutionEntity,
-					{ id: executionId, finished: false },
-					{ status: 'success' },
+				expect(executionRepository.update).toHaveBeenCalledWith(
+					{ id: executionId, finished: false, bundleFileName: 'bundle-a.json' },
+					expect.objectContaining({ status: 'success' }),
 				);
 			});
 
-			it('should treat undefined `affected` from the driver as zero rows updated', async () => {
+			it('reports ended from the guarded update', async () => {
 				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
+				mockEntityWithFileName('bundle-a.json');
 
-				const mockTx = mock<EntityManager>();
-				mockTx.update.mockResolvedValue({ affected: undefined, generatedMaps: [], raw: {} });
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				const result = await executionPersistence.updateExistingExecution(
+				const result = await executionPersistence.saveExecutionOutcome(
 					executionId,
-					{ data: runData, status: 'success' },
-					{ requireStatus: 'waiting' },
-				);
-
-				expect(result).toBe(false);
-				expect(jsonStore.read).not.toHaveBeenCalled();
-				expect(jsonStore.write).not.toHaveBeenCalled();
-			});
-
-			it('should apply requireNotCanceled condition', async () => {
-				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
-				jsonStore.read.mockResolvedValue(existingBundle);
-
-				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				await executionPersistence.updateExistingExecution(
-					executionId,
-					{ data: runData, status: 'running' },
+					{ data: runData, workflowData, status: 'error' },
 					{ requireNotCanceled: true },
 				);
 
-				expect(mockTx.update).toHaveBeenCalledWith(
-					ExecutionEntity,
-					expect.objectContaining({ id: executionId, status: expect.anything() as unknown }),
-					{ status: 'running' },
+				expect(result).toEqual({ updated: true, ended: true });
+				expect(executionRepository.update).toHaveBeenCalledExactlyOnceWith(
+					{
+						id: executionId,
+						status: In(['new', 'running', 'unknown', 'waiting']),
+						bundleFileName: 'bundle-a.json',
+					},
+					expect.objectContaining({ status: 'error' }),
 				);
 			});
 
-			it('should strip immutable fields before updating the entity', async () => {
+			it('strips immutable fields before updating the entity', async () => {
 				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
+				mockEntityWithFileName('bundle-a.json');
 				jsonStore.read.mockResolvedValue(existingBundle);
-
-				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				const startedAt = new Date();
 
 				await executionPersistence.updateExistingExecution(executionId, {
 					id: executionId,
@@ -1635,42 +1556,313 @@ describe('ExecutionPersistence', () => {
 					workflowId: 'other-wf',
 					workflowVersionId: 'v-new',
 					createdAt: new Date(),
-					startedAt,
+					startedAt: new Date(),
 					customData: { foo: 'bar' },
+					jsonSizeBytes: 999_999,
 					status: 'success',
 				});
 
-				expect(mockTx.update).toHaveBeenCalledWith(
-					ExecutionEntity,
-					{ id: executionId },
-					{ status: 'success' },
+				expect(executionRepository.update).toHaveBeenCalledWith(expect.anything(), {
+					status: 'success',
+					jsonSizeBytes: 123,
+					binaryDataSizeBytes: 0,
+					bundleFileName: writtenFileName(),
+				});
+			});
+
+			it('returns false and deletes its file when the caller conditions reject the update', async () => {
+				const executionPersistence = createPersistenceService('fs');
+				mockEntityWithFileName('bundle-a.json');
+				// The row stopped matching the conditions during the write.
+				executionRepository.findOne.mockResolvedValueOnce(null);
+				executionRepository.update.mockResolvedValue(affected(0));
+
+				const result = await executionPersistence.updateExistingExecution(
+					executionId,
+					{ data: runData, workflowData, status: 'success' },
+					{ requireStatus: 'waiting' },
+				);
+
+				expect(result).toBe(false);
+				expect(executionRepository.findOne).toHaveBeenLastCalledWith({
+					where: { id: executionId, status: 'waiting' },
+					select: ['id', 'bundleFileName'],
+				});
+				expect(jsonStore.delete).toHaveBeenCalledExactlyOnceWith([
+					{ workflowId, executionId, bundleFileName: writtenFileName(), storedAt: 'fs' },
+				]);
+			});
+
+			it('treats undefined `affected` from the driver as zero rows updated', async () => {
+				const executionPersistence = createPersistenceService('fs');
+				mockEntityWithFileName('bundle-a.json');
+				executionRepository.findOne.mockResolvedValueOnce(null);
+				executionRepository.update.mockResolvedValue({
+					affected: undefined,
+					generatedMaps: [],
+					raw: {},
+				});
+
+				const result = await executionPersistence.updateExistingExecution(executionId, {
+					data: runData,
+					workflowData,
+				});
+
+				expect(result).toBe(false);
+			});
+
+			it('merges again on top of a write that moved the row first', async () => {
+				const executionPersistence = createPersistenceService('fs');
+				mockEntityWithFileName('bundle-a.json');
+				executionRepository.findOne.mockResolvedValueOnce(row('bundle-b.json'));
+				executionRepository.update
+					.mockResolvedValueOnce(affected(0))
+					.mockResolvedValueOnce(affected(1));
+				const newerBundle = { ...existingBundle, workflowVersionId: 'v-newer' };
+				jsonStore.read.mockResolvedValueOnce(existingBundle).mockResolvedValueOnce(newerBundle);
+
+				const result = await executionPersistence.updateExistingExecution(executionId, {
+					data: runData,
+				});
+
+				expect(result).toBe(true);
+				expect(jsonStore.read).toHaveBeenNthCalledWith(
+					2,
+					{ workflowId, executionId, bundleFileName: 'bundle-b.json' },
+					'fs',
+				);
+				expect(jsonStore.write).toHaveBeenNthCalledWith(
+					2,
+					expect.anything(),
+					expect.objectContaining({ workflowVersionId: 'v-newer' }),
+					'fs',
+				);
+				expect(executionRepository.update).toHaveBeenLastCalledWith(
+					{ id: executionId, bundleFileName: 'bundle-b.json' },
+					expect.objectContaining({ bundleFileName: writtenFileName(1) }),
+				);
+				expect(jsonStore.delete.mock.calls).toEqual([
+					[[{ workflowId, executionId, bundleFileName: writtenFileName(0), storedAt: 'fs' }]],
+					[[{ workflowId, executionId, bundleFileName: 'bundle-b.json', storedAt: 'fs' }]],
+				]);
+			});
+
+			it('writes a new file again when a full overwrite loses the race', async () => {
+				const executionPersistence = createPersistenceService('fs');
+				mockEntityWithFileName('bundle-a.json');
+				executionRepository.findOne.mockResolvedValueOnce(row('bundle-b.json'));
+				executionRepository.update
+					.mockResolvedValueOnce(affected(0))
+					.mockResolvedValueOnce(affected(1));
+
+				const result = await executionPersistence.updateExistingExecution(executionId, {
+					data: runData,
+					workflowData,
+				});
+
+				expect(result).toBe(true);
+				expect(jsonStore.write).toHaveBeenCalledTimes(2);
+				expect(executionRepository.update).toHaveBeenLastCalledWith(
+					{ id: executionId, bundleFileName: 'bundle-b.json' },
+					expect.objectContaining({ bundleFileName: writtenFileName(1) }),
+				);
+				expect(jsonStore.delete.mock.calls).toEqual([
+					[[{ workflowId, executionId, bundleFileName: writtenFileName(0), storedAt: 'fs' }]],
+					[[{ workflowId, executionId, bundleFileName: 'bundle-b.json', storedAt: 'fs' }]],
+				]);
+			});
+
+			it('throws and deletes its files when other writes keep moving the row first', async () => {
+				const executionPersistence = createPersistenceService('fs');
+				mockEntityWithFileName('bundle-a.json');
+				executionRepository.findOne.mockResolvedValue(row('bundle-b.json'));
+				executionRepository.update.mockResolvedValue(affected(0));
+
+				await expect(
+					executionPersistence.updateExistingExecution(executionId, {
+						data: runData,
+						workflowData,
+					}),
+				).rejects.toThrow('Execution data kept changing during a write');
+
+				expect(executionRepository.update).toHaveBeenCalledTimes(5);
+				expect(jsonStore.delete.mock.calls).toEqual(
+					[0, 1, 2, 3, 4].map((call) => [
+						[{ workflowId, executionId, bundleFileName: writtenFileName(call), storedAt: 'fs' }],
+					]),
 				);
 			});
-		});
 
-		describe('jsonSizeBytes tracking', () => {
-			it('persists the size the store reports on the read-merge path and emits it', async () => {
+			it('reads the newer file when another write deleted the one the row named', async () => {
 				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
-				jsonStore.read.mockResolvedValue(existingBundle);
-				jsonStore.write.mockResolvedValue(2048);
-
-				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
+				mockEntityWithFileName('bundle-a.json');
+				executionRepository.findOne.mockResolvedValueOnce(row('bundle-b.json'));
+				jsonStore.read.mockResolvedValueOnce(null).mockResolvedValueOnce(existingBundle);
 
 				await executionPersistence.updateExistingExecution(executionId, { data: runData });
 
-				expect(mockTx.update).toHaveBeenCalledWith(
-					ExecutionEntity,
-					{ id: executionId },
-					{ jsonSizeBytes: 2048, binaryDataSizeBytes: 0 },
+				expect(jsonStore.read).toHaveBeenLastCalledWith(
+					{ workflowId, executionId, bundleFileName: 'bundle-b.json' },
+					'fs',
 				);
+				expect(executionRepository.update).toHaveBeenCalledWith(
+					{ id: executionId, bundleFileName: 'bundle-b.json' },
+					expect.anything(),
+				);
+			});
+
+			it('throws MissingExecutionDataError when the file the row names is missing', async () => {
+				const executionPersistence = createPersistenceService('fs');
+				mockEntityWithFileName('bundle-a.json');
+				executionRepository.findOne.mockResolvedValueOnce(row('bundle-a.json'));
+				jsonStore.read.mockResolvedValue(null);
+
+				await expect(
+					executionPersistence.updateExistingExecution(executionId, { data: runData }),
+				).rejects.toBeInstanceOf(MissingExecutionDataError);
+
+				expect(jsonStore.write).not.toHaveBeenCalled();
+				expect(executionRepository.update).not.toHaveBeenCalled();
+			});
+
+			it('propagates a write failure without updating the row', async () => {
+				const executionPersistence = createPersistenceService('fs');
+				mockEntityWithFileName('bundle-a.json');
+				const writeError = new Error('disk full');
+				jsonStore.write.mockRejectedValueOnce(writeError);
+
+				await expect(
+					executionPersistence.updateExistingExecution(executionId, {
+						data: runData,
+						workflowData,
+						status: 'success',
+					}),
+				).rejects.toBe(writeError);
+
+				expect(executionRepository.update).not.toHaveBeenCalled();
+				// A failed write can still have stored the file.
+				expect(jsonStore.delete).toHaveBeenCalledExactlyOnceWith([
+					{ workflowId, executionId, bundleFileName: writtenFileName(), storedAt: 'fs' },
+				]);
+			});
+
+			it('deletes its file when the guarded update throws and the row does not point to it', async () => {
+				const executionPersistence = createPersistenceService('fs');
+				mockEntityWithFileName('bundle-a.json');
+				executionRepository.findOne.mockResolvedValueOnce(row('bundle-a.json'));
+				const updateError = new Error('connection lost');
+				executionRepository.update.mockRejectedValueOnce(updateError);
+
+				await expect(
+					executionPersistence.updateExistingExecution(executionId, {
+						data: runData,
+						workflowData,
+					}),
+				).rejects.toBe(updateError);
+
+				expect(jsonStore.delete).toHaveBeenCalledExactlyOnceWith([
+					{ workflowId, executionId, bundleFileName: writtenFileName(), storedAt: 'fs' },
+				]);
+			});
+
+			it('keeps its file when the guarded update throws after it committed', async () => {
+				const executionPersistence = createPersistenceService('fs');
+				mockEntityWithFileName('bundle-a.json');
+				executionRepository.update.mockRejectedValueOnce(new Error('connection lost'));
+				executionRepository.findOne.mockImplementationOnce(
+					async () => row(writtenFileName()) as never,
+				);
+
+				await expect(
+					executionPersistence.updateExistingExecution(executionId, {
+						data: runData,
+						workflowData,
+					}),
+				).rejects.toThrow('connection lost');
+
+				expect(jsonStore.delete).not.toHaveBeenCalled();
+			});
+
+			it('deletes its file when the reload after a lost race throws', async () => {
+				const executionPersistence = createPersistenceService('fs');
+				mockEntityWithFileName('bundle-a.json');
+				executionRepository.update.mockResolvedValue(affected(0));
+				const reloadError = new Error('connection lost');
+				executionRepository.findOne.mockRejectedValueOnce(reloadError);
+
+				await expect(
+					executionPersistence.updateExistingExecution(executionId, {
+						data: runData,
+						workflowData,
+					}),
+				).rejects.toBe(reloadError);
+
+				expect(jsonStore.delete).toHaveBeenCalledExactlyOnceWith([
+					{ workflowId, executionId, bundleFileName: writtenFileName(), storedAt: 'fs' },
+				]);
+			});
+
+			it('returns false when the row stops matching the conditions while its file is read', async () => {
+				const executionPersistence = createPersistenceService('fs');
+				mockEntityWithFileName('bundle-a.json');
+				// A hard delete removed the file and the row after the row read.
+				jsonStore.read.mockResolvedValue(null);
+				executionRepository.findOne.mockResolvedValueOnce(null);
+
+				const result = await executionPersistence.updateExistingExecution(
+					executionId,
+					{ data: runData },
+					{ requireNotFinished: true },
+				);
+
+				expect(result).toBe(false);
+				expect(executionRepository.findOne).toHaveBeenLastCalledWith({
+					where: { id: executionId, finished: false },
+					select: ['id', 'bundleFileName'],
+					withDeleted: undefined,
+				});
+				expect(jsonStore.write).not.toHaveBeenCalled();
+				expect(executionRepository.update).not.toHaveBeenCalled();
+			});
+
+			it('leaves binaryDataSizeBytes untouched on a workflowData-only update', async () => {
+				const executionPersistence = createPersistenceService('fs');
+				mockEntityWithFileName('bundle-a.json');
+				jsonStore.read.mockResolvedValue(existingBundle);
+				jsonStore.write.mockResolvedValue(512);
+
+				await executionPersistence.updateExistingExecution(executionId, { workflowData });
+
+				// data was not supplied, so only jsonSizeBytes is written; binary can't be derived here.
+				expect(executionRepository.update).toHaveBeenCalledWith(expect.anything(), {
+					jsonSizeBytes: 512,
+					bundleFileName: writtenFileName(),
+				});
+			});
+
+			it('persists the summed offloaded binary size when data is provided', async () => {
+				const executionPersistence = createPersistenceService('fs');
+				mockEntityWithFileName('bundle-a.json');
+				jsonStore.read.mockResolvedValue(existingBundle);
+				jsonStore.write.mockResolvedValue(2048);
+
+				await executionPersistence.updateExistingExecution(executionId, {
+					data: runDataWithBinary([{ a: { id: 'fs:1', bytes: 200 } }]),
+				});
+
+				expect(executionRepository.update).toHaveBeenCalledWith(expect.anything(), {
+					jsonSizeBytes: 2048,
+					binaryDataSizeBytes: 200,
+					bundleFileName: writtenFileName(),
+				});
 				expect(eventService.emit).toHaveBeenCalledWith(
 					'execution-data-write',
 					expect.objectContaining({ jsonSizeBytes: 2048, workflowId: 'wf-1' }),
 				);
 			});
+		});
 
+		describe('jsonSizeBytes tracking', () => {
 			it('persists the size the store reports for the db fast path and emits it', async () => {
 				const executionPersistence = createPersistenceService('db');
 				mockEntity('db');
@@ -1734,52 +1926,6 @@ describe('ExecutionPersistence', () => {
 				);
 			});
 		});
-
-		describe('binaryDataSizeBytes tracking', () => {
-			it('persists the summed offloaded binary size when data is provided', async () => {
-				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
-				jsonStore.read.mockResolvedValue(existingBundle);
-				jsonStore.write.mockResolvedValue(2048);
-
-				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				await executionPersistence.updateExistingExecution(executionId, {
-					data: runDataWithBinary([{ a: { id: 'fs:1', bytes: 200 } }]),
-				});
-
-				expect(mockTx.update).toHaveBeenCalledWith(
-					ExecutionEntity,
-					{ id: executionId },
-					{ jsonSizeBytes: 2048, binaryDataSizeBytes: 200 },
-				);
-			});
-
-			it('leaves binaryDataSizeBytes untouched on a workflowData-only update', async () => {
-				const executionPersistence = createPersistenceService('fs');
-				mockEntity('fs');
-				jsonStore.read.mockResolvedValue(existingBundle);
-				jsonStore.write.mockResolvedValue(512);
-
-				const mockTx = createMockTransaction();
-				executionRepository.manager.transaction = createMockTx(mockTx);
-
-				await executionPersistence.updateExistingExecution(executionId, { workflowData });
-
-				// data was not supplied, so only jsonSizeBytes is written; binary can't be derived here.
-				expect(mockTx.update).toHaveBeenCalledWith(
-					ExecutionEntity,
-					{ id: executionId },
-					{ jsonSizeBytes: 512 },
-				);
-				expect(mockTx.update).not.toHaveBeenCalledWith(
-					ExecutionEntity,
-					expect.anything(),
-					expect.objectContaining({ binaryDataSizeBytes: expect.anything() }),
-				);
-			});
-		});
 	});
 
 	describe('findSingleExecution', () => {
@@ -1804,6 +1950,7 @@ describe('ExecutionPersistence', () => {
 				id: executionId,
 				workflowId,
 				storedAt,
+				bundleFileName: 'bundle.json',
 				jsonSizeBytes: 4096,
 				metadata: [{ key: 'k', value: 'v' }],
 				annotation: undefined,
@@ -1844,7 +1991,11 @@ describe('ExecutionPersistence', () => {
 				where: { id: executionId },
 				relations: { metadata: true },
 			});
-			expect(dbStore.read).toHaveBeenCalledWith({ workflowId, executionId });
+			expect(dbStore.read).toHaveBeenCalledWith({
+				workflowId,
+				executionId,
+				bundleFileName: 'bundle.json',
+			});
 			expect(jsonStore.read).not.toHaveBeenCalled();
 			expect(result).toMatchObject({
 				id: executionId,
@@ -1866,7 +2017,10 @@ describe('ExecutionPersistence', () => {
 				includeData: true,
 			});
 
-			expect(jsonStore.read).toHaveBeenCalledWith({ workflowId, executionId }, 'fs');
+			expect(jsonStore.read).toHaveBeenCalledWith(
+				{ workflowId, executionId, bundleFileName: 'bundle.json' },
+				'fs',
+			);
 			expect(dbStore.read).not.toHaveBeenCalled();
 			expect(result).toMatchObject({
 				data: bundle.data,
@@ -1942,6 +2096,30 @@ describe('ExecutionPersistence', () => {
 			expect(executionRepository.reportInvalidExecutions).not.toHaveBeenCalled();
 		});
 
+		it('should read the newer file when a write moved the row after the row read', async () => {
+			const executionPersistence = createPersistenceService('fs');
+			executionRepository.findOne
+				.mockResolvedValueOnce({
+					...mockEntity('fs'),
+					bundleFileName: 'bundle-a.json',
+				} as ExecutionEntity)
+				.mockResolvedValueOnce({
+					id: executionId,
+					bundleFileName: 'bundle-b.json',
+				} as ExecutionEntity);
+			jsonStore.read.mockResolvedValueOnce(null).mockResolvedValueOnce(bundle);
+
+			const result = await executionPersistence.findSingleExecution(executionId, {
+				includeData: true,
+			});
+
+			expect(jsonStore.read).toHaveBeenLastCalledWith(
+				{ workflowId, executionId, bundleFileName: 'bundle-b.json' },
+				'fs',
+			);
+			expect(result).toMatchObject({ data: bundle.data });
+		});
+
 		it('should merge caller `where` into the entity lookup', async () => {
 			const executionPersistence = createPersistenceService('db');
 			executionRepository.findOne.mockResolvedValue(mockEntity('db'));
@@ -1974,6 +2152,7 @@ describe('ExecutionPersistence', () => {
 				id,
 				workflowId: wf,
 				storedAt,
+				bundleFileName: 'bundle.json',
 				jsonSizeBytes: 4096,
 				metadata: [],
 				annotation: undefined,
@@ -2019,8 +2198,8 @@ describe('ExecutionPersistence', () => {
 
 			expect(dbStore.readMany).toHaveBeenCalledTimes(1);
 			expect(dbStore.readMany).toHaveBeenCalledWith([
-				{ workflowId: wf, executionId: 'a' },
-				{ workflowId: wf, executionId: 'b' },
+				{ workflowId: wf, executionId: 'a', bundleFileName: 'bundle.json' },
+				{ workflowId: wf, executionId: 'b', bundleFileName: 'bundle.json' },
 			]);
 			expect(jsonStore.readMany).not.toHaveBeenCalled();
 			expect(result).toHaveLength(2);
@@ -2044,11 +2223,11 @@ describe('ExecutionPersistence', () => {
 			const result = await executionPersistence.findMultipleExecutions({}, { includeData: true });
 
 			expect(dbStore.readMany).toHaveBeenCalledWith([
-				{ workflowId: wf, executionId: 'a' },
-				{ workflowId: wf, executionId: 'c' },
+				{ workflowId: wf, executionId: 'a', bundleFileName: 'bundle.json' },
+				{ workflowId: wf, executionId: 'c', bundleFileName: 'bundle.json' },
 			]);
 			expect(jsonStore.readMany).toHaveBeenCalledWith([
-				{ workflowId: wf, executionId: 'b', storedAt: 'fs' },
+				{ workflowId: wf, executionId: 'b', bundleFileName: 'bundle.json', storedAt: 'fs' },
 			]);
 			expect(result.map((e) => e.id)).toEqual(['a', 'b', 'c']);
 		});
@@ -2058,7 +2237,11 @@ describe('ExecutionPersistence', () => {
 			const dbA = makeEntity('a', 'db');
 			const dbB = makeEntity('b', 'db'); // missing
 			const fsC = makeEntity('c', 'fs'); // missing
-			executionRepository.find.mockResolvedValue([dbA, dbB, fsC]);
+			executionRepository.find.mockResolvedValueOnce([dbA, dbB, fsC]);
+			// the row still names the missing file
+			executionRepository.find.mockResolvedValueOnce([
+				{ id: 'c', bundleFileName: 'bundle.json' } as ExecutionEntity,
+			]);
 			dbStore.readMany.mockResolvedValue(new Map([['a', makeBundle('a')]]));
 			jsonStore.readMany.mockResolvedValue(new Map());
 
@@ -2067,6 +2250,32 @@ describe('ExecutionPersistence', () => {
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([dbB]);
 			expect(executionRepository.reportInvalidExecutions).toHaveBeenCalledWith([fsC]);
 			expect(result.map((e) => e.id)).toEqual(['a']);
+		});
+
+		it('should read the newer file of a row that a write moved after the row read', async () => {
+			const executionPersistence = createPersistenceService('fs');
+			executionRepository.find
+				.mockResolvedValueOnce([
+					{ ...makeEntity('a', 'fs'), bundleFileName: 'bundle-a1.json' },
+					{ ...makeEntity('b', 'fs'), bundleFileName: 'bundle-b1.json' },
+				] as ExecutionEntity[])
+				.mockResolvedValueOnce([{ id: 'b', bundleFileName: 'bundle-b2.json' } as ExecutionEntity]);
+			jsonStore.readMany
+				.mockResolvedValueOnce(new Map([['a', makeBundle('a')]]))
+				.mockResolvedValueOnce(new Map([['b', makeBundle('b')]]));
+
+			const result = await executionPersistence.findMultipleExecutions({}, { includeData: true });
+
+			expect(executionRepository.find).toHaveBeenLastCalledWith({
+				where: { id: In(['b']) },
+				select: ['id', 'bundleFileName'],
+				withDeleted: true,
+			});
+			expect(jsonStore.readMany).toHaveBeenLastCalledWith([
+				{ workflowId: wf, executionId: 'b', bundleFileName: 'bundle-b2.json', storedAt: 'fs' },
+			]);
+			expect(executionRepository.reportInvalidExecutions).not.toHaveBeenCalled();
+			expect(result.map((e) => e.id)).toEqual(['a', 'b']);
 		});
 
 		it('should add metadata relation (not executionData) when none was supplied', async () => {
@@ -2133,7 +2342,7 @@ describe('ExecutionPersistence', () => {
 			);
 
 			const findArg = executionRepository.find.mock.calls[0][0];
-			expect(findArg?.select).toEqual(['id', 'mode', 'workflowId', 'storedAt']);
+			expect(findArg?.select).toEqual(['id', 'mode', 'workflowId', 'storedAt', 'bundleFileName']);
 		});
 
 		it('should force-select routing fields when a caller-provided object `select` omits them', async () => {
@@ -2146,7 +2355,13 @@ describe('ExecutionPersistence', () => {
 			);
 
 			const findArg = executionRepository.find.mock.calls[0][0];
-			expect(findArg?.select).toEqual({ mode: true, id: true, workflowId: true, storedAt: true });
+			expect(findArg?.select).toEqual({
+				mode: true,
+				id: true,
+				workflowId: true,
+				storedAt: true,
+				bundleFileName: true,
+			});
 		});
 
 		it('should not touch `select` when the caller did not narrow columns', async () => {
@@ -2270,18 +2485,24 @@ describe('ExecutionPersistence', () => {
 		});
 	});
 
+	const deletedRowIds = () =>
+		executionRepository.deleteWithBundleFileNames.mock.calls.map(([rows]) =>
+			rows.map((row) => row.id),
+		);
+
 	describe('hardDelete', () => {
 		const executionPersistence = createPersistenceService('db');
 		const baseTarget = { workflowId: 'wf-1', executionId: 'exec-1' };
 
 		it('should delete execution, binary data, and blob data when storedAt is fs', async () => {
 			const target = { ...baseTarget, storedAt: 'fs' as const };
+			storeRows([target]);
 
 			await executionPersistence.hardDelete(target);
 
-			expect(executionRepository.deleteByIds).toHaveBeenCalledWith(['exec-1']);
+			expect(deletedRowIds()).toEqual([['exec-1']]);
 			expect(binaryDataService.deleteMany).toHaveBeenCalledWith([{ type: 'execution', ...target }]);
-			expect(jsonStore.delete).toHaveBeenCalledWith([target]);
+			expect(jsonStore.delete).toHaveBeenCalledWith([{ ...target, bundleFileName: 'bundle.json' }]);
 		});
 
 		it('should delete execution and binary data but no blob data when storedAt is db', async () => {
@@ -2289,7 +2510,7 @@ describe('ExecutionPersistence', () => {
 
 			await executionPersistence.hardDelete(target);
 
-			expect(executionRepository.deleteByIds).toHaveBeenCalledWith(['exec-1']);
+			expect(deletedRowIds()).toEqual([['exec-1']]);
 			expect(binaryDataService.deleteMany).toHaveBeenCalledWith([{ type: 'execution', ...target }]);
 			expect(jsonStore.delete).toHaveBeenCalledWith([]);
 		});
@@ -2299,33 +2520,37 @@ describe('ExecutionPersistence', () => {
 				{ workflowId: 'wf-1', executionId: 'exec-1', storedAt: 'fs' as const },
 				{ workflowId: 'wf-2', executionId: 'exec-2', storedAt: 'db' as const },
 			];
+			storeRows(targets);
 
 			await executionPersistence.hardDelete(targets);
 
-			expect(executionRepository.deleteByIds).toHaveBeenCalledWith(['exec-1', 'exec-2']);
+			expect(deletedRowIds()).toEqual([['exec-1', 'exec-2']]);
 			expect(binaryDataService.deleteMany).toHaveBeenCalledWith([
 				{ type: 'execution', ...targets[0] },
 				{ type: 'execution', ...targets[1] },
 			]);
-			expect(jsonStore.delete).toHaveBeenCalledWith([targets[0]]);
+			expect(jsonStore.delete).toHaveBeenCalledWith([
+				{ ...targets[0], bundleFileName: 'bundle.json' },
+			]);
 		});
 
 		it('should skip all operations when given empty array', async () => {
 			await executionPersistence.hardDelete([]);
 
-			expect(executionRepository.deleteByIds).not.toHaveBeenCalled();
+			expect(executionRepository.deleteWithBundleFileNames).not.toHaveBeenCalled();
 			expect(binaryDataService.deleteMany).not.toHaveBeenCalled();
 			expect(jsonStore.delete).not.toHaveBeenCalled();
 		});
 
 		it('should delete execution, binary data, and blob data when storedAt is s3', async () => {
 			const target = { ...baseTarget, storedAt: 's3' as const };
+			storeRows([target]);
 
 			await executionPersistence.hardDelete(target);
 
-			expect(executionRepository.deleteByIds).toHaveBeenCalledWith(['exec-1']);
+			expect(deletedRowIds()).toEqual([['exec-1']]);
 			expect(binaryDataService.deleteMany).toHaveBeenCalledWith([{ type: 'execution', ...target }]);
-			expect(jsonStore.delete).toHaveBeenCalledWith([target]);
+			expect(jsonStore.delete).toHaveBeenCalledWith([{ ...target, bundleFileName: 'bundle.json' }]);
 		});
 
 		it('should pass all blob-stored targets to the store, excluding db', async () => {
@@ -2335,25 +2560,66 @@ describe('ExecutionPersistence', () => {
 				{ workflowId: 'wf-3', executionId: 'exec-3', storedAt: 'az' as const },
 				{ workflowId: 'wf-4', executionId: 'exec-4', storedAt: 'db' as const },
 			];
+			storeRows(targets);
 
 			await executionPersistence.hardDelete(targets);
 
-			expect(executionRepository.deleteByIds).toHaveBeenCalledWith([
-				'exec-1',
-				'exec-2',
-				'exec-3',
-				'exec-4',
+			expect(deletedRowIds()).toEqual([['exec-1', 'exec-2', 'exec-3', 'exec-4']]);
+			expect(jsonStore.delete).toHaveBeenCalledWith(
+				targets.slice(0, 3).map((target) => ({ ...target, bundleFileName: 'bundle.json' })),
+			);
+		});
+
+		it('deletes the file that the row names, not the one the caller knows', async () => {
+			const target = { ...baseTarget, storedAt: 'fs' as const };
+			storeRows([{ ...target, bundleFileName: 'bundle-a.json' }]);
+
+			await executionPersistence.hardDelete(target);
+
+			expect(jsonStore.delete).toHaveBeenCalledWith([
+				{ ...target, bundleFileName: 'bundle-a.json' },
 			]);
-			expect(jsonStore.delete).toHaveBeenCalledWith([targets[0], targets[1], targets[2]]);
+		});
+
+		it('deletes the newer file and then the row when a write moved the row during the delete', async () => {
+			const target = { ...baseTarget, storedAt: 'fs' as const };
+			storeRows([{ ...target, bundleFileName: 'bundle-a.json' }]);
+			executionRepository.deleteWithBundleFileNames.mockImplementationOnce(async () => {
+				storeRows([{ ...target, bundleFileName: 'bundle-b.json' }]);
+				return ['exec-1'];
+			});
+
+			await executionPersistence.hardDelete(target);
+
+			expect(jsonStore.delete.mock.calls).toEqual([
+				[[{ ...target, bundleFileName: 'bundle-a.json' }]],
+				[[{ ...target, bundleFileName: 'bundle-b.json' }]],
+			]);
+			expect(executionRepository.deleteWithBundleFileNames).toHaveBeenLastCalledWith([
+				{ id: 'exec-1', workflowId: 'wf-1', storedAt: 'fs', bundleFileName: 'bundle-b.json' },
+			]);
+		});
+
+		it('throws when writes keep moving the row during the delete', async () => {
+			const target = { ...baseTarget, storedAt: 'fs' as const };
+			storeRows([target]);
+			executionRepository.deleteWithBundleFileNames.mockResolvedValue(['exec-1']);
+
+			await expect(executionPersistence.hardDelete(target)).rejects.toThrow(
+				'Execution data kept changing during a delete',
+			);
+
+			expect(executionRepository.deleteWithBundleFileNames).toHaveBeenCalledTimes(5);
 		});
 
 		it('should not delete the rows when the blob delete rejects', async () => {
 			const target = { ...baseTarget, storedAt: 'fs' as const };
+			storeRows([target]);
 			jsonStore.delete.mockRejectedValueOnce(new Error('blob store down'));
 
 			await expect(executionPersistence.hardDelete(target)).rejects.toThrow('blob store down');
 
-			expect(executionRepository.deleteByIds).not.toHaveBeenCalled();
+			expect(executionRepository.deleteWithBundleFileNames).not.toHaveBeenCalled();
 		});
 
 		it('should not delete the payload or the rows when the binary data delete rejects', async () => {
@@ -2363,15 +2629,16 @@ describe('ExecutionPersistence', () => {
 			await expect(executionPersistence.hardDelete(target)).rejects.toThrow('binary store down');
 
 			expect(jsonStore.delete).not.toHaveBeenCalled();
-			expect(executionRepository.deleteByIds).not.toHaveBeenCalled();
+			expect(executionRepository.deleteWithBundleFileNames).not.toHaveBeenCalled();
 		});
 
 		it('should delete binaries, then the payload, then the rows', async () => {
 			const target = { ...baseTarget, storedAt: 'fs' as const };
+			storeRows([target]);
 
 			await executionPersistence.hardDelete(target);
 
-			const [rows] = executionRepository.deleteByIds.mock.invocationCallOrder;
+			const [rows] = executionRepository.deleteWithBundleFileNames.mock.invocationCallOrder;
 			const [binary] = binaryDataService.deleteMany.mock.invocationCallOrder;
 			const [blobs] = jsonStore.delete.mock.invocationCallOrder;
 			expect(binary).toBeLessThan(blobs);
@@ -2391,6 +2658,8 @@ describe('ExecutionPersistence', () => {
 				}),
 			);
 
+			storeRows([{ executionId: 'exec-1', workflowId: 'wf-1', storedAt: 'fs' }]);
+
 			await executionPersistence.hardDeleteById('exec-1');
 
 			expect(executionRepository.findOne).toHaveBeenCalledWith({
@@ -2398,12 +2667,17 @@ describe('ExecutionPersistence', () => {
 				where: { id: 'exec-1' },
 				withDeleted: true,
 			});
-			expect(executionRepository.deleteByIds).toHaveBeenCalledWith(['exec-1']);
+			expect(deletedRowIds()).toEqual([['exec-1']]);
 			expect(binaryDataService.deleteMany).toHaveBeenCalledWith([
 				{ type: 'execution', executionId: 'exec-1', workflowId: 'wf-1', storedAt: 'fs' },
 			]);
 			expect(jsonStore.delete).toHaveBeenCalledWith([
-				{ executionId: 'exec-1', workflowId: 'wf-1', storedAt: 'fs' },
+				{
+					executionId: 'exec-1',
+					workflowId: 'wf-1',
+					storedAt: 'fs',
+					bundleFileName: 'bundle.json',
+				},
 			]);
 		});
 
@@ -2412,7 +2686,7 @@ describe('ExecutionPersistence', () => {
 
 			await executionPersistence.hardDeleteById('missing');
 
-			expect(executionRepository.deleteByIds).not.toHaveBeenCalled();
+			expect(executionRepository.deleteWithBundleFileNames).not.toHaveBeenCalled();
 			expect(binaryDataService.deleteMany).not.toHaveBeenCalled();
 			expect(jsonStore.delete).not.toHaveBeenCalled();
 		});
@@ -2435,11 +2709,14 @@ describe('ExecutionPersistence', () => {
 				{ workflowId: 'wf-4', executionId: 'exec-4', storedAt: 'db' as const },
 			];
 			executionRepository.findExecutionsToDelete.mockResolvedValue(refs);
+			storeRows(refs);
 
 			await executionPersistence.hardDeleteBy(criteria);
 
 			expect(executionRepository.findExecutionsToDelete).toHaveBeenCalledWith(criteria);
-			expect(jsonStore.delete).toHaveBeenCalledWith([refs[0], refs[1], refs[2]]);
+			expect(jsonStore.delete).toHaveBeenCalledWith(
+				refs.slice(0, 3).map((ref) => ({ ...ref, bundleFileName: 'bundle.json' })),
+			);
 		});
 
 		it('should delete no blob data when no refs are returned', async () => {
@@ -2448,7 +2725,7 @@ describe('ExecutionPersistence', () => {
 			await executionPersistence.hardDeleteBy(criteria);
 
 			expect(jsonStore.delete).not.toHaveBeenCalled();
-			expect(executionRepository.deleteByIds).not.toHaveBeenCalled();
+			expect(executionRepository.deleteWithBundleFileNames).not.toHaveBeenCalled();
 		});
 
 		it('should keep the rows and skip the payload delete when the binary delete fails', async () => {
@@ -2460,7 +2737,7 @@ describe('ExecutionPersistence', () => {
 			await expect(executionPersistence.hardDeleteBy(criteria)).rejects.toThrow('azure down');
 
 			expect(jsonStore.delete).not.toHaveBeenCalled();
-			expect(executionRepository.deleteByIds).not.toHaveBeenCalled();
+			expect(executionRepository.deleteWithBundleFileNames).not.toHaveBeenCalled();
 		});
 	});
 
@@ -2478,16 +2755,21 @@ describe('ExecutionPersistence', () => {
 				.mockResolvedValueOnce([executionRow('exec-1'), executionRow('exec-2', 'fs')])
 				.mockResolvedValueOnce([executionRow('exec-3')])
 				.mockResolvedValueOnce([]);
+			storeRows([executionRow('exec-2', 'fs')]);
 
 			await executionPersistence.hardDeleteByWorkflowId('wf-1');
 
 			expect(executionRepository.findForDeletionByWorkflowId).toHaveBeenCalledTimes(3);
 			expect(executionRepository.findForDeletionByWorkflowId).toHaveBeenCalledWith('wf-1', 500);
-			expect(executionRepository.deleteByIds).toHaveBeenNthCalledWith(1, ['exec-1', 'exec-2']);
-			expect(executionRepository.deleteByIds).toHaveBeenNthCalledWith(2, ['exec-3']);
+			expect(deletedRowIds()).toEqual([['exec-1', 'exec-2'], ['exec-3']]);
 			expect(binaryDataService.deleteMany).toHaveBeenCalledTimes(2);
 			expect(jsonStore.delete).toHaveBeenNthCalledWith(1, [
-				{ executionId: 'exec-2', workflowId: 'wf-1', storedAt: 'fs' },
+				{
+					executionId: 'exec-2',
+					workflowId: 'wf-1',
+					storedAt: 'fs',
+					bundleFileName: 'bundle.json',
+				},
 			]);
 		});
 
@@ -2496,7 +2778,7 @@ describe('ExecutionPersistence', () => {
 
 			await executionPersistence.hardDeleteByWorkflowId('wf-1');
 
-			expect(executionRepository.deleteByIds).not.toHaveBeenCalled();
+			expect(executionRepository.deleteWithBundleFileNames).not.toHaveBeenCalled();
 			expect(binaryDataService.deleteMany).not.toHaveBeenCalled();
 			expect(jsonStore.delete).not.toHaveBeenCalled();
 		});
@@ -2505,8 +2787,8 @@ describe('ExecutionPersistence', () => {
 			executionRepository.findForDeletionByWorkflowId
 				.mockResolvedValueOnce([executionRow('exec-1')])
 				.mockResolvedValueOnce([executionRow('exec-2')]);
-			executionRepository.deleteByIds
-				.mockResolvedValueOnce(mock())
+			executionRepository.deleteWithBundleFileNames
+				.mockResolvedValueOnce([])
 				.mockRejectedValueOnce(new Error('connection lost'));
 
 			await expect(executionPersistence.hardDeleteByWorkflowId('wf-1')).rejects.toThrow(
@@ -2514,8 +2796,7 @@ describe('ExecutionPersistence', () => {
 			);
 
 			// first batch was deleted before the failure; retrying resumes from the rest
-			expect(executionRepository.deleteByIds).toHaveBeenNthCalledWith(1, ['exec-1']);
-			expect(executionRepository.deleteByIds).toHaveBeenNthCalledWith(2, ['exec-2']);
+			expect(deletedRowIds()).toEqual([['exec-1'], ['exec-2']]);
 			expect(executionRepository.findForDeletionByWorkflowId).toHaveBeenCalledTimes(2);
 		});
 
@@ -2598,7 +2879,7 @@ describe('ExecutionPersistence', () => {
 				expect.objectContaining({ id: 'exec-1' }),
 				{ deletedAt: new Date(now - 3600_000), ...outcome },
 			);
-			expect(executionRepository.deleteByIds).not.toHaveBeenCalled();
+			expect(executionRepository.deleteWithBundleFileNames).not.toHaveBeenCalled();
 
 			vi.useRealTimers();
 		});
@@ -2628,9 +2909,9 @@ describe('ExecutionPersistence', () => {
 				{ id: 'exec-1', status: In(['new', 'running', 'unknown', 'waiting']) },
 				outcome,
 			);
-			expect(executionRepository.deleteByIds).toHaveBeenCalledWith(['exec-1']);
+			expect(deletedRowIds()).toEqual([['exec-1']]);
 			const [writeOrder] = executionRepository.update.mock.invocationCallOrder;
-			const [deleteOrder] = executionRepository.deleteByIds.mock.invocationCallOrder;
+			const [deleteOrder] = executionRepository.deleteWithBundleFileNames.mock.invocationCallOrder;
 			expect(writeOrder).toBeLessThan(deleteOrder);
 		});
 	});
@@ -2988,15 +3269,19 @@ describe('ExecutionPersistence', () => {
 			const mockTx = createMockTransaction();
 			executionRepository.runInTransaction = createMockRunInTransaction(mockTx);
 
+			const insertBuilder = createMockInsertBuilder();
+			mockTx.createQueryBuilder.mockReturnValue(insertBuilder as never);
+
 			const executionId = await executionPersistence.createRecordWithoutRun(createPayload);
 
 			expect(executionId).toBe('exec-1');
-			expect(mockTx.insert).toHaveBeenCalledWith(
-				ExecutionEntity,
-				expect.objectContaining({ storedAt: loc }),
-			);
+			expect(insertBuilder.inserted).toMatchObject({ id: 'exec-1', storedAt: loc });
 			expect(jsonStore.write).toHaveBeenCalledWith(
-				{ workflowId: 'workflow-123', executionId: 'exec-1' },
+				{
+					workflowId: 'workflow-123',
+					executionId: 'exec-1',
+					bundleFileName: expect.stringMatching(/^bundle-/) as string,
+				},
 				expect.objectContaining({ workflowVersionId: 'version-abc' }),
 				loc,
 			);

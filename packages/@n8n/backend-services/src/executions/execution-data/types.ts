@@ -9,6 +9,8 @@ export type ExecutionRef = {
 	executionId: string;
 };
 
+export type BundleRef = ExecutionRef & { bundleFileName: string };
+
 export function createExecutionRef(workflowId: string, executionId: string): ExecutionRef {
 	return { workflowId, executionId };
 }

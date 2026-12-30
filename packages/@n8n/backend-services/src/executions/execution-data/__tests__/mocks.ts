@@ -1,7 +1,7 @@
 import type { IWorkflowBase } from 'n8n-workflow';
 
 import { createExecutionRef } from '../types';
-import type { ExecutionDataPayload } from '../types';
+import type { BundleRef, ExecutionDataPayload } from '../types';
 
 export const workflowId = '123';
 export const executionId = '456';
@@ -24,4 +24,7 @@ export const payload: ExecutionDataPayload = {
 	workflowVersionId: 'version-789',
 };
 
-export const ref = createExecutionRef(workflowId, executionId);
+export const ref: BundleRef = {
+	...createExecutionRef(workflowId, executionId),
+	bundleFileName: 'bundle.json',
+};

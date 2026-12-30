@@ -35,16 +35,20 @@ const path = require('node:path');
 const [workflowId, executionId] = process.argv.slice(1);
 const n8nFolder = path.join(process.env.N8N_USER_FOLDER || os.homedir(), '.n8n');
 const storageRoot = process.env.N8N_STORAGE_PATH || path.join(n8nFolder, 'storage');
-const bundlePath = path.join(
+const bundleDir = path.join(
 	storageRoot,
 	'workflows',
 	workflowId,
 	'executions',
 	executionId,
 	'execution_data',
-	'bundle.json',
 );
-const exists = fs.existsSync(bundlePath);
+// Older images write \`bundle.json\`, newer images write \`bundle-{random}.json\`.
+const bundleFiles = fs.existsSync(bundleDir)
+	? fs.readdirSync(bundleDir).filter((name) => /^bundle(-[0-9a-f]{16})?\\.json$/.test(name))
+	: [];
+const bundlePath = path.join(bundleDir, bundleFiles.length === 1 ? bundleFiles[0] : 'bundle.json');
+const exists = bundleFiles.length === 1;
 const raw = exists ? fs.readFileSync(bundlePath, 'utf8') : '';
 process.stdout.write(JSON.stringify({ bundlePath, exists, raw }));
 `;

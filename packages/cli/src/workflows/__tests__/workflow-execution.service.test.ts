@@ -716,6 +716,14 @@ describe('WorkflowExecutionService', () => {
 		const trx = mock<Transaction>();
 		let fence: MockProxy<LeaseFence<OperationContext>>;
 		let responsePromise: MockProxy<IDeferredPromise<IExecuteResponsePromiseData>>;
+		const writtenData = {
+			workflowId: 'wf-1',
+			executionId: 'exec-7',
+			bundleFileName: 'bundle-a.json',
+			storedAt: 'fs' as const,
+			jsonSizeBytes: 10,
+			binaryDataSizeBytes: 0,
+		};
 
 		const runFencedWorkflow = async (deduplicationKey?: string) =>
 			await workflowExecutionService.runFencedWorkflow(
@@ -738,6 +746,7 @@ describe('WorkflowExecutionService', () => {
 			transactionRunner.run.mockImplementation(
 				async (context, fn) => await fn({ ...context, trx }),
 			);
+			executionPersistence.writeExecutionDataBeforeInsert.mockResolvedValue(writtenData);
 			executionPersistence.createForAdmittedRun.mockResolvedValue('exec-7');
 			workflowRunner.run.mockResolvedValue('exec-7');
 			workflowRunner.establishContextForPersistence.mockResolvedValue(undefined);
@@ -757,11 +766,15 @@ describe('WorkflowExecutionService', () => {
 					deduplicationKey: 'key-1',
 				}),
 				expect.objectContaining({ trx, policyCleared: admission }),
-				{ projectId: 'test-project-id', deferUntilCommitted: expect.any(Function) },
+				{ projectId: 'test-project-id', writtenData, deferUntilCommitted: expect.any(Function) },
 			);
 			expect(fence.isHeld.mock.invocationCallOrder[0]).toBeLessThan(
 				executionPersistence.createForAdmittedRun.mock.invocationCallOrder[0],
 			);
+			expect(
+				executionPersistence.writeExecutionDataBeforeInsert.mock.invocationCallOrder[0],
+			).toBeLessThan(transactionRunner.run.mock.invocationCallOrder[0]);
+			expect(executionPersistence.deleteIfUnreferenced).not.toHaveBeenCalled();
 			expect(workflowRunner.run).toHaveBeenCalledWith(
 				expect.objectContaining({ workflowData: workflow, deduplicationKey: 'key-1' }),
 				true,
@@ -805,6 +818,7 @@ describe('WorkflowExecutionService', () => {
 			await expect(runFencedWorkflow('key-1')).rejects.toBe(commitError);
 
 			expect(deferredTask).not.toHaveBeenCalled();
+			expect(executionPersistence.deleteIfUnreferenced).toHaveBeenCalledWith(writtenData);
 		});
 
 		test('starts no execution and rejects with a refusal when the lease is no longer held', async () => {
@@ -813,6 +827,7 @@ describe('WorkflowExecutionService', () => {
 			await expect(runFencedWorkflow()).rejects.toBeInstanceOf(LeasedTriggerStartRefusedError);
 
 			expect(executionPersistence.createForAdmittedRun).not.toHaveBeenCalled();
+			expect(executionPersistence.deleteIfUnreferenced).toHaveBeenCalledWith(writtenData);
 			expect(workflowRunner.run).not.toHaveBeenCalled();
 			expect(responsePromise.reject).toHaveBeenCalledWith(
 				expect.any(LeasedTriggerStartRefusedError),
@@ -870,6 +885,7 @@ describe('WorkflowExecutionService', () => {
 
 			expect(rejection).toBe(insertError);
 			expect(rejection).not.toBeInstanceOf(LeasedTriggerStartRefusedError);
+			expect(executionPersistence.deleteIfUnreferenced).toHaveBeenCalledWith(writtenData);
 			expect(workflowRunner.run).not.toHaveBeenCalled();
 		});
 

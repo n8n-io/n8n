@@ -6,7 +6,9 @@ import {
 	CorruptedExecutionDataError,
 	ExecutionDataJsonStore,
 	isExecutionDataPayload,
+	newBundleFileName,
 	type BlobStorageLocation,
+	type BundleRef,
 	type BundleWorkflowSnapshot,
 	type ExecutionDataPayload,
 	type ExecutionRef,
@@ -56,7 +58,10 @@ import { DuplicateExecutionError } from '../errors/duplicate-execution.error';
 
 type DeletionTarget = ExecutionRef & { storedAt: ExecutionDataStorageLocation };
 
-type ReclaimedTombstone = DeletionTarget & { mode: WorkflowExecuteMode };
+type ReclaimedTombstone = DeletionTarget & {
+	bundleFileName: string;
+	mode: WorkflowExecuteMode;
+};
 
 export type CreateExecutionOptions = {
 	/** Who started the run. The execution row does not store it, so the ledger gets it here. */
@@ -75,6 +80,15 @@ export type CreateExecutionOptions = {
 	 * Without it, the work runs when the insert returns.
 	 */
 	deferUntilCommitted?: (task: () => Promise<void>) => void;
+	/** Bundle from {@link ExecutionPersistence.writeExecutionDataBeforeInsert}. The caller discards it if the create fails. */
+	writtenData?: WrittenExecutionData | null;
+};
+
+type BlobBundleRef = BundleRef & { storedAt: BlobStorageLocation };
+
+export type WrittenExecutionData = BlobBundleRef & {
+	jsonSizeBytes: number;
+	binaryDataSizeBytes: number;
 };
 
 /** A context that carries the admission token of the run. */
@@ -127,6 +141,8 @@ export class ExecutionPersistence {
 	 */
 	private static readonly maxBulkDeletionBatchesPerRun = 20_000;
 
+	private static readonly maxDataChangeAttempts = 5;
+
 	constructor(
 		private readonly executionRepository: ExecutionRepository,
 		private readonly binaryDataService: BinaryDataService,
@@ -175,10 +191,64 @@ export class ExecutionPersistence {
 		return await this.insertExecution(payload, ctx, options);
 	}
 
+	/** Reserves an execution ID and writes the execution data bundle for it. Returns `null` in `db` mode. */
+	async writeExecutionDataBeforeInsert(
+		payload: CreateExecutionPayload,
+	): Promise<WrittenExecutionData | null> {
+		const storedAt = this.storageConfig.modeTag;
+		if (storedAt === 'db') return null;
+
+		const { data, workflowData } = payload;
+		const ref = {
+			workflowId: workflowData.id,
+			executionId: await this.executionRepository.reserveId(),
+			bundleFileName: newBundleFileName(),
+		};
+		const bundle: ExecutionDataPayload = {
+			data: stringify(data),
+			workflowData: toWorkflowSnapshot(workflowData),
+			workflowVersionId: workflowData.versionId ?? null,
+		};
+		const jsonSizeBytes = await this.writeBundle({ ...ref, storedAt }, bundle);
+		return { ...ref, storedAt, jsonSizeBytes, binaryDataSizeBytes: sumBinaryDataBytes(data) };
+	}
+
+	async deleteIfUnreferenced(target: BlobBundleRef | null) {
+		if (!target) return;
+		try {
+			const row = await this.executionRepository.findOne({
+				where: { id: target.executionId },
+				select: ['id', 'bundleFileName'],
+				withDeleted: true,
+			});
+			if (row?.bundleFileName === target.bundleFileName) return;
+			await this.jsonStore.delete([target]);
+		} catch (error) {
+			this.errorReporter.error(error, {
+				extra: { executionId: target.executionId, storedAt: target.storedAt },
+			});
+		}
+	}
+
+	/** Writes the bundle file, and deletes it if the write fails. */
+	private async writeBundle(target: BlobBundleRef, bundle: ExecutionDataPayload) {
+		const { storedAt, ...ref } = target;
+		try {
+			return await this.trackWrite(
+				storedAt,
+				ref.workflowId,
+				async () => await this.jsonStore.write(ref, bundle, storedAt),
+			);
+		} catch (error) {
+			await this.deleteBundles([target]);
+			throw error;
+		}
+	}
+
 	/**
 	 * Create an execution entity and persist its data to the configured storage.
 	 * - In `db` mode, we write both entity and data to the DB in a transaction.
-	 * - In blob modes (`fs`, `s3`, `az`), we write the entity to the DB and its data to the blob store.
+	 * - In blob modes (`fs`, `s3`, `az`), we write the data first, then insert the row.
 	 *
 	 * With a `ctx` carrying a transaction, this row commits together with everything
 	 * else in it; with none, it gets a transaction of its own.
@@ -189,39 +259,56 @@ export class ExecutionPersistence {
 		options: CreateExecutionOptions,
 	): Promise<string> {
 		const { data: rawData, workflowData, ...rest } = payload;
-		const { id } = workflowData;
-		const workflowSnapshot = toWorkflowSnapshot(workflowData);
-		const storedAt = this.storageConfig.modeTag;
 		const workflowVersionId = workflowData.versionId ?? null;
-		const executionEntity = { ...rest, createdAt: new Date(), storedAt, workflowVersionId };
+		const createdAt = new Date();
+
+		const callerWroteData = options.writtenData !== undefined;
+		const writtenData = options.writtenData ?? (await this.writeExecutionDataBeforeInsert(payload));
+		const baseEntity = { ...rest, createdAt, workflowVersionId };
+		const executionEntity = writtenData
+			? {
+					...baseEntity,
+					id: writtenData.executionId,
+					storedAt: writtenData.storedAt,
+					bundleFileName: writtenData.bundleFileName,
+					jsonSizeBytes: writtenData.jsonSizeBytes,
+					binaryDataSizeBytes: writtenData.binaryDataSizeBytes,
+				}
+			: { ...baseEntity, storedAt: 'db' as const };
 
 		let reclaimedTombstone: ReclaimedTombstone | null = null;
-		const failedCreate: {
-			blobTarget: (ExecutionRef & { storedAt: BlobStorageLocation }) | null;
-		} = { blobTarget: null };
 		try {
 			const executionId = await this.executionRepository.runInTransaction(ctx, async (tx, c) => {
 				reclaimedTombstone = await this.reclaimTombstone(tx, executionEntity.deduplicationKey);
-				const { identifiers } = await tx.insert(ExecutionEntity, executionEntity);
+				// Postgres leaves out a serial id unless the insert lists its columns.
+				const { identifiers } = writtenData
+					? await tx
+							.createQueryBuilder()
+							.insert()
+							.into(ExecutionEntity, Object.keys(executionEntity))
+							.values(executionEntity)
+							.execute()
+					: await tx.insert(ExecutionEntity, executionEntity);
 				const executionId = String(identifiers[0].id);
 				await options.onInserted?.(executionId);
-				const ref = { workflowId: id, executionId };
-				if (storedAt !== 'db') failedCreate.blobTarget = { ...ref, storedAt };
 
-				const jsonSizeBytes = await this.trackWrite(storedAt, ref.workflowId, async () => {
-					const bundle: ExecutionDataPayload = {
-						data: stringify(rawData),
-						workflowData: workflowSnapshot,
-						workflowVersionId,
-					};
-					return await this.writeData(storedAt, ref, bundle, tx);
-				});
-				const binaryDataSizeBytes = sumBinaryDataBytes(rawData);
-				await tx.update(
-					ExecutionEntity,
-					{ id: executionId },
-					{ jsonSizeBytes, binaryDataSizeBytes },
-				);
+				if (!writtenData) {
+					const ref = { workflowId: workflowData.id, executionId };
+					const jsonSizeBytes = await this.trackWrite('db', ref.workflowId, async () => {
+						const bundle: ExecutionDataPayload = {
+							data: stringify(rawData),
+							workflowData: toWorkflowSnapshot(workflowData),
+							workflowVersionId,
+						};
+						return await this.dbStore.write(ref, bundle, tx);
+					});
+					const binaryDataSizeBytes = sumBinaryDataBytes(rawData);
+					await tx.update(
+						ExecutionEntity,
+						{ id: executionId },
+						{ jsonSizeBytes, binaryDataSizeBytes },
+					);
+				}
 
 				if (this.executionLedger.isEnabled) {
 					await this.executionLedger.recordCreated(
@@ -257,19 +344,7 @@ export class ExecutionPersistence {
 
 			return executionId;
 		} catch (error) {
-			const failedTarget = failedCreate.blobTarget;
-			if (failedTarget) {
-				try {
-					await this.jsonStore.delete([failedTarget]);
-				} catch (cleanupError) {
-					this.errorReporter.error(cleanupError, {
-						extra: {
-							executionId: failedTarget.executionId,
-							storedAt: failedTarget.storedAt,
-						},
-					});
-				}
-			}
+			if (!callerWroteData) await this.deleteIfUnreferenced(writtenData);
 			if (executionEntity.deduplicationKey && this.isDuplicateExecutionError(error)) {
 				throw new DuplicateExecutionError(executionEntity.deduplicationKey, error);
 			}
@@ -312,7 +387,7 @@ export class ExecutionPersistence {
 		// most one row carries this key.
 		const tombstone = await tx.findOne(ExecutionEntity, {
 			where: { deduplicationKey, status: 'new' },
-			select: ['id', 'workflowId', 'storedAt', 'mode'],
+			select: ['id', 'workflowId', 'storedAt', 'bundleFileName', 'mode'],
 		});
 		if (!tombstone) return null;
 
@@ -326,6 +401,7 @@ export class ExecutionPersistence {
 		return {
 			workflowId: tombstone.workflowId,
 			executionId: tombstone.id,
+			bundleFileName: tombstone.bundleFileName,
 			storedAt: tombstone.storedAt,
 			mode: tombstone.mode,
 		};
@@ -339,7 +415,7 @@ export class ExecutionPersistence {
 	 * delete already removed. A failed cleanup only leaks the orphan blob, so it is
 	 * reported rather than allowed to fail the (already-persisted) create.
 	 */
-	private async deleteReclaimedTombstoneData(target: DeletionTarget | null): Promise<void> {
+	private async deleteReclaimedTombstoneData(target: ReclaimedTombstone | null): Promise<void> {
 		if (!target) return;
 		// A `db`-stored tombstone's data cascaded with the row delete, so `toBlobRefs`
 		// narrows it away and there is nothing to clear out of band.
@@ -394,22 +470,24 @@ export class ExecutionPersistence {
 
 		const entity = await this.executionRepository.findOne({
 			where: this.buildEntityWhereCondition(executionId, conditions),
-			select: ['id', 'workflowId', 'storedAt', 'workflowVersionId'],
+			select: ['id', 'workflowId', 'storedAt', 'workflowVersionId', 'bundleFileName'],
 			withDeleted: conditions?.includeDeleted,
 		});
 
 		if (!entity) return { updated: false, ended: false };
 
+		if (entity.storedAt !== 'db') {
+			return await this.applyBlobDataUpdate(
+				{ ...entity, storedAt: entity.storedAt },
+				execution,
+				conditions,
+				gate,
+			);
+		}
+
 		const ref = { workflowId: entity.workflowId, executionId };
 
-		return await this.applyDataUpdate(
-			ref,
-			entity.storedAt,
-			entity.workflowVersionId,
-			execution,
-			conditions,
-			gate,
-		);
+		return await this.applyDbDataUpdate(ref, entity.workflowVersionId, execution, conditions, gate);
 	}
 
 	/**
@@ -506,7 +584,11 @@ export class ExecutionPersistence {
 		options: { unflattenData?: boolean; includeAnnotation?: boolean; maxDataSizeBytes?: number },
 	): Promise<FoundExecution | undefined> {
 		const max = this.maxDisplayDataSize(options);
-		const ref = { workflowId: entity.workflowId, executionId: entity.id };
+		const ref = {
+			workflowId: entity.workflowId,
+			executionId: entity.id,
+			bundleFileName: entity.bundleFileName,
+		};
 
 		// Over the limit: skip reading run data, loading only the workflow snapshot. Size is known
 		// from `jsonSizeBytes`, or (legacy db rows where it's 0) queried cheaply from the DB. Blob
@@ -621,19 +703,26 @@ export class ExecutionPersistence {
 		const max = this.maxDisplayDataSize(options);
 
 		// A narrowing `select` must still include the fields we route and read by: `storedAt` (else
-		// every execution defaults to the fs store) and `id`/`workflowId` (else no bundle resolves).
-		// With the guard active also `jsonSizeBytes` (to decide) and `workflowVersionId` (for the
-		// skipped response). An undefined `select` loads all columns, so no action.
+		// every execution defaults to the fs store) and `id`/`workflowId`/`bundleFileName` (else no bundle
+		// resolves). With the guard active also `jsonSizeBytes` (to decide) and `workflowVersionId`
+		// (for the skipped response). An undefined `select` loads all columns, so no action.
 		if (queryParams.select) {
 			const guardFields = max > 0 ? (['jsonSizeBytes', 'workflowVersionId'] as const) : [];
 			if (Array.isArray(queryParams.select)) {
-				for (const field of ['id', 'workflowId', 'storedAt', ...guardFields] as const) {
+				for (const field of [
+					'id',
+					'workflowId',
+					'storedAt',
+					'bundleFileName',
+					...guardFields,
+				] as const) {
 					if (!queryParams.select.includes(field)) queryParams.select.push(field);
 				}
 			} else {
 				queryParams.select.id = true;
 				queryParams.select.workflowId = true;
 				queryParams.select.storedAt = true;
+				queryParams.select.bundleFileName = true;
 				for (const field of guardFields) queryParams.select[field] = true;
 			}
 		}
@@ -654,7 +743,11 @@ export class ExecutionPersistence {
 		}
 		await Promise.all(
 			[...entitiesByLocation].map(async ([location, group]) => {
-				const refs = group.map((e) => ({ workflowId: e.workflowId, executionId: e.id }));
+				const refs = group.map((e) => ({
+					workflowId: e.workflowId,
+					executionId: e.id,
+					bundleFileName: e.bundleFileName,
+				}));
 				const start = Date.now();
 				let success = false;
 				let unreadableBundles = 0;
@@ -662,7 +755,7 @@ export class ExecutionPersistence {
 					const bundles =
 						location === 'db'
 							? await this.dbStore.readMany(refs)
-							: await this.jsonStore.readMany(refs.map((ref) => ({ ...ref, storedAt: location })));
+							: await this.readBlobBundles(refs, location);
 					const missing = group.filter((e) => !bundles.has(e.id));
 					if (missing.length > 0) this.executionRepository.reportInvalidExecutions(missing);
 					unreadableBundles = missing.length;
@@ -872,10 +965,36 @@ export class ExecutionPersistence {
 		await this.binaryDataService.deleteMany(
 			targets.map((t) => ({ type: 'execution' as const, ...t })),
 		);
-		// Payload next. A failure leaves the rows, so the next run retries them.
-		await this.jsonStore.delete(this.toBlobRefs(targets));
+		await this.deleteRowsAndBundles(targets.map((t) => t.executionId));
+	}
 
-		await this.executionRepository.deleteByIds(targets.map((t) => t.executionId));
+	/** Deletes each row and the file it names. Retries the rows whose `bundleFileName` changed meanwhile. */
+	private async deleteRowsAndBundles(executionIds: string[]) {
+		let remainingIds = executionIds;
+		for (let attempt = 1; remainingIds.length > 0; attempt++) {
+			if (attempt > ExecutionPersistence.maxDataChangeAttempts) {
+				throw new UnexpectedError('Execution data kept changing during a delete', {
+					extra: { executionIds: remainingIds },
+				});
+			}
+
+			const rows = await this.executionRepository.find({
+				where: { id: In(remainingIds) },
+				select: ['id', 'workflowId', 'storedAt', 'bundleFileName'],
+				withDeleted: true,
+			});
+			await this.jsonStore.delete(
+				this.toBlobRefs(
+					rows.map((row) => ({
+						workflowId: row.workflowId,
+						executionId: row.id,
+						bundleFileName: row.bundleFileName,
+						storedAt: row.storedAt,
+					})),
+				),
+			);
+			remainingIds = await this.executionRepository.deleteWithBundleFileNames(rows);
+		}
 	}
 
 	/** Resolve and remove one execution together with every storage-backed payload it owns. */
@@ -1058,9 +1177,8 @@ export class ExecutionPersistence {
 		return unfinished.length > 0 ? { ...where, status: In([...unfinished]) } : undefined;
 	}
 
-	private async applyDataUpdate(
+	private async applyDbDataUpdate(
 		ref: ExecutionRef,
-		mode: ExecutionDataStorageLocation,
 		workflowVersionId: string | null,
 		execution: Partial<IExecutionResponse>,
 		conditions: UpdateExecutionConditions | undefined,
@@ -1069,12 +1187,8 @@ export class ExecutionPersistence {
 		const { data, workflowData } = execution;
 		const updatableColumns = this.pickUpdatableEntityColumns(execution);
 
-		// Skip the read on a full overwrite. Safe only with a known version id, except in db mode:
-		// the DB overwrite leaves that column untouched, whereas a blob write would clobber it with null.
-		const isFullOverwrite =
-			data !== undefined &&
-			workflowData !== undefined &&
-			(workflowVersionId !== null || mode === 'db');
+		// Skip the read on a full overwrite. The DB overwrite leaves the version id column untouched.
+		const isFullOverwrite = data !== undefined && workflowData !== undefined;
 
 		return await this.executionRepository.manager.transaction(async (tx) => {
 			const whereCondition = this.buildEntityWhereCondition(ref.executionId, conditions);
@@ -1107,16 +1221,13 @@ export class ExecutionPersistence {
 
 			if (isFullOverwrite) {
 				const binaryDataSizeBytes = sumBinaryDataBytes(data);
-				const jsonSizeBytes = await this.trackWrite(mode, ref.workflowId, async () => {
+				const jsonSizeBytes = await this.trackWrite('db', ref.workflowId, async () => {
 					const bundle: ExecutionDataPayload = {
 						data: stringify(data),
 						workflowData: toWorkflowSnapshot(workflowData),
 						workflowVersionId,
 					};
-
-					return mode === 'db'
-						? await this.dbStore.overwrite(ref, bundle, tx)
-						: await this.jsonStore.write(ref, bundle, mode);
+					return await this.dbStore.overwrite(ref, bundle, tx);
 				});
 
 				await tx.update(
@@ -1127,47 +1238,154 @@ export class ExecutionPersistence {
 				return { updated: true, ended };
 			}
 
-			const stored = await this.trackRead(mode, async () =>
-				data !== undefined && mode === 'db'
+			const stored = await this.trackRead('db', async () =>
+				data !== undefined
 					? await this.dbStore.readWorkflowData(ref, tx) // do not load .data, it will be overwritten
-					: await this.readData(mode, ref, tx),
+					: await this.dbStore.read(ref, tx),
 			);
 			if (!stored) throw new MissingExecutionDataError(ref);
 
-			const jsonSizeBytes = await this.trackWrite(mode, ref.workflowId, async () => {
-				let serializedData: string;
-
-				if (data !== undefined) {
-					// the caller replaces it, the stored one was not read
-					serializedData = stringify(data);
-				} else if (isExecutionDataPayload(stored)) {
-					// carried over from the full read
-					serializedData = stored.data;
-				} else {
-					// should not happen, ensures serializedData type safety
-					throw new UnreadableRunDataError(ref);
-				}
-
-				const bundle: ExecutionDataPayload = {
-					data: serializedData,
-					workflowData: workflowData ? toWorkflowSnapshot(workflowData) : stored.workflowData,
-					workflowVersionId: stored.workflowVersionId,
-				};
-
-				return await this.writeData(mode, ref, bundle, tx);
-			});
-
-			// Binary size is derived from the in-memory run data, so only recompute it when the
-			// caller supplied `data`. A workflowData-only update leaves the column untouched (and
-			// doesn't affect binary anyway), mirroring when `jsonSizeBytes` would have changed.
-			const sizeColumns =
-				data !== undefined
-					? { jsonSizeBytes, binaryDataSizeBytes: sumBinaryDataBytes(data) }
-					: { jsonSizeBytes };
-			await tx.update(ExecutionEntity, { id: ref.executionId }, sizeColumns);
+			const bundle = this.mergeBundle(ref, execution, stored);
+			const jsonSizeBytes = await this.trackWrite(
+				'db',
+				ref.workflowId,
+				async () => await this.dbStore.write(ref, bundle, tx),
+			);
+			await tx.update(
+				ExecutionEntity,
+				{ id: ref.executionId },
+				this.sizeColumns(data, jsonSizeBytes),
+			);
 
 			return { updated: true, ended };
 		});
+	}
+
+	private mergeBundle(
+		ref: ExecutionRef,
+		{ data, workflowData }: Partial<IExecutionResponse>,
+		stored: BundleWorkflowSnapshot,
+	): ExecutionDataPayload {
+		let serializedData: string;
+
+		if (data !== undefined) {
+			// the caller replaces it, the stored one was not read
+			serializedData = stringify(data);
+		} else if (isExecutionDataPayload(stored)) {
+			// carried over from the full read
+			serializedData = stored.data;
+		} else {
+			// should not happen, ensures serializedData type safety
+			throw new UnreadableRunDataError(ref);
+		}
+
+		return {
+			data: serializedData,
+			workflowData: workflowData ? toWorkflowSnapshot(workflowData) : stored.workflowData,
+			workflowVersionId: stored.workflowVersionId,
+		};
+	}
+
+	// Binary size is derived from the in-memory run data, so only recompute it when the
+	// caller supplied `data`. A workflowData-only update leaves the column untouched (and
+	// doesn't affect binary anyway), mirroring when `jsonSizeBytes` would have changed.
+	private sizeColumns(data: IRunExecutionData | undefined, jsonSizeBytes: number) {
+		return data !== undefined
+			? { jsonSizeBytes, binaryDataSizeBytes: sumBinaryDataBytes(data) }
+			: { jsonSizeBytes };
+	}
+
+	/** Writes the bundle to a new file, then points the row to it if `bundleFileName` did not change meanwhile. Else retries. */
+	private async applyBlobDataUpdate(
+		entity: Pick<ExecutionEntity, 'id' | 'workflowId' | 'workflowVersionId' | 'bundleFileName'> & {
+			storedAt: BlobStorageLocation;
+		},
+		execution: Partial<IExecutionResponse>,
+		conditions: UpdateExecutionConditions | undefined,
+		gate: boolean,
+	): Promise<ExecutionOutcomeSaveResult> {
+		const { data, workflowData } = execution;
+		const { storedAt: mode, workflowVersionId } = entity;
+		const ref = { workflowId: entity.workflowId, executionId: entity.id };
+		const updatableColumns = this.pickUpdatableEntityColumns(execution);
+
+		// A merge takes the version id from the stored bundle, a full overwrite needs it known.
+		const isFullOverwrite =
+			data !== undefined && workflowData !== undefined && workflowVersionId !== null;
+
+		let expectedFileName = entity.bundleFileName;
+
+		for (let attempt = 1; ; attempt++) {
+			let bundle: ExecutionDataPayload | null = null;
+			if (isFullOverwrite) {
+				bundle = {
+					data: stringify(data),
+					workflowData: toWorkflowSnapshot(workflowData),
+					workflowVersionId,
+				};
+			} else {
+				const stored = await this.trackRead(
+					mode,
+					async () => await this.jsonStore.read({ ...ref, bundleFileName: expectedFileName }, mode),
+				);
+				if (stored) bundle = this.mergeBundle(ref, execution, stored);
+			}
+
+			if (bundle) {
+				const newBundle = { ...ref, bundleFileName: newBundleFileName(), storedAt: mode };
+				const sizeColumns = this.sizeColumns(data, await this.writeBundle(newBundle, bundle));
+				const previousFileName = expectedFileName;
+				let result: ExecutionOutcomeSaveResult;
+				try {
+					result = await this.writeEntityColumns(
+						async (where, columns) =>
+							await this.executionRepository.update(
+								{ ...where, bundleFileName: previousFileName },
+								{ ...columns, ...sizeColumns, bundleFileName: newBundle.bundleFileName },
+							),
+						ref.executionId,
+						updatableColumns,
+						conditions,
+						gate,
+					);
+				} catch (error) {
+					await this.deleteIfUnreferenced(newBundle);
+					throw error;
+				}
+
+				if (result.updated) {
+					await this.deleteBundles([{ ...newBundle, bundleFileName: previousFileName }]);
+					return result;
+				}
+				await this.deleteBundles([newBundle]);
+			}
+
+			const current = await this.executionRepository.findOne({
+				where: this.buildEntityWhereCondition(ref.executionId, conditions),
+				select: ['id', 'bundleFileName'],
+				withDeleted: conditions?.includeDeleted,
+			});
+			if (!current) return { updated: false, ended: false };
+			if (!bundle && current.bundleFileName === expectedFileName) {
+				throw new MissingExecutionDataError(ref);
+			}
+			if (attempt >= ExecutionPersistence.maxDataChangeAttempts) {
+				throw new UnexpectedError('Execution data kept changing during a write', {
+					extra: { executionId: ref.executionId },
+				});
+			}
+			expectedFileName = current.bundleFileName;
+		}
+	}
+
+	private async deleteBundles(refs: BlobBundleRef[]) {
+		try {
+			await this.jsonStore.delete(refs);
+		} catch (error) {
+			this.errorReporter.error(error, {
+				extra: { executionIds: refs.map((ref) => ref.executionId) },
+			});
+		}
 	}
 
 	/**
@@ -1280,27 +1498,45 @@ export class ExecutionPersistence {
 		}
 	}
 
-	/** Write execution data to `mode` storage. In `db` mode, the write participates in `tx`. */
-	private async writeData(
-		mode: ExecutionDataStorageLocation,
-		ref: ExecutionRef,
-		payload: ExecutionDataPayload,
-		tx: EntityManager,
-	): Promise<number> {
-		return mode === 'db'
-			? await this.dbStore.write(ref, payload, tx)
-			: await this.jsonStore.write(ref, payload, mode);
-	}
-
-	/** Read execution data from `mode` storage. In `db` mode, the read participates in `tx` when given. */
+	/** Reads the bundle. If the file is missing, retries with the file that the row names now. */
 	private async readData(
 		mode: ExecutionDataStorageLocation,
-		ref: ExecutionRef,
-		tx?: EntityManager,
+		ref: BundleRef,
 	): Promise<ExecutionDataPayload | null> {
-		if (mode !== 'db') return await this.jsonStore.read(ref, mode);
+		if (mode === 'db') return await this.dbStore.read(ref);
 
-		return tx ? await this.dbStore.read(ref, tx) : await this.dbStore.read(ref);
+		const bundle = await this.jsonStore.read(ref, mode);
+		if (bundle) return bundle;
+		const row = await this.executionRepository.findOne({
+			where: { id: ref.executionId },
+			select: ['id', 'bundleFileName'],
+			withDeleted: true,
+		});
+		if (!row || row.bundleFileName === ref.bundleFileName) return null;
+		return await this.jsonStore.read({ ...ref, bundleFileName: row.bundleFileName }, mode);
+	}
+
+	private async readBlobBundles(refs: BundleRef[], location: BlobStorageLocation) {
+		const bundles = await this.jsonStore.readMany(
+			refs.map((ref) => ({ ...ref, storedAt: location })),
+		);
+		const missing = new Map(
+			refs.filter((ref) => !bundles.has(ref.executionId)).map((ref) => [ref.executionId, ref]),
+		);
+		if (missing.size === 0) return bundles;
+
+		const rows = await this.executionRepository.find({
+			where: { id: In([...missing.keys()]) },
+			select: ['id', 'bundleFileName'],
+			withDeleted: true,
+		});
+		const moved = rows.flatMap((row) => {
+			const ref = missing.get(row.id);
+			if (!ref || row.bundleFileName === ref.bundleFileName) return [];
+			return [{ ...ref, bundleFileName: row.bundleFileName, storedAt: location }];
+		});
+		for (const [id, bundle] of await this.jsonStore.readMany(moved)) bundles.set(id, bundle);
+		return bundles;
 	}
 
 	private async assembleExecution(

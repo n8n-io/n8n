@@ -929,8 +929,51 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		});
 	}
 
-	async deleteByIds(executionIds: string[]) {
-		return await this.delete({ id: In(executionIds) });
+	/** Deletes the rows whose `bundleFileName` did not change. Returns the ids of the rows that remain. */
+	async deleteWithBundleFileNames(rows: Array<Pick<ExecutionEntity, 'id' | 'bundleFileName'>>) {
+		if (rows.length === 0) return [];
+
+		await this.delete({
+			id: In(rows.map((row) => row.id)),
+			bundleFileName: In(rows.map((row) => row.bundleFileName)),
+		});
+
+		const remaining = await this.find({
+			where: { id: In(rows.map((row) => row.id)) },
+			select: ['id'],
+			withDeleted: true,
+		});
+		return remaining.map((row) => row.id);
+	}
+
+	/** Reserves the next execution ID. An unused ID leaves a gap. */
+	async reserveId(): Promise<string> {
+		const { schema, tableName } = this.metadata;
+
+		if (this.globalConfig.database.type === 'postgresdb') {
+			const table = schema ? `"${schema}"."${tableName}"` : `"${tableName}"`;
+			const rows = (await this.query("SELECT nextval(pg_get_serial_sequence($1, 'id')) AS id", [
+				table,
+			])) as Array<{ id: string | number }>;
+			return String(rows[0].id);
+		}
+
+		// With `AUTOINCREMENT`, SQLite never reuses an id at or below `sqlite_sequence.seq`.
+		return await this.manager.transaction(async (tx) => {
+			await tx.query(
+				'INSERT INTO sqlite_sequence (name, seq) SELECT ?, 0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)',
+				[tableName, tableName],
+			);
+			await tx.query(
+				`UPDATE sqlite_sequence SET seq = MAX(seq, (SELECT IFNULL(MAX(id), 0) FROM "${tableName}")) + 1 WHERE name = ?`,
+				[tableName],
+			);
+			const rows = await tx.query<Array<{ seq: number }>>(
+				'SELECT seq FROM sqlite_sequence WHERE name = ?',
+				[tableName],
+			);
+			return String(rows[0].seq);
+		});
 	}
 
 	/**

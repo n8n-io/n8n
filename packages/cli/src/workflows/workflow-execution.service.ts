@@ -455,19 +455,27 @@ export class WorkflowExecutionService {
 			deduplicationKey,
 		};
 
+		const writtenData = await this.executionPersistence.writeExecutionDataBeforeInsert(payload);
 		const afterCommit: Array<() => Promise<void>> = [];
-		const executionId = await this.transactionRunner.run({}, async (ctx) => {
-			if (!(await fence.isHeld(ctx))) return null;
+		let executionId: string | null;
+		try {
+			executionId = await this.transactionRunner.run({}, async (ctx) => {
+				if (!(await fence.isHeld(ctx))) return null;
 
-			return await this.executionPersistence.createForAdmittedRun(
-				payload,
-				{ ...ctx, policyCleared: admission },
-				{ projectId, deferUntilCommitted: (task) => afterCommit.push(task) },
-			);
-		});
+				return await this.executionPersistence.createForAdmittedRun(
+					payload,
+					{ ...ctx, policyCleared: admission },
+					{ projectId, writtenData, deferUntilCommitted: (task) => afterCommit.push(task) },
+				);
+			});
+		} catch (error) {
+			await this.executionPersistence.deleteIfUnreferenced(writtenData);
+			throw error;
+		}
 		for (const task of afterCommit) await task();
 
 		if (executionId === null) {
+			await this.executionPersistence.deleteIfUnreferenced(writtenData);
 			const error = new LeasedTriggerStartRefusedError();
 			responsePromise?.reject(error);
 

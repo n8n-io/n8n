@@ -95,6 +95,9 @@ export class ExecutionEntity {
 	@Column({ type: 'varchar', length: 2, nullable: false, default: 'db' })
 	storedAt: ExecutionDataStorageLocation;
 
+	@Column({ type: 'varchar', length: 32, default: 'bundle.json' })
+	bundleFileName: string;
+
 	@Column({ type: jsonColumnType, nullable: true })
 	tracingContext: ExecutionTracingContext | null;
 	/**

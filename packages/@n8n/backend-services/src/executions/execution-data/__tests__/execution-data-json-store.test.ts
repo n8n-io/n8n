@@ -48,9 +48,15 @@ it('should surface a corrupted bundle as `CorruptedExecutionDataError`', async (
 });
 
 it('should report each corrupt bundle once with a fixed diagnostic and keep valid bundles', async () => {
-	const good = createExecutionRef(workflowId, 'good');
-	const malformed = createExecutionRef(workflowId, 'malformed');
-	const unsupported = createExecutionRef(workflowId, 'unsupported');
+	const good = { ...createExecutionRef(workflowId, 'good'), bundleFileName: 'bundle.json' };
+	const malformed = {
+		...createExecutionRef(workflowId, 'malformed'),
+		bundleFileName: 'bundle.json',
+	};
+	const unsupported = {
+		...createExecutionRef(workflowId, 'unsupported'),
+		bundleFileName: 'bundle.json',
+	};
 	fsByteStore.read
 		.mockResolvedValueOnce(Buffer.from(JSON.stringify({ ...payload, version: 1 })))
 		.mockResolvedValueOnce(Buffer.from('JSON_MARKER'))
