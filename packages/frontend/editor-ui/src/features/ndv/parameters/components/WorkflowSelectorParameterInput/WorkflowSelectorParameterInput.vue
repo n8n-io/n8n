@@ -290,13 +290,14 @@ watch(
 	(val, old) => {
 		if (old.value !== val.value) {
 			isWorkflowMissing.value = false;
-		}
-		// We update the name only if the actual ID changed
-		// Because eagerly renaming the node when the target sub-workflow
-		// changed name means the workflow becomes unsaved and changed just by
-		// opening the ExecuteWorkflow node referencing the renamed workflow
-		if (old.value !== val.value && !isPlaceholderValue(val.value)) {
-			applyDefaultExecuteWorkflowNodeName(val.value);
+
+			// We update the name only if the actual ID changed
+			// Because eagerly renaming the node when the target sub-workflow
+			// changed name means the workflow becomes unsaved and changed just by
+			// opening the ExecuteWorkflow node referencing the renamed workflow
+			if (!isPlaceholderValue(val.value)) {
+				applyDefaultExecuteWorkflowNodeName(val.value);
+			}
 		}
 	},
 );
