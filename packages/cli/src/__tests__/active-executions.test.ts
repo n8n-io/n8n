@@ -160,6 +160,36 @@ describe('ActiveExecutions', () => {
 		expect(executionPersistence.createForAdmittedRun).not.toHaveBeenCalled();
 	});
 
+	test('reports the saved row before it waits for a concurrency slot', async () => {
+		const onExecutionSaved = vi.fn();
+		concurrencyControl.throttle.mockReturnValueOnce(new Promise<void>(() => {}));
+
+		void activeExecutions.addNewRun({ ...executionData, onExecutionSaved }, admission);
+		await new Promise(setImmediate);
+
+		expect(onExecutionSaved).toHaveBeenCalledTimes(1);
+	});
+
+	test('reports the saved row of a failed start', async () => {
+		const onExecutionSaved = vi.fn();
+		executionPersistence.createRecordWithoutRun.mockResolvedValue(FAKE_EXECUTION_ID);
+
+		await activeExecutions.addFailedStart({ ...executionData, onExecutionSaved });
+
+		expect(onExecutionSaved).toHaveBeenCalledTimes(1);
+	});
+
+	test('reports no saved row when the insert fails', async () => {
+		const onExecutionSaved = vi.fn();
+		executionPersistence.createForAdmittedRun.mockRejectedValueOnce(new Error('insert failed'));
+
+		await expect(
+			activeExecutions.addNewRun({ ...executionData, onExecutionSaved }, admission),
+		).rejects.toThrow('insert failed');
+
+		expect(onExecutionSaved).not.toHaveBeenCalled();
+	});
+
 	test('Should update execution if add is called with execution ID', async () => {
 		const executionId = await activeExecutions.addExistingRun(executionData, {
 			executionId: FAKE_SECOND_EXECUTION_ID,

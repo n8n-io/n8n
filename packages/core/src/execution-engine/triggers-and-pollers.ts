@@ -118,6 +118,8 @@ export class TriggersAndPollers {
 					data: INodeExecutionData[][],
 					responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
 					donePromise?: IDeferredPromise<IRun>,
+					_deduplicationKey?: string,
+					startPromise?: IDeferredPromise<void>,
 				) => {
 					if (responsePromise) {
 						hooks.addHandler('sendResponse', (response) => responsePromise.resolve(response));
@@ -127,6 +129,7 @@ export class TriggersAndPollers {
 						hooks.addHandler('workflowExecuteAfter', (runData) => donePromise.resolve(runData));
 					}
 
+					startPromise?.resolve();
 					resolve(data);
 				};
 

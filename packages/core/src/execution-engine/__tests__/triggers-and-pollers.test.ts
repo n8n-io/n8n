@@ -1,3 +1,4 @@
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
 import type {
@@ -157,6 +158,21 @@ describe('TriggersAndPollers', () => {
 
 				getMockTriggerFunctions()?.emitError?.(testError);
 				await expect(result?.manualTriggerResponse).rejects.toThrow(testError);
+			});
+
+			it('resolves the start promise of a test run at once', async () => {
+				const startPromise = createDeferredPromise();
+				await runTriggerHelper('manual');
+
+				getMockTriggerFunctions()?.emit?.(
+					mockEmitData,
+					undefined,
+					undefined,
+					undefined,
+					startPromise,
+				);
+
+				await expect(startPromise.promise).resolves.toBeUndefined();
 			});
 
 			it('should handle response promise', async () => {

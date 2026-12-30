@@ -190,6 +190,25 @@ describe('WorkflowExecutionService', () => {
 			expect(workflowRunner.run).toHaveBeenCalledTimes(1);
 		});
 
+		test('gives the runner the callback that reports the saved row', async () => {
+			const onExecutionSaved = vi.fn();
+			const workflow = mock<IWorkflowBase>({ id: 'wf-1', nodes: [] });
+
+			await workflowExecutionService.runWorkflow(
+				workflow,
+				mock<INode>(),
+				[[]],
+				mock(),
+				'trigger',
+				undefined,
+				undefined,
+				'none',
+				onExecutionSaved,
+			);
+
+			expect(workflowRunner.run.mock.lastCall?.[0].onExecutionSaved).toBe(onExecutionSaved);
+		});
+
 		test('still starts production trigger executions on a protected instance', async () => {
 			const instanceWriteAccess = mock<InstanceWriteAccessService>();
 			instanceWriteAccess.isReadOnly.mockReturnValue(true);
@@ -717,7 +736,7 @@ describe('WorkflowExecutionService', () => {
 		let fence: MockProxy<LeaseFence<OperationContext>>;
 		let responsePromise: MockProxy<IDeferredPromise<IExecuteResponsePromiseData>>;
 
-		const runFencedWorkflow = async (deduplicationKey?: string) =>
+		const runFencedWorkflow = async (deduplicationKey?: string, onExecutionSaved?: () => void) =>
 			await workflowExecutionService.runFencedWorkflow(
 				fence,
 				workflow,
@@ -727,6 +746,8 @@ describe('WorkflowExecutionService', () => {
 				'trigger',
 				responsePromise,
 				deduplicationKey,
+				'none',
+				onExecutionSaved,
 			);
 
 		beforeEach(() => {
@@ -805,6 +826,47 @@ describe('WorkflowExecutionService', () => {
 			await expect(runFencedWorkflow('key-1')).rejects.toBe(commitError);
 
 			expect(deferredTask).not.toHaveBeenCalled();
+		});
+
+		test('reports the saved row after the commit, while the run is still pending', async () => {
+			const onExecutionSaved = vi.fn();
+			let reportsBeforeCommit: number | undefined;
+			transactionRunner.run.mockImplementation(async (context, fn) => {
+				const result = await fn({ ...context, trx });
+				reportsBeforeCommit = onExecutionSaved.mock.calls.length;
+				return result;
+			});
+			workflowRunner.run.mockReturnValue(new Promise<string>(() => {}));
+
+			void runFencedWorkflow(undefined, onExecutionSaved);
+			await vi.waitFor(() => expect(workflowRunner.run).toHaveBeenCalled());
+
+			expect({
+				reportsBeforeCommit,
+				reportsWhileRunPending: onExecutionSaved.mock.calls.length,
+			}).toEqual({ reportsBeforeCommit: 0, reportsWhileRunPending: 1 });
+		});
+
+		test.each([
+			{
+				case: 'the lease is no longer held',
+				arrange: () => fence.isHeld.mockResolvedValue(false),
+			},
+			{
+				case: 'the transaction fails after the insert',
+				arrange: () =>
+					transactionRunner.run.mockImplementation(async (context, fn) => {
+						await fn({ ...context, trx });
+						throw new Error('commit failed');
+					}),
+			},
+		])('reports no saved row when $case', async ({ arrange }) => {
+			const onExecutionSaved = vi.fn();
+			arrange();
+
+			await expect(runFencedWorkflow(undefined, onExecutionSaved)).rejects.toThrow();
+
+			expect(onExecutionSaved).not.toHaveBeenCalled();
 		});
 
 		test('starts no execution and rejects with a refusal when the lease is no longer held', async () => {

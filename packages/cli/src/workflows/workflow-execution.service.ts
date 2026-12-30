@@ -114,6 +114,7 @@ export class WorkflowExecutionService {
 		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
 		deduplicationKey?: string,
 		callerAwaitsOutcome: IWorkflowExecutionDataProcess['callerAwaitsOutcome'] = 'none',
+		onExecutionSaved?: () => void,
 	) {
 		const binaryDataAccess =
 			workflowData.settings?.engineType === 'v2'
@@ -157,6 +158,7 @@ export class WorkflowExecutionService {
 			projectName,
 			projectType,
 			callerAwaitsOutcome,
+			onExecutionSaved,
 		};
 
 		return await this.workflowRunner.run(runData, true, undefined, undefined, responsePromise);
@@ -354,6 +356,7 @@ export class WorkflowExecutionService {
 		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
 		deduplicationKey?: string,
 		callerAwaitsOutcome: IWorkflowExecutionDataProcess['callerAwaitsOutcome'] = 'none',
+		onExecutionSaved?: () => void,
 	): Promise<string | undefined> {
 		// Engine v2 keeps no control-plane execution row, so there is no row to commit with the lease check.
 		if (this.engineV2ActiveTriggers.handles(workflowData, mode)) {
@@ -473,6 +476,8 @@ export class WorkflowExecutionService {
 
 			throw error;
 		}
+
+		onExecutionSaved?.();
 
 		try {
 			await this.workflowRunner.run(

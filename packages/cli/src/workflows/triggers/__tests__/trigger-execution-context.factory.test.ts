@@ -161,6 +161,7 @@ describe('TriggerExecutionContextFactory', () => {
 					undefined,
 					undefined,
 					'none',
+					undefined,
 				);
 				expect(eventService.emit).toHaveBeenCalledWith('workflow-executed', {
 					workflowId: workflowData.id,
@@ -252,6 +253,7 @@ describe('TriggerExecutionContextFactory', () => {
 					undefined,
 					undefined,
 					'none',
+					undefined,
 				);
 			});
 
@@ -295,6 +297,7 @@ describe('TriggerExecutionContextFactory', () => {
 					undefined,
 					undefined,
 					'none',
+					undefined,
 				);
 			});
 
@@ -329,6 +332,7 @@ describe('TriggerExecutionContextFactory', () => {
 					undefined,
 					'wf-1:node-1:1700000000000',
 					'none',
+					undefined,
 				);
 			});
 
@@ -369,6 +373,7 @@ describe('TriggerExecutionContextFactory', () => {
 					undefined,
 					undefined,
 					'completion',
+					undefined,
 				);
 			});
 
@@ -404,6 +409,7 @@ describe('TriggerExecutionContextFactory', () => {
 					responsePromise,
 					undefined,
 					'response',
+					undefined,
 				);
 			});
 
@@ -463,6 +469,73 @@ describe('TriggerExecutionContextFactory', () => {
 				context.emit([[]], undefined, donePromise, 'wf-1:node-1:1700000000000');
 
 				await expect(donePromise.promise).resolves.toBeUndefined();
+			});
+
+			describe('with a start promise', () => {
+				const emitWithStartPromise = async (
+					resolveWorkflowData?: () => Promise<IWorkflowBase>,
+				): Promise<unknown> => {
+					const workflowData = mock<WorkflowEntity>({ id: 'wf-1', name: 'Test Workflow' });
+					const getTriggerFunctions = factory.getExecuteTriggerFunctions(
+						workflowData,
+						mock<IWorkflowExecuteAdditionalData>(),
+						'trigger',
+						'activate',
+						resolveWorkflowData ?? (async () => workflowData),
+						vi.fn(),
+						scheduleCollectionSession,
+					);
+					const context = getTriggerFunctions(
+						mock<Workflow>({ name: 'Test Workflow' }),
+						mock<INode>({ name: 'Trigger Node', id: 'node-1' }),
+						mock<IWorkflowExecuteAdditionalData>(),
+						'trigger',
+						'activate',
+					);
+					const startPromise = createDeferredPromise();
+
+					context.emit([[]], undefined, undefined, undefined, startPromise);
+
+					return await startPromise.promise;
+				};
+
+				test('resolves it when the row is saved, while the run call is still pending', async () => {
+					workflowExecutionService.runWorkflow.mockImplementationOnce(async (...args) => {
+						args[8]?.();
+						return await new Promise<string>(() => {});
+					});
+
+					await expect(emitWithStartPromise()).resolves.toBeUndefined();
+				});
+
+				test('resolves it when the run call resolves without a saved row report', async () => {
+					await expect(emitWithStartPromise()).resolves.toBeUndefined();
+				});
+
+				test('rejects it with the error of a run call that rejects', async () => {
+					const failure = new UnexpectedError('boom');
+					workflowExecutionService.runWorkflow.mockRejectedValueOnce(failure);
+
+					await expect(emitWithStartPromise()).rejects.toBe(failure);
+				});
+
+				test('rejects it when the workflow data cannot load', async () => {
+					const failure = new UnexpectedError('Published version not found for workflow');
+
+					await expect(
+						emitWithStartPromise(async () => {
+							throw failure;
+						}),
+					).rejects.toBe(failure);
+				});
+
+				test('resolves it for a skipped duplicate', async () => {
+					workflowExecutionService.runWorkflow.mockRejectedValueOnce(
+						new DuplicateExecutionError('wf-1:node-1:1700000000000'),
+					);
+
+					await expect(emitWithStartPromise()).resolves.toBeUndefined();
+				});
 			});
 
 			describe('when the execution fails', () => {
