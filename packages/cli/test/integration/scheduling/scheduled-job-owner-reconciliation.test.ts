@@ -59,7 +59,7 @@ describe('scheduled job owner reconciliation', () => {
 	/** Publish a workflow, so it owns scheduled jobs. */
 	const publishWorkflow = async (): Promise<WorkflowEntity> => {
 		const workflow = await createWorkflowWithHistory({ active: true });
-		await publishedVersions.setPublishedVersion(workflow.id, workflow.versionId);
+		await publishedVersions.setPublishedVersion(workflow.id, workflow.versionId, null);
 		return workflow;
 	};
 
@@ -348,7 +348,7 @@ describe('scheduled job owner reconciliation', () => {
 					const answer = await real.findExisting(ownerIds);
 					answers += 1;
 					if (answers === 1) {
-						await publishedVersions.setPublishedVersion(workflow.id, workflow.versionId);
+						await publishedVersions.setPublishedVersion(workflow.id, workflow.versionId, null);
 						await provisionOnce();
 						expect(await reload(jobId)).toMatchObject({ enabled: true, orphanedAt: null });
 					}
