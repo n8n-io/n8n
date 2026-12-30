@@ -334,12 +334,12 @@ describe('ProjectHeader', () => {
 		});
 		projectsStore.currentProject = project;
 
-		const { getByTestId } = renderComponent({
+		const { getByRole } = renderComponent({
 			global: { stubs: { ProjectCreateResource: false } },
 		});
 
-		expect(getByTestId('add-resource')).toHaveAccessibleName('More create options');
-		await userEvent.click(getByTestId('add-resource-workflow'));
+		expect(getByRole('button', { name: 'More create options' })).toBeInTheDocument();
+		await userEvent.click(getByRole('button', { name: 'Create workflow' }));
 
 		expect(mockPush).toHaveBeenCalledWith({
 			name: VIEWS.NEW_WORKFLOW,
