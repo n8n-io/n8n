@@ -1,0 +1,21 @@
+packages/frontend/@n8n/storybook/.storybook/iconLoads.ts
+  s_53b5610890971a::t_5f778fb6726a70 2,68-69
+packages/frontend/@n8n/storybook/.storybook/visual-setup.browser-test.ts
+  s_53b5610890971a::t_e8fcd01e9e7862 9,11,15,32,47,53-57,61,90,92,95-104,114-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e70b4811e853b13f335a69bacdc75ce8fa0b4b80",
+  "prompts": {},
+  "sessions": {
+    "s_53b5610890971a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5c2ca452-ec29-40fd-9a2e-a5299e12c62b",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

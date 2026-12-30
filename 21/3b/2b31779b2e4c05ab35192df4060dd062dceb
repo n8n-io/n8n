@@ -1,0 +1,28 @@
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-simulation-backend.test.ts
+  h_8a472ace01776f 26-29,218
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-test-chat.test.ts
+  h_8a472ace01776f 1-28,30-46,47,53-70,72-247,248-249,258-338,339
+packages/cli/src/modules/instance-ai/eval/llm-mock-simulation-backend.ts
+  h_8a472ace01776f 29,218,228-230,238,272,284-290,420-440
+packages/cli/src/modules/instance-ai/eval/mcp-mock-fetch.ts
+  h_8a472ace01776f 9,10-11,69-73,85-86,142-146,172-176,300,313-324,326-328,342-344,367-371,376,380
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  h_8a472ace01776f 36-41,42,194-195,196-197,198-199,245-252,265-276,352,368-372,383-400,402-444,446-447,449-451,453-467,470-473,595-596,613-620,625,691-694,849,878-881,961-965,969-973,1004,1251-1252,1255-1257,1262,1275-1287,1393,1420
+packages/cli/src/modules/instance-ai/eval/reply-digest.ts
+  h_8a472ace01776f 1-110
+packages/cli/src/modules/instance-ai/eval/__tests__/placeholder-identifiers.test.ts
+  h_8a472ace01776f 1-97
+packages/cli/src/modules/instance-ai/eval/placeholder-identifiers.ts
+  h_8a472ace01776f 1-113,119-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "213b2b31779b2e4c05ab35192df4060dd062dceb",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
