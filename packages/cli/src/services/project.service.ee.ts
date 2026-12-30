@@ -28,7 +28,6 @@ import {
 } from '@n8n/db';
 import { AgentsConfig } from '@n8n/config';
 import { Container, Service } from '@n8n/di';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	combineScopes,
 	getAuthPrincipalScopes,
@@ -374,26 +373,21 @@ export class ProjectService {
 		const memberUserIds = projectMembers.map((pr) => pr.userId);
 
 		// 9. Delete the project and its deletion markers in one transaction.
-		const deletion = { projectId: project.id, userId: user.id, loginId: loginOf(ctx).loginId };
-		const { afterProjectDeleted, afterCollectionsMoved, knowledgeFilesStoredOutsideDatabase } =
-			await this.txRunner.run({}, async (ctx) => {
-				// Let the modules act in this transaction. Their callback runs after the commit.
+		const deletion = {
+			projectId: project.id,
+			userId: user.id,
+			loginId: loginOf(ctx).loginId,
+			targetProjectId: targetProject?.id,
+		};
+		const { afterProjectDeleted, knowledgeFilesStoredOutsideDatabase } = await this.txRunner.run(
+			{},
+			async (ctx) => {
+				// Let the modules act in this transaction, for example to move their resources to
+				// the target project. Their callback runs after the commit.
 				const afterProjectDeletedCallback = await this.projectMutationHooks.beforeProjectDeleted(
 					deletion,
 					ctx,
 				);
-
-				// Move the knowledge collections in this transaction. Then the delete below
-				// deletes none of them, also a collection that someone created after the checks above.
-				const afterCollectionsMovedCallback =
-					targetProject && knowledgeCollectionCatalogService
-						? await knowledgeCollectionCatalogService.transferAllInProject(
-								project.id,
-								targetProject.id,
-								ctx,
-								{ sourceIsBeingDeleted: true },
-							)
-						: async () => {};
 
 				// Delete the knowledge content in the database and the upload marker.
 				const knowledgeFilesStoredOutsideDatabase = knowledgeProjectDeletionService
@@ -412,22 +406,13 @@ export class ProjectService {
 				// Give the work that must wait for the commit to the code below.
 				return {
 					afterProjectDeleted: afterProjectDeletedCallback,
-					afterCollectionsMoved: afterCollectionsMovedCallback,
 					knowledgeFilesStoredOutsideDatabase,
 				};
-			});
+			},
+		);
 
-		// The delete is already saved. If this work fails, we only log the error.
-		for (const afterCommit of [afterCollectionsMoved, afterProjectDeleted]) {
-			try {
-				await afterCommit();
-			} catch (error) {
-				this.logger.error('Module work after a project delete failed', {
-					projectId,
-					error: ensureError(error),
-				});
-			}
-		}
+		// The delete is already saved. This callback logs its own failures and never throws.
+		await afterProjectDeleted();
 
 		// Delete the content on disk, in S3 or in Azure only now, after the commit.
 		// Must be outside the transaction because a failed transaction keeps the file

@@ -76,6 +76,11 @@ export class KnowledgeModule implements ModuleInterface {
 		const { registerUserDeletionHandler } = await import('./register-user-deletion-handler.js');
 		registerUserDeletionHandler();
 
+		const { registerProjectDeletionProvider } = await import(
+			'./register-project-deletion-provider.js'
+		);
+		registerProjectDeletionProvider();
+
 		await import('./collections/knowledge-collections.controller.js');
 		await import('./collections/knowledge-collection-files.controller.js');
 		await import('./collections/knowledge-collection-list.controller.js');

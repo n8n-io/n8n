@@ -8,6 +8,8 @@ export interface ProjectDeletion {
 	/** The user who deletes the project. */
 	userId: string;
 	loginId?: string;
+	/** The project that takes the work of the deleted project, if there is one. */
+	targetProjectId?: string;
 }
 
 export type AfterProjectDeleted = () => Promise<void>;
