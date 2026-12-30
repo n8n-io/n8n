@@ -1,3 +1,12 @@
+## [3.8.3](https://github.com/n8n-io/n8n/compare/n8n@3.8.2...n8n@3.8.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **ai-builder:** Fix Assistant browser approvals not showing until the page is refreshed ([#48896](https://github.com/n8n-io/n8n/issues/48896)) ([46f9998](https://github.com/n8n-io/n8n/commit/46f9998393bba4094f97d63dd638bfcd1e957852))
+* **editor:** Keep expressions when typing with an IME ([#48893](https://github.com/n8n-io/n8n/issues/48893)) ([de920d8](https://github.com/n8n-io/n8n/commit/de920d893e5c657b2d37b272a74998b966114b72))
+
+
 ## [3.8.2](https://github.com/n8n-io/n8n/compare/n8n@3.8.1...n8n@3.8.2) (2026-12-24)
 
 
