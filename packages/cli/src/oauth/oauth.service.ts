@@ -435,6 +435,438 @@ export class OauthService {
 	 * be evaluated against the project that owns it, not one of its sharees.
 	 * Callers must load the `shared` relation; without it, only the instance policy
 	 * can be evaluated.
+	 */
+	protected async getAdditionalData(
+		userId?: string,
+		credential?: Pick<CredentialsEntity, 'shared'>,
+	) {
+		const projectId = credential?.shared?.find(
+			(sharing) => sharing.role === 'credential:owner',
+		)?.projectId;
+		return await WorkflowExecuteAdditionalData.getBase({ userId, projectId });
+	}
+
+	/**
+	 * Allow decrypted data to evaluate expressions that include $secrets and apply overwrites
+	 */
+	protected async getDecryptedDataForAuthUri(
+		credential: ICredentialsDb,
+		additionalData: IWorkflowExecuteAdditionalData,
+		managedVersion?: number,
+	) {
+		return await this.getDecryptedData(credential, additionalData, false, managedVersion);
+	}
+
+	/**
+	 * Do not apply overwrites here because that removes the CSRF state, and breaks the oauth flow
+	 */
+	protected async getDecryptedDataForCallback(
+		credential: ICredentialsDb,
+		additionalData: IWorkflowExecuteAdditionalData,
+	) {
+		return await this.getDecryptedData(credential, additionalData, true);
+	}
+
+	private async getDecryptedData(
+		credential: ICredentialsDb,
+		additionalData: IWorkflowExecuteAdditionalData,
+		raw: boolean,
+		managedVersion?: number,
+	) {
+		return await this.credentialsHelper.getDecrypted(
+			additionalData,
+			credential,
+			credential.type,
+			'internal',
+			undefined,
+			raw,
+			undefined,
+			{ managedVersion },
+		);
+	}
+
+	protected async applyDefaultsAndOverwrites<T>(
+		credential: ICredentialsDb,
+		decryptedData: ICredentialDataDecryptedObject,
+		additionalData: IWorkflowExecuteAdditionalData,
+		managedVersion?: number,
+	) {
+		return (await this.credentialsHelper.applyDefaultsAndOverwrites(
+			additionalData,
+			decryptedData,
+			credential.type,
+			'internal',
+			undefined,
+			undefined,
+			managedVersion,
+		)) as unknown as T;
+	}
+
+	async encryptAndSaveData(
+		credential: ICredentialsDb,
+		toUpdate: ICredentialDataDecryptedObject,
+		toDelete: string[] = [],
+	) {
+		const identifier = extractAccountIdentifierFromData(toUpdate);
+		if (identifier) {
+			toUpdate.accountIdentifier = identifier;
+		}
+
+		const credentials = new Credentials(credential, credential.type, credential.data);
+		await credentials.updateData(toUpdate, toDelete);
+		// Ciphertext only. `name` and `type` would be written back unchanged, and a payload
+		// that cannot carry `type` keeps this off the sealed `credentialSave` path.
+		// Only a token ends the pending state: dynamic client registration writes
+		// client data through here before the user has seen the consent screen.
+		const update: Pick<ICredentialsDb, 'data' | 'updatedAt'> &
+			Partial<Pick<CredentialsEntity, 'pendingAuthorizationExpiresAt'>> = {
+			data: credentials.getDataToSave().data,
+			...(toUpdate.oauthTokenData !== undefined && { pendingAuthorizationExpiresAt: null }),
+			updatedAt: new Date(),
+		};
+		await this.credentialsRepository.update(credential.id, update);
+	}
+
+	/** Get a credential without user check */
+	protected async getCredentialWithoutUser(
+		credentialId: string,
+		options: { onlyProjectCredentials?: boolean } = {},
+	): Promise<CredentialsEntity | null> {
+		return await this.credentialsFinderService.findById(credentialId, {
+			includeInstanceCredentials: !options.onlyProjectCredentials,
+			includeSharedProject: true,
+		});
+	}
+
+	/**
+	 * Mint a CSRF secret and the matching `state` URL parameter. The state carries
+	 * only the signed token and a timestamp — the rest of the flow payload is stashed
+	 * server-side in the per-flow cache (see {@link storeOauthFlowState}) so the
+	 * authorization URL does not balloon with an encrypted blob.
+	 */
+	async createCsrfState(): Promise<[string, string, string]> {
+		const token = new Csrf();
+		const csrfSecret = token.secretSync();
+		const stateToken = token.create(csrfSecret);
+		const state: CsrfState = {
+			token: stateToken,
+			createdAt: Date.now(),
+		};
+
+		const base64State = Buffer.from(JSON.stringify(state)).toString('base64');
+		return [csrfSecret, base64State, stateToken];
+	}
+
+	/**
+	 * Stash per-flow OAuth state (CSRF secret + optional PKCE verifier) in the cache
+	 * keyed by the CSRF state token. Replaces the previous behavior of writing this
+	 * state to the shared CredentialsEntity.data — which races when multiple users
+	 * initiate OAuth against the same credential blueprint.
+	 */
+	async storeOauthFlowState(stateToken: string, flowState: OauthFlowState): Promise<void> {
+		await this.cacheService.set(this.oauthFlowCacheKey(stateToken), flowState, MAX_CSRF_AGE);
+	}
+
+	/**
+	 * Read the per-flow OAuth state without consuming it. Used while decoding the
+	 * callback `state` to recover the payload that used to live in the URL; the
+	 * entry is still consumed (deleted) later by {@link consumeOauthFlowState}.
+	 */
+	protected async peekOauthFlowState(stateToken: string): Promise<OauthFlowState | undefined> {
+		return await this.cacheService.get<OauthFlowState>(this.oauthFlowCacheKey(stateToken));
+	}
+
+	/** Reads the flow state of an encoded callback `state` without consuming it. */
+	async peekCallbackFlowState(encodedState: unknown): Promise<OauthFlowState | undefined> {
+		if (typeof encodedState !== 'string') return undefined;
+		const decoded = jsonParse<unknown>(Buffer.from(encodedState, 'base64').toString(), {
+			fallbackValue: null,
+		});
+		if (!isRecord(decoded) || typeof decoded.token !== 'string') return undefined;
+		return await this.peekOauthFlowState(decoded.token);
+	}
+
+	/**
+	 * Read and consume the per-flow OAuth state. Consume-once: the entry is deleted
+	 * after a successful read to prevent replay.
+	 */
+	async consumeOauthFlowState(stateToken: string): Promise<OauthFlowState | undefined> {
+		const key = this.oauthFlowCacheKey(stateToken);
+		const value = await this.cacheService.get<OauthFlowState>(key);
+		if (value === undefined) return undefined;
+		await this.cacheService.delete(key);
+		return value;
+	}
+
+	protected async decodeCsrfState(
+		encodedState: string,
+		req: AuthenticatedRequest,
+	): Promise<[CsrfState & CreateCsrfStateData, CredentialsEntity | null]> {
+		const errorMessage = 'Invalid state format';
+		const decodedState = Buffer.from(encodedState, 'base64').toString();
+		const decoded = jsonParse<CsrfState>(decodedState, {
+			errorMessage,
+		});
+
+		// The CSRF state payload now lives server-side in the per-flow cache (keyed
+		// by the state token). Fall back to the encrypted URL blob for flows that
+		// were initiated before this change and are still in flight.
+		const flowState =
+			typeof decoded.token === 'string' ? await this.peekOauthFlowState(decoded.token) : undefined;
+		const decryptedState =
+			flowState?.stateData ??
+			(typeof decoded.data === 'string'
+				? jsonParse<CreateCsrfStateData>(await this.cipher.decryptV2(decoded.data), {
+						errorMessage,
+					})
+				: undefined);
+
+		// A parseable token with no recoverable payload means the per-flow entry is
+		// gone — the flow was already consumed (replay) or expired out of the cache.
+		// Surface that as an invalid callback state rather than a generic format error.
+		if (!decryptedState) {
+			throw new UnexpectedError('The OAuth callback state is invalid!');
+		}
+
+		if (typeof decryptedState.cid !== 'string' || typeof decoded.token !== 'string') {
+			throw new UnexpectedError(errorMessage);
+		}
+
+		// Browser binding check runs before any origin-specific branch, so that
+		// dynamic-credential and N8N_SKIP_AUTH_ON_OAUTH_CALLBACK flows — which
+		// otherwise have no user-identity check at callback time — are also
+		// protected. A bindingHash is only set when binding was enabled at /auth;
+		// states without it pre-date the feature and are accepted.
+		if (typeof decryptedState.bindingHash === 'string' && decryptedState.bindingHash.length > 0) {
+			const result = this.browserBindingService.verifyBinding(req, decryptedState.bindingHash);
+			if (!result.ok) {
+				this.eventService.emit('oauth-callback-binding-rejected', {
+					reason: result.reason,
+					credentialId: decryptedState.cid,
+					origin: decryptedState.origin,
+				});
+				throw new AuthError(
+					'This OAuth flow was started in a different browser. Please retry from your original window.',
+				);
+			}
+		}
+
+		// Dynamic credentials: the credential may be shared, so there is no per-user
+		// ownership check. But a userId in the state means an n8n user started the flow
+		// (editor connect, chat-hub, or a user-bound short link), and the callback must
+		// run as that same user. This stops a completion from another browser binding the
+		// provider tokens to the initiator. The legitimate surfaces all carry that
+		// session, so a sessionless completion is the attack. The static-callback skip
+		// flag does not relax this: a dynamic flow that cannot carry the session uses
+		// N8N_OAUTH_BROWSER_BINDING instead. Externally started flows (external-subject
+		// resolvers) carry no userId and keep the unauthenticated path.
+		if (decryptedState.origin === 'dynamic-credential') {
+			if (decryptedState.userId !== undefined && decryptedState.userId !== req.user?.id) {
+				throw new AuthError('Unauthorized');
+			}
+			return [
+				{ ...decoded, ...decryptedState },
+				await this.getCredentialWithoutUser(decryptedState.cid, { onlyProjectCredentials: true }),
+			];
+		}
+
+		// Static credentials: skip user validation only when N8N_SKIP_AUTH_ON_OAUTH_CALLBACK is true (e.g. embed/iframe)
+		if (skipAuthOnOAuthCallback) {
+			return [
+				{ ...decoded, ...decryptedState },
+				await this.getCredentialWithoutUser(decryptedState.cid),
+			];
+		}
+
+		if (req.user?.id === undefined || decryptedState.userId !== req.user.id) {
+			throw new AuthError('Unauthorized');
+		}
+
+		const credential = await this.credentialsFinderService.findCredentialForUser(
+			decryptedState.cid,
+			req.user,
+			['credential:update'],
+			{ includeInstanceCredentials: true },
+		);
+
+		return [{ ...decoded, ...decryptedState }, credential];
+	}
+
+	protected verifyCsrfState(flowState: OauthFlowState | undefined, state: CsrfState): boolean {
+		// Expiry is enforced by the cache TTL (MAX_CSRF_AGE): an expired flow is evicted
+		// and surfaces here as `flowState === undefined`. So a missing entry covers both
+		// "never existed / already consumed" (replay) and "expired".
+		if (!flowState) return false;
+
+		const token = new Csrf();
+
+		return (
+			typeof flowState.csrfSecret === 'string' && token.verify(flowState.csrfSecret, state.token)
+		);
+	}
+
+	async resolveCredential<T>(
+		req: OAuthRequest.OAuth1Credential.Callback | OAuthRequest.OAuth2Credential.Callback,
+	): Promise<
+		[
+			CredentialsEntity,
+			ICredentialDataDecryptedObject,
+			T,
+			CsrfState & CreateCsrfStateData,
+			OauthFlowState,
+		]
+	> {
+		const { state: encodedState } = req.query;
+		const [state, credential] = await this.decodeCsrfState(encodedState, req);
+		if (!credential) {
+			throw new NotFoundError(RESPONSE_ERROR_MESSAGES.NO_CREDENTIAL);
+		}
+
+		// The flow state pins the managed app that the authorization URL used, so it is
+		// read before the credential data is resolved.
+		const flowState = await this.consumeOauthFlowState(state.token);
+
+		if (!flowState || !this.verifyCsrfState(flowState, state)) {
+			throw new UnexpectedError('The OAuth callback state is invalid!');
+		}
+
+		// The state holds the verified starter; the callback request may carry no user at all.
+		const additionalData = await this.getAdditionalData(csrfUserId(state), credential);
+		const decryptedDataOriginal = await this.getDecryptedDataForCallback(
+			credential,
+			additionalData,
+		);
+
+		const oauthCredentials = await this.applyDefaultsAndOverwrites<T>(
+			credential,
+			decryptedDataOriginal,
+			additionalData,
+			flowState.managedVersion,
+		);
+
+		return [credential, decryptedDataOriginal, oauthCredentials, state, flowState];
+	}
+
+	/**
+	 * The stored token data that a new token can build on, for providers that omit fields such as
+	 * `refresh_token` on a repeat grant. The data belongs to one app, so it is kept only when the
+	 * new connection uses that same app. After a change of app or version the connection is fresh.
+	 */
+	getCarriedOverTokenData(
+		credentialType: string,
+		storedData: ICredentialDataDecryptedObject,
+		managedVersion: number | undefined,
+	): Record<string, unknown> {
+		const { oauthTokenData } = storedData;
+		if (!isRecord(oauthTokenData)) return {};
+
+		const storedVersion = this.credentialsHelper.getBoundVersion(credentialType, storedData);
+		if (storedVersion !== managedVersion) return {};
+
+		// The version is set again from the flow state, so an old one must not survive.
+		const { [MANAGED_VERSION_KEY]: _version, ...tokenData } = oauthTokenData;
+		return tokenData;
+	}
+
+	renderCallbackError(res: Response, message: string, reason?: string) {
+		res.render('oauth-error-callback', { error: { message, reason } });
+	}
+
+	/**
+	 * Derive the heading for the OAuth callback error page.
+	 * Some token endpoints (e.g. Meta Graph API) send `error` as an object with its own text.
+	 * The page shows that text only when the credential type fixes the token endpoint,
+	 * so a user cannot point the request at a host of their choice.
+	 * Callers log the full error before rendering.
+	 */
+	extractCallbackErrorMessage(error: Error, credentialType?: string): string {
+		const hasServerText = error instanceof OAuth2AuthError && error.fromErrorObject;
+		if (hasServerText && !(credentialType && this.hasFixedTokenEndpoint(credentialType))) {
+			return 'The OAuth2 server rejected the token request';
+		}
+		return error.message;
+	}
+
+	/**
+	 * Derive a human-readable reason for the OAuth callback error page.
+	 * Surfaces the fixed OAuth2 error code when the authorization server returned one,
+	 * then falls back to the wrapped `cause` chain so errors like
+	 * {@link CredentialStorageError} surface their root cause instead of rendering an
+	 * empty "More details" section.
+	 *
+	 * The reason is rendered into a page, so it is limited to values n8n produces or a
+	 * known OAuth2 code — never free-form content read back from the token endpoint.
+	 * Callers log the full error before rendering.
+	 */
+	extractCallbackErrorReason(error: Error): string | undefined {
+		if (error instanceof OAuth2AuthError) {
+			const errorCode = (error.body as { error?: unknown } | undefined)?.error;
+			return typeof errorCode === 'string' && errorCode.length > 0 ? errorCode : undefined;
+		}
+
+		const causes: string[] = [];
+		let cause: unknown = error.cause;
+		while (cause instanceof Error) {
+			causes.push(cause.message);
+			cause = cause.cause;
+		}
+
+		return causes.length ? causes.join(': ') : undefined;
+	}
+
+	/**
+	 * The OAuth credentials of an existing connection. A managed app is the one that the
+	 * credential stores.
+	 */
+	async getOAuthCredentials<T>(credential: CredentialsEntity, userId?: string): Promise<T> {
+		const additionalData = await this.getAdditionalData(userId, credential);
+		const decryptedData = await this.loadCredentialData(credential, additionalData);
+
+		return await this.applyDefaultsAndOverwrites<T>(credential, decryptedData, additionalData);
+	}
+
+	/**
+	 * The OAuth credentials for a new connection. A managed app is the default one, also when
+	 * the credential is connected to another one. `managedVersion` is the version of that app,
+	 * or `undefined` for a user-owned app. Store it with the tokens.
+	 */
+	async getNewConnectionCredentials<T>(
+		credential: CredentialsEntity,
+		userId?: string,
+	): Promise<{ oauthCredentials: T; managedVersion?: number }> {
+		const additionalData = await this.getAdditionalData(userId, credential);
+
+		// The stored data has no overwrite applied. Whether the credential uses a managed app
+		// follows from its own client fields, which an overwrite would fill.
+		const storedData = await this.getDecryptedDataForCallback(credential, additionalData);
+		const managedVersion = this.credentialsHelper.getNewConnectionVersion(
+			credential.type,
+			storedData,
+		);
+
+		const decryptedData = await this.loadCredentialData(credential, additionalData, managedVersion);
+		const oauthCredentials = await this.applyDefaultsAndOverwrites<T>(
+			credential,
+			decryptedData,
+			additionalData,
+			managedVersion,
+		);
+
+		return { oauthCredentials, managedVersion };
+	}
+
+	private async loadCredentialData(
+		credential: CredentialsEntity,
+		additionalData: IWorkflowExecuteAdditionalData,
+		managedVersion?: number,
+	) {
+		const decryptedDataOriginal = await this.getDecryptedDataForAuthUri(
+			credential,
+			additionalData,
+			managedVersion,
+		);
+
+		// At some point in the past we saved hidden scopes to credentials (but shouldn't)
 		// Delete scope before applying defaults to make sure new scopes are present on reconnect
 		// Skip the cleanup when the credential exposes scope as user-editable (directly or via
 		// inheritance) so that manually entered scopes survive reconnects.
