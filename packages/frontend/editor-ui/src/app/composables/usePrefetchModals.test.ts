@@ -6,6 +6,7 @@ import { modalRegistry } from '@n8n/frontend-module-sdk';
 
 import {
 	isModalPrefetchRunning,
+	useIdlePrefetch,
 	useModalPrefetch,
 	usePrefetchModals,
 } from '@/app/composables/usePrefetchModals';
@@ -343,5 +344,25 @@ describe('usePrefetchModals', () => {
 			expect(loader(WORKFLOW_SETTINGS_MODAL_KEY)).toHaveBeenCalledTimes(1);
 			expect(moduleLoader).not.toHaveBeenCalled();
 		});
+	});
+
+	it('prefetches the code of any page, one loader for each idle period', async () => {
+		const failing = vi.fn().mockRejectedValue(new Error('offline'));
+		const next = vi.fn().mockResolvedValue({});
+		render(
+			defineComponent({
+				setup() {
+					useIdlePrefetch([failing, next]);
+					return () => h('div');
+				},
+			}),
+		);
+
+		await runNextIdle();
+		expect(failing).toHaveBeenCalledTimes(1);
+		expect(next).not.toHaveBeenCalled();
+
+		await runNextIdle();
+		expect(next).toHaveBeenCalledTimes(1);
 	});
 });

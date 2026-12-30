@@ -542,6 +542,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		if (!settingsStore.isCommunityNodesFeatureEnabled) {
 			return;
 		}
+		areCommunityNodePreviewsOutdated = false;
 		try {
 			const communityNodeTypes = await nodeTypesApi.fetchCommunityNodeTypes(
 				rootStore.restApiContext,
@@ -553,6 +554,25 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		} catch (error) {
 			vettedCommunityNodeTypes.value = new Map();
 		}
+	};
+
+	let communityNodePreviewsLoad: Promise<void> | undefined;
+	let areCommunityNodePreviewsOutdated = false;
+
+	/** Another tab or user changed a package, so the previews have an old installation state. */
+	const invalidateCommunityNodePreviews = () => {
+		areCommunityNodePreviewsOutdated = true;
+	};
+
+	/**
+	 * The list has several megabytes, so it loads again only after a package changed.
+	 */
+	const loadCommunityNodePreviewsIfNotLoaded = async () => {
+		if (vettedCommunityNodeTypes.value.size > 0 && !areCommunityNodePreviewsOutdated) return;
+		communityNodePreviewsLoad ??= fetchCommunityNodePreviews().finally(() => {
+			communityNodePreviewsLoad = undefined;
+		});
+		await communityNodePreviewsLoad;
 	};
 
 	const getCommunityNodeAttributes = async (nodeName: string) => {
@@ -647,6 +667,8 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		officialCommunityNodeTypes,
 		unofficialCommunityNodeTypes,
 		fetchCommunityNodePreviews,
+		loadCommunityNodePreviewsIfNotLoaded,
+		invalidateCommunityNodePreviews,
 		getResourceMapperFields,
 		getLocalResourceMapperFields,
 		getNodeParameterActionResult,

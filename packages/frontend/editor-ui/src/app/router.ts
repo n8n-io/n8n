@@ -20,6 +20,7 @@ import { middleware } from '@/app/utils/rbac/middleware';
 import type { RouterMiddleware } from '@/app/types/router';
 import { initializeAuthenticatedFeatures, initializeCore } from '@/app/init';
 import { tryToParseNumber } from '@/app/utils/typesUtils';
+import { reloadAfterFailedNavigation } from '@/app/plugins/vitePreloadError';
 import { getSanitizedCurrentPath } from '@/app/utils/urlUtils';
 import { projectsRoutes } from '@/features/collaboration/projects/projects.routes';
 import { MfaRequiredError, setUnauthorizedHandler } from '@n8n/rest-api-client';
@@ -1191,6 +1192,11 @@ const router = createRouter({
 
 setUnauthorizedHandler((baseURL) => {
 	void handleSessionExpired(router, baseURL);
+});
+
+router.onError((error) => {
+	// The router logs an error only when it has no error handler.
+	if (!reloadAfterFailedNavigation(error)) console.error(error);
 });
 
 router.beforeEach(async (to: RouteLocationNormalized, from, next) => {
