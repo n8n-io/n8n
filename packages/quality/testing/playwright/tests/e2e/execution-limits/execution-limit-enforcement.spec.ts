@@ -16,6 +16,8 @@ const EXECUTION_LIMIT_SCOPES: ApiKeyScope[] = ['executionLimit:read', 'execution
 
 const POLL = { timeout: 30_000 };
 
+const UNREACHED_MAX_EXECUTIONS = 1_000_000;
+
 const PROJECT_LIMIT_MESSAGE = 'The execution limit of this project is reached';
 const INSTANCE_LIMIT_MESSAGE = 'The execution limit of this instance is reached';
 
@@ -73,6 +75,20 @@ async function webhookWorkflow(api: ApiHelpers, projectId: string): Promise<Webh
 	}
 	await api.workflows.activateAndWaitForPublication(workflowId, createdWorkflow.versionId);
 	return { workflowId, path: `/webhook/${webhookPath}` };
+}
+
+// The status has no execution count, and `remaining` is null with no maximum.
+// Thus the count comes from a high maximum.
+async function countInstanceExecutions(limits: ExecutionLimitsApiHelper): Promise<number> {
+	await limits.setInstanceLimit({
+		periodUnit: 'month',
+		maxExecutions: UNREACHED_MAX_EXECUTIONS,
+	});
+	const { remaining } = await limits.getInstanceStatus();
+	if (remaining === null) {
+		throw new TestError('The instance status has no remaining executions');
+	}
+	return UNREACHED_MAX_EXECUTIONS - remaining;
 }
 
 async function callWebhook(api: ApiHelpers, path: string) {
@@ -235,9 +251,15 @@ test.describe(
 			}
 			expect(Date.now() - limitReachedAt).toBeLessThanOrEqual(12_000);
 
+			// `remaining` is 0 at the limit. A higher maximum shows how many executions were counted.
+			await limits.setProjectLimit(project.id, {
+				source: 'project',
+				periodUnit: 'month',
+				maxExecutions: UNREACHED_MAX_EXECUTIONS,
+			});
 			await expect
-				.poll(async () => (await limits.getProjectUsage(project.id)).workflowExecutions, POLL)
-				.toBe(accepted);
+				.poll(async () => (await limits.getProjectStatus(project.id)).policy?.remaining, POLL)
+				.toBe(UNREACHED_MAX_EXECUTIONS - accepted);
 		});
 
 		test('blocks every team project when the instance is at its limit', async () => {
@@ -247,10 +269,10 @@ test.describe(
 			const workflowC = await webhookWorkflow(mainZero, projectC.id);
 			const workflowD = await webhookWorkflow(mainZero, projectD.id);
 
-			const { workflowExecutions } = await limits.getInstanceUsage();
+			const executions = await countInstanceExecutions(limits);
 			await limits.setInstanceLimit({
 				periodUnit: 'month',
-				maxExecutions: workflowExecutions + 2,
+				maxExecutions: executions + 2,
 			});
 
 			await expect

@@ -158,7 +158,7 @@ export const promotionPreviewSchema = z.object({
 	/** Promote only: references to something that does not exist on this instance. */
 	warnings: z.array(promotionDependencyWarningSchema).optional().meta({
 		description:
-			'Promote only. References from the workflows of this project to a credential, workflow or variable that does not exist on this instance.',
+			'Promote only. References from the workflows of this project to a credential, workflow, variable or data table that does not exist on this instance. A data table that you cannot access is also in this list.',
 	}),
 	/**
 	 * A hash of what this preview shows. Promote and Apply compare it with a fresh preview and
@@ -268,6 +268,8 @@ export const promotionResourceDetailSchema = z
 			.extend({
 				/** Column and name changes of a data table that exists on both sides. */
 				dataTableChanges: z.array(promotionDataTableChangeSchema).optional(),
+				/** True when a side is left out, because the user cannot read the data table. */
+				columnsHidden: z.boolean().optional(),
 			})
 			.meta({ id: 'PromotionDataTableResourceDetail' }),
 		resourceDetailSchema('variable', serializedVariableSchema)

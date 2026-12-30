@@ -301,7 +301,10 @@ export class LmChatMoonshot implements INodeType {
 		const baseURL = credentials.url || 'https://api.moonshot.ai/v1';
 		const configuration: ClientOptions = {
 			baseURL,
-			fetch: withoutHostEnvHeaders(aiClientFetch, bearerAuthHeaders(credentials.apiKey)),
+			fetch: withoutHostEnvHeaders(
+				this.helpers.withGatewayCreditsBackup('moonshotApi', aiClientFetch),
+				bearerAuthHeaders(credentials.apiKey),
+			),
 			...getOpenAiClientIdentity(),
 			fetchOptions: {
 				dispatcher: getProxyAgent(

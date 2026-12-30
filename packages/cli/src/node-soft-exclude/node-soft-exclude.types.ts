@@ -24,3 +24,6 @@ export interface NodeSoftExcludeSource {
 	readonly id: string;
 	load(): Promise<SoftExcludeEntry[]>;
 }
+
+/** What a description gets so that the deprecated-node checks freeze the version. */
+export type VersionMarks = { deprecated: true; hidden?: true };
