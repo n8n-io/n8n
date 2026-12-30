@@ -752,6 +752,7 @@ describe('AgentBackgroundJobRepository', () => {
 			title: 'Research',
 			status: 'completed',
 			createdAt,
+			updatedAt: expect.any(Date),
 			settledAt,
 			notifiedAt: null,
 			pauseRequestId: null,
