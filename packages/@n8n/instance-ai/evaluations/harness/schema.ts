@@ -32,7 +32,7 @@ export const conversationTurnTextSchema = z
 	// conversation it was never meant to have. Easy to do in the array form,
 	// where the closing bracket lands on a different line from the opening one.
 	.refine((t) => !t.includes('[') || t.includes(']'), {
-		message:
+		error:
 			'unbalanced stage direction — text opens `[` but never closes it, so the proxy would send it as dialogue instead of treating it as a direction',
 	});
 
@@ -229,7 +229,7 @@ const evalTestCaseObjectSchema = z
 						.string()
 						.min(1)
 						.refine((t) => SUPPORTED_CREDENTIAL_TYPES.has(t), {
-							message: `unknown credential type — add a template to evaluations/credentials/seeder.ts (supported: ${[...SUPPORTED_CREDENTIAL_TYPES].join(', ')})`,
+							error: `unknown credential type — add a template to evaluations/credentials/seeder.ts (supported: ${[...SUPPORTED_CREDENTIAL_TYPES].join(', ')})`,
 						}),
 					name: z.string().min(1).optional(),
 					description: credentialDescriptionSchema.optional(),
@@ -294,7 +294,7 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 	.refine(
 		(c) => c.seed?.mode === 'replay' || c.conversation !== undefined || c.agentRun !== undefined,
 		{
-			message:
+			error:
 				'a case needs a conversation, or a seed with mode: replay (which supplies the live turn from the trace) — or agentRun, which has none',
 		},
 	)
@@ -319,7 +319,7 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 			c.seed.folders.length > 0 ||
 			c.seed.projects.length > 0,
 		{
-			message:
+			error:
 				'an inline seed must carry something — messages, workflows, dataTables, agents, folders, or projects',
 		},
 	)
@@ -335,12 +335,12 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 	// Rejected rather than ignored on a later turn, so a misplaced one can't silently
 	// do nothing.
 	.refine((c) => (c.conversation ?? []).slice(1).every((turn) => turn.attach === undefined), {
-		message: 'only the first conversation turn may carry `attach` — an attachment is a hand-off',
+		error: 'only the first conversation turn may carry `attach` — an attachment is a hand-off',
 	})
 	// Grading an assistant turn that carries one would score a transcript that could
 	// not have happened.
 	.refine((c) => c.conversation?.[0]?.attach === undefined || c.conversation[0].role === 'user', {
-		message:
+		error:
 			'only a `user` turn may carry `attach` — the attachment is the hand-off that opens the conversation',
 	})
 	// A dangling attachment would hand the agent a reference to nothing, which reads
@@ -354,7 +354,7 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 			return declared.some((workflow) => workflow.id === attached);
 		},
 		{
-			message:
+			error:
 				'`attach.workflow` must be the id of a workflow the inline seed declares — otherwise the attachment points at nothing',
 		},
 	)
@@ -367,7 +367,7 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 			return declared.some((agent) => agent.id === attached);
 		},
 		{
-			message:
+			error:
 				'`attach.agent` must be the id of an Agent the inline seed declares — otherwise the attachment points at nothing',
 		},
 	)

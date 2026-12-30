@@ -1,3 +1,4 @@
+import { createSharedComposable } from '@vueuse/core';
 import { ref } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { fetchMcpRegistryCatalog } from '@/features/shared/toolsConnection/mcpRegistry.api';
@@ -11,7 +12,7 @@ import {
  * load leaves the list empty and lets the next call try again: callers show
  * actions as an extra, never as an error.
  */
-export function useGatewayActionChips() {
+export const useGatewayActionChips = createSharedComposable(() => {
 	const rootStore = useRootStore();
 	const actions = ref<GatewayActionChip[]>([]);
 	let request: Promise<void> | null = null;
@@ -28,4 +29,4 @@ export function useGatewayActionChips() {
 	}
 
 	return { actions, load };
-}
+});

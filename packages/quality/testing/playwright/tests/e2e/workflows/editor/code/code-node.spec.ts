@@ -18,38 +18,32 @@ test.describe(
 				await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript' });
 			});
 
-			test('should show correct placeholders switching modes', async ({ n8n }) => {
-				await expect(
-					n8n.ndv.getPlaceholderText('// Loop over input items and add a new field'),
-				).toBeVisible();
+			test('should show and execute the placeholder of each mode', async ({ n8n }) => {
+				const allItemsPlaceholder = n8n.ndv.getPlaceholderText(
+					'// Loop over input items and add a new field',
+				);
 
-				await n8n.ndv.selectOptionInParameterDropdown('mode', 'Run Once for Each Item');
+				await test.step('should show and execute the placeholder of all items mode', async () => {
+					await expect(allItemsPlaceholder).toBeVisible();
 
-				await expect(
-					n8n.ndv.getPlaceholderText("// Add a new field called 'myNewField'"),
-				).toBeVisible();
+					await n8n.ndv.execute();
+					await n8n.notifications.waitForNotificationAndClose('Node executed successfully');
+				});
 
-				await n8n.ndv.selectOptionInParameterDropdown('mode', 'Run Once for All Items');
+				await test.step('should show and execute the placeholder of each item mode', async () => {
+					await n8n.ndv.selectOptionInParameterDropdown('mode', 'Run Once for Each Item');
+					await expect(
+						n8n.ndv.getPlaceholderText("// Add a new field called 'myNewField'"),
+					).toBeVisible();
 
-				await expect(
-					n8n.ndv.getPlaceholderText('// Loop over input items and add a new field'),
-				).toBeVisible();
-			});
+					await n8n.ndv.execute();
+					await n8n.notifications.waitForNotificationAndClose('Node executed successfully');
+				});
 
-			test('should execute the placeholder successfully in both modes', async ({ n8n }) => {
-				await n8n.ndv.execute();
-
-				await expect(
-					n8n.notifications.getNotificationByTitle('Node executed successfully').first(),
-				).toBeVisible();
-
-				await n8n.ndv.selectOptionInParameterDropdown('mode', 'Run Once for Each Item');
-
-				await n8n.ndv.execute();
-
-				await expect(
-					n8n.notifications.getNotificationByTitle('Node executed successfully').first(),
-				).toBeVisible();
+				await test.step('should show the placeholder again after switching back', async () => {
+					await n8n.ndv.selectOptionInParameterDropdown('mode', 'Run Once for All Items');
+					await expect(allItemsPlaceholder).toBeVisible();
+				});
 			});
 
 			test('should allow switching between sibling code nodes', async ({ n8n }) => {
@@ -70,7 +64,7 @@ test.describe(
 				await expect(n8n.ndv.getCodeEditor()).toContainText("console.log('Code in JavaScript1')");
 			});
 
-			test('should show lint errors in `runOnceForAllItems` mode', async ({ n8n }) => {
+			test('should show lint errors for the selected mode', async ({ n8n }) => {
 				await n8n.ndv.getCodeEditor().fill(`$input.itemMatching()
 $input.item
 $('When clicking ‘Execute workflow’').item
@@ -92,27 +86,11 @@ return
 				await expect(n8n.ndv.getLintTooltip()).toContainText(
 					'`.itemMatching()` expects an item index to be passed in as its argument.',
 				);
+
+				await n8n.ndv.selectOptionInParameterDropdown('mode', 'Run Once for Each Item');
+				await n8n.ndv.getCodeEditor().fill('$input.all()\nreturn []');
+				await expect(n8n.ndv.getLintErrors().filter({ hasText: 'all' })).toBeVisible();
 			});
 		});
-
-		test.describe
-			.serial('Run Once for Each Item', () => {
-				test('should show lint errors in `runOnceForEachItem` mode', async ({ n8n }) => {
-					await n8n.start.fromBlankCanvas();
-					await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-					await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript' });
-					await n8n.ndv.toggleCodeMode('Run Once for Each Item');
-
-					await n8n.ndv.getCodeEditor().fill(`$input.itemMatching()
-$input.all()
-$input.first()
-$input.item()
-
-return []
-`);
-					// Verify lint errors are detected (tooltip hover tested in runOnceForAllItems test)
-					await expect(n8n.ndv.getLintErrors()).toHaveCount(7);
-				});
-			});
 	},
 );

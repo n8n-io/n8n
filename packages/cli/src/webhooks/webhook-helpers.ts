@@ -23,6 +23,7 @@ import {
 	ErrorReporter,
 	establishExecutionContext,
 	ExecutionContextService,
+	getAdditionalKeys,
 	WAITING_TOKEN_QUERY_PARAM,
 } from 'n8n-core';
 import type {
@@ -1380,6 +1381,8 @@ export async function executeWebhook(
 		// For "onReceived" mode, we need to defer response sending until after the execution
 		// is created, so that `$execution.id` is available in response data expressions.
 		const shouldDeferOnReceivedResponse = responseMode === 'onReceived' && !responder.hasResponded;
+		// Read before the run, which also gives a new execution an id.
+		const resumesExecution = executionId !== undefined;
 
 		// Prepare execution data
 		const { runExecutionData: preparedRunExecutionData, pinData } = prepareExecutionData(
@@ -1540,14 +1543,18 @@ export async function executeWebhook(
 		}
 
 		if (shouldDeferOnReceivedResponse) {
-			// oxlint-disable-next-line typescript/no-deprecated
-			additionalKeys.$executionId = executionId;
-			additionalKeys.$execution = {
-				id: executionId,
-				mode: executionMode === 'manual' ? 'test' : 'production',
-				resumeUrl: `${additionalData.webhookWaitingBaseUrl}/${executionId}`,
-				resumeFormUrl: `${additionalData.formWaitingBaseUrl}/${executionId}`,
-			};
+			// Use the same keys as the node context (for example `$vars`), with the id of the execution.
+			// The run data adds the resume token to the resume URLs. Pass it only when this request
+			// resumes an execution: its caller already has the token. The response of a new execution
+			// must not contain the token.
+			Object.assign(
+				additionalKeys,
+				getAdditionalKeys(
+					{ ...additionalData, executionId },
+					executionMode,
+					resumesExecution ? runExecutionData : null,
+				),
+			);
 			const evaluatedResponseData =
 				context.evaluateComplexWebhookDescriptionExpression<string>('responseData');
 

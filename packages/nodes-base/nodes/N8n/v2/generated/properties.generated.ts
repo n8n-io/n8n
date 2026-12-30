@@ -42,6 +42,10 @@ export const properties: INodeProperties[] = [
 		noDataExpression: true,
 		options: [
 			{
+				name: "Agent",
+				value: "agent"
+			},
+			{
 				name: "AI Preference",
 				value: "aiPreference"
 			},
@@ -94,12 +98,24 @@ export const properties: INodeProperties[] = [
 				value: "securityPolicy"
 			},
 			{
+				name: "Settings LDAP",
+				value: "settingsLdap"
+			},
+			{
 				name: "Settings OTel",
 				value: "settingsOtel"
 			},
 			{
 				name: "Settings Rate Limit",
 				value: "settingsRateLimit"
+			},
+			{
+				name: "Settings SSO OIDC",
+				value: "settingsSsoOidc"
+			},
+			{
+				name: "Settings SSO SAML",
+				value: "settingsSsoSaml"
 			},
 			{
 				name: "Source Control",

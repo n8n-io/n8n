@@ -164,8 +164,8 @@ export interface SimulationSessionInit {
 	unavailableDetail?: string;
 	/** Keyed by tool name (MCP: server name). */
 	capabilities: ToolTestCapability[];
-	/** Stores the test chat marker. Runs before each turn starts. */
-	markTestChat?: () => Promise<void>;
+	/** Stores the test chat marker. Runs before each turn starts, with the source of the turn. */
+	markTestChat?: (source?: string) => Promise<void>;
 	/** When true, safe read-only HTTP calls may pass through while writes stay held. Default: false. */
 	allowReadThrough?: boolean;
 	/** The held actions of a world that another main saved. */
@@ -188,7 +188,10 @@ export class SimulationSession {
 
 	private readonly world: SimulationWorld | undefined;
 
-	private readonly unavailableDetail: string;
+	private unavailableDetail: string;
+
+	/** Aborts when the turn that uses this session now stops. */
+	private turnSignal: AbortSignal | undefined;
 
 	private readonly allowReadThrough: boolean;
 
@@ -233,9 +236,12 @@ export class SimulationSession {
 		for (const toolCallId of init.simulatedReviews ?? []) this.recordSimulatedReview(toolCallId);
 	}
 
-	/** Store that this chat is a test chat before the turn runs, so a later turn never runs live. */
-	async markTestChat(): Promise<void> {
-		await this.markTestChatFn?.();
+	/**
+	 * Store that this chat is a test chat before the turn runs, so a later turn never runs live.
+	 * `source` is the run source of the turn, for telemetry only.
+	 */
+	async markTestChat(source?: string): Promise<void> {
+		await this.markTestChatFn?.(source);
 		this.admittedTurnCount++;
 	}
 
@@ -250,6 +256,26 @@ export class SimulationSession {
 	 */
 	async saveWorld(): Promise<void> {
 		await this.saveWorldFn?.();
+	}
+
+	/**
+	 * A chat keeps its session, so each turn sets its own signal. A request that belongs to no tool
+	 * call, for example the tool list of an MCP server, has no other signal to stop it.
+	 */
+	startTurn(signal: AbortSignal | undefined): void {
+		this.turnSignal = signal;
+	}
+
+	/** The controller of an admitted chat turn. Its signal replaces the one from `startTurn`. */
+	newTurnController(): AbortController {
+		const controller = new AbortController();
+		this.turnSignal = controller.signal;
+		return controller;
+	}
+
+	/** A session without a world tries again on each turn, and the reason can change. */
+	updateUnavailableDetail(detail: string | undefined): void {
+		if (detail) this.unavailableDetail = detail;
 	}
 
 	/** For example after the agent's tools changed mid-chat. */
@@ -569,8 +595,10 @@ export class SimulationSession {
 		return undefined;
 	}
 
-	private async ask(request: OutboundRequest, nodeType?: string, signal?: AbortSignal) {
+	private async ask(request: OutboundRequest, nodeType?: string, callSignal?: AbortSignal) {
 		const active = this.activeCalls.getStore();
+		const signals = [callSignal, this.turnSignal].filter((entry) => entry !== undefined);
+		const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
 		let reply: SimulatedReply;
 		if (!this.world) {
 			reply = { outcome: 'unavailable', detail: this.unavailableDetail };

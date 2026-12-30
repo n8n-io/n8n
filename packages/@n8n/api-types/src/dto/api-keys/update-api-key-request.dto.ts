@@ -12,7 +12,7 @@ const xssCheck = (value: string) =>
 
 export class UpdateApiKeyRequestDto extends Z.class({
 	label: z.string().max(50).min(1).refine(xssCheck, {
-		message: 'Label can only contain letters, numbers, spaces and punctuation',
+		error: 'Label can only contain letters, numbers, spaces and punctuation',
 	}),
 	scopes: scopesSchema,
 }) {}

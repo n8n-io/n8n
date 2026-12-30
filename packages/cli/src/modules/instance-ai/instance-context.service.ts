@@ -1218,7 +1218,7 @@ function versionClause(data: IDataObject): string {
 }
 
 /** Compact on purpose: every row pays for its own width, and the agent only needs the ordering. */
-function formatAge(at: Date, now: Date): string {
+export function formatAge(at: Date, now: Date): string {
 	const elapsed = Math.max(0, now.getTime() - at.getTime());
 	if (elapsed < Time.hours.toMilliseconds) {
 		return `${Math.max(1, Math.floor(elapsed / Time.minutes.toMilliseconds))}m ago`;

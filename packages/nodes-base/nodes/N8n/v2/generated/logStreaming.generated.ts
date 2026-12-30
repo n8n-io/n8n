@@ -144,7 +144,7 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "Url",
+		displayName: "URL",
 		name: "url",
 		type: "string",
 		default: "",
@@ -203,7 +203,7 @@ export const properties: INodeProperties[] = [
 		default: "keypair",
 		options: [
 			{
-				name: "Json",
+				name: "JSON",
 				value: "json"
 			},
 			{
@@ -360,7 +360,7 @@ export const properties: INodeProperties[] = [
 		default: "keypair",
 		options: [
 			{
-				name: "Json",
+				name: "JSON",
 				value: "json"
 			},
 			{
@@ -512,7 +512,7 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "Dsn",
+		displayName: "DSN",
 		name: "dsn",
 		type: "string",
 		default: "",
@@ -862,15 +862,15 @@ export const properties: INodeProperties[] = [
 				default: "udp",
 				options: [
 					{
-						name: "Tcp",
+						name: "TCP",
 						value: "tcp"
 					},
 					{
-						name: "Tls",
+						name: "TLS",
 						value: "tls"
 					},
 					{
-						name: "Udp",
+						name: "UDP",
 						value: "udp"
 					}
 				],
@@ -898,7 +898,7 @@ export const properties: INodeProperties[] = [
 				}
 			},
 			{
-				displayName: "Tls Ca",
+				displayName: "TLS CA",
 				name: "tlsCa",
 				type: "string",
 				default: "",
@@ -1296,7 +1296,7 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "Url",
+		displayName: "URL",
 		name: "url",
 		type: "string",
 		default: "",
@@ -1395,7 +1395,7 @@ export const properties: INodeProperties[] = [
 		default: "keypair",
 		options: [
 			{
-				name: "Json",
+				name: "JSON",
 				value: "json"
 			},
 			{
@@ -1552,7 +1552,7 @@ export const properties: INodeProperties[] = [
 		default: "keypair",
 		options: [
 			{
-				name: "Json",
+				name: "JSON",
 				value: "json"
 			},
 			{
@@ -1767,15 +1767,15 @@ export const properties: INodeProperties[] = [
 		default: "udp",
 		options: [
 			{
-				name: "Tcp",
+				name: "TCP",
 				value: "tcp"
 			},
 			{
-				name: "Tls",
+				name: "TLS",
 				value: "tls"
 			},
 			{
-				name: "Udp",
+				name: "UDP",
 				value: "udp"
 			}
 		],
@@ -1857,7 +1857,7 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "Tls Ca",
+		displayName: "TLS CA",
 		name: "tlsCa",
 		type: "string",
 		default: "",
@@ -1889,7 +1889,7 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "Dsn",
+		displayName: "DSN",
 		name: "dsn",
 		type: "string",
 		default: "",

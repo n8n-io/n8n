@@ -197,6 +197,27 @@ export class WorkflowApiHelper {
 		return run;
 	}
 
+	/** Creates finished manual executions one after the other, so that their order is stable. */
+	async createExecutions(
+		workflowId: string,
+		triggerNodeName: string,
+		count: number,
+	): Promise<void> {
+		for (let i = 0; i < count; i++) {
+			const { executionId } = await this.runManually(workflowId, triggerNodeName);
+			await this.waitForExecutionById(executionId, 10_000, 50);
+		}
+	}
+
+	/** Turns a node of a saved workflow on or off. */
+	async setNodeDisabled(workflowId: string, nodeName: string, disabled: boolean): Promise<void> {
+		const { nodes, connections, versionId } = await this.getWorkflow(workflowId);
+		await this.update(workflowId, versionId!, {
+			nodes: nodes.map((node) => (node.name === nodeName ? { ...node, disabled } : node)),
+			connections,
+		});
+	}
+
 	/**
 	 * A partial run up to `destinationNodeName`, reusing `runData` from an
 	 * earlier run where it can. Checks the engine routing like {@link runManually}.

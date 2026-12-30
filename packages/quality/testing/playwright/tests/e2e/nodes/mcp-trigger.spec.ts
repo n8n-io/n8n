@@ -21,77 +21,48 @@ test.describe(
 	},
 	() => {
 		test.describe('Streamable HTTP Transport', () => {
-			test('should initialize session and return mcp-session-id', async ({ api }) => {
+			test('should initialize, list tools, call a tool and close the session', async ({ api }) => {
 				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
 					'mcp-trigger/mcp-trigger-basic.json',
 				);
 				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
 
-				// Get the MCP path from the workflow
 				const mcpNode = createdWorkflow.nodes?.find((n) => n.type.includes('mcpTrigger'));
 				const mcpPath = `mcp/${mcpNode?.parameters.path as string}`;
 
 				const session = await api.mcp.streamableHttpInitialize(mcpPath);
-
 				expect(session.sessionId).toBeTruthy();
 				expect(session.transport).toBe('streamableHttp');
-			});
 
-			test('should list tools via Streamable HTTP', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-trigger/mcp-trigger-basic.json',
-				);
-				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
+				await test.step('should list tools via Streamable HTTP', async () => {
+					const tools = await api.mcp.listTools(session, mcpPath);
 
-				const mcpNode = createdWorkflow.nodes?.find((n) => n.type.includes('mcpTrigger'));
-				const mcpPath = `mcp/${mcpNode?.parameters.path as string}`;
-
-				const session = await api.mcp.streamableHttpInitialize(mcpPath);
-				const tools = await api.mcp.listTools(session, mcpPath);
-
-				expect(tools).toHaveLength(1);
-				expect(tools[0].name).toBe('echo');
-				expect(tools[0].description).toContain('Echoes');
-			});
-
-			test('should call tool via Streamable HTTP', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-trigger/mcp-trigger-basic.json',
-				);
-				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
-
-				const mcpNode = createdWorkflow.nodes?.find((n) => n.type.includes('mcpTrigger'));
-				const mcpPath = `mcp/${mcpNode?.parameters.path as string}`;
-
-				const session = await api.mcp.streamableHttpInitialize(mcpPath);
-				const result = await api.mcp.callTool(session, mcpPath, 'echo', {
-					message: 'Hello from E2E test!',
+					expect(tools).toHaveLength(1);
+					expect(tools[0].name).toBe('echo');
+					expect(tools[0].description).toContain('Echoes');
 				});
 
-				expect(result.content).toBeDefined();
-				expect(result.content.length).toBeGreaterThan(0);
-				expect(result.content[0].text).toContain('Hello from E2E test!');
-			});
+				await test.step('should call tool via Streamable HTTP', async () => {
+					const result = await api.mcp.callTool(session, mcpPath, 'echo', {
+						message: 'Hello from E2E test!',
+					});
 
-			test('should close session via DELETE', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-trigger/mcp-trigger-basic.json',
-				);
-				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
+					expect(result.content).toBeDefined();
+					expect(result.content.length).toBeGreaterThan(0);
+					expect(result.content[0].text).toContain('Hello from E2E test!');
+				});
 
-				const mcpNode = createdWorkflow.nodes?.find((n) => n.type.includes('mcpTrigger'));
-				const mcpPath = `mcp/${mcpNode?.parameters.path as string}`;
+				await test.step('should close session via DELETE', async () => {
+					const deleteResponse = await api.mcp.streamableHttpDelete(session, mcpPath);
 
-				const session = await api.mcp.streamableHttpInitialize(mcpPath);
-				const deleteResponse = await api.mcp.streamableHttpDelete(session, mcpPath);
-
-				// DELETE should return success (200 or 202)
-				expect(deleteResponse.status()).toBeLessThan(300);
+					// DELETE should return success (200 or 202)
+					expect(deleteResponse.status()).toBeLessThan(300);
+				});
 			});
 		});
 
 		test.describe('SSE Transport', () => {
-			test('should establish SSE connection and return session', async ({ api }) => {
+			test('should connect, list tools and call a tool', async ({ api }) => {
 				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
 					'mcp-trigger/mcp-trigger-basic.json',
 				);
@@ -106,50 +77,22 @@ test.describe(
 					expect(session.sessionId).toBeTruthy();
 					expect(session.transport).toBe('sse');
 					expect(session.postUrl).toBeTruthy();
-				} finally {
-					api.mcp.sseClose(session);
-				}
-			});
 
-			test('should list connected tools via SSE', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-trigger/mcp-trigger-basic.json',
-				);
-				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
+					await test.step('should list connected tools via SSE', async () => {
+						const tools = await api.mcp.listTools(session, mcpPath);
 
-				const mcpNode = createdWorkflow.nodes?.find((n) => n.type.includes('mcpTrigger'));
-				const mcpPath = `mcp/${mcpNode?.parameters.path as string}`;
-
-				const session = await api.mcp.sseSetup(mcpPath);
-
-				try {
-					const tools = await api.mcp.listTools(session, mcpPath);
-
-					expect(tools).toHaveLength(1);
-					expect(tools[0].name).toBe('echo');
-				} finally {
-					api.mcp.sseClose(session);
-				}
-			});
-
-			test('should call tool and receive response via SSE', async ({ api }) => {
-				const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
-					'mcp-trigger/mcp-trigger-basic.json',
-				);
-				await api.workflows.activate(workflowId, createdWorkflow.versionId!);
-
-				const mcpNode = createdWorkflow.nodes?.find((n) => n.type.includes('mcpTrigger'));
-				const mcpPath = `mcp/${mcpNode?.parameters.path as string}`;
-
-				const session = await api.mcp.sseSetup(mcpPath);
-
-				try {
-					const result = await api.mcp.callTool(session, mcpPath, 'echo', {
-						message: 'SSE test message',
+						expect(tools).toHaveLength(1);
+						expect(tools[0].name).toBe('echo');
 					});
 
-					expect(result.content).toBeDefined();
-					expect(result.content[0].text).toContain('SSE test message');
+					await test.step('should call tool and receive response via SSE', async () => {
+						const result = await api.mcp.callTool(session, mcpPath, 'echo', {
+							message: 'SSE test message',
+						});
+
+						expect(result.content).toBeDefined();
+						expect(result.content[0].text).toContain('SSE test message');
+					});
 				} finally {
 					api.mcp.sseClose(session);
 				}
@@ -366,6 +309,9 @@ test.describe(
 				const mcpNode = createdWorkflow.nodes?.find((n) => n.type.includes('mcpTrigger'));
 				const mcpPath = `mcp/${mcpNode?.parameters.path as string}`;
 
+				// Proves that the endpoint is live, so that a 404 below is about the session.
+				await api.mcp.streamableHttpInitialize(mcpPath);
+
 				// Create a fake session with an invalid session ID
 				const fakeSession: McpSession = {
 					sessionId: 'invalid-session-id-12345',
@@ -373,7 +319,9 @@ test.describe(
 				};
 
 				const message = api.mcp.createMessage('tools/list');
-				const response = await api.mcp.streamableHttpSendMessage(fakeSession, mcpPath, message);
+				const response = await api.mcp.streamableHttpSendMessage(fakeSession, mcpPath, message, {
+					maxNotFoundRetries: 0,
+				});
 
 				// Should return an error status (404 or 401)
 				expect(response.status()).toBeGreaterThanOrEqual(400);
@@ -394,7 +342,9 @@ test.describe(
 
 				// Try to use the deleted session - should fail
 				const message = api.mcp.createMessage('tools/list');
-				const response = await api.mcp.streamableHttpSendMessage(session, mcpPath, message);
+				const response = await api.mcp.streamableHttpSendMessage(session, mcpPath, message, {
+					maxNotFoundRetries: 0,
+				});
 
 				expect(response.status()).toBeGreaterThanOrEqual(400);
 			});

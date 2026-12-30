@@ -10,3 +10,9 @@ export async function registrableDomainOf(hostname: string): Promise<string | un
 	const { get: getRegistrableDomain } = await import('psl');
 	return getRegistrableDomain(hostname) ?? undefined;
 }
+
+/** The hostname of a page URL, or nothing when the URL has none. */
+export function hostnameOf(pageUrl: string | undefined): string | undefined {
+	if (!pageUrl || !URL.canParse(pageUrl)) return undefined;
+	return new URL(pageUrl).hostname || undefined;
+}

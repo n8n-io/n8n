@@ -36,7 +36,13 @@ const renderComponent = createComponentRenderer(AgentKnowledgeFileViewerModal, {
 	global: { stubs: { AgentKnowledgeFileModal: ViewerStub } },
 });
 
-const file = { id: 'f1', fileName: 'policy.md', mimeType: 'text/markdown', fileSizeBytes: 20 };
+const file = {
+	id: 'f1',
+	fileName: 'policy.md',
+	mimeType: 'text/markdown',
+	fileSizeBytes: 20,
+	createdAt: '2026-01-01T00:00:00.000Z',
+};
 
 function render(data: KnowledgeFileViewerOptions) {
 	const pinia = createTestingPinia();

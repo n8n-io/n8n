@@ -48,7 +48,6 @@
     "@types/yargs-parser": "21.0.0",
     "@vitest/coverage-v8": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsx": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:"

@@ -136,7 +136,7 @@ const searchUsersInputSchema = z.object({
 		})
 		.strict()
 		.refine((input) => input.query !== undefined || input.email !== undefined, {
-			message: 'Provide query or email.',
+			error: 'Provide query or email.',
 		}),
 });
 

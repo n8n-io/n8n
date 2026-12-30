@@ -70,7 +70,7 @@ export type ManualRunResponse =
 
 // Payloads with neither a trigger nor a destination fit none of the cases.
 const missingStartConditionSchema = z.custom<never>(() => false, {
-	message:
+	error:
 		'To run the workflow manually, specify either a trigger to start from or a destination node.',
 });
 

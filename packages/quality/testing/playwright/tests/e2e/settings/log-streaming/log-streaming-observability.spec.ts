@@ -82,6 +82,8 @@ test.describe(
 			// Query for n8n version info metric (always present)
 			const versionMetric = await obs.metrics.waitForMetric('n8n_version_info', {
 				timeoutMs: 30000,
+				// By default, VictoriaMetrics hides samples of the last 30 s
+				latencyOffset: '1s',
 			});
 
 			expect(versionMetric).toBeTruthy();

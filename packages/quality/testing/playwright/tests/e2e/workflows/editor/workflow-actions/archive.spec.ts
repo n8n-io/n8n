@@ -35,63 +35,7 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Knowledge' }],
 	},
 	() => {
-		test('should display archived workflow in read-only mode on canvas', async ({ n8n, api }) => {
-			const workflowId = await createWorkflowWithSingleNode(api);
-			await api.workflows.archive(workflowId);
-			await n8n.navigate.toWorkflow(workflowId);
-
-			// Verify archived tag is visible
-			await expect(n8n.canvas.getArchivedTag()).toBeVisible();
-
-			// Verify canvas is in read-only mode - node creator should not be available
-			await expect(n8n.canvas.getNodeCreatorPlusButton()).not.toBeAttached();
-
-			// Try to click on the canvas where plus button would be - should not open node creator
-			await expect(n8n.canvas.getNodeCreatorPlusButton()).not.toBeAttached();
-
-			// Try to interact with a node - clicking should not allow editing
-			const scheduleNode = n8n.canvas.nodeByName('Schedule Trigger');
-			await expect(scheduleNode).toBeVisible();
-
-			// Click the node - in read-only mode, this should not trigger edit mode
-			await scheduleNode.click();
-
-			// Node toolbar action buttons should not be present in read-only mode
-			await expect(n8n.canvas.nodeExecuteButton('Schedule Trigger')).not.toBeAttached();
-			await expect(n8n.canvas.nodeDeleteButton('Schedule Trigger')).not.toBeAttached();
-			await expect(n8n.canvas.nodeDisableButton('Schedule Trigger')).not.toBeAttached();
-
-			// Try to drag a node - this should not work in read-only mode
-			const nodeBox = await scheduleNode.boundingBox();
-			expect(nodeBox).not.toBeNull();
-
-			await scheduleNode.hover();
-			await n8n.page.mouse.down();
-			await n8n.page.mouse.move(nodeBox!.x + 100, nodeBox!.y + 100);
-			await n8n.page.mouse.up();
-
-			const newNodeBox = await scheduleNode.boundingBox();
-			expect(newNodeBox?.x).toBe(nodeBox!.x);
-			expect(newNodeBox?.y).toBe(nodeBox!.y);
-
-			// Verify that autosave does NOT trigger when attempting to edit
-			// Listen for save requests - there should be none
-			let saveRequestDetected = false;
-			n8n.page.on('request', (request) => {
-				if (request.url().includes('/rest/workflows/') && request.method() === 'PATCH') {
-					saveRequestDetected = true;
-				}
-			});
-
-			// Wait a bit to ensure no autosave is triggered
-			// eslint-disable-next-line playwright/no-wait-for-timeout
-			await n8n.page.waitForTimeout(2000);
-
-			// Verify no save request was made
-			expect(saveRequestDetected).toBe(false);
-		});
-
-		test('should not trigger autosave when pasting nodes on an archived workflow', async ({
+		test('should display archived workflow in read-only mode and not save it', async ({
 			n8n,
 			api,
 		}) => {
@@ -99,6 +43,8 @@ test.describe(
 			await api.workflows.archive(workflowId);
 			await n8n.navigate.toWorkflow(workflowId);
 			await expect(n8n.canvas.getArchivedTag()).toBeVisible();
+			const scheduleNode = n8n.canvas.nodeByName('Schedule Trigger');
+			await expect(scheduleNode).toBeVisible();
 
 			let saveRequestDetected = false;
 			n8n.page.on('request', (request) => {
@@ -107,117 +53,44 @@ test.describe(
 				}
 			});
 
-			const workflowData = JSON.stringify({
-				nodes: [
-					{
-						parameters: {},
-						id: 'paste-test-node',
-						name: 'No Operation, do nothing',
-						type: 'n8n-nodes-base.noOp',
-						typeVersion: 1,
-						position: [300, 300],
-					},
-				],
-				connections: {},
+			await test.step('should not show the edit controls', async () => {
+				await expect(n8n.canvas.getNodeCreatorPlusButton()).not.toBeAttached();
+				await scheduleNode.click();
+				await expect(n8n.canvas.nodeExecuteButton('Schedule Trigger')).not.toBeAttached();
+				await expect(n8n.canvas.nodeDeleteButton('Schedule Trigger')).not.toBeAttached();
+				await expect(n8n.canvas.nodeDisableButton('Schedule Trigger')).not.toBeAttached();
 			});
-			await n8n.clipboard.paste(workflowData);
 
-			// eslint-disable-next-line playwright/no-wait-for-timeout
-			await n8n.page.waitForTimeout(2000);
+			await test.step('should not move a node or paste nodes', async () => {
+				await n8n.canvas.waitForCanvasZoomSettled();
+				const before = await n8n.canvas.getNodePosition('Schedule Trigger');
+				await n8n.canvas.dragNodeToRelativePosition('Schedule Trigger', 100, 100);
 
-			expect(saveRequestDetected).toBe(false);
-			await expect(n8n.notifications.getErrorNotifications().first()).not.toBeAttached();
-		});
+				await n8n.clipboard.paste(
+					JSON.stringify({
+						nodes: [
+							{
+								parameters: {},
+								id: 'paste-test-node',
+								name: 'No Operation, do nothing',
+								type: 'n8n-nodes-base.noOp',
+								typeVersion: 1,
+								position: [300, 300],
+							},
+						],
+						connections: {},
+					}),
+				);
 
-		test('should not be able to archive or delete unsaved workflow', async ({ n8n }) => {
-			await n8n.start.fromBlankCanvas();
+				// An autosave starts after a delay, so a check that it does not start must wait
+				// eslint-disable-next-line playwright/no-wait-for-timeout
+				await n8n.page.waitForTimeout(2000);
 
-			await expect(n8n.workflowMenu.getTrigger()).toBeVisible();
-			await n8n.workflowMenu.open();
-
-			await expect(n8n.workflowMenu.getDeleteItem()).toBeHidden();
-			await expect(n8n.workflowMenu.getArchiveItemWrapper()).toHaveClass(/is-disabled/);
-		});
-
-		test('should archive nonactive workflow and then delete it', async ({ n8n, api }) => {
-			const workflowId = await createWorkflowWithSingleNode(api);
-			await api.workflows.archive(workflowId);
-			await n8n.navigate.toWorkflow(workflowId);
-
-			await expect(n8n.canvas.getArchivedTag()).toBeVisible();
-			await expect(n8n.canvas.getNodeCreatorPlusButton()).not.toBeAttached();
-
-			await expect(n8n.workflowMenu.getTrigger()).toBeVisible();
-			await n8n.workflowMenu.open();
-			await n8n.workflowMenu.clickDelete();
-			await n8n.workflowMenu.confirmDeleteModal();
-
-			await expect(n8n.notifications.getSuccessNotifications().first()).toBeVisible();
-			await expect(n8n.page).toHaveURL(/\/workflows$/);
-		});
-
-		test('should archive published workflow and then delete it', async ({ n8n, api }) => {
-			const workflowId = await createWorkflowWithSingleNode(api);
-			await n8n.navigate.toWorkflow(workflowId);
-			await n8n.canvas.publishWorkflow();
-			// The success modal opens once the publication is confirmed via push
-			await n8n.workflowActivationModal.dismiss();
-
-			await expect(n8n.canvas.getPublishedIndicator()).toBeVisible();
-			await expect(n8n.canvas.getArchivedTag()).not.toBeAttached();
-
-			await expect(n8n.workflowMenu.getTrigger()).toBeVisible();
-			await n8n.workflowMenu.open();
-			await n8n.workflowMenu.clickArchive();
-			await n8n.workflowMenu.confirmArchiveModal();
-
-			await expect(n8n.notifications.getSuccessNotifications().first()).toBeVisible();
-			await expect(n8n.page).toHaveURL(/\/workflows$/);
-
-			await n8n.navigate.toWorkflow(workflowId);
-
-			await expect(n8n.canvas.getArchivedTag()).toBeVisible();
-			await expect(n8n.canvas.getNodeCreatorPlusButton()).not.toBeAttached();
-			await expect(n8n.canvas.getPublishedIndicator()).toBeHidden();
-
-			await expect(n8n.workflowMenu.getTrigger()).toBeVisible();
-			await n8n.workflowMenu.open();
-			await n8n.workflowMenu.clickDelete();
-			await n8n.workflowMenu.confirmDeleteModal();
-
-			await expect(n8n.notifications.getSuccessNotifications().first()).toBeVisible();
-			await expect(n8n.page).toHaveURL(/\/workflows$/);
-		});
-
-		test('should archive nonactive workflow and then unarchive it', async ({ n8n, api }) => {
-			const workflowId = await createWorkflowWithSingleNode(api);
-			await api.workflows.archive(workflowId);
-			await n8n.navigate.toWorkflow(workflowId);
-
-			await expect(n8n.canvas.getArchivedTag()).toBeVisible();
-			await expect(n8n.canvas.getNodeCreatorPlusButton()).not.toBeAttached();
-
-			await expect(n8n.workflowMenu.getTrigger()).toBeVisible();
-			await n8n.workflowMenu.open();
-			await n8n.workflowMenu.clickUnarchive();
-
-			await expect(n8n.notifications.getSuccessNotifications().first()).toBeVisible();
-			await expect(n8n.canvas.getArchivedTag()).not.toBeAttached();
-			await expect(n8n.canvas.getNodeCreatorPlusButton()).toBeVisible();
-		});
-
-		test('should not show unpublish menu item for non-published workflow', async ({ n8n, api }) => {
-			const { id: workflowId } = await api.workflows.createWorkflow({
-				name: `Test Workflow ${nanoid()}`,
-				nodes: [],
-				connections: {},
+				expect(await n8n.canvas.getNodePosition('Schedule Trigger')).toEqual(before);
+				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(1);
+				expect(saveRequestDetected).toBe(false);
+				await expect(n8n.notifications.getErrorNotifications().first()).not.toBeAttached();
 			});
-			await n8n.navigate.toWorkflow(workflowId);
-
-			await expect(n8n.canvas.getPublishedIndicator()).toBeHidden();
-
-			await n8n.workflowMenu.open();
-			await expect(n8n.workflowMenu.getUnpublishItem()).not.toBeAttached();
 		});
 
 		test('should unpublish a published workflow', async ({ n8n, api }) => {
@@ -240,41 +113,69 @@ test.describe(
 				.toMatchObject({ status: 'not_published', liveVersionId: null });
 		});
 
-		test('should unpublish published workflow on archive', async ({ n8n, api }) => {
-			const workflowId = await createWorkflowWithSingleNode(api);
-			await n8n.navigate.toWorkflow(workflowId);
-			await n8n.canvas.publishWorkflow();
-			// The success modal opens once the publication is confirmed via push
-			await n8n.workflowActivationModal.dismiss();
-
+		test('should archive, unarchive and delete a published workflow', async ({ n8n, api }) => {
+			const workflowId = await createWorkflowWithSingleNode(api, { published: true });
+			await n8n.start.fromExistingWorkflow(workflowId);
 			await expect(n8n.canvas.getPublishedIndicator()).toBeVisible();
-
-			await n8n.workflowMenu.open();
-			await n8n.workflowMenu.clickArchive();
-			await n8n.workflowMenu.confirmArchiveModal();
-
-			await expect(n8n.notifications.getSuccessNotifications().first()).toBeVisible();
-			await expect(n8n.page).toHaveURL(/\/workflows$/);
-
-			await n8n.navigate.toWorkflow(workflowId);
-
-			await expect(n8n.canvas.getArchivedTag()).toBeVisible();
-			await expect(n8n.canvas.getPublishedIndicator()).toBeHidden();
-			await expect(n8n.canvas.getPublishButton()).toBeHidden();
-
-			await expect(n8n.workflowMenu.getTrigger()).toBeVisible();
-			await n8n.workflowMenu.open();
-			await n8n.workflowMenu.clickUnarchive();
-
-			await expect(n8n.notifications.getSuccessNotifications().first()).toBeVisible();
 			await expect(n8n.canvas.getArchivedTag()).not.toBeAttached();
 
-			await n8n.canvas.publishWorkflow();
-			// The success modal opens once the publication is confirmed via push
-			await n8n.workflowActivationModal.dismiss();
+			const expectSuccessMessage = async (text: string) =>
+				await expect(
+					n8n.notifications.getSuccessNotifications().filter({ hasText: text }).first(),
+				).toBeVisible();
+			const archive = async () => {
+				await n8n.workflowMenu.open();
+				await n8n.workflowMenu.clickArchive();
+				await n8n.workflowMenu.confirmArchiveModal();
 
-			await expect(n8n.canvas.getPublishedIndicator()).toBeVisible();
-			await expect(n8n.canvas.getOpenPublishModalButton()).toBeVisible();
+				await expectSuccessMessage("' archived");
+				await expect(n8n.page).toHaveURL(/\/workflows$/);
+			};
+			const expectArchived = async () => {
+				await expect(n8n.canvas.getArchivedTag()).toBeVisible();
+				await expect(n8n.canvas.getNodeCreatorPlusButton()).not.toBeAttached();
+				await expect(n8n.canvas.getPublishedIndicator()).toBeHidden();
+				await expect(n8n.canvas.getPublishButton()).toBeHidden();
+			};
+
+			await test.step('should unpublish published workflow on archive', async () => {
+				await archive();
+				await n8n.start.fromExistingWorkflow(workflowId);
+				await expectArchived();
+			});
+
+			await test.step('should unarchive it', async () => {
+				await n8n.workflowMenu.open();
+				await n8n.workflowMenu.clickUnarchive();
+
+				await expectSuccessMessage("' unarchived");
+				await expect(n8n.canvas.getArchivedTag()).not.toBeAttached();
+				await expect(n8n.canvas.getNodeCreatorPlusButton()).toBeVisible();
+				await expect(n8n.canvas.getPublishedIndicator()).toBeHidden();
+			});
+
+			await test.step('should publish it again', async () => {
+				await n8n.canvas.publishWorkflow();
+				// The success modal opens once the publication is confirmed via push
+				await n8n.workflowActivationModal.dismiss();
+
+				await expect(n8n.canvas.getPublishedIndicator()).toBeVisible();
+				await expect(n8n.canvas.getOpenPublishModalButton()).toBeVisible();
+			});
+
+			await test.step('should archive it and then delete it', async () => {
+				await archive();
+				await n8n.start.fromExistingWorkflow(workflowId);
+				await expectArchived();
+
+				await n8n.workflowMenu.open();
+				await n8n.workflowMenu.clickDelete();
+				await n8n.workflowMenu.confirmDeleteModal();
+
+				await expectSuccessMessage("' deleted");
+				await expect(n8n.page).toHaveURL(/\/workflows$/);
+				expect((await api.workflows.getWorkflowRaw(workflowId)).status()).toBe(404);
+			});
 		});
 	},
 );

@@ -1261,7 +1261,7 @@ describe('SettingsSkillsView', () => {
 				description: 'Write copy.',
 				instructions: 'Be brief.',
 			};
-			lastModalData().onConfirm({
+			void lastModalData().onConfirm({
 				skill: content,
 				scope: 'project:personal-1',
 				method: 'upload',
@@ -1289,7 +1289,7 @@ describe('SettingsSkillsView', () => {
 			const view = renderView();
 			await new Promise(process.nextTick);
 			await pickCreateItem(view, 'skills-create-manual');
-			lastModalData().onConfirm({
+			void lastModalData().onConfirm({
 				skill: { name: 'brand-voice', description: 'Write copy.', instructions: 'Be brief.' },
 				scope: 'project:personal-1',
 			});
@@ -1313,7 +1313,7 @@ describe('SettingsSkillsView', () => {
 			expect(skillsStore.fetchCreators).toHaveBeenCalledTimes(1);
 			await pickCreateItem(view, 'skills-create-manual');
 
-			lastModalData().onConfirm({
+			void lastModalData().onConfirm({
 				skill: { name: 'brand-voice', description: 'Write copy.', instructions: 'Be brief.' },
 				scope: 'project:personal-1',
 			});
@@ -1345,7 +1345,7 @@ describe('SettingsSkillsView', () => {
 			await new Promise(process.nextTick);
 			await pickCreateItem(view, 'skills-create-manual');
 
-			lastModalData().onConfirm({
+			void lastModalData().onConfirm({
 				skill: { name: 'brand-voice', description: 'd', instructions: 'i' },
 				scope: 'project:personal-1',
 			});
@@ -1900,7 +1900,11 @@ describe('SettingsSkillsView', () => {
 			await new Promise(process.nextTick);
 
 			expect(lastModalData().scopeLockedReason).toBeUndefined();
-			lastModalData().onConfirm({ id: 's1', skill: detail().skill, scope: 'project:personal-1' });
+			void lastModalData().onConfirm({
+				id: 's1',
+				skill: detail().skill,
+				scope: 'project:personal-1',
+			});
 			await new Promise(process.nextTick);
 
 			expect(skillsStore.saveSkill).toHaveBeenCalledWith(
@@ -1929,7 +1933,7 @@ describe('SettingsSkillsView', () => {
 			await userEvent.click(getByText('research-search'));
 			await new Promise(process.nextTick);
 
-			lastModalData().onConfirm({ id: 's1', skill: detail().skill });
+			void lastModalData().onConfirm({ id: 's1', skill: detail().skill });
 			await new Promise(process.nextTick);
 
 			expect(skillsStore.saveSkill).toHaveBeenCalledWith('s1', {
@@ -2033,7 +2037,7 @@ describe('SettingsSkillsView', () => {
 			await openSkill(detail({ availableToMCP: false }));
 
 			expect(lastModalData().availableToMCP).toBe(false);
-			lastModalData().onConfirm({ id: 's1', skill: detail().skill, availableToMCP: true });
+			void lastModalData().onConfirm({ id: 's1', skill: detail().skill, availableToMCP: true });
 			await new Promise(process.nextTick);
 
 			expect(skillsStore.saveSkill).toHaveBeenCalledWith(

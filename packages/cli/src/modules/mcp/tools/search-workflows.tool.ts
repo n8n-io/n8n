@@ -48,7 +48,7 @@ const inputSchema = {
 		),
 	folderId: folderIdSchema
 		.refine((id) => id === PROJECT_ROOT || FOLDER_ID_PATTERN.test(id), {
-			message: `Must be a folder id, or "${PROJECT_ROOT}" for the project root`,
+			error: `Must be a folder id, or "${PROJECT_ROOT}" for the project root`,
 		})
 		.optional()
 		.describe(

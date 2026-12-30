@@ -151,11 +151,10 @@ describe('PromoteInstanceDialog', () => {
 			expected: 'This promotes all projects on this instance to Staging.',
 		},
 		{
-			setup: 'Generic Git creating a new branch',
+			setup: 'Generic Git with a stored review setting',
 			providerType: 'git' as const,
 			createBranchOnPromotion: true,
-			expected:
-				'This pushes all projects on this instance to a new branch. Merge it to get them to Staging.',
+			expected: 'This promotes all projects on this instance to Staging.',
 		},
 		{
 			setup: 'GitLab opening a merge request',

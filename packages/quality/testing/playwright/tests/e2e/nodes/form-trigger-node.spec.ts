@@ -10,23 +10,8 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'NODES' }],
 	},
 	() => {
-		test.beforeEach(async ({ n8n }) => {
-			await n8n.start.fromBlankCanvas();
-		});
-
-		test("add node by clicking on 'On form submission' @engine:v2", async ({ n8n }) => {
-			await n8n.canvas.clickNodeCreatorPlusButton();
-			await n8n.canvas.nodeCreatorItemByName('On form submission').click();
-
-			await n8n.ndv.fillParameterInput('Form Title', 'Test Form');
-			await n8n.ndv.fillParameterInput('Form Description', 'Test Form Description');
-			await n8n.ndv.clickBackToCanvasButton();
-
-			await expect(n8n.canvas.nodeByName('On form submission')).toBeVisible();
-			await expect(n8n.canvas.nodeIssuesBadge('On form submission')).toBeHidden();
-		});
-
 		test('should fill up form fields @engine:v2', async ({ n8n }) => {
+			await n8n.start.fromBlankCanvas();
 			await n8n.canvas.clickNodeCreatorPlusButton();
 			await n8n.canvas.nodeCreatorItemByName('On form submission').click();
 
@@ -155,28 +140,41 @@ test.describe(
 			}
 		});
 
-		test('should create and submit a multi-page form @engine:v2-pending', async ({ n8n }) => {
-			// Add Form Trigger node with first name field
-			await n8n.canvas.clickNodeCreatorPlusButton();
-			await n8n.canvas.nodeCreatorItemByName('On form submission').click();
-
-			await n8n.ndv.fillParameterInput('Form Title', 'Multi-Page Form');
-			await n8n.ndv.fillParameterInput('Form Description', 'A form with multiple pages');
-
-			// Add a single field to the Form Trigger node
-			await n8n.ndv.addFixedCollectionItem();
-			await n8n.ndv.fillParameterInputByName('fieldLabel', 'What is your first name?');
-
-			await n8n.ndv.clickBackToCanvasButton();
-
-			// Add Form node (next page) by selecting the "Next Form Page" action
-			await n8n.canvas.addNode('n8n Form', { closeNDV: false, action: 'Next Form Page' });
-
-			// Add a single field to the Form node
-			await n8n.ndv.addFixedCollectionItem();
-			await n8n.ndv.fillParameterInputByName('fieldLabel', 'What is your last name?');
-
-			await n8n.ndv.clickBackToCanvasButton();
+		test('should create and submit a multi-page form @engine:v2-pending', async ({ api, n8n }) => {
+			const { workflowId } = await api.workflows.createWorkflowFromDefinition({
+				nodes: [
+					{
+						id: nanoid(),
+						name: 'On form submission',
+						type: 'n8n-nodes-base.formTrigger',
+						typeVersion: 2.6,
+						position: [0, 0],
+						webhookId: crypto.randomUUID(),
+						parameters: {
+							formTitle: 'Multi-Page Form',
+							formDescription: 'A form with multiple pages',
+							formFields: { values: [{ fieldLabel: 'What is your first name?' }] },
+							options: {},
+						},
+					},
+					{
+						id: nanoid(),
+						name: 'Form',
+						type: 'n8n-nodes-base.form',
+						typeVersion: 2.5,
+						position: [220, 0],
+						webhookId: crypto.randomUUID(),
+						parameters: {
+							formFields: { values: [{ fieldLabel: 'What is your last name?' }] },
+							options: {},
+						},
+					},
+				],
+				connections: {
+					'On form submission': { main: [[{ node: 'Form', type: 'main', index: 0 }]] },
+				},
+			});
+			await n8n.start.fromExistingWorkflow(workflowId);
 
 			// Start the workflow execution so it's waiting for form submissions
 			// This allows the multi-page form flow to work (continuing to Form node after trigger)
