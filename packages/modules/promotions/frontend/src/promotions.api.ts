@@ -16,6 +16,8 @@ import type {
 import type { IRestApiContext, PublicApiContext } from '@n8n/rest-api-client';
 import { makePublicApiRequest, makeRestApiRequest } from '@n8n/rest-api-client';
 
+import { postPromotionOperation } from './postPromotionOperation';
+
 export async function getPromotionPreview(
 	context: PublicApiContext,
 	projectId: string,
@@ -92,9 +94,8 @@ export async function promoteProjectSelection(
 	projectId: string,
 	payload: PromoteSelectionRequestDto,
 ): Promise<PromotePackageResultDto> {
-	return await makePublicApiRequest(
+	return await postPromotionOperation(
 		context,
-		'POST',
 		`/promotions/projects/${projectId}/promote`,
 		payload,
 	);
@@ -106,12 +107,7 @@ export async function applyProjectSelection(
 	projectId: string,
 	payload: ApplySelectionDto,
 ): Promise<ApplyPackageResultDto> {
-	return await makePublicApiRequest(
-		context,
-		'POST',
-		`/promotions/projects/${projectId}/apply`,
-		payload,
-	);
+	return await postPromotionOperation(context, `/promotions/projects/${projectId}/apply`, payload);
 }
 
 /** Resumes a selective apply that paused on unresolved bindings, once they are created. */
@@ -120,9 +116,8 @@ export async function continueApplyProjectSelection(
 	projectId: string,
 	payload: ContinueApplySelectionDto,
 ): Promise<ApplyPackageResultDto> {
-	return await makePublicApiRequest(
+	return await postPromotionOperation(
 		context,
-		'POST',
 		`/promotions/projects/${projectId}/apply/continue`,
 		payload,
 	);

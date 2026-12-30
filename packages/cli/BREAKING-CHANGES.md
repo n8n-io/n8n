@@ -139,7 +139,6 @@ It needs an n8n instance with this change.
 The selective promote endpoint `POST /api/v1/promotions/projects/{projectId}/promote` now returns a `status`.
 `promoted` means that the push succeeded. Only this status has `counts` and `git`.
 `preview-changed` means that nothing was pushed. It occurs only when the request sends `expectedPreviewRevision`.
-Read `status` before you read `counts` and `git`.
 The change preview now always returns `revision`, also for `promote`.
 
 The Apply check now has `missingDependencies`.
@@ -155,6 +154,21 @@ A Promote or an Apply with missing dependencies now stops, returns the list and 
 To continue without them, send `confirmMissingDependencies: true` with the Promote or with the Apply Continue.
 In the CLI, use `--confirm-missing-dependencies`.
 The instance Promote now returns a `status`, as the selective Promote does.
+
+A Promote or an Apply that stops before it changes anything no longer returns 200.
+This applies to the instance and project endpoints for Promote, Apply and Apply Continue.
+
+| `status` | HTTP status |
+| --- | --- |
+| `promoted`, `applied` | 200 |
+| `preview-changed`, `source-changed` | 409 |
+| `missing-dependencies`, `blocked` | 422 |
+
+The error body has a `message` and a `meta`.
+`meta.code` is `promotions-not-completed`, and `meta.result` is the result that the endpoint returned before with 200.
+If a script reads `status` from the body of a stopped operation, read `meta.result.status` instead.
+The previews and the Promote check still return 200.
+The CLI keeps its output and its exit codes. Update the CLI before you upgrade the instance: an older CLI shows a generic error and exits with code 1.
 
 A Promote no longer commits `n8n/manifest.json` to the promotion branch.
 n8n now reads the package from the entity files on the branch.

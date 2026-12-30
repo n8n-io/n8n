@@ -27,6 +27,8 @@ import type {
 import type { PublicApiContext } from '@n8n/rest-api-client';
 import { makePublicApiRequest, ResponseError } from '@n8n/rest-api-client';
 
+import { postPromotionOperation } from './postPromotionOperation';
+
 export type PromotionProvider = PromotionProviderPublicDto;
 export type PromotionEnvironment = PromotionEnvironmentPublicDto;
 export type { PromotionEnvironmentSummary };
@@ -225,9 +227,8 @@ export const promotePackage = async (
 	environmentId: string,
 	payload: PromotePackageDto,
 ): Promise<PromotePackageResultDto> =>
-	await makePublicApiRequest(
+	await postPromotionOperation(
 		context,
-		'POST',
 		`${promotionsApiRoot}/environments/${environmentId}/promote`,
 		payload,
 	);
@@ -237,9 +238,8 @@ export const applyPromotion = async (
 	environmentId: string,
 	payload?: ApplyPackageDto,
 ): Promise<ApplyPackageResultDto> =>
-	await makePublicApiRequest(
+	await postPromotionOperation(
 		context,
-		'POST',
 		`${promotionsApiRoot}/environments/${environmentId}/apply`,
 		payload,
 	);
@@ -250,9 +250,8 @@ export const continueApplyPromotion = async (
 	environmentId: string,
 	payload: ContinueApplyPackageDto,
 ): Promise<ApplyPackageResultDto> =>
-	await makePublicApiRequest(
+	await postPromotionOperation(
 		context,
-		'POST',
 		`${promotionsApiRoot}/environments/${environmentId}/apply/continue`,
 		payload,
 	);

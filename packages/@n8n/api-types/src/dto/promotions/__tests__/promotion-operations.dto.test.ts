@@ -1,11 +1,11 @@
 import {
 	ApplyPackageDto,
-	ApplyPackageResultDto,
 	ApplySelectionDto,
 	ContinueApplyPackageDto,
 	ContinueApplySelectionDto,
 	PromotePackageDto,
 	applyPackageResultSchema,
+	promotionNotCompletedMetaSchema,
 } from '../promotion-operations.dto';
 import { PromoteSelectionRequestDto } from '../promotable-resource.dto';
 
@@ -174,7 +174,7 @@ describe('ContinueApplySelectionDto', () => {
 	});
 });
 
-describe('ApplyPackageResultDto', () => {
+describe('applyPackageResultSchema', () => {
 	const identity = {
 		environmentId: 'env1',
 		git: { branchName: 'main', commitSha: 'a'.repeat(40) },
@@ -188,14 +188,12 @@ describe('ApplyPackageResultDto', () => {
 		missingDependencies: [],
 	};
 
-	it('retains the named response schema and parses each stopped outcome', () => {
-		expect(ApplyPackageResultDto.name).toBe('ApplyPackageResultDto');
-		expect(ApplyPackageResultDto.schema).toBe(applyPackageResultSchema);
+	it('parses each stopped outcome', () => {
 		expect(
-			ApplyPackageResultDto.parse({ ...identity, status: 'blocked', check, counts: {} }),
+			applyPackageResultSchema.parse({ ...identity, status: 'blocked', check, counts: {} }),
 		).toEqual({ ...identity, status: 'blocked', check });
 		expect(
-			ApplyPackageResultDto.parse({ ...identity, status: 'source-changed', check, counts: {} }),
+			applyPackageResultSchema.parse({ ...identity, status: 'source-changed', check, counts: {} }),
 		).toEqual({ ...identity, status: 'source-changed' });
 	});
 
@@ -228,5 +226,20 @@ describe('PromoteSelectionRequestDto', () => {
 
 	it('still rejects an unknown key', () => {
 		expect(PromoteSelectionRequestDto.safeParse({ credentialId: 'c1' }).success).toBe(false);
+	});
+});
+
+describe('promotionNotCompletedMetaSchema', () => {
+	const code = 'promotions-not-completed';
+	const git = { branchName: 'main', commitSha: 'a'.repeat(40) };
+
+	it('keeps the source of an Apply with a changed preview, which Continue must send', () => {
+		const meta = { code, result: { status: 'preview-changed', environmentId: 'env1', git } };
+		expect(promotionNotCompletedMetaSchema.parse(meta)).toEqual(meta);
+	});
+
+	it('accepts a Promote with a changed preview, which has no source', () => {
+		const meta = { code, result: { status: 'preview-changed', environmentId: 'env1' } };
+		expect(promotionNotCompletedMetaSchema.parse(meta)).toEqual(meta);
 	});
 });

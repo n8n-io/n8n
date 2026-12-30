@@ -413,6 +413,29 @@ describe('N8nClient', () => {
 				});
 			});
 
+			it.each([
+				[422, { status: 'missing-dependencies', environmentId: 'env-1' }],
+				[409, { status: 'preview-changed', environmentId: 'env-1' }],
+			])('returns the result of a Promote that stopped with %i', async (httpStatus, result) => {
+				fetchMock.mockResolvedValue(
+					jsonResponse(httpStatus, {
+						message: 'Nothing was promoted',
+						meta: { code: 'promotions-not-completed', result },
+					}),
+				);
+
+				await expect(client.promotePackage('env-1', {})).resolves.toEqual(result);
+			});
+
+			it('throws for a conflict that is not a stopped operation', async () => {
+				fetchMock.mockResolvedValue(jsonResponse(409, { message: 'Already connected' }));
+
+				await expect(client.applyPackage('env-1')).rejects.toMatchObject({
+					statusCode: 409,
+					message: 'Already connected',
+				});
+			});
+
 			it('reads the check of an instance Promote', async () => {
 				const check = { missingDependencies: [], warnings: [], revision: 'c'.repeat(64) };
 				fetchMock.mockResolvedValue(jsonResponse(200, check));

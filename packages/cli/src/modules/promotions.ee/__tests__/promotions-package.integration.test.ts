@@ -1559,8 +1559,8 @@ describe('Promote and Apply', () => {
 			const applyResponse = await agent
 				.post(`/promotions/environments/${environments.apply.id}/apply`)
 				.send({})
-				.expect(200);
-			const blocked = applyResponse.body;
+				.expect(422);
+			const blocked = applyResponse.body.meta.result;
 			assert(blocked.status === 'blocked');
 			expect(blocked.check.missingBindings).toEqual(
 				expect.arrayContaining([
@@ -1583,8 +1583,8 @@ describe('Promote and Apply', () => {
 				await agent
 					.post(`/promotions/environments/${environments.apply.id}/apply/continue`)
 					.send(request)
-					.expect(200)
-			).body;
+					.expect(422)
+			).body.meta.result;
 			expect(stillBlocked).toEqual(blocked);
 			expect(await snapshotApplyState()).toEqual(before);
 
@@ -1629,8 +1629,8 @@ describe('Promote and Apply', () => {
 				await agent
 					.post(`/promotions/environments/${environments.apply.id}/apply/continue`)
 					.send(request)
-					.expect(200)
-			).body;
+					.expect(422)
+			).body.meta.result;
 			expect(wrongId.status).toBe('blocked');
 			expect(wrongId.check.missingBindings).toContainEqual(
 				expect.objectContaining({ kind: 'credential', sourceId: credential.id }),
@@ -3973,20 +3973,20 @@ describe('Missing dependencies of an Apply', () => {
 		const projectApply = await agent
 			.post(`/promotions/projects/${alpha.id}/apply`)
 			.send({ workflowIds: [workflow.id] })
-			.expect(200);
+			.expect(422);
 		const instancePreview = await agent
 			.get(`/promotions/environments/${environments.apply.id}/changes`)
 			.expect(200);
 		const instanceApply = await agent
 			.post(`/promotions/environments/${environments.apply.id}/apply`)
 			.send({})
-			.expect(200);
+			.expect(422);
 
 		expect(projectPreview.body.check.missingDependencies).toEqual(missingDependencies);
 		expect(instancePreview.body.check.missingDependencies).toEqual(missingDependencies);
 		for (const { body } of [projectApply, instanceApply]) {
-			expect(body.status).toBe('blocked');
-			expect(body.check.missingDependencies).toEqual(missingDependencies);
+			expect(body.meta.result.status).toBe('blocked');
+			expect(body.meta.result.check.missingDependencies).toEqual(missingDependencies);
 		}
 		expect(await snapshotApplyState()).toEqual(before);
 
@@ -4016,12 +4016,12 @@ describe('Missing dependencies of an Apply', () => {
 		const selection = { workflowIds: [workflow.id], expectedSource: reviewed.expectedSource };
 
 		const unconfirmed = [
-			await agent.post(continueInstance).send(reviewed).expect(200),
-			await agent.post(continueProject).send(selection).expect(200),
+			await agent.post(continueInstance).send(reviewed).expect(422),
+			await agent.post(continueProject).send(selection).expect(422),
 		];
 		for (const { body } of unconfirmed) {
-			expect(body.status).toBe('blocked');
-			expect(body.check.missingDependencies).toEqual([missingDependencies[1]]);
+			expect(body.meta.result.status).toBe('blocked');
+			expect(body.meta.result.check.missingDependencies).toEqual([missingDependencies[1]]);
 		}
 
 		const confirmed = [
@@ -4316,8 +4316,11 @@ describe('Missing dependencies of an Apply', () => {
 		expect(preview.status, JSON.stringify(preview.body)).toBe(200);
 		expect(preview.body.check.accessRequirements).toEqual(accessRequirements);
 		for (const response of [applied, continued]) {
-			expect(response.status, JSON.stringify(response.body)).toBe(200);
-			expect(response.body).toMatchObject({ status: 'blocked', check: { accessRequirements } });
+			expect(response.status, JSON.stringify(response.body)).toBe(422);
+			expect(response.body.meta.result).toMatchObject({
+				status: 'blocked',
+				check: { accessRequirements },
+			});
 		}
 		expect(await snapshotApplyState()).toEqual(before);
 	});
@@ -5056,8 +5059,8 @@ describe('Apply a project selection over the public API', () => {
 		const blockedResponse = await applyOnly
 			.post(`/promotions/projects/${project.id}/apply`)
 			.send({ workflowIds: [workflow.id] });
-		expect(blockedResponse.status, blockedResponse.text).toBe(200);
-		const blocked = blockedResponse.body;
+		expect(blockedResponse.status, blockedResponse.text).toBe(422);
+		const blocked = blockedResponse.body.meta.result;
 		expect(blocked.status).toBe('blocked');
 		expect(blocked.check.missingBindings).toEqual([
 			expect.objectContaining({ kind: 'variable', name: variable.key }),
@@ -5143,8 +5146,8 @@ describe('Apply a project selection over the public API', () => {
 			.post(`/promotions/projects/${orders.id}/apply`)
 			.send({ workflowIds: [moved.id] });
 
-		expect(response.status, JSON.stringify(response.body)).toBe(200);
-		expect(response.body).toMatchObject({
+		expect(response.status, JSON.stringify(response.body)).toBe(422);
+		expect(response.body.meta.result).toMatchObject({
 			status: 'blocked',
 			check: {
 				conflicts: [
@@ -5510,20 +5513,21 @@ describe('Apply data table changes', () => {
 			const continueFlow = async (
 				expectedSource: ContinueApplyPackageDto['expectedSource'],
 				confirmDestructiveChanges?: boolean,
-			): Promise<ApplyPackageResultDto> =>
-				flow === 'full'
-					? (
-							await testServer
-								.publicApiAgentFor(owner)
-								.post(`/promotions/environments/${environments.apply.id}/apply/continue`)
-								.send({ expectedSource, confirmDestructiveChanges })
-								.expect(200)
-						).body
-					: await service.continueApplyProjectSelection(project.id, owner, {
-							workflowIds: [workflow.id],
-							expectedSource,
-							confirmDestructiveChanges,
-						});
+			): Promise<ApplyPackageResultDto> => {
+				if (flow === 'selection') {
+					return await service.continueApplyProjectSelection(project.id, owner, {
+						workflowIds: [workflow.id],
+						expectedSource,
+						confirmDestructiveChanges,
+					});
+				}
+				const { body } = await testServer
+					.publicApiAgentFor(owner)
+					.post(`/promotions/environments/${environments.apply.id}/apply/continue`)
+					.send({ expectedSource, confirmDestructiveChanges })
+					.expect(confirmDestructiveChanges ? 200 : 422);
+				return confirmDestructiveChanges ? body : body.meta.result;
+			};
 
 			const blocked = await applyFlow(flow, promoted);
 			assert(blocked.status === 'blocked');
