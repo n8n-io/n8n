@@ -131,6 +131,20 @@ change of the list. No pin PR is necessary. A package leaves the list on master
 when `PYTHON_IMAGE` has the fix. Keep the package in the list of a release branch
 until the `PYTHON_IMAGE` of that branch has the fix.
 
+The refresh sets the backport labels of its PRs, and `backport.yml` copies each
+merged PR to the release branches:
+
+- The digest, Node and Python PRs and the upgrades PR of the runners get
+  `Backport to v2`, `Backport to Beta` and `Backport to Stable`. 3.7 has no
+  `PYTHON_ALPINE_UPGRADES`, because its runners build runs `apk upgrade`. Close
+  the backport of the runners upgrades to 3.7.
+- The chain and rebuild PRs get the same labels only when the Dockerfiles in
+  `docker/images/n8n-base` or `docker/images/node-pc` did not change between the
+  old pin and the new pin. Otherwise the PR body tells the reason, and a person
+  decides how the release branches get the images.
+- The upgrades PR of `n8nio/base` gets no label, because its lists exist only on
+  master.
+
 Update Python and distroless pins in one PR. The refresh checks the distroless
 signature and the SLSA provenance of Docker Official Images on both platforms.
 For a newer Python patch or minor of the same major,
