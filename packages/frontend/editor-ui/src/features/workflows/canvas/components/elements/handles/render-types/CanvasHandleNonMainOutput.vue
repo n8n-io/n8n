@@ -4,13 +4,14 @@ import { computed, useCssModule } from 'vue';
 import CanvasHandleDiamond from './parts/CanvasHandleDiamond.vue';
 import { useCanvas } from '../../../../composables/useCanvas';
 import { useZoomAdjustedValues } from '../../../../composables/useZoomAdjustedValues';
+import { CANVAS_HANDLE_PART_CLASS } from '@/features/workflows/canvas/canvas.types';
 
 const $style = useCssModule();
 const { label, isRequired } = useCanvasNodeHandle();
 const { viewport } = useCanvas();
 const { calculateHandleLightness } = useZoomAdjustedValues(viewport);
 
-const handleClasses = 'source';
+const handleClasses = CANVAS_HANDLE_PART_CLASS.source;
 
 const classes = computed(() => ({
 	'canvas-node-handle-non-main-output': true,

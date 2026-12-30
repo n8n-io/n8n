@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { h } from 'vue';
 import { createMemoryHistory, createRouter, type Router, type RouteRecordRaw } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { RouterMiddlewareType } from '@/app/types/router';
 import { registerModuleRoutes } from '@/app/moduleInitializer/moduleInitializer';
 

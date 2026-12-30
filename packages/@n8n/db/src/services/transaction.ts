@@ -1,5 +1,5 @@
 import type { EnforcementPoint, PolicyCleared } from '@n8n/decorators';
-import type { SecurityContext } from '@n8n/permissions';
+import type { Principal, SecurityContext } from '@n8n/permissions';
 
 /**
  * Transaction ports — the TypeORM-agnostic surface business logic depends on.
@@ -50,6 +50,11 @@ export interface OperationContext {
 	readonly trx?: Transaction;
 	readonly policyCleared?: PolicyCleared<EnforcementPoint>;
 	readonly security?: SecurityContext; // owner: the authentication edge
+	/**
+	 * The person who asked, when a run knows them. Not the authority of the run:
+	 * `security` is. Set by the agent runtime. Never use it for an access decision.
+	 */
+	readonly requester?: Principal; // owner: the agent runtime
 }
 
 export interface RunOptions {

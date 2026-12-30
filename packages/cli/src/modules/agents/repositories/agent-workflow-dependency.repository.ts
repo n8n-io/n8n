@@ -1,6 +1,7 @@
 import {
 	agentToolReferenceWhere,
 	BaseRepository,
+	type OperationContext,
 	TransactionRunner,
 	WorkflowEntity,
 } from '@n8n/db';
@@ -10,25 +11,32 @@ import { DataSource, In, type EntityManager } from '@n8n/typeorm';
 import { AgentHistory } from '../entities/agent-history.entity';
 import { AgentWorkflowDependency } from '../entities/agent-workflow-dependency.entity';
 import { Agent, isProjectAgent } from '../entities/agent.entity';
-import { extractAgentWorkflowRefs } from '../utils/extract-agent-workflow-refs';
+import {
+	extractAgentWorkflowRefs,
+	extractGuardrailCheckWorkflowIds,
+} from '../utils/extract-agent-workflow-refs';
 
 export type AgentWorkflowDependencyReference = Pick<
 	AgentWorkflowDependency,
 	'agentId' | 'workflowId'
 >;
 
+class AgentWorkflowDependencyTable extends BaseRepository<AgentWorkflowDependency> {
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		super(AgentWorkflowDependency, dataSource.manager, transactionRunner);
+	}
+}
+
 @Service()
-export class AgentWorkflowDependencyRepository extends BaseRepository<AgentWorkflowDependency> {
-	constructor(
-		dataSource: DataSource,
-		private readonly txRunner: TransactionRunner,
-	) {
-		super(AgentWorkflowDependency, dataSource.manager, txRunner);
+export class AgentWorkflowDependencyRepository {
+	private readonly table: AgentWorkflowDependencyTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new AgentWorkflowDependencyTable(dataSource, transactionRunner);
 	}
 
-	async refreshForAgent(agentId: string): Promise<void> {
-		await this.txRunner.run({}, async (ctx) => {
-			const manager = this.managerFor(ctx);
+	async refreshForAgent(agentId: string, ctx: OperationContext): Promise<void> {
+		await this.table.runInTransaction(ctx, async (manager) => {
 			const isPostgres = manager.connection.options.type === 'postgres';
 
 			// Starting with a write serializes the authoritative re-read on SQLite.
@@ -59,8 +67,18 @@ export class AgentWorkflowDependencyRepository extends BaseRepository<AgentWorkf
 				...extractAgentWorkflowRefs(agent.schema),
 				...extractAgentWorkflowRefs(publishedVersion?.schema),
 			];
+			const decisions = [agent.schema, publishedVersion?.schema].flatMap((config) =>
+				(config?.hitlConfigurations ?? []).flatMap((interaction) =>
+					interaction.method === 'workflow' ? [interaction.workflowId] : [],
+				),
+			);
 			const workflowIds = [
-				...new Set(refs.flatMap((ref) => (ref.workflowId === undefined ? [] : [ref.workflowId]))),
+				...new Set([
+					...refs.flatMap((ref) => (ref.workflowId === undefined ? [] : [ref.workflowId])),
+					...extractGuardrailCheckWorkflowIds(agent.schema),
+					...extractGuardrailCheckWorkflowIds(publishedVersion?.schema),
+					...decisions,
+				]),
 			];
 			const legacyWorkflowNames = [
 				...new Set(refs.flatMap((ref) => (ref.workflowId === undefined ? [ref.workflow] : []))),
@@ -88,14 +106,17 @@ export class AgentWorkflowDependencyRepository extends BaseRepository<AgentWorkf
 		});
 	}
 
-	async removeForAgent(agentId: string): Promise<void> {
-		await this.managerFor({}).delete(AgentWorkflowDependency, { agentId });
+	async removeForAgent(agentId: string, ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).delete(AgentWorkflowDependency, { agentId });
 	}
 
-	async findByWorkflowIds(workflowIds: string[]): Promise<AgentWorkflowDependencyReference[]> {
+	async findByWorkflowIds(
+		workflowIds: string[],
+		ctx: OperationContext,
+	): Promise<AgentWorkflowDependencyReference[]> {
 		if (workflowIds.length === 0) return [];
 
-		return await this.find({
+		return await this.table.managerFor(ctx).find(AgentWorkflowDependency, {
 			select: ['agentId', 'workflowId'],
 			where: { workflowId: In(workflowIds) },
 		});

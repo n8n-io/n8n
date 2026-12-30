@@ -1,24 +1,19 @@
 export type {
-	EngineWorkQueues,
 	ExecutionEnqueuedEvent,
 	OrchestrationMessage,
+	RoundRecordedEvent,
 	StepSettledEvent,
 	StepMessage,
 	StepReadyEvent,
-	WorkQueue,
+	WorkQueueConsumer,
+	WorkQueueConsumerOptions,
+	WorkQueueFactory,
+	WorkQueuePublisher,
 } from './work-queue.types';
-export { InMemoryWorkQueue } from './in-memory-work-queue';
-export { createInMemoryWorkQueues } from './in-memory-work-queues';
-export type { InMemoryWorkQueuesOptions } from './in-memory-work-queues';
-export { RedisWorkQueue } from './redis-work-queue';
-export { createRedisWorkQueues } from './redis-work-queues';
+export { createInMemoryWorkQueueFactory, InMemoryWorkQueue } from './in-memory-work-queue';
+export { RedisWorkQueueConsumer, RedisWorkQueuePublisher } from './redis-work-queue';
 export type {
-	ClosableWorkQueueConsumerClient,
-	RedisWorkQueues,
-	RedisWorkQueuesOptions,
-} from './redis-work-queues';
-export type {
-	RedisWorkQueueOptions,
+	RedisWorkQueueConsumerOptions,
 	WorkQueueConsumerClient,
 	WorkQueuePublisherClient,
 } from './redis-work-queue';

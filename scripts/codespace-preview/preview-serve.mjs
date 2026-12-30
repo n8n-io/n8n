@@ -6,7 +6,7 @@
 //   pnpm preview:serve
 //
 // dev:up detaches the backend, which leaves nothing for a refresh to stop. So
-// this owns the lifecycle instead: dev:be runs in a named tmux session.
+// this owns the lifecycle instead: the built CLI runs in a named tmux session.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { openSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -41,6 +41,21 @@ const port = servePort();
 const healthPath = serveHealthPath();
 
 const tmux = (...args) => spawnSync('tmux', args, { stdio: 'ignore' });
+const sessionAlive = () => tmux('has-session', '-t', SESSION).status === 0;
+
+function failBackend(path, timeoutLabel) {
+	const alive = sessionAlive();
+	console.error(
+		alive
+			? `\nBackend did not answer ${path} within ${timeoutLabel} — check ${BE_LOG}:`
+			: `\nBackend exited before answering ${path} — check ${BE_LOG}:`,
+	);
+	spawnSync('tail', ['-n', '30', BE_LOG], { stdio: 'inherit' });
+	// Kill a still-running session on timeout so a slow boot does not keep running
+	// in the background after this script exits.
+	tmux('kill-session', '-t', SESSION);
+	process.exit(1);
+}
 
 // `preview.mjs` sets this for a CI (--json) run only, and reads the markers back off
 // the ssh stream to keep the PR comment current. A laptop sees plain progress.
@@ -76,7 +91,7 @@ try {
 // One-click sign-in, so a reviewer lands in the editor rather than a login form.
 // N8N_ADDITIONAL_NON_UI_ROUTES is required: `n8n.ready` runs after the SPA catch-all
 // is registered, so without it historyApiHandler answers /preview-signin with
-// index.html. dev:be runs turbo with --env-mode=loose, which passes these through.
+// index.html.
 //
 // Set with tmux `-e` rather than interpolated into the command: tmux does not
 // inherit the caller's environment for arbitrary variables (the same trap the
@@ -135,17 +150,18 @@ const started = tmux(
 	...remoteEnv.flatMap((pair) => ['-e', pair]),
 	...labelEnv.flatMap((pair) => ['-e', pair]),
 	...signinEnv,
-	`cd ${repoRoot} && exec pnpm dev:be > ${BE_LOG} 2>&1`,
+	// Start the built CLI directly instead of `pnpm dev:be`: the repo is already
+	// built above, and running tsc-watch + nodemon beside n8n slows first boot on
+	// a 2-core box and keeps the tmux session alive after a crash.
+	`cd ${repoRoot} && exec pnpm start > ${BE_LOG} 2>&1`,
 );
 if (started.status !== 0) {
 	console.error(`Could not start tmux session '${SESSION}'.`);
 	process.exit(1);
 }
 
-if (!(await waitForHealth(port, healthPath))) {
-	console.error(`\nBackend did not answer ${healthPath} within 2 min — check ${BE_LOG}:`);
-	execFileSync('tail', ['-n', '30', BE_LOG], { stdio: 'inherit' });
-	process.exit(1);
+if (!(await waitForHealth(port, healthPath, { isAlive: sessionAlive }))) {
+	failBackend(healthPath, '2 min');
 }
 
 // Promote the shell user into the owner so the instance opens on a login page with
@@ -210,13 +226,8 @@ async function seedOwner(attempts = 5, delayMs = 3000) {
 
 // /healthz says nothing about the REST API, so seeding straight after it raced the
 // controllers and got `Cannot POST /rest/owner/setup`. Wait for readiness first.
-if (!(await waitForReady(port, healthPath))) {
-	console.error(
-		`Backend did not answer ${healthPath}/readiness within 3 min. It is not fully initialized, so the owner seeding below is likely to fail — check ${BE_LOG}.`,
-
-	);
-	execFileSync('tail', ['-n', '30', BE_LOG], { stdio: 'inherit'});
-	process.exit(1);
+if (!(await waitForReady(port, healthPath, { isAlive: sessionAlive }))) {
+	failBackend(`${healthPath}/readiness`, '3 min');
 }
 
 await seedOwner();

@@ -42,7 +42,7 @@ CREATE TABLE "lease_kind" ("kind" varchar(24) PRIMARY KEY NOT NULL, "fencingToke
 ```mermaid
 erDiagram
 
-"lease" |o--|| "lease_kind" : "FOREIGN KEY (leaseKind) REFERENCES lease_kind (kind) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"lease" }o--|| "lease_kind" : "FOREIGN KEY (leaseKind) REFERENCES lease_kind (kind) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "lease_session" }o--|| "lease_kind" : "FOREIGN KEY (leaseKind) REFERENCES lease_kind (kind) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "lease_kind" {
@@ -59,13 +59,20 @@ erDiagram
   datetime_3_ createdAt
   TEXT data
   varchar_64_ dataHash
+  INTEGER failedStartAttempts
   bigint fencingToken
-  varchar_255_ key PK
-  varchar_24_ leaseKind PK
+  INTEGER id
+  varchar_2048_ lastError
+  datetime_3_ lastErrorAt
+  varchar_24_ leaseKind FK
   varchar leaseSessionId
+  datetime_3_ nextStartAttemptAt
+  varchar_64_ nodeId
   datetime_3_ readyAt
+  datetime_3_ removedAt
   datetime_3_ revokedAt
   datetime_3_ updatedAt
+  varchar_36_ workflowId
 }
 "lease_session" {
   varchar bootId

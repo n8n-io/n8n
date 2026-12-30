@@ -1,6 +1,6 @@
 import type { ModuleRegistry } from '@n8n/backend-common';
 import type { WorkflowsConfig } from '@n8n/config';
-import type { WorkflowEntity, WorkflowRepository } from '@n8n/db';
+import type { Transaction, WorkflowEntity, WorkflowRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -54,12 +54,27 @@ describe('CallableWorkflowLoader', () => {
 			'project-1',
 			reference,
 			{ withActiveVersion: false },
+			undefined,
 		);
 		expect(workflow).toMatchObject({
 			versionId: 'draft-version',
 			nodes: [{ id: 'draft-node' }],
 		});
 		expect(workflow?.pinData).toBeUndefined();
+	});
+
+	it('forwards includeCrossProjectCallable to the repository lookup', async () => {
+		const { service, workflowRepository } = makeService();
+		workflowRepository.findOneByAgentToolReference.mockResolvedValue(makeWorkflow());
+
+		await service.loadWorkflow('project-1', reference, { includeCrossProjectCallable: true });
+
+		expect(workflowRepository.findOneByAgentToolReference).toHaveBeenCalledWith(
+			'project-1',
+			reference,
+			{ withActiveVersion: false },
+			true,
+		);
 	});
 
 	it.each([
@@ -120,6 +135,7 @@ describe('CallableWorkflowLoader', () => {
 			'project-1',
 			reference,
 			{ withActiveVersion: true },
+			undefined,
 		);
 		expect(workflow).toMatchObject({
 			versionId: 'published-version',
@@ -163,12 +179,15 @@ describe('CallableWorkflowLoader', () => {
 			},
 		} as never);
 
+		const ctx = { trx: mock<Transaction>() };
 		const workflow = await service.loadWorkflow('project-1', reference, {
 			usePublishedVersion: true,
+			ctx,
 		});
 
 		expect(workflowPublishedDataService.getPublishedWorkflowData).toHaveBeenCalledWith(
 			'workflow-1',
+			ctx,
 		);
 		expect(workflow).toMatchObject({
 			versionId: 'published-version',

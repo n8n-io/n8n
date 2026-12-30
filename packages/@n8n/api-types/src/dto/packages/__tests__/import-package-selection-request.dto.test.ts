@@ -76,6 +76,24 @@ describe('ImportPackageSelectionRequestDto', () => {
 		expect(ImportPackageSelectionRequestDto.safeParse(rest).success).toBe(false);
 	});
 
+	it('rejects the promotion-only allowUnresolvedCredentialIds field', () => {
+		const result = ImportPackageSelectionRequestDto.safeParse({
+			...base,
+			allowUnresolvedCredentialIds: '["credential-1"]',
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.error?.issues).toEqual([
+			expect.objectContaining({
+				code: 'unrecognized_keys',
+				keys: ['allowUnresolvedCredentialIds'],
+			}),
+		]);
+		expect(IMPORT_PACKAGE_SELECTION_REQUEST_FORM_FIELDS).not.toContain(
+			'allowUnresolvedCredentialIds',
+		);
+	});
+
 	it('rejects an absent selectedWorkflowIds key', () => {
 		const { selectedWorkflowIds: _selectedWorkflowIds, ...rest } = base;
 		expect(ImportPackageSelectionRequestDto.safeParse(rest).success).toBe(false);
@@ -185,6 +203,11 @@ describe('ImportPackageSelectionRequestDto', () => {
 
 	it('lists the selection fields as multipart form fields', () => {
 		expect(IMPORT_PACKAGE_SELECTION_REQUEST_FORM_FIELDS).toEqual([
+			'preferenceConflictPolicy',
+			'selectedPreferenceIds',
+			'deletedPreferenceIds',
+			'selectedSkillIds',
+			'deletedSkillIds',
 			'selectedProjectId',
 			'selectedWorkflowIds',
 			'deletedWorkflowIds',
@@ -193,4 +216,24 @@ describe('ImportPackageSelectionRequestDto', () => {
 			'overwriteDeletionPolicy',
 		]);
 	});
+});
+
+it('validates Preference UUID arrays and replacement for selection imports', () => {
+	const id = '7dfb1649-a8b9-49bf-bbed-5a3c933584b2';
+	const fields = withPackageFile({
+		selectedProjectId: 'project',
+		selectedWorkflowIds: '[]',
+		selectedPreferenceIds: JSON.stringify([id]),
+		deletedPreferenceIds: '[]',
+		preferenceConflictPolicy: 'replace',
+	});
+	expect(ImportPackageSelectionRequestDto.parse(fields)).toMatchObject({
+		selectedPreferenceIds: [id],
+		deletedPreferenceIds: [],
+		preferenceConflictPolicy: 'replace',
+	});
+	expect(
+		ImportPackageSelectionRequestDto.safeParse({ ...fields, selectedPreferenceIds: '["invalid"]' })
+			.success,
+	).toBe(false);
 });

@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import BaseLayout from './BaseLayout.vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { isRouteLocationRaw } from '@/app/utils/typeGuards';
 import { onMounted, ref } from 'vue';
 import type { HistoryState } from 'vue-router';
@@ -35,7 +35,7 @@ onMounted(() => {
 			<SettingsSidebar @return="onReturn" />
 		</template>
 
-		<div :class="$style.contentContainer">
+		<div :class="$style.contentContainer" data-settings-scroll-container>
 			<div :class="$style.content">
 				<RouterView />
 			</div>

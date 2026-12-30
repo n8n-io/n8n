@@ -8,7 +8,7 @@ import { useAskModeCoachmark, ASK_MODE_COACHMARK_KEY } from './useAskModeCoachma
 import { useChatPanelStateStore } from '@/features/ai/assistant/chatPanelState.store';
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { BUILDER_ENABLED_VIEWS } from '../constants';
 
 // Mock vue-router

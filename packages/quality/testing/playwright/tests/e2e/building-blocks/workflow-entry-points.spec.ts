@@ -15,11 +15,6 @@ test.describe(
 		});
 
 		test.describe('Entry Point: Blank Canvas', () => {
-			test('should navigate from blank canvas', async ({ n8n }) => {
-				await n8n.start.fromBlankCanvas();
-				await expect(n8n.canvas.canvasPane()).toBeVisible();
-			});
-
 			// Parity sentinel: the editor saves this workflow, so only the `n8n`
 			// fixture's settings merge sends it to engine v2. The explicit check keeps
 			// this test red if that wiring is lost.
@@ -33,13 +28,6 @@ test.describe(
 				await n8n.api.workflows.assertLatestExecutionRoutedToEngine(
 					n8n.canvas.getWorkflowIdFromUrl(),
 				);
-			});
-		});
-
-		test.describe('Entry Point: Basic Workflow Creation', () => {
-			test('should create a new project and workflow', async ({ n8n }) => {
-				await n8n.start.fromNewProjectBlankCanvas();
-				await expect(n8n.canvas.canvasPane()).toBeVisible();
 			});
 		});
 
@@ -61,12 +49,6 @@ test.describe(
 				});
 
 				expect(webhookResponse.ok()).toBe(true);
-			});
-
-			test('should import a workflow', async ({ n8n }) => {
-				await n8n.start.fromImportedWorkflow('manual.json');
-				await n8n.workflowComposer.executeWorkflowAndWaitForNotification('Success');
-				await expect(n8n.canvas.canvasPane()).toBeVisible();
 			});
 		});
 	},

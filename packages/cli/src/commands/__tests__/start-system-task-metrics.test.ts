@@ -21,7 +21,7 @@ import { EnqueuedExecutionRecoveryService } from '@/executions/enqueued-executio
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { DatabaseMetricQueryService } from '@/metrics/prometheus/database-metric-query.service';
 import { PrometheusMetricsService } from '@/metrics/prometheus/prometheus.service';
-import { PrometheusSystemTaskMetricsService } from '@/metrics/prometheus/system-task-metrics.service';
+import { SystemTaskMetricsCollector } from '@/metrics/prometheus/system-task-metrics.collector';
 import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
 import { Push } from '@/push';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
@@ -78,7 +78,7 @@ describe('Start system task metrics', () => {
 		mockInstance(AuthService, { createAuthMiddleware: () => async (_req, _res, next) => next() });
 		mockInstance(ApiKeyAuthStrategy);
 		mockInstance(SessionCookieAuthStrategy);
-		mockInstance(ControllerRegistry);
+		mockInstance(ControllerRegistry, { activate: () => [] });
 		mockInstance(PubSubRegistry);
 		mockInstance(LogStreamingEventRelay);
 		mockInstance(WorkflowIndexService);
@@ -96,7 +96,7 @@ describe('Start system task metrics', () => {
 
 		// Keep the real system task collector. Other collectors are outside this test.
 		mockInstance(PrometheusMetricsService, {
-			init: () => Container.get(PrometheusSystemTaskMetricsService).init(),
+			init: async () => Container.get(SystemTaskMetricsCollector).init(),
 		});
 	}
 

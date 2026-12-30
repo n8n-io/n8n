@@ -39,6 +39,20 @@ describe('McpConnectedClientRow', () => {
 		);
 	});
 
+	// CONTEXT-714
+	it('shows the brand logo and type for a Nod client', () => {
+		const { getByTestId } = createComponent({
+			props: { client: createOAuthClient({ name: 'Nod' }) },
+		});
+
+		const visual = getByTestId('settings-row-visual');
+		expect(visual.querySelector('[data-icon="mcp"]')).toBeNull();
+		expect(visual.querySelector('img')).toHaveAttribute('src', expect.stringContaining('nod.png'));
+		expect(getByTestId('mcp-client-preview-row')).toHaveTextContent(
+			'Assistant · Connected 2 minutes ago',
+		);
+	});
+
 	it('omits the type for clients without a recognized brand', () => {
 		const { getByTestId } = createComponent({
 			props: { client: createOAuthClient({ name: 'Some Unknown Client' }) },

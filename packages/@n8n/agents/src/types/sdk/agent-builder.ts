@@ -10,7 +10,10 @@ import type { CheckpointStore } from './memory';
 import type { ReasoningLevel } from './reasoning';
 import type { BuiltProviderTool, BuiltTool } from './tool';
 import type { ContextCueProvider, VolatileInstructionsProvider } from '../runtime/agent-runtime';
-import type { ScopedMemoryTaskEvent } from '../../runtime/memory/scoped-memory-task-runner';
+import type {
+	MemoryTaskEvent,
+	ScopedMemoryTaskEvent,
+} from '../../runtime/memory/scoped-memory-task-runner';
 import type { RuntimeSkill, RuntimeSkillSource } from '../../skills';
 import type { ContextCueProviderOptions, ContextCueSet } from '../../context-cues';
 
@@ -37,7 +40,12 @@ export interface AgentBuilder {
 	toolDeferral(config: ToolDeferralConfig): this;
 	deferredTool(
 		t: BuiltTool | BuiltTool[],
-		options?: { search?: { topK?: number }; group?: string; groupDescription?: string },
+		options?: {
+			search?: { topK?: number };
+			group?: string;
+			groupDescription?: string;
+			includeDescriptions?: boolean;
+		},
 	): this;
 	skills(sourceOrSkills: RuntimeSkillSource | RuntimeSkill[]): this;
 	providerTool(t: BuiltProviderTool): this;
@@ -47,12 +55,19 @@ export interface AgentBuilder {
 	memory(m: unknown): this;
 	fileStore(store: unknown): this;
 	memoryTaskObserver(observer: (event: ScopedMemoryTaskEvent) => void): this;
+	memoryTaskObserver(
+		observer: (event: MemoryTaskEvent) => void,
+		options: { includeEpisodic: true },
+	): this;
 	checkpoint(storage: 'memory' | CheckpointStore): this;
 	inputGuardrail(g: BuiltGuardrail): this;
 	outputGuardrail(g: BuiltGuardrail): this;
 	eval(e: BuiltEval): this;
 	structuredOutput(schema: unknown): this;
 	telemetry(t: unknown): this;
-	mcp(client: unknown): this;
+	mcp(
+		client: unknown,
+		options?: { deferred?: boolean; group?: string; groupDescription?: string },
+	): this;
 	configuration(options: ExecutionOptions): this;
 }

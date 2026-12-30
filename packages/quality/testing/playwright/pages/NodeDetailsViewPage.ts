@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import { BasePage } from './BasePage';
 import { ClipboardHelper } from '../helpers/ClipboardHelper';
 import { NodeParameterHelper } from '../helpers/NodeParameterHelper';
-import { ActionToggle } from './components/ActionToggle';
+import { ActionDropdown } from './components/action-dropdown';
 import { CodeNodeEditor } from './components/CodeNodeEditor';
 import { InlineExpressionEditor } from './components/InlineExpressionEditor';
 import { NodeCreator } from './components/NodeCreator';
@@ -27,7 +27,7 @@ export class NodeDetailsViewPage extends BasePage {
 	readonly resourceLocator = new ResourceLocator(this.container);
 	readonly codeNodeEditor = new CodeNodeEditor(this.container);
 	readonly nodeCreator = new NodeCreator(this.page);
-	readonly actionToggle = new ActionToggle(this.page);
+	readonly actionDropdown = new ActionDropdown(this.page);
 
 	constructor(page: Page) {
 		super(page);
@@ -46,14 +46,6 @@ export class NodeDetailsViewPage extends BasePage {
 
 	getNodeCredentialsQuickConnectEmptyState() {
 		return this.credentials.getQuickConnectEmptyState();
-	}
-
-	credentialDropdownCreateNewCredential() {
-		return this.credentials.getCreateNewOption();
-	}
-
-	getCredentialOptionByText(text: string) {
-		return this.credentials.getOptionByText(text);
 	}
 
 	getCredentialDropdownOptions() {
@@ -178,10 +170,6 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.getOutputPanel().getByTestId('ndv-data-container');
 	}
 
-	getOutputDataValues() {
-		return this.getOutputDataContainer().locator('[class*=value_]');
-	}
-
 	async setPinnedData(data: object | string) {
 		const pinnedData = typeof data === 'string' ? data : JSON.stringify(data);
 		await this.getEditPinnedDataButton().click();
@@ -196,6 +184,10 @@ export class NodeDetailsViewPage extends BasePage {
 
 	async savePinnedData() {
 		await this.getRunDataPaneHeader().locator('button:visible').filter({ hasText: 'Save' }).click();
+	}
+
+	async cancelPinnedDataEdit() {
+		await this.getRunDataPaneHeader().getByRole('button', { name: 'Cancel' }).click();
 	}
 
 	getAssignmentCollectionAdd(paramName: string) {
@@ -269,6 +261,10 @@ export class NodeDetailsViewPage extends BasePage {
 
 	async typeInExpressionEditor(text: string, parameterName?: string) {
 		await this.inlineExpressionEditor.type(text, parameterName);
+	}
+
+	async fillExpressionEditor(text: string, parameterName?: string) {
+		await this.inlineExpressionEditor.fill(text, parameterName);
 	}
 
 	getParameterInput(parameterName: string, index?: number) {
@@ -442,16 +438,20 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.container.getByTestId(`remove-field-button-${fieldName}`);
 	}
 
+	getResourceMapperAddAllFieldsOption() {
+		return this.actionDropdown.getAction('addAllFields');
+	}
+
 	getResourceMapperRemoveAllFieldsOption() {
-		return this.actionToggle.getAction('removeAllFields');
+		return this.actionDropdown.getAction('removeAllFields');
 	}
 
 	async refreshResourceMapperColumns() {
 		const selectColumn = this.getResourceMapperSelectColumn();
 		await selectColumn.hover();
-		await this.actionToggle.open(selectColumn);
-		await expect(this.actionToggle.getAction('refreshFieldList')).toBeVisible();
-		await this.actionToggle.getAction('refreshFieldList').click();
+		await this.actionDropdown.open(selectColumn);
+		await expect(this.actionDropdown.getAction('refreshFieldList')).toBeVisible();
+		await this.actionDropdown.getAction('refreshFieldList').click();
 	}
 
 	getAddValueButton() {
@@ -478,10 +478,6 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.inlineExpressionEditor.getOutput();
 	}
 
-	getInlineExpressionEditorItemInput() {
-		return this.inlineExpressionEditor.getItemInput();
-	}
-
 	getInlineExpressionEditorItemPrevButton() {
 		return this.inlineExpressionEditor.getItemPrevButton();
 	}
@@ -506,10 +502,6 @@ export class NodeDetailsViewPage extends BasePage {
 		await this.inlineExpressionEditor.openModal(parameterName);
 	}
 
-	getExpressionEditorModalInput() {
-		return this.inlineExpressionEditor.getModalInput();
-	}
-
 	async fillExpressionEditorModalInput(text: string) {
 		await this.inlineExpressionEditor.fillModalInput(text);
 	}
@@ -522,28 +514,8 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.getNodeParameters().getByText('Add Field To Sort By');
 	}
 
-	async toggleCodeMode(switchTo: 'Run Once for Each Item' | 'Run Once for All Items') {
-		await this.getParameterInput('mode').click();
-		await this.getVisiblePopoverOption(switchTo).click();
-		// eslint-disable-next-line playwright/no-wait-for-timeout
-		await this.page.waitForTimeout(2500);
-	}
-
 	getCopyInputButton() {
 		return this.container.getByTestId('copy-input');
-	}
-
-	getOutputPagination() {
-		return this.outputPanel.getPagination();
-	}
-
-	getOutputPaginationPages() {
-		return this.getOutputPagination().getByTestId('pagination-item');
-	}
-
-	async navigateToOutputPage(pageNumber: number): Promise<void> {
-		const pages = this.getOutputPaginationPages();
-		await pages.nth(pageNumber - 1).click();
 	}
 
 	async setParameterInputValue(parameterName: string, value: string): Promise<void> {
@@ -556,10 +528,6 @@ export class NodeDetailsViewPage extends BasePage {
 	async waitForDebounce(): Promise<void> {
 		// eslint-disable-next-line playwright/no-wait-for-timeout
 		await this.page.waitForTimeout(150);
-	}
-
-	getRunDataInfoCallout() {
-		return this.container.getByTestId('run-data-callout');
 	}
 
 	async checkParameterCheckboxInputByName(name: string): Promise<void> {
@@ -611,17 +579,35 @@ export class NodeDetailsViewPage extends BasePage {
 	}
 
 	async changeInputRunSelector(value: string) {
-		const selector = this.inputPanel.getRunSelector();
-		await selector.click();
-		await this.getVisiblePopoverOption(value).click();
+		await this.chooseRunSelectorOption(this.inputPanel.getRunSelector(), value);
 		await this.expectInputRunSelectorValue(value);
 	}
 
 	async changeOutputRunSelector(value: string) {
-		const selector = this.outputPanel.getRunSelector();
-		await selector.click();
-		await this.getVisiblePopoverOption(value).click();
+		await this.chooseRunSelectorOption(this.outputPanel.getRunSelector(), value);
 		await this.expectOutputRunSelectorValue(value);
+	}
+
+	// The select teleports this list outside the NDV.
+	// Callers pass part of the run label, for example "(2 items)".
+	// The option name is the full label, for example "2 of 2 (2 items)".
+	// A pointer click misses this option: the menu hides it before the click lands.
+	// The option stays mounted on this control's list. Send the click there.
+	private async chooseRunSelectorOption(selector: Locator, value: string) {
+		const input = selector.getByRole('combobox');
+		await expect(async () => {
+			const listId = await input.getAttribute('aria-controls');
+			if (!listId) {
+				throw new Error('Run selector list is missing');
+			}
+
+			const option = this.page.locator(`[id="${listId}"]`).getByRole('option', {
+				name: value,
+				includeHidden: true,
+			});
+			await option.dispatchEvent('click', {}, { timeout: 2_000 });
+			await expect(input).toHaveValue(containsValue(value), { timeout: 1_000 });
+		}).toPass({ timeout: 15_000 });
 	}
 
 	// Run-selector updates can land asynchronously (notably cross-panel via
@@ -636,10 +622,6 @@ export class NodeDetailsViewPage extends BasePage {
 
 	getExecuteNodeButton() {
 		return this.container.getByTestId('node-execute-button');
-	}
-
-	getTriggerPanelExecuteButton() {
-		return this.container.getByTestId('trigger-execute-button');
 	}
 
 	async openCodeEditorFullscreen() {
@@ -692,10 +674,6 @@ export class NodeDetailsViewPage extends BasePage {
 		await this.container.getByTestId('tab-settings').click();
 	}
 
-	getNodeVersion() {
-		return this.container.getByTestId('node-version');
-	}
-
 	async searchOutputData(searchTerm: string) {
 		// Focus the search input to expand it (it has opacity:0 when collapsed)
 		const searchInput = this.outputPanel.getSearchInput();
@@ -703,19 +681,6 @@ export class NodeDetailsViewPage extends BasePage {
 		// Wait for the search input to become visible after focus triggers expansion
 		await searchInput.waitFor({ state: 'visible' });
 		await searchInput.fill(searchTerm);
-	}
-
-	/**
-	 * Type multiple values into the first available text parameter field
-	 * Useful for testing multiple parameter changes
-	 */
-	async fillFirstAvailableTextParameterMultipleTimes(values: string[]) {
-		const firstTextField = this.getNodeParameters().locator('input[type="text"]').first();
-		await firstTextField.click();
-
-		for (const value of values) {
-			await firstTextField.fill(value);
-		}
 	}
 
 	getFloatingNodeByPosition(position: 'inputMain' | 'outputMain' | 'inputSub' | 'outputSub') {
@@ -733,14 +698,6 @@ export class NodeDetailsViewPage extends BasePage {
 		await this.getFloatingNodeByPosition(position).click({ force: true });
 	}
 
-	async navigateToNextFloatingNodeWithKeyboard() {
-		await this.page.keyboard.press('Shift+Meta+Alt+ArrowRight');
-	}
-
-	async navigateToPreviousFloatingNodeWithKeyboard() {
-		await this.page.keyboard.press('Shift+Meta+Alt+ArrowLeft');
-	}
-
 	async verifyFloatingNodeName(
 		position: 'inputMain' | 'outputMain' | 'inputSub' | 'outputSub',
 		nodeName: string,
@@ -748,10 +705,6 @@ export class NodeDetailsViewPage extends BasePage {
 	) {
 		const floatingNode = this.getFloatingNodeByPosition(position).nth(index);
 		await expect(floatingNode).toHaveAttribute('data-node-name', nodeName);
-	}
-
-	async getFloatingNodeCount(position: 'inputMain' | 'outputMain' | 'inputSub' | 'outputSub') {
-		return await this.getFloatingNodeByPosition(position).count();
 	}
 
 	getAddSubNodeButton(connectionType: string, index: number = 0) {
@@ -770,6 +723,10 @@ export class NodeDetailsViewPage extends BasePage {
 
 	getFloatingNode() {
 		return this.container.getByTestId('floating-node');
+	}
+
+	getFixedCollection(collectionName: string) {
+		return this.container.getByTestId(`fixed-collection-${collectionName}`);
 	}
 
 	async addItemToFixedCollection(collectionName: string) {
@@ -818,16 +775,6 @@ export class NodeDetailsViewPage extends BasePage {
 		const picker = this.getFixedCollectionPropertyPicker(index);
 		await picker.locator('input').click();
 		await this.getVisiblePopoverOption(propertyName, { exact: true }).click();
-	}
-
-	getParameterItemWithText(text: string) {
-		return this.container.getByTestId('parameter-item').getByText(text);
-	}
-
-	getParameterInputWithIssues(parameterPath: string) {
-		return this.container.locator(
-			`[data-test-id="parameter-input-field"][title*="${parameterPath}"][title*="has issues"]`,
-		);
 	}
 
 	getResourceLocator(paramName: string) {
@@ -886,10 +833,6 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.container.getByTestId('radio-button-expression').nth(index);
 	}
 
-	async setRLCValue(paramName: string, value: string, index = 0): Promise<void> {
-		await this.resourceLocator.setValue(paramName, value, index);
-	}
-
 	async clickNodeCreatorInsertOneButton() {
 		await this.nodeCreator.clickInsertOneLink();
 	}
@@ -910,48 +853,8 @@ export class NodeDetailsViewPage extends BasePage {
 		return this.getAiOutputModeToggle().locator('[role="radio"]');
 	}
 
-	getWebhookUrlsContainer() {
-		return this.container.getByText('Webhook URLs').locator('..');
-	}
-
 	getCredentialLabel(credentialType: string) {
 		return this.credentials.getLabelByText(credentialType);
-	}
-
-	getFilterComponent(paramName: string) {
-		return this.container.getByTestId(`filter-${paramName}`);
-	}
-
-	getFilterConditions(paramName: string) {
-		return this.getFilterComponent(paramName).getByTestId('filter-condition');
-	}
-
-	getFilterConditionLeft(paramName: string, index: number = 0) {
-		return this.getFilterComponent(paramName).getByTestId('filter-condition-left').nth(index);
-	}
-
-	getFilterConditionLeftInput(paramName: string, index: number = 0) {
-		return this.getFilterConditionLeft(paramName, index).locator('input');
-	}
-
-	getFilterConditionOperator(paramName: string, index: number = 0) {
-		return this.getFilterComponent(paramName).getByTestId('filter-operator-select').nth(index);
-	}
-
-	getFilterConditionRemove(paramName: string, index: number = 0) {
-		return this.getFilterComponent(paramName).getByTestId('filter-remove-condition').nth(index);
-	}
-
-	getFilterConditionAdd(paramName: string) {
-		return this.getFilterComponent(paramName).getByTestId('filter-add-condition');
-	}
-
-	async addFilterCondition(paramName: string) {
-		await this.getFilterConditionAdd(paramName).click();
-	}
-
-	async removeFilterCondition(paramName: string, index: number) {
-		await this.getFilterConditionRemove(paramName, index).click();
 	}
 
 	getWebhookTestEvent() {

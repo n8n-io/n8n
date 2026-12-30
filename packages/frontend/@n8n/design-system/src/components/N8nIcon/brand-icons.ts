@@ -1,3 +1,4 @@
+export { default as AppWindow } from './custom/brand/app-window--outline-16.svg';
 export { default as Archive } from './custom/brand/archive--outline-16.svg';
 export { default as ArchiveArrowDown } from './custom/brand/archive-arrow-down--outline-16.svg';
 export { default as ArchiveArrowUp } from './custom/brand/archive-arrow-up--outline-16.svg';
@@ -99,6 +100,8 @@ export { default as Crosshair } from './custom/brand/crosshair--outline-16.svg';
 export { default as CurrencyDollar } from './custom/brand/currency-dollar--outline-16.svg';
 export { default as CursorText } from './custom/brand/cursor-text--outline-16.svg';
 export { default as Database } from './custom/brand/database--outline-16.svg';
+export { default as DeviceMobile } from './custom/brand/device-mobile--outline-16.svg';
+export { default as DeviceTablet } from './custom/brand/device-tablet--outline-16.svg';
 export { default as DotsVerticalCircle } from './custom/brand/dots-vertical-circle--outline-16.svg';
 export { default as Ellipsis } from './custom/brand/dots-horizontal--outline-16.svg';
 export { default as Ellipsis12 } from './custom/brand/dots-horizontal--outline-12.svg';
@@ -186,6 +189,8 @@ export { default as MessagesSquare } from './custom/brand/chat-bubbles--outline-
 export { default as Mic } from './custom/brand/microphone--outline-16.svg';
 export { default as Minimize2 } from './custom/brand/arrows-in--outline-16.svg';
 export { default as Minus } from './custom/brand/minus--outline-16.svg';
+export { default as Monitor } from './custom/brand/monitor--outline-16.svg';
+export { default as Moon } from './custom/brand/moon--outline-16.svg';
 export { default as MousePointer } from './custom/brand/mouse-pointer--outline-16.svg';
 export { default as N8nAssistant } from './custom/brand/n8n-assistant--outline-16.svg';
 export { default as N8nAssistantCircle } from './custom/brand/n8n-assistant-circle--outline-16.svg';

@@ -7,6 +7,7 @@ import {
 	manualRunOutcome,
 	POLICY_PROPAGATION,
 	prepareTypePolicyInstance,
+	typePolicyTestConfig,
 	publishOutcome,
 	saveMovedNodes,
 	loadPostgresColumns,
@@ -23,15 +24,7 @@ import { expect, test } from '../../../fixtures/base';
 import type { ApiHelpers } from '../../../services/api-helper';
 import { policyRule as rule } from '../../../services/type-policy-api-helper';
 
-// An instance policy applies to every workflow on the instance, so the spec needs its own.
-test.use({
-	capability: {
-		env: {
-			TEST_ISOLATION: 'type-availability-policies',
-			N8N_ENABLED_MODULES: 'type-availability-policies',
-		},
-	},
-});
+test.use(typePolicyTestConfig);
 
 async function findType(api: ApiHelpers, projectId: string, nodeType: string) {
 	return await findAvailability(
@@ -314,6 +307,37 @@ test.describe(
 				await n8n.canvas.nodeCreator.open();
 				await n8n.canvas.nodeCreator.searchFor(POSTGRES.name);
 				await expect(n8n.canvas.nodeCreator.getRestrictedItem(POSTGRES.name)).toBeVisible();
+			});
+		});
+
+		test.describe('a workflow shared with a user outside its project', () => {
+			test('should show the type the home project blocks as restricted to that user', async ({
+				api,
+				n8n,
+			}) => {
+				const { id: projectId } = await api.projects.createProject();
+				const workflow = await api.workflows.createWorkflow(scheduleToNoOpWorkflow(), projectId);
+				await api.nodeTypePolicies.setProjectPolicy(projectId, {
+					rules: [rule('deny', NO_OP.type)],
+					defaultAction: 'allow',
+				});
+
+				const member = await api.publicApi.createUser({
+					email: `member-${nanoid()}@test.com`,
+					firstName: 'Shared',
+					lastName: 'Editor',
+				});
+				const memberApi = await api.createApiForUser(member);
+				const memberProject = await memberApi.projects.getMyPersonalProject();
+				await api.workflows.shareWorkflow(workflow.id, [memberProject.id]);
+
+				const memberN8n = await n8n.start.withUser(member);
+				await memberN8n.navigate.toWorkflow(workflow.id);
+				await expect(memberN8n.canvas.nodeRestrictedBadge(NO_OP.name)).toBeVisible();
+
+				await memberN8n.canvas.nodeCreator.open();
+				await memberN8n.canvas.nodeCreator.searchFor('No Operation');
+				await expect(memberN8n.canvas.nodeCreator.getRestrictedItem(NO_OP.name)).toBeVisible();
 			});
 		});
 	},

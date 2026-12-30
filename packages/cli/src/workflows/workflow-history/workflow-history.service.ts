@@ -12,7 +12,7 @@ import {
 import { Service } from '@n8n/di';
 import type { EntityManager } from '@n8n/typeorm';
 import { In } from '@n8n/typeorm';
-import type { IWorkflowBase, IWorkflowSettings } from 'n8n-workflow';
+import type { IWorkflowBase, IWorkflowSettings, StoredVersionedSettings } from 'n8n-workflow';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { pickVersionedSettings } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
@@ -39,6 +39,11 @@ type WorkflowHistoryVersionInput = {
 	source?: WorkflowActionSource;
 	versionMetadata?: { name?: string; description?: string };
 };
+
+/** A source whose saves stay disposable when it names them, because it names every save. */
+export function savesDisposableVersions(source?: WorkflowActionSource): boolean {
+	return source === 'n8n-mcp';
+}
 
 @Service()
 export class WorkflowHistoryService {
@@ -281,6 +286,7 @@ export class WorkflowHistoryService {
 			workflowId,
 			autosaved,
 			settings: pickVersionedSettings(workflow.settings),
+			isDisposable: savesDisposableVersions(source),
 			...(versionMetadata?.name ? { name: versionMetadata.name } : {}),
 			...(versionMetadata?.description ? { description: versionMetadata.description } : {}),
 		};
@@ -291,6 +297,7 @@ export class WorkflowHistoryService {
 		workflowId: string,
 		versionId: string,
 		updateData: UpdateWorkflowHistoryVersionDto,
+		source?: WorkflowActionSource,
 	) {
 		// Check rights and ensure version exists
 		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
@@ -311,9 +318,15 @@ export class WorkflowHistoryService {
 			throw new WorkflowHistoryVersionNotFoundError('');
 		}
 
-		await this.updateVersion(workflowId, versionId, updateData);
+		const namesVersion = updateData.name !== undefined || updateData.description !== undefined;
+		const keepsVersion = namesVersion && !savesDisposableVersions(source);
+		await this.updateVersion(
+			workflowId,
+			versionId,
+			keepsVersion ? { ...updateData, isDisposable: false } : updateData,
+		);
 
-		if (updateData.name !== undefined || updateData.description !== undefined) {
+		if (namesVersion) {
 			this.eventService.emit('workflow-version-updated', {
 				user: toUserLike(user),
 				workflowId: workflow.id,
@@ -321,6 +334,7 @@ export class WorkflowHistoryService {
 				versionId,
 				versionName: updateData.name,
 				versionDescription: updateData.description,
+				source,
 			});
 		}
 	}
@@ -333,8 +347,8 @@ export class WorkflowHistoryService {
 		versionId: string,
 		updateData: Omit<
 			Partial<WorkflowHistory>,
-			'versionId' | 'workflowId' | 'createdAt' | 'updatedAt'
-		>,
+			'versionId' | 'workflowId' | 'createdAt' | 'updatedAt' | 'settings'
+		> & { settings?: StoredVersionedSettings },
 	) {
 		// Cast avoids a TypeORM `QueryDeepPartialEntity` deep-instantiation (TS2589);
 		// same workaround as workflow.service.ts / import.service.ts.

@@ -1,63 +1,50 @@
 import { EDIT_FIELDS_SET_NODE_NAME } from '../../../../../config/constants';
 import { test, expect } from '../../../../../fixtures/base';
 
-const NOTIFICATIONS = {
-	WORKFLOW_EXECUTED_SUCCESSFULLY: 'Workflow executed successfully',
-};
-
 test.describe(
 	'Inject previous execution',
 	{
 		annotation: [{ type: 'owner', description: 'Core Execution' }],
 	},
 	() => {
-		test('can map keys from previous execution @engine:v2', async ({ n8n }) => {
-			const { workflowId } = await n8n.start.fromImportedWorkflow('NDV-debug-generate-data.json');
-
-			await expect(n8n.canvas.getExecuteWorkflowButton()).toBeVisible();
-
-			await n8n.canvas.clickZoomToFitButton();
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
-				NOTIFICATIONS.WORKFLOW_EXECUTED_SUCCESSFULLY,
+		test('can map keys and pin data from previous execution @engine:v2', async ({ n8n }) => {
+			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
+				'NDV-debug-generate-data.json',
 			);
-
-			await n8n.page.reload();
-
-			await n8n.canvas.clickNodePlusEndpoint('DebugHelper');
-			await expect(n8n.canvas.nodeCreatorSearchBar()).toBeVisible();
-			await n8n.canvas.fillNodeCreatorSearchBar(EDIT_FIELDS_SET_NODE_NAME);
-			await n8n.canvas.clickNodeCreatorItemName(EDIT_FIELDS_SET_NODE_NAME);
-			await n8n.page.keyboard.press('Escape');
-
-			await n8n.canvas.openNode('Edit Fields');
-
-			await expect(n8n.ndv.getInputPanel()).toContainText(
-				'The fields below come from the last successful execution.',
+			const { executionId } = await n8n.api.workflows.runManually(
+				workflowId,
+				'When clicking "Execute workflow"',
 			);
+			const execution = await n8n.api.workflows.waitForExecutionById(executionId);
+			expect(execution.status).toBe('success');
 
-			await expect(n8n.ndv.inputPanel.getSchemaItemText('id')).toBeVisible();
-			await expect(n8n.ndv.inputPanel.getSchemaItemText('firstName')).toBeVisible();
+			await n8n.start.fromExistingWorkflow(workflowId);
 
-			await n8n.api.workflows.assertLatestExecutionRoutedToEngine(workflowId);
-		});
+			await test.step('can pin data from previous execution', async () => {
+				await n8n.canvas.openNode('DebugHelper');
 
-		test('can pin data from previous execution @engine:v2', async ({ n8n }) => {
-			const { workflowId } = await n8n.start.fromImportedWorkflow('NDV-debug-generate-data.json');
+				await n8n.ndv.getEditPinnedDataButton().click();
+				const editor = n8n.ndv.outputPanel.getContentEditableEditor();
+				await expect(editor).toContainText('"password":');
+				await expect(editor).toContainText('"uid":');
 
-			await expect(n8n.canvas.getExecuteWorkflowButton()).toBeVisible();
+				await n8n.ndv.cancelPinnedDataEdit();
+				await n8n.ndv.close();
+				await expect(n8n.canvas.getNodePinnedStatusIndicator('DebugHelper')).toBeHidden();
+			});
 
-			await n8n.canvas.clickZoomToFitButton();
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
-				NOTIFICATIONS.WORKFLOW_EXECUTED_SUCCESSFULLY,
-			);
+			await test.step('can map keys from previous execution', async () => {
+				await n8n.canvas.clickNodePlusEndpoint('DebugHelper');
+				await expect(n8n.canvas.nodeCreatorSearchBar()).toBeVisible();
+				await n8n.canvas.fillNodeCreatorSearchBar(EDIT_FIELDS_SET_NODE_NAME);
+				await n8n.canvas.clickNodeCreatorItemName(EDIT_FIELDS_SET_NODE_NAME);
 
-			await n8n.page.reload();
-			await n8n.canvas.openNode('DebugHelper');
-
-			await n8n.ndv.getEditPinnedDataButton().click();
-			const editor = n8n.ndv.outputPanel.getContentEditableEditor();
-			await expect(editor).toContainText('"password":');
-			await expect(editor).toContainText('"uid":');
+				await expect(n8n.ndv.getInputPanel()).toContainText(
+					'The fields below come from the last successful execution.',
+				);
+				await expect(n8n.ndv.inputPanel.getSchemaItemText('id')).toBeVisible();
+				await expect(n8n.ndv.inputPanel.getSchemaItemText('firstName')).toBeVisible();
+			});
 
 			await n8n.api.workflows.assertLatestExecutionRoutedToEngine(workflowId);
 		});

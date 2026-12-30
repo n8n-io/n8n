@@ -105,9 +105,9 @@ export class EmbeddingsOracleDb implements INodeType {
 		icon: 'file:../../shared/icons/oracle.svg',
 		group: ['transform'],
 		version: 1,
-		description: 'Use ONNX Embeddings',
+		description: 'Generate embeddings with Oracle Database (ONNX models)',
 		defaults: {
-			name: 'Embeddings ONNX',
+			name: 'Embeddings Oracle Database',
 		},
 		credentials: [
 			{

@@ -8,153 +8,107 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Knowledge' }],
 	},
 	() => {
-		test.beforeEach(async ({ n8n, api }) => {
-			await api.enableFeature('sharing');
-			await api.enableFeature('folders');
-			await api.enableFeature('advancedPermissions');
-			await api.enableFeature('projectRole:admin');
-			await api.enableFeature('projectRole:editor');
-			await api.setMaxTeamProjectsQuota(-1);
-			await n8n.goHome();
-		});
-
 		test('Should correctly render project data tables in project and everything in overview', async ({
 			n8n,
+			api,
 		}) => {
-			const TEST_PROJECTS = [
-				{
-					name: `Project ${nanoid(8)}`,
-					dataTable: `Data Table ${nanoid(8)}`,
-				},
-				{
-					name: `Project ${nanoid(8)}`,
-					dataTable: `Data Table ${nanoid(8)}`,
-				},
-			];
+			const createProjectWithTable = async () => {
+				const { id: projectId } = await api.projects.createProject();
+				const { name } = await api.dataTables.create(projectId, {
+					name: `Data Table ${nanoid(8)}`,
+					columns: [],
+				});
+				return { projectId, name };
+			};
+			const tables = [await createProjectWithTable(), await createProjectWithTable()];
 
-			// Create projects and check that they only render their own data tables
-			for (const project of TEST_PROJECTS) {
-				await n8n.dataTableComposer.createDataTableInNewProject(
-					project.name,
-					project.dataTable,
-					'empty-state',
-				);
-
-				await expect(n8n.dataTable.getDataTableCardByName(project.dataTable)).toBeVisible();
+			// Each project only renders its own data table
+			for (const { projectId, name } of tables) {
+				await n8n.navigate.toDatatables(projectId);
+				await expect(n8n.dataTable.getDataTableCardByName(name)).toBeVisible();
 				await expect(n8n.dataTable.getDataTableCards()).toHaveCount(1);
 			}
 
-			// Go to overview, both data tables should be visible
 			await n8n.navigate.toDatatables();
-			for (const project of TEST_PROJECTS) {
-				await expect(n8n.dataTable.getDataTableCardByName(project.dataTable)).toBeVisible();
+			for (const { name } of tables) {
+				await expect(n8n.dataTable.getDataTableCardByName(name)).toBeVisible();
 			}
 		});
 
-		test('Should create data table in personal project when created from Overview', async ({
+		test('Should create data tables from Overview and from a project', async ({ n8n, api }) => {
+			await test.step('Should create data table in personal project when created from Overview', async () => {
+				const tableName = `Data Table ${nanoid(8)}`;
+				await n8n.navigate.toDatatables();
+				await n8n.dataTable.clickAddDataTableAction();
+				await expect(n8n.dataTable.getNewDataTableModal()).toBeVisible();
+
+				await n8n.dataTableComposer.createNewDataTable(tableName);
+
+				await expect(n8n.dataTableDetails.getPageWrapper()).toBeVisible();
+				await expect(n8n.dataTableDetails.getDataTableProjectBreadcrumb()).toHaveText('Personal');
+				await expect(n8n.dataTableDetails.getDataTableBreadcrumb()).toContainText(tableName);
+			});
+
+			const { id: projectId } = await api.projects.createProject();
+			const firstTableName = `Data Table ${nanoid(8)}`;
+			const secondTableName = `Data Table ${nanoid(8)}`;
+
+			await test.step('Should create data table from workflows tab', async () => {
+				await n8n.navigate.toProject(projectId);
+				await n8n.dataTable.clickAddDataTableAction(false);
+				await n8n.dataTableComposer.createNewDataTable(firstTableName);
+
+				await n8n.navigate.toDatatables(projectId);
+				await expect(n8n.dataTable.getDataTableCardByName(firstTableName)).toBeVisible();
+			});
+
+			await test.step('Should create project data table from header dropdown', async () => {
+				await n8n.dataTable.clickAddDataTableAction();
+				await n8n.dataTableComposer.createNewDataTable(secondTableName);
+
+				await n8n.navigate.toDatatables(projectId);
+				await expect(n8n.dataTable.getDataTableCardByName(secondTableName)).toBeVisible();
+				await expect(n8n.dataTable.getDataTableCards()).toHaveCount(2);
+			});
+		});
+
+		test('Should create data table from project empty state and delete it from card actions', async ({
 			n8n,
+			api,
 		}) => {
-			const TEST_DATA_TABLE_NAME = `Data Table ${nanoid(8)}`;
+			const { id: projectId } = await api.projects.createProject();
+			const tableName = `Data Table ${nanoid(8)}`;
+			const card = n8n.dataTable.getDataTableCardByName(tableName);
 
-			await n8n.navigate.toDatatables('home');
+			await n8n.navigate.toDatatables(projectId);
+			await n8n.dataTable.clickEmptyStateButton();
+			await n8n.dataTableComposer.createNewDataTable(tableName);
+			await n8n.navigate.toDatatables(projectId);
+			await expect(card).toBeVisible();
 
-			await n8n.dataTable.clickAddDataTableAction();
-
-			const newDataTableModal = n8n.dataTable.getNewDataTableModal();
-			await expect(newDataTableModal).toBeVisible();
-
-			await n8n.dataTableComposer.createNewDataTable(TEST_DATA_TABLE_NAME);
-
-			const dataTableDetailsContainer = n8n.dataTableDetails.getPageWrapper();
-			await expect(dataTableDetailsContainer).toBeVisible();
-
-			const dataTableProjectBreadcrumb = n8n.dataTableDetails.getDataTableProjectBreadcrumb();
-			await expect(dataTableProjectBreadcrumb).toHaveText('Personal');
-
-			const dataTableBreadcrumb = n8n.dataTableDetails.getDataTableBreadcrumb();
-			await expect(dataTableBreadcrumb).toContainText(TEST_DATA_TABLE_NAME);
-		});
-
-		test('Should create data table from project empty state', async ({ n8n }) => {
-			const TEST_PROJECT_NAME = `Project ${nanoid(8)}`;
-			const TEST_DATA_TABLE_NAME = `Data Table ${nanoid(8)}`;
-
-			await n8n.dataTableComposer.createDataTableInNewProject(
-				TEST_PROJECT_NAME,
-				TEST_DATA_TABLE_NAME,
-				'empty-state',
-			);
-
-			await expect(n8n.dataTable.getDataTableCardByName(TEST_DATA_TABLE_NAME)).toBeVisible();
-		});
-
-		test('Should create project data table from header dropdown', async ({ n8n }) => {
-			const TEST_PROJECT_NAME = `Project ${nanoid(8)}`;
-			const TEST_DATA_TABLE_NAME = `Data Table ${nanoid(8)}`;
-
-			await n8n.dataTableComposer.createDataTableInNewProject(
-				TEST_PROJECT_NAME,
-				TEST_DATA_TABLE_NAME,
-				'header-dropdown',
-			);
-
-			await expect(n8n.dataTable.getDataTableCardByName(TEST_DATA_TABLE_NAME)).toBeVisible();
-		});
-
-		test('Should create data table from workflows tab', async ({ n8n }) => {
-			const TEST_PROJECT_NAME = `Project ${nanoid(8)}`;
-			const TEST_DATA_TABLE_NAME = `Data Table ${nanoid(8)}`;
-
-			await n8n.dataTableComposer.createDataTableInNewProject(
-				TEST_PROJECT_NAME,
-				TEST_DATA_TABLE_NAME,
-				'header-dropdown',
-				false,
-			);
-
-			await expect(n8n.dataTable.getDataTableCardByName(TEST_DATA_TABLE_NAME)).toBeVisible();
-		});
-
-		test('Should delete data table from card actions', async ({ n8n }) => {
-			const TEST_PROJECT_NAME = `Project ${nanoid(8)}`;
-			const TEST_DATA_TABLE_NAME = `Data Table ${nanoid(8)}`;
-
-			await n8n.dataTableComposer.createDataTableInNewProject(
-				TEST_PROJECT_NAME,
-				TEST_DATA_TABLE_NAME,
-				'empty-state',
-			);
-
-			await n8n.dataTable.clickDataTableCardActionsButton(TEST_DATA_TABLE_NAME);
+			await n8n.dataTable.clickDataTableCardActionsButton(tableName);
 			await n8n.dataTable.getDataTableCardAction('delete').click();
-
 			await expect(n8n.dataTable.getDeleteDataTableModal()).toBeVisible();
 			await n8n.dataTable.clickDeleteDataTableConfirmButton();
 
-			await expect(n8n.dataTable.getDataTableCardByName(TEST_DATA_TABLE_NAME)).toBeHidden();
+			await expect(card).toBeHidden();
 		});
 
-		test('Should paginate data table list correctly', async ({ n8n }) => {
-			const TEST_PROJECT_NAME = `Project ${nanoid(8)}`;
+		test('Should paginate data table list correctly', async ({ n8n, api }) => {
 			const TOTAL_DATA_TABLES = 11;
 			const PAGE_SIZE = 10;
 
-			const { projectId } = await n8n.projectComposer.createProject(TEST_PROJECT_NAME);
-			await n8n.navigate.toDatatables(projectId);
-
-			// Create just enough data tables to require pagination
+			const { id: projectId } = await api.projects.createProject();
 			for (let i = 0; i < TOTAL_DATA_TABLES; i++) {
-				await n8n.dataTable.clickAddDataTableAction();
-				await n8n.dataTableComposer.createNewDataTable(`Data Table ${i + 1}`);
-				await n8n.sideBar.clickProjectMenuItem(TEST_PROJECT_NAME);
-				await n8n.dataTable.clickDataTableProjectTab();
+				await api.dataTables.create(projectId, { name: `Data Table ${i + 1}`, columns: [] });
 			}
-			// Change page size to PAGE_SIZE
+
+			await n8n.navigate.toDatatables(projectId);
+			await expect(n8n.dataTable.getDataTableCards()).toHaveCount(TOTAL_DATA_TABLES);
+
 			await n8n.dataTable.selectDataTablePageSize(PAGE_SIZE.toString());
-			// First page should only have PAGE_SIZE items
 			await expect(n8n.dataTable.getDataTableCards()).toHaveCount(PAGE_SIZE);
 
-			// Forward to next page, should show the rest
 			await n8n.dataTable.getPaginationNextButton().click();
 			await expect(n8n.dataTable.getDataTableCards()).toHaveCount(TOTAL_DATA_TABLES - PAGE_SIZE);
 		});

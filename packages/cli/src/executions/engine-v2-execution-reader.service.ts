@@ -1,3 +1,4 @@
+import type { ExecutionProgressResponse } from '@n8n/api-types';
 import { toWorkflowSnapshot, type WorkflowRunDocument } from '@n8n/backend-services';
 import type { IExecutionBase, IExecutionResponse } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -15,7 +16,9 @@ import type {
 	ExecutionSummary,
 	Workflow,
 } from 'n8n-workflow';
+import { ManualExecutionCancelledError, TimeoutExecutionCancelledError } from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
+import type { ExecutionLinks } from '@n8n/node-engine-compatibility';
 
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 
@@ -28,6 +31,9 @@ import type { ExecutionIdV2 } from './execution-id';
  * returned by the search.
  */
 export type V2Scope = 'all' | ReadonlyArray<Workflow['id']>;
+
+/** The ids of the workflows a caller may read, or a check of one workflow. */
+type WorkflowAccess = string[] | ((workflowId: string) => Promise<boolean>);
 
 /** The subset of a range query the data plane search actually understands. */
 export interface EngineV2SearchQuery {
@@ -195,26 +201,30 @@ export class EngineV2ExecutionReader {
 	 * `undefined` for absent and for inaccessible alike, so neither reveals the
 	 * other.
 	 *
+	 * `access` is the `workflow:read` check: the ids of the workflows the caller
+	 * may read, or a check of the execution's one workflow. Pass the check when a
+	 * list of every shared workflow id costs more.
+	 *
 	 * The steps are the run data, so `includeData` decides both.
 	 */
 	async findOne(
 		executionId: ExecutionIdV2,
-		sharedWorkflowIds: string[],
+		access: WorkflowAccess,
 		options?: { includeData?: true },
 	): Promise<IExecutionResponse | undefined>;
 	async findOne(
 		executionId: ExecutionIdV2,
-		sharedWorkflowIds: string[],
+		access: WorkflowAccess,
 		options: { includeData: false },
 	): Promise<IExecutionBase | undefined>;
 	async findOne(
 		executionId: ExecutionIdV2,
-		sharedWorkflowIds: string[],
+		access: WorkflowAccess,
 		options?: { includeData?: boolean },
 	): Promise<IExecutionResponse | IExecutionBase | undefined>;
 	async findOne(
 		executionId: ExecutionIdV2,
-		sharedWorkflowIds: string[],
+		access: WorkflowAccess,
 		{ includeData = true }: { includeData?: boolean } = {},
 	): Promise<IExecutionResponse | IExecutionBase | undefined> {
 		// TODO(CAT-4235): mirror this metadata on the control plane, so we can
@@ -224,16 +234,49 @@ export class EngineV2ExecutionReader {
 		});
 		if (!snapshot) return undefined;
 
-		// The `workflow:read` check.
-		if (!sharedWorkflowIds.includes(snapshot.workflowId)) return undefined;
+		const canRead = Array.isArray(access)
+			? access.includes(snapshot.workflowId)
+			: await access(snapshot.workflowId);
+		if (!canRead) return undefined;
 
-		if (includeData) return await this.fromSnapshot(snapshot);
+		if (includeData) {
+			return await this.fromSnapshot(snapshot);
+		}
 
 		// Checked in both modes, so a metadata read and a data read agree on
 		// whether the execution exists.
 		if (!asWorkflowSnapshot(snapshot.workflow)) return undefined;
 
 		return this.toExecutionBase(snapshot);
+	}
+
+	/**
+	 * Where the execution and its nodes stand: a light read with no workflow and
+	 * no data of a node. `undefined` for absent and for inaccessible alike, so
+	 * neither reveals the other.
+	 *
+	 * @param workflowIds The workflows of which the caller may read the executions.
+	 */
+	async findProgress(
+		executionId: ExecutionIdV2,
+		workflowIds: string[],
+	): Promise<ExecutionProgressResponse | undefined> {
+		// TODO(CAT-4235): mirror this metadata on the control plane, so we can
+		// authorize before reading.
+		const snapshot = await this.dataPlane.getExecutionProgress(executionId);
+		if (!snapshot) return undefined;
+		if (!workflowIds.includes(snapshot.workflowId)) return undefined;
+
+		// Lazily imported: a top-level import would pull `@n8n/engine` into every
+		// n8n process, including ones with the module off.
+		const { toV1RunsByNodeId } = await import('@n8n/node-engine-compatibility');
+
+		return {
+			id: snapshot.id,
+			workflowId: snapshot.workflowId,
+			status: toV1Status(snapshot.status),
+			runsByNodeId: toV1RunsByNodeId(snapshot),
+		};
 	}
 
 	/**
@@ -252,12 +295,19 @@ export class EngineV2ExecutionReader {
 		return this.toExecutionResponse(
 			snapshot,
 			workflow,
-			toV1RunExecutionData(snapshot.graph, snapshot.steps ?? [], workflow.pinData),
+			withCancellationError(
+				snapshot,
+				toV1RunExecutionData(snapshot.graph, snapshot.steps ?? [], {
+					pinData: workflow.pinData,
+					links: toExecutionLinks(snapshot),
+					journal: snapshot.journal ?? [],
+				}),
+			),
 		);
 	}
 
 	private toExecutionBase(snapshot: ExecutionSnapshot): IExecutionBase {
-		// No real run timing yet (CAT-4234), so both come from the row.
+		// No real run timing yet (CET-304), so both come from the row.
 		const startedAt = new Date(snapshot.createdAt);
 
 		return {
@@ -303,4 +353,43 @@ export function asWorkflowSnapshot(document: unknown): WorkflowRunDocument | und
 	if (!Array.isArray((document as { nodes?: unknown }).nodes)) return undefined;
 
 	return document as unknown as WorkflowRunDocument;
+}
+
+/**
+ * v1 records why a cancelled run ended as its run error, and the editor shows
+ * it. Engine v2 stores no reason: an execution that ended at or after its
+ * deadline timed out, any other was cancelled on request.
+ */
+export function withCancellationError(
+	snapshot: Pick<ExecutionSnapshot, 'id' | 'status' | 'finishedAt' | 'deadline'>,
+	data: IRunExecutionData,
+): IRunExecutionData {
+	if (snapshot.status !== 'cancelled') return data;
+	const { deadline, finishedAt } = snapshot;
+	const timedOut =
+		deadline !== null && finishedAt !== null && Date.parse(finishedAt) >= Date.parse(deadline);
+	data.resultData.error = timedOut
+		? new TimeoutExecutionCancelledError(snapshot.id)
+		: new ManualExecutionCancelledError(snapshot.id);
+	return data;
+}
+
+/**
+ * The links the editor offers, from what the snapshot reports. An error
+ * execution links to the failed execution as its parent, as v1 does. A row has
+ * a parent link or an error link, never both.
+ */
+function toExecutionLinks({
+	parent,
+	parentWorkflowId,
+	errorSource,
+	subExecutions = [],
+}: ExecutionSnapshot): ExecutionLinks {
+	return {
+		parent:
+			parent && parentWorkflowId
+				? { executionId: parent.executionId, workflowId: parentWorkflowId }
+				: (errorSource ?? undefined),
+		subExecutions,
+	};
 }

@@ -1,8 +1,8 @@
 import pluralize from 'pluralize';
 
 import { NODE_PARAMETER_NAMES, operationLabel } from './build-properties';
-import type { Overrides } from './overrides';
-import type { OperationRow, Resource, Spec, SpecOperation, SpecTag } from './types';
+import type { Overrides, OverridesEntry } from './overrides';
+import type { OperationRow, Resource, Spec, SpecOperation, SpecOptions, SpecTag } from './types';
 
 interface Resolution {
 	rows: OperationRow[];
@@ -27,17 +27,25 @@ const blockersOf = (operation: SpecOperation) => [
 function flattened(operation: SpecOperation, field: string | undefined): SpecOperation {
 	const parameters = operation.parameters.flatMap((parameter) => {
 		const { type, items } = parameter.schema;
-		if (parameter.name !== field || parameter.location !== 'body' || type !== 'array') {
+		const isList = type === 'array';
+		const isObject = type === 'object';
+
+		const isBody = parameter.location === 'body' || (parameter.location === 'wholeBody' && isList);
+		if (parameter.name !== field || !isBody || !(isList || isObject)) {
 			return [parameter];
 		}
-		const fields = Object.entries(items?.properties ?? {}).filter(
+
+		const object = isList ? items : parameter.schema;
+		const path = parameter.location === 'wholeBody' ? '' : field;
+		const prefix = isList ? `${path}[0]` : path;
+		const fields = Object.entries(object?.properties ?? {}).filter(
 			([, schema]) => schema.readOnly !== true,
 		);
 		return fields.map(([name, schema]) => ({
 			name,
 			location: 'body' as const,
-			property: `${field}[0].${name}`,
-			required: parameter.required && (items?.required ?? []).includes(name),
+			property: `${prefix}.${name}`,
+			required: parameter.required && (object?.required ?? []).includes(name),
 			deprecated: schema.deprecated === true,
 			schema,
 			description: schema.description,
@@ -46,36 +54,91 @@ function flattened(operation: SpecOperation, field: string | undefined): SpecOpe
 	return { ...operation, parameters };
 }
 
-function flattenErrors(spec: Spec, flatten: Record<string, string>): string[] {
-	return Object.entries(flatten).flatMap(([operationId, field]) => {
-		const operation = spec.operations.find((candidate) => candidate.operationId === operationId);
-		if (!operation) return [`flatten: "${operationId}" is not an operation in the spec.`];
-		const { parameters } = flattened(operation, field);
-		if (!parameters.some((parameter) => parameter.property !== undefined)) {
-			return [`flatten: "${operationId}" has no body field "${field}" that is a list of objects.`];
-		}
-		const names = parameters.map((parameter) => parameter.name);
-		const repeated = [...new Set(names.filter((name, index) => names.indexOf(name) !== index))];
-		return repeated.map(
-			(name) => `flatten: "${operationId}" gets two fields with the name "${name}".`,
-		);
-	});
+function flattenErrors({ operationId, parameters }: SpecOperation, field: string): string[] {
+	if (!parameters.some(({ location, property }) => location === 'body' && property !== undefined)) {
+		return [
+			`flatten: "${operationId}" has no body field "${field}" that is an object or a list of objects.`,
+		];
+	}
+	const names = parameters.map((parameter) => parameter.name);
+	const repeated = [...new Set(names.filter((name, index) => names.indexOf(name) !== index))];
+	return repeated.map(
+		(name) => `flatten: "${operationId}" gets two fields with the name "${name}".`,
+	);
 }
 
-function excludeErrors(spec: Spec, exclude: Record<string, string>): string[] {
-	const operationIds = spec.operations.map((operation) => operation.operationId);
-	const errors: string[] = [];
+function paginationErrors(
+	{ operationId, paginated, parameters }: SpecOperation,
+	options: SpecOptions,
+): string[] {
+	if (paginated) return [`pagination: "${operationId}" already has cursor pagination.`];
+	return [options.skipParameter, options.takeParameter]
+		.filter(
+			(name) =>
+				!parameters.some((parameter) => parameter.location === 'query' && parameter.name === name),
+		)
+		.map((name) => `pagination: "${operationId}" has no query parameter "${name}".`);
+}
 
-	for (const [operationId, reason] of Object.entries(exclude)) {
-		if (!operationIds.includes(operationId)) {
-			errors.push(
-				`exclude: "${operationId}" is not an operation in the spec. The spec does not contain this operation any more, or the ID is not correct.`,
-			);
-		} else if (reason.trim() === '') {
-			errors.push(`exclude: "${operationId}" has no reason.`);
+function splitItemsErrors(rows: OperationRow[]): string[] {
+	return rows
+		.filter((row) => row.splitItems && (row.operation.paginated || row.pagination))
+		.map(
+			(row) =>
+				`splitItems: "${row.operation.operationId}" has pagination, which already gives one item for each element.`,
+		);
+}
+
+function topLevelErrors(rows: OperationRow[]): string[] {
+	return rows.flatMap(({ operation, topLevel = [] }) =>
+		topLevel.flatMap((name) => {
+			const parameter = operation.parameters.find((candidate) => candidate.name === name);
+			if (!parameter) return [`topLevel: "${operation.operationId}" has no field "${name}".`];
+			return parameter.required
+				? [
+						`topLevel: "${name}" of "${operation.operationId}" is required, so it is at the top level.`,
+					]
+				: [];
+		}),
+	);
+}
+
+function displayOptionsErrors(rows: OperationRow[]): string[] {
+	return rows
+		.filter((row) => !row.excludeReason)
+		.flatMap(({ operation, fields, topLevel = [] }) =>
+			operation.parameters
+				.filter(
+					(parameter) =>
+						fields[parameter.name]?.displayOptions &&
+						!parameter.required &&
+						!topLevel.includes(parameter.name),
+				)
+				.map(
+					(parameter) =>
+						`fields: "${parameter.name}" of "${operation.operationId}" has displayOptions, but only a required field or a field in topLevel can have them.`,
+				),
+		);
+}
+
+function entryErrors(
+	rows: OperationRow[],
+	entries: Record<string, OverridesEntry>,
+	options: SpecOptions,
+): string[] {
+	return Object.entries(entries).flatMap(([operationId, { exclude, flatten, pagination }]) => {
+		const row = rows.find((candidate) => candidate.operation.operationId === operationId);
+		if (!row) {
+			return [
+				`overrides: "${operationId}" is not an operation in the spec. The spec does not contain this operation any more, or the ID is not correct.`,
+			];
 		}
-	}
-	return errors;
+		return [
+			...(exclude?.trim() === '' ? [`exclude: "${operationId}" has no reason.`] : []),
+			...(flatten === undefined ? [] : flattenErrors(row.operation, flatten)),
+			...(pagination === undefined ? [] : paginationErrors(row.operation, options)),
+		];
+	});
 }
 
 function duplicates(
@@ -124,22 +187,78 @@ function nodeErrors(rows: OperationRow[]): string[] {
 	return errors;
 }
 
-export function resolveOperations(spec: Spec, overrides: Overrides): Resolution {
-	const flatten = overrides.flatten ?? {};
-	const rows = spec.operations.map(
-		(operation): OperationRow => ({
-			operation: flattened(operation, flatten[operation.operationId]),
+function defaultErrors(rows: OperationRow[], defaultResource: string | undefined): string[] {
+	const inNode = rows.filter((row) => row.excludeReason === undefined);
+	const resources = [...new Set(inNode.map((row) => row.resource.id))];
+	if (resources.length === 0) return [];
+
+	const errors =
+		defaultResource !== undefined && resources.includes(defaultResource)
+			? []
+			: [`defaultResource must be one of the resources in the node: ${resources.join(', ')}.`];
+	for (const resource of resources) {
+		const defaults = inNode
+			.filter((row) => row.resource.id === resource && row.isDefault)
+			.map((row) => row.operation.operationId);
+		if (defaults.length !== 1) {
+			const found = defaults.length === 0 ? 'none' : `${defaults.length}: ${defaults.join(', ')}`;
+			errors.push(
+				`"${resource}" needs one operation in the node with default: true. It has ${found}.`,
+			);
+		}
+	}
+	return errors;
+}
+
+export function resolveOperations(
+	spec: Spec,
+	overrides: Overrides,
+	options: SpecOptions,
+	defaultResource?: string,
+): Resolution {
+	const { '*': shared, ...entries } = overrides;
+	const rows = spec.operations.map((operation): OperationRow => {
+		const {
+			exclude,
+			summary,
+			flatten,
+			pagination,
+			splitItems,
+			topLevel,
+			eslintDisable,
+			fields,
+			omitFields,
+			default: isDefault,
+		} = entries[operation.operationId] ?? {};
+		const resolved = flattened(operation, flatten);
+		return {
+			operation: {
+				...resolved,
+				summary: summary ?? operation.summary,
+				parameters: resolved.parameters.filter(
+					({ name, required }) => required || !omitFields?.includes(name),
+				),
+			},
 			resource: resourceOf(operation.tag),
-			excludeReason: overrides.exclude[operation.operationId],
-		}),
-	);
+			excludeReason: exclude,
+			isDefault: isDefault === true,
+			pagination,
+			splitItems,
+			topLevel,
+			eslintDisable,
+			fields: { ...shared?.fields, ...fields },
+		};
+	});
 
 	return {
 		rows,
 		errors: [
-			...excludeErrors(spec, overrides.exclude),
-			...flattenErrors(spec, flatten),
+			...entryErrors(rows, entries, options),
+			...splitItemsErrors(rows),
+			...topLevelErrors(rows),
+			...displayOptionsErrors(rows),
 			...nodeErrors(rows),
+			...defaultErrors(rows, defaultResource),
 		],
 	};
 }

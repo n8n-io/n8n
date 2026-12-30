@@ -3,16 +3,22 @@ import { Container } from '@n8n/di';
 import type { Request, Response } from 'express';
 import { type MockProxy, mock } from 'vitest-mock-extended';
 import type {
+	IDataObject,
 	INode,
 	IExecuteFunctions,
 	INodeProperties,
+	INodePropertyCollection,
 	IWebhookFunctions,
 	IWorkflowSettings,
 } from 'n8n-workflow';
-import { NodeOperationError, WAIT_INDEFINITELY } from 'n8n-workflow';
+import { displayParameter, NodeOperationError, WAIT_INDEFINITELY } from 'n8n-workflow';
 
+import { formFieldsProperties } from '../../../nodes/Form/Form.node';
 import { configureWaitTillDate } from '../configureWaitTillDate.util';
 import {
+	FORM_VERSION_OVERWRITE,
+	getCustomFormFieldsVersion,
+	resolveFormVersionConditions,
 	getSendAndWaitProperties,
 	getSendAndWaitConfig,
 	createEmail,
@@ -1051,5 +1057,159 @@ describe('getSendAndWaitProperties additionalProperties', () => {
 		const hitlIndex = props.findIndex((p) => p.name === 'captureResponder');
 		expect(hitlIndex).toBeGreaterThan(-1);
 		expect(hitlIndex).toBeLessThan(firstOptionsIndex);
+	});
+});
+
+describe('custom form fields version', () => {
+	const findPropertyByVersion = (version: number, properties: INodeProperties[]) => {
+		const nodeValues = {
+			resource: 'message',
+			operation: 'sendAndWait',
+			responseType: 'customForm',
+		};
+		const formFields = properties.filter(
+			(p) =>
+				p.name === 'formFields' &&
+				displayParameter(
+					{ ...nodeValues, defineForm: 'fields' },
+					p,
+					{ typeVersion: version },
+					null,
+				),
+		);
+		expect(formFields).toHaveLength(1);
+		return formFields[0];
+	};
+
+	const visibleValueNames = (
+		formFields: INodeProperties,
+		version: number,
+		fieldType: string,
+	): string[] => {
+		const [collection] = formFields.options as INodePropertyCollection[];
+		return collection.values
+			.filter((value) => displayParameter({ fieldType }, value, { typeVersion: version }, null))
+			.map((value) => `${value.displayName}:${value.name}`);
+	};
+
+	const properties = getSendAndWaitProperties([], 'message', undefined, {
+		formVersion: { version: 2.5, fromNodeVersion: 2.3 },
+	});
+
+	it('keeps the legacy form elements on versions before the given version', () => {
+		const formFields = findPropertyByVersion(2.2, properties);
+		const names = visibleValueNames(formFields, 2.2, 'text');
+
+		expect(names).toContain('Field Name:fieldLabel');
+		expect(names).not.toContain('Label:fieldLabel');
+		expect(names).not.toContain('Custom Field Name:fieldName');
+	});
+
+	it('shows Label and Custom Field Name from the given version', () => {
+		const formFields = findPropertyByVersion(2.3, properties);
+
+		expect(visibleValueNames(formFields, 2.3, 'text')).toEqual(
+			expect.arrayContaining(['Label:fieldLabel', 'Custom Field Name:fieldName']),
+		);
+		expect(visibleValueNames(formFields, 2.3, 'text')).not.toContain('Field Name:fieldLabel');
+		expect(visibleValueNames(formFields, 2.3, 'hiddenField')).toContain(
+			'Custom Field Name:fieldName',
+		);
+		expect(formFields.typeOptions?.addOptionalFieldButtonText).toBe('Add Attributes');
+	});
+
+	it('does not change the form elements when no version is given', () => {
+		const legacy = getSendAndWaitProperties([], 'message');
+		const formFields = findPropertyByVersion(2.3, legacy);
+
+		expect(visibleValueNames(formFields, 2.3, 'text')).toContain('Field Name:fieldLabel');
+	});
+
+	it('removes every @version condition when it resolves a fixed Form version', () => {
+		const resolved = resolveFormVersionConditions(formFieldsProperties, 2.5);
+
+		expect(JSON.stringify(resolved)).not.toContain('@version');
+		expect(resolved.filter((p) => p.name === 'formFields')).toHaveLength(1);
+	});
+
+	it.each([
+		{ typeVersion: 2.2, expected: 2.2 },
+		{ typeVersion: 2.3, expected: 2.5 },
+	])('returns Form version $expected for Gmail $typeVersion', ({ typeVersion, expected }) => {
+		expect(getCustomFormFieldsVersion({ type: 'n8n-nodes-base.gmail', typeVersion })).toBe(
+			expected,
+		);
+	});
+
+	it('returns the node version for nodes that are not in the map', () => {
+		expect(
+			getCustomFormFieldsVersion({ type: 'n8n-nodes-base.unknownNode', typeVersion: 2.7 }),
+		).toBe(2.7);
+	});
+
+	it.each([
+		{ typeVersion: 2.3, expected: 2.3 },
+		{ typeVersion: 2.4, expected: 2.4 },
+		{ typeVersion: 2.7, expected: 2.5 },
+	])('returns Form version $expected for Slack $typeVersion', ({ typeVersion, expected }) => {
+		expect(getCustomFormFieldsVersion({ type: 'n8n-nodes-base.slack', typeVersion })).toBe(
+			expected,
+		);
+	});
+
+	it.each([2, 2.3, 2.4, 2.5, 2.7])(
+		'shows the same Slack %s form elements as before the overwrite',
+		(version) => {
+			const slackOverwrite = getSendAndWaitProperties([], 'message', undefined, {
+				formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.slack'],
+			});
+			const legacy = getSendAndWaitProperties([], 'message');
+
+			for (const fieldType of ['text', 'hiddenField', 'html']) {
+				expect(
+					visibleValueNames(findPropertyByVersion(version, slackOverwrite), version, fieldType),
+				).toEqual(visibleValueNames(findPropertyByVersion(version, legacy), version, fieldType));
+			}
+		},
+	);
+
+	describe('output keys of the custom form', () => {
+		const formFieldsValues = [
+			{ fieldLabel: 'Your name', fieldName: 'name', fieldType: 'text' },
+			{ fieldLabel: 'Your age', fieldType: 'number' },
+		];
+
+		const submit = async (typeVersion: number) => {
+			const context = mock<IWebhookFunctions>();
+			context.getNode.mockReturnValue(mock<INode>({ type: 'n8n-nodes-base.gmail', typeVersion }));
+			context.getWorkflowSettings.mockReturnValue(mock<IWorkflowSettings>({}));
+			context.getRequestObject.mockReturnValue(
+				mock<Request>({ method: 'POST', contentType: 'multipart/form-data' } as never),
+			);
+			context.getNodeParameter.mockImplementation(((parameterName: string) => {
+				const params: Record<string, unknown> = {
+					responseType: 'customForm',
+					defineForm: 'fields',
+					'formFields.values': formFieldsValues,
+				};
+				return params[parameterName];
+			}) as IWebhookFunctions['getNodeParameter']);
+			context.getBodyData.mockReturnValue({ data: { 'field-0': 'Ada', 'field-1': '36' } });
+
+			const result = await sendAndWaitWebhook.call(context);
+			return (result.workflowData as Array<Array<{ json: { data: IDataObject } }>>)[0][0].json.data;
+		};
+
+		it('keeps the labels as keys on versions before the bump', async () => {
+			const data = await submit(2.2);
+
+			expect(data).toEqual({ 'Your name': 'Ada', 'Your age': 36, respondedAt: expect.any(String) });
+		});
+
+		it('uses the Custom Field Name as key from the bump version', async () => {
+			const data = await submit(2.3);
+
+			expect(data).toEqual({ name: 'Ada', 'Your age': 36, respondedAt: expect.any(String) });
+		});
 	});
 });

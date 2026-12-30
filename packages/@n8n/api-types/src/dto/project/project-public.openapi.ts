@@ -37,6 +37,19 @@ export const createdProjectFieldDocs = {
 	scopes: { description: 'Scopes the caller holds in the new project.' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
+export const createProjectFieldDocs = {
+	icon: {
+		description:
+			'The icon of the project. For an emoji, use `{"type": "emoji", "value": "🚀"}`. For an icon, use `{"type": "icon", "value": "layers"}`. An icon can also have a `color`, for example `--node--icon--color--blue`.',
+		example: { type: 'emoji', value: '🚀' },
+	},
+	customTelemetryTags: {
+		description:
+			'Custom attributes for the OpenTelemetry spans of the executions in this project. Each key must be unique and not empty. Example: `[{"key": "team", "value": "marketing"}]`.',
+		example: [{ key: 'team', value: 'marketing' }],
+	},
+} as const satisfies Record<string, ZodOpenAPIMetadata>;
+
 export const createProjectReadOnlyFieldDocs = {
 	id: { type: 'string', readOnly: true },
 	type: { type: 'string', readOnly: true },

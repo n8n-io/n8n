@@ -51,7 +51,7 @@ export const reportVerificationVerdictInputSchema = z.object({
 		.describe('The name of the node that failed (required for "needs_patch" verdict)'),
 	diagnosis: z.string().optional().describe('Brief explanation of what went wrong and why'),
 	patch: z
-		.record(z.unknown())
+		.record(z.string(), z.unknown())
 		.optional()
 		.describe(
 			'Node parameter patch object for "needs_patch" verdict — the specific parameters to change on the failed node',

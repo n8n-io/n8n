@@ -61,7 +61,7 @@ const projectSchema = identitySchema.extend({
 	name: z.string().min(1),
 	path_with_namespace: z.string().min(1),
 	http_url_to_repo: promotionGitHostBaseUrlSchema,
-	default_branch: z.string().nullable().default(null),
+	default_branch: z.string().nullable().prefault(null),
 });
 const branchSchema = z.object({ name: z.string().min(1), default: z.boolean() });
 

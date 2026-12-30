@@ -81,12 +81,12 @@ test.describe(
 
 			// --- The author saves a new version and pushes it into the review ---
 			await authorN8n.canvas.addNode(EDIT_FIELDS_SET_NODE_NAME, { closeNDV: true });
-			await authorN8n.canvas.waitForSaveWorkflowCompleted();
+			await authorN8n.canvas.waitForWorkflowSaved();
 			await expect(authorN8n.workflowReviewControls.getStatusPill()).toHaveText('Update review');
 			await authorN8n.workflowReviewControls.submitChangesToReview('Release candidate 2');
 
 			// --- The reviewer approves, which publishes the reviewed version ---
-			await reviewerN8n.workflowReviews.approve('Looks good now');
+			await reviewerN8n.workflowReviews.approve();
 			await expect(reviewerN8n.workflowReviews.getSelectedRequestStatus()).toHaveAttribute(
 				'aria-label',
 				'Closed | Approved',

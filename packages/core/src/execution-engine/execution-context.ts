@@ -1,7 +1,9 @@
 import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
 import {
+	isTriggerNodeType,
 	toErrorWorkflowContext,
+	type IExecuteData,
 	type IExecutionContext,
 	type IRunExecutionData,
 	type Workflow,
@@ -147,6 +149,13 @@ export const establishExecutionContext = async (
 	assertExecutionDataExists(runExecutionData.executionData, workflow, additionalData, mode);
 
 	const executionData = runExecutionData.executionData;
+	const startData = (runExecutionData.startData ??= {});
+	if (startData.triggerNodeType === undefined) {
+		// Must stay above the early return below: resumed, retried and webhook-minted runs
+		// already have a context and still need a value.
+		const nodeType = executionData.nodeExecutionStack?.[0]?.node?.type;
+		startData.triggerNodeType = nodeType && isTriggerNodeType(nodeType) ? nodeType : null;
+	}
 
 	// Call the execution context service to augment the context with any hook-based data
 	const executionContextService = Container.get(ExecutionContextService);
@@ -169,6 +178,22 @@ export const establishExecutionContext = async (
 			additionalData?.executionId,
 			{ allowInherit: mode === 'retry' },
 		);
+
+		// The context was established before the trigger produced its items, so the
+		// hooks have not processed them yet. Run them once against the real items.
+		const [pendingStartItem] = executionData.nodeExecutionStack;
+		if (
+			executionData.runtimeData.triggerItemHooksPending &&
+			pendingStartItem &&
+			hasTriggerItems(pendingStartItem)
+		) {
+			const { triggerItemHooksPending: _, ...context } = await applyContextHooks(
+				workflow,
+				pendingStartItem,
+				executionData.runtimeData,
+			);
+			executionData.runtimeData = context;
+		}
 		return;
 	}
 
@@ -281,23 +306,45 @@ export const establishExecutionContext = async (
 		return;
 	}
 
-	try {
-		const { context, triggerItems } =
-			await executionContextService.augmentExecutionContextWithHooks(
-				workflow,
-				startItem,
-				executionData.runtimeData,
-			);
+	// A trigger that establishes the caller's identity from inside its webhook gets
+	// here before it produced its items. Run the hooks now so the context is
+	// complete, and mark the context so the hooks also process the real items later.
+	const itemsPending = !hasTriggerItems(startItem);
 
-		executionData.runtimeData = context;
+	executionData.runtimeData = await applyContextHooks(
+		workflow,
+		startItem,
+		executionData.runtimeData,
+	);
+
+	if (itemsPending) {
+		executionData.runtimeData.triggerItemHooksPending = true;
+	}
+};
+
+function hasTriggerItems(startItem: IExecuteData): boolean {
+	return startItem.data['main']?.[0] !== undefined;
+}
+
+/** Runs the context hooks and writes the trigger items they changed back to the start item. */
+async function applyContextHooks(
+	workflow: Workflow,
+	startItem: IExecuteData,
+	contextToAugment: IExecutionContext,
+): Promise<IExecutionContext> {
+	try {
+		const { context, triggerItems } = await Container.get(
+			ExecutionContextService,
+		).augmentExecutionContextWithHooks(workflow, startItem, contextToAugment);
 
 		// If the trigger items were modified by hooks, update the start item accordingly
 		if (triggerItems) {
 			startItem.data['main'][0] = triggerItems;
 		}
+
+		return context;
 	} catch (error) {
-		// Log the error
 		Container.get(Logger).error('Failed to augment execution context with hooks.', { error });
 		throw error;
 	}
-};
+}

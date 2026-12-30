@@ -374,14 +374,13 @@ describe('DropdownMenuSearchableContent keyboard navigation', () => {
 		await userEvent.click(input);
 		await userEvent.keyboard('{ArrowDown}');
 
-		await waitFor(() => {
-			const activeDescendant = input.getAttribute('aria-activedescendant');
-			expect(activeDescendant).toBeTruthy();
-			expect(document.getElementById(activeDescendant ?? '')).toHaveTextContent('Item 0');
-			expect(document.getElementById(activeDescendant ?? '')).toHaveAttribute(
-				'data-virtual-highlighted',
-			);
+		const item = await waitFor(() => {
+			const firstItem = wrapper.getByText('Item 0');
+			expect(input).toHaveAttribute('aria-activedescendant', firstItem.id);
+			return firstItem;
 		});
+		expect(item.id).not.toBe('');
+		expect(item).toHaveAttribute('data-virtual-highlighted');
 	});
 
 	it('should open a highlighted submenu with ArrowRight only when the cursor is at the end', async () => {

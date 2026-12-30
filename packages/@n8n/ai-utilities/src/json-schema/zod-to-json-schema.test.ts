@@ -1,5 +1,6 @@
 import type { JSONSchema7 } from 'json-schema';
-import { z } from 'zod';
+import { z } from 'zod/v3';
+import { z as z4 } from 'zod';
 
 import { zodToJsonSchema } from './zod-to-json-schema';
 
@@ -8,6 +9,23 @@ describe('zodToJsonSchema', () => {
 		expect(zodToJsonSchema(z.object({ name: z.string() }))).toMatchObject({
 			type: 'object',
 			properties: { name: { type: 'string' } },
+		});
+	});
+
+	it('converts a zod 4 schema to draft-07 from the input side, also with a transform', () => {
+		const schema = z4.object({
+			count: z4.string().transform(Number),
+			tags: z4.array(z4.string()).prefault([]),
+		});
+
+		expect(zodToJsonSchema(schema)).toEqual({
+			$schema: 'http://json-schema.org/draft-07/schema#',
+			type: 'object',
+			properties: {
+				count: { type: 'string' },
+				tags: { default: [], type: 'array', items: { type: 'string' } },
+			},
+			required: ['count'],
 		});
 	});
 

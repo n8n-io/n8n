@@ -1,4 +1,5 @@
 import type { ICredentialType, INodeProperties } from 'n8n-workflow';
+import { DOMAIN_RESTRICTION_FIELDS } from 'n8n-workflow';
 
 export class GitPassword implements ICredentialType {
 	name = 'gitPassword';
@@ -25,5 +26,7 @@ export class GitPassword implements ICredentialType {
 			default: '',
 			description: 'The password to use in combination with the user',
 		},
+		// The credential has no `authenticate` block, so the fields are not added automatically
+		...DOMAIN_RESTRICTION_FIELDS,
 	];
 }

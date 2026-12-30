@@ -82,6 +82,22 @@ describe('parseCliArgs --prebuilt-workflows', () => {
 	});
 });
 
+describe('parseCliArgs --mocking', () => {
+	it('uses the LLM mock by default', () => {
+		expect(parseCliArgs([]).mocking).toBe('llm');
+	});
+
+	it('takes sim with its data and example folders', () => {
+		const args = parseCliArgs(['--mocking', 'sim', '--sim-data', '/data', '--sim-examples', '/ex']);
+		expect(args).toMatchObject({ mocking: 'sim', simData: '/data', simExamples: '/ex' });
+	});
+
+	it('refuses another mode, and a sim folder without sim mode', () => {
+		expect(() => parseCliArgs(['--mocking', 'real'])).toThrow();
+		expect(() => parseCliArgs(['--sim-data', '/data'])).toThrow(/only apply with --mocking sim/);
+	});
+});
+
 describe('parseCliArgs --exclude', () => {
 	it('is undefined by default', () => {
 		expect(parseCliArgs([]).exclude).toBeUndefined();

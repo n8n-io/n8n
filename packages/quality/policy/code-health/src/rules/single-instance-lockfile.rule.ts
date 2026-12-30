@@ -7,6 +7,7 @@ import { CURATED_LIBS } from '../single-instance/libs.js';
 import {
 	describeSplit,
 	findLockfileSplits,
+	reachableSnapshotKeys,
 	remediationFor,
 } from '../single-instance/lockfile-splits.js';
 import type { LockfileSplit } from '../single-instance/lockfile-splits.js';
@@ -44,6 +45,10 @@ export class SingleInstanceLockfileRule extends BaseRule<CodeHealthContext> {
 
 		const graph = parsePnpmLockGraph(rootDir, lockFile);
 		const splits = findLockfileSplits(graph, libs);
+		// The editor bundles XYFlow from devDependencies. Its selections must inherit
+		// the interrupt method that d3-transition adds to the selection prototype.
+		const canvas = reachableSnapshotKeys(graph, graph.snapshotKeys.get('@xyflow/system') ?? []);
+		splits.push(...findLockfileSplits(graph, ['d3-selection'], canvas));
 		if (splits.length === 0) return [];
 
 		const anchors = await this.buildAnchors(rootDir);

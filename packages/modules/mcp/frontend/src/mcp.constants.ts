@@ -2,6 +2,8 @@ import type { IconName } from '@n8n/design-system';
 
 export const MCP_ENDPOINT = 'mcp-server/http';
 export const MCP_DOCS_PAGE_URL = 'https://docs.n8n.io/connect/connect-to-n8n-mcp-server';
+/** ChatGPT page where a user adds a custom MCP server as a plugin. */
+export const CHATGPT_PLUGINS_URL = 'https://chatgpt.com/plugins';
 
 // Display groups for the MCP OAuth consent scope picker, keyed by the
 // `resource:` prefix of the scopes in MCP_INSTANCE_SCOPES (@n8n/api-types).
@@ -10,6 +12,7 @@ export const MCP_SCOPE_GROUPS: Array<{ key: string; resources: readonly string[]
 	{ key: 'executions', resources: ['execution'] },
 	{ key: 'agents', resources: ['agent'] },
 	{ key: 'skills', resources: ['skill'] },
+	{ key: 'mcpServers', resources: ['mcpServer'] },
 	{ key: 'credentials', resources: ['credential'] },
 	{ key: 'dataTables', resources: ['dataTable'] },
 	{ key: 'projectsAndFolders', resources: ['project'] },
@@ -24,6 +27,7 @@ export const MCP_SCOPE_RESOURCE_ICONS: Record<string, IconName> = {
 	execution: 'history',
 	agent: 'robot',
 	skill: 'graduation-cap',
+	mcpServer: 'mcp',
 	credential: 'key-round',
 	dataTable: 'table',
 	project: 'folder',

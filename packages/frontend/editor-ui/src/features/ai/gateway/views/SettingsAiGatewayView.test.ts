@@ -8,7 +8,8 @@ import SettingsAiGatewayView from './SettingsAiGatewayView.vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
-import { AI_GATEWAY_TOP_UP_MODAL_KEY, VIEWS } from '@/app/constants';
+import { AI_GATEWAY_TOP_UP_MODAL_KEY } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 vi.mock('vue-router', async (importOriginal) => {
 	const actual = await importOriginal<typeof VueRouter>();

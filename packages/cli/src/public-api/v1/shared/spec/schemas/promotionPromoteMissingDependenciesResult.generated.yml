@@ -1,0 +1,24 @@
+type: object
+properties:
+  status:
+    type: string
+    enum:
+      - missing-dependencies
+  environmentId:
+    type: string
+    minLength: 1
+    maxLength: 36
+  missingDependencies:
+    type: array
+    items:
+      $ref: promotionMissingDependency.generated.yml
+    minItems: 1
+  dependencyWarnings:
+    type: array
+    items:
+      $ref: promotionDependencyWarning.generated.yml
+required:
+  - status
+  - environmentId
+  - missingDependencies
+  - dependencyWarnings

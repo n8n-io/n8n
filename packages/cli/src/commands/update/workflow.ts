@@ -1,6 +1,6 @@
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BaseCommand } from '../base-command';
 import { CliWorkflowPublisher, isExpectedFailure } from '../cli-workflow-publisher';
@@ -25,6 +25,7 @@ export class UpdateWorkflowCommand extends BaseCommand<z.infer<typeof flagsSchem
 		await super.init();
 		await this.initLicense();
 		await this.initPolicyEnforcement();
+		await this.initWorkflowReviews();
 		await this.initExternalHooks();
 	}
 

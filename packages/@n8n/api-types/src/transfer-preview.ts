@@ -15,12 +15,17 @@ type TransferPreviewBase = {
 export type WorkflowTransferPreview = TransferPreviewBase & {
 	/** Why the move would unpublish the workflow. Empty when it would not. */
 	unpublishReasons: PolicyViolation[];
+	reviewRequired?: true;
 };
 
 /** Response of `GET /projects/:projectId/folders/:folderId/transfer-preview`. */
 export type FolderTransferPreview = TransferPreviewBase & {
 	/** Published workflows in the folder tree that the move would unpublish. */
-	workflowsToUnpublish: Array<{ id: string; name: string }>;
+	workflowsToUnpublish: Array<{
+		id: string;
+		name: string;
+		reviewRequired?: true;
+	}>;
 };
 
 /** Response of `GET /credentials/:credentialId/transfer-preview`. */

@@ -114,14 +114,24 @@ describe('ScimDeprovisioningService', () => {
 		});
 
 		it('returns only people for type people', async () => {
-			const result = await service.findTransferTargets({ type: 'people', skip: 0, take: 50 });
+			const result = await service.findTransferTargets({
+				search: undefined,
+				type: 'people',
+				skip: 0,
+				take: 50,
+			});
 
 			expect(result).toEqual({ people: peoplePage });
 			expect(transferTargetRepository.findProjectTargetPage).not.toHaveBeenCalled();
 		});
 
 		it('returns only projects for type projects', async () => {
-			const result = await service.findTransferTargets({ type: 'projects', skip: 0, take: 50 });
+			const result = await service.findTransferTargets({
+				search: undefined,
+				type: 'projects',
+				skip: 0,
+				take: 50,
+			});
 
 			expect(result).toEqual({ projects: projectsPage });
 			expect(transferTargetRepository.findPersonTargetPage).not.toHaveBeenCalled();

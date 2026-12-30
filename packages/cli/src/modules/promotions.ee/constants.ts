@@ -42,3 +42,7 @@ export const GIT_COMMAND_STALL_TIMEOUT_MS = 60_000;
 export const STALE_GIT_LOCK_AGE_MS = 10 * 60_000;
 
 export const GIT_READ_CONCURRENCY = 4;
+
+/** The error of an Apply read when the branch holds no package. */
+export const NO_APPLY_PACKAGE_MESSAGE =
+	'The remote branch has no exported package to import. Promote to it first.';

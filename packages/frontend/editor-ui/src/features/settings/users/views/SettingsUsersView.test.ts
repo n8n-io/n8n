@@ -1,6 +1,6 @@
 import { defineComponent, ref } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
-import { screen, waitFor } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import { vi } from 'vitest';
@@ -15,6 +15,18 @@ import { mockedStore, type MockedStore } from '@/__tests__/utils';
 import { isModalPrefetchEnabled } from '@/__tests__/prefetchModals';
 
 vi.mock('@/app/composables/usePrefetchModals');
+
+const router = vi.hoisted(() => ({
+	query: {} as Record<string, string | undefined>,
+	replace: vi.fn(),
+}));
+vi.mock('vue-router', () => ({
+	useRoute: () => ({ query: router.query }),
+	useRouter: () => ({ replace: router.replace }),
+}));
+vi.mock('@/features/settings/users/components/ServiceAccountsTab.vue', () => ({
+	default: { template: '<div data-test-id="service-accounts-tab-stub" />' },
+}));
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -1255,7 +1267,6 @@ describe('SettingsUsersView', () => {
 			await userEvent.type(searchInput, 'c');
 
 			await waitFor(() => {
-				expect(usersStore.usersList.execute).toHaveBeenCalledTimes(2); // Once on mount, once on search because of debounce
 				expect(usersStore.usersList.execute).toHaveBeenCalledWith(0, {
 					skip: 0,
 					take: 10,
@@ -1266,6 +1277,8 @@ describe('SettingsUsersView', () => {
 					},
 				});
 			});
+			// One request on mount and one after the search debounce.
+			expect(usersStore.usersList.execute).toHaveBeenCalledTimes(2);
 		});
 	});
 
@@ -1318,6 +1331,81 @@ describe('SettingsUsersView', () => {
 
 			expect(isModalPrefetchEnabled(INVITE_USER_MODAL_KEY)).toBe(false);
 			spy.mockRestore();
+		});
+	});
+
+	describe('service accounts tab', () => {
+		const allow = (scopes: string[]) =>
+			vi
+				.spyOn(permissions, 'hasPermission')
+				.mockImplementation(
+					(features, options) =>
+						features.includes('rbac') && scopes.includes(options?.rbac?.scope as string),
+				);
+
+		beforeEach(() => {
+			router.query = {};
+			settingsStore.settings.serviceAccounts = { enabled: true };
+		});
+
+		it('shows the tabs to a user who can list service accounts', () => {
+			allow(['serviceAccount:list']);
+			renderComponent();
+
+			expect(screen.getByTestId('settings-users-tabs')).toBeInTheDocument();
+			expect(screen.getByTestId('settings-users-table')).toBeInTheDocument();
+		});
+
+		it('does not show the tabs to a user who cannot list service accounts', () => {
+			allow([]);
+			renderComponent();
+
+			expect(screen.queryByTestId('settings-users-tabs')).not.toBeInTheDocument();
+		});
+
+		it('does not show the tabs with the feature flag off', () => {
+			settingsStore.settings.serviceAccounts = { enabled: false };
+			allow(['serviceAccount:list']);
+			renderComponent();
+
+			expect(screen.queryByTestId('settings-users-tabs')).not.toBeInTheDocument();
+		});
+
+		it('shows the service accounts, and not the users, on the service accounts tab', () => {
+			router.query = { tab: 'service' };
+			allow(['serviceAccount:list']);
+			renderComponent();
+
+			expect(screen.getByTestId('service-accounts-tab-stub')).toBeInTheDocument();
+			expect(screen.queryByTestId('settings-users-table')).not.toBeInTheDocument();
+		});
+
+		it('shows the users when a user without access opens the service accounts tab', () => {
+			router.query = { tab: 'service' };
+			allow([]);
+			renderComponent();
+
+			expect(screen.queryByTestId('service-accounts-tab-stub')).not.toBeInTheDocument();
+			expect(screen.getByTestId('settings-users-table')).toBeInTheDocument();
+		});
+
+		it('puts the tab in the URL', async () => {
+			allow(['serviceAccount:list']);
+			renderComponent();
+
+			await userEvent.click(screen.getByRole('tab', { name: /^Service accounts/ }));
+
+			expect(router.replace).toHaveBeenCalledWith({ query: { tab: 'service' } });
+		});
+
+		it('marks only the service accounts tab as a preview', () => {
+			allow(['serviceAccount:list']);
+			renderComponent();
+
+			expect(within(screen.getByTestId('tab-service')).getByText('Preview')).toBeInTheDocument();
+			expect(
+				within(screen.getByTestId('tab-users')).queryByText('Preview'),
+			).not.toBeInTheDocument();
 		});
 	});
 });

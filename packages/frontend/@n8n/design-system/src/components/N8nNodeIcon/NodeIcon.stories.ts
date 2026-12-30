@@ -11,6 +11,7 @@ const sampleIcon =
 export default {
 	title: 'Core/NodeIcon',
 	component: N8nNodeIcon,
+	tags: ['visual'],
 
 	parameters: {
 		docs: {
@@ -38,9 +39,10 @@ Default.args = {
 
 export const Variants: StoryFn = () => ({
 	components: { N8nNodeIcon },
+	setup: () => ({ sampleIcon }),
 	template: `
 		<div style="display: flex; gap: 24px; align-items: center;">
-			<n8n-node-icon type="file" src="https://dev.w3.org/SVG/tools/svgweb/samples/svg-files/cartman.svg" :size="48" />
+			<n8n-node-icon type="file" :src="sampleIcon" :size="48" />
 			<n8n-node-icon type="icon" name="cog" :size="48" />
 			<n8n-node-icon type="unknown" node-type-name="" :size="48" color="red" />
 		</div>

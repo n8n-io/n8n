@@ -36,7 +36,7 @@ const COMMUNITY_PACKAGE_API_SCOPES: ApiKeyScope[] = [
 const communityPackagesService = mockInstance(CommunityPackagesService);
 const communityNodeTypesService = mockInstance(CommunityNodeTypesService);
 const mockedExecuteNpmCommand = vi.mocked(executeNpmCommand);
-mockInstance(LoadNodesAndCredentials);
+const loadNodesAndCredentials = mockInstance(LoadNodesAndCredentials);
 const installedTypeRestrictions = mockInstance(InstalledTypeRestrictionsProxy);
 
 const mockedVettedPackage = mock<CommunityNodeType>({
@@ -65,6 +65,8 @@ describe('Community packages (Public API)', () => {
 
 	beforeEach(async () => {
 		vi.resetAllMocks();
+		// Most tests here assert the npm-based update check, which only runs when
+		// unverified packages are enabled - opt in instead of relying on the default.
 		communityPackagesConfig.unverifiedEnabled = true;
 		communityPackagesService.withLoadStatus.mockImplementation((packages) => packages);
 		communityNodeTypesService.findVetted.mockResolvedValue(mockedVettedPackage);
@@ -107,7 +109,7 @@ describe('Community packages (Public API)', () => {
 
 			expect(response.status).toBe(400);
 			expect(response.body).toStrictEqual({
-				message: "request/query Unrecognized key(s) in object: 'unknown'",
+				message: 'request/query Unrecognized key: "unknown"',
 			});
 		});
 
@@ -173,6 +175,19 @@ describe('Community packages (Public API)', () => {
 				['outdated', '--json'],
 				expect.objectContaining({ doNotHandleError: true, cwd: expect.any(String) }),
 			);
+		});
+
+		it('should not run npm outdated when unverified packages are disabled', async () => {
+			communityPackagesConfig.unverifiedEnabled = false;
+			const pkg = mockPackage();
+			communityPackagesService.getAllInstalledPackages.mockResolvedValue([pkg]);
+			communityPackagesService.matchPackagesWithUpdates.mockReturnValue([pkg]);
+
+			const response = await testServer.publicApiAgentFor(owner).get('/community-packages');
+
+			expect(response.status).toBe(200);
+			expect(response.body).toHaveLength(1);
+			expect(mockedExecuteNpmCommand).not.toHaveBeenCalled();
 		});
 	});
 
@@ -258,16 +273,19 @@ describe('Community packages (Public API)', () => {
 				parsedNpmPackageName.packageName,
 				undefined,
 				undefined,
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
-		it('should return the policy restrictions for the installed node types', async () => {
+		it('should return the policy restrictions for the installed node and credential types', async () => {
 			const packageName = mockPackageName();
 			const node = mockNode(packageName);
 			const pkg = mockPackage({ packageName, installedNodes: [node] });
 			const policyRestrictions: PackagePolicyRestrictions = {
 				nodeTypes: [{ type: node.type, blockedOn: 'projects', optInAvailable: false }],
+				credentialTypes: [{ type: 'exampleApi', blockedOn: 'instance', optInAvailable: true }],
 			};
+			loadNodesAndCredentials.getPackageCredentialTypes.mockReturnValue(['exampleApi']);
 			communityPackagesService.parseNpmPackageName.mockReturnValue(parsedNpmPackageName);
 			communityPackagesService.findInstalledPackage.mockResolvedValue(null);
 			communityPackagesService.checkNpmPackageStatus.mockResolvedValue({ status: 'OK' });
@@ -283,6 +301,7 @@ describe('Community packages (Public API)', () => {
 			expect(response.body.policyRestrictions).toStrictEqual(policyRestrictions);
 			expect(installedTypeRestrictions.describeRestrictions).toHaveBeenCalledWith({
 				nodeTypes: [node.type],
+				credentialTypes: ['exampleApi'],
 			});
 		});
 
@@ -303,6 +322,7 @@ describe('Community packages (Public API)', () => {
 				parsedNpmPackageName.packageName,
 				undefined,
 				undefined,
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -324,6 +344,7 @@ describe('Community packages (Public API)', () => {
 				parsedNpmPackageName.packageName,
 				mockedVettedPackage.npmVersion,
 				mockedVettedPackage.checksum,
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -395,6 +416,7 @@ describe('Community packages (Public API)', () => {
 				pkg,
 				COMMUNITY_PACKAGE_VERSION.UPDATED,
 				undefined,
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -444,6 +466,7 @@ describe('Community packages (Public API)', () => {
 				pkg,
 				COMMUNITY_PACKAGE_VERSION.UPDATED,
 				mockedVettedPackage.checksum,
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 

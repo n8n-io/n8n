@@ -29,31 +29,32 @@ test.describe(
 			await expect(n8n.settingsUsers.getAccountType(user.email)).toHaveText('Member');
 		});
 
-		test('should delete user and their data', async ({ n8n, api }) => {
-			const user = await api.users.create();
+		test('should delete users and delete or transfer their data', async ({ n8n, api }) => {
+			const userToDelete = await api.publicApi.createUser();
+			const userToTransfer = await api.publicApi.createUser();
 			await n8n.navigate.toUsers();
-			await n8n.page.reload();
 
-			await n8n.settingsUsers.search(user.email);
-			await expect(n8n.settingsUsers.getRow(user.email)).toBeVisible();
+			await test.step('should delete user and their data', async () => {
+				await n8n.settingsUsers.search(userToDelete.email);
+				await expect(n8n.settingsUsers.getRow(userToDelete.email)).toBeVisible();
 
-			await n8n.settingsUsers.clickDeleteUser(user.email);
-			await n8n.settingsUsers.deleteData();
-			await expect(n8n.notifications.getNotificationByTitleOrContent('User deleted')).toBeVisible();
-		});
+				await n8n.settingsUsers.clickDeleteUser(userToDelete.email);
+				await n8n.settingsUsers.deleteData();
+				await n8n.notifications.waitForNotificationAndClose('User deleted');
+				await expect(n8n.settingsUsers.getRow(userToDelete.email)).toBeHidden();
+			});
 
-		test('should delete user and transfer their data', async ({ n8n, api }) => {
-			const ownerEmail = INSTANCE_OWNER_CREDENTIALS.email;
-			const user = await api.users.create();
-			await n8n.navigate.toUsers();
-			await n8n.page.reload();
+			await test.step('should delete user and transfer their data', async () => {
+				await n8n.settingsUsers.search(userToTransfer.email);
+				await expect(n8n.settingsUsers.getRow(userToTransfer.email)).toBeVisible();
 
-			await n8n.settingsUsers.search(user.email);
-			await n8n.settingsUsers.getRow(user.email).isVisible();
-
-			await n8n.settingsUsers.clickDeleteUser(user.email);
-			await n8n.settingsUsers.transferData(ownerEmail);
-			await expect(n8n.notifications.getNotificationByTitleOrContent('User deleted')).toBeVisible();
+				await n8n.settingsUsers.clickDeleteUser(userToTransfer.email);
+				await n8n.settingsUsers.transferData(INSTANCE_OWNER_CREDENTIALS.email);
+				await expect(
+					n8n.notifications.getNotificationByTitleOrContent('User deleted'),
+				).toBeVisible();
+				await expect(n8n.settingsUsers.getRow(userToTransfer.email)).toBeHidden();
+			});
 		});
 	},
 );

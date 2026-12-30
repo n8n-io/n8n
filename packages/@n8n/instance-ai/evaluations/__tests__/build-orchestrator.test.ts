@@ -998,6 +998,32 @@ describe('seeded MCP builds', () => {
 		expect(build.transcript).toBe(transcript);
 	});
 
+	it('excludes MCP connection failures from the builder score even on a healthy lane', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
+		vi.mocked(prepareMcpBuildSeed).mockResolvedValue(undefined);
+		vi.mocked(buildWorkflowViaMcp).mockResolvedValue({
+			workflowId: null,
+			cost: 0.5,
+			turns: 1,
+			durationMs: 1000,
+			logFile: null,
+			mcpConnectionFailed: true,
+			finished: false,
+			transcript: [
+				{ userMessage: 'Send a digest', steps: [{ kind: 'agent-text', text: 'No tools.' }] },
+			],
+		});
+		const deps = mcpDeps(mcpLane());
+		deps.testCaseByFileSlug.set('case-a', baseCase({ outcomeExpectations: ['sends a digest'] }));
+
+		const { build } = await createBuildOrchestrator(deps).getOrBuild(0, 'case-a');
+
+		expect(await deps.buildExpectationsByKey.get('0:case-a')).toMatchObject([
+			{ attribution: 'framework_issue', incomplete: true },
+		]);
+		expect(build.transportFailure).toBe(true);
+	});
+
 	it('still fails a case that expects a workflow when the conversation ends without one', async () => {
 		vi.mocked(prepareMcpBuildSeed).mockResolvedValue(undefined);
 		vi.mocked(buildWorkflowViaMcp).mockResolvedValue({

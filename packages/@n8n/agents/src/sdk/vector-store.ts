@@ -1,5 +1,5 @@
 import type { EmbeddingModel } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { sanitizeToolName, Tool } from './tool';
 import {

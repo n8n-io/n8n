@@ -1,3 +1,4 @@
+import { N8nTooltipProvider } from '@n8n/design-system';
 // Use subpath entries to avoid loading all components in the preview.
 import { IconBodyLoaderKey, loadLucideIconBody } from '@n8n/design-system/icons/lucide';
 import { N8nPlugin } from '@n8n/design-system/plugin';
@@ -11,6 +12,7 @@ import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
 import { applyN8nTheme } from './applyN8nTheme';
+import { trackIconLoads } from './iconLoads';
 import { ThemedDocsContainer } from './ThemedDocsContainer';
 import './storybook.scss';
 
@@ -37,7 +39,7 @@ function hasAppliedTheme(): boolean {
 }
 
 setup((app) => {
-	app.provide(IconBodyLoaderKey, loadLucideIconBody);
+	app.provide(IconBodyLoaderKey, trackIconLoads(loadLucideIconBody));
 
 	const pinia = createPinia();
 	app.use(pinia);
@@ -96,6 +98,12 @@ const withN8nTheme: Decorator = (storyFn, context) => {
 	return storyFn();
 };
 
-export const decorators = [withN8nTheme];
+/** Share tooltip delay state across all triggers in a story. */
+const withTooltipProvider: Decorator = (storyFn) => ({
+	components: { Story: storyFn(), N8nTooltipProvider },
+	template: '<N8nTooltipProvider><Story /></N8nTooltipProvider>',
+});
+
+export const decorators = [withN8nTheme, withTooltipProvider];
 
 export const tags = ['autodocs'];

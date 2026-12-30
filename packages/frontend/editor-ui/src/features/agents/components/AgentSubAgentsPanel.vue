@@ -8,7 +8,7 @@ import {
 	type SubAgentTaskDifficulty,
 } from '@n8n/api-types';
 import type { BaseTextKey } from '@n8n/i18n';
-import { N8nIconButton, N8nInputNumber, N8nSwitch2, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nIconButton, N8nInputNumber, N8nItem, N8nSwitch, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -165,7 +165,8 @@ function credentialsForDifficulty(
 
 	return {
 		...(base ?? {}),
-		[parsed.provider]: mapping.credential,
+		[parsed.provider]:
+			parsed.provider === 'ollama' ? (pending?.ollama ?? mapping.credential) : mapping.credential,
 	};
 }
 
@@ -212,6 +213,7 @@ watch(
 	() => props.agentId,
 	() => {
 		customModelRoutingEnabled.value = false;
+		pendingDifficultyCredentials.value = {};
 	},
 	{ flush: 'sync' },
 );
@@ -253,6 +255,7 @@ function onCustomModelRoutingToggle(enabled: boolean) {
 	customModelRoutingEnabled.value = enabled;
 	if (enabled) return;
 
+	pendingDifficultyCredentials.value = {};
 	const subAgents = { ...(props.config?.subAgents ?? {}) };
 	delete subAgents.modelsByDifficulty;
 	emit('update:config', { subAgents });
@@ -286,8 +289,8 @@ function onDifficultySelectCredential(
 	const mapping = props.config?.subAgents?.modelsByDifficulty?.[difficulty];
 	const mappingProvider = mapping?.model ? parseModelString(mapping.model)?.provider : undefined;
 
-	// A model is already mapped for this provider → update its credential in place.
-	if (mapping?.model && mappingProvider === provider) {
+	// Ollama model names depend on the server. Save the credential with the next model pick.
+	if (mapping?.model && mappingProvider === provider && provider !== 'ollama') {
 		clearPendingDifficultyCredential(difficulty, provider);
 		emitModelsByDifficulty(difficulty, { ...mapping, credential: credentialId });
 		return;
@@ -315,73 +318,60 @@ function clearDifficultyMapping(difficulty: SubAgentTaskDifficulty) {
 	<AgentPanel
 		:header="i18n.baseText('agents.builder.subAgents.title')"
 		:description="i18n.baseText('agents.builder.subAgents.settings.description')"
-		:class="$style.subAgentsPanel"
 		:aria-disabled="disabled"
 	>
-		<div :class="shared.settingRow">
-			<div :class="shared.settingLabel">
-				<N8nText step="sm" bold :class="shared.dataEntryLabel">
-					{{ i18n.baseText('agents.builder.subAgents.maxChildren.label') }}
-				</N8nText>
-				<N8nText size="small" :class="shared.dataEntrySubLabel">
-					{{
-						i18n.baseText('agents.builder.subAgents.maxChildren.hint', {
-							interpolate: maxChildrenHintInterpolate,
-						})
-					}}
-				</N8nText>
-			</div>
-			<N8nInputNumber
-				:model-value="maxChildrenModelValue"
-				:min="SUB_AGENT_MAX_CHILDREN_MIN"
-				:max="SUB_AGENT_MAX_CHILDREN_MAX"
-				:precision="0"
-				:controls="false"
-				:disabled="disabled"
-				:class="shared.settingControlShort"
-				data-testid="agent-sub-agents-max-children-input"
-				@update:model-value="onMaxChildrenChange"
-			/>
-		</div>
-
-		<div :class="shared.settingRow">
-			<div :class="shared.settingLabel">
-				<N8nText step="sm" bold :class="shared.dataEntryLabel">
-					{{ i18n.baseText('agents.builder.subAgents.customModelRouting.label' as BaseTextKey) }}
-				</N8nText>
-				<N8nText size="small" :class="shared.dataEntrySubLabel">
-					{{ i18n.baseText('agents.builder.subAgents.customModelRouting.hint' as BaseTextKey) }}
-				</N8nText>
-			</div>
-			<N8nSwitch2
-				:model-value="customModelRoutingEnabled"
-				:disabled="disabled"
-				:class="shared.settingControl"
-				data-testid="agent-sub-agents-custom-model-routing-toggle"
-				@update:model-value="onCustomModelRoutingToggle"
-			/>
-		</div>
-
-		<div
-			v-if="customModelRoutingEnabled"
-			:class="$style.inlineModelsSection"
-			data-testid="agent-sub-agents-inline-models"
+		<N8nItem
+			:class="shared.agentItem"
+			:title="i18n.baseText('agents.builder.subAgents.maxChildren.label')"
+			:description="
+				i18n.baseText('agents.builder.subAgents.maxChildren.hint', {
+					interpolate: maxChildrenHintInterpolate,
+				})
+			"
 		>
-			<div :class="$style.difficultyRows">
-				<div
-					v-for="difficulty in SUB_AGENT_TASK_DIFFICULTIES"
-					:key="difficulty"
-					:class="shared.settingRow"
-					:data-testid="`agent-sub-agents-difficulty-row-${difficulty}`"
-				>
-					<div :class="shared.settingLabel">
-						<N8nText step="sm" bold :class="shared.dataEntryLabel">
-							{{ i18n.baseText(DIFFICULTY_LABEL_KEYS[difficulty]) }}
-						</N8nText>
-						<N8nText size="small" :class="shared.dataEntrySubLabel">
-							{{ i18n.baseText(DIFFICULTY_DESCRIPTION_KEYS[difficulty]) }}
-						</N8nText>
-					</div>
+			<template #actions>
+				<N8nInputNumber
+					:model-value="maxChildrenModelValue"
+					:min="SUB_AGENT_MAX_CHILDREN_MIN"
+					:max="SUB_AGENT_MAX_CHILDREN_MAX"
+					:precision="0"
+					:controls="false"
+					:disabled="disabled"
+					:class="shared.settingControlShort"
+					data-testid="agent-sub-agents-max-children-input"
+					@update:model-value="onMaxChildrenChange"
+				/>
+			</template>
+		</N8nItem>
+
+		<N8nItem
+			:class="shared.agentItem"
+			:title="i18n.baseText('agents.builder.subAgents.customModelRouting.label' as BaseTextKey)"
+			:description="
+				i18n.baseText('agents.builder.subAgents.customModelRouting.hint' as BaseTextKey)
+			"
+		>
+			<template #actions>
+				<N8nSwitch
+					:model-value="customModelRoutingEnabled"
+					:disabled="disabled"
+					data-testid="agent-sub-agents-custom-model-routing-toggle"
+					@update:model-value="onCustomModelRoutingToggle"
+				/>
+			</template>
+		</N8nItem>
+
+		<template v-if="customModelRoutingEnabled">
+			<N8nItem
+				v-for="difficulty in SUB_AGENT_TASK_DIFFICULTIES"
+				:key="difficulty"
+				:class="shared.agentItem"
+				:title="i18n.baseText(DIFFICULTY_LABEL_KEYS[difficulty])"
+				:description="i18n.baseText(DIFFICULTY_DESCRIPTION_KEYS[difficulty])"
+				orientation="auto"
+				:data-testid="`agent-sub-agents-difficulty-row-${difficulty}`"
+			>
+				<template #actions>
 					<div :class="shared.settingControlWide">
 						<AgentModelSelector
 							:selected-model="selectedModelForDifficulty(difficulty)"
@@ -394,6 +384,7 @@ function clearDifficultyMapping(difficulty: SubAgentTaskDifficulty) {
 							:disabled="disabled"
 							:data-testid="`agent-sub-agents-difficulty-${difficulty}-model`"
 							@change="(selection) => onDifficultyModelChange(difficulty, selection)"
+							@close="clearPendingDifficultyCredential(difficulty, 'ollama')"
 							@select-credential="
 								(provider, credentialId) =>
 									onDifficultySelectCredential(difficulty, provider, credentialId)
@@ -418,32 +409,8 @@ function clearDifficultyMapping(difficulty: SubAgentTaskDifficulty) {
 							/>
 						</N8nTooltip>
 					</div>
-				</div>
-			</div>
-		</div>
+				</template>
+			</N8nItem>
+		</template>
 	</AgentPanel>
 </template>
-
-<style lang="scss" module>
-.subAgentsPanel {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	width: 100%;
-}
-
-.inlineModelsSection {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
-	width: 100%;
-}
-
-.difficultyRows {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
-	padding-left: var(--spacing--sm);
-	border-left: var(--border);
-}
-</style>

@@ -142,3 +142,15 @@ export function loadedCheckFor(
 		}
 	};
 }
+
+/** The names of every type of this kind that this instance has loaded. */
+export function knownTypeNamesFor(
+	kind: string,
+	loadNodesAndCredentials: LoadNodesAndCredentials,
+): string[] {
+	return Object.keys(
+		kind === CREDENTIAL_TYPES_KIND
+			? loadNodesAndCredentials.knownCredentials
+			: loadNodesAndCredentials.knownNodes,
+	);
+}

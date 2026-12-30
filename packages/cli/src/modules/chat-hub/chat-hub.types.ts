@@ -73,7 +73,7 @@ export type NonStreamingResponseMode = Exclude<
 >;
 
 export const chatTriggerParamsShape = z.object({
-	availableInChat: z.boolean().optional().default(false),
+	availableInChat: z.boolean().prefault(false),
 	agentName: z.string().min(1).optional(),
 	agentDescription: z.string().min(1).optional(),
 	agentIcon: IconOrEmojiSchema.optional(),

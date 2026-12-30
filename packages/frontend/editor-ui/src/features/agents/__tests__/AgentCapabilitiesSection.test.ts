@@ -1,7 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { fireEvent, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import type { AgentJsonTaskConfig } from '@n8n/api-types';
+import { AI_GATEWAY_MANAGED_TAG, type AgentJsonTaskConfig } from '@n8n/api-types';
 import { ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -72,8 +72,9 @@ vi.mock('../composables/useAgentApi', () => ({
 }));
 
 const showErrorSpy = vi.fn();
+const showMessageSpy = vi.fn();
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({ showError: showErrorSpy }),
+	useToast: () => ({ showError: showErrorSpy, showMessage: showMessageSpy }),
 }));
 
 const projectAgentsListRef = ref<AgentResource[] | null>([]);
@@ -94,9 +95,78 @@ vi.mock('../composables/useAgentIntegrationsCatalog', () => ({
 	}),
 }));
 
+const workflowsInSkillsEnabled = ref(false);
+const searchWorkflowsSpy = vi.hoisted(() =>
+	vi.fn(async () => [] as Array<{ id: string; name: string }>),
+);
+vi.mock('@/app/stores/workflowsList.store', () => ({
+	useWorkflowsListStore: () => ({ searchWorkflows: searchWorkflowsSpy }),
+}));
+
+// The card of a blank Agent. The composable has its own tests; these check the wiring.
+const blankAgentGatewayChips = ref<Array<{ slug: string; title: string; nodeTypeName: string }>>(
+	[],
+);
+const addAllBlankAgentGatewayActions = vi.fn();
+const dismissBlankAgentGatewayActions = vi.fn();
+const blankAgentGatewayActionsOptions = vi.hoisted(() => ({
+	current: undefined as
+		| { projectId: () => string; agentId: () => string; isBlank: () => boolean }
+		| undefined,
+}));
+vi.mock('../composables/useBlankAgentGatewayActions', () => ({
+	useBlankAgentGatewayActions: (
+		options: NonNullable<typeof blankAgentGatewayActionsOptions.current>,
+	) => {
+		blankAgentGatewayActionsOptions.current = options;
+		return {
+			chips: blankAgentGatewayChips,
+			addAll: addAllBlankAgentGatewayActions,
+			dismiss: dismissBlankAgentGatewayActions,
+		};
+	},
+}));
+vi.mock('@/features/ai/instanceAi/components/InstanceAiGatewayActionsOffer.vue', () => ({
+	default: {
+		name: 'InstanceAiGatewayActionsOffer',
+		props: ['chips'],
+		emits: ['add-all', 'dismiss', 'more-tools'],
+		template: `<div data-testid="blank-agent-gateway-actions">
+			<button data-testid="blank-agent-add-all" @click="$emit('add-all')" />
+			<button data-testid="blank-agent-dismiss" @click="$emit('dismiss')" />
+			<button data-testid="blank-agent-more-tools" @click="$emit('more-tools')" />
+		</div>`,
+	},
+}));
+
+const trackAddStartedSpy = vi.fn();
+vi.mock('../composables/useAgentToolTelemetry', () => ({
+	useAgentToolTelemetry: () => ({ trackAddStarted: trackAddStartedSpy }),
+}));
+
+const showAdoptionNudges = ref(false);
+vi.mock(
+	'@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store',
+	() => ({
+		useGatewayCreditsAdoptionNudgesStore: () => ({
+			get shouldShowNudges() {
+				return showAdoptionNudges.value;
+			},
+		}),
+	}),
+);
+
+vi.mock('@/app/stores/posthog.store', () => ({
+	usePostHog: () => ({
+		isVariantEnabled: (name: string, variant: string) =>
+			workflowsInSkillsEnabled.value && name === '152_workflows_in_skills' && variant === 'variant',
+	}),
+}));
+
+const baseTextSpy = vi.hoisted(() => vi.fn((key: string) => key));
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
-		baseText: (key: string) => key,
+		baseText: baseTextSpy,
 	}),
 }));
 
@@ -166,6 +236,7 @@ function makeAgent(overrides: Partial<AgentResource> = {}): AgentResource {
 		project: null,
 		resourceType: 'agent',
 		availableInMCP: false,
+		collectTraces: false,
 		isArchived: false,
 		createdAt: '2026-01-01T00:00:00.000Z',
 		updatedAt: '2026-01-01T00:00:00.000Z',
@@ -206,6 +277,25 @@ describe('AgentCapabilitiesSection', () => {
 		refreshProjectAgentsSpy.mockImplementation(async () => projectAgentsListRef.value ?? []);
 		integrationsCatalogRef.value = [];
 		canCreateAgentRef.value = true;
+	});
+
+	it('shows row descriptions in the default variant', () => {
+		const wrapper = mountSection([], {}, null, [], [], { sections: ['tools', 'skills'] });
+
+		expect(wrapper.text()).toContain('agents.builder.capabilities.tools.description');
+		expect(wrapper.text()).toContain('agents.builder.skills.description');
+	});
+
+	it('hides row descriptions in the chip row variant', () => {
+		const wrapper = mountSection([], {}, null, [], [], {
+			sections: ['tools', 'skills'],
+			rowVariant: 'chipRow',
+		});
+
+		expect(wrapper.text()).not.toContain('agents.builder.capabilities.tools.description');
+		expect(wrapper.text()).not.toContain('agents.builder.skills.description');
+		expect(wrapper.find('[data-testid="agent-capabilities-add-tool"]').exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-capabilities-add-skill"]').exists()).toBe(true);
 	});
 
 	it('renders web search and forwards its config updates', () => {
@@ -283,10 +373,7 @@ describe('AgentCapabilitiesSection', () => {
 		);
 		await flushPromises();
 
-		await wrapper.get('[data-testid="agent-capabilities-skill-row"]').trigger('contextmenu');
-		await userEvent.click(
-			await screen.findByRole('menuitem', { name: 'agents.builder.contextMenu.remove' }),
-		);
+		await wrapper.get('[data-testid="agent-capabilities-skill-row-remove"]').trigger('click');
 		expect(wrapper.emitted('remove-skill')).toEqual([['skill-1']]);
 		expect(wrapper.emitted('open-skill')).toBeUndefined();
 
@@ -395,13 +482,10 @@ describe('AgentCapabilitiesSection', () => {
 		expect(skill.attributes('aria-description')).toBeUndefined();
 		await skill.trigger('click');
 		expect(wrapper.emitted('open-skill')).toEqual([['skill-1']]);
-		// A skill has no on/off toggle: its menu only removes it.
+		// A skill has no on/off toggle and no menu: its x removes it.
 		await skill.trigger('contextmenu');
-		await screen.findByRole('menuitem', { name: 'agents.builder.contextMenu.remove' });
-		expect(
-			screen.queryByRole('menuitem', { name: 'agents.builder.contextMenu.activate' }),
-		).not.toBeInTheDocument();
-		await userEvent.keyboard('{Escape}');
+		await flushPromises();
+		expect(screen.queryAllByRole('menuitem')).toEqual([]);
 
 		const subAgent = wrapper.findAll('[data-testid="agent-capabilities-sub-agent-row"]')[0];
 		expect(subAgent.attributes('aria-description')).toBe('agents.builder.capabilities.deactivated');
@@ -1531,6 +1615,28 @@ describe('AgentCapabilitiesSection', () => {
 			);
 		});
 
+		it.each([
+			['warns on the chip of a tool that has a value from the test world', 'C1', true],
+			['does not warn when a real value replaced it', 'C0REAL', false],
+		])('%s', (_case, channelId, warns) => {
+			const wrapper = mountSection([
+				{
+					type: 'node',
+					name: 'Slack',
+					node: {
+						nodeType: 'n8n-nodes-base.slackTool',
+						nodeTypeVersion: 2.3,
+						nodeParameters: { channelId },
+						testWorldValues: [{ path: 'channelId', value: 'C1', name: 'general' }],
+					},
+				},
+			]);
+
+			expect(wrapper.find('[data-testid="agent-chip-warning-icon"]').exists()).toBe(warns);
+			expect(wrapper.find('[data-testid="agent-chip-invalid-icon"]').exists()).toBe(false);
+			expect(wrapper.text().includes('agents.toolConfig.testWorldValues')).toBe(warns);
+		});
+
 		it('leaves capability chips unmarked when there are no matching validation issues', () => {
 			const tools: AgentJsonToolRef[] = [
 				{
@@ -1574,6 +1680,213 @@ describe('AgentCapabilitiesSection', () => {
 			]);
 		});
 
+		describe('Gateway credits tools', () => {
+			const config = configWithMcpServers([
+				{
+					name: 'Search the web',
+					url: 'https://gateway.example/mcp/search-the-web',
+					transport: 'streamableHttp',
+					authentication: 'none',
+					credential: AI_GATEWAY_MANAGED_TAG,
+					metadata: { nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb' },
+				},
+				{
+					name: 'github',
+					url: 'https://mcp.github.com',
+					transport: 'streamableHttp',
+					authentication: 'bearerAuth',
+				},
+			]);
+
+			function highlightedChips(wrapper: ReturnType<typeof mountSection>) {
+				return wrapper
+					.findAll('[data-testid="agent-capabilities-tool-row"]')
+					.filter((chip) => chip.classes().some((c) => c.includes('highlighted')))
+					.map((chip) => chip.text());
+			}
+
+			afterEach(() => {
+				showAdoptionNudges.value = false;
+			});
+
+			it('highlights only the Gateway credits tools that are added while the Agent is open', async () => {
+				showAdoptionNudges.value = true;
+				const wrapper = mountSection([], {}, configWithMcpServers([]));
+
+				await wrapper.setProps({ config });
+
+				expect(highlightedChips(wrapper)).toEqual(['Search the web']);
+			});
+
+			it('does not highlight the tools that the Agent had when it opened', async () => {
+				showAdoptionNudges.value = true;
+				const wrapper = mountSection([]);
+
+				// The config loads after the section mounts.
+				await wrapper.setProps({ config });
+				expect(highlightedChips(wrapper)).toEqual([]);
+
+				await wrapper.setProps({ config: { ...config } });
+				expect(highlightedChips(wrapper)).toEqual([]);
+			});
+
+			it('does not highlight the tools of another Agent that the user opens', async () => {
+				showAdoptionNudges.value = true;
+				const wrapper = mountSection([], {}, configWithMcpServers([]));
+
+				await wrapper.setProps({ agentId: 'other-agent', config });
+
+				expect(highlightedChips(wrapper)).toEqual([]);
+			});
+
+			it('highlights no tool outside the adoption experiment', async () => {
+				const wrapper = mountSection([], {}, configWithMcpServers([]));
+
+				await wrapper.setProps({ config });
+
+				expect(highlightedChips(wrapper)).toEqual([]);
+			});
+		});
+
+		describe('Gateway credits card of a blank Agent', () => {
+			const searchTheWeb = {
+				slug: 'n8n-connect-search-the-web',
+				title: 'Search the web',
+				nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
+			};
+
+			afterEach(() => {
+				blankAgentGatewayChips.value = [];
+			});
+
+			it('counts an Agent as blank only where the builder offers the actions', () => {
+				mountSection([]);
+				expect(blankAgentGatewayActionsOptions.current?.isBlank()).toBe(false);
+
+				mountSection([], {}, null, [], [], { offerGatewayActions: true });
+				expect(blankAgentGatewayActionsOptions.current?.isBlank()).toBe(true);
+			});
+
+			it('follows the open Agent, so a dismissed card does not carry over', async () => {
+				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+				await wrapper.setProps({ agentId: 'other-agent', projectId: 'other-project' });
+
+				const options = blankAgentGatewayActionsOptions.current;
+				expect([options?.agentId(), options?.projectId()]).toEqual([
+					'other-agent',
+					'other-project',
+				]);
+			});
+
+			it('does not offer tools in read-only mode', () => {
+				mountSection([], {}, null, [], [], { offerGatewayActions: true, disabled: true });
+				expect(blankAgentGatewayActionsOptions.current?.isBlank()).toBe(false);
+			});
+
+			it.each([{ agentId: 'other-agent' }, { projectId: 'other-project' }, { disabled: true }])(
+				'ignores a pending add when the context changes to %o',
+				async (props) => {
+					blankAgentGatewayChips.value = [searchTheWeb];
+					let finish!: () => void;
+					addAllBlankAgentGatewayActions.mockReturnValueOnce(
+						new Promise((resolve) => {
+							finish = () => resolve({ servers: [{ name: 'Search the web' }], failed: [] });
+						}),
+					);
+					const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+					await wrapper.find('[data-testid="blank-agent-add-all"]').trigger('click');
+					await wrapper.setProps(props);
+					finish();
+					await flushPromises();
+					expect(wrapper.emitted('update:config')).toBeUndefined();
+				},
+			);
+
+			it('shows the card under the tools row while actions are offered', () => {
+				expect(
+					mountSection([], {}, null, [], [], { offerGatewayActions: true })
+						.find('[data-testid="blank-agent-gateway-actions"]')
+						.exists(),
+				).toBe(false);
+
+				blankAgentGatewayChips.value = [searchTheWeb];
+
+				expect(
+					mountSection([], {}, null, [], [], { offerGatewayActions: true })
+						.find('[data-testid="blank-agent-gateway-actions"]')
+						.exists(),
+				).toBe(true);
+			});
+
+			it('adds the connected actions to the MCP servers of the Agent', async () => {
+				blankAgentGatewayChips.value = [searchTheWeb];
+				const server = {
+					name: 'Search the web',
+					url: 'https://gateway.example/mcp/search-the-web',
+					transport: 'streamableHttp' as const,
+					authentication: 'none',
+					credential: AI_GATEWAY_MANAGED_TAG,
+				};
+				addAllBlankAgentGatewayActions.mockResolvedValue({ servers: [server], failed: [] });
+				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+
+				await wrapper.find('[data-testid="blank-agent-add-all"]').trigger('click');
+				await flushPromises();
+
+				expect(wrapper.emitted('update:config')).toEqual([[{ mcpServers: [server] }]]);
+				expect(showMessageSpy).not.toHaveBeenCalled();
+				expect(trackAddStartedSpy.mock.calls).toEqual([['gateway_action', 'gateway_credits_card']]);
+			});
+
+			it('adds the connected actions and names the ones that failed', async () => {
+				blankAgentGatewayChips.value = [searchTheWeb];
+				const server = { name: 'Search the web' };
+				addAllBlankAgentGatewayActions.mockResolvedValue({
+					servers: [server],
+					failed: ['Read web page', 'Find images'],
+				});
+				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+
+				await wrapper.find('[data-testid="blank-agent-add-all"]').trigger('click');
+				await flushPromises();
+
+				expect(wrapper.emitted('update:config')).toEqual([[{ mcpServers: [server] }]]);
+				expect(showMessageSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ type: 'warning', duration: 0 }),
+				);
+				expect(baseTextSpy).toHaveBeenCalledWith(
+					'agents.builder.gatewayActions.addPartlyFailed.message',
+					{ interpolate: { tools: 'Read web page, Find images' } },
+				);
+			});
+
+			it('tells the user when no action could be added', async () => {
+				blankAgentGatewayChips.value = [searchTheWeb];
+				addAllBlankAgentGatewayActions.mockResolvedValue({
+					servers: [],
+					failed: ['Search the web'],
+				});
+				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+
+				await wrapper.find('[data-testid="blank-agent-add-all"]').trigger('click');
+				await flushPromises();
+
+				expect(wrapper.emitted('update:config')).toBeUndefined();
+				expect(showErrorSpy).toHaveBeenCalled();
+			});
+
+			it('opens the tools picker for more tools, and dismisses the card', async () => {
+				blankAgentGatewayChips.value = [searchTheWeb];
+				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+
+				await wrapper.find('[data-testid="blank-agent-more-tools"]').trigger('click');
+				await wrapper.find('[data-testid="blank-agent-dismiss"]').trigger('click');
+
+				expect(wrapper.emitted('add-tool')).toEqual([['tools']]);
+				expect(dismissBlankAgentGatewayActions).toHaveBeenCalled();
+			});
+		});
+
 		it('emits the picker mode from each add button', async () => {
 			const wrapper = mountSection([]);
 
@@ -1581,6 +1894,51 @@ describe('AgentCapabilitiesSection', () => {
 			await wrapper.find('[data-testid="agent-capabilities-add-workflow"]').trigger('click');
 
 			expect(wrapper.emitted('add-tool')).toEqual([['tools'], ['workflows']]);
+		});
+	});
+
+	describe('suggested tools', () => {
+		it('shows the most used tool groups when no tool is connected', () => {
+			getNodeType.mockImplementation((name: string) => createNodeType(name, name));
+
+			const wrapper = mountSection([]);
+
+			const suggestions = wrapper.get('[data-testid="agent-capabilities-suggested-tools"]');
+			const labels = suggestions
+				.findAll('[role="img"]')
+				.map((icon) => icon.attributes('aria-label'));
+			expect(labels).toEqual([
+				'n8n-nodes-base.gmail',
+				'n8n-nodes-base.googleSheets',
+				'n8n-nodes-base.notion',
+				'n8n-nodes-base.googleCalendar',
+			]);
+		});
+
+		it('hides the suggestions when a tool is connected', () => {
+			getNodeType.mockImplementation((name: string) => createNodeType(name, name));
+
+			const wrapper = mountSection([
+				{
+					type: 'node',
+					name: 'search',
+					node: { nodeType: 'toolSearch', nodeTypeVersion: 1, nodeParameters: {} },
+				},
+			]);
+
+			expect(wrapper.find('[data-testid="agent-capabilities-suggested-tools"]').exists()).toBe(
+				false,
+			);
+		});
+
+		it('hides the suggestions until the node types load', () => {
+			getNodeType.mockReturnValue(null);
+
+			const wrapper = mountSection([]);
+
+			expect(wrapper.find('[data-testid="agent-capabilities-suggested-tools"]').exists()).toBe(
+				false,
+			);
 		});
 	});
 
@@ -1866,6 +2224,184 @@ describe('AgentCapabilitiesSection — restricted node types', () => {
 		expect(wrapper.find('[data-test-id="node-restricted-icon"]').exists()).toBe(true);
 		expect(lockText(wrapper)).toContain(
 			'typeAvailabilityPolicies.restrictedNode.agentTool.project',
+		);
+	});
+});
+
+describe('AgentCapabilitiesSection workflows from skills', () => {
+	const skillBody = {
+		description: 'Weekly operations',
+		instructions: 'Run [Send report](n8n://workflow/wf-1), then [Notify](n8n://workflow/wf-2).',
+	};
+	const skills = [{ id: 'skill-1', skill: { ...skillBody, name: 'Weekly ops' } }];
+
+	function mountWithSkills(tools: AgentJsonToolRef[], extraProps: Record<string, unknown> = {}) {
+		return mountSection(tools, {}, null, [], [], { skills, ...extraProps });
+	}
+
+	beforeEach(() => {
+		workflowsInSkillsEnabled.value = true;
+	});
+
+	afterEach(() => {
+		workflowsInSkillsEnabled.value = false;
+		searchWorkflowsSpy.mockReset();
+		searchWorkflowsSpy.mockResolvedValue([]);
+	});
+
+	it('shows the current name of a renamed workflow, and the mention name when it cannot be read', async () => {
+		searchWorkflowsSpy.mockResolvedValue([{ id: 'wf-1', name: 'Send weekly report' }]);
+
+		const wrapper = mountWithSkills([]);
+		await flushPromises();
+
+		expect(searchWorkflowsSpy).toHaveBeenCalledWith({
+			ids: ['wf-1', 'wf-2'],
+			select: ['id', 'name'],
+			options: { take: 2, includeScopes: false },
+		});
+		const chips = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(chips.map((chip) => chip.text().replace(/\s+/g, ' '))).toEqual([
+			'Send weekly report Weekly ops agents.builder.tools.workflow.fromSkill',
+			'Notify Weekly ops agents.builder.tools.workflow.fromSkill',
+		]);
+	});
+
+	it('shows each workflow that an attached skill mentions, with a tag that names the skill', () => {
+		const wrapper = mountWithSkills([]);
+
+		const chips = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(chips.map((chip) => chip.text().replace(/\s+/g, ' '))).toEqual([
+			'Send report Weekly ops agents.builder.tools.workflow.fromSkill',
+			'Notify Weekly ops agents.builder.tools.workflow.fromSkill',
+		]);
+		const source = chips[0].find('[data-testid="agent-capabilities-skill-workflow-source"]');
+		expect(source.attributes('title')).toBe('agents.builder.tools.workflow.fromSkill');
+		expect(source.find('[aria-hidden="true"]').text()).toBe('Weekly ops');
+		expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.tools.workflow.fromSkill', {
+			interpolate: { skill: 'Weekly ops' },
+		});
+	});
+
+	it('opens the skill when the user clicks a workflow from a skill', async () => {
+		const wrapper = mountWithSkills([]);
+
+		await wrapper.find('[data-testid="agent-capabilities-skill-workflow-row"]').trigger('click');
+
+		expect(wrapper.emitted('open-skill')).toEqual([['skill-1']]);
+		expect(wrapper.emitted('open-tool')).toBeUndefined();
+	});
+
+	it('does not offer to remove a workflow from a skill', async () => {
+		const wrapper = mountSection([], {}, null, [], [], { skills }, document.body);
+		const chips = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(chips).toHaveLength(2);
+
+		await chips[0].trigger('contextmenu');
+		await flushPromises();
+
+		expect(screen.queryAllByRole('menuitem')).toHaveLength(0);
+	});
+
+	it('shows a workflow that is attached directly only once, as the direct tool', () => {
+		const wrapper = mountWithSkills([
+			{ type: 'workflow', workflowId: 'wf-1', workflow: 'Send report', name: 'send_report' },
+		]);
+
+		expect(wrapper.findAll('[data-testid="agent-capabilities-workflow-row"]')).toHaveLength(1);
+		const skillChips = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(skillChips.map((chip) => chip.text().replace(/\s+/g, ' '))).toEqual([
+			'Notify Weekly ops agents.builder.tools.workflow.fromSkill',
+		]);
+	});
+
+	it('shows a workflow that a name-only direct tool attaches only once, as the direct tool', async () => {
+		searchWorkflowsSpy.mockResolvedValue([{ id: 'wf-1', name: 'Get code' }]);
+
+		const wrapper = mountWithSkills([{ type: 'workflow', workflow: 'Get code' }]);
+		await flushPromises();
+
+		expect(wrapper.findAll('[data-testid="agent-capabilities-workflow-row"]')).toHaveLength(1);
+		const skillChips = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(skillChips.map((chip) => chip.text().replace(/\s+/g, ' '))).toEqual([
+			'Notify Weekly ops agents.builder.tools.workflow.fromSkill',
+		]);
+	});
+
+	it('shows the not published note on a workflow from a skill', () => {
+		const wrapper = mountWithSkills([], {
+			validationIssues: [
+				{
+					code: 'incompatible_reference',
+					path: 'skills.skill-1.workflows.wf-2',
+					capability: { kind: 'tool', id: 'Notify', toolType: 'workflow' },
+					reason: 'not_published',
+				},
+			],
+		});
+
+		const [report, notify] = wrapper.findAll(
+			'[data-testid="agent-capabilities-skill-workflow-row"]',
+		);
+		expect(report.find('[data-testid="agent-chip-warning-icon"]').exists()).toBe(false);
+		expect(notify.find('[data-testid="agent-chip-warning-icon"]').exists()).toBe(true);
+		expect(notify.find('[data-testid="stub-tooltip-content"]').text()).toContain(
+			'agents.builder.validation.issue.tool.workflow.notPublished',
+		);
+	});
+
+	it('shows the not found note on a workflow from a skill', () => {
+		const wrapper = mountWithSkills([], {
+			validationIssues: [
+				{
+					code: 'missing_reference',
+					path: 'skills.skill-1.workflows.wf-1',
+					capability: { kind: 'tool', id: 'Send report', toolType: 'workflow' },
+				},
+			],
+		});
+
+		const [report] = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(report.find('[data-testid="agent-chip-invalid-icon"]').exists()).toBe(true);
+		expect(report.find('[data-testid="stub-tooltip-content"]').text()).toContain(
+			'agents.builder.validation.issue.skillWorkflow.missingReference',
+		);
+	});
+
+	it('tells the user how to share a workflow that the agent project cannot use', () => {
+		const wrapper = mountWithSkills([], {
+			validationIssues: [
+				{
+					code: 'incompatible_reference',
+					path: 'skills.skill-1.workflows.wf-2',
+					capability: { kind: 'tool', id: 'Notify', toolType: 'workflow' },
+					reason: 'not_in_project',
+				},
+			],
+		});
+
+		const [, notify] = wrapper.findAll('[data-testid="agent-capabilities-skill-workflow-row"]');
+		expect(notify.find('[data-testid="agent-chip-invalid-icon"]').exists()).toBe(true);
+		expect(notify.find('[data-testid="stub-tooltip-content"]').text()).toBe(
+			'agents.builder.validation.issue.tool.workflow.notInProject',
+		);
+	});
+
+	it('shows no workflows from skills when the host turns them off', () => {
+		const wrapper = mountWithSkills([], { showSkillWorkflows: false });
+
+		expect(wrapper.find('[data-testid="agent-capabilities-skill-workflow-row"]').exists()).toBe(
+			false,
+		);
+	});
+
+	it('shows no workflows from skills when the feature flag is off', () => {
+		workflowsInSkillsEnabled.value = false;
+
+		const wrapper = mountWithSkills([]);
+
+		expect(wrapper.find('[data-testid="agent-capabilities-skill-workflow-row"]').exists()).toBe(
+			false,
 		);
 	});
 });

@@ -7,7 +7,7 @@ import {
 	N8nInputNumber,
 	N8nSettingsRow,
 	N8nSettingsRowGroup,
-	N8nSwitch2,
+	N8nSwitch,
 	N8nText,
 } from '@n8n/design-system';
 import { WHATSAPP_MEDIA_RETENTION_DAYS_MAX, type resolveWhatsAppSettings } from '@n8n/api-types';
@@ -38,7 +38,7 @@ function setRetention(days: number) {
 			:description="i18n.baseText('agents.channels.whatsapp.settings.typingIndicatorHint')"
 		>
 			<template #action>
-				<N8nSwitch2
+				<N8nSwitch
 					:model-value="value.typingIndicator"
 					:aria-label="i18n.baseText('agents.channels.whatsapp.settings.typingIndicator')"
 					data-testid="whatsapp-typing-indicator"
@@ -51,7 +51,7 @@ function setRetention(days: number) {
 			:description="i18n.baseText('agents.channels.whatsapp.settings.downloadMediaHint')"
 		>
 			<template #action>
-				<N8nSwitch2
+				<N8nSwitch
 					:model-value="value.downloadMedia"
 					:aria-label="i18n.baseText('agents.channels.whatsapp.settings.downloadMedia')"
 					data-testid="whatsapp-download-media"

@@ -11,11 +11,6 @@ vi.mock('@utils/helpers', () => ({
 	getConnectedTools: vi.fn().mockResolvedValue([]),
 }));
 
-vi.mock('zod-to-json-schema', () => ({
-	__esModule: true,
-	default: vi.fn(),
-}));
-
 vi.mock('n8n-workflow', async () => {
 	const actual = await vi.importActual('n8n-workflow');
 	return {

@@ -1,5 +1,6 @@
 import type { JSONSchema7 } from 'json-schema';
-import { z } from 'zod';
+import { z } from 'zod/v3';
+import { z as z4 } from 'zod';
 
 import type {
 	BuiltTool,
@@ -11,12 +12,14 @@ import { AgentEvent } from '../types/runtime/event';
 import type { AgentMessage } from '../types/sdk/message';
 import type { ToolDescriptor } from '../types/sdk/tool-descriptor';
 import type { JSONObject } from '../types/utils/json';
+import type { AnyZodSchema } from '../types/sdk/tool';
 import { isZodSchema, zodToJsonSchema } from '../utils/zod';
 
 export const APPROVAL_SUSPEND_SCHEMA = z.object({
 	type: z.literal('approval'),
 	toolName: z.string(),
 	displayName: z.string().optional(),
+	description: z.string().optional(),
 	supportsSessionApproval: z.boolean().optional(),
 	args: z.unknown(),
 });
@@ -32,6 +35,26 @@ export const APPROVAL_RESUME_SCHEMA = z.object({
 
 export type ApprovalResumePayload = z.infer<typeof APPROVAL_RESUME_SCHEMA>;
 
+// zod 4 copies of the approval schemas, for tools whose own interrupt schemas are zod 4.
+export const APPROVAL_SUSPEND_SCHEMA_V4 = z4.object({
+	type: z4.literal('approval'),
+	toolName: z4.string(),
+	displayName: z4.string().optional(),
+	description: z4.string().optional(),
+	supportsSessionApproval: z4.boolean().optional(),
+	args: z4.unknown().optional(),
+});
+
+const APPROVAL_RESUME_SCHEMA_V4 = z4.object({
+	approved: z4.boolean(),
+	scope: z4.enum(['once', 'session']).optional(),
+	reason: z4.string().optional(),
+});
+
+function isZod4Schema(schema: unknown): schema is z4.ZodType {
+	return typeof schema === 'object' && schema !== null && '_zod' in schema;
+}
+
 const APPROVAL_GATE_CONTINUATION_SCHEMA = z
 	.object({
 		__n8nApprovalGate: z.literal(true),
@@ -42,12 +65,18 @@ const APPROVAL_GATE_CONTINUATION = {
 	__n8nApprovalGate: true,
 } satisfies z.infer<typeof APPROVAL_GATE_CONTINUATION_SCHEMA>;
 
-type ZodOrJsonSchema = z.ZodType | JSONSchema7;
+type ZodOrJsonSchema = AnyZodSchema | JSONSchema7;
 
-type OutputType<TOutput> = TOutput extends z.ZodType ? z.infer<TOutput> : unknown;
+type InferZod<S> = S extends z.ZodType ? z.infer<S> : S extends z4.ZodType ? z4.infer<S> : never;
+
+type OutputType<TOutput> = TOutput extends AnyZodSchema ? InferZod<TOutput> : unknown;
 
 export interface ApprovalConfig {
 	requireApproval?: boolean;
+	/** Additional context shown in the approval request. */
+	approvalNotice?: string;
+	/** Set false when each call needs a separate decision. */
+	allowSessionApproval?: boolean;
 	needsApprovalFn?: (args: unknown) => Promise<boolean> | boolean;
 }
 
@@ -73,9 +102,12 @@ export function getToolApprovalDisplayName(tool: BuiltTool): string | undefined 
 
 function combineInterruptSchemas(
 	approvalSchema: z.ZodType,
+	approvalSchemaV4: z4.ZodType,
 	innerSchema: BuiltTool['suspendSchema'],
-): z.ZodType | JSONSchema7 {
+): AnyZodSchema | JSONSchema7 {
 	if (innerSchema === undefined) return approvalSchema;
+	// A zod 3 union cannot hold a zod 4 schema, so a zod 4 tool schema gets a zod 4 union.
+	if (isZod4Schema(innerSchema)) return z4.union([innerSchema, approvalSchemaV4]);
 	if (isZodSchema(innerSchema)) return z.union([innerSchema, approvalSchema]);
 
 	const approvalJsonSchema = zodToJsonSchema(approvalSchema);
@@ -114,8 +146,16 @@ export function wrapToolForApproval(tool: BuiltTool, config: ApprovalConfig): Bu
 			required: config.requireApproval === true,
 			...(hasConditionalApproval ? { conditional: true } : {}),
 		},
-		suspendSchema: combineInterruptSchemas(APPROVAL_SUSPEND_SCHEMA, tool.suspendSchema),
-		resumeSchema: combineInterruptSchemas(APPROVAL_RESUME_SCHEMA, tool.resumeSchema),
+		suspendSchema: combineInterruptSchemas(
+			APPROVAL_SUSPEND_SCHEMA,
+			APPROVAL_SUSPEND_SCHEMA_V4,
+			tool.suspendSchema,
+		),
+		resumeSchema: combineInterruptSchemas(
+			APPROVAL_RESUME_SCHEMA,
+			APPROVAL_RESUME_SCHEMA_V4,
+			tool.resumeSchema,
+		),
 		async handler(this: BuiltTool | undefined, input, ctx) {
 			const currentTool = this ?? tool;
 			// This handler is always called with InterruptibleToolContext because
@@ -131,7 +171,7 @@ export function wrapToolForApproval(tool: BuiltTool, config: ApprovalConfig): Bu
 			const grantKey = JSON.stringify(['tool', currentTool.name]);
 			const approvalContext = interruptCtx.approvalContext;
 			if (interruptCtx.resumeData === undefined) {
-				if (approvalContext?.approvedKeys.has(grantKey)) {
+				if (config.allowSessionApproval !== false && approvalContext?.approvedKeys.has(grantKey)) {
 					if (config.requireApproval || hasConditionalApproval) {
 						emitToolExecutionStart(currentTool, input, interruptCtx);
 					}
@@ -143,11 +183,17 @@ export function wrapToolForApproval(tool: BuiltTool, config: ApprovalConfig): Bu
 				}
 				if (needs) {
 					const displayName = getToolApprovalDisplayName(currentTool);
+					const description = [interruptCtx.approvalDescription, config.approvalNotice]
+						.filter(Boolean)
+						.join('\n\n');
 					return await interruptCtx.suspend(
 						{
 							type: 'approval',
 							toolName: currentTool.name,
-							...(approvalContext ? { supportsSessionApproval: true } : {}),
+							...(description ? { description } : {}),
+							...(approvalContext && config.allowSessionApproval !== false
+								? { supportsSessionApproval: true }
+								: {}),
 							...(displayName ? { displayName } : {}),
 							args: approvalContext?.getDisplayArgs
 								? approvalContext.getDisplayArgs(currentTool.name, input)
@@ -166,7 +212,10 @@ export function wrapToolForApproval(tool: BuiltTool, config: ApprovalConfig): Bu
 			}
 
 			const decision = APPROVAL_RESUME_SCHEMA.parse(interruptCtx.resumeData);
-			if (decision.scope === 'session' && !approvalContext) {
+			if (
+				decision.scope === 'session' &&
+				(!approvalContext || config.allowSessionApproval === false)
+			) {
 				throw new Error('Session approvals are not available for this tool.');
 			}
 			await approvalContext?.onDecision(grantKey, decision);
@@ -199,9 +248,9 @@ export function wrapToolForApproval(tool: BuiltTool, config: ApprovalConfig): Bu
 	};
 }
 
-type HandlerContext<S, R> = S extends z.ZodType
-	? R extends z.ZodType
-		? InterruptibleToolContext<z.infer<S>, z.infer<R>>
+type HandlerContext<S, R> = S extends AnyZodSchema
+	? R extends AnyZodSchema
+		? InterruptibleToolContext<InferZod<S>, InferZod<R>>
 		: ToolContext
 	: ToolContext;
 

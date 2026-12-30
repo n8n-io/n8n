@@ -27,15 +27,6 @@ export class EditFieldsNode extends BasePage {
 		}
 	}
 
-	async setSingleFieldValue(
-		name: string,
-		type: 'string' | 'number' | 'boolean' | 'array' | 'object',
-		value: string | number | boolean,
-		paramName = 'assignments',
-	): Promise<void> {
-		await this.setFieldsValues([{ name, type, value }], paramName);
-	}
-
 	private async ensureFieldExists(container: Locator, index: number): Promise<void> {
 		if (index > 0) {
 			await container.getByTestId('assignment-collection-drop-area').click();

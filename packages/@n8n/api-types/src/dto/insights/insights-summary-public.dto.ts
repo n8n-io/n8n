@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import { insightsSummaryQueryFieldDocs } from './insights-summary-public.openapi';
@@ -22,13 +20,12 @@ export class InsightsSummaryPublicDto extends Z.class({
 
 // `{ offset: true }` matches the legacy `format: date-time` check. `.datetime()` only checks the
 // pattern, so an impossible offset such as `+99:99` passes it; the refine rejects those values.
-const dateTimeQuerySchema = z
-	.string()
+const dateTimeQuerySchema = z.iso
 	.datetime({ offset: true })
 	.refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid datetime');
 
 export class InsightsSummaryQueryPublicDto extends Z.class({
-	startDate: dateTimeQuerySchema.optional().openapi(insightsSummaryQueryFieldDocs.startDate),
-	endDate: dateTimeQuerySchema.optional().openapi(insightsSummaryQueryFieldDocs.endDate),
-	projectId: z.string().optional().openapi(insightsSummaryQueryFieldDocs.projectId),
+	startDate: dateTimeQuerySchema.optional().meta(insightsSummaryQueryFieldDocs.startDate),
+	endDate: dateTimeQuerySchema.optional().meta(insightsSummaryQueryFieldDocs.endDate),
+	projectId: z.string().optional().meta(insightsSummaryQueryFieldDocs.projectId),
 }) {}

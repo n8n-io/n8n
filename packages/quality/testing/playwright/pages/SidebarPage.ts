@@ -53,14 +53,12 @@ export class SidebarPage extends BasePage {
 	}
 
 	async clickWorkflowsLink(): Promise<void> {
-		// Not scoped to `this.container` (#side-menu): after selecting a project these
-		// links render as project-header tabs in the main content area, outside the sidebar.
-		await this.page.getByRole('link', { name: 'Workflows' }).click();
+		// Project navigation renders as tabs outside the sidebar.
+		await this.page.getByTestId('project-tabs').getByRole('tab', { name: 'Workflows' }).click();
 	}
 
 	async clickCredentialsLink(): Promise<void> {
-		// See clickWorkflowsLink: the link can live in the project header, not the sidebar.
-		await this.page.getByRole('link', { name: 'Credentials' }).click();
+		await this.page.getByTestId('project-tabs').getByRole('tab', { name: 'Credentials' }).click();
 	}
 
 	getProjectButtonInUniversalAdd(): Locator {
@@ -78,20 +76,6 @@ export class SidebarPage extends BasePage {
 			await this.getVisibleNavigationLink(projectName, '/workflow/new').click();
 		} else {
 			await this.visibleNavigationMenu.getByText('New workflow').click();
-		}
-	}
-
-	async openNewCredentialDialogForProject(projectName: string) {
-		await this.universalAdd();
-		await expect(this.visibleNavigationMenu).toBeVisible();
-		// "New credential" only has a submenu when team projects exist; otherwise it's
-		// a direct route to create the credential in the personal project.
-		const submenu = this.getVisibleNavigationSubmenu('New credential');
-		if ((await submenu.count()) > 0) {
-			await submenu.hover();
-			await this.getVisibleNavigationLink(projectName, '/credentials/create').click();
-		} else {
-			await this.visibleNavigationMenu.getByText('New credential', { exact: true }).click();
 		}
 	}
 
@@ -131,52 +115,8 @@ export class SidebarPage extends BasePage {
 		return this.page.getByTestId('about-modal');
 	}
 
-	getHelp(): Locator {
-		return this.page.getByTestId('main-sidebar-account-help');
-	}
-
-	getWhatsNewMenuItem(): Locator {
-		return this.page.getByTestId('main-sidebar-account-whats-new');
-	}
-
-	async clickHelpMenuItem(): Promise<void> {
-		await this.openAccountMenu();
-		await this.getHelp().click();
-	}
-
-	async clickWhatsNewMenuItem(): Promise<void> {
-		await this.openAccountMenu();
-		await this.getWhatsNewMenuItem().click();
-	}
-
-	async clickAboutMenuItem(): Promise<void> {
-		await this.clickHelpMenuItem();
-		await this.page.getByTestId('main-sidebar-help-about').click();
-	}
-
-	async openAboutModalViaShortcut(): Promise<void> {
-		await this.page.keyboard.press('Alt+Meta+o');
-	}
-
-	async closeAboutModal(): Promise<void> {
-		await this.getAboutModal().getByTestId('dialog-close-button').click();
-	}
-
-	getAdminPanel(): Locator {
-		return this.page.getByTestId('main-sidebar-account-cloud-console');
-	}
-
 	getTrialBanner(): Locator {
 		return this.page.getByTestId('banners-TRIAL');
-	}
-
-	getTemplatesLink(): Locator {
-		return this.container.getByTestId('main-sidebar-templates').locator('a');
-	}
-
-	// The sidebar no longer lists updates; the nudge is the one in the What's new modal.
-	getVersionUpdateItem(): Locator {
-		return this.page.getByTestId('whats-new-modal-next-versions-link');
 	}
 
 	getSourceControlPushButton(): Locator {

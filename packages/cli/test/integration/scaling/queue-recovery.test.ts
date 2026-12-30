@@ -8,6 +8,7 @@ import type { WorkflowExecuteMode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { ExecutionCrashService } from '@/executions/execution-crash.service';
+import type { InProcessRunLeases } from '@/scaling/in-process-run-leases';
 import { ScalingService } from '@/scaling/scaling.service';
 import { WorkflowStatisticsService } from '@/services/workflow-statistics.service';
 
@@ -43,6 +44,7 @@ describe('ScalingService queue recovery', () => {
 			mock(),
 			Container.get(ExecutionCrashService),
 			mock(),
+			mock<InProcessRunLeases>({ findLeased: async () => new Set() }),
 		);
 	});
 

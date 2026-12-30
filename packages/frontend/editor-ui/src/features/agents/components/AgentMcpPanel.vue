@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nSwitch2, N8nText } from '@n8n/design-system';
+import { N8nItem, N8nSwitch } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import shared from '../styles/agent-panel.module.scss';
 
@@ -16,32 +16,18 @@ const i18n = useI18n();
 </script>
 
 <template>
-	<div :class="$style.mcpPanel">
-		<div :class="shared.settingRow">
-			<div :class="shared.settingLabel">
-				<N8nText step="sm" bold :class="shared.dataEntryLabel">
-					{{ i18n.baseText('agents.builder.mcp.availableInMCP.label') }}
-				</N8nText>
-				<N8nText size="small" :class="shared.dataEntrySubLabel">
-					{{ i18n.baseText('agents.builder.mcp.availableInMCP.hint') }}
-				</N8nText>
-			</div>
-			<N8nSwitch2
+	<N8nItem
+		:class="shared.agentItem"
+		:title="i18n.baseText('agents.builder.mcp.availableInMCP.label')"
+		:description="i18n.baseText('agents.builder.mcp.availableInMCP.hint')"
+	>
+		<template #actions>
+			<N8nSwitch
 				:model-value="availableInMcp"
 				:disabled="disabled"
-				:class="shared.settingControl"
 				data-testid="agent-available-in-mcp-toggle"
 				@update:model-value="(value: boolean) => emit('toggle-mcp-access', value)"
 			/>
-		</div>
-	</div>
+		</template>
+	</N8nItem>
 </template>
-
-<style lang="scss" module>
-.mcpPanel {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	width: 100%;
-}
-</style>

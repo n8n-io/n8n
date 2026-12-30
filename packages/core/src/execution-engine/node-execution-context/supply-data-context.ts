@@ -4,6 +4,7 @@ import type {
 	AINodeConnectionType,
 	CloseFunction,
 	ExecutionBaseError,
+	GatewayCreditsBackupFailureReason,
 	IExecuteData,
 	IGetNodeParameterOptions,
 	INode,
@@ -14,6 +15,8 @@ import type {
 	ITaskDataConnections,
 	ITaskMetadata,
 	IWorkflowExecuteAdditionalData,
+	ModelUsageNodeContext,
+	ModelUsageNodeSink,
 	Workflow,
 	WorkflowExecuteMode,
 	NodeConnectionType,
@@ -21,6 +24,8 @@ import type {
 	NodeExecutionHint,
 } from 'n8n-workflow';
 import { jsonParse, NodeConnectionTypes } from 'n8n-workflow';
+
+import { buildModelUsageNodeContext } from '../model-usage-context';
 
 import { BaseExecuteContext } from './base-execute-context';
 import {
@@ -59,6 +64,14 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 		number,
 		{ used: boolean; attempted: boolean; credentialIds: readonly string[] }
 	>();
+
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	/** Why the Gateway credits backup did not help, for each failed request of this context. */
+	private readonly backupFailures: GatewayCreditsBackupFailureReason[] = [];
+
+	/** The number of `backupFailures` at 'input' time, per run index. Later ones are of the run. */
+	private readonly backupFailuresAtInput = new Map<number, number>();
+	// EOF Experiment cleanup
 
 	constructor(
 		workflow: Workflow,
@@ -99,10 +112,14 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 				additionalData,
 				runExecutionData,
 				connectionInputData,
+				mode,
+				this.getGatewayCreditsBackupContext(this.hints, (reason) =>
+					this.backupFailures.push(reason),
+				),
 			),
 			...getSSHTunnelFunctions(),
 			...getFileSystemHelperFunctions(node),
-			...getBinaryHelperFunctions(additionalData, workflow.id),
+			...getBinaryHelperFunctions(additionalData, workflow.id, runExecutionData),
 			...getDataTableHelperFunctions(additionalData, workflow, node),
 			...getDeduplicationHelperFunctions(workflow, node),
 			assertBinaryData: (itemIndex, propertyName) =>
@@ -114,6 +131,9 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 					propertyName,
 					0,
 					workflow.settings.binaryMode,
+					additionalData,
+					workflow.id,
+					runExecutionData,
 				),
 			detectBinaryEncoding: (buffer: Buffer) => detectBinaryEncoding(buffer),
 
@@ -139,27 +159,32 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 
 	cloneWith(replacements: {
 		runIndex: number;
-		inputData: INodeExecutionData[][];
+		inputData?: INodeExecutionData[][];
 	}): SupplyDataContext {
+		const { runIndex, inputData } = replacements;
+		const recordedInput =
+			this.runExecutionData.resultData.runData[this.node.name]?.[runIndex]?.inputOverride;
 		const context = new SupplyDataContext(
 			this.workflow,
 			this.node,
 			this.additionalData,
 			this.mode,
 			this.runExecutionData,
-			replacements.runIndex,
+			runIndex,
 			this.connectionInputData,
-			{},
+			inputData ? {} : { ...this.inputData, ...recordedInput },
 			this.connectionType,
 			this.executeData,
 			this.closeFunctions,
 			this.abortSignal,
 			this.parentNode,
 		);
+		if (!inputData) return context;
+
 		void context
 			.addExecutionDataFunctions(
 				'input',
-				replacements.inputData,
+				inputData,
 				NodeConnectionTypes.AiTool,
 				context.node.name,
 				context.getNextRunIndex(),
@@ -205,6 +230,17 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 	getNextRunIndex(): number {
 		const nodeName = this.node.name;
 		return this.runExecutionData.resultData.runData[nodeName]?.length ?? 0;
+	}
+
+	getModelUsageContext(): ModelUsageNodeContext {
+		return buildModelUsageNodeContext(this.workflow, this.node, this.additionalData, {
+			runExecutionData: this.runExecutionData,
+			mode: this.mode,
+		});
+	}
+
+	getModelUsageSink(): ModelUsageNodeSink | undefined {
+		return this.additionalData['model-usage']?.sink;
 	}
 
 	/** Returns true if the node is being executed as an AI Agent tool */
@@ -296,6 +332,7 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 			: [];
 
 		if (type === 'input') {
+			this.backupFailuresAtInput.set(currentNodeRunIndex, this.backupFailures.length);
 			this.dynamicCredentialsFlagsAtInput.set(currentNodeRunIndex, {
 				used: additionalData.currentNodeUsedDynamicCredentials === true,
 				attempted: additionalData.currentNodeAttemptedDynamicCredentials === true,
@@ -319,6 +356,18 @@ export class SupplyDataContext extends BaseExecuteContext implements ISupplyData
 				return;
 			}
 			taskData.metadata = metadata;
+			// Experiment cleanup (171_gateway_credits_adoption_nudges)
+			// The failed run gets its own reason, so that the editor does not have to find the run
+			// of the root node.
+			const failuresAtInput = this.backupFailuresAtInput.get(currentNodeRunIndex) ?? 0;
+			const reason = this.backupFailures.slice(failuresAtInput).at(-1);
+			if (reason && data instanceof Error) {
+				taskData.metadata = {
+					...metadata,
+					gatewayCreditsFallback: { nodes: [], ownFailure: reason },
+				};
+			}
+			// EOF Experiment cleanup
 			taskData.source = source;
 		}
 		taskData = taskData!;

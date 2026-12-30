@@ -14,7 +14,7 @@ import type { License } from '@/license';
 import { parseMcpRegistryServer } from '@/modules/mcp-registry/registry/mcp-registry.types';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import type { OwnershipService } from '@/services/ownership.service';
-import type { UrlService } from '@n8n/backend-services';
+import type { PostHogClient, UrlService } from '@n8n/backend-services';
 
 const INSTANCE_BASE_URL = 'https://my-n8n.example.com';
 
@@ -58,7 +58,11 @@ function makeService({
 	urlService = mock<UrlService>({
 		getInstanceBaseUrl: vi.fn().mockReturnValue(INSTANCE_BASE_URL),
 	}),
-	credentialTypes = mock<CredentialTypes>({ recognizes: vi.fn().mockReturnValue(true) }),
+	credentialTypes = mock<CredentialTypes>({
+		recognizes: vi.fn().mockReturnValue(true),
+		getParentTypes: vi.fn().mockReturnValue([]),
+	}),
+	postHogClient = mock<PostHogClient>(),
 } = {}) {
 	const globalConfig = {
 		aiAssistant: { baseUrl: baseUrl ?? undefined },
@@ -82,6 +86,7 @@ function makeService({
 		urlService,
 		outboundHttp,
 		credentialTypes,
+		postHogClient,
 	);
 }
 
@@ -165,6 +170,35 @@ describe('AiGatewayService', () => {
 			await expect(service.getGatewayConfig()).rejects.toThrow(UserError);
 		});
 	});
+
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	describe('isOwnCredentialBackupEnabled()', () => {
+		const withVariant = (read: () => Promise<unknown>) =>
+			makeService({
+				postHogClient: mock<PostHogClient>({
+					getFeatureFlagForInstance: vi.fn().mockImplementation(read),
+				}),
+			});
+
+		it('returns true only in the variant of the experiment', async () => {
+			await expect(withVariant(async () => 'variant').isOwnCredentialBackupEnabled()).resolves.toBe(
+				true,
+			);
+			for (const value of ['control', undefined, false, true]) {
+				await expect(withVariant(async () => value).isOwnCredentialBackupEnabled()).resolves.toBe(
+					false,
+				);
+			}
+		});
+
+		it('returns false when PostHog fails', async () => {
+			const service = withVariant(async () => {
+				throw new Error('PostHog is down');
+			});
+			await expect(service.isOwnCredentialBackupEnabled()).resolves.toBe(false);
+		});
+	});
+	// EOF Experiment cleanup
 
 	describe('isAvailable()', () => {
 		it('returns available:false when n8n Connect is not enabled', async () => {
@@ -661,6 +695,105 @@ describe('AiGatewayService', () => {
 			});
 		});
 
+		it('writes the token as OAuth2 token data for a credential that extends oAuth2Api', async () => {
+			const oauth2Config = {
+				...MOCK_GATEWAY_CONFIG,
+				credentialTypes: ['zoomInfoPkceOAuth2Api'],
+				providerConfig: {
+					zoomInfoPkceOAuth2Api: {
+						gatewayPath: '/v1/gateway/zoominfo',
+						urlField: 'baseUrl',
+						apiKeyField: 'apiKey',
+					},
+				},
+			};
+			requestMock
+				.mockResolvedValueOnce(ok(oauth2Config))
+				.mockResolvedValueOnce(ok({ token: 'mock-jwt-token', expiresIn: 3600 }));
+			const credentialTypes = mock<CredentialTypes>({
+				recognizes: vi.fn().mockReturnValue(true),
+				getParentTypes: vi.fn().mockReturnValue(['oAuth2Api']),
+			});
+			const service = makeService({ credentialTypes });
+
+			const result = await service.getSyntheticCredential({
+				credentialType: 'zoomInfoPkceOAuth2Api',
+				userId: USER_ID,
+			});
+
+			// `apiKeyField` is ignored: OAuth2 credentials only read `oauthTokenData`.
+			expect(result).toEqual({
+				oauthTokenData: { access_token: 'mock-jwt-token', token_type: 'Bearer' },
+				baseUrl: `${BASE_URL}/v1/gateway/zoominfo`,
+			});
+			expect(credentialTypes.getParentTypes).toHaveBeenCalledWith('zoomInfoPkceOAuth2Api');
+		});
+
+		it('writes the token as OAuth2 token data for the base oAuth2Api type', async () => {
+			const oauth2Config = {
+				...MOCK_GATEWAY_CONFIG,
+				credentialTypes: ['oAuth2Api'],
+				providerConfig: {
+					oAuth2Api: {
+						gatewayPath: '/v1/gateway/generic',
+						urlField: 'baseUrl',
+						apiKeyField: 'apiKey',
+					},
+				},
+			};
+			requestMock
+				.mockResolvedValueOnce(ok(oauth2Config))
+				.mockResolvedValueOnce(ok({ token: 'mock-jwt-token', expiresIn: 3600 }));
+			// The base type has no parent types.
+			const credentialTypes = mock<CredentialTypes>({
+				recognizes: vi.fn().mockReturnValue(true),
+				getParentTypes: vi.fn().mockReturnValue([]),
+			});
+			const service = makeService({ credentialTypes });
+
+			const result = await service.getSyntheticCredential({
+				credentialType: 'oAuth2Api',
+				userId: USER_ID,
+			});
+
+			expect(result).toEqual({
+				oauthTokenData: { access_token: 'mock-jwt-token', token_type: 'Bearer' },
+				baseUrl: `${BASE_URL}/v1/gateway/generic`,
+			});
+		});
+
+		it('writes the token to apiKeyField for a credential that does not extend oAuth2Api', async () => {
+			const apiKeyConfig = {
+				...MOCK_GATEWAY_CONFIG,
+				credentialTypes: ['someApi'],
+				providerConfig: {
+					someApi: {
+						gatewayPath: '/v1/gateway/some',
+						urlField: 'url',
+						apiKeyField: 'apiKey',
+					},
+				},
+			};
+			requestMock
+				.mockResolvedValueOnce(ok(apiKeyConfig))
+				.mockResolvedValueOnce(ok({ token: 'mock-jwt-token', expiresIn: 3600 }));
+			const credentialTypes = mock<CredentialTypes>({
+				recognizes: vi.fn().mockReturnValue(true),
+				getParentTypes: vi.fn().mockReturnValue(['someBaseApi']),
+			});
+			const service = makeService({ credentialTypes });
+
+			const result = await service.getSyntheticCredential({
+				credentialType: 'someApi',
+				userId: USER_ID,
+			});
+
+			expect(result).toEqual({
+				apiKey: 'mock-jwt-token',
+				url: `${BASE_URL}/v1/gateway/some`,
+			});
+		});
+
 		it('fans a single credential out to multiple gateway URLs when routing is present', async () => {
 			const routingConfig = {
 				...MOCK_GATEWAY_CONFIG,
@@ -1000,6 +1133,86 @@ describe('AiGatewayService', () => {
 			]);
 		});
 
+		it('asks the AI Gateway to include actions', async () => {
+			requestMock.mockResolvedValueOnce(ok({ servers: [] }));
+
+			await makeService().fetchAiGatewayMcpServers();
+
+			expect(requestMock).toHaveBeenCalledWith(
+				expect.objectContaining({ url: `${BASE_URL}/v1/gateway/mcp-servers?actions=true` }),
+			);
+		});
+
+		it.each([
+			{ case: 'an action', kind: 'action', expected: 'action' },
+			{ case: 'a vendor server', kind: undefined, expected: undefined },
+			{ case: 'a kind this version does not know', kind: 'bundle', expected: undefined },
+		])('marks the row of $case', async ({ kind, expected }) => {
+			requestMock.mockResolvedValueOnce(
+				ok({
+					servers: [
+						{
+							slug: 'read-web-page',
+							...(kind ? { kind } : {}),
+							name: 'com.n8n/gateway-action-read-web-page',
+							title: 'Read web page',
+							description: 'Read one web page as clean markdown',
+							tagline: 'Read a web page',
+							version: '1.0.0',
+							updatedAt: '2026-11-30T10:00:00.000Z',
+							icons: [],
+							tools: [{ name: 'read_web_page' }],
+						},
+					],
+				}),
+			);
+
+			const [row] = await makeService().fetchAiGatewayMcpServers();
+
+			expect(parseMcpRegistryServer(row)).toEqual(row);
+			expect(row.aiGatewayKind).toBe(expected);
+		});
+
+		it.each([
+			{
+				case: 'with a website',
+				provider: { name: 'Firecrawl', websiteUrl: 'https://firecrawl.dev' },
+				expected: { name: 'Firecrawl', websiteUrl: 'https://firecrawl.dev' },
+			},
+			{
+				case: 'without a website',
+				provider: { name: 'Firecrawl' },
+				expected: { name: 'Firecrawl' },
+			},
+			{ case: 'that the gateway does not name', provider: undefined, expected: undefined },
+			{ case: 'with a null provider', provider: null, expected: undefined },
+		])('keeps the provider of an action $case', async ({ provider, expected }) => {
+			requestMock.mockResolvedValueOnce(
+				ok({
+					servers: [
+						{
+							slug: 'read-web-page',
+							kind: 'action',
+							name: 'com.n8n/gateway-action-read-web-page',
+							title: 'Read web page',
+							description: 'Read one web page as clean markdown',
+							tagline: 'Read a web page',
+							version: '1.0.0',
+							updatedAt: '2026-11-30T10:00:00.000Z',
+							icons: [],
+							tools: [{ name: 'read_web_page' }],
+							...(provider !== undefined ? { provider } : {}),
+						},
+					],
+				}),
+			);
+
+			const [row] = await makeService().fetchAiGatewayMcpServers();
+
+			expect(parseMcpRegistryServer(row)).toEqual(row);
+			expect(row.provider).toEqual(expected);
+		});
+
 		it.each([
 			{ case: 'does not match the contract', response: ok({ servers: [{ slug: 'firecrawl' }] }) },
 			{ case: 'has a non-2xx status', response: fail(502) },
@@ -1069,16 +1282,55 @@ describe('AiGatewayService', () => {
 			await expect(service.getWallet(USER_ID)).rejects.toThrow(UserError);
 		});
 
-		it('returns budget, balance, and hasEverToppedUp from gateway wallet', async () => {
+		it('returns the balance, state and auto top-up flag from gateway wallet', async () => {
 			requestMock
 				.mockResolvedValueOnce(ok({ token: 'mock-jwt', expiresIn: 3600 }))
-				.mockResolvedValueOnce(ok({ budget: 10, balance: 7, hasEverToppedUp: true }));
+				.mockResolvedValueOnce(
+					ok({
+						budget: 10,
+						balance: 7,
+						hasEverToppedUp: true,
+						state: 'running_low',
+						autoTopUpEnabled: true,
+					}),
+				);
 			const service = makeService();
 
 			const result = await service.getWallet(USER_ID);
 
-			expect(result).toEqual({ budget: 10, balance: 7, hasEverToppedUp: true });
+			expect(result).toEqual({
+				budget: 10,
+				balance: 7,
+				hasEverToppedUp: true,
+				state: 'running_low',
+				autoTopUpEnabled: true,
+			});
 		});
+
+		it('keeps the balance and drops a malformed state or auto top-up flag', async () => {
+			requestMock
+				.mockResolvedValueOnce(ok({ token: 'mock-jwt', expiresIn: 3600 }))
+				.mockResolvedValueOnce(
+					ok({ budget: 10, balance: 7, state: 'overdrawn', autoTopUpEnabled: 'yes' }),
+				);
+			const service = makeService();
+
+			const result = await service.getWallet(USER_ID);
+
+			expect(result).toEqual({ budget: 10, balance: 7, hasEverToppedUp: false });
+		});
+
+		it.each([null, 'not json', { balance: 7 }])(
+			'throws UserError when the wallet response is %j',
+			async (body) => {
+				requestMock
+					.mockResolvedValueOnce(ok({ token: 'mock-jwt', expiresIn: 3600 }))
+					.mockResolvedValueOnce(ok(body));
+				const service = makeService();
+
+				await expect(service.getWallet(USER_ID)).rejects.toThrow(UserError);
+			},
+		);
 
 		it('defaults hasEverToppedUp to false when the gateway omits it', async () => {
 			requestMock

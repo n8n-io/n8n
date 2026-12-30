@@ -7,12 +7,15 @@ const ruleTester = new RuleTester();
 function createTriggerNode(options: {
 	group?: string;
 	hasWebhooks?: boolean;
+	webhooks?: string;
 	webhookMethods?: string | null;
 }): string {
-	const { group = 'trigger', hasWebhooks = true, webhookMethods } = options;
-	const webhooksProp = hasWebhooks
-		? "webhooks: [{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: 'webhook' }],"
-		: '';
+	const { group = 'trigger', hasWebhooks = true, webhooks, webhookMethods } = options;
+	const webhooksProp = webhooks
+		? `webhooks: ${webhooks},`
+		: hasWebhooks
+			? "webhooks: [{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: 'webhook' }],"
+			: '';
 	const methodsProp = webhookMethods === null ? '' : `\n\twebhookMethods = ${webhookMethods};`;
 
 	return `
@@ -41,6 +44,11 @@ const completeWebhookMethods = `{
 		async delete(this: IHookFunctions): Promise<boolean> { return true; },
 	},
 }`;
+
+const restartWebhook =
+	"{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: '={{ $nodeId }}', restartWebhook: true }";
+const regularWebhook =
+	"{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: 'webhook' }";
 
 ruleTester.run('webhook-lifecycle-complete', WebhookLifecycleCompleteRule, {
 	valid: [
@@ -162,8 +170,56 @@ export class RegularClass {
 				webhookMethods: '{ default: { delete: undefined, ...sharedLifecycle } }',
 			}),
 		},
+		{
+			name: 'send-and-wait style node whose only webhooks are restart webhooks',
+			code: createTriggerNode({
+				group: 'output',
+				webhooks: `[${restartWebhook}, ${restartWebhook.replace('POST', 'GET')}]`,
+				webhookMethods: null,
+			}),
+		},
+		{
+			name: 'restart webhook flag written with a type annotation',
+			code: createTriggerNode({
+				group: 'output',
+				webhooks: `[${restartWebhook.replace('restartWebhook: true', 'restartWebhook: true as const')}]`,
+				webhookMethods: null,
+			}),
+		},
 	],
 	invalid: [
+		{
+			name: 'node with a restart webhook and a regular webhook, missing webhookMethods',
+			code: createTriggerNode({
+				webhooks: `[${restartWebhook}, ${regularWebhook}]`,
+				webhookMethods: null,
+			}),
+			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
+		{
+			name: 'webhook with restartWebhook set to false, missing webhookMethods',
+			code: createTriggerNode({
+				webhooks: `[${restartWebhook.replace('restartWebhook: true', 'restartWebhook: false')}]`,
+				webhookMethods: null,
+			}),
+			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
+		{
+			name: 'restart webhook that a later spread could override, missing webhookMethods',
+			code: createTriggerNode({
+				webhooks: '[{ restartWebhook: true, ...sharedWebhook }]',
+				webhookMethods: null,
+			}),
+			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
+		{
+			name: 'webhooks array built by spreading a variable, missing webhookMethods',
+			code: createTriggerNode({
+				webhooks: '[...sharedWebhooks]',
+				webhookMethods: null,
+			}),
+			errors: [{ messageId: 'missingWebhookMethods' }],
+		},
 		{
 			name: 'trigger node missing webhookMethods entirely',
 			code: createTriggerNode({ webhookMethods: null }),

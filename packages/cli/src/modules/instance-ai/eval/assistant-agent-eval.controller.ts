@@ -2,6 +2,7 @@ import {
 	InstanceAiAssistantEvalCreateThreadRequest,
 	InstanceAiAssistantEvalThreadOverridesRequest,
 	InstanceAiEvalCredentialAllowlistRequest,
+	InstanceAiEvalThreadSimRequest,
 	InstanceAiEvalCredentialTestTargetRequest,
 	InstanceAiEvalExportExecutionRequest,
 	InstanceAiEvalRestoreExecutionRequest,
@@ -9,7 +10,7 @@ import {
 	InstanceAiEvalSeedDataTableRowsRequest,
 } from '@n8n/api-types';
 import { AuthenticatedRequest, type User } from '@n8n/db';
-import { Body, Delete, GlobalScope, Param, Post, Put, RestController } from '@n8n/decorators';
+import { Body, Delete, Get, GlobalScope, Param, Post, Put, RestController } from '@n8n/decorators';
 import { ForbiddenError } from '@n8n/errors';
 import { clearedAgentBuilderTargetMetadata } from '@n8n/instance-ai';
 import type { Response } from 'express';
@@ -17,6 +18,7 @@ import type { Response } from 'express';
 import { SystemAgentEvalService } from '@/modules/agents/system-agents/system-agent-eval.service';
 import { SystemAgentThreadMetadataService } from '@/modules/agents/system-agents/system-agent-thread-metadata.service';
 
+import { AssistantRunDebugService } from '../assistant-agent/assistant-run-debug.service';
 import { ASSISTANT_AGENT_ID } from '../assistant-agent/assistant-turn-options';
 import { InstanceAiSettingsService } from '../instance-ai-settings.service';
 import { toRestorableMessages } from '../restorable-messages';
@@ -43,6 +45,7 @@ export class AssistantAgentEvalController {
 		private readonly evalThreadRestore: EvalThreadRestoreService,
 		private readonly failedExecutionPortability: FailedExecutionPortabilityService,
 		private readonly threadMetadata: SystemAgentThreadMetadataService,
+		private readonly runDebug: AssistantRunDebugService,
 	) {}
 
 	/**
@@ -106,6 +109,29 @@ export class AssistantAgentEvalController {
 		return { ok: true };
 	}
 
+	/** Fetch captured step prompts, tool calls, and workflow code for one run. */
+	@Get('/eval/debug/runs/:runId')
+	@GlobalScope('instanceAi:manage')
+	async getRunDebug(req: AuthenticatedRequest, _res: Response, @Param('runId') runId: string) {
+		this.requireInstanceAiEnabled();
+		return await this.runDebug.getRunDebug(req.user, runId);
+	}
+
+	/** List captured debug runs for one thread. */
+	@Get('/eval/debug/threads/:threadId/runs')
+	@GlobalScope('instanceAi:manage')
+	async listThreadDebugRuns(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Param('threadId') threadId: string,
+	) {
+		this.requireInstanceAiEnabled();
+		return {
+			threadId,
+			runs: await this.runDebug.listThreadDebugRuns(req.user, threadId),
+		};
+	}
+
 	/**
 	 * Pin the credential view of the thread to a declared set. The set only
 	 * narrows what the caller can already see. The thread must exist, because
@@ -125,6 +151,26 @@ export class AssistantAgentEvalController {
 			payload.credentialIds,
 			payload.bypassCredentialTest,
 		);
+		return { ok: true };
+	}
+
+	/**
+	 * Send the node requests of the thread to simulated services. The thread must exist,
+	 * because the delete route clears the setting with the thread.
+	 */
+	@Post('/eval/thread-sim')
+	@GlobalScope('instanceAi:manage')
+	async setThreadSim(
+		req: AuthenticatedRequest,
+		_res: Response,
+		@Body payload: InstanceAiEvalThreadSimRequest,
+	) {
+		this.requireInstanceAiEnabled();
+		await this.getThread(req.user, payload.threadId);
+		this.credentialAllowlists.setSim(payload.threadId, {
+			tenant: payload.simTenant,
+			services: payload.services,
+		});
 		return { ok: true };
 	}
 

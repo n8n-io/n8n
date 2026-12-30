@@ -12,7 +12,7 @@ import AppActions from './AppActions.vue';
 vi.mock('../apps.api');
 
 const { confirm, showError } = vi.hoisted(() => ({ confirm: vi.fn(), showError: vi.fn() }));
-vi.mock('@n8n/design-system', async (importOriginal) => ({
+vi.mock('@n8n/design-system/legacy', async (importOriginal) => ({
 	...(await importOriginal()),
 	useMessage: () => ({ confirm }),
 }));
@@ -23,7 +23,6 @@ const app: AppResponse = {
 	projectId: 'project-1',
 	name: 'Expense tracker',
 	namespace: 'expenses',
-	visibility: 'project',
 	draftVersionId: null,
 	publishedVersionId: null,
 	publishedUrl: null,
@@ -34,11 +33,11 @@ const app: AppResponse = {
 const renderComponent = createComponentRenderer(AppActions, {
 	global: {
 		stubs: {
-			N8nActionToggle: {
+			ActionDropdown: {
 				template:
-					'<div><button v-for="a in actions" :key="a.value" :data-action="a.value" @click="$emit(\'action\', a.value)">{{ a.label }}</button></div>',
-				props: ['actions'],
-				emits: ['action'],
+					'<div><button v-for="a in items" :key="a.id" :data-action="a.id" @click="$emit(\'select\', a.id)">{{ a.label }}</button></div>',
+				props: ['items'],
+				emits: ['select'],
 			},
 		},
 	},

@@ -13,6 +13,7 @@ import type { FilterOptionsValue, FilterTypeOptions, FilterValue } from 'n8n-wor
 import FilterConditions from './FilterConditions.vue';
 import { getFilterOperator } from './utils';
 import { flushPromises } from '@vue/test-utils';
+import { NodeVersionNewParameterKey } from '@/app/constants';
 
 vi.mock('vue-router');
 
@@ -65,6 +66,21 @@ describe('FilterConditions.vue', () => {
 	afterEach(async () => {
 		vi.clearAllMocks();
 		await flushPromises();
+	});
+
+	it('shows the new tag on the label of a parameter that the node version added', () => {
+		const provide = (newPath: string) => ({
+			[NodeVersionNewParameterKey as symbol]: (path: string) => path === newPath,
+		});
+
+		const tagged = renderComponent({ global: { provide: provide('parameters.conditions') } });
+		expect(tagged.getByText('Conditions').parentElement).toContainElement(
+			tagged.getByTestId('parameter-new-tag'),
+		);
+		tagged.unmount();
+
+		const other = renderComponent({ global: { provide: provide('parameters.other') } });
+		expect(other.queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
 	});
 
 	it('renders default state properly', async () => {
@@ -308,6 +324,43 @@ describe('FilterConditions.vue', () => {
 		conditions = await findAllByTestId('filter-condition');
 		expect(conditions.length).toEqual(1);
 		expect(conditions[0].querySelector('[data-test-id="filter-remove-condition"]')).toBeNull();
+	});
+
+	it('keeps the values of the other conditions when it removes the first one', async () => {
+		const condition = (id: string, leftValue: string) => ({
+			id,
+			leftValue,
+			rightValue: '',
+			operator: getFilterOperator('string:equals'),
+		});
+		const { findAllByTestId, emitted } = renderComponent({
+			...DEFAULT_SETUP,
+			props: {
+				...DEFAULT_SETUP.props,
+				value: {
+					options: DEFAULT_OPTIONS,
+					conditions: [condition('1', 'first left'), condition('2', 'second left')],
+				} as Partial<FilterValue> as FilterValue,
+			},
+		});
+
+		const [first] = await findAllByTestId('filter-condition');
+		await userEvent.click(within(first).getByTestId('filter-remove-condition'));
+
+		const [remaining, ...others] = await findAllByTestId('filter-condition');
+		expect(others).toHaveLength(0);
+		expect(
+			within(remaining).getByTestId('filter-condition-left').querySelector('input'),
+		).toHaveValue('second left');
+		await waitFor(() =>
+			expect(emitted('valueChanged')?.at(-1)).toEqual([
+				expect.objectContaining({
+					value: expect.objectContaining({
+						conditions: [expect.objectContaining({ leftValue: 'second left' })],
+					}),
+				}),
+			]),
+		);
 	});
 
 	it('can edit conditions', async () => {

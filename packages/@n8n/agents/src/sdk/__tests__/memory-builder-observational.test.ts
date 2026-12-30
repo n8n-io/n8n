@@ -166,6 +166,29 @@ describe('Memory builder — observation log memory', () => {
 		expect(typeof runtimeConfig.observationalMemory?.reflect).toBe('function');
 	});
 
+	it('passes the memory clock into the runtime', async () => {
+		const clock = () => new Date('2025-03-01T09:00:00.000Z');
+		const agent = new Agent('a')
+			.model('openai/gpt-4o-mini')
+			.instructions('You are a test assistant.')
+			.memory(new Memory().observationalMemory().clock(clock));
+
+		const runtimeConfig = await (
+			agent as unknown as { build(): Promise<AgentRuntimeConfig> }
+		).build();
+
+		expect(runtimeConfig.memoryClock).toBe(clock);
+	});
+
+	it('dates the default in-process storage with the memory clock', async () => {
+		const pinned = new Date('2025-03-01T09:00:00.000Z');
+		const { memory } = new Memory().clock(() => pinned).build();
+
+		const thread = await memory.saveThread({ id: 'thread-1', resourceId: 'resource-1' });
+
+		expect(thread.createdAt).toEqual(pinned);
+	});
+
 	it('passes midRunObservation through agent build', async () => {
 		const memory = new Memory()
 			.storage(new InMemoryMemory())

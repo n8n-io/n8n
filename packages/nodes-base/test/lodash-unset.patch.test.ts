@@ -5,9 +5,10 @@ import unset from 'lodash/unset';
 
 // Guards the lodash@4.18.1 patch (patches/lodash@4.18.1.patch): while walking a
 // dot-notation path, `baseUnset` (used by `unset` and `omit`) follows a segment
-// only when it is an own property. A path that names an inherited member
-// therefore deletes nothing. These tests fail if the patch is ever dropped
-// (e.g. on a lodash bump).
+// only when it is an own property, and never walks into a function or a
+// prototype object. A path that names an inherited member, or goes through an
+// own field that references a shared built-in, therefore deletes nothing.
+// These tests fail if the patch is ever dropped (e.g. on a lodash bump).
 describe.each([
 	['lodash/unset', unset, omit],
 	['lodash', bundledUnset, bundledOmit],
@@ -42,6 +43,21 @@ describe.each([
 		remove(obj, `a.__proto__.${marker}`);
 
 		expect(Object.prototype).toHaveProperty([marker, 'x'], 1);
+	});
+
+	it.each([
+		['a function', Object],
+		['a prototype object', Object.prototype],
+	])('unset does not follow an own field that references %s', (__, shared) => {
+		const key = 'n8nSharedMarker';
+		Object.defineProperty(shared, key, { value: 1, configurable: true });
+
+		try {
+			expect(unsetFn({ f: shared }, `f.${key}`)).toBe(true);
+			expect(Object.hasOwn(shared, key)).toBe(true);
+		} finally {
+			Reflect.deleteProperty(shared, key);
+		}
 	});
 
 	it('skips inherited data in nested paths', () => {

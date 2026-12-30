@@ -1,0 +1,13 @@
+type: object
+properties:
+  type:
+    type: string
+    description: Channel type, for example `slack`.
+  status:
+    type: string
+    enum:
+      - reused
+    description: The import kept the channel connection that the destination Agent already had.
+required:
+  - type
+  - status

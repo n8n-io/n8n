@@ -1,7 +1,7 @@
 import { safeJoinPath } from '@n8n/backend-common';
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BINARY_ENCODINGS } from '@/services/entity-archive-binary';
 import { ExportService } from '@/services/export.service';

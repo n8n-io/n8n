@@ -348,6 +348,7 @@ export async function autoPopulateNodeCredentials(
 				// Shown type not covered, but the node's default auth pointing at an
 				// unsupported type shouldn't block it: fall back to a supported sibling
 				// (unassigned, no stored user credential) and switch auth to match.
+				// An auth that the code sets is a choice, so it stays.
 				if (eligibility.reason === 'credentialTypeNotCovered') {
 					const activation = resolveSupportedCredentialActivation(
 						nodeTypeDescription,
@@ -363,7 +364,10 @@ export async function autoPopulateNodeCredentials(
 								nodeParametersWithDefaults,
 							).eligible,
 					);
-					if (activation) {
+					const setsAuth = Object.entries(activation?.parameters ?? {}).some(
+						([key, value]) => node.parameters[key] !== undefined && node.parameters[key] !== value,
+					);
+					if (activation && !setsAuth) {
 						assignAiGatewayCredential(
 							node,
 							nodeTypeDescription,

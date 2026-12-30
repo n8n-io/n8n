@@ -8,6 +8,7 @@ import type { CollaborationService } from '@/collaboration/collaboration.service
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { WorkflowAccessError } from '../mcp.errors';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
@@ -46,9 +47,9 @@ export const createUnpublishWorkflowTool = (
 		annotations: {
 			title: 'Unpublish Workflow',
 			readOnlyHint: false,
-			destructiveHint: false,
+			destructiveHint: true,
 			idempotentHint: true,
-			openWorldHint: false,
+			openWorldHint: true,
 		},
 	},
 	handler: async ({ workflowId }: z.infer<typeof inputSchema>) => {
@@ -101,10 +102,13 @@ export const createUnpublishWorkflowTool = (
 			};
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
-			return {
-				content: [{ type: 'text', text: jsonStringify(output) }],
-				structuredContent: output,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: jsonStringify(output) }],
+					structuredContent: output,
+				},
+				error,
+			);
 		}
 	},
 });

@@ -168,21 +168,32 @@ export class ProvisioningService {
 	}
 
 	/**
-	 * @param projectIdToRole expected to be an array of strings like this:
+	 * @param projectIdToRoles expected to be an array of strings or a single non-empty string like this:
 	 * [
 	 *   "<projectUuid>:<projectRoleDisplayName>",
 	 *   "<projectUuid>:<projectRoleDisplayName>",
 	 *   ...
 	 * ]
+	 *
+	 * A missing claim (`undefined` or `null`) means that the IdP assigns no project roles.
+	 * Some IdPs (for example Microsoft Entra ID) do not send the claim when it has no values.
 	 */
 	async provisionProjectRolesForUser(userId: string, projectIdToRoles: unknown): Promise<void> {
 		if (!(await this.isProjectRolesProvisioningEnabled())) {
 			return;
 		}
 
-		if (!Array.isArray(projectIdToRoles)) {
+		let normalizedProjectIdToRoles = projectIdToRoles;
+		if (projectIdToRoles === undefined || projectIdToRoles === null) {
+			normalizedProjectIdToRoles = [];
+		} else if (typeof projectIdToRoles === 'string' && projectIdToRoles.length > 0) {
+			// Some IdPs send a single project role claim as a plain string instead of an array.
+			normalizedProjectIdToRoles = [projectIdToRoles];
+		}
+
+		if (!Array.isArray(normalizedProjectIdToRoles)) {
 			this.logger.warn(
-				`Skipping project role provisioning. Invalid projectIdToRole type: expected array, received ${typeof projectIdToRoles}`,
+				`Skipping project role provisioning. Invalid projectIdToRole type: expected array or non-empty string, received ${typeof projectIdToRoles}`,
 				{ userId, projectIdToRoles },
 			);
 			return;
@@ -190,7 +201,7 @@ export class ProvisioningService {
 
 		const projectRoleMap = new Map<string, string>();
 		let hasMalformedEntry = false;
-		for (const entry of projectIdToRoles) {
+		for (const entry of normalizedProjectIdToRoles) {
 			if (typeof entry !== 'string') {
 				hasMalformedEntry = true;
 				this.logger.warn(

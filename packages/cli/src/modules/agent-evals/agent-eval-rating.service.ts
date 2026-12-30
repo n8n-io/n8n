@@ -62,13 +62,16 @@ export class AgentEvalRatingService {
 			throw new BadRequestError('This case has not finished running yet.');
 		}
 
-		const rating = await this.ratingRepository.createRating({
-			resultId: result.id,
-			vote: payload.vote,
-			comment: payload.comment ?? null,
-			correction: payload.correction ?? null,
-			ratedById: user.id,
-		});
+		const rating = await this.ratingRepository.createRating(
+			{
+				resultId: result.id,
+				vote: payload.vote,
+				comment: payload.comment ?? null,
+				correction: payload.correction ?? null,
+				ratedById: user.id,
+			},
+			{},
+		);
 
 		this.logger.debug('Recorded agent eval rating', {
 			resultId: result.id,
@@ -88,7 +91,7 @@ export class AgentEvalRatingService {
 		await this.assertAgentInProject(agentId, projectId);
 
 		const result = await this.resolveResult(agentId, resultId);
-		const ratings = await this.ratingRepository.findByResultId(result.id);
+		const ratings = await this.ratingRepository.findByResultId(result.id, {});
 
 		return ratings.map(toRatingRecord);
 	}
@@ -102,7 +105,7 @@ export class AgentEvalRatingService {
 		await this.assertAgentInProject(agentId, projectId);
 
 		await this.resolveRun(agentId, runId);
-		const ratings = await this.ratingRepository.findLatestByRunId(runId);
+		const ratings = await this.ratingRepository.findLatestByRunId(runId, {});
 
 		return ratings.map(toRatingRecord);
 	}

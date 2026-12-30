@@ -10,8 +10,11 @@ import type { OperationContext } from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
+import { CredentialTypeConflictError } from '@/errors/response-errors/credential-type-conflict.error';
 import { IncompatibleNodesApiVersionError } from '@/errors/response-errors/incompatible-nodes-api-version.error';
-import { BadRequestError } from '@n8n/errors';
+import { BadRequestError, UserError } from '@n8n/errors';
+
+import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 
 import type { CommunityNodeTypesService } from '../community-node-types.service';
 import type { CommunityPackagesConfig } from '../community-packages.config';
@@ -48,6 +51,7 @@ describe('CommunityPackagesLifecycleService', () => {
 	});
 
 	const installedTypeRestrictions = mock<InstalledTypeRestrictionsProxy>();
+	const loadNodesAndCredentials = mock<LoadNodesAndCredentials>();
 
 	const lifecycle = new CommunityPackagesLifecycleService(
 		logger,
@@ -59,6 +63,7 @@ describe('CommunityPackagesLifecycleService', () => {
 		communityPackagesConfig,
 		instanceSettingsLoaderConfig,
 		installedTypeRestrictions,
+		loadNodesAndCredentials,
 	);
 
 	const user = { id: 'user123' };
@@ -78,6 +83,18 @@ describe('CommunityPackagesLifecycleService', () => {
 	});
 
 	describe('install', () => {
+		it('should reject an install when package changes are not allowed', async () => {
+			communityPackagesService.assertPackageChangesAllowed.mockImplementationOnce(() => {
+				throw new UserError('Community packages are disabled on this instance');
+			});
+
+			await expect(
+				lifecycle.install({ name: 'n8n-nodes-test', version: '1.0.0' }, user, 'ui'),
+			).rejects.toThrow('Community packages are disabled on this instance');
+
+			expect(communityPackagesService.installPackage).not.toHaveBeenCalled();
+		});
+
 		it('should reject an install when unverified packages are disabled and the package is not vetted', async () => {
 			communityPackagesConfig.unverifiedEnabled = false;
 			communityPackagesService.parseNpmPackageName.mockReturnValue({
@@ -122,6 +139,7 @@ describe('CommunityPackagesLifecycleService', () => {
 				'n8n-nodes-test',
 				'1.5.0',
 				undefined,
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -157,6 +175,7 @@ describe('CommunityPackagesLifecycleService', () => {
 				'n8n-nodes-test',
 				'1.0.0',
 				'checksum',
+				{ rejectCredentialTypeConflicts: true },
 			);
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'community-package-installed',
@@ -188,6 +207,7 @@ describe('CommunityPackagesLifecycleService', () => {
 				'n8n-nodes-test',
 				'1.2.3',
 				'vetted-checksum',
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -219,6 +239,7 @@ describe('CommunityPackagesLifecycleService', () => {
 				'@scope/n8n-nodes-test',
 				'1.0.0',
 				'v1-checksum',
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -284,6 +305,7 @@ describe('CommunityPackagesLifecycleService', () => {
 				'n8n-nodes-test',
 				'1.0.0',
 				undefined,
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -337,6 +359,20 @@ describe('CommunityPackagesLifecycleService', () => {
 		);
 	});
 
+	it('should rethrow a credential type conflict unwrapped, keeping status and message', async () => {
+		mockInstallPath();
+		communityPackagesService.installPackage.mockRejectedValue(
+			new CredentialTypeConflictError('n8n-nodes-test', { awsAssumeRole: 'n8n-nodes-base' }),
+		);
+
+		const promise = lifecycle.install({ name: 'n8n-nodes-test' }, user, 'ui');
+		await expect(promise).rejects.toBeInstanceOf(CredentialTypeConflictError);
+		await expect(promise).rejects.toMatchObject({
+			httpStatusCode: 400,
+			message: expect.stringContaining('"awsAssumeRole" (provided by "n8n-nodes-base")'),
+		});
+	});
+
 	describe('describePolicyRestrictions', () => {
 		const installedPackage = {
 			packageName: 'n8n-nodes-test',
@@ -346,12 +382,16 @@ describe('CommunityPackagesLifecycleService', () => {
 			],
 		};
 
-		it('evaluates the node types of the installed package', async () => {
+		it('evaluates the node types and credential types of the installed package', async () => {
 			const restrictions = {
 				nodeTypes: [
 					{ type: 'n8n-nodes-test.alpha', blockedOn: 'instance' as const, optInAvailable: false },
 				],
+				credentialTypes: [
+					{ type: 'testApi', blockedOn: 'projects' as const, optInAvailable: false },
+				],
 			};
+			loadNodesAndCredentials.getPackageCredentialTypes.mockReturnValue(['testApi']);
 			installedTypeRestrictions.describeRestrictions.mockResolvedValue(restrictions);
 
 			await expect(lifecycle.describePolicyRestrictions(installedPackage)).resolves.toBe(
@@ -359,7 +399,11 @@ describe('CommunityPackagesLifecycleService', () => {
 			);
 			expect(installedTypeRestrictions.describeRestrictions).toHaveBeenCalledWith({
 				nodeTypes: ['n8n-nodes-test.alpha', 'n8n-nodes-test.beta'],
+				credentialTypes: ['testApi'],
 			});
+			expect(loadNodesAndCredentials.getPackageCredentialTypes).toHaveBeenCalledWith(
+				'n8n-nodes-test',
+			);
 		});
 
 		it('returns undefined when no policy was evaluated', async () => {
@@ -514,6 +558,18 @@ describe('CommunityPackagesLifecycleService', () => {
 	});
 
 	describe('update', () => {
+		it('should reject an update when package changes are not allowed', async () => {
+			communityPackagesService.assertPackageChangesAllowed.mockImplementationOnce(() => {
+				throw new UserError('Community packages are disabled on this instance');
+			});
+
+			await expect(
+				lifecycle.update({ name: 'n8n-nodes-test', version: '2.0.0' }, user, 'badRequest'),
+			).rejects.toThrow('Community packages are disabled on this instance');
+
+			expect(communityPackagesService.updatePackage).not.toHaveBeenCalled();
+		});
+
 		it('should update without a checksum when unverified packages are enabled', async () => {
 			const previouslyInstalledPackage = mockPackage('1.0.0');
 			const newInstalledPackage = mockPackage('2.0.0');
@@ -538,6 +594,7 @@ describe('CommunityPackagesLifecycleService', () => {
 				previouslyInstalledPackage,
 				'2.0.0',
 				undefined,
+				{ rejectCredentialTypeConflicts: true },
 			);
 
 			expect(result).toBe(newInstalledPackage);
@@ -578,6 +635,7 @@ describe('CommunityPackagesLifecycleService', () => {
 				previouslyInstalledPackage,
 				'2.0.0',
 				'vetted-checksum',
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -607,6 +665,7 @@ describe('CommunityPackagesLifecycleService', () => {
 				previouslyInstalledPackage,
 				'1.0.0',
 				'v1-checksum',
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -631,6 +690,7 @@ describe('CommunityPackagesLifecycleService', () => {
 				previouslyInstalledPackage,
 				'2.0.0',
 				'vetted-checksum',
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -664,6 +724,7 @@ describe('CommunityPackagesLifecycleService', () => {
 				previouslyInstalledPackage,
 				'1.0.0',
 				'v1-checksum',
+				{ rejectCredentialTypeConflicts: true },
 			);
 		});
 
@@ -730,6 +791,22 @@ describe('CommunityPackagesLifecycleService', () => {
 				httpStatusCode: 400,
 				meta: { requiredNodesApiVersion: '3', supportedNodesApiVersion: '1' },
 			});
+		});
+
+		it('should rethrow a credential type conflict unwrapped on update', async () => {
+			communityPackagesService.parseNpmPackageName.mockReturnValue({
+				rawString: 'n8n-nodes-test',
+				packageName: 'n8n-nodes-test',
+				version: undefined,
+			});
+			communityPackagesService.findInstalledPackage.mockResolvedValue(mockPackage('1.0.0'));
+			communityPackagesService.updatePackage.mockRejectedValue(
+				new CredentialTypeConflictError('n8n-nodes-test', { awsAssumeRole: 'n8n-nodes-base' }),
+			);
+
+			await expect(
+				lifecycle.update({ name: 'n8n-nodes-test', version: '2.0.0' }, user, 'badRequest'),
+			).rejects.toBeInstanceOf(CredentialTypeConflictError);
 		});
 
 		it('should keep the still-loaded previous version on a compatibility rejection', async () => {

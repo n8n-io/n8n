@@ -1,6 +1,8 @@
 import type { Logger } from '@n8n/backend-common';
+import { OperationalError } from '@n8n/errors';
 
 import { buildDateAnchors } from './date-anchors';
+import type { MockModel } from './mock-handler';
 import { generateJson } from './mock-utils';
 
 // ---------------------------------------------------------------------------
@@ -18,11 +20,20 @@ export interface WebSearchMockArgs {
 	excludeDomains?: string[];
 }
 
+/** The note of a result the mock failed to generate. */
+export const WEB_SEARCH_MOCK_FAILURE_NOTE =
+	'Mock web-search generation failed — treat a scenario failure here as a framework issue, not agent behaviour.';
+
 /** Mirrors `WebSearchResponse` from @n8n/ai-utilities — what the real tool returns. */
 export interface WebSearchMockResult {
 	query: string;
 	results: Array<{ title: string; url: string; snippet: string; publishedDate?: string }>;
 	note?: string;
+}
+
+export interface WebSearchMockCallOptions {
+	/** Aborted when the run stops. The mock then cancels its model call. */
+	signal?: AbortSignal;
 }
 
 export interface WebSearchMockOptions {
@@ -33,6 +44,13 @@ export interface WebSearchMockOptions {
 	searchHint?: string;
 	onSearch: (args: WebSearchMockArgs, result: WebSearchMockResult) => void;
 	logger: Logger;
+	/** The time the date anchors start from. Omitted: the real clock. An Agent eval
+	 *  that pins its date passes it, so the mock data agrees with the Agent's today. */
+	now?: Date;
+	/** The IANA zone whose calendar day is "today" in the date anchors. Omitted: UTC. */
+	timeZone?: string;
+	/** A model chosen by the host, for example the model of an agent test chat. */
+	model?: MockModel;
 }
 
 const SEARCH_PROMPT = [
@@ -52,6 +70,12 @@ const SEARCH_PROMPT = [
 ].join('\n');
 
 const MAX_PRIOR_SEARCH_CONTEXT_CHARS = 4000;
+
+class WebSearchStoppedError extends OperationalError {
+	constructor() {
+		super('The web search was stopped.');
+	}
+}
 
 function validateSearchResults(parsed: unknown): WebSearchMockResult['results'] | undefined {
 	if (parsed === null || typeof parsed !== 'object') return undefined;
@@ -74,12 +98,19 @@ function validateSearchResults(parsed: unknown): WebSearchMockResult['results'] 
 
 export function createWebSearchMock(
 	options: WebSearchMockOptions,
-): (args: WebSearchMockArgs) => Promise<WebSearchMockResult> {
+): (
+	args: WebSearchMockArgs,
+	callOptions?: WebSearchMockCallOptions,
+) => Promise<WebSearchMockResult> {
 	const { logger } = options;
 	const cache = new Map<string, Promise<WebSearchMockResult>>();
 	const priorSearches: string[] = [];
 
-	return async (args) => {
+	const search = async (
+		args: WebSearchMockArgs,
+		callOptions?: WebSearchMockCallOptions,
+	): Promise<WebSearchMockResult> => {
+		const signal = callOptions?.signal;
 		const cacheKey = JSON.stringify(args);
 		let cached = cache.get(cacheKey);
 		if (!cached) {
@@ -104,7 +135,7 @@ export function createWebSearchMock(
 						: []),
 					'',
 					'## Date anchors',
-					buildDateAnchors(new Date()),
+					buildDateAnchors(options.now ?? new Date(), options.timeZone),
 				];
 				const results = await generateJson(
 					'eval-web-search',
@@ -112,13 +143,22 @@ export function createWebSearchMock(
 					sections.join('\n'),
 					validateSearchResults,
 					logger,
+					signal,
+					options.model,
 				);
+				// A stopped search is not a failed generation. Do not keep it for a later call.
+				if (!results && signal?.aborted) {
+					cache.delete(cacheKey);
+					throw new WebSearchStoppedError();
+				}
 				if (!results) {
+					// The user of a host model can repair it, so a later search asks the model again.
+					if (options.model) cache.delete(cacheKey);
 					logger.warn(`[EvalWebSearchMock] generation failed for query "${args.query}"`);
 					return {
 						query: args.query,
 						results: [],
-						note: 'Mock web-search generation failed — treat a scenario failure here as a framework issue, not agent behaviour.',
+						note: WEB_SEARCH_MOCK_FAILURE_NOTE,
 					};
 				}
 				// Enforce domain filters on the generated URLs like the real
@@ -151,7 +191,17 @@ export function createWebSearchMock(
 			})();
 			cache.set(cacheKey, cached);
 		}
-		const result = await cached;
+		let result: WebSearchMockResult;
+		try {
+			result = await cached;
+		} catch (error) {
+			// The call that started this generation stopped. A call that did not stop runs the
+			// search again: the stopped generation is no longer in the cache.
+			if (error instanceof WebSearchStoppedError && !signal?.aborted) {
+				return await search(args, callOptions);
+			}
+			throw error;
+		}
 		// Carry titles, URLs, and snippet leads so later searches can stay
 		// consistent with the facts already served, not just the headlines.
 		const entry = `- search(${JSON.stringify(args.query).slice(0, 300)}) -> ${result.results
@@ -168,4 +218,5 @@ export function createWebSearchMock(
 		options.onSearch(args, result);
 		return result;
 	};
+	return search;
 }

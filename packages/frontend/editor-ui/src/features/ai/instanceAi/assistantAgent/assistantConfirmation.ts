@@ -33,9 +33,9 @@ export type AssistantConfirmationInput = Partial<InstanceAiConfirmationRequestPa
  */
 const assistantSuspendSchema = z
 	.object({ requestId: z.string(), message: z.string(), severity: z.string() })
-	.passthrough();
+	.loose();
 
-const lenientConfirmationSchema = confirmationRequestPayloadSchema.partial().passthrough();
+const lenientConfirmationSchema = confirmationRequestPayloadSchema.partial().loose();
 
 /**
  * Parses a suspend payload as an Assistant confirmation. Returns `undefined`

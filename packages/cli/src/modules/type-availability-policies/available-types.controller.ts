@@ -3,9 +3,6 @@ import { LICENSE_FEATURES } from '@n8n/constants';
 import { Get, Licensed, Param, ProjectScope, RestController } from '@n8n/decorators';
 import type { Request, Response } from 'express';
 
-import { NodeTypes } from '@/node-types';
-
-import { toAvailabilityEntry } from './availability-entry';
 import { NODE_TYPES_KIND } from './constants';
 import { TypeAvailabilityPolicyService } from './type-availability-policy.service';
 
@@ -19,10 +16,7 @@ import { TypeAvailabilityPolicyService } from './type-availability-policy.servic
  */
 @RestController('/projects/:projectId/available-types')
 export class AvailableTypesController {
-	constructor(
-		private readonly service: TypeAvailabilityPolicyService,
-		private readonly nodeTypes: NodeTypes,
-	) {}
+	constructor(private readonly service: TypeAvailabilityPolicyService) {}
 
 	@Get('/')
 	@Licensed(LICENSE_FEATURES.TYPE_AVAILABILITY_POLICIES)
@@ -32,16 +26,6 @@ export class AvailableTypesController {
 		_res: Response,
 		@Param('projectId') projectId: string,
 	): Promise<AvailableTypesResponse> {
-		// The known-nodes registry, not the type descriptions: those are released from memory
-		// after startup, and availability needs nothing but the names.
-		const typeNames = Object.keys(this.nodeTypes.getKnownTypes());
-
-		const verdicts = await this.service.evaluateComposedTypes(
-			NODE_TYPES_KIND,
-			projectId,
-			typeNames,
-		);
-
-		return verdicts.map(toAvailabilityEntry);
+		return await this.service.availabilityFor(NODE_TYPES_KIND, projectId);
 	}
 }

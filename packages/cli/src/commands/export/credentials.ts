@@ -6,9 +6,8 @@ import fs from 'fs';
 import { Credentials } from 'n8n-core';
 import { UserError } from '@n8n/errors';
 import path from 'path';
-import z from 'zod';
+import z from 'zod/v3';
 
-import { CredentialDescriptionsService } from '@/credentials/credential-descriptions.service';
 import type { ICredentialsDecryptedDb } from '@/interfaces';
 
 import { BaseCommand } from '../base-command';
@@ -122,8 +121,6 @@ export class ExportCredentialsCommand extends BaseCommand<z.infer<typeof flagsSc
 			where: this.getWhereFilter(flags),
 			relations: ['shared.project'],
 		});
-
-		await Container.get(CredentialDescriptionsService).stripIfDisabled(credentials);
 
 		if (flags.decrypted) {
 			for (let i = 0; i < credentials.length; i++) {

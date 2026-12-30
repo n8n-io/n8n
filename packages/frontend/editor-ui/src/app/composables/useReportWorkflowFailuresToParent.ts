@@ -1,7 +1,7 @@
 import { onBeforeUnmount } from 'vue';
 import { useRoute } from 'vue-router';
 import type { IRunData } from 'n8n-workflow';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import type { FixWithAiError } from '@/features/ai/instanceAi/fixWithAi';

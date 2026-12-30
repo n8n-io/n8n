@@ -25,13 +25,25 @@ describe('getSdkReferenceHint', () => {
 		expect(hint).toContain('validate_workflow');
 	});
 
+	test('does not make validation a step before a create or an update', () => {
+		const error = new Error('parse failed');
+		error.name = 'WorkflowCodeParseError';
+
+		const hint = getSdkReferenceHint(error);
+
+		expect(hint).toContain(
+			'Rewrite the code using the documented patterns, then call validate_workflow again.',
+		);
+		expect(hint).not.toContain('before creating or updating');
+	});
+
 	test('returns hint for SyntaxError', () => {
 		const hint = getSdkReferenceHint(
 			new SyntaxError('Code must export a workflow built with the workflow() SDK function.'),
 		);
 
 		expect(hint).toContain('get_workflow_sdk_reference');
-		expect(hint).toContain('required SDK patterns');
+		expect(hint).toContain('failed to parse as n8n Workflow SDK code');
 	});
 
 	test('uses requested follow-up action', () => {

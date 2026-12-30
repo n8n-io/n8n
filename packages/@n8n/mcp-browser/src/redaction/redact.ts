@@ -193,11 +193,9 @@ function replaceInValue(value: unknown, replacements: readonly Replacement[]): u
 	if (typeof value === 'string') return applyReplacements(value, replacements);
 	if (Array.isArray(value)) return value.map((entry) => replaceInValue(entry, replacements));
 	if (isPlainObject(value)) {
-		const out: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(value)) {
-			out[k] = replaceInValue(v, replacements);
-		}
-		return out;
+		return Object.fromEntries(
+			Object.entries(value).map(([k, v]) => [k, replaceInValue(v, replacements)]),
+		);
 	}
 	return value;
 }

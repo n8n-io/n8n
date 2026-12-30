@@ -1,17 +1,17 @@
 import userEvent from '@testing-library/user-event';
-import { render } from '@testing-library/vue';
+import { render, waitFor } from '@testing-library/vue';
 import { defineComponent } from 'vue';
 import { createRouter, createWebHistory } from 'vue-router';
 
 import Breadcrumbs from '.';
 import type { PathItem } from './Breadcrumbs.vue';
 
-// Simple mock for the N8nActionToggle component to test hidden items and events
-const N8nActionToggleMock = defineComponent({
-	name: 'N8nActionToggle',
+// Simple mock for the N8nDropdownMenu component to test hidden items and events
+const N8nDropdownMenuMock = defineComponent({
+	name: 'N8nDropdownMenu',
 	props: {
-		actions: {
-			type: Array as () => Array<{ id: string; label: string }>,
+		items: {
+			type: Array as () => Array<{ id: string; label: string; testId?: string }>,
 			required: true,
 		},
 		loading: {
@@ -19,7 +19,7 @@ const N8nActionToggleMock = defineComponent({
 			default: false,
 		},
 	},
-	emits: ['visible-change', 'action'],
+	emits: ['update:modelValue', 'select'],
 	data() {
 		return {
 			showContent: false,
@@ -28,11 +28,11 @@ const N8nActionToggleMock = defineComponent({
 	methods: {
 		handleClick() {
 			this.showContent = !this.showContent;
-			this.$emit('visible-change', this.showContent);
+			this.$emit('update:modelValue', this.showContent);
 		},
 	},
 	template: `
-    <div data-test-id="action-toggle-mock" class="mock-action-toggle">
+    <div data-test-id="dropdown-menu-mock" class="mock-dropdown-menu">
       <button
         data-test-id="mock-dropdown-button"
         @click="handleClick"
@@ -45,13 +45,13 @@ const N8nActionToggleMock = defineComponent({
         </div>
 	      <template v-else>
 	          <div
-	            v-for="action in actions"
-	            :key="action.id"
-	            :data-test-id="'action-' + action.id"
+	            v-for="item in items"
+	            :key="item.id"
+	            :data-test-id="item.testId"
 	            class="dropdown-item"
-	            @click="$emit('action', action.id)"
+	            @click="$emit('select', item.id)"
 	          >
-	            {{ action.label }}
+	            {{ item.label }}
 	          </div>
         </template>
       </div>
@@ -228,7 +228,7 @@ describe('Breadcrumbs', async () => {
 			},
 			global: {
 				stubs: {
-					N8nActionToggle: N8nActionToggleMock,
+					N8nDropdownMenu: N8nDropdownMenuMock,
 				},
 				plugins: [router],
 			},
@@ -272,7 +272,7 @@ describe('Breadcrumbs', async () => {
 			},
 			global: {
 				stubs: {
-					N8nActionToggle: N8nActionToggleMock,
+					N8nDropdownMenu: N8nDropdownMenuMock,
 				},
 				plugins: [router],
 			},
@@ -315,7 +315,7 @@ describe('Breadcrumbs', async () => {
 			},
 			global: {
 				stubs: {
-					N8nActionToggle: N8nActionToggleMock,
+					N8nDropdownMenu: N8nDropdownMenuMock,
 				},
 				plugins: [router],
 			},
@@ -348,7 +348,7 @@ describe('Breadcrumbs', async () => {
 			},
 			global: {
 				stubs: {
-					N8nActionToggle: N8nActionToggleMock,
+					N8nDropdownMenu: N8nDropdownMenuMock,
 				},
 				plugins: [router],
 			},
@@ -358,5 +358,71 @@ describe('Breadcrumbs', async () => {
 		// close the tooltip
 		await userEvent.click(getByTestId('mock-dropdown-button'));
 		expect(emitted()).toHaveProperty('tooltipClosed');
+	});
+
+	// KNO-224: the small theme uses the real N8nTooltip. Hovering the ellipsis must
+	// load the hidden items, otherwise the tooltip renders empty.
+	it('loads hidden items into the small theme tooltip on hover', async () => {
+		const hiddenItems = [
+			{ id: 'parent-1', label: 'Parent 1' },
+			{ id: 'parent-2', label: 'Parent 2' },
+		];
+
+		const { emitted, getByTestId } = render(Breadcrumbs, {
+			props: {
+				items: [
+					{ id: '1', label: 'Personal' },
+					{ id: '2', label: 'Productivity' },
+				],
+				hiddenItems: Promise.resolve(hiddenItems),
+				pathTruncated: true,
+				hiddenItemsTrigger: 'hover',
+				theme: 'small',
+			},
+			global: {
+				plugins: [router],
+			},
+		});
+
+		const ellipsis = getByTestId('ellipsis').querySelector('[data-grace-area-trigger]');
+		expect(ellipsis).toBeTruthy();
+		// Reka UI opens tooltips on pointermove with a mouse pointer
+		ellipsis!.dispatchEvent(
+			new PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerType: 'mouse' }),
+		);
+
+		await waitFor(() => {
+			expect(document.querySelector('[data-dismissable-layer]')).toBeInTheDocument();
+		});
+
+		await waitFor(() => {
+			expect(emitted()).toHaveProperty('tooltipOpened');
+			expect(document.querySelector('[data-test-id="hidden-items-tooltip"]')).toHaveTextContent(
+				'Parent 1 / Parent 2',
+			);
+		});
+	});
+
+	it('stops clicks on the hidden items menu from propagating to ancestor elements', async () => {
+		const onParentClick = vi.fn();
+		const { getByTestId, container } = render(Breadcrumbs, {
+			props: {
+				items: [
+					{ id: '1', label: 'Folder 1', href: '/folder1' },
+					{ id: '2', label: 'Current' },
+				],
+				hiddenItems: [{ id: '0', label: 'Parent 1', href: '/hidden1' }],
+			},
+			global: {
+				stubs: {
+					N8nDropdownMenu: N8nDropdownMenuMock,
+				},
+				plugins: [router],
+			},
+		});
+
+		container.addEventListener('click', onParentClick);
+		await userEvent.click(getByTestId('mock-dropdown-button'));
+		expect(onParentClick).not.toHaveBeenCalled();
 	});
 });

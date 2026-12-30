@@ -1,15 +1,30 @@
-import { dbNowLiteral, isUniqueConstraintError, parseDbTime } from '@n8n/db';
+import {
+	BaseRepository,
+	dbTxNowLiteral,
+	isUniqueConstraintError,
+	type OperationContext,
+	parseDbTime,
+	TransactionRunner,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, In, IsNull, Not, Repository } from '@n8n/typeorm';
+import { DataSource, In, IsNull, Not } from '@n8n/typeorm';
 import { v4 as uuid } from 'uuid';
 
 import type { InstanceReportDataPoint } from '../entities/instance-monitoring-report';
 import { InstanceMonitoringReport } from '../entities/instance-monitoring-report';
 
+class InstanceMonitoringReportTable extends BaseRepository<InstanceMonitoringReport> {
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		super(InstanceMonitoringReport, dataSource.manager, transactionRunner);
+	}
+}
+
 @Service()
-export class InstanceMonitoringReportRepository extends Repository<InstanceMonitoringReport> {
-	constructor(dataSource: DataSource) {
-		super(InstanceMonitoringReport, dataSource.manager);
+export class InstanceMonitoringReportRepository {
+	private readonly table: InstanceMonitoringReportTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new InstanceMonitoringReportTable(dataSource, transactionRunner);
 	}
 
 	/**
@@ -28,37 +43,50 @@ export class InstanceMonitoringReportRepository extends Repository<InstanceMonit
 	 * `id` breaks a `createdAt` tie so the result is stable. A tie needs two
 	 * reports in the same millisecond, which the once-a-day cadence never makes.
 	 */
-	async findPending(): Promise<InstanceMonitoringReport | null> {
-		const [latest] = await this.find({ order: { createdAt: 'DESC', id: 'DESC' }, take: 1 });
+	async findPending(ctx: OperationContext): Promise<InstanceMonitoringReport | null> {
+		const [latest] = await this.table
+			.managerFor(ctx)
+			.find(InstanceMonitoringReport, { order: { createdAt: 'DESC', id: 'DESC' }, take: 1 });
 
 		return latest?.status === 'pending' || latest?.status === 'sending' ? latest : null;
 	}
 
 	/** Use one clock for claim age and retry delays across mains. */
-	async readDbNow(): Promise<Date> {
-		const isPostgres = this.manager.connection.options.type === 'postgres';
-		const [row]: Array<{ dbNow: Date | string }> = await this.query(
-			`SELECT ${dbNowLiteral(isPostgres)} AS "dbNow"`,
+	async readDbNow(ctx: OperationContext): Promise<Date> {
+		const manager = this.table.managerFor(ctx);
+		const isPostgres = manager.connection.options.type === 'postgres';
+		const [row]: Array<{ dbNow: Date | string }> = await manager.query(
+			`SELECT ${dbTxNowLiteral(isPostgres)} AS "dbNow"`,
 		);
 		return parseDbTime(row.dbNow);
 	}
 
 	/** Return the claim timestamp. Failure writes must match this claim. */
-	async claimForSend(id: string): Promise<Date | null> {
-		const startedAt = await this.readDbNow();
-		const result = await this.update(
-			{ id, status: 'pending' },
-			{ status: 'sending', lastAttemptAt: startedAt },
-		);
+	async claimForSend(id: string, ctx: OperationContext): Promise<Date | null> {
+		const startedAt = await this.readDbNow(ctx);
+		const result = await this.table
+			.managerFor(ctx)
+			.update(
+				InstanceMonitoringReport,
+				{ id, status: 'pending' },
+				{ status: 'sending', lastAttemptAt: startedAt },
+			);
 		return result.affected === 1 ? startedAt : null;
 	}
 
 	/** Release a claim left by a stopped main. A newer claim stays in place. */
-	async releaseStaleSend(id: string, startedAt: Date | null): Promise<boolean> {
-		const result = await this.update(
-			{ id, status: 'sending', lastAttemptAt: startedAt ?? IsNull() },
-			{ status: 'pending' },
-		);
+	async releaseStaleSend(
+		id: string,
+		startedAt: Date | null,
+		ctx: OperationContext,
+	): Promise<boolean> {
+		const result = await this.table
+			.managerFor(ctx)
+			.update(
+				InstanceMonitoringReport,
+				{ id, status: 'sending', lastAttemptAt: startedAt ?? IsNull() },
+				{ status: 'pending' },
+			);
 		return result.affected === 1;
 	}
 
@@ -75,8 +103,8 @@ export class InstanceMonitoringReportRepository extends Repository<InstanceMonit
 	 * of generating a second report with a second budget. The day itself is not
 	 * lost — only a delivered report crosses a day off.
 	 */
-	async hasSettledToday(now: Date): Promise<boolean> {
-		return await this.existsBy({
+	async hasSettledToday(now: Date, ctx: OperationContext): Promise<boolean> {
+		return await this.table.managerFor(ctx).existsBy(InstanceMonitoringReport, {
 			reportDate: utcDay(now),
 			status: In(['delivered', 'skipped_after_max_retries']),
 		});
@@ -91,10 +119,13 @@ export class InstanceMonitoringReportRepository extends Repository<InstanceMonit
 	async createPending(
 		dataPoints: InstanceReportDataPoint[],
 		now: Date,
+		ctx: OperationContext,
 	): Promise<InstanceMonitoringReport | null> {
 		try {
-			return await this.save(
-				this.create({
+			const manager = this.table.managerFor(ctx);
+			return await manager.save(
+				InstanceMonitoringReport,
+				manager.create(InstanceMonitoringReport, {
 					id: uuid(),
 					reportDate: utcDay(now),
 					dataPoints,
@@ -122,8 +153,10 @@ export class InstanceMonitoringReportRepository extends Repository<InstanceMonit
 	 * the answer does not depend on `createdAt` being unique. The table gains one
 	 * row a day and only `dataPoints` is selected, so the scan stays cheap.
 	 */
-	async findLastCoveredDay(): Promise<string | null> {
-		const delivered = await this.find({ where: { status: 'delivered' }, select: ['dataPoints'] });
+	async findLastCoveredDay(ctx: OperationContext): Promise<string | null> {
+		const delivered = await this.table
+			.managerFor(ctx)
+			.find(InstanceMonitoringReport, { where: { status: 'delivered' }, select: ['dataPoints'] });
 		const days = delivered.flatMap((report) =>
 			report.dataPoints.flatMap((point) => (point.kind === 'daily' ? [point.date] : [])),
 		);
@@ -134,8 +167,8 @@ export class InstanceMonitoringReportRepository extends Repository<InstanceMonit
 	/**
 	 * When the receiver last accepted a report, or `null` when it never did.
 	 */
-	async findLastDeliveryTime(): Promise<Date | null> {
-		const report = await this.findOne({
+	async findLastDeliveryTime(ctx: OperationContext): Promise<Date | null> {
+		const report = await this.table.managerFor(ctx).findOne(InstanceMonitoringReport, {
 			where: { status: 'delivered', deliveredAt: Not(IsNull()) },
 			order: { deliveredAt: 'DESC' },
 			select: ['deliveredAt'],
@@ -145,8 +178,9 @@ export class InstanceMonitoringReportRepository extends Repository<InstanceMonit
 	}
 
 	/** An acceptance confirms delivery even after another main reclaims the report. */
-	async markDelivered(id: string, deliveredAt: Date): Promise<boolean> {
-		const result = await this.update(
+	async markDelivered(id: string, deliveredAt: Date, ctx: OperationContext): Promise<boolean> {
+		const result = await this.table.managerFor(ctx).update(
+			InstanceMonitoringReport,
 			{ id, status: Not('delivered') },
 			{
 				attempts: () => 'attempts + 1',
@@ -164,8 +198,10 @@ export class InstanceMonitoringReportRepository extends Repository<InstanceMonit
 		claimedAt: Date,
 		error: string,
 		failedAt: Date,
+		ctx: OperationContext,
 	): Promise<boolean> {
-		const result = await this.update(
+		const result = await this.table.managerFor(ctx).update(
+			InstanceMonitoringReport,
 			{ id, status: 'sending', lastAttemptAt: claimedAt },
 			{
 				attempts: () => 'attempts + 1',
@@ -181,11 +217,14 @@ export class InstanceMonitoringReportRepository extends Repository<InstanceMonit
 	 * Stop trying to deliver this report. Its days are covered by the next one.
 	 * Already delivered report stays delivered.
 	 */
-	async markSkipped(id: string): Promise<boolean> {
-		const result = await this.update(
-			{ id, status: 'pending' },
-			{ status: 'skipped_after_max_retries' },
-		);
+	async markSkipped(id: string, ctx: OperationContext): Promise<boolean> {
+		const result = await this.table
+			.managerFor(ctx)
+			.update(
+				InstanceMonitoringReport,
+				{ id, status: 'pending' },
+				{ status: 'skipped_after_max_retries' },
+			);
 		return result.affected === 1;
 	}
 }

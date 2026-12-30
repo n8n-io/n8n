@@ -16,6 +16,7 @@ import type { WorkflowFinderService } from '@/workflows/workflow-finder.service'
 import type { WorkflowReviewAuthorizationService } from '../workflow-review-authorization.service';
 import { WorkflowReviewFeatureGate } from '../workflow-review-feature-gate.service';
 import { WorkflowReviewRequestStatusService } from '../workflow-review-request-status.service';
+import type { WorkflowReviewRequirementService } from '../workflow-review-requirement.service';
 
 const user = mock<User>({ id: 'user-1' });
 
@@ -40,6 +41,7 @@ describe('WorkflowReviewRequestStatusService.list', () => {
 		requestRepository,
 		userRepository,
 		authorizationService,
+		mock<WorkflowReviewRequirementService>(),
 	);
 
 	const query = mock<ListWorkflowReviewRequestsQueryDto>({
@@ -107,8 +109,21 @@ describe('WorkflowReviewRequestStatusService.list', () => {
 		mockLatestReview({ decision: 'changes_requested' });
 		userRepository.findManyByIds.mockResolvedValue([reviewer]);
 
-		const { count, data } = await service.list(user, query);
+		const { count, data } = await service.list(
+			user,
+			mock<ListWorkflowReviewRequestsQueryDto>({
+				workflowId: 'wf-1',
+				state: 'open',
+				skip: 0,
+				take: 1,
+			}),
+		);
 
+		expect(requestRepository.findRequestsForWorkflow).toHaveBeenCalledWith(
+			'wf-1',
+			{ state: 'open', skip: 0, take: 1 },
+			{},
+		);
 		expect(userRepository.findManyByIds).toHaveBeenCalledWith(['user-2']);
 		expect(count).toBe(1);
 		expect(data).toEqual([

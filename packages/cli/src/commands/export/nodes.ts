@@ -4,7 +4,7 @@ import { createWriteStream } from 'fs';
 import { mkdir } from 'fs/promises';
 import type { INodeTypeBaseDescription } from 'n8n-workflow';
 import path from 'path';
-import z from 'zod';
+import z from 'zod/v3';
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 

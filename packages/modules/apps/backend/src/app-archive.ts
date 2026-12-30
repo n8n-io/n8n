@@ -1,8 +1,6 @@
 import { Service } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 import path from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 
 import type { AppFiles } from './storage/app-version-stores';
 import { AppsConfig } from './apps.config';
@@ -32,25 +30,21 @@ export class AppArchive {
 		}
 		this.checkFilePaths(new Set(normalized.keys()));
 		this.checkBundle(normalized, bundle);
-		const { Header, Pack, ReadEntry } = await import('tar');
-		const archive = new Pack({ gzip: { portable: true }, portable: true, noMtime: true });
-		const root = new ReadEntry(new Header({ path: './', size: 0, mode: 0o755, type: 'Directory' }));
-		root.end();
-		archive.write(root);
-		for (const [name, content] of normalized) {
-			const entry = new ReadEntry(
-				new Header({ path: name, size: content.length, mode: 0o644, type: 'File' }),
-			);
-			entry.end(content);
-			archive.write(entry);
-		}
-		archive.end();
+		const { WriteEntry, create } = await import('tar');
+		const packEntries = [
+			new WriteEntry({ path: './', size: 0, mode: 0o755, type: 'Directory' }),
+			...[...normalized].map(
+				([name, content]) =>
+					new WriteEntry({ path: name, size: content.length, mode: 0o644, type: 'File' }, content),
+			),
+		];
+		const archive = create({ gzip: true, portable: true, noMtime: true }, packEntries);
 		const chunks: Buffer[] = [];
 		let compressedSize = 0;
 		for await (const chunk of archive) {
 			compressedSize += chunk.length;
 			this.checkCompressedSize(compressedSize);
-			chunks.push(chunk);
+			chunks.push(Buffer.from(chunk));
 		}
 		return Buffer.concat(chunks);
 	}
@@ -79,46 +73,32 @@ export class AppArchive {
 				'App artifact must be a gzip archive. Save the source or bundle again.',
 			);
 		}
-		const { Parser } = await import('tar');
+		const { entries: readTarEntries } = await import('tar');
 		const files = new Map<string, Buffer>();
 		const fileNames = new Set<string>();
 		const paths = new Set<string>();
 		let size = 0;
-		let entries = 0;
-		const parser = new Parser({
-			strict: true,
-			filter: (_name, entry) => {
-				try {
-					if (!('type' in entry)) return false;
-					this.checkLimits(size, ++entries);
-					if (entry.type !== 'File' && entry.type !== 'Directory') {
-						throw new BadRequestError('App artifacts can contain only files and directories.');
-					}
-					if (entry.type === 'Directory' && /^(\.\/)*\.?\/?$/.test(entry.path)) return false;
-					const name = this.filePath(entry.path);
-					if (paths.has(name)) throw new BadRequestError('App artifact contains duplicate paths.');
-					paths.add(name);
-					if (!Number.isSafeInteger(entry.size) || entry.size < 0) {
-						throw new BadRequestError('App artifact contains an invalid file size.');
-					}
-					size += entry.size;
-					this.checkLimits(size, entries);
-					if (entry.type !== 'File') return false;
-					fileNames.add(name);
-					return includeFile(name);
-				} catch (error) {
-					parser.abort(error instanceof Error ? error : new Error(String(error)));
-					return false;
-				}
-			},
-			onReadEntry: (entry) => {
-				const chunks: Buffer[] = [];
-				entry.on('data', (chunk: Buffer) => chunks.push(chunk));
-				entry.on('end', () => files.set(this.filePath(entry.path), Buffer.concat(chunks)));
-			},
-		});
+		let entryCount = 0;
 		try {
-			await pipeline(Readable.from(slices(body)), parser);
+			for await (const entry of readTarEntries(slices(body), { strict: true })) {
+				this.checkLimits(size, ++entryCount);
+				if (entry.type !== 'File' && entry.type !== 'Directory') {
+					throw new BadRequestError('App artifacts can contain only files and directories.');
+				}
+				if (entry.type === 'Directory' && /^(\.\/)*\.?\/?$/.test(entry.path)) continue;
+				const name = this.filePath(entry.path);
+				if (paths.has(name)) throw new BadRequestError('App artifact contains duplicate paths.');
+				paths.add(name);
+				if (!Number.isSafeInteger(entry.size) || entry.size < 0) {
+					throw new BadRequestError('App artifact contains an invalid file size.');
+				}
+				size += entry.size;
+				this.checkLimits(size, entryCount);
+				if (entry.type !== 'File') continue;
+				fileNames.add(name);
+				if (!includeFile(name)) continue;
+				files.set(name, Buffer.from(await entry.bytes()));
+			}
 		} catch (error) {
 			throw BadRequestError.wrap(
 				'App artifact is invalid or exceeds the archive limits. Check the files and configured limits.',

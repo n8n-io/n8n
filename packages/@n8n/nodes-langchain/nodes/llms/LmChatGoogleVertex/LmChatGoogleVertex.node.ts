@@ -4,6 +4,7 @@ import {
 	makeN8nLlmFailedAttemptHandler,
 	N8nLlmTracing,
 	getConnectionHintNoticeField,
+	usageMetadataTokensUsageParser,
 } from '@n8n/ai-utilities';
 import {
 	NodeConnectionTypes,
@@ -105,7 +106,7 @@ export class LmChatGoogleVertex implements INodeType {
 				type: 'string',
 				description:
 					'The model which will generate the completion. <a href="https://cloud.google.com/vertex-ai/generative-ai/docs/learn/models">Learn more</a>.',
-				default: 'gemini-2.5-flash',
+				default: 'gemini-3.8-flash',
 				builderHint: {
 					propertyHint:
 						'Choose a stable Gemini model from the Vertex model list for the configured project and location. Do not copy Gemini API model IDs into Vertex without checking the list. ' +
@@ -183,7 +184,12 @@ export class LmChatGoogleVertex implements INodeType {
 				temperature: options.temperature,
 				maxOutputTokens: options.maxOutputTokens,
 				safetySettings,
-				callbacks: [new N8nLlmTracing(this, { errorDescriptionMapper })],
+				callbacks: [
+					new N8nLlmTracing(this, {
+						errorDescriptionMapper,
+						tokensUsageParser: usageMetadataTokensUsageParser,
+					}),
+				],
 				// Handle ChatVertexAI invocation errors to provide better error messages
 				onFailedAttempt: makeN8nLlmFailedAttemptHandler(this, (error: any) => {
 					// eslint-disable-next-line @typescript-eslint/no-unsafe-member-access

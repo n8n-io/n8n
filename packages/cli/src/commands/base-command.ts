@@ -17,6 +17,7 @@ import { DbConnection, DeploymentKeyRepository } from '@n8n/db';
 import { SystemTaskMetadata } from '@n8n/decorators';
 import type { SystemTaskClass } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { Tournament } from '@n8n/tournament';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	BinaryDataBlobManager,
@@ -103,6 +104,9 @@ export abstract class BaseCommand<F = never> {
 	/** Whether to init the expression engine. Only commands that evaluate workflow expressions need it. */
 	protected needsExpressionEngine = false;
 
+	/** Whether to load the node and credential types. */
+	protected needsNodeTypes = true;
+
 	/**
 	 * Whether to seed missing `instance.id` / `signing.hmac` deployment-key rows.
 	 * Only server processes hold the encryption key these are derived from.
@@ -126,7 +130,7 @@ export abstract class BaseCommand<F = never> {
 
 		this.nodeTypes = Container.get(NodeTypes);
 
-		await Container.get(LoadNodesAndCredentials).init();
+		if (this.needsNodeTypes) await Container.get(LoadNodesAndCredentials).init();
 		Container.get(NodeTypesProxy).registerProvider(this.nodeTypes);
 
 		const useRedisForLocking =
@@ -209,6 +213,10 @@ export abstract class BaseCommand<F = never> {
 		await Container.get(TelemetryEventRelay).init();
 		Container.get(ActivityEventRelay).init();
 		Container.get(WorkflowFailureNotificationEventRelay).init();
+
+		// On every engine: `Expression.resolveWithoutWorkflow` always uses the
+		// legacy evaluator.
+		Expression.registerLegacyEvaluator(Tournament);
 
 		if (this.needsExpressionEngine) {
 			const {
@@ -396,11 +404,40 @@ export abstract class BaseCommand<F = never> {
 		this.logger.error(error.stack!);
 	}
 
+	/**
+	 * The license only gates writing new data to Azure. On n8n Cloud the platform sets the
+	 * mode and the user cannot change it, so instead of exiting, return and let the caller
+	 * write new data to `fallbackMode`. Existing Azure data stays readable while the
+	 * container is configured. After a license renewal, the instance keeps writing to
+	 * `fallbackMode` until it restarts.
+	 */
+	private onUnlicensedAzureStorage(
+		kind: 'binary data' | 'execution data',
+		modeEnvVar: string,
+		fallbackMode: string,
+	) {
+		if (this.globalConfig.deployment.type === 'cloud') {
+			this.logger.warn(
+				`The license does not cover Azure Blob ${kind} storage. Storing new ${kind} in \`${fallbackMode}\` mode because this is an n8n Cloud deployment. Existing ${kind} in Azure stays readable. Restart the instance after renewing the license to write new ${kind} to Azure again.`,
+			);
+			return;
+		}
+
+		this.logger.error(
+			`Azure Blob ${kind} storage requires a valid license. Either set \`${modeEnvVar}\` to something else, or upgrade to a license that supports this feature.`,
+		);
+		process.exit(1);
+	}
+
 	async initBinaryDataService() {
 		const binaryDataConfig = Container.get(BinaryDataConfig);
 		const binaryDataService = Container.get(BinaryDataService);
+		const licenseState = Container.get(LicenseState);
+		const isAzureConfigured = Container.get(AzureBlobConfig).containerName !== '';
 		const isS3WriteMode = binaryDataConfig.mode === 's3';
-		const isAzureWriteMode = binaryDataConfig.mode === 'azure';
+		let isAzureWriteMode = binaryDataConfig.mode === 'azure';
+		const cloudAzureFallbackMode =
+			this.globalConfig.executions.mode === 'queue' ? 'database' : 'filesystem';
 
 		const { DatabaseManager } = await import('@/binary-data/database.manager.js');
 		binaryDataService.setManager('database', Container.get(DatabaseManager));
@@ -413,17 +450,24 @@ export abstract class BaseCommand<F = never> {
 				);
 				process.exit(1);
 			}
-		}
-
-		if (isAzureWriteMode) {
-			const isLicensed = Container.get(LicenseState).isBinaryDataAzureLicensed();
-			if (!isLicensed) {
+			if (Container.get(ObjectStoreConfig).bucket.name === '') {
 				this.logger.error(
-					'Azure Blob binary data storage requires a valid license. Either set `N8N_DEFAULT_BINARY_DATA_MODE` to something else, or upgrade to a license that supports this feature.',
+					'S3 binary data storage requires `N8N_EXTERNAL_STORAGE_S3_BUCKET_NAME` to be set.',
 				);
 				process.exit(1);
 			}
-			if (Container.get(AzureBlobConfig).containerName === '') {
+		}
+
+		if (isAzureWriteMode) {
+			if (!licenseState.isBinaryDataAzureLicensed()) {
+				this.onUnlicensedAzureStorage(
+					'binary data',
+					'N8N_DEFAULT_BINARY_DATA_MODE',
+					cloudAzureFallbackMode,
+				);
+				binaryDataConfig.mode = cloudAzureFallbackMode;
+				isAzureWriteMode = false;
+			} else if (!isAzureConfigured) {
 				this.logger.error(
 					'Azure Blob binary data storage requires `N8N_EXTERNAL_STORAGE_AZURE_CONTAINER_NAME` to be set.',
 				);
@@ -431,16 +475,14 @@ export abstract class BaseCommand<F = never> {
 			}
 		}
 
-		const executionDataMode = Container.get(StorageConfig).mode;
+		const storageConfig = Container.get(StorageConfig);
+		const executionDataMode = storageConfig.mode;
 		const isS3Configured = Container.get(ObjectStoreConfig).bucket.name !== '';
-		const isAzureConfigured = Container.get(AzureBlobConfig).containerName !== '';
 		const isExecutionDataS3Mode = executionDataMode === 's3';
-		const isExecutionDataAzureMode = executionDataMode === 'azure';
-		const isExecutionDataS3Licensed = Container.get(LicenseState).isExecutionDataS3Licensed();
-		const isExecutionDataAzureLicensed = Container.get(LicenseState).isExecutionDataAzureLicensed();
+		let isExecutionDataAzureMode = executionDataMode === 'azure';
 
 		if (isExecutionDataS3Mode) {
-			if (!isExecutionDataS3Licensed) {
+			if (!licenseState.isExecutionDataS3Licensed()) {
 				this.logger.error(
 					'S3 execution data storage requires a valid license. Either set `N8N_EXECUTION_DATA_STORAGE_MODE` to something else, or upgrade to a license that supports this feature.',
 				);
@@ -455,13 +497,15 @@ export abstract class BaseCommand<F = never> {
 		}
 
 		if (isExecutionDataAzureMode) {
-			if (!isExecutionDataAzureLicensed) {
-				this.logger.error(
-					'Azure Blob execution data storage requires a valid license. Either set `N8N_EXECUTION_DATA_STORAGE_MODE` to something else, or upgrade to a license that supports this feature.',
+			if (!licenseState.isExecutionDataAzureLicensed()) {
+				this.onUnlicensedAzureStorage(
+					'execution data',
+					'N8N_EXECUTION_DATA_STORAGE_MODE',
+					cloudAzureFallbackMode,
 				);
-				process.exit(1);
-			}
-			if (!isAzureConfigured) {
+				storageConfig.mode = cloudAzureFallbackMode;
+				isExecutionDataAzureMode = false;
+			} else if (!isAzureConfigured) {
 				this.logger.error(
 					'Azure Blob execution data storage requires `N8N_EXTERNAL_STORAGE_AZURE_CONTAINER_NAME` to be set.',
 				);
@@ -592,9 +636,32 @@ export abstract class BaseCommand<F = never> {
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, POLICY_MODULES);
 	}
 
+	/**
+	 * Registers the workflow review rules, so a one-off command that publishes is refused what the
+	 * server refuses. Call after `initLicense()`: the module is license-gated. Call it once per
+	 * process: a second init of the module throws.
+	 */
+	async initWorkflowReviews() {
+		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['workflow-reviews']);
+	}
+
 	/** One-off commands that run workflows init only the modules they need. */
 	async initExecutionLedger() {
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['execution-ledger']);
+	}
+
+	async initExecutionLimits() {
+		await this.moduleRegistry.initModules(this.instanceSettings.instanceType, ['execution-limits']);
+	}
+
+	/** Registers core and module fold steps, so server startup and replay see the same set. */
+	protected async registerFoldSteps(): Promise<void> {
+		const { FoldStepRegistry } = await import('@n8n/db');
+		const { WorkflowStatisticsFoldStep } = await import(
+			'@/services/workflow-statistics.fold-step.js'
+		);
+		Container.get(FoldStepRegistry).register(Container.get(WorkflowStatisticsFoldStep));
+		await this.moduleRegistry.registerFoldSteps?.();
 	}
 
 	/** Starts one code execution backend. An instance never loads both. */

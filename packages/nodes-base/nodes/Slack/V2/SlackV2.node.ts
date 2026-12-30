@@ -57,6 +57,7 @@ import { userGroupFields, userGroupOperations } from './UserGroupDescription';
 import { configureWaitTillDate } from '../../../utils/sendAndWait/configureWaitTillDate.util';
 import { sendAndWaitWebhooksDescription } from '../../../utils/sendAndWait/descriptions';
 import {
+	FORM_VERSION_OVERWRITE,
 	getSendAndWaitProperties,
 	SEND_AND_WAIT_WAITING_TOOLTIP,
 } from '../../../utils/sendAndWait/utils';
@@ -184,7 +185,10 @@ export class SlackV2 implements INodeType {
 						unauthorizedReplyField,
 						postDecisionBehaviorField,
 					],
-					{ extraOptions: [replyToMessageField] },
+					{
+						extraOptions: [replyToMessageField],
+						formVersion: FORM_VERSION_OVERWRITE['n8n-nodes-base.slack'],
+					},
 				).filter((p) => p.name !== 'subject'),
 				...starOperations,
 				...starFields,

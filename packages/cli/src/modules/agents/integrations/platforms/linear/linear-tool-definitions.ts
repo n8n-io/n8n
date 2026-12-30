@@ -211,7 +211,7 @@ const updateIssueActionInputSchema = z.object({
 		})
 		.strict()
 		.refine(hasUpdateIssueField, {
-			message: 'Provide at least one issue field to update.',
+			error: 'Provide at least one issue field to update.',
 		}),
 });
 

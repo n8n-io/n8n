@@ -1,6 +1,7 @@
 import { createComponentRenderer } from '@/__tests__/render';
+import { EditorEnabledFeaturesKey } from '@/app/constants/injectionKeys';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	createCanvasNodeProvide,
 	createCanvasProvide,
@@ -63,6 +64,15 @@ const stubs = {
 		props: ['icon-source', 'size', 'shrink', 'disabled'],
 	},
 };
+
+const pastRunProvide = (
+	blockedNodeTypes: string[] = [],
+	blockedCredentialTypes: string[] = [],
+) => ({
+	[EditorEnabledFeaturesKey as symbol]: computed(() => ({
+		pastRun: { blockedNodeTypes, blockedCredentialTypes },
+	})),
+});
 
 const renderComponent = createComponentRenderer(CanvasNodeDefault, {
 	global: {
@@ -173,6 +183,45 @@ describe('CanvasNodeDefault', () => {
 			expect(node).not.toHaveTextContent('send: message');
 		});
 
+		it('renders the normal look for a node restricted now in a past run', () => {
+			const { getByTestId, queryByTestId } = renderComponent({
+				global: {
+					stubs,
+					provide: {
+						...createCanvasNodeProvide({
+							data: { type: 'n8n-nodes-base.slack', subtitle: 'send: message' },
+						}),
+						...pastRunProvide(),
+					},
+				},
+			});
+
+			const node = getByTestId('canvas-default-node');
+			expect(node).not.toHaveClass('disabled');
+			expect(node.querySelector('node-icon-stub')).not.toHaveAttribute('disabled', 'true');
+			expect(queryByTestId('canvas-node-restricted')).not.toBeInTheDocument();
+			expect(node).toHaveTextContent('send: message');
+			expect(getByTestId('node-restriction-hint')).toBeInTheDocument();
+			expect(queryByTestId('node-restricted')).not.toBeInTheDocument();
+		});
+
+		it('keeps the restricted treatment in a past run that was blocked for this node type', () => {
+			const { getByTestId } = renderComponent({
+				global: {
+					stubs,
+					provide: {
+						...createCanvasNodeProvide({
+							data: { type: 'n8n-nodes-base.slack', subtitle: 'send: message' },
+						}),
+						...pastRunProvide(['n8n-nodes-base.slack']),
+					},
+				},
+			});
+
+			expect(getByTestId('canvas-default-node')).toHaveClass('disabled');
+			expect(getByTestId('canvas-node-restricted')).toHaveTextContent('Restricted');
+		});
+
 		it('keeps the lock visible on a deactivated restricted node', () => {
 			const { getByTestId } = renderComponent({
 				global: {
@@ -186,6 +235,23 @@ describe('CanvasNodeDefault', () => {
 			});
 
 			expect(getByTestId('node-restricted')).toBeInTheDocument();
+		});
+
+		it('shows the hint lock on a deactivated node restricted now in a past run', () => {
+			const { getByTestId, queryByTestId } = renderComponent({
+				global: {
+					stubs,
+					provide: {
+						...createCanvasNodeProvide({
+							data: { type: 'n8n-nodes-base.slack', disabled: true },
+						}),
+						...pastRunProvide(),
+					},
+				},
+			});
+
+			expect(getByTestId('node-restriction-hint')).toBeInTheDocument();
+			expect(queryByTestId('node-restricted')).not.toBeInTheDocument();
 		});
 	});
 
@@ -556,6 +622,28 @@ describe('CanvasNodeDefault', () => {
 			});
 
 			expect(getByTestId('canvas-configuration-node')).toMatchSnapshot();
+		});
+
+		it('should show the full name as the label title', () => {
+			const label = 'Send a message in Slack to the support channel';
+			const { getByText } = renderComponent({
+				global: {
+					stubs,
+					provide: {
+						...createCanvasNodeProvide({
+							label,
+							data: {
+								render: {
+									type: CanvasNodeRenderType.Default,
+									options: { configuration: true },
+								},
+							},
+						}),
+					},
+				},
+			});
+
+			expect(getByText(label)).toHaveAttribute('title', label);
 		});
 
 		it('should render configurable configuration node correctly', () => {

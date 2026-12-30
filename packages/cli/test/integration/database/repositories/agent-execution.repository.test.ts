@@ -1,4 +1,5 @@
-import type { FolderRepository } from '@n8n/db';
+import type { EventService } from '@n8n/backend-services';
+import type { AgentTraceCollectionService } from '@/modules/agents/agent-trace-collection.service';
 import { AgentProjectDeletionRepository } from '@/modules/agents/repositories/agent-project-deletion.repository';
 import type {
 	AgentSessionOrigin,
@@ -13,11 +14,13 @@ import {
 	type CredentialProvider,
 } from '@n8n/agents';
 import { createTeamProject, mockLogger, testDb, testModules } from '@n8n/backend-test-utils';
-import { AgentsConfig, AiConfig, GlobalConfig } from '@n8n/config';
+import { AgentsConfig, AiConfig } from '@n8n/config';
 import {
 	ServiceAccountRepository,
 	SettingsRepository,
 	UserRepository,
+	type AgentExecutionStatisticsRepository,
+	type FolderRepository,
 	type OperationContext,
 	type User,
 } from '@n8n/db';
@@ -32,14 +35,19 @@ import { jsonParse } from 'n8n-workflow';
 import { createRequire } from 'node:module';
 import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createAgent, ensureInstanceAgent } from '@test-integration/db/agents';
 
 import type { AgentUsageTelemetryService } from '@/modules/agents/agent-usage-telemetry.service';
 import type { AgentExecutionMetrics } from '@/modules/agents/agent-execution-metrics';
+import type { AgentGoalBasedTelemetryService } from '@/modules/agents/agent-goal-based-telemetry.service';
 import type { Publisher } from '@n8n/backend-services';
+import { testCluster } from '@/modules/agents/__tests__/test-utils/cluster';
+import { AgentQueueMetrics } from '@/modules/agents/queue/agent-queue-metrics';
 import type { ExternalHooks } from '@/external-hooks';
+import { AgentAttentionFlagRepository } from '@/modules/agents/repositories/agent-attention-flag.repository';
+import { AgentBackgroundJob } from '@/modules/agents/entities/agent-background-job.entity';
 import { AgentBackgroundJobRepository } from '@/modules/agents/repositories/agent-background-job.repository';
 import { AgentBackgroundJobService } from '@/modules/agents/background/agent-background-job.service';
 import { SubAgentBackgroundRunner } from '@/modules/agents/background/sub-agent-background-runner';
@@ -54,7 +62,7 @@ import type { ExecutionPersistence } from '@/executions/execution-persistence';
 import { AgentWakeService } from '@/modules/agents/background/agent-wake.service';
 import { AgentExecutionOrchestratorService } from '@/modules/agents/agent-execution-orchestrator.service';
 import type { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
-import type { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
+import type { AgentRuntimeLoaderService } from '@/modules/agents/agent-runtime-loader.service';
 import type { AgentRunTracingService } from '@/modules/agents/agent-run-tracing.service';
 import type { AgentSandboxRuntimeService } from '@/modules/agents/agent-sandbox-runtime.service';
 import {
@@ -71,6 +79,10 @@ import { formatPreviewSessionContext } from '@/modules/agents/format-agent-sessi
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import { AgentsSettingsService } from '@/modules/agents/agents-settings.service';
 import type { AgentExecutionUpdateBroadcaster } from '@/modules/agents/agent-execution-update-broadcaster';
+import {
+	AGENT_EXECUTION_LIVENESS_GRACE_MS,
+	AgentExecutionLiveness,
+} from '@/modules/agents/agent-execution-liveness';
 import { AgentInterruptedExecutionSweeper } from '@/modules/agents/agent-interrupted-execution-sweeper';
 import { AgentTurnExecutionService } from '@/modules/agents/agent-turn-execution.service';
 import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
@@ -101,7 +113,7 @@ import { N8NCheckpointStorage } from '@/modules/agents/integrations/n8n-checkpoi
 import { N8nMemory } from '@/modules/agents/integrations/n8n-memory';
 import { AgentCheckpointRepository } from '@/modules/agents/repositories/agent-checkpoint.repository';
 import { AgentChatAttachment } from '@/modules/agents/entities/agent-chat-attachment.entity';
-import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
+import { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import type { AgentExecution } from '@/modules/agents/entities/agent-execution.entity';
 import { AgentChatAttachmentRepository } from '@/modules/agents/repositories/agent-chat-attachment.repository';
 import { AgentUserDeletionRepository } from '@/modules/agents/repositories/agent-user-deletion.repository';
@@ -188,7 +200,13 @@ describe('AgentExecutionRepository', () => {
 			connection ?? repository.manager.connection,
 			mockLogger(),
 		);
-		const executions = connection ? new AgentExecutionRepository(connection, txRunner) : repository;
+		const executions = connection
+			? new AgentExecutionRepository(
+					connection,
+					txRunner,
+					new AgentAttentionFlagRepository(connection, txRunner),
+				)
+			: repository;
 		const threads = connection
 			? new AgentExecutionThreadRepository(
 					connection,
@@ -235,12 +253,19 @@ describe('AgentExecutionRepository', () => {
 			messageRepository,
 			systemAgents,
 			Container.get(AgentProjectDeletionRepository),
+			new AgentAttentionFlagRepository(connection ?? repository.manager.connection, txRunner),
 			new IntegrationMessageContextService(
 				new AgentThreadRepository(connection ?? repository.manager.connection, txRunner),
-				new AgentResourceRepository(connection ?? repository.manager.connection),
+				new AgentResourceRepository(connection ?? repository.manager.connection, txRunner),
 				mockLogger(),
 			),
 			mock<AgentExecutionMetrics>(),
+			mock<AgentGoalBasedTelemetryService>(),
+			mock<AgentTraceCollectionService>(),
+			mock<EventService>(),
+			testCluster(),
+			new AgentQueueMetrics(),
+			Container.get(AgentsConfig),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(
@@ -275,7 +300,6 @@ describe('AgentExecutionRepository', () => {
 				? new AgentRepository(
 						connection,
 						txRunner,
-						Container.get(GlobalConfig),
 						mock<FolderRepository>(),
 						Container.get(ServiceAccountRepository),
 					)
@@ -286,6 +310,10 @@ describe('AgentExecutionRepository', () => {
 			steering,
 			settingsService,
 			systemAgents,
+			mock<AgentGoalBasedTelemetryService>(),
+			testCluster(),
+			mock<Publisher>(),
+			mockLogger(),
 		);
 		const chatExecutionService = mock<AgentChatExecutionService>();
 		chatExecutionService.withTurnLock.mockImplementation(
@@ -307,6 +335,7 @@ describe('AgentExecutionRepository', () => {
 			messageRepository,
 			attachmentService,
 			executionLogStore,
+			memory,
 			turns: new AgentTurnExecutionService(
 				mockLogger(),
 				executionService,
@@ -316,6 +345,7 @@ describe('AgentExecutionRepository', () => {
 				mock<AgentToolApprovalService>(),
 				mock<AgentKnowledgeUsageTracker>(),
 				mock<AgentSandboxFilesService>(),
+				mock<EventService>(),
 			),
 		};
 	}
@@ -367,6 +397,82 @@ describe('AgentExecutionRepository', () => {
 			fileSizeBytes: 1,
 			source: 'chat',
 		});
+	}
+
+	async function createSessionData(thread: AgentExecutionThread) {
+		const memory = Container.get(N8nMemory).getImplementation(thread.agentId);
+		const resourceId = `session:${thread.id}`;
+		const memoryThread = await memory.saveThread({ id: thread.id, resourceId });
+		await memory.saveMessages({
+			threadId: thread.id,
+			resourceId,
+			messages: [
+				{
+					id: uuid(),
+					createdAt: new Date(),
+					role: 'user',
+					content: [{ type: 'text', text: 'Session input' }],
+				},
+			],
+		});
+		const observations = await memory.appendObservationLogEntries([
+			{
+				observationScopeId: thread.id,
+				marker: 'important',
+				text: 'Session note',
+				tokenCount: 2,
+				createdAt: new Date(),
+			},
+		]);
+		const checkpoints = await Container.get(AgentCheckpointRepository).save(
+			[false, true].map((expired) => ({
+				runId: uuid(),
+				agentId: thread.agentId,
+				threadId: thread.id,
+				expired,
+				state: '{}',
+			})),
+		);
+		const attachment = await attachmentTable.save({
+			...buildAttachment(thread.id),
+			agentId: thread.agentId,
+			projectId: thread.projectId,
+		});
+		const execution = await createExecution({ threadId: thread.id, storedAt: 'fs' });
+		return {
+			thread,
+			memory,
+			memoryThread,
+			messages: await memory.getMessages(thread.id),
+			observations,
+			checkpoints,
+			attachment,
+			execution,
+		};
+	}
+
+	async function expectSessionDataRetained(data: Awaited<ReturnType<typeof createSessionData>>) {
+		const {
+			thread,
+			memory,
+			memoryThread,
+			messages,
+			observations,
+			checkpoints,
+			attachment,
+			execution,
+		} = data;
+		expect(await threadRepo.findOneBy({ id: thread.id })).toEqual(thread);
+		expect(await repository.findOneBy({ id: execution.id })).toEqual(execution);
+		expect(await memory.getThread(thread.id)).toEqual(memoryThread);
+		expect(await memory.getMessages(thread.id)).toEqual(messages);
+		expect(await memory.getObservationLog({ observationScopeId: thread.id })).toEqual(observations);
+		expect(await attachmentTable.findOneBy({ id: attachment.id })).toEqual(attachment);
+		for (const checkpoint of checkpoints) {
+			expect(await Container.get(AgentCheckpointRepository).findByRunId(checkpoint.runId)).toEqual(
+				checkpoint,
+			);
+		}
 	}
 
 	function insertAttachmentAfterSnapshot(attachment: AgentChatAttachment) {
@@ -433,7 +539,7 @@ describe('AgentExecutionRepository', () => {
 
 		afterEach(async () => {
 			vi.restoreAllMocks();
-			await Container.get(AgentBackgroundJobRepository).delete({});
+			await Container.get(DataSource).getRepository(AgentBackgroundJob).delete({});
 		});
 
 		async function startBackgroundChild(gates = 1) {
@@ -542,6 +648,8 @@ describe('AgentExecutionRepository', () => {
 					Container.get(AgentMessageRepository),
 					Container.get(AgentPlanRepository),
 					mock<AgentFileBridge>(),
+					mock<EventService>(),
+					new SystemAgentRegistry(),
 				);
 				const runner = new SubAgentBackgroundRunner(
 					new SubAgentRunner(
@@ -555,6 +663,7 @@ describe('AgentExecutionRepository', () => {
 						mock<SystemAgentUsageRelay>(),
 						mock<AgentChatAttachmentService>({ returnToParent: async () => [] }),
 						mock<AgentSandboxFilesService>(),
+						new SystemAgentRegistry(),
 					),
 					service,
 					mockLogger(),
@@ -579,18 +688,20 @@ describe('AgentExecutionRepository', () => {
 			);
 			if (receipt.status !== 'started') throw new Error('Expected a started child');
 			const readApproval = async () => {
-				const job = await jobs.findOneByOrFail({ id: receipt.jobId });
-				const approval = await main.service.getApproval(job);
+				const job = await Container.get(DataSource)
+					.getRepository(AgentBackgroundJob)
+					.findOneByOrFail({ id: receipt.jobId });
+				const approval = await main.service.getOpenSuspension(job);
 				if (!approval) throw new Error('Expected a pending approval');
 				return { job, approval };
 			};
 			// spawn returns before the child suspends. Read the job row before the
 			// wake assertion so a failed child is distinct from a late wake.
 			const deadline = Date.now() + childSettleTimeoutMs;
-			let suspendedJob = await jobs.findById(receipt.jobId);
+			let suspendedJob = await jobs.findById(receipt.jobId, {});
 			while (suspendedJob?.status === 'running' && Date.now() < deadline) {
 				await new Promise((resolve) => setTimeout(resolve, 50));
-				suspendedJob = await jobs.findById(receipt.jobId);
+				suspendedJob = await jobs.findById(receipt.jobId, {});
 			}
 			const jobState = [
 				`status=${suspendedJob?.status ?? 'missing'}`,
@@ -610,7 +721,7 @@ describe('AgentExecutionRepository', () => {
 					{ cause: error },
 				);
 			}
-			expect(await jobs.findById(receipt.jobId)).toMatchObject({
+			expect(await jobs.findById(receipt.jobId, {})).toMatchObject({
 				status: 'suspended',
 				error: null,
 			});
@@ -647,7 +758,7 @@ describe('AgentExecutionRepository', () => {
 				});
 
 				// Recover the window after checkpoint persistence and before the job was parked.
-				await jobs.resumeIfSuspended(job.id, new Date(Date.now() - 1));
+				await jobs.resumeIfSuspended(job.id, new Date(Date.now() - 1), {});
 				const recovered = fixture.createMain();
 				await recovered.service.reconcile();
 				const current = await fixture.readApproval();
@@ -660,7 +771,7 @@ describe('AgentExecutionRepository', () => {
 				);
 				await vi.waitFor(
 					async () =>
-						expect(await jobs.findById(job.id)).toMatchObject({
+						expect(await jobs.findById(job.id, {})).toMatchObject({
 							status: 'completed',
 							childThreadId: job.childThreadId,
 						}),
@@ -717,8 +828,8 @@ describe('AgentExecutionRepository', () => {
 					{ status: 'suspended', timeoutAt: job.timeoutAt },
 				),
 			).toBe(false);
-			await jobs.markApprovalDelivered(job.id, approval.runId, approval.serializedState);
-			expect((await jobs.findById(job.id))?.notifiedAt).toBeNull();
+			await jobs.markApprovalDelivered(job.id, approval.runId, approval.serializedState, {});
+			expect((await jobs.findById(job.id, {}))?.notifiedAt).toBeNull();
 			await expect(
 				runner.resume(
 					next.job,
@@ -733,7 +844,7 @@ describe('AgentExecutionRepository', () => {
 				context,
 			);
 			await vi.waitFor(
-				async () => expect(await jobs.findById(job.id)).toMatchObject({ status: 'completed' }),
+				async () => expect(await jobs.findById(job.id, {})).toMatchObject({ status: 'completed' }),
 				{ timeout: childSettleTimeoutMs },
 			);
 			expect(fixture.action).toHaveBeenCalledTimes(2);
@@ -746,7 +857,7 @@ describe('AgentExecutionRepository', () => {
 			await expect(
 				runner.resume(job, { token: approval.token, resumeData: { approved: true } }, context),
 			).rejects.toThrow('Database unavailable');
-			expect(await jobs.findById(job.id)).toMatchObject({ status: 'suspended', error: null });
+			expect(await jobs.findById(job.id, {})).toMatchObject({ status: 'suspended', error: null });
 			expect(action).not.toHaveBeenCalled();
 			const runs = await repository.findByThreadIdOrdered(job.childThreadId!);
 			expect(runs).toHaveLength(2);
@@ -767,7 +878,7 @@ describe('AgentExecutionRepository', () => {
 				context,
 			);
 			await vi.waitFor(
-				async () => expect(await jobs.findById(job.id)).toMatchObject({ status: 'completed' }),
+				async () => expect(await jobs.findById(job.id, {})).toMatchObject({ status: 'completed' }),
 				{ timeout: childSettleTimeoutMs },
 			);
 			expect(action).toHaveBeenCalledOnce();
@@ -806,7 +917,7 @@ describe('AgentExecutionRepository', () => {
 				await expire(runId, owner);
 			});
 			await service.cancel(job.parentThreadId, job.id);
-			expect(await jobs.findById(job.id)).toMatchObject({ status: 'cancelled' });
+			expect(await jobs.findById(job.id, {})).toMatchObject({ status: 'cancelled' });
 			expect(await checkpoints.findByRunId(approval.runId)).toMatchObject({ expired: false });
 			await createMain().service.reconcile();
 			for (const runId of [approval.runId, childRunId]) {
@@ -817,18 +928,19 @@ describe('AgentExecutionRepository', () => {
 		it.each(['cancel', 'expire', 'cancel parent'] as const)(
 			'clears a pending child approval on %s',
 			async (reason) => {
-				const { job, approval, runner, service, context, jobs, action, wake } =
+				const { job, approval, runner, service, context, action, wake } =
 					await startBackgroundChild();
+				const jobTable = Container.get(DataSource).getRepository(AgentBackgroundJob);
 				wake.requestWake.mockClear();
 				if (reason === 'expire') {
-					await jobs.update(job.id, { timeoutAt: new Date(Date.now() - 1) });
+					await jobTable.update(job.id, { timeoutAt: new Date(Date.now() - 1) });
 					await service.reconcile();
 				} else if (reason === 'cancel parent') {
 					await service.cancelForParent(agentId, job.parentThreadId, job.parentResourceId);
 				} else {
 					await service.cancel(job.parentThreadId, job.id);
 				}
-				const ended = await jobs.findOneByOrFail({ id: job.id });
+				const ended = await jobTable.findOneByOrFail({ id: job.id });
 				expect(ended.status).toBe(reason === 'expire' ? 'failed' : 'cancelled');
 				if (reason === 'expire') {
 					expect(ended.error).toBe('Approval expired');
@@ -1087,7 +1199,7 @@ describe('AgentExecutionRepository', () => {
 		}
 	});
 
-	it('removes retained and delegated checkpoints without deleting child history', async () => {
+	it('removes retained and delegated checkpoints with descendant session history', async () => {
 		const { threadId, suspension, checkpointRepo, storage } = await startSuspendedApprovalRun();
 		const { executionService } = recordingServices();
 		const state = (await checkpointRepo.findByRunId(suspension.runId))!.state;
@@ -1166,15 +1278,146 @@ describe('AgentExecutionRepository', () => {
 		}
 		expect(await threadRepo.findOneBy({ id: threadId })).toBeNull();
 		expect(await repository.findByThreadIdOrdered(threadId)).toEqual([]);
-		expect(await threadRepo.findOneBy({ id: childThread.id })).toMatchObject({
-			id: childThread.id,
-		});
-		expect(await repository.findOneBy({ id: childExecution.id })).toMatchObject({
-			id: childExecution.id,
-			threadId: childThread.id,
-		});
+		expect(await threadRepo.findOneBy({ id: childThread.id })).toBeNull();
+		expect(await repository.findOneBy({ id: childExecution.id })).toBeNull();
 		expect(await storage.getStatus(suspension.runId, agentId)).toEqual({ status: 'not-found' });
 	});
+
+	it('deletes descendant sessions and execution history only in the same project', async () => {
+		// AGENT-993: Session deletion must follow parentThreadId links across agents.
+		const otherProject = await createTeamProject();
+		const childAgent = await createAgent({
+			id: uuid(),
+			name: 'Child Agent',
+			projectId,
+			integrations: [],
+			tools: {},
+		});
+		const otherProjectAgent = await createAgent({
+			id: uuid(),
+			name: 'Other Project Agent',
+			projectId: otherProject.id,
+			integrations: [],
+			tools: {},
+		});
+		const parent = await createThread();
+		const child = await createThread({
+			agentId: childAgent.id,
+			agentName: childAgent.name,
+			parentThreadId: parent.id,
+			parentAgentId: parent.agentId,
+		});
+		const grandchild = await createThread({
+			parentThreadId: child.id,
+			parentAgentId: child.agentId,
+		});
+		const sibling = await createThread({
+			agentId: childAgent.id,
+			agentName: childAgent.name,
+			parentThreadId: parent.id,
+			parentAgentId: parent.agentId,
+		});
+		const unrelated = await createThread({
+			agentId: childAgent.id,
+			agentName: childAgent.name,
+		});
+		const otherProjectThread = await createThread({
+			agentId: otherProjectAgent.id,
+			agentName: otherProjectAgent.name,
+			projectId: otherProject.id,
+			parentThreadId: parent.id,
+			parentAgentId: parent.agentId,
+		});
+		const beyondProjectBoundary = await createThread({
+			parentThreadId: otherProjectThread.id,
+			parentAgentId: otherProjectThread.agentId,
+		});
+		const descendants = [child, grandchild, sibling];
+		const preserved = [unrelated, otherProjectThread, beyondProjectBoundary];
+		const deleted = [parent, ...descendants];
+		const deletedData = [];
+		const preservedData = [];
+		for (const thread of deleted) {
+			deletedData.push(await createSessionData(thread));
+		}
+		for (const thread of preserved) {
+			preservedData.push(await createSessionData(thread));
+		}
+		const { executionService, memory, attachmentService, executionLogStore } = recordingServices();
+		memory.getImplementation.mockImplementation((id) =>
+			Container.get(N8nMemory).getImplementation(id),
+		);
+		const expectCommitted = async () => {
+			for (const thread of deleted) {
+				expect(await peer.manager.findOneBy(AgentExecutionThread, { id: thread.id })).toBeNull();
+			}
+		};
+		attachmentService.deleteStoredData.mockImplementation(expectCommitted);
+		executionLogStore.delete.mockImplementation(expectCommitted);
+
+		expect(await executionService.deleteThread(projectId, agentId, parent.id, viewerId)).toBe(true);
+
+		for (const thread of [unrelated, beyondProjectBoundary]) {
+			const page = await executionService.getThreads(projectId, thread.agentId, viewerId, 10);
+			expect(page.threads.map(({ id }) => id)).toEqual([thread.id]);
+		}
+		for (const data of preservedData) {
+			await expectSessionDataRetained(data);
+		}
+		for (const { thread, memory: store, attachment, execution, checkpoints } of deletedData) {
+			expect(await threadRepo.findOneBy({ id: thread.id })).toBeNull();
+			expect(await repository.findByThreadIdOrdered(thread.id)).toEqual([]);
+			expect(
+				await executionService.getThreadDetail(thread.id, projectId, thread.agentId, viewerId),
+			).toBeNull();
+			expect(await store.getThread(thread.id)).toBeNull();
+			expect(await store.getMessages(thread.id)).toEqual([]);
+			expect(await store.getObservationLog({ observationScopeId: thread.id })).toEqual([]);
+			expect(await attachmentTable.findOneBy({ id: attachment.id })).toBeNull();
+			for (const checkpoint of checkpoints) {
+				expect(
+					await Container.get(AgentCheckpointRepository).findByRunId(checkpoint.runId),
+				).toBeNull();
+			}
+			expect(attachmentService.deleteStoredData).toHaveBeenCalledWith([attachment.binaryDataId], {
+				threadId: thread.id,
+			});
+			expect(executionLogStore.delete).toHaveBeenCalledWith([
+				{
+					agentId: thread.agentId,
+					threadId: thread.id,
+					executionId: execution.id,
+					storedAt: 'fs',
+				},
+			]);
+		}
+		expect(memory.getImplementation).toHaveBeenCalledTimes(deleted.length);
+		expect(attachmentService.deleteStoredData).toHaveBeenCalledTimes(deleted.length);
+		expect(executionLogStore.delete).toHaveBeenCalledTimes(deleted.length);
+	});
+
+	it.each([false, true])(
+		'deletes cyclic sessions once (self-reference: %s)',
+		async (selfReference) => {
+			const parent = await createThread();
+			const child = await createThread({ parentThreadId: parent.id, parentAgentId: agentId });
+			const grandchild = await createThread({ parentThreadId: child.id, parentAgentId: agentId });
+			await threadRepo.update(parent.id, {
+				parentThreadId: selfReference ? parent.id : grandchild.id,
+				parentAgentId: agentId,
+			});
+			const memoryBackend = mock<ReturnType<N8nMemory['getImplementation']>>();
+			const { executionService } = recordingServices(memoryBackend);
+
+			expect(await executionService.deleteThread(projectId, agentId, parent.id, viewerId)).toBe(
+				true,
+			);
+
+			const ids = [parent.id, child.id, grandchild.id];
+			expect(await threadRepo.findManyByIds(ids)).toEqual([]);
+			expect(memoryBackend.deleteThread.mock.calls.map(([id]) => id).sort()).toEqual(ids.sort());
+		},
+	);
 
 	it('removes a large batch of delegated checkpoints', async () => {
 		const { threadId, suspension, checkpointRepo } = await startSuspendedApprovalRun();
@@ -1233,11 +1476,19 @@ describe('AgentExecutionRepository', () => {
 		);
 	});
 
-	it('rolls back session database cleanup when memory cleanup fails', async () => {
+	it('rolls back the entire session tree when descendant memory cleanup fails', async () => {
 		const { threadId, suspension, checkpointRepo } = await startSuspendedApprovalRun();
 		const attachment = await attachmentTable.save(buildAttachment(threadId));
+		const child = await createThread({ parentThreadId: threadId, parentAgentId: agentId });
+		const childData = await createSessionData(child);
+		const store = Container.get(N8nMemory).getImplementation(agentId);
+		const memoryBefore = await store.getThread(threadId);
+		const messagesBefore = await store.getMessages(threadId);
 		const memoryBackend = mock<ReturnType<N8nMemory['getImplementation']>>();
-		memoryBackend.deleteThread.mockRejectedValue(new Error('Memory cleanup failed'));
+		memoryBackend.deleteThread.mockImplementation(async (id, ctx) => {
+			await store.deleteThread(id, ctx);
+			if (id === child.id) throw new Error('Memory cleanup failed');
+		});
 		const { executionService, attachmentService, executionLogStore } =
 			recordingServices(memoryBackend);
 		const executionsBefore = await repository.findByThreadIdOrdered(threadId);
@@ -1250,6 +1501,9 @@ describe('AgentExecutionRepository', () => {
 		expect(await threadRepo.findOneBy({ id: threadId })).not.toBeNull();
 		expect(await repository.findByThreadIdOrdered(threadId)).toEqual(executionsBefore);
 		expect(await attachmentTable.findOneBy({ id: attachment.id })).toEqual(attachment);
+		expect(await store.getThread(threadId)).toEqual(memoryBefore);
+		expect(await store.getMessages(threadId)).toEqual(messagesBefore);
+		await expectSessionDataRetained(childData);
 		expect(attachmentService.deleteStoredData).not.toHaveBeenCalled();
 		expect(executionLogStore.delete).not.toHaveBeenCalled();
 	});
@@ -1532,15 +1786,14 @@ describe('AgentExecutionRepository', () => {
 			const other = await createAdmin();
 			const fixture = await startSuspendedApprovalRun(owner, 2);
 			const { storage, checkpointRepo, executionService, turns, threadId, suspension } = fixture;
-			const runtimeCache = mock<AgentRuntimeCacheService>();
+			const runtimeLoader = mock<AgentRuntimeLoaderService>();
 			const runtime = fixture.makeAgent(storage.getStorage(agentId));
-			runtimeCache.getRuntime.mockResolvedValue({
+			runtimeLoader.loadRuntime.mockResolvedValue({
 				agent: runtime,
 				toolRegistry: new Map(),
 				mcpServerAttributions: new Map(),
 				projectId,
 				agentId,
-				toolAccessCheckedAt: Date.now(),
 				telemetryConfiguration: {
 					model: 'mock',
 					channels: [],
@@ -1550,13 +1803,14 @@ describe('AgentExecutionRepository', () => {
 					memory_type: 'none',
 				},
 			});
+			runtimeLoader.closeRuntime.mockResolvedValue(undefined);
 			const orchestrator = new AgentExecutionOrchestratorService(
 				mockLogger(),
 				storage,
 				executionService,
 				turns,
 				mock<AgentUsageTelemetryService>(),
-				runtimeCache,
+				runtimeLoader,
 				mock<IntegrationMessageContextService>(),
 				mock<AgentRunTracingService>(),
 				mock<ExternalHooks>(),
@@ -1569,6 +1823,7 @@ describe('AgentExecutionRepository', () => {
 				mock<AgentsSettingsService>(),
 				mock<AgentSkillRefsService>(),
 				mock<UserRepository>(),
+				mock<AgentExecutionStatisticsRepository>(),
 			);
 			const resume = async (
 				user: User,
@@ -1592,7 +1847,7 @@ describe('AgentExecutionRepository', () => {
 				await expect(resume(other)).rejects.toThrow('does not belong to this chat');
 				expect(await checkpointRepo.findByRunId(suspension.runId)).toEqual(checkpoint);
 				expect(await repository.findByThreadIdOrdered(threadId)).toEqual(executions);
-				expect(runtimeCache.getRuntime).not.toHaveBeenCalled();
+				expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();
 				expect(fixture.action).not.toHaveBeenCalled();
 
 				await threadRepo.delete({ id: threadId });
@@ -1661,9 +1916,7 @@ describe('AgentExecutionRepository', () => {
 			timeline,
 		});
 		await repository.update(executionId, {
-			updatedAt: new Date(
-				Date.now() - AgentInterruptedExecutionSweeper.LIVENESS_GRACE_SECONDS * 1000 - 1,
-			),
+			updatedAt: new Date(Date.now() - AGENT_EXECUTION_LIVENESS_GRACE_MS - 1),
 		});
 		const sweeper = new AgentInterruptedExecutionSweeper(
 			mockLogger(),
@@ -1671,7 +1924,8 @@ describe('AgentExecutionRepository', () => {
 			executionService,
 			mock<AgentBackgroundJobService>(),
 			mock<AgentWakeService>(),
-			new AgentsConfig(),
+			new AgentExecutionLiveness(testCluster()),
+			testCluster(),
 		);
 		await sweeper.sweep();
 		const recovered = await repository.findOneByOrFail({ id: executionId });
@@ -2382,9 +2636,11 @@ describe('AgentExecutionRepository', () => {
 			const cutoff = new Date(Date.now() - 120_000);
 			await repository.update(executionId, { updatedAt: new Date(cutoff.getTime() - 1) });
 			const abandoned = await repository.findOneByOrFail({ id: executionId });
-			expect(await remote.executionService.finalizeInterruptedExecution(abandoned, cutoff)).toBe(
-				true,
-			);
+			expect(
+				await remote.executionService.finalizeInterruptedExecution(abandoned, {
+					staleBefore: cutoff,
+				}),
+			).toBe(true);
 			const next = await claim(remote, threadId);
 			expect(next.item.id).toBe(b.id);
 			expect(
@@ -2512,7 +2768,7 @@ describe('AgentExecutionRepository', () => {
 					await repository.update(executionId, { updatedAt: new Date(cutoff.getTime() - 1) });
 					await remote.executionService.finalizeInterruptedExecution(
 						await repository.findOneByOrFail({ id: executionId }),
-						cutoff,
+						{ staleBefore: cutoff },
 					);
 				} else if (reason === 'stop') {
 					await finish(local, active, 'cancelled');
@@ -2946,6 +3202,8 @@ describe('AgentExecutionRepository', () => {
 				registry.register({
 					agentId: systemAgentId,
 					name: 'Test System Agent',
+					visibility: 'user',
+					authorizeUser: async () => true,
 					authorize: async () => true,
 					prepareTurn: vi.fn(),
 				});
@@ -3134,6 +3392,8 @@ describe('AgentExecutionRepository', () => {
 			registry.register({
 				agentId: systemAgentId,
 				name: 'Test System Agent',
+				visibility: 'user',
+				authorizeUser: async () => true,
 				authorize: async () => true,
 				prepareTurn: vi.fn(),
 			});
@@ -3441,10 +3701,14 @@ describe('AgentExecutionRepository', () => {
 				updatedAt: new Date(cutoff.getTime() - 1),
 			});
 			const stale = await repository.findOneByOrFail({ id: active.admission.executionId });
-			await repository.touchRunning(stale.id);
-			expect(await local.executionService.finalizeInterruptedExecution(stale, cutoff)).toBe(false);
+			await repository.touchRunning(stale.id, null);
+			expect(
+				await local.executionService.finalizeInterruptedExecution(stale, { staleBefore: cutoff }),
+			).toBe(false);
 			await repository.update(stale.id, { updatedAt: new Date(cutoff.getTime() - 1) });
-			expect(await local.executionService.finalizeInterruptedExecution(stale, cutoff)).toBe(true);
+			expect(
+				await local.executionService.finalizeInterruptedExecution(stale, { staleBefore: cutoff }),
+			).toBe(true);
 			const next = await claim(local, threadId);
 			expect(next.payload.message).toBe('next');
 			await expect(finish(remote, active)).rejects.toThrow('no longer running');
@@ -3508,9 +3772,11 @@ describe('AgentExecutionRepository', () => {
 						updatedAt: new Date(cutoff.getTime() - 1),
 					});
 					const stale = await repository.findOneByOrFail({ id: active.admission.executionId });
-					expect(await remote.executionService.finalizeInterruptedExecution(stale, cutoff)).toBe(
-						true,
-					);
+					expect(
+						await remote.executionService.finalizeInterruptedExecution(stale, {
+							staleBefore: cutoff,
+						}),
+					).toBe(true);
 				}
 				expect(await remote.queue.claimNext(threadId, async () => true)).toBeNull();
 				expect(await remote.queueRepository.findDeliveryState(active.item.id)).not.toBeNull();
@@ -4731,9 +4997,15 @@ describe('AgentExecutionRepository', () => {
 				threadId: running.id,
 				status: 'running',
 				failureSummary: null,
+				timeline: [{ type: 'reasoning', content: 'Private reasoning', timestamp: 10 }],
 				createdAt: new Date('2026-01-02T00:00:00Z'),
 			});
-			await createExecution({ threadId: succeeded.id, status: 'success', failureSummary: null });
+			await createExecution({
+				threadId: succeeded.id,
+				status: 'success',
+				failureSummary: null,
+				timeline: [{ type: 'text', content: 'Private response', timestamp: 20 }],
+			});
 			await createExecution({
 				threadId: recovered.id,
 				status: 'success',
@@ -4759,8 +5031,16 @@ describe('AgentExecutionRepository', () => {
 			expect(new Set(await idsFor('succeeded'))).toEqual(new Set([succeeded.id, recovered.id]));
 			expect(await idsFor('error')).toEqual([errored.id]);
 
-			const latestStatuses = await repository.findLatestStatusesByThreadIds([running.id]);
-			expect(latestStatuses.get(running.id)).toBe('running');
+			const latestStatuses = await repository.findLatestStatusesByThreadIds([
+				running.id,
+				succeeded.id,
+			]);
+			expect(latestStatuses.get(running.id)).toEqual({
+				status: 'running',
+				timeline: [{ type: 'reasoning', content: 'Private reasoning', timestamp: 10 }],
+			});
+			expect(latestStatuses.get(succeeded.id)).toEqual({ status: 'success', timeline: null });
+			expect(await repository.findLatestStatusesByThreadIds([])).toEqual(new Map());
 		});
 
 		it('mirrors the displayed origin precedence', async () => {
@@ -4827,6 +5107,27 @@ describe('AgentExecutionRepository', () => {
 			}
 		});
 
+		it('leaves out the sessions that a model comparison replayed with excludeReplays', async () => {
+			const chat = await createThread({ sessionNumber: 1 });
+			const replay = await createThread({ sessionNumber: 2 });
+			expect(await threadRepo.markReplay(replay.id)).toBe(true);
+			expect(await threadRepo.markReplay('missing-thread')).toBe(false);
+			const list = async (filters: AgentSessionQueryFilters) =>
+				(
+					await threadRepo.findByProjectIdPaginated(
+						projectId,
+						agentId,
+						'00000000-0000-4000-8000-000000000001',
+						20,
+						undefined,
+						filters,
+					)
+				).threads.map(({ id }) => id);
+
+			expect(await list({ excludeReplays: true })).toEqual([chat.id]);
+			expect(new Set(await list({}))).toEqual(new Set([chat.id, replay.id]));
+		});
+
 		it('keeps only the sessions owned by the requesting user with scope=mine', async () => {
 			const owner = await createMember();
 			const other = await createMember();
@@ -4891,6 +5192,78 @@ describe('AgentExecutionRepository', () => {
 			expect(firstPage.threads.map(({ id }) => id)).toEqual([newest.id]);
 			expect(secondPage.threads.map(({ id }) => id)).toEqual([oldest.id]);
 			expect(secondPage.nextCursor).toBeNull();
+		});
+	});
+
+	describe('execution owner and durable stop', () => {
+		const staleAt = new Date('2026-01-01T00:00:00.000Z');
+		const runningRow = async (ownerKey: string | null) => {
+			const thread = await createThread();
+			const execution = await createExecution({ threadId: thread.id, status: 'running', ownerKey });
+			await repository.update(execution.id, { updatedAt: staleAt });
+			return execution.id;
+		};
+
+		it('lets only the owner, or any process for a legacy row, heartbeat a turn', async () => {
+			const owned = await runningRow('instance-a');
+			expect(await repository.touchRunning(owned, 'instance-b')).toEqual({ owned: false });
+			expect(await repository.touchRunning(owned, 'instance-a')).toEqual({
+				owned: true,
+				stopRequest: null,
+			});
+			const legacy = await runningRow(null);
+			expect(await repository.touchRunning(legacy, 'instance-b')).toMatchObject({ owned: true });
+		});
+
+		it('records a stop without refreshing liveness and keeps a wider request', async () => {
+			const executionId = await runningRow('instance-a');
+			await repository.requestStop([executionId], 'all');
+			await repository.requestStop([executionId], 'foreground');
+			const row = await repository.findOneByOrFail({ id: executionId });
+			expect(row.stopRequest).toBe('all');
+			expect(row.updatedAt.getTime()).toBe(staleAt.getTime());
+			expect(await repository.touchRunning(executionId, 'instance-a')).toEqual({
+				owned: true,
+				stopRequest: 'all',
+			});
+		});
+
+		it('lets only the owner, or any process for a legacy row, write the outcome', async () => {
+			const outcome = {
+				status: 'interrupted' as const,
+				stoppedAt: new Date(),
+				duration: 0,
+				timeline: null,
+				storedAt: 'db' as const,
+				error: null,
+				failureSummary: null,
+			};
+			const owned = await runningRow('instance-a');
+			expect(await repository.updateIfRunning(owned, outcome, { ownerKey: 'instance-b' })).toBe(
+				false,
+			);
+			expect(await repository.updateIfRunning(owned, outcome, { ownerKey: 'instance-a' })).toBe(
+				true,
+			);
+			const legacy = await runningRow(null);
+			expect(await repository.updateIfRunning(legacy, outcome, { ownerKey: 'instance-b' })).toBe(
+				true,
+			);
+		});
+
+		it('finds only the running rows among the given ids', async () => {
+			const running = await runningRow('instance-a');
+			const thread = await createThread();
+			const done = await createExecution({ threadId: thread.id, status: 'success' });
+			const rows = await repository.findRunningByIds([running, done.id]);
+			expect(rows.map(({ id }) => id)).toEqual([running]);
+		});
+
+		it('ignores a stop for a turn that already ended', async () => {
+			const thread = await createThread();
+			const done = await createExecution({ threadId: thread.id, status: 'success' });
+			await repository.requestStop([done.id], 'session');
+			expect((await repository.findOneByOrFail({ id: done.id })).stopRequest).toBeNull();
 		});
 	});
 

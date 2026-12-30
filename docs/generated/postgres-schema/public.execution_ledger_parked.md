@@ -55,6 +55,7 @@
 | Name | Definition |
 | ---- | ---------- |
 | IDX_9d90aef512ab0433f8d442fe13 | CREATE UNIQUE INDEX "IDX_9d90aef512ab0433f8d442fe13" ON public.execution_ledger_parked USING btree (step, "ledgerId") |
+| IDX_execution_ledger_parked_occurredAt_id | CREATE INDEX "IDX_execution_ledger_parked_occurredAt_id" ON public.execution_ledger_parked USING btree ("occurredAt", id) |
 | PK_49e8931f08fd1d9236ac080e828 | CREATE UNIQUE INDEX "PK_49e8931f08fd1d9236ac080e828" ON public.execution_ledger_parked USING btree (id) |
 
 ## Relations

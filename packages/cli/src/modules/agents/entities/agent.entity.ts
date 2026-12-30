@@ -107,6 +107,10 @@ export class Agent extends WithTimestampsAndStringId {
 	@Column({ default: false })
 	availableInMCP: boolean;
 
+	/** Whether the owner shares this agent's traces with the n8n team. */
+	@Column({ default: false })
+	collectTraces: boolean;
+
 	/** An archived agent is unpublished, hidden from lists and read-only until a user restores it. */
 	@Column({ default: false })
 	isArchived: boolean;
@@ -149,6 +153,14 @@ export class Agent extends WithTimestampsAndStringId {
 	/** Changes on publication and live connection edits, independently of draft saves. */
 	@Column({ type: 'int', default: 0 })
 	publicationRevision: number;
+
+	/**
+	 * Advances on each change that makes cached runtimes stale (config, skills,
+	 * knowledge, dependencies, integrations). A process compares it on a cache
+	 * hit, so a lost invalidation message cannot keep an old runtime alive.
+	 */
+	@Column({ type: 'int', default: 0 })
+	runtimeRevision: number;
 
 	/**
 	 * Agent tags, read through the `agents_tags` join table. Unidirectional:

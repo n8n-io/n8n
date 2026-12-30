@@ -5,7 +5,7 @@ import {
 	WORKFLOW_VERSION_DESCRIPTION_MAX_LENGTH,
 	type UpdateAgentVersionDto,
 } from '@n8n/api-types';
-import { N8nButton, N8nCallout, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
 import { generateVersionLabelFromId } from '@n8n/composables/useWorkflowVersionLabel';
@@ -119,14 +119,6 @@ async function submit(action: SubmitAction = 'submit') {
 		data-testid="agent-version-metadata-modal"
 		@update:open="!$event && close()"
 	>
-		<N8nCallout
-			v-if="data.mode === 'publish'"
-			theme="info"
-			:class="$style.publishCallout"
-			data-testid="agent-version-metadata-publish-callout"
-		>
-			{{ i18n.baseText('agents.versionHistory.metadata.changesNotPublished') }}
-		</N8nCallout>
 		<WorkflowVersionForm
 			ref="versionForm"
 			v-model:version-name="name"
@@ -175,9 +167,3 @@ async function submit(action: SubmitAction = 'submit') {
 		</template>
 	</AgentModal>
 </template>
-
-<style module lang="scss">
-.publishCallout {
-	margin-bottom: var(--spacing--sm);
-}
-</style>

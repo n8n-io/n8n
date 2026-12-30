@@ -1,8 +1,8 @@
 import { Logger } from '@n8n/backend-common';
-import { AgentsConfig } from '@n8n/config';
-import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
 
+import { AgentClusterService } from './agent-cluster.service';
+import { AgentExecutionLiveness } from './agent-execution-liveness';
 import { AgentExecutionService } from './agent-execution.service';
 import { AgentBackgroundJobService } from './background/agent-background-job.service';
 import { AgentWakeService } from './background/agent-wake.service';
@@ -10,15 +10,14 @@ import { AgentExecutionRepository } from './repositories/agent-execution.reposit
 
 @Service()
 export class AgentInterruptedExecutionSweeper {
-	static readonly LIVENESS_GRACE_SECONDS = 2 * Time.minutes.toSeconds;
-
 	constructor(
 		private readonly logger: Logger,
 		private readonly executionRepository: AgentExecutionRepository,
 		private readonly executionService: AgentExecutionService,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly agentWakeService: AgentWakeService,
-		private readonly agentsConfig: AgentsConfig,
+		private readonly liveness: AgentExecutionLiveness,
+		private readonly cluster: AgentClusterService,
 	) {
 		this.logger = this.logger.scoped('agents');
 	}
@@ -32,23 +31,28 @@ export class AgentInterruptedExecutionSweeper {
 			return;
 		}
 
-		const graceMs =
-			AgentInterruptedExecutionSweeper.LIVENESS_GRACE_SECONDS * Time.seconds.toMilliseconds;
+		const staleBefore = this.liveness.abandonedBefore();
+		const ownerGoneStaleBefore = this.liveness.ownerGoneAbandonedBefore();
+		// Null when the registry answer cannot be trusted. Then only the liveness rule applies.
+		const activeOwners = running.some(({ ownerKey }) => ownerKey)
+			? await this.cluster.activeInstanceKeys()
+			: null;
 		for (const execution of running) {
 			if (this.stopped(signal, 'finalize')) return;
 			try {
-				if (execution.updatedAt.getTime() > Date.now() - graceMs) {
-					continue;
-				}
+				const ownerGone =
+					activeOwners !== null && !!execution.ownerKey && !activeOwners.has(execution.ownerKey);
+				const cutoff = ownerGone ? ownerGoneStaleBefore : staleBefore;
+				if (execution.updatedAt > cutoff) continue;
 				if (
-					await this.executionService.finalizeInterruptedExecution(
-						execution,
-						new Date(Date.now() - graceMs),
-					)
+					await this.executionService.finalizeInterruptedExecution(execution, {
+						staleBefore: cutoff,
+					})
 				) {
 					this.logger.info('Marked abandoned agent execution as interrupted', {
 						executionId: execution.id,
 						threadId: execution.threadId,
+						ownerGone,
 					});
 				}
 			} catch (error) {
@@ -61,17 +65,12 @@ export class AgentInterruptedExecutionSweeper {
 		}
 
 		// Background job rows ride along on the same cadence: after abandoned
-		// child executions were marked interrupted above, reconciliation can
-		// settle the job rows that pointed at them (plus timed-out ones).
-		// Workflow-job reconciliation runs even with the feature flag off, so
-		// rows created while it was on cannot strand as `running`.
+		// child executions were marked interrupted above, reconciliation settles
+		// the job rows that pointed at them (plus timed-out and workflow ones),
+		// even if the rollout flag turned off while jobs were running.
 		if (this.stopped(signal, 'reconcile')) return;
 		try {
-			if (this.agentsConfig.backgroundTasksEnabled) {
-				await this.backgroundJobService.reconcile(signal);
-			} else {
-				await this.backgroundJobService.reconcileWorkflowJobs(signal);
-			}
+			await this.backgroundJobService.reconcile(signal);
 		} catch (error) {
 			this.logger.error('Failed to reconcile background job rows', { error });
 		}

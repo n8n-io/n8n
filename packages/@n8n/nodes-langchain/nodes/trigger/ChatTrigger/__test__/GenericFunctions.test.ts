@@ -1,4 +1,9 @@
-import type { ICredentialDataDecryptedObject, IWebhookFunctions } from 'n8n-workflow';
+import {
+	WorkflowConfigurationError,
+	type ICredentialDataDecryptedObject,
+	type INode,
+	type IWebhookFunctions,
+} from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { ChatTriggerAuthorizationError } from '../error';
@@ -317,6 +322,51 @@ describe('validateAuth', () => {
 			});
 		});
 	});
+
+	describe('unsupported authentication modes', () => {
+		it.each(['unsupportedMode', 'BasicAuth'])(
+			'should throw 500 for unsupported authentication mode "%s"',
+			async (authentication) => {
+				mockContext.getNodeParameter.calledWith('authentication').mockReturnValue(authentication);
+				mockContext.getCredentials.mockResolvedValue({
+					user: 'admin',
+					password: 'secret',
+				} as ICredentialDataDecryptedObject);
+				mockContext.getRequestObject.mockReturnValue({
+					headers: {},
+				} as never);
+				mockContext.getHeaderData.mockReturnValue({});
+
+				const authCheck = validateAuth(mockContext);
+
+				await expect(authCheck).rejects.toThrow(ChatTriggerAuthorizationError);
+				await expect(authCheck).rejects.toMatchObject({
+					responseCode: 500,
+					message: 'Unsupported authentication method!',
+				});
+			},
+		);
+
+		it.each([
+			['empty string', ''],
+			['null', null],
+			['undefined', undefined],
+		])('should throw 500 for non-matching authentication value (%s)', async (_label, value) => {
+			mockContext.getNodeParameter.calledWith('authentication').mockReturnValue(value as never);
+			mockContext.getRequestObject.mockReturnValue({
+				headers: {},
+			} as never);
+			mockContext.getHeaderData.mockReturnValue({});
+
+			const authCheck = validateAuth(mockContext);
+
+			await expect(authCheck).rejects.toThrow(ChatTriggerAuthorizationError);
+			await expect(authCheck).rejects.toMatchObject({
+				responseCode: 500,
+				message: 'Unsupported authentication method!',
+			});
+		});
+	});
 });
 
 describe('establishChatSessionIdentity', () => {
@@ -372,6 +422,24 @@ describe('establishChatSessionIdentity', () => {
 		expect(mockContext.getResponseObject().writeHead).toHaveBeenCalledWith(302, {
 			Location: 'https://as.example.com/authorize',
 		});
+	});
+
+	it('passes a configuration error of the flow start to the visitor, and hides other errors', async () => {
+		mockContext.getRequestObject.mockReturnValue({
+			query: {},
+			headers: {},
+			originalUrl: '/webhook/abc/chat',
+		} as never);
+		const shown = new WorkflowConfigurationError(mock<INode>(), 'SSO is not available');
+		mockContext.beginN8nOAuth2Flow.mockRejectedValueOnce(shown);
+
+		await expect(establishChatSessionIdentity(mockContext, resourceUrl)).rejects.toBe(shown);
+
+		mockContext.beginN8nOAuth2Flow.mockRejectedValueOnce(new Error('Unknown trusted source: x'));
+
+		await expect(establishChatSessionIdentity(mockContext, resourceUrl)).rejects.toThrow(
+			'Chat OAuth2 flow failed',
+		);
 	});
 
 	it('completes the AS callback, hands both cookies off, and redirects to the clean shell URL', async () => {
@@ -546,6 +614,67 @@ describe('establishChatSessionIdentity', () => {
 
 		expect(result).toBeNull();
 		expect(mockContext.beginN8nOAuth2Flow).toHaveBeenCalledWith(resourceUrl);
+		expect(mockContext.getResponseObject().cookie).toHaveBeenCalledWith(
+			'n8n-chat-oauth-retry',
+			'1',
+			expect.objectContaining({ httpOnly: true, path: '/webhook/abc/chat' }),
+		);
+	});
+
+	// The provider gives the same kind of token on each attempt, so a second restart would
+	// send the visitor between n8n and the provider without end.
+	it('stops with 403 when the token of the provider is refused again after a restart', async () => {
+		mockContext.getRequestObject.mockReturnValue({
+			query: {},
+			headers: {
+				cookie: `${oauthCookie('refused-token', Date.now() + 3_600_000)}; n8n-chat-oauth-retry=1`,
+			},
+			originalUrl: '/webhook/abc/chat',
+		} as never);
+		mockContext.validateN8nOAuth2Token.mockResolvedValue({ valid: false, reason: 'invalid_token' });
+
+		const result = await establishChatSessionIdentity(mockContext, resourceUrl);
+
+		const res = mockContext.getResponseObject();
+		expect(result).toBeNull();
+		expect(mockContext.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+		expect(res.status).toHaveBeenCalledWith(403);
+		expect(res.send).toHaveBeenCalledWith('Sign-in failed');
+		expect(res.clearCookie).toHaveBeenCalledWith('n8n-chat-oauth-retry', expect.any(Object));
+	});
+
+	it('stops with 403 when the callback fails again after a restart', async () => {
+		mockContext.getRequestObject.mockReturnValue({
+			query: { code: 'auth-code', state: 'the-state' },
+			headers: { cookie: 'n8n-chat-oauth-retry=1' },
+			originalUrl: '/webhook/abc/chat?code=auth-code&state=the-state',
+		} as never);
+		mockContext.completeN8nOAuth2Flow.mockResolvedValue({ valid: false, reason: 'invalid_grant' });
+
+		const result = await establishChatSessionIdentity(mockContext, resourceUrl);
+
+		expect(result).toBeNull();
+		expect(mockContext.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+		expect(mockContext.getResponseObject().status).toHaveBeenCalledWith(403);
+	});
+
+	it('removes the restart mark when the sign-in succeeds', async () => {
+		mockContext.getRequestObject.mockReturnValue({
+			query: {},
+			headers: {
+				cookie: `${oauthCookie('as-token', Date.now() + 3_600_000)}; n8n-chat-oauth-retry=1`,
+			},
+			originalUrl: '/webhook/abc/chat',
+		} as never);
+		mockContext.validateN8nOAuth2Token.mockResolvedValue({ valid: true, user });
+
+		const result = await establishChatSessionIdentity(mockContext, resourceUrl);
+
+		expect(result).toMatchObject({ visitor: user, authToken: 'as-token' });
+		expect(mockContext.getResponseObject().clearCookie).toHaveBeenCalledWith(
+			'n8n-chat-oauth-retry',
+			expect.any(Object),
+		);
 	});
 
 	// A reload mid-conversation: the 60-second one-hop cookie is long gone, but the
@@ -800,9 +929,9 @@ describe('handleChatTokenRefresh', () => {
 		expect(mockContext.getResponseObject().json).toHaveBeenCalledWith({ error: 'invalid_grant' });
 	});
 
-	// A token a concurrent refresh already consumed loses the AS's atomic rotation
-	// race. The page must be told to stop — but the cookie belongs to the winner by
-	// then, so clearing it would erase a live grant.
+	// The AS can refuse the token while another tab holds a live grant in the same
+	// cookie. The page must be told to stop, but clearing the cookie would erase
+	// that grant.
 	it('answers 401 without touching the refresh cookie when the AS refuses the token', async () => {
 		mockContext.getRequestObject.mockReturnValue({
 			headers: { cookie: 'n8n-chat-oauth-refresh=consumed-token' },
@@ -820,8 +949,9 @@ describe('handleChatTokenRefresh', () => {
 		expect(res.json).toHaveBeenCalledWith({ error: 'invalid_grant' });
 	});
 
-	// Two tabs on one chat page share the single cookie slot on that path. The loser
-	// must leave the winner's rotated token alone: it is the only copy of the grant.
+	// Two tabs on one chat page share the single cookie slot on that path. A refused
+	// request must leave the token the other tab rotated alone: it is the only copy
+	// of the grant.
 	it('leaves a cookie a concurrent shell just rotated intact', async () => {
 		mockContext.getRequestObject.mockReturnValue({
 			headers: { cookie: 'n8n-chat-oauth-refresh=rotated-by-the-winner' },

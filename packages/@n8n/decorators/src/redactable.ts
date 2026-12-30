@@ -8,6 +8,7 @@ type UserLike = {
 	role?: {
 		slug: string;
 	};
+	userKind?: 'person' | 'service';
 };
 
 export class RedactableError extends UnexpectedError {
@@ -25,6 +26,7 @@ function toRedactable(userLike: UserLike) {
 		_firstName: userLike.firstName,
 		_lastName: userLike.lastName,
 		globalRole: userLike.role?.slug,
+		userKind: userLike.userKind,
 	};
 }
 
