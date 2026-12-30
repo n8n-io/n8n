@@ -1,0 +1,48 @@
+{
+	"name": "Manual trigger with pinned Set",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "3d1f0c52-6c0c-4a35-9a3e-7d4c1b2a0001",
+			"name": "When clicking ‘Execute workflow’",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 0]
+		},
+		{
+			"parameters": {
+				"options": {}
+			},
+			"id": "3d1f0c52-6c0c-4a35-9a3e-7d4c1b2a0005",
+			"name": "Edit Fields",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.4,
+			"position": [208, 0]
+		}
+	],
+	"connections": {
+		"When clicking ‘Execute workflow’": {
+			"main": [
+				[
+					{
+						"node": "Edit Fields",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"pinData": {
+		"Edit Fields": [
+			{
+				"json": {
+					"pinned": true
+				}
+			}
+		]
+	},
+	"settings": {
+		"executionOrder": "v1"
+	}
+}

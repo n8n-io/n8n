@@ -9,39 +9,53 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Core Application' }],
 	},
 	() => {
-		test('should copy nodes', async ({ n8n }) => {
+		test('should copy nodes, paste nodes and undo/redo the paste', async ({ n8n }) => {
 			await n8n.start.fromImportedWorkflow('manual-trigger-with-code.json');
 			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
+			await expect(n8n.canvas.nodeConnections()).toHaveCount(1);
 
-			const copiedWorkflow = await n8n.canvasComposer.getWorkflowFromClipboard();
+			await test.step('should copy nodes', async () => {
+				const copiedWorkflow = await n8n.canvasComposer.getWorkflowFromClipboard();
 
-			expect(copiedWorkflow.nodes).toHaveLength(2);
-			expect(copiedWorkflow.nodes).toEqual(
-				expect.arrayContaining([
-					expect.objectContaining({ type: 'n8n-nodes-base.manualTrigger' }),
-					expect.objectContaining({ type: 'n8n-nodes-base.code' }),
-				]),
-			);
-		});
+				expect(copiedWorkflow.nodes).toHaveLength(2);
+				expect(copiedWorkflow.nodes).toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({ type: 'n8n-nodes-base.manualTrigger' }),
+						expect.objectContaining({ type: 'n8n-nodes-base.code' }),
+					]),
+				);
+			});
 
-		test('should paste nodes (both current and old node versions)', async ({ n8n }) => {
-			await n8n.start.fromBlankCanvas();
-			const workflowJson = fs.readFileSync(
-				resolveFromRoot('workflows', 'Test_workflow-actions_paste-data.json'),
-				'utf-8',
-			);
+			const expectPasted = async () => {
+				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(7);
+				await expect(n8n.canvas.nodeConnections()).toHaveCount(6);
+				await expect(
+					n8n.canvas.connectionBetweenNodes('Schedule Trigger', 'Old version Switch Node'),
+				).toBeAttached();
+				await expect(
+					n8n.canvas.connectionBetweenNodes('Loop Over Items', 'Replace Me'),
+				).toBeAttached();
+			};
 
-			await n8n.canvas.canvasPane().click();
-			await n8n.clipboard.paste(workflowJson);
+			await test.step('should paste nodes (both current and old node versions)', async () => {
+				const workflowJson = fs.readFileSync(
+					resolveFromRoot('workflows', 'Test_workflow-actions_paste-data.json'),
+					'utf-8',
+				);
 
-			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(5);
-			await expect(n8n.canvas.nodeConnections()).toHaveCount(5);
-			await expect(
-				n8n.canvas.connectionBetweenNodes('Schedule Trigger', 'Old version Switch Node'),
-			).toBeAttached();
-			await expect(
-				n8n.canvas.connectionBetweenNodes('Loop Over Items', 'Replace Me'),
-			).toBeAttached();
+				await n8n.canvas.deselectAll();
+				await n8n.clipboard.paste(workflowJson);
+				await expectPasted();
+			});
+
+			await test.step('should undo/redo pasting nodes', async () => {
+				await n8n.canvas.hitUndo();
+				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
+				await expect(n8n.canvas.nodeConnections()).toHaveCount(1);
+
+				await n8n.canvas.hitRedo();
+				await expectPasted();
+			});
 		});
 	},
 );

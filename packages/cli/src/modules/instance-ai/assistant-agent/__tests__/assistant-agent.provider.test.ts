@@ -1598,15 +1598,20 @@ describe('AssistantAgentProvider', () => {
 		it('gives the turn input the background jobs that still run, named by their title', async () => {
 			const { provider, turnEnvironment } = setup();
 			const turn = startTurn();
+			const cloudBrowserState = {
+				status: 'waitingForSignIn' as const,
+				statusChangedAt: new Date('2026-09-01T10:00:00Z'),
+				hostname: 'example.com',
+			};
 			vi.mocked(turn.listRunningBackgroundJobs).mockResolvedValue([
-				{ id: 'job-1', title: 'Check flight prices' },
+				{ id: 'job-1', title: 'Check flight prices', cloudBrowserState },
 			]);
 
 			await provider.prepareTurn(turn);
 
 			const runtime = turnEnvironment.create.mock.calls[0][1];
 			await expect(runtime.getRunningBackgroundTasks?.()).resolves.toEqual([
-				{ role: 'Check flight prices', taskId: 'job-1' },
+				{ role: 'Check flight prices', taskId: 'job-1', cloudBrowserState },
 			]);
 		});
 

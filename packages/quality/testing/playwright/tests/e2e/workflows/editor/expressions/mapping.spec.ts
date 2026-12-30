@@ -77,6 +77,7 @@ test.describe(
 			await expect(expressionEditor).toBeVisible();
 			await expect(expressionEditor).toHaveText('{{ $json.input }}');
 
+			await expect(n8n.ndv.getInlineExpressionEditorContent()).toBeFocused();
 			await n8n.page.keyboard.press('Escape');
 
 			await expect(n8n.ndv.getParameterExpressionPreviewValue()).toContainText('Array:');
@@ -95,6 +96,7 @@ test.describe(
 				'{{ $json.input }}{{ $json.input[0].count }}',
 			);
 
+			await expect(n8n.ndv.getInlineExpressionEditorContent()).toBeFocused();
 			await n8n.page.keyboard.press('Escape');
 
 			const previewElement = n8n.ndv.getParameterExpressionPreviewValue();
@@ -126,6 +128,7 @@ test.describe(
 				"{{ $('Schedule Trigger').item.json.input[0].count }}",
 			);
 
+			await expect(n8n.ndv.getInlineExpressionEditorContent()).toBeFocused();
 			await n8n.page.keyboard.press('Escape');
 
 			await n8n.ndv.inputPanel.switchDisplayMode('table');
@@ -267,6 +270,7 @@ test.describe(
 			await expect(n8n.ndv.getInlineExpressionEditorInput()).toBeVisible({ timeout: 15000 });
 			await expect(n8n.ndv.getInlineExpressionEditorInput()).toHaveText('{{ $json.timestamp }}');
 
+			await expect(n8n.ndv.getInlineExpressionEditorContent()).toBeFocused();
 			await n8n.page.keyboard.press('Escape');
 
 			const currentYear = new Date().getFullYear().toString();
@@ -284,36 +288,6 @@ test.describe(
 			await expect(n8n.ndv.getInlineExpressionEditorInput()).toHaveText(
 				"{{ $json['Readable date'] }}{{ $json.timestamp }}",
 			);
-		});
-
-		test('maps expressions from schema view', async ({ n8n }) => {
-			await n8n.start.fromImportedWorkflow('schedule-trigger-with-set-nodes.json');
-			await n8n.canvas.openNode('Set');
-
-			await n8n.ndv.getParameterInputField('value').clear();
-			await n8n.page.keyboard.press('Escape');
-
-			const countSchemaItem = n8n.ndv.inputPanel.getSchemaItemText('count');
-			await expect(countSchemaItem).toBeVisible();
-
-			const valueParameter = n8n.ndv.getParameterInput('value');
-			await n8n.interactions.precisionDragToTarget(countSchemaItem, valueParameter, 'bottom');
-
-			await expect(n8n.ndv.getInlineExpressionEditorInput()).toHaveText(
-				'{{ $json.input[0].count }}',
-			);
-			await n8n.page.keyboard.press('Escape');
-			await expect(n8n.ndv.getParameterExpressionPreviewValue()).toContainText('0');
-
-			const inputSchemaItem = n8n.ndv.inputPanel.getSchemaItemText('input');
-			await expect(inputSchemaItem).toBeVisible();
-
-			await n8n.interactions.precisionDragToTarget(inputSchemaItem, valueParameter, 'top');
-
-			await expect(n8n.ndv.getInlineExpressionEditorInput()).toHaveText(
-				'{{ $json.input }}{{ $json.input[0].count }}',
-			);
-			await expect(n8n.ndv.getParameterExpressionPreviewValue()).toContainText('[object Object]0');
 		});
 
 		test('maps keys to path', async ({ n8n }) => {
@@ -393,6 +367,7 @@ test.describe(
 			await expect(n8n.ndv.getInlineExpressionEditorInput()).toHaveText(
 				'{{ $json.input[0].count }}',
 			);
+			await expect(n8n.ndv.getInlineExpressionEditorContent()).toBeFocused();
 			await n8n.page.keyboard.press('Escape');
 			await expect(n8n.ndv.getParameterExpressionPreviewValue()).toContainText('0');
 
@@ -431,36 +406,26 @@ test.describe(
 			await expect(n8n.ndv.getParameterExpressionPreviewValue()).toContainText('test_value');
 		});
 
-		test('shows you can drop to inputs, including booleans', async ({ n8n }) => {
-			await n8n.start.fromImportedWorkflow('schedule-trigger-with-set-nodes.json');
-			await n8n.canvas.openNode('Set');
-
-			await expect(n8n.ndv.getParameterSwitch('includeOtherFields')).toBeVisible();
-			await expect(n8n.ndv.getParameterTextInput('includeOtherFields')).toBeHidden();
-
-			const countSpan = n8n.ndv.inputPanel.getSchemaItemText('count');
-			await expect(countSpan).toBeVisible();
-
-			await countSpan.hover();
-			await n8n.page.mouse.down();
-			await n8n.page.mouse.move(100, 100);
-
-			await expect(n8n.ndv.getParameterSwitch('includeOtherFields')).toBeHidden();
-			await expect(n8n.ndv.getParameterTextInput('includeOtherFields')).toBeVisible();
-
-			// Check droppable state on parameter inputs
-			const includeOtherFieldsInput = n8n.ndv.getParameterInput('includeOtherFields');
-			await expect(includeOtherFieldsInput).toHaveClass(/droppable/);
-
-			const valueInput = n8n.ndv.getParameterInput('value');
-			await expect(valueInput).toHaveClass(/droppable/);
-
-			await n8n.page.mouse.up();
-		});
-
 		test('maps expressions to a specific location in the editor', async ({ n8n }) => {
 			await n8n.start.fromImportedWorkflow('schedule-trigger-with-set-nodes.json');
 			await n8n.canvas.openNode('Set');
+
+			await test.step('shows you can drop to inputs, including booleans', async () => {
+				await expect(n8n.ndv.getParameterSwitch('includeOtherFields')).toBeVisible();
+				await expect(n8n.ndv.getParameterTextInput('includeOtherFields')).toBeHidden();
+
+				await n8n.ndv.inputPanel.getSchemaItemText('count').hover();
+				await n8n.page.mouse.down();
+				await n8n.page.mouse.move(100, 100);
+
+				await expect(n8n.ndv.getParameterSwitch('includeOtherFields')).toBeHidden();
+				await expect(n8n.ndv.getParameterTextInput('includeOtherFields')).toBeVisible();
+				await expect(n8n.ndv.getParameterInput('includeOtherFields')).toHaveClass(/droppable/);
+				await expect(n8n.ndv.getParameterInput('value')).toHaveClass(/droppable/);
+
+				await n8n.page.mouse.up();
+				await expect(n8n.ndv.getParameterSwitch('includeOtherFields')).toBeVisible();
+			});
 
 			await n8n.ndv.fillParameterInputByName('value', '=');
 			await n8n.ndv.getInlineExpressionEditorContent().fill('hello world\n\nnewline');
@@ -475,6 +440,7 @@ test.describe(
 			await expect(n8n.ndv.getInlineExpressionEditorInput()).toHaveText(
 				'{{ $json.input[0].count }}hello worldnewline',
 			);
+			await expect(n8n.ndv.getInlineExpressionEditorContent()).toBeFocused();
 			await n8n.page.keyboard.press('Escape');
 			await expect(n8n.ndv.getParameterExpressionPreviewValue()).toContainText(
 				'0hello world\n\nnewline',

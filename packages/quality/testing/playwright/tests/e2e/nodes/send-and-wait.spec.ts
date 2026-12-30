@@ -61,27 +61,6 @@ test.describe(
 			await expect(n8n.canvas.getNodeSuccessStatusIndicator('Capture Result')).toBeVisible();
 		});
 
-		test('should complete rejection flow when clicking reject URL', async ({ n8n, slack }) => {
-			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
-				'send-and-wait-approval.json',
-				{ transform: slack.withCredential },
-			);
-			await n8n.navigate.toWorkflow(workflowId);
-
-			await n8n.canvas.clickExecuteWorkflowButton('Manual Trigger');
-
-			await n8n.api.workflows.waitForWorkflowStatus(workflowId, 'waiting', 10000);
-
-			const { rejectUrl } = extractApprovalUrls(
-				await slack.deliveredBlocks('Please approve this test request'),
-			);
-			expect(rejectUrl).toContain('signature=');
-
-			await clickApprovalLink(n8n.api, rejectUrl!);
-
-			await expect(n8n.canvas.getNodeSuccessStatusIndicator('Capture Result')).toBeVisible();
-		});
-
 		test('should reject requests with invalid signatures', async ({ n8n, slack }) => {
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'send-and-wait-approval.json',

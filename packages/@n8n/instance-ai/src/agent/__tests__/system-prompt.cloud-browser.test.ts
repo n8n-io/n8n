@@ -38,6 +38,28 @@ describe('getSystemPrompt — cloud browser', () => {
 		expect(section).not.toContain('n8n Assistant can reuse');
 	});
 
+	it('explains each state that a running browser task can have', () => {
+		const section = cloudBrowserSection();
+
+		// The names must match the states in the `<running-tasks>` block.
+		expect(section).toContain('`state`, `hostname` and `since`');
+		for (const state of [
+			'working',
+			'waitingForApproval',
+			'waitingForSignIn',
+			'waitingForUserAction',
+			'userInControl',
+		]) {
+			expect(section).toContain(`  - \`${state}\`: `);
+		}
+	});
+
+	it('tells the model to keep one task for each goal', () => {
+		expect(cloudBrowserSection()).toContain(
+			'When a listed task has the same goal, do not start a second one',
+		);
+	});
+
 	it('names the start tool when the cloud browser is on', () => {
 		expect(cloudBrowserSection()).toContain(ORCHESTRATION_TOOL_IDS.START_CLOUD_BROWSER_TASK);
 	});

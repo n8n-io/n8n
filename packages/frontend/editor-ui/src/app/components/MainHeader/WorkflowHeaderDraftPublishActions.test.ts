@@ -1258,6 +1258,22 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			);
 		});
 
+		it('should show publish button disabled when the only trigger is a manual trigger', () => {
+			useNodeTypesStore().setNodeTypes([
+				mockNodeTypeDescription({ name: MANUAL_TRIGGER_NODE_TYPE, group: ['trigger'] }),
+			]);
+			workflowDocumentStore.setNodes([{ ...triggerNode, type: MANUAL_TRIGGER_NODE_TYPE }]);
+			expect(workflowDocumentStore.workflowTriggerNodes).toHaveLength(1);
+			uiStore.markStateDirty();
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('workflow-open-publish-modal-button')).toHaveAttribute(
+				'aria-disabled',
+				'true',
+			);
+		});
+
 		it('should give a disabled Publish menu item the reason as a tooltip', async () => {
 			workflowDocumentStore.setNodes([]);
 			uiStore.markStateDirty();
@@ -2160,18 +2176,6 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			mockUnpublishWorkflowFromHistory.mockClear();
 			mockUnpublishWorkflowFromHistory.mockResolvedValue(true);
 			mockShowMessage.mockClear();
-		});
-
-		it('should be available when active version exists', () => {
-			setupEnabledPublishButton();
-			const { container } = renderComponent();
-			expect(container).toBeInTheDocument();
-		});
-
-		it('should not be available when no active version exists', () => {
-			workflowDocumentStore.setActiveState({ activeVersionId: null, activeVersion: null });
-			const { container } = renderComponent();
-			expect(container).toBeInTheDocument();
 		});
 
 		it('should be disabled when user lacks workflow:unpublish permission', async () => {

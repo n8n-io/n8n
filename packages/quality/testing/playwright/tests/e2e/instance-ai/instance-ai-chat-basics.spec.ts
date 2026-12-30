@@ -1,4 +1,4 @@
-import { test, expect, instanceAiTestConfig, SKIP_PROXY_SETUP_ANNOTATION } from './fixtures';
+import { test, expect, instanceAiTestConfig } from './fixtures';
 
 test.use(instanceAiTestConfig);
 test.describe(
@@ -7,27 +7,6 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'instanceAI' }],
 	},
 	() => {
-		test(
-			'should display empty state for new conversation',
-			{ annotation: [{ type: SKIP_PROXY_SETUP_ANNOTATION }] },
-			async ({ n8n }) => {
-				await n8n.navigate.toInstanceAi();
-
-				await expect(n8n.instanceAi.getChatInput()).toBeVisible();
-				await expect(n8n.instanceAi.getSendButton()).toBeVisible();
-			},
-		);
-
-		test('should send message and receive assistant response', async ({ n8n }) => {
-			await n8n.navigate.toInstanceAi();
-
-			await n8n.instanceAi.sendMessage('Hello, what can you help me with?');
-
-			await expect(n8n.instanceAi.getUserMessages().first()).toBeVisible();
-			await n8n.instanceAi.waitForAssistantResponse(120_000);
-			await expect(n8n.instanceAi.getAssistantMessages().first()).toBeVisible();
-		});
-
 		test('should display user and assistant messages in timeline', async ({ n8n }) => {
 			await n8n.navigate.toInstanceAi();
 

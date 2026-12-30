@@ -36,7 +36,7 @@ export const promotionCommitMessageSchema = z
 export const promotionSelectedIdsSchema = (field: string) =>
 	z
 		.array(n8nIdSchema)
-		.refine((ids) => new Set(ids).size === ids.length, { message: `${field} contains duplicates` })
+		.refine((ids) => new Set(ids).size === ids.length, { error: `${field} contains duplicates` })
 		.optional();
 
 /** The `revision` of the reviewed preview. Promote and Apply use it to stop when the preview changed. */

@@ -73,16 +73,6 @@ export class CredentialsPage extends BasePage {
 		await this.getResourcesListSearch().fill(query);
 	}
 
-	async sortByNameDescending() {
-		await this.page.getByTestId('resources-list-sort').click();
-		await this.page.getByText('Name (Z-A)').click();
-	}
-
-	async sortByNameAscending() {
-		await this.page.getByTestId('resources-list-sort').click();
-		await this.page.getByText('Name (A-Z)').click();
-	}
-
 	/** Types the search into the new-credential type list, which keeps the list open. */
 	async searchCredentialTypes(query: string): Promise<void> {
 		await this.getCredentialTypeSearch().fill(query);

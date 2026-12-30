@@ -421,7 +421,7 @@ export const promotionMissingDependencySchema = z
 		}),
 	})
 	.refine(({ kind, consumers }) => kind === 'credential' || consumers.length > 0, {
-		message: 'Only a credential can have no consumers',
+		error: 'Only a credential can have no consumers',
 		path: ['consumers'],
 	})
 	.meta({ id: 'PromotionMissingDependency' });

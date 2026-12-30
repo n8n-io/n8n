@@ -112,7 +112,6 @@
     "monocart-coverage-reports": "^2.12.0",
     "otplib": "^12.0.1",
 		"oxlint": "catalog:",
-		"oxlint-tsgolint": "catalog:",
     "ts-morph": "catalog:",
     "tsx": "catalog:",
     "tsrs": "catalog:",

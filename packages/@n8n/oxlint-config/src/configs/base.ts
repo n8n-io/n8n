@@ -3,15 +3,11 @@ import { defineConfig } from 'oxlint';
 
 const require = createRequire(import.meta.url);
 
-// Oxlint uses `tsrs-lint` for type-aware rules when `tsrs` is installed. Keep
-// `oxlint-tsgolint` until the packages pass with `tsrs-lint`, then remove this.
-// Oxlint starts this path itself, and Windows cannot start `bin/tsgolint.js`, so
-// use the program that this script starts.
-const requireFromTsgolint = createRequire(require.resolve('oxlint-tsgolint/package.json'));
-const tsgolintProgram = process.platform === 'win32' ? 'tsgolint.exe' : 'tsgolint';
-process.env.OXLINT_TSGOLINT_PATH ??= requireFromTsgolint.resolve(
-	`@oxlint-tsgolint/${process.platform}-${process.arch}/${tsgolintProgram}`,
-);
+// Oxlint runs its type-aware rules on `tsrs-lint`, which it finds in the
+// package's `node_modules/.bin`. Some packages map `.vue` files with Vize in
+// `contentMappers`. `tsrs-lint` starts Vize only when this variable allows it, and
+// reports a `tsconfig` error if not. `--runExternalCode` does the same in `typecheck`.
+process.env.TSRS_LINT_RUN_EXTERNAL_CODE ??= '1';
 
 const localRulesPlugin = {
 	name: 'n8n-local-rules',

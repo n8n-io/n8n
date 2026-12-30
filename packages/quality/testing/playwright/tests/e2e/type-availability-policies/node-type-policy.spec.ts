@@ -7,6 +7,7 @@ import {
 	manualRunOutcome,
 	POLICY_PROPAGATION,
 	prepareTypePolicyInstance,
+	typePolicyTestConfig,
 	publishOutcome,
 	saveMovedNodes,
 	loadPostgresColumns,
@@ -23,15 +24,7 @@ import { expect, test } from '../../../fixtures/base';
 import type { ApiHelpers } from '../../../services/api-helper';
 import { policyRule as rule } from '../../../services/type-policy-api-helper';
 
-// An instance policy applies to every workflow on the instance, so the spec needs its own.
-test.use({
-	capability: {
-		env: {
-			TEST_ISOLATION: 'type-availability-policies',
-			N8N_ENABLED_MODULES: 'type-availability-policies',
-		},
-	},
-});
+test.use(typePolicyTestConfig);
 
 async function findType(api: ApiHelpers, projectId: string, nodeType: string) {
 	return await findAvailability(

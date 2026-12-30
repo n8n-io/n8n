@@ -151,7 +151,6 @@
     "n8n-workflow": "workspace:*",
     "nanoid": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "pinia": "catalog:frontend",
     "prettier": "catalog:",
     "qrcode.vue": "^3.3.4",
