@@ -27,11 +27,10 @@ test.describe(
 			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
 				'Test_workflow_4_executions_view.json',
 			);
-			await Promise.all(
-				Array.from(
-					{ length: TOTAL_EXECUTIONS },
-					async () => await n8n.api.workflows.runManually(workflowId, "On clicking 'execute'"),
-				),
+			await n8n.api.workflows.createExecutions(
+				workflowId,
+				"On clicking 'execute'",
+				TOTAL_EXECUTIONS,
 			);
 			await n8n.start.fromExistingWorkflow(workflowId);
 			await n8n.canvas.clickExecutionsTab();
