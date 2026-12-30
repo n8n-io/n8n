@@ -427,19 +427,38 @@ describe('planAlerts for the package upgrades', () => {
 		assert.equal(none.get('ALPINE_IMAGE').size, 0);
 	});
 
-	it('alerts when the upgrades PR stays open for 48 hours', () => {
-		const pr = {
-			number: 45006,
-			url: 'https://github.com/n8n-io/n8n/pull/45006',
-			branch: 'base-image-refresh/upgrades',
-			createdAt: ago(WAIT_MS),
-			ready: true,
-			failedChecks: [],
+	it('reads the covered packages of the runners from their own PR', async () => {
+		const bake = (alpine, python) =>
+			`variable "ALPINE_UPGRADES" { default = "${alpine}" }\nvariable "PYTHON_ALPINE_UPGRADES" {\n  default = "${python}"\n}\n`;
+		const bakes = {
+			base: bake('busybox>=1.38.0-r13', ''),
+			runners: bake('', 'sqlite-libs>=3.54.1-r1'),
 		};
-		assert.deepEqual(planAlerts([], {}, { now, prs: [pr] }).alerts, [
-			'<https://github.com/n8n-io/n8n/pull/45006|#45006> is open for 2 days without a merge.',
-		]);
+		const prs = [
+			{ branch: 'base-image-refresh/upgrades', sha: 'base' },
+			{ branch: 'base-image-refresh/runners-upgrades', sha: 'runners' },
+		];
+		const covered = await upgradesCovered(bake('', 'zlib>=1.4-r0'), prs, async (sha) => bakes[sha]);
+		assert.deepEqual([...covered.get('PYTHON_IMAGE')].sort(), ['sqlite-libs', 'zlib']);
+		assert.deepEqual([...covered.get('ALPINE_IMAGE')], ['busybox']);
 	});
+
+	const upgradesBranches = ['base-image-refresh/upgrades', 'base-image-refresh/runners-upgrades'];
+	for (const branch of upgradesBranches) {
+		it(`alerts when the PR of ${branch} stays open for 48 hours`, () => {
+			const pr = {
+				number: 45006,
+				url: 'https://github.com/n8n-io/n8n/pull/45006',
+				branch,
+				createdAt: ago(WAIT_MS),
+				ready: true,
+				failedChecks: [],
+			};
+			assert.deepEqual(planAlerts([], {}, { now, prs: [pr] }).alerts, [
+				'<https://github.com/n8n-io/n8n/pull/45006|#45006> is open for 2 days without a merge.',
+			]);
+		});
+	}
 });
 
 describe('planAlerts for a Node update that waits', () => {

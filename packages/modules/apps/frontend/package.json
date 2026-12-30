@@ -49,7 +49,6 @@
     "@testing-library/vue": "catalog:frontend",
     "@vue/test-utils": "catalog:frontend",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "stylelint": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:typescript-tooling",

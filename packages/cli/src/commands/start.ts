@@ -369,10 +369,10 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		const { RunDataTracker } = await import('@/memory-guard/run-data-tracker.js');
 		Container.get(RunDataTracker);
 		if (this.globalConfig.endpoints.metrics.enable) {
-			const { PrometheusMemoryGuardMetricsService } = await import(
-				'@/metrics/prometheus/memory-guard-metrics.service.js'
+			const { MemoryGuardMetricsCollector } = await import(
+				'@/metrics/prometheus/memory-guard-metrics.collector.js'
 			);
-			Container.get(PrometheusMemoryGuardMetricsService).init();
+			Container.get(MemoryGuardMetricsCollector).init();
 		}
 		const { MemoryGuardService } = await import('@/memory-guard/memory-guard.service.js');
 		Container.get(MemoryGuardService).init();
@@ -418,9 +418,9 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	/**
-	 * Ensures the multi-main license entitlement is present. An expired cert is
-	 * allowed when expiry is its only fault and an active entitlement grants
-	 * multi-main. Followers retry with exponential backoff because the leader may
+	 * An expired cert can start multi-main so that a late renewal does not stop the
+	 * instance. A refused renewal or a second fault must stop it.
+	 * Followers retry with exponential backoff because the leader may
 	 * not have written the cert to the database yet when the follower starts up.
 	 */
 	private async ensureMultiMainLicensed() {
@@ -429,6 +429,7 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		if (
 			this.license.isCertOnlyExpired() &&
+			this.license.getLastRenewalErrorKind() !== 'refused' &&
 			this.license.hasFeatureInCert(LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES)
 		) {
 			this.logger.error(

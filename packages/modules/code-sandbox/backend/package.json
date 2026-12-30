@@ -53,7 +53,6 @@
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "prom-client": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:",

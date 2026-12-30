@@ -66,3 +66,6 @@ export function safeTrack<T extends TelemetryEventDef>(
 
 /** `none` when no simulated world opened. */
 export const telemetryBackend = (backend: SimulationBackendId | undefined) => backend ?? 'none';
+
+/** The run source of a turn, with the same fallback as "Agent session started". */
+export const telemetrySource = (source: string | null | undefined) => source || 'unknown';

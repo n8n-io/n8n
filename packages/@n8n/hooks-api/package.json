@@ -28,7 +28,6 @@
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"

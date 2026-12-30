@@ -97,7 +97,6 @@
     "@vitest/coverage-v8": "catalog:",
     "madge": "^8.0.0",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsx": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",

@@ -320,6 +320,11 @@ real. Before each story, they move the pointer to the bottom-right corner, so no
 stays from an earlier test. They give a bare `code`, `kbd`, `pre` and `samp` the design system's
 monospace font, because the generic `monospace` font can change from run to run.
 
+Before each screenshot, the tests wait until all `N8nIcon` icons of the story load. If an icon
+does not load in 10 seconds, or its load fails, the story fails and takes no more screenshots.
+The error gives the story and the icon. An icon name that does not exist is not an error: the
+screenshot shows the fallback icon or an empty space. The tests do not wait for images.
+
 #### Add states with `parameters.visual`
 
 `parameters.visual` on a story or a meta controls the screenshots:

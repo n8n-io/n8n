@@ -128,14 +128,14 @@ const instanceSettings = Container.get(InstanceSettings);
 const {
 	FakeRunDataTracker,
 	FakeMemoryGuardService,
-	FakeMemoryGuardMetricsService,
+	FakeMemoryGuardMetricsCollector,
 	removeMemoryGuardJournal,
 } = vi.hoisted(() => ({
 	FakeRunDataTracker: class {},
 	FakeMemoryGuardService: class {
 		init = vi.fn();
 	},
-	FakeMemoryGuardMetricsService: class {
+	FakeMemoryGuardMetricsCollector: class {
 		init = vi.fn();
 	},
 	removeMemoryGuardJournal: vi.fn(),
@@ -150,8 +150,8 @@ vi.mock('@/memory-guard/memory-guard.service', () => ({
 	MemoryGuardService: FakeMemoryGuardService,
 }));
 vi.mock('@/memory-guard/memory-guard-journal', () => ({ removeMemoryGuardJournal }));
-vi.mock('@/metrics/prometheus/memory-guard-metrics.service', () => ({
-	PrometheusMemoryGuardMetricsService: FakeMemoryGuardMetricsService,
+vi.mock('@/metrics/prometheus/memory-guard-metrics.collector', () => ({
+	MemoryGuardMetricsCollector: FakeMemoryGuardMetricsCollector,
 }));
 
 describe('Start - AuthRolesService initialization', () => {
@@ -602,6 +602,7 @@ describe('Start - AuthRolesService initialization', () => {
 			// Restore original mock so other tests aren't affected
 			license.isMultiMainLicensed = (() => true) as unknown as typeof license.isMultiMainLicensed;
 			license.isCertOnlyExpired.mockReset();
+			license.getLastRenewalErrorKind.mockReset();
 			license.hasFeatureInCert.mockReset();
 			license.getExpiryDate.mockReset();
 			license.getInvalidReasons.mockReset();
@@ -721,8 +722,16 @@ describe('Start - AuthRolesService initialization', () => {
 			scenario: string;
 			onlyExpired: boolean;
 			hasMultiMain: boolean;
+			refused?: boolean;
 			invalidReasons: InvalidCertReason[];
 		}>([
+			{
+				scenario: 'expired cert after a renewal refusal',
+				onlyExpired: true,
+				hasMultiMain: true,
+				refused: true,
+				invalidReasons: ['expired'],
+			},
 			{
 				scenario: 'expired cert with wrong fingerprint',
 				onlyExpired: false,
@@ -749,7 +758,7 @@ describe('Start - AuthRolesService initialization', () => {
 			},
 		])(
 			'should throw FeatureNotLicensedError with invalidReasons for $scenario',
-			async ({ onlyExpired, hasMultiMain, invalidReasons }) => {
+			async ({ onlyExpired, hasMultiMain, refused, invalidReasons }) => {
 				setupMultiMainInstance(true);
 				// @ts-expect-error - Accessing protected property for testing
 				start.globalConfig = multiMainConfig;
@@ -758,6 +767,7 @@ describe('Start - AuthRolesService initialization', () => {
 					.fn()
 					.mockReturnValue(false) as unknown as typeof license.isMultiMainLicensed;
 				license.isCertOnlyExpired.mockReturnValue(onlyExpired);
+				license.getLastRenewalErrorKind.mockReturnValue(refused ? 'refused' : null);
 				license.hasFeatureInCert.mockReturnValue(hasMultiMain);
 				license.getInvalidReasons.mockReturnValue(invalidReasons);
 
@@ -803,9 +813,9 @@ describe('Start - AuthRolesService initialization', () => {
 
 		it('should start the guard metrics before the guard when metrics are enabled', async () => {
 			const guard = new FakeMemoryGuardService();
-			const metrics = new FakeMemoryGuardMetricsService();
+			const metrics = new FakeMemoryGuardMetricsCollector();
 			Container.set(FakeMemoryGuardService, guard);
-			Container.set(FakeMemoryGuardMetricsService, metrics);
+			Container.set(FakeMemoryGuardMetricsCollector, metrics);
 			// @ts-expect-error - Accessing protected property for testing
 			start.globalConfig.memoryGuard = { enabled: true };
 			// @ts-expect-error - Accessing protected property for testing

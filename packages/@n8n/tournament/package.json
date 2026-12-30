@@ -48,7 +48,6 @@
     "@types/node": "^18.13.0",
     "@vitest/coverage-v8": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
     "tsrs": "catalog:"

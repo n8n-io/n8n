@@ -158,9 +158,10 @@ describe('createFrontend', () => {
 			expect(manifest.scripts.lint).toBe(
 				'oxlint src --quiet && vize lint -c vize-lint.config.mjs "src/**/*.vue"',
 			);
-			for (const dependency of ['@n8n/oxlint-config', 'oxlint', 'oxlint-tsgolint', 'vize']) {
+			for (const dependency of ['@n8n/oxlint-config', 'oxlint', 'tsrs', 'vize']) {
 				expect(Object.keys(manifest.devDependencies)).toContain(dependency);
 			}
+			expect(Object.keys(manifest.devDependencies)).not.toContain('oxlint-tsgolint');
 			expect(
 				Object.keys(manifest.devDependencies).filter((name) => name.includes('eslint')),
 			).toEqual([]);

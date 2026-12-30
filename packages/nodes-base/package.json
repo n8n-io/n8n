@@ -938,7 +938,6 @@
     "n8n-core": "workspace:*",
     "nock": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "reflect-metadata": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",
