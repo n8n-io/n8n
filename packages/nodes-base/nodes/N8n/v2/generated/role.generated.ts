@@ -55,22 +55,6 @@ export const properties: INodeProperties[] = [
 					request: {
 						method: "GET",
 						url: "/roles"
-					},
-					output: {
-						postReceive: [
-							{
-								type: "set",
-								properties: {
-									value: "={{ { \"data\": [].concat($response.body[\"global\"], $response.body[\"project\"]) } }}"
-								}
-							},
-							{
-								type: "rootProperty",
-								properties: {
-									property: "data"
-								}
-							}
-						]
 					}
 				}
 			},
@@ -282,10 +266,7 @@ export const properties: INodeProperties[] = [
 				],
 				description: "Choose from the list, or specify an ID using an <a href=\"https://docs.n8n.io/code/expressions/\">expression</a>",
 				typeOptions: {
-					loadOptionsMethod: "getReassignmentRoles",
-					loadOptionsDependsOn: [
-						"roleSlug"
-					]
+					loadOptionsMethod: "getGlobalRoles"
 				},
 				hint: "Only for a global role. The API key also needs the user:changeRole scope.",
 				routing: {

@@ -13,7 +13,6 @@ import {
 	getCustomRoles,
 	getGlobalRoles,
 	getProjectRoles,
-	getReassignmentRoles,
 	getRoleMappingRuleRoles,
 	getRoleScopes,
 } from '../shared/Roles';
@@ -43,7 +42,6 @@ export class N8nV2 implements INodeType {
 			getCustomRoles,
 			getGlobalRoles,
 			getProjectRoles,
-			getReassignmentRoles,
 			getRoleMappingRuleRoles,
 			getRoleScopes,
 			getTeamProjects,

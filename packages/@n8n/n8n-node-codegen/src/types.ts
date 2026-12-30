@@ -93,7 +93,7 @@ export interface OperationRow {
 	excludeReason?: string;
 	isDefault: boolean;
 	pagination?: 'offset';
-	splitItems?: true | string[];
+	splitItems?: true;
 	topLevel?: string[];
 	eslintDisable?: string[];
 	fields: Record<string, Partial<INodeProperties>>;

@@ -624,21 +624,6 @@ describe('buildProperties', () => {
 		]);
 	});
 
-	it('should join the lists of splitItems into data before it splits them into items', () => {
-		const [, operation] = build({ ...row('getAllRoles'), splitItems: ['global', 'project'] });
-
-		expect(choicesOf(operation)[0].routing?.output?.postReceive).toEqual([
-			{
-				type: 'set',
-				properties: {
-					value:
-						'={{ { "data": [].concat($response.body["global"], $response.body["project"]) } }}',
-				},
-			},
-			{ type: 'rootProperty', properties: { property: 'data' } },
-		]);
-	});
-
 	it('should mark a deprecated operation in its name and action', () => {
 		const [, operation] = build(
 			row('activateWorkflow', { summary: 'Publish a workflow', deprecated: true }),

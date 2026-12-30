@@ -158,7 +158,7 @@ interface Overrides {
 				summary?: string;
 				flatten?: string;
 				pagination?: 'offset';
-				splitItems?: true | string[];
+				splitItems?: true;
 				topLevel?: string[];
 				eslintDisable?: string[];
 				fields?: Fields;
@@ -391,17 +391,12 @@ export const overrides = {
 			reassignRoleSlug: {
 				...globalRoleField,
 				displayName: 'Reassign Users to Role Name or ID',
-				typeOptions: {
-					loadOptionsMethod: 'getReassignmentRoles',
-					loadOptionsDependsOn: ['roleSlug'],
-				},
 				hint: 'Only for a global role. The API key also needs the user:changeRole scope.',
 			},
 		},
 	},
 	getAllRoles: {
 		default: true,
-		splitItems: ['global', 'project'],
 		fields: { withUsageCount: { default: true } },
 	},
 	getRole: {

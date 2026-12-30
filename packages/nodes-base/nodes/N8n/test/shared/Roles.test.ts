@@ -7,7 +7,6 @@ import {
 	getCustomRoles,
 	getGlobalRoles,
 	getProjectRoles,
-	getReassignmentRoles,
 	getRoleMappingRuleRoles,
 	getRoleScopes,
 } from '../../shared/Roles';
@@ -129,25 +128,6 @@ describe('getGlobalRoles', () => {
 			'global:chatUser',
 			'global:member',
 		]);
-	});
-});
-
-describe('getReassignmentRoles', () => {
-	it('should list the global roles that can be assigned, without the role to delete', async () => {
-		const context = loadOptionsContext({ roleSlug: 'global:support-3c4d5e' });
-		context.helpers.httpRequestWithAuthentication.mockResolvedValue({
-			global: [
-				role('global:owner', 'Owner'),
-				role('global:member', 'Member'),
-				role('global:support-3c4d5e', 'Support'),
-				role('global:auditor-1a2b3c', 'Auditor'),
-			],
-			project: [role('project:viewer', 'Project Viewer')],
-		});
-
-		const result = await getReassignmentRoles.call(context);
-
-		expect(result.map(({ value }) => value)).toEqual(['global:auditor-1a2b3c', 'global:member']);
 	});
 });
 

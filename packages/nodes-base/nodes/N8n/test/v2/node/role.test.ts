@@ -5,7 +5,7 @@ describe('N8nV2 role operations', () => {
 
 	harness.setupTest(
 		testData(
-			'should return one item for each global role and then for each project role',
+			'should return the global roles and the project roles in one item, as the API groups them',
 			{ resource: 'role', operation: 'getAllRoles', options: { withUsageCount: true } },
 			[
 				{
@@ -22,9 +22,13 @@ describe('N8nV2 role operations', () => {
 				},
 			],
 			[
-				{ slug: 'global:admin', roleType: 'global', usedByUsers: 1 },
-				{ slug: 'global:member', roleType: 'global', usedByUsers: 4 },
-				{ slug: 'project:viewer', roleType: 'project', usedByUsers: 2 },
+				{
+					global: [
+						{ slug: 'global:admin', roleType: 'global', usedByUsers: 1 },
+						{ slug: 'global:member', roleType: 'global', usedByUsers: 4 },
+					],
+					project: [{ slug: 'project:viewer', roleType: 'project', usedByUsers: 2 }],
+				},
 			],
 		),
 	);
