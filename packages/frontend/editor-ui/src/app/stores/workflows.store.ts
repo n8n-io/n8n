@@ -120,16 +120,37 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		};
 	}
 
+	type ExecutionStateStore = ReturnType<typeof useWorkflowExecutionStateStore>;
+
+	/** By store and not by workflow, because a workflow that opens again gets a new store. */
+	const lastSuccessfulExecutionFetches = new WeakMap<ExecutionStateStore, Promise<void>>();
+
+	const getExecutionStateStore = () =>
+		useWorkflowExecutionStateStore(createWorkflowDocumentId(workflowId.value));
+
+	/** Shares one request between callers: the response has the data of a whole execution. */
 	async function fetchLastSuccessfulExecution() {
-		const workflowDocumentStore = useWorkflowDocumentStore(
-			createWorkflowDocumentId(workflowId.value),
-		);
+		const executionStateStore = getExecutionStateStore();
+		let fetch = lastSuccessfulExecutionFetches.get(executionStateStore);
+		if (!fetch) {
+			fetch = loadLastSuccessfulExecution(workflowId.value, executionStateStore).finally(() =>
+				lastSuccessfulExecutionFetches.delete(executionStateStore),
+			);
+			lastSuccessfulExecutionFetches.set(executionStateStore, fetch);
+		}
+		await fetch;
+	}
+
+	/** Resolves when no request for the last successful execution is in flight. */
+	async function waitForLastSuccessfulExecution() {
+		await lastSuccessfulExecutionFetches.get(getExecutionStateStore());
+	}
+
+	async function loadLastSuccessfulExecution(id: string, executionStateStore: ExecutionStateStore) {
+		const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId(id));
 		const workflowPermissions = getResourcePermissions(workflowDocumentStore.scopes).workflow;
 
 		try {
-			const wfId = workflowId.value;
-			const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId(wfId));
-
 			if (
 				isNewWorkflow.value ||
 				sourceControlStore.preferences.branchReadOnly ||
@@ -140,10 +161,8 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 				return;
 			}
 
-			useWorkflowExecutionStateStore(
-				createWorkflowDocumentId(workflowId.value),
-			).setLastSuccessfulExecution(
-				await workflowsApi.getLastSuccessfulExecution(rootStore.restApiContext, workflowId.value),
+			executionStateStore.setLastSuccessfulExecution(
+				await workflowsApi.getLastSuccessfulExecution(rootStore.restApiContext, id),
 			);
 		} catch (e: unknown) {
 			// no need to do anything if fails
@@ -545,6 +564,7 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		getBinaryUrl,
 		getPartialIdForNode,
 		fetchLastSuccessfulExecution,
+		waitForLastSuccessfulExecution,
 		canViewWorkflows,
 	};
 });

@@ -1376,6 +1376,44 @@ describe('RunData', () => {
 			});
 		});
 
+		it('does not open the edit mode when the panel closes during the wait', async () => {
+			const { getByTitle, unmount } = render({
+				defaultRunItems: [],
+				displayMode: 'table',
+				paneType: 'output',
+			});
+			const { promise, resolve } = Promise.withResolvers<void>();
+			workflowsStore.waitForLastSuccessfulExecution.mockReturnValue(promise);
+
+			await userEvent.click(getByTitle('Edit Output'));
+			unmount();
+			resolve();
+			await flushPromises();
+
+			expect(ndvStore.setOutputPanelEditModeEnabled).not.toHaveBeenCalled();
+		});
+
+		it('opens the edit mode once when the user clicks again during the wait', async () => {
+			const { getByTitle } = render({
+				defaultRunItems: [],
+				displayMode: 'table',
+				paneType: 'output',
+			});
+			const first = Promise.withResolvers<void>();
+			workflowsStore.waitForLastSuccessfulExecution
+				.mockReturnValueOnce(first.promise)
+				.mockResolvedValueOnce(undefined);
+
+			await userEvent.click(getByTitle('Edit Output'));
+			await userEvent.click(getByTitle('Edit Output'));
+			await flushPromises();
+			expect(ndvStore.setOutputPanelEditModeValue).toHaveBeenCalledTimes(1);
+
+			first.resolve();
+			await flushPromises();
+			expect(ndvStore.setOutputPanelEditModeValue).toHaveBeenCalledTimes(1);
+		});
+
 		it('should use DUMMY_PIN_DATA when no input data and no previous execution', async () => {
 			const { getByTitle } = render({
 				defaultRunItems: [],
