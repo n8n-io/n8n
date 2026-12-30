@@ -1,0 +1,39 @@
+packages/cli/src/modules/agents/simulation/held-action-commit.service.ts
+  s_6cb803b2649b94::t_1a7a383d954aff 36-38,84-98,158-159,162-163,182,186,196,217-219,224,226-229,233-234,237-239,243-258,262,287-289,291,305-306,309-310,341-343,351-354,357
+packages/cli/src/modules/agents/simulation/simulation-session.ts
+  s_6cb803b2649b94::t_1a7a383d954aff 203-204,269-278,284-285,494,497,532,543
+packages/cli/src/modules/agents/sub-agents/__tests__/sub-agent-runner.test.ts
+  s_6cb803b2649b94::t_1a7a383d954aff 39,41-44,241-286,1980-2064,2099-2127
+packages/cli/src/modules/agents/simulation/__tests__/held-action-commit.service.test.ts
+  s_6cb803b2649b94::t_1a7a383d954aff 37-40,711,734,784,1240-1273,1285,1290,1292,1298,1300,1304-1305,1316-1377,1406-1425,1443
+packages/cli/src/modules/agents/evaluation/agent-evaluation.contracts.ts
+  s_6cb803b2649b94::t_1a7a383d954aff 15,66-69,160-168
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  s_6cb803b2649b94::t_1a7a383d954aff 6,86-113,122,169-170,234-341,750,858-864,888-891,931-933,1112,1280-1285,1408-1409,1543-1546
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  s_6cb803b2649b94::t_1a7a383d954aff 55,710-721,760,768,1984,1986-1990,1996-1998
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-tool-filtering.test.ts
+  s_6cb803b2649b94::t_1a7a383d954aff 884,888,901-909,916-998,1645,1658,1662
+packages/cli/src/modules/agents/approval/agent-decision-workflow.service.ts
+  s_6cb803b2649b94::t_1a7a383d954aff 293-296,303
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.suite.ts
+  s_6cb803b2649b94::t_1a7a383d954aff 44-45,47-48,51,69,71,217-220,1241-1244,1632-2094
+packages/cli/src/modules/agents/approval/__tests__/agent-decision-workflow.service.test.ts
+  s_6cb803b2649b94::t_1a7a383d954aff 1002-1065
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "64b5ac2b33bd5b0a2ebb3d5b4ae370778b07adc1",
+  "prompts": {},
+  "sessions": {
+    "s_6cb803b2649b94": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5ae70ba1-2035-49e8-ac56-8f366072c3a3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}
