@@ -514,9 +514,16 @@ const knowledgeUploadedFile = z.object({
 		.describe('Size of the original file, not of the stored text extracted from a PDF'),
 });
 
+const testChatThreadId = z
+	.string()
+	.describe(
+		'ID of the test chat: the thread_id of its "Agent session started" event. A test chat has the same value on "Agent test run started", "Agent test run turn finished" and "Agent test request simulated", also for a request of a sub-agent. Absent on rows before TRUST-1615',
+	);
+
 /** The properties of each simulated test chat request, whoever answered it. */
 const simulatedTestRequest = {
 	agent_id: z.string(),
+	thread_id: testChatThreadId,
 	user_id: z.string().describe('The user who runs the test chat'),
 	vendor: z
 		.string()
@@ -2058,6 +2065,10 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			'A test chat stored its test marker before its first turn ran, so the chat runs against a simulated world (safe testing). Fires once per test chat. The tool counts describe the agent tools at that moment.',
 		properties: z.object({
 			...agentActorIdentity,
+			thread_id: testChatThreadId,
+			source: agentRunSource.describe(
+				'Source of the turn that started the test chat, with the values of source on "Agent session started". chat: a person in the preview chat, also for a schedule test. instance-ai: the test tool of the n8n Assistant. unknown: the turn had no source. Absent on rows before TRUST-1615',
+			),
 			backend: safeTestingBackend,
 			world_opened: z.boolean().describe('False when the simulator was missing or failed to start'),
 			simulated_tool_count: z.number().int(),
@@ -2071,6 +2082,10 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			'One turn of a test chat (safe testing) ended. Counts the simulated tool calls of the turn by route, reason and evidence. Live turns do not fire it.',
 		properties: z.object({
 			...agentActorIdentity,
+			thread_id: testChatThreadId,
+			source: agentRunSource.describe(
+				'Source of this turn, which can differ from the source that started the test chat. chat: a person in the preview chat, also for a schedule test. instance-ai: the test tool of the n8n Assistant. mcp: an MCP client that continued the test chat. A turn that resumes after an approval in the preview chat, or after a workflow tool, has the source of the turn that it resumes. unknown: the turn had no source. Absent on rows before TRUST-1615',
+			),
 			backend: safeTestingBackend,
 			status: z
 				.enum(['completed', 'suspended', 'failed', 'cancelled'])

@@ -1085,6 +1085,7 @@ describe('GymSimulationBackend', () => {
 			});
 			expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
 				agent_id: 'agent-1',
+				thread_id: 'chat-1',
 				user_id: 'user-1',
 				...(vendor ? { vendor } : {}),
 				node_type: toolCall.nodeType,
@@ -1106,6 +1107,7 @@ describe('GymSimulationBackend', () => {
 				);
 				expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
 					agent_id: 'agent-1',
+					thread_id: 'chat-1',
 					user_id: 'user-1',
 					protocol: request.protocol,
 					served_by: 'llm-mock',
@@ -1131,6 +1133,7 @@ describe('GymSimulationBackend', () => {
 			expect(telemetry.track).toHaveBeenCalledTimes(1);
 			expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
 				agent_id: 'agent-1',
+				thread_id: 'chat-1',
 				user_id: 'user-1',
 				protocol: 'mcp',
 				served_by: 'llm-mock',
@@ -1148,11 +1151,25 @@ describe('GymSimulationBackend', () => {
 			expect(fallback.backend.openWorld).not.toHaveBeenCalled();
 			expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
 				agent_id: 'agent-1',
+				thread_id: 'chat-1',
 				user_id: 'user-1',
 				vendor: 'slack',
 				node_type: 'n8n-nodes-base.slackTool',
 				protocol: 'http',
 				served_by: 'gym',
+			});
+		});
+
+		it('serves the reply when telemetry throws', async () => {
+			const { backend, telemetry } = setup();
+			telemetry.track.mockImplementation(() => {
+				throw new Error('telemetry down');
+			});
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.handleRequest(post('hi'), writeCall)).resolves.toMatchObject({
+				outcome: 'served',
+				source: 'world_state',
 			});
 		});
 
