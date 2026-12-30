@@ -630,6 +630,10 @@ export function useAgentCapabilitiesActions(deps: UseAgentCapabilitiesActionsDep
 				...modalData(),
 				skill,
 				skillId: id,
+				skillHash: editorSkillHash,
+				onRefresh: (latest) => {
+					editorSkillHash = latest.skillHash;
+				},
 				existingSkillNames: appliedSkillNames(id),
 				outdated: skillRefsEnabled.value && (agent.value?.outdatedSkillIds ?? []).includes(id),
 				latestVersion: skillRefsEnabled.value

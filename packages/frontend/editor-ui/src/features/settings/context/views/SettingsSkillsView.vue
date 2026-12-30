@@ -997,6 +997,7 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 		openModal({
 			skill: detail.skill,
 			skillId: detail.id,
+			skillHash: detail.skillHash,
 			readOnly: !detail.canEdit,
 			...(detail.syncedFrom ? { syncedFrom: detail.syncedFrom } : {}),
 			...(assistantSkillsEnabled.value
@@ -1011,6 +1012,9 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 			usedBy: detail.usedBy,
 			existingSkillNames: [],
 			latestVersion: detail.latestVersion,
+			onRefresh: (latest) => {
+				baseSkillHash = latest.skillHash;
+			},
 			initialVersionsOpen: show === 'versions',
 			onDelete: async () => await onDelete(detail, () => uiStore.closeModal(AGENT_SKILL_MODAL_KEY)),
 			deleteDisabledReason: deleteBlockedReason(detail),

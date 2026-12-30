@@ -309,25 +309,35 @@ describe('useAgentCapabilitiesActions', () => {
 		expect(agent.value.skills).toEqual({});
 	});
 
-	it('saves a skill-modal confirm for the agent it was opened on', () => {
-		const skill: AgentSkill = { name: 'PR Reviewer', description: '', instructions: 'Review.' };
-		const { actions, scheduleConfigUpdate, scheduleSkillSave, agent } = makeActions({
-			skills: [{ type: 'skill', id: 's1' }],
-		} as Partial<AgentJsonConfig>);
-		agent.value = { id: 'agent-1', skills: { s1: skill } } as unknown as AgentResource;
+	it.each([
+		{ refresh: false, expectedHash: 'hash-1' },
+		{ refresh: true, expectedHash: 'hash-2' },
+	])(
+		'saves a skill against the content in its editor (refresh: $refresh)',
+		async ({ refresh, expectedHash }) => {
+			const skill: AgentSkill = { name: 'PR Reviewer', description: '', instructions: 'Review.' };
+			const { actions, scheduleConfigUpdate, scheduleSkillSave, agent } = makeActions({
+				skills: [{ type: 'skill', id: 's1' }],
+			} as Partial<AgentJsonConfig>);
+			agent.value = {
+				id: 'agent-1',
+				skills: { s1: skill },
+				skillHashes: { s1: 'hash-1' },
+			} as unknown as AgentResource;
 
-		actions.onOpenSkillFromList('s1');
-		const modalData = openModalWithData.mock.calls[0][0] as {
-			data: { onConfirm: (payload: { id?: string; skill: AgentSkill }) => void };
-		};
-		modalData.data.onConfirm({ id: 's1', skill: { ...skill, instructions: 'Edited.' } });
+			actions.onOpenSkillFromList('s1');
+			const { data } = openModalWithData.mock.calls[0][0] as { data: AgentSkillModalData };
+			if (refresh) data.onRefresh?.({ id: 's1', skill, skillHash: 'hash-2' } as SkillDetail);
+			await data.onConfirm({ id: 's1', skill: { ...skill, instructions: 'Edited.' } });
 
-		expect(scheduleSkillSave).toHaveBeenCalledWith({
-			skillId: 's1',
-			skill: expect.objectContaining({ instructions: 'Edited.' }),
-		});
-		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
-	});
+			expect(scheduleSkillSave).toHaveBeenCalledWith({
+				skillId: 's1',
+				baseSkillHash: expectedHash,
+				skill: expect.objectContaining({ instructions: 'Edited.' }),
+			});
+			expect(scheduleConfigUpdate).not.toHaveBeenCalled();
+		},
+	);
 
 	/** Opens skill `s1` from the agent's list and returns the modal's Save callback. */
 	function openSkillForRestore(flushSkillSave: () => Promise<AutosaveResult>) {

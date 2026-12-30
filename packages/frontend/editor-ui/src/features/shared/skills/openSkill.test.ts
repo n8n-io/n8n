@@ -232,4 +232,26 @@ describe('openSkill', () => {
 		});
 		expect(showError).not.toHaveBeenCalled();
 	});
+
+	it('saves against the version that the user loaded with Refresh', async () => {
+		const skillsStore = mockedStore(useSkillsStore);
+		skillsStore.fetchSkill.mockResolvedValue(detail());
+		skillsStore.saveSkill.mockResolvedValue({
+			id: 'skill-1',
+			versionId: 'v5',
+			version: 5,
+			created: true,
+			skill: SKILL,
+			skillHash: 'hash-5',
+		});
+		const data = await open();
+		data.onRefresh?.(detail({ skillHash: 'hash-4' }));
+
+		expect(await data.onConfirm({ skill: SKILL })).toBeUndefined();
+		expect(skillsStore.saveSkill).toHaveBeenCalledWith('skill-1', {
+			...SKILL,
+			references: [],
+			baseSkillHash: 'hash-4',
+		});
+	});
 });
