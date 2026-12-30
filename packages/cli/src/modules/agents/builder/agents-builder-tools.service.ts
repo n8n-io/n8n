@@ -1,5 +1,6 @@
 import { isRecord } from '@n8n/utils/is-record';
 import {
+	DELEGATE_SUB_AGENT_TOOL_NAME,
 	isAbortError,
 	type BuiltTool,
 	type CredentialListItem,
@@ -11,10 +12,9 @@ import {
 } from '@n8n/agents';
 import {
 	APPROVAL_RESUME_SCHEMA,
-	APPROVAL_SUSPEND_SCHEMA,
+	APPROVAL_SUSPEND_SCHEMA_V4,
 	Tool,
 	type ApprovalResumePayload,
-	type ApprovalSuspendPayload,
 } from '@n8n/agents/tool';
 import {
 	applyNativeWebSearchDefaultOn,
@@ -30,6 +30,7 @@ import {
 	formatZodErrors,
 	resolvePromptCaching,
 	AgentJsonConfigSchema,
+	hasChannelRuntime,
 	isDraftAgentConfig,
 	isDraftIntegration,
 	integrationNeedsCredential,
@@ -73,6 +74,7 @@ import { AgentSkillsService } from '../agent-skills.service';
 import { AgentTaskService } from '../agent-task.service';
 import { AgentWriteLockService } from '../agent-write-lock.service';
 import { ChatIntegrationRegistry } from '../integrations/agent-chat-integration';
+import { getIntegrationToolConnectionDescriptors } from '../integrations/integration-tools';
 import {
 	AgentTestRunService,
 	collectStandardApprovals,
@@ -82,6 +84,7 @@ import {
 } from '../agent-test-run.service';
 import { AgentsService } from '../agents.service';
 import { SafeTestingFlagGate } from '../simulation/safe-testing-flag-gate';
+import { classifyToolAction } from '../simulation/tool-action-classifier';
 import type { BuilderTrackFn } from './builder-config-telemetry';
 import { buildAgentTestPath } from './agent-builder-test-path';
 import {
@@ -117,7 +120,12 @@ import {
 import { AgentSecureRuntime } from '../runtime/agent-secure-runtime';
 import { getAgentConfigHash, isSameAgentConfig } from '../utils/agent-config-hash';
 import { describePublishSendTargets } from '../utils/agent-publish-send-targets';
-import { SkillNameTakenError, skillNameTakenToolMessage } from '@/modules/skills';
+import {
+	SkillNameTakenError,
+	skillNameTakenToolMessage,
+	WorkflowsInSkillsFlagGate,
+} from '@/modules/skills';
+import { findSkillWorkflowTools } from '../utils/skill-workflow-tools';
 
 const STALE_CONFIG_ERROR: ConfigValidationError = {
 	path: '(root)',
@@ -364,16 +372,26 @@ const updateTaskInputSchema = z
 
 type UpdateTaskInput = z.infer<typeof updateTaskInputSchema>;
 
-/**
- * What the publish tool sends to `suspend()`: an Assistant approval card. The Assistant
- * reads `message`, `severity`, `resourceName` and `approvalDetails` from the payload.
- * The Assistant agent chat shows a card only for a payload with a `requestId`.
- */
-const PUBLISH_CONFIRMATION_SCHEMA = z.object({
+// The Assistant shows a confirmation card only for a payload with a requestId.
+const ASSISTANT_CONFIRMATION_SCHEMA = z.object({
 	requestId: z.string(),
 	message: z.string(),
 	severity: z.literal('warning'),
 	resourceName: z.string().optional(),
+});
+
+const CALL_AGENT_SUSPEND_SCHEMA = z.union([
+	ASSISTANT_CONFIRMATION_SCHEMA,
+	APPROVAL_SUSPEND_SCHEMA_V4,
+]);
+type CallAgentContext = InterruptibleToolContext<
+	z.infer<typeof CALL_AGENT_SUSPEND_SCHEMA>,
+	ApprovalResumePayload
+>;
+
+const liveTestContinuationSchema = z.object({ liveTestRevision: z.number().int() }).strict();
+
+const PUBLISH_CONFIRMATION_SCHEMA = ASSISTANT_CONFIRMATION_SCHEMA.extend({
 	approvalDetails: instanceAiApprovalDetailsSchema,
 });
 
@@ -395,7 +413,58 @@ const publishContinuationSchema = z
 
 type PublishContinuation = z.infer<typeof publishContinuationSchema>;
 
-/** A agent_builder_call_agent continuation that carries a sessionNote across an approval. */
+/** Check the draft without building tools or connecting to external services. */
+function liveTestWriteTools(config: AgentJsonConfig): string[] {
+	const channels = (config.integrations ?? []).filter(
+		(entry) => hasChannelRuntime(entry) && !isDraftIntegration(entry),
+	);
+	const names = getIntegrationToolConnectionDescriptors(channels).map(
+		({ actionToolName }) => actionToolName,
+	);
+	if (config.subAgents?.agents?.some((ref) => ref.enabled !== false)) {
+		names.push(DELEGATE_SUB_AGENT_TOOL_NAME);
+	}
+	for (const tool of config.tools ?? []) {
+		if (tool.enabled === false) continue;
+		const toolName =
+			tool.type === 'custom'
+				? tool.id
+				: tool.type === 'workflow'
+					? tool.name || tool.workflow
+					: tool.name;
+		const node = tool.type === 'node' ? tool.node : undefined;
+		if (
+			classifyToolAction({
+				toolName,
+				kind: tool.type,
+				nodeType: node?.nodeType,
+				nodeParameters: node?.nodeParameters,
+			}) === 'write_hold'
+		) {
+			names.push(toolName);
+		}
+	}
+	// Discovery would contact the server. Name it instead when the draft allows unknown writes.
+	for (const server of config.mcpServers ?? []) {
+		if (!server.url.trim()) continue;
+		const permissions = server.toolPermissions;
+		if (permissions?.categories.write !== 'blocked') {
+			names.push(`tools on ${server.name}`);
+			continue;
+		}
+		for (const [toolName, permission] of Object.entries(permissions.tools ?? {})) {
+			if (
+				permission !== 'blocked' &&
+				classifyToolAction({ toolName, kind: 'mcp' }) === 'write_hold'
+			) {
+				names.push(`${toolName} on ${server.name}`);
+			}
+		}
+	}
+	return names;
+}
+
+/** An agent_builder_call_agent continuation that carries a sessionNote across an approval. */
 const notedContinuationSchema = z.object({ run: z.unknown(), sessionNote: z.string() }).strict();
 
 type BuilderConfigFailure = {
@@ -584,6 +653,7 @@ export class AgentsBuilderToolsService {
 		private readonly credentialsPermissionChecker: CredentialsPermissionChecker,
 		private readonly chatIntegrationRegistry: ChatIntegrationRegistry,
 		private readonly safeTestingFlagGate: SafeTestingFlagGate,
+		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
 	) {}
 
 	/**
@@ -974,7 +1044,10 @@ export class AgentsBuilderToolsService {
 				'Call this tool only when the user asks to test the agent or reports a problem with it, ' +
 					'not by default after a build. It runs the draft agent in ' +
 					'Preview chat, not channel integrations (triggers, platform context, delivery, or ' +
-					'replies). When the result has simulated: true, external tool calls were simulated or ' +
+					'replies). Before a live test that can send messages or change data, this tool asks ' +
+					'for confirmation once per test conversation. If denied, tell the user the test did ' +
+					'not run. Do not retry unless they ask. When the result has simulated: true, ' +
+					'external tool calls were simulated or ' +
 					'blocked, so no real emails, messages, or writes were sent, and the result reports how ' +
 					'each tool call ran (simulated, blocked, or local). If the agent ran without it, the run ' +
 					'used the real configured tools and credentials, so external side effects are ' +
@@ -993,13 +1066,21 @@ export class AgentsBuilderToolsService {
 					sessionId: z.string().trim().optional(),
 				}),
 			)
-			.suspend(APPROVAL_SUSPEND_SCHEMA)
+			.suspend(CALL_AGENT_SUSPEND_SCHEMA)
 			.resume(APPROVAL_RESUME_SCHEMA)
 			.handler(
 				async (
 					{ message, sessionId }: { message: string; sessionId?: string },
-					ctx: InterruptibleToolContext<ApprovalSuspendPayload, ApprovalResumePayload>,
+					ctx: CallAgentContext,
 				) => {
+					const liveTest = liveTestContinuationSchema.safeParse(ctx.continuation);
+					if (liveTest.success && !ctx.resumeData?.approved) {
+						return {
+							status: 'denied',
+							message:
+								'The user declined the live test. Tell the user the test did not run. Do not retry unless the user asks.',
+						};
+					}
 					if (!(await userHasScopes(user, ['agent:execute'], false, { projectId }))) {
 						return {
 							status: 'error',
@@ -1012,7 +1093,7 @@ export class AgentsBuilderToolsService {
 					try {
 						// Safe testing is optional. Without it, the test runs live, like Preview chat does.
 						const simulate = await this.safeTestingFlagGate.isEnabled(user);
-						const { result, sessionNote } = await this.runDraftTest(
+						const test = await this.runDraftTest(
 							ctx,
 							agentId,
 							projectId,
@@ -1021,16 +1102,20 @@ export class AgentsBuilderToolsService {
 							credentialProvider,
 							user,
 							simulate,
+							liveTest.data?.liveTestRevision,
 						);
 
+						if ('confirmation' in test) {
+							return await ctx.suspend(test.confirmation, { continuation: test.continuation });
+						}
 						return await this.formatDraftTestResult(
-							result,
+							test.result,
 							ctx,
 							agentId,
 							projectId,
 							user,
 							previewPath,
-							sessionNote,
+							test.sessionNote,
 						);
 					} catch (error) {
 						if (ctx.abortSignal ? ctx.abortSignal.aborted : isAbortError(error)) throw error;
@@ -1052,7 +1137,7 @@ export class AgentsBuilderToolsService {
 	}
 
 	private async runDraftTest(
-		ctx: InterruptibleToolContext<ApprovalSuspendPayload, ApprovalResumePayload>,
+		ctx: CallAgentContext,
 		agentId: string,
 		projectId: string,
 		message: string,
@@ -1060,10 +1145,11 @@ export class AgentsBuilderToolsService {
 		credentialProvider: CredentialProvider,
 		user: User,
 		simulate: boolean,
-	): Promise<{ result: AgentTestRunResult; sessionNote?: string }> {
+		approvedRevision?: number,
+	) {
 		// A chat that started simulated stays simulated without this, so it never resumes live.
 		const chatMode = simulate ? { chatMode: 'test' as const } : {};
-		if (ctx.resumeData === undefined) {
+		if (ctx.resumeData === undefined || approvedRevision !== undefined) {
 			const execute = async (id: string | undefined) =>
 				await this.agentTestRunService.executeDraftRun({
 					agentId,
@@ -1076,11 +1162,19 @@ export class AgentsBuilderToolsService {
 					...chatMode,
 					...(ctx.abortSignal ? { abortSignal: ctx.abortSignal } : {}),
 				});
-			const result = await execute(sessionId);
-			// The session check runs before the agent, so a retry has no side effects.
-			if (result.status !== 'session_not_found' || sessionId === undefined) return { result };
+			if (sessionId && approvedRevision === undefined) {
+				// A missing session starts a new conversation, so it needs the same check as a new test.
+				const result = await execute(sessionId);
+				if (result.status !== 'session_not_found') return { result };
+			}
+			if (!simulate) {
+				const card = await this.liveTestConfirmation(user, agentId, projectId, approvedRevision);
+				if (card) return card;
+			}
+			const result = await execute(undefined);
+			if (!sessionId) return { result };
 			return {
-				result: await execute(undefined),
+				result,
 				sessionNote:
 					'The sessionId you passed was not found, so this test started a new conversation. ' +
 					'To continue this conversation, pass the sessionId from this result.',
@@ -1100,6 +1194,40 @@ export class AgentsBuilderToolsService {
 				...(ctx.abortSignal ? { abortSignal: ctx.abortSignal } : {}),
 			}),
 			...(noted.success ? { sessionNote: noted.data.sessionNote } : {}),
+		};
+	}
+
+	private async liveTestConfirmation(
+		user: User,
+		agentId: string,
+		projectId: string,
+		approvedRevision?: number,
+	) {
+		await this.agentTestRunService.assertCanRunDraft(user, projectId);
+		const agent = await this.agentsService.findById(agentId, projectId);
+		if (!agent) throw new Error('Agent not found');
+		if (approvedRevision !== undefined && approvedRevision === agent.revision) return;
+
+		const refs = await this.agentSkillRefs.refsForDraft(agent, {});
+		const config = composeJsonConfig(agent, refs);
+		if (!config) return;
+		const tools = liveTestWriteTools(config);
+		if (refs.length > 0 && (await this.workflowsInSkillsFlagGate.isEnabled())) {
+			const skills = await this.agentSkillRefs.skillsForRefs(refs, {});
+			for (const { tool } of findSkillWorkflowTools(config, skills)) {
+				tools.push(tool.workflow);
+			}
+		}
+		if (!tools.length) return;
+
+		return {
+			confirmation: {
+				requestId: nanoid(),
+				severity: 'warning' as const,
+				resourceName: agent.name,
+				message: `This test conversation uses real tools. These tools can send messages or change data: ${tools.join(', ')}.`,
+			},
+			continuation: { liveTestRevision: agent.revision },
 		};
 	}
 
@@ -2082,7 +2210,7 @@ export class AgentsBuilderToolsService {
 
 	private async formatDraftTestResult(
 		result: AgentTestRunResult,
-		ctx: InterruptibleToolContext<ApprovalSuspendPayload, ApprovalResumePayload>,
+		ctx: CallAgentContext,
 		agentId: string,
 		projectId: string,
 		user: User,

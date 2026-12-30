@@ -212,6 +212,12 @@ Agent should receive. Omit `sessionId` to start a new test conversation. To
 continue one, pass the exact `sessionId` from an earlier
 `agent_builder_call_agent` result. Never make one up.
 
+Before a live test, the tool asks for confirmation if the Agent can send messages or change data.
+The card lists the tools that can do this. Approval starts the test with the original message and
+applies only to that test conversation. Do not ask again when you continue the same `sessionId`.
+If the result has `status: "denied"`, tell the user the test did not run. Do not retry unless they ask.
+Simulated tests and tests with only read tools or no tools do not need this confirmation.
+
 Do not call `agent_builder_call_agent` by default after a build. Run it through `call_tool` when
 the user asks to test the Agent or reports a problem with it: use it to reproduce the problem, and
 again to confirm your fix. When its result has `simulated: true`, external writes were simulated or
