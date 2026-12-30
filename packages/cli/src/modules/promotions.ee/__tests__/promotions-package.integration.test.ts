@@ -148,6 +148,7 @@ import {
 import {
 	createProjectEnvironment,
 	expectPushed,
+	giveGenericGitReviews,
 	writeInstancePromotionPackage,
 } from './utils/promotion-fixtures';
 
@@ -974,9 +975,11 @@ describe('Promote and Apply', () => {
 	});
 
 	// GitLab remotes must use the provider host, so a local remote only works with plain Git.
+	// Only a provider with reviews pushes to a new branch.
 	it.each(['git'] as const)(
-		'creates a timestamped branch for each promotion with %s',
+		'creates a timestamped branch for each promotion with %s that has reviews',
 		async (providerType) => {
+			onTestFinished(giveGenericGitReviews());
 			const remote = await createRemote();
 			const environments = await createInstanceEnvironments(
 				remote.bareDir,
@@ -1075,6 +1078,8 @@ describe('Promote and Apply', () => {
 	});
 
 	it('clones again after a branched promotion cannot restore its checkout', async () => {
+		// Only a provider with reviews pushes to a new branch.
+		onTestFinished(giveGenericGitReviews());
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(
 			remote.bareDir,
@@ -6175,6 +6180,8 @@ describe('Promote a project selection — branch effects', () => {
 	});
 
 	it('pushes a first branched selection off a base without a package', async () => {
+		// Only a provider with reviews pushes to a new branch.
+		onTestFinished(giveGenericGitReviews());
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(
 			remote.bareDir,
@@ -6240,6 +6247,8 @@ describe('Promote a project selection — branch effects', () => {
 	});
 
 	it('pushes a selection to the base branch while reviews are off, also through an API key, and to a new branch again when reviews are on', async () => {
+		// The provider has reviews for both pushes, so only the instance setting changes the target.
+		onTestFinished(giveGenericGitReviews());
 		const remote = await createRemote();
 		// The environment itself pushes to a new branch.
 		const environments = await createInstanceEnvironments(
@@ -6734,6 +6743,8 @@ describe('Promote from a clean checkout', () => {
 	});
 
 	it('restores the base branch after a refused branched promote, so a later direct promote starts from it', async () => {
+		// Only a provider with reviews pushes to a new branch.
+		onTestFinished(giveGenericGitReviews());
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(
 			remote.bareDir,
@@ -6831,6 +6842,7 @@ describe('Promote from a clean checkout', () => {
 	it.each([false, true])(
 		'commits no untracked file that an earlier selective promote left in the package (branch on promotion: %s)',
 		async (createBranchOnPromotion) => {
+			if (createBranchOnPromotion) onTestFinished(giveGenericGitReviews());
 			const remote = await createRemote();
 			const environments = await createInstanceEnvironments(
 				remote.bareDir,
@@ -6848,6 +6860,9 @@ describe('Promote from a clean checkout', () => {
 			await writeFile(leftover, '{"id":"leftover"}');
 
 			const result = await promoteSelection(project.id, workflows[1].id, 'Add w2');
+			expect(result.git.branchName).toMatch(
+				createBranchOnPromotion ? /^n8n-promotion\// : /^main$/,
+			);
 
 			const paths = await committedPaths(remote.bareDir, result.git.commitSha);
 			expect(paths.some((filePath) => filePath.endsWith('workflow.json'))).toBe(true);

@@ -6,6 +6,7 @@ import z from 'zod';
 
 import { makeGetNodeTypeForGrouping } from '@/workflow-helpers';
 
+import { rememberToolError } from '../../mcp-tool-error-reason';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
 import { getSdkReferenceHint } from '../workflow-validation.utils';
@@ -182,11 +183,14 @@ export const createValidateWorkflowCodeTool = (
 				...(hint ? { hint } : {}),
 			};
 
-			return {
-				content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
-				structuredContent: output,
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+					structuredContent: output,
+					isError: true,
+				},
+				error,
+			);
 		}
 	},
 });

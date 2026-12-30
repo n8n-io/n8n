@@ -9,6 +9,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialNotFoundError } from '@/errors/credential-not-found.error';
 import type { ConnectionTestOutcome } from '@/services/credentials-tester.service';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import { MCP_TEST_CREDENTIAL_TOOL_NAME, USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
 import { trackAndReturnToolError } from './tool-error.utils';
@@ -112,7 +113,13 @@ export const createTestCredentialTool = (
 			};
 		} catch (error) {
 			if (error instanceof CredentialNotFoundError) {
-				return trackAndReturnToolError(telemetry, telemetryPayload, CREDENTIAL_NOT_FOUND_MESSAGE);
+				return trackAndReturnToolError(
+					telemetry,
+					telemetryPayload,
+					error,
+					undefined,
+					CREDENTIAL_NOT_FOUND_MESSAGE,
+				);
 			}
 
 			// The message can hold text from the external service, so telemetry gets the error name only.
@@ -122,10 +129,13 @@ export const createTestCredentialTool = (
 			};
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
-			return {
-				content: [{ type: 'text', text: toShortMessage(getErrorMessage(error)) }],
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: toShortMessage(getErrorMessage(error)) }],
+					isError: true,
+				},
+				error,
+			);
 		}
 	},
 });

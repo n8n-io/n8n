@@ -1,8 +1,8 @@
 import type {
-	ExecutionUsageDto,
 	InstanceExecutionLimitDto,
+	InstanceExecutionLimitStatusDto,
 	ProjectExecutionLimitDto,
-	ProjectExecutionUsageDto,
+	ProjectExecutionLimitStatusDto,
 	PutInstanceExecutionLimitDto,
 	PutProjectExecutionLimitDto,
 } from '@n8n/api-types';
@@ -26,8 +26,8 @@ export class ExecutionLimitsApiHelper {
 		return await this.send('PUT', '/instance', input);
 	}
 
-	async getInstanceUsage(): Promise<ExecutionUsageDto> {
-		return await this.send('GET', '/instance/usage');
+	async getInstanceStatus(): Promise<InstanceExecutionLimitStatusDto> {
+		return await this.send('GET', '/instance/status');
 	}
 
 	async setProjectLimit(
@@ -37,8 +37,8 @@ export class ExecutionLimitsApiHelper {
 		return await this.send('PUT', `/projects/${projectId}`, input);
 	}
 
-	async getProjectUsage(projectId: string): Promise<ProjectExecutionUsageDto> {
-		return await this.send('GET', `/projects/${projectId}/usage`);
+	async getProjectStatus(projectId: string): Promise<ProjectExecutionLimitStatusDto> {
+		return await this.send('GET', `/projects/${projectId}/status`);
 	}
 
 	private async send<T>(method: 'GET' | 'PUT', path: string, data?: object): Promise<T> {

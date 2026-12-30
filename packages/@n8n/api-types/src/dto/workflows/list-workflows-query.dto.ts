@@ -8,6 +8,7 @@ import {
 } from './workflow-public.openapi';
 import { booleanFromString } from '../../schemas/boolean-from-string';
 import { Z } from '../../zod-class';
+import { customFieldsFilterQueryPublicSchema } from '../custom-fields/custom-field-public.dto';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
 export const WORKFLOW_LIST_SORT_FIELDS = [
@@ -73,4 +74,5 @@ export class ListWorkflowsQueryDto extends Z.class({
 	includeParentFolder: booleanFromString.prefault('false').meta(includeParentFolderOpenApi),
 	sortBy: sortByValidator,
 	sortOrder: sortOrderValidator,
+	customFields: customFieldsFilterQueryPublicSchema,
 }) {}

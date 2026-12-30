@@ -34,9 +34,9 @@ Then add the provider to `BUILT_IN_PROVIDERS` in `src/providers/registry.ts` and
 
 Differences of `google-calendar` from Google that an agent can see:
 
-- A `dateTime` is saved in UTC. The reply keeps the `timeZone` name, but gives the time in UTC
-  (`Z`), not in that zone. An all-day event starts and ends at midnight UTC for `timeMin` and
-  `timeMax`.
+- The primary calendar is in the time zone of the Gym (`timeZone` of `createAiGym`, UTC by
+  default). n8n gives it the instance time zone, which its nodes send with each event. The zone is
+  not in a saved tenant: a Gym in another zone writes the same moments with another offset.
 - `nextSyncToken` holds the time of the last page only, not the query. A change to an earlier
   page while the client reads the next pages is not in the next list with that token.
 

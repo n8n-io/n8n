@@ -70,7 +70,7 @@ export const RESOURCES = {
 		'readReviews',
 		'approveReviews',
 	] as const,
-	customField: ['create', 'read', 'update', 'delete'] as const,
+	customField: ['create', 'read', 'update', 'delete', 'list'] as const,
 	tag: [...DEFAULT_OPERATIONS] as const,
 	user: [
 		'resetPassword',
@@ -154,6 +154,7 @@ export const API_KEY_RESOURCES = {
 	aiPreference: ['import', 'export', 'read', 'list', 'create', 'update', 'delete'] as const,
 	skill: ['import', 'export', 'read', 'list', 'create', 'update', 'delete'] as const,
 	tag: [...DEFAULT_OPERATIONS] as const,
+	customField: ['create', 'read', 'update', 'delete', 'list'] as const,
 	workflow: [
 		...DEFAULT_OPERATIONS,
 		'move',
@@ -274,6 +275,7 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES = [
 	'breakingChanges:list',
 	'customField:create',
 	'customField:delete',
+	'customField:list',
 	'customField:read',
 	'customField:update',
 	'dataTable:list',

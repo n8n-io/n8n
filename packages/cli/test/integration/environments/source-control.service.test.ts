@@ -1053,6 +1053,31 @@ describe('SourceControlService', () => {
 		});
 	});
 
+	describe('getRemoteFileEntity', () => {
+		it('should return a workflow with only its own tags from the tags file', async () => {
+			vi.mocked(gitService.getFileContent).mockResolvedValue('{"name":"Remote workflow"}');
+			const [taggedWorkflow] = globalAdminScope.workflows;
+			const [untaggedWorkflow] = projectAScope.workflows;
+
+			const tagged = await service.getRemoteFileEntity({
+				user: globalAdmin,
+				type: 'workflow',
+				id: taggedWorkflow.id,
+			});
+			const untagged = await service.getRemoteFileEntity({
+				user: globalAdmin,
+				type: 'workflow',
+				id: untaggedWorkflow.id,
+			});
+
+			expect(tagged).toEqual({
+				name: 'Remote workflow',
+				tags: [{ id: tags[0].id, name: 'testTag1' }],
+			});
+			expect(untagged).toEqual({ name: 'Remote workflow', tags: [] });
+		});
+	});
+
 	describe('pushWorkfolder', () => {
 		const updatedFiles: Record<string, string> = {};
 		beforeAll(async () => {

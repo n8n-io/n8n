@@ -1,6 +1,6 @@
 import { useExecutionHelpers } from '../composables/useExecutionHelpers';
 import type { ExecutionSummary } from 'n8n-workflow';
-import { i18n } from '@n8n/i18n';
+import { i18n, i18nInstance, setLanguage } from '@n8n/i18n';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { mock } from 'vitest-mock-extended';
 
@@ -23,6 +23,7 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 describe('useExecutionHelpers()', () => {
 	afterEach(() => {
 		vi.unstubAllEnvs();
+		setLanguage('en');
 	});
 
 	describe('getUIDetails()', () => {
@@ -34,7 +35,7 @@ describe('useExecutionHelpers()', () => {
 			['success', 'success', i18n.baseText('executionsList.succeeded')],
 			['error', 'error', i18n.baseText('executionsList.error')],
 			['crashed', 'error', i18n.baseText('executionsList.error')],
-			[undefined, 'unknown', 'Status unknown'],
+			[undefined, 'unknown', i18n.baseText('executionsList.statusUnknownLabel')],
 		])(
 			'should return %s status name %s and label %s based on execution status',
 			async (status, expectedName, expectedLabel) => {
@@ -53,6 +54,18 @@ describe('useExecutionHelpers()', () => {
 				expect(uiDetails.runningTime).toEqual('0s');
 			},
 		);
+
+		it('localizes the unknown status fallback label', () => {
+			i18nInstance.global.setLocaleMessage('de', {
+				...i18nInstance.global.getLocaleMessage('en'),
+				'executionsList.statusUnknownLabel': 'Status unbekannt',
+			});
+			setLanguage('de');
+			const { getUIDetails } = useExecutionHelpers();
+			const uiDetails = getUIDetails({ id: '1', status: undefined } as unknown as ExecutionSummary);
+
+			expect(uiDetails.label).toBe('Status unbekannt');
+		});
 
 		it('use `createdAt` if `startedAt` is null', async () => {
 			vi.stubEnv('TZ', 'UTC');
