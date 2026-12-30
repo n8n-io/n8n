@@ -84,6 +84,7 @@ defineSlots<{
 
 	.actions {
 		flex-wrap: wrap;
+		justify-content: flex-end;
 	}
 }
 </style>
