@@ -54,12 +54,20 @@ export const properties: INodeProperties[] = [
 				value: "audit"
 			},
 			{
+				name: "Community Package",
+				value: "communityPackage"
+			},
+			{
 				name: "Credential",
 				value: "credential"
 			},
 			{
 				name: "Data Table",
 				value: "dataTable"
+			},
+			{
+				name: "Discover",
+				value: "discover"
 			},
 			{
 				name: "Evaluation",
@@ -72,6 +80,10 @@ export const properties: INodeProperties[] = [
 			{
 				name: "Folder",
 				value: "folder"
+			},
+			{
+				name: "Insight",
+				value: "insight"
 			},
 			{
 				name: "Log Streaming",
@@ -104,6 +116,10 @@ export const properties: INodeProperties[] = [
 			{
 				name: "Settings SSO SAML",
 				value: "settingsSsoSaml"
+			},
+			{
+				name: "Source Control",
+				value: "sourceControl"
 			},
 			{
 				name: "Tag",

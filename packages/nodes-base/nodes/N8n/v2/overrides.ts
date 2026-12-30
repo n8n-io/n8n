@@ -110,6 +110,14 @@ const globalRoleField: Partial<INodeProperties> = {
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
 
+const communityPackageField: Partial<INodeProperties> = {
+	displayName: 'Package Name or ID',
+	type: 'options',
+	typeOptions: { loadOptionsMethod: 'getCommunityPackages' },
+	description:
+		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+};
+
 const customFieldsExclude = 'Custom fields are behind a feature flag; node support comes later';
 
 interface Overrides {
@@ -162,10 +170,9 @@ export const overrides = {
 		fields: { daysAbandonedWorkflow: { default: 90 } },
 	},
 
-	getInstalledPackages: { exclude: 'Not reviewed yet' },
-	installPackage: { exclude: 'Not reviewed yet' },
-	uninstallPackage: { exclude: 'Not reviewed yet' },
-	updatePackage: { exclude: 'Not reviewed yet' },
+	getInstalledPackages: { default: true },
+	uninstallPackage: { fields: { name: communityPackageField } },
+	updatePackage: { fields: { name: communityPackageField } },
 
 	getCredentials: { default: true },
 	updateCredential: {
@@ -197,7 +204,7 @@ export const overrides = {
 
 	listDataTables: { default: true },
 
-	getDiscover: { exclude: 'Not reviewed yet' },
+	getDiscover: { default: true, splitItems: true, fields: { include: { default: 'schemas' } } },
 
 	getTestRuns: {
 		default: true,
@@ -249,7 +256,7 @@ export const overrides = {
 		},
 	},
 
-	getInsightsSummary: { exclude: 'Not reviewed yet' },
+	getInsightsSummary: { default: true },
 
 	createLogStreamingDestination: {
 		flatten: 'circuitBreaker',
@@ -483,9 +490,27 @@ export const overrides = {
 	listSkills: { exclude: 'Not reviewed yet' },
 	updateSkill: { exclude: 'Not reviewed yet' },
 
-	getSourceControlStatus: { exclude: 'Not reviewed yet' },
-	pullSourceControl: { exclude: 'Not reviewed yet' },
-	pushSourceControl: { exclude: 'Not reviewed yet' },
+	getSourceControlStatus: {
+		default: true,
+		splitItems: true,
+		fields: { direction: { default: 'push' } },
+	},
+	pullSourceControl: {
+		fields: {
+			autoPublish: {
+				description:
+					'Which imported workflows to publish. None keeps the local published state. All publishes all imported workflows. Published publishes only the workflows that were published before the import.',
+			},
+		},
+	},
+	pushSourceControl: {
+		splitItems: true,
+		fields: {
+			fileNames: {
+				hint: 'For example [{"id": "2tUt1wbLX592XDdX", "type": "workflow"}]',
+			},
+		},
+	},
 
 	getTags: { default: true },
 
