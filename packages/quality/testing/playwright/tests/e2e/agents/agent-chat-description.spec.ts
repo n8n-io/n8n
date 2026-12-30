@@ -14,7 +14,7 @@ test.describe(
 					N8N_EXPERIMENT_OVERRIDES: JSON.stringify({ '125_agents_n8n_chat': 'variant-a' }),
 				},
 			});
-			setContextModuleSettings(n8n.page.context(), {
+			await setContextModuleSettings(n8n.page.context(), {
 				'instance-ai': { enabled: true, setupCompleted: true },
 			});
 		});

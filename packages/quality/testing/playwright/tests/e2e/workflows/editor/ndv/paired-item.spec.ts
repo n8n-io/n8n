@@ -103,6 +103,7 @@ test.describe(
 
 			// Select different input node and check that the hover state is updated
 			await n8n.ndv.selectInputNode('Set1');
+			await n8n.ndv.moveMouseAwayFromRunData(); // A row below the closed list would get the hover.
 			await expect(hoveringItem).toContainText('1000');
 
 			// Hover on input item and verify output hover state
@@ -112,6 +113,7 @@ test.describe(
 
 			// Switch back to Sort input
 			await n8n.ndv.selectInputNode('Sort');
+			await n8n.ndv.moveMouseAwayFromRunData(); // A row below the closed list would get the hover.
 			await n8n.ndv.changeOutputRunSelector('1 of 2 (6 items)');
 
 			await expect(hoveringItem).toContainText('1111');

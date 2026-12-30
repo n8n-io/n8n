@@ -29,6 +29,26 @@ await memberN8n.navigate.toWorkflows();
 
 Most specs need no `test.use()`. Add `@db:reset` to a describe block when each test needs an empty database. This reset works only in container mode. See [Choose what a spec needs](ORCHESTRATION.md#choose-what-a-spec-needs) before you add a `capability`.
 
+## Wait for the UI
+
+The verified community node catalog and the version notifications are off in the projects that run `tests/e2e`. A spec that needs them sets the environment variable in its `capability`.
+
+An assertion can run before the app is ready. Use assertions that retry:
+
+```typescript
+// Reads the count one time, and can read 0
+expect(await n8n.ndv.outputPanel.getSchemaItems().count()).toBeGreaterThan(0);
+
+// Waits for the first item
+await expect(n8n.ndv.outputPanel.getSchemaItems().first()).toBeVisible();
+```
+
+Call `page.route()` or `context.route()` only when a test needs it. One route sends each request of the page through Node and turns off the browser cache.
+
+## Combine steps of one journey
+
+Each UI test loads the editor again. Put checks that use the same start state in one test, and use `test.step()` for each check. Keep the tests separate when one check can hide a failure of the next check.
+
 ## Set a feature override
 
 Use `TestRequirements` to put experiment overrides in test storage:

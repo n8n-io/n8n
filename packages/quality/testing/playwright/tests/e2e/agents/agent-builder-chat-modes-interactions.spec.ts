@@ -16,7 +16,7 @@ test.describe(
 			n8n,
 			api,
 		}) => {
-			setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
+			await setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
 			const { project, agent } = await createRunnableAgent(api);
 			await n8n.page.setViewportSize({ width: 1920, height: 1080 });
 			await n8n.start.fromHome();
@@ -72,7 +72,7 @@ test.describe(
 			n8n,
 			api,
 		}) => {
-			setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
+			await setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
 			const { project, agent, name } = await createRunnableAgent(api);
 			const threadId = randomUUID();
 			await api.instanceAi.createAgentArtifactThread({
@@ -115,8 +115,11 @@ test.describe(
 				await composer.fill('Keep my Build draft');
 				const url = n8n.page.url();
 				documentRequests = 0;
-				await builder.getPreviewLink(label).click();
-				await expect(builder.getComposer('test')).toBeVisible();
+				// The link does nothing until the builder has loaded the agent
+				await expect(async () => {
+					await builder.getPreviewLink(label).click();
+					await expect(builder.getComposer('test')).toBeVisible({ timeout: 2000 });
+				}).toPass();
 				await expect(n8n.page).toHaveURL(url);
 				expect(documentRequests).toBe(0);
 				await builder.getCloseChatButton('test').click();
@@ -125,7 +128,7 @@ test.describe(
 		});
 
 		test('returns from Test links to Build without replacing a draft', async ({ n8n, api }) => {
-			setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
+			await setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
 			const { project, agent, name } = await createRunnableAgent(api);
 			const threadId = randomUUID();
 			await api.instanceAi.createAgentArtifactThread({
@@ -225,7 +228,7 @@ test.describe(
 
 		test('preserves drafts and fits desktop and mobile layouts', async ({ n8n, api }) => {
 			// This checks layout and draft routing. It does not send model requests.
-			setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
+			await setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
 			const { project, agent } = await createRunnableAgent(api);
 			await n8n.page.setViewportSize({ width: 1440, height: 900 });
 			await n8n.start.fromHome();

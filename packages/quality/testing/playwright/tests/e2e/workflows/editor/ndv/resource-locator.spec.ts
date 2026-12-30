@@ -93,6 +93,7 @@ test.describe(
 			// Close warning modal about not connecting the OAuth credentials
 			const closeButton = new MessageBox(n8n.page).buttonByText('Close');
 			await closeButton.click();
+			await expect(n8n.ndv.getCredentialSelect()).toHaveValue(/\S/);
 
 			await n8n.ndv.getResourceLocatorInput('documentId').click();
 

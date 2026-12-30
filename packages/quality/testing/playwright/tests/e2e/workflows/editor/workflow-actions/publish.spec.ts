@@ -19,14 +19,14 @@ test.describe(
 
 		test('should not be able to publish workflow without trigger node', async ({ n8n }) => {
 			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 
 			await expect(n8n.canvas.getOpenPublishModalButton()).toBeDisabled();
 		});
 
 		test('should be able to publish workflow', async ({ n8n }) => {
 			await n8n.canvas.addNode(SCHEDULE_TRIGGER_NODE_NAME, { closeNDV: true });
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 
 			await expect(n8n.canvas.getPublishedIndicator()).toBeHidden();
 
@@ -38,7 +38,7 @@ test.describe(
 		test('should not be able to publish workflow when nodes have errors', async ({ n8n }) => {
 			await n8n.canvas.addNode(SCHEDULE_TRIGGER_NODE_NAME, { closeNDV: true });
 			await n8n.canvas.addNode(NOTION_NODE_NAME, { action: 'Append a block', closeNDV: true });
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 
 			await expect(n8n.canvas.getOpenPublishModalButton()).toBeDisabled();
 		});
@@ -48,13 +48,13 @@ test.describe(
 		}) => {
 			await n8n.canvas.addNode(SCHEDULE_TRIGGER_NODE_NAME, { closeNDV: true });
 			await n8n.canvas.addNode(NOTION_NODE_NAME, { action: 'Append a block', closeNDV: true });
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 
 			await expect(n8n.canvas.getOpenPublishModalButton()).toBeDisabled();
 
 			const nodeName = await n8n.canvas.getCanvasNodes().last().getAttribute('data-node-name');
 			await n8n.canvas.toggleNodeEnabled(nodeName!);
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 
 			await n8n.canvas.publishWorkflow();
 

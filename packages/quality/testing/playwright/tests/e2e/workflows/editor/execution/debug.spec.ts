@@ -34,7 +34,7 @@ test.describe(
 			await n8n.canvas.addNode('Manual Trigger');
 			await n8n.canvas.addNode('HTTP Request');
 			await n8n.ndv.fillParameterInput('URL', url);
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 			await n8n.ndv.close();
 		}
 
@@ -117,7 +117,7 @@ test.describe(
 
 			// Disable the failing node again so the next run succeeds
 			await n8n.canvas.toggleNodeEnabled('Error');
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 
 			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(NOTIFICATIONS.SUCCESSFUL, {
 				timeout: 10_000,

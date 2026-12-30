@@ -3,6 +3,7 @@ import { expect, type Locator } from '@playwright/test';
 import { BasePage } from './BasePage';
 import { ROUTES } from '../config/constants';
 import { resolveFromRoot } from '../utils/path-helper';
+import { WorkflowSaves } from '../utils/workflow-saves';
 import { ConvertToSubworkflowModal } from './components/ConvertToSubworkflowModal';
 import { CredentialModal } from './components/CredentialModal';
 import { FocusPanel } from './components/FocusPanel';
@@ -19,6 +20,7 @@ export class CanvasPage extends BasePage {
 		await this.page.goto(ROUTES.NEW_WORKFLOW_PAGE);
 	}
 
+	private readonly workflowSaves = new WorkflowSaves(this.page);
 	readonly sticky = new StickyComponent(this.page);
 	readonly logsPanel = new LogsPanel(this.page.getByTestId('logs-panel'));
 	readonly manualChat = new ManualChatModal(this.page.getByTestId('canvas-chat'));
@@ -177,7 +179,13 @@ export class CanvasPage extends BasePage {
 		await this.nodeDeleteButton(nodeName).click();
 	}
 
+	/** Waits until the edits before this call are saved. The save can end before the call. */
+	async waitForWorkflowSaved(): Promise<void> {
+		await this.workflowSaves.waitForLatest();
+	}
+
 	/**
+	 * Waits for the next save. Call it before the edit. Use `waitForWorkflowSaved` after an edit.
 	 * @param options - Configuration options for waiting for save workflow completion.
 	 * @param options.timeout - Timeout in milliseconds. Defaults to 5000ms: the 1500ms
 	 * autosave debounce plus round-trip headroom, since CI runs one n8n instance for
@@ -383,6 +391,8 @@ export class CanvasPage extends BasePage {
 	async typeInTagInput(text: string): Promise<void> {
 		const input = this.page.getByTestId('workflow-tags-dropdown').locator('input').first();
 		await input.fill(text);
+		// Enter creates the tag only after the select highlights the create option
+		await expect(this.getTagDropdownItems().filter({ hasText: text })).toContainClass('hover');
 	}
 
 	async openTagManagerModal(): Promise<void> {

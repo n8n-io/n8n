@@ -343,7 +343,7 @@ test.describe('Workflow Executions', () => {
 			await expect(n8n.executions.getExecutionsEmptyList()).toBeVisible();
 			await expect(n8n.executions.getNoContent()).toBeVisible();
 
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 			await n8n.page.waitForURL(/\/workflow\/.+\/executions$/);
 		});
 	});

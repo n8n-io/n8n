@@ -164,7 +164,7 @@ test.describe(
 				await n8n.navigate.toWorkflow('new');
 				await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
 				await n8n.canvas.addNode(EDIT_FIELDS_SET_NODE_NAME, { closeNDV: true });
-				await n8n.canvas.waitForSaveWorkflowCompleted();
+				await n8n.canvas.waitForWorkflowSaved();
 
 				// Wait for URL to be updated (new=true removed after save)
 				await n8n.page.waitForURL(/\/workflow\/[^?]+$/);

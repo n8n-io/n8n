@@ -28,6 +28,7 @@ test.describe(
 			await n8n.canvas.clickCreateTagButton();
 			await n8n.canvas.typeInTagInput(tag1);
 			await n8n.canvas.pressEnterToCreateTag();
+			await expect(n8n.canvas.getTagPills()).toHaveCount(1);
 
 			await n8n.canvas.typeInTagInput(tag2);
 			await n8n.canvas.pressEnterToCreateTag();

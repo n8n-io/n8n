@@ -179,6 +179,15 @@ export class WorkflowsPage extends BasePage {
 		return this.page.getByTestId('moveFolder-modal');
 	}
 
+	async closeMoveFolderModal() {
+		await this.moveFolderModal().getByRole('button', { name: /close/i }).click();
+	}
+
+	/** Focus opens the list. A click can hit the project list, which opens when the modal gets focus. */
+	async openMoveFolderDropdown() {
+		await this.moveFolderDropdown().focus();
+	}
+
 	moveFolderDropdown() {
 		return this.moveFolderModal().getByTestId('move-to-folder-dropdown').getByRole('combobox');
 	}

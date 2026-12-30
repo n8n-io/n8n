@@ -93,7 +93,7 @@ test.describe(
 				await n8n.canvas.addNode('Postgres', { action: 'Execute a SQL query' });
 				await n8n.ndv.close();
 
-				await n8n.canvas.waitForSaveWorkflowCompleted();
+				await n8n.canvas.waitForWorkflowSaved();
 
 				await n8n.canvas.openNode('Execute a SQL query');
 				await n8n.ndv.close();
@@ -105,7 +105,7 @@ test.describe(
 				await n8n.canvas.addNode('Postgres', { action: 'Execute a SQL query' });
 				await n8n.ndv.close();
 
-				await n8n.canvas.waitForSaveWorkflowCompleted();
+				await n8n.canvas.waitForWorkflowSaved();
 
 				await n8n.canvas.openNode('Execute a SQL query');
 
@@ -116,7 +116,7 @@ test.describe(
 
 				await n8n.ndv.close();
 
-				await n8n.canvas.waitForSaveWorkflowCompleted();
+				await n8n.canvas.waitForWorkflowSaved();
 			});
 
 			test('should allow switching between SQL editors in connected nodes', async ({ n8n }) => {
@@ -177,7 +177,7 @@ test.describe(
 				await n8n.canvas.addNode('HTML', { action: 'Generate HTML template' });
 				await n8n.ndv.close();
 
-				await n8n.canvas.waitForSaveWorkflowCompleted();
+				await n8n.canvas.waitForWorkflowSaved();
 
 				await n8n.canvas.openNode('HTML');
 				await n8n.ndv.close();
@@ -189,7 +189,7 @@ test.describe(
 				await n8n.canvas.addNode('HTML', { action: 'Generate HTML template' });
 				await n8n.ndv.close();
 
-				await n8n.canvas.waitForSaveWorkflowCompleted();
+				await n8n.canvas.waitForWorkflowSaved();
 
 				await n8n.canvas.openNode('HTML');
 
@@ -201,7 +201,7 @@ test.describe(
 
 				await n8n.ndv.close();
 
-				await n8n.canvas.waitForSaveWorkflowCompleted();
+				await n8n.canvas.waitForWorkflowSaved();
 			});
 
 			test('should allow switching between HTML editors in connected nodes', async ({ n8n }) => {

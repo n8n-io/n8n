@@ -31,7 +31,7 @@ test.describe(
 			const workflowName = `Test Workflow ${uniqueIdForCreate}`;
 			await n8n.canvas.setWorkflowName(workflowName);
 			await n8n.page.keyboard.press('Enter');
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 		});
 
 		test('should search for workflows', async ({ n8n }) => {
