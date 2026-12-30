@@ -90,7 +90,7 @@ export class OwnershipTransferService {
 	 */
 	async transferAllResources(fromProjectIds: string[], toProjectId: string): Promise<void> {
 		const transferredWorkflowIds: string[] = [];
-		const afterCommits: AfterCommitCallback[] = [];
+		const afterCommitCallbacks: AfterCommitCallback[] = [];
 
 		await this.userRepository.runInTransaction({}, async (trx, ctx) => {
 			for (const fromProjectId of fromProjectIds) {
@@ -103,7 +103,7 @@ export class OwnershipTransferService {
 				for (const handler of this.transferHandlers.getAll()) {
 					const afterCommit = await handler.transferAll(fromProjectId, toProjectId, trx, ctx);
 					if (afterCommit) {
-						afterCommits.push(afterCommit);
+						afterCommitCallbacks.push(afterCommit);
 					}
 				}
 			}
@@ -111,12 +111,22 @@ export class OwnershipTransferService {
 
 		// The transfer re-homed these workflows, so their cached owner project is
 		// stale; invalidate after commit so ownership lookups re-read the DB.
-		await this.ownershipService.invalidateWorkflowProjectCacheByIds(transferredWorkflowIds);
+		try {
+			await this.ownershipService.invalidateWorkflowProjectCacheByIds(transferredWorkflowIds);
+		} catch (error) {
+			this.logger.warn(
+				'Failed to invalidate the workflow project cache after an ownership transfer',
+				{
+					toProjectId,
+					error: ensureError(error),
+				},
+			);
+		}
 
 		// The transfer is already saved. If this work fails, we only log the error.
-		for (const afterCommit of afterCommits) {
+		for (const afterCommitCallback of afterCommitCallbacks) {
 			try {
-				await afterCommit();
+				await afterCommitCallback();
 			} catch (error) {
 				this.logger.error('Module work after an ownership transfer failed', {
 					toProjectId,

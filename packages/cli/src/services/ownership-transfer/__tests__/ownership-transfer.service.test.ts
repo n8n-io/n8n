@@ -206,6 +206,19 @@ describe('OwnershipTransferService', () => {
 		expect(workAfterSave).toHaveBeenCalledOnce();
 	});
 
+	it('still sends the module work after the save when the cache refresh fails', async () => {
+		const workAfterSave = vi.fn(async () => {});
+		handler.transferAll.mockResolvedValue(workAfterSave);
+
+		ownershipService.invalidateWorkflowProjectCacheByIds.mockRejectedValueOnce(
+			new Error('Redis is down'),
+		);
+
+		await expect(service.transferAllResources(['from-1'], 'to')).resolves.toBeUndefined();
+
+		expect(workAfterSave).toHaveBeenCalledOnce();
+	});
+
 	it('does not run the functions that the handlers return when the transaction fails', async () => {
 		const workAfterSave = vi.fn(async () => {});
 		handler.transferAll
