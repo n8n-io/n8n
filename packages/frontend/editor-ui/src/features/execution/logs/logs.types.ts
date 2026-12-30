@@ -7,7 +7,7 @@ import type { INodeUi, LlmTokenUsageData } from '@/Interface';
 import type { IRunExecutionData, ITaskData, IWorkflowGroup } from 'n8n-workflow';
 
 /** Surface that hosts the logs panel. Telemetry property of `User toggled log view`. */
-export type LogsPanelContext = 'editor' | 'artifact';
+export type LogsPanelContext = 'editor' | 'artifact' | 'artifact_execution_preview';
 
 type BaseLogEntry = {
 	parent?: LogEntry;

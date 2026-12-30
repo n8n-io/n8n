@@ -249,6 +249,8 @@ describe('Instance MCP authentication through the trusted-source pipeline', () =
 			{
 				security: expect.objectContaining({ subject: expect.objectContaining({ id: member.id }) }),
 			},
+			// Nothing records traces or metrics here, so the call runs without a trace.
+			undefined,
 		);
 	});
 

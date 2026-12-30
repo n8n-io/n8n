@@ -4,35 +4,35 @@ Move projects between n8n instances through a Git repository. One instance
 **promotes** its projects to a branch. Another instance **applies** that branch
 to itself.
 
-Setup has two parts:
+Each promotion environment connects a Git provider, a repository, and a branch.
+Use `promotion-provider` to manage Git credentials and `promotion-environment`
+to set up each direction. The instance can have one default environment per
+direction. A project can override either default with its own environment.
 
-| Part | Command topic | What it holds |
-|------|---------------|---------------|
-| Provider | `promotion-provider` | The credentials for a Git host. A GitLab provider can also list its repositories and branches. |
-| Environment | `promotion-environment` | One direction: the repository, the provider, and the branch settings |
+### Access
 
-An environment has one direction: `promote` pushes to Git, `apply` imports from
-Git. The instance can have one environment for each direction, so it can promote
-to one repository and apply from another. A project can have its own environment
-for each direction. A direction without a project environment uses the instance
-environment.
+You need a license for Promotions. Your API key needs the scope for each action.
 
-Requires the Promotions feature to be licensed. The API key scopes are:
+| Scope | Action |
+|-------|--------|
+| `promotions:manageProviders` | Create, update, and delete providers. List GitLab repositories and branches. |
+| `promotions:readProviders` | List providers and get provider details. |
+| `promotions:manageEnvironments` | Create, update, delete, connect, and disconnect environments. Link projects and manage promotion settings. |
+| `promotions:readEnvironments` | List environments, get details, and list linked or missing projects. |
+| `promotions:promote` | Preview changes and push them to Git. |
+| `promotions:apply` | Preview changes, apply them, and continue a blocked import. |
+| `promotions:readReviews` | List and read promotion reviews in your Inbox. |
 
-- `promotions:manageProviders`: create, update and delete providers, and list
-  the repositories and branches of a provider
-- `promotions:readProviders`: list and get providers
-- `promotions:manageEnvironments`: create, update and delete environments,
-  connect and disconnect them, and link projects
-- `promotions:readEnvironments`: list and get environments, their projects and
-  their missing projects
-- `promotions:promote`: preview and promote
-- `promotions:apply`: preview, apply and continue
-- `securitySettings:manage`: get and update the promotion settings
+Your role determines which projects you can access. Project admins and
+editors can promote, apply, and read reviews for their projects. Custom roles
+need the corresponding permissions. Applying changes also requires permission
+to create or update the affected workflows and folders.
 
-A scope lets the key start the operation. The role of the key owner still
-decides what the operation can read and write. For example, the change details
-show variable values only when that role can list variables.
+Only instance owners and admins can promote or apply across the instance,
+create missing projects, and see reviews without a project.
+
+Promotion previews show variable values only if your role can list variables.
+Apply previews show values from the branch and only the local values you can read.
 
 ## Setup example: Git over SSH
 
@@ -122,8 +122,7 @@ permission to merge, on the base branch.
 
 ## `promotion-provider create`
 
-Create a provider from JSON. Read the JSON from stdin or from a file. Secrets
-stay out of the command line this way.
+Read the provider JSON from a file or stdin to keep secrets off the command line.
 
 ```bash
 # SSH. n8n generates the key pair and returns the public key.
@@ -184,8 +183,7 @@ you rotate the key.
 
 ## `promotion-provider list-repositories` / `list-branches`
 
-List the repositories and branches that a GitLab provider can access. No
-environment is necessary.
+Browse GitLab repositories and branches before creating an environment.
 
 ```bash
 n8n-cli promotion-provider list-repositories prov-1
@@ -196,7 +194,7 @@ n8n-cli promotion-provider list-branches prov-1 acme/flows --search=release
 
 | Flag | Description |
 |------|-------------|
-| `--search` | For `list-repositories`: show only repositories whose name or namespace matches. For `list-branches`: show only branches whose name matches. |
+| `--search` | Match a repository name or namespace, or a branch name. |
 | `--limit` | Maximum number of results. Without it, the CLI reads every page. |
 
 `list-repositories` shows `id`, `name`, `fullPath`, `remoteUrl`, and
@@ -221,12 +219,11 @@ n8n-cli promotion-provider list-branches prov-1 "$REPOSITORY"
 
 `--format=id-only` prints the repository IDs or the branch names.
 
-A `git` provider has no Git host API, so both commands fail with an error. The
-API key needs the `gitConnection:discover` scope.
+Both commands require a GitLab provider and `promotions:manageProviders`.
 
 ## `promotion-environment create`
 
-Create an environment for one direction on an existing provider, from JSON.
+Use JSON to configure one direction on an existing provider.
 
 ```bash
 n8n-cli promotion-environment create --file=promote.json
@@ -236,12 +233,12 @@ n8n-cli promotion-environment create --file=promote.json
 |-------|-------------|
 | `name` | Display name. |
 | `scope` | `instance` covers the whole instance. `projects` covers the linked projects. The instance can have one environment for each direction. |
-| `providerId` | The provider to use. |
+| `providerId` | Instance environments can share a provider. Each project environment needs its own. |
 | `remote.remoteUrl` | The SSH or HTTP(S) remote URL. Do not put credentials in the URL. For `gitlab`, use a `remoteUrl` from `promotion-provider list-repositories`. |
-| `direction` | `promote` or `apply`. |
+| `direction` | `promote` pushes to Git. `apply` imports from Git. |
 | `settings.branchName` | For `apply`: the branch to import from. |
 | `settings.baseBranchName` | For `promote`: the branch to push to. |
-| `settings.createBranchOnPromotion` | For `promote`: required. Push to a new timestamped branch instead of the base branch. |
+| `settings.createBranchOnPromotion` | Required for `promote`. Set to `true` to open a GitLab merge request on a new branch. [Review settings](#promotion-settings-get--update) take precedence. Generic Git ignores this setting and warns if it is `true`. |
 
 ## `promotion-environment list` / `get` / `update` / `delete`
 
@@ -258,23 +255,30 @@ n8n-cli promotion-environment delete env-1
 |------|-------------|
 | `--scope` | Show only `instance` or only `projects` environments. |
 | `--direction` | Show only `promote` or only `apply` environments. |
-| `--provider` | Show only the environments that use this provider. Use it to see which environments a provider edit affects. |
+| `--provider` | Show environments that use this provider. |
 | `--limit` | Maximum number of results. |
 
-`update` takes `name`, `providerId`, `remote`, `settings`, or a combination. The
-direction and the scope cannot change. `settings` replaces the whole saved
-settings and must match the direction, so send every setting you want to keep.
-A new provider type or repository closes the open promotion reviews of the
-environment in n8n. Their merge requests stay open on the Git host.
+Update `name`, `providerId`, `remote`, or `settings`. Send the complete `remote`
+or `settings` object to replace it. You can't change the direction or scope.
+Project environments need a dedicated provider.
+
+Changing the provider type or repository closes reviews in n8n. The merge
+requests stay open on the Git host.
 
 ```bash
 echo '{"settings":{"schemaVersion":1,"baseBranchName":"main","createBranchOnPromotion":true}}' \
   | n8n-cli promotion-environment update env-1 --stdin
 ```
 
-`delete` also removes the project links and the local checkout. The provider
-stays. Nothing in the Git repository changes. The open promotion reviews of the
-environment close in n8n. Their merge requests stay open on the Git host.
+Deleting an environment removes its project links and local checkout. It
+also deletes the provider and credentials if no other environment uses them.
+Reviews close in n8n. Merge requests stay open on the Git host.
+
+For Promote, close reviews for the linked project first. n8n needs push
+access to remove the project from the base branch. If the host rejects the
+push, n8n still deletes the environment. Check the warning and remove any
+remaining files manually. Other Git errors stop the deletion.
+Use `--json` to include warnings in the result. `--quiet` hides them.
 
 ## `promotion-environment connect` / `disconnect`
 
@@ -283,31 +287,40 @@ n8n-cli promotion-environment connect env-1
 n8n-cli promotion-environment disconnect env-1
 ```
 
-`connect` prepares the environment. For Git, it copies the configured branch
-into local storage. You can run it again at any time. This command is optional:
-the other commands prepare the environment when they need it. Run it to copy
-the branch early, or to check the remote and the credentials.
+Use `connect` to clone the configured branch or check the credentials.
+Other commands connect automatically.
 
-`disconnect` removes the local checkout. The environment, its credentials, and
-the trusted SSH host keys stay. The environment still works: the next command
-prepares it again.
-
-Both commands work on the instance that handles the request. Another instance in
-the deployment can hold a different checkout.
+`disconnect` removes the local checkout and asks other main instances to remove
+theirs. It keeps the environment, credentials, and trusted SSH host keys.
 
 ## `promotion-environment promote`
 
-Export all team projects, commit them, and push to the configured branch.
+Push team projects to Git. Projects with their own Promote environment are excluded.
 
 ```bash
 n8n-cli promotion-environment promote env-1
 n8n-cli promotion-environment promote env-1 -m "Promote team projects" --force
+n8n-cli promotion-environment promote env-1 \
+  --expected-preview-revision=<revision> --confirm-missing-dependencies
 ```
 
 | Flag | Description |
 |------|-------------|
-| `-m, --message` | Commit message. If you omit it, the commit uses a generated message. |
+| `-m, --message` | Git commit message. By default, n8n generates one. |
 | `--force` | Overwrite the remote branch when it has diverged. |
+| `--expected-preview-revision` | `revision` from `promote-check env-1 --json`. |
+| `--confirm-missing-dependencies` | Promote without the missing dependencies. See [Confirm missing dependencies](#confirm-missing-dependencies). |
+
+| Result | Exit code | What happened |
+|--------|-----------|---------------|
+| `promoted` | `0` | The team projects were pushed. JSON output includes `counts`, `git`, and `missingDependencies`: the confirmed dependencies that the branch does not hold. |
+| `preview-changed` | `3` | The preview changed. Review it again before retrying. |
+| `missing-dependencies` | `4` | Nothing was pushed. Resolve or confirm the missing dependencies. |
+
+When nothing is missing, the command needs no confirmation and prints only the
+success line. The results are the same as for
+[`promote-selection`](#promotion-environment-promote-selection), which shows the
+output of each result.
 
 Personal projects are not included. A workflow on the branch that moved to a
 personal project is refused, because Apply would delete it on the destination.
@@ -316,21 +329,70 @@ moved to another team project is also refused while its old project still
 exists, because Apply can't move it between projects. This command works on an
 `instance` Promote environment only.
 
+Run [`promote-check`](#promotion-environment-promote-check) first to see what
+the Promote does not include. It also prints the `promote` command that confirms
+exactly the dependencies that it lists.
+
+## `promotion-environment promote-check`
+
+Check which dependencies would be missing from the branch after promotion.
+
+```bash
+n8n-cli promotion-environment promote-check env-1
+n8n-cli promotion-environment promote-check env-1 --json
+```
+
+```text
+Cannot be promoted (2)
+Move these dependencies to a team project or ask the owner to move them.
+  Credential "My token" (httpHeaderAuth): used by Invoices
+  Workflow "Notify owner": used by Weekly report
+
+Warnings (1)
+The source instance lacks these resources or you cannot access them.
+  Variable "API_URL": used by Weekly report
+
+The Promote needs --confirm-missing-dependencies. To confirm exactly this list, run:
+  n8n-cli promotion-environment promote env-1 --expected-preview-revision=<revision> --confirm-missing-dependencies
+```
+
+The output has the groups and the lines that
+[Missing dependencies](#missing-dependencies) describes. It never names the
+project or the owner of a dependency. When nothing is missing, the command
+prints `No missing dependencies and no warnings.`
+
+The command only shows the lists. It exits `0` with or without entries.
+
+When dependencies are missing, the last lines show the `promote` command that
+confirms them. The command holds the `revision` of this check, so the
+confirmation covers exactly the listed dependencies. Warnings need no
+confirmation, so a check with only warnings shows no command.
+
+Use `--json` to get the full check:
+
+- `missingDependencies`: every credential, sub-workflow, and error workflow that
+  the workflows of the team projects use and that the Promote does not include.
+  A dependency can be in another project, outside your access, or in a personal
+  project.
+- `warnings`: the references to a credential, workflow, variable, or data table
+  that does not exist on this instance, or to a data table that you can't access.
+- `revision`: a hash of the two lists. It changes when one of them changes.
+
+This command works on an `instance` Promote environment only. The API key needs
+`promotions:promote`. For a project, use
+[`list-changes <projectId> promote`](#promotion-environment-list-changes).
+
 ## `promotion-environment list-changes`
 
-Preview what Promote or Apply changes in a project: its projects, folders,
-workflows, credentials, data tables, variables, and tags.
+Preview the changes a project would send to Git or receive from Git.
 
 ```bash
 n8n-cli promotion-environment list-changes proj-abc promote
 n8n-cli promotion-environment list-changes proj-abc apply --json
 ```
 
-For `promote` the preview is what a promotion would send to the branch, and the
-API key needs `promotions:promote`. For `apply` the preview is what applying the
-branch would change on this instance, and the key needs `promotions:apply`.
-
-The table lists each changed resource:
+Use `promote` with `promotions:promote` to preview changes to Git.
+Use `apply` with `promotions:apply` to preview changes to this instance.
 
 | Column | Description |
 |--------|-------------|
@@ -339,19 +401,53 @@ The table lists each changed resource:
 | `NAME` | The name of the resource. A renamed resource shows its new name. |
 | `CHANGE` | `added`, `modified`, `archived`, or `deleted`. |
 | `FOLDER` | The folder that holds the resource. Empty at the top level of the project. |
-| `USEDBY` | For a credential, data table, variable, or tag: the workflows that send it. The table shows up to three IDs. |
+| `USEDBY` | Up to three workflow IDs that use this credential, data table, variable, or tag. |
 | `SELECTABLE` | `true` when you can select the resource. |
 
-To select a workflow, pass its ID to `-w`. To select a folder, pass its ID to
-`--folder`. Both flags work in `promote-selection` and `apply-selection`. The
-project is always included. You can't select a credential, data table,
-variable, or tag. To send one, select a workflow from its `USEDBY` column. With
-`--format id-only`, the output lists the IDs of all types. Pass only the
-workflow and folder IDs to `-w` and `--folder`.
+For `promote-selection` and `apply-selection`, pass workflow IDs to `-w`,
+folder IDs to `--folder`, and credential IDs to `--credential`. Both commands
+include project details. Check `SELECTABLE` before choosing IDs, especially
+when `--format id-only` lists all resource types.
+
+Promote includes credential names, types, descriptions, expressions, and settings.
+Secret values stay on the source. Apply updates only names, descriptions, and
+expressions. To include a data table, variable, or tag, select a workflow
+from its `USEDBY` column.
 
 When an open review holds the changes of the project, the command names the
 review and lists nothing. You can promote again when the review is merged or
 closed.
+
+After the table, the command lists the
+[missing dependencies](#missing-dependencies) of the workflows by group. For
+`promote`, it also lists the warnings, and the lists cover every workflow of
+the project. To find the entries of a selection, use `--json`: the `consumers`
+of each entry hold the IDs of the workflows that use the dependency. The
+command prints the lists on stderr, so stdout holds only the table. When
+nothing is missing, the command prints only the table.
+
+```text
+TYPE      ID    NAME           CHANGE    FOLDER  USEDBY  SELECTABLE
+--------  ----  -------------  --------  ------  ------  ----------
+workflow  wf-1  Weekly report  modified  -       -       true
+workflow  wf-2  Invoices       added     -       -       true
+
+In another project (1)
+This promotion excludes these dependencies. They belong to other projects you can access.
+  Credential "CRM" (hubspotApi): in project "Sales"; used by Weekly report, Invoices
+
+Outside your access (1)
+You do not have access to these dependencies.
+  Workflow "Send alert": used by Weekly report
+
+Cannot be promoted (1)
+Move these dependencies to a team project or ask the owner to move them.
+  Credential "My token" (httpHeaderAuth): used by Invoices
+
+Warnings (1)
+The source instance lacks these resources or you cannot access them.
+  Variable "API_URL": used by Weekly report
+```
 
 Use `--json` to get the full preview:
 
@@ -362,14 +458,16 @@ Use `--json` to get the full preview:
 - `dependencies`: the resources that each workflow uses. `included: true` means
   that selecting the workflow sends the resource.
 - `blocker`: the open review that holds the changes, if there is one.
-- `check`, for `apply` only: what blocks the Apply.
+- `check`, for `apply` only: what blocks the Apply. `check.missingDependencies`
+  holds the missing dependencies of the Apply.
+- `missingDependencies` and `warnings`, for `promote` only: the missing
+  dependencies and the warnings of the Promote.
 - `revision`: the value to pass to `--expected-preview-revision` of
   `promote-selection` or `apply-selection`.
 
 ## `promotion-environment list-apply-changes`
 
-Preview what Apply changes on the whole instance: its projects, folders,
-workflows, credentials, data tables, variables, and tags.
+Preview changes to the instance, including which projects the import would delete.
 
 ```bash
 n8n-cli promotion-environment list-apply-changes env-2
@@ -390,6 +488,15 @@ The table has the same columns as
 Apply deletes each team project that the package does not hold. The table lists
 such a project as `deleted`, together with everything in it.
 
+While project environments are on, projects that apply from their own
+environment are left out.
+
+After the table, the command lists the
+[missing dependencies](#missing-dependencies) of the workflows by group, as
+`list-changes` does for `apply`. The command prints them on stderr, so stdout
+holds only the table. When nothing is missing, the command prints only the
+table.
+
 Use `--json` to get the full preview:
 
 - `commitSha` and `source`: the commit and branch that the preview read. Pass
@@ -398,40 +505,339 @@ Use `--json` to get the full preview:
 - `check`: what blocks the Apply. A team project that Apply deletes is a
   `project-deletion` conflict. `movedWorkflows` and `movedFolders` list the
   workflows and folders that the branch and this instance hold in different
-  projects. Apply can't move them between projects, so it refuses them.
+  projects, unless both projects apply from their own environment. Apply can't
+  move them between projects, so it refuses them.
+  `missingDependencies` holds the missing dependencies of the Apply.
 - `revision`: the value to pass to `--expected-preview-revision`.
+
+## Missing dependencies
+
+A dependency is a credential, variable, data table, sub-workflow, or error
+workflow that a workflow uses. Promote lists dependencies that would be missing
+from the branch. Apply lists those the workflow still couldn't use after import.
+
+Warnings identify missing references and data tables you can't access.
+n8n checks `$vars.NAME` references. It skips data tables referenced by name
+and sub-workflows, error workflows, or tables selected by an expression.
+
+| Command | What it checks |
+|---------|----------------|
+| `list-changes <projectId> promote` | Missing dependencies and warnings for one project. |
+| `promote-check <id>` | Missing dependencies and warnings for team projects. |
+| `list-changes <projectId> apply` | Missing dependencies for one project. |
+| `list-apply-changes <id>` | Missing dependencies across the instance. |
+| `apply`, `apply-continue`, `apply-selection`, `apply-selection-continue` | Missing dependencies that block the import or remain after confirmation. |
+| `promote`, `promote-selection` | Missing dependencies and warnings before confirmation, then dependencies still missing from the branch. |
+
+The output never names the owner of a dependency. It shows the name, the type,
+and the workflows that use the dependency. A workflow that does not exist, or
+whose name you can't read, shows its ID as its name.
+
+The output names the project of a dependency only in the group
+`In another project`, because you can access that project:
+
+```text
+  Credential "CRM" (hubspotApi): in project "Sales"; used by Weekly report
+```
+
+With `--json`, the entry holds the project in `project`, with its `id` and
+`name`. An entry of another group has no `project`.
+
+The groups are the same as in the n8n UI. Each group shows its count. A group
+without entries is not printed. Before the operation, each group also shows a
+description line that tells what to do. The list after a confirmed Promote or
+Apply has no such line. `Warnings` always keeps its line.
+
+| Group | Operation | Meaning |
+|-------|-----------|---------|
+| `In another project` | Promote | The promotion excludes a dependency from another project you can access. |
+| `Outside your access` | Promote | You do not have access to the dependency. |
+| `Outside your access` | Apply | You can't add the dependency from here. It is in a project that you can't access, or the branch does not hold it. |
+| `Cannot be promoted` | Promote | The dependency is in a personal project. Move it to a team project to promote it. When you can't access one of the entries, the group says that someone with access must move them. |
+| `Needs your action` | Apply | Resolve dependencies marked `stops the Apply` before continuing. |
+| `Warnings` | Promote | The reference points to something that does not exist on the source instance, or to a data table that you can't access. A warning needs no confirmation. |
+| `Other` | Promote, Apply | The server sent a group that this version of the CLI does not know. The group has no description line. Use `--json` for the details. |
+
+Each line shows one entry:
+
+```text
+  Credential "Billing API" (httpHeaderAuth): not on this instance; stops the Apply; used by Weekly report, Invoices
+```
+
+- The type: `Credential`, `Variable`, `Workflow`, or `Data table`. A sub-workflow
+  and an error workflow are both `Workflow`. A type that this version of the CLI
+  does not know shows as the server sent it.
+- The name, and for a credential its credential type. A control character in a
+  name, a credential type, or a workflow name shows as its escape, for example
+  `\n` for a line break. Thus each entry stays on one line.
+- For Apply, the reason. See the table below.
+- `stops the Apply` when the Apply stops on the entry: resolve it first. Without
+  it, the Apply continues without the dependency when you confirm. Nothing stops
+  a Promote, so a Promote line never shows it.
+- `used by`: the workflows that use the dependency. A line names up to five
+  workflows and counts the rest, for example `(+2 more)`.
+- For a conditional entry, the ID of the workflow and the condition. See
+  [Conditional entries](#conditional-entries).
+
+| Reason | Meaning |
+|--------|---------|
+| `not on this instance and not on the branch` | This instance does not have the dependency, and Apply can't add it. The branch holds the credential without an owner project, or the branch does not hold the workflow. |
+| `not in this project and not on the branch` | Only for a data table: the project of the workflow does not have it, and the branch does not hold it. |
+| `not on this instance` | The dependency does not exist on this instance. |
+| `this project cannot use it` | The credential exists, but it is not shared with the project of the workflow. |
+| `has another type on this instance` | A credential with this ID exists, but its type is different. |
+| `its type is not installed on this instance` | This instance does not know the credential type. |
+| `this project cannot use an instance credential` | The credential on this instance has a usage scope that the project can't use. |
+| `archived on this instance` | The sub-workflow or error workflow is archived. |
+| `archived by this Apply` | Only for a [conditional entry](#conditional-entries): the Apply archives the sub-workflow or error workflow when the selection includes it. |
+| `deleted by this Apply` | Only for a [conditional entry](#conditional-entries): the Apply deletes the sub-workflow or error workflow when the selection includes it. |
+| `its caller policy refuses the workflow` | The sub-workflow or error workflow does not let this workflow call it. |
+
+### Conditional entries
+
+`list-changes <projectId> apply` covers every workflow of the project on the
+branch, before you select workflows. Some entries for a sub-workflow or an error
+workflow depend on the selection. Such a line shows the ID of that workflow
+after its name, and the condition at the end. The condition names the workflow
+by the same ID, not the workflows after `used by`:
+
+```text
+  Workflow "Send alert" (id wf-9): not on this instance; used by Weekly report; only when the Apply does not include wf-9
+  Workflow "Notify owner" (id wf-7): archived by this Apply; used by Invoices; only when the Apply includes wf-7
+```
+
+| Condition | Meaning |
+|-----------|---------|
+| `only when the Apply includes <id>` | The entry applies only when the selection of `apply-selection` includes the workflow with this ID. When the Apply archives or deletes that workflow, the reason is `archived by this Apply` or `deleted by this Apply`. The entry can also have another reason, for example `its caller policy refuses the workflow`. |
+| `only when the Apply does not include <id>` | The entry applies only when the selection of `apply-selection` does not include the workflow with this ID. |
+
+In the example, the first entry does not apply when the selection includes
+`wf-9`. The second entry applies only when the selection includes `wf-7`: the
+Apply then archives `wf-7`, which `Invoices` uses. An entry without a condition
+applies to every selection. The result of an Apply has no conditional entries.
+With `--json`, the entry has the field `condition`: `target-selected` or
+`target-not-selected`.
+
+### Output formats
+
+The table and the lists are the output for people. When stdout is a terminal,
+the CLI prints them by default. When stdout is not a terminal, for example in a
+pipe or in a script, the CLI prints JSON by default. Pass `--format table` to
+get the table and the lists there too. `--format id-only` prints the IDs in
+place of the table, and keeps the lists. `--format json` gives JSON. `--json`
+and `--jq` give JSON too, also when you pass another `--format`.
+
+With JSON, each command prints the API response and no list. Nothing goes to
+stderr: no first line and no command to run. The response holds the same
+entries: `missingDependencies` and `warnings` for Promote, and
+`check.missingDependencies` for Apply. A `promoted` or `applied` result holds
+the confirmed entries in `missingDependencies`. See
+[Read the JSON result](#read-the-json-result).
+
+With `--quiet`, `list-changes`, `list-apply-changes`, and `promote-check` print
+nothing: no table, no list, and no JSON. An Apply that is `blocked` and a
+Promote that needs a confirmation print nothing and keep their exit codes.
+
+## Confirm missing dependencies
+
+If dependencies are missing, the CLI lists them and exits with code `4`
+without making changes. Resolve them or use `--confirm-missing-dependencies`
+to continue without them. Affected workflows can't publish until the
+dependencies are available on the destination.
+
+- With `promote` or `promote-selection`, the flag pushes changes without the missing dependencies.
+- With `apply-continue` or `apply-selection-continue`, first resolve each entry
+  marked `stops the Apply`. For example, someone with access may need to share a
+  credential with the project. The flag confirms the remaining entries.
+
+Warnings never block the operation or require confirmation.
+
+### Confirm exactly the list that you reviewed
+
+Set `--expected-preview-revision` to the `revision` from your preview.
+Otherwise, you also confirm dependencies that went missing after your review.
+
+| Command | Take the `revision` from |
+|---------|--------------------------|
+| `promote` | `promote-check <id> --json` |
+| `promote-selection` | `list-changes <projectId> promote --json` |
+| `apply-continue` | `list-apply-changes <id> --json` |
+| `apply-selection-continue` | `list-changes <projectId> apply --json` |
+
+When the list changed since that preview, the command changes nothing and exits
+`3` (`preview-changed`). Review the new list, and run the command with the new
+revision.
+
+When an Apply needs only the confirmation, you set up nothing, so the preview
+stays the same. The Continue command that the CLI prints keeps the revision that
+you passed.
+
+### Use in CI
+
+A job has no reviewer, so it passes the flag. The exit code tells what happened.
+
+```bash
+# Promote the team projects. The confirmation covers every missing dependency
+# when the command runs.
+n8n-cli promotion-environment promote env-1 -m "Nightly promote" --confirm-missing-dependencies
+
+# Or confirm only the list that a person reviewed. Keep the check of that review.
+n8n-cli promotion-environment promote-check env-1 --json > check.json
+n8n-cli promotion-environment promote env-1 -m "Nightly promote" \
+  --expected-preview-revision="$(jq -r .revision check.json)" --confirm-missing-dependencies
+# Exit 3: the list changed since the review. Nothing was pushed. Review again.
+
+# Apply the branch tip. Exit 4 is a blocked Apply, and result.json holds the cause.
+# Every other failure stops the job with its exit code.
+if n8n-cli promotion-environment apply env-2 --json > result.json; then
+  apply_exit=0
+else
+  apply_exit=$?
+  [ "$apply_exit" -eq 4 ] || exit "$apply_exit"
+fi
+
+# Continue a blocked Apply with the confirmation, on the commit that result.json reports.
+if [ "$apply_exit" -eq 4 ]; then
+  n8n-cli promotion-environment apply-continue env-2 \
+    --expected-environment-id="$(jq -r .environmentId result.json)" \
+    --expected-branch="$(jq -r .git.branchName result.json)" \
+    --expected-commit-sha="$(jq -r .git.commitSha result.json)" \
+    --confirm-missing-dependencies
+  # Exit 0: applied. Exit 3: the branch has a newer commit. Nothing was imported.
+  # Exit 4: a cause that the confirmation does not cover remains. Nothing was imported.
+fi
+```
+
+### Read the JSON result
+
+When stdout is not a terminal, the CLI prints JSON and nothing on stderr. A
+script or an agent has no first line to read and no printed command to run. Use
+the JSON result.
+
+Promote (`promote`, `promote-selection`): read `status`.
+
+| `status` | Exit code | What to do |
+|----------|-----------|------------|
+| `promoted` | `0` | Nothing. The branch has the commit `git.commitSha`. |
+| `preview-changed` | `3` | Review again, then promote with the new revision. |
+| `missing-dependencies` | `4` | Run the same command again with `--confirm-missing-dependencies`. To confirm exactly the list that was reviewed, also pass `--expected-preview-revision` with the `revision` of `promote-check <id> --json`, or of `list-changes <projectId> promote --json` for a selection. |
+
+Apply (`apply`, `apply-continue`, `apply-selection`, `apply-selection-continue`):
+a `blocked` result needs only a confirmation when all of these are true:
+
+- `check.missingBindings` is empty.
+- `check.accessRequirements` is empty.
+- `check.conflicts` is empty, or it holds only `destructive-change` and
+  `project-deletion` entries, and you passed `--confirm-destructive-changes`.
+- No entry of `check.missingDependencies` has `blocking: true`.
+
+`check.missingProjects` never stops an Apply. Run `apply-continue <id>` or
+`apply-selection-continue <projectId>`. For a selection, repeat the same
+`-w`, `--folder`, and `--credential` flags. Use the values from the blocked Apply result.
+
+| Flag | Value |
+|------|-------|
+| `--expected-environment-id` | `environmentId` |
+| `--expected-branch` | `git.branchName` |
+| `--expected-commit-sha` | `git.commitSha` |
+| `--confirm-missing-dependencies` | No value. |
+
+Keep the `--expected-preview-revision` and `--confirm-destructive-changes`
+flags that you passed. Otherwise, resolve the causes first. A
+`destructive-change` or `project-deletion` conflict needs
+`--confirm-destructive-changes` instead.
+
+```bash
+# True when a blocked Apply without --confirm-destructive-changes needs only the confirmation.
+jq -e '.status == "blocked"
+  and (.check.missingBindings | length) == 0
+  and (.check.accessRequirements | length) == 0
+  and (.check.conflicts | length) == 0
+  and ((.check.missingDependencies // []) | any(.blocking) | not)' result.json
+```
 
 ## `promotion-environment promote-selection`
 
-Read a chosen set of a project's workflows and folders now, and push their
-current state to the branch of the project's Promote environment, or of the
-instance Promote environment.
+Push selected workflows, folders, and credentials to the project's Promote
+branch or the instance default.
 
 ```bash
 n8n-cli promotion-environment promote-selection proj-abc -w wf-1 -w wf-2
 n8n-cli promotion-environment promote-selection proj-abc -w wf-1 -m "Promote checkout flow"
 n8n-cli promotion-environment promote-selection proj-abc --folder folder-1
+n8n-cli promotion-environment promote-selection proj-abc --credential cred-1
 n8n-cli promotion-environment promote-selection proj-abc
 n8n-cli promotion-environment promote-selection proj-abc -w wf-1 \
   --expected-preview-revision=<revision>
+n8n-cli promotion-environment promote-selection proj-abc -w wf-1 \
+  --expected-preview-revision=<revision> --confirm-missing-dependencies
 ```
 
 | Flag | Description |
 |------|-------------|
-| `-w, --workflow` | Workflow ID to promote. Repeat the flag for more than one. |
-| `--folder` | Folder ID to promote. Repeat the flag for more than one. |
-| `-m, --message` | Commit message. If you omit it, the commit uses a generated message. |
-| `--expected-preview-revision` | `revision` of the Promote preview that you reviewed, from `list-changes proj-abc promote --json`. |
+| `-w, --workflow` | Workflow ID to promote. Repeat to select more. |
+| `--folder` | Folder ID to promote. Repeat to select more. |
+| `--credential` | ID of a credential that the project owns. Repeat to select more. |
+| `-m, --message` | Git commit message. By default, n8n generates one. |
+| `--expected-preview-revision` | `revision` from `list-changes proj-abc promote --json`. |
+| `--confirm-missing-dependencies` | Promote without the missing dependencies of the selected workflows. See [Confirm missing dependencies](#confirm-missing-dependencies). |
 
 | Result | Exit code | What happened |
 |--------|-----------|---------------|
-| `promoted` | `0` | The selection was pushed. JSON output includes `counts` and `git`. |
-| `preview-changed` | `3` | Only with `--expected-preview-revision`: the project on this instance or its branch changed since you reviewed the preview. Nothing was pushed. Review the changes again. |
+| `promoted` | `0` | The selection was pushed. JSON output includes `counts`, `git`, and `missingDependencies`: the confirmed dependencies that the branch does not hold. |
+| `preview-changed` | `3` | The preview changed. Review it again before retrying. |
+| `missing-dependencies` | `4` | Nothing was pushed. Resolve or confirm the missing dependencies. |
+
+If confirmation is required, the CLI lists the
+[missing dependencies](#missing-dependencies) and the warnings on stderr. The
+last line is the same command with `--confirm-missing-dependencies`. It keeps
+your `-w`, `--folder`, `-m`, and `--expected-preview-revision` flags.
+
+```text
+Promote needs a confirmation. Nothing was pushed.
+
+In another project (1)
+This promotion excludes these dependencies. They belong to other projects you can access.
+  Credential "Billing API" (httpHeaderAuth): in project "Sales"; used by Weekly report, Invoices
+
+Outside your access (1)
+You do not have access to these dependencies.
+  Workflow "Send alert": used by Weekly report
+
+Warnings (1)
+The source instance lacks these resources or you cannot access them.
+  Variable "API_URL": used by Weekly report
+
+To promote without the missing dependencies, run:
+  n8n-cli promotion-environment promote-selection proj-abc -w wf-1 -w wf-2 -m 'Promote checkout flow' --confirm-missing-dependencies
+```
+
+A confirmed Promote exits `0`. It lists on stderr the dependencies that it left
+out, without the description lines of the groups, and prints the success line
+on stdout:
+
+```text
+The branch does not hold these dependencies:
+
+In another project (1)
+  Credential "Billing API" (httpHeaderAuth): in project "Sales"; used by Weekly report, Invoices
+
+Outside your access (1)
+  Workflow "Send alert": used by Weekly report
+
+Promoted selection to main as commit 4f2a9c1d.
+```
+
+With `--json`, the output is the API response for each result, and no list.
 
 The project's own details (name, icon, description, and telemetry tags) are
-always pushed. Without `-w` and `--folder`, the command promotes only the
-project, for example a new empty project. A selected folder is pushed with the
-folders above it. A renamed or moved folder moves the workflows inside it on the
+always pushed. Without `-w`, `--folder`, and `--credential`, the command
+promotes only the project, for example a new empty project. A selected
+credential is written under the folder of its owner project. Its file holds
+the name, type, description, expression values, and settings, and names the
+fields that stay behind. It never holds a secret value. You need
+`credential:read` for it, and the project must own it. A selected folder is
+pushed with the folders above it. A renamed or moved folder moves the workflows inside it on the
 branch, without changing their content. When the branch already matches the
 selection, the command fails with "Nothing to promote".
 
@@ -443,8 +849,9 @@ deleted workflow under this project.
 
 ## `promotion-environment apply`
 
-Reset the local checkout to the tip of the configured branch, and import the
-package. This overwrites the instance to match the branch.
+Import the latest package from the configured branch. Apply can remove workflows
+and folders missing from the branch. Project deletions block Apply until you run
+`apply-continue` with `--confirm-destructive-changes`.
 
 ```bash
 n8n-cli promotion-environment apply env-2
@@ -455,45 +862,129 @@ n8n-cli promotion-environment apply env-2 \
 
 | Flag | Description |
 |------|-------------|
-| `--expected-environment-id` | ID of the Apply environment that you reviewed. |
-| `--expected-branch` | Branch that you reviewed. |
-| `--expected-commit-sha` | Full commit SHA that you reviewed (40 or 64 lowercase hex characters). |
-| `--expected-preview-revision` | `revision` of the Apply preview that you reviewed, from `list-apply-changes env-2 --json`. |
+| `--expected-environment-id` | Environment ID from the preview. |
+| `--expected-branch` | Branch name from the preview. |
+| `--expected-commit-sha` | Full commit SHA from the preview (40 or 64 lowercase hex characters). |
+| `--expected-preview-revision` | `revision` from `list-apply-changes env-2 --json`. |
 
-Without the `--expected-*` flags, the command applies the branch tip. With them,
-the command applies only the source that you reviewed. Pass all three flags or
-none. With `--expected-preview-revision`, the command applies only when this
-instance still matches the preview that you reviewed.
+Apply always uses the latest commit. Pass the environment ID, branch, and full
+commit SHA together to stop if any of them changed since your review. Include
+`--expected-preview-revision` to check for changes on this instance.
 
 | Result | Exit code | What happened |
 |--------|-----------|---------------|
-| `applied` | `0` | The package was imported. JSON output includes `counts` and `warnings`. |
+| `applied` | `0` | The package was imported. JSON output includes `counts`, `warnings`, and `missingDependencies`: the confirmed dependencies that are still missing. |
 | `source-changed` | `3` | The environment, branch, or commit is not the one you reviewed. Nothing was imported. Review the changes again. |
-| `preview-changed` | `3` | Only with `--expected-preview-revision`: the Apply preview changed since you reviewed it, because this instance or the branch changed. Nothing was imported. Review the changes again. |
-| `blocked` | `4` | The Apply check found missing bindings, access requirements, or conflicts. A conflict can be a destructive data table change or a project deletion. Nothing was imported. The output shows the `apply-continue` command to run after you resolve them. |
+| `preview-changed` | `3` | The preview changed. Review it again before retrying. |
+| `blocked` | `4` | Nothing was imported. Resolve the reported issues or confirm the changes with `apply-continue`. |
+
+A `blocked` Apply with a cause that you must resolve prints the count of each
+cause, and then the [missing dependencies](#missing-dependencies) by group. An
+Apply that only needs a confirmation prints no counts. The
+`Outside your access` count holds only the entries that stop the Apply. Such an
+entry is in no other count, so it can be the only cause. The title of the group
+below the counts shows the count of all its entries.
+
+The first line tells which case you have:
+
+- `Apply is blocked.` A cause stops the Apply. Resolve the missing bindings,
+  access requirements, and conflicts, and each dependency with
+  `stops the Apply`. Then run the `apply-continue` command of the output. That
+  command has no `--expected-preview-revision`, because the preview changes
+  when you resolve a cause.
+- `Apply needs a confirmation.` Nothing must be resolved, but dependencies stay
+  missing. The output shows the `apply-continue` command with
+  `--confirm-missing-dependencies` and the flags that you passed. See
+  [Confirm missing dependencies](#confirm-missing-dependencies).
+
+A project that the branch holds and that this instance does not have does not
+stop the Apply. A destructive data table change or a project deletion does not
+stop it when you passed `--confirm-destructive-changes`. Without that flag, the
+first line is `Apply is blocked.`, and the output tells you to add the flag. The
+CLI never adds it to a printed command.
+
+```text
+Apply is blocked. Nothing was imported.
+  Missing projects:    0
+  Missing credentials: 1
+  Missing variables:   0
+  Access requirements: 0
+  Conflicts:           0
+  Outside your access: 0
+
+Needs your action (2)
+Resolve any dependency marked "stops the Apply" before continuing.
+  Credential "Billing API" (httpHeaderAuth): not on this instance; stops the Apply; used by Weekly report, Invoices
+  Workflow "Send alert": archived on this instance; used by Weekly report
+
+Outside your access (1)
+These dependencies are missing from the branch or belong to a project you cannot access.
+  Credential "Shared CRM" (hubspotApi): not on this instance; used by Invoices
+
+Run with --json for the details. After you resolve them, run:
+  n8n-cli promotion-environment apply-continue env-2 --expected-environment-id=env-2 --expected-branch=main --expected-commit-sha=<full sha>
+The dependencies that do not stop the Apply need a confirmation. To apply without them, add --confirm-missing-dependencies after you resolve the others.
+```
+
+An Apply that only needs a confirmation:
+
+```text
+Apply needs a confirmation. Nothing was imported.
+
+Needs your action (1)
+Resolve any dependency marked "stops the Apply" before continuing.
+  Workflow "Send alert": archived on this instance; used by Weekly report
+
+Outside your access (1)
+These dependencies are missing from the branch or belong to a project you cannot access.
+  Credential "Shared CRM" (hubspotApi): not on this instance; used by Invoices
+
+Run with --json for the details. To apply without these dependencies, run:
+  n8n-cli promotion-environment apply-continue env-2 --expected-environment-id=env-2 --expected-branch=main --expected-commit-sha=<full sha> --confirm-missing-dependencies
+```
+
+An Apply that you confirmed exits `0`. It lists on stderr the dependencies that
+are still missing on this instance, without the description lines of the
+groups, and prints the success line on stdout. The list also holds a `Warnings`
+group for the references that were already missing on the source instance.
+
+```text
+These dependencies are still missing on this instance:
+
+Needs your action (1)
+  Workflow "Send alert": archived on this instance; used by Weekly report
+
+Outside your access (1)
+  Credential "Shared CRM" (hubspotApi): not on this instance; used by Invoices
+
+Applied main at commit <full sha> to the instance.
+```
 
 With `--json`, the output is the full result for each status. For `blocked`, the
 `check` object lists each missing project, missing binding, access
-requirement, and conflict. Existing variable values on this instance are kept.
+requirement, conflict, and missing dependency. Existing variable values on this
+instance are kept.
 
-Apply makes the team projects on this instance match the package. It deletes
-each team project that the package does not hold, with all its workflows,
-credentials, and data tables. The Apply check reports each such project as a
-`project-deletion` conflict.
+Apply reports a `project-deletion` conflict for each team project missing from
+the branch. Projects with their own Apply environment are excluded.
+Before you confirm deletion, check whether the source uses a separate Promote
+environment for the project or has yet to promote it. Deleting a project also
+deletes its workflows, credentials, and data tables.
 
 Workflows and folders move within their project to match the branch, and folders
 take the name on the branch. `counts.workflows.moved` is part of
 `counts.workflows.updated`. `counts.folders.moved` and `counts.folders.renamed` are
-parts of `counts.folders.updated`. A workflow or folder that the branch and this
-instance hold in different projects is refused before any write, and nothing is
-imported.
+parts of `counts.folders.updated`. Unless both projects apply from their own
+environment, a workflow or folder that the branch and this instance hold in
+different projects is refused before any write, and nothing is imported.
 
 This command works on an `instance` Apply environment only. The API key needs
 `promotions:apply`.
 
 ## `promotion-environment apply-continue`
 
-Continue an Apply that was `blocked`, after you resolve the missing bindings, access requirements, or conflicts.
+Continue a blocked import after resolving the reported issues. Projects with
+their own Apply environment are excluded.
 
 ```bash
 n8n-cli promotion-environment apply-continue env-2 \
@@ -501,14 +992,15 @@ n8n-cli promotion-environment apply-continue env-2 \
 n8n-cli promotion-environment apply-continue env-2 \
   --expected-environment-id=env-2 --expected-branch=main --expected-commit-sha=<full sha> \
   --expected-preview-revision=<revision> --confirm-destructive-changes
+n8n-cli promotion-environment apply-continue env-2 \
+  --expected-environment-id=env-2 --expected-branch=main --expected-commit-sha=<full sha> \
+  --confirm-missing-dependencies
 ```
 
-The three `--expected-*` flags are required. Use the `environmentId`,
-`git.branchName`, and `git.commitSha` that the blocked Apply reported. The
-command runs the Apply check again. The results and exit codes are the same as
-for `apply`: `blocked` again means that something still blocks, and
-`source-changed` or `preview-changed` means that you must review again. The
-server keeps no session, so run the command again when it exits `4`.
+Use the environment ID, branch, and full commit SHA from the blocked result.
+See [Apply a reviewed commit](#apply-a-reviewed-commit) for the flags.
+Exit `3` means you need a new review. On exit `4`, resolve any remaining
+issues before retrying.
 
 Setting up bindings changes the preview, so an earlier
 `--expected-preview-revision` no longer matches. To continue only with a preview
@@ -520,14 +1012,17 @@ changes and delete projects:
 
 - Removed or retyped columns. The values in those columns are removed. Rows and
   other columns are kept.
-- Team projects that the package does not hold. Each project is deleted with
-  everything in it. You can't undo this.
+- Team projects missing from the branch, except those with their own Apply
+  environment. n8n deletes each project and all its contents. You can't undo this.
 
-Without `--expected-preview-revision`, the flag applies all such changes when
-the command runs. This includes changes and projects that the blocked Apply did
-not report. With `--expected-preview-revision`, the flag covers only the changes
-and project deletions of the preview that you reviewed. Without the flag, a
-destructive change or a project deletion blocks the command, and it exits `4`.
+Continue checks for changes again. Without `--expected-preview-revision`,
+you also confirm changes since your review, including deletion of new projects.
+Pass the preview revision to stop if the preview changed. Without
+`--confirm-destructive-changes`, these changes block the command (exit code `4`).
+
+Add `--confirm-missing-dependencies` to apply without the missing dependencies
+that do not stop the Apply. See
+[Confirm missing dependencies](#confirm-missing-dependencies).
 
 ## Apply a reviewed commit
 
@@ -543,16 +1038,14 @@ n8n-cli promotion-environment apply env-2 \
   --expected-preview-revision=<revision from step 1>
 
 # 3. On exit code 3, the source or this instance changed. Go back to step 1.
-# 4. On exit code 4, resolve the missing bindings, access requirements, or conflicts.
-#    Then run the apply-continue command that step 2 printed.
+# 4. On exit code 4, the first line of the output tells what to do: see the apply command.
+#    In a script, see "Read the JSON result".
 ```
 
 ## `promotion-environment apply-selection`
 
-Apply a chosen set of a project's workflow and folder changes from its Apply
-branch. This is the apply counterpart of `promote-selection`. Use the workflow
-and folder IDs that [`list-changes proj-abc apply`](#promotion-environment-list-changes)
-lists.
+Apply selected workflows, folders, and credentials from Git. Use the IDs from
+[`list-changes proj-abc apply`](#promotion-environment-list-changes).
 
 ```bash
 n8n-cli promotion-environment apply-selection proj-abc -w wf-1 -w wf-2
@@ -560,21 +1053,29 @@ n8n-cli promotion-environment apply-selection proj-abc -w wf-1 \
   --expected-environment-id=env-2 --expected-branch=main --expected-commit-sha=<full sha> \
   --expected-preview-revision=<revision>
 n8n-cli promotion-environment apply-selection proj-abc --folder folder-1
+n8n-cli promotion-environment apply-selection proj-abc --credential cred-1
 n8n-cli promotion-environment apply-selection proj-abc
 ```
 
 | Flag | Description |
 |------|-------------|
-| `-w, --workflow` | Workflow ID to apply. Repeat the flag for more than one. |
-| `--folder` | Folder ID to apply. Repeat the flag for more than one. |
-| `--expected-environment-id` | ID of the Apply environment that you reviewed. |
-| `--expected-branch` | Branch that you reviewed. |
-| `--expected-commit-sha` | Full commit SHA that you reviewed (40 or 64 lowercase hex characters). |
-| `--expected-preview-revision` | `revision` of the Apply preview that you reviewed, from `list-changes proj-abc apply --json`. |
+| `-w, --workflow` | Workflow ID to apply. Repeat to select more. |
+| `--folder` | Folder ID to apply. Repeat to select more. |
+| `--credential` | ID of an existing project credential on the branch. Repeat to select more. |
+| `--expected-environment-id` | Environment ID from the preview. |
+| `--expected-branch` | Branch name from the preview. |
+| `--expected-commit-sha` | Full commit SHA from the preview (40 or 64 lowercase hex characters). |
+| `--expected-preview-revision` | `revision` from `list-changes proj-abc apply --json`. |
 
 The project's name, icon, description, and telemetry tags always come from the
-branch. Without `-w` and `--folder`, the command applies only the project.
-Selected IDs on the branch are imported. A selected workflow that this project
+branch. Without `-w`, `--folder`, and `--credential`, the command applies only
+the project. Selected IDs on the branch are imported. A selected credential
+that the project owns gets its name, description, and expression values from
+the branch. Its secrets, settings, and type stay. You need `credential:update`
+for it. A selected credential that this instance does not have blocks the Apply
+with exit code `4`, and nothing is imported. Set it up in the n8n UI, then run
+the continue command that the output prints. Apply leaves a credential of
+another project as it is. A selected workflow that this project
 owns but the branch does not hold is removed. Unselected content stays unchanged. A selected
 workflow or folder is created, or moves within the project to match the branch,
 together with the folders above it, and those folders take the name on the
@@ -588,30 +1089,36 @@ instance still matches the preview that you reviewed.
 The results and exit codes are the same as for `apply`: `applied` (`0`),
 `source-changed` (`3`), `preview-changed` (`3`), and `blocked` (`4`). When it exits `4`, the output shows
 the `apply-selection-continue` command to run after you resolve the bindings; it
-resends the same selection. With `--json`, the output is the full result for
-each status.
+resends the same selection. It also shows the
+[missing dependencies](#missing-dependencies) by group, as `apply` does. When
+the Apply only needs a confirmation, that command has
+`--confirm-missing-dependencies`. With `--json`, the output is the full result
+for each status.
 
-The API key needs `promotions:apply`. The environment is the project's own
-Apply environment when it has one, otherwise the instance Apply environment.
+The API key needs `promotions:apply`, and the role of its owner must be able
+to apply in the project. The environment is the project's own Apply
+environment when it has one, otherwise the instance Apply environment.
 
 ## `promotion-environment apply-selection-continue`
 
-Continue a selection Apply that was `blocked`, after you resolve the missing
-bindings, access requirements, or conflicts.
+Continue a blocked project import after resolving the reported issues.
 
 ```bash
 n8n-cli promotion-environment apply-selection-continue proj-abc -w wf-1 -w wf-2 \
   --expected-environment-id=env-2 --expected-branch=main --expected-commit-sha=<full sha>
+n8n-cli promotion-environment apply-selection-continue proj-abc -w wf-1 -w wf-2 \
+  --expected-environment-id=env-2 --expected-branch=main --expected-commit-sha=<full sha> \
+  --confirm-missing-dependencies
 ```
 
-Resend the same `-w` and `--folder` flags. The three `--expected-environment-id`,
+Resend the same `-w`, `--folder`, and `--credential` flags. The three `--expected-environment-id`,
 `--expected-branch`, and `--expected-commit-sha` flags are required: use the
 `environmentId`, `git.branchName`, and `git.commitSha` that the blocked Apply
 reported. Setting up bindings changes the preview, so an earlier
 `--expected-preview-revision` no longer matches. To apply only a preview that you
 reviewed, run `list-changes proj-abc apply --json` again and pass its new
-`revision`. The command runs the Apply check again. The results and exit codes are
-the same as for `apply-selection`. The server keeps no session, so run the
+`revision`. The command runs the Apply check again. The results and exit codes
+are the same as for `apply-selection`. The server keeps no session, so run the
 command again when it exits `4`.
 
 Add `--confirm-destructive-changes` to also apply destructive data table
@@ -620,11 +1127,14 @@ Rows and other columns are kept. The flag applies all such changes when the
 command runs. This includes changes that the blocked Apply did not report.
 Without the flag, a destructive change blocks the command, and it exits `4`.
 
+Add `--confirm-missing-dependencies` to apply without the missing dependencies
+of the selected workflows that do not stop the Apply. See
+[Confirm missing dependencies](#confirm-missing-dependencies).
+
 ## `promotion-environment list-missing-projects` / `create-missing-projects`
 
-Create the team projects of the Apply package that do not exist on this
-instance yet. The project Apply flow only works for a project that exists here
-with the same ID.
+Find or create team projects missing from this instance. To apply changes to
+one project, its ID must match the one on the branch.
 
 ```bash
 n8n-cli promotion-environment list-missing-projects env-2
@@ -635,9 +1145,11 @@ n8n-cli promotion-environment create-missing-projects env-2 --admin proj-abc=use
 
 Projects are matched by ID, not by name. Each project is created empty, with the
 ID, name, icon, description, and telemetry tags from the package. You become its
-project admin. Use `--admin <projectId>=<userId>` to add another user as project
-admin of a new project. Nothing else is imported. Then apply changes to each project with
-`apply-selection`.
+project admin. Use `--admin <projectId>=<userId>` to add one more admin per
+project. If you repeat a project ID, only the last user gets the role.
+
+For a project Apply environment, link the new project with `add-project`.
+Then apply changes to each project with `apply-selection`.
 
 Without `-p`, the command creates every missing project. Each result has the
 status `created`, `already-exists`, `failed`, or `admin-failed`. For
@@ -655,27 +1167,77 @@ n8n-cli promotion-environment add-project env-3 proj-abc
 n8n-cli promotion-environment remove-project env-3 proj-abc
 ```
 
-A project can have one environment for each direction. A direction without a
-project environment uses the instance environment.
+A project can have one environment for each direction. A new link needs an
+environment without a linked project. A direction without a project environment
+uses the default environment.
+
+`add-project` with an Apply environment reads the repository of the environment.
+The repository must hold this project and no other project, else the link fails
+and nothing is saved.
+
+`add-project` with a Promote environment first removes the project from the
+repository of the default Promote environment, when that repository holds the
+project. n8n commits the removal to the base branch and pushes it, without a
+promotion branch or an approval. The provider credentials need push access to
+this base branch. When the Git host refuses the push, for example on a protected
+branch, n8n still links the project, and the repository of the default Promote
+environment still holds the project. The next Promote of the default
+environment includes its removal. The text output prints the reason as
+`Warning: <message>` on stderr. `--quiet` hides it. The JSON output returns it
+in `warnings`. Other Git errors are those of a `promote`, and nothing is saved.
+A repeated link and an Apply link make no commit. Open promotion
+reviews of the default Promote environment that hold the project stop the
+link. Another operation on the project environment also stops it.
+
+`remove-project` with a Promote environment first removes the project from the
+base branch of its repository with a commit, when the repository holds the
+project. The provider credentials need push access to that base branch. When
+the Git host rejects the push, for example on a protected branch, n8n still
+unlinks the project and prints a warning on stderr: the files of the
+project are still in the repository, so remove them by hand if needed. Other Git
+errors stop the unlink, and nothing changes. `--json` keeps the warnings in the
+output, and `--quiet` prints nothing. With an Apply environment it changes
+nothing in Git. n8n refuses the unlink while project environments are off, and
+when you cannot update the project. A project that is linked to another
+environment of that direction stops the unlink. Open promotion reviews of a
+Promote environment that hold the project stop the unlink. Close them first.
+Another operation on a Promote environment also stops its unlink: try again when
+it finishes.
+
+## `promotion-review list` / `get`
+
+List Inbox reviews by most recent activity or get a review by ID. Use `--state`
+to choose `open` (default) or `closed`. Each review includes the merge request
+link, branch, requester, approver, and state.
+
+```bash
+n8n-cli promotion-review list
+n8n-cli promotion-review list --state=closed --limit=20
+n8n-cli promotion-review get <reviewId> --json
+```
+
+`reviewState` is `open`, `changes_requested`, `merged` or `closed`. The approver
+is set only for a merged review. `title`, `webUrl` and `headCommitSha` come from
+the Git host. When the host does not answer, they are `null`, `hasConflicts` is
+`false`, and `remoteError` tells why. A review that your Inbox does not show
+returns "not found".
 
 ## `promotion-settings get` / `update`
 
-Decide who can promote, approve, and apply in their own projects. Instance
-owners and admins can always do all three.
+Choose when GitLab promotions need approval. Instance owners and admins can
+always approve. Project admins and editors can approve reviews for their
+projects if they didn't contribute to the promotion.
 
 ```bash
 n8n-cli promotion-settings get
-n8n-cli promotion-settings update --who-can-promote=projectAdmins
-n8n-cli promotion-settings update --who-can-approve=projectAdminsAndEditors --who-can-apply=instanceAdmins
+n8n-cli promotion-settings update --require-approval=alwaysRequired
 ```
 
-Each setting takes one of these values:
+When reviews are on, `--require-approval` controls when GitLab opens a merge request.
 
-| Value | Who can do it in their projects |
-|-------|---------------------------------|
-| `instanceAdmins` | Nobody below instance admin (default) |
-| `projectAdmins` | Project admins |
-| `projectAdminsAndEditors` | Project admins and editors |
+| Value | Behavior |
+|-------|----------|
+| `whenConfigured` (default) | Follow the environment's `createBranchOnPromotion` setting. |
+| `alwaysRequired` | Open a merge request for every promotion. |
 
-A setting that you leave out keeps its value. The settings change the project
-admin and project editor roles. Custom project roles keep their own scopes.
+Generic Git always pushes to the base branch.

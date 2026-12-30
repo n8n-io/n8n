@@ -30,6 +30,8 @@ import type {
 	ExecuteAgentWorkflowContext,
 	IDataObject,
 	StructuredChunk,
+	NodeExecutionHint,
+	GatewayCreditsBackupFailureReason,
 } from 'n8n-workflow';
 import {
 	NodeHelpers,
@@ -50,10 +52,15 @@ import {
 import { UnexpectedError, OperationalError, UserError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 
+import { collectAllowedBinaryDataIds } from '@/binary-data';
 import { PLACEHOLDER_EMPTY_EXECUTION_ID } from '@/constants';
 import { deepMerge } from '@/utils/deep-merge';
 
 import { NodeExecutionContext } from './node-execution-context';
+import {
+	buildGatewayCreditsBackupHint,
+	type GatewayCreditsBackupContext,
+} from './utils/request-helpers/gateway-credits-backup';
 
 /** The parts of an Agent error that the node shows. Node context stores only JSON. */
 interface StoredAgentError {
@@ -145,6 +152,83 @@ export class BaseExecuteContext extends NodeExecutionContext {
 		this.executeData.metadata = deepMerge(this.executeData.metadata ?? {}, metadata);
 	}
 
+	/**
+	 * What the request helpers need for the Gateway credits backup of this node run. A sub-node
+	 * shares `executeData` with its root node, so the root node's run tells the editor.
+	 * A sub-node gives `onFailed` to put the reason also on its own run.
+	 * See `request-helpers/gateway-credits-backup.ts`.
+	 */
+	protected getGatewayCreditsBackupContext(
+		hints?: NodeExecutionHint[],
+		onFailed?: (reason: GatewayCreditsBackupFailureReason) => void,
+	): GatewayCreditsBackupContext {
+		/** The entries that the root node has now, without the failure of this node. */
+		const getEntries = () => {
+			const { nodes = [], failures = [] } = this.executeData.metadata?.gatewayCreditsFallback ?? {};
+			return { nodes, failures: failures.filter(({ node }) => node !== this.node.name) };
+		};
+		return {
+			node: this.node,
+			additionalData: this.additionalData,
+			logger: this.logger,
+			getOwnCredentials: async (type) =>
+				await this._getCredentials(type, this.executeData, this.connectionInputData, 0),
+			getGatewayCredentials: async (type) => {
+				const slot = this.node.credentials?.[type];
+				if (!slot) throw new UserError(`Node does not have any credentials set for "${type}"`);
+				return await this._getCredentials(
+					type,
+					this.executeData,
+					this.connectionInputData,
+					0,
+					undefined,
+					{ ...slot, __aiGatewayManaged: true },
+				);
+			},
+			markUsed: () => {
+				// Each run that used the backup shows the hint. A sub-node can have parallel runs
+				// (for example one for each item of a chain), and each run has its own context.
+				const hint = buildGatewayCreditsBackupHint(this.node.name);
+				if (hints && !hints.some((existing) => existing.message === hint.message)) {
+					hints.push(hint);
+				}
+				// The run of the root node tells the editor once about each node. An earlier failure
+				// of the node is not the last word, for example when the SDK sent the request again.
+				const { nodes, failures } = getEntries();
+				this.setMetadata({
+					gatewayCreditsFallback: {
+						nodes: [...nodes.filter((name) => name !== this.node.name), this.node.name],
+						failures,
+						...(!onFailed && { ownFailure: undefined }),
+					},
+				});
+			},
+			markFailed: (reason) => {
+				onFailed?.(reason);
+				// A node can fail more than once, for example for each item. The last reason stays.
+				const { nodes, failures } = getEntries();
+				this.setMetadata({
+					gatewayCreditsFallback: {
+						nodes,
+						failures: [...failures, { node: this.node.name, reason }],
+						...(!onFailed && { ownFailure: reason }),
+					},
+				});
+			},
+		};
+	}
+
+	/**
+	 * Each try of a node starts without the failures of the try before, also when the user runs
+	 * a failed execution again. The nodes that used Gateway credits stay, because they spent them.
+	 */
+	protected clearGatewayCreditsBackupFailures() {
+		const { metadata } = this.executeData ?? {};
+		if (!metadata?.gatewayCreditsFallback?.failures) return;
+		const { nodes } = metadata.gatewayCreditsFallback;
+		this.executeData.metadata = { ...metadata, gatewayCreditsFallback: { nodes } };
+	}
+
 	getContext(type: ContextType): IContextObject {
 		return NodeHelpers.getContext(this.runExecutionData, type, this.node);
 	}
@@ -222,8 +306,15 @@ export class BaseExecuteContext extends NodeExecutionContext {
 		}
 		let result: ExecuteWorkflowData;
 		try {
+			const binaryDataAccess = await collectAllowedBinaryDataIds(
+				inputData ?? [],
+				this.additionalData.binaryDataAccess,
+				this.workflow,
+				this.runExecutionData.binaryDataAccess,
+			);
 			result = await this.additionalData.executeWorkflow(workflowInfo, this.additionalData, {
 				...options,
+				binaryDataAccess,
 				parentWorkflowId: this.workflow.id,
 				inputData,
 				parentWorkflowSettings: this.workflow.settings,
@@ -352,6 +443,7 @@ export class BaseExecuteContext extends NodeExecutionContext {
 			hasCallerSessionId: Boolean(callerSessionId),
 			nodes: Object.values(this.workflow.nodes).map(({ name, type }) => ({ name, type })),
 			runExecutionData: this.runExecutionData,
+			...(this.abortSignal ? { abortSignal: this.abortSignal } : {}),
 		};
 
 		const sendResponseChunk =

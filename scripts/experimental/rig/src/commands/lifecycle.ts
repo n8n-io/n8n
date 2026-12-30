@@ -5,12 +5,16 @@ import pc from 'picocolors';
 
 import {
 	describeTopology,
+	isSharedService,
+	MAX_SLOT,
 	parseTopology,
 	requiredServices,
 	saveTopology,
+	SHARED_SERVICES_NAME,
 	type Topology,
 	type TopologyInput,
 } from '../config/env-yaml';
+import { displayPath, EnvPaths } from '../config/paths';
 import { isPresetName, PRESETS } from '../config/presets';
 import {
 	currentEnvName,
@@ -20,10 +24,16 @@ import {
 	selectEnvName,
 	setCurrentEnv,
 } from '../environment';
-import { setInDotenv, setInDotenvFile } from '../env/dotenv';
+import { setInDotenv } from '../env/dotenv';
+import { setEnvValue } from '../env/secret-store';
 import { ensureSecrets } from '../env/secrets';
 import { RigError } from '../errors';
-import { servicesDown } from '../services/compose';
+import { allInstanceKeys, removeInstance } from '../instances';
+import {
+	deleteSharedData,
+	removeDedicatedPostgresVolumes,
+	servicesDown,
+} from '../services/compose';
 import { liveState, liveStates } from '../runtime/state';
 import { validateTopology } from '../topology/validate';
 import { printError, table, ui } from '../ui/output';
@@ -32,13 +42,16 @@ import { envArg, loadEnv, newSupervisor, offerRestart, stopComponents } from './
 import { editFile } from '../integrations/editor';
 import { wizard } from './wizard';
 import { RIG } from '../meta';
-import { parseSlot, slotsInUse } from '../topology/slots';
+import { usesExternalRunners } from '../topology/components';
+import { instanceLabel, parseSlot, slotsInUse } from '../topology/slots';
 import { ensureContainerRuntime } from '../services/runtime';
+import { licenseForNewEnv, requireLicense } from '../licenses';
 
 const LAYER_HEADERS: Record<string, string> = {
-	shared: 'every component (mains, workers, engine, launchers)',
+	shared: 'every component (mains, workers, webhook processes, engine, launchers)',
 	main: 'all mains',
 	worker: 'all workers',
+	webhook: 'all webhook processes',
 	engine: 'the engine (data plane)',
 	launcher: 'the task runner launchers (the launcher process itself)',
 	'runner-js': 'the JavaScript task runners (env-overrides in the launcher config)',
@@ -49,7 +62,7 @@ export function layerHeader(layer: string): string {
 	const target = LAYER_HEADERS[layer] ?? `the component "${layer}"`;
 	return (
 		`# Env vars for ${target}.\n` +
-		'# Order, later wins: managed by rig < profiles < shared.env < <role>.env < <component>.env < secrets\n' +
+		'# Order, later wins: managed by rig < global secrets < license < profiles < secrets.env < shared.env < <role>.env < <component>.env\n' +
 		`# Edit this file or use \`${RIG} env set KEY=value --on <role|component>\`.\n` +
 		'# Running components show drift and restart on request.\n\n'
 	);
@@ -58,8 +71,9 @@ export function layerHeader(layer: string): string {
 function layersFor(topology: Topology): string[] {
 	const layers = ['shared', 'main'];
 	if (topology.workers > 0) layers.push('worker');
+	if (topology.webhooks > 0) layers.push('webhook');
 	if (topology.engine === 'remote') layers.push('engine');
-	if (topology.runners.mode === 'external') layers.push('launcher', 'runner-js', 'runner-py');
+	if (usesExternalRunners(topology)) layers.push('launcher', 'runner-js', 'runner-py');
 	return layers;
 }
 
@@ -77,6 +91,9 @@ function parseDb(value: string): 'sqlite' | 'postgres' {
 }
 
 export function assertNewEnv(name: string): void {
+	if (name === SHARED_SERVICES_NAME) {
+		throw new RigError(`The shared services use the name "${name}".`, 'Choose another name.');
+	}
 	if (existsSync(envPaths(name).envYaml)) {
 		throw new RigError(
 			`Environment "${name}" exists.`,
@@ -96,12 +113,19 @@ interface TopologyFlags {
 	engine?: string;
 	tunnel?: boolean;
 	mail?: boolean;
+	'code-sandbox'?: boolean;
 	'engine-tls'?: boolean;
 	slot?: string;
+	services?: string;
+}
+
+function parseServices(value: string): 'shared' | 'dedicated' {
+	if (value === 'shared' || value === 'dedicated') return value;
+	throw new RigError('--services must be shared or dedicated.');
 }
 
 function inputFromFlags(name: string, args: TopologyFlags): TopologyInput {
-	let input: TopologyInput = { name };
+	let input: TopologyInput = { name, services: 'shared' };
 	if (args.preset) {
 		if (!isPresetName(args.preset)) {
 			throw new RigError(
@@ -138,7 +162,9 @@ function inputFromFlags(name: string, args: TopologyFlags): TopologyInput {
 	}
 	if (args.tunnel) input.tunnel = { provider: 'cloudflare' };
 	if (args.mail) input.mail = { provider: 'mailpit' };
+	if (args['code-sandbox']) input.codeSandbox = { provider: 'local' };
 	if (args['engine-tls']) input.engineTls = true;
+	if (args.services !== undefined) input.services = parseServices(args.services);
 	const slot = parseSlot(args.slot, name);
 	if (slot !== undefined) input.slot = slot;
 	return input;
@@ -169,7 +195,7 @@ export function createEnvironment(
 	}
 	ensureSecrets(paths.secrets);
 	for (const [key, value] of Object.entries(options.secrets ?? {})) {
-		setInDotenvFile(paths.secrets, key, value);
+		setEnvValue(paths.secrets, key, value);
 	}
 	setCurrentEnv(name);
 
@@ -222,16 +248,37 @@ export const createCommand = defineCommand({
 			type: 'boolean',
 			description: 'Send the emails of n8n to a local Mailpit server',
 		},
+		'code-sandbox': {
+			type: 'boolean',
+			description: 'Run the Code nodes on a local sandbox service instead of the task runners',
+		},
 		'engine-tls': {
 			type: 'boolean',
 			description: 'With --engine remote: mutual TLS between the main and the engine',
 		},
 		slot: {
 			type: 'string',
-			description: 'Port slot: 0 (default ports) to 9, or auto for the lowest free slot',
+			description: `Port slot: 0 (default ports) to ${MAX_SLOT}, or auto for the lowest free slot`,
+		},
+		services: {
+			type: 'string',
+			description:
+				'Postgres and Redis: shared (default, one for all shared environments) or dedicated (own containers)',
+		},
+		license: {
+			type: 'string',
+			description: 'A stored license. Default: the default license. --no-license uses none',
 		},
 	},
 	async run({ args }) {
+		// citty gives `false` for --no-license.
+		const licenseFlag: unknown = args.license;
+		const license =
+			licenseFlag === false
+				? false
+				: typeof licenseFlag === 'string'
+					? requireLicense(licenseFlag)
+					: undefined;
 		const hasTopologyFlags = [
 			args.preset,
 			args.db,
@@ -243,19 +290,21 @@ export const createCommand = defineCommand({
 			args.engine,
 			args.tunnel,
 			args.mail,
+			args['code-sandbox'],
 			args['engine-tls'],
 			args.slot,
+			args.services,
 		].some((value) => value !== undefined);
 
 		if (args.name) assertNewEnv(args.name);
 
 		let input: TopologyInput;
 		if (!hasTopologyFlags && isInteractive()) {
-			const answer = await wizard(args.name);
+			const answer = await wizard(args.name, { license });
 			if (!answer) return;
 			input = answer;
 		} else if (args.name) {
-			input = inputFromFlags(args.name, args);
+			input = { ...inputFromFlags(args.name, args), license: licenseForNewEnv(license) };
 		} else {
 			throw new RigError(`Give a name: \`${RIG} create <name> --preset <preset>\`.`);
 		}
@@ -276,24 +325,34 @@ export const lsCommand = defineCommand({
 			return;
 		}
 		const current = currentEnvName();
-		const rows = [[pc.dim(''), pc.dim('NAME'), pc.dim('TOPOLOGY'), pc.dim('RUNNING')]];
+		const rows = [
+			[pc.dim(''), pc.dim('NAME'), pc.dim('INSTANCE'), pc.dim('TOPOLOGY'), pc.dim('RUNNING')],
+		];
 		for (const name of names) {
 			try {
-				const env = new RigEnv(name, envPaths(name));
-				const components = env.components();
-				const running = components.filter((c) => liveState(env.paths, c.name)).length;
-				rows.push([
-					name === current ? pc.green('*') : ' ',
-					pc.bold(name),
-					describeTopology(env.topology),
-					running > 0
-						? pc.green(`${running}/${components.length}`)
-						: pc.dim(`0/${components.length}`),
-				]);
+				const loaded = new RigEnv(name, envPaths(name));
+				for (const env of loaded.instances()) {
+					const components = env.components();
+					const running = components.filter((c) => liveState(env.paths, c.name)).length;
+					const { id, checkout } = env.instance;
+					const here =
+						loaded.definition.source === 'auto' &&
+						env.paths.instanceRoot === loaded.paths.instanceRoot;
+					rows.push([
+						name === current ? pc.green('*') : ' ',
+						pc.bold(name),
+						`${id ?? pc.dim('not run yet')}${checkout ? pc.dim(` ${displayPath(checkout)}`) : ''}${here ? pc.cyan(' (this checkout)') : ''}`,
+						describeTopology(env.topology),
+						running > 0
+							? pc.green(`${running}/${components.length}`)
+							: pc.dim(`0/${components.length}`),
+					]);
+				}
 			} catch (error) {
 				rows.push([
 					' ',
 					pc.bold(name),
+					'',
 					pc.red(error instanceof Error ? error.message : String(error)),
 					'',
 				]);
@@ -393,7 +452,11 @@ export const resetCommand = defineCommand({
 		}
 		await stopEverything(env);
 		if (args.db || both) {
-			await servicesDown(env.name, env.paths, { volumes: true });
+			await servicesDown(env.instanceKey, env.paths, { volumes: true });
+			await deleteSharedData([env.instanceKey], env.topology, { recreate: true });
+			if (isSharedService(env.topology, 'postgres')) {
+				await removeDedicatedPostgresVolumes([env.instanceKey]);
+			}
 			if (existsSync(env.paths.dataRoot)) {
 				for (const entry of readdirSync(env.paths.dataRoot)) {
 					const n8nDir = join(env.paths.dataRoot, entry, '.n8n');
@@ -429,11 +492,77 @@ export const destroyCommand = defineCommand({
 			if (!isInteractive()) throw new RigError('Add --yes to confirm.');
 			if (!(await confirm(`Delete ${pc.bold(env.name)} and all its data?`, false))) return;
 		}
-		await stopEverything(env);
-		await servicesDown(env.name, env.paths, { volumes: true });
+		const instances = env.instances();
+		const usedServices = instances.some((instance) => existsSync(instance.paths.compose));
+		for (const instance of instances) {
+			await stopEverything(instance);
+			await servicesDown(instance.instanceKey, instance.paths, { volumes: true });
+		}
+		const instanceKeys = allInstanceKeys(env.name, new EnvPaths(env.paths.root));
+		if (usedServices) await removeDedicatedPostgresVolumes(instanceKeys);
+		if (existsSync(env.paths.sharedServicesMarker)) await deleteSharedData(instanceKeys);
 		rmSync(env.paths.root, { recursive: true, force: true });
 		if (currentEnvName() === env.name) setCurrentEnv(undefined);
 		ui.success(`Deleted ${env.name}.`);
+	},
+});
+
+/** The later instances of an environment whose checkout no longer exists. */
+function goneInstances(name: string): RigEnv[] {
+	return new RigEnv(name, envPaths(name))
+		.instances()
+		.filter(
+			({ instance }) => !instance.primary && instance.checkout && !existsSync(instance.checkout),
+		);
+}
+
+export const pruneCommand = defineCommand({
+	meta: {
+		name: 'prune',
+		description: 'Delete the instances whose checkout is gone, with their containers and data',
+	},
+	args: {
+		env: { type: 'string', description: 'Only this environment', valueHint: 'name' },
+		yes: { type: 'boolean', alias: 'y', description: 'Do not ask for confirmation' },
+	},
+	async run({ args }) {
+		const gone = args.env
+			? goneInstances(selectEnvName(args.env))
+			: listEnvNames().flatMap((name) => {
+					try {
+						return goneInstances(name);
+					} catch {
+						// rig reports the error when the environment loads.
+						return [];
+					}
+				});
+		if (gone.length === 0) {
+			ui.info('No instance has a checkout that is gone.');
+			return;
+		}
+		for (const env of gone) {
+			ui.step(
+				`${instanceLabel(env.name, env.instance)}: ${displayPath(env.instance.checkout ?? '')}`,
+			);
+		}
+		if (!args.yes) {
+			if (!isInteractive()) throw new RigError('Add --yes to confirm.');
+			if (!(await confirm('Delete these instances and all their data?', false))) return;
+		}
+		for (const env of gone) {
+			if (env.instance.checkout && existsSync(env.instance.checkout)) {
+				ui.info(`Kept ${instanceLabel(env.name, env.instance)}: its checkout is back.`);
+				continue;
+			}
+			const usedServices = existsSync(env.paths.compose);
+			await stopEverything(env);
+			await servicesDown(env.instanceKey, env.paths, { volumes: true });
+			if (usedServices) await removeDedicatedPostgresVolumes([env.instanceKey]);
+			if (existsSync(env.paths.sharedServicesMarker)) await deleteSharedData([env.instanceKey]);
+			rmSync(env.paths.instanceRoot, { recursive: true, force: true });
+			removeInstance(new EnvPaths(env.paths.root), env.instance.id ?? '');
+			ui.success(`Deleted ${instanceLabel(env.name, env.instance)}.`);
+		}
 	},
 });
 

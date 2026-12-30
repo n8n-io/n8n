@@ -4,7 +4,6 @@ import { useViewStacks } from '@/features/shared/nodeCreator/composables/useView
 import { useUsersStore } from '@n8n/stores/users.store';
 import { i18n } from '@n8n/i18n';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { captureException } from '@sentry/vue';
 import ContactAdministratorToInstall from '../ContactAdministratorToInstall.vue';
 import { useInstalledCommunityPackage } from '../../composables/useInstalledCommunityPackage';
 
@@ -78,7 +77,6 @@ async function fetchPackageInfo(packageName: string) {
 		const response = await fetch(url);
 
 		if (!response.ok) {
-			captureException(new Error('Could not get metadata for package'), { extra: { packageName } });
 			return;
 		}
 
@@ -92,9 +90,6 @@ async function fetchPackageInfo(packageName: string) {
 		const downloadsResponse = await fetch(downloadsUrl);
 
 		if (!downloadsResponse.ok) {
-			captureException(new Error('Could not get downloads for package'), {
-				extra: { packageName },
-			});
 			return;
 		}
 
@@ -104,8 +99,8 @@ async function fetchPackageInfo(packageName: string) {
 		const total = downloadsData.downloads.reduce((sum, day) => sum + day.downloads, 0);
 
 		downloads.value = formatNumber(total);
-	} catch (error) {
-		captureException(error, { extra: { packageName } });
+	} catch {
+		// Ignore external npm registry fetch failures.
 	}
 }
 

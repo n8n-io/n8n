@@ -12,17 +12,21 @@ Commands in this table run from the repository root. Container-backed tests need
 | --- | --- | --- | --- |
 | Test a product UI or API journey | `e2e` (local) or `<mode>:e2e` (container) | `pnpm --filter n8n-playwright test:local` | [E2E tests](tests/e2e/) |
 | Test PostgreSQL, queue mode, multi-main, or process lifecycle | `<mode>:infrastructure` | `pnpm --filter n8n-playwright exec playwright test --project=postgres:infrastructure` | [Infrastructure tests](tests/infrastructure/) |
+| Test published images with API-only deployment compatibility cells | `deployment` | `TEST_IMAGE_N8N=<n8n-image> TEST_IMAGE_TASK_RUNNER=<runners-image> pnpm --filter n8n-playwright test:deployment <spec>` | [Deployment cells](tests/deployment/README.md) |
+| Run external-URL browser smoke journeys against a running instance | `smoke` | `N8N_BASE_URL=http://localhost:5678 pnpm --filter n8n-playwright test:smoke` | [Smoke suite](tests/smoke/README.md) |
+| Test unreleased n8n builds and topology behavior on the Helm chart in K3s | `helm` | `pnpm --filter n8n-playwright test:helm <spec>` | [Helm testing](../../environments/containers/HELM-TESTING.md) |
 | Check accessibility within a product journey | E2E project with the `a11y` fixture | `pnpm --filter n8n-playwright test:local` | [Accessibility checks](docs/ACCESSIBILITY.md) |
 | Measure memory retention or canvas performance | `performance` | `pnpm --filter n8n-playwright test:performance` | [Performance guide](tests/performance/README.md) |
 | Measure idle memory | `@n8n/efficiency` memory project | `pnpm --filter @n8n/efficiency test:memory` | [Idle memory baselines](../../efficiency/memory/idle/README.md) |
 | Measure Docker image size and layer waste | `@n8n/efficiency` image projects | `pnpm --filter @n8n/efficiency test:images` | [Image efficiency](../../efficiency/images/README.md) |
 | Measure infrastructure throughput and resource use | `benchmarking:infrastructure` | `pnpm --filter n8n-playwright test:benchmark` | [Infrastructure benchmarks](tests/infrastructure/benchmarks/README.md) |
 | Investigate Instance AI memory with a local-only, Docker-backed run | `benchmark-memory-instanceai:infrastructure` | `pnpm --filter n8n-playwright exec playwright test --project=benchmark-memory-instanceai:infrastructure` | [Local benchmark setup](tests/infrastructure/benchmarks-local/README.md) |
+| Reproduce queue and drain bugs on before and after images, local only | `fault-harness` | `pnpm --filter @n8n/fault-harness scenarios` | [Fault harness](../fault-harness/README.md) |
 | Test workflow execution and schemas | `cli-workflows` | `pnpm --filter n8n-playwright test:workflows` | [Workflow tests](tests/cli-workflows/README.md) |
 | Check fixture, reporter, or helper code without a browser | Vitest | `pnpm --filter n8n-playwright test:unit` | [Test-writing patterns](docs/TESTING_PATTERNS.md) |
 | Run evaluation scenarios | `eval` | `pnpm --filter n8n-playwright test:evals` | [Evaluation tests](tests/evals/) |
 
-The Playwright package owns shared test tooling and product suites. Efficiency suites can reuse its exports from the [efficiency workspace](../../efficiency/README.md). Read [AGENTS.md](AGENTS.md) before you change a test. The examples below run from this package unless noted.
+The Playwright package owns shared test tooling and product suites. Efficiency suites can reuse its exports from the [efficiency workspace](../../efficiency/README.md). Nightly deployment cells (`test-deployment-cells.yml`) and release smoke runs (`test-release-smoke.yml`) report to Currents project `n8n-nightly-compatibility` (`tlfUav`). Read [AGENTS.md](AGENTS.md) before you change a test. The examples below run from this package unless noted.
 
 ## Shared setup exports
 
@@ -40,12 +44,10 @@ Other private workspaces can declare `n8n-playwright` and the catalog-pinned `@p
 The configuration factory accepts standard Playwright options. It does not start a browser, application, or container stack.
 Reporter paths resolve from this package. Test paths and report outputs resolve from the consuming workspace.
 Supply `reporter` to replace the defaults, or append suite-specific reporters to `qualityReporters()`.
-The product fixtures reuse the shared container lifecycle from `fixtures/containers.ts`.
-
-The container export accepts `containerConfig` at project scope and `capability` through `test.use()`.
-It keeps the same configuration precedence as the product fixtures.
-Request `dbSetup` when a suite needs the reset and seeded database.
-The container fixtures do not launch a browser.
+Product and container tests share one environment per worker through `fixtures/environment.ts`.
+Set `containerConfig` on the project. Use `test.use({ capability: 'observability' })` to add services.
+The container fixtures do not launch a browser. Set `seedDatabase: true` in the project's `use` options to seed a managed database. Product tests do this by default.
+For destructive scenarios, import `test` from `fixtures/containers.ts`. Each test gets a separate stack. These tests skip attached instances.
 
 ### CLI fixture
 
@@ -197,7 +199,7 @@ pnpm test:all --grep "workflow"           # Pattern match, can run across all te
 pnpm test:local --ui            # To enable UI debugging and test running mode
 
 # Isolated local run: random port, throwaway DB, includes container-tagged tests
-pnpm test:local:isolated tests/e2e/credentials/crud.spec.ts
+pnpm test:local:isolated tests/e2e/credentials/credentials.spec.ts
 ```
 
 ### `test:local:isolated` — local run with full isolation
@@ -260,9 +262,13 @@ test('enterprise feature @licensed', ...)           // Requires enterprise licen
 ### Engine v2 parity
 
 The `engine-v2:e2e` project runs the regular `tests/e2e` specs against a stack
-that runs engine v2 in its own container (`containerConfig.engine:
-'container'`, Postgres, two mains in multi-main, one worker). Each main runs the
-`engine-v2` module in remote mode and dials the engine over the stack network.
+that runs engine v2 in its own containers (`containerConfig.engine:
+'container'`, Postgres, two mains in multi-main, one worker). With
+`containerConfig.splitEngineRoles: true`, the engine runs as one container per
+role: `api` serves the mains, `orchestrator` runs the orchestration queue, and
+`step-worker` runs the nodes and hosts the task broker. Each main runs the
+`engine-v2` module in remote mode and dials the `api` container over the stack
+network.
 The worker runs only what stays on the legacy engine, because the mains send
 manual runs to workers in multi-main.
 The engine container runs `n8n engine`, has no `DB_*` env and no encryption
@@ -300,40 +306,22 @@ specs that engine v2 does not run yet:
 pnpm --filter=n8n-playwright test:container:engine-v2:e2e tests/e2e/api/manual-run-outcome.spec.ts
 ```
 
-For a local stack with the engine: `pnpm --filter n8n-containers stack --engine`.
-Add `--mains 2 --workers 1` for the topology of the project.
+For a local stack with one engine container per role:
+`pnpm --filter n8n-containers stack --split-engine-roles`. Add
+`--mains 2 --workers 1` for the topology of the project. For one engine
+container with every role, use `--engine` instead.
 
-### Worker Isolation (Fresh Database)
+### Worker Isolation
 
-Tests that need their own isolated database should use `test.use()` with a unique capability config. This gives the test file its own container with a fresh database:
-
-```typescript
-// my-isolated-tests.spec.ts
-import { test, expect } from '../fixtures/base';
-
-// Unique value breaks worker cache → fresh container with clean DB
-test.use({ capability: { env: { TEST_ISOLATION: 'my-test-name' } } });
-
-test.describe('My isolated tests', () => {
-  test.describe.configure({ mode: 'serial' }); // If tests depend on each other's data
-
-  test('test with clean state', async ({ n8n }) => {
-    // Fresh container with reset database
-  });
-});
-```
-
-**How it works:** The `capability` option is scoped to the worker level. When you pass a unique value via `test.use()`, Playwright creates a new worker with a fresh container. Each container starts with a clean database automatically.
+Each container run of a worker starts with an empty database. Most specs share this stack, so use unique names and assert by identity. See [Choose what a spec needs](docs/ORCHESTRATION.md#choose-what-a-spec-needs).
 
 ### Per-Test Database Reset (@db:reset)
 
-If tests within the same file need a fresh database before **each test** (not just the file), add `@db:reset` to the describe block. **Note:** This tag is container-only - tests with `@db:reset` won't run in local mode.
+If a test needs an empty database, add `@db:reset` to the describe block. You do not need `test.use()`. The harness resets the database before and after each test with the tag, so the spec can share a stack with other specs. **Note:** This tag is container-only. Tests with `@db:reset` do not run in local mode.
 
 ```typescript
 // my-stateful-tests.spec.ts
 import { test, expect } from '../fixtures/base';
-
-test.use({ capability: { env: { TEST_ISOLATION: 'my-stateful-tests' } } });
 
 test.describe('My stateful tests @db:reset', () => {
   test('test 1', async ({ n8n }) => {
@@ -346,7 +334,7 @@ test.describe('My stateful tests @db:reset', () => {
 });
 ```
 
-**When to use `@db:reset`:** When tests modify shared state that would break subsequent tests (e.g., enabling MFA, creating users, changing settings). Since resetting the database would affect all parallel tests in local mode, these tests are excluded from local runs and only execute in container mode where each worker has its own isolated database.
+**When to use `@db:reset`:** When tests modify shared state that would break subsequent tests (e.g., enabling MFA, creating users, changing settings). Put the tag on the outer describe block, so that every test of the spec resets the database. Since resetting the database would affect all parallel tests in local mode, these tests are excluded from local runs and only execute in container mode where each worker has its own isolated database.
 
 ### Enterprise Features (@licensed)
 Use the `@licensed` tag for tests that require enterprise features which are **only available when the license is present at startup**. This differs from features that can be enabled/disabled at runtime.

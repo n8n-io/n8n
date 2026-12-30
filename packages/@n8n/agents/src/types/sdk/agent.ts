@@ -1,4 +1,5 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
+import type { ModelUsageCredential } from '@n8n/ai-utilities/model-usage';
 import type {
 	GenerateTextStepEndEvent,
 	GenerateTextStepStartEvent,
@@ -84,10 +85,16 @@ export type TypedModelConfig = {
 	[P in ProviderId]: { id: `${P}/${string}` } & ProviderCredentials<P>;
 }[ProviderId];
 
+type ModelFetchOptions = {
+	/** Host-supplied wrapper for this model's outbound requests. */
+	wrapFetch?: (baseFetch: typeof fetch) => typeof fetch;
+	/** The credential that pays for this model's calls, for model usage records. */
+	modelUsageCredential?: ModelUsageCredential;
+};
+
 export type ModelConfig =
 	| string
-	| TypedModelConfig
-	| { id: string; [k: string]: unknown }
+	| ((TypedModelConfig | { id: string; [k: string]: unknown }) & ModelFetchOptions)
 	// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- LanguageModel is semantically distinct from string
 	| LanguageModel;
 
@@ -114,6 +121,10 @@ export type StreamChunk = ContentMetadata &
 		| { type: 'input'; message: AgentDbMessage }
 		| { type: 'start-step' }
 		| { type: 'finish-step' }
+		| { type: 'model-input-check-start' }
+		| { type: 'model-input-check-end' }
+		| { type: 'model-output-check-start' }
+		| { type: 'model-output-check-end' }
 		| { type: 'usage'; usage: TokenUsage; model: string }
 		| { type: 'text-start'; id: string }
 		| { type: 'text-delta'; id: string; delta: string }
@@ -237,6 +248,13 @@ export interface SideCallUsageReport {
 	reportId: string;
 }
 
+/** A title that title generation stored on a thread. */
+export interface ThreadTitleUpdate {
+	threadId: string;
+	title: string;
+	emoji?: string;
+}
+
 export interface AgentInputBoundary {
 	/** Current turn messages, ready for durable storage. */
 	messages: AgentDbMessage[];
@@ -247,6 +265,8 @@ export interface AgentInputBoundary {
 }
 
 export interface ExecutionOptions {
+	/** Tool calls in thread history whose background work can still resume. */
+	pendingBackgroundToolCallIds?: readonly string[];
 	/** Allow tool calls. Defaults to true. Keep tool definitions for history replay when false. */
 	toolsEnabled?: boolean;
 	/**
@@ -278,6 +298,8 @@ export interface ExecutionOptions {
 	 * streaming raw provider events that nothing consumes.
 	 */
 	recoverUsageOnAbort?: boolean;
+	/** Keep web citations in the streamed reply and report the public links to the host. */
+	onWebSources?: (sources: Array<{ url: string; title?: string }>) => void;
 	/**
 	 * Max silence in milliseconds between model stream chunks (after the turn
 	 * has streamed content) before the turn fails with a stall error. Healthy
@@ -308,8 +330,19 @@ export interface ExecutionOptions {
 	 * Best-effort: a host failure here must not break the run.
 	 */
 	onSideCallUsage?: (report: SideCallUsageReport) => void | Promise<void>;
+	/**
+	 * Called when title generation has stored a title on the thread. The title
+	 * call runs beside the agent loop, so this can come before the run ends.
+	 * Best-effort: a host failure here does not break the run.
+	 */
+	onThreadTitle?: (update: ThreadTitleUpdate) => void | Promise<void>;
 	/** Thread allowances supplied for this execution. Not stored in checkpoints. */
 	approvalContext?: ToolApprovalContext;
+	/**
+	 * Opaque value from the host for this run. The runtime passes it unchanged to
+	 * tool handlers as `ToolContext.hostContext`. It is not stored in checkpoints.
+	 */
+	hostContext?: unknown;
 	onStepStart?: (event: GenerateTextStepStartEvent) => void | Promise<void>;
 	onStepEnd?: (event: GenerateTextStepEndEvent) => void | Promise<void>;
 	/**
@@ -331,6 +364,8 @@ export interface ExecutionOptions {
 
 export interface PersistedExecutionOptions {
 	maxIterations?: number;
+	/** The `titleText` of the run, so that a resumed run titles the same text. */
+	titleText?: string;
 }
 
 export interface NativeToolDeferralConfig {
@@ -395,10 +430,13 @@ export interface PromptCachingConfig {
 
 export interface ToolResultEntry {
 	tool: string;
+	/** Real tool name when executed through a dispatcher such as `call_tool`. */
+	dispatchedTool?: string;
 	input: unknown;
 	output: unknown;
 	transformed?: boolean;
 	canceled?: boolean;
+	error?: string;
 }
 
 export interface GenerateResult {
@@ -452,6 +490,8 @@ export interface StreamResult {
 export interface ResumeOptions {
 	runId: string;
 	toolCallId: string;
+	/** For a single suspended call. Refresh history after it settles, then give the model this instruction. */
+	continuationInstruction?: string;
 	/** Merge these host metadata keys after the resume claim succeeds. Requires persistence. */
 	hostMetadata?: JSONObject;
 	/** @internal Host lifecycle hook invoked after the checkpoint claim succeeds. */
@@ -542,6 +582,11 @@ export type PendingToolCall = {
 			resumeSchema: JsonSchema7Type;
 			continuation?: JSONValue;
 			runId: string;
+			/**
+			 * If the input was schema-validated and then rewritten by a
+			 * before-stage guardrail redaction.
+			 */
+			inputRedacted?: true;
 	  }
 	| {
 			suspended: false;

@@ -1,0 +1,167 @@
+operationId: getPromotionReviews
+tags:
+  - Promotions
+summary: 'Beta: List promotion reviews'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Lists reviews in your Inbox by most recent activity. Filter by `state` for open or closed reviews. Instance owners and admins see all reviews. Other users see reviews for projects where they have `promotions:readReviews`.
+
+  The first page refreshes open reviews from the Git host. Later pages can shift if reviews change. Check `remoteError` if merge request details are missing. If reviews are off, n8n returns HTTP 403.
+
+  Requires the `promotions:readReviews` API key scope.
+x-required-scope: promotions:readReviews
+parameters:
+  - $ref: ../../../../shared/spec/parameters/limit.yml
+  - $ref: ../../../../shared/spec/parameters/cursor.yml
+  - schema:
+      type: string
+      enum:
+        - open
+        - closed
+      default: open
+    required: false
+    name: state
+    in: query
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            data:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  state:
+                    type: string
+                    enum:
+                      - open
+                      - closed
+                    description: Inbox tab. `closed` includes merged and closed reviews.
+                  reviewState:
+                    type: string
+                    enum:
+                      - open
+                      - changes_requested
+                      - merged
+                      - closed
+                    description: The Git host reports `open` and `changes_requested`. `merged` and `closed` are final.
+                  reviewType:
+                    type: string
+                    enum:
+                      - gitlab
+                  title:
+                    type: string
+                    nullable: true
+                  webUrl:
+                    type: string
+                    nullable: true
+                  branchName:
+                    type: string
+                    nullable: true
+                  environmentName:
+                    type: string
+                    nullable: true
+                  requester:
+                    type: object
+                    nullable: true
+                    properties:
+                      id:
+                        type: string
+                      firstName:
+                        type: string
+                        nullable: true
+                      lastName:
+                        type: string
+                        nullable: true
+                      email:
+                        type: string
+                        nullable: true
+                    required:
+                      - id
+                      - firstName
+                      - lastName
+                      - email
+                  approver:
+                    type: object
+                    nullable: true
+                    properties:
+                      id:
+                        type: string
+                      firstName:
+                        type: string
+                        nullable: true
+                      lastName:
+                        type: string
+                        nullable: true
+                      email:
+                        type: string
+                        nullable: true
+                    required:
+                      - id
+                      - firstName
+                      - lastName
+                      - email
+                  remoteError:
+                    type: string
+                    nullable: true
+                    enum:
+                      - not_found
+                      - auth
+                      - unreachable
+                      - no_connection
+                      - null
+                    description: Why n8n couldn't read the merge request, or `null` on success. On error, `title`, `webUrl`, and `headCommitSha` are `null`. n8n sets `hasConflicts` to `false` without checking.
+                  headCommitSha:
+                    type: string
+                    nullable: true
+                    description: Latest commit on the merge request. A later push can make it differ from `runCommitSha`.
+                  runCommitSha:
+                    type: string
+                    nullable: true
+                    description: Commit n8n pushed in the latest promotion.
+                  hasConflicts:
+                    type: boolean
+                  createdAt:
+                    type: string
+                  updatedAt:
+                    type: string
+                required:
+                  - id
+                  - state
+                  - reviewState
+                  - reviewType
+                  - title
+                  - webUrl
+                  - branchName
+                  - environmentName
+                  - requester
+                  - approver
+                  - remoteError
+                  - headCommitSha
+                  - runCommitSha
+                  - hasConflicts
+                  - createdAt
+                  - updatedAt
+            nextCursor:
+              type: string
+              nullable: true
+          required:
+            - data
+            - nextCursor
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

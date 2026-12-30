@@ -174,6 +174,8 @@ export async function createRequest(
 				type: textOptions.type,
 				name: textOptions.name as string,
 				schema: parseJsonParameter(textOptions.schema, 'Failed to parse schema'),
+				description: textOptions.description as string | undefined,
+				strict: textOptions.strict as boolean | undefined,
 			};
 		} else if (textOptions.type === 'json_object') {
 			textConfig.format = {

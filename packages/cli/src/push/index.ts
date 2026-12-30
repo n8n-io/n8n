@@ -3,31 +3,36 @@ import { inProduction, Logger, TypedEmitter } from '@n8n/backend-common';
 import type { PushSender } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
-import { Container, Service } from '@n8n/di';
+import { Service } from '@n8n/di';
 import { toMb } from '@n8n/utils/number/bytes';
 import type { Application } from 'express';
 import { ServerResponse } from 'http';
 import type { Server } from 'http';
 import pick from 'lodash/pick';
 import { InstanceSettings } from 'n8n-core';
-import { parse as parseUrl } from 'url';
 import { Server as WSServer } from 'ws';
 
 import { AuthService } from '@/auth/auth.service';
 import { BadRequestError, InternalServerError } from '@n8n/errors';
 import { MAX_PUBSUB_PAYLOAD_BYTES, Publisher } from '@n8n/backend-services';
+import { routedPath } from '@/utils/request-path';
 
 import { validateSseOrigin, validateWebSocketOrigin } from './origin-validator';
-import { isPushResponse, isSSEPushRequest, isWebSocketPushRequest } from './push-helpers';
+import {
+	getPushBackend,
+	isPushResponse,
+	isSSEPushRequest,
+	isWebSocketPush,
+	isWebSocketPushRequest,
+} from './push-helpers';
+import { PushSessionService } from './push-session.service';
 import { PushConfig } from './push.config';
-import { SSEPush } from './sse.push';
 import {
 	type OnPushMessage,
 	type PushResponse,
 	type SSEPushRequest,
 	type WebSocketPushRequest,
 } from './types';
-import { WebSocketPush } from './websocket.push';
 
 type PushEvents = {
 	editorUiConnected: string;
@@ -47,7 +52,7 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 
 	isBidirectional = this.useWebSockets;
 
-	private backend = this.useWebSockets ? Container.get(WebSocketPush) : Container.get(SSEPush);
+	private backend = getPushBackend(this.config);
 
 	constructor(
 		private readonly config: PushConfig,
@@ -55,6 +60,7 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 		private readonly logger: Logger,
 		private readonly authService: AuthService,
 		private readonly publisher: Publisher,
+		private readonly pushSessionService: PushSessionService,
 	) {
 		super();
 		this.logger = this.logger.scoped('push');
@@ -66,12 +72,16 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 		return this.backend;
 	}
 
+	isWebSocketPath(path: string | undefined, restEndpoint: string): boolean {
+		return this.useWebSockets && path === `/${restEndpoint}/push`;
+	}
+
 	/** Sets up the main express app to upgrade websocket connections */
 	setupPushServer(restEndpoint: string, server: Server, app: Application) {
 		if (this.useWebSockets) {
 			const wsServer = new WSServer({ noServer: true });
 			server.on('upgrade', (request: WebSocketPushRequest, socket, upgradeHead) => {
-				if (parseUrl(request.url).pathname === `/${restEndpoint}/push`) {
+				if (this.isWebSocketPath(routedPath(request), restEndpoint)) {
 					wsServer.handleUpgrade(request, socket, upgradeHead, (ws) => {
 						request.ws = ws;
 
@@ -113,6 +123,7 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 			ws,
 			query: { pushRef },
 			user,
+			authSession,
 			headers,
 		} = req;
 
@@ -151,13 +162,23 @@ export class Push extends TypedEmitter<PushEvents> implements PushSender {
 			throw new BadRequestError(connectionError);
 		}
 
-		if (req.ws) {
-			(this.backend as WebSocketPush).add(pushRef, user.id, req.ws);
-		} else if (!this.useWebSockets) {
-			(this.backend as SSEPush).add(pushRef, user.id, { req, res });
+		const { backend } = this;
+
+		if (isWebSocketPush(backend)) {
+			if (!ws) {
+				res.status(401).send('Unauthorized');
+				return;
+			}
+			backend.add(pushRef, user.id, ws, authSession);
+			void this.pushSessionService.closeIfSessionEnded(authSession.token, () =>
+				backend.closeConnection(pushRef, user.id, ws),
+			);
 		} else {
-			res.status(401).send('Unauthorized');
-			return;
+			const connection = { req, res };
+			backend.add(pushRef, user.id, connection, authSession);
+			void this.pushSessionService.closeIfSessionEnded(authSession.token, () =>
+				backend.closeConnection(pushRef, user.id, connection),
+			);
 		}
 
 		this.emit('editorUiConnected', pushRef);

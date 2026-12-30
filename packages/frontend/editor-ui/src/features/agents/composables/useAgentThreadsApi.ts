@@ -1,4 +1,6 @@
 import type {
+	AgentAttentionFlag,
+	AgentAttentionFlagType,
 	AgentMessageAuthor,
 	AgentPersistedMessageDto,
 	AgentSessionPreviewAccess,
@@ -7,6 +9,8 @@ import type {
 	AgentSessionStatus,
 	AgentSessionStopResponse,
 	AgentThreadMemoryDto,
+	AgentSessionLatestActivity,
+	AgentWakeupTimerDto,
 } from '@n8n/api-types';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
@@ -36,6 +40,10 @@ export interface AgentExecutionThread extends AgentSessionPreviewAccess {
 	source?: string | null;
 	failureSummary?: ThreadFailureSummary | null;
 	status?: AgentSessionStatus | null;
+	nextWakeAt?: string | null;
+	latestActivity?: AgentSessionLatestActivity | null;
+	/** A session that a model comparison replayed. */
+	isReplay?: boolean;
 }
 
 export type AgentExecutionStatus =
@@ -47,13 +55,17 @@ export type AgentExecutionStatus =
 	| 'awaiting';
 export type AgentExecutionHitlStatus = 'suspended' | 'resumed';
 export type AgentExecutionFailureKind = 'execution' | 'tool' | 'node' | 'workflow';
-export type { AgentSessionOrigin, AgentSessionStatus };
+export type { AgentSessionOrigin, AgentSessionStatus, AgentWakeupTimerDto };
 
 export interface AgentSessionFilters {
 	status: AgentSessionStatus | 'all';
 	origin: AgentSessionOrigin | 'all';
 	startDate: string | Date;
 	endDate: string | Date;
+	/** Limits the list to these sessions. An empty list matches no sessions. */
+	sessionIds?: string[];
+	/** Lists the sessions that model comparisons replayed too. The list leaves them out by default. */
+	showReplays?: boolean;
 }
 
 export function defaultAgentSessionFilters(): AgentSessionFilters {
@@ -129,6 +141,8 @@ export interface ThreadDetail {
 	thread: AgentExecutionThread;
 	executions: AgentExecution[];
 	memory?: AgentThreadMemoryDto;
+	pendingWakeups?: AgentWakeupTimerDto[];
+	firedWakeups?: AgentWakeupTimerDto[];
 }
 
 export interface ThreadsPage {
@@ -144,12 +158,21 @@ export const listThreads = async (
 	context: IRestApiContext,
 	projectId: string,
 	agentId: string,
-	options: { limit: number; cursor?: string; filters?: AgentSessionFilters; previewOnly?: boolean },
+	options: {
+		limit: number;
+		cursor?: string;
+		filters?: AgentSessionFilters;
+		previewOnly?: boolean;
+		/** Limits the list to these sessions. An empty list matches no sessions. */
+		sessionIds?: string[];
+	},
 ): Promise<ThreadsPage> => {
 	const params = new URLSearchParams({ limit: String(options.limit) });
 	if (options.cursor) params.set('cursor', options.cursor);
 	if (options.previewOnly) params.set('previewOnly', 'true');
 	const { filters } = options;
+	const sessionIds = options.sessionIds ?? filters?.sessionIds;
+	if (sessionIds) params.set('sessionIds', sessionIds.join(','));
 	if (filters?.status && filters.status !== 'all') params.set('status', filters.status);
 	if (filters?.origin && filters.origin !== 'all') params.set('origin', filters.origin);
 	if (filters?.startDate) {
@@ -158,6 +181,7 @@ export const listThreads = async (
 	if (filters?.endDate) {
 		params.set('updatedBefore', new Date(filters.endDate).toISOString());
 	}
+	if (!options.previewOnly && !filters?.showReplays) params.set('excludeReplays', 'true');
 	return await makeRestApiRequest<ThreadsPage>(
 		context,
 		'GET',
@@ -169,6 +193,35 @@ export const listThreads = async (
  * A system agent thread loads through the system agent routes, which find its
  * project from the thread. The project route loads project agents only.
  */
+export const listAttentionFlags = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	type?: AgentAttentionFlagType,
+): Promise<AgentAttentionFlag[]> => {
+	const query = type ? `?${new URLSearchParams({ type }).toString()}` : '';
+	return await makeRestApiRequest<AgentAttentionFlag[]>(
+		context,
+		'GET',
+		`${agentBasePath(projectId, agentId)}/attention-flags${query}`,
+	);
+};
+
+/** Send only flag IDs from a list response. A new error on the same session gets a new ID. */
+export const dismissAttentionFlags = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	body: { type: AgentAttentionFlagType; flagIds: string[] },
+): Promise<{ success: boolean }> => {
+	return await makeRestApiRequest<{ success: boolean }>(
+		context,
+		'POST',
+		`${agentBasePath(projectId, agentId)}/attention-flags/dismiss`,
+		body,
+	);
+};
+
 export const getThreadDetail = async (
 	context: IRestApiContext,
 	projectId: string,

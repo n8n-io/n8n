@@ -23,6 +23,7 @@ import type { WorkflowDependencyQueryService } from '@/modules/workflow-index/wo
 import type { TelemetryProxy } from '@n8n/backend-services';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { WorkflowAccessError } from '../mcp.errors';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
@@ -314,7 +315,7 @@ export const createGetDependenciesTool = (
 					inaccessibleCount: 0,
 					error: error.message,
 				};
-				return toolResult(output, true);
+				return rememberToolError(toolResult(output, true), error);
 			}
 		},
 	};

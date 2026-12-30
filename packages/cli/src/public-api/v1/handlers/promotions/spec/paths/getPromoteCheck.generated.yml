@@ -1,0 +1,58 @@
+operationId: getPromoteCheck
+tags:
+  - Promotions
+summary: 'Beta: Check dependencies before promoting team projects'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Preview dependencies that would be missing from the branch. This check skips projects with their own Promote environment. Use IDs for workflow and data table references so n8n can check them.
+
+  `missingDependencies` lists credentials, sub-workflows, and error workflows from excluded projects. Review these before setting `confirmMissingDependencies`. `warnings` lists missing references and inaccessible data tables. Warnings need no confirmation.
+
+  Use `consumers` to find affected workflows. Send `revision` as `expectedPreviewRevision` to stop the promotion if either list changes.
+
+  Requires the `promotions:promote` API key scope.
+x-required-scope: promotions:promote
+parameters:
+  - schema:
+      type: string
+      format: uuid
+    required: true
+    description: The ID of the promotion environment.
+    name: promotionEnvironmentId
+    in: path
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            missingDependencies:
+              type: array
+              items:
+                $ref: ../../../../shared/spec/schemas/promotionMissingDependency.generated.yml
+            warnings:
+              type: array
+              items:
+                $ref: ../../../../shared/spec/schemas/promotionDependencyWarning.generated.yml
+            revision:
+              type: string
+              description: Changes when the missing dependencies or warnings change.
+          required:
+            - missingDependencies
+            - warnings
+            - revision
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

@@ -19,13 +19,14 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { defaultSettings } from '@n8n/frontend-test-utils';
 import merge from 'lodash/merge';
 import { DEFAULT_POSTHOG_SETTINGS } from '@/app/stores/posthog.store.test';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { reactive, shallowRef } from 'vue';
 import * as chatAPI from '@/features/ai/assistant/assistant.api';
 import * as telemetryModule from '@n8n/composables/useTelemetry';
 import type { Telemetry } from '@/app/plugins/telemetry';
 import type { ChatUI } from '@n8n/design-system';
 import type { INodeUi } from '@/Interface';
+import type { PushPayload } from '@n8n/api-types';
 
 const { mockWorkflowDocumentStore } = vi.hoisted(() => ({
 	mockWorkflowDocumentStore: {
@@ -200,6 +201,28 @@ describe('AI Assistant store', () => {
 				{ text: 'Yes', type: 'text' },
 				{ text: 'No', type: 'text' },
 			],
+		});
+	});
+
+	it('keeps the code snippet of an assistant message', () => {
+		const assistantStore = useAssistantStore();
+
+		assistantStore.addAssistantMessages(
+			[
+				{
+					type: 'message',
+					role: 'assistant',
+					text: 'Use this expression',
+					codeSnippet: '{{$json.body.city}}',
+				},
+			],
+			'1',
+		);
+
+		expect(assistantStore.chatMessages[0]).toMatchObject({
+			type: 'text',
+			content: 'Use this expression',
+			codeSnippet: '{{$json.body.city}}',
 		});
 	});
 
@@ -407,6 +430,79 @@ describe('AI Assistant store', () => {
 		const assistantStore = useAssistantStore();
 		await assistantStore.initErrorHelper('test-workflow', context);
 		expect(apiSpy).toHaveBeenCalled();
+	});
+
+	describe('node execution after an error session', () => {
+		const context: ChatRequest.ErrorContext = {
+			error: { description: '', message: 'Hey', name: 'NodeOperationError' },
+			node: {
+				id: '1',
+				type: 'n8n-nodes-base.code',
+				typeVersion: 1,
+				name: 'Code',
+				position: [250, 250],
+				parameters: {},
+			},
+		};
+
+		const executed = (nodeName: string, failed = false) =>
+			({
+				nodeName,
+				data: failed
+					? { executionStatus: 'error', error: context.error }
+					: { executionStatus: 'success' },
+			}) as unknown as PushPayload<'nodeExecuteAfter'>;
+
+		const sentEvents = () =>
+			apiSpy.mock.calls
+				.map(([, request]) => (request as ChatRequest.RequestPayload).payload)
+				.filter((payload) => payload.type === 'event')
+				.map((payload) => ('eventName' in payload ? payload.eventName : undefined));
+
+		beforeEach(() => {
+			apiSpy.mockImplementation(
+				(
+					_context: unknown,
+					_payload: unknown,
+					onMessage: (msg: ChatRequest.ResponsePayload) => void,
+					onDone: () => void,
+				) => {
+					onMessage({ sessionId: 'session-1', messages: [] });
+					onDone();
+				},
+			);
+		});
+
+		it('sends the success event once and ignores later runs of the node', async () => {
+			const assistantStore = useAssistantStore();
+			await assistantStore.initErrorHelper('test-workflow', context);
+
+			await assistantStore.onNodeExecution(executed('Code'));
+			expect(sentEvents()).toEqual(['node-execution-succeeded']);
+
+			await assistantStore.onNodeExecution(executed('Code', true));
+			await assistantStore.onNodeExecution(executed('Code'));
+			expect(sentEvents()).toEqual(['node-execution-succeeded']);
+		});
+
+		it('sends the success event after a failed run', async () => {
+			const assistantStore = useAssistantStore();
+			await assistantStore.initErrorHelper('test-workflow', context);
+
+			await assistantStore.onNodeExecution(executed('Code', true));
+			await assistantStore.onNodeExecution(executed('Code'));
+
+			expect(sentEvents()).toEqual(['node-execution-errored', 'node-execution-succeeded']);
+		});
+
+		it('ignores the runs of other nodes', async () => {
+			const assistantStore = useAssistantStore();
+			await assistantStore.initErrorHelper('test-workflow', context);
+
+			await assistantStore.onNodeExecution(executed('Edit Fields'));
+
+			expect(sentEvents()).toEqual([]);
+		});
 	});
 
 	it('should call telemetry for opening assistant with error', async () => {

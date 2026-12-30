@@ -2,6 +2,7 @@ import type {
 	InstanceAiAgentNode,
 	InstanceAiMessage,
 	InstanceAiToolCallState,
+	InstanceAiWorkflowSetupNode,
 } from '@n8n/api-types';
 import { createTestingPinia } from '@pinia/testing';
 
@@ -20,6 +21,20 @@ import {
 
 function call(toolName: string, args: Record<string, unknown> = {}): InstanceAiToolCallState {
 	return { toolCallId: toolName, toolName, args, isLoading: true };
+}
+
+function setupRequest(nodeName: string): InstanceAiWorkflowSetupNode {
+	return {
+		node: {
+			id: nodeName,
+			name: nodeName,
+			type: 'n8n-nodes-base.slack',
+			typeVersion: 2,
+			parameters: {},
+			position: [0, 0],
+		},
+		isTrigger: false,
+	};
 }
 
 function agent(overrides: Partial<InstanceAiAgentNode> = {}): InstanceAiAgentNode {
@@ -82,6 +97,26 @@ describe('useRunActivity', () => {
 
 		expect(activity?.detail).toBe('Searching for http');
 		expect(activity?.label).toBeTruthy();
+	});
+
+	it.each([
+		{ role: 'workflow-builder', kind: 'builder' as const, title: 'Building workflow' },
+		{ role: 'researcher', title: 'Researching' },
+	])('tracks an active $role after its assistant message finishes', (overrides) => {
+		const child = agent({
+			...overrides,
+			agentId: 'child',
+			toolCalls: [call('search_nodes', { queries: ['http'] })],
+		});
+		const messages = [
+			message(agent({ status: 'completed', children: [child] }), false),
+			message(agent({ status: 'completed' }), false),
+		];
+
+		expect(useRunActivity()(messages)).toEqual({
+			label: overrides.title,
+			detail: 'Searching for http',
+		});
 	});
 
 	it('is thinking when no tool runs', () => {
@@ -200,6 +235,11 @@ describe('useRunActivity, specific states', () => {
 				'setup_credentials',
 				{ credentialRequests: [], credentialFlow: { stage: 'generic' } },
 				'Waiting on credentials',
+			],
+			[
+				'setup_workflow',
+				{ setupRequests: [setupRequest('Get the history of a channel')] },
+				'Waiting on your setup',
 			],
 			['data_tables', { inputType: 'resource-decision' }, 'Waiting on your choice'],
 			['workflow_builder_build_workflow', { inputType: 'approval' }, 'Waiting on your approval'],

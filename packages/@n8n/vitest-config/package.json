@@ -1,6 +1,6 @@
 {
   "name": "@n8n/vitest-config",
-  "version": "1.26.0",
+  "version": "2.7.0",
   "type": "module",
   "peerDependencies": {
     "@testing-library/jest-dom": "catalog:frontend",
@@ -17,13 +17,14 @@
     }
   },
   "dependencies": {
-    "typescript": "catalog:typescript-tooling"
+    "typescript": "catalog:typescript-tooling",
+    "undici": "catalog:undici-v7"
   },
   "devDependencies": {
     "@n8n/typescript-config": "workspace:*",
     "@testing-library/jest-dom": "catalog:frontend",
     "@testing-library/vue": "catalog:frontend",
-    "@typescript/native": "catalog:typescript-tooling",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   },
@@ -36,6 +37,7 @@
       "require": "./dist/frontend.js",
       "types": "./dist/frontend.d.ts"
     },
+    "./setup/frontend-unit": "./dist/setup/frontend-unit.js",
     "./setup/frontend": {
       "import": "./dist/setup/frontend.js",
       "require": "./dist/setup/frontend.js",
@@ -65,12 +67,11 @@
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json",
-    "build:unchecked": "tsc -p tsconfig.build.json --noCheck",
+    "typecheck": "tsrs --fast --noEmit",
+    "build:test-tooling": "tsrs --fast -p tsconfig.build.json",
     "format": "biome format --write .",
     "format:check": "biome ci .",
-    "watch": "tsc -p tsconfig.build.json --watch",
+    "watch": "tsrs --fast -p tsconfig.build.json --watch",
     "test": "vitest run",
     "test:unit": "vitest run"
   },

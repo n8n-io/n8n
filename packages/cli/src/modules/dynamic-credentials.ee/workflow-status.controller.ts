@@ -6,9 +6,8 @@ import { Get, Options, RestController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { Request, Response } from 'express';
 
-import { BadRequestError, NotFoundError } from '@n8n/errors';
+import { BadRequestError } from '@n8n/errors';
 import { UrlService } from '@n8n/backend-services';
-import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { DynamicCredentialsConfig } from './dynamic-credentials.config';
 import { CredentialResolverWorkflowService } from './services/credential-resolver-workflow.service';
@@ -26,7 +25,6 @@ export class WorkflowStatusController {
 		private readonly globalConfig: GlobalConfig,
 		private readonly dynamicCredentialCorsService: DynamicCredentialCorsService,
 		private readonly dynamicCredentialWebService: DynamicCredentialWebService,
-		private readonly workflowFinderService: WorkflowFinderService,
 	) {}
 
 	/**
@@ -65,16 +63,9 @@ export class WorkflowStatusController {
 			throw new BadRequestError('Workflow ID is missing');
 		}
 
-		// In-app callers carry a user and must have access; token-auth resolver callers don't
+		// In-app callers carry a user and must have access; token-auth resolver callers don't.
+		// Access enforcement runs once inside CredentialResolverWorkflowService.getWorkflowStatus.
 		const user = isAuthenticatedRequest(req) ? req.user : undefined;
-		if (user) {
-			const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
-				'workflow:read',
-			]);
-			if (!workflow) {
-				throw new NotFoundError('Workflow not found');
-			}
-		}
 
 		const status = await this.credentialResolverWorkflowService.getWorkflowStatus(
 			workflowId,

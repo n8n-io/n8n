@@ -20,6 +20,8 @@ const slackViolation: PolicyViolation = {
 	scope: 'instance',
 };
 
+const myWorkflow = 'My workflow';
+
 const renderComponent = createComponentRenderer(
 	defineComponent<{ vnode: VNode }>({
 		props: { vnode: { type: Object, required: true } },
@@ -41,7 +43,7 @@ describe('useUnpublishedByMoveToast', () => {
 
 	describe('showForWorkflow', () => {
 		it('should not show a toast when the workflow kept its state', () => {
-			useUnpublishedByMoveToast().showForWorkflow(undefined, 'My workflow', 'Team A');
+			useUnpublishedByMoveToast().showForWorkflow(undefined, myWorkflow, 'Team A');
 
 			expect(showMessageSpy).not.toHaveBeenCalled();
 		});
@@ -49,7 +51,7 @@ describe('useUnpublishedByMoveToast', () => {
 		it('should name the workflow and the reason when its republish failed', () => {
 			useUnpublishedByMoveToast().showForWorkflow(
 				{ error: { name: 'WorkflowActivationError', message: 'Invalid credentials' } },
-				'My workflow',
+				myWorkflow,
 				'Team A',
 			);
 
@@ -65,7 +67,7 @@ describe('useUnpublishedByMoveToast', () => {
 		it('should show a persistent warning naming the workflow, the project and the violations', () => {
 			useUnpublishedByMoveToast().showForWorkflow(
 				{ unpublishReasons: [slackViolation] },
-				'My workflow',
+				myWorkflow,
 				'Team A',
 			);
 
@@ -80,6 +82,22 @@ describe('useUnpublishedByMoveToast', () => {
 			);
 			expect(container.querySelectorAll('[data-test-id="policy-violation"]')).toHaveLength(1);
 			expect(container).toHaveTextContent('n8n-nodes-base.slack');
+		});
+
+		it('should replace the warning with one success toast that asks for a review', () => {
+			const replacesMoveToast = useUnpublishedByMoveToast().showForWorkflow(
+				{ reviewRequired: true },
+				'<b>x</b>',
+				'Team A',
+			);
+
+			expect(replacesMoveToast).toBe(true);
+			expect(showMessageSpy).toHaveBeenCalledTimes(1);
+			const [{ type, title }] = showMessageSpy.mock.lastCall as [{ type: string; title: string }];
+			expect({ type, title }).toEqual({ type: 'success', title: 'Workflow moved to Team A' });
+			const { container } = renderComponent({ props: { vnode: shownMessage() } });
+			expect(container).toHaveTextContent('<b>x</b> is unpublished until you request a review');
+			expect(container.querySelector('b')).toBeNull();
 		});
 
 		it('should render the workflow name as text, not markup', () => {
@@ -149,6 +167,55 @@ describe('useUnpublishedByMoveToast', () => {
 			expect(container.querySelector('[data-test-id="republish-failure"]')).toHaveTextContent(
 				"'Second': boom",
 			);
+		});
+
+		it('should count the review unpublishes in one success toast', () => {
+			const replacesMoveToast = useUnpublishedByMoveToast().showForFolder(
+				{
+					unpublishedWorkflows: [
+						{ id: 'w1', name: 'First', reviewRequired: true },
+						{ id: 'w2', name: 'Second', reviewRequired: true },
+					],
+				},
+				'Team A',
+			);
+
+			expect(replacesMoveToast).toBe(true);
+			expect(showMessageSpy).toHaveBeenCalledTimes(1);
+			expect(showMessageSpy).toHaveBeenCalledWith(
+				expect.objectContaining({
+					type: 'success',
+					title: 'Folder moved to Team A',
+					message: '2 workflows are unpublished until you request a review',
+				}),
+			);
+		});
+
+		it('should keep the policy warning for the policy unpublishes only', () => {
+			useUnpublishedByMoveToast().showForFolder(
+				{
+					unpublishedWorkflows: [
+						{ id: 'w1', name: 'First', unpublishReasons: [slackViolation] },
+						{ id: 'w2', name: 'Second', reviewRequired: true },
+					],
+				},
+				'Team A',
+			);
+
+			expect(showMessageSpy).toHaveBeenCalledWith(
+				expect.objectContaining({
+					type: 'success',
+					message: '1 workflow is unpublished until you request a review',
+				}),
+			);
+			expect(showMessageSpy).toHaveBeenLastCalledWith(
+				expect.objectContaining({ type: 'warning', title: 'Workflows unpublished' }),
+			);
+			const { container } = renderComponent({ props: { vnode: shownMessage() } });
+			expect(container).toHaveTextContent(
+				"Team A doesn't allow publishing these workflows, so the move unpublished them: 'First'.",
+			);
+			expect(container).not.toHaveTextContent('Second');
 		});
 
 		it('should list each blocked type once, however many workflows use it', () => {

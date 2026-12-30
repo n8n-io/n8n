@@ -16,6 +16,7 @@ import jwt from 'jsonwebtoken';
 import { mock } from 'vitest-mock-extended';
 
 import { AuthService } from '@/auth/auth.service';
+import type { RelayEventMap } from '@/events/maps/relay.event-map';
 import { AUTH_COOKIE_NAME } from '@/constants';
 import type { License } from '@/license';
 import type { MfaService } from '@/mfa/mfa.service';
@@ -50,13 +51,9 @@ describe('AuthService', () => {
 	const mfaService = mock<MfaService>();
 	const license = mock<License>();
 	const logger = mock<Logger>();
-	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-	const discoveryActivity = mock<EventService>();
-	// EOF Experiment cleanup
+	const eventService = mock<EventService>();
 	const authService = new AuthService(
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-		discoveryActivity,
-		// EOF Experiment cleanup
+		eventService,
 		globalConfig,
 		logger,
 		license,
@@ -137,6 +134,48 @@ describe('AuthService', () => {
 
 			expect(withSecret('U2FsdGVkX1+first')).not.toEqual(withSecret('U2FsdGVkX1+second'));
 		});
+
+		it('should include sessionGeneration when non-zero and preserve existing hashes at generation 0', () => {
+			const base = authService.createJWTHash(
+				mock<Person>({
+					email: person.email,
+					password: person.password,
+					mfaEnabled: false,
+					sessionGeneration: 0,
+				}),
+			);
+			const gen1 = authService.createJWTHash(
+				mock<Person>({
+					email: person.email,
+					password: person.password,
+					mfaEnabled: false,
+					sessionGeneration: 1,
+				}),
+			);
+			const gen2 = authService.createJWTHash(
+				mock<Person>({
+					email: person.email,
+					password: person.password,
+					mfaEnabled: false,
+					sessionGeneration: 2,
+				}),
+			);
+			const withNumericSecret = authService.createJWTHash(
+				mock<Person>({
+					email: person.email,
+					password: person.password,
+					mfaEnabled: true,
+					mfaSecret: '1',
+					sessionGeneration: 0,
+				}),
+			);
+
+			expect(base).toEqual(authService.createJWTHash(person));
+			expect(gen1).not.toEqual(base);
+			expect(gen2).not.toEqual(base);
+			expect(gen2).not.toEqual(gen1);
+			expect(gen1).not.toEqual(withNumericSecret);
+		});
 	});
 
 	describe('createAuthMiddleware', () => {
@@ -145,9 +184,24 @@ describe('AuthService', () => {
 				cookies: {},
 				user: undefined,
 				browserId,
+				method: 'GET',
+				baseUrl: '/rest/workflows',
+				route: { path: '/:workflowId' },
+				params: {},
 			});
 		const res = mock<Response>();
 		const next = vi.fn() as NextFunction;
+		// The route pattern names the gate; the resolved path never reaches the event.
+		const rejected = (
+			reason: RelayEventMap['auth-request-rejected']['reason'],
+			user?: { id: string },
+		) => ({
+			...(user && { user }),
+			method: 'GET',
+			endpoint: '/rest/workflows/:workflowId',
+			reason,
+			statusCode: 401,
+		});
 
 		beforeEach(() => {
 			res.status.mockReturnThis();
@@ -161,67 +215,114 @@ describe('AuthService', () => {
 
 			await middleware(req, res, next);
 
-			expect(invalidAuthTokenRepository.existsBy).not.toHaveBeenCalled();
+			expect(invalidAuthTokenRepository.existsByToken).not.toHaveBeenCalled();
 			expect(next).not.toHaveBeenCalled();
 			expect(res.status).toHaveBeenCalledWith(401);
+			// An anonymous request carried nothing to reject.
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 
 		it('should 401 and clear the cookie if the JWT is expired', async () => {
 			const req = mockReq();
 			req.cookies[AUTH_COOKIE_NAME] = validToken;
-			invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 			vi.advanceTimersByTime(365 * Time.days.toMilliseconds);
 
 			const middleware = authService.createAuthMiddleware({ allowSkipMFA: true });
 
 			await middleware(req, res, next);
 
-			expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalled();
+			expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalled();
 			expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 			expect(next).not.toHaveBeenCalled();
 			expect(res.status).toHaveBeenCalledWith(401);
 			expect(res.clearCookie).toHaveBeenCalledWith(AUTH_COOKIE_NAME);
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'auth-request-rejected',
+				rejected('session_expired', { id: '123' }),
+			);
 		});
 
 		it('should 401 and clear the cookie if the JWT has been invalidated', async () => {
 			const req = mockReq();
 			req.cookies[AUTH_COOKIE_NAME] = validToken;
-			invalidAuthTokenRepository.existsBy.mockResolvedValue(true);
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(true);
 
 			const middleware = authService.createAuthMiddleware({ allowSkipMFA: true });
 
 			await middleware(req, res, next);
 
-			expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalled();
+			expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalled();
 			expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 			expect(next).not.toHaveBeenCalled();
 			expect(res.status).toHaveBeenCalledWith(401);
 			expect(res.clearCookie).toHaveBeenCalledWith(AUTH_COOKIE_NAME);
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'auth-request-rejected',
+				rejected('session_invalid', { id: '123' }),
+			);
+		});
+
+		it('should 401 and report a cookie that is not a JWT without naming a user', async () => {
+			const req = mockReq();
+			req.cookies[AUTH_COOKIE_NAME] = 'not-a-jwt';
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
+
+			const middleware = authService.createAuthMiddleware({ allowSkipMFA: true });
+
+			await middleware(req, res, next);
+
+			expect(next).not.toHaveBeenCalled();
+			expect(res.status).toHaveBeenCalledWith(401);
+			expect(res.clearCookie).toHaveBeenCalledWith(AUTH_COOKIE_NAME);
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'auth-request-rejected',
+				rejected('session_invalid'),
+			);
 		});
 
 		it('should 401 but not clear the cookie if 2FA is enforced and not configured for the user', async () => {
 			const req = mockReq();
 			req.cookies[AUTH_COOKIE_NAME] = validToken;
 			personRepository.findByIdWithRole.mockResolvedValue(person);
-			invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 			mfaService.isMFAEnforced.mockResolvedValue(true);
 
 			const middleware = authService.createAuthMiddleware({ allowSkipMFA: false });
 
 			await middleware(req, res, next);
 
-			expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalled();
+			expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalled();
 			expect(personRepository.findByIdWithRole).toHaveBeenCalled();
 			expect(next).not.toHaveBeenCalled();
 			expect(res.status).toHaveBeenCalledWith(401);
 			expect(res.clearCookie).not.toHaveBeenCalledWith();
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'auth-request-rejected',
+				rejected('mfa', { id: '123' }),
+			);
+		});
+
+		it('should set the user and the session of the cookie on the request', async () => {
+			const req = mockReq();
+			req.cookies[AUTH_COOKIE_NAME] = validToken;
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
+			personRepository.findByIdWithRole.mockResolvedValue(person);
+
+			await authService.createAuthMiddleware({ allowSkipMFA: false })(req, res, next);
+
+			expect(req.user).toBe(person);
+			expect(req.authSession).toEqual({
+				token: validToken,
+				expiresAt: new Date('2024-02-08T01:23:45.000Z'),
+			});
 		});
 
 		it('should refresh the cookie before it expires', async () => {
 			const req = mockReq();
 			req.cookies[AUTH_COOKIE_NAME] = validToken;
 			vi.advanceTimersByTime(6 * Time.days.toMilliseconds);
-			invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 			personRepository.findByIdWithRole.mockResolvedValue(person);
 
 			const middleware = authService.createAuthMiddleware({ allowSkipMFA: true });
@@ -235,6 +336,32 @@ describe('AuthService', () => {
 				sameSite: 'lax',
 				secure: true,
 			});
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'auth-request-rejected',
+				expect.anything(),
+			);
+		});
+
+		it('should report an expired cookie on a route open to anonymous callers and go on', async () => {
+			const req = mockReq();
+			req.cookies[AUTH_COOKIE_NAME] = validToken;
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
+			vi.advanceTimersByTime(365 * Time.days.toMilliseconds);
+
+			const middleware = authService.createAuthMiddleware({
+				allowSkipMFA: true,
+				allowUnauthenticated: true,
+			});
+
+			await middleware(req, res, next);
+
+			expect(next).toHaveBeenCalled();
+			expect(res.status).not.toHaveBeenCalledWith(401);
+			expect(res.clearCookie).toHaveBeenCalledWith(AUTH_COOKIE_NAME);
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'auth-request-rejected',
+				rejected('session_expired', { id: '123' }),
+			);
 		});
 
 		describe('allowSkipPreviewAuth', () => {
@@ -269,7 +396,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).not.toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).not.toHaveBeenCalled();
 				expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 				expect(next).toHaveBeenCalled();
 				expect(res.status).not.toHaveBeenCalled();
@@ -287,7 +414,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).not.toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).not.toHaveBeenCalled();
 				expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 				expect(next).not.toHaveBeenCalled();
 				expect(res.status).toHaveBeenCalledWith(401);
@@ -305,7 +432,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).not.toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).not.toHaveBeenCalled();
 				expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 				expect(next).not.toHaveBeenCalled();
 				expect(res.status).toHaveBeenCalledWith(401);
@@ -323,7 +450,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).not.toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).not.toHaveBeenCalled();
 				expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 				expect(next).not.toHaveBeenCalled();
 				expect(res.status).toHaveBeenCalledWith(401);
@@ -333,7 +460,7 @@ describe('AuthService', () => {
 				process.env.N8N_PREVIEW_MODE = 'true';
 				const req = mockReq();
 				req.cookies[AUTH_COOKIE_NAME] = validToken;
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person);
 
 				const middleware = authService.createAuthMiddleware({
@@ -343,7 +470,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalled();
 				expect(personRepository.findByIdWithRole).toHaveBeenCalled();
 				expect(req.user).toBe(person);
 				expect(next).toHaveBeenCalled();
@@ -354,7 +481,7 @@ describe('AuthService', () => {
 				process.env.N8N_PREVIEW_MODE = 'true';
 				const req = mockReq();
 				req.cookies[AUTH_COOKIE_NAME] = 'invalid-token';
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 
 				const middleware = authService.createAuthMiddleware({
 					allowSkipMFA: true,
@@ -363,7 +490,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalled();
 				expect(res.clearCookie).toHaveBeenCalledWith(AUTH_COOKIE_NAME);
 				expect(next).toHaveBeenCalled(); // Should still call next() due to preview mode skip
 				expect(res.status).not.toHaveBeenCalled();
@@ -374,7 +501,7 @@ describe('AuthService', () => {
 			it('should populate the user info if the token is valid', async () => {
 				const req = mockReq();
 				req.cookies[AUTH_COOKIE_NAME] = validToken;
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person);
 
 				const middleware = authService.createAuthMiddleware({
@@ -384,7 +511,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalled();
 				expect(personRepository.findByIdWithRole).toHaveBeenCalled();
 				expect(req.user).toBe(person);
 				expect(next).toHaveBeenCalled();
@@ -394,7 +521,7 @@ describe('AuthService', () => {
 			it('should clear the cookie if the token is expired', async () => {
 				const req = mockReq();
 				req.cookies[AUTH_COOKIE_NAME] = validToken;
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				vi.advanceTimersByTime(365 * Time.days.toMilliseconds);
 
 				const middleware = authService.createAuthMiddleware({
@@ -404,7 +531,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalled();
 				expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 				expect(req.user).toBeUndefined();
 				expect(next).toHaveBeenCalled();
@@ -414,7 +541,7 @@ describe('AuthService', () => {
 			it('should clear the cookie if the token has been invalidated', async () => {
 				const req = mockReq();
 				req.cookies[AUTH_COOKIE_NAME] = validToken;
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(true);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(true);
 
 				const middleware = authService.createAuthMiddleware({
 					allowSkipMFA: false,
@@ -423,7 +550,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalled();
 				expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 				expect(req.user).toBeUndefined();
 				expect(next).toHaveBeenCalled();
@@ -433,7 +560,7 @@ describe('AuthService', () => {
 			it('should not populate the user info if the token is invalid', async () => {
 				const req = mockReq();
 				req.cookies[AUTH_COOKIE_NAME] = 'invalid-token';
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 
 				const middleware = authService.createAuthMiddleware({
 					allowSkipMFA: false,
@@ -442,7 +569,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalled();
 				expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 				expect(req.user).toBeUndefined();
 				expect(next).toHaveBeenCalled();
@@ -460,7 +587,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).not.toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).not.toHaveBeenCalled();
 				expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 				expect(req.user).toBeUndefined();
 				expect(next).toHaveBeenCalled();
@@ -473,7 +600,7 @@ describe('AuthService', () => {
 				const req = mockReq();
 				req.cookies[AUTH_COOKIE_NAME] = validToken; // validToken has usedMfa: false
 
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(personWithMfa);
 				mfaService.isMFAEnforced.mockResolvedValue(true);
 
@@ -484,7 +611,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalled();
 				expect(personRepository.findByIdWithRole).toHaveBeenCalled();
 				expect(req.user).toBeUndefined();
 				expect(next).toHaveBeenCalled();
@@ -495,7 +622,7 @@ describe('AuthService', () => {
 				const req = mockReq();
 				req.cookies[AUTH_COOKIE_NAME] = validToken; // validToken has usedMfa: false
 
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person); // user has mfaEnabled: false
 				mfaService.isMFAEnforced.mockResolvedValue(true);
 
@@ -506,7 +633,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalled();
 				expect(personRepository.findByIdWithRole).toHaveBeenCalled();
 				expect(req.user).toBeUndefined();
 				expect(next).toHaveBeenCalled();
@@ -529,7 +656,7 @@ describe('AuthService', () => {
 
 				await middleware(req, res, next);
 
-				expect(invalidAuthTokenRepository.existsBy).not.toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).not.toHaveBeenCalled();
 				expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 				expect(req.user).toBeUndefined();
 				expect(next).toHaveBeenCalled();
@@ -669,7 +796,7 @@ describe('AuthService', () => {
 
 			expect(next).toHaveBeenCalled();
 			expect(res.sendStatus).not.toHaveBeenCalled();
-			expect(invalidAuthTokenRepository.existsBy).not.toHaveBeenCalled();
+			expect(invalidAuthTokenRepository.existsByToken).not.toHaveBeenCalled();
 			expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 		});
 
@@ -677,7 +804,7 @@ describe('AuthService', () => {
 			const req = mockReq();
 			req.cookies[AUTH_COOKIE_NAME] = validToken;
 			personRepository.findByIdWithRole.mockResolvedValue(null);
-			invalidAuthTokenRepository.existsBy.mockResolvedValue(true);
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(true);
 
 			authService.createAssetAuthMiddleware()(req, res, next);
 
@@ -767,12 +894,12 @@ describe('AuthService', () => {
 			const result = authService.issueCookie(res, person, false, browserId);
 			expect(result).toBeUndefined();
 			expect(res.cookie).toHaveBeenCalled();
-			expect(discoveryActivity.emit).toHaveBeenCalledWith('experiment-user-first-login', {
+			expect(eventService.emit).toHaveBeenCalledWith('experiment-user-first-login', {
 				userId: person.id,
 				at: now.getTime(),
 			});
 			expect(res.cookie.mock.invocationCallOrder[0]).toBeLessThan(
-				discoveryActivity.emit.mock.invocationCallOrder[0],
+				eventService.emit.mock.invocationCallOrder[0],
 			);
 		});
 
@@ -783,7 +910,7 @@ describe('AuthService', () => {
 			expect(() => authService.issueCookie(res, person, false, browserId)).toThrow(
 				'Headers already sent',
 			);
-			expect(discoveryActivity.emit).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 		// EOF Experiment cleanup
 
@@ -795,7 +922,7 @@ describe('AuthService', () => {
 					authService.issueCookie(res, person, false, browserId);
 				}).toThrowError('Maximum number of users reached');
 				// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-				expect(discoveryActivity.emit).not.toHaveBeenCalled();
+				expect(eventService.emit).not.toHaveBeenCalled();
 				// EOF Experiment cleanup
 			});
 
@@ -879,6 +1006,7 @@ describe('AuthService', () => {
 			browserId,
 		});
 		const res = mock<Response>();
+		const authSession = { token: validToken, expiresAt: new Date('2024-02-08T01:23:45.000Z') };
 		let originalSkipBrowserIdCheckEndpoints: string[];
 
 		beforeEach(() => {
@@ -978,7 +1106,7 @@ describe('AuthService', () => {
 
 			// Should not throw even though browserId is different
 			const result = await authService.resolveJwt(validToken, req, res);
-			expect(result).toEqual([person, { usedMfa: false }]);
+			expect(result).toEqual([person, { usedMfa: false }, authSession]);
 			expect(res.cookie).not.toHaveBeenCalled();
 		});
 
@@ -994,7 +1122,7 @@ describe('AuthService', () => {
 			});
 
 			const result = await authService.resolveJwt(validToken, req, res);
-			expect(result).toEqual([person, { usedMfa: false }]);
+			expect(result).toEqual([person, { usedMfa: false }, authSession]);
 			expect(res.cookie).not.toHaveBeenCalled();
 		});
 
@@ -1008,7 +1136,7 @@ describe('AuthService', () => {
 			});
 
 			const result = await authService.resolveJwt(validToken, req, res);
-			expect(result).toEqual([person, { usedMfa: false }]);
+			expect(result).toEqual([person, { usedMfa: false }, authSession]);
 			expect(res.cookie).not.toHaveBeenCalled();
 		});
 
@@ -1022,7 +1150,7 @@ describe('AuthService', () => {
 			});
 
 			const result = await authService.resolveJwt(validToken, req, res);
-			expect(result).toEqual([person, { usedMfa: false }]);
+			expect(result).toEqual([person, { usedMfa: false }, authSession]);
 			expect(res.cookie).not.toHaveBeenCalled();
 		});
 
@@ -1095,6 +1223,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).not.toHaveBeenCalled();
 
@@ -1102,6 +1231,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).toHaveBeenCalledWith('n8n-auth', expect.any(String), {
 				httpOnly: true,
@@ -1111,13 +1241,14 @@ describe('AuthService', () => {
 			});
 
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-			expect(discoveryActivity.emit).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
 			// EOF Experiment cleanup
 			const newToken = res.cookie.mock.calls[0].at(1);
 			expect(newToken).not.toBe(validToken);
 			expect(await authService.resolveJwt(newToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				{ token: newToken, expiresAt: new Date('2024-02-14T01:23:45.000Z') },
 			]);
 			expect((jwt.decode(newToken) as jwt.JwtPayload).browserId).toEqual(
 				(jwt.decode(validToken) as jwt.JwtPayload).browserId,
@@ -1129,6 +1260,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).not.toHaveBeenCalled();
 
@@ -1136,6 +1268,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).not.toHaveBeenCalled();
 
@@ -1143,6 +1276,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).toHaveBeenCalled();
 		});
@@ -1162,7 +1296,7 @@ describe('AuthService', () => {
 			});
 
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-			expect(discoveryActivity.emit).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
 			// EOF Experiment cleanup
 			const refreshedToken = res.cookie.mock.calls[0].at(1);
 			const decoded = jwt.decode(refreshedToken) as jwt.JwtPayload;
@@ -1176,6 +1310,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).not.toHaveBeenCalled();
 
@@ -1183,6 +1318,7 @@ describe('AuthService', () => {
 			expect(await authService.resolveJwt(validToken, req, res)).toEqual([
 				person,
 				{ usedMfa: false },
+				authSession,
 			]);
 			expect(res.cookie).not.toHaveBeenCalled();
 		});
@@ -1364,10 +1500,11 @@ describe('AuthService', () => {
 		it('should invalidate the token', async () => {
 			await authService.invalidateToken(req);
 
-			expect(invalidAuthTokenRepository.insert).toHaveBeenCalledWith({
-				token: validToken,
-				expiresAt: new Date('2024-02-08T01:23:45.000Z'),
-			});
+			expect(invalidAuthTokenRepository.insertToken).toHaveBeenCalledWith(
+				validToken,
+				new Date('2024-02-08T01:23:45.000Z'),
+				{},
+			);
 		});
 	});
 
@@ -1461,31 +1598,31 @@ describe('AuthService', () => {
 
 		it('should resolve with the user for a valid token', async () => {
 			const token = authService.issueJWT(person, false, browserId);
-			invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 			personRepository.findByIdWithRole.mockResolvedValue(person);
 
 			await expect(authService.validateCookieToken(token)).resolves.toBe(person);
-			expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalledWith({ token });
+			expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalledWith(token, {});
 			expect(personRepository.findByIdWithRole).toHaveBeenCalled();
 		});
 
 		it('should throw when token has been revoked', async () => {
 			const token = authService.issueJWT(person, false, browserId);
-			invalidAuthTokenRepository.existsBy.mockResolvedValue(true);
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(true);
 
 			await expect(authService.validateCookieToken(token)).rejects.toThrow('Unauthorized');
 			expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 		});
 
 		it('should throw when token is malformed', async () => {
-			invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 
 			await expect(authService.validateCookieToken('fake-value')).rejects.toThrow('jwt malformed');
 		});
 
 		it('should throw when token is expired', async () => {
 			const token = authService.issueJWT(person, false, browserId);
-			invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 			vi.advanceTimersByTime(365 * Time.days.toMilliseconds);
 
 			await expect(authService.validateCookieToken(token)).rejects.toThrow('jwt expired');
@@ -1493,7 +1630,7 @@ describe('AuthService', () => {
 
 		it('should throw when user is disabled', async () => {
 			const token = authService.issueJWT(person, false, browserId);
-			invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 			personRepository.findByIdWithRole.mockResolvedValue(mockPerson({ disabled: true }));
 
 			await expect(authService.validateCookieToken(token)).rejects.toThrow('Unauthorized');
@@ -1501,7 +1638,7 @@ describe('AuthService', () => {
 
 		it('should throw when user no longer exists', async () => {
 			const token = authService.issueJWT(person, false, browserId);
-			invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+			invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 			personRepository.findByIdWithRole.mockResolvedValue(null);
 
 			await expect(authService.validateCookieToken(token)).rejects.toThrow('Unauthorized');
@@ -1521,7 +1658,7 @@ describe('AuthService', () => {
 				// Generate a fresh token with MFA
 				const tokenWithMfa = authService.issueJWT(person, true, browserId);
 
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person);
 
 				const result = await authService.authenticateUserBasedOnToken(
@@ -1532,7 +1669,7 @@ describe('AuthService', () => {
 				);
 
 				expect(result).toEqual(person);
-				expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalledWith({ token: tokenWithMfa });
+				expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalledWith(tokenWithMfa, {});
 				expect(personRepository.findByIdWithRole).toHaveBeenCalled();
 			});
 
@@ -1540,7 +1677,7 @@ describe('AuthService', () => {
 				// Generate a fresh token without MFA
 				const tokenWithoutMfa = authService.issueJWT(person, false, browserId);
 
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person);
 				mfaService.isMFAEnforced.mockResolvedValue(false);
 
@@ -1552,9 +1689,7 @@ describe('AuthService', () => {
 				);
 
 				expect(result).toEqual(person);
-				expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalledWith({
-					token: tokenWithoutMfa,
-				});
+				expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalledWith(tokenWithoutMfa, {});
 				expect(personRepository.findByIdWithRole).toHaveBeenCalled();
 				expect(mfaService.isMFAEnforced).toHaveBeenCalled();
 			});
@@ -1563,7 +1698,7 @@ describe('AuthService', () => {
 				// Generate token without browserId
 				const tokenNoBrowser = authService.issueJWT(person, false, undefined);
 
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person);
 				mfaService.isMFAEnforced.mockResolvedValue(false);
 
@@ -1582,41 +1717,41 @@ describe('AuthService', () => {
 		describe('token validation failures', () => {
 			it('should throw when token is in invalid token repository', async () => {
 				const token = authService.issueJWT(person, false, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(true);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(true);
 
 				await expect(
 					authService.authenticateUserBasedOnToken(token, method, endpoint, browserId),
 				).rejects.toThrow('Unauthorized');
 
-				expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalledWith({ token });
+				expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalledWith(token, {});
 				expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
 			});
 
 			it('should throw when JWT is expired', async () => {
 				const token = authService.issueJWT(person, false, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				vi.advanceTimersByTime(365 * Time.days.toMilliseconds);
 
 				await expect(
 					authService.authenticateUserBasedOnToken(token, method, endpoint, browserId),
 				).rejects.toThrow('jwt expired');
 
-				expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalled();
 			});
 
 			it('should throw when JWT is malformed', async () => {
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 
 				await expect(
 					authService.authenticateUserBasedOnToken('invalid-token', method, endpoint, browserId),
 				).rejects.toThrow('jwt malformed');
 
-				expect(invalidAuthTokenRepository.existsBy).toHaveBeenCalled();
+				expect(invalidAuthTokenRepository.existsByToken).toHaveBeenCalled();
 			});
 
 			it('should throw when user is not found', async () => {
 				const token = authService.issueJWT(person, false, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(null);
 
 				await expect(
@@ -1628,7 +1763,7 @@ describe('AuthService', () => {
 
 			it('should throw when user is disabled', async () => {
 				const token = authService.issueJWT(person, false, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(mockPerson({ disabled: true }));
 
 				await expect(
@@ -1638,7 +1773,7 @@ describe('AuthService', () => {
 
 			it('should throw when user password has changed', async () => {
 				const token = authService.issueJWT(person, false, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(
 					mockPerson({ password: 'newPasswordHash' }),
 				);
@@ -1652,7 +1787,7 @@ describe('AuthService', () => {
 		describe('browserId validation', () => {
 			it('should throw when browserId does not match', async () => {
 				const token = authService.issueJWT(person, false, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person);
 
 				await expect(
@@ -1662,7 +1797,7 @@ describe('AuthService', () => {
 
 			it('should throw when browserId is missing but required', async () => {
 				const token = authService.issueJWT(person, false, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person);
 
 				await expect(
@@ -1672,7 +1807,7 @@ describe('AuthService', () => {
 
 			it('should not throw when browserId check is skipped for GET on skip endpoints', async () => {
 				const token = authService.issueJWT(person, false, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person);
 				mfaService.isMFAEnforced.mockResolvedValue(false);
 
@@ -1690,7 +1825,7 @@ describe('AuthService', () => {
 
 			it('should throw when browserId check is not skipped for POST on skip endpoints', async () => {
 				const token = authService.issueJWT(person, false, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person);
 
 				const skipEndpoint = '/rest/push';
@@ -1715,7 +1850,7 @@ describe('AuthService', () => {
 				// Need to generate a token for this user to make the hash match
 				const tokenForMfaUser = authService.issueJWT(personWithMfa, false, browserId);
 
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(personWithMfa);
 				mfaService.isMFAEnforced.mockResolvedValue(true);
 
@@ -1730,7 +1865,7 @@ describe('AuthService', () => {
 				// Generate token without MFA
 				const tokenWithoutMfa = authService.issueJWT(person, false, browserId);
 
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person); // user has mfaEnabled: false
 				mfaService.isMFAEnforced.mockResolvedValue(true);
 
@@ -1750,7 +1885,7 @@ describe('AuthService', () => {
 				// Need to generate a token for this user to make the hash match
 				const tokenForMfaUser = authService.issueJWT(personWithMfa, false, browserId);
 
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(personWithMfa);
 				mfaService.isMFAEnforced.mockResolvedValue(false);
 
@@ -1770,7 +1905,7 @@ describe('AuthService', () => {
 				// Need to generate a token with MFA for this user
 				const tokenForMfaUser = authService.issueJWT(personWithMfa, true, browserId);
 
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(personWithMfa);
 				mfaService.isMFAEnforced.mockResolvedValue(true);
 
@@ -1792,7 +1927,7 @@ describe('AuthService', () => {
 				// Generate fresh token - usedMfa field defaults to false when not explicitly set
 				const tokenWithoutMfa = authService.issueJWT(person, false, browserId);
 
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person);
 				mfaService.isMFAEnforced.mockResolvedValue(false);
 
@@ -1810,7 +1945,7 @@ describe('AuthService', () => {
 			it('should handle token without browserId successfully', async () => {
 				// Token without browserId field
 				const tokenWithoutBrowserId = authService.issueJWT(person, false, undefined);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person);
 				mfaService.isMFAEnforced.mockResolvedValue(false);
 
@@ -1834,7 +1969,7 @@ describe('AuthService', () => {
 		describe('token validation failures', () => {
 			it('should throw when token is blocklisted', async () => {
 				const token = authService.issueJWT(person, true, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(true);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(true);
 
 				await expect(authService.authenticateUserByCookie(token)).rejects.toThrow('Unauthorized');
 				expect(personRepository.findByIdWithRole).not.toHaveBeenCalled();
@@ -1842,14 +1977,14 @@ describe('AuthService', () => {
 
 			it('should throw when JWT is expired', async () => {
 				const token = authService.issueJWT(person, true, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				vi.advanceTimersByTime(365 * Time.days.toMilliseconds);
 
 				await expect(authService.authenticateUserByCookie(token)).rejects.toThrow('jwt expired');
 			});
 
 			it('should throw when JWT is malformed', async () => {
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 
 				await expect(authService.authenticateUserByCookie('not-a-jwt')).rejects.toThrow(
 					'jwt malformed',
@@ -1858,7 +1993,7 @@ describe('AuthService', () => {
 
 			it('should throw when user is not found', async () => {
 				const token = authService.issueJWT(person, true, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(null);
 
 				await expect(authService.authenticateUserByCookie(token)).rejects.toThrow('Unauthorized');
@@ -1866,7 +2001,7 @@ describe('AuthService', () => {
 
 			it('should throw when user is disabled', async () => {
 				const token = authService.issueJWT(person, true, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(mockPerson({ disabled: true }));
 
 				await expect(authService.authenticateUserByCookie(token)).rejects.toThrow('Unauthorized');
@@ -1874,7 +2009,7 @@ describe('AuthService', () => {
 
 			it('should throw when user password hash changed', async () => {
 				const token = authService.issueJWT(person, true, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(
 					mockPerson({ password: 'newPasswordHash' }),
 				);
@@ -1886,7 +2021,7 @@ describe('AuthService', () => {
 		describe('MFA gate', () => {
 			it('should throw when MFA is enforced and token was issued without MFA', async () => {
 				const tokenWithoutMfa = authService.issueJWT(person, false, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(person);
 				mfaService.isMFAEnforced.mockResolvedValue(true);
 
@@ -1902,7 +2037,7 @@ describe('AuthService', () => {
 					mfaSecret: 'secret',
 				});
 				const tokenForMfaUser = authService.issueJWT(personWithMfa, false, browserId);
-				invalidAuthTokenRepository.existsBy.mockResolvedValue(false);
+				invalidAuthTokenRepository.existsByToken.mockResolvedValue(false);
 				personRepository.findByIdWithRole.mockResolvedValue(personWithMfa);
 				mfaService.isMFAEnforced.mockResolvedValue(false);
 

@@ -14,31 +14,17 @@ requestBody:
   content:
     application/json:
       schema:
+        oneOf:
+          - $ref: ../../../../shared/spec/schemas/createUserAiPreference.generated.yml
+          - $ref: ../../../../shared/spec/schemas/projectAiPreference.generated.yml
+          - $ref: ../../../../shared/spec/schemas/instanceAiPreference.generated.yml
+        discriminator:
+          propertyName: scope
+          mapping:
+            user: ../../../../shared/spec/schemas/createUserAiPreference.generated.yml
+            project: ../../../../shared/spec/schemas/projectAiPreference.generated.yml
+            instance: ../../../../shared/spec/schemas/instanceAiPreference.generated.yml
         type: object
-        properties:
-          content:
-            type: string
-            minLength: 1
-            maxLength: 2000
-            description: One instruction, written as the user would say it. At most 2000 characters. A scope that already holds 50 preferences refuses a new one, so edit or delete one first.
-          scope:
-            type: string
-            enum:
-              - user
-              - project
-              - instance
-          projectId:
-            type: string
-            nullable: true
-            maxLength: 36
-          userId:
-            type: string
-            nullable: true
-            format: uuid
-        required:
-          - content
-          - scope
-        additionalProperties: false
 responses:
   '201':
     description: Operation successful.

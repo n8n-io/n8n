@@ -72,7 +72,10 @@ vi.mock('@/app/stores/workflowExecutionState.store', async (importOriginal) => {
 			// Plain accessor (not `computed`) so per-test reassignment of the
 			// non-reactive holder is always picked up.
 			get value() {
-				return { activeExecutionRunData: mockInjectedRunData.value };
+				return {
+					activeExecutionRunData: mockInjectedRunData.value,
+					clearActiveNodeExecutionData: vi.fn(),
+				};
 			},
 		})),
 	};
@@ -97,6 +100,28 @@ describe('useNodeHelpers()', () => {
 		for (const key of Object.keys(mockDocumentStoreUsedCredentials)) {
 			delete mockDocumentStoreUsedCredentials[key];
 		}
+	});
+
+	describe('disableNodes()', () => {
+		const disabledNode = createTestNode({ name: 'Disabled', disabled: true });
+		const enabledNode = createTestNode({ name: 'Enabled', disabled: false });
+
+		it('should disable only the enabled nodes of a mixed selection', () => {
+			useNodeHelpers().disableNodes([disabledNode, enabledNode]);
+
+			expect(mockDocumentStore.updateNodeProperties.mock.calls).toEqual([
+				[{ name: 'Enabled', properties: { disabled: true } }],
+			]);
+		});
+
+		it('should enable all nodes when each node of the selection is disabled', () => {
+			useNodeHelpers().disableNodes([disabledNode, { ...enabledNode, disabled: true }]);
+
+			expect(mockDocumentStore.updateNodeProperties.mock.calls).toEqual([
+				[{ name: 'Disabled', properties: { disabled: false } }],
+				[{ name: 'Enabled', properties: { disabled: false } }],
+			]);
+		});
 	});
 
 	describe('isNodeExecutable()', () => {
@@ -972,7 +997,6 @@ describe('useNodeHelpers()', () => {
 	describe('private credentials', () => {
 		const NOTION_API = 'notionApi';
 		const MANUAL_TRIGGER = 'n8n-nodes-base.manualTrigger';
-		const MANUAL_CHAT_TRIGGER = '@n8n/n8n-nodes-langchain.manualChatTrigger';
 		const CHAT_TRIGGER = '@n8n/n8n-nodes-langchain.chatTrigger';
 		const MCP_TRIGGER = '@n8n/n8n-nodes-langchain.mcpTrigger';
 		const WEBHOOK_TRIGGER = 'n8n-nodes-base.webhook';
@@ -1188,17 +1212,7 @@ describe('useNodeHelpers()', () => {
 				expect(result).toBeNull();
 			});
 
-			it('does not warn when a private credential is used under a manual chat trigger', () => {
-				mockConnectedPrivateCred(true);
-				mockDocumentStore.workflowTriggerNodes = [buildTriggerNode(MANUAL_CHAT_TRIGGER)];
-
-				const { getNodeCredentialIssues } = useNodeHelpers();
-				const result = getNodeCredentialIssues(buildNotionNode(), notionNodeType);
-
-				expect(result).toBeNull();
-			});
-
-			it('warns when a private credential is used under a chat trigger not available in Chat Hub', () => {
+			it('does not warn when a private credential is used under a chat trigger', () => {
 				mockConnectedPrivateCred(true);
 				mockDocumentStore.workflowTriggerNodes = [buildTriggerNode(CHAT_TRIGGER)];
 

@@ -3,6 +3,7 @@ import { Logger } from '@n8n/backend-common';
 import {
 	CacheService,
 	EventService,
+	PROJECT_OWNER_CACHE_KEY,
 	WorkflowProjectService,
 	PasswordUtility,
 } from '@n8n/backend-services';
@@ -130,7 +131,7 @@ export class OwnershipService {
 		const cacheResults = await Promise.all(
 			[...new Set(projectIds)].map(async (projectId) => {
 				const cachedValue = await this.cacheService.getHashValue<Partial<User>>(
-					'project-owner',
+					PROJECT_OWNER_CACHE_KEY,
 					projectId,
 				);
 				return {
@@ -156,7 +157,7 @@ export class OwnershipService {
 			ownersToCache[projectId] = this.copyUser(user);
 		}
 		if (Object.keys(ownersToCache).length > 0) {
-			void this.cacheService.setHash('project-owner', ownersToCache);
+			void this.cacheService.setHash(PROJECT_OWNER_CACHE_KEY, ownersToCache);
 		}
 
 		return ownerByProjectId;
@@ -165,7 +166,7 @@ export class OwnershipService {
 	async invalidateProjectOwnerCacheByUserId(userId: string) {
 		const personalProject = await this.projectRepository.getPersonalProjectForUser(userId);
 		if (personalProject) {
-			await this.cacheService.deleteFromHash('project-owner', personalProject.id);
+			await this.cacheService.deleteFromHash(PROJECT_OWNER_CACHE_KEY, personalProject.id);
 		}
 	}
 

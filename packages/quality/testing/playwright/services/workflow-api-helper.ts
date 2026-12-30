@@ -133,6 +133,32 @@ export class WorkflowApiHelper {
 		return result.data ?? result;
 	}
 
+	/**
+	 * Like {@link activate}, but also waits until the version is live. Activation
+	 * only queues the publication: the leader registers the triggers and webhooks
+	 * and writes the published version later.
+	 */
+	async activateAndWaitForPublication(
+		workflowId: string,
+		versionId: string,
+		timeoutMs = 10000,
+		pollIntervalMs = 250,
+	): Promise<void> {
+		await this.activate(workflowId, versionId);
+
+		const deadline = Date.now() + timeoutMs;
+		let publication = await this.getPublicationStatus(workflowId);
+		while (publication.status !== 'published' || publication.liveVersionId !== versionId) {
+			if (Date.now() >= deadline) {
+				throw new TestError(
+					`Workflow ${workflowId} did not publish version ${versionId} within ${timeoutMs}ms (status: ${publication.status})`,
+				);
+			}
+			await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+			publication = await this.getPublicationStatus(workflowId);
+		}
+	}
+
 	async update(
 		workflowId: string,
 		versionId: string,
@@ -169,6 +195,27 @@ export class WorkflowApiHelper {
 		const run = (result.data ?? result) as { executionId: string };
 		this.assertRoutedToEngine(run.executionId);
 		return run;
+	}
+
+	/** Creates finished manual executions one after the other, so that their order is stable. */
+	async createExecutions(
+		workflowId: string,
+		triggerNodeName: string,
+		count: number,
+	): Promise<void> {
+		for (let i = 0; i < count; i++) {
+			const { executionId } = await this.runManually(workflowId, triggerNodeName);
+			await this.waitForExecutionById(executionId, 10_000, 50);
+		}
+	}
+
+	/** Turns a node of a saved workflow on or off. */
+	async setNodeDisabled(workflowId: string, nodeName: string, disabled: boolean): Promise<void> {
+		const { nodes, connections, versionId } = await this.getWorkflow(workflowId);
+		await this.update(workflowId, versionId!, {
+			nodes: nodes.map((node) => (node.name === nodeName ? { ...node, disabled } : node)),
+			connections,
+		});
 	}
 
 	/**

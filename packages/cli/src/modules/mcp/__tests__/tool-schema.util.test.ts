@@ -2,6 +2,12 @@ import { z } from 'zod';
 
 import { shapeToStandardSchema } from '../tool-schema.util';
 
+// Pass through to the real conversion, so the tests can count the calls.
+vi.mock('zod', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('zod')>();
+	return { ...actual, z: { ...actual.z, toJSONSchema: vi.fn(actual.z.toJSONSchema) } };
+});
+
 describe('shapeToStandardSchema', () => {
 	const schema = shapeToStandardSchema({
 		query: z.string().optional().describe('search text'),
@@ -22,6 +28,21 @@ describe('shapeToStandardSchema', () => {
 			},
 			required: ['limit'],
 		});
+	});
+
+	// zod 4.6 rejects a missing key for `z.custom()` and `z.unknown()` unless it is optional, so
+	// clients must be told the key is required.
+	it('requires a key exactly when validation rejects it missing', () => {
+		const withCustom = shapeToStandardSchema({
+			payload: z.custom<object>(() => true),
+			note: z.unknown().optional(),
+		});
+
+		const json = withCustom['~standard'].jsonSchema.input({ target: 'draft-2020-12' });
+
+		expect(json.required).toEqual(['payload']);
+		expect(withCustom['~standard'].validate({})).toHaveProperty('issues');
+		expect(withCustom['~standard'].validate({ payload: {} })).toEqual({ value: { payload: {} } });
 	});
 
 	it('advertises tuples with the 2020-12 keywords', () => {
@@ -119,6 +140,50 @@ describe('shapeToStandardSchema', () => {
 				maxItems: 2,
 				description: 'For setNodePosition.',
 			},
+		});
+	});
+
+	// The MCP server is rebuilt on every request, and most tool shapes are
+	// module-level constants. The conversion must run once for each shape, and
+	// only when a client reads the JSON Schema.
+	describe('JSON Schema conversion', () => {
+		const options = { target: 'draft-2020-12' } as const;
+
+		beforeEach(() => {
+			vi.mocked(z.toJSONSchema).mockClear();
+		});
+
+		it('does not convert the shape until the JSON Schema is read', async () => {
+			const bridged = shapeToStandardSchema({ limit: z.number().int().min(1) });
+
+			expect(await bridged['~standard'].validate({ limit: 2 })).toEqual({ value: { limit: 2 } });
+			expect(await bridged['~standard'].validate({ limit: 0 })).toHaveProperty('issues');
+			expect(z.toJSONSchema).not.toHaveBeenCalled();
+
+			bridged['~standard'].jsonSchema.input(options);
+
+			expect(z.toJSONSchema).toHaveBeenCalledTimes(1);
+		});
+
+		it('converts a shape once when each request bridges it again', () => {
+			const shape = { query: z.string().optional() };
+			const first = shapeToStandardSchema(shape)['~standard'].jsonSchema;
+			const second = shapeToStandardSchema(shape)['~standard'].jsonSchema;
+
+			const json = first.input(options);
+
+			expect(first.output(options)).toBe(json);
+			expect(second.input(options)).toBe(json);
+			expect(second.output(options)).toBe(json);
+			expect(z.toJSONSchema).toHaveBeenCalledTimes(1);
+		});
+
+		it('converts different shape objects separately', () => {
+			const first = shapeToStandardSchema({ query: z.string() })['~standard'].jsonSchema;
+			const second = shapeToStandardSchema({ query: z.string() })['~standard'].jsonSchema;
+
+			expect(second.input(options)).not.toBe(first.input(options));
+			expect(z.toJSONSchema).toHaveBeenCalledTimes(2);
 		});
 	});
 });

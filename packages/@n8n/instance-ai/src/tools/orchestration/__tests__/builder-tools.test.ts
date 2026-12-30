@@ -120,6 +120,7 @@ describe('createAgentBuilderTools', () => {
 			id: 'agent-1',
 			projectId: 'project-1',
 			name: 'Support Triage',
+			change: 'modified',
 		});
 		expect(domainContext.agentBuilderTarget).toMatchObject({ name: 'Support Triage' });
 	});
@@ -145,6 +146,7 @@ describe('createAgentBuilderTools', () => {
 			id: 'agent-other',
 			projectId: 'project-1',
 			name: 'Billing',
+			change: 'modified',
 		});
 		expect(domainContext.agentBuilderTarget).toEqual(BOUND);
 	});

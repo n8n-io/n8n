@@ -678,22 +678,14 @@ describe('SettingsSso View', () => {
 			ssoStore.isEnterpriseSamlEnabled = true;
 			ssoStore.isEnterpriseOidcEnabled = true;
 			ssoStore.ssoManagedByEnv = true;
+			ssoStore.selectedAuthProtocol = SupportedProtocols.OIDC;
 			mockProvisioningStore.provisioningConfig = { scopesUseExpressionMapping: true };
 			mockProvisioningStore.getProvisioningConfig.mockResolvedValue({
 				scopesUseExpressionMapping: true,
 			});
 			ssoStore.getOidcConfig.mockResolvedValue(oidcConfig);
 
-			const { getAllByRole, getByTestId } = renderView();
-
-			// Switch to OIDC
-			const protocolSelect = getAllByRole('combobox')[0];
-			await userEvent.click(protocolSelect);
-			const dropdown = await waitFor(() => document.querySelector('.el-select-dropdown__list'));
-			const oidcItem = Array.from(dropdown!.querySelectorAll('.el-select-dropdown__item')).find(
-				(item) => item.textContent?.includes('OIDC'),
-			);
-			await userEvent.click(oidcItem!);
+			const { getByTestId } = renderView();
 
 			const saveButton = await waitFor(() => getByTestId(SAVE_BUTTON));
 			await userEvent.click(saveButton);
@@ -763,10 +755,7 @@ describe('SettingsSso View', () => {
 			await userEvent.click(protocolSelect);
 
 			const dropdown = await waitFor(() => getByRole('listbox'));
-			const items = dropdown.querySelectorAll('.el-select-dropdown__item');
-			const oidcItem = Array.from(items).find((item) => item.textContent?.includes('OIDC'));
-
-			await userEvent.click(oidcItem!);
+			await userEvent.click(within(dropdown).getByRole('option', { name: /OIDC/ }));
 
 			// Verify store selectedAuthProtocol is still SAML (not updated)
 			expect(ssoStore.selectedAuthProtocol).toBe(SupportedProtocols.SAML);
@@ -813,10 +802,7 @@ describe('SettingsSso View', () => {
 			await userEvent.click(protocolSelect);
 
 			const dropdown = await waitFor(() => getByRole('listbox'));
-			const items = dropdown.querySelectorAll('.el-select-dropdown__item');
-			const oidcItem = Array.from(items).find((item) => item.textContent?.includes('OIDC'));
-
-			await userEvent.click(oidcItem!);
+			await userEvent.click(within(dropdown).getByRole('option', { name: /OIDC/ }));
 
 			// Verify store selectedAuthProtocol is still SAML (not updated yet)
 			expect(ssoStore.selectedAuthProtocol).toBe(SupportedProtocols.SAML);
@@ -879,10 +865,7 @@ describe('SettingsSso View', () => {
 			await userEvent.click(protocolSelect);
 
 			const dropdown = await waitFor(() => getByRole('listbox'));
-			const items = dropdown.querySelectorAll('.el-select-dropdown__item');
-			const oidcItem = Array.from(items).find((item) => item.textContent?.includes('OIDC'));
-
-			await userEvent.click(oidcItem!);
+			await userEvent.click(within(dropdown).getByRole('option', { name: /OIDC/ }));
 
 			// Now should show OIDC content (based on local state, not store)
 			await waitFor(() => {
@@ -950,9 +933,8 @@ describe('SettingsSso View', () => {
 
 		const chooseScimValue = async (getByTestId: (id: string) => HTMLElement, label: string) => {
 			await waitFor(() => expect(getByTestId('sso-scim-enabled-select')).toBeInTheDocument());
-			await userEvent.click(within(getByTestId('sso-scim-enabled-select')).getByRole('combobox'));
-			const options = await screen.findAllByTestId('sso-scim-enabled-option');
-			await userEvent.click(options.find((option) => option.textContent?.includes(label))!);
+			await userEvent.click(getByTestId('sso-scim-enabled-select'));
+			await userEvent.click(await screen.findByRole('option', { name: label }));
 		};
 
 		it('saves the SCIM select with the save button', async () => {
@@ -1020,7 +1002,7 @@ describe('SettingsSso View', () => {
 			);
 			await chooseScimValue(getByTestId, 'Enabled');
 
-			await userEvent.click(within(getByTestId('sso-toggle')).getByRole('combobox'));
+			await userEvent.click(getByTestId('sso-toggle'));
 			const disabledOptions = await screen.findAllByRole('option', { name: 'Disabled' });
 			await userEvent.click(disabledOptions[0]);
 			const getScimConfigCalls = vi.mocked(getScimConfig).mock.calls.length;

@@ -1,5 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia';
 
+import { getCloudUserInfo } from '@n8n/rest-api-client/api/cloudPlans';
+
 import { useCloudPlanStore } from './cloudPlan.store';
 
 vi.mock('./useRootStore', () => ({
@@ -389,6 +391,62 @@ describe('cloudPlan.store', () => {
 			store.setIsInstanceOwner(() => false);
 
 			expect(store.hasCloudPlan).toBe(false);
+		});
+	});
+
+	describe('fetchUserCloudAccount', () => {
+		const account = { confirmed: true, username: 'owner', email: 'owner@example.com' };
+
+		function ownerStore() {
+			setActivePinia(createPinia());
+			const store = useCloudPlanStore();
+			store.setIsInstanceOwner(() => true);
+			return store;
+		}
+
+		it('shares one request between callers at the same time', async () => {
+			let resolveRequest = (_: typeof account) => {};
+			vi.mocked(getCloudUserInfo).mockReturnValue(
+				new Promise((resolve) => {
+					resolveRequest = resolve;
+				}),
+			);
+			const store = ownerStore();
+
+			const first = store.fetchUserCloudAccount();
+			const second = store.fetchUserCloudAccount();
+			resolveRequest(account);
+			await Promise.all([first, second]);
+
+			expect(getCloudUserInfo).toHaveBeenCalledTimes(1);
+			expect(store.currentUserCloudInfo).toEqual(account);
+		});
+
+		it('requests the account again after the request ends', async () => {
+			vi.mocked(getCloudUserInfo).mockResolvedValue(account);
+			const store = ownerStore();
+
+			await store.fetchUserCloudAccount();
+			await store.fetchUserCloudAccount();
+
+			expect(getCloudUserInfo).toHaveBeenCalledTimes(2);
+		});
+
+		it('discards an answer that arrives after a reset', async () => {
+			let resolveRequest = (_: typeof account) => {};
+			vi.mocked(getCloudUserInfo).mockReturnValue(
+				new Promise((resolve) => {
+					resolveRequest = resolve;
+				}),
+			);
+			const store = ownerStore();
+
+			const request = store.fetchUserCloudAccount();
+			store.reset();
+			resolveRequest(account);
+			await request;
+
+			expect(store.currentUserCloudInfo).toBeNull();
 		});
 	});
 });

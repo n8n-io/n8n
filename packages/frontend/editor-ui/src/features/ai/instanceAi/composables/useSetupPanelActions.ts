@@ -107,6 +107,21 @@ interface NodesDelta {
  */
 type NodesBaseline = Map<string, Pick<INodeUi, 'credentials' | 'parameters'>>;
 
+function nodeHasCredential(
+	node: INodeUi,
+	credentialType: string,
+	credential: SetupCredentialRef,
+): boolean {
+	const current = node.credentials?.[credentialType];
+	// Legacy workflow JSON may carry a plain credential name; the bind
+	// overwrites it with a proper { id, name } reference.
+	return (
+		typeof current !== 'string' &&
+		current?.id === credential.id &&
+		(current?.__aiGatewayManaged === true) === (credential.__aiGatewayManaged === true)
+	);
+}
+
 /**
  * Re-applies the delta onto freshly fetched nodes. Mutates the given array's
  * nodes in place (the caller owns a per-request fetch result).
@@ -121,16 +136,7 @@ function applyDeltaToNodes(nodes: INodeUi[], delta: NodesDelta): 'changed' | 'no
 			const node = nodesByName.get(binding.nodeName);
 			if (!node) continue;
 			sawTarget = true;
-			const current = node.credentials?.[item.credentialType];
-			// Legacy workflow JSON may carry a plain credential name; the bind
-			// overwrites it with a proper { id, name } reference.
-			if (
-				typeof current !== 'string' &&
-				current?.id === credential.id &&
-				(current?.__aiGatewayManaged === true) === (credential.__aiGatewayManaged === true)
-			) {
-				continue;
-			}
+			if (nodeHasCredential(node, item.credentialType, credential)) continue;
 			node.credentials = { ...node.credentials, [item.credentialType]: { ...credential } };
 			changed = true;
 		}
@@ -151,9 +157,20 @@ function applyDeltaToNodes(nodes: INodeUi[], delta: NodesDelta): 'changed' | 'no
 	return sawTarget ? 'noop' : 'dropped';
 }
 
+/** The thread metadata where the panel keeps credential choices for the agent. */
+export interface SetupPanelMetadataStore {
+	getThreadMetadata(): Record<string, unknown> | undefined;
+	setThreadMetadata(metadata: Record<string, unknown> | undefined): void;
+	/** Merges `metadata` into the stored metadata. */
+	updateThreadMetadata(metadata: Record<string, unknown>): Promise<unknown>;
+	fetchThreadMetadata(): Promise<Record<string, unknown> | undefined>;
+}
+
 /** Save credential choices before applying setup values through a guarded workflow PATCH. */
 export function useSetupPanelActions(options: {
 	threadId: string;
+	/** Defaults to the thread store of the current runtime. */
+	metadataStore?: SetupPanelMetadataStore;
 	/** The thread's active artifact workflow — same source as `useSetupPanelState`. */
 	workflowId: MaybeRefOrGetter<string | undefined>;
 	isAgentBuilding: MaybeRefOrGetter<boolean>;
@@ -174,6 +191,14 @@ export function useSetupPanelActions(options: {
 	const nodeTypesStore = useNodeTypesStore();
 	const nodeHelpers = useNodeHelpers();
 	const instanceAiStore = useInstanceAiStore();
+	const metadataStore: SetupPanelMetadataStore = options.metadataStore ?? {
+		getThreadMetadata: () => instanceAiStore.getThreadMetadata(options.threadId),
+		setThreadMetadata: (metadata) => instanceAiStore.setThreadMetadata(options.threadId, metadata),
+		updateThreadMetadata: async (metadata) =>
+			await updateThreadMetadata(rootStore.restApiContext, options.threadId, metadata),
+		fetchThreadMetadata: async () =>
+			(await fetchThread(rootStore.restApiContext, options.threadId)).thread.metadata,
+	};
 	const credentialsStore = useCredentialsStore();
 
 	const activeApplyCount = ref(0);
@@ -182,11 +207,15 @@ export function useSetupPanelActions(options: {
 	const credentialSaves = new Map<string, Promise<void>>();
 	const pendingParameterApplies = shallowReactive(new Map<string, SetupParameterChange[]>());
 	const applyingDeltas = shallowReactive(new Map<NodesDelta, string>());
+	/** Choices whose last write failed. They stay saved for the agent, and no flush writes them again until a build ends. */
+	const failedSelectionIds = shallowReactive(new Set<string>());
+	/** A flush that a running write blocked runs again when the write ends. */
+	let flushAfterWrite = false;
 	const savedCredentialBinds = computed(() => {
 		const workflowId = toValue(options.workflowId);
 		if (!workflowId) return [];
 		return readPendingInstanceAiSetupCredentialSelections(
-			instanceAiStore.getThreadMetadata(options.threadId),
+			metadataStore.getThreadMetadata(),
 			workflowId,
 		).map(({ itemId, selection }): CredentialBind => {
 			const cached = pendingCredentialBinds.get(itemId);
@@ -211,9 +240,9 @@ export function useSetupPanelActions(options: {
 	});
 
 	async function persistMetadata(metadata: Record<string, unknown>) {
-		await updateThreadMetadata(rootStore.restApiContext, options.threadId, metadata);
-		instanceAiStore.setThreadMetadata(options.threadId, {
-			...instanceAiStore.getThreadMetadata(options.threadId),
+		await metadataStore.updateThreadMetadata(metadata);
+		metadataStore.setThreadMetadata({
+			...metadataStore.getThreadMetadata(),
 			...metadata,
 		});
 	}
@@ -245,14 +274,32 @@ export function useSetupPanelActions(options: {
 			.filter(({ item }) => item.nodeBindings?.length);
 	}
 
-	/** Choices for absent services stay saved without blocking the current workflow. */
+	/** Choices for absent services stay saved without blocking the current workflow. Failed choices count in failedApplyCount. */
 	const pendingApplyCount = computed(() => {
 		const nodes = toValue(options.workflowNodes);
-		const binds = savedCredentialBinds.value;
+		const binds = savedCredentialBinds.value.filter(
+			({ selectionId }) => !failedSelectionIds.has(selectionId),
+		);
 		return (
 			(nodes ? resolveCredentialBinds(binds, nodes).length : binds.length) +
 			pendingParameterApplies.size
 		);
+	});
+
+	/** Failed choices that a bound node does not have yet. The panel shows them as chosen. */
+	const failedApplyCount = computed(() => {
+		const nodes = toValue(options.workflowNodes);
+		const binds = savedCredentialBinds.value.filter(({ selectionId }) =>
+			failedSelectionIds.has(selectionId),
+		);
+		if (!nodes) return binds.length;
+		return resolveCredentialBinds(binds, nodes).filter(({ item, credential }) =>
+			nodes.some(
+				(node) =>
+					item.nodeBindings?.some(({ nodeName }) => nodeName === node.name) &&
+					!nodeHasCredential(node, item.credentialType, credential),
+			),
+		).length;
 	});
 
 	function getPendingCredential(itemId: string, nodeName?: string): SetupCredentialRef | undefined {
@@ -413,7 +460,7 @@ export function useSetupPanelActions(options: {
 	 * (another writer landed in between) refetches, re-applies and retries
 	 * once; a second conflict gives up.
 	 */
-	async function patchWorkflowNodes(
+	async function writeWorkflowNodes(
 		workflowId: string,
 		delta: NodesDelta,
 	): Promise<SetupPanelApplyResult> {
@@ -421,21 +468,21 @@ export function useSetupPanelActions(options: {
 		applyingDeltas.set(delta, workflowId);
 		try {
 			if (delta.credentialBinds.length > 0) {
-				const before = instanceAiStore.getThreadMetadata(options.threadId);
-				const { thread } = await fetchThread(rootStore.restApiContext, options.threadId);
-				const current = instanceAiStore.getThreadMetadata(options.threadId);
+				const before = metadataStore.getThreadMetadata();
+				const fetchedMetadata = await metadataStore.fetchThreadMetadata();
+				const current = metadataStore.getThreadMetadata();
 				// Keep choices saved locally while the server read was in flight.
-				instanceAiStore.setThreadMetadata(options.threadId, {
+				metadataStore.setThreadMetadata({
 					...current,
 					...Object.fromEntries(
-						Object.entries(thread.metadata ?? {}).filter(([key]) =>
+						Object.entries(fetchedMetadata ?? {}).filter(([key]) =>
 							isEqual(before?.[key], current?.[key]),
 						),
 					),
 				});
 				const pendingIds = new Set(
 					readPendingInstanceAiSetupCredentialSelections(
-						instanceAiStore.getThreadMetadata(options.threadId),
+						metadataStore.getThreadMetadata(),
 						workflowId,
 					).map(({ selection }) => selection.selectionId),
 				);
@@ -520,6 +567,21 @@ export function useSetupPanelActions(options: {
 		}
 	}
 
+	async function patchWorkflowNodes(
+		workflowId: string,
+		delta: NodesDelta,
+	): Promise<SetupPanelApplyResult> {
+		const result = await writeWorkflowNodes(workflowId, delta);
+		if (result === 'error' || result === 'conflict') {
+			for (const { selectionId } of delta.credentialBinds) failedSelectionIds.add(selectionId);
+		}
+		if (flushAfterWrite) {
+			flushAfterWrite = false;
+			flushAndReport();
+		}
+		return result;
+	}
+
 	/**
 	 * Binds a credential to every node the item covers. While the agent builds,
 	 * the bind queues instead (latest wins per item) — this is also the
@@ -601,19 +663,27 @@ export function useSetupPanelActions(options: {
 		});
 	}
 
-	/** Apply queued values after the agent finishes. Failed credential choices stay saved. */
+	/** Apply queued values after the agent finishes. Failed credential choices stay saved, and this does not write them. */
 	async function flushPendingApplies(): Promise<SetupPanelApplyResult | undefined> {
 		// The lock rule holds for manual flushes too — the queue stays intact.
 		if (toValue(options.isAgentBuilding)) return undefined;
-		if (savedCredentialBinds.value.length === 0 && pendingParameterApplies.size === 0)
-			return undefined;
+		// A choice that is still saving applies through its own write.
+		const credentialBinds = savedCredentialBinds.value.filter(
+			({ item, selectionId }) =>
+				!credentialSaves.has(item.id) && !failedSelectionIds.has(selectionId),
+		);
+		if (credentialBinds.length === 0 && pendingParameterApplies.size === 0) return undefined;
 		const workflowId = toValue(options.workflowId);
-		if (!workflowId || [...applyingDeltas.values()].includes(workflowId)) return undefined;
+		if (!workflowId) return undefined;
+		if ([...applyingDeltas.values()].includes(workflowId)) {
+			flushAfterWrite = true;
+			return undefined;
+		}
 		if (workflowId !== queuedWorkflowId) {
 			pendingParameterApplies.clear();
 		}
 		const delta: NodesDelta = {
-			credentialBinds: savedCredentialBinds.value,
+			credentialBinds,
 			parameterApplies: [...pendingParameterApplies.entries()].map(([nodeName, changes]) => ({
 				nodeName,
 				changes,
@@ -623,18 +693,26 @@ export function useSetupPanelActions(options: {
 		return await patchWorkflowNodes(workflowId, delta);
 	}
 
+	function flushAndReport() {
+		const workflowId = toValue(options.workflowId);
+		if (!workflowId) return;
+		void flushPendingApplies().then((result) => {
+			if (result) options.onFlushResult?.(result, workflowId);
+		});
+	}
+
 	watch(
 		[
 			() => toValue(options.workflowId),
 			() => toValue(options.isAgentBuilding),
 			() => toValue(options.savedWorkflowChecksum),
+			// Saved choices can load after the panel opens.
+			() => savedCredentialBinds.value.map(({ selectionId }) => selectionId).join(),
 		],
-		([workflowId, building]) => {
-			if (!building && workflowId) {
-				void flushPendingApplies().then((result) => {
-					if (result) options.onFlushResult?.(result, workflowId);
-				});
-			}
+		([workflowId, building], [, wasBuilding]) => {
+			// The agent's build can apply a failed choice, so the flush tries it again.
+			if (wasBuilding && !building) failedSelectionIds.clear();
+			if (!building && workflowId) flushAndReport();
 		},
 		{ immediate: true },
 	);
@@ -654,6 +732,7 @@ export function useSetupPanelActions(options: {
 		applyParameterBatch,
 		flushPendingApplies,
 		pendingApplyCount,
+		failedApplyCount,
 		getPendingCredential,
 		getPendingParameterChanges,
 		isApplying,

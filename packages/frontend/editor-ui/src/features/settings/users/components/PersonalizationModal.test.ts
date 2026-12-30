@@ -1,3 +1,4 @@
+import { screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import { getDropdownItems } from '@/__tests__/utils';
@@ -158,8 +159,8 @@ describe('PersonalizationModal', () => {
 		expect(getByTestId(OTHER_MARKETING_AUTOMATION_GOAL_KEY)).toBeInTheDocument();
 	});
 
-	describe('Community Plus enrollment after submit', () => {
-		const submitSurvey = async (deploymentType: 'default' | 'cloud') => {
+	describe('submit', () => {
+		const submitSurvey = async (deploymentType: 'default' | 'cloud', submitError?: Error) => {
 			const pinia = createTestingPinia({ stubActions: false });
 			const settingsStore = useSettingsStore(pinia);
 			const usersStore = useUsersStore(pinia);
@@ -170,7 +171,9 @@ describe('PersonalizationModal', () => {
 			usersStore.usersById = {
 				owner: { id: 'owner', globalScopes: ['community:register'] } as never,
 			};
-			vi.spyOn(usersStore, 'submitPersonalizationSurvey').mockResolvedValue(undefined);
+			const submit = vi.spyOn(usersStore, 'submitPersonalizationSurvey');
+			if (submitError) submit.mockRejectedValue(submitError);
+			else submit.mockResolvedValue(undefined);
 			const openModalWithData = vi.spyOn(uiStore, 'openModalWithData');
 			// The dialog closes through the store. The survey is rendered on its own
 			// here, so mark the modal open before submit.
@@ -210,6 +213,18 @@ describe('PersonalizationModal', () => {
 				expect(useUsersStore().submitPersonalizationSurvey).toHaveBeenCalled(),
 			);
 			expect(openModalWithData).not.toHaveBeenCalled();
+		});
+
+		it('keeps the survey open when the submit fails', async () => {
+			await submitSurvey('cloud', new Error('Bad request'));
+
+			await vi.waitFor(() =>
+				expect(useUsersStore().submitPersonalizationSurvey).toHaveBeenCalled(),
+			);
+			expect(useUIStore().modalsById[PERSONALIZATION_MODAL_KEY]?.open).toBe(true);
+			expect(within(screen.getByTestId(COMPANY_TYPE_KEY)).getByRole('combobox')).toHaveValue(
+				"I'm not using n8n for work",
+			);
 		});
 	});
 });

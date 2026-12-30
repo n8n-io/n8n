@@ -1,0 +1,150 @@
+operationId: getPromotionReview
+tags:
+  - Promotions
+summary: 'Beta: Get a promotion review'
+description: |-
+  **Beta** — Breaking changes can occur without a new major version.
+
+  Fetches the latest merge request details from the Git host. Returns HTTP 404 if the review isn't in your Inbox.
+
+  Requires the `promotions:readReviews` API key scope.
+x-required-scope: promotions:readReviews
+parameters:
+  - schema:
+      type: string
+      format: uuid
+    required: true
+    description: The ID of the promotion review.
+    name: promotionReviewId
+    in: path
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            id:
+              type: string
+            state:
+              type: string
+              enum:
+                - open
+                - closed
+              description: Inbox tab. `closed` includes merged and closed reviews.
+            reviewState:
+              type: string
+              enum:
+                - open
+                - changes_requested
+                - merged
+                - closed
+              description: The Git host reports `open` and `changes_requested`. `merged` and `closed` are final.
+            reviewType:
+              type: string
+              enum:
+                - gitlab
+            title:
+              type: string
+              nullable: true
+            webUrl:
+              type: string
+              nullable: true
+            branchName:
+              type: string
+              nullable: true
+            environmentName:
+              type: string
+              nullable: true
+            requester:
+              type: object
+              nullable: true
+              properties:
+                id:
+                  type: string
+                firstName:
+                  type: string
+                  nullable: true
+                lastName:
+                  type: string
+                  nullable: true
+                email:
+                  type: string
+                  nullable: true
+              required:
+                - id
+                - firstName
+                - lastName
+                - email
+            approver:
+              type: object
+              nullable: true
+              properties:
+                id:
+                  type: string
+                firstName:
+                  type: string
+                  nullable: true
+                lastName:
+                  type: string
+                  nullable: true
+                email:
+                  type: string
+                  nullable: true
+              required:
+                - id
+                - firstName
+                - lastName
+                - email
+            remoteError:
+              type: string
+              nullable: true
+              enum:
+                - not_found
+                - auth
+                - unreachable
+                - no_connection
+                - null
+              description: Why n8n couldn't read the merge request, or `null` on success. On error, `title`, `webUrl`, and `headCommitSha` are `null`. n8n sets `hasConflicts` to `false` without checking.
+            headCommitSha:
+              type: string
+              nullable: true
+              description: Latest commit on the merge request. A later push can make it differ from `runCommitSha`.
+            runCommitSha:
+              type: string
+              nullable: true
+              description: Commit n8n pushed in the latest promotion.
+            hasConflicts:
+              type: boolean
+            createdAt:
+              type: string
+            updatedAt:
+              type: string
+          required:
+            - id
+            - state
+            - reviewState
+            - reviewType
+            - title
+            - webUrl
+            - branchName
+            - environmentName
+            - requester
+            - approver
+            - remoteError
+            - headCommitSha
+            - runCommitSha
+            - hasConflicts
+            - createdAt
+            - updatedAt
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '503':
+    $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

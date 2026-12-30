@@ -1,9 +1,10 @@
 import { AdmittanceRejectedError, type AdmittanceService } from '../admittance';
+import { UnexpectedError } from '../common';
 import {
 	createNodeLabeler,
 	deriveLoops,
 	findTriggerNode,
-	getDescendantNodeIds,
+	getTriggerReachableNodeIds,
 	GraphValidationError,
 	validateExecutableGraph,
 	type StoredWorkflowGraph,
@@ -11,16 +12,18 @@ import {
 	type WorkflowLoop,
 } from '../graph';
 import type { LifecycleEventSubscription } from '../lifecycle-events';
-import type { OrchestrationMessage, WorkQueue } from '../queue';
+import type { OrchestrationMessage, WorkQueuePublisher } from '../queue';
 import type { ResponseExpectation } from '../response-channel';
 import {
 	ExecutionNotFoundError,
 	ParentExecutionEndedError,
+	type CreateExecutionResult,
 	type ExecutionStore,
 } from './execution-store';
 import {
 	isLiveExecutionStatus,
 	type CallerContext,
+	type ErrorSourceLink,
 	type ExecutionMode,
 	type ParentLink,
 	type SeededSteps,
@@ -56,10 +59,35 @@ export interface StartExecutionRequest {
 	executionId: string;
 	/** The execution and step that asked for this one. Absent for a top-level run. */
 	parent?: ParentLink;
+	/**
+	 * The execution this error execution reports on. Only the engine's error
+	 * start sets it. A request cannot set it together with `parent`.
+	 */
+	errorSource?: ErrorSourceLink;
+	/**
+	 * Whether the engine asks the host to resolve an error workflow when this
+	 * execution fails. A cancellation never resolves one, unlike in v1. The host
+	 * decides from the error workflow settings, the mode and the suppression,
+	 * which the engine does not read. `true` is no promise: the resolver can
+	 * still answer `none`. Defaults to `false`.
+	 */
+	resolveErrorWorkflowOnFailure?: boolean;
+	/**
+	 * When the engine cancels the execution if it has not ended, ISO-8601. The
+	 * host works it out from its timeout settings, which the engine does not
+	 * read. A sub-execution never outlives the deadline of its parent. Missing
+	 * means no timeout.
+	 */
+	deadline?: string;
 }
 
 export interface StartExecutionResult {
 	executionId: string;
+	/**
+	 * Set when the request named an error source that already has an error
+	 * execution. Nothing was written and nothing starts.
+	 */
+	errorExecutionAlreadyExists?: true;
 }
 
 /** The parent link names a missing row, or a row that cannot start a sub-execution now. */
@@ -86,7 +114,7 @@ export class StartExecutionService {
 		private readonly admittance: AdmittanceService,
 		private readonly executionStore: ExecutionStore,
 		private readonly stepStore: StepStore,
-		private readonly workQueue: WorkQueue<OrchestrationMessage>,
+		private readonly workQueue: WorkQueuePublisher<OrchestrationMessage>,
 		private readonly validateGraph: (graph: WorkflowGraph) => void = validateExecutableGraph,
 	) {}
 
@@ -95,7 +123,21 @@ export class StartExecutionService {
 		// admittance capacity, and nothing is persisted for it.
 		this.validateGraph(request.graph);
 		validateSeededSteps(request.graph, request.seededSteps ?? {});
+		if (request.parent && request.errorSource) {
+			throw new UnexpectedError('An execution cannot have both a parent link and an error source');
+		}
 		if (request.parent) await this.validateParent(request.parent);
+		// Only a failed execution can have an error execution. No lock is
+		// needed: an ended execution does not change status again.
+		if (request.errorSource) {
+			const { executionId: sourceId } = request.errorSource;
+			const status = await this.executionStore.loadExecutionStatus(sourceId);
+			if (status !== 'failed') {
+				throw new UnexpectedError(
+					`Execution ${sourceId} is ${status}, so it cannot be the source of an error execution`,
+				);
+			}
+		}
 
 		const decision = await this.admittance.evaluate({ workflowId: request.workflowId });
 		if (!decision.accept) {
@@ -106,8 +148,9 @@ export class StartExecutionService {
 		// against it, so the store never gets to rename the run.
 		const { executionId } = request;
 
+		let created: CreateExecutionResult;
 		try {
-			await this.executionStore.createExecution({
+			created = await this.executionStore.createExecution({
 				id: executionId,
 				workflowId: request.workflowId,
 				// admitted; a worker flips this to 'running' when it starts
@@ -120,11 +163,17 @@ export class StartExecutionService {
 				callerContext: request.callerContext,
 				responseExpectation: request.responseExpectation ?? { kind: 'none' },
 				parent: request.parent ?? null,
+				errorSource: request.errorSource ?? null,
+				resolveErrorWorkflowOnFailure: request.resolveErrorWorkflowOnFailure ?? false,
 				lifecycleEventSubscription: request.lifecycleEventSubscription,
+				deadline: await this.deadlineFor(request),
 			});
 		} catch (error) {
 			endedParentAsInvalid(error);
 		}
+		// Only an error execution can lose to an earlier start for the same source.
+		if (created.errorExecutionAlreadyExists)
+			return { executionId, errorExecutionAlreadyExists: true };
 
 		// The persist above and this publish aren't atomic. A crash between them
 		// leaves the execution 'queued' until the reconciliation sweeper
@@ -135,6 +184,21 @@ export class StartExecutionService {
 		});
 
 		return { executionId };
+	}
+
+	/**
+	 * The requested deadline, or the parent's when that comes first. A
+	 * sub-execution ends with its parent, so it cannot outlive the parent's
+	 * deadline. When the parent's deadline cancels it, the sub-execution also
+	 * reads as timed out.
+	 */
+	private async deadlineFor({ deadline, parent }: StartExecutionRequest): Promise<Date | null> {
+		const own = deadline === undefined ? null : new Date(deadline);
+		if (!parent) return own;
+		const parentDeadline = await this.executionStore.loadDeadline(parent.executionId);
+		if (own === null) return parentDeadline;
+		if (parentDeadline === null) return own;
+		return own < parentDeadline ? own : parentDeadline;
 	}
 
 	/**
@@ -215,8 +279,11 @@ function toStoredGraph(graph: WorkflowGraph, seededSteps: SeededSteps): StoredWo
  * for that pass, so this check makes sure that cannot happen:
  *
  * - The trigger cannot be seeded. Its outputs arrive as `triggerOutputs`.
- * - Every seeded node must be downstream of the trigger. The run never
- *   reaches any other node, so its seeded outputs would never be used.
+ * - A seeded node must be in the graph.
+ * - A seeded node with edges must be downstream of the trigger. The run never
+ *   reaches any other such node, so its seeded outputs would never be used.
+ * - A seeded node without edges need not be reachable: it runs only as a
+ *   spawned step, and every such step completes with its single pass.
  * - A node outside any loop runs once, so it must have exactly one pass.
  * - A loop is seeded whole or not at all. The caller must seed the batch node
  *   with t + 1 passes, where every pass but the last fills the loop slot and
@@ -229,10 +296,12 @@ function toStoredGraph(graph: WorkflowGraph, seededSteps: SeededSteps): StoredWo
 function validateSeededSteps(graph: WorkflowGraph, seededSteps: SeededSteps): void {
 	// The graph was validated first, so the trigger exists.
 	const trigger = findTriggerNode(graph);
-	const reachable = new Set(trigger ? getDescendantNodeIds(graph, trigger.id) : []);
+	const reachable = getTriggerReachableNodeIds(graph);
 	const loops = deriveLoops(graph);
 	const loopMemberIds = union(loops.map((loop) => loop.memberIds));
 	const name = createNodeLabeler(graph);
+	const nodeIds = new Set(graph.nodes.map((node) => node.id));
+	const connected = new Set(graph.edges.flatMap((edge) => [edge.from, edge.to]));
 
 	for (const [nodeId, passes] of Object.entries(seededSteps)) {
 		if (nodeId === trigger?.id) {
@@ -240,7 +309,12 @@ function validateSeededSteps(graph: WorkflowGraph, seededSteps: SeededSteps): vo
 				'The trigger cannot be seeded; send its payload as triggerOutputs',
 			);
 		}
-		if (!reachable.has(nodeId)) {
+		if (!nodeIds.has(nodeId)) {
+			throw new GraphValidationError(
+				`Seeded step names node ${name(nodeId)}, which is not in the graph`,
+			);
+		}
+		if (connected.has(nodeId) && !reachable.has(nodeId)) {
 			throw new GraphValidationError(
 				`Seeded step names node ${name(nodeId)}, which the trigger does not reach`,
 			);

@@ -16,7 +16,7 @@ export const credentialsSuspendSchema = z.object({
 
 export const credentialsResumeSchema = z.object({
 	approved: z.boolean(),
-	credentials: z.record(z.string()).optional(),
+	credentials: z.record(z.string(), z.string()).optional(),
 	autoSetup: z.object({ credentialType: z.string(), attemptId: z.string().optional() }).optional(),
 });
 

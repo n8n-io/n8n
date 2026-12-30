@@ -145,7 +145,7 @@ const validationError = computed<{ message: string } | null>(() => {
 	if (error) {
 		if ('messageKey' in error) {
 			return {
-				message: t(error.messageKey, error.options),
+				message: t(error.messageKey, error.options, error.count),
 			};
 		} else {
 			return {
@@ -192,9 +192,6 @@ defineExpose({ inputRef });
 		:required="required && showRequiredAsterisk"
 		:size="labelSize"
 	>
-		<template #content>
-			{{ tooltipText }}
-		</template>
 		<N8nSwitch
 			:id="name"
 			size="large"

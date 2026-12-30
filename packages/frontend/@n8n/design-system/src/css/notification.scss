@@ -96,6 +96,12 @@
 	.el-icon.el-notification--warning {
 		color: var.$notification-warning-icon-color;
 	}
+
+	&.el-notification--keep-title-case {
+		.el-notification__title:first-letter {
+			text-transform: none;
+		}
+	}
 }
 
 .el-notification-fade-enter-from {

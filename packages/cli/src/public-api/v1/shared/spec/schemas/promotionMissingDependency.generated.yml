@@ -1,0 +1,108 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - credential
+      - variable
+      - workflow
+      - dataTable
+    description: '`workflow` includes sub-workflows and error workflows.'
+  id:
+    type: string
+    minLength: 1
+    description: ID the workflow references. Variables have no ID.
+  name:
+    type: string
+  credentialType:
+    type: string
+    minLength: 1
+  group:
+    type: string
+    enum:
+      - needs-action
+      - outside-access
+      - other-project
+      - personal
+    description: |-
+      For Apply, `needs-action` means you can fix the issue here. For Promote, `other-project` means the promotion excludes an accessible team project. `personal` means the dependency belongs to a personal project.
+
+      `outside-access` means you can't access the project or, for Apply, the branch has no project for the dependency (`not-on-branch`).
+  reason:
+    type: string
+    enum:
+      - not-on-branch
+      - personal-project
+      - not-on-instance
+      - not-shared
+      - type-mismatch
+      - unknown-type
+      - incompatible-usage-scope
+      - archived
+      - caller-policy
+  accessible:
+    type: boolean
+    description: Whether you can access the dependency's project.
+  project:
+    type: object
+    properties:
+      id:
+        type: string
+        minLength: 1
+      name:
+        type: string
+    required:
+      - id
+      - name
+    description: Team project that owns the dependency. Only available for `other-project`.
+  blocking:
+    type: boolean
+    description: If `true`, resolve the dependency before continuing. If `false`, you can continue with `confirmMissingDependencies`. Always `false` for Promote.
+  condition:
+    type: string
+    enum:
+      - target-selected
+      - target-not-selected
+    description: In a project Apply preview, `target-selected` applies only if you select this workflow ID. `target-not-selected` applies only if you omit it. Without a condition, the issue applies to any selection.
+  consumers:
+    type: array
+    items:
+      type: object
+      properties:
+        project:
+          type: object
+          properties:
+            id:
+              type: string
+              minLength: 1
+            name:
+              type: string
+          required:
+            - id
+            - name
+        workflows:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                minLength: 1
+              name:
+                type: string
+            required:
+              - id
+              - name
+          minItems: 1
+      required:
+        - project
+        - workflows
+    description: Workflows that use this dependency. Empty if you selected an unused credential.
+required:
+  - kind
+  - name
+  - group
+  - reason
+  - accessible
+  - blocking
+  - consumers

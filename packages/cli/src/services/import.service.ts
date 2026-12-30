@@ -1,3 +1,4 @@
+import { isValidSourceWorkflowId } from '@n8n/api-types';
 import { Logger, safeJoinPath } from '@n8n/backend-common';
 import type { TagEntity, ICredentialsDb, User } from '@n8n/db';
 import {
@@ -14,6 +15,7 @@ import {
 } from '@n8n/db';
 import type { PolicyCleared, PolicyViolation } from '@n8n/decorators';
 import { Service } from '@n8n/di';
+import { UserError } from '@n8n/errors';
 import { DataSource, EntityManager, In, type EntityMetadata } from '@n8n/typeorm';
 import { createReadStream } from 'fs';
 import { readdir, readFile } from 'fs/promises';
@@ -27,7 +29,7 @@ import {
 	type IWorkflowBase,
 } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { IWorkflowWithVersionMetadata } from '@/interfaces';
 import {
@@ -50,6 +52,7 @@ import {
 } from '@/workflow-helpers';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import { sortSubWorkflowsFirst } from '@/workflows/sub-workflow-order';
+import { summarizeTimeSaved, type TimeSavedSummary } from '@/workflows/time-saved-summary';
 import { WorkflowService } from '@/workflows/workflow.service';
 
 import { DATA_TABLE_ROWS_FILE_PREFIX } from './data-table-export.constants';
@@ -76,20 +79,22 @@ export class ImportService {
 
 	private dbTags: TagEntity[] = [];
 
+	// Postgres uses SET LOCAL so the setting ends with the import transaction, also when the
+	// import returns early. A session-level SET would stay on a connection that a pooler shares.
 	private foreignKeyCommands: Record<'enable' | 'disable', Record<string, string>> = {
 		disable: {
 			sqlite: 'PRAGMA defer_foreign_keys = ON;',
 			'sqlite-pooled': 'PRAGMA defer_foreign_keys = ON;',
 			'sqlite-memory': 'PRAGMA defer_foreign_keys = ON;',
-			postgres: 'SET session_replication_role = replica;',
-			postgresql: 'SET session_replication_role = replica;',
+			postgres: 'SET LOCAL session_replication_role = replica;',
+			postgresql: 'SET LOCAL session_replication_role = replica;',
 		},
 		enable: {
 			sqlite: 'PRAGMA defer_foreign_keys = OFF;',
 			'sqlite-pooled': 'PRAGMA defer_foreign_keys = OFF;',
 			'sqlite-memory': 'PRAGMA defer_foreign_keys = OFF;',
-			postgres: 'SET session_replication_role = ORIGIN;',
-			postgresql: 'SET session_replication_role = ORIGIN;',
+			postgres: 'SET LOCAL session_replication_role = ORIGIN;',
+			postgresql: 'SET LOCAL session_replication_role = ORIGIN;',
 		},
 	};
 
@@ -121,7 +126,10 @@ export class ImportService {
 		projectId: string,
 		userId: string,
 		{ activeState = 'false' }: { activeState?: 'false' | 'fromJson' },
-	): Promise<{ violations: WorkflowImportViolations[] }> {
+	): Promise<{
+		violations: WorkflowImportViolations[];
+		imported: Array<{ workflowId: string; timeSaved: TimeSavedSummary }>;
+	}> {
 		await this.initRecords();
 
 		const user = await this.userRepository.findOneOrFail({
@@ -161,6 +169,13 @@ export class ImportService {
 				existingOwnerProjects =
 					await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(workflowIds);
 			}
+		}
+
+		const invalidIds = workflowIds.filter(
+			(id) => !existingWorkflowIds.has(id) && !isValidSourceWorkflowId(id),
+		);
+		if (invalidIds.length > 0) {
+			throw new UserError(`Invalid workflow ids: ${invalidIds.join(', ')}`);
 		}
 
 		const violations: WorkflowImportViolations[] = [];
@@ -268,11 +283,20 @@ export class ImportService {
 
 				// Each workflow carries its own clearance: one token per subject, so a batch cannot
 				// have one cleared workflow vouch for another.
+				// Do not write the version counter of the file. A file exported before later changes has a
+				// lower counter, and the workflow index then keeps the rows of the newer version.
+				// The database increases the counter when the imported content is different.
+				workflow.versionCounter = undefined;
 				const workflowId = await this.workflowRepository.upsertImportedContent(workflow, {
 					...ctx,
 					policyCleared: cleared,
 				});
-				insertedWorkflows.push({ ...workflow, id: workflowId }); // Collect inserted workflow with correct ID, for indexing later.
+				const { versionCounter } = await tx.findOneOrFail(WorkflowEntity, {
+					select: { versionCounter: true },
+					where: { id: workflowId },
+				});
+				// Collect inserted workflow with correct ID and stored counter, for indexing later.
+				insertedWorkflows.push({ ...workflow, id: workflowId, versionCounter });
 
 				if (shouldActivate) {
 					workflowsToActivate.push({ workflowId, versionId: versionIdToActivate });
@@ -333,7 +357,12 @@ export class ImportService {
 			await this.workflowIndexService.updateIndexForDraft(workflow);
 		}
 
-		return { violations };
+		const imported = insertedWorkflows.map((workflow) => ({
+			workflowId: workflow.id,
+			timeSaved: summarizeTimeSaved(workflow),
+		}));
+
+		return { violations, imported };
 	}
 
 	private sortWorkflowsForActivation(

@@ -94,7 +94,7 @@ jobs:
         # A manual run has no base ref. It takes the branch picked in the
         # Run-workflow dropdown, which is where this file came from, so the
         # workflow and the scripts it runs stay from one commit.
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ github.event.pull_request.base.ref || github.ref_name }}
           persist-credentials: false

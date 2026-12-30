@@ -38,6 +38,7 @@ Refer to the table below before you suggest a node.
 const meta: Meta<typeof N8nMarkdownEditor> = {
 	title: 'Core/MarkdownEditor',
 	component: N8nMarkdownEditor,
+	tags: ['visual'],
 	argTypes: {
 		variant: {
 			control: 'select',
@@ -117,6 +118,11 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [{ name: 'focus', action: 'focus', selector: '[contenteditable="true"]' }],
+		},
+	},
 	args: {
 		modelValue: agentInstructionsMarkdown,
 		variant: 'contained',
@@ -201,8 +207,11 @@ export const Readonly: Story = {
 export const Expanded: Story = {
 	args: {
 		...Default.args,
+		modelValue: 'Answer questions about our help center.',
 		allowExpandedView: true,
-		maxHeight: '320px',
+		showToolbar: 'floating',
+		expandedViewToolbarMode: 'always',
+		expandedViewMinHeight: 'min(60dvh, calc(var(--height--5xl) * 5))',
 	},
 	parameters: {
 		docs: {

@@ -34,7 +34,7 @@ function entryBlocks(entry: RawTarEntry): Buffer {
 	const headerBlock = header.block;
 	if (!headerBlock) throw new Error('tar header failed to encode');
 
-	if (content.length === 0) return headerBlock;
+	if (content.length === 0) return Buffer.from(headerBlock);
 	const data = Buffer.alloc(Math.ceil(content.length / BLOCK_SIZE) * BLOCK_SIZE);
 	content.copy(data);
 	return Buffer.concat([headerBlock, data]);

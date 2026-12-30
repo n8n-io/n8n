@@ -174,6 +174,15 @@ describe('UserRepository (both kinds)', () => {
 			expect(accountFullName(byId.get(person.id)!)).toBe(`${person.firstName} ${person.lastName}`);
 		});
 
+		it('loads a service account with its details when it finds it by id', async () => {
+			const serviceAccount = await createServiceAccount();
+
+			const loaded = await userRepository.findByIdWithRole(serviceAccount.id);
+
+			expect(loaded).toBeInstanceOf(ServiceAccount);
+			expect(accountFullName(loaded!)).toBe('Deploy bot');
+		});
+
 		it('loads the details of a service account reached through a relation', async () => {
 			const serviceAccount = await createServiceAccount();
 			const project = await createTeamProject(undefined, serviceAccount);
@@ -184,6 +193,26 @@ describe('UserRepository (both kinds)', () => {
 			});
 
 			expect(relations.map(({ user }) => accountFullName(user))).toEqual(['Deploy bot']);
+		});
+	});
+
+	describe('names by ids', () => {
+		it('names each kind only through its own repository', async () => {
+			const person = await createMember();
+			const serviceAccount = await createServiceAccount();
+			const ids = [person.id, serviceAccount.id, '00000000-0000-4000-8000-000000000000'];
+
+			const people = await Container.get(PersonRepository).getNamesByIds(ids);
+			const serviceAccounts = await Container.get(ServiceAccountRepository).findNamesByIds(ids);
+
+			expect(people).toEqual([
+				expect.objectContaining({
+					id: person.id,
+					firstName: person.firstName,
+					lastName: person.lastName,
+				}),
+			]);
+			expect(serviceAccounts).toEqual([{ id: serviceAccount.id, name: 'Deploy bot' }]);
 		});
 	});
 

@@ -1,0 +1,29 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - workflow-archive-forbidden
+  sourceWorkflowId:
+    type: string
+  existingWorkflowId:
+    type: string
+  name:
+    type: string
+  projectId:
+    type: string
+    description: Project that owns the matched workflow.
+  transition:
+    type: string
+    enum:
+      - archive
+      - unarchive
+    description: Action needed to match the workflow's archive status to the package.
+required:
+  - type
+  - sourceWorkflowId
+  - existingWorkflowId
+  - name
+  - projectId
+  - transition
+description: You need `workflow:delete` to archive or restore the matching workflow.

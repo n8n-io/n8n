@@ -1,27 +1,18 @@
 type: object
 properties:
-  whoCanPromote:
+  reviewsEnabled:
+    type: boolean
+    description: Turn reviews on or off. If off, all promotions push to the base branch regardless of `requireApproval` or environment settings. Defaults to `true`.
+  requireApproval:
     type: string
     enum:
-      - instanceAdmins
-      - projectAdmins
-      - projectAdminsAndEditors
-    description: 'Who can promote a project and see its promotion reviews. `instanceAdmins`: only instance owners and admins. `projectAdmins`: also project admins, in their projects. `projectAdminsAndEditors`: also project admins and editors, in their projects.'
-  whoCanApprove:
-    type: string
-    enum:
-      - instanceAdmins
-      - projectAdmins
-      - projectAdminsAndEditors
-    description: 'Who can see and approve the promotion reviews of a project. `instanceAdmins`: only instance owners and admins. `projectAdmins`: also project admins, in their projects. `projectAdminsAndEditors`: also project admins and editors, in their projects.'
-  whoCanApply:
-    type: string
-    enum:
-      - instanceAdmins
-      - projectAdmins
-      - projectAdminsAndEditors
-    description: 'Who can apply changes into a project. `instanceAdmins`: only instance owners and admins. `projectAdmins`: also project admins, in their projects. `projectAdminsAndEditors`: also project admins and editors, in their projects.'
+      - whenConfigured
+      - alwaysRequired
+    description: For GitLab, `whenConfigured` uses each environment's review setting. `alwaysRequired` opens a merge request for every promotion when reviews are on. Generic Git always pushes to the base branch.
+  projectEnvironments:
+    type: boolean
+    description: Whether projects can use their own promotion environments.
 required:
-  - whoCanPromote
-  - whoCanApprove
-  - whoCanApply
+  - reviewsEnabled
+  - requireApproval
+  - projectEnvironments

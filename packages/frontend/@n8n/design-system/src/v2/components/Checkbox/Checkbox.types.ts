@@ -6,6 +6,8 @@ export type CheckboxProps = Pick<
 > & {
 	label?: string;
 	indeterminate?: boolean;
+	/** Checked state. Bind it with `v-model`. Without it, the checkbox uses `defaultValue`. */
+	modelValue?: boolean;
 };
 
 export type CheckboxSlots = {
@@ -14,4 +16,6 @@ export type CheckboxSlots = {
 
 export type CheckboxEmits = {
 	change: [event: Event];
+	/** Emitted when the user checks or clears the checkbox. */
+	'update:modelValue': [value: boolean];
 };

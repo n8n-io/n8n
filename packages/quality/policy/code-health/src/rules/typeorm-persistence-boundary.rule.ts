@@ -1,7 +1,8 @@
 import { BaseRule } from '@n8n/rules-engine';
 import type { Violation } from '@n8n/rules-engine';
-import { Node, Project, SyntaxKind } from 'ts-morph';
-import type { ImportDeclaration, SourceFile } from 'ts-morph';
+import fg from 'fast-glob';
+import { ts } from 'ts-morph';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import type { CodeHealthContext } from '../context.js';
@@ -37,8 +38,10 @@ const DEFAULT_ALLOWED_FILES = [
 	// Engine v2 keeps its persistence infrastructure and composition root in one package.
 	'packages/@n8n/engine/src/database/create-stores.ts',
 	'packages/@n8n/engine/src/database/data-source.ts',
+	'packages/@n8n/engine/src/database/run-migrations.ts',
 	'packages/@n8n/engine/src/database/typeorm-execution-store.ts',
 	'packages/@n8n/engine/src/database/typeorm-execution-view-store.ts',
+	'packages/@n8n/engine/src/database/typeorm-step-journal-store.ts',
 	'packages/@n8n/engine/src/database/typeorm-step-store.ts',
 	'packages/@n8n/engine/src/runtime/create-engine-runtime.ts',
 ];
@@ -66,20 +69,35 @@ function normalizedRelativePath(rootDir: string, filePath: string): string {
 	return path.relative(rootDir, filePath).split(path.sep).join('/');
 }
 
-function namedImportBindings(declaration: ImportDeclaration, importedName: string): string[] {
-	return declaration
-		.getNamedImports()
-		.filter((specifier) => specifier.getName() === importedName)
-		.map((specifier) => specifier.getAliasNode()?.getText() ?? specifier.getName());
+function namedImportBindings(declaration: ts.ImportDeclaration, importedName: string): string[] {
+	const bindings = declaration.importClause?.namedBindings;
+	if (!bindings || !ts.isNamedImports(bindings)) return [];
+	return bindings.elements
+		.filter((specifier) => (specifier.propertyName?.text ?? specifier.name.text) === importedName)
+		.map((specifier) => specifier.name.text);
 }
 
-function isPersistenceAdapter(file: SourceFile): boolean {
-	const typeormImports = file
-		.getImportDeclarations()
-		.filter((declaration) => declaration.getModuleSpecifierValue() === TYPEORM_PACKAGE);
-	const dbImports = file
-		.getImportDeclarations()
-		.filter((declaration) => declaration.getModuleSpecifierValue() === DB_PACKAGE);
+function importDeclarationsOf(file: ts.SourceFile): ts.ImportDeclaration[] {
+	const declarations: ts.ImportDeclaration[] = [];
+	for (const statement of file.statements) {
+		if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
+			declarations.push(statement);
+		}
+	}
+	return declarations;
+}
+
+function moduleSpecifierText(declaration: ts.ImportDeclaration): string {
+	return (declaration.moduleSpecifier as ts.StringLiteral).text;
+}
+
+function isPersistenceAdapter(file: ts.SourceFile, imports: ts.ImportDeclaration[]): boolean {
+	const typeormImports = imports.filter(
+		(declaration) => moduleSpecifierText(declaration) === TYPEORM_PACKAGE,
+	);
+	const dbImports = imports.filter(
+		(declaration) => moduleSpecifierText(declaration) === DB_PACKAGE,
+	);
 
 	const entityNames = new Set(
 		typeormImports.flatMap((declaration) => namedImportBindings(declaration, 'Entity')),
@@ -90,26 +108,37 @@ function isPersistenceAdapter(file: SourceFile): boolean {
 	]);
 	const namespaceNames = new Set(
 		typeormImports.flatMap((declaration) => {
-			const namespace = declaration.getNamespaceImport();
-			return namespace ? [namespace.getText()] : [];
+			const bindings = declaration.importClause?.namedBindings;
+			return bindings && ts.isNamespaceImport(bindings) ? [bindings.name.text] : [];
 		}),
 	);
 
-	return file.getClasses().some((cls) => {
-		const hasEntityDecorator = cls.getDecorators().some((decorator) => {
-			const expression = decorator.getExpression();
-			const target = Node.isCallExpression(expression) ? expression.getExpression() : expression;
-			const name = target.getText();
-			return entityNames.has(name) || [...namespaceNames].some((ns) => name === `${ns}.Entity`);
-		});
+	for (const statement of file.statements) {
+		if (!ts.isClassDeclaration(statement)) continue;
+
+		const decorators = ts.canHaveDecorators(statement) ? ts.getDecorators(statement) : undefined;
+		const hasEntityDecorator =
+			decorators?.some((decorator) => {
+				const expression = decorator.expression;
+				const target = ts.isCallExpression(expression) ? expression.expression : expression;
+				const name = target.getText(file);
+				return entityNames.has(name) || [...namespaceNames].some((ns) => name === `${ns}.Entity`);
+			}) ?? false;
 		if (hasEntityDecorator) return true;
 
-		const base = cls.getExtends()?.getExpression().getText();
-		return (
+		const extendsClause = statement.heritageClauses?.find(
+			(clause) => clause.token === ts.SyntaxKind.ExtendsKeyword,
+		);
+		const base = extendsClause?.types[0]?.expression.getText(file);
+		if (
 			base !== undefined &&
 			(repositoryNames.has(base) || [...namespaceNames].some((ns) => base === `${ns}.Repository`))
-		);
-	});
+		) {
+			return true;
+		}
+	}
+
+	return false;
 }
 
 /** Enforces the TypeORM persistence boundary without prescribing a package layout. */
@@ -147,26 +176,24 @@ export class TypeormPersistenceBoundaryRule extends BaseRule<CodeHealthContext> 
 			}
 
 			const packageDir = path.dirname(packageJsonPath);
-			const project = new Project({
-				skipAddingFilesFromTsConfig: true,
-				skipFileDependencyResolution: true,
-			});
 			const packagePath = relativeDir(context.rootDir, packageJsonPath);
-			const patterns = SOURCE_GLOBS.map((glob) => {
-				const prefix = glob.startsWith('!') ? '!' : '';
-				const relativeGlob = prefix ? glob.slice(1) : glob;
-				return `${prefix}${packageDir}/${relativeGlob}`.replaceAll('\\', '/');
-			});
+			const files = await fg(SOURCE_GLOBS, { cwd: packageDir, absolute: true });
 
-			project.addSourceFilesAtPaths(patterns);
-			for (const file of project.getSourceFiles()) {
-				const relativeFile = normalizedRelativePath(context.rootDir, file.getFilePath());
+			for (const filePath of files) {
+				const relativeFile = normalizedRelativePath(context.rootDir, filePath);
 				if (
 					allowedFiles.has(relativeFile) ||
 					allowedDirectories.some((directory) => relativeFile.startsWith(`${directory}/`))
 				) {
 					continue;
 				}
+
+				const content = fs.readFileSync(filePath, 'utf8');
+				if (!content.includes(TYPEORM_PACKAGE) && !content.includes(DB_PACKAGE)) {
+					continue;
+				}
+
+				const file = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, false);
 				violations.push(...this.analyzeFile(file, packagePath));
 			}
 		}
@@ -174,16 +201,18 @@ export class TypeormPersistenceBoundaryRule extends BaseRule<CodeHealthContext> 
 		return violations;
 	}
 
-	private analyzeFile(file: SourceFile, packagePath: string): Violation[] {
+	private analyzeFile(file: ts.SourceFile, packagePath: string): Violation[] {
 		const violations: Violation[] = [];
-		const adapter = isPersistenceAdapter(file);
+		const imports = importDeclarationsOf(file);
+		const adapter = isPersistenceAdapter(file, imports);
 
-		for (const declaration of file.getImportDeclarations()) {
-			const source = declaration.getModuleSpecifierValue();
+		for (const declaration of imports) {
+			const source = moduleSpecifierText(declaration);
 			if (source === TYPEORM_PACKAGE || source.startsWith(`${TYPEORM_PACKAGE}/`)) {
 				if (!adapter) {
 					violations.push(
 						this.importViolation(
+							file,
 							declaration,
 							'Business logic imports TypeORM directly.',
 							'Add a use-case repository method, or move this query into a persistence adapter.',
@@ -194,43 +223,57 @@ export class TypeormPersistenceBoundaryRule extends BaseRule<CodeHealthContext> 
 			}
 
 			if (source !== DB_PACKAGE) continue;
-			for (const specifier of declaration.getNamedImports()) {
-				const importedName = specifier.getName();
-				if (!GUARDED_DB_REEXPORTS.has(importedName)) continue;
-				violations.push(
-					this.importViolation(
-						specifier,
-						`${packagePath} imports the TypeORM re-export \`${importedName}\` from @n8n/db.`,
-						'Import TypeORM directly in a persistence adapter. Add a use-case repository method for business logic.',
-					),
-				);
+			const bindings = declaration.importClause?.namedBindings;
+			if (bindings && ts.isNamedImports(bindings)) {
+				for (const specifier of bindings.elements) {
+					const importedName = specifier.propertyName?.text ?? specifier.name.text;
+					if (!GUARDED_DB_REEXPORTS.has(importedName)) continue;
+					violations.push(
+						this.importViolation(
+							file,
+							specifier,
+							`${packagePath} imports the TypeORM re-export \`${importedName}\` from @n8n/db.`,
+							'Import TypeORM directly in a persistence adapter. Add a use-case repository method for business logic.',
+						),
+					);
+				}
 			}
 
-			const namespace = declaration.getNamespaceImport()?.getText();
-			if (!namespace) continue;
-			for (const access of file.getDescendantsOfKind(SyntaxKind.PropertyAccessExpression)) {
-				if (access.getExpression().getText() !== namespace) continue;
-				const importedName = access.getName();
-				if (!GUARDED_DB_REEXPORTS.has(importedName)) continue;
-				violations.push(
-					this.importViolation(
-						access,
-						`${packagePath} accesses the TypeORM re-export \`${importedName}\` through the @n8n/db namespace.`,
-						'Import TypeORM directly in a persistence adapter. Add a use-case repository method for business logic.',
-					),
-				);
-			}
+			if (!bindings || !ts.isNamespaceImport(bindings)) continue;
+			const namespace = bindings.name.text;
+			const visit = (node: ts.Node): void => {
+				if (ts.isPropertyAccessExpression(node) && node.expression.getText(file) === namespace) {
+					const importedName = node.name.text;
+					if (GUARDED_DB_REEXPORTS.has(importedName)) {
+						violations.push(
+							this.importViolation(
+								file,
+								node,
+								`${packagePath} accesses the TypeORM re-export \`${importedName}\` through the @n8n/db namespace.`,
+								'Import TypeORM directly in a persistence adapter. Add a use-case repository method for business logic.',
+							),
+						);
+					}
+				}
+				ts.forEachChild(node, visit);
+			};
+			ts.forEachChild(file, visit);
 		}
 
 		return violations;
 	}
 
-	private importViolation(node: Node, message: string, suggestion: string): Violation {
-		const position = node.getSourceFile().getLineAndColumnAtPos(node.getStart());
+	private importViolation(
+		file: ts.SourceFile,
+		node: ts.Node,
+		message: string,
+		suggestion: string,
+	): Violation {
+		const position = file.getLineAndCharacterOfPosition(node.getStart(file));
 		return this.createViolation(
-			node.getSourceFile().getFilePath(),
-			position.line,
-			position.column,
+			file.fileName,
+			position.line + 1,
+			position.character + 1,
 			message,
 			suggestion,
 		);

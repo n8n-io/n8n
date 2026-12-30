@@ -27,7 +27,9 @@ function parseAdmins(values: string[]): Map<string, string> | string {
 
 export default class PromotionEnvironmentCreateMissingProjects extends BaseCommand {
 	static override description =
-		'Create the team projects of the Apply package whose IDs do not exist on this instance. Each project is created empty, with the ID, name, icon, description, and telemetry tags from the package. You become its project admin, and --admin adds another user as project admin. Then apply changes to each project with apply-selection. Exits 1 when a project could not be created or its admin could not be assigned.';
+		'Create team projects missing from this instance\n\n' +
+		'Creates empty projects with the IDs and details from the Apply branch. You become their admin. For project environments, run add-project before apply-selection.\n\n' +
+		"Exit 1 means n8n couldn't create a project or assign an admin.";
 
 	static override examples = [
 		'<%= config.bin %> promotion-environment create-missing-projects env-1',
@@ -44,12 +46,12 @@ export default class PromotionEnvironmentCreateMissingProjects extends BaseComma
 		project: Flags.string({
 			char: 'p',
 			description:
-				'Project ID to create (repeat for more than one). Without it, all missing projects are created.',
+				'Project ID to create. Repeat to select more projects. Defaults to all missing projects.',
 			multiple: true,
 		}),
 		admin: Flags.string({
 			description:
-				'Project admin to assign, as <projectId>=<userId> (repeat for more than one). The user is added as project admin after the project is created.',
+				'Add one admin per project with <projectId>=<userId>. Repeat for other projects.',
 			multiple: true,
 		}),
 	};

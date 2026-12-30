@@ -1,10 +1,12 @@
 import { Flags } from '@oclif/core';
 
+import { GENERIC_GIT_REVIEW_WARNING, hasReviewSettingWithoutEffect } from './review-warning';
 import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentCreate extends BaseCommand {
 	static override description =
-		'Create a promotion environment for one direction on an existing provider, from JSON. The settings must match the direction.';
+		'Create a promotion environment from JSON\n\n' +
+		'Use an existing provider and settings for one direction. Project environments need a dedicated provider.';
 
 	static override examples = [
 		'echo \'{"name":"Production","scope":"instance","providerId":"prov-1","remote":{"schemaVersion":1,"remoteUrl":"git@github.com:acme/flows.git"},"direction":"promote","settings":{"schemaVersion":1,"baseBranchName":"main","createBranchOnPromotion":false}}\' | <%= config.bin %> promotion-environment create --stdin',
@@ -22,7 +24,9 @@ export default class PromotionEnvironmentCreate extends BaseCommand {
 		const { flags } = await this.parse(PromotionEnvironmentCreate);
 		await this.execute(async () => {
 			const body = JSON.parse(this.readInput(flags)) as unknown;
-			this.output(await this.getClient(flags).createPromotionEnvironment(body), flags);
+			const environment = await this.getClient(flags).createPromotionEnvironment(body);
+			this.output(environment, flags);
+			if (hasReviewSettingWithoutEffect(environment)) this.logToStderr(GENERIC_GIT_REVIEW_WARNING);
 		});
 	}
 }

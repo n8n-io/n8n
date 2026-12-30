@@ -48,6 +48,10 @@ tags:
     x-displayName: Credential Type Policy
     x-parent: InstanceSettings
     description: Preview — breaking changes may still occur without major version bump.
+  - name: CustomField
+    x-displayName: Custom Fields
+    x-parent: BuildAndRun
+    description: Operations about custom field definitions of workflows and agents
   - name: DataTable
     x-displayName: Data Tables
     x-parent: BuildAndRun
@@ -60,6 +64,10 @@ tags:
     x-displayName: Evaluations
     x-parent: BuildAndRun
     description: Operations about evaluation test runs
+  - name: ExecutionLimits
+    x-displayName: Execution Limits
+    x-parent: InstanceSettings
+    description: Preview — breaking changes may still occur without major version bump.
   - name: Executions
     x-displayName: Executions
     x-parent: BuildAndRun
@@ -79,7 +87,7 @@ tags:
   - name: N8nPackage
     x-displayName: n8n Packages
     x-parent: InstanceOperations
-    description: Beta — breaking changes may still occur without major version bump.
+    description: Import and export n8n packages. This API is in beta.
   - name: NodeTypePolicy
     x-displayName: Node Type Policy
     x-parent: InstanceSettings
@@ -91,7 +99,7 @@ tags:
   - name: Promotions
     x-displayName: Promotions
     x-parent: InstanceOperations
-    description: Beta — breaking changes may still occur without major version bump.
+    description: Move changes between n8n instances through Git. This API is in beta.
   - name: Role
     x-displayName: Roles
     x-parent: AccessAndOrganization
@@ -124,6 +132,10 @@ tags:
     x-displayName: Settings SSO SAML
     x-parent: InstanceSettings
     description: Operations about SAML SSO settings
+  - name: Skill
+    x-displayName: Skills
+    x-parent: BuildAndRun
+    description: Operations about skills
   - name: SourceControl
     x-displayName: Source Control
     x-parent: InstanceOperations

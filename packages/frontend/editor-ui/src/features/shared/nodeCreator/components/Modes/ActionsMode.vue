@@ -342,15 +342,14 @@ const callouts = computed<INodeCreateElement[]>(() => []);
 					:expanded="!isTriggerRootView || parsedTriggerActions.length === 0"
 					@selected="onSelected"
 				>
-					<N8nCallout
-						v-if="!usersStore.userActivated && isTriggerRootView"
-						theme="info"
-						iconless
-						slim
-						data-test-id="actions-panel-activation-callout"
-					>
-						<span v-n8n-html="i18n.baseText('nodeCreator.actionsCallout.triggersStartWorkflow')" />
-					</N8nCallout>
+					<!-- Pass the slot only when the callout shows, so no empty slot wrapper renders -->
+					<template v-if="!usersStore.userActivated && isTriggerRootView" #default>
+						<N8nCallout theme="info" iconless slim data-test-id="actions-panel-activation-callout">
+							<span
+								v-n8n-html="i18n.baseText('nodeCreator.actionsCallout.triggersStartWorkflow')"
+							/>
+						</N8nCallout>
+					</template>
 					<!-- Empty state -->
 					<template #empty>
 						<N8nInfoTip v-if="!search" theme="info" type="note" :class="$style.actionsEmpty">

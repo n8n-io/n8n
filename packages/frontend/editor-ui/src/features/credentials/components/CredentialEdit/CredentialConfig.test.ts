@@ -11,6 +11,8 @@ import { createTestingPinia } from '@pinia/testing';
 import type { RenderOptions } from '@/__tests__/render';
 import { createComponentRenderer } from '@/__tests__/render';
 import { STORES } from '@n8n/stores';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import type { QuickConnectOption } from '@n8n/api-types';
 import { vi } from 'vitest';
 import { useCredentialsStore } from '../../credentials.store';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
@@ -1235,6 +1237,117 @@ describe('CredentialConfig', () => {
 		});
 	});
 
+	describe('Quick connect on node-less surfaces', () => {
+		const pineconeCredentialType: ICredentialType = {
+			name: 'pineconeApi',
+			displayName: 'Pinecone API',
+			properties: [{ displayName: 'API Key', name: 'apiKey', type: 'string', default: '' }],
+		};
+
+		const pineconeOption: QuickConnectOption = {
+			packageName: '@n8n/n8n-nodes-langchain',
+			credentialType: 'pineconeApi',
+			text: 'Connect to Pinecone in one click',
+			quickConnectType: 'pinecone',
+			config: { integrationId: 'test-integration-id' },
+		};
+
+		const writePermissions = {
+			create: true,
+			update: true,
+			read: true,
+			delete: false,
+			share: false,
+			list: true,
+			move: false,
+		};
+
+		function renderInQuickConnectMode(quickConnectOptions?: { options: QuickConnectOption[] }) {
+			const pinia = createTestingPinia({
+				initialState: {
+					[STORES.SETTINGS]: {
+						settings: { enterprise: { sharing: false, externalSecrets: false } },
+					},
+				},
+			});
+
+			if (quickConnectOptions) {
+				const settingsStore = mockedStore(useSettingsStore);
+				settingsStore.moduleSettings['quick-connect'] = quickConnectOptions;
+			}
+
+			return renderComponent({
+				pinia,
+				props: {
+					isManaged: false,
+					mode: 'new',
+					credentialType: pineconeCredentialType,
+					credentialProperties: pineconeCredentialType.properties ?? [],
+					credentialData: {} as ICredentialDataDecryptedObject,
+					isQuickConnectMode: true,
+					credentialPermissions: writePermissions,
+				},
+			});
+		}
+
+		it('shows the quick connect banner from a credential-type match without an active node', () => {
+			renderInQuickConnectMode({ options: [pineconeOption] });
+
+			expect(screen.getByTestId('quick-connect-banner')).toHaveTextContent(
+				'Connect to Pinecone in one click',
+			);
+			expect(screen.getByTestId('quick-connect-modal-button')).toBeInTheDocument();
+		});
+
+		it('shows no quick connect banner when no option is configured for the credential type', () => {
+			renderInQuickConnectMode();
+
+			expect(screen.queryByTestId('quick-connect-banner')).not.toBeInTheDocument();
+		});
+
+		it('keeps the node-scoped package match when an active node is present', () => {
+			const pinia = createTestingPinia({
+				stubActions: false,
+				initialState: {
+					[STORES.SETTINGS]: {
+						settings: { enterprise: { sharing: false, externalSecrets: false } },
+					},
+				},
+			});
+
+			const workflowsStore = useWorkflowsStore();
+			workflowsStore.setWorkflowId('test-workflow-id');
+			const ndvStore = mockedStore(useNDVStore, createWorkflowDocumentId('test-workflow-id'));
+			ndvStore.activeNode = {
+				parameters: {},
+				type: 'other-package.pinecone',
+				typeVersion: 1,
+				position: [0, 0],
+				id: 'test-node-id',
+				name: 'Test Node',
+				credentials: {},
+			} as INodeUi;
+
+			const settingsStore = mockedStore(useSettingsStore);
+			settingsStore.moduleSettings['quick-connect'] = { options: [pineconeOption] };
+
+			renderComponent({
+				pinia,
+				props: {
+					isManaged: false,
+					mode: 'new',
+					credentialType: pineconeCredentialType,
+					credentialProperties: pineconeCredentialType.properties ?? [],
+					credentialData: {} as ICredentialDataDecryptedObject,
+					isQuickConnectMode: true,
+					credentialPermissions: writePermissions,
+				},
+			});
+
+			expect(screen.queryByTestId('quick-connect-banner')).not.toBeInTheDocument();
+		});
+	});
+
 	describe('Docs callout visibility', () => {
 		const credentialTypeWithDocs: ICredentialType = {
 			name: 'testCredential',
@@ -1265,6 +1378,53 @@ describe('CredentialConfig', () => {
 			});
 
 			expect(screen.queryByText('Need help filling out these fields?')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('Ask assistant button', () => {
+		const optionalField = {
+			displayName: 'User Principal Name',
+			name: 'userPrincipalName',
+			type: 'string' as const,
+			default: '',
+		};
+
+		const renderOAuthCredential = (requiredPropertiesFilled: boolean) =>
+			renderComponent({
+				pinia: createTestingPinia({
+					initialState: {
+						[STORES.SETTINGS]: {
+							settings: {
+								enterprise: { sharing: false, externalSecrets: false },
+								aiAssistant: { enabled: true, setup: true },
+							},
+						},
+					},
+					stubActions: false,
+				}),
+				props: {
+					isManaged: false,
+					mode: 'new',
+					credentialType: { ...mockCredentialType, documentationUrl: 'slack' },
+					credentialProperties: [optionalField],
+					credentialData: {} as ICredentialDataDecryptedObject,
+					isOAuthType: true,
+					requiredPropertiesFilled,
+					credentialPermissions: { create: true, read: true, update: true },
+				},
+			});
+
+		it('is hidden when an OAuth credential has only optional fields left', () => {
+			renderOAuthCredential(true);
+
+			expect(screen.getByTestId('credential-connection-parameter')).toBeInTheDocument();
+			expect(screen.queryByTestId('credential-edit-ask-assistant-button')).not.toBeInTheDocument();
+		});
+
+		it('is shown when an OAuth credential has required fields to fill', () => {
+			renderOAuthCredential(false);
+
+			expect(screen.getByTestId('credential-edit-ask-assistant-button')).toBeInTheDocument();
 		});
 	});
 

@@ -16,6 +16,7 @@ import { AgentExecutionRecordingError } from '../agent-execution-recording.error
 import { resolveSandboxFileRefs } from '../agent-sandbox-files.service';
 import { decodeAgentSandboxHostMetadata } from '../agent-sandbox-principal';
 import { hostMetadataExecutionId } from '../types/agent-queued-message';
+import { getRunOperationContext } from '../utils/run-operation-context';
 import { formatSubAgentToolOutput } from './format-sub-agent-tool-output';
 import type { SubAgentRunContext, SubAgentRunner } from './sub-agent-runner';
 
@@ -109,7 +110,13 @@ export function createN8nDelegateSubAgentTool(options: CreateN8nDelegateSubAgent
 				},
 				{
 					...runContext,
+					ctx: getRunOperationContext(request.parentHostContext),
 					...(parentEpisodicScope !== undefined ? { parentEpisodicScope } : {}),
+					// The redaction setting of the calling workflow rides the host
+					// metadata of the parent, the same as the sandbox scope does.
+					...(request.parentHostMetadata?.approvalArgumentsRedacted === true
+						? { approvalArgumentsRedacted: true }
+						: {}),
 					planTask: readPlanTaskContext(request.parentHostMetadata),
 					...rootBudgetSession(runContext, parentBudget, request.parentThreadId),
 					...(request.parentExecutionCounter !== undefined
@@ -143,6 +150,7 @@ export function createN8nDelegateSubAgentTool(options: CreateN8nDelegateSubAgent
 
 			const context = {
 				...runContext,
+				ctx: getRunOperationContext(request.parentHostContext),
 				planTask: readPlanTaskContext(request.parentHostMetadata),
 				...rootBudgetSession(runContext, parentBudget, request.parentThreadId),
 				...(request.parentExecutionCounter !== undefined

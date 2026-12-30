@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type * as AgentRuntimeModule from '../../runtime/loop/agent-runtime';
 import { RECALL_MEMORY_TOOL_NAME } from '../../runtime/memory/episodic-memory';

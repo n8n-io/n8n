@@ -50,5 +50,47 @@ test.describe(
 			const output = resultData.runData['Read Split Out'][0].data.main[0][0].json;
 			expect(output).toEqual({ fromSplitOut: 2 });
 		});
+
+		test('should run a node on the second output from the run data of a full run @engine:v2', async ({
+			api,
+		}) => {
+			const { workflowId } = await api.workflows.importWorkflowFromFile(WORKFLOW_FILE);
+
+			const fullRun = await api.workflows.runManually(workflowId, TRIGGER_NAME);
+			const fullExecution = await api.workflows.waitForExecutionById(fullRun.executionId);
+			const { runData } = flatted.parse(fullExecution.data).resultData;
+
+			const { executionId } = await api.workflows.runToNode(workflowId, 'Test Expression', {
+				runData,
+			});
+			const execution = await api.workflows.waitForExecutionById(executionId);
+
+			expect(execution.status).toBe('success');
+			const { resultData } = flatted.parse(execution.data);
+			expect(resultData.runData['Test Expression'][0].data.main[0][0].json).toEqual({
+				test2: 'a',
+			});
+		});
+
+		// Manual Trigger -> 3x Set -> Merge (3 inputs) -> Set (item_N = paired item of Branch N+1)
+		test('should keep the paired items of a Merge with more than two inputs @engine:v2', async ({
+			api,
+		}) => {
+			const { workflowId } = await api.workflows.importWorkflowFromFile(
+				'merge_node_inputs_paired_items.json',
+			);
+
+			const { executionId } = await api.workflows.runManually(workflowId, TRIGGER_NAME);
+			const execution = await api.workflows.waitForExecutionById(executionId);
+
+			expect(execution.status).toBe('success');
+			const { resultData } = flatted.parse(execution.data);
+			const items = resultData.runData['Edit Fields'][0].data.main[0];
+			expect(items.map((item: { json: object }) => item.json)).toEqual([
+				{ item_0: 'Branch 1 Value' },
+				{ item_1: 'Branch 2 Value' },
+				{ item_2: 'Branch 3 Value' },
+			]);
+		});
 	},
 );

@@ -6,7 +6,9 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import z from 'zod';
 
 import type { AiPreferenceService, UrlService, TelemetryProxy } from '@n8n/backend-services';
+import { isExpectedAiPreferenceRefusal } from '@/services/ai-preference-write';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import {
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
 	MCP_UPDATE_USER_PREFERENCE_TOOL_NAME,
@@ -131,10 +133,10 @@ export const createUpdateUserPreferenceTool = (
 			before = await aiPreferenceService.getById(user, id);
 		} catch (error) {
 			const { reason, message } = classifyPreferenceWriteError(error);
-			if (reason === 'failed') {
+			if (!isExpectedAiPreferenceRefusal(error)) {
 				logger.error('Reading an AI preference over MCP failed', { error });
 			}
-			return refuse(reason, message, content?.length);
+			return rememberToolError(refuse(reason, message, content?.length), error);
 		}
 
 		const beforeScope = preferenceScopeOf(before);
@@ -160,7 +162,7 @@ export const createUpdateUserPreferenceTool = (
 			const { reason, message } = classifyPreferenceWriteError(error);
 			// The mapped refusals carry their own text. Anything else is a fault whose message stays
 			// internal, so it goes to the log or it is lost.
-			if (reason === 'failed') {
+			if (!isExpectedAiPreferenceRefusal(error)) {
 				logger.error('Updating an AI preference over MCP failed', { error });
 			}
 			telemetry.track(TELEMETRY_EVENT.CONTEXT.PREFERENCE_WRITE_REJECTED, {
@@ -172,16 +174,19 @@ export const createUpdateUserPreferenceTool = (
 			});
 			telemetryPayload.results = { success: false, error: message, data: { reason } };
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
-			return {
-				content: [
-					{
-						type: 'text',
-						text: `The preference was not changed: ${message}. Do not call this tool again with the same input.`,
-					},
-				],
-				structuredContent: { saved: false, error: message, reason },
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [
+						{
+							type: 'text',
+							text: `The preference was not changed: ${message}. Do not call this tool again with the same input.`,
+						},
+					],
+					structuredContent: { saved: false, error: message, reason },
+					isError: true,
+				},
+				error,
+			);
 		}
 
 		const scope = preferenceScopeOf(preference);

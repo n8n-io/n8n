@@ -352,7 +352,8 @@ export class PublicApiKeyService {
 		return this.jwtService.sign(
 			'publicApiKey',
 			{ sub: user.id, iss: API_KEY_ISSUER, jti: randomUUID() },
-			{ ...(expiresAt && { expiresIn: expiresAt - nowInSeconds }) },
+			// Only `null` means no expiry. Any number, including 0, sets `exp`.
+			{ ...(expiresAt !== null && { expiresIn: expiresAt - nowInSeconds }) },
 		);
 	}
 

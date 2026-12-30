@@ -1,11 +1,20 @@
 import { nextTick } from 'vue';
 import { mount } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import type {
 	SetupTask,
 	SetupTaskId,
 } from '../components/AgentSetupTasks/agentSetupTasks.registry';
+
+const track = vi.fn();
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
+vi.mock('@n8n/stores/useRootStore', () => ({
+	useRootStore: () => ({ pushRef: 'session-xyz' }),
+}));
 
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
@@ -70,7 +79,30 @@ const tasks: Array<SetupTask<SetupTaskId>> = [
 	},
 ];
 
+function getTrackedEventName(event: unknown): string {
+	if (typeof event === 'string') return event;
+	if (
+		typeof event === 'object' &&
+		event !== null &&
+		'name' in event &&
+		typeof event.name === 'string'
+	) {
+		return event.name;
+	}
+	return '';
+}
+
+function getTrackedCalls() {
+	return track.mock.calls.map(([event, properties]) => ({
+		name: getTrackedEventName(event),
+		properties,
+	}));
+}
+
 describe('AgentSetupTasks', () => {
+	beforeEach(() => {
+		track.mockReset();
+	});
 	it('changes selection with the arrow keys without moving focus and activates the selected task', async () => {
 		const localTasks: Array<SetupTask<SetupTaskId>> = [{ ...tasks[0], state: 'todo' }, tasks[2]];
 		const wrapper = mount(AgentSetupTasks, {
@@ -182,5 +214,92 @@ describe('AgentSetupTasks', () => {
 		expect(wrapper.find('[data-testid="agent-setup-tasks"]').exists()).toBe(true);
 		await trigger.trigger('click');
 		expect(wrapper.find('[data-testid="agent-setup-tasks"]').exists()).toBe(false);
+	});
+
+	// Regression tests for AGENT-1731
+	it('tracks user_clicked_finish_setup when the Finish Setup button is clicked', async () => {
+		const wrapper = mount(AgentSetupTasks, { props: { tasks } });
+		expect(track).not.toHaveBeenCalled();
+
+		await wrapper.get('button').trigger('click');
+
+		expect(wrapper.find('[data-testid="agent-setup-tasks"]').exists()).toBe(true);
+		expect(getTrackedCalls()).toEqual([
+			{
+				name: 'User clicked finish setup',
+				properties: expect.any(Object),
+			},
+		]);
+	});
+
+	it.each(['choose-model', 'add-instructions'] as const)(
+		'tracks user_clicked_setup_list_item with item_name %s when a setup list item is clicked',
+		async (taskId) => {
+			const localTasks: Array<SetupTask<SetupTaskId>> = [{ ...tasks[0], state: 'todo' }, tasks[2]];
+			const wrapper = mount(AgentSetupTasks, { props: { tasks: localTasks } });
+
+			await wrapper.get('button').trigger('click');
+			track.mockClear();
+
+			await wrapper.get(`[data-attr="agent-setup-task-${taskId}"]`).trigger('click');
+
+			const expectedTask = localTasks.find((task) => task.id === taskId);
+			expect(wrapper.emitted('action')).toEqual([[expectedTask]]);
+			expect(getTrackedCalls()).toEqual([
+				{
+					name: 'User clicked setup list item',
+					properties: expect.objectContaining({ item_name: taskId }),
+				},
+			]);
+		},
+	);
+
+	it('tracks registered finish setup events with agent_id and ignores popover closure', async () => {
+		const wrapper = mount(AgentSetupTasks, { props: { agentId: 'agent-1', tasks } });
+		const trigger = wrapper.get('button');
+
+		await trigger.trigger('click');
+		expect(track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_CLICKED_FINISH_SETUP,
+			{ agent_id: 'agent-1', push_ref: 'session-xyz' },
+		);
+
+		track.mockClear();
+		await trigger.trigger('click');
+		expect(wrapper.find('[data-testid="agent-setup-tasks"]').exists()).toBe(false);
+		expect(track).not.toHaveBeenCalled();
+	});
+
+	it('tracks setup list item selection via keyboard and ignores completed tasks', async () => {
+		const wrapper = mount(AgentSetupTasks, { props: { agentId: 'agent-1', tasks } });
+		await wrapper.get('button').trigger('click');
+		track.mockClear();
+
+		await wrapper.get('[data-attr="agent-setup-task-choose-model"]').trigger('click');
+		expect(wrapper.emitted('action')).toBeUndefined();
+		expect(track).not.toHaveBeenCalled();
+
+		const menu = wrapper.get('[role="menu"]');
+		await menu.trigger('keydown', { key: 'ArrowDown' });
+		await menu.trigger('keydown', { key: 'Enter' });
+
+		expect(wrapper.emitted('action')).toEqual([[tasks[2]]]);
+		expect(track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.USER_CLICKED_SETUP_LIST_ITEM,
+			{ agent_id: 'agent-1', item_name: 'add-instructions', push_ref: 'session-xyz' },
+		);
+	});
+
+	it('still opens the checklist and emits task actions when telemetry fails', async () => {
+		track.mockImplementation(() => {
+			throw new Error('telemetry unavailable');
+		});
+		const wrapper = mount(AgentSetupTasks, { props: { agentId: 'agent-1', tasks } });
+
+		await wrapper.get('button').trigger('click');
+		expect(wrapper.find('[data-testid="agent-setup-tasks"]').exists()).toBe(true);
+
+		await wrapper.get('[data-attr="agent-setup-task-add-instructions"]').trigger('click');
+		expect(wrapper.emitted('action')).toEqual([[tasks[2]]]);
 	});
 });

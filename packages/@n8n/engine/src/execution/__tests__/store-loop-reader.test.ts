@@ -32,11 +32,13 @@ function completed(nodeId: string, iteration: number, outputs: StepSlots): StepR
 		executionId: 'exec-1',
 		nodeId,
 		iteration,
+		kind: 'graph',
 		status: 'completed',
 		outputs,
 		outputSources: null,
 		waitDeclaration: null,
 		resumeCause: null,
+		attempt: 1,
 	};
 }
 
@@ -47,7 +49,7 @@ describe('createStoreLoopReader', () => {
 			[{ json: { branch: 'false' } }],
 		]);
 		const stepStore = {
-			loadStepsByKeys: vi.fn().mockResolvedValue({ [stepKeyId(ifStep)]: ifStep }),
+			loadGraphStepsByKeys: vi.fn().mockResolvedValue({ [stepKeyId(ifStep)]: ifStep }),
 		} as unknown as StepStore;
 		const loops = deriveLoops(graph);
 		const [loop] = loops;
@@ -58,5 +60,8 @@ describe('createStoreLoopReader', () => {
 			items: [{ json: { branch: 'false' } }],
 			from: { nodeId: 'if', outputIndex: 1, iteration: 0 },
 		});
+		expect(stepStore.loadGraphStepsByKeys).toHaveBeenCalledWith('exec-1', [
+			{ nodeId: 'if', iteration: 0 },
+		]);
 	});
 });

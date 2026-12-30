@@ -329,16 +329,31 @@ describe('ExecutionCrashService', () => {
 	});
 
 	describe('ledger ended rows', () => {
-		test('records an ended row for each execution it crashed', async () => {
+		test.each(['queue-recovery', 'startup-recovery'] as const)(
+			'records the claim time but no runtime for runs that %s finds',
+			async (detector) => {
+				const claimTime = new Date('2025-01-01T03:00:00.000Z');
+				transitions([
+					crashedExecution('1', { stoppedAt: claimTime }),
+					crashedExecution('2', { stoppedAt: claimTime, startedAt: null }),
+				]);
+
+				await crashService.markAsCrashed(['1', '2'], detector);
+
+				expect(recordedEnded()).toMatchObject([
+					{ executionId: '1', outcome: 'crashed', occurredAt: claimTime, runtimeMs: 0 },
+					{ executionId: '2', outcome: 'blocked', occurredAt: claimTime, blockedBy: 'startFailed' },
+				]);
+			},
+		);
+
+		test('keeps the runtime of a run that failed to start', async () => {
 			const first = crashedExecution('1');
-			const second = crashedExecution('2');
-			transitions([first, second]);
+			transitions([first]);
 
-			await crashService.markAsCrashed(['1', '2'], 'queue-recovery');
+			await crashService.markAsCrashed('1', 'start-failure');
 
-			await vi.waitFor(() =>
-				expect(recordedEnded()).toEqual([endedFactsOf(first), endedFactsOf(second)]),
-			);
+			expect(recordedEnded()).toEqual([endedFactsOf(first)]);
 		});
 
 		test('records the ended row with the stop time the caller gives', async () => {
@@ -352,6 +367,19 @@ describe('ExecutionCrashService', () => {
 
 			await vi.waitFor(() =>
 				expect(recordedEnded()).toEqual([endedFactsOf(first, lastNodeStoppedAt)]),
+			);
+		});
+
+		test('records no runtime when startup recovery has no stop time', async () => {
+			const claimTime = new Date('2025-01-01T08:00:00.000Z');
+			transitions([crashedExecution('1', { stoppedAt: claimTime })]);
+
+			await crashService.markAsCrashedWithoutCounting('1', 'startup-recovery');
+
+			await vi.waitFor(() =>
+				expect(recordedEnded()).toMatchObject([
+					{ executionId: '1', outcome: 'crashed', occurredAt: claimTime, runtimeMs: 0 },
+				]),
 			);
 		});
 

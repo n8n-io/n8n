@@ -1,39 +1,53 @@
-import '../../openapi-extend';
-import {
-	promotionProjectAccessSchema,
-	type PromotionProjectAccessSettings,
-} from '@n8n/permissions';
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
 
-const ACCESS_OPTIONS =
-	'`instanceAdmins`: only instance owners and admins. `projectAdmins`: also project admins, in their projects. `projectAdminsAndEditors`: also project admins and editors, in their projects.';
+export const promotionRequireApprovalSchema = z.enum(['whenConfigured', 'alwaysRequired']);
+export type PromotionRequireApproval = z.infer<typeof promotionRequireApprovalSchema>;
 
-// Rebuilt from the options with this package's zod, which `openapi-extend` extends. The schema
-// from `@n8n/permissions` can resolve to another zod copy that has no `.openapi()`.
-const accessSchema = z.enum(promotionProjectAccessSchema.options);
+const requireApproval = promotionRequireApprovalSchema.meta({
+	description:
+		"For GitLab, `whenConfigured` uses each environment's review setting. `alwaysRequired` opens a merge request for every promotion when reviews are on. Generic Git always pushes to the base branch.",
+});
 
-const whoCanPromote = accessSchema.openapi({
-	description: `Who can promote a project and see its promotion reviews. ${ACCESS_OPTIONS}`,
+const reviewsEnabled = z.boolean().meta({
+	description:
+		'Turn reviews on or off. If off, all promotions push to the base branch regardless of `requireApproval` or environment settings. Defaults to `true`.',
 });
-const whoCanApprove = accessSchema.openapi({
-	description: `Who can see and approve the promotion reviews of a project. ${ACCESS_OPTIONS}`,
-});
-const whoCanApply = accessSchema.openapi({
-	description: `Who can apply changes into a project. ${ACCESS_OPTIONS}`,
+
+const projectEnvironments = z.boolean().meta({
+	description: 'Whether projects can use their own promotion environments.',
 });
 
 export class PromotionSettingsPublicDto extends Z.class({
-	whoCanPromote,
-	whoCanApprove,
-	whoCanApply,
+	reviewsEnabled,
+	requireApproval,
+	projectEnvironments,
 }) {}
 
-/** The whole settings object, so a `GET` body can be sent back as is. */
+/** Only the settings to change, so a change never overwrites a newer value of another setting. */
 export class UpdatePromotionSettingsDto extends Z.class(
-	{ whoCanPromote, whoCanApprove, whoCanApply },
+	{
+		reviewsEnabled: reviewsEnabled.optional(),
+		requireApproval: requireApproval.optional(),
+		projectEnvironments: projectEnvironments.optional(),
+	},
 	{ strict: true },
 ) {}
 
-export type PromotionSettings = PromotionProjectAccessSettings;
+export type PromotionSettings = {
+	reviewsEnabled: boolean;
+	requireApproval: PromotionRequireApproval;
+	projectEnvironments: boolean;
+};
+
+/** The review rule that the server applies to every promote. */
+export type PromotionReviewPolicy = 'off' | 'perEnvironment' | 'alwaysRequired';
+
+export const toPromotionReviewPolicy = ({
+	reviewsEnabled,
+	requireApproval,
+}: Pick<PromotionSettings, 'reviewsEnabled' | 'requireApproval'>): PromotionReviewPolicy => {
+	if (!reviewsEnabled) return 'off';
+	return requireApproval === 'alwaysRequired' ? 'alwaysRequired' : 'perEnvironment';
+};

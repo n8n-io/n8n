@@ -2,17 +2,31 @@ import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { ref } from 'vue';
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { InstanceAiModule } from '@/features/ai/instanceAi/module.descriptor';
 import { INSTANCE_AI_VIEW, INSTANCE_AI_THREAD_VIEW } from '@/features/ai/instanceAi/constants';
 import { AgentsModule } from '../module.descriptor';
-import { AGENT_N8N_CHAT_VIEW, AGENT_N8N_CHAT_LIBRARY_VIEW } from '../constants';
+import {
+	AGENTS_LIST_VIEW,
+	AGENT_N8N_CHAT_VIEW,
+	AGENT_N8N_CHAT_LIBRARY_VIEW,
+	PROJECT_AGENTS,
+} from '../constants';
 
 let flagEnabled = true;
 let instanceAiAvailable = true;
 
 vi.mock('../composables/useAgentsN8nChatFlag', () => ({
 	isAgentsN8nChatFlagEnabledOnceEvaluated: async () => flagEnabled,
+}));
+
+let variantC = false;
+let variantCChecks = 0;
+vi.mock('../composables/useAgentsN8nChatVariantC', () => ({
+	isAgentsN8nChatVariantCOnceEvaluated: async () => {
+		variantCChecks++;
+		return variantC;
+	},
 }));
 
 vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
@@ -57,6 +71,7 @@ beforeEach(() => {
 	setActivePinia(createTestingPinia());
 	flagEnabled = true;
 	instanceAiAvailable = true;
+	variantC = false;
 });
 
 describe('AgentsModule n8n Chat route', () => {
@@ -98,6 +113,39 @@ describe('AgentsModule n8n Chat route', () => {
 		},
 	);
 
+	describe('in n8n Chat variant C', () => {
+		beforeEach(() => {
+			variantC = true;
+		});
+
+		it('redirects the agents library to the Assistant view', async () => {
+			const router = createTestRouter();
+
+			await router.push('/assistant/agents');
+
+			expect(router.currentRoute.value.name).toBe(INSTANCE_AI_VIEW);
+		});
+
+		it('goes home without waiting for the flags when the n8n Assistant is unavailable', async () => {
+			instanceAiAvailable = false;
+			variantCChecks = 0;
+			const router = createTestRouter();
+
+			await router.push('/assistant/agents');
+
+			expect(router.currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
+			expect(variantCChecks).toBe(0);
+		});
+
+		it('still opens the agent chat page', async () => {
+			const router = createTestRouter();
+
+			await router.push('/assistant/agents/agent-1');
+
+			expect(router.currentRoute.value.name).toBe(AGENT_N8N_CHAT_VIEW);
+		});
+	});
+
 	it('requires the custom middleware (module availability check) on both routes', () => {
 		const agentN8nChatRoutes = (AgentsModule.routes ?? []).filter(
 			(route) => route.name === AGENT_N8N_CHAT_VIEW || route.name === AGENT_N8N_CHAT_LIBRARY_VIEW,
@@ -118,5 +166,19 @@ describe('AgentsModule n8n Chat route', () => {
 			agentId: 'agent-1',
 			agentThreadId: 'thread-1',
 		});
+	});
+});
+
+describe('AgentsModule project tabs', () => {
+	it('keeps Preview badge metadata on overview and project tabs', () => {
+		const overviewTab = AgentsModule.projectTabs?.overview?.find(
+			(tab) => tab.value === AGENTS_LIST_VIEW,
+		);
+		const projectTab = AgentsModule.projectTabs?.project?.find(
+			(tab) => tab.value === PROJECT_AGENTS,
+		);
+
+		expect(overviewTab?.hasPreviewBadge).toBe(true);
+		expect(projectTab?.hasPreviewBadge).toBe(true);
 	});
 });

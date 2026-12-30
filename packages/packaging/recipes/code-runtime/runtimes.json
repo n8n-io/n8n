@@ -1,0 +1,5 @@
+{
+	"n8n-js": {
+		"command": ["/mnt/code-runtime/bin/node", "--snapshot-blob", "/mnt/code-runtime/snapshot.blob"]
+	}
+}

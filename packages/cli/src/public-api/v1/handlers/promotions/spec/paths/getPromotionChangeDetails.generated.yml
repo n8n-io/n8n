@@ -1,11 +1,15 @@
 operationId: getPromotionChangeDetails
 tags:
   - Promotions
-summary: 'Beta: Read the content of changed resources'
+summary: 'Beta: Compare resources in a project preview'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes can occur without a new major version.
 
-  Returns the content before and after the change for up to 50 resources of a change preview. Send the `commitSha` and the resource `key` values from the preview. The branch side is read at that commit. The instance side is read now, so a `revision` that differs from the preview means the resource changed after the preview. `missingKeys` lists requested resources that neither side holds anymore. Credential content holds expressions only. Variable values are left out, and `valueHidden` is true, unless the role of the user has the variable:list scope. The key needs the same scope as the preview for that direction.
+  Send `commitSha` and up to 50 resource keys from the preview to compare the branch at that commit with the current instance. If `revision` differs, the resource changed since the preview.
+
+  `missingKeys` lists unavailable resources, including credentials you can't read. Only users who can update a credential see its expressions and settings. If you can't read a data table, its local content is `null` and `columnsHidden` is `true`.
+
+  Apply shows variable values and lists only local variables you can read. Promote hides values unless you have `variable:list`. Use the same permissions as for the preview.
 
   Requires one of these API key scopes: `promotions:promote`, `promotions:apply`.
 x-required-scope: promotions:promote,promotions:apply
@@ -14,7 +18,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the project.
+    description: The ID of the project
     name: projectId
     in: path
   - schema:
@@ -23,7 +27,7 @@ parameters:
         - apply
         - promote
     required: true
-    description: 'The direction of the promotion: apply or promote.'
+    description: Use `promote` to push to Git or `apply` to import from Git.
     name: direction
     in: path
 requestBody:
@@ -37,7 +41,7 @@ requestBody:
             type: string
             nullable: true
             pattern: ^[0-9a-f]{40}([0-9a-f]{24})?$
-            description: The `commitSha` of the preview. `null` when the preview had none.
+            description: Commit SHA from the preview, or `null` if none.
           keys:
             type: array
             items:
@@ -45,7 +49,7 @@ requestBody:
               minLength: 1
             minItems: 1
             maxItems: 50
-            description: The `key` of each resource to read, from the preview.
+            description: Resource keys from the preview.
         required:
           - commitSha
           - keys

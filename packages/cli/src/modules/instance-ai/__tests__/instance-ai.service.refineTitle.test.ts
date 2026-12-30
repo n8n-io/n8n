@@ -1,4 +1,4 @@
-import type { z as zType } from 'zod';
+import type { z as zType } from 'zod/v3';
 
 // Manual mocks — must be declared before any imports that touch the mocked modules.
 const { generateTitleForRun, patchThread } = vi.hoisted(() => ({
@@ -7,7 +7,7 @@ const { generateTitleForRun, patchThread } = vi.hoisted(() => ({
 }));
 
 vi.mock('@n8n/instance-ai', async () => {
-	const { z } = await vi.importActual<{ z: typeof zType }>('zod');
+	const { z } = await vi.importActual<{ z: typeof zType }>('zod/v3');
 	return {
 		McpClientManager: class {
 			disconnect = vi.fn();

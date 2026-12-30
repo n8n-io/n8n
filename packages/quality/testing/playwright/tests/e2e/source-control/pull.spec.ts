@@ -1,3 +1,5 @@
+import { nanoid } from 'nanoid';
+
 import { MANUAL_TRIGGER_NODE_NAME } from '../../../config/constants';
 import { expect, test } from '../../../fixtures/base';
 import type { n8nPage } from '../../../pages/n8nPage';
@@ -5,147 +7,178 @@ import { type GitRepoHelper, setupGitRepo } from '../../../utils/source-control-
 
 test.use({ capability: 'source-control' });
 
-async function expectPullSuccess(n8n: n8nPage) {
+async function openPullModal(n8n: n8nPage) {
+	const [statusResponse] = await Promise.all([
+		n8n.page.waitForResponse(
+			(response) =>
+				response.url().includes('/rest/source-control/get-status?') &&
+				new URL(response.url()).searchParams.get('direction') === 'pull',
+		),
+		n8n.sideBar.getSourceControlPullButton().click(),
+	]);
+	expect(statusResponse.ok()).toBe(true);
+	await expect(n8n.sourceControlPullModal.container).toBeVisible();
+}
+
+async function confirmPull(n8n: n8nPage) {
+	const [pullResponse] = await Promise.all([
+		n8n.page.waitForResponse(
+			(response) =>
+				response.url().includes('/rest/source-control/pull-workfolder') &&
+				response.request().method() === 'POST',
+		),
+		n8n.sourceControlPullModal.getPullAndOverrideButton().click(),
+	]);
+	expect(pullResponse.ok()).toBe(true);
 	await n8n.notifications.waitForNotificationAndClose('Pulled successfully', { timeout: 30000 });
 }
 
-// Skipped: These tests are flaky. Re-enable when PAY-4365 is resolved.
+// Exercises global source-control preferences, so keep the cases serialized.
 // https://linear.app/n8n/issue/PAY-4365/bug-source-control-operations-fail-in-multi-main-deployment
 test.describe(
-	'Pull resources from Git',
+	'Pull resources from Git @licensed',
 	{
 		annotation: [{ type: 'owner', description: 'Lifecycle & Governance' }],
 	},
 	() => {
-		test.fixme();
+		test.describe.configure({ mode: 'serial' });
 
 		let gitRepo: GitRepoHelper;
 
-		test.beforeEach(async ({ n8n, services }) => {
-			await n8n.api.enableFeature('sourceControl');
-			await n8n.api.enableFeature('variables');
-			gitRepo = await setupGitRepo(n8n, services.gitea);
+		test.beforeEach(async ({ n8n, api, services, createApiForMain, mainUrls }) => {
+			// E2E license overrides are process-local, so enable the features on every main.
+			const mainApis = mainUrls.length
+				? await Promise.all(mainUrls.map(async (_, index) => await createApiForMain(index)))
+				: [api];
+			await Promise.all(
+				mainApis.map(async (mainApi) => {
+					await mainApi.enableFeature('sourceControl');
+					await mainApi.enableFeature('variables');
+				}),
+			);
+			gitRepo = await setupGitRepo(n8n, services.gitea, api);
 		});
 
-		test('should pull new resources from remote', async ({ n8n }) => {
-			// create project
-			const project = await n8n.api.projects.createProject('Test Project');
-			const folder = await n8n.api.projects.createFolder(project.id, 'Test Folder');
-			// create folder
-			const workflow = await n8n.api.workflows.createInProject(project.id, {
-				name: 'Pull Test Workflow',
+		test('should pull new resources from remote', async ({ n8n, api }) => {
+			const suffix = nanoid(6);
+			const project = await api.projects.createProject('Test Project');
+			const folder = await api.projects.createFolder(project.id, 'Test Folder');
+			const workflow = await api.workflows.createInProject(project.id, {
+				name: `Pull Test Workflow ${suffix}`,
 				folder: folder.id,
 			});
-			const credential = await n8n.api.credentials.createCredential({
-				name: 'Test Credential',
+			const credential = await api.credentials.createCredential({
+				name: `Test Credential ${suffix}`,
 				type: 'notionApi',
 				data: { apiKey: '1234567890' },
 				projectId: project.id,
 			});
-			const variable = await n8n.api.variables.createVariable({
-				key: 'PULL_TEST_VARIABLE',
-				value: 'test-value',
-				projectId: project.id,
-			});
+			const variable = await api.variables.createTestVariable(
+				'PULL_TEST_VARIABLE',
+				'test-value',
+				project.id,
+			);
+			const tag = await api.tags.create(`pull-test-tag-${suffix}`);
 
-			const tag = await n8n.api.tags.create('pull-test-tag');
+			try {
+				await api.sourceControl.pushWorkFolder({
+					commitMessage: 'Initial push',
+				});
+				await api.sourceControl.disconnect();
 
-			// push all resources
-			await n8n.api.sourceControl.pushWorkFolder({
-				commitMessage: 'Initial push',
-			});
+				// Deleting the project also deletes its folder, workflow, credential, and variable.
+				await api.projects.deleteProject(project.id);
+				await api.tags.delete(tag.id);
 
-			// disconnect
-			await n8n.api.sourceControl.disconnect();
+				await api.sourceControl.connect({ repositoryUrl: gitRepo.repoUrl });
 
-			// delete created resources
-			await n8n.api.projects.deleteProject(project.id); // This also deletes all related resources
-			await n8n.api.tags.delete(tag.id);
+				await n8n.start.fromHome();
+				await openPullModal(n8n);
+				await expect(n8n.sourceControlPullModal.getFileInModal(workflow.name)).toBeVisible();
+				await expect(n8n.sourceControlPullModal.getStatusBadge(workflow.name, 'New')).toBeVisible();
+				await confirmPull(n8n);
 
-			// re-connect to source control
-			await n8n.api.sourceControl.connect({ repositoryUrl: gitRepo.repoUrl });
+				await n8n.navigate.toProjectSettings(project.id);
+				await expect(n8n.projectSettings.getTitle()).toHaveText(project.name);
 
-			// pull all resources
-			await n8n.navigate.toHome();
-			await n8n.sideBar.getSourceControlPullButton().click();
-			await expectPullSuccess(n8n);
+				await n8n.projectTabs.clickCredentialsTab();
+				await expect(n8n.credentials.cards.getCredential(credential.name)).toBeVisible();
 
-			// check that all new resources are pulled
-			await n8n.navigate.toProjectSettings(project.id);
-			await expect(n8n.projectSettings.getTitle()).toHaveText(project.name);
+				await n8n.projectTabs.clickVariablesTab();
+				await expect(n8n.variables.getVariableRow(variable.key)).toBeVisible();
 
-			await n8n.projectTabs.clickCredentialsTab();
-			await expect(n8n.credentials.cards.getCredential(credential.name)).toBeVisible();
+				await n8n.projectTabs.clickWorkflowsTab();
+				await expect(n8n.workflows.cards.getFolder(folder.name)).toBeVisible();
 
-			await n8n.projectTabs.clickVariablesTab();
-			await expect(n8n.variables.getVariableRow(variable.key)).toBeVisible();
+				await n8n.workflows.cards.openFolder(folder.name);
+				await expect(n8n.workflows.cards.getWorkflow(workflow.name)).toBeVisible();
 
-			await n8n.projectTabs.clickWorkflowsTab();
-			await expect(n8n.workflows.cards.getFolder(folder.name)).toBeVisible();
-
-			await n8n.workflows.cards.openFolder(folder.name);
-			await expect(n8n.workflows.cards.getWorkflow(workflow.name)).toBeVisible();
-
-			await n8n.workflows.cards.clickWorkflowCard(workflow.name);
-			await n8n.canvas.openTagManagerModal();
-			await expect(n8n.canvas.tagsManagerModal.getModal()).toBeVisible();
-			await expect(n8n.canvas.tagsManagerModal.getTable()).toBeVisible();
-			await expect(n8n.canvas.tagsManagerModal.getTagByName('pull-test-tag')).toBeVisible();
+				await n8n.workflows.cards.clickWorkflowCard(workflow.name);
+				await n8n.canvas.waitForCanvasReady();
+				await n8n.canvas.openTagManagerModal();
+				await expect(n8n.canvas.tagsManagerModal.getModal()).toBeVisible();
+				await expect(n8n.canvas.tagsManagerModal.getTable()).toBeVisible();
+				await expect(n8n.canvas.tagsManagerModal.getTagByName(tag.name)).toBeVisible();
+			} finally {
+				await api.projects.deleteProject(project.id).catch(() => {});
+				await api.tags.delete(tag.id).catch(() => {});
+			}
 		});
 
-		test('should pull modified and deleted resources from remote', async ({ n8n }) => {
-			const project = await n8n.api.projects.createProject('Pull Test Project');
-			const workflow = await n8n.api.workflows.createInProject(project.id, {
-				name: 'Pull Test Workflow',
+		test('should pull modified and deleted resources from remote', async ({ n8n, api }) => {
+			const suffix = nanoid(6);
+			const pullWorkflowName = `Pull Test Workflow ${suffix}`;
+			const newWorkflowName = `New Workflow ${suffix}`;
+			const project = await api.projects.createProject('Pull Test Project');
+			const workflow = await api.workflows.createInProject(project.id, {
+				name: pullWorkflowName,
 			});
 
-			// push
-			await n8n.api.sourceControl.pushWorkFolder({
-				commitMessage: 'Initial push',
-			});
+			try {
+				await api.sourceControl.pushWorkFolder({
+					commitMessage: 'Initial push',
+				});
+				await api.sourceControl.disconnect();
 
-			// disconnect
-			await n8n.api.sourceControl.disconnect();
+				await n8n.navigate.toWorkflow(workflow.id);
+				await n8n.canvas.waitForCanvasReady();
+				const saved = n8n.canvas.waitForSaveWorkflowCompleted({ timeout: 15000 });
+				await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
+				await saved;
 
-			// modify workflow
-			await n8n.navigate.toWorkflow(workflow.id);
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+				await api.workflows.createInProject(project.id, {
+					name: newWorkflowName,
+				});
 
-			// add new workflow
-			await n8n.api.workflows.createInProject(project.id, {
-				name: 'New Workflow',
-			});
+				await api.sourceControl.connect({ repositoryUrl: gitRepo.repoUrl });
 
-			// re-connect to source control
-			await n8n.api.sourceControl.connect({ repositoryUrl: gitRepo.repoUrl });
+				await n8n.start.fromHome();
+				await openPullModal(n8n);
 
-			// pull
-			await n8n.navigate.toHome();
-			await n8n.sideBar.getSourceControlPullButton().click();
-			await expect(n8n.sourceControlPullModal.container).toBeVisible();
+				await n8n.sourceControlPullModal.selectWorkflowsTab();
+				await expect(n8n.sourceControlPullModal.getFileInModal(newWorkflowName)).toBeVisible();
+				await expect(
+					n8n.sourceControlPullModal.getStatusBadge(newWorkflowName, 'Deleted'),
+				).toBeVisible();
 
-			// check that conflicts are detected
-			await n8n.sourceControlPullModal.selectWorkflowsTab();
-			await expect(n8n.sourceControlPullModal.getFileInModal('New Workflow')).toBeVisible();
-			await expect(
-				n8n.sourceControlPullModal.getStatusBadge('New Workflow', 'Deleted'),
-			).toBeVisible();
+				await expect(n8n.sourceControlPullModal.getFileInModal(pullWorkflowName)).toBeVisible();
+				await expect(
+					n8n.sourceControlPullModal.getStatusBadge(pullWorkflowName, 'Modified'),
+				).toBeVisible();
 
-			await expect(n8n.sourceControlPullModal.getFileInModal('Pull Test Workflow')).toBeVisible();
-			await expect(
-				n8n.sourceControlPullModal.getStatusBadge('Pull Test Workflow', 'Modified'),
-			).toBeVisible();
+				await confirmPull(n8n);
 
-			// click on pull & override button
-			await n8n.sourceControlPullModal.getPullAndOverrideButton().click();
-			await expectPullSuccess(n8n);
+				await n8n.navigate.toWorkflow(workflow.id);
+				await n8n.canvas.waitForCanvasReady();
+				await expect(n8n.canvas.getWorkflowName()).toHaveAttribute('title', pullWorkflowName);
+				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(0);
 
-			// check pulled resources
-			await n8n.navigate.toWorkflow(workflow.id);
-			await expect(n8n.canvas.getWorkflowName()).toHaveAttribute('title', 'Pull Test Workflow');
-			await n8n.navigate.toHome();
-			await expect(n8n.workflows.cards.getWorkflow('New Workflow')).toBeHidden();
+				await n8n.start.fromHome();
+				await expect(n8n.workflows.cards.getWorkflow(pullWorkflowName)).toBeVisible();
+				await expect(n8n.workflows.cards.getWorkflow(newWorkflowName)).toBeHidden();
+			} finally {
+				await api.projects.deleteProject(project.id).catch(() => {});
+			}
 		});
 	},
 );

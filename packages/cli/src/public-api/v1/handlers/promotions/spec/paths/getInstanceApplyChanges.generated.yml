@@ -1,11 +1,13 @@
 operationId: getInstanceApplyChanges
 tags:
   - Promotions
-summary: 'Beta: Preview the Apply of the whole instance'
+summary: 'Beta: Preview changes to the instance before applying'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes can occur without a new major version.
 
-  Shows what applying the branch tip of an instance Apply environment changes on this instance, for every project of the package. `resources` and `dependencies` have the same shape as the project change preview. Resources are not selectable: Apply applies the whole package. A team project that the package does not hold is listed as `deleted`, with the folders, workflows, credentials, data tables and variables that it owns. Workflows and folders that a kept project no longer holds are listed as `deleted` too. `check` lists what blocks the Apply. A `project-deletion` conflict needs `confirmDestructiveChanges` on Continue. Send `revision` as expectedPreviewRevision and `commitSha` in expectedSource to apply only what this preview shows. Requires an Apply environment with instance scope.
+  Instance owners and admins can review changes from the latest commit. Projects with their own Apply environment are excluded. The preview marks missing team projects and all their contents as `deleted`. It also shows workflows and folders that would disappear from retained projects.
+
+  Review `check` for conflicts and missing dependencies. Project deletions require `confirmDestructiveChanges` on the continue request. Use `revision` and `commitSha` to apply only what you reviewed.
 
   Requires the `promotions:apply` API key scope.
 x-required-scope: promotions:apply
@@ -51,7 +53,7 @@ responses:
                     - gitlab
                 createBranchOnPromotion:
                   type: boolean
-                  description: Promote only. When true, Promote pushes to a new branch created from `source.branchName`. When false, it pushes to `source.branchName` directly.
+                  description: If `true`, Promote creates a branch from `source.branchName`. Otherwise, it pushes directly to that branch.
               required:
                 - name
                 - providerType
@@ -70,7 +72,7 @@ responses:
                     type: string
                   included:
                     type: boolean
-                    description: Whether selecting the workflow also sends the resource. `false` for sub-workflows, which need their own selection.
+                    description: Whether selecting the workflow includes this resource. Select sub-workflows separately.
                 required:
                   - workflowKey
                   - resourceKey
@@ -161,7 +163,7 @@ responses:
                     - movedFolders
             revision:
               type: string
-              description: Send it as `expectedPreviewRevision` to apply only when this instance still matches the preview.
+              description: Send as `expectedPreviewRevision` to apply only if this instance still matches the preview.
           required:
             - commitSha
             - source

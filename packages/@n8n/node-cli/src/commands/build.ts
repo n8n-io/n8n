@@ -5,6 +5,7 @@ import { cp, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { rimraf } from 'rimraf';
 
+import { checkTranslationFiles, copyTranslationFiles } from '../translations/translation-files';
 import { runCommand } from '../utils/child-process';
 import { ensureN8nPackage, getCommandHeader } from '../utils/prompts';
 
@@ -20,6 +21,13 @@ export default class Build extends Command {
 		intro(await getCommandHeader(commandName));
 
 		await ensureN8nPackage(commandName);
+
+		try {
+			await checkTranslationFiles(process.cwd());
+		} catch (error) {
+			cancel(error instanceof Error ? error.message : String(error));
+			this.exit(1);
+		}
 
 		const buildSpinner = spinner();
 		buildSpinner.start('Building TypeScript files');
@@ -42,7 +50,7 @@ export default class Build extends Command {
 	}
 }
 
-async function runTscBuild(): Promise<void> {
+export async function runTscBuild(): Promise<void> {
 	return await runCommand('tsc', [], {
 		context: 'local',
 		printOutput: ({ stdout, stderr }) => {
@@ -51,16 +59,21 @@ async function runTscBuild(): Promise<void> {
 	});
 }
 
+/** Shared with the dev watcher, so copied and watched paths cannot drift. */
+export const STATIC_ASSET_IGNORE = ['dist', 'node_modules'];
+
 export async function copyStaticFiles() {
 	const staticFiles = glob.sync(['**/*.{png,svg}', '**/__schema__/**/*.json'], {
-		ignore: ['dist', 'node_modules'],
+		ignore: STATIC_ASSET_IGNORE,
 	});
 
-	return await Promise.all(
+	await Promise.all(
 		staticFiles.map(async (filePath) => {
 			const destPath = path.join('dist', filePath);
 			await mkdir(path.dirname(destPath), { recursive: true });
 			return await cp(filePath, destPath, { recursive: true });
 		}),
 	);
+
+	await copyTranslationFiles(process.cwd());
 }

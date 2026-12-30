@@ -1,6 +1,7 @@
 import type { Project } from '@playwright/test';
 import type { N8NConfig } from 'n8n-containers/stack';
 
+import { DISABLE_CATALOG_AND_VERSION_CHECKS_ENV } from './config/catalog-and-version-checks';
 import { ALLOW_CONTAINER_ONLY, CONTAINER_ONLY_MODES, LICENSED_TAG } from './fixtures/capabilities';
 import { ENGINE_TAG_PREFIX } from './fixtures/engine-parity';
 import { getBackendUrl, getFrontendUrl } from './utils/url-helper';
@@ -23,6 +24,19 @@ const CONTAINER_CONFIGS: Array<{ name: string; config: N8NConfig }> = [
 		config: { mains: 2, workers: 1 },
 	},
 ];
+
+/** What every project that runs `tests/e2e` uses. Performance projects keep the full downloads. */
+const E2E_USE = {
+	// Each test starts with an empty browser cache, so n8n would compress the full editor again.
+	extraHTTPHeaders: { 'accept-encoding': 'identity' },
+	// For a server without `DISABLE_CATALOG_AND_VERSION_CHECKS_ENV`. The routes of a test still answer first.
+	launchOptions: { args: ['--host-resolver-rules=MAP api.n8n.io ~NOTFOUND'] },
+} as const;
+
+const e2eContainerUse = (config: N8NConfig) => ({
+	...E2E_USE,
+	containerConfig: { ...config, env: { ...DISABLE_CATALOG_AND_VERSION_CHECKS_ENV, ...config.env } },
+});
 
 // --- Benchmark profiles ---
 // Each profile represents a real-world n8n deployment configuration.
@@ -208,7 +222,7 @@ export function getProjects(): Project[] {
 			testDir: './tests/e2e',
 			grepInvert: ALLOW_CONTAINER_ONLY ? undefined : CONTAINER_ONLY,
 			fullyParallel: true,
-			use: { baseURL: getFrontendUrl() },
+			use: { baseURL: getFrontendUrl(), ...E2E_USE },
 		});
 		projects.push({
 			name: 'dev-server-smoke',
@@ -227,7 +241,7 @@ export function getProjects(): Project[] {
 					testDir: './tests/e2e',
 					timeout: name === 'sqlite' ? 60000 : 180000, // 60 seconds for sqlite container test, 180 for other modes to allow startup
 					fullyParallel: true,
-					use: { containerConfig: config },
+					use: e2eContainerUse(config),
 				},
 				{
 					name: `${name}:infrastructure`,
@@ -241,11 +255,12 @@ export function getProjects(): Project[] {
 		}
 
 		// Engine v2 parity: the same e2e specs against a main that routes every
-		// workflow to the new engine, which runs in its own container with no
-		// control plane database access. Opt-in by tag while the engine matures:
-		// any `@engine:*` tag selects the spec, and the parity fixture then runs,
-		// skips or expects failure by bucket. Drop the grep once the suite is
-		// triaged. The CI job e2e-engine blocks merges, so a spec this grep selects
+		// workflow to the new engine. The engine runs as one container per role
+		// (api, orchestrator, step-worker) with no control plane database access,
+		// so the roles also prove they work together over Redis. Opt-in by tag
+		// while the engine matures: any `@engine:*` tag selects the spec, and the
+		// parity fixture then runs, skips or expects failure by bucket. Drop the
+		// grep once the suite is triaged. The CI job e2e-engine blocks merges, so a spec this grep selects
 		// fails the PR when it misses the outcome its bucket asks for.
 		projects.push({
 			name: 'engine-v2:e2e',
@@ -258,7 +273,13 @@ export function getProjects(): Project[] {
 			// Two mains, so the execution channel runs over Redis in multi-main as
 			// it does in production. The worker runs what stays on the legacy
 			// engine: in multi-main the mains send manual runs to workers.
-			use: { containerConfig: { postgres: true, engine: 'container', mains: 2, workers: 1 } },
+			use: e2eContainerUse({
+				postgres: true,
+				engine: 'container',
+				splitEngineRoles: true,
+				mains: 2,
+				workers: 1,
+			}),
 		});
 
 		projects.push({
@@ -269,7 +290,7 @@ export function getProjects(): Project[] {
 			timeout: 90_000,
 			fullyParallel: true,
 			use: {
-				containerConfig: {},
+				...e2eContainerUse({}),
 				// workers:1 + V8 collection makes cold boot slow enough to blow the 10s
 				// global; a retry gets a fresh container, so one slow boot burns all 3.
 				navigationTimeout: 30_000,
@@ -305,6 +326,32 @@ export function getProjects(): Project[] {
 			use: { trace: 'off', video: 'off', screenshot: 'off' },
 		});
 
+		// API-only, no browser: each cell boots its own stack against published
+		// images and runs the deployment probe (no e2e controller). When CI sets
+		// channel and arch, the project name becomes the Currents group.
+		const deploymentProjectName =
+			process.env.DEPLOYMENT_CHANNEL && process.env.DEPLOYMENT_ARCH
+				? `deployment · ${process.env.DEPLOYMENT_CHANNEL} · ${process.env.DEPLOYMENT_ARCH}`
+				: 'deployment';
+		projects.push({
+			name: deploymentProjectName,
+			testDir: './tests/deployment',
+			grep: /@cell:/,
+			workers: 1,
+			timeout: 300_000,
+			retries: 0,
+			use: { trace: 'off', video: 'off', screenshot: 'off' },
+		});
+
+		projects.push({
+			name: 'fault-harness',
+			testDir: './tests/infrastructure/fault-harness',
+			workers: 1,
+			timeout: 300_000,
+			retries: 0,
+			use: { trace: 'off', video: 'off', screenshot: 'off' },
+		});
+
 		for (const { name, config } of LOCAL_ONLY_BENCHMARK_PROFILES) {
 			projects.push({
 				name: `benchmark-${name}:infrastructure`,
@@ -323,6 +370,23 @@ export function getProjects(): Project[] {
 		fullyParallel: true,
 		timeout: 60000,
 	});
+
+	// API-only, no browser: verifies Helm chart deployment profiles in K3s.
+	// Attaches to a running Helm stack when N8N_HELM_STACK_INFO is set,
+	// or creates and tears down its own K3s stack when running without N8N_BASE_URL.
+	// Excluded when N8N_BASE_URL points at a non-Helm local n8n instance.
+	if (!isLocal || Boolean(process.env.N8N_HELM_STACK_INFO?.trim())) {
+		projects.push({
+			name: 'helm',
+			testDir: './tests/helm',
+			grep: /@cell:HL[MV]-/,
+			workers: 1,
+			// Exceeds the 420s extended K3s startup budget (multi-main / s3) plus test and cleanup time.
+			timeout: 540_000,
+			retries: 0,
+			use: { trace: 'off', video: 'off', screenshot: 'off' },
+		});
+	}
 
 	projects.push({
 		name: 'performance',
@@ -362,6 +426,56 @@ export function getProjects(): Project[] {
 		retries: 0,
 		use: { containerConfig: {} },
 	});
+
+	// External-URL browser smoke suite (no n8n-containers, no e2e controller).
+	// Targets any already-running n8n instance via N8N_BASE_URL (default localhost:5678).
+	// Gated on PLAYWRIGHT_SKIP_WEBSERVER=true (set by `pnpm test:smoke`) so unscoped runs
+	// like `pnpm test:all` do not hit or mutate an unrelated local instance on localhost:5678.
+	// Excludes `@smoke:post-restart` by default so phase 1 does not report restart persistence
+	// as passing without a real restart; select phases exclusively via `SMOKE_PHASE`.
+	// When CI sets SMOKE_CHANNEL and SMOKE_PROFILE, the project name becomes the Currents group.
+	if (process.env.PLAYWRIGHT_SKIP_WEBSERVER === 'true') {
+		const smokeBaseUrl = (process.env.N8N_BASE_URL?.trim() || 'http://localhost:5678').replace(
+			/\/+$/,
+			'',
+		);
+		const smokeProjectName =
+			process.env.SMOKE_CHANNEL && process.env.SMOKE_PROFILE
+				? `smoke · ${process.env.SMOKE_CHANNEL} · ${process.env.SMOKE_PROFILE}`
+				: 'smoke';
+		const smokePhase = process.env.SMOKE_PHASE?.trim();
+		if (smokePhase && smokePhase !== 'pre-restart' && smokePhase !== 'post-restart') {
+			throw new Error(
+				`Invalid SMOKE_PHASE="${smokePhase}". Expected "pre-restart" or "post-restart".`,
+			);
+		}
+		const smokeGrep =
+			smokePhase === 'post-restart'
+				? /@smoke:post-restart/
+				: smokePhase === 'pre-restart'
+					? /@smoke:pre-restart/
+					: undefined;
+		const smokeGrepInvert = smokePhase ? undefined : /@smoke:post-restart/;
+		projects.push({
+			name: smokeProjectName,
+			testDir: './tests/smoke',
+			grep: smokeGrep,
+			grepInvert: smokeGrepInvert,
+			workers: 1,
+			fullyParallel: false,
+			timeout: 120_000,
+			retries: 0,
+			use: {
+				baseURL: smokeBaseUrl,
+				browserName: 'chromium',
+				ignoreHTTPSErrors: true,
+				navigationTimeout: 30_000,
+				trace: 'retain-on-failure',
+				video: 'retain-on-failure',
+				screenshot: 'only-on-failure',
+			},
+		});
+	}
 
 	return projects;
 }

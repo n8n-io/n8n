@@ -1,4 +1,5 @@
 import { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { Service } from '@n8n/di';
 import {
 	AuthenticationPipeline,
@@ -23,6 +24,7 @@ export class InboundResourceAdmission extends ResourceAdmission {
 		private readonly pipeline: AuthenticationPipeline,
 		private readonly authenticationService: AuthenticationService,
 		private readonly logger: Logger,
+		private readonly eventService: EventService,
 	) {
 		super();
 	}
@@ -49,6 +51,12 @@ export class InboundResourceAdmission extends ResourceAdmission {
 		if (!(await resource.authorize(context.subject))) {
 			return this.refuse(extracted, 'insufficient_scope', context);
 		}
+		if (context.subject.type === 'service') {
+			this.eventService.emit('service-account-request-accepted', {
+				serviceAccountId: context.subject.id,
+				surface: extracted.surface,
+			});
+		}
 		return { ok: true, context };
 	}
 
@@ -59,7 +67,8 @@ export class InboundResourceAdmission extends ResourceAdmission {
 		// SHOULD NOT get an error code.
 		if (reason === undefined || reason === 'no-credential') return challenge;
 		const error = reason === 'insufficient_scope' ? 'insufficient_scope' : 'invalid_token';
-		return `${challenge}, error="${error}", error_description="${reason}"`;
+		const separator = challenge.includes(' ') ? ', ' : ' ';
+		return `${challenge}${separator}error="${error}", error_description="${reason}"`;
 	}
 
 	/**
@@ -73,6 +82,7 @@ export class InboundResourceAdmission extends ResourceAdmission {
 			sourceId: context?.subjectClaim?.sourceId,
 			authMethod: context?.authMethod,
 			userId: context?.subject.id,
+			loginId: context?.subIdentityId,
 			reason,
 		});
 		return { ok: false, reason, advertised: advertisedOf(inbound), ...(context && { context }) };

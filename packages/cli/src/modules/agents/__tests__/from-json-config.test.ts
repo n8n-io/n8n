@@ -7,6 +7,7 @@ import {
 	SUB_AGENT_TASK_DIFFICULTIES,
 	type AgentJsonConfig,
 } from '@n8n/api-types';
+import { MockLanguageModelV3 } from 'ai/test';
 import type { JSONSchema7 } from 'json-schema';
 import { UserError } from '@n8n/errors';
 
@@ -161,12 +162,10 @@ describe('buildFromJson()', () => {
 			}
 		).providerTools?.find((tool) => tool.name === name);
 
-	const getLocalToolNames = (agent: unknown): string[] =>
-		(
-			agent as {
-				tools?: BuiltTool[];
-			}
-		).tools?.map((tool) => tool.name) ?? [];
+	const getLocalToolNames = (agent: unknown): string[] => {
+		const a = agent as { tools?: BuiltTool[]; deferredTools?: BuiltTool[] };
+		return [...(a.tools ?? []), ...(a.deferredTools ?? [])].map((tool) => tool.name);
+	};
 
 	const getDefaultExecutionOptions = (agent: unknown) =>
 		(agent as { defaultExecutionOptions?: { maxIterations?: number } }).defaultExecutionOptions;
@@ -210,7 +209,7 @@ describe('buildFromJson()', () => {
 
 	it('sets name, model, and instructions', async () => {
 		const agent = await buildFromJson(
-			makeConfig(),
+			makeConfig({ name: 'Prodigy' }),
 			{},
 			{
 				toolExecutor: makeMockToolExecutor(),
@@ -220,10 +219,11 @@ describe('buildFromJson()', () => {
 		);
 		const snap: AgentSnapshot = agent.snapshot;
 
-		expect(snap.name).toBe('test-agent');
+		expect(snap.name).toBe('Prodigy');
 		expect(snap.model.provider).toBe('anthropic');
 		expect(snap.model.name).toBe('claude-sonnet-5-5');
-		expect(snap.instructions).toBe('You are a test agent.');
+		// AGENT-1663: The agent needs its name even if the authored instructions omit it.
+		expect(snap.instructions).toBe('Your name is "Prodigy".\n\nYou are a test agent.');
 	});
 
 	it('appends the self-modification policy only for the preview chat', async () => {
@@ -242,12 +242,12 @@ describe('buildFromJson()', () => {
 			).snapshot.instructions ?? '';
 
 		const preview = await build(true);
-		expect(preview).toContain('You are a test agent.');
+		expect(preview).toContain('Your name is "test-agent".\n\nYou are a test agent.');
 		expect(preview).toContain('Preview chat policy');
 		expect(preview).toContain('including your own setup, only through your tools');
 		expect(preview).not.toContain('you have no tool that can');
-		expect(await build(false)).toBe('You are a test agent.');
-		expect(await build()).toBe('You are a test agent.');
+		expect(await build(false)).not.toContain('Preview chat policy');
+		expect(await build()).not.toContain('Preview chat policy');
 	});
 
 	it('handles multi-slash model string for aggregator providers', async () => {
@@ -266,6 +266,24 @@ describe('buildFromJson()', () => {
 		expect(snap.model.provider).toBe('openrouter');
 		// Model name is everything after the first slash, including any further slashes.
 		expect(snap.model.name).toBe('amazon/nova-micro-v1');
+	});
+
+	it('uses a model from the options in place of the model and credential of the config', async () => {
+		const credentialProvider = makeMockCredentialProvider();
+
+		const agent = await buildFromJson(
+			makeConfig({ model: '', credential: undefined }),
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider,
+				memoryFactory: makeMockMemoryFactory(),
+				model: { id: 'openai/gpt-4o', apiKey: 'host-key' },
+			},
+		);
+
+		expect(agent.snapshot.model).toMatchObject({ provider: 'openai', name: 'gpt-4o' });
+		expect(credentialProvider.resolve).not.toHaveBeenCalled();
 	});
 
 	it('handles single-part model string (no slash)', async () => {
@@ -309,11 +327,7 @@ describe('buildFromJson()', () => {
 				memoryFactory: makeMockMemoryFactory(),
 			},
 		);
-		const tool = (
-			agent as unknown as {
-				tools: BuiltTool[];
-			}
-		).tools.find(({ name }) => name === 'my_search');
+		const tool = agent.declaredTools.find(({ name }) => name === 'my_search');
 		if (!tool?.handler || !tool.toMessage) throw new Error('Expected custom tool transforms');
 		expect(tool.outputTrust).toBe('untrusted');
 
@@ -349,7 +363,7 @@ describe('buildFromJson()', () => {
 		);
 
 		const instructions = agent.snapshot.instructions ?? '';
-		expect(instructions).toBe('You are a test agent.');
+		expect(instructions).toContain('You are a test agent.');
 		expect(instructions).not.toContain('Extract decisions and action items.');
 		expect(agent.snapshot.tools.some((tool) => tool.name === 'agent-context')).toBe(false);
 		expect(agent.snapshot.tools.some((tool) => tool.name === 'load_skill')).toBe(true);
@@ -421,13 +435,12 @@ describe('buildFromJson()', () => {
 		);
 
 		const loadSkill = agent.declaredTools.find((t) => t.name === 'load_skill');
-		expect(loadSkill).toBeDefined();
 		expect(loadSkill?.description).not.toContain('Summarize notes');
 		expect(loadSkill?.systemInstruction).toBeUndefined();
 
 		const loaded = (await loadSkill!.handler?.({ skillId: 'summarize_notes' }, {})) as {
 			type?: string;
-			value?: Array<{ type: string; text: string }>;
+			value?: { type: string; text: string }[];
 		};
 		expect(loaded.type).toBe('content');
 		const loadedText = (loaded.value ?? []).map((part) => part.text).join('\n');
@@ -463,6 +476,118 @@ describe('buildFromJson()', () => {
 			ok: false,
 			success: false,
 		});
+	});
+
+	describe('skill changes between chat turns', () => {
+		const usage = {
+			inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+			outputTokens: { total: 5, text: 5, reasoning: 0 },
+		};
+		const answer: Awaited<ReturnType<MockLanguageModelV3['doGenerate']>> = {
+			content: [{ type: 'text', text: 'I read the skill.' }],
+			finishReason: { unified: 'stop', raw: 'stop' },
+			usage,
+			warnings: [],
+		};
+
+		type BuildOptions = { previewChat?: boolean; versionId?: string; removed?: boolean };
+
+		const build = async (
+			model: MockLanguageModelV3,
+			instructions: string,
+			{ previewChat = true, versionId, removed = false }: BuildOptions = {},
+		) =>
+			await buildFromJson(
+				makeConfig({ skills: removed ? [] : [{ type: 'skill', id: 'word', versionId }] }),
+				{},
+				{
+					model,
+					toolExecutor: makeMockToolExecutor(),
+					credentialProvider: makeMockCredentialProvider(),
+					memoryFactory: makeMockMemoryFactory(),
+					previewChat,
+					skills: removed
+						? {}
+						: { word: { name: 'Word', description: 'Return one word.', instructions } },
+				},
+			);
+
+		async function readSkill(instructions: string) {
+			const model = new MockLanguageModelV3({
+				doGenerate: [
+					{
+						content: [
+							{
+								type: 'tool-call',
+								toolCallId: 'load-word',
+								toolName: 'load_skill',
+								input: '{"skillId":"word"}',
+							},
+						],
+						finishReason: { unified: 'tool-calls', raw: 'tool-calls' },
+						usage,
+						warnings: [],
+					},
+					answer,
+				],
+			});
+			const agent = await build(model, instructions);
+			const { messages } = await agent.generate('Read the word skill.');
+			return { messages, calls: model.doGenerateCalls };
+		}
+
+		async function askAgain(instructions: string, options: BuildOptions = {}) {
+			const { messages } = await readSkill('Return BUTTER.');
+			const model = new MockLanguageModelV3({ doGenerate: answer });
+			const agent = await build(model, instructions, options);
+			await agent.generate([
+				...messages,
+				{ role: 'user', content: [{ type: 'text', text: 'What is the word?' }] },
+			]);
+			return model.doGenerateCalls[0].prompt;
+		}
+
+		it('gives the preview agent new instructions on the first call after a save', async () => {
+			const prompt = await askAgain('Return CHEESE.');
+			expect(JSON.stringify(prompt)).toContain('Return BUTTER.');
+			expect(JSON.stringify(prompt)).toContain('I read the skill.');
+			expect(JSON.stringify(prompt.at(-1))).toContain('Return CHEESE.');
+		});
+
+		it('gives the agent the pinned text when the pin moves to another version', async () => {
+			const prompt = await askAgain('Return CHEESE.', {
+				versionId: 'c6fc0102-072f-46dc-a22e-3ca2b0cfd780',
+			});
+			expect(JSON.stringify(prompt.at(-1))).toContain('Return CHEESE.');
+		});
+
+		it('tells the agent to stop following a removed skill', async () => {
+			const prompt = await askAgain('', { removed: true });
+			expect(JSON.stringify(prompt.at(-1))).toContain('is no longer available');
+		});
+
+		it('loads the saved skill on demand in a new thread', async () => {
+			const { calls } = await readSkill('Return CHEESE.');
+			expect(JSON.stringify(calls[0].prompt)).not.toContain('Return CHEESE.');
+			expect(JSON.stringify(calls[1].prompt)).toContain('Return CHEESE.');
+		});
+
+		it.each([
+			['an unchanged skill', 'Return BUTTER.', {}],
+			[
+				'a pinned version that did not change',
+				'Return BUTTER.',
+				{ versionId: 'c6fc0102-072f-46dc-a22e-3ca2b0cfd780' },
+			],
+			['a non-preview run', 'Return CHEESE.', { previewChat: false }],
+		] as const)(
+			'skips the preview update for %s',
+			async (_, instructions, options: BuildOptions) => {
+				const prompt = await askAgain(instructions, options);
+				expect(JSON.stringify(prompt.at(-1))).toContain('What is the word?');
+				expect(JSON.stringify(prompt)).not.toContain('Return CHEESE.');
+			},
+		);
 	});
 
 	it('throws when a configured skill ref is missing its stored body', async () => {
@@ -579,7 +704,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(agent.snapshot.tools.some((t) => t.name === 'run_workflow')).toBe(true);
+		expect(agent.snapshot.deferredTools.some((t) => t.name === 'run_workflow')).toBe(true);
 		expect(resolveTool).toHaveBeenCalledTimes(1);
 		expect(resolveTool).toHaveBeenCalledWith(config.tools![3]);
 	});
@@ -692,7 +817,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(agent.snapshot.tools.some((t) => t.name === 'Deleted Workflow')).toBe(false);
+		expect(agent.snapshot.deferredTools.some((t) => t.name === 'Deleted Workflow')).toBe(false);
 	});
 
 	it('falls back to marker tool when resolveTool is not provided for workflow tools', async () => {
@@ -708,7 +833,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(agent.snapshot.tools.some((t) => t.name === 'Test Workflow')).toBe(true);
+		expect(agent.snapshot.deferredTools.some((t) => t.name === 'Test Workflow')).toBe(true);
 	});
 
 	it('sets generic reasoning effort', async () => {
@@ -1126,9 +1251,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		const webSearchTool = (agent as unknown as { tools?: BuiltTool[] }).tools?.find(
-			(tool) => tool.name === 'web_search',
-		);
+		const webSearchTool = agent.declaredTools.find((tool) => tool.name === 'web_search');
 		expect(webSearchTool).toBeDefined();
 
 		await webSearchTool!.handler!({ query: 'test' }, {} as never);
@@ -1226,9 +1349,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		const webSearchTool = (agent as unknown as { tools?: BuiltTool[] }).tools?.find(
-			(tool) => tool.name === 'web_search',
-		);
+		const webSearchTool = agent.declaredTools.find((tool) => tool.name === 'web_search');
 		expect(webSearchTool).toBeDefined();
 
 		await webSearchTool!.handler!({ query: 'hello' }, {} as never);
@@ -1263,9 +1384,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		const webSearchTool = (agent as unknown as { tools?: BuiltTool[] }).tools?.find(
-			(tool) => tool.name === 'web_search',
-		);
+		const webSearchTool = agent.declaredTools.find((tool) => tool.name === 'web_search');
 		await expect(webSearchTool!.handler!({ query: 'hello' }, {} as never)).rejects.toThrow(
 			'Gateway credits web search is only available for Brave Search.',
 		);
@@ -1287,9 +1406,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		const webSearchTool = (agent as unknown as { tools?: BuiltTool[] }).tools?.find(
-			(tool) => tool.name === 'web_search',
-		);
+		const webSearchTool = agent.declaredTools.find((tool) => tool.name === 'web_search');
 		await expect(webSearchTool!.handler!({ query: 'hello' }, {} as never)).rejects.toThrow(
 			'This credential provider cannot resolve Gateway credits web search credentials.',
 		);
@@ -1417,7 +1534,7 @@ describe('buildFromJson()', () => {
 		expect(getMemoryConfig(agent)?.observationalMemory).toEqual({});
 	});
 
-	it('uses synchronous title generation so the first message can sync the title', async () => {
+	it('generates titles without making the run wait for them', async () => {
 		const config = makeConfig({
 			memory: { enabled: true, storage: 'n8n' },
 		});
@@ -1432,7 +1549,7 @@ describe('buildFromJson()', () => {
 			},
 		);
 
-		expect(getMemoryConfig(agent)?.titleGeneration?.sync).toBe(true);
+		expect(getMemoryConfig(agent)?.titleGeneration).toEqual({});
 	});
 
 	it('configures agent and memory worker models with their own credentials and projects', async () => {
@@ -1497,6 +1614,7 @@ describe('buildFromJson()', () => {
 			clientEmail: 'main-key@example.iam.gserviceaccount.com',
 			privateKey: 'main-key-private-key',
 			location: 'europe-west4',
+			modelUsageCredential: { id: 'main-key' },
 		});
 		expect(observeSpy).toHaveBeenCalledWith({
 			id: 'google-vertex/gemini-3-flash-preview',
@@ -1505,11 +1623,13 @@ describe('buildFromJson()', () => {
 			clientEmail: 'observer-key@example.iam.gserviceaccount.com',
 			privateKey: 'observer-key-private-key',
 			location: 'europe-west4',
+			modelUsageCredential: { id: 'observer-key' },
 		});
 		expect(reflectSpy).toHaveBeenCalledWith({
 			id: 'anthropic/claude-sonnet-5-5',
 			apiKey: 'reflector-key-api-key',
 			baseURL: 'https://reflector-key.example/v1',
+			modelUsageCredential: { id: 'reflector-key' },
 		});
 		expect(credentialProvider.resolve).toHaveBeenCalledWith('observer-key');
 		expect(credentialProvider.resolve).toHaveBeenCalledWith('reflector-key');
@@ -1691,6 +1811,7 @@ describe('buildFromJson()', () => {
 			id: 'anthropic/claude-sonnet-5-5',
 			apiKey: 'episodic-reflector-key-api-key',
 			baseURL: 'https://episodic-reflector-key.example/v1',
+			modelUsageCredential: { id: 'episodic-reflector-key' },
 		});
 		expect(getMemoryConfig(agent)?.episodicMemory).toMatchObject({
 			embeddingProviderOptions: {
@@ -1700,6 +1821,26 @@ describe('buildFromJson()', () => {
 		});
 		expect(credentialProvider.resolve).toHaveBeenCalledWith('embedding-key');
 		expect(credentialProvider.resolve).toHaveBeenCalledWith('episodic-reflector-key');
+	});
+
+	it('dates memory with the memory clock option', async () => {
+		const memoryClock = () => new Date('2027-09-13T07:00:00Z');
+		const config = makeConfig({
+			memory: { enabled: true, storage: 'n8n' },
+		});
+
+		const agent = await buildFromJson(
+			config,
+			{},
+			{
+				toolExecutor: makeMockToolExecutor(),
+				credentialProvider: makeMockCredentialProvider(),
+				memoryFactory: vi.fn().mockReturnValue(makeMockMemoryBackend()),
+				memoryClock,
+			},
+		);
+
+		expect((getMemoryConfig(agent) as { clock?: unknown } | undefined)?.clock).toBe(memoryClock);
 	});
 
 	it('can disable observational memory while keeping message memory', async () => {
@@ -1905,6 +2046,92 @@ describe('buildFromJson()', () => {
 
 			expect(buildMcpClient).toHaveBeenCalledTimes(1);
 		});
+
+		it('passes user-provided MCP server description as groupDescription and marks user tools as described', async () => {
+			const buildMcpClient = vi.fn().mockImplementation(async () => ({
+				listTools: vi.fn().mockResolvedValue([
+					{
+						name: 'github_list_issues',
+						description: 'List GitHub issues',
+						mcpServerName: 'github',
+						handler: vi.fn(),
+					},
+				]),
+				getConnectionFailures: () => [],
+				declaresApproval: () => false,
+				close: vi.fn(),
+			}));
+			const fakeVectorTool = {
+				name: 'search_product_docs',
+				description: 'Use when answering product questions.',
+				handler: vi.fn(),
+			};
+			vi.mocked(buildVectorStore).mockResolvedValue({
+				asTool: vi.fn().mockReturnValue({ build: () => fakeVectorTool }),
+			} as never);
+
+			const agent = await buildFromJson(
+				makeConfig({
+					tools: [
+						{
+							type: 'workflow',
+							workflow: 'Escalation Flow',
+							name: 'log_escalation',
+							description: 'Use when a shift needs escalation.',
+						},
+						{
+							type: 'custom',
+							id: 'calc',
+						},
+					],
+					mcpServers: [
+						{
+							name: 'github',
+							description: 'Internal repositories and issue tracking',
+							url: 'https://api.example.test/mcp',
+							transport: 'streamableHttp',
+							authentication: 'none',
+						},
+					],
+					vectorStores: [
+						{
+							provider: 'qdrant',
+							name: 'product_docs',
+							credential: 'qdrant-cred',
+							useWhen: 'Use when answering product questions.',
+							embedding: { model: 'openai/text-embedding-3-small', credential: 'embed-cred' },
+							collectionName: 'docs',
+						},
+					],
+				}),
+				{
+					calc: makeToolDescriptor({ name: 'calc', description: 'Run calculations' }),
+				},
+				{
+					toolExecutor: makeMockToolExecutor(),
+					credentialProvider: makeMockCredentialProvider(),
+					memoryFactory: makeMockMemoryFactory(),
+					buildMcpClient,
+				},
+			);
+
+			const runtimeConfig = await (
+				agent as unknown as {
+					build(): Promise<{
+						deferredDescribedTools?: string[];
+						deferredToolGroupDescriptions?: Record<string, string>;
+					}>;
+				}
+			).build();
+
+			expect(runtimeConfig.deferredDescribedTools).toEqual(
+				expect.arrayContaining(['log_escalation', 'calc', 'search_product_docs']),
+			);
+			expect(runtimeConfig.deferredDescribedTools).not.toContain('github_list_issues');
+			expect(runtimeConfig.deferredToolGroupDescriptions).toMatchObject({
+				github: 'Internal repositories and issue tracking',
+			});
+		});
 	});
 
 	// -------------------------------------------------------------------------
@@ -1948,7 +2175,7 @@ describe('buildFromJson()', () => {
 			expect(mockVectorStore.asTool).toHaveBeenCalledWith({
 				description: vectorStoreConfig.useWhen,
 			});
-			expect(agent.snapshot.tools.some((t) => t.name === 'search_product_docs')).toBe(true);
+			expect(agent.snapshot.deferredTools.some((t) => t.name === 'search_product_docs')).toBe(true);
 		});
 
 		function makeVectorStoreCredentialProvider() {

@@ -7,7 +7,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
 import { defaultSettings } from '@n8n/frontend-test-utils';
 import MainSidebar from '@/app/components/MainSidebar.vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useVersionsStore } from '@n8n/stores/versions.store';
@@ -118,6 +118,9 @@ describe('MainSidebar', () => {
 
 			const templatesItems = getAllByTestId('main-sidebar-templates');
 			expect(templatesItems.length).toBeGreaterThan(0);
+			const link = templatesItems[0].querySelector('a');
+			expect(link).toHaveAttribute('href', 'https://n8n.io/workflows');
+			expect(link).toHaveAttribute('target', '_blank');
 		});
 
 		it('should show templates menu when experiment is enabled', () => {

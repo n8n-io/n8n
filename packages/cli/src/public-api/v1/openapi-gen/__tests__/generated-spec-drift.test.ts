@@ -59,7 +59,16 @@ describe('Apply response documentation', () => {
 			const result = parse(
 				artifacts.find((artifact) => artifact.outputPath === schemaPath)!.content,
 			) as OpenAPIV3.SchemaObject;
-			const outcomes = result.oneOf as OpenAPIV3.SchemaObject[];
+			const outcomes = (result.oneOf as OpenAPIV3.ReferenceObject[]).map(
+				({ $ref }) =>
+					parse(
+						artifacts.find(
+							(artifact) =>
+								artifact.outputPath ===
+								path.posix.normalize(path.posix.join(path.posix.dirname(schemaPath), $ref)),
+						)!.content,
+					) as OpenAPIV3.SchemaObject,
+			);
 			expect(outcomes).toHaveLength(4);
 			for (const [status, fields] of [
 				['applied', ['counts', 'warnings']],

@@ -127,7 +127,7 @@ describe('InstanceAiService checkpoint recovery', () => {
 
 	it('preserves the prompt version when a saved run is rebuilt in a fresh service', async () => {
 		const original = createService();
-		original.runState.setPromptVersion(orphan.threadId, 'concise@1');
+		original.runState.setPromptVersion(orphan.threadId, 'fixture@1');
 		const signal = new AbortController().signal;
 		const { persistence } = original.buildOrchestratorAgentStreamOptions(
 			user,
@@ -135,7 +135,7 @@ describe('InstanceAiService checkpoint recovery', () => {
 			orphan.runId,
 			signal,
 		);
-		expect(persistence.hostMetadata).toEqual({ promptVersion: 'concise@1' });
+		expect(persistence.hostMetadata).toEqual({ promptVersion: 'fixture@1' });
 
 		const checkpoint = mock<SerializableAgentState>({
 			persistence: structuredClone(persistence),
@@ -144,7 +144,7 @@ describe('InstanceAiService checkpoint recovery', () => {
 		const result = await restored.rebuildSuspendedRunFromCheckpoint(orphan);
 		expect(result.kind).toBe('ready');
 		if (result.kind !== 'ready') throw new Error('Expected a restored run');
-		expect(restored.versionWhenEnvironmentBuilt).toBe('concise@1');
+		expect(restored.versionWhenEnvironmentBuilt).toBe('fixture@1');
 
 		const resumed = restored.buildOrchestratorResumeAgentOptions(
 			user,
@@ -154,7 +154,7 @@ describe('InstanceAiService checkpoint recovery', () => {
 			orphan.toolCallId,
 			signal,
 		);
-		expect(resumed.persistence.hostMetadata).toEqual({ promptVersion: 'concise@1' });
+		expect(resumed.persistence.hostMetadata).toEqual({ promptVersion: 'fixture@1' });
 	});
 
 	it('restores an older checkpoint that stored a build mode', async () => {

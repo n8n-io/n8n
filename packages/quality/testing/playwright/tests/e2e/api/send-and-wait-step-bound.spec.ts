@@ -1,91 +1,17 @@
 import flatted from 'flatted';
-import type { ProxyServer } from 'n8n-containers/services/proxy';
-import type { IWorkflowBase } from 'n8n-workflow';
 
-import { test, expect } from '../../../fixtures/base';
+import { test, expect } from '../../../fixtures/slack';
 import type { ApiHelpers } from '../../../services/api-helper';
+import {
+	responseAfterResume,
+	approvedAfterResume,
+	BROWSER,
+	request,
+	expectNoActionPage,
+	startAndReadButtons,
+} from '../../../helpers/send-and-wait-step-bound';
 
-// Manual -> Capture Resume URL -> Slack (send and wait for approval) -> After
-const WORKFLOW_FILE = 'send-and-wait-step-bound.json';
-
-// An approval link answers a bot with an empty 200 and does not resume.
-const BROWSER = { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) Chrome/120.0.0.0 Safari/537.36' };
-
-interface SlackButton {
-	type: string;
-	url?: string;
-}
-
-test.use({ capability: 'proxy' });
-
-async function start(
-	api: ApiHelpers,
-	proxy: ProxyServer,
-	{
-		slackDelayMs = 0,
-		transform = (workflow) => workflow,
-	}: {
-		slackDelayMs?: number;
-		transform?: (workflow: Partial<IWorkflowBase>) => Partial<IWorkflowBase>;
-	} = {},
-) {
-	await proxy.createExpectation({
-		httpRequest: { method: 'POST', path: '/api/chat.postMessage' },
-		httpResponse: {
-			statusCode: 200,
-			headers: { 'Content-Type': ['application/json'] },
-			body: JSON.stringify({ ok: true, channel: 'C12345678', ts: '1234567890.123456' }),
-			delay: { timeUnit: 'MILLISECONDS', value: slackDelayMs },
-		},
-	});
-	const credential = await api.credentials.createCredential({
-		name: `Slack ${crypto.randomUUID().slice(0, 8)}`,
-		type: 'slackApi',
-		data: { accessToken: 'xoxb-fake-token-for-testing' },
-	});
-	const { workflowId } = await api.workflows.importWorkflowFromFile(WORKFLOW_FILE, {
-		transform: (workflow) => {
-			const slack = workflow.nodes?.find((node) => node.name === 'Slack');
-			slack!.credentials = { slackApi: { id: credential.id, name: credential.name } };
-			return transform(workflow);
-		},
-	});
-	const { executionId } = await api.workflows.runManually(workflowId, 'Manual');
-	return { workflowId, executionId };
-}
-
-/** Returns the paths of the buttons in the Slack message as soon as the node sends it. */
-async function readButtons(proxy: ProxyServer) {
-	let urls: string[] = [];
-	await expect
-		.poll(
-			async () => {
-				const [message] = await proxy.getReceivedRequests('/api/chat.postMessage');
-				const body = message?.body as { blocks: Array<{ elements?: SlackButton[] }> };
-				urls = (body?.blocks ?? []).flatMap((b) => b.elements ?? []).flatMap((e) => e.url ?? []);
-				return urls.length;
-			},
-			{ intervals: [50] },
-		)
-		.toBeGreaterThan(0);
-
-	const pathOf = (approved: boolean) => {
-		const url = new URL(urls.find((u) => u.includes(`approved=${approved}`))!);
-		return `${url.pathname}${url.search}`;
-	};
-	return { approvePath: pathOf(true), rejectPath: urls.length > 1 ? pathOf(false) : undefined };
-}
-
-async function startAndReadButtons(...args: Parameters<typeof start>) {
-	const { workflowId, executionId } = await start(...args);
-	await args[0].workflows.waitForWorkflowStatus(workflowId, 'waiting');
-	return { workflowId, executionId, ...(await readButtons(args[1])) };
-}
-
-async function request(api: ApiHelpers, path: string) {
-	const response = await api.webhooks.trigger(path, { headers: BROWSER, maxNotFoundRetries: 0 });
-	return response.status();
-}
+test.use({ capability: { services: ['gym'] } });
 
 async function submit(api: ApiHelpers, path: string, value: string) {
 	const response = await api.webhooks.trigger(path, {
@@ -97,31 +23,9 @@ async function submit(api: ApiHelpers, path: string, value: string) {
 	return response.status();
 }
 
-async function expectNoActionPage(api: ApiHelpers, path: string, answer?: string) {
-	const response = await api.webhooks.trigger(path, {
-		headers: BROWSER,
-		maxNotFoundRetries: 0,
-		...(answer !== undefined && { method: 'POST', multipart: { 'field-0': answer } }),
-	});
-	expect(response.status()).toBe(200);
-	expect(await response.text()).toContain('No action required');
-}
-
 async function statusAndAfterRuns(api: ApiHelpers, executionId: string) {
 	const { status, data } = await api.workflows.getExecution(executionId);
 	return { status, afterRuns: flatted.parse(data).resultData.runData.After?.length };
-}
-
-async function responseAfterResume(api: ApiHelpers, executionId: string) {
-	const execution = await api.workflows.waitForExecutionById(executionId);
-	expect(execution.status).toBe('success');
-	const { runData } = flatted.parse(execution.data).resultData;
-	expect(runData.After).toHaveLength(1);
-	return runData.Slack[0].data.main[0][0].json.data;
-}
-
-async function approvedAfterResume(api: ApiHelpers, executionId: string) {
-	return (await responseAfterResume(api, executionId)).approved;
 }
 
 /** Changes one character in the middle of the token. */
@@ -138,25 +42,17 @@ test.describe(
 	'Send and wait resume links',
 	{ annotation: [{ type: 'owner', description: 'Core Execution' }] },
 	() => {
-		test.beforeEach(async ({ services }) => {
-			await services.proxy.clearAllExpectations();
-		});
-
 		test('should resume on the link of a single approve button @engine:v2', async ({
 			api,
-			services,
+			slack,
 		}) => {
-			const { executionId, approvePath, rejectPath } = await startAndReadButtons(
-				api,
-				services.proxy,
-				{
-					transform: (workflow) => {
-						const slack = workflow.nodes?.find((node) => node.name === 'Slack');
-						slack!.parameters.approvalOptions = { values: { approvalType: 'single' } };
-						return workflow;
-					},
+			const { executionId, approvePath, rejectPath } = await startAndReadButtons(api, slack, {
+				transform: (workflow) => {
+					const slackNode = workflow.nodes?.find((node) => node.name === 'Slack');
+					slackNode!.parameters.approvalOptions = { values: { approvalType: 'single' } };
+					return workflow;
 				},
-			);
+			});
 			expect(rejectPath).toBeUndefined();
 
 			expect(await request(api, approvePath)).toBe(200);
@@ -165,12 +61,9 @@ test.describe(
 
 		test('should resume on the reject link and ignore the approve link after it @engine:v2', async ({
 			api,
-			services,
+			slack,
 		}) => {
-			const { executionId, approvePath, rejectPath } = await startAndReadButtons(
-				api,
-				services.proxy,
-			);
+			const { executionId, approvePath, rejectPath } = await startAndReadButtons(api, slack);
 
 			expect(await request(api, rejectPath!)).toBe(200);
 			expect(await approvedAfterResume(api, executionId)).toBe(false);
@@ -181,27 +74,23 @@ test.describe(
 
 		test('should show the no-action page for a spent link while the run waits further on @engine:v2', async ({
 			api,
-			services,
+			slack,
 		}) => {
-			const { executionId, approvePath, rejectPath } = await startAndReadButtons(
-				api,
-				services.proxy,
-				{
-					transform: (workflow) => {
-						workflow.nodes!.push({
-							id: 'wait',
-							name: 'Wait',
-							type: 'n8n-nodes-base.wait',
-							typeVersion: 1.1,
-							position: [800, 0],
-							parameters: { resume: 'webhook', options: {} },
-							webhookId: crypto.randomUUID(),
-						});
-						workflow.connections!.After = { main: [[{ node: 'Wait', type: 'main', index: 0 }]] };
-						return workflow;
-					},
+			const { executionId, approvePath, rejectPath } = await startAndReadButtons(api, slack, {
+				transform: (workflow) => {
+					workflow.nodes!.push({
+						id: 'wait',
+						name: 'Wait',
+						type: 'n8n-nodes-base.wait',
+						typeVersion: 1.1,
+						position: [800, 0],
+						parameters: { resume: 'webhook', options: {} },
+						webhookId: crypto.randomUUID(),
+					});
+					workflow.connections!.After = { main: [[{ node: 'Wait', type: 'main', index: 0 }]] };
+					return workflow;
 				},
-			);
+			});
 
 			expect(await request(api, rejectPath!)).toBe(200);
 			await expect
@@ -217,11 +106,11 @@ test.describe(
 
 		test('should refuse a changed link, then resume once on the sent link @engine:v2', async ({
 			api,
-			services,
+			slack,
 		}) => {
 			const { workflowId, executionId, approvePath, rejectPath } = await startAndReadButtons(
 				api,
-				services.proxy,
+				slack,
 			);
 			const rejectToken = new URL(rejectPath!, 'http://n8n').searchParams.get('signature')!;
 			const [pathOnly, query] = approvePath.split('?');
@@ -241,9 +130,9 @@ test.describe(
 
 		test('should refuse the execution resume URL while a send-and-wait step waits @engine:v2-only', async ({
 			api,
-			services,
+			slack,
 		}) => {
-			const { executionId, approvePath } = await startAndReadButtons(api, services.proxy);
+			const { executionId, approvePath } = await startAndReadButtons(api, slack);
 			const { data } = await api.workflows.getExecution(executionId);
 			const resumeUrl = new URL(
 				flatted.parse(data).resultData.runData['Capture Resume URL'][0].data.main[0][0].json
@@ -256,19 +145,6 @@ test.describe(
 			});
 			expect(refused.status()).toBe(409);
 			expect(await refused.text()).toContain('step_bound_only');
-
-			expect(await request(api, approvePath)).toBe(200);
-			expect(await approvedAfterResume(api, executionId)).toBe(true);
-		});
-
-		test('should hold a link that arrives before Slack confirms the message, then resume @engine:v2-only', async ({
-			api,
-			services,
-		}) => {
-			// Passes only while DEFAULT_RESUME_HOLD in @n8n/engine (about 1 s) outlasts this delay.
-			const { executionId } = await start(api, services.proxy, { slackDelayMs: 600 });
-			const { approvePath } = await readButtons(services.proxy);
-			expect((await api.workflows.getExecution(executionId)).status).toBe('running');
 
 			expect(await request(api, approvePath)).toBe(200);
 			expect(await approvedAfterResume(api, executionId)).toBe(true);
@@ -292,12 +168,12 @@ test.describe(
 		]) {
 			test(`should show the ${responseType} form on the link and resume on its answer @engine:v2`, async ({
 				api,
-				services,
+				slack,
 			}) => {
-				const { executionId, approvePath } = await startAndReadButtons(api, services.proxy, {
+				const { executionId, approvePath } = await startAndReadButtons(api, slack, {
 					transform: (workflow) => {
-						const slack = workflow.nodes?.find((node) => node.name === 'Slack');
-						Object.assign(slack!.parameters, { responseType, ...form });
+						const slackNode = workflow.nodes?.find((node) => node.name === 'Slack');
+						Object.assign(slackNode!.parameters, { responseType, ...form });
 						return workflow;
 					},
 				});

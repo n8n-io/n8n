@@ -11,13 +11,16 @@ export type { AgentCredentialProvider } from '@/modules/agents/agent-credential-
  * The allowlist is read on every `list` call, not snapshotted: a credential the
  * harness creates on a setup card must show on the next card of the same run.
  * An `undefined` allowlist leaves the list unscoped.
+ *
+ * The scope changes only `list`. The wrapper keeps each optional capability of
+ * the inner provider, so an eval thread can still use the Gateway credits model,
+ * MCP and web search credentials.
  */
 export function scopeCredentialProvider(
 	provider: AgentCredentialProvider,
 	getAllowedCredentialIds: () => string[] | undefined,
 ): AgentCredentialProvider {
-	const gateway = provider.resolveAiGatewayModelCredential?.bind(provider);
-	return {
+	const scoped: AgentCredentialProvider = {
 		resolve: async (credentialId) => await provider.resolve(credentialId),
 		list: async () => {
 			const allowedIds = getAllowedCredentialIds();
@@ -26,6 +29,24 @@ export function scopeCredentialProvider(
 			const allowed = new Set(allowedIds);
 			return listed.filter((credential) => allowed.has(credential.id));
 		},
-		...(gateway ? { resolveAiGatewayModelCredential: gateway } : {}),
 	};
+	if (provider.resolveAiGatewayModelCredential) {
+		scoped.resolveAiGatewayModelCredential =
+			provider.resolveAiGatewayModelCredential.bind(provider);
+	}
+	if (provider.createAiGatewayTokenRefreshFetch) {
+		scoped.createAiGatewayTokenRefreshFetch =
+			provider.createAiGatewayTokenRefreshFetch.bind(provider);
+	}
+	if (provider.resolveChatModelNode) {
+		scoped.resolveChatModelNode = provider.resolveChatModelNode.bind(provider);
+	}
+	if (provider.resolveAiGatewayMcpCredential) {
+		scoped.resolveAiGatewayMcpCredential = provider.resolveAiGatewayMcpCredential.bind(provider);
+	}
+	if (provider.resolveAiGatewaySearchCredential) {
+		scoped.resolveAiGatewaySearchCredential =
+			provider.resolveAiGatewaySearchCredential.bind(provider);
+	}
+	return scoped;
 }

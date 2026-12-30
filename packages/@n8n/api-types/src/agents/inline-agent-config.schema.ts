@@ -32,10 +32,19 @@ const InlineSkillIdSchema = z
 	.max(64)
 	.regex(/^[A-Za-z0-9_-]+$/)
 	.refine((id) => !['__proto__', 'constructor', 'prototype'].includes(id), {
-		message: 'Reserved skill id',
+		error: 'Reserved skill id',
 	});
 
-const InlineAgentSkillBodiesSchema = z.record(InlineSkillIdSchema, agentSkillSchema);
+// zod 4 `z.record` drops an own `__proto__` key without checking it, so the key schema above never
+// sees it. Reject it on the raw input instead.
+const InlineAgentSkillBodiesSchema = z
+	.custom<unknown>(
+		(value) => !(typeof value === 'object' && value !== null && Object.hasOwn(value, '__proto__')),
+		{
+			error: 'Reserved skill id',
+		},
+	)
+	.pipe(z.record(InlineSkillIdSchema, agentSkillSchema));
 
 /**
  * The subset of AgentJsonConfig an inline agent may define. Strict on purpose:
@@ -66,7 +75,7 @@ export const InlineAgentJsonConfigSchema = AgentJsonConfigBaseSchema.pick({
 							!Object.values(permissions.tools ?? {}).includes('require_approval'))
 					);
 				}),
-			{ message: 'MCP tool approval is not available for inline agents' },
+			{ error: 'MCP tool approval is not available for inline agents' },
 		),
 	})
 	.strict();
@@ -97,7 +106,7 @@ function assertSkillRefIntegrity(
 	for (const [index, ref] of (value.config.skills ?? []).entries()) {
 		if (!Object.hasOwn(bodies, ref.id)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Skill "${ref.id}" is referenced in config.skills but has no body in skills`,
 				path: ['config', 'skills', index, 'id'],
 			});
@@ -107,7 +116,7 @@ function assertSkillRefIntegrity(
 		const existingId = idsByName.get(name.toLowerCase());
 		if (existingId !== undefined) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: `Skill "${ref.id}" has the same name as skill "${existingId}" ("${name}")`,
 				path: ['skills', ref.id, 'name'],
 			});
@@ -137,7 +146,7 @@ export const RunnableInlineAgentConfigSchema = z
 		config: InlineAgentJsonConfigSchema.extend({
 			model: AgentModelSchema,
 			credential: z.string().refine((value) => value.trim().length > 0, {
-				message: 'Credential is required',
+				error: 'Credential is required',
 			}),
 		}),
 		skills: InlineAgentSkillBodiesSchema.optional(),

@@ -1,6 +1,6 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import AddColumnButton from '@/features/core/dataTable/components/dataGrid/AddColumnButton.vue';
-import { cleanup, waitFor } from '@testing-library/vue';
+import { cleanup, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import type { UserEvent } from '@testing-library/user-event';
 import { createPinia, setActivePinia } from 'pinia';
@@ -112,10 +112,8 @@ describe('AddColumnButton', () => {
 
 		const selectType = async (label: 'number' | 'datetime' | 'string' | 'boolean') => {
 			await user.click(rendered.getByRole('combobox'));
-			await waitFor(() => {
-				expect(rendered.getByText(label)).toBeInTheDocument();
-			});
-			await user.click(rendered.getByText(label));
+			const listbox = await rendered.findByRole('listbox');
+			await user.click(within(listbox).getByRole('option', { name: label }));
 		};
 
 		return {
@@ -370,16 +368,15 @@ describe('AddColumnButton', () => {
 	});
 
 	it('should display all column type options', async () => {
-		const { getByRole, getByText, openPopover } = setup();
+		const { getByRole, findByRole, openPopover } = setup();
 		await openPopover();
 		await user.click(getByRole('combobox'));
 
-		await waitFor(() => {
-			expect(getByText('string')).toBeInTheDocument();
-			expect(getByText('number')).toBeInTheDocument();
-			expect(getByText('boolean')).toBeInTheDocument();
-			expect(getByText('datetime')).toBeInTheDocument();
-		});
+		const listbox = await findByRole('listbox');
+		expect(within(listbox).getByRole('option', { name: 'string' })).toBeInTheDocument();
+		expect(within(listbox).getByRole('option', { name: 'number' })).toBeInTheDocument();
+		expect(within(listbox).getByRole('option', { name: 'boolean' })).toBeInTheDocument();
+		expect(within(listbox).getByRole('option', { name: 'datetime' })).toBeInTheDocument();
 	});
 
 	it('should set value to "date" when selecting "datetime" option', async () => {

@@ -7,13 +7,14 @@ import type { CredentialRestriction } from '@n8n/api-types';
 import type { ICredentialsResponse } from '../credentials.types';
 import CredentialsView from './CredentialsView.vue';
 import { useUIStore } from '@/app/stores/ui.store';
+import { useInsightsStore } from '@n8n/frontend-module-insights';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mockedStore } from '@/__tests__/utils';
 import { waitFor, within, fireEvent } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { STORES } from '@n8n/stores';
 import { CREDENTIAL_SELECT_MODAL_KEY } from '../credentials.constants';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { createRouter, createWebHistory } from 'vue-router';
@@ -58,6 +59,11 @@ const router = createRouter({
 		{
 			path: '/:projectId?/credentials/:credentialId?',
 			name: VIEWS.CREDENTIALS,
+			component: { template: '<div></div>' },
+		},
+		{
+			path: '/shared/credentials',
+			name: VIEWS.SHARED_CREDENTIALS,
 			component: { template: '<div></div>' },
 		},
 		{
@@ -113,6 +119,19 @@ describe('CredentialsView', () => {
 		settingsStore.isModuleActive = vi.fn().mockReturnValue(true);
 	};
 
+	it('hides the Insights summary when navigating from Overview to Shared with you', async () => {
+		mockedStore(useInsightsStore).isSummaryEnabled = true;
+		await router.push({ name: VIEWS.CREDENTIALS });
+		const { getByTestId, queryByTestId } = renderComponent({
+			global: { stubs: { ProjectHeader: false } },
+		});
+
+		expect(getByTestId('insights-summary-tabs')).toBeVisible();
+
+		await router.push({ name: VIEWS.SHARED_CREDENTIALS });
+		expect(queryByTestId('insights-summary-tabs')).not.toBeInTheDocument();
+	});
+
 	it('should render credentials', () => {
 		const credentialsStore = mockedStore(useCredentialsStore);
 		credentialsStore.allCredentials = [
@@ -133,6 +152,38 @@ describe('CredentialsView', () => {
 		expect(getByTestId('credential-card-description')).toHaveTextContent(
 			'Use for production reports',
 		);
+	});
+
+	it('should sort credentials by name', async () => {
+		mockedStore(useCredentialsStore).allCredentials = ['Middle', 'Alpha', 'Zulu'].map(
+			(name, index) => ({
+				id: String(index),
+				name,
+				type: 'test',
+				createdAt: '2021-05-05T00:00:00Z',
+				updatedAt: '2021-05-05T00:00:00Z',
+				isManaged: false,
+			}),
+		);
+		mockedStore(useProjectsStore).isProjectHome = false;
+		const { getByTestId, getAllByTestId } = renderComponent();
+		const sortBy = async (label: string) => {
+			await userEvent.click(getByTestId('resources-list-sort'));
+			const options = getAllByTestId('resources-list-sort-item');
+			await userEvent.click(options.find((option) => option.textContent?.trim() === label)!);
+		};
+		const expectOrder = async (names: string[]) =>
+			await waitFor(() => {
+				const items = getAllByTestId('resources-list-item');
+				expect(items).toHaveLength(names.length);
+				items.forEach((item, index) => expect(item).toHaveTextContent(names[index]));
+			});
+
+		await sortBy('Sort by name (Z-A)');
+		await expectOrder(['Zulu', 'Middle', 'Alpha']);
+
+		await sortBy('Sort by name (A-Z)');
+		await expectOrder(['Alpha', 'Middle', 'Zulu']);
 	});
 
 	it('should disable cards based on permissions', () => {
@@ -438,6 +489,292 @@ describe('CredentialsView', () => {
 			await fireEvent.click(getByTestId('credential-filter-setup-needed'));
 			await waitFor(() => expect(getAllByTestId('resources-list-item').length).toBe(2));
 		});
+
+		// Regression tests for IAM-1646: search must narrow active filters rather than bypass them.
+		it('should keep the active type filter when typing a search term that matches another type display name', async () => {
+			await router.push({ name: VIEWS.CREDENTIALS, query: { type: ['postgres'] } });
+			const credentialTypes = [
+				{
+					name: 'postgres',
+					displayName: 'Postgres',
+					properties: [],
+				},
+				{
+					name: 'googleCloudStorageOAuth2Api',
+					displayName: 'Google Cloud Storage OAuth2 API',
+					properties: [],
+				},
+				{
+					name: 'jiraSoftwareCloudApi',
+					displayName: 'Jira SW Cloud API',
+					properties: [],
+				},
+			];
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.allCredentialTypes = credentialTypes;
+			credentialsStore.credentialTypesById = Object.fromEntries(
+				credentialTypes.map((type) => [type.name, type]),
+			);
+			credentialsStore.allCredentials = [
+				{
+					id: '1',
+					name: 'Cloud Postgres DB',
+					type: 'postgres',
+					createdAt: '2021-05-05T00:00:00Z',
+					updatedAt: '2021-05-05T00:00:00Z',
+					scopes: ['credential:update'],
+					isManaged: false,
+				},
+				{
+					id: '2',
+					name: 'Local Postgres DB',
+					type: 'postgres',
+					createdAt: '2021-05-05T00:00:00Z',
+					updatedAt: '2021-05-05T00:00:00Z',
+					scopes: ['credential:update'],
+					isManaged: false,
+				},
+				{
+					id: '3',
+					name: 'Google Cloud Storage account',
+					type: 'googleCloudStorageOAuth2Api',
+					createdAt: '2021-05-05T00:00:00Z',
+					updatedAt: '2021-05-05T00:00:00Z',
+					scopes: ['credential:update'],
+					isManaged: false,
+				},
+				{
+					id: '4',
+					name: 'Jira account',
+					type: 'jiraSoftwareCloudApi',
+					createdAt: '2021-05-05T00:00:00Z',
+					updatedAt: '2021-05-05T00:00:00Z',
+					scopes: ['credential:update'],
+					isManaged: false,
+				},
+			];
+
+			const { getAllByTestId, getByTestId } = renderComponent();
+			await flushPromises();
+
+			// Before searching, only Postgres credentials are visible.
+			expect(getAllByTestId('resources-list-item')).toHaveLength(2);
+
+			await fireEvent.input(getByTestId('resources-list-search'), { target: { value: 'cloud' } });
+			await flushPromises();
+
+			const items = getAllByTestId('resources-list-item');
+			expect(items).toHaveLength(1);
+			expect(items[0]).toHaveTextContent('Cloud Postgres DB');
+		});
+
+		it('should keep the active owner filter when typing a search term that matches a credential type display name', async () => {
+			const teamA = createTestProject({ id: 'team-a', name: 'Team A', type: ProjectTypes.Team });
+			const teamB = createTestProject({ id: 'team-b', name: 'Team B', type: ProjectTypes.Team });
+			await router.push({ name: VIEWS.CREDENTIALS, query: { homeProject: teamA.id } });
+
+			const jiraType = {
+				name: 'jiraSoftwareCloudApi',
+				displayName: 'Jira SW Cloud API',
+				properties: [],
+			};
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.allCredentialTypes = [jiraType];
+			credentialsStore.credentialTypesById = { [jiraType.name]: jiraType };
+			credentialsStore.allCredentials = [
+				{
+					id: '1',
+					name: 'Team A Jira',
+					type: 'jiraSoftwareCloudApi',
+					homeProject: teamA,
+					createdAt: '2021-05-05T00:00:00Z',
+					updatedAt: '2021-05-05T00:00:00Z',
+					scopes: ['credential:update'],
+					isManaged: false,
+				},
+				{
+					id: '2',
+					name: 'Team B Jira',
+					type: 'jiraSoftwareCloudApi',
+					homeProject: teamB,
+					createdAt: '2021-05-05T00:00:00Z',
+					updatedAt: '2021-05-05T00:00:00Z',
+					scopes: ['credential:update'],
+					isManaged: false,
+				},
+			];
+
+			const { getAllByTestId, getByTestId } = renderComponent();
+			await flushPromises();
+
+			// Before searching, only Team A credentials are visible.
+			expect(getAllByTestId('resources-list-item')).toHaveLength(1);
+
+			await fireEvent.input(getByTestId('resources-list-search'), { target: { value: 'cloud' } });
+			await flushPromises();
+
+			const items = getAllByTestId('resources-list-item');
+			expect(items).toHaveLength(1);
+			expect(items[0]).toHaveTextContent('Team A Jira');
+		});
+
+		it('should still match by credential type display name when active filters are satisfied', async () => {
+			await router.push({
+				name: VIEWS.CREDENTIALS,
+				query: { type: ['jiraSoftwareCloudApi'] },
+			});
+			const jiraType = {
+				name: 'jiraSoftwareCloudApi',
+				displayName: 'Jira SW Cloud API',
+				properties: [],
+			};
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.allCredentialTypes = [jiraType];
+			credentialsStore.credentialTypesById = { [jiraType.name]: jiraType };
+			credentialsStore.allCredentials = [
+				{
+					id: '1',
+					name: 'Confluence check',
+					type: 'jiraSoftwareCloudApi',
+					createdAt: '2021-05-05T00:00:00Z',
+					updatedAt: '2021-05-05T00:00:00Z',
+					scopes: ['credential:update'],
+					isManaged: false,
+				},
+			];
+
+			const { getAllByTestId, getByTestId } = renderComponent();
+			await flushPromises();
+
+			await fireEvent.input(getByTestId('resources-list-search'), { target: { value: 'cloud' } });
+			await flushPromises();
+
+			const items = getAllByTestId('resources-list-item');
+			expect(items).toHaveLength(1);
+			expect(items[0]).toHaveTextContent('Confluence check');
+		});
+
+		it('should combine search, type, and owner filters together', async () => {
+			const teamA = createTestProject({ id: 'team-a', name: 'Team A', type: ProjectTypes.Team });
+			const teamB = createTestProject({ id: 'team-b', name: 'Team B', type: ProjectTypes.Team });
+			await router.push({
+				name: VIEWS.CREDENTIALS,
+				query: { type: ['jiraSoftwareCloudApi'], homeProject: teamA.id },
+			});
+
+			const credentialTypes = [
+				{
+					name: 'jiraSoftwareCloudApi',
+					displayName: 'Jira SW Cloud API',
+					properties: [],
+				},
+				{
+					name: 'postgres',
+					displayName: 'Postgres',
+					properties: [],
+				},
+			];
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.allCredentialTypes = credentialTypes;
+			credentialsStore.credentialTypesById = Object.fromEntries(
+				credentialTypes.map((type) => [type.name, type]),
+			);
+			credentialsStore.allCredentials = [
+				{
+					id: '1',
+					name: 'Team A Jira',
+					type: 'jiraSoftwareCloudApi',
+					homeProject: teamA,
+					createdAt: '2021-05-05T00:00:00Z',
+					updatedAt: '2021-05-05T00:00:00Z',
+					scopes: ['credential:update'],
+					isManaged: false,
+				},
+				{
+					id: '2',
+					name: 'Team B Jira',
+					type: 'jiraSoftwareCloudApi',
+					homeProject: teamB,
+					createdAt: '2021-05-05T00:00:00Z',
+					updatedAt: '2021-05-05T00:00:00Z',
+					scopes: ['credential:update'],
+					isManaged: false,
+				},
+				{
+					id: '3',
+					name: 'Team A Cloud Postgres',
+					type: 'postgres',
+					homeProject: teamA,
+					createdAt: '2021-05-05T00:00:00Z',
+					updatedAt: '2021-05-05T00:00:00Z',
+					scopes: ['credential:update'],
+					isManaged: false,
+				},
+			];
+
+			const { getAllByTestId, getByTestId } = renderComponent();
+			await flushPromises();
+
+			await fireEvent.input(getByTestId('resources-list-search'), { target: { value: 'cloud' } });
+			await flushPromises();
+
+			const items = getAllByTestId('resources-list-item');
+			expect(items).toHaveLength(1);
+			expect(items[0]).toHaveTextContent('Team A Jira');
+		});
+
+		it('should show no results when search only matches credentials excluded by the type filter', async () => {
+			await router.push({
+				name: VIEWS.CREDENTIALS,
+				query: { type: ['slackApi'] },
+			});
+			const credentialTypes = [
+				{
+					name: 'slackApi',
+					displayName: 'Slack API',
+					properties: [],
+				},
+				{
+					name: 'githubApi',
+					displayName: 'GitHub API',
+					properties: [],
+				},
+			];
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.allCredentialTypes = credentialTypes;
+			credentialsStore.credentialTypesById = Object.fromEntries(
+				credentialTypes.map((type) => [type.name, type]),
+			);
+			credentialsStore.allCredentials = [
+				{
+					id: '1',
+					name: 'Workspace Slack',
+					type: 'slackApi',
+					createdAt: '2021-05-05T00:00:00Z',
+					updatedAt: '2021-05-05T00:00:00Z',
+					scopes: ['credential:update'],
+					isManaged: false,
+				},
+				{
+					id: '2',
+					name: 'Org GitHub',
+					type: 'githubApi',
+					createdAt: '2021-05-05T00:00:00Z',
+					updatedAt: '2021-05-05T00:00:00Z',
+					scopes: ['credential:update'],
+					isManaged: false,
+				},
+			];
+
+			const { queryAllByTestId, getByTestId } = renderComponent();
+			await flushPromises();
+
+			await fireEvent.input(getByTestId('resources-list-search'), { target: { value: 'GitHub' } });
+			await flushPromises();
+
+			expect(queryAllByTestId('resources-list-item')).toHaveLength(0);
+			expect(getByTestId('resources-list-empty')).toBeInTheDocument();
+		});
 	});
 
 	describe('credentials shared with all users and projects', () => {
@@ -543,6 +880,27 @@ describe('CredentialsView', () => {
 
 			expect(mockAuthorize).toHaveBeenCalledWith(credential);
 			expect(credentialsStore.fetchAllCredentials).toHaveBeenCalled();
+		});
+
+		it('keeps the "Shared with me" filter when it refetches credentials', async () => {
+			enableDynamicCredentials();
+			const credentialsStore = mockedStore(useCredentialsStore);
+			const credential = buildPrivateUnconnectedCredential();
+			credentialsStore.allCredentials = [credential];
+			credentialsStore.getCredentialById = vi.fn().mockReturnValue(credential);
+			mockAuthorize.mockResolvedValue(true);
+			await router.push({ name: VIEWS.SHARED_CREDENTIALS });
+
+			const { getByTestId } = renderComponent();
+			await flushPromises();
+			credentialsStore.fetchAllCredentials.mockClear();
+
+			await userEvent.click(getByTestId('credential-card-connect'));
+			await flushPromises();
+
+			expect(credentialsStore.fetchAllCredentials).toHaveBeenCalledWith(
+				expect.objectContaining({ onlySharedWithMe: true, includeGlobal: true }),
+			);
 		});
 
 		it('does not refetch credentials when the Connect flow is cancelled or fails', async () => {

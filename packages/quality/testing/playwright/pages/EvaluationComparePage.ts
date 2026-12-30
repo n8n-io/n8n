@@ -35,10 +35,6 @@ export class EvaluationComparePage extends BasePage {
 		return this.page.getByTestId('compare-tabs');
 	}
 
-	getDatasetMismatchBanner(): Locator {
-		return this.page.getByTestId('compare-dataset-mismatch');
-	}
-
 	getCasesTable(): Locator {
 		return this.page.getByTestId('compare-cases-table');
 	}

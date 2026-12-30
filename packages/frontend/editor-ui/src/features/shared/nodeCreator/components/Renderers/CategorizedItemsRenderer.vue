@@ -139,6 +139,7 @@ registerKeyHook(`CategoryLeft_${props.category}`, {
 
 		<CommunityNodeInstallHint
 			v-if="isPreview && expanded"
+			:class="$style.installHint"
 			:hint="i18n.baseText('communityNodeItem.actions.hint')"
 		/>
 
@@ -180,6 +181,10 @@ registerKeyHook(`CategoryLeft_${props.category}`, {
 }
 .categorizedItemsRenderer {
 	padding-bottom: var(--spacing--sm);
+
+	.installHint {
+		margin-top: var(--spacing--sm);
+	}
 }
 .headerless {
 	padding-bottom: 0;

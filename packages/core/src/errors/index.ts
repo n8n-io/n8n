@@ -9,4 +9,5 @@ export { MissingSourceIdError } from './missing-source-id.error';
 export { UnrecognizedCredentialTypeError } from './unrecognized-credential-type.error';
 export { UnrecognizedNodeTypeError } from './unrecognized-node-type.error';
 
-export { ErrorReporter } from './error-reporter';
+export { ErrorReporter, shouldReportError } from './error-reporter';
+export { getErrorTrace, runWithErrorTrace, type ErrorTrace } from './error-trace';

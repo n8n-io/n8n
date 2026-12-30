@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
 
 const versionSchema = z.number().int().nonnegative();
 
@@ -26,7 +26,7 @@ const replaceAttachmentsSchema = z
 			const policyIds = value.attachments.map((attachment) => attachment.policyId);
 			return policyIds.length === new Set(policyIds).size;
 		},
-		{ message: 'Duplicate policyId values are not allowed', path: ['attachments'] },
+		{ error: 'Duplicate policyId values are not allowed', path: ['attachments'] },
 	)
 	.refine(
 		(value) => {
@@ -35,7 +35,7 @@ const replaceAttachmentsSchema = z
 			);
 			return floorPriorityPairs.length === new Set(floorPriorityPairs).size;
 		},
-		{ message: 'Duplicate (isFloor, priority) pairs are not allowed', path: ['attachments'] },
+		{ error: 'Duplicate (isFloor, priority) pairs are not allowed', path: ['attachments'] },
 	);
 
 /** Request body for replacing every attachment on a scope. */
@@ -44,8 +44,8 @@ export class ReplaceAttachmentsDto extends Z.class(replaceAttachmentsShape) {
 		super(replaceAttachmentsSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return replaceAttachmentsSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return replaceAttachmentsSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {

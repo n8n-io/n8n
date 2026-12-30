@@ -77,6 +77,17 @@ export class AgentSkillRefsService {
 		return toSkillRefs(skillIds.map((id) => ({ id })));
 	}
 
+	/** Retain every recorded pin, including versions that cannot currently be resolved. */
+	async pinnedRefsForVersion(
+		version: Pick<AgentHistory, 'versionId'>,
+		ctx: OperationContext,
+	): Promise<AgentJsonSkillConfig[]> {
+		const pins = await this.agentSkillRepository.findPins(version.versionId, ctx);
+		return toSkillRefs(
+			pins.map(({ skillId, skillVersionId }) => ({ id: skillId, versionId: skillVersionId })),
+		);
+	}
+
 	/** The refs of the agent draft and the skill bodies the draft runs. */
 	async readDraft(
 		agent: Pick<Agent, 'id'>,
@@ -392,6 +403,22 @@ export class AgentSkillRefsService {
 			refs.map(({ id, versionId }) => (id === skillId || !versionId ? { id } : { id, versionId })),
 			ctx,
 		);
+	}
+
+	async assertCanReadNewSkillMentions(
+		refs: AgentSkillRefs,
+		bodies: Record<string, AgentSkill>,
+		creator: User | null,
+	): Promise<void> {
+		if (!refs?.length || creator === null) return;
+		const found = await this.skillRuntime.findTargets(
+			refs.map((ref) => ref.id),
+			{},
+		);
+		for (const ref of refs) {
+			if (found.has(ref.id) || !Object.hasOwn(bodies, ref.id)) continue;
+			await this.skillAccess.assertCanReadMentionedWorkflows(creator, bodies[ref.id]);
+		}
 	}
 
 	/**

@@ -12,7 +12,9 @@ export default class ConfigShow extends Command {
 		const config = readConfig();
 		const url = config.url ?? '(not set)';
 		const apiKey = config.apiKey ? '****' + config.apiKey.slice(-4) : '(not set)';
-		this.log(`URL:      ${url}`);
-		this.log(`API Key:  ${apiKey}`);
+		const apiEndpoint = config.apiEndpoint ?? 'api (default)';
+		this.log(`URL:          ${url}`);
+		this.log(`API Key:      ${apiKey}`);
+		this.log(`API Endpoint: ${apiEndpoint}`);
 	}
 }

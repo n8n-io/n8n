@@ -33,128 +33,90 @@ test.describe(
 				await n8n.navigate.toVariables();
 			});
 
-			test('should create a new variable using empty state', async ({ n8n }) => {
-				const key = `ENV_VAR_${generateValidId()}`;
-				const value = 'test_value';
-
-				await n8n.variables.createVariableFromEmptyState(key, value);
-
-				const variableRow = n8n.variables.getVariableRow(key);
-				await expect(variableRow).toContainText(value);
-				await expect(variableRow).toBeVisible();
-				await expect(n8n.variables.getVariablesRows()).toHaveCount(1);
-			});
-
-			test('should create multiple variables', async ({ n8n }) => {
-				const key1 = `ENV_VAR_NEW_${generateValidId()}`;
-				const value1 = 'test_value_1';
-				await n8n.variables.createVariableFromEmptyState(key1, value1);
-				await expect(n8n.variables.getVariablesRows()).toHaveCount(1);
-
-				const key2 = `ENV_EXAMPLE_${generateValidId()}`;
-				const value2 = 'test_value_2';
-				await n8n.variables.createVariable(key2, value2);
-
-				await expect(n8n.variables.getVariablesRows()).toHaveCount(2);
-
-				const variableRow1 = n8n.variables.getVariableRow(key1);
-				await expect(variableRow1).toContainText(value1);
-				await expect(variableRow1).toBeVisible();
-
-				const variableRow2 = n8n.variables.getVariableRow(key2);
-				await expect(variableRow2).toContainText(value2);
-				await expect(variableRow2).toBeVisible();
-			});
-
-			test('should get validation errors and cancel variable creation', async ({ n8n }) => {
-				await n8n.variables.createVariableFromEmptyState(
-					`ENV_BASE_${generateValidId()}`,
-					'base_value',
-				);
-				await expect(n8n.variables.getVariablesRows()).toHaveCount(1);
-				const initialCount = await n8n.variables.getVariablesRows().count();
-
-				const key = `ENV_VAR_INVALID_${generateValidId()}$`; // Invalid key with special character
-				const value = 'test_value';
-
-				await n8n.variables.createVariable(key, value, { shouldSave: false });
-				const saveButton = n8n.variables.variableModal.getSaveButton();
-				await expect(saveButton).toBeDisabled();
-				await n8n.variables.variableModal.close();
-
-				await expect(n8n.variables.getVariablesRows()).toHaveCount(initialCount);
-			});
-
-			test('should edit a variable', async ({ n8n }) => {
-				const key = `ENV_VAR_EDIT_${generateValidId()}`;
-				const initialValue = 'initial_value';
-				await n8n.variables.createVariableFromEmptyState(key, initialValue);
-
-				const newValue = 'updated_value';
-
-				await n8n.variables.editVariable(key, newValue, { shouldSave: true });
-
-				const variableRow = n8n.variables.getVariableRow(key);
-				await expect(variableRow).toContainText(newValue);
-				await expect(variableRow).toBeVisible();
-			});
-
-			test('should delete a variable', async ({ n8n }) => {
-				const key = `TO_DELETE_${generateValidId()}`;
-				const value = 'delete_test_value';
-
-				await n8n.variables.createVariableFromEmptyState(key, value);
-				await expect(n8n.variables.getVariablesRows()).toHaveCount(1);
-				const initialCount = await n8n.variables.getVariablesRows().count();
-
-				await n8n.variables.deleteVariable(key);
-
-				await expect(n8n.variables.getVariablesRows()).toHaveCount(initialCount - 1);
-
-				await expect(n8n.variables.getVariableRow(key)).toBeHidden();
-			});
-
-			test('should search for a variable', async ({ n8n }) => {
+			test('should create, search, edit and delete variables', async ({ n8n }) => {
 				const uniqueId = generateValidId();
-
 				const key1 = `SEARCH_VAR_${uniqueId}`;
 				const key2 = `SEARCH_VAR_NEW_${uniqueId}`;
 				const key3 = `SEARCH_EXAMPLE_${uniqueId}`;
+				const rows = n8n.variables.getVariablesRows();
+				const row = (key: string) => n8n.variables.getVariableRow(key);
 
-				await n8n.variables.createVariableFromEmptyState(key1, 'search_value_1');
-				await n8n.variables.createVariable(key2, 'search_value_2');
-				await n8n.variables.createVariable(key3, 'search_value_3');
+				await test.step('should create a new variable using empty state', async () => {
+					await n8n.variables.createVariableFromEmptyState(key1, 'value_1');
+					await expect(row(key1)).toBeVisible();
+					await expect(row(key1)).toContainText('value_1');
+					await expect(rows).toHaveCount(1);
+				});
 
-				await n8n.variables.getSearchBar().fill('NEW_');
-				await n8n.variables.getSearchBar().press('Enter');
-				await expect(n8n.variables.getVariablesRows()).toHaveCount(1);
-				await expect(n8n.variables.getVariableRow(key2)).toBeVisible();
-				await expect(n8n.page).toHaveURL(new RegExp('search=NEW_'));
+				await test.step('should create multiple variables', async () => {
+					await n8n.variables.createVariable(key2, 'value_2');
+					await expect(rows).toHaveCount(2);
+					await n8n.variables.createVariable(key3, 'value_3');
+					await expect(rows).toHaveCount(3);
 
-				await n8n.variables.getSearchBar().clear();
-				await n8n.variables.getSearchBar().fill('SEARCH_VAR_');
-				await n8n.variables.getSearchBar().press('Enter');
-				await expect(n8n.variables.getVariablesRows()).toHaveCount(2);
-				await expect(n8n.variables.getVariableRow(key1)).toBeVisible();
-				await expect(n8n.variables.getVariableRow(key2)).toBeVisible();
-				await expect(n8n.page).toHaveURL(new RegExp('search=SEARCH_VAR_'));
+					await expect(row(key1)).toContainText('value_1');
+					await expect(row(key2)).toContainText('value_2');
+					await expect(row(key3)).toContainText('value_3');
+				});
 
-				await n8n.variables.getSearchBar().clear();
-				await n8n.variables.getSearchBar().fill('SEARCH_');
-				await n8n.variables.getSearchBar().press('Enter');
-				await expect(n8n.variables.getVariablesRows()).toHaveCount(3);
-				await expect(n8n.variables.getVariableRow(key1)).toBeVisible();
-				await expect(n8n.variables.getVariableRow(key2)).toBeVisible();
-				await expect(n8n.variables.getVariableRow(key3)).toBeVisible();
-				await expect(n8n.page).toHaveURL(new RegExp('search=SEARCH_'));
+				await test.step('should get validation errors and cancel variable creation', async () => {
+					// The key has a character that is not valid
+					await n8n.variables.createVariable(`INVALID_${uniqueId}$`, 'test_value', {
+						shouldSave: false,
+					});
+					await expect(n8n.variables.variableModal.getSaveButton()).toBeDisabled();
+					await n8n.variables.variableModal.close();
+					await expect(rows).toHaveCount(3);
+				});
 
-				await n8n.variables.getSearchBar().clear();
-				await n8n.variables.getSearchBar().fill(`NonExistent_${generateValidId()}`);
-				await n8n.variables.getSearchBar().press('Enter');
-				await expect(n8n.variables.getVariablesRows()).toBeHidden();
-				await expect(n8n.page).toHaveURL(/search=NonExistent_/);
+				await test.step('should search for a variable', async () => {
+					const search = async (text: string) => {
+						await n8n.variables.getSearchBar().fill(text);
+						await n8n.variables.getSearchBar().press('Enter');
+						await expect(n8n.page).toHaveURL(new RegExp(`search=${text}(&|$)`));
+					};
 
-				await expect(n8n.variables.getNoVariablesFoundMessage()).toBeVisible();
+					await search('NEW_');
+					await expect(rows).toHaveCount(1);
+					await expect(row(key2)).toBeVisible();
+
+					await search('SEARCH_VAR_');
+					await expect(rows).toHaveCount(2);
+					await expect(row(key1)).toBeVisible();
+					await expect(row(key2)).toBeVisible();
+
+					await search(`NonExistent_${uniqueId}`);
+					await expect(rows).toHaveCount(0);
+					await expect(n8n.variables.getNoVariablesFoundMessage()).toBeVisible();
+
+					await search('SEARCH_');
+					await expect(rows).toHaveCount(3);
+				});
+
+				await test.step('should edit a variable', async () => {
+					await n8n.variables.editVariable(key1, 'updated_value', { shouldSave: true });
+					await expect(row(key1)).toBeVisible();
+					await expect(row(key1)).toContainText('updated_value');
+				});
+
+				await test.step('should delete a variable', async () => {
+					await n8n.variables.deleteVariable(key1);
+					await expect(row(key1)).toBeHidden();
+					await expect(rows).toHaveCount(2);
+				});
+			});
+
+			test('should let a member create a variable in their personal space', async ({ n8n }) => {
+				const memberN8n = await n8n.start.withNewUser();
+				const memberProject = await memberN8n.api.projects.getMyPersonalProject();
+				await memberN8n.navigate.toVariables(memberProject.id);
+
+				const key = `PERSONAL_VAR_${generateValidId()}`;
+				await memberN8n.variables.createVariableFromEmptyState(key, 'personal_value');
+				await expect(memberN8n.variables.getVariableRow(key)).toBeVisible();
+				await memberN8n.page.reload();
+
+				await expect(memberN8n.variables.getVariableRow(key)).toContainText('personal_value');
 			});
 		});
 	},

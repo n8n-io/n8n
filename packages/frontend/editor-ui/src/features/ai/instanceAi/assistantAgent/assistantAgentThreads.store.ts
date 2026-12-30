@@ -1,4 +1,4 @@
-import type { SystemAgentThreadSummary } from '@n8n/api-types';
+import type { PushPayload, SystemAgentThreadSummary } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { i18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -12,7 +12,12 @@ import {
 	renameSystemAgentThread,
 } from '@/features/agents/composables/useAgentApi';
 
-import { fetchAssistantAgentThreadCredits } from './assistantAgentTabs.api';
+import { getDismissedContextKeys } from '@/features/ai/instanceAi/instanceAi.handoffContext';
+
+import {
+	dismissAssistantAgentContextKey,
+	fetchAssistantAgentThreadCredits,
+} from './assistantAgentTabs.api';
 import {
 	ASSISTANT_AGENT_ID,
 	forgetAssistantAgentThread,
@@ -26,6 +31,20 @@ export function withRenamedTitle(
 ): SystemAgentThreadSummary {
 	const title = renamedTitles.get(thread.id);
 	return title === undefined ? thread : { ...thread, title };
+}
+
+/** The thread with the offer keys dismissed in this session added to its metadata. */
+function withDismissedKeys(
+	thread: SystemAgentThreadSummary,
+	dismissedKeys: ReadonlyMap<string, readonly string[]>,
+): SystemAgentThreadSummary {
+	const keys = dismissedKeys.get(thread.id);
+	if (!keys) return thread;
+	const stored = getDismissedContextKeys(thread.metadata);
+	return {
+		...thread,
+		metadata: { ...thread.metadata, dismissedContextKeys: [...new Set([...stored, ...keys])] },
+	};
 }
 
 /** How many Assistant agent threads the sidebar's recent chats load. */
@@ -55,6 +74,11 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 	 * response that a rename overtook can still hold the old title.
 	 */
 	const renamedTitles = ref<Map<string, string>>(new Map());
+	/**
+	 * Offer keys dismissed in this session, for each thread. A response that a
+	 * dismissal overtook can still lack the key.
+	 */
+	const dismissedKeys = ref<Map<string, string[]>>(new Map());
 	/** The credit total of each thread, from its load and the credit pushes. */
 	const creditsUsed = ref<Map<string, number>>(new Map());
 	const threadsById = computed(
@@ -62,7 +86,10 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 			new Map(
 				[...openedThreads.value, ...recentThreads.value]
 					.filter((thread) => !deletedThreadIds.value.has(thread.id))
-					.map((thread) => [thread.id, withRenamedTitle(thread, renamedTitles.value)]),
+					.map((thread) => [
+						thread.id,
+						withDismissedKeys(withRenamedTitle(thread, renamedTitles.value), dismissedKeys.value),
+					]),
 			),
 	);
 	/** Every known thread, newest `updatedAt` first. */
@@ -105,13 +132,20 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 		openedThreads.value.push(thread);
 	}
 
-	/** Loads and adds a thread that the store does not hold yet. */
-	async function loadThread(threadId: string): Promise<void> {
+	/**
+	 * Loads and adds a thread that the store does not hold yet. A new thread can load
+	 * while its first message is still queued, before the server has its preview. Pass
+	 * the sent text as `firstMessage` so that the lists show it until the title arrives.
+	 */
+	async function loadThread(threadId: string, firstMessage?: string): Promise<void> {
 		if (threadsById.value.has(threadId)) return;
 		try {
-			addOpenedThread(
-				await getSystemAgentThread(rootStore.restApiContext, ASSISTANT_AGENT_ID, threadId),
+			const thread = await getSystemAgentThread(
+				rootStore.restApiContext,
+				ASSISTANT_AGENT_ID,
+				threadId,
 			);
+			addOpenedThread({ ...thread, firstMessage: thread.firstMessage ?? firstMessage ?? null });
 		} catch (error) {
 			console.error('Failed to load Assistant agent thread', error);
 		}
@@ -150,6 +184,38 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 			}
 			throw error;
 		}
+	}
+
+	/**
+	 * Shows a title that title generation stored, from its push. The title can come
+	 * while the first turn still runs, so the lists do not wait for the turn to end.
+	 * A rename in this session still wins, through `renamedTitles`.
+	 */
+	function applyGeneratedTitle({
+		agentId,
+		threadId,
+		title,
+	}: PushPayload<'agentThreadTitleUpdated'>): void {
+		if (agentId !== ASSISTANT_AGENT_ID || deletedThreadIds.value.has(threadId)) return;
+		if (!threadsById.value.has(threadId)) {
+			// The lists do not hold the thread yet. Its load returns the stored title.
+			void loadThread(threadId);
+			return;
+		}
+		const retitle = (threads: SystemAgentThreadSummary[]) =>
+			threads.map((thread) => (thread.id === threadId ? { ...thread, title } : thread));
+		recentThreads.value = retitle(recentThreads.value);
+		openedThreads.value = retitle(openedThreads.value);
+	}
+
+	/**
+	 * Hides a chat offer at once, and keeps the dismissal in the thread metadata
+	 * so the offer stays hidden after a reload.
+	 */
+	async function dismissContextKey(threadId: string, key: string): Promise<void> {
+		const keys = dismissedKeys.value.get(threadId) ?? [];
+		if (!keys.includes(key)) dismissedKeys.value.set(threadId, [...keys, key]);
+		await dismissAssistantAgentContextKey(rootStore.restApiContext, threadId, key);
 	}
 
 	/** The credit total of a thread, or `undefined` before its first claim. */
@@ -198,6 +264,8 @@ export const useAssistantAgentThreadsStore = defineStore('assistantAgentThreads'
 		loadThread,
 		deleteThread,
 		renameThread,
+		applyGeneratedTitle,
+		dismissContextKey,
 		threadCreditsUsed,
 		setThreadCreditsUsed,
 		loadThreadCredits,

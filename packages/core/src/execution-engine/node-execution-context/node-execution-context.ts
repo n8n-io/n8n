@@ -30,6 +30,8 @@ import {
 	CHAT_TRIGGER_NODE_TYPE,
 	deepCopy,
 	ExpressionError,
+	isFromAIOnlyExpressionWithBlankNumberDefault,
+	isINodeProperties,
 	NodeHelpers,
 	NodeOperationError,
 } from 'n8n-workflow';
@@ -48,6 +50,7 @@ import { createExecutionCustomData } from './utils/custom-data';
 import { ensureType } from './utils/ensure-type';
 import { extractValue } from './utils/extract-value';
 import { getAdditionalKeys } from './utils/get-additional-keys';
+import { omitHiddenFilterRightValues } from './utils/omit-hidden-filter-right-values';
 import { validateValueAgainstSchema } from './utils/validate-value-against-schema';
 
 export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCredentials'> {
@@ -333,6 +336,8 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 		connectionInputData?: INodeExecutionData[],
 		itemIndex?: number,
 		options?: IGetDecryptedCredentialsOptions,
+		/** Replaces the credential slot of the node, for example for the Gateway credits backup. */
+		nodeCredentialsOverride?: INodeCredentialsDetails,
 	): Promise<T> {
 		const { workflow, node, additionalData, mode, runExecutionData, runIndex } = this;
 
@@ -452,9 +457,9 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 			};
 		}
 
-		const nodeCredentials = node.credentials
-			? node.credentials[type]
-			: ({} as INodeCredentialsDetails);
+		const nodeCredentials =
+			nodeCredentialsOverride ??
+			(node.credentials ? node.credentials[type] : ({} as INodeCredentialsDetails));
 
 		// TODO: solve using credentials via expression
 		// if (name.charAt(0) === '=') {
@@ -551,11 +556,17 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 		const { additionalKeys } = this;
 
 		let returnData;
+		const valueToResolve = omitHiddenFilterRightValues(
+			// eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+			value,
+			parameterName,
+			node,
+			nodeType,
+		);
 
 		try {
 			returnData = workflow.expression.getParameterValue(
-				// eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-				value,
+				valueToResolve,
 				runExecutionData,
 				runIndex,
 				itemIndex,
@@ -588,6 +599,19 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 				});
 				throw e;
 			}
+		}
+
+		// Use the node default if the omitted tool argument is the whole parameter.
+		if (returnData === undefined && isFromAIOnlyExpressionWithBlankNumberDefault(value)) {
+			const property = NodeHelpers.findDisplayedProperty(
+				parameterName,
+				nodeType.description.properties,
+				node.parameters,
+				node,
+				nodeType.description,
+			);
+			const nodeDefault = property && isINodeProperties(property) ? property.default : undefined;
+			if (typeof nodeDefault === 'number') returnData = nodeDefault;
 		}
 
 		// This is outside the try/catch because it throws errors with proper messages

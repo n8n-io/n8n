@@ -13,7 +13,7 @@ export const folderNameSchema = z
 	.superRefine((name, ctx) => {
 		if (name === '') {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Folder name cannot be empty',
 			});
 			return;
@@ -21,7 +21,7 @@ export const folderNameSchema = z
 
 		if (illegalCharacterRegex.test(name)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Folder name contains invalid characters',
 			});
 			return;
@@ -29,7 +29,7 @@ export const folderNameSchema = z
 
 		if (dotsOnlyRegex.test(name)) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Folder name cannot consist of dots only',
 			});
 			return;
@@ -37,14 +37,14 @@ export const folderNameSchema = z
 
 		if (name.startsWith('.')) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Folder name cannot start with a dot',
 			});
 		}
 	})
 	.pipe(
 		z.string().max(FOLDER_NAME_MAX_LENGTH, {
-			message: `Folder name cannot be longer than ${FOLDER_NAME_MAX_LENGTH} characters`,
+			error: `Folder name cannot be longer than ${FOLDER_NAME_MAX_LENGTH} characters`,
 		}),
 	);
 export const folderIdSchema = z.string().max(36);

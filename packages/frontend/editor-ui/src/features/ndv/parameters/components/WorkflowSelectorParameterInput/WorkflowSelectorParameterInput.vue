@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { ComponentPublicInstance } from 'vue';
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
@@ -13,18 +12,19 @@ import type {
 	ResourceLocatorModes,
 } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
+import { ResponseError } from '@n8n/rest-api-client';
 import DraggableTarget from '@/app/components/DraggableTarget.vue';
 import ExpressionParameterInput from '../ExpressionParameterInput.vue';
 import ResourceLocatorDropdown from '../ResourceLocator/ResourceLocatorDropdown.vue';
+import ResourceLocatorListToggle from '../ResourceLocator/ResourceLocatorListToggle.vue';
 import ParameterIssues from '../ParameterIssues.vue';
-import { onClickOutside } from '@vueuse/core';
 import { useRouter } from 'vue-router';
 import { useResourceLocatorDropdown } from '../../composables/useResourceLocatorDropdown';
 import { useResourceLocatorModes } from '../../composables/useResourceLocatorModes';
 import { useWorkflowResourcesLocator } from '../../composables/useWorkflowResourcesLocator';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	SAMPLE_SUBWORKFLOW_TRIGGER_ID,
 	SAMPLE_SUBWORKFLOW_WORKFLOW,
@@ -33,15 +33,8 @@ import type { WorkflowDataCreate } from '@n8n/rest-api-client/api/workflows';
 import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
 import { useToast } from '@n8n/composables/useToast';
 
-import {
-	N8nIcon,
-	N8nInput,
-	N8nLink,
-	N8nOption,
-	N8nSelect,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nIcon, N8nInput, N8nLink, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 export interface Props {
 	modelValue: INodeParameterResourceLocator;
 	eventBus?: EventBus;
@@ -85,12 +78,13 @@ const projectStore = useProjectsStore();
 const router = useRouter();
 const i18n = useI18n();
 const container = ref<HTMLDivElement>();
-const dropdown = ref<ComponentPublicInstance<typeof ResourceLocatorDropdown>>();
+const dropdownTriggerRef = ref<InstanceType<typeof ResourceLocatorListToggle>>();
+const dropdown = ref<InstanceType<typeof ResourceLocatorDropdown>>();
 const telemetry = useTelemetry();
 const toast = useToast();
 
 const width = ref(0);
-const inputRef = ref<HTMLInputElement | undefined>();
+const isWorkflowMissing = ref(false);
 
 const {
 	hasMoreWorkflowsToLoad,
@@ -113,10 +107,8 @@ const { isListMode, getUpdatedModePayload, selectedMode, supportedModes, getMode
 		getWorkflowName,
 	);
 
-const { hideDropdown, isDropdownVisible, showDropdown } = useResourceLocatorDropdown(
-	isListMode,
-	inputRef,
-);
+const { hideDropdown, isDropdownVisible, showDropdown, toggleDropdown, openFromKeyboard } =
+	useResourceLocatorDropdown(isListMode, dropdown, dropdownTriggerRef);
 
 const { onDocumentVisible } = useDocumentVisibility();
 
@@ -145,6 +137,8 @@ const getCreateResourceLabel = computed(() => {
 });
 
 const valueToDisplay = computed<INodeParameterResourceLocator['value']>(() => {
+	if (isWorkflowMissing.value && isListMode.value) return '';
+
 	const value = typeof props.modelValue === 'object' ? props.modelValue?.value : props.modelValue;
 	const fallback = isPlaceholderValue(value) ? '' : (value ?? '');
 	return isListMode.value && typeof props.modelValue === 'object'
@@ -160,8 +154,25 @@ const placeholder = computed(() => {
 	return i18n.baseText('resourceLocator.id.placeholder');
 });
 
+const dropdownModelValue = computed<INodeParameterResourceLocator>(() =>
+	isWorkflowMissing.value ? { ...props.modelValue, cachedResultName: undefined } : props.modelValue,
+);
+
+const dropdownResources = computed(() =>
+	isWorkflowMissing.value
+		? workflowsResources.value.filter((resource) => resource.value !== `${props.modelValue.value}`)
+		: workflowsResources.value,
+);
+
+const issues = computed(() =>
+	isWorkflowMissing.value
+		? [...props.parameterIssues, i18n.baseText('resourceLocator.workflow.deleted')]
+		: props.parameterIssues,
+);
+
 const showOpenResourceLink = computed(() => {
 	return (
+		!isWorkflowMissing.value &&
 		!props.isValueExpression &&
 		props.modelValue.value &&
 		!isPlaceholderValue(props.modelValue.value)
@@ -221,7 +232,10 @@ function onModeSwitched(mode: ResourceLocatorModes) {
 function onKeyDown(e: KeyboardEvent) {
 	if (isDropdownVisible.value) {
 		props.eventBus.emit('keyDown', e);
+		return;
 	}
+
+	openFromKeyboard(e, props.isReadOnly, setWidth);
 }
 
 function openWorkflow() {
@@ -241,9 +255,16 @@ async function refreshCachedWorkflow() {
 	const workflowId = props.modelValue.value;
 	try {
 		await workflowsListStore.fetchWorkflow(`${workflowId}`);
+		// The selection can change while the request is in flight
+		if (props.modelValue.value !== workflowId) return;
+		isWorkflowMissing.value = false;
 		onInputChange(workflowId);
-	} catch (e) {
-		// keep old cached value
+	} catch (error) {
+		if (props.modelValue.value !== workflowId) return;
+		// Only 404 means deleted; 403 means no read access, so keep the cached value
+		if (error instanceof ResponseError && error.httpStatusCode === 404) {
+			isWorkflowMissing.value = true;
+		}
 	}
 }
 
@@ -273,22 +294,19 @@ watch(
 watch(
 	() => props.modelValue,
 	(val, old) => {
-		// We update the name only if the actual ID changed
-		// Because eagerly renaming the node when the target sub-workflow
-		// changed name means the workflow becomes unsaved and changed just by
-		// opening the ExecuteWorkflow node referencing the renamed workflow
-		if (old.value !== val.value && !isPlaceholderValue(val.value)) {
-			applyDefaultExecuteWorkflowNodeName(val.value);
+		if (old.value !== val.value) {
+			isWorkflowMissing.value = false;
+
+			// We update the name only if the actual ID changed
+			// Because eagerly renaming the node when the target sub-workflow
+			// changed name means the workflow becomes unsaved and changed just by
+			// opening the ExecuteWorkflow node referencing the renamed workflow
+			if (!isPlaceholderValue(val.value)) {
+				applyDefaultExecuteWorkflowNodeName(val.value);
+			}
 		}
 	},
 );
-
-onClickOutside(dropdown, (event) => {
-	if (event.target instanceof HTMLElement && dropdown.value?.isWithinDropdown(event.target)) {
-		return;
-	}
-	isDropdownVisible.value = false;
-});
 
 const onAddResourceClicked = async () => {
 	try {
@@ -342,7 +360,7 @@ const onAddResourceClicked = async () => {
 			:show="isDropdownVisible"
 			:filterable="true"
 			:filter-required="false"
-			:resources="workflowsResources"
+			:resources="dropdownResources"
 			:loading="isLoadingResources"
 			:filter="searchFilter"
 			:has-more="hasMoreWorkflowsToLoad"
@@ -352,7 +370,7 @@ const onAddResourceClicked = async () => {
 			}"
 			:width="width"
 			:event-bus="eventBus"
-			:model-value="modelValue"
+			:model-value="dropdownModelValue"
 			:disable-inactive-items="false"
 			@update:model-value="onListItemSelected"
 			@update:show="!$event && hideDropdown()"
@@ -429,7 +447,6 @@ const onAddResourceClicked = async () => {
 							>
 								<ExpressionParameterInput
 									v-if="isValueExpression || forceShowExpression"
-									ref="input"
 									:model-value="expressionDisplayValue"
 									:path="path"
 									:is-read-only="isReadOnly"
@@ -439,7 +456,6 @@ const onAddResourceClicked = async () => {
 								/>
 								<N8nInput
 									v-else
-									ref="input"
 									:class="{ [$style.selectInput]: isListMode }"
 									:size="inputSize"
 									:model-value="valueToDisplay"
@@ -454,12 +470,11 @@ const onAddResourceClicked = async () => {
 									@blur="onInputBlur"
 								>
 									<template v-if="isListMode" #suffix>
-										<N8nIcon
-											icon="chevron-down"
-											:class="{
-												[$style.selectIcon]: true,
-												[$style.isReverse]: isDropdownVisible,
-											}"
+										<ResourceLocatorListToggle
+											ref="dropdownTriggerRef"
+											:expanded="isDropdownVisible"
+											:disabled="isReadOnly"
+											@click.stop="toggleDropdown(setWidth)"
 										/>
 									</template>
 								</N8nInput>
@@ -468,8 +483,8 @@ const onAddResourceClicked = async () => {
 					</DraggableTarget>
 
 					<ParameterIssues
-						v-if="parameterIssues && parameterIssues.length"
-						:issues="parameterIssues"
+						v-if="issues.length"
+						:issues="issues"
 						:class="$style['parameter-issues']"
 					/>
 					<div
@@ -478,7 +493,10 @@ const onAddResourceClicked = async () => {
 						data-test-id="rlc-open-resource-link"
 					>
 						<N8nLink theme="text" @click.stop="openWorkflow()">
-							<N8nIcon icon="external-link" :title="'Open resource link'" />
+							<N8nIcon
+								icon="external-link"
+								:title="i18n.baseText('resourceLocator.workflow.openLink')"
+							/>
 						</N8nLink>
 					</div>
 				</div>

@@ -52,15 +52,15 @@ describe('ExpressionEditModal', () => {
 			},
 		});
 
-		await waitFor(() => {
-			expect(getByTestId('expression-modal-input')).toBeInTheDocument();
-			expect(getByTestId('expression-modal-output')).toBeInTheDocument();
-
-			const editor = within(getByTestId('expression-modal-input')).getByRole('textbox');
-			expect(editor).toBeInTheDocument();
-			expect(editor).toHaveAttribute('contenteditable', 'true');
-			expect(editor).not.toHaveAttribute('aria-readonly');
+		const editor = await waitFor(() => {
+			const textbox = within(getByTestId('expression-modal-input')).getByRole('textbox');
+			expect(textbox).toHaveAttribute('contenteditable', 'true');
+			return textbox;
 		});
+		expect(getByTestId('expression-modal-input')).toBeInTheDocument();
+		expect(getByTestId('expression-modal-output')).toBeInTheDocument();
+		expect(editor).toBeInTheDocument();
+		expect(editor).not.toHaveAttribute('aria-readonly');
 	});
 
 	it('is read only', async () => {
@@ -75,19 +75,21 @@ describe('ExpressionEditModal', () => {
 			},
 		});
 
-		await waitFor(() => {
-			expect(getByTestId('expression-modal-input')).toBeInTheDocument();
-			expect(getByTestId('expression-modal-output')).toBeInTheDocument();
-
-			const editor = within(getByTestId('expression-modal-input')).getByRole('textbox');
-			expect(editor).toBeInTheDocument();
-			expect(editor).toHaveAttribute('aria-readonly', 'true');
+		const editor = await waitFor(() => {
+			const textbox = within(getByTestId('expression-modal-input')).getByRole('textbox');
+			expect(textbox).toHaveAttribute('aria-readonly', 'true');
+			return textbox;
 		});
+		expect(getByTestId('expression-modal-input')).toBeInTheDocument();
+		expect(getByTestId('expression-modal-output')).toBeInTheDocument();
+		expect(editor).toBeInTheDocument();
 	});
 
 	it('previews external secrets with the data passed by the credential modal', async () => {
-		// The evaluator returns undefined for a transformed secret, which its type does not admit.
-		vi.spyOn(Expression, 'resolveWithoutWorkflow').mockReturnValue(undefined as unknown as string);
+		// The evaluator returns undefined for a transformed secret.
+		vi.spyOn(Expression, 'withStandaloneResolver').mockImplementation(
+			async (fn) => await fn(async () => undefined),
+		);
 		useUIStore().modalsById[CREDENTIAL_EDIT_MODAL_KEY].open = true;
 
 		const { getByTestId } = renderModal({

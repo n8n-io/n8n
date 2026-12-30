@@ -31,6 +31,7 @@ export function protectUntrustedToolResult(output: unknown, tool: ToolAttributio
 	if (!isContentToolResultOutput(output)) {
 		const protectedOutput: ContentToolResultOutput = {
 			type: 'content',
+			// oxlint-disable-next-line typescript/no-deprecated -- Only another member of the union is deprecated: https://github.com/oxc-project/tsgolint/issues/1566
 			value: [{ type: 'text', text: wrapToolText(serializeResult(output), tool) }],
 		};
 		return protectedOutput;
@@ -44,6 +45,7 @@ export function protectUntrustedToolResult(output: unknown, tool: ToolAttributio
 	});
 
 	if (!hasText && value.length > 0) {
+		// oxlint-disable-next-line typescript/no-deprecated -- Only another member of the union is deprecated: https://github.com/oxc-project/tsgolint/issues/1566
 		value.unshift({ type: 'text', text: wrapToolText(MEDIA_NOTICE, tool) });
 	}
 

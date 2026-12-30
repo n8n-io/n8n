@@ -2,7 +2,6 @@
 import { computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { N8nIconButton } from '@n8n/design-system';
-import type { IUpdateInformation } from '@/Interface';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import NodeSettingsTabs from './NodeSettingsTabs.vue';
 import NodeExecuteButton from '@/app/components/NodeExecuteButton.vue';
@@ -20,6 +19,7 @@ type Props = {
 	selectedTab: NodeSettingsTab;
 	nodeType?: INodeTypeDescription | null;
 	pushRef: string;
+	hasNewerVersion?: boolean;
 };
 
 const props = defineProps<Props>();
@@ -32,7 +32,6 @@ const { isExecuting, stopExecution } = useNodeExecution(node);
 const emit = defineEmits<{
 	execute: [];
 	'stop-execution': [];
-	'value-changed': [update: IUpdateInformation];
 	'tab-changed': [tab: NodeSettingsTab];
 }>();
 </script>
@@ -45,6 +44,7 @@ const emit = defineEmits<{
 			:model-value="selectedTab"
 			:node-type="nodeType"
 			:push-ref="pushRef"
+			:has-newer-version="hasNewerVersion"
 			:class="$style.tabs"
 			@update:model-value="emit('tab-changed', $event)"
 		/>
@@ -69,7 +69,6 @@ const emit = defineEmits<{
 			telemetry-source="parameters"
 			@execute="emit('execute')"
 			@stop-execution="emit('stop-execution')"
-			@value-changed="emit('value-changed', $event)"
 		/>
 	</div>
 </template>

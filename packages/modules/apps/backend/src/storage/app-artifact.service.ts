@@ -63,7 +63,7 @@ export class AppArtifactService {
 	}
 
 	async read(id: number): Promise<Buffer> {
-		const artifact = await this.repository.findArtifact(id);
+		const artifact = await this.repository.findArtifact(id, {});
 		if (!artifact || artifact.uploadStatus !== 'completed')
 			throw new NotFoundError('App artifact not found.');
 		if (artifact.sizeBytes > this.config.maxArtifactSizeBytes)
@@ -85,7 +85,7 @@ export class AppArtifactService {
 		let afterId = 0;
 		while (true) {
 			signal?.throwIfAborted();
-			const artifacts = await this.repository.findUnused(pendingBefore, afterId);
+			const artifacts = await this.repository.findUnused(pendingBefore, afterId, {});
 			if (!artifacts.length) return;
 			for (const artifact of artifacts) {
 				signal?.throwIfAborted();

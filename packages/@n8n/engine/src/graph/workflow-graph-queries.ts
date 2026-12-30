@@ -6,10 +6,15 @@ export function findTriggerNode(graph: WorkflowGraph): GraphNode | undefined {
 }
 
 /**
- * Returns a function that labels a node id for user-facing messages: the
- * node's name in quotes, or the quoted id when no node has it. Node ids are
- * opaque to users, so messages must name the node.
+ * Labels a node id for user-facing messages: the node's name in quotes, or the
+ * quoted id when no node has it. Node ids are opaque to users, so messages
+ * must name the node. To label many nodes, use `createNodeLabeler`.
  */
+export function labelNode(graph: WorkflowGraph, nodeId: string): string {
+	return `"${graph.nodes.find((node) => node.id === nodeId)?.name ?? nodeId}"`;
+}
+
+/** Like `labelNode`, with one index of the graph for many labels. */
 export function createNodeLabeler(graph: WorkflowGraph): (nodeId: string) => string {
 	const namesById = new Map(graph.nodes.map((node) => [node.id, node.name]));
 	return (nodeId) => `"${namesById.get(nodeId) ?? nodeId}"`;
@@ -47,6 +52,16 @@ export function getDescendantNodeIds(graph: WorkflowGraph, nodeId: string): stri
 		}
 	}
 	return descendants;
+}
+
+/**
+ * Ids of the trigger and of every node that it reaches over edges. These are
+ * the nodes that the engine plans. Empty when the graph has no trigger.
+ */
+export function getTriggerReachableNodeIds(graph: WorkflowGraph): Set<string> {
+	const trigger = findTriggerNode(graph);
+	if (!trigger) return new Set();
+	return new Set([trigger.id, ...getDescendantNodeIds(graph, trigger.id)]);
 }
 
 /**

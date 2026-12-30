@@ -1,0 +1,26 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - project-conflict
+  kind:
+    type: string
+    enum:
+      - fail-policy
+      - not-team
+      - update-forbidden
+      - create-forbidden
+      - license
+    description: '`fail-policy` means the project already exists. The import returns HTTP 403 for personal projects, missing permissions, or a license that excludes team projects.'
+  sourceProjectId:
+    type: string
+  name:
+    type: string
+    description: Project name in the package.
+required:
+  - type
+  - kind
+  - sourceProjectId
+  - name
+description: A project with this ID already exists and `projectConflictPolicy` is `fail`.

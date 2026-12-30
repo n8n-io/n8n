@@ -1,19 +1,40 @@
 import type { Request, RequestHandler, Response } from 'express';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	ExecutionNotFoundError,
 	type CancelExecutionResult,
 	type CancelExecutionService,
 	type ExecutionQueryService,
+	type ExecutionProgressView,
 	type ExecutionView,
 	type ExecutionWithStepsView,
 	type StepView,
 } from '../../execution';
-import type { CancelExecutionResponse, ExecutionSnapshot, StepDetail } from '../api.types';
+import type {
+	CancelExecutionResponse,
+	ExecutionProgressSnapshot,
+	ExecutionSnapshot,
+	StepDetail,
+	StepJournalResponse,
+} from '../api.types';
 import { fail } from '../error-response';
 
 const ExecutionIdParams = z.object({ id: z.string().uuid() });
+
+const StepIdParams = z.object({ id: z.string().uuid(), stepId: z.string().uuid() });
+
+/** A query value of decimal digits only, as a number up to the Postgres `int` maximum. */
+const intQueryValue = () =>
+	z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().max(2_147_483_647));
+
+/** `strict` for the same reason as `GetExecutionQuery`. */
+const GetStepJournalQuery = z
+	.object({
+		attempt: intQueryValue().pipe(z.number().positive()),
+		round: intQueryValue().optional(),
+	})
+	.strict();
 
 /**
  * `strict`, because `z.object` strips an unknown key. A misspelled flag would
@@ -129,9 +150,11 @@ export function toExecutionSnapshot(
 		graph: record.graph,
 		workflow: record.workflow,
 		parent: record.parent,
+		errorSource: record.errorSource,
 		createdAt: record.createdAt.toISOString(),
 		updatedAt: record.updatedAt.toISOString(),
 		finishedAt: record.finishedAt?.toISOString() ?? null,
+		deadline: record.deadline?.toISOString() ?? null,
 		// Absent unless the request asked for steps, which a caller cannot tell
 		// from an execution that ran none.
 		...('steps' in record
@@ -139,6 +162,7 @@ export function toExecutionSnapshot(
 					steps: record.steps.map(toStepDetail),
 					parentWorkflowId: record.parentWorkflowId,
 					subExecutions: record.subExecutions,
+					journal: record.journal,
 				}
 			: {}),
 	};
@@ -149,7 +173,13 @@ function toStepDetail(record: StepView): StepDetail {
 		id: record.id,
 		nodeId: record.nodeId,
 		iteration: record.iteration,
+		kind: record.kind,
+		declaringStepId: record.declaringStepId,
+		round: record.round,
+		position: record.position,
+		actionContext: record.actionContext,
 		status: record.status,
+		awaitsActions: record.awaitsActions,
 		outputs: record.outputs,
 		outputSources: record.outputSources,
 		error: record.error,
@@ -186,6 +216,72 @@ export function createGetExecutionHandler(executionQuery: ExecutionQueryService)
 		}
 
 		res.status(200).json(toExecutionSnapshot(execution));
+	};
+}
+
+/** The validated `:id` and `:stepId`, or `null` once the 400 has been sent. */
+function parseStepIds(req: Request, res: Response): { id: string; stepId: string } | null {
+	const parsed = StepIdParams.safeParse(req.params);
+	if (parsed.success) return parsed.data;
+	fail(res, 400, { error: 'invalid_request', details: parsed.error.flatten() });
+	return null;
+}
+
+/**
+ * The journal entries of one step for one attempt, and for one round when the
+ * query sets it. An empty list when none match, also for an unknown step.
+ */
+export function createGetStepJournalHandler(executionQuery: ExecutionQueryService): RequestHandler {
+	return async (req, res) => {
+		const ids = parseStepIds(req, res);
+		if (ids === null) return;
+
+		const query = GetStepJournalQuery.safeParse(req.query);
+		if (!query.success) {
+			fail(res, 400, { error: 'invalid_request', details: query.error.flatten() });
+			return;
+		}
+
+		const entries = await executionQuery.getStepJournal(ids.id, ids.stepId, {
+			attempt: query.data.attempt,
+			...(query.data.round !== undefined ? { round: query.data.round } : {}),
+		});
+		const body: StepJournalResponse = { entries };
+		res.status(200).json(body);
+	};
+}
+
+function toExecutionProgressSnapshot(record: ExecutionProgressView): ExecutionProgressSnapshot {
+	return {
+		id: record.id,
+		workflowId: record.workflowId,
+		status: record.status,
+		createdAt: record.createdAt.toISOString(),
+		finishedAt: record.finishedAt?.toISOString() ?? null,
+		steps: record.steps,
+		subExecutions: record.subExecutions,
+	};
+}
+
+export function createGetExecutionProgressHandler(
+	executionQuery: ExecutionQueryService,
+): RequestHandler {
+	return async (req, res) => {
+		const id = parseExecutionId(req, res);
+		if (id === null) return;
+
+		let progress: ExecutionProgressView;
+		try {
+			progress = await executionQuery.getExecutionProgress(id);
+		} catch (error) {
+			if (error instanceof ExecutionNotFoundError) {
+				fail(res, 404, { error: 'not_found' });
+				return;
+			}
+			throw error;
+		}
+
+		res.status(200).json(toExecutionProgressSnapshot(progress));
 	};
 }
 

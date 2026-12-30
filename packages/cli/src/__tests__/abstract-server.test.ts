@@ -1,16 +1,32 @@
-import { ModuleRegistry } from '@n8n/backend-common';
+const mockState = vi.hoisted(() => ({ inTest: true }));
+
+vi.mock('@n8n/backend-common', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/backend-common')>();
+	return {
+		...actual,
+		get inTest() {
+			return mockState.inTest;
+		},
+	};
+});
+
+vi.unmock('@sentry/node');
+
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { AppsHostingService } from '@n8n/backend-module-apps/hosting';
 import { GlobalConfig } from '@n8n/config';
 import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { InternalServerError, UnprocessableRequestError } from '@n8n/errors';
 import type express from 'express';
-import { IncomingMessage, type Server } from 'node:http';
+import { IncomingMessage, type Server, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { mock } from 'vitest-mock-extended';
 
 import { AbstractServer } from '@/abstract-server';
 import { ControllerRegistry } from '@/controller.registry';
 import { ExternalHooks } from '@/external-hooks';
+import { bodyParser } from '@/middlewares';
 import { LiveWebhooks } from '@/webhooks/live-webhooks';
 import { SlackInteractionWebhooks } from '@/webhooks/slack-interaction-webhooks';
 import { TelegramInteractionWebhooks } from '@/webhooks/telegram-interaction-webhooks';
@@ -38,9 +54,7 @@ mockApp.use.mockReturnValue(mockApp);
 
 vi.mock('express', async () => ({ __esModule: true, default: () => mockApp }));
 
-class TestServer extends AbstractServer {
-	async configure() {}
-}
+class TestServer extends AbstractServer {}
 
 describe('AbstractServer', () => {
 	const moduleRegistry = mock<ModuleRegistry>({ eligibleModules: [] });
@@ -48,6 +62,8 @@ describe('AbstractServer', () => {
 	let healthHandler: (req: express.Request, res: express.Response) => void;
 	let readinessHandler: (req: express.Request, res: express.Response) => void;
 	let dbConnection: DbConnection;
+	let globalConfig: GlobalConfig;
+	const logger = mock<Logger>();
 
 	beforeEach(() => {
 		vi.restoreAllMocks();
@@ -68,7 +84,9 @@ describe('AbstractServer', () => {
 		).connectionState = { connected: true, migrated: true };
 		Container.set(DbConnection, dbConnection);
 
-		const globalConfig = mock<GlobalConfig>({
+		Container.set(Logger, logger);
+
+		globalConfig = mock<GlobalConfig>({
 			path: '/',
 			protocol: 'http',
 			port: 5678,
@@ -76,18 +94,22 @@ describe('AbstractServer', () => {
 			proxy_hops: 0,
 			ssl_key: '',
 			ssl_cert: '',
+			localization: { defaultLocale: 'en' },
 			endpoints: {
 				rest: 'rest',
 				form: 'form',
 				formTest: 'form-test',
 				formWaiting: 'form-waiting',
+				formDataFileSizeMax: 200,
 				webhook: 'webhook',
 				webhookTest: 'webhook-test',
 				webhookWaiting: 'webhook-waiting',
 				mcp: 'mcp',
 				mcpTest: 'mcp-test',
+				agentWebhook: 'agent-webhook',
 				health: '/healthz',
 			},
+			publicApi: { path: 'api' },
 		});
 		Container.set(GlobalConfig, globalConfig);
 		Container.set(ExternalHooks, mock<ExternalHooks>());
@@ -230,6 +252,43 @@ describe('AbstractServer', () => {
 		});
 	});
 
+	describe('endpoint path conflicts', () => {
+		it('does not warn with the default endpoint paths', () => {
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('warns and keeps starting when the webhook path overlaps the public API path', () => {
+			globalConfig.endpoints.webhook = 'api';
+			globalConfig.endpoints.webhookTest = 'api/test';
+
+			expect(() => new TestServer()).not.toThrow();
+			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+				'Some endpoint paths overlap. Requests to one of these paths can reach the wrong handler and fail with a 404.\n' +
+					'  - N8N_PUBLIC_API_ENDPOINT="api" overlaps N8N_ENDPOINT_WEBHOOK="api"\n' +
+					'  - N8N_ENDPOINT_WEBHOOK="api" overlaps N8N_ENDPOINT_WEBHOOK_TEST="api/test"\n' +
+					'Change one of these environment variables so that no path is equal to, or starts with, another path.',
+			);
+		});
+
+		it('does not warn when no webhook-style path hides a root-level controller route', () => {
+			testServer['warnAboutHiddenRootPaths'](['/mcp-server/http']);
+
+			expect(logger.warn).not.toHaveBeenCalled();
+		});
+
+		it('warns when a webhook-style path hides a root-level controller route', () => {
+			globalConfig.endpoints.mcp = 'mcp-server';
+
+			testServer['warnAboutHiddenRootPaths'](['/mcp-server/http']);
+
+			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+				'Some endpoint paths overlap. Requests to one of these paths can reach the wrong handler and fail with a 404.\n' +
+					'  - N8N_ENDPOINT_MCP="mcp-server" overlaps the n8n path "/mcp-server/http"\n' +
+					'Change one of these environment variables so that no path is equal to, or starts with, another path.',
+			);
+		});
+	});
+
 	describe('webhook route registration', () => {
 		it('should register the waiting-forms route with the form sandbox family', async () => {
 			const waitingForms = mock<WaitingForms>();
@@ -239,6 +298,10 @@ describe('AbstractServer', () => {
 			await testServer.start();
 
 			expect(createWebhookHandlerFor).toHaveBeenCalledWith(waitingForms, undefined, 'form');
+		});
+
+		it('should expose formDataFileSizeMax on app.locals for form templates', () => {
+			expect(mockApp.locals.maxFormDataSize).toBe(200);
 		});
 	});
 
@@ -288,6 +351,66 @@ describe('AbstractServer', () => {
 
 			expect(res.status).toHaveBeenCalledWith(503);
 			expect(res.send).toHaveBeenCalledWith({ status: 'error' });
+		});
+	});
+
+	describe('Sentry Express error handler', () => {
+		const isErrorRequestHandler = (fn: unknown): fn is express.ErrorRequestHandler =>
+			typeof fn === 'function' && fn.length === 4;
+
+		beforeEach(() => {
+			mockState.inTest = false;
+			Container.set(WaitingForms, mock<WaitingForms>());
+		});
+
+		afterEach(() => {
+			mockState.inTest = true;
+		});
+
+		it('registers the Express error handler after bodyParser and configure()', async () => {
+			const configureSpy = vi.spyOn(testServer, 'configure');
+
+			await testServer.init();
+			await testServer.start();
+
+			const useArgs = (mockApp.use.mock.calls as unknown[][]).map(([arg]) => arg);
+			const errorHandlerCallIndex = useArgs.findIndex(isErrorRequestHandler);
+			const bodyParserCallIndex = useArgs.findIndex((arg) => arg === bodyParser);
+
+			expect(errorHandlerCallIndex).toBeGreaterThan(-1);
+			expect(bodyParserCallIndex).toBeGreaterThan(-1);
+			expect(errorHandlerCallIndex).toBeGreaterThan(bodyParserCallIndex);
+			expect(mockApp.use.mock.invocationCallOrder[errorHandlerCallIndex]).toBeGreaterThan(
+				configureSpy.mock.invocationCallOrder[0],
+			);
+		});
+
+		it.each([
+			[new UnprocessableRequestError('Failed to parse body'), false],
+			[Object.assign(new Error('Client closed request'), { httpStatusCode: 499 }), false],
+			[Object.assign(new Error('Bad request'), { status: 400 }), false],
+			[Object.assign(new Error('Not found'), { statusCode: 404 }), false],
+			[Object.assign(new Error('Unprocessable'), { status_code: '422' }), false],
+			[Object.assign(new Error('Forbidden'), { output: { statusCode: 403 } }), false],
+			[new InternalServerError('Internal crash'), true],
+			[Object.assign(new Error('Bad gateway'), { status: 502, httpStatusCode: null }), true],
+			[new Error('Unexpected route failure'), true],
+		])('forwards %s with Sentry capture = %s', async (error, captured) => {
+			await testServer.init();
+			await testServer.start();
+
+			const errorHandler = (mockApp.use.mock.calls as unknown[][])
+				.map(([arg]) => arg)
+				.find(isErrorRequestHandler);
+			if (!errorHandler) expect.fail('Expected Express error handler to be registered');
+
+			const req = new IncomingMessage(new Socket()) as express.Request;
+			const res = new ServerResponse(req) as express.Response;
+			const next = vi.fn();
+			await errorHandler(error, req, res, next);
+
+			expect('sentry' in res).toBe(captured);
+			expect(next).toHaveBeenCalledExactlyOnceWith(error);
 		});
 	});
 });

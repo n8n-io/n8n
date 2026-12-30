@@ -47,16 +47,8 @@ export class WorkflowMenu {
 		return this.page.getByTestId('workflow-menu-item-archive');
 	}
 
-	getArchiveItemWrapper(): Locator {
-		return this.getArchiveItem();
-	}
-
 	getUnarchiveItem(): Locator {
 		return this.page.getByTestId('workflow-menu-item-unarchive');
-	}
-
-	getPushToGitItem(): Locator {
-		return this.page.getByTestId('workflow-menu-item-push');
 	}
 
 	getChangeOwnerItem(): Locator {

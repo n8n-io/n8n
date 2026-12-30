@@ -5,7 +5,6 @@ import {
 	type AgentIntegrationSettings,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { GlobalConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import {
 	LOWEST_SHUTDOWN_PRIORITY,
@@ -21,6 +20,7 @@ import type { Channel, Chat as ChatSdk, StateAdapter, Thread, UserInfo } from 'c
 import { InstanceSettings } from 'n8n-core';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 
+import { CredentialsHelper } from '@/credentials-helper';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { UrlService } from '@n8n/backend-services';
 
@@ -31,6 +31,7 @@ import {
 	type AgentChatIntegrationContext,
 } from './agent-chat-integration';
 import { AgentChatSubscriptionStateService } from './agent-chat-subscription-state.service';
+import { AgentClusterService } from '../agent-cluster.service';
 import type { CallbackMetadata } from './callback-store';
 import { ComponentMapper, type ShortenCallback } from './component-mapper';
 import { loadChatSdk, loadMemoryState } from './esm-loader';
@@ -49,6 +50,8 @@ import {
 	type AgentChannelRef,
 	type IntegrationRef,
 } from '../utils/agent-channel';
+import { decryptAgentCredential } from '../utils/decrypt-agent-credential';
+import { AgentMessageQueueRepository } from '../repositories/agent-message-queue.repository';
 import { AgentRepository } from '../repositories/agent.repository';
 import { AgentChannelStatusReporter } from './agent-channel-status-reporter';
 import { SLACK_STREAMING_OPTIONS } from './platforms/slack/slack-bridge-behavior';
@@ -84,6 +87,8 @@ interface ChatAgentConnection {
 	bridge?: AgentChatBridge;
 	disconnecting?: boolean;
 	queueConsumers?: Set<Promise<void>>;
+	/** Closes a worker's send-only connection after it has been idle for a while. */
+	idleTimer?: NodeJS.Timeout;
 	/**
 	 * Which channel this connection is. The map key encodes the same thing, but
 	 * as one string — this keeps callers that need the parts from parsing it back.
@@ -100,6 +105,11 @@ interface ChatAgentConnection {
 
 interface ConnectOptions {
 	ingressEnabled?: boolean;
+	/**
+	 * Build a reply bridge for an outbound connection. A worker uses this to run
+	 * chat platform turns: it sends replies but never receives platform events.
+	 */
+	withBridge?: boolean;
 	skipExternalHooks?: boolean;
 	settings?: AgentIntegrationSettings;
 }
@@ -185,6 +195,9 @@ export class ChatIntegrationService {
 	/** One-way: set when shutdown starts, and this main connects nothing after. */
 	private shuttingDown = false;
 
+	/** A worker closes a send-only connection that no turn used for this long. */
+	static readonly SEND_ONLY_IDLE_MS = 10 * 60 * 1_000;
+
 	constructor(
 		private readonly logger: Logger,
 		private readonly agentRepository: AgentRepository,
@@ -193,10 +206,12 @@ export class ChatIntegrationService {
 		private readonly integrationRegistry: ChatIntegrationRegistry,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly changePublisher: AgentChangePublisher,
-		private readonly globalConfig: GlobalConfig,
+		private readonly cluster: AgentClusterService,
 		private readonly chatSubscriptionStateService: AgentChatSubscriptionStateService,
 		private readonly statusReporter: AgentChannelStatusReporter,
 		private readonly leaderChannelRelay: LeaderChannelRelayService,
+		private readonly credentialsHelper: CredentialsHelper,
+		private readonly messageQueueRepository: AgentMessageQueueRepository,
 	) {}
 
 	/**
@@ -256,13 +271,19 @@ export class ChatIntegrationService {
 		agentId: string,
 		integration: AgentIntegrationConfig,
 		projectId: string,
+		actingUserId?: string,
 	): Promise<void> {
 		if (!hasChannelRuntime(integration)) return;
 		const implementation = this.integrationRegistry.require(integration.type);
 		implementation.validateConfig?.(integration);
 		if (!implementation.onBeforeConnect) return;
 
-		const credential = await this.decryptCredentialForProject(integration.credentialId, projectId);
+		const credential = await this.decryptCredentialForProject(
+			integration.credentialId,
+			projectId,
+			agentId,
+			actingUserId,
+		);
 		await implementation.onBeforeConnect({
 			agentId,
 			projectId,
@@ -672,8 +693,9 @@ export class ChatIntegrationService {
 		// connections on one platform would otherwise reply into the wrong workspace.
 		// No fallback in that case, for the same reason.
 		if (credentialId !== undefined) {
-			return this.connections.get(agentChannelKey({ agentId, integrationType, credentialId }))
-				?.bridge;
+			const key = agentChannelKey({ agentId, integrationType, credentialId });
+			// Only a worker's send-only connection carries a bridge without ingress.
+			return this.connections.get(key)?.bridge ?? this.outboundConnections.get(key)?.bridge;
 		}
 		return this.findConnection(agentId, integrationType, (c) => c.bridge !== undefined)?.bridge;
 	}
@@ -694,6 +716,153 @@ export class ChatIntegrationService {
 				done.resolve();
 			},
 		};
+	}
+
+	/**
+	 * Get a bridge to reply in a chat outside of a queued turn, such as a resume
+	 * or a background job wake. A main uses its live bridge, as `getBridge` does.
+	 * A worker has none, so it leases a send-only one for the published
+	 * connection. Call `release` when the reply is sent.
+	 */
+	async leaseReplyBridge(
+		agentId: string,
+		projectId: string,
+		integrationType: string,
+		credentialId: string | undefined,
+	): Promise<ReturnType<ChatIntegrationService['acquireQueueBridge']>> {
+		if (!this.cluster.isWorker) {
+			const bridge = this.getBridge(agentId, integrationType, credentialId);
+			return bridge ? { bridge, release: () => {} } : undefined;
+		}
+		// Without a credential (an old run that stored none), use the published
+		// connection of the platform, as `getBridge` does on a main.
+		const connection = await this.messageQueueRepository.findPublishedConnection(
+			agentId,
+			projectId,
+			integrationType,
+			credentialId,
+		);
+		return connection
+			? await this.acquireSendOnlyBridge(agentId, projectId, connection)
+			: undefined;
+	}
+
+	/**
+	 * Keep a bridge for a queued turn alive from admission through response
+	 * delivery. A main leases its ingress connection, a worker its send-only
+	 * one. It never builds a connection, so it can run inside the claim
+	 * transaction: a worker calls `warmBridge` first. Returns `undefined` when
+	 * no bridge is ready.
+	 */
+	leaseBridge(
+		agentId: string,
+		connection: AgentIntegrationConfig,
+	): ReturnType<ChatIntegrationService['acquireQueueBridge']> {
+		if (this.cluster.isWorker) return this.leaseSendOnlyBridge(agentId, connection);
+		return this.acquireQueueBridge(agentId, connection.type, connection.credentialId);
+	}
+
+	/**
+	 * Build the send-only connection that `leaseBridge` needs on a worker, and
+	 * keep it until it is idle. Building calls the chat platform and reads the
+	 * credential, so callers run this outside a transaction. Resolves whether a
+	 * bridge is ready. A main has nothing to build, so it resolves `false`.
+	 */
+	async warmBridge(
+		agentId: string,
+		projectId: string,
+		connection: AgentIntegrationConfig,
+	): Promise<boolean> {
+		if (!this.cluster.isWorker) return false;
+		const lease = await this.acquireSendOnlyBridge(agentId, projectId, connection);
+		// Releasing starts the idle timer, so a warm connection that no turn uses still closes.
+		lease?.release();
+		return lease !== undefined;
+	}
+
+	/**
+	 * Keep a send-only bridge alive from queue admission through response
+	 * delivery. Workers use this: they have no ingress connection, so they build
+	 * an outbound one with a bridge on first use and keep it until it is idle.
+	 * Returns `undefined` when the connection cannot be built, so the message
+	 * stays pending and a main runs it after the fallback wait.
+	 */
+	async acquireSendOnlyBridge(
+		agentId: string,
+		projectId: string,
+		integration: AgentIntegrationConfig,
+	): Promise<ReturnType<ChatIntegrationService['acquireQueueBridge']>> {
+		if (this.shuttingDown || !hasChannelRuntime(integration)) return undefined;
+		const key = agentChannelKey(agentChannelRef(agentId, integration));
+
+		const connection = this.outboundConnections.get(key);
+		if (!connection?.bridge || connection.disconnecting) {
+			await this.initializeSendOnlyConnection(key, agentId, projectId, integration);
+		}
+		return this.leaseSendOnlyBridge(agentId, integration);
+	}
+
+	/** Lease the send-only bridge of a worker when it is ready. Builds nothing. */
+	private leaseSendOnlyBridge(
+		agentId: string,
+		integration: AgentIntegrationConfig,
+	): ReturnType<ChatIntegrationService['acquireQueueBridge']> {
+		if (this.shuttingDown || !hasChannelRuntime(integration)) return undefined;
+		const key = agentChannelKey(agentChannelRef(agentId, integration));
+		const connection = this.outboundConnections.get(key);
+		if (!connection?.bridge || connection.disconnecting) return undefined;
+
+		clearTimeout(connection.idleTimer);
+		connection.idleTimer = undefined;
+		const done = createDeferredPromise();
+		const consumers = (connection.queueConsumers ??= new Set());
+		consumers.add(done.promise);
+		const leased = connection;
+		return {
+			bridge: connection.bridge,
+			release: () => {
+				consumers.delete(done.promise);
+				done.resolve();
+				if (consumers.size > 0 || leased.disconnecting) return;
+				leased.idleTimer = setTimeout(() => {
+					if (this.outboundConnections.get(key) !== leased || consumers.size > 0) return;
+					void this.disposeOutboundConnection(key);
+				}, ChatIntegrationService.SEND_ONLY_IDLE_MS);
+				leased.idleTimer.unref?.();
+			},
+		};
+	}
+
+	private async initializeSendOnlyConnection(
+		key: string,
+		agentId: string,
+		projectId: string,
+		integration: AgentIntegrationConfig,
+	): Promise<void> {
+		const pending = this.outboundConnectionInitializations.get(key);
+		if (pending) {
+			await pending;
+			if (this.outboundConnections.get(key)?.bridge) return;
+		}
+
+		// Register the attempt before the first await, so concurrent turns share it.
+		const initialization = (async () => {
+			// A connection without a bridge, or one closing, cannot carry a turn.
+			await this.disposeOutboundConnection(key);
+			await this.connectLocal(agentId, integration, projectId, {
+				ingressEnabled: false,
+				withBridge: true,
+			});
+			return this.outboundConnections.get(key)?.chat;
+		})().catch((error: unknown) => this.reportOutboundError(agentId, integration, error));
+		this.outboundConnectionInitializations.set(key, initialization);
+		try {
+			await initialization;
+		} finally {
+			if (this.outboundConnectionInitializations.get(key) === initialization) {
+				this.outboundConnectionInitializations.delete(key);
+			}
+		}
 	}
 
 	/** First live connection for an agent, optionally pinned to one platform. */
@@ -758,7 +927,8 @@ export class ChatIntegrationService {
 			!agent ||
 			!isProjectAgent(agent) ||
 			!persistedIntegration ||
-			(agent.activeVersionId !== null && !ingressOwnedByLeader)
+			// A worker never holds ingress, so its outbound connection is the only one.
+			(agent.activeVersionId !== null && !ingressOwnedByLeader && !this.cluster.isWorker)
 		) {
 			await this.disconnectOutboundOne(key);
 			return undefined;
@@ -778,9 +948,10 @@ export class ChatIntegrationService {
 		integration: IntegrationRef,
 		metadata?: CallbackMetadata,
 	): ShortenCallback | undefined {
-		return this.connections
-			.get(agentChannelKey(agentChannelRef(agentId, integration)))
-			?.bridge?.getShortenCallback(metadata);
+		const key = agentChannelKey(agentChannelRef(agentId, integration));
+		// A worker replies through a send-only connection, as in `getBridge`.
+		const bridge = this.connections.get(key)?.bridge ?? this.outboundConnections.get(key)?.bridge;
+		return bridge?.getShortenCallback(metadata);
 	}
 
 	/**
@@ -908,6 +1079,19 @@ export class ChatIntegrationService {
 	}
 
 	/**
+	 * A worker holds only send-only connections, built on demand. When a channel
+	 * changes, close the one for it, so the next turn builds it again from the
+	 * saved settings and credential.
+	 */
+	@OnPubSubEvent('agent-chat-integration-changed', { instanceType: 'worker' })
+	async handleIntegrationChangedOnWorker(
+		payload: PubSubCommandMap['agent-chat-integration-changed'],
+	): Promise<void> {
+		const key = agentChannelKey(agentChannelRef(payload.agentId, payload.integration));
+		await this.disconnectOutboundOne(key);
+	}
+
+	/**
 	 * Execute a leader-only channel operation another main asked us to run, and
 	 * acknowledge the outcome so that main can report it to the user.
 	 *
@@ -953,7 +1137,7 @@ export class ChatIntegrationService {
 	 */
 	private shouldRouteToLeader(type: string, ingressEnabled: boolean): boolean {
 		return (
-			this.globalConfig.multiMainSetup.enabled &&
+			this.cluster.hasMultipleMains() &&
 			!this.instanceSettings.isLeader &&
 			this.integrationRegistry.get(type)?.requiresLeader({ ingressEnabled }) === true
 		);
@@ -1047,7 +1231,11 @@ export class ChatIntegrationService {
 
 	private async disposeOutboundConnection(key: string): Promise<void> {
 		const conn = this.outboundConnections.get(key);
-		if (!conn) return;
+		if (!conn || conn.disconnecting) return;
+		conn.disconnecting = true;
+		clearTimeout(conn.idleTimer);
+		// A worker turn can still be replying through this connection's bridge.
+		if (conn.queueConsumers) await Promise.all(conn.queueConsumers);
 
 		try {
 			await conn.chat.shutdown();
@@ -1057,7 +1245,9 @@ export class ChatIntegrationService {
 			);
 		}
 
-		this.outboundConnections.delete(key);
+		// While this connection waited for its leases, a new turn may have stored a
+		// new connection under the same key. That one stays.
+		if (this.outboundConnections.get(key) === conn) this.outboundConnections.delete(key);
 
 		// Outbound connections never pass through `disconnectOne`, so release
 		// per-connection platform state (e.g. Discord pending/Gateway token)
@@ -1075,6 +1265,8 @@ export class ChatIntegrationService {
 		const conn = this.connections.get(key);
 		if (!conn) return;
 		conn.disconnecting = true;
+		// Drop messages held for settling, so no turn starts on a closing connection.
+		conn.bridge?.dispose();
 		if (conn.queueConsumers) await Promise.all(conn.queueConsumers);
 
 		// External teardown runs while the chat is still live — symmetric with
@@ -1125,24 +1317,52 @@ export class ChatIntegrationService {
 	private async decryptCredentialForProject(
 		credentialId: string,
 		projectId: string,
+		agentId: string,
+		actingUserId?: string,
 	): Promise<Record<string, unknown>> {
 		const projectCredentials =
 			await this.credentialsService.findAllCredentialIdsForProject(projectId);
 		const globalCredentials = await this.credentialsService.findAllGlobalCredentialIds(true);
-		const credential =
+		const carried =
 			projectCredentials.find((c) => c.id === credentialId) ??
 			globalCredentials.find((c) => c.id === credentialId);
+		// The acting user or publisher is a fallback. A project credential stays
+		// usable after they lose their own access to it.
+		const credential =
+			carried ??
+			(await this.personalRouteCredential(agentId, projectId, credentialId, actingUserId));
 		if (!credential) {
 			throw new Error(
 				`Credential ${credentialId} not found or not accessible to project ${projectId}`,
 			);
 		}
-		const decrypted = await this.credentialsService.decryptForUse(
+		// Resolved as a workflow node's credential is, so a field holding an
+		// expression (e.g. an external secret) reaches the platform as its value.
+		return await decryptAgentCredential(
+			this.credentialsHelper,
 			credential,
+			{ projectId },
 			{ kind: 'system', reason: 'integration' },
-			projectId,
 		);
-		return decrypted;
+	}
+
+	private async personalRouteCredential(
+		agentId: string,
+		projectId: string,
+		credentialId: string,
+		actingUserId?: string,
+	): Promise<{ id: string; name: string; type: string } | undefined> {
+		const userId =
+			actingUserId ??
+			(await this.agentRepository.findByIdAndProjectId(agentId, projectId))?.activeVersion
+				?.publishedById;
+		if (!userId) return undefined;
+		const [personal] = await this.credentialsService.findPersonalRouteCredentials(
+			userId,
+			projectId,
+			[credentialId],
+		);
+		return personal;
 	}
 
 	private buildWebhookUrl(agentId: string, projectId: string, platform: string): string {
@@ -1171,6 +1391,7 @@ export class ChatIntegrationService {
 		const decryptedData = await this.decryptCredentialForProject(
 			integration.credentialId,
 			projectId,
+			agentId,
 		);
 
 		return {
@@ -1214,13 +1435,16 @@ export class ChatIntegrationService {
 			const { createMemoryState } = await loadMemoryState();
 
 			const memoryState = createMemoryState();
-			state = ingressEnabled
-				? this.chatSubscriptionStateService.createStateAdapter({
-						agentId,
-						integration,
-						delegate: memoryState,
-					})
-				: memoryState;
+			// A worker's send-only connection runs turns, and their tools can subscribe
+			// threads. Those subscriptions must reach the main that holds ingress.
+			state =
+				ingressEnabled || options.withBridge
+					? this.chatSubscriptionStateService.createStateAdapter({
+							agentId,
+							integration,
+							delegate: memoryState,
+						})
+					: memoryState;
 
 			chat = new Chat({
 				concurrency: 'concurrent',
@@ -1232,7 +1456,7 @@ export class ChatIntegrationService {
 				...streamingOptionsFor(integration.type),
 			});
 
-			if (ingressEnabled) bridge = await this.createChatBridge(chat, ctx);
+			if (ingressEnabled || options.withBridge) bridge = await this.createChatBridge(chat, ctx);
 
 			initializeStarted = true;
 			await chat.initialize();

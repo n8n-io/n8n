@@ -3,7 +3,7 @@
  * suspended call and gives it back on resume, so the tool can check that an
  * approval still applies to the same tables.
  */
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { ChangePlan } from './change-data-tables.validate';
 

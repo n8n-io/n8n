@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import type { InstanceAiAgentNode, InstanceAiToolCallState } from '@n8n/api-types';
 import { toArtifactTurns } from '../agentTreeArtifactTurns';
+import type { ArtifactToolCall, ArtifactTurn } from '../artifactTurns';
 import * as utils from '../canvasPreview.utils';
 import { getAppArtifactFromToolCall, getSkillArtifactFromToolCall } from '../canvasPreview.utils';
 
@@ -39,8 +40,9 @@ const getActiveSelectedAgentIds = (node: InstanceAiAgentNode) =>
 	utils.getActiveSelectedAgentIds(turns(node));
 const getLatestSkillArtifactResult = (node: InstanceAiAgentNode) =>
 	utils.getLatestSkillArtifactResult(turns(node));
-const getLatestAppArtifactResult = (node: InstanceAiAgentNode) =>
-	utils.getLatestAppArtifactResult(turns(node));
+const getLatestAppPreviewResult = (node: InstanceAiAgentNode) =>
+	utils.getLatestAppPreviewResult(turns(node));
+const getAppVersionWrites = (node: InstanceAiAgentNode) => utils.getAppVersionWrites(turns(node));
 
 function makeToolCall(overrides: Partial<InstanceAiToolCallState>): InstanceAiToolCallState {
 	return {
@@ -1632,15 +1634,60 @@ describe('getAppArtifactFromToolCall', () => {
 	});
 });
 
-describe('getLatestAppArtifactResult', () => {
-	test('returns the latest app write, also from a child agent', () => {
+describe('getAppVersionWrites', () => {
+	test('returns the versions of app commits and binding changes with their bases, also from a child agent', () => {
 		const root = makeAgentNode({
 			toolCalls: [
 				makeToolCall({
-					toolCallId: 'tc-create',
-					toolName: 'create_app',
-					args: {},
-					result: { app: { id: 'app-1', name: 'One', projectId: 'project-1' } },
+					toolName: 'commit_app',
+					result: { app: { id: 'app-1' }, baseVersionId: null, versionId: 'v1' },
+				}),
+				makeToolCall({
+					toolName: 'bind_app_resource',
+					result: { baseVersionId: 'v1', versionId: 'v2', bindings: [] },
+				}),
+			],
+			children: [
+				makeAgentNode({
+					agentId: 'child',
+					toolCalls: [
+						makeToolCall({ toolName: 'unbind_app_resource', result: { versionId: 'v3' } }),
+					],
+				}),
+			],
+		});
+
+		expect(getAppVersionWrites(root)).toEqual([
+			{ versionId: 'v1', baseVersionId: null },
+			{ versionId: 'v2', baseVersionId: 'v1' },
+			{ versionId: 'v3', baseVersionId: undefined },
+		]);
+	});
+
+	test('ignores other tools, failed writes and running calls', () => {
+		const root = makeAgentNode({
+			toolCalls: [
+				makeToolCall({ toolName: 'get_app', result: { versionId: 'v1' } }),
+				makeToolCall({ toolName: 'commit_app', result: { error: 'There are no staged changes.' } }),
+				makeToolCall({ toolName: 'commit_app', isLoading: true }),
+			],
+		});
+
+		expect(getAppVersionWrites(root)).toEqual([]);
+	});
+});
+
+describe('getLatestAppPreviewResult', () => {
+	const app = { id: 'app-1', name: 'One', projectId: 'project-1' };
+
+	test('returns the latest app commit, also from a child agent', () => {
+		const root = makeAgentNode({
+			toolCalls: [
+				makeToolCall({
+					toolCallId: 'tc-open',
+					toolName: 'open_app',
+					args: { appId: 'app-1' },
+					result: { path: 'apps/app-1', baseVersionId: 'v1' },
 				}),
 			],
 			children: [
@@ -1658,11 +1705,141 @@ describe('getLatestAppArtifactResult', () => {
 			],
 		});
 
-		expect(getLatestAppArtifactResult(root)).toEqual({
-			appId: 'app-2',
-			name: 'Two',
-			projectId: 'project-1',
-			toolCallId: 'tc-commit',
+		expect(getLatestAppPreviewResult(root)).toEqual({ appId: 'app-2', toolCallId: 'tc-commit' });
+	});
+
+	test('returns an app that the assistant opened', () => {
+		const root = makeAgentNode({
+			toolCalls: [
+				makeToolCall({
+					toolCallId: 'tc-open',
+					toolName: 'open_app',
+					args: { appId: 'app-1' },
+					result: { path: 'apps/app-1', baseVersionId: 'v1' },
+				}),
+			],
 		});
+
+		expect(getLatestAppPreviewResult(root)).toEqual({ appId: 'app-1', toolCallId: 'tc-open' });
+	});
+
+	test.each([
+		['create_app', {}, { app }],
+		[
+			'open_app',
+			{ appId: 'app-1' },
+			{ path: 'apps/app-1', baseVersionId: 'v1', alreadyOpen: true },
+		],
+		['open_app', { appId: 'app-1' }, { error: 'App not found' }],
+		['commit_app', { appId: 'app-1' }, { error: 'There are no staged changes.' }],
+	])('ignores a %s call with result %j', (toolName, args, result) => {
+		const root = makeAgentNode({ toolCalls: [makeToolCall({ toolName, args, result })] });
+
+		expect(getLatestAppPreviewResult(root)).toBeUndefined();
+	});
+});
+
+describe('isAppInLiveTurn', () => {
+	const call = (
+		toolName: string,
+		args: Record<string, unknown>,
+		result?: unknown,
+		isLoading = false,
+	): ArtifactToolCall => ({ toolCallId: `${toolName}-1`, toolName, args, result, isLoading });
+	const turn = (isLive: boolean, toolCalls: ArtifactToolCall[]): ArtifactTurn => ({
+		id: 'turn-1',
+		role: 'assistant',
+		isLive,
+		toolCalls,
+	});
+	const created = call(
+		'create_app',
+		{ blueprint: {} },
+		{ app: { id: 'app-1', name: 'Todos', projectId: 'project-1' } },
+	);
+
+	test('is true when the live turn created the app', () => {
+		expect(utils.isAppInLiveTurn([turn(true, [created])], 'app-1')).toBe(true);
+	});
+
+	test('is true while the live turn commits the app', () => {
+		const committing = call('commit_app', { appId: 'app-1', label: 'Add tasks' }, undefined, true);
+
+		expect(utils.isAppInLiveTurn([turn(true, [committing])], 'app-1')).toBe(true);
+	});
+
+	test.each(['open_app', 'bind_app_resource', 'unbind_app_resource', 'discard_app_changes'])(
+		'is true while the live turn works on the app with %s',
+		(toolName) => {
+			expect(
+				utils.isAppInLiveTurn([turn(true, [call(toolName, { appId: 'app-1' })])], 'app-1'),
+			).toBe(true);
+		},
+	);
+
+	test('is false for another app', () => {
+		expect(utils.isAppInLiveTurn([turn(true, [created])], 'app-2')).toBe(false);
+	});
+
+	test('is false when only a finished turn worked on the app', () => {
+		const unrelated = call('list_workflows', {});
+
+		expect(utils.isAppInLiveTurn([turn(false, [created]), turn(true, [unrelated])], 'app-1')).toBe(
+			false,
+		);
+	});
+
+	test('is false while the plan card waits for approval', () => {
+		const waiting = call('create_app', { blueprint: {} }, undefined, true);
+
+		expect(utils.isAppInLiveTurn([turn(true, [waiting])], 'app-1')).toBe(false);
+	});
+});
+
+describe('isMcpServerInLiveTurn', () => {
+	const call = (
+		args: Record<string, unknown>,
+		result?: unknown,
+		isLoading = false,
+		toolName = utils.CUSTOM_MCP_SERVERS_TOOL_NAME,
+	): ArtifactToolCall => ({ toolCallId: `${toolName}-1`, toolName, args, result, isLoading });
+	const turn = (isLive: boolean, toolCalls: ArtifactToolCall[]): ArtifactTurn => ({
+		id: 'turn-1',
+		role: 'assistant',
+		isLive,
+		toolCalls,
+	});
+
+	test('is true while the live turn works on the server', () => {
+		const adding = call({ action: 'add-tools', serverId: 'srv-1' }, undefined, true);
+
+		expect(utils.isMcpServerInLiveTurn([turn(true, [adding])], 'srv-1')).toBe(true);
+	});
+
+	test('is true when the live turn created the server', () => {
+		const created = call(
+			{ action: 'create', name: 'Support' },
+			{ success: true, server: { id: 'srv-1', name: 'Support', projectId: 'project-1' } },
+		);
+
+		expect(utils.isMcpServerInLiveTurn([turn(true, [created])], 'srv-1')).toBe(true);
+	});
+
+	test('is false for another server', () => {
+		const adding = call({ action: 'add-tools', serverId: 'srv-1' });
+
+		expect(utils.isMcpServerInLiveTurn([turn(true, [adding])], 'srv-2')).toBe(false);
+	});
+
+	test('is false when only a finished turn worked on the server', () => {
+		const adding = call({ action: 'add-tools', serverId: 'srv-1' });
+
+		expect(utils.isMcpServerInLiveTurn([turn(false, [adding])], 'srv-1')).toBe(false);
+	});
+
+	test('is false for another tool with the same server id', () => {
+		const other = call({ serverId: 'srv-1' }, undefined, false, 'list_workflows');
+
+		expect(utils.isMcpServerInLiveTurn([turn(true, [other])], 'srv-1')).toBe(false);
 	});
 });

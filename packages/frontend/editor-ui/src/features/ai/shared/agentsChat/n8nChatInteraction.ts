@@ -21,14 +21,14 @@ const actionToolInputSchema = z
 			.object({
 				message: richMessageSchema,
 			})
-			.passthrough(),
+			.loose(),
 	})
-	.passthrough();
+	.loose();
 
 /** Resume payload shape shared with the platform card path (component-mapper / bridge). */
 export const n8nChatResumeValueSchema = z
 	.object({ type: z.enum(['button', 'select']), value: z.string(), id: z.string().optional() })
-	.passthrough();
+	.loose();
 
 export type N8nChatCard = RichCard;
 export type N8nChatCardComponent = RichCardComponent;

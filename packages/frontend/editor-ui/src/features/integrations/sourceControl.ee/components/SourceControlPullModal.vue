@@ -2,8 +2,9 @@
 import { useLoadingService } from '@/app/composables/useLoadingService';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
+	SOURCE_CONTROL_DIALOG_Z_INDEX,
 	SOURCE_CONTROL_PULL_MODAL_KEY,
 	SOURCE_CONTROL_PULL_RESULT_MODAL_KEY,
 } from '../sourceControl.constants';
@@ -51,12 +52,11 @@ import {
 	N8nLink,
 	N8nNewBadge,
 	N8nNotice,
-	N8nOption,
 	N8nScrollArea,
-	N8nSelect,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 
 defineOptions({ inheritAttrs: false });
 type SourceControlledFileType = SourceControlledFile['type'];
@@ -92,9 +92,24 @@ const isLoading = ref(false);
 // Auto-publish selection
 const autoPublish = ref<AutoPublishMode>('none');
 
+function canAutoPublishWorkflow(file: SourceControlledFile, mode: AutoPublishMode) {
+	return (
+		file.type === SOURCE_CONTROL_FILE_TYPE.workflow &&
+		file.status !== 'deleted' &&
+		!isBlockedByPolicy(file) &&
+		shouldAutoPublishWorkflow({
+			isNewWorkflow: file.status === 'created',
+			isLocalPublished: file.isLocalPublished ?? false,
+			isRemoteArchived: file.isRemoteArchived ?? false,
+			autoPublish: mode,
+		})
+	);
+}
+
 const autoPublishOptions = computed(() => {
-	const workflows = status.value.filter((f) => f.type === SOURCE_CONTROL_FILE_TYPE.workflow);
-	const hasPublishedWorkflows = workflows.some((w) => w.isLocalPublished && w.status !== 'created');
+	const canAutoPublishExisting = status.value.some((file) =>
+		canAutoPublishWorkflow(file, 'published'),
+	);
 
 	return [
 		{
@@ -110,7 +125,6 @@ const autoPublishOptions = computed(() => {
 				'settings.sourceControl.modals.pull.autoPublish.options.published.description',
 			),
 			value: 'published',
-			disabled: !hasPublishedWorkflows,
 		},
 		{
 			label: i18n.baseText('settings.sourceControl.modals.pull.autoPublish.options.on'),
@@ -119,7 +133,7 @@ const autoPublishOptions = computed(() => {
 			),
 			value: 'all',
 		},
-	];
+	].filter((option) => option.value !== 'published' || canAutoPublishExisting);
 });
 
 // A blocked workflow is not overwritten, so it does not make the pull an override.
@@ -209,16 +223,7 @@ const baseSortedWorkflows = useSourceControlFileList({
 const sortedWorkflows = computed(() =>
 	baseSortedWorkflows.value.map((file) => ({
 		...file,
-		willBeAutoPublished:
-			file.type === SOURCE_CONTROL_FILE_TYPE.workflow &&
-			file.status !== 'deleted' &&
-			!isBlockedByPolicy(file) &&
-			shouldAutoPublishWorkflow({
-				isNewWorkflow: file.status === 'created',
-				isLocalPublished: file.isLocalPublished ?? false,
-				isRemoteArchived: file.isRemoteArchived ?? false,
-				autoPublish: autoPublish.value,
-			}),
+		willBeAutoPublished: canAutoPublishWorkflow(file, autoPublish.value),
 	})),
 );
 
@@ -404,26 +409,53 @@ const otherFilesText = computed(() => {
 
 	const variables = groupedFilesByType.value[SOURCE_CONTROL_FILE_TYPE.variables];
 	if (variables?.length) {
-		parts.push(`Variables (${variables.length})`);
+		parts.push(
+			i18n.baseText('settings.sourceControl.modals.pull.otherChanges.variables', {
+				interpolate: { count: `${variables.length}` },
+			}),
+		);
 	}
 
 	const tags = groupedFilesByType.value[SOURCE_CONTROL_FILE_TYPE.tags];
 	if (tags?.length) {
-		parts.push(`Tags (${tags.length})`);
+		parts.push(
+			i18n.baseText('settings.sourceControl.modals.pull.otherChanges.tags', {
+				interpolate: { count: `${tags.length}` },
+			}),
+		);
 	}
 
 	const folders = groupedFilesByType.value[SOURCE_CONTROL_FILE_TYPE.folders];
 	if (folders?.length) {
-		parts.push(`Folders (${folders.length})`);
+		parts.push(
+			i18n.baseText('settings.sourceControl.modals.pull.otherChanges.folders', {
+				interpolate: { count: `${folders.length}` },
+			}),
+		);
 	}
 
 	const projects = groupedFilesByType.value[SOURCE_CONTROL_FILE_TYPE.project];
 	if (projects?.length) {
-		parts.push(`Projects (${projects.length})`);
+		parts.push(
+			i18n.baseText('settings.sourceControl.modals.pull.otherChanges.projects', {
+				interpolate: { count: `${projects.length}` },
+			}),
+		);
 	}
 
 	return parts.join(', ');
 });
+
+function getTransferText(file: SourceControlledFile) {
+	const localProject = file.owner?.projectName ?? '';
+	return file.transferTo === null
+		? i18n.baseText('settings.sourceControl.modals.pull.moveToPersonal', {
+				interpolate: { localProject },
+			})
+		: i18n.baseText('settings.sourceControl.modals.pull.moveOwner', {
+				interpolate: { localProject, incomingProject: file.transferTo ?? '' },
+			});
+}
 
 function close() {
 	// Clear the store here. router.back() drops the query that opened this
@@ -517,6 +549,7 @@ onMounted(() => {
 		size="2xlarge"
 		:container-class="$style.fixedHeight"
 		:data-test-id="`${SOURCE_CONTROL_PULL_MODAL_KEY}-modal`"
+		:z-index="SOURCE_CONTROL_DIALOG_Z_INDEX"
 		@update:open="onDialogOpenUpdate"
 	>
 		<N8nDialogHeader :class="$style.dialogHeader">
@@ -575,7 +608,6 @@ onMounted(() => {
 						:key="option.value"
 						:value="option.value"
 						:label="option.label"
-						:disabled="option.disabled"
 					>
 						<div :class="$style.listOption">
 							<N8nText bold>{{ option.label }}</N8nText>
@@ -640,6 +672,7 @@ onMounted(() => {
 													: row.count,
 											row.id,
 											row.depth,
+											row.type === 'file' ? row.file.transferTo : undefined,
 										]"
 										:data-index="index"
 									>
@@ -743,6 +776,13 @@ onMounted(() => {
 														{{ i18n.baseText('settings.sourceControl.modals.pull.willBeArchived') }}
 													</N8nText>
 												</div>
+												<N8nText
+													v-if="row.file.transferTo !== undefined && !isBlockedByPolicy(row.file)"
+													color="text-light"
+													step="2xs"
+												>
+													{{ getTransferText(row.file) }}
+												</N8nText>
 											</div>
 											<span :class="[$style.badges]">
 												<N8nHoverCard
@@ -820,7 +860,9 @@ onMounted(() => {
 			</N8nNotice>
 
 			<div v-if="otherFiles.length" class="mb-xs">
-				<N8nText bold size="medium">Additional changes to be pulled:</N8nText>
+				<N8nText bold size="medium">{{
+					i18n.baseText('settings.sourceControl.modals.pull.otherChanges')
+				}}</N8nText>
 				<N8nText size="small">{{ otherFilesText }}</N8nText>
 			</div>
 			<N8nCallout

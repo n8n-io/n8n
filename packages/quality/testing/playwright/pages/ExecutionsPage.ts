@@ -30,7 +30,7 @@ export class ExecutionsPage extends BasePage {
 	}
 
 	getAutoRefreshButton() {
-		return this.page.getByTestId('auto-refresh-checkbox');
+		return this.page.getByTestId('auto-refresh-switch');
 	}
 
 	getDebugButton(): Locator {
@@ -102,7 +102,13 @@ export class ExecutionsPage extends BasePage {
 	 * Scroll the executions list to the bottom to trigger lazy loading
 	 */
 	async scrollExecutionsListToBottom(): Promise<void> {
-		await this.getExecutionsList().evaluate((el) => el.scrollTo(0, el.scrollHeight));
+		// A list that is already at the bottom loads more only after it leaves the bottom
+		await this.getExecutionsList().evaluate(async (el) => {
+			el.scrollTo(0, 0);
+			await new Promise(requestAnimationFrame);
+			await new Promise(requestAnimationFrame);
+			el.scrollTo(0, el.scrollHeight);
+		});
 	}
 
 	/**
@@ -131,8 +137,31 @@ export class ExecutionsPage extends BasePage {
 		return this.page.getByTestId('execution-filter-form');
 	}
 
+	async filterByHighlightedData(key: string, value: string): Promise<void> {
+		await this.getFilterForm().getByRole('textbox', { name: 'Key', exact: true }).fill(key);
+		await this.getFilterForm().getByRole('textbox', { name: 'Value', exact: true }).fill(value);
+	}
+
+	getEngineExclusionNote(): Locator {
+		return this.page.getByText('Engine v2 executions aren’t included in these results.', {
+			exact: true,
+		});
+	}
+
 	getStatusSelect(): Locator {
 		return this.page.getByTestId('executions-filter-status-select');
+	}
+
+	getStatusSelectCombobox(): Locator {
+		return this.getStatusSelect().getByRole('combobox');
+	}
+
+	getFilterStartDateInput(): Locator {
+		return this.getFilterForm().getByPlaceholder('Earliest');
+	}
+
+	getFilterEndDateInput(): Locator {
+		return this.getFilterForm().getByPlaceholder('Latest');
 	}
 
 	getStatusOption(status: string): Locator {
@@ -162,7 +191,7 @@ export class ExecutionsPage extends BasePage {
 	}
 
 	async selectFilterStatus(status: string): Promise<void> {
-		await this.getStatusSelect().getByRole('combobox').click();
+		await this.getStatusSelectCombobox().click();
 		await this.getVisiblePopoverOption(status).click();
 	}
 }

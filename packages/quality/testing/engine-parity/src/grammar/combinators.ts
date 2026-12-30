@@ -1,4 +1,4 @@
-import { getEntry } from './catalog';
+import { getEntry, outputCount } from './catalog';
 import type { ParamDraft } from './catalog';
 import type { CombinatorId, IrEdge } from './ir';
 
@@ -18,10 +18,16 @@ export type Block =
 	| { kind: 'chain'; blocks: Block[] }
 	/** If: output 0 (true) continues, output 1 (false) ends. */
 	| { kind: 'branch'; node: NodeDraft; onTrue: Block | null; onFalse: Block | null }
+	/** Switch: output 0 continues, the other outputs end. */
+	| { kind: 'switch'; node: NodeDraft; cases: Array<Block | null> }
 	/** One output into many blocks. The first block continues. */
 	| { kind: 'fanOut'; targets: Block[] }
 	/** Two branches into the two inputs of a Merge node. */
-	| { kind: 'merge'; node: NodeDraft; left: Block | null; right: Block | null };
+	| { kind: 'merge'; node: NodeDraft; left: Block | null; right: Block | null }
+	/** Split In Batches: output 1 runs the body, which returns to input 0. Output 0 continues. */
+	| { kind: 'loop'; node: NodeDraft; body: Block | null }
+	/** A node with `onError: continueErrorOutput`. Its error output goes to the handler. */
+	| { kind: 'errorOutput'; node: NodeDraft; handler: Block | null };
 
 export type End = { from: string; out: number };
 
@@ -33,6 +39,7 @@ export interface PlacedNode {
 	catalogId: string;
 	draft: ParamDraft;
 	via: CombinatorId;
+	onError?: 'continueErrorOutput';
 	/** The nodes that ran before this node. */
 	upstream: string[];
 }
@@ -62,7 +69,13 @@ export function connect(state: LowerState, ends: End[], to: string, input: numbe
 	for (const end of ends) state.edges.push({ from: end.from, out: end.out, to, in: input });
 }
 
-function place(state: LowerState, node: NodeDraft, via: CombinatorId, upstream: string[]): string {
+function place(
+	state: LowerState,
+	node: NodeDraft,
+	via: CombinatorId,
+	upstream: string[],
+	extra: Partial<PlacedNode> = {},
+): string {
 	state.counter.value += 1;
 	const key = `${shortName(node.catalogId)}${state.counter.value}`;
 	state.nodes.push({
@@ -71,6 +84,7 @@ function place(state: LowerState, node: NodeDraft, via: CombinatorId, upstream: 
 		draft: node.params,
 		via,
 		upstream,
+		...extra,
 	});
 	return key;
 }
@@ -100,6 +114,20 @@ export function lowerBlock(block: Block, flow: Flow, state: LowerState): Flow {
 			return block.onTrue ? lowerBlock(block.onTrue, onTrue, state) : onTrue;
 		}
 
+		case 'switch': {
+			const key = place(state, block.node, 'switch', flow.upstream);
+			connect(state, flow.ends, key, 0);
+			const outputs = outputCount(getEntry(block.node.catalogId), block.node.params);
+			let continued = after(key, 0, flow.upstream);
+			for (let out = 0; out < outputs; out++) {
+				const arm = block.cases[out];
+				if (!arm) continue;
+				const result = lowerBlock(arm, after(key, out, flow.upstream), state);
+				if (out === 0) continued = result;
+			}
+			return continued;
+		}
+
 		case 'fanOut': {
 			const results = block.targets.map((target) => lowerBlock(target, flow, state));
 			return results[0] ?? flow;
@@ -114,6 +142,27 @@ export function lowerBlock(block: Block, flow: Flow, state: LowerState): Flow {
 			connect(state, right.ends, key, 1);
 			return after(key, 0, upstream);
 		}
+
+		case 'loop': {
+			const key = place(state, block.node, 'loop', flow.upstream);
+			connect(state, flow.ends, key, 0);
+			const passStart = after(key, 1, flow.upstream);
+			const passEnd = block.body ? lowerBlock(block.body, passStart, state) : passStart;
+			// The back edge: each pass returns to the batch node.
+			connect(state, passEnd.ends, key, 0);
+			return { ends: [{ from: key, out: 0 }], upstream: passEnd.upstream };
+		}
+
+		case 'errorOutput': {
+			const key = place(state, block.node, 'errorOutput', flow.upstream, {
+				onError: 'continueErrorOutput',
+			});
+			connect(state, flow.ends, key, 0);
+			// The error output comes after the regular outputs.
+			const errorOut = outputCount(getEntry(block.node.catalogId), block.node.params);
+			if (block.handler) lowerBlock(block.handler, after(key, errorOut, flow.upstream), state);
+			return after(key, 0, flow.upstream);
+		}
 	}
 }
 
@@ -126,10 +175,19 @@ export function blockSize(block: Block): number {
 			return block.blocks.reduce((sum, next) => sum + blockSize(next), 0);
 		case 'branch':
 			return 1 + sizeOf(block.onTrue) + sizeOf(block.onFalse);
+		case 'switch': {
+			// `lowerBlock` places only the arms that have an output.
+			const outputs = outputCount(getEntry(block.node.catalogId), block.node.params);
+			return 1 + block.cases.slice(0, outputs).reduce((sum, arm) => sum + sizeOf(arm), 0);
+		}
 		case 'fanOut':
 			return block.targets.reduce((sum, target) => sum + blockSize(target), 0);
 		case 'merge':
 			return 1 + sizeOf(block.left) + sizeOf(block.right);
+		case 'loop':
+			return 1 + sizeOf(block.body);
+		case 'errorOutput':
+			return 1 + sizeOf(block.handler);
 	}
 }
 

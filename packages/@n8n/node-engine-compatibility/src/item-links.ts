@@ -20,8 +20,8 @@ export function convergingSlots(graph: WorkflowGraph, nodeId: string): Set<numbe
 
 /**
  * Links for the items of each slot that several edges feed, from the sources
- * the engine reports. v1 records one source per input slot: the first edge into
- * it. So each such item names its own source as `pairedItem.sourceOverwrite`,
+ * the engine reports. v1 records one source per input slot. So each such item
+ * names its own source as `pairedItem.sourceOverwrite`,
  * which the data proxy reads before the slot's source.
  */
 export function itemLinks(
@@ -40,9 +40,6 @@ export function itemLinks(
  * producer gave it, which points into the producer's input. A node that passes
  * items through, like If, keeps a link that is already set, so without this
  * the link would skip a node and name the wrong item.
- *
- * v1 also keeps a tool call's `sourceOverwrite`. Engine v2 runs no tool calls:
- * the converter rejects every connection that is not `main`.
  */
 export function linkInputItems(
 	itemsByConnection: INodeExecutionData[][],

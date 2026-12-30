@@ -22,6 +22,9 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 	/** Versions deleted per statement by the history prune, so the SQLite write lock is held briefly. */
 	readonly pruneBatchSize = 100;
 
+	/** Versions read per page by the disposable compaction. */
+	private readonly disposableCompactionPageSize = 1_000;
+
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(WorkflowHistory, dataSource.manager, transactionRunner);
 	}
@@ -35,6 +38,7 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 			description?: string;
 			nodeGroups?: WorkflowHistory['nodeGroups'];
 			settings: StoredVersionedSettings;
+			isDisposable?: boolean;
 		},
 		ctx: OperationContext,
 	) {
@@ -89,6 +93,12 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 		});
 	}
 
+	/** The version-scoped settings of a version, or `null` when the version no longer exists. */
+	async findVersionSettings(versionId: string): Promise<WorkflowHistory['settings'] | null> {
+		const version = await this.findOne({ select: ['versionId', 'settings'], where: { versionId } });
+		return version?.settings ?? null;
+	}
+
 	/** The nodes of the given versions. A version that no longer exists is absent. */
 	async findNodesByVersionIds(
 		versionIds: string[],
@@ -131,7 +141,7 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 		const result = await this.managerFor(ctx).update(
 			WorkflowHistory,
 			{ workflowId, versionId },
-			{ name, ...(description !== undefined ? { description } : {}) },
+			{ name, isDisposable: false, ...(description !== undefined ? { description } : {}) },
 		);
 		return result.affected ?? undefined;
 	}
@@ -192,57 +202,253 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 		date: Date,
 		preserveNamedVersions: boolean,
 	): void {
-		const currentVersionIdsSubquery = this.manager
-			.createQueryBuilder()
-			.subQuery()
-			.select('w.versionId')
-			.from(WorkflowEntity, 'w')
-			.getQuery();
+		query.andWhere(`${prefix}createdAt < :date`, { date });
+		for (const subquery of Object.values(this.inUseVersionIdSubqueries())) {
+			query.andWhere(`${prefix}versionId NOT IN (${subquery})`);
+		}
 
-		const activeVersionIdsSubquery = this.manager
-			.createQueryBuilder()
-			.subQuery()
+		if (preserveNamedVersions) {
+			query.andWhere(`(${prefix}name IS NULL OR ${prefix}isDisposable = :isDisposable)`, {
+				isDisposable: true,
+			});
+		}
+	}
+
+	/**
+	 * The ids of the versions that a workflow, a publication or an open review uses.
+	 * With `scope: 'workflow'` each subquery reads only the rows of the `:workflowId` parameter.
+	 */
+	private inUseVersionIdSubqueries(scope: 'all' | 'workflow' = 'all') {
+		const subquery = () => this.manager.createQueryBuilder().subQuery();
+		const scoped = scope === 'workflow';
+
+		const current = subquery().select('w.versionId').from(WorkflowEntity, 'w');
+		if (scoped) current.where('w.id = :workflowId');
+
+		const active = subquery()
 			.select('w.activeVersionId')
 			.from(WorkflowEntity, 'w')
-			.where('w.activeVersionId IS NOT NULL')
-			.getQuery();
+			.where('w.activeVersionId IS NOT NULL');
+		if (scoped) active.andWhere('w.id = :workflowId');
 
 		// Published versions carry an ON DELETE RESTRICT FK; deleting one aborts the
 		// whole statement, so they must be excluded like current and active versions.
-		const publishedVersionIdsSubquery = this.manager
-			.createQueryBuilder()
-			.subQuery()
+		const published = subquery()
 			.select('wpv.publishedVersionId')
-			.from(WorkflowPublishedVersion, 'wpv')
-			.getQuery();
+			.from(WorkflowPublishedVersion, 'wpv');
+		if (scoped) published.where('wpv.workflowId = :workflowId');
 
 		// Versions pinned by an open review request must stay reviewable and
 		// publishable-on-approval. Closed reviews don't need it.
-		const openReviewPinnedVersionIdsSubquery = this.manager
-			.createQueryBuilder()
-			.subQuery()
+		const openReview = subquery()
 			.select('wrrw.workflowVersionId')
 			.from(WorkflowReviewRequestWorkflow, 'wrrw')
 			.innerJoin(WorkflowReviewRequest, 'wrr', 'wrr.id = wrrw.workflowReviewRequestId')
 			.where("wrr.state = 'open'")
-			.andWhere('wrrw.workflowVersionId IS NOT NULL')
-			.getQuery();
+			.andWhere('wrrw.workflowVersionId IS NOT NULL');
+		if (scoped) openReview.andWhere('wrrw.workflowId = :workflowId');
 
-		query
-			.andWhere(`${prefix}createdAt < :date`, { date })
-			.andWhere(`${prefix}versionId NOT IN (${currentVersionIdsSubquery})`)
-			.andWhere(`${prefix}versionId NOT IN (${activeVersionIdsSubquery})`)
-			.andWhere(`${prefix}versionId NOT IN (${publishedVersionIdsSubquery})`)
-			.andWhere(`${prefix}versionId NOT IN (${openReviewPinnedVersionIdsSubquery})`);
-
-		if (preserveNamedVersions) {
-			query.andWhere(`${prefix}name IS NULL`);
-		}
+		return {
+			current: current.getQuery(),
+			active: active.getQuery(),
+			published: published.getQuery(),
+			openReview: openReview.getQuery(),
+		};
 	}
 
+	/** The subqueries of the versions of the `:workflowId` parameter that the disposable compaction keeps: in use or ever published. */
+	private disposableCompactionKeptVersionIdSubqueries(): string[] {
+		const everPublished = this.manager
+			.createQueryBuilder()
+			.subQuery()
+			.select('wph.versionId')
+			.from(WorkflowPublishHistory, 'wph')
+			.where('wph.workflowId = :workflowId')
+			.andWhere('wph.versionId IS NOT NULL')
+			.getQuery();
+		return [...Object.values(this.inUseVersionIdSubqueries('workflow')), everPublished];
+	}
+
+	/** A name or a description protects a version only if it is not disposable. */
 	private makeSkipActiveAndNamedVersionsRule(activeVersions: Set<string>) {
 		return (prev: WorkflowHistory, _next: WorkflowHistory): boolean =>
-			prev.name !== null || prev.description !== null || activeVersions.has(prev.versionId);
+			(!prev.isDisposable && (prev.name !== null || prev.description !== null)) ||
+			activeVersions.has(prev.versionId);
+	}
+
+	async findWorkflowIdsWithDisposableVersions(olderThan: Date): Promise<string[]> {
+		const rows = await this.manager
+			.createQueryBuilder(WorkflowHistory, 'wh')
+			.select('wh.workflowId', 'workflowId')
+			.distinct(true)
+			.where('wh.isDisposable = :isDisposable', { isDisposable: true })
+			.andWhere('wh.createdAt < :olderThan', { olderThan })
+			.getRawMany<{ workflowId: string }>();
+		return rows.map((row) => row.workflowId);
+	}
+
+	/**
+	 * Groups the versions of a workflow older than `olderThan` by `rules` and `skipRules`, keeps every
+	 * version in use or ever published, and never reads the workflow content.
+	 * Reads newest first in pages and carries the oldest kept version into the next page, so
+	 * the result is the same as one `groupWorkflows` call on all versions.
+	 */
+	async compactDisposableVersions(
+		workflowId: string,
+		olderThan: Date,
+		rules: Array<DiffRule<WorkflowHistory>>,
+		skipRules: Array<DiffRule<WorkflowHistory>>,
+		signal: AbortSignal,
+	): Promise<{ seen: number; deleted: number }> {
+		let seen = 0;
+		let deleted = 0;
+		let carried: WorkflowHistory | undefined;
+		let cursor: Pick<WorkflowHistory, 'createdAt' | 'versionId'> | undefined;
+		let hasMore = true;
+
+		while (hasMore && !signal.aborted) {
+			const pageIds = await this.findDisposableCompactionPageIds(workflowId, olderThan, cursor);
+			hasMore = pageIds.length === this.disposableCompactionPageSize;
+			seen += pageIds.length;
+			if (pageIds.length > 0 && !signal.aborted) {
+				const { versions, protectedIds } = await this.findDisposableCompactionVersions(
+					workflowId,
+					pageIds,
+				);
+				cursor = versions[0] ?? cursor;
+				const { removed, remaining } = await this.groupDisposableVersions(
+					carried ? [...versions, carried] : versions,
+					protectedIds,
+					rules,
+					skipRules,
+				);
+				carried = remaining[0];
+				deleted += await this.deleteInChunks(
+					workflowId,
+					removed.map((version) => version.versionId),
+					signal,
+				);
+			}
+		}
+		return { seen, deleted };
+	}
+
+	/** Reads only columns stored before `nodes`, so SQLite does not read the workflow content. */
+	private async findDisposableCompactionPageIds(
+		workflowId: string,
+		olderThan: Date,
+		cursor: Pick<WorkflowHistory, 'createdAt' | 'versionId'> | undefined,
+	): Promise<string[]> {
+		const query = this.manager
+			.createQueryBuilder(WorkflowHistory, 'wh')
+			.select('wh.versionId', 'versionId')
+			.where('wh.workflowId = :workflowId', { workflowId })
+			.andWhere('wh.createdAt < :olderThan', { olderThan })
+			.orderBy('wh.createdAt', 'DESC')
+			.addOrderBy('wh.versionId', 'DESC')
+			.limit(this.disposableCompactionPageSize);
+		if (cursor) {
+			query.andWhere(
+				'(wh.createdAt < :cursorAt OR (wh.createdAt = :cursorAt AND wh.versionId < :cursorId))',
+				{ cursorAt: cursor.createdAt, cursorId: cursor.versionId },
+			);
+		}
+		const rows = await query.getRawMany<{ versionId: string }>();
+		return rows.map((row) => row.versionId);
+	}
+
+	/** The versions oldest first, with empty content for the diff rules, and the ids a rule protects. */
+	private async findDisposableCompactionVersions(
+		workflowId: string,
+		versionIds: string[],
+	): Promise<{ versions: WorkflowHistory[]; protectedIds: Set<string> }> {
+		const protectedChecks = this.disposableCompactionKeptVersionIdSubqueries().map(
+			(subquery) => `wh.versionId IN (${subquery})`,
+		);
+		const { entities, raw } = await this.manager
+			.createQueryBuilder(WorkflowHistory, 'wh')
+			.select(['wh.versionId', 'wh.createdAt', 'wh.authors', 'wh.isDisposable'])
+			.addSelect(`CASE WHEN ${protectedChecks.join(' OR ')} THEN 1 ELSE 0 END`, 'isProtected')
+			.where('wh.versionId IN (:...versionIds)', { versionIds })
+			.setParameter('workflowId', workflowId)
+			.orderBy('wh.createdAt', 'ASC')
+			.addOrderBy('wh.versionId', 'ASC')
+			.getRawAndEntities<{ wh_versionId: string; isProtected: number }>();
+		for (const version of entities) {
+			version.nodes = [];
+			version.connections = {};
+		}
+		const protectedIds = new Set(
+			raw.filter((row) => Number(row.isProtected) === 1).map((row) => row.wh_versionId),
+		);
+		return { versions: entities, protectedIds };
+	}
+
+	/** Reads `settings` only when the first grouping removes a version, because SQLite stores it after `nodes`. */
+	private async groupDisposableVersions(
+		versions: WorkflowHistory[],
+		protectedIds: Set<string>,
+		rules: Array<DiffRule<WorkflowHistory>>,
+		callerSkipRules: Array<DiffRule<WorkflowHistory>>,
+	): Promise<{ removed: WorkflowHistory[]; remaining: WorkflowHistory[] }> {
+		const skipRules: Array<DiffRule<WorkflowHistory>> = [
+			(prev) => protectedIds.has(prev.versionId),
+			...callerSkipRules,
+		];
+		let grouped = groupWorkflows<WorkflowHistory>(versions, rules, skipRules);
+		if (grouped.removed.length > 0) {
+			const settings = await this.find({
+				select: ['versionId', 'settings'],
+				where: { versionId: In(versions.map((version) => version.versionId)) },
+			});
+			const settingsById = new Map(settings.map((row) => [row.versionId, row.settings]));
+			for (const version of versions) {
+				version.settings = settingsById.get(version.versionId) ?? {};
+			}
+			grouped = groupWorkflows<WorkflowHistory>(versions, rules, [
+				...skipRules,
+				SKIP_RULES.skipDifferentVersionedSettings,
+			]);
+		}
+		return grouped;
+	}
+
+	private async deleteInChunks(
+		workflowId: string,
+		versionIds: string[],
+		signal: AbortSignal,
+	): Promise<number> {
+		let deleted = 0;
+		for (
+			let start = 0;
+			start < versionIds.length && !signal.aborted;
+			start += this.pruneBatchSize
+		) {
+			deleted += await this.deleteCompactedDisposableVersions(
+				workflowId,
+				versionIds.slice(start, start + this.pruneBatchSize),
+			);
+		}
+		return deleted;
+	}
+
+	/** Repeats the flag and every protection, so a version named, used or published after the read stays. */
+	private async deleteCompactedDisposableVersions(
+		workflowId: string,
+		versionIds: string[],
+	): Promise<number> {
+		const query = this.manager
+			.createQueryBuilder()
+			.delete()
+			.from(WorkflowHistory)
+			.where('versionId IN (:...versionIds)', { versionIds })
+			.andWhere('isDisposable = :isDisposable', { isDisposable: true })
+			.setParameter('workflowId', workflowId);
+		for (const subquery of this.disposableCompactionKeptVersionIdSubqueries()) {
+			query.andWhere(`versionId NOT IN (${subquery})`);
+		}
+		const { affected } = await query.execute();
+		return affected ?? 0;
 	}
 
 	async getWorkflowIdsInRange(startDate: Date, endDate: Date) {
@@ -285,7 +491,7 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 			.createQueryBuilder(WorkflowHistory, 'wh')
 			.leftJoin(WorkflowEntity, 'w', 'w.id = wh.workflowId')
 			.addSelect(
-				`CASE WHEN w.versionId = wh.versionId OR EXISTS ${publishedVersionSubquery} THEN 1 ELSE 0 END`,
+				`CASE WHEN w.versionId = wh.versionId OR EXISTS ${publishedVersionSubquery} OR wh.versionId IN (${this.inUseVersionIdSubqueries().openReview}) THEN 1 ELSE 0 END`,
 				'isProtected',
 			)
 			.where('wh.workflowId = :workflowId', { workflowId })
@@ -299,7 +505,7 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 			.addOrderBy('wh.versionId', 'ASC')
 			.getRawAndEntities<{ wh_versionId: string; isProtected: number }>();
 
-		// The current version and every version that was ever published stay.
+		// The current version, every version that was ever published and each version of an open review stay.
 		const protectedVersions = new Set(
 			raw.filter((row) => Number(row.isProtected) === 1).map((row) => row.wh_versionId),
 		);
@@ -314,12 +520,15 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 			metaData,
 		);
 
-		// A version named after the read above stays, like one named before it.
-		const { affected } = await this.delete({
-			versionId: In(grouped.removed.map((x) => x.versionId)),
+		// A version named by a person after the read above stays, like one named before it.
+		const removedIds = In(grouped.removed.map((x) => x.versionId));
+		const unnamed = await this.delete({
+			versionId: removedIds,
 			name: IsNull(),
 			description: IsNull(),
 		});
-		return { seen: workflows.length, deleted: affected ?? grouped.removed.length };
+		const disposable = await this.delete({ versionId: removedIds, isDisposable: true });
+		const deleted = (unnamed.affected ?? 0) + (disposable.affected ?? 0);
+		return { seen: workflows.length, deleted };
 	}
 }

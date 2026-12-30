@@ -7,6 +7,7 @@ import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 import { LmChatVercelAiGateway } from '../LmChatVercelAiGateway.node';
 
 vi.mock('@langchain/openai');
@@ -64,12 +65,13 @@ describe('LmChatVercelAiGateway', () => {
 			const result = await node.supplyData.call(ctx, 0);
 
 			expect(ctx.getCredentials).toHaveBeenCalledWith('vercelAiGatewayApi');
+			await expectFetchReachesBoundedFetch(MockedChatOpenAI, mockedAiClientFetch);
 			expect(MockedChatOpenAI).toHaveBeenCalledWith(
 				expect.objectContaining({
 					apiKey: 'test-vercel-key',
 					model: 'openai/gpt-4o',
 					configuration: expect.objectContaining({
-						fetch: mockedAiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'https://ai-gateway.vercel.sh/v1',
 					}),
 				}),

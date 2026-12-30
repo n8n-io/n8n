@@ -39,20 +39,24 @@ describe('snapshot-image-context', () => {
 		);
 	});
 
-	it('stages once per cache key and reuses the directory read-only', async () => {
-		// Same key ⇒ same content in prod, so the repeat reuses the first staging (filesB ignored).
-		const filesA = new Map([[`${WORKSPACE_ROOT}/package.json`, '{"name":"a"}']]);
-		const filesB = new Map([[`${WORKSPACE_ROOT}/package.json`, '{"name":"b"}']]);
-		const cacheKey = 'aaaaaaaaaaaa-bbbbbbbbbbbb';
+	it('stages changed tarball bytes without overwriting the previous image context', async () => {
+		const tarballPath = '.n8n-packages/sdk-1.0.0.tgz';
+		const files = (byte: number) =>
+			new Map<string, string | Buffer>([
+				[
+					`${WORKSPACE_ROOT}/package.json`,
+					'{"dependencies":{"sdk":"file:.n8n-packages/sdk-1.0.0.tgz"}}',
+				],
+				[`${WORKSPACE_ROOT}/${tarballPath}`, Buffer.from([byte])],
+			]);
 
-		const first = await stageWorkspaceFilesForImage(filesA, WORKSPACE_ROOT, cacheKey);
-		const second = await stageWorkspaceFilesForImage(filesB, WORKSPACE_ROOT, cacheKey);
-		tempDirs.push(first.stagingDir);
+		const first = await stageWorkspaceFilesForImage(files(1), WORKSPACE_ROOT, '1.2.3');
+		const second = await stageWorkspaceFilesForImage(files(2), WORKSPACE_ROOT, '1.2.3');
+		tempDirs.push(first.stagingDir, second.stagingDir);
 
-		expect(second.stagingDir).toBe(first.stagingDir);
-		await expect(readFile(join(first.stagingDir, 'package.json'), 'utf-8')).resolves.toBe(
-			'{"name":"a"}',
-		);
+		expect(second.stagingDir).not.toBe(first.stagingDir);
+		await expect(readFile(join(first.stagingDir, tarballPath))).resolves.toEqual(Buffer.from([1]));
+		await expect(readFile(join(second.stagingDir, tarballPath))).resolves.toEqual(Buffer.from([2]));
 	});
 
 	it('serves concurrent stagings for the same cache key from a single directory', async () => {
