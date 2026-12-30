@@ -3,6 +3,7 @@ import { posthogInstanceGroupPropertiesSchema } from '../posthog-instance-group-
 describe('posthogInstanceGroupPropertiesSchema', () => {
 	it('accepts all canonical properties', () => {
 		const result = posthogInstanceGroupPropertiesSchema.safeParse({
+			n8n_host: 'acme.app.n8n.cloud',
 			n8n_deployment_type: 'cloud',
 			version_cli: '2.3.1',
 			instance_created_at: '2026-12-16T10:00:00.000Z',
@@ -19,7 +20,7 @@ describe('posthogInstanceGroupPropertiesSchema', () => {
 		expect(posthogInstanceGroupPropertiesSchema.safeParse({}).success).toBe(true);
 	});
 
-	it.each(['plan_name', 'instance.deploymentType', 'instance.license.planName', 'n8n_host'])(
+	it.each(['plan_name', 'instance.deploymentType', 'instance.license.planName', 'host'])(
 		'drops the non-canonical key %s',
 		(key) => {
 			const result = posthogInstanceGroupPropertiesSchema.parse({
