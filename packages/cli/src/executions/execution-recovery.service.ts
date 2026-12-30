@@ -278,14 +278,24 @@ export class ExecutionRecoveryService {
 
 		if (!exists) return null;
 
-		await this.executionCrashService.markAsCrashedWithoutCounting(executionId, 'startup-recovery');
-
 		const execution = await this.executionPersistence.findSingleExecution(executionId, {
 			includeData: true,
 			unflattenData: true,
 		});
 
-		return execution ?? null;
+		const [claimed] = await this.executionCrashService.markAsCrashedWithoutCounting(
+			executionId,
+			'startup-recovery',
+		);
+
+		if (!execution || !claimed) return null;
+
+		return {
+			...execution,
+			status: 'crashed',
+			stoppedAt: claimed.stoppedAt,
+			waitTill: null,
+		} as IExecutionResponse;
 	}
 
 	private toRelevantMessages(messages: EventMessageTypes[]) {

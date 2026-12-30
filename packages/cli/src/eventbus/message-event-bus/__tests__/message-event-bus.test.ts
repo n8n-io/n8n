@@ -1,7 +1,12 @@
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
-import type { ExecutionRepository, WorkflowRepository } from '@n8n/db';
-import type { InstanceSettings } from 'n8n-core';
+import type {
+	CrashedExecution,
+	ExecutionRepository,
+	IExecutionResponse,
+	WorkflowRepository,
+} from '@n8n/db';
+import type { ErrorReporter, InstanceSettings } from 'n8n-core';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +18,7 @@ import { MessageEventBusLogWriter } from '../../message-event-bus-writer/message
 import { MessageEventBus } from '../message-event-bus';
 import type { WorkflowCrashJournal } from '@/crash-loop/workflow-crash-journal';
 import type { ExecutionCrashService } from '@/executions/execution-crash.service';
+import type { ExecutionRecoveryService } from '@/executions/execution-recovery.service';
 
 vi.unmock('@/eventbus/message-event-bus/message-event-bus');
 vi.unmock('node:fs');
@@ -23,6 +29,7 @@ interface BusConfigOverrides {
 	keepLogCount?: number;
 	crashRecoveryMode?: 'simple' | 'extensive';
 	executionsMode?: 'regular' | 'queue';
+	workflowDeactivationEnabled?: boolean;
 }
 
 const buildGlobalConfig = (overrides: BusConfigOverrides = {}) =>
@@ -41,7 +48,9 @@ const buildGlobalConfig = (overrides: BusConfigOverrides = {}) =>
 		},
 		executions: {
 			mode: overrides.executionsMode ?? 'regular',
-			recovery: { workflowDeactivationEnabled: false },
+			recovery: {
+				workflowDeactivationEnabled: overrides.workflowDeactivationEnabled ?? false,
+			},
 		},
 	});
 
@@ -54,17 +63,20 @@ describe('MessageEventBus.initialize', () => {
 	const workflowRepository = mock<WorkflowRepository>();
 	const executionCrashService = mock<ExecutionCrashService>();
 	const workflowCrashJournal = mock<WorkflowCrashJournal>();
+	const recoveryService = mock<ExecutionRecoveryService>();
+	const errorReporter = mock<ErrorReporter>();
 
 	const buildBus = (globalConfig: GlobalConfig) =>
 		new MessageEventBus(
 			logger,
 			executionRepository,
 			workflowRepository,
-			mock(),
+			recoveryService,
 			executionCrashService,
 			globalConfig,
 			mock<InstanceSettings>({ n8nFolder: tempDir }),
 			workflowCrashJournal,
+			errorReporter,
 		);
 
 	beforeEach(() => {
@@ -238,6 +250,65 @@ describe('MessageEventBus.initialize', () => {
 				['b', 'c'],
 				'startup-recovery',
 			);
+		});
+
+		it('marks an execution that it cannot recover as crashed and recovers the others', async () => {
+			const error = new Error('Missing execution data');
+			executionRepository.findUnfinishedIds.mockResolvedValue(['a', 'b']);
+			recoveryService.recoverFromLogs
+				.mockRejectedValueOnce(error)
+				.mockResolvedValueOnce(mock<IExecutionResponse>({ status: 'crashed', workflowId: 'wf-b' }));
+			executionCrashService.markAsCrashed.mockResolvedValue([
+				mock<CrashedExecution>({ id: 'a', workflowId: 'wf-a' }),
+			]);
+			const bus = buildBus(buildGlobalConfig({ workflowDeactivationEnabled: true }));
+
+			await bus.initialize({});
+
+			expect(executionCrashService.markAsCrashed.mock.calls).toEqual([['a', 'startup-recovery']]);
+			expect(errorReporter.error).toHaveBeenCalledWith(error, {
+				executionId: 'a',
+				shouldBeLogged: false,
+			});
+			expect(recoveryService.autoDeactivateWorkflowsIfNeeded).toHaveBeenCalledWith(
+				new Set(['wf-a', 'wf-b']),
+			);
+			expect(mockedWriter.endRecoveryProcess).toHaveBeenCalledTimes(1);
+		});
+
+		it('recovers the other executions when it cannot mark one as crashed', async () => {
+			const markError = new Error('Database is locked');
+			executionRepository.findUnfinishedIds.mockResolvedValue(['a', 'b']);
+			recoveryService.recoverFromLogs
+				.mockRejectedValueOnce(new Error('Missing execution data'))
+				.mockResolvedValueOnce(null);
+			executionCrashService.markAsCrashed.mockRejectedValue(markError);
+			const bus = buildBus(buildGlobalConfig());
+
+			await bus.initialize({});
+
+			expect(errorReporter.error).toHaveBeenCalledWith(markError, { executionId: 'a' });
+			expect(recoveryService.recoverFromLogs).toHaveBeenCalledWith('b', []);
+			expect(mockedWriter.endRecoveryProcess).toHaveBeenCalledTimes(1);
+		});
+
+		it('leaves an execution that it cannot recover to queue recovery in queue mode', async () => {
+			const error = new Error('Missing execution data');
+			mockedWriter.getUnsentAndUnfinishedExecutions.mockResolvedValue({
+				unsentMessages: [],
+				unfinishedExecutions: { a: [] },
+			});
+			recoveryService.recoverFromLogs.mockRejectedValue(error);
+			const bus = buildBus(buildGlobalConfig({ executionsMode: 'queue' }));
+
+			await bus.initialize({});
+
+			expect(executionCrashService.markAsCrashed).not.toHaveBeenCalled();
+			expect(errorReporter.error).toHaveBeenCalledWith(error, {
+				executionId: 'a',
+				shouldBeLogged: false,
+			});
+			expect(mockedWriter.endRecoveryProcess).toHaveBeenCalledTimes(1);
 		});
 	});
 });
