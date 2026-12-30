@@ -1,0 +1,22 @@
+packages/modules/code-sandbox/contract-tests/task-api-v1.test.ts
+  h_8fb27e0cdf6d1e 1-26
+packages/modules/code-sandbox/contract-tests/README.md
+  h_8fb27e0cdf6d1e 1-46
+packages/modules/code-sandbox/backend/README.md
+  h_8fb27e0cdf6d1e 13-14
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 8234-8245,14659-14665,18292-18294,18311-18321,18336-18338,18342-18347,18351-18353,18365-18367,25595-25597,25799-25801,26144-26146,26970-27010,27331-27335,31018-31021,34610-34618,34639-34646,34660-34663,34668-34679,34684-34685,34727-34732,43871-43872,44128-44129,44666-44667,45520-45554,45921-45925
+packages/modules/code-sandbox/contract-tests/package.json
+  h_8fb27e0cdf6d1e 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7ebcc49dc6d46ffd746ebd7cb526bb09df4357c9",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

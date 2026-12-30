@@ -1,0 +1,44 @@
+packages/cli/src/modules/agents/__tests__/agent-execution-orchestrator.service.test.ts
+  h_8a472ace01776f 2761-2786
+packages/cli/src/modules/agents/__tests__/agent-test-run.service.test.ts
+  h_8a472ace01776f 886-921
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  h_8a472ace01776f 1688,1875,2685-2697
+packages/cli/src/modules/agents/agent-test-run.service.ts
+  h_8a472ace01776f 43,521,528-530,533,539,541-546,548-549,555,565-570
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 1078-1081,1260-1261
+packages/cli/src/modules/agents/simulation/__tests__/gym-world-save-restore.test.ts
+  h_8a472ace01776f 316-319
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.service.test.ts
+  h_8a472ace01776f 184-335
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.test.ts
+  h_8a472ace01776f 83-111
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.suite.ts
+  h_8a472ace01776f 1600-1613
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 50,210,215,221,303-306,383,388,713-716,721,762,775
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  h_8a472ace01776f 10,66-67,235-262,265,396-403,418-424,600-611,710,713-723,740,775,799,803-808,1426-1428,1481-1482
+packages/cli/src/modules/agents/simulation/simulation-session.ts
+  h_8a472ace01776f 189-192,252-271,570,572-573
+packages/cli/src/modules/agents/simulation/tool-simulation.contracts.ts
+  h_8a472ace01776f 84-88
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-simulation-backend.test.ts
+  h_8a472ace01776f 91-109
+packages/cli/src/modules/instance-ai/eval/agent-scenario-seed.ts
+  h_8a472ace01776f 34-35,141-144,153
+packages/cli/src/modules/instance-ai/eval/llm-mock-simulation-backend.ts
+  h_8a472ace01776f 94,100-109,382-383
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "19968abf152f9cb8cd764968941d48175129b155",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
