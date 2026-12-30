@@ -772,7 +772,11 @@ describe('PromotionPreviewView', () => {
 			expect(getByTestId('promotion-review-blocker')).toHaveTextContent('A review is open');
 			expect(queryByTestId('promotion-preview-tree')).not.toBeInTheDocument();
 			expect(queryByTestId('promotion-preview-empty')).not.toBeInTheDocument();
-			expect(getByTestId('promotion-preview-submit')).toBeDisabled();
+
+			const submit = getByTestId('promotion-preview-submit');
+			expect(submit).toHaveAttribute('aria-disabled', 'true');
+			await userEvent.click(submit);
+			expect(queryByTestId('promote-selection-dialog')).not.toBeInTheDocument();
 
 			await userEvent.click(getByText('Open the Inbox'));
 			await waitFor(() => expect(router.currentRoute.value.name).toBe(INBOX_VIEW));
