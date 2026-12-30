@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Check dependencies before promoting team projects'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Preview dependencies that would be missing from the branch. This check skips projects with their own Promote environment. Use IDs for workflow and data table references so n8n can check them.
 

@@ -3,7 +3,7 @@ tags:
   - N8nPackage
 summary: 'Beta: Import selected workflows, Skills, and Preferences'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Upload a format 1 `.n8np` archive in the `package` form field. `N8N_PAYLOAD_SIZE_MAX` sets the upload limit (default 16 MB).
 
@@ -68,7 +68,7 @@ requestBody:
             description: JSON array of workflow IDs in `selectedProjectId`, such as `["wf-1","wf-2"]`. n8n ignores IDs from other projects. Send `[]` to import no workflows.
           deletedWorkflowIds:
             type: string
-            description: JSON array of destination workflow IDs to remove. Requires `workflow:delete`. n8n ignores missing IDs. A selected workflow's destination ID blocks removal, even with `skip`.
+            description: JSON array of destination workflow IDs to remove. Requires `workflow:delete`. Including a selected workflow's destination ID stops the entire import, even with `skip`. n8n ignores other missing IDs.
           conflictPolicy:
             type: string
             enum:

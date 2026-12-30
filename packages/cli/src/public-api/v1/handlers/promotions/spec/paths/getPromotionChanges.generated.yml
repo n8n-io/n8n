@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Preview project changes for Promote or Apply'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Compare a team project with its environment's branch. Use `promote` to preview changes to Git or `apply` to preview changes to this instance. Your API key and role need `promotions:promote` or `promotions:apply` for the chosen direction.
 

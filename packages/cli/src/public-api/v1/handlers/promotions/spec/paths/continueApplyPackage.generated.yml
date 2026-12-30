@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Continue a blocked instance Apply'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   With `confirmDestructiveChanges`, n8n deletes team projects missing from the branch and all their contents. Projects with their own Apply environment are excluded. Without `expectedPreviewRevision`, n8n can also delete projects created since your review. Removing columns or changing their type deletes all values in them.
 

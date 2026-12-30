@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Get a promotion review'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Fetches the latest merge request details from the Git host. Returns HTTP 404 if the review isn't in your Inbox.
 

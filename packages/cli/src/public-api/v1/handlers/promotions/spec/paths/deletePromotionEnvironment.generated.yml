@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Delete a promotion environment'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Removes project links and the local checkout. If no other environment uses the provider, n8n also deletes the provider and its credentials. Reviews close in n8n. Merge requests stay open on the Git host.
 

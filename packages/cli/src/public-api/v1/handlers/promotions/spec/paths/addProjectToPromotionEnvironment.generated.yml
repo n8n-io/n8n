@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Link a team project to a promotion environment'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Choose an unlinked project environment. Each project can have one environment per direction. Other directions use the instance default.
 

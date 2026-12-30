@@ -3,7 +3,7 @@ tags:
   - N8nPackage
 summary: 'Beta: Import an n8n package'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Upload a format 1 `.n8np` archive in the `package` form field. `N8N_PAYLOAD_SIZE_MAX` sets the upload limit (default 16 MB).
 
@@ -15,7 +15,7 @@ description: |-
 
   **Skills and Preferences**
 
-  Imported Skills are editable copies. They keep workflow IDs from the source and receive no updates from external sources. Agent pins keep their original content. See `skills[].snapshots` and `agents[].skillRefs` for imported versions.
+  Imported Skills are editable copies and receive no updates from external sources. Workflow references inside Skills keep their source IDs. Agent pins keep their original content. See `skills[].snapshots` and `agents[].skillRefs` for imported versions.
 
   Personal Preferences belong to you on the destination. An ID that belongs to another user blocks the import. To remove Preferences, list their IDs in `deletedPreferenceIds`.
 
@@ -134,7 +134,7 @@ requestBody:
 
               `match-source` publishes the version active on the source. If the package omits that version, publication stays unchanged. If the source has no published version, n8n unpublishes the matching Agent or workflow.
 
-              `publish-all` publishes imported items. `unpublish-all` leaves them unpublished. Skipped items keep their status. Archived Agents and workflows stay unpublished.
+              `publish-all` publishes imported items. `unpublish-all` keeps new items unpublished and unpublishes updated items. Skipped items keep their status. Archived Agents and workflows stay unpublished.
           idPolicy:
             type: string
             enum:

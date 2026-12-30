@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Update a promotion environment'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Change the name, provider, remote, or settings. Direction and scope are fixed. Send the full `remote` or `settings` object to replace it. Promote settings require `createBranchOnPromotion`.
 

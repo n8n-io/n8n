@@ -1,6 +1,6 @@
 export const PACKAGE_TAGS = ['N8nPackage'];
 
-const BETA_NOTE = '**Beta** — Breaking changes are possible before the next major release.\n\n';
+const BETA_NOTE = '**Beta** — Breaking changes can occur without a new major version.\n\n';
 
 export const EXPORT_SUMMARY = 'Beta: Export an n8n package';
 export const EXPORT_DESCRIPTION =
@@ -20,7 +20,7 @@ export const EXPORT_422_DESCRIPTION =
 	'A workflow contains invalid data. The message identifies the workflow and fields to fix.';
 export const EXPORT_200_DESCRIPTION = 'Gzip-compressed tar archive (`.n8np`).';
 export const EXPORT_COUNTS_HEADER_DESCRIPTION =
-	'JSON counts by item type, including folder contents and dependencies added during export.';
+	'JSON counts include folder contents and dependencies added during export. For example, `{"agents":1,"workflows":2,"folders":1,"credentials":0,"dataTables":0,"variables":0,"tags":0}`. The `skills` and `preferences` counts are optional.';
 
 const UPLOAD_NOTE =
 	'Upload a format 1 `.n8np` archive in the `package` form field. `N8N_PAYLOAD_SIZE_MAX` sets the upload limit (default 16 MB).\n\n';
@@ -41,7 +41,7 @@ export const IMPORT_DESCRIPTION =
 	'**Check the result**\n\n' +
 	'An HTTP 200 response can include publication failures. Check `agents[].publishing.state` and `workflows[].publishing.state`. The imported definitions stay saved. If a later step fails, check the error for completed Skill and Preference changes before you retry.\n\n' +
 	'**Skills and Preferences**\n\n' +
-	'Imported Skills are editable copies. They keep workflow IDs from the source and receive no updates from external sources. Agent pins keep their original content. See `skills[].snapshots` and `agents[].skillRefs` for imported versions.\n\n' +
+	'Imported Skills are editable copies and receive no updates from external sources. Workflow references inside Skills keep their source IDs. Agent pins keep their original content. See `skills[].snapshots` and `agents[].skillRefs` for imported versions.\n\n' +
 	'Personal Preferences belong to you on the destination. An ID that belongs to another user blocks the import. To remove Preferences, list their IDs in `deletedPreferenceIds`.\n\n' +
 	IMPORT_SCOPES +
 	'\n- Agents require `agent:import` and `agent:read`. Changes can require `agent:create`, `agent:update`, `agent:publish`, or `agent:unpublish`. Archiving or restoring requires `agent:delete`.\n' +

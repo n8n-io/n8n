@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: List projects linked to a promotion environment'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Requires the `promotions:readEnvironments` API key scope.
 x-required-scope: promotions:readEnvironments

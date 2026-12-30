@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: List GitLab branches'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Use the URL-encoded `fullPath` or `remote.repositoryPath` as `repositoryId`. You can also use the GitLab project ID. The response identifies the default branch.
 

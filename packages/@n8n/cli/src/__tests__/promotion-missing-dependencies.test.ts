@@ -69,7 +69,7 @@ describe('promoteDependencyLines', () => {
 
 		expect(lines).toEqual([
 			'In another project (2)',
-			'You can access these projects, but this promotion excludes their dependencies.',
+			'This promotion excludes these dependencies. They belong to other projects you can access.',
 			'  Credential "Billing API" (httpHeaderAuth): used by Weekly report',
 			'  Credential "CRM" (httpHeaderAuth): used by Weekly report',
 			'',
@@ -138,7 +138,7 @@ describe('promoteDependencyLines', () => {
 
 		expect(lines).toEqual([
 			'In another project (1)',
-			'You can access these projects, but this promotion excludes their dependencies.',
+			'This promotion excludes these dependencies. They belong to other projects you can access.',
 			'  Credential "Billing API" (httpHeaderAuth): used by Weekly report',
 			'',
 			'Warnings (1)',
@@ -472,7 +472,7 @@ describe('control characters in the values of an entry', () => {
 
 		expect(lines).toEqual([
 			'In another project (1)',
-			'You can access these projects, but this promotion excludes their dependencies.',
+			'This promotion excludes these dependencies. They belong to other projects you can access.',
 			`  Credential "Billing"\\n\\n${ESCAPED_BLOCK}" (http\\rAuth): in project "Sales"\\n\\n${ESCAPED_BLOCK}"; used by Weekly\\n\\n${ESCAPED_BLOCK}, Invoices`,
 			'',
 			'Warnings (1)',

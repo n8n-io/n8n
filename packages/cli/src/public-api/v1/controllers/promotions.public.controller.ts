@@ -88,7 +88,7 @@ import type { PublicApiRequest } from '@/public-api/public-api-client';
 const tags = ['Promotions'];
 
 /** Promotions is a preview feature, so every endpoint carries the Beta note of the n8n packages API. */
-const BETA_NOTE = '**Beta** — Breaking changes are possible before the next major release.';
+const BETA_NOTE = '**Beta** — Breaking changes can occur without a new major version.';
 
 const REVIEW_NOTE =
 	'When reviews are on, GitLab opens a merge request if the instance or environment requires approval. Generic Git always pushes to the base branch.';

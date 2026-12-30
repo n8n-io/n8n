@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: List promotion reviews'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Lists reviews in your Inbox by most recent activity. Filter by `state` for open or closed reviews. Instance owners and admins see all reviews. Other users see reviews for projects where they have `promotions:readReviews`.
 

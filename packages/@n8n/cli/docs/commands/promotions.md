@@ -433,7 +433,7 @@ workflow  wf-1  Weekly report  modified  -       -       true
 workflow  wf-2  Invoices       added     -       -       true
 
 In another project (1)
-You can access these projects, but this promotion excludes their dependencies.
+This promotion excludes these dependencies. They belong to other projects you can access.
   Credential "CRM" (hubspotApi): in project "Sales"; used by Weekly report, Invoices
 
 Outside your access (1)
@@ -797,7 +797,7 @@ your `-w`, `--folder`, `-m`, and `--expected-preview-revision` flags.
 Promote needs a confirmation. Nothing was pushed.
 
 In another project (1)
-You can access these projects, but this promotion excludes their dependencies.
+This promotion excludes these dependencies. They belong to other projects you can access.
   Credential "Billing API" (httpHeaderAuth): in project "Sales"; used by Weekly report, Invoices
 
 Outside your access (1)
@@ -849,8 +849,9 @@ deleted workflow under this project.
 
 ## `promotion-environment apply`
 
-Import the latest package from the configured branch. This can remove projects,
-workflows, and folders missing from the branch.
+Import the latest package from the configured branch. Apply can remove workflows
+and folders missing from the branch. Project deletions block Apply until you run
+`apply-continue` with `--confirm-destructive-changes`.
 
 ```bash
 n8n-cli promotion-environment apply env-2
@@ -964,15 +965,11 @@ With `--json`, the output is the full result for each status. For `blocked`, the
 requirement, conflict, and missing dependency. Existing variable values on this
 instance are kept.
 
-Apply makes the team projects on this instance match the package. It deletes
-each team project that the package does not hold, with all its workflows,
-credentials, and data tables. The Apply check reports each such project as a
-`project-deletion` conflict.
-
-While project environments are on, projects that apply from their own
-environment are left out. For a `project-deletion` conflict, a project can use
-its own environment on the source instance, or the source instance did not
-promote it back yet. Check this before you confirm the deletion.
+Apply reports a `project-deletion` conflict for each team project missing from
+the branch. Projects with their own Apply environment are excluded.
+Before you confirm deletion, check whether the source uses a separate Promote
+environment for the project or has yet to promote it. Deleting a project also
+deletes its workflows, credentials, and data tables.
 
 Workflows and folders move within their project to match the branch, and folders
 take the name on the branch. `counts.workflows.moved` is part of

@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Update a promotion provider'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Include `auth` to replace credentials for every environment that uses this provider. You can't change the authentication method. Changing the GitLab API destination also requires `auth`. n8n verifies the new credentials and host settings before saving.
 

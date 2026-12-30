@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Unlink a team project from a promotion environment'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   The project returns to the default environment for this direction. Unlinking an Apply environment leaves Git unchanged.
 

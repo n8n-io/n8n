@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: List GitLab repositories'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Lists repositories where the token owner has at least the Developer role. Promotions also require write access to the branch. Use `remoteUrl` to configure an environment.
 

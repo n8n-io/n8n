@@ -60,7 +60,7 @@ const MISSING_ON_SOURCE = {
 
 const PROMOTE_LISTS = [
 	'In another project (1)',
-	'You can access these projects, but this promotion excludes their dependencies.',
+	'This promotion excludes these dependencies. They belong to other projects you can access.',
 	'  Credential "Billing API" (httpHeaderAuth): used by Weekly report',
 	'',
 	'Outside your access (1)',

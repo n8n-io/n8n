@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: List promotion environments'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Filter by `scope` and `direction`, or use `providerId` to see which environments a provider change would affect. Each result includes linked team projects.
 

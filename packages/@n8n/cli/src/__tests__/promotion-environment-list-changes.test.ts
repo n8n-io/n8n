@@ -136,7 +136,7 @@ const NEEDS_ACTION: PromotionMissingDependency = {
 const PROMOTE_LISTS = [
 	'',
 	'In another project (1)',
-	'You can access these projects, but this promotion excludes their dependencies.',
+	'This promotion excludes these dependencies. They belong to other projects you can access.',
 	'  Credential "CRM" (hubspotApi): used by Weekly report',
 	'',
 	'Warnings (1)',

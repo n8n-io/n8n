@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Create a promotion provider'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   For GitLab, n8n checks API access before saving the provider and uses `n8n` as the Git username. For Git with a token, supply `auth.username`. For SSH, add the returned public key to the repository as a deploy key.
 

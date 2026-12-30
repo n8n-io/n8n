@@ -65,7 +65,7 @@ export default class PackageImportSelection extends BaseCommand {
 		}),
 		deletedWorkflowIds: Flags.string({
 			description:
-				'Destination workflow IDs to remove. Separate IDs with commas or repeat the flag.',
+				"Destination workflow IDs to remove. Separate IDs with commas or repeat the flag. Including a selected workflow's destination ID stops the entire import, even with skip.",
 			multiple: true,
 			delimiter: ',',
 			aliases: ['deleted-workflow-ids'],

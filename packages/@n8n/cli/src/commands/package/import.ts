@@ -57,7 +57,7 @@ export default class PackageImport extends BaseCommand {
 		}),
 		conflictPolicy: Flags.option({
 			description:
-				'For existing Agents, workflows, and Skills, new-version saves the imported version, skip keeps the current version, and fail stops the import on conflict. A synced destination Skill always blocks import.',
+				'For existing Agents, workflows, and Skills, new-version saves the imported version. It also archives or restores Agents and workflows to match the package. Use skip to keep the current version or fail to stop on conflict. A synced destination Skill always blocks import.',
 			options: ['new-version', 'fail', 'skip'] as const,
 			default: 'new-version',
 			aliases: ['conflict-policy'],
@@ -66,7 +66,7 @@ export default class PackageImport extends BaseCommand {
 			description:
 				'By default, keep new items unpublished. Republish active items only if the package includes the active source version. ' +
 				'With match-source, publish that version if included. If omitted, keep the current status. If the source has no published version, unpublish the matching item. ' +
-				'Use publish-all or unpublish-all for all imports. Skipped items keep their status. Archived items stay unpublished.',
+				'Use publish-all to publish all imports. Use unpublish-all to unpublish updates and keep new items unpublished. Skipped items keep their status. Archived items stay unpublished.',
 			options: [
 				'preserve-published-state',
 				'match-source',

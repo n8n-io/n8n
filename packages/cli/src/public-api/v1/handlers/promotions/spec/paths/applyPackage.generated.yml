@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Apply a package to the instance'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Instance owners and admins can update team projects from the latest commit on the instance Apply branch. Projects with their own Apply environment are excluded.
 

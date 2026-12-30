@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Promote team projects to Git'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Instance owners and admins can push team projects to the instance Promote environment. Projects with their own Promote environment and personal projects are excluded. n8n rejects workflows moved to personal projects and workflows or folders moved between team projects while the original project still exists.
 

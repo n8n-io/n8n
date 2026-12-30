@@ -105,7 +105,8 @@ export function promoteDependencyLines(
 	const groups: Section[] = [
 		{
 			title: 'In another project',
-			description: 'You can access these projects, but this promotion excludes their dependencies.',
+			description:
+				'This promotion excludes these dependencies. They belong to other projects you can access.',
 			entries: inGroup(missingDependencies, 'other-project'),
 		},
 		outsideAccessSection(missingDependencies, 'You do not have access to these dependencies.'),

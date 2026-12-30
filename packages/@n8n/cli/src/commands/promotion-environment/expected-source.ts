@@ -27,26 +27,27 @@ export function parseNonEmpty(label: string) {
  * optional as a group: pass all three or none.
  */
 export function expectedSourceFlags({ required }: { required: boolean }) {
+	const source = required ? 'blocked Apply result' : 'Apply preview';
 	const group = ['expectedEnvironmentId', 'expectedBranch', 'expectedCommitSha'];
 	const others = (name: string) => (required ? undefined : group.filter((flag) => flag !== name));
 
 	return {
 		expectedEnvironmentId: Flags.string({
-			description: 'Environment ID from the reviewed Apply result',
+			description: `Environment ID from the ${source}`,
 			aliases: ['expected-environment-id'],
 			required,
 			dependsOn: others('expectedEnvironmentId'),
 			parse: parseNonEmpty('environment ID'),
 		}),
 		expectedBranch: Flags.string({
-			description: 'Branch name from the reviewed Apply result',
+			description: `Branch name from the ${source}`,
 			aliases: ['expected-branch'],
 			required,
 			dependsOn: others('expectedBranch'),
 			parse: parseNonEmpty('branch name'),
 		}),
 		expectedCommitSha: Flags.string({
-			description: 'Full commit SHA from the reviewed Apply result',
+			description: `Full commit SHA from the ${source}`,
 			aliases: ['expected-commit-sha'],
 			required,
 			dependsOn: others('expectedCommitSha'),

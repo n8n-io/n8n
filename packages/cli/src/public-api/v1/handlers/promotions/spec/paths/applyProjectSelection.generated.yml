@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Apply selected workflows, folders, and credentials'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Import from the project's Apply branch or the instance default. n8n always updates project details, even if you omit all three ID lists.
 

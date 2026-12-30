@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Compare resources in the instance Apply preview'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Send `commitSha` and up to 50 resource keys from the preview to compare the branch at that commit with the current instance. If `revision` differs, the resource changed since the preview.
 

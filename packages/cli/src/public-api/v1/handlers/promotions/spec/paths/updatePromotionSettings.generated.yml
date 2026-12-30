@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Update promotion settings'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Send only the settings you want to change. Turning reviews off sends all promotions directly to the base branch. When reviews are on, GitLab opens a merge request if the instance or environment requires approval. Generic Git always pushes to the base branch.
 

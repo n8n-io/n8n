@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Connect a promotion environment'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Clones the configured branch on this instance. This step is optional and safe to repeat. Other operations connect automatically.
 

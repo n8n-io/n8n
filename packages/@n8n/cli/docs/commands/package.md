@@ -3,7 +3,7 @@
 Move workflows, Agents, Skills, and Preferences between instances in `.n8np` files.
 You can also transfer folders and whole projects.
 
-> **Beta** — Package APIs can change before the next major release.
+> **Beta** — Breaking changes can occur without a new major version.
 > All exports and imports use format 1.
 
 ## Migrate to format 1
@@ -134,7 +134,7 @@ n8n-cli package import --file=export.n8np --conflict-policy=fail --bindings='{"c
 | `--file` | Required path to the `.n8np` file. |
 | `--skill-id` | Select a Skill directly. Repeat for more or omit to use the package selection. n8n also imports Skills needed by Agents it creates or updates. |
 | `--delete-skill-id` | Delete an unused destination Skill. Repeat to delete more Skills. |
-| `--conflict-policy` | For existing Agents and workflows, `new-version` (CLI default) saves the imported version, `skip` keeps the current version, and `fail` stops the import. See [Skills](#skills) for Skill conflicts. |
+| `--conflict-policy` | For existing Agents and workflows, `new-version` (CLI default) saves the imported version and archives or restores the item to match the package. `skip` keeps the current version. `fail` stops the import. See [Skills](#skills) for Skill conflicts. |
 | `-p, --project-id` | Destination project ID. Defaults to your personal project. Alias `--project`. |
 | `--folder-id` | Destination folder ID. Defaults to the project root. Alias `--folder`. |
 | `--publishing-policy` | Choose which Agents and workflows to publish. See [Publishing policies](#publishing-policies). |
@@ -164,7 +164,7 @@ n8n-cli package import --file=export.n8np --conflict-policy=fail --bindings='{"c
 | `preserve-published-state` (default) | Keep new items unpublished. Republish an update only if the destination was published and the package includes the active source version. |
 | `match-source` | Publish the version active on the source. If the package omits that version, leave publication unchanged. If the source has no published version, unpublish the matching item. |
 | `publish-all` | Publish all imported items. |
-| `unpublish-all` | Leave all imported items unpublished. |
+| `unpublish-all` | Keep new items unpublished and unpublish updated items. |
 
 Skipped items keep their status. Archived Agents and workflows stay unpublished.
 

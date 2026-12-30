@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: Promote selected workflows, folders, and credentials'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Push the selected changes to the project's Promote branch or the instance default. n8n always pushes project details, even if you omit all three ID lists. Selected folders include their parents. Credentials must belong to this project. Secret values stay on the instance.
 

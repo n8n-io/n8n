@@ -3,7 +3,7 @@ tags:
   - N8nPackage
 summary: 'Beta: Export an n8n package'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Download a `.n8np` archive (format 1). The source needs a license for n8n packages. The destination must support format 1.
 
@@ -148,7 +148,7 @@ responses:
     description: Gzip-compressed tar archive (`.n8np`).
     headers:
       X-N8n-Export-Counts:
-        description: JSON counts by item type, including folder contents and dependencies added during export.
+        description: JSON counts include folder contents and dependencies added during export. For example, `{"agents":1,"workflows":2,"folders":1,"credentials":0,"dataTables":0,"variables":0,"tags":0}`. The `skills` and `preferences` counts are optional.
         required: true
         schema:
           type: string

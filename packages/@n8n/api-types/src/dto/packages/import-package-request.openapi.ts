@@ -63,7 +63,7 @@ export const importPackageRequestFieldDocs = {
 		description:
 			'`preserve-published-state` keeps new items unpublished. It republishes updates only if the destination was published and the package includes the published source version.\n\n' +
 			'`match-source` publishes the version active on the source. If the package omits that version, publication stays unchanged. If the source has no published version, n8n unpublishes the matching Agent or workflow.\n\n' +
-			'`publish-all` publishes imported items. `unpublish-all` leaves them unpublished. Skipped items keep their status. Archived Agents and workflows stay unpublished.',
+			'`publish-all` publishes imported items. `unpublish-all` keeps new items unpublished and unpublishes updated items. Skipped items keep their status. Archived Agents and workflows stay unpublished.',
 	},
 	idPolicy: {
 		description:
@@ -149,7 +149,7 @@ export const importPackageSelectionRequestFieldDocs = {
 	deletedWorkflowIds: {
 		type: 'string',
 		description:
-			"JSON array of destination workflow IDs to remove. Requires `workflow:delete`. n8n ignores missing IDs. A selected workflow's destination ID blocks removal, even with `skip`.",
+			"JSON array of destination workflow IDs to remove. Requires `workflow:delete`. Including a selected workflow's destination ID stops the entire import, even with `skip`. n8n ignores other missing IDs.",
 	},
 	conflictPolicy: {
 		description:

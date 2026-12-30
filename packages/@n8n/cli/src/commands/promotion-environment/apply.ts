@@ -15,7 +15,7 @@ import { BaseCommand } from '../../base-command';
 export default class PromotionEnvironmentApply extends PromotionApplyCommand {
 	static override description =
 		'Apply the latest package from Git to this instance\n\n' +
-		'This can remove projects, workflows, and folders missing from the branch. Projects with their own Apply environment are excluded. Workflows and folders can move only within a project.\n\n' +
+		'Apply can remove workflows and folders missing from the branch. Project deletions block Apply until you run apply-continue with --confirm-destructive-changes. Projects with their own Apply environment are excluded. Workflows and folders can move only within a project.\n\n' +
 		'Use --expected-environment-id, --expected-branch, and --expected-commit-sha together to apply only the reviewed commit. Add --expected-preview-revision to check for local changes.\n\n' +
 		'Exit 3 means the source or preview changed. Exit 4 means the import is blocked. Resolve the issues and run apply-continue.';
 

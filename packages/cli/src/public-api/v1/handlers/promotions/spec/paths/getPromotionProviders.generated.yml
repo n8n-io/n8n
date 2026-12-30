@@ -3,7 +3,7 @@ tags:
   - Promotions
 summary: 'Beta: List promotion providers'
 description: |-
-  **Beta** — Breaking changes are possible before the next major release.
+  **Beta** — Breaking changes can occur without a new major version.
 
   Get a provider by ID to see its configuration.
 
