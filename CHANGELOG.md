@@ -1,3 +1,11 @@
+## [3.7.8](https://github.com/n8n-io/n8n/compare/n8n@3.7.7...n8n@3.7.8) (2026-12-30)
+
+
+### Bug Fixes
+
+* **core:** Run Assistant agent tests when safe testing is off ([#49015](https://github.com/n8n-io/n8n/issues/49015)) ([5a24683](https://github.com/n8n-io/n8n/commit/5a24683165a1f09e4fa1a62808af92f711a2ca71))
+
+
 ## [3.7.7](https://github.com/n8n-io/n8n/compare/n8n@3.7.6...n8n@3.7.7) (2026-12-30)
 
 
