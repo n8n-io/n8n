@@ -1,3 +1,13 @@
+## [2.50.22](https://github.com/n8n-io/n8n/compare/n8n@2.50.21...n8n@2.50.22) (2026-12-30)
+
+
+### Bug Fixes
+
+* **core, editor:** Fix slow workflow lists that filter by trigger node type ([#48914](https://github.com/n8n-io/n8n/issues/48914)) ([4e405b0](https://github.com/n8n-io/n8n/commit/4e405b09e342ecd74e8b094dfb5dc25943437ee0))
+* **editor:** Keep expressions when typing with an IME ([#48895](https://github.com/n8n-io/n8n/issues/48895)) ([48cc127](https://github.com/n8n-io/n8n/commit/48cc127030e34d928587f4fe9d82b4b8e915bf5a))
+* **Microsoft SQL Node:** Update tedious to 20.6.0 ([#48588](https://github.com/n8n-io/n8n/issues/48588)) ([9e34c79](https://github.com/n8n-io/n8n/commit/9e34c798915567d228a7aef07ba00632f2611d53))
+
+
 ## [2.50.21](https://github.com/n8n-io/n8n/compare/n8n@2.50.20...n8n@2.50.21) (2026-12-29)
 
 
