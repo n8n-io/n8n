@@ -94,6 +94,7 @@ import {
 } from '@/services/credentials-tester.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import { CredentialConnectionStatusProxy } from './credential-connection-status-proxy';
 import {
@@ -302,6 +303,7 @@ export class CredentialsService {
 		private readonly policyEnforcementService: PolicyEnforcementService,
 		private readonly credentialsPermissionChecker: CredentialsPermissionChecker,
 		private readonly credentialRestrictions: CredentialRestrictionsProviderProxy,
+		private readonly sharedPersonalCredentialsFlagGate: SharedPersonalCredentialsFlagGate,
 	) {}
 
 	async countConnectedUsers(credentialId: string): Promise<number> {
@@ -787,6 +789,9 @@ export class CredentialsService {
 		credentialIds: string[],
 	): Promise<Array<{ id: string; name: string; type: string }>> {
 		if (credentialIds.length === 0) return [];
+		// Only agent paths call this, and agents use personal-route credentials
+		// only while the feature flag allows it.
+		if (!(await this.sharedPersonalCredentialsFlagGate.isEnabled())) return [];
 		const user = await this.userRepository.findOne({
 			where: { id: userId },
 			relations: ['role'],

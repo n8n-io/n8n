@@ -6,6 +6,7 @@ import { withTeamsFailure } from './teams-setup-telemetry.service';
 
 import { CredentialsFinderService, UrlService } from '@n8n/backend-services';
 import { CredentialsService } from '@/credentials/credentials.service';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import { BadRequestError, OperationalError, UserError } from '@n8n/errors';
 
 import { adminConsentRedirectUri, adminConsentUrl } from './teams-admin-consent';
@@ -89,6 +90,7 @@ export class TeamsEntraProvisioningService {
 		private readonly credentialsService: CredentialsService,
 		private readonly credentialsFinderService: CredentialsFinderService,
 		private readonly urlService: UrlService,
+		private readonly sharedPersonalCredentialsFlagGate: SharedPersonalCredentialsFlagGate,
 	) {}
 
 	/**
@@ -463,7 +465,14 @@ export class TeamsEntraProvisioningService {
 	> {
 		const usable = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			options.user,
-			{ projectId: options.projectId, excludeResolvable: true },
+			{
+				projectId: options.projectId,
+				excludeResolvable: true,
+				// The personal route stays closed while the feature flag is off.
+				...((await this.sharedPersonalCredentialsFlagGate.isEnabled())
+					? {}
+					: { excludePersonalRoute: true }),
+			},
 		);
 
 		for (const candidate of usable) {

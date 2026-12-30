@@ -26,6 +26,7 @@ import { mock } from 'vitest-mock-extended';
 import type { InstanceSettings } from 'n8n-core';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import { runInBuilderTelemetrySession } from '../builder/builder-telemetry-session';
 import { AgentConfigPreparationService } from '../agent-config-preparation.service';
@@ -128,6 +129,8 @@ function makeService() {
 	credentialsFinderService.findCredentialForUser.mockImplementation(
 		async (id) => ({ id, isGlobal: false, isResolvable: false }) as never,
 	);
+	const sharedPersonalCredentialsFlagGate = mock<SharedPersonalCredentialsFlagGate>();
+	sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
 
 	agentValidationService.validateLoadedAgentConfiguration.mockResolvedValue({
 		status: 'valid',
@@ -152,6 +155,8 @@ function makeService() {
 	Container.set(WorkflowFinderService, workflowFinderService);
 	Container.set(AgentTaskService, mock<AgentTaskService>());
 	Container.set(AgentPolicyService, agentPolicyService);
+	// The credential provider is built with `new` and reads the gate from the container.
+	Container.set(SharedPersonalCredentialsFlagGate, sharedPersonalCredentialsFlagGate);
 	const configPreparation = new AgentConfigPreparationService(
 		credentialsService,
 		workflowRepository,
@@ -161,6 +166,7 @@ function makeService() {
 		skillRefs,
 		agentPolicyService,
 		credentialsFinderService,
+		sharedPersonalCredentialsFlagGate,
 	);
 	const skillVersionTelemetry = mock<AgentSkillVersionTelemetryService>();
 	const service = new AgentConfigService(
@@ -193,6 +199,7 @@ function makeService() {
 		service,
 		configPreparation,
 		credentialsFinderService,
+		sharedPersonalCredentialsFlagGate,
 		chatIntegrationRegistry,
 		agentPolicyService,
 		agentRepository,
@@ -2848,6 +2855,35 @@ describe('AgentConfigService', () => {
 			expect(result.config.integrations?.[0]?.credentialId).toBe('alice-personal-slack');
 		});
 
+		it('blanks another editor personal credentials on a co-editor save while the shared personal credentials flag is off', async () => {
+			const stored: AgentJsonConfig = {
+				...baseConfig,
+				credential: 'alice-personal-model',
+				mcpServers: [{ ...server, credential: 'alice-personal-mcp' }],
+				integrations: [{ type: 'slack', credentialId: 'alice-personal-slack' }],
+			};
+			const context = makeService();
+			context.sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(false);
+			const { integrations, ...storedSchema } = stored;
+			const agent = makeAgent({ schema: storedSchema, integrations });
+			context.agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			// Co-editor cannot list Alice's personal credentials.
+			context.credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			context.credentialsFinderService.findCredentialForUser.mockResolvedValue(null);
+
+			const result = await context.service.updateConfig(
+				agentId,
+				projectId,
+				{ ...stored, instructions: 'Edited by co-editor' },
+				member,
+				fencedOn(agent),
+			);
+
+			expect(result.config.credential).toBe('');
+			expect(result.config.mcpServers?.[0]?.credential).toBe('');
+			expect(result.config.integrations?.[0]?.credentialId).toBe('');
+		});
+
 		it('clears another editor personal credential when a co-editor modifies its entry', async () => {
 			const stored = withServer({ ...server, credential: 'alice-personal-mcp' });
 			const context = makeService();
@@ -2911,6 +2947,35 @@ describe('AgentConfigService', () => {
 				context.configPreparation.prepareDefinition(
 					agentId,
 					modifiedDef,
+					projectId,
+					member,
+					{},
+					stored,
+				),
+			).rejects.toThrow(
+				'Credential "alice-personal-mcp" at mcpServers.0.credential is missing or inaccessible.',
+			);
+		});
+
+		it('rejects even unchanged inaccessible credentials in prepareDefinition while the shared personal credentials flag is off', async () => {
+			const stored = withServer({ ...server, credential: 'alice-personal-mcp' });
+			const context = makeService();
+			context.sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(false);
+			context.credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			context.credentialsFinderService.findCredentialForUser.mockResolvedValue(null);
+
+			const unchangedDef: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: { ...stored, instructions: 'Co-editor change' },
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(context.configPreparation, 'validateDefinition').mockResolvedValueOnce(unchangedDef);
+
+			await expect(
+				context.configPreparation.prepareDefinition(
+					agentId,
+					unchangedDef,
 					projectId,
 					member,
 					{},

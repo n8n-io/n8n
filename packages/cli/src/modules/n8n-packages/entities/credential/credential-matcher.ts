@@ -18,6 +18,11 @@ export interface CredentialMatcherContext {
 	credentialBindings?: ImportBindingMap;
 	/** Leave out the user's own personal credentials that only the personal route makes usable. */
 	excludePersonalRoute?: boolean;
+	/**
+	 * Leave out personal-route credentials only for references an agent uses.
+	 * Set while shared personal credential support for agents is disabled.
+	 */
+	excludePersonalRouteForAgents?: boolean;
 }
 
 /** A credential the importing user can use in the target project, as returned by `CredentialsService`. */
@@ -92,17 +97,45 @@ export abstract class CredentialMatcher {
 	): Promise<Map<string, ResolvedCredentialMatch>> {
 		if (requirements.length === 0) return new Map();
 
+		// While agents may not use personal-route credentials, match their
+		// references without the personal route. Workflow references keep it.
+		if (context.excludePersonalRouteForAgents === true) {
+			const located = new Map<string, ResolvedCredentialMatch>();
+			for (const usedByAgent of [false, true]) {
+				const references = requirements.filter(
+					(reference) => reference.usedBy.some(({ kind }) => kind === 'agent') === usedByAgent,
+				);
+				if (references.length === 0) continue;
+				for (const [sourceId, match] of await this.locatePass(
+					references,
+					usedByAgent || context.excludePersonalRoute === true,
+					context,
+				)) {
+					located.set(sourceId, match);
+				}
+			}
+			return located;
+		}
+
+		return await this.locatePass(requirements, context.excludePersonalRoute === true, context);
+	}
+
+	private async locatePass(
+		references: PackageCredentialRequirement[],
+		excludePersonalRoute: boolean,
+		context: CredentialMatcherContext,
+	): Promise<Map<string, ResolvedCredentialMatch>> {
 		const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			context.user,
 			{
 				projectId: context.projectId,
-				excludePersonalRoute: context.excludePersonalRoute === true,
+				excludePersonalRoute,
 			},
 		);
 		const usableTypesById = new Map(
 			usableCredentials.map((credential) => [credential.id, credential.type]),
 		);
-		const { bound, unbound } = partitionByExplicitBinding(requirements, context.credentialBindings);
+		const { bound, unbound } = partitionByExplicitBinding(references, context.credentialBindings);
 		const boundLocated = resolveExplicitBindings(bound, usableTypesById);
 		const resolvedLocated = this.resolve(unbound, usableCredentials, context);
 

@@ -25,11 +25,12 @@ const makeService = () => {
 	>;
 	service.ephemeralNodeExecutor = {};
 	service.outboundHttp = {};
+	service.sharedPersonalCredentialsFlagGate = { isEnabled: async () => true };
 	return service as any;
 };
 
-const makeResolver = (options: Record<string, unknown>): Resolver =>
-	makeService().createRuntimeToolResolver(
+const makeResolver = async (options: Record<string, unknown>): Promise<Resolver> =>
+	await makeService().createRuntimeToolResolver(
 		{
 			credentialProvider: {},
 			projectId: 'p1',
@@ -45,7 +46,7 @@ const makeResolver = (options: Record<string, unknown>): Resolver =>
 const nodeRef = { type: 'node', name: 'gmail', node: { nodeType: 'n8n-nodes-base.gmail' } };
 
 const guardModelOf = async (options: Record<string, unknown>) => {
-	await makeResolver(options)(nodeRef);
+	await (await makeResolver(options))(nodeRef);
 	return (mocks.resolveNodeTool.mock.calls[0][1] as { guardModel?: unknown }).guardModel;
 };
 

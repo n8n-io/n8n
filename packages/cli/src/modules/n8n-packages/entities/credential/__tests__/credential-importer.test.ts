@@ -18,6 +18,7 @@ import { CredentialDataError, Credentials } from 'n8n-core';
 import type { CredentialTypes } from '@/credential-types';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import type { ImportContext } from '../../../n8n-packages.types';
 import { CredentialImporter } from '../credential-importer';
@@ -52,6 +53,7 @@ describe('CredentialImporter', () => {
 	const eventService = mock<EventService>();
 	const credentialsOverwrites = mock<CredentialsOverwrites>();
 	const credentialTypes = mock<CredentialTypes>();
+	const sharedPersonalCredentialsFlagGate = mock<SharedPersonalCredentialsFlagGate>();
 	const targetProject = mock<Project>({ id: 'project-target' });
 	const user = mock<User>({ id: 'user-1', role: GLOBAL_OWNER_ROLE });
 
@@ -119,6 +121,7 @@ describe('CredentialImporter', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		credentialTypes.recognizes.mockReturnValue(true);
+		sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
 		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
 		credentialsService.findUsageScopes.mockResolvedValue(new Map());
 		Container.set(
@@ -136,6 +139,7 @@ describe('CredentialImporter', () => {
 			eventService,
 			credentialsOverwrites,
 			credentialTypes,
+			sharedPersonalCredentialsFlagGate,
 		);
 	});
 

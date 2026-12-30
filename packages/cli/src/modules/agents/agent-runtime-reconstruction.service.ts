@@ -69,6 +69,7 @@ import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { AiService } from '@/services/ai.service';
 import { ProxyTokenManager } from '@/services/proxy-token-manager';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import { createAiMcpFetch, createAiProxyFetch, createWebSearchFetch } from '@/utils/ai-proxy-fetch';
 import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
@@ -520,6 +521,7 @@ export class AgentRuntimeReconstructionService {
 		private readonly sandboxFiles: AgentSandboxFilesService,
 		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
 		private readonly knowledgeStorageUsage: KnowledgeStorageUsageService,
+		private readonly sharedPersonalCredentialsFlagGate: SharedPersonalCredentialsFlagGate,
 	) {}
 
 	async reconstructFromAgentEntity(
@@ -704,6 +706,10 @@ export class AgentRuntimeReconstructionService {
 		const usable = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
 			projectId,
 			excludeResolvable: true,
+			// The personal route stays closed while the feature flag is off.
+			...((await this.sharedPersonalCredentialsFlagGate.isEnabled())
+				? {}
+				: { excludePersonalRoute: true }),
 		});
 		return new Set(usable.map((credential) => credential.id));
 	}
@@ -930,7 +936,7 @@ export class AgentRuntimeReconstructionService {
 		const guardrailWorkflowContext =
 			toolGuardrailsEnabled && hasWorkflowGuardrail(options.config)
 				? await this.buildWorkflowToolContext(
-						this.toolRunIdentity(options, backgroundTasksEnabled),
+						await this.toolRunIdentity(options, backgroundTasksEnabled),
 						options.instrumentation?.configureToolAdditionalData,
 						options.user,
 					)
@@ -1010,7 +1016,7 @@ export class AgentRuntimeReconstructionService {
 			previewChat,
 		} = options;
 		const toolExecutor = this.secureRuntime.createToolExecutor(toolCodeByName);
-		const toolResolver = this.createRuntimeToolResolver(
+		const toolResolver = await this.createRuntimeToolResolver(
 			options,
 			backgroundTasksEnabled,
 			unavailable,
@@ -1127,22 +1133,22 @@ export class AgentRuntimeReconstructionService {
 		}
 	}
 
-	private createRuntimeToolResolver(
+	private async createRuntimeToolResolver(
 		options: RuntimeReconstructionOptions,
 		backgroundTasksEnabled: boolean,
 		unavailable: UnavailableTool[],
-	): ToolResolver {
+	): Promise<ToolResolver> {
 		return this.makeToolResolver(
-			this.toolRunIdentity(options, backgroundTasksEnabled),
+			await this.toolRunIdentity(options, backgroundTasksEnabled),
 			options.instrumentation,
 			unavailable,
 		);
 	}
 
-	private toolRunIdentity(
+	private async toolRunIdentity(
 		options: RuntimeReconstructionOptions,
 		backgroundTasksEnabled: boolean,
-	): ToolRunIdentity {
+	): Promise<ToolRunIdentity> {
 		const {
 			projectId,
 			workflowToolExecutionMode = 'manual',
@@ -1171,6 +1177,13 @@ export class AgentRuntimeReconstructionService {
 		);
 		const canResume = supportsHitl ?? runtimeProfile === 'top-level';
 		const interactiveUserId = attributionUserId ?? user?.id;
+		// The acting user opens the personal route for tools. It stays unset while
+		// the shared personal credentials flag is off.
+		const actingUserId = (await this.sharedPersonalCredentialsFlagGate.isEnabled())
+			? runType === 'production'
+				? publishedById
+				: user?.id
+			: undefined;
 		return {
 			projectId,
 			workflowToolExecutionMode,
@@ -1179,7 +1192,7 @@ export class AgentRuntimeReconstructionService {
 			agentId: memoryOwnerAgentId,
 			integrationType,
 			userId: interactiveUserId,
-			actingUserId: runType === 'production' ? publishedById : user?.id,
+			actingUserId,
 			previewChat,
 			publishedN8nChat:
 				runType === 'production' &&

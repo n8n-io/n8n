@@ -2,6 +2,7 @@ import type { CredentialPayload } from '@n8n/backend-test-utils';
 import {
 	createTeamProject,
 	linkUserToProject,
+	mockInstance,
 	randomCredentialPayload,
 	testDb,
 } from '@n8n/backend-test-utils';
@@ -10,6 +11,7 @@ import { ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import { saveCredential, shareCredentialWithProjects } from '../shared/db/credentials';
 import { createAdmin, createMember, createOwner } from '../shared/db/users';
@@ -21,6 +23,10 @@ import { initCredentialsTypes } from '../shared/utils';
  * them for the ID. This test compares both ways for every caller, project and
  * credential, so the single lookup cannot give access that the lists did not.
  */
+
+// The personal route this test compares stays closed while the flag is off.
+const sharedPersonalCredentialsFlagGate = mockInstance(SharedPersonalCredentialsFlagGate);
+sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
 
 let service: CredentialsService;
 

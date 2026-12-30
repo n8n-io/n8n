@@ -10,12 +10,14 @@ import type {
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
 import type { AgentIntegrationConfig, AgentJsonConfig } from '@n8n/api-types';
 import type { CredentialsRepository, User } from '@n8n/db';
+import { Container } from '@n8n/di';
 import { BadRequestError, OperationalError, UserError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
 import type { InstanceSettings } from 'n8n-core';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import { N8nChatFlagService } from '../integrations/platforms/n8n-chat/n8n-chat-flag.service';
 
@@ -102,6 +104,11 @@ function setup(options: SetupOptions = {}) {
 		},
 	);
 	setupCompletionService.recordIfSetupComplete.mockResolvedValue(null);
+
+	// The credential provider is built with `new` and reads the gate from the container.
+	const sharedPersonalCredentialsFlagGate = mock<SharedPersonalCredentialsFlagGate>();
+	sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
+	Container.set(SharedPersonalCredentialsFlagGate, sharedPersonalCredentialsFlagGate);
 
 	const agent = {
 		...row,

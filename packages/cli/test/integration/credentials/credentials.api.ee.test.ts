@@ -27,6 +27,7 @@ import { CredentialsTester } from '@/services/credentials-tester.service';
 import { ProjectService } from '@/services/project.service.ee';
 import { EventService, RoleCacheService } from '@n8n/backend-services';
 import { SecuritySettingsService } from '@/services/security-settings.service';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import { UserManagementMailer } from '@/user-management/email';
 
 import {
@@ -67,6 +68,9 @@ let authMemberAgent: SuperAgentTest;
 let authAnotherMemberAgent: SuperAgentTest;
 let saveCredential: SaveCredentialFunction;
 const mailer = mockInstance(UserManagementMailer);
+// These tests cover the behavior the flag gates, so it stays on here. The
+// flag-off listing path has unit coverage on the controller.
+const sharedPersonalCredentialsFlagGate = mockInstance(SharedPersonalCredentialsFlagGate);
 
 let projectService: ProjectService;
 let projectRepository: ProjectRepository;
@@ -79,6 +83,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
 	await testDb.truncate(['SharedCredentials', 'CredentialsEntity', 'Project', 'ProjectRelation']);
+	sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
 	projectRepository = Container.get(ProjectRepository);
 	projectService = Container.get(ProjectService);
 

@@ -7,6 +7,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
 import { AgentIntegrationManagementService } from '../agent-integration-management.service';
@@ -51,6 +52,8 @@ describe('AgentIntegrationManagementService', () => {
 		credentialsFinderService.findCredentialForUser.mockResolvedValue({
 			id: integration.credentialId,
 		} as never);
+		const sharedPersonalCredentialsFlagGate = mock<SharedPersonalCredentialsFlagGate>();
+		sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
 		const implementation = mock<AgentChatIntegration>({
 			type: 'slack',
 			displayLabel: 'Slack',
@@ -77,6 +80,7 @@ describe('AgentIntegrationManagementService', () => {
 				agentRepository,
 				agentUpdateBroadcaster,
 				credentialsFinderService,
+				sharedPersonalCredentialsFlagGate,
 			),
 			persistenceService,
 			credentialsService,
@@ -86,6 +90,7 @@ describe('AgentIntegrationManagementService', () => {
 			agentRepository,
 			agentUpdateBroadcaster,
 			credentialsFinderService,
+			sharedPersonalCredentialsFlagGate,
 		};
 	}
 
@@ -366,6 +371,20 @@ describe('AgentIntegrationManagementService', () => {
 			});
 			expect(chatService.connect).not.toHaveBeenCalled();
 			expect(persistenceService.applyIntegrationDelta).not.toHaveBeenCalled();
+		});
+
+		it('keeps the personal route closed for the publisher too while the shared personal credentials flag is off', async () => {
+			const { service, credentialsService, sharedPersonalCredentialsFlagGate } = makeService();
+			sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(false);
+			const agent = makeAgent({ activeVersionId: null });
+
+			await service.connect({ agent, user: user as never, integration });
+
+			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
+				projectId: agent.projectId,
+				excludeResolvable: true,
+				excludePersonalRoute: true,
+			});
 		});
 
 		it('rejects a non-publisher connecting a webhook channel with a personal credential on a published agent', async () => {

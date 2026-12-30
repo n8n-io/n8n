@@ -178,6 +178,56 @@ describe('IdBasedCredentialMatcher', () => {
 		},
 	);
 
+	it('keeps the personal route closed for Agent consumers when excludePersonalRouteForAgents is set', async () => {
+		const workflowRequirement: PackageCredentialRequirement = {
+			id: 'workflow-personal',
+			name: 'Personal',
+			type: 'githubApi',
+			usedBy: [{ kind: 'workflow', id: 'wf-1' }],
+		};
+		const agentRequirement: PackageCredentialRequirement = {
+			id: 'agent-personal',
+			type: 'githubApi',
+			usedBy: [{ kind: 'agent', id: 'agent-1' }],
+		};
+		const mixedRequirement: PackageCredentialRequirement = {
+			...workflowRequirement,
+			id: 'mixed-personal',
+			usedBy: [...workflowRequirement.usedBy, ...agentRequirement.usedBy],
+		};
+		const sharedRequirement = { ...agentRequirement, id: 'agent-shared' };
+		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockImplementation(
+			async (_user, { excludePersonalRoute }) => {
+				const shared = [usable('agent-shared')];
+				if (excludePersonalRoute) return shared;
+				return [
+					...shared,
+					usable('workflow-personal'),
+					usable('agent-personal'),
+					usable('mixed-personal'),
+				];
+			},
+		);
+
+		const result = await matcherFactory
+			.getMatcher('id-only')
+			.match([workflowRequirement, agentRequirement, mixedRequirement, sharedRequirement], {
+				...context,
+				excludePersonalRouteForAgents: true,
+			});
+
+		expect(result).toEqual({
+			successes: new Map([
+				['workflow-personal', 'workflow-personal'],
+				['agent-shared', 'agent-shared'],
+			]),
+			failures: [
+				{ ...createFailure(agentRequirement, 'not_found'), reason: 'not-on-instance' },
+				{ ...createFailure(mixedRequirement, 'not_found'), reason: 'not-on-instance' },
+			],
+		});
+	});
+
 	it.each(['id-only', 'name-and-type', 'type-only'] as const)(
 		'accepts an explicit personal-route binding for workflow and Agent consumers in %s mode',
 		async (mode) => {

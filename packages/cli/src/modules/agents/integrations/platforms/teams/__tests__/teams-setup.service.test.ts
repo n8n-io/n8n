@@ -10,6 +10,7 @@ import { JwtService, type UrlService } from '@n8n/backend-services';
 
 import type { CredentialsHelper } from '@/credentials-helper';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import type { Agent, ProjectAgent } from '../../../../entities/agent.entity';
 import { AgentCredentialLookupService } from '../../../agent-credential-lookup.service';
@@ -30,6 +31,12 @@ const CLIENT_ID = '11111111-2222-3333-4444-555555555555';
 const TENANT_ID = '99999999-8888-7777-6666-555555555555';
 
 const user = mock<User>({ id: 'user-1' });
+
+function enabledSharedPersonalCredentialsFlagGate(): SharedPersonalCredentialsFlagGate {
+	const gate = mock<SharedPersonalCredentialsFlagGate>();
+	gate.isEnabled.mockResolvedValue(true);
+	return gate;
+}
 
 const jwtService = new JwtService(
 	mock<InstanceSettings>({ encryptionKey: 'test-encryption-key' }),
@@ -97,7 +104,11 @@ describe('TeamsSetupService', () => {
 		armTemplateService = new TeamsArmTemplateService(jwtService, urlService);
 		service = new TeamsSetupService(
 			agentRepository,
-			new AgentCredentialLookupService(credentialsService, credentialsHelper),
+			new AgentCredentialLookupService(
+				credentialsService,
+				credentialsHelper,
+				enabledSharedPersonalCredentialsFlagGate(),
+			),
 			new TeamsManifestService(),
 			armTemplateService,
 			urlService,

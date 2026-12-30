@@ -19,6 +19,7 @@ import { getStaticSubworkflowId } from 'n8n-workflow';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { findUsableMcpCredential } from '@/modules/mcp-registry/mcp-credential-access';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import {
 	diffAgentConfigParts,
@@ -132,6 +133,7 @@ export class AgentConfigPreparationService {
 		private readonly agentSkillRefs: AgentSkillRefsService,
 		private readonly agentPolicyService: AgentPolicyService,
 		private readonly credentialsFinderService: CredentialsFinderService,
+		private readonly sharedPersonalCredentialsFlagGate: SharedPersonalCredentialsFlagGate,
 	) {}
 
 	async prepareForSave(
@@ -264,12 +266,18 @@ export class AgentConfigPreparationService {
 			const accessibleCredentials = await credentialProvider.list();
 			const accessibleIds = new Set(accessibleCredentials.map(({ id }) => id));
 			const baseline = await this.normalizeConfigBaseline(previousConfig);
+			// An unchanged reference another user owns survives validation only
+			// while shared personal credentials are enabled.
+			const keepUnchangedReferences = await this.sharedPersonalCredentialsFlagGate.isEnabled();
 			visitAgentCredentialReferences(prepared.config, ({ id, path, managedToken }) => {
 				if (
 					id &&
 					id !== managedToken &&
 					!accessibleIds.has(id) &&
-					!isUnchangedCredentialReference(prepared.config, baseline, path, id)
+					!(
+						keepUnchangedReferences &&
+						isUnchangedCredentialReference(prepared.config, baseline, path, id)
+					)
 				) {
 					throw new UserError(
 						`Credential "${id}" at ${path.join('.')} is missing or inaccessible.`,
@@ -463,13 +471,16 @@ export class AgentConfigPreparationService {
 			accessibleCredentials.map((credential) => credential.id),
 		);
 		const sanitizedBaseConfig = sanitizeAgentJsonConfig(config);
-		const parsedNext = previousBaseline
-			? AgentJsonConfigSchema.safeParse(sanitizedBaseConfig)
-			: undefined;
+		// Unchanged references another user owns survive the sanitize only while
+		// shared personal credentials are enabled.
+		const keepUnchangedReferences = await this.sharedPersonalCredentialsFlagGate.isEnabled();
+		const baseline =
+			previousBaseline !== undefined && keepUnchangedReferences ? previousBaseline : undefined;
+		const parsedNext = baseline ? AgentJsonConfigSchema.safeParse(sanitizedBaseConfig) : undefined;
 		const sanitizedConfig = sanitizeUnknownAgentCredentials(
 			sanitizedBaseConfig,
 			accessibleCredentialIds,
-			previousBaseline,
+			baseline,
 			parsedNext?.success ? parsedNext.data : sanitizedBaseConfig,
 		);
 

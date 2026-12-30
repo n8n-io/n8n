@@ -10,6 +10,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
 import { AgentVectorStoresController } from '../agent-vector-stores.controller';
@@ -81,6 +82,7 @@ const vectorStore: AgentJsonVectorStoreConfig = {
 const credentialsService = mockInstance(CredentialsService);
 const credentialsHelper = mockInstance(CredentialsHelper);
 const moduleRegistry = mockInstance(ModuleRegistry);
+const sharedPersonalCredentialsFlagGate = mockInstance(SharedPersonalCredentialsFlagGate);
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -88,6 +90,7 @@ beforeEach(() => {
 	moduleRegistry.isActive.mockImplementation((name) => name !== 'knowledge');
 	allowCredentials();
 	credentialsHelper.getDecrypted.mockResolvedValue({ apiKey: 'test-key' });
+	sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
 	getBase.mockResolvedValue(mock<IWorkflowExecuteAdditionalData>());
 	backend.query.mockResolvedValue([]);
 	backend.close.mockResolvedValue(undefined);

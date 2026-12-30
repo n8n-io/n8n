@@ -16,6 +16,7 @@ import { runSerially } from '@n8n/utils/run-serially';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { findUsableMcpCredential } from '@/modules/mcp-registry/mcp-credential-access';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
 import {
@@ -61,6 +62,7 @@ export class AgentIntegrationManagementService {
 		private readonly agentRepository: AgentRepository,
 		private readonly agentUpdateBroadcaster: AgentUpdateBroadcaster,
 		private readonly credentialsFinderService: CredentialsFinderService,
+		private readonly sharedPersonalCredentialsFlagGate: SharedPersonalCredentialsFlagGate,
 	) {}
 
 	async validateConfig(integration: unknown): Promise<AgentIntegrationConfig> {
@@ -463,8 +465,10 @@ export class AgentIntegrationManagementService {
 		// On a published agent, runtimes and webhooks resolve personal-route
 		// credentials against `activeVersion.publishedById`, so another editor
 		// cannot attach a personal credential that the publisher cannot access.
+		// The personal route stays closed while the feature flag is off.
 		const excludePersonalRoute =
-			agent.activeVersionId !== null && agent.activeVersion?.publishedById !== user.id;
+			!(await this.sharedPersonalCredentialsFlagGate.isEnabled()) ||
+			(agent.activeVersionId !== null && agent.activeVersion?.publishedById !== user.id);
 
 		const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			user,

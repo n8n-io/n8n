@@ -25,6 +25,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { ActiveExecutions } from '@/active-executions';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import type { CredentialsFinderService } from '@n8n/backend-services';
 import { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
 import type { EphemeralNodeExecutor } from '@/node-execution';
@@ -183,6 +184,8 @@ function makeService(overrides: {
 	const workflowRepository = overrides.workflowRepository ?? mock<WorkflowRepository>();
 	const credentialsService = overrides.credentialsService ?? mock<CredentialsService>();
 	const workflowsInSkillsFlagGate = mock<WorkflowsInSkillsFlagGate>();
+	const sharedPersonalCredentialsFlagGate = mock<SharedPersonalCredentialsFlagGate>();
+	sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
 
 	const service = new AgentRuntimeReconstructionService(
 		mock<Logger>(),
@@ -209,11 +212,13 @@ function makeService(overrides: {
 		mock<AgentSandboxFilesService>(),
 		workflowsInSkillsFlagGate,
 		mock<KnowledgeStorageUsageService>(),
+		sharedPersonalCredentialsFlagGate,
 	);
 
 	return {
 		service,
 		workflowsInSkillsFlagGate,
+		sharedPersonalCredentialsFlagGate,
 		credentialsFinderService,
 		workflowFinderService,
 		workflowRepository,
@@ -708,6 +713,36 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 				userId,
 				actingUserId: 'publisher-1',
 				publishedN8nChat: true,
+			}),
+		);
+	});
+
+	it('leaves actingUserId unset for workflow tools while the shared personal credentials flag is off', async () => {
+		const { service, sharedPersonalCredentialsFlagGate } = makeService({});
+		sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(false);
+		setupN8nChatToolDependencies();
+		buildFromJsonResolvingTools([]);
+		const runSource = makeAgentEntity([workflowTool]);
+		runSource.agent.activeVersion = {
+			publishedById: 'publisher-1',
+		} as ProjectAgent['activeVersion'];
+		await service.reconstructFromAgentEntity(
+			runSource,
+			mock<CredentialProvider>(),
+			'production',
+			N8N_CHAT_INTEGRATION_TYPE,
+			undefined,
+			undefined,
+			'manual',
+			undefined,
+			{ attributionUserId: userId },
+		);
+
+		expect(resolveWorkflowToolMock).toHaveBeenCalledWith(
+			workflowTool,
+			expect.objectContaining({
+				userId,
+				actingUserId: undefined,
 			}),
 		);
 	});

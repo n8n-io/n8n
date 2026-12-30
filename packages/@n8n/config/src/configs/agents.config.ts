@@ -147,6 +147,15 @@ export class AgentsConfig {
 	sandboxEnabled: boolean = false;
 
 	/**
+	 * Whether agents in team projects can use credentials from a user's personal
+	 * project. Set to true on instances without PostHog connectivity to turn on
+	 * shared personal credential support for agents. Cannot force-disable:
+	 * setting this to false falls back to PostHog.
+	 */
+	@Env('N8N_AGENTS_SHARED_PERSONAL_CREDENTIALS_ENABLED')
+	sharedPersonalCredentialsEnabled: boolean = false;
+
+	/**
 	 * Whether agents can store files from their sandbox in a conversation.
 	 * Set to true on instances without PostHog connectivity to turn on agent
 	 * sandbox files. Cannot force-disable: setting this to `false` falls back

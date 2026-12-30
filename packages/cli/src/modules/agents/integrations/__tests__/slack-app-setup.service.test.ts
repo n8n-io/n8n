@@ -7,6 +7,7 @@ import type { Cipher } from 'n8n-core';
 
 import type { ManagedAuthState } from '@/interfaces';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import {
 	type CredentialsFinderService,
 	type CacheService,
@@ -54,6 +55,12 @@ const user = { id: 'user-1' } as User;
 
 function slackResponse(body: Record<string, unknown>) {
 	return { statusCode: 200, body };
+}
+
+function enabledSharedPersonalCredentialsFlagGate(): SharedPersonalCredentialsFlagGate {
+	const gate = mock<SharedPersonalCredentialsFlagGate>();
+	gate.isEnabled.mockResolvedValue(true);
+	return gate;
 }
 
 function slackAppCreatedResponse() {
@@ -204,6 +211,7 @@ describe('Slack setup services', () => {
 			credentialsFinderService,
 			credentialsOverwrites,
 			agentRepository,
+			enabledSharedPersonalCredentialsFlagGate(),
 		);
 		service = {
 			createApp: async (options: CreateSlackAppOptions) => await manualService.createApp(options),

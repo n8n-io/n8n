@@ -5,6 +5,7 @@ import type { IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 
 import type { CredentialsHelper } from '@/credentials-helper';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import { AgentCredentialLookupService } from '../agent-credential-lookup.service';
 
@@ -22,6 +23,7 @@ const SYSTEM_ACTOR = { kind: 'system', reason: 'integration' };
 describe('AgentCredentialLookupService', () => {
 	let credentialsService: ReturnType<typeof mock<CredentialsService>>;
 	let credentialsHelper: ReturnType<typeof mock<CredentialsHelper>>;
+	let sharedPersonalCredentialsFlagGate: ReturnType<typeof mock<SharedPersonalCredentialsFlagGate>>;
 	let service: AgentCredentialLookupService;
 
 	/** Asserts the credential was decrypted through CredentialsHelper as `actor`. */
@@ -46,7 +48,13 @@ describe('AgentCredentialLookupService', () => {
 		credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
 		credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
 		credentialsHelper.getDecrypted.mockResolvedValue({ clientId: 'a-client' });
-		service = new AgentCredentialLookupService(credentialsService, credentialsHelper);
+		sharedPersonalCredentialsFlagGate = mock<SharedPersonalCredentialsFlagGate>();
+		sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
+		service = new AgentCredentialLookupService(
+			credentialsService,
+			credentialsHelper,
+			sharedPersonalCredentialsFlagGate,
+		);
 	});
 
 	it('finds a credential belonging to the project', async () => {

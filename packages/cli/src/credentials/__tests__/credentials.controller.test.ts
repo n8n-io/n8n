@@ -22,6 +22,7 @@ import { mock } from 'vitest-mock-extended';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import * as checkAccess from '@/permissions.ee/check-access';
 import type { CredentialRequest } from '@/requests';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import { createNewCredentialsPayload, createdCredentialsWithScopes } from './credentials.test-data';
 import type { CredentialDependencyService } from '../credential-dependency.service';
@@ -73,6 +74,7 @@ describe('CredentialsController', () => {
 		mock(), // policyEnforcementService
 		mock(), // credentialsPermissionChecker
 		mock(), // credentialRestrictions
+		mock(), // sharedPersonalCredentialsFlagGate
 	);
 
 	// Spy on methods that need to be mocked in tests
@@ -90,6 +92,7 @@ describe('CredentialsController', () => {
 	let emitSpy: MockInstance;
 
 	const enterpriseCredentialsService = mock<EnterpriseCredentialsService>();
+	const sharedPersonalCredentialsFlagGate = mock<SharedPersonalCredentialsFlagGate>();
 	const credentialsController = new CredentialsController(
 		mock(),
 		credentialsService,
@@ -104,6 +107,7 @@ describe('CredentialsController', () => {
 		credentialsFinderService,
 		mock(), // connectionStatusProxy
 		credentialsOverwrites,
+		sharedPersonalCredentialsFlagGate,
 	);
 
 	let req: AuthenticatedRequest;
@@ -140,6 +144,7 @@ describe('CredentialsController', () => {
 		it.each(['true', 'false', undefined] as const)(
 			'requests agent credential restrictions only when forAgent is true (forAgent=%s)',
 			async (forAgent) => {
+				sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
 				const fixed = mock<
 					Awaited<ReturnType<CredentialsService['getCredentialsAUserCanUseInAWorkflow']>>[number]
 				>({ id: 'fixed', isResolvable: false });
@@ -160,6 +165,46 @@ describe('CredentialsController', () => {
 				});
 			},
 		);
+
+		it.each([true, false] as const)(
+			'excludes the personal route for agents only while the flag is off (flagEnabled=%s)',
+			async (flagEnabled) => {
+				sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(flagEnabled);
+				const getUsableCredentials = vi
+					.spyOn(credentialsService, 'getCredentialsAUserCanUseInAWorkflow')
+					.mockResolvedValue([]);
+				const request = mock<CredentialRequest.ForWorkflow>({
+					user: req.user,
+					query: { projectId: 'project-1', forAgent: 'true', forAssistant: undefined },
+				});
+
+				await credentialsController.getProjectCredentials(request);
+
+				expect(getUsableCredentials).toHaveBeenCalledWith(request.user, {
+					projectId: 'project-1',
+					excludeResolvable: true,
+					...(flagEnabled ? {} : { excludePersonalRoute: true }),
+				});
+			},
+		);
+
+		it('does not consult the flag when forAgent is not true', async () => {
+			const getUsableCredentials = vi
+				.spyOn(credentialsService, 'getCredentialsAUserCanUseInAWorkflow')
+				.mockResolvedValue([]);
+			const request = mock<CredentialRequest.ForWorkflow>({
+				user: req.user,
+				query: { projectId: 'project-1', forAgent: undefined, forAssistant: undefined },
+			});
+
+			await credentialsController.getProjectCredentials(request);
+
+			expect(getUsableCredentials).toHaveBeenCalledWith(request.user, {
+				projectId: 'project-1',
+				excludeResolvable: false,
+			});
+			expect(sharedPersonalCredentialsFlagGate.isEnabled).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('getOne', () => {

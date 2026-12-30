@@ -12,6 +12,7 @@ import { UserError } from '@n8n/errors';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
 import { AiGatewayService } from '@/services/ai-gateway.service';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 import { createAuthFetch, resolveAllowedDomains } from '@/utils/auth-fetch';
 
@@ -71,6 +72,7 @@ export class BuilderModelLiveLookupService {
 		private readonly outboundHttp: OutboundHttp,
 		private readonly aiGatewayService: AiGatewayService,
 		private readonly azureFoundryDeploymentsService: AzureFoundryDeploymentsService,
+		private readonly sharedPersonalCredentialsFlagGate: SharedPersonalCredentialsFlagGate,
 	) {}
 
 	/**
@@ -200,7 +202,14 @@ export class BuilderModelLiveLookupService {
 	) {
 		const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			user,
-			{ projectId, excludeResolvable: true },
+			{
+				projectId,
+				excludeResolvable: true,
+				// The personal route stays closed while the feature flag is off.
+				...((await this.sharedPersonalCredentialsFlagGate.isEnabled())
+					? {}
+					: { excludePersonalRoute: true }),
+			},
 		);
 		const usable = usableCredentials.find((c) => c.id === credentialId);
 		if (!usable || (credentialTypes && !credentialTypes.includes(usable.type))) {

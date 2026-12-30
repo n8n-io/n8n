@@ -8,6 +8,7 @@ import type { CredentialsOverwrites } from '@/credentials-overwrites';
 import type { ExternalHooks } from '@/external-hooks';
 import type { OauthService } from '@/oauth/oauth.service';
 import type { NamingService } from '@/services/naming.service';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import { BadRequestError } from '@n8n/errors';
 
 import {
@@ -36,6 +37,7 @@ describe('TeamsManagedSetupService', () => {
 	let oauthService: ReturnType<typeof mock<OauthService>>;
 	let namingService: ReturnType<typeof mock<NamingService>>;
 	let externalHooks: ReturnType<typeof mock<ExternalHooks>>;
+	let sharedPersonalCredentialsFlagGate: ReturnType<typeof mock<SharedPersonalCredentialsFlagGate>>;
 	let service: TeamsManagedSetupService;
 
 	const withOverwrites = (overwrites: Record<string, unknown> | undefined) => {
@@ -63,6 +65,8 @@ describe('TeamsManagedSetupService', () => {
 		oauthService.createCsrfState.mockResolvedValue(['secret', 'csrf-state', 'token']);
 		namingService = mock<NamingService>();
 		externalHooks = mock<ExternalHooks>();
+		sharedPersonalCredentialsFlagGate = mock<SharedPersonalCredentialsFlagGate>();
+		sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
 		service = new TeamsManagedSetupService(
 			credentialsService,
 			credentialsFinderService,
@@ -70,6 +74,7 @@ describe('TeamsManagedSetupService', () => {
 			oauthService,
 			namingService,
 			externalHooks,
+			sharedPersonalCredentialsFlagGate,
 		);
 		withOverwrites({ clientId: 'client-id', clientSecret: 'client-secret' });
 	});
