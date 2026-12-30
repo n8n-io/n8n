@@ -3152,6 +3152,18 @@ export function useCanvasOperations() {
 	 * Import operations
 	 */
 
+	/**
+	 * Copy and import remove the credentials that are not in the list, so they need the list of
+	 * this workflow. Returns false if the user opened another workflow during the wait.
+	 */
+	async function waitForCredentials(): Promise<boolean> {
+		if (!credentialsStore.isWaitingForUsableCredentials) return true;
+
+		const { documentId } = workflowDocumentStore.value;
+		await credentialsStore.waitForUsableCredentials();
+		return workflowDocumentStore.value?.documentId === documentId;
+	}
+
 	function removeUnknownCredentials(workflow: WorkflowDataUpdate) {
 		if (!workflow?.nodes) return;
 
@@ -3405,6 +3417,8 @@ export function useCanvasOperations() {
 			);
 			return {};
 		}
+
+		if (!(await waitForCredentials())) return {};
 
 		if (!emptyCanvasGroupsEnabled.value) {
 			removeEmptyCanvasGroupsFromWorkflowData(workflowData);
@@ -3840,6 +3854,7 @@ export function useCanvasOperations() {
 		if (nodes.some(nodeTypesStore.isNodeDeprecated)) return [];
 		if (refuseRestrictedNodes(nodes)) return [];
 
+		if (!(await waitForCredentials())) return [];
 		const workflowData = deepCopy(getNodesToSave(nodes));
 		const result = await importWorkflowData(workflowData, 'duplicate', {
 			viewport: options.viewport,
@@ -3849,7 +3864,9 @@ export function useCanvasOperations() {
 		return result.nodes?.map((node) => node.id).filter(isPresent) ?? [];
 	}
 
-	async function copyNodes(ids: string[]) {
+	/** Returns false if it copied nothing. */
+	async function copyNodes(ids: string[]): Promise<boolean> {
+		if (!(await waitForCredentials())) return false;
 		const nodes = workflowDocumentStore.value.getNodesByIds(ids);
 		const workflowData = deepCopy(getNodesToSave(nodes));
 		if (!emptyCanvasGroupsEnabled.value) {
@@ -3867,13 +3884,13 @@ export function useCanvasOperations() {
 			node_types: workflowData.nodes.map((node) => node.type),
 			workflow_id: workflowDocumentStore.value.workflowId,
 		});
+		return true;
 	}
 
 	async function cutNodes(ids: string[], deleteWholeGroupIds: string[] = []) {
 		const nodes = workflowDocumentStore.value.getNodesByIds(ids);
 		if (nodes.some(nodeTypesStore.isNodeDeprecated)) return;
-		await copyNodes(ids);
-		deleteNodes(ids, { deleteWholeGroupIds });
+		if (await copyNodes(ids)) deleteNodes(ids, { deleteWholeGroupIds });
 	}
 
 	async function openExecution(executionId: string, nodeId?: string) {

@@ -549,6 +549,7 @@ export function useNodeHelpers() {
 				];
 
 			if (
+				!credentialsStore.isWaitingForUsableCredentials &&
 				selectedCredsDoNotExist(node, nodeCredentialType, stored) &&
 				!isCredentialUsedInWorkflow
 			) {
@@ -595,6 +596,8 @@ export function useNodeHelpers() {
 				selectedCredentials = node.credentials[credentialTypeDescription.name];
 				// Gateway-managed credentials have no real DB record — treat as properly configured
 				if (selectedCredentials.__aiGatewayManaged) continue;
+				// The load of the credentials checks the selected credentials again.
+				if (credentialsStore.isWaitingForUsableCredentials) continue;
 				if (typeof selectedCredentials === 'string') {
 					selectedCredentials = {
 						id: null,
@@ -854,6 +857,12 @@ export function useNodeHelpers() {
 						name: nodeCredentials,
 					};
 					credentialsUpdated.value = true;
+				}
+
+				// A match by name needs the credentials of this workflow only.
+				if (credentialsStore.isWaitingForUsableCredentials) {
+					node.credentials![nodeCredentialType] = nodeCredentials;
+					return;
 				}
 
 				if (nodeCredentials.id) {

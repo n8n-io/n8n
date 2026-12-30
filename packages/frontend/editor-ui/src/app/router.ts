@@ -11,6 +11,7 @@ import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
 import { useUIStore } from '@/app/stores/ui.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSSOStore } from '@/features/settings/sso/sso.store';
 import { EnterpriseEditionFeature, EDITABLE_CANVAS_VIEWS } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -22,6 +23,7 @@ import { initializeAuthenticatedFeatures, initializeCore } from '@/app/init';
 import { tryToParseNumber } from '@/app/utils/typesUtils';
 import { reloadAfterFailedNavigation } from '@/app/plugins/vitePreloadError';
 import { getSanitizedCurrentPath } from '@/app/utils/urlUtils';
+import { hasNewWorkflowQuery } from '@/app/utils/workflowUtils';
 import { projectsRoutes } from '@/features/collaboration/projects/projects.routes';
 import { MfaRequiredError, setUnauthorizedHandler } from '@n8n/rest-api-client';
 import { handleSessionExpired } from '@/app/utils/handleSessionExpired';
@@ -541,6 +543,13 @@ export const routes: RouteRecordRaw[] = [
 			nodeView: true,
 			keepWorkflowAlive: true,
 			middleware: ['authenticated'],
+		},
+		beforeEnter: (to, from) => {
+			const { workflowId } = to.params;
+			// The workflow layout already has the workflow when it is open on another tab.
+			if (typeof workflowId !== 'string' || from.meta.layout === 'workflow') return;
+			if (hasNewWorkflowQuery(to.query)) return;
+			void useWorkflowsListStore().prefetchWorkflow(workflowId);
 		},
 	},
 	{

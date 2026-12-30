@@ -18,6 +18,7 @@ import {
 
 import { setupServer } from '@/__tests__/server';
 import { getWorkflowsAndFolders } from '@/app/api/workflows';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useCloudPlanStore } from '@n8n/stores/cloudPlan.store';
 import { usePostHog } from '@/app/stores/posthog.store';
@@ -306,6 +307,40 @@ describe('router', () => {
 		await router.push('/settings/n8n-connect');
 
 		expect(router.currentRoute.value.name).toBe(VIEWS.AI_GATEWAY_SETTINGS);
+	});
+
+	describe('workflow prefetch', () => {
+		let prefetchWorkflow: MockInstance;
+		beforeEach(() => {
+			prefetchWorkflow = vi
+				.spyOn(useWorkflowsListStore(), 'prefetchWorkflow')
+				.mockResolvedValue(undefined);
+		});
+
+		test('starts the load when the route opens from another layout', async () => {
+			await router.push('/workflows');
+			await router.push('/workflow/R9JFXwkUCL1jZBuw');
+
+			expect(prefetchWorkflow).toHaveBeenCalledExactlyOnceWith('R9JFXwkUCL1jZBuw');
+		}, 10000);
+
+		test.each([
+			['a new workflow', '/workflows', '/workflow/R9JFXwkUCL1jZBuw?new=true'],
+			[
+				'another tab of the workflow',
+				'/workflow/R9JFXwkUCL1jZBuw/executions',
+				'/workflow/R9JFXwkUCL1jZBuw',
+			],
+		])(
+			'starts no load for %s',
+			async (_, from, to) => {
+				await router.push(from);
+				await router.push(to);
+
+				expect(prefetchWorkflow).not.toHaveBeenCalled();
+			},
+			10000,
+		);
 	});
 
 	describe('resource center route guard', () => {
