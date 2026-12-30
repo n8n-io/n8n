@@ -88,7 +88,8 @@ export class ExecutionListPublicDto extends Z.class({
 		.openapi({
 			description:
 				'Paginate through executions by setting the cursor parameter to a nextCursor attribute ' +
-				'returned by a previous request. Default value fetches the first "page" of the collection.',
+				'returned by a previous request. Default value fetches the first "page" of the collection. ' +
+				'A page can be empty and still have a nextCursor. Continue until nextCursor is null.',
 			example: 'eyJsYXN0SWQiOiIxMDAwIiwibGltaXQiOjEwMH0=',
 		}),
 }) {}
