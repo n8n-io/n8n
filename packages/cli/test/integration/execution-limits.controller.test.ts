@@ -28,8 +28,9 @@ const testServer = utils.setupTestServer({
 });
 
 const INSTANCE_PATH = '/execution-limits/instance';
-const USAGE_PATH = '/execution-limits/instance/usage';
+const INSTANCE_STATUS_PATH = '/execution-limits/instance/status';
 const POLICIES_PATH = '/execution-limits/policies';
+const RESETS_AT = /^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/;
 
 const instanceUsageTable = () =>
 	Container.get(DataSource).getRepository<{
@@ -231,7 +232,23 @@ describe('Internal API /rest/execution-limits/instance', () => {
 	});
 });
 
-describe('Internal API /rest/execution-limits/instance/usage', () => {
+describe('Internal API /rest/execution-limits/.../usage', () => {
+	test.each([
+		'/execution-limits/instance/usage',
+		'/execution-limits/projects/usage',
+		'/execution-limits/projects/{projectId}/usage',
+	])('returns 404 for the removed route %s', async (route) => {
+		const project = await createTeamProject();
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.get(route.replace('{projectId}', project.id));
+
+		expect(response.statusCode).toBe(404);
+	});
+});
+
+describe('Internal API /rest/execution-limits/instance/status', () => {
 	// A frozen clock keeps the inserted day and the queried period in the same period.
 	beforeEach(() => {
 		vi.useFakeTimers({ toFake: ['Date'] });
@@ -241,36 +258,35 @@ describe('Internal API /rest/execution-limits/instance/usage', () => {
 		vi.useRealTimers();
 	});
 
-	test('reads the usage when the instance has no limit', async () => {
+	test('reads the status when the instance has no limit', async () => {
 		await countToday(7);
 
-		const response = await testServer.authAgentFor(owner).get(USAGE_PATH);
+		const response = await testServer.authAgentFor(owner).get(INSTANCE_STATUS_PATH);
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.data).toEqual({
 			periodUnit: 'month',
-			periodStart: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
-			resetsAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/),
 			maxExecutions: null,
-			workflowExecutions: 7,
 			remaining: null,
+			resetsAt: expect.stringMatching(RESETS_AT),
 		});
 	});
 
-	test('reads the usage against the instance limit', async () => {
+	test('reads the status against the instance limit', async () => {
 		await Container.get(ExecutionLimitsService).updateInstanceLimits(
 			{ periodUnit: 'month', maxExecutions: 100 },
 			{ userId: owner.id, publicApi: false },
 		);
 		await countToday(45, 5);
 
-		const response = await testServer.authAgentFor(admin).get(USAGE_PATH);
+		const response = await testServer.authAgentFor(admin).get(INSTANCE_STATUS_PATH);
 
 		expect(response.statusCode).toBe(200);
-		expect(response.body.data).toMatchObject({
+		expect(response.body.data).toEqual({
+			periodUnit: 'month',
 			maxExecutions: 100,
-			workflowExecutions: 40,
 			remaining: 60,
+			resetsAt: expect.stringMatching(RESETS_AT),
 		});
 	});
 
@@ -279,28 +295,36 @@ describe('Internal API /rest/execution-limits/instance/usage', () => {
 			{ periodUnit: 'day', maxExecutions: null },
 			{ userId: owner.id, publicApi: false },
 		);
-		const today = new Date().toISOString().slice(0, 10);
+		const now = new Date();
+		const nextMidnight = new Date(
+			Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
+		);
 
-		const response = await testServer.authAgentFor(owner).get(USAGE_PATH);
+		const response = await testServer.authAgentFor(owner).get(INSTANCE_STATUS_PATH);
 
 		expect(response.statusCode).toBe(200);
-		expect(response.body.data).toMatchObject({ periodUnit: 'day', periodStart: today });
+		expect(response.body.data).toMatchObject({
+			periodUnit: 'day',
+			resetsAt: nextMidnight.toISOString(),
+		});
 	});
 
 	test('rejects unauthenticated requests with 401', async () => {
-		expect((await testServer.authlessAgent.get(USAGE_PATH)).statusCode).toBe(401);
+		expect((await testServer.authlessAgent.get(INSTANCE_STATUS_PATH)).statusCode).toBe(401);
 	});
 
 	test('allows callers with the read scope and rejects others with 403', async () => {
-		expect((await testServer.authAgentFor(member).get(USAGE_PATH)).statusCode).toBe(403);
+		expect((await testServer.authAgentFor(member).get(INSTANCE_STATUS_PATH)).statusCode).toBe(403);
 
-		expect((await testServer.authAgentFor(readOnlyUser).get(USAGE_PATH)).statusCode).toBe(200);
+		expect((await testServer.authAgentFor(readOnlyUser).get(INSTANCE_STATUS_PATH)).statusCode).toBe(
+			200,
+		);
 	});
 
 	test('rejects requests with 403 when the license feature is disabled', async () => {
 		testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
 
-		expect((await testServer.authAgentFor(owner).get(USAGE_PATH)).statusCode).toBe(403);
+		expect((await testServer.authAgentFor(owner).get(INSTANCE_STATUS_PATH)).statusCode).toBe(403);
 	});
 });
 
@@ -412,9 +436,9 @@ describe('Internal API /rest/execution-limits/scopes/:scope', () => {
 	});
 });
 
-describe('Internal API /rest/execution-limits/projects/.../usage', () => {
-	const PROJECT_LIST_PATH = '/execution-limits/projects/usage';
-	const projectUsagePath = (projectId: string) => `/execution-limits/projects/${projectId}/usage`;
+describe('Internal API /rest/execution-limits/projects/.../status', () => {
+	const PROJECT_LIST_PATH = '/execution-limits/projects/status';
+	const projectStatusPath = (projectId: string) => `/execution-limits/projects/${projectId}/status`;
 
 	const dataSource = () => Container.get(DataSource);
 
@@ -459,8 +483,8 @@ describe('Internal API /rest/execution-limits/projects/.../usage', () => {
 		await dataSource().getRepository('ExecutionLimitUsage').clear();
 	});
 
-	describe('GET /projects/:projectId/usage', () => {
-		test('reads the usage of a project against its named policy', async () => {
+	describe('GET /projects/:projectId/status', () => {
+		test('reads the status of a project against its named policy', async () => {
 			const project = await createTeamProject();
 			const policyId = await givePolicy(project.id, {
 				name: 'Team',
@@ -469,24 +493,23 @@ describe('Internal API /rest/execution-limits/projects/.../usage', () => {
 			});
 			await countProjectToday(project.id, 12);
 
-			const response = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
+			const response = await testServer.authAgentFor(owner).get(projectStatusPath(project.id));
 
 			expect(response.statusCode).toBe(200);
 			expect(response.body.data).toEqual({
 				projectId: project.id,
-				periodUnit: 'week',
-				periodStart: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
-				resetsAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/),
-				maxExecutions: 50,
-				workflowExecutions: 12,
-				remaining: 38,
-				source: 'policy',
-				policyId,
-				policyName: 'Team',
+				policy: {
+					id: policyId,
+					name: 'Team',
+					periodUnit: 'week',
+					maxExecutions: 50,
+					remaining: 38,
+					resetsAt: expect.stringMatching(RESETS_AT),
+				},
 			});
 		});
 
-		test('returns source project with a null policy ID and name for a project with its own limits', async () => {
+		test('returns a null policy ID and name for a project with its own limits', async () => {
 			const project = await createTeamProject();
 			await givePolicy(project.id, {
 				name: null,
@@ -494,64 +517,48 @@ describe('Internal API /rest/execution-limits/projects/.../usage', () => {
 				maxExecutions: 5,
 			});
 
-			const response = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
-
-			expect(response.body.data).toMatchObject({
-				source: 'project',
-				policyId: null,
-				policyName: null,
-				maxExecutions: 5,
-			});
-		});
-
-		test('returns 200 with source none, the project ID and null for every other field for a project with no policy', async () => {
-			const project = await createTeamProject();
-
-			const response = await testServer.authAgentFor(owner).get(projectUsagePath(project.id));
+			const response = await testServer.authAgentFor(owner).get(projectStatusPath(project.id));
 
 			expect(response.statusCode).toBe(200);
 			expect(response.body.data).toEqual({
-				periodUnit: null,
-				periodStart: null,
-				resetsAt: null,
-				maxExecutions: null,
-				workflowExecutions: null,
-				remaining: null,
 				projectId: project.id,
-				source: 'none',
-				policyId: null,
-				policyName: null,
+				policy: {
+					id: null,
+					name: null,
+					periodUnit: 'day',
+					maxExecutions: 5,
+					remaining: 5,
+					resetsAt: expect.stringMatching(RESETS_AT),
+				},
 			});
 		});
 
+		test('returns 200 with a null policy for a project with no policy', async () => {
+			const project = await createTeamProject();
+
+			const response = await testServer.authAgentFor(owner).get(projectStatusPath(project.id));
+
+			expect(response.statusCode).toBe(200);
+			expect(response.body.data).toEqual({ projectId: project.id, policy: null });
+		});
+
 		test('returns 404 to an owner for an unknown project', async () => {
-			const unknown = await testServer.authAgentFor(owner).get(projectUsagePath('unknown'));
+			const unknown = await testServer.authAgentFor(owner).get(projectStatusPath('unknown'));
 
 			expect(unknown.statusCode).toBe(404);
 		});
 
-		test('returns 200 with source none for a personal project when the personalProjects scope has no policy', async () => {
+		test('returns 200 with a null policy for a personal project when the personalProjects scope has no policy', async () => {
 			const personal = await getPersonalProject(member);
 			await countProjectToday(personal.id, 4);
 
-			const response = await testServer.authAgentFor(owner).get(projectUsagePath(personal.id));
+			const response = await testServer.authAgentFor(owner).get(projectStatusPath(personal.id));
 
 			expect(response.statusCode).toBe(200);
-			expect(response.body.data).toEqual({
-				periodUnit: null,
-				periodStart: null,
-				resetsAt: null,
-				maxExecutions: null,
-				workflowExecutions: null,
-				remaining: null,
-				projectId: personal.id,
-				source: 'none',
-				policyId: null,
-				policyName: null,
-			});
+			expect(response.body.data).toEqual({ projectId: personal.id, policy: null });
 		});
 
-		test('returns 200 with the usage of a personal project against the personalProjects policy', async () => {
+		test('returns 200 with the status of a personal project against the personalProjects policy', async () => {
 			const personal = await getPersonalProject(member);
 			const policyId = randomUUID();
 			await dataSource()
@@ -562,18 +569,19 @@ describe('Internal API /rest/execution-limits/projects/.../usage', () => {
 				.insert({ policyId, scope: 'personalProjects' });
 			await countProjectToday(personal.id, 12);
 
-			const response = await testServer.authAgentFor(owner).get(projectUsagePath(personal.id));
+			const response = await testServer.authAgentFor(owner).get(projectStatusPath(personal.id));
 
 			expect(response.statusCode).toBe(200);
-			expect(response.body.data).toMatchObject({
+			expect(response.body.data).toEqual({
 				projectId: personal.id,
-				periodUnit: 'week',
-				maxExecutions: 50,
-				workflowExecutions: 12,
-				remaining: 38,
-				source: 'policy',
-				policyId,
-				policyName: 'Personal',
+				policy: {
+					id: policyId,
+					name: 'Personal',
+					periodUnit: 'week',
+					maxExecutions: 50,
+					remaining: 38,
+					resetsAt: expect.stringMatching(RESETS_AT),
+				},
 			});
 		});
 
@@ -582,10 +590,12 @@ describe('Internal API /rest/execution-limits/projects/.../usage', () => {
 			const own = await createTeamProject(undefined, projectAdmin);
 			const other = await createTeamProject();
 
-			const ownResponse = await testServer.authAgentFor(projectAdmin).get(projectUsagePath(own.id));
+			const ownResponse = await testServer
+				.authAgentFor(projectAdmin)
+				.get(projectStatusPath(own.id));
 			const otherResponse = await testServer
 				.authAgentFor(projectAdmin)
-				.get(projectUsagePath(other.id));
+				.get(projectStatusPath(other.id));
 
 			expect(ownResponse.statusCode).toBe(200);
 			expect(otherResponse.statusCode).toBe(403);
@@ -596,10 +606,10 @@ describe('Internal API /rest/execution-limits/projects/.../usage', () => {
 
 			const memberResponse = await testServer
 				.authAgentFor(member)
-				.get(projectUsagePath(project.id));
+				.get(projectStatusPath(project.id));
 			const readOnlyResponse = await testServer
 				.authAgentFor(readOnlyUser)
-				.get(projectUsagePath(project.id));
+				.get(projectStatusPath(project.id));
 
 			expect(memberResponse.statusCode).toBe(403);
 			expect(readOnlyResponse.statusCode).toBe(403);
@@ -608,19 +618,19 @@ describe('Internal API /rest/execution-limits/projects/.../usage', () => {
 		test('rejects unauthenticated requests with 401, and requests with 403 when the license feature is disabled', async () => {
 			const project = await createTeamProject();
 
-			expect((await testServer.authlessAgent.get(projectUsagePath(project.id))).statusCode).toBe(
+			expect((await testServer.authlessAgent.get(projectStatusPath(project.id))).statusCode).toBe(
 				401,
 			);
 
 			testServer.license.disable(LICENSE_FEATURES.EXECUTION_LIMITS);
 			expect(
-				(await testServer.authAgentFor(owner).get(projectUsagePath(project.id))).statusCode,
+				(await testServer.authAgentFor(owner).get(projectStatusPath(project.id))).statusCode,
 			).toBe(403);
 		});
 	});
 
-	describe('GET /projects/usage', () => {
-		test('lists only projects with a policy, sorted by project ID, with different periods, an unlimited policy, and the source of each limit', async () => {
+	describe('GET /projects/status', () => {
+		test('lists only projects with a policy, sorted by project ID, with different periods, an unlimited policy, and own limits', async () => {
 			const [weekly, unlimited, own] = [
 				await createTeamProject(),
 				await createTeamProject(),
@@ -649,43 +659,45 @@ describe('Internal API /rest/execution-limits/projects/.../usage', () => {
 				[weekly.id, unlimited.id, own.id].sort(),
 			);
 			const byId = new Map(items.map((item) => [item.projectId, item]));
-			expect(byId.get(weekly.id)).toMatchObject({
-				periodUnit: 'week',
-				maxExecutions: 50,
-				workflowExecutions: 7,
-				remaining: 43,
-				source: 'policy',
-				policyId: weeklyPolicy,
-				policyName: 'Weekly',
-			});
-			expect(byId.get(unlimited.id)).toMatchObject({
-				periodUnit: 'month',
-				maxExecutions: null,
-				remaining: null,
-				workflowExecutions: 0,
-				source: 'policy',
-				policyId: unlimitedPolicy,
-				policyName: 'Unlimited',
-			});
-			expect(byId.get(own.id)).toMatchObject({
-				periodUnit: 'day',
-				maxExecutions: 5,
-				source: 'project',
-				policyId: null,
-				policyName: null,
-			});
 			// Each project resets at the end of the period of its own policy.
 			const now = new Date();
-			const nextMonday = new Date(
-				Date.UTC(
-					now.getUTCFullYear(),
-					now.getUTCMonth(),
-					now.getUTCDate() + 7 - ((now.getUTCDay() + 6) % 7),
-				),
-			);
-			const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-			expect(byId.get(weekly.id)).toHaveProperty('resetsAt', nextMonday.toISOString());
-			expect(byId.get(unlimited.id)).toHaveProperty('resetsAt', nextMonth.toISOString());
+			const [year, month, day] = [now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()];
+			const nextMidnight = new Date(Date.UTC(year, month, day + 1));
+			const nextMonday = new Date(Date.UTC(year, month, day + 7 - ((now.getUTCDay() + 6) % 7)));
+			const nextMonth = new Date(Date.UTC(year, month + 1, 1));
+			expect(byId.get(weekly.id)).toEqual({
+				projectId: weekly.id,
+				policy: {
+					id: weeklyPolicy,
+					name: 'Weekly',
+					periodUnit: 'week',
+					maxExecutions: 50,
+					remaining: 43,
+					resetsAt: nextMonday.toISOString(),
+				},
+			});
+			expect(byId.get(unlimited.id)).toEqual({
+				projectId: unlimited.id,
+				policy: {
+					id: unlimitedPolicy,
+					name: 'Unlimited',
+					periodUnit: 'month',
+					maxExecutions: null,
+					remaining: null,
+					resetsAt: nextMonth.toISOString(),
+				},
+			});
+			expect(byId.get(own.id)).toEqual({
+				projectId: own.id,
+				policy: {
+					id: null,
+					name: null,
+					periodUnit: 'day',
+					maxExecutions: 5,
+					remaining: 5,
+					resetsAt: nextMidnight.toISOString(),
+				},
+			});
 		});
 
 		test('returns the page that skip and take select, with the count of all projects', async () => {
@@ -702,13 +714,13 @@ describe('Internal API /rest/execution-limits/projects/.../usage', () => {
 			const response = await testServer
 				.authAgentFor(owner)
 				.get(PROJECT_LIST_PATH)
-				.query({ skip: 1, take: 1 });
+				.query({ skip: 2, take: 1 });
 
 			expect(response.statusCode).toBe(200);
 			expect(response.body.data.count).toBe(3);
 			expect(
 				response.body.data.data.map(({ projectId }: { projectId: string }) => projectId),
-			).toEqual([sortedIds[1]]);
+			).toEqual([sortedIds[2]]);
 		});
 
 		test('allows a caller with the global read scope and rejects a project admin and a member with 403', async () => {

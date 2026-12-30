@@ -3,14 +3,14 @@ import {
 	PutExecutionLimitScopePolicyDto,
 	PutInstanceExecutionLimitDto,
 	toExecutionLimitScopePolicy,
-	toExecutionUsage,
-	toProjectExecutionUsage,
-	toProjectExecutionUsageListItem,
+	toInstanceExecutionLimitStatus,
+	toProjectExecutionLimitStatus,
+	toProjectExecutionLimitStatusListItem,
 	type ExecutionLimitScopePolicyDto,
-	type ExecutionUsageDto,
 	type InstanceExecutionLimitDto,
-	type ProjectExecutionUsageDto,
-	type ProjectExecutionUsagePage,
+	type InstanceExecutionLimitStatusDto,
+	type ProjectExecutionLimitStatusDto,
+	type ProjectExecutionLimitStatusPage,
 } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { AuthenticatedRequest } from '@n8n/db';
@@ -47,13 +47,13 @@ export class ExecutionLimitsController {
 		return await this.executionLimitsService.getInstanceLimits();
 	}
 
-	@Get('/instance/usage')
+	@Get('/instance/status')
 	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
 	@GlobalScope('executionLimit:read')
-	async getInstanceUsage(): Promise<ExecutionUsageDto> {
+	async getInstanceStatus(): Promise<InstanceExecutionLimitStatusDto> {
 		const { usage, maxExecutions } = await this.executionLimitsService.getInstanceUsage();
 
-		return toExecutionUsage(usage, maxExecutions);
+		return toInstanceExecutionLimitStatus(usage, maxExecutions);
 	}
 
 	@Get('/scopes/:scope')
@@ -102,14 +102,14 @@ export class ExecutionLimitsController {
 	}
 
 	// Routes register in declaration order, so this route must stay above any `/projects/:projectId` route.
-	@Get('/projects/usage')
+	@Get('/projects/status')
 	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
 	@GlobalScope('executionLimit:read')
-	async listProjectUsage(
+	async listProjectStatus(
 		_req: AuthenticatedRequest,
 		_res: unknown,
 		@Query query: PaginationDto,
-	): Promise<ProjectExecutionUsagePage> {
+	): Promise<ProjectExecutionLimitStatusPage> {
 		const { items, count } = await this.executionLimitsService.listProjectUsage({
 			offset: query.skip,
 			limit: query.take,
@@ -117,19 +117,21 @@ export class ExecutionLimitsController {
 
 		return {
 			count,
-			data: items.map((item) => toProjectExecutionUsageListItem(item)),
+			data: items.map((item) => toProjectExecutionLimitStatusListItem(item)),
 		};
 	}
 
-	@Get('/projects/:projectId/usage')
+	@Get('/projects/:projectId/status')
 	@Licensed(LICENSE_FEATURES.EXECUTION_LIMITS)
 	@ProjectScope('projectExecutionLimit:read')
-	async getProjectUsage(
+	async getProjectStatus(
 		_req: AuthenticatedRequest,
 		_res: unknown,
 		@Param('projectId') projectId: string,
-	): Promise<ProjectExecutionUsageDto> {
-		return toProjectExecutionUsage(await this.executionLimitsService.getProjectUsage(projectId));
+	): Promise<ProjectExecutionLimitStatusDto> {
+		return toProjectExecutionLimitStatus(
+			await this.executionLimitsService.getProjectUsage(projectId),
+		);
 	}
 
 	@Put('/instance')

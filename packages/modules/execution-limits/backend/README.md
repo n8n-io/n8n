@@ -28,10 +28,11 @@ Read usage through `ExecutionUsageService` only, so each reader sees the same co
   the usage is not known, for example for a scope that has no limit.
 - `getUsage({ scope, period, at })` reads the database. Use it for a report.
 
-The usage API reads through `ExecutionLimitsService.getInstanceUsage()`. That method is
-the one place that selects the period unit and the limit for the instance usage.
+The instance status routes of the internal and the public API read through
+`ExecutionLimitsService.getInstanceUsage()`. That method is the one place that selects the
+period unit and the limit for the instance usage.
 
-The project usage API reads through `ExecutionLimitsService.getProjectUsage()` and
+The project status routes read through `ExecutionLimitsService.getProjectUsage()` and
 `listProjectUsage()`. They read the limits through `ExecutionLimitAssignmentService`, the
 same reads as the project limit API. It selects the policy of each project with
 `resolveProjectPolicies`, the same rule as the limit check. Each project counts over the period
@@ -42,8 +43,8 @@ of its policy.
 - A personal project uses the policy of the `personalProjects` scope, even when it has an
   assignment of its own. When that scope has no policy, its usage and its limits are `null`.
 - An unknown project is not found.
-- `source` names where the limit comes from: `policy` (a named policy), `project` (the own
-  limits of the project) or `none`. Only `policy` returns the policy ID and name.
+- The project status routes return the limit as `policy`. A named policy has an ID and a name.
+  The own limits of a project have a `null` ID and name. With no policy, `policy` is `null`.
 - `listProjectUsage` pages over the team projects that have a per-project assignment, sorted
   by project ID. It sums the usage of that page only, with one query for each period unit.
   Personal projects are not in the list.

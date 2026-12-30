@@ -84,6 +84,12 @@ export class ProjectExecutionLimitStatusListDto extends Z.class({
 	nextCursor: z.string().nullable(),
 }) {}
 
+/** One page of the internal list, selected by `skip` and `take`. `count` is the number of items on all pages. */
+export interface ProjectExecutionLimitStatusPage {
+	count: number;
+	data: ProjectExecutionLimitStatusListItemDto[];
+}
+
 export class ListProjectExecutionLimitStatusQueryDto extends Z.class({
 	limit: publicApiPaginationSchema.limit,
 	cursor: z.string().optional(),

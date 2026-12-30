@@ -253,6 +253,7 @@ export {
 	toInstanceExecutionLimitStatus,
 	toProjectExecutionLimitStatus,
 	toProjectExecutionLimitStatusListItem,
+	type ProjectExecutionLimitStatusPage,
 } from './execution-limits/execution-limit-status.dto';
 
 export {
