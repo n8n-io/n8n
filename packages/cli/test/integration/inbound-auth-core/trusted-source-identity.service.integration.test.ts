@@ -1674,17 +1674,17 @@ describe('TrustedSourceIdentityService (integration)', () => {
 			['the subject when the token has neither', {}, machineToken.sub],
 			[
 				'the client id when the display name holds only format characters',
-				{ name: '��', client_id: 'client-a' },
+				{ name: '‮​', client_id: 'client-a' },
 				'client-a',
 			],
 			[
 				'the client id when the display name holds only an invisible filler',
-				{ name: '�', client_id: 'client-a' },
+				{ name: 'ㅤ', client_id: 'client-a' },
 				'client-a',
 			],
 			[
 				'the display name without its control and format characters',
-				{ name: 'De ploy\u0000 bot�' },
+				{ name: 'De ploy\u0000 bot‮' },
 				'Deploy bot',
 			],
 			[
@@ -1706,12 +1706,12 @@ describe('TrustedSourceIdentityService (integration)', () => {
 			const source = await provisioningSource();
 
 			const context = expectOk(
-				await service.identify(verified(source, { ...machineToken, sub: '�' })),
+				await service.identify(verified(source, { ...machineToken, sub: 'ㅤ' })),
 			);
 
 			const { name } = (await accountOf(context.subject.id)).details;
 			expect(name).toMatch(/[\p{L}\p{N}]/u);
-			expect(name).not.toContain('�');
+			expect(name).not.toContain('ㅤ');
 		});
 
 		it.each<[string, () => Promise<RoleMappingInput>]>([
@@ -1970,7 +1970,7 @@ describe('TrustedSourceIdentityService (integration)', () => {
 		it.each([
 			['is longer than 255 characters', 'a'.repeat(256)],
 			['holds a control character', 'client\u0000a'],
-			['holds a format character', 'client�a'],
+			['holds a format character', 'client‮a'],
 		])('creates no account for a subject that %s', async (_label, sub) => {
 			const source = await provisioningSource();
 			const before = await counts();
