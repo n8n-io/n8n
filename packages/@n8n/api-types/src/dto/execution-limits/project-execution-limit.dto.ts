@@ -92,15 +92,12 @@ export type ResolvedProjectLimit = {
 };
 
 /** Where a project limit comes from. Only a named policy has an ID and a name. */
-export type ProjectLimitSource =
+type ProjectLimitSource =
 	| { source: 'policy'; policyId: string; policyName: string }
 	| { source: 'project'; policyId: null; policyName: null };
 
 /** A policy with no name holds the own limits of the project. */
-export function toProjectLimitSource({
-	id,
-	name,
-}: ResolvedProjectLimit['policy']): ProjectLimitSource {
+function toProjectLimitSource({ id, name }: ResolvedProjectLimit['policy']): ProjectLimitSource {
 	return name === null
 		? { source: 'project', policyId: null, policyName: null }
 		: { source: 'policy', policyId: id, policyName: name };
