@@ -7,6 +7,7 @@ import {
 import type { INode, INodeCredentialsDetails } from 'n8n-workflow';
 
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
+import { DataTableRequirementsExtractor } from '@/modules/n8n-packages';
 import { VariableRequirementsExtractor } from '@/modules/n8n-packages/entities/variable/variable-requirements.extractor';
 import type {
 	InventoryCredential,
@@ -21,6 +22,7 @@ import type { ApplyDependencyFacts } from '../apply-dependency-check';
 import { credentialsLeftUnresolved, stopsApply, toPreviewCheck } from '../apply-preview';
 import {
 	collectCredentialReferences,
+	collectDataTableReferences,
 	collectVariableReferences,
 	collectWorkflowReferences,
 } from '../package-references';
@@ -100,6 +102,7 @@ const NO_ACCESS: ApplyDependencyFacts = {
 	instanceWorkflows: new Map(),
 	readableProjectIds: new Set(),
 	callerPolicyDefault: 'workflowsFromSameOwner',
+	dataTableProjectIds: new Map(),
 };
 
 /** Runs the reference scan on the package, as the preview does, then the Apply check. */
@@ -108,6 +111,7 @@ function checkPackage(
 		workflows,
 		variables = [],
 		credentials = [],
+		dataTableIds = [],
 		requirements = {},
 		issues = [],
 		dependencies = {},
@@ -115,6 +119,8 @@ function checkPackage(
 		workflows: InventoryWorkflow[];
 		variables?: InventoryVariable[];
 		credentials?: InventoryCredential[];
+		/** The data tables that have a file on the branch. */
+		dataTableIds?: string[];
 		requirements?: PackageRequirements;
 		issues?: BlockingIssue[];
 		dependencies?: Partial<ApplyDependencyFacts>;
@@ -127,7 +133,7 @@ function checkPackage(
 		folders: [],
 		credentials,
 		variables,
-		dataTables: [],
+		dataTables: dataTableIds.map((id) => ({ path: `data-tables/${id}`, dataTable: { id } })),
 	} as unknown as PackageDirectoryInventory;
 	const plan = {
 		manifest: { requirements },
@@ -148,6 +154,7 @@ function checkPackage(
 		credentials: collectCredentialReferences(inventory),
 		variables: collectVariableReferences(inventory, new VariableRequirementsExtractor()),
 		workflows: collectWorkflowReferences(inventory),
+		dataTables: collectDataTableReferences(inventory, new DataTableRequirementsExtractor()),
 		moves: { workflows: [], folders: [] },
 		dependencies: { ...NO_ACCESS, ...dependencies },
 	});
@@ -191,6 +198,7 @@ describe('toPreviewCheck', () => {
 			credentials: [],
 			variables: [],
 			workflows: [],
+			dataTables: [],
 			moves: { workflows: [], folders: [] },
 			dependencies: NO_ACCESS,
 		});
@@ -253,6 +261,7 @@ describe('toPreviewCheck', () => {
 			credentials: [],
 			variables: [],
 			workflows: [],
+			dataTables: [],
 			moves: { workflows: [], folders: [] },
 			dependencies: { ...NO_ACCESS, credentialProjectIds: new Set([ALPHA.id]) },
 		});
@@ -964,6 +973,59 @@ describe('toPreviewCheck: a requirement that this instance does not hold', () =>
 		expect(check.warnings).toEqual([]);
 		expect(check.missingDependencies).toEqual([
 			expect.objectContaining({ kind: 'workflow', id: 'sub-1', blocking: false }),
+		]);
+	});
+});
+
+describe('toPreviewCheck: data tables', () => {
+	const usesTable = (id: string, projectId: string) =>
+		workflow(id, projectId, [
+			node('Orders', {
+				type: 'n8n-nodes-base.dataTable',
+				parameters: { dataTableId: { __rl: true, mode: 'id', value: 'dt-1' } },
+			}),
+		]);
+
+	it.each([
+		{ where: 'has a file on the branch', source: { dataTableIds: ['dt-1'] } },
+		{
+			where: 'is in the project of the workflow on this instance',
+			source: { dependencies: { dataTableProjectIds: new Map([['dt-1', ALPHA.id]]) } },
+		},
+	])('does not list a data table that $where', ({ source }) => {
+		const check = checkPackage({ workflows: [usesTable('wf-1', ALPHA.id)], ...source });
+
+		expect(check.missingDependencies).toEqual([]);
+	});
+
+	it('stops the Apply on a data table that is nowhere until the caller confirms it', () => {
+		const check = checkPackage({ workflows: [usesTable('wf-1', ALPHA.id)] });
+
+		expect(check.missingDependencies).toEqual([
+			{
+				kind: 'dataTable',
+				id: 'dt-1',
+				name: 'dt-1',
+				group: 'outside-access',
+				reason: 'not-on-branch',
+				accessible: false,
+				blocking: false,
+				consumers: [consumer(ALPHA, 'wf-1')],
+			},
+		]);
+		expect(stopsApply(check, { destructiveChanges: false, missingDependencies: false })).toBe(true);
+		expect(stopsApply(check, { destructiveChanges: false, missingDependencies: true })).toBe(false);
+	});
+
+	it('lists only the workflows outside the project that holds the data table', () => {
+		// A node finds a data table only in the project of its workflow.
+		const check = checkPackage({
+			workflows: [usesTable('wf-1', ALPHA.id), usesTable('wf-2', BETA.id)],
+			dependencies: { dataTableProjectIds: new Map([['dt-1', BETA.id]]) },
+		});
+
+		expect(check.missingDependencies).toEqual([
+			expect.objectContaining({ id: 'dt-1', consumers: [consumer(ALPHA, 'wf-1')] }),
 		]);
 	});
 });

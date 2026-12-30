@@ -91,18 +91,22 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 		);
 	}
 
-	async openWorld({ agent, firstMessage }: OpenWorldInput): Promise<SimulationWorld> {
+	async openWorld({ agent, firstMessage, signal }: OpenWorldInput): Promise<SimulationWorld> {
 		const mocks = await loadMocks();
 		const scenarioHints = mocks.truncateForLlm(
 			mocks.redactSecretValuePatterns(firstMessage),
 			MAX_SCENARIO_HINT_CHARS,
 		);
-		const seed = await mocks.generateAgentScenarioSeed({
-			agentName: agent.name,
-			instructions: agent.instructions,
-			tools: seedTools(agent),
-			scenarioHints,
-		});
+		const seed = await untilStopped(
+			mocks.generateAgentScenarioSeed({
+				agentName: agent.name,
+				instructions: agent.instructions,
+				tools: seedTools(agent),
+				scenarioHints,
+				...(signal ? { signal } : {}),
+			}),
+			signal,
+		);
 		return await this.buildWorld(mocks, `llm-mock-${randomUUID()}`, agent, seed, scenarioHints);
 	}
 
@@ -375,6 +379,8 @@ async function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined
 		const onAbort = () => reject(stoppedError());
 		signal.addEventListener('abort', onAbort, { once: true });
 		work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+		// The abort event does not fire again for a signal that is already aborted.
+		if (signal.aborted) onAbort();
 	});
 }
 

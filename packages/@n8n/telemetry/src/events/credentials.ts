@@ -29,7 +29,7 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 	GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED: {
 		name: 'Gateway credits adoption nudge exposed',
 		description:
-			'A user in either group of the Gateway credits adoption experiment reached a point where the experiment applies, such as the Assistant starter prompts, the @ menu, or the lower-cost model suggestion of a chat model. Fires for the control group too, which sees no change.',
+			'A user in either group of the Gateway credits adoption experiment reached a point where the experiment applies, such as the Assistant starter prompts, the @ menu, the backup option of a node credential, or the lower-cost model suggestion of a chat model. Fires for the control group too, which sees no change.',
 		properties: z.object({
 			placement: z
 				.enum([
@@ -38,6 +38,7 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 					'assistant_mention_picker',
 					'agent_tools_modal',
 					'blank_agent',
+					'node_credential_backup',
 					'chat_model_suggestion',
 				])
 				.describe('Where the experiment applies'),
@@ -78,6 +79,16 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 			suggested_model: z.string().optional(),
 			/** How much less the suggested model costs than the current one at list prices, in percent. */
 			savings_percent: z.number().optional(),
+		}),
+	},
+	USER_TOGGLED_GATEWAY_CREDITS_BACKUP: {
+		name: 'User toggled Gateway credits backup',
+		description:
+			'A user in the Gateway credits adoption experiment turned the "Use Gateway credits as backup" option of a node credential on or off. When it is on, a node whose own credential fails runs again with Gateway credits.',
+		properties: z.object({
+			node_type: z.string(),
+			credential_type: z.string(),
+			enabled: z.boolean(),
 			variant: adoptionNudgesVariant,
 			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
 		}),
