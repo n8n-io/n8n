@@ -309,6 +309,7 @@ export async function saveSessionMessages(
 		if (index === firstHumanMessageIndex && msg instanceof HumanMessage) {
 			return new HumanMessage({
 				content: msg.content,
+				// oxlint-disable-next-line typescript/no-deprecated -- The stored message format uses this field.
 				additional_kwargs: {
 					...msg.additional_kwargs,
 					messageId,

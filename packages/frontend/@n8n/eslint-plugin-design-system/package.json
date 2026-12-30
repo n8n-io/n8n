@@ -33,7 +33,6 @@
     "@types/node": "catalog:",
     "@typescript-eslint/rule-tester": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "rimraf": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:typescript-tooling",

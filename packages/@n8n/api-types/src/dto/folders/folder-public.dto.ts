@@ -78,7 +78,7 @@ export class ListFoldersQueryPublicDto extends Z.class(
 		select: selectValidator.meta(folderListQueryFieldDocs.select),
 		sortBy: z
 			.enum(VALID_SORT_OPTIONS, {
-				message: `must be equal to one of the allowed values: ${VALID_SORT_OPTIONS.join(', ')}`,
+				error: `must be equal to one of the allowed values: ${VALID_SORT_OPTIONS.join(', ')}`,
 			})
 			.optional()
 			.meta(folderListQueryFieldDocs.sortBy),
@@ -114,7 +114,7 @@ const updateFolderPublicSchema = z
 	})
 	.strict()
 	.refine(({ name, parentFolderId }) => name !== undefined || parentFolderId !== undefined, {
-		message: 'At least one field is required',
+		error: 'At least one field is required',
 	})
 	.meta({ minProperties: 1 });
 

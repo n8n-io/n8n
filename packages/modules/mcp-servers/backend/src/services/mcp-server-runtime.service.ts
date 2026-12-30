@@ -431,6 +431,7 @@ export class McpServerRuntimeService {
 		const sdk = await lazyImport<typeof import('@modelcontextprotocol/server')>(
 			async () => await import('@modelcontextprotocol/server'),
 		);
+		// oxlint-disable-next-line typescript/no-deprecated -- The runtime needs the low-level API.
 		const { Server, ProtocolError, ProtocolErrorCode, isJSONRPCErrorResponse } = sdk;
 		const skillIds = await this.workingSkillIds(server);
 		const hasFiles = (await this.listFiles(server)).length > 0;

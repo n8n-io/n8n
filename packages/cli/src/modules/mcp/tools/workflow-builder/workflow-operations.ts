@@ -62,7 +62,7 @@ export const workflowSettingsObjectSchema = z.object({
 	timezone: z
 		.string()
 		.refine((tz) => tz === 'DEFAULT' || isValidIanaTimezone(tz), {
-			message:
+			error:
 				'timezone must be a valid IANA timezone (e.g. "America/New_York"), or "DEFAULT" to inherit the instance timezone',
 		})
 		.describe(
@@ -95,7 +95,7 @@ export const workflowSettingsObjectSchema = z.object({
 		.number()
 		.int()
 		.refine((n) => n === -1 || n >= 1, {
-			message: 'executionTimeout must be a positive number of seconds, or -1 for unlimited',
+			error: 'executionTimeout must be a positive number of seconds, or -1 for unlimited',
 		})
 		.describe(
 			'Maximum execution time in seconds before a run is stopped. Use a positive number of seconds (not exceeding the instance maximum, enforced server-side), or -1 for unlimited (no timeout).',
@@ -123,7 +123,7 @@ export const workflowSettingsObjectSchema = z.object({
 
 export const workflowSettingsInputSchema = workflowSettingsObjectSchema.refine(
 	(s) => Object.keys(s).length > 0,
-	{ message: 'settings must specify at least one field' },
+	{ error: 'settings must specify at least one field' },
 );
 
 // Each member is strict, so a field that belongs to a different operation
@@ -153,7 +153,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 			),
 		value: z
 			.unknown()
-			.refine((v) => v !== undefined, { message: 'value is required' })
+			.refine((v) => v !== undefined, { error: 'value is required' })
 			.describe('Value to set at the path. Any defined JSON value.'),
 	}),
 	z.strictObject({
@@ -284,7 +284,7 @@ export const partialUpdateOperationSchema = z.discriminatedUnion('type', [
 				executeOnce: z.boolean().optional(),
 			})
 			.refine((s) => Object.keys(s).length > 0, {
-				message: 'settings must specify at least one field',
+				error: 'settings must specify at least one field',
 			})
 			.describe(
 				'Node-level execution settings. Only the keys you include are written; omitted keys are left unchanged.',

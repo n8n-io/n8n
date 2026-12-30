@@ -20,7 +20,7 @@ export class ListEncryptionKeysQueryDto extends Z.class({
 	type: z.literal('data_encryption').optional(),
 	sortBy: z
 		.enum(ENCRYPTION_KEYS_SORT_OPTIONS, {
-			message: `sortBy must be one of: ${ENCRYPTION_KEYS_SORT_OPTIONS.join(', ')}`,
+			error: `sortBy must be one of: ${ENCRYPTION_KEYS_SORT_OPTIONS.join(', ')}`,
 		})
 		.optional(),
 	activatedFrom: isoDateTime({ offset: true }).optional(),

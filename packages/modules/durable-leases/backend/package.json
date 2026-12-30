@@ -55,7 +55,6 @@
     "@testcontainers/postgresql": "catalog:",
     "n8n-containers": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "prom-client": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",

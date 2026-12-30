@@ -52,7 +52,6 @@
     "@n8n/vitest-config": "workspace:*",
     "@types/express": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",

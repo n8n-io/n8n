@@ -31,7 +31,6 @@
     "@n8n/typescript-config": "workspace:*",
     "@types/node": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsx": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:",

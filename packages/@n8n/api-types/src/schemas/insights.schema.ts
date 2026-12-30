@@ -73,7 +73,7 @@ export type InsightsByWorkflow = z.infer<typeof insightsByWorkflowSchema>;
 
 export const insightsByTimeDataSchemas = {
 	date: z.string().refine((val) => !isNaN(Date.parse(val)) && new Date(val).toISOString() === val, {
-		message: 'Invalid date format, must be ISO 8601 format',
+		error: 'Invalid date format, must be ISO 8601 format',
 	}),
 	values: z
 		.object({
@@ -91,7 +91,7 @@ export type InsightsByTime = z.infer<typeof insightsByTimeSchema>;
 
 export const restrictedInsightsByTimeDataSchema = {
 	date: z.string().refine((val) => !isNaN(Date.parse(val)) && new Date(val).toISOString() === val, {
-		message: 'Invalid date format, must be ISO 8601 format',
+		error: 'Invalid date format, must be ISO 8601 format',
 	}),
 	values: z
 		.object({
