@@ -183,6 +183,21 @@ const cases: Case[] = [
 		shows: ['Removes column notes and its values', 'Renames column amount to total'],
 	},
 	{
+		name: 'that the columns of a data table are hidden from the user',
+		direction: 'apply',
+		resource: billingResources.invoicesTable,
+		detail: {
+			key: 'dataTable:t1',
+			type: 'dataTable',
+			before: null,
+			after: { id: 't1', name: 'Invoices', columns: [] },
+			revision,
+			columnsHidden: true,
+		},
+		shows: ["You don't have permission to see the columns of this data table."],
+		hides: ['The file in the Git branch has an unexpected format.'],
+	},
+	{
 		name: 'that a file in an unknown format cannot be shown',
 		direction: 'apply',
 		resource: resource({ key: 'tag:g2', name: 'ops', change: 'added' }),

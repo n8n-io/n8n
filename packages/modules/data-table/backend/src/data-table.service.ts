@@ -872,7 +872,7 @@ export class DataTableService {
 		columns: Array<{ name: string; type: DataTableColumnType }>,
 		options: {
 			includeSystemColumns?: boolean;
-			skipDateTransform?: boolean;
+			forFilter?: boolean;
 			defaultZone?: string;
 		} = {},
 	): DataTableRows {
@@ -902,11 +902,17 @@ export class DataTableService {
 		});
 	}
 
+	/**
+	 * Validates a cell value against its column type and converts it if needed.
+	 *
+	 * @param options.forFilter If `true`, returns dates as `Date` objects.
+	 * Otherwise, returns dates as ISO 8601 strings in UTC.
+	 */
 	private validateAndTransformCell(
 		cell: DataTableColumnJsType,
 		key: string,
 		columnTypeMap: Map<string, string>,
-		options: { skipDateTransform?: boolean; defaultZone?: string } = {},
+		options: { forFilter?: boolean; defaultZone?: string } = {},
 	): DataTableColumnJsType {
 		if (cell === null) return null;
 
@@ -929,18 +935,18 @@ export class DataTableService {
 		}
 
 		if (columnType === 'date') {
-			if (options.skipDateTransform && cell instanceof Date) {
+			if (options.forFilter && cell instanceof Date) {
 				return cell;
 			}
-			try {
-				// Convert to UTC to ensure consistent timezone handling
-				const dateInISO = (validationResult.newValue as DateTime).toUTC().toISO();
-				return dateInISO;
-			} catch {
+			const parsed = validationResult.newValue;
+			if (!DateTime.isDateTime(parsed)) {
 				throw new DataTableValidationError(
 					`value '${String(cell)}' does not match column type 'date'`,
 				);
 			}
+			// TypeORM passes strings unchanged, which can cause incorrect date comparisons.
+			// Return a `Date` for filters so TypeORM can format it for the database.
+			return options.forFilter ? parsed.toJSDate() : parsed.toUTC().toISO();
 		}
 
 		return validationResult.newValue as DataTableColumnJsType;
@@ -992,7 +998,6 @@ export class DataTableService {
 		filterObject: DataTableFilter,
 		columns: DataTableColumn[],
 	): DataTableFilter {
-		// Skip date transformation for filters - TypeORM needs Date objects for parameterized queries
 		const transformedRows = this.validateAndTransformRows(
 			filterObject.filters.map((f) => {
 				return {
@@ -1000,7 +1005,7 @@ export class DataTableService {
 				};
 			}),
 			columns,
-			{ includeSystemColumns: true, skipDateTransform: true },
+			{ includeSystemColumns: true, forFilter: true },
 		);
 
 		const columnTypeMap = new Map<string, DataTableColumnType>([

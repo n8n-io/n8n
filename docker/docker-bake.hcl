@@ -16,10 +16,10 @@ variable "DEBIAN_BUILDER_IMAGE" {
 
 # Published by build-base-image.yml on master.
 variable "RUNTIME_IMAGE" {
-  default = "n8nio/base:26.15.1-ee398f874dcfec3f7fe324ca138b0954d5349d95@sha256:07c08a86a0ab8e523b0537e8984c5e6f7d30477e3101501048092f10da76bfb3"
+  default = "n8nio/base:26.15.1-65f02f4c1d0e46508391b889eec4271d8b48bce8@sha256:247f0a5a983f6a7f8b10bbf91e0f1c0b8946fbf89315d078e7ba9dcc52333c7d"
 }
 variable "DEBIAN_RUNTIME_IMAGE" {
-  default = "n8nio/base:26.15.1-debian-ee398f874dcfec3f7fe324ca138b0954d5349d95@sha256:9bb55b6a933ec7709f95413fbb571b1cb7bc640b6794485ebccdf37e10ed83b7"
+  default = "n8nio/base:26.15.1-debian-8e9b089a48b827c248127b1c4f818ddd65069583@sha256:ade25b0f2417ddcc5d229637039e258888a0d2ca3b595d5d4143af63e534d108"
 }
 
 # Published by build-node-pc-image.yml on master. The n8n image compiles native
@@ -28,7 +28,7 @@ variable "N8N_BUILDER_IMAGE" {
   default = "n8nio/node-patched:26.15.1-817dda53c83f7904f1f24bc5f33c8bfce9a924b3-dev@sha256:0480e8be0186f2409355dde810e0c0413991b125ef71de3d4bd2740ac40df4c6"
 }
 variable "N8N_DEBIAN_BUILDER_IMAGE" {
-  default = "n8nio/node-patched:26.15.1-debian-817dda53c83f7904f1f24bc5f33c8bfce9a924b3-dev@sha256:870169c2454dd0c0f251f2c511cbfa14262588eaea6a2105189abbb2e2d1375b"
+  default = "n8nio/node-patched:26.15.1-debian-8e9b089a48b827c248127b1c4f818ddd65069583-dev@sha256:9ae24c129f806e240e36a7110a03baa30a05ad5fceb3820be6e2f2de2b48dbe3"
 }
 variable "PC_BUILDER_IMAGE" {
   default = "n8nio/node-pc:26.15.1-817dda53c83f7904f1f24bc5f33c8bfce9a924b3-dev@sha256:21db4e174c75c9f3fbd9ec9b0e7d47198b9e96c29dd1e67d7be0bea94a6cefce"
@@ -48,7 +48,7 @@ variable "ALPINE_IMAGE" {
 # The inherited Alpine packages that n8nio/base upgrades, as pkg>=version, when
 # Alpine has a fix that is older than the package gate. sec-base-image-refresh.yml
 # writes this list (see docker/AGENTS.md). An empty list upgrades nothing.
-variable "ALPINE_UPGRADES" { default = "" }
+variable "ALPINE_UPGRADES" { default = "busybox>=1.38.0-r13 busybox-binsh>=1.38.0-r13 ssl_client>=1.38.0-r13" }
 variable "DEBIAN_IMAGE" {
   default = "debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979"
 }
@@ -60,11 +60,16 @@ variable "DEBIAN_SNAPSHOT" { default = "20261224T000000Z" }
 # The inherited Debian packages that the base upgrades, as pkg=version from DEBIAN_SNAPSHOT.
 variable "DEBIAN_UPGRADES" { default = "" }
 variable "PYTHON_IMAGE" {
-  default = "python:3.13.18-alpine3.25@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d"
+  default = "python:3.15.3-alpine3.25@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b"
+}
+# As ALPINE_UPGRADES, for the packages that the Alpine runners image inherits from
+# PYTHON_IMAGE. A person writes this list (see docker/AGENTS.md).
+variable "PYTHON_ALPINE_UPGRADES" {
+  default = "busybox>=1.38.0-r13 busybox-binsh>=1.38.0-r13 sqlite-libs>=3.54.1-r1 ssl_client>=1.38.0-r13"
 }
 # Match Debian 13 in distroless. The runtime keeps the distroless loader and libc.
 variable "DEBIAN_PYTHON_IMAGE" {
-  default = "python:3.13.18-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f"
+  default = "python:3.15.3-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a"
 }
 variable "DISTROLESS_BASE_IMAGE" {
   default = "gcr.io/distroless/cc-debian13:latest@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a"
@@ -171,6 +176,8 @@ target "runners" {
     NODE_IMAGE   = BUILDER_IMAGE
     PYTHON_IMAGE = PYTHON_IMAGE
     ALPINE_IMAGE = ALPINE_IMAGE
+
+    PYTHON_ALPINE_UPGRADES = PYTHON_ALPINE_UPGRADES
   }
 }
 
