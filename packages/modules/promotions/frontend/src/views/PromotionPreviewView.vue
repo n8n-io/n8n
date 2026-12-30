@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PromotionDirection } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
+import { usePromotionUnresolvedSummary } from '../composables/usePromotionUnresolvedSummary';
 import {
 	N8nButton,
 	N8nCallout,
@@ -171,6 +172,10 @@ const unresolved = computed(() =>
 	props.direction === 'promote'
 		? missingDependencies.value
 		: missingDependencies.value.filter(({ blocking }) => !blocking),
+);
+const { lead: unresolvedLead } = usePromotionUnresolvedSummary(() => unresolved.value, 'promote');
+const showUnresolvedNotice = computed(
+	() => props.direction === 'promote' && unresolved.value.length > 0,
 );
 const dependencyWarnings = computed(() =>
 	scopeToSelection(preview.value?.warnings ?? [], selection.selected.value),
@@ -695,6 +700,20 @@ const treeResizer = useResizablePanel({
 						<!-- The Issues tab of Promote does not list what disables Promote. -->
 						<template v-if="showBlockersTab && direction === 'apply'" #trailingContent>
 							<N8nButton variant="outline" size="small" @click="showBlockers">
+								{{ i18n.baseText('promotions.preview.card.viewBlockers') }}
+							</N8nButton>
+						</template>
+					</N8nCallout>
+					<N8nCallout
+						v-if="showUnresolvedNotice"
+						theme="warning"
+						slim
+						data-test-id="promotion-preview-unresolved"
+					>
+						{{ unresolvedLead }}
+						{{ i18n.baseText('promotions.preview.unresolved.notice.promote') }}
+						<template v-if="showBlockersTab" #trailingContent>
+							<N8nButton variant="outline" size="small" @click="activeTab = 'blockers'">
 								{{ i18n.baseText('promotions.preview.card.viewBlockers') }}
 							</N8nButton>
 						</template>
