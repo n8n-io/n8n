@@ -36,6 +36,24 @@ describe('components/N8nMarkdownEditorToolbar', () => {
 		expect(wrapper.getByRole('button', { name: 'Redo' })).toBeInTheDocument();
 	});
 
+	it('pauses horizontal wheel scrolling while the text style menu is open', async () => {
+		const { findByRole, getByTestId } = render(N8nMarkdownEditor, {
+			props: { modelValue: 'Content' },
+		});
+		const trigger = await findByRole('button', { name: 'Text' });
+		const toolbar = getByTestId('markdown-editor-toolbar').firstElementChild!;
+		Object.defineProperty(toolbar, 'scrollWidth', { value: 500 });
+
+		await userEvent.click(trigger);
+		expect(await findByRole('menu')).toBeVisible();
+		await fireEvent.wheel(trigger, { deltaY: 40 });
+		expect(toolbar.scrollLeft).toBe(0);
+
+		await userEvent.keyboard('{Escape}');
+		await fireEvent.wheel(trigger, { deltaY: 40 });
+		expect(toolbar.scrollLeft).toBe(40);
+	});
+
 	it('shows the toolbar as always visible and pads content by default', async () => {
 		const wrapper = render(N8nMarkdownEditor, {
 			props: {

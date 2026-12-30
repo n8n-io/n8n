@@ -168,22 +168,38 @@ const getTriggerElement = () => {
 	return trigger instanceof HTMLElement ? trigger : null;
 };
 
+function lockScroll(element: HTMLElement) {
+	const { style, scrollTop, scrollLeft } = element;
+	const { overflowX, overflowY, scrollbarGutter, paddingBottom } = style;
+	const computedStyle = getComputedStyle(element);
+	// scrollbar-gutter only reserves space for the vertical scrollbar.
+	const scrollbarHeight =
+		element.offsetHeight -
+		element.clientHeight -
+		parseFloat(computedStyle.borderTopWidth) -
+		parseFloat(computedStyle.borderBottomWidth);
+
+	if (element.scrollHeight > element.clientHeight) style.scrollbarGutter = 'stable';
+	if (scrollbarHeight > 0) {
+		style.paddingBottom = `${parseFloat(computedStyle.paddingBottom) + scrollbarHeight}px`;
+	}
+	style.overflowX = 'hidden';
+	style.overflowY = 'hidden';
+
+	return () => {
+		Object.assign(style, { overflowX, overflowY, scrollbarGutter, paddingBottom });
+		element.scrollTop = scrollTop;
+		element.scrollLeft = scrollLeft;
+	};
+}
+
 // Reka UI locks the body, but inputs can still scroll the trigger's ancestors.
 watchPostEffect((onCleanup) => {
 	if (!internalOpen.value || !effectiveModal.value) return;
 
 	let parent = getTriggerElement()?.parentElement;
 	while (parent && parent !== document.body) {
-		if (isScrollable(parent)) {
-			const { style } = parent;
-			const { overflowX, overflowY, scrollbarGutter } = style;
-			if (parent.scrollHeight > parent.clientHeight) style.scrollbarGutter = 'stable';
-			style.overflowX = 'hidden';
-			style.overflowY = 'hidden';
-			onCleanup(() => {
-				Object.assign(style, { overflowX, overflowY, scrollbarGutter });
-			});
-		}
+		if (isScrollable(parent)) onCleanup(lockScroll(parent));
 		parent = parent.parentElement;
 	}
 });

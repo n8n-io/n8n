@@ -42,6 +42,7 @@ const emit = defineEmits<{
 	'toggle-expanded-view': [];
 }>();
 
+const isTextStyleMenuOpen = ref(false);
 const isLinkPopoverOpen = ref(false);
 const linkUrl = ref('');
 const showLinkValidationError = ref(false);
@@ -225,6 +226,8 @@ function openLinkPopover() {
 }
 
 function scrollToolbar(event: WheelEvent) {
+	if (isTextStyleMenuOpen.value) return;
+
 	const toolbar = event.currentTarget;
 
 	if (!(toolbar instanceof HTMLElement) || toolbar.scrollWidth <= toolbar.clientWidth) return;
@@ -312,6 +315,7 @@ const setTextStyle = (value: string | number) => {
 			<div :class="$style.toolbarGroup">
 				<N8nTooltip :content="activeTextStyleLabel">
 					<N8nDropdownMenu
+						v-model="isTextStyleMenuOpen"
 						:items="textStyleOptions"
 						:disabled="disabled || isRawMode"
 						:class="$style.textStyleDropdown"

@@ -157,15 +157,39 @@ describe('N8nDropdownMenu', () => {
 				Object.defineProperty(element, 'scrollHeight', { value: 500 });
 			}
 			form.scrollTop = 100;
+			form.scrollLeft = 40;
 
 			await userEvent.click(getByRole('button'));
 			expect(form).toHaveStyle({ overflowY: 'hidden' });
 			expect(outer).toHaveStyle({ overflowY: 'hidden' });
 
+			// The browser can clamp both offsets when the scrollbars disappear.
+			form.scrollTop = 85;
+			form.scrollLeft = 25;
+
 			await userEvent.keyboard('{Escape}');
 			expect(form).toHaveStyle({ overflowY: 'auto' });
 			expect(outer).toHaveStyle({ overflowY: 'scroll' });
 			expect(form.scrollTop).toBe(100);
+			expect(form.scrollLeft).toBe(40);
+		});
+
+		it('reserves only the horizontal scrollbar height while the menu is open', async () => {
+			const { container, getByRole } = render(DropdownMenu, {
+				props: { items: createItems(3) },
+			});
+			container.setAttribute('style', 'overflow-x: auto; padding-bottom: 4px; border: 2px solid');
+			Object.defineProperties(container, {
+				scrollWidth: { value: 500 },
+				offsetHeight: { value: 64 },
+				clientHeight: { value: 50 },
+			});
+
+			await userEvent.click(getByRole('button'));
+			expect(container).toHaveStyle({ overflowX: 'hidden', paddingBottom: '14px' });
+
+			await userEvent.keyboard('{Escape}');
+			expect(container).toHaveStyle({ overflowX: 'auto', paddingBottom: '4px' });
 		});
 
 		it.each([{ modal: false }, { searchable: true, searchMode: 'external' as const }])(
