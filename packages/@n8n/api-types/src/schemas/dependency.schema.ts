@@ -29,6 +29,11 @@ export interface ResolvedDependency {
 	versions?: DependencyVersion[];
 	/** Set only on a workflow item whose workflow is archived. */
 	archived?: true;
+	/**
+	 * Set on a custom MCP server item when the workflow is no longer in the project of the server.
+	 * The server refuses to run the workflow, so an unpublish does not affect the server.
+	 */
+	moved?: true;
 }
 
 export interface ResolvedDependenciesResult {

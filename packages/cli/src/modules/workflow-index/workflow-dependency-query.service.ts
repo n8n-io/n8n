@@ -10,6 +10,7 @@ import {
 	chunkIds,
 	CredentialsRepository,
 	ProjectRelationRepository,
+	SharedWorkflowRepository,
 	WorkflowDependencyRepository,
 	WorkflowRepository,
 } from '@n8n/db';
@@ -96,6 +97,7 @@ export class WorkflowDependencyQueryService {
 		private readonly roleService: RoleService,
 		private readonly agentUsageProvider: AgentUsageProviderProxy,
 		private readonly mcpServerUsageProvider: McpServerUsageProviderProxy,
+		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 	) {}
 
 	/**
@@ -243,27 +245,35 @@ export class WorkflowDependencyQueryService {
 		// Load all referenced resources (not just accessible ones) so that ids whose
 		// resource has been deleted — the index may still reference them — can be
 		// dropped instead of being reported as inaccessible.
-		const [credentials, workflows, dataTables, agents, mcpServers] = await Promise.all([
-			maps.allCredIds.size > 0
-				? this.credentialsRepository.find({
-						where: { id: In([...maps.allCredIds]), usageScope: 'project' },
-						select: ['id', 'name'],
-					})
-				: [],
-			maps.allWfIds.size > 0 ? this.workflowRepository.find(workflowFindOptions) : [],
-			maps.allDtIds.size > 0
-				? this.dataTableRepository.find({
-						where: { id: In([...maps.allDtIds]) },
-						select: ['id', 'name', 'projectId'],
-					})
-				: [],
-			maps.allAgentIds.size > 0
-				? this.agentUsageProvider.findAgentSummaries([...maps.allAgentIds])
-				: [],
-			maps.allMcpServerIds.size > 0
-				? this.mcpServerUsageProvider.findMcpServerSummaries([...maps.allMcpServerIds])
-				: [],
-		]);
+		const [credentials, workflows, dataTables, agents, mcpServers, workflowOwners] =
+			await Promise.all([
+				maps.allCredIds.size > 0
+					? this.credentialsRepository.find({
+							where: { id: In([...maps.allCredIds]), usageScope: 'project' },
+							select: ['id', 'name'],
+						})
+					: [],
+				maps.allWfIds.size > 0 ? this.workflowRepository.find(workflowFindOptions) : [],
+				maps.allDtIds.size > 0
+					? this.dataTableRepository.find({
+							where: { id: In([...maps.allDtIds]) },
+							select: ['id', 'name', 'projectId'],
+						})
+					: [],
+				maps.allAgentIds.size > 0
+					? this.agentUsageProvider.findAgentSummaries([...maps.allAgentIds])
+					: [],
+				maps.allMcpServerIds.size > 0
+					? this.mcpServerUsageProvider.findMcpServerSummaries([...maps.allMcpServerIds])
+					: [],
+				// A server runs only a workflow of its own project, so the project of the workflow matters.
+				resourceType === 'workflow' && maps.allMcpServerIds.size > 0
+					? this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(accessibleInputIds)
+					: new Map<string, { id: string }>(),
+			]);
+		const workflowProjectIds = new Map(
+			[...workflowOwners].map(([workflowId, project]) => [workflowId, project.id]),
+		);
 
 		const accessibleWfIdSet = new Set(accessibleWfIds);
 		const accessibleCredIdSet = new Set(accessibleCredIds);
@@ -321,6 +331,7 @@ export class WorkflowDependencyQueryService {
 			{
 				agents: agentAccess,
 				mcpServers: mcpServerAccess,
+				workflowProjectIds,
 				wfNames,
 				credNames,
 				unavailableCredNames,
@@ -372,7 +383,8 @@ export class WorkflowDependencyQueryService {
 			const byWorkflow = await this.getResourceDependencies(chunk, 'workflow', user);
 			for (const result of Object.values(byWorkflow)) {
 				for (const dependency of result.dependencies) {
-					dependencies.set(`${dependency.type}:${dependency.id}`, dependency);
+					const key = `${dependency.type}:${dependency.id}`;
+					dependencies.set(key, withMergedVersions(dependencies.get(key), dependency));
 				}
 			}
 		}
@@ -527,6 +539,8 @@ export class WorkflowDependencyQueryService {
 		accessMaps: {
 			agents: ProjectResourceAccess;
 			mcpServers: ProjectResourceAccess;
+			/** The owner project of each requested workflow. Read only when a server uses one. */
+			workflowProjectIds: Map<string, string>;
 			wfNames: Map<string, { name: string; projectId?: string; archived: boolean }>;
 			credNames: Map<string, string>;
 			unavailableCredNames: Map<string, string>;
@@ -556,17 +570,18 @@ export class WorkflowDependencyQueryService {
 			};
 
 			// Agents run the published workflow, so an unpublish affects them. A server is affected only
-			// when its published version has the tool: the preview of a draft runs the saved workflow.
+			// when its published version has the tool, because the preview of a draft runs the saved
+			// workflow, and only while the workflow is in the project of the server.
 			const resolveProjectResource = (
 				ids: Set<string> | undefined,
 				access: ProjectResourceAccess,
 				type: 'agentUsage' | 'mcpServerUsage',
 				affectedKey: 'agent' | 'mcpServer',
-				versionsOf: (id: string) => DependencyVersion[] | undefined = () => undefined,
+				linkOf: (id: string) => { versions?: DependencyVersion[]; moved?: boolean } = () => ({}),
 			) => {
 				for (const id of ids ?? []) {
 					if (!access.existingIds.has(id)) continue;
-					const versions = versionsOf(id);
+					const { versions, moved } = linkOf(id);
 					const resource = access.names.get(id);
 					if (resource) {
 						dependencies.push({
@@ -575,10 +590,11 @@ export class WorkflowDependencyQueryService {
 							type,
 							projectId: resource.projectId,
 							...(versions ? { versions } : {}),
+							...(moved ? { moved: true as const } : {}),
 						});
 					} else {
 						inaccessibleCount++;
-						if (!versions || versions.includes('published')) {
+						if (!moved && (!versions || versions.includes('published'))) {
 							inaccessibleAffectedIds.add(`${affectedKey}:${id}`);
 						}
 					}
@@ -591,12 +607,18 @@ export class WorkflowDependencyQueryService {
 				'agentUsage',
 				'agent',
 			);
+			const workflowProjectId = accessMaps.workflowProjectIds.get(resourceId);
 			resolveProjectResource(
 				maps.mcpServerUsageMap.get(resourceId),
 				accessMaps.mcpServers,
 				'mcpServerUsage',
 				'mcpServer',
-				(id) => maps.mcpServerVersions.get(`${resourceId}:${id}`),
+				(id) => ({
+					versions: maps.mcpServerVersions.get(`${resourceId}:${id}`),
+					moved:
+						workflowProjectId !== undefined &&
+						accessMaps.mcpServers.projectOf.get(id) !== workflowProjectId,
+				}),
 			);
 
 			const resolve = (
@@ -776,10 +798,11 @@ export class WorkflowDependencyQueryService {
 	}
 }
 
-/** The readable names of project resources (agents, servers), and the IDs of all that exist. */
+/** The readable names of project resources (agents, servers), and the project of all that exist. */
 interface ProjectResourceAccess {
 	names: Map<string, { name: string; projectId: string }>;
 	existingIds: Set<string>;
+	projectOf: Map<string, string>;
 }
 
 /** `accessibleProjectIds` is `null` for a global scope, which can read every project. */
@@ -789,8 +812,10 @@ function indexProjectResources(
 ): ProjectResourceAccess {
 	const names = new Map<string, { name: string; projectId: string }>();
 	const existingIds = new Set<string>();
+	const projectOf = new Map<string, string>();
 	for (const resource of resources) {
 		existingIds.add(resource.id);
+		projectOf.set(resource.id, resource.projectId);
 		if (accessibleProjectIds === null || accessibleProjectIds.has(resource.projectId)) {
 			names.set(resource.id, {
 				name: resource.name ?? resource.id,
@@ -798,7 +823,20 @@ function indexProjectResources(
 			});
 		}
 	}
-	return { names, existingIds };
+	return { names, existingIds, projectOf };
+}
+
+/**
+ * One folder entry for a dependency that several workflows of the folder share. A server can use
+ * one workflow in its draft and another in its published version, so the versions add up.
+ */
+function withMergedVersions(
+	seen: ResolvedDependency | undefined,
+	next: ResolvedDependency,
+): ResolvedDependency {
+	if (!seen?.versions && !next.versions) return next;
+	const versions = new Set([...(seen?.versions ?? []), ...(next.versions ?? [])]);
+	return { ...next, versions: (['draft', 'published'] as const).filter((v) => versions.has(v)) };
 }
 
 function linkKey(type: ResolvedDependency['type'], resourceId: string, id: string) {

@@ -68,9 +68,12 @@ const hrefFor = (dep: ResolvedDependency): string | undefined => {
 	return router.resolve({ name: VIEWS.WORKFLOW, params: { workflowId: dep.id } }).href;
 };
 
-/** A server runs the published workflow only from its own published version. Its preview runs the draft. */
+/**
+ * A server runs the published workflow only from its own published version, because its preview
+ * runs the draft, and only while the workflow is in the project of the server.
+ */
 const runsPublishedWorkflow = (dep: ResolvedDependency) =>
-	dep.type !== 'mcpServerUsage' || (dep.versions?.includes('published') ?? true);
+	dep.type !== 'mcpServerUsage' || (!dep.moved && (dep.versions?.includes('published') ?? true));
 
 const affectedDependencies = computed(() => {
 	const dependencies = getDependencies(props.data.workflowId, 'workflow')?.dependencies ?? [];
