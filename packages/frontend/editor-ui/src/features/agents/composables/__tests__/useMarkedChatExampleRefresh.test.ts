@@ -183,6 +183,25 @@ describe('useMarkedChatExampleRefresh', () => {
 			expect(refreshMessages).toHaveBeenCalledTimes(1);
 		});
 
+		it('keeps the refresh on open of a reply that ends before the examples load', async () => {
+			states.value = { t1: 'gold' };
+			loaded.value = false;
+			messagingState.value = 'receiving';
+			mountHost();
+			await nextTick();
+
+			// The end of the turn calls the store, which skips the request while the examples are unknown.
+			messagingState.value = 'idle';
+			await nextTick();
+			const callsAtTurnEnd = refreshMessages.mock.calls.length;
+
+			loaded.value = true;
+			await nextTick();
+
+			expect(refreshMessages).toHaveBeenCalledTimes(callsAtTurnEnd + 1);
+			expect(refreshMessages).toHaveBeenLastCalledWith('p1', 'a1', 't1');
+		});
+
 		it('refreshes the new session when the user opens another marked chat', async () => {
 			states.value = { t1: 'gold', t2: 'gold', t3: 'rejected' };
 			mountHost();

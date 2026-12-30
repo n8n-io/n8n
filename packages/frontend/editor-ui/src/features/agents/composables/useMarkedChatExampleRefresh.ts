@@ -20,8 +20,9 @@ type MarkedChatContext = {
  * gold.
  *
  * A turn can also end while the chat is not open. Thus the messages are refreshed one time when a
- * marked chat opens and is idle. When the chat opens during a reply, the end of that turn refreshes
- * the messages.
+ * marked chat opens and is idle. When the chat opens during a reply, the refresh on open waits, and
+ * the end of that turn does it: one refresh, not two. When the examples are not known yet at the end
+ * of the turn, the refresh on open stays and runs when they are.
  */
 export function useMarkedChatExampleRefresh(context: MaybeRefOrGetter<MarkedChatContext>) {
 	const goldCasesStore = useAgentGoldCasesStore();
@@ -42,17 +43,24 @@ export function useMarkedChatExampleRefresh(context: MaybeRefOrGetter<MarkedChat
 		goldCasesStore.refreshMessages(projectId, agentId, sessionId).catch(() => {});
 	}
 
+	// The session that opened last, and whether its refresh on open is still to do.
+	let openedKey: string | undefined;
+	let refreshOnOpenPending = false;
+
 	watch(
 		() => toValue(context).messagingState,
 		(state, previous) => {
 			if (state !== 'idle' || previous === 'idle') return;
-			if (canRefresh()) refresh();
+			if (!canRefresh()) return;
+			refresh();
+			// This refresh also does the work of a refresh on open that waits for the end of the reply.
+			// It counts only when the examples of the agent are known: else the store skips the request.
+			const { projectId, agentId } = toValue(context);
+			if (projectId && agentId && goldCasesStore.isLoadedFor(projectId, agentId)) {
+				refreshOnOpenPending = false;
+			}
 		},
 	);
-
-	// The session that opened last, and whether its refresh on open is still to do.
-	let openedKey: string | undefined;
-	let refreshOnOpenPending = false;
 
 	watch(
 		() => {
@@ -74,7 +82,7 @@ export function useMarkedChatExampleRefresh(context: MaybeRefOrGetter<MarkedChat
 				refreshOnOpenPending = true;
 			}
 			if (!refreshOnOpenPending) return;
-			// A reply that runs now refreshes the messages when its turn ends.
+			// Wait for the reply that runs now. The end of its turn refreshes the messages.
 			if (!idle) return;
 			// Wait until the examples of the agent are known.
 			if (!allowed || !loaded) return;
