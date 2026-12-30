@@ -672,12 +672,13 @@ async function deleteWorkflowById(id: WorkflowResource['id'], name: WorkflowReso
 }
 
 async function archiveWorkflow() {
-	if (!(await archiveDialog.value?.confirm(props.data))) {
-		return;
-	}
-
 	const archivedWorkflowId = props.data.id;
 	const archivedWorkflowName = props.data.name;
+	// The list can reuse this card for another workflow during the lookup, for example after a sort.
+	const confirmed = await archiveDialog.value?.confirm(props.data);
+	if (!confirmed || props.data.id !== archivedWorkflowId) {
+		return;
+	}
 
 	try {
 		await workflowsStore.archiveWorkflow(archivedWorkflowId);
@@ -918,7 +919,7 @@ const tags = computed(
 					/>
 				</span>
 			</div>
-			<WorkflowArchiveDialog ref="archiveDialog" />
+			<WorkflowArchiveDialog :key="data.id" ref="archiveDialog" />
 		</template>
 	</N8nCard>
 </template>

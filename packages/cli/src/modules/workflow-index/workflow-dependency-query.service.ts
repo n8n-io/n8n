@@ -25,6 +25,7 @@ import {
 	RoleService,
 } from '@n8n/backend-services';
 import { DataTableRepository } from '@n8n/backend-module-data-table';
+import { SkillAccessService, SkillsGate } from '@/modules/skills';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { AgentUsageProviderProxy } from './agent-usage-provider-proxy.service';
@@ -817,11 +818,12 @@ export class WorkflowDependencyQueryService {
 		}
 	}
 
-	/** Without the skills module or while skills are off, no skill is readable. */
+	/**
+	 * Without the skills module or while skills are off, no skill is readable. The skill services
+	 * come from the container only after that check, because the module may not be loaded.
+	 */
 	private async filterSkillIdsByAccess(ids: string[], user: User): Promise<string[]> {
-		if (!this.moduleRegistry.isActive('skills')) return [];
-		const { SkillAccessService, SkillsGate } = await import('@/modules/skills/index.js');
-		if (!Container.get(SkillsGate).isEnabled) return [];
+		if (!this.moduleRegistry.isActive('skills') || !Container.get(SkillsGate).isEnabled) return [];
 		return await Container.get(SkillAccessService).filterReadable(user, ids);
 	}
 

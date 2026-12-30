@@ -2115,6 +2115,34 @@ describe('SettingsSkillsView', () => {
 		expect(skillsStore.deleteSkill).not.toHaveBeenCalled();
 	});
 
+	it('opens the delete dialog for the latest skill when an earlier lookup ends later', async () => {
+		let finishFirstLookup = () => {};
+		usageNoticeMock
+			.mockReturnValueOnce(
+				new Promise<null>((resolve) => {
+					finishFirstLookup = () => resolve(null);
+				}),
+			)
+			.mockResolvedValueOnce(null);
+		skillsStore.skills = [skill(), skill({ id: 's2', name: 'brand-voice' })];
+		skillsStore.count = 2;
+		const { getAllByTestId } = renderView();
+		await new Promise(process.nextTick);
+
+		await userEvent.click(getAllByTestId('skill-actions')[0].querySelector('button')!);
+		await userEvent.click(await screen.findByTestId('action-delete'));
+		await userEvent.click(getAllByTestId('skill-actions')[1].querySelector('button')!);
+		await userEvent.click(await screen.findByTestId('action-delete'));
+		const dialog = await screen.findByTestId('skill-delete-dialog');
+		finishFirstLookup();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(within(dialog).getByText('Delete "brand-voice"?')).toBeVisible();
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Delete skill' }));
+		await waitFor(() => expect(skillsStore.deleteSkill).toHaveBeenCalledWith('s2'));
+		expect(skillsStore.deleteSkill).not.toHaveBeenCalledWith('s1');
+	});
+
 	it('lists the custom MCP servers that serve the skill in the delete confirmation', async () => {
 		usageNoticeMock.mockResolvedValue(h('ul', { 'data-test-id': 'usage-notice' }, 'Sales tools'));
 		skillsStore.skills = [skill()];

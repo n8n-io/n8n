@@ -1194,6 +1194,8 @@ const pendingDelete = ref<{
 } | null>(null);
 const removeSourceOnDelete = ref(false);
 const DeleteUsageNotice = () => pendingDelete.value?.usageNotice ?? null;
+/** Only the latest delete opens the dialog, so a slow lookup cannot swap the skill in it. */
+let latestDeleteRequest = 0;
 
 /** `onDeleted` runs as soon as the delete succeeds, before the list reloads. */
 async function onDelete(skill: SkillListItem, onDeleted?: () => void) {
@@ -1204,8 +1206,10 @@ async function onDelete(skill: SkillListItem, onDeleted?: () => void) {
 			item.skillCount === 1 &&
 			item.canDelete,
 	);
+	const request = ++latestDeleteRequest;
 	// A delete takes the skill out of the custom MCP servers that serve it.
 	const usageNotice = await mcpServerUsageNotice('skill', skill.id);
+	if (request !== latestDeleteRequest) return;
 	removeSourceOnDelete.value = false;
 	pendingDelete.value = { skill, source, usageNotice, onDeleted };
 }

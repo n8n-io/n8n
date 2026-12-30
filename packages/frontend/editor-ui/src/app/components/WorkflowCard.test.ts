@@ -72,6 +72,9 @@ vi.mock('vue-router', async (importOriginal) => {
 	};
 });
 
+const usageNotice = vi.hoisted(() => ({ mcpServerUsageNotice: vi.fn(async () => null) }));
+vi.mock('@/app/utils/mcpServerUsageNotice', () => usageNotice);
+
 vi.mock('@n8n/composables/useToast', () => {
 	const showError = vi.fn();
 	const showMessage = vi.fn();
@@ -467,6 +470,26 @@ describe('WorkflowCard', () => {
 		expect(toast.showError).not.toHaveBeenCalled();
 		expect(toast.showToast).toHaveBeenCalledTimes(1);
 		expect(emitted()['workflow:archived']).toHaveLength(1);
+	});
+
+	it('does not archive another workflow when the list reuses the card during the server lookup', async () => {
+		let finishLookup = () => {};
+		usageNotice.mcpServerUsageNotice.mockReturnValueOnce(
+			new Promise<null>((resolve) => {
+				finishLookup = () => resolve(null);
+			}),
+		);
+		const first = createWorkflow({ id: 'wf-a', active: false, scopes: ['workflow:delete'] });
+		const second = createWorkflow({ id: 'wf-b', active: true, scopes: ['workflow:delete'] });
+		const { getByTestId, rerender } = renderComponent({ props: { data: first } });
+
+		await userEvent.click(within(getByTestId('workflow-card-actions')).getByRole('button'));
+		await userEvent.click(getByTestId('action-archive'));
+		await rerender({ data: second });
+		finishLookup();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(workflowsStore.archiveWorkflow).not.toHaveBeenCalled();
 	});
 
 	it("should confirm 'Archive' action on active workflows", async () => {

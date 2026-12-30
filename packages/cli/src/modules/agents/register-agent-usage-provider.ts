@@ -11,7 +11,6 @@ export function registerAgentUsageProvider(): void {
 	const credentialDependencyRepository = Container.get(AgentCredentialDependencyRepository);
 	const workflowDependencyRepository = Container.get(AgentWorkflowDependencyRepository);
 	const agentRepository = Container.get(AgentRepository);
-	const agentSkillRepository = Container.get(AgentSkillRepository);
 
 	Container.get(AgentUsageProviderProxy).registerProvider({
 		async findAgentUsages(resourceType, resourceIds) {
@@ -36,7 +35,8 @@ export function registerAgentUsageProvider(): void {
 
 			if (resourceType === 'skill') {
 				// A draft reference or a pin of a published version: the same set that blocks a delete.
-				const agentsBySkill = await agentSkillRepository.findUsingAgentIdsBySkill(resourceIds);
+				const agentsBySkill =
+					await Container.get(AgentSkillRepository).findUsingAgentIdsBySkill(resourceIds);
 				return [...agentsBySkill].flatMap(([skillId, agentIds]) =>
 					agentIds.map((agentId) => ({ agentId, resourceId: skillId })),
 				);
