@@ -100,13 +100,26 @@ Metrics auto-correct over time. As grouped tests run, they report actual executi
 
 ```typescript
 test.use({ capability: 'proxy' });
+```
 
-test.use({
-  capability: {
-	services: ['proxy'],
-	env: { MY_VAR: 'value' },
-  },
-});
+### Choose what a spec needs
+
+| The test needs | Write |
+|----------------|-------|
+| A running n8n | Nothing. Use unique names and assert by identity |
+| An empty database | The `@db:reset` tag. The harness resets the database before and after the test |
+| A service, for example a mail server | A named capability, for example `test.use({ capability: 'email' })` |
+| The same environment as the other specs of its suite | The config of the suite, for example `scheduler-test-config.ts` |
+| An environment variable that n8n reads only at start | An inline `capability` with a comment that gives the reason |
+
+Each inline `capability` object starts one more container stack, also when another spec has an
+equal object. Do not add one to set a product default or to isolate data.
+
+To count the pools, run this command. It does not need Docker:
+
+```bash
+node scripts/distribute-tests.mjs --matrix 40 --orchestrate --include-metadata 2>/dev/null \
+  | jq '[.[].fixturePools[]] | unique | length'
 ```
 
 ### Available Capabilities
@@ -260,4 +273,4 @@ node scripts/distribute-tests.mjs 14 0
 |---------|----------|
 | Specs not running | Check that the spec matches the Playwright project and `orchestration.specFilter` in `janitor.config.mjs` |
 | Unbalanced shards | Refresh metrics - durations may have drifted |
-| Worker not reused | Reuse the same capability constant for equivalent worker configurations |
+| Worker not reused | Use the config of the suite instead of an inline capability. See [Choose what a spec needs](#choose-what-a-spec-needs) |

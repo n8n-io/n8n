@@ -3,8 +3,6 @@ import { nanoid } from 'nanoid';
 
 import { test, expect } from '../../../fixtures/base';
 
-test.use({ capability: { env: { N8N_DEPRECATED_NODES_BLOCK: 'false' } } });
-
 const AGENT = '@n8n/n8n-nodes-langchain.agent';
 const PARSER = '@n8n/n8n-nodes-langchain.outputParserAutofixing';
 const VECTOR_STORE_TOOL = '@n8n/n8n-nodes-langchain.toolVectorStore';
@@ -97,7 +95,8 @@ test.describe(
 				// Archive first. The API refuses to delete a workflow that is not
 				// archived, so deleting straight away leaves the row behind.
 				await api.workflows.archive(workflowId);
-				await api.workflows.delete(workflowId);
+				// The API also refuses the delete until the unpublish is complete.
+				await expect(async () => await api.workflows.delete(workflowId)).toPass();
 			}
 
 			while (cleanupCredentialIds.length > 0) {

@@ -23,12 +23,6 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Core Application' }],
 	},
 	() => {
-		test('should fire an activated Schedule Trigger through the durable scheduler', async ({
-			api,
-		}) => {
-			await expectScheduleTriggerFires(api, makeScheduleTriggerWorkflow());
-		});
-
 		test('should execute each scheduled tick once', async ({ api }) => {
 			// The claim and fire-time guards must prevent duplicate executions.
 			const workflowId = await expectScheduleTriggerFires(api, makeScheduleTriggerWorkflow());

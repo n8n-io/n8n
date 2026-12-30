@@ -4,12 +4,6 @@ import { nanoid } from 'nanoid';
 import { setContextModuleSettings } from '../../../config/intercepts';
 import { expect, test } from '../../../fixtures/base';
 
-test.use({
-	capability: {
-		env: { N8N_ENABLED_MODULES: 'agents,instance-ai', TEST_ISOLATION: 'agent-chat-description' },
-	},
-});
-
 test.describe(
 	'Agent chat description and message typography',
 	{ annotation: [{ type: 'owner', description: 'Agent' }] },
