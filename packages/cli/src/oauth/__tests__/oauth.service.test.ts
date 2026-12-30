@@ -1954,6 +1954,7 @@ describe('OauthService', () => {
 			const credential = mock<CredentialsEntity>({
 				id: '1',
 				type: 'testOAuth2Api',
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'old-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id' };
@@ -1981,6 +1982,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'oAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'old-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'old-scope' };
@@ -2010,6 +2012,7 @@ describe('OauthService', () => {
 					id: '1',
 					type: credentialType,
 					isManaged: false,
+					shared: [] as any,
 				});
 				const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 				const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2037,6 +2040,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'wordpressOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2064,6 +2068,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'googleSheetsOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2091,6 +2096,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'googleCalendarOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2118,6 +2124,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'googleCloudStorageOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2145,6 +2152,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'zendeskOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2172,6 +2180,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'typeformOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2198,6 +2207,7 @@ describe('OauthService', () => {
 			const credential = mock<CredentialsEntity>({
 				id: '1',
 				type: 'testApi',
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'old-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'old-scope' };
@@ -2225,6 +2235,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'customOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2254,6 +2265,7 @@ describe('OauthService', () => {
 			const credential = mock<CredentialsEntity>({
 				id: '1',
 				type: 'gmailOAuth2',
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'stale-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id' };
@@ -2283,6 +2295,7 @@ describe('OauthService', () => {
 			const credential = mock<CredentialsEntity>({
 				id: '1',
 				type: 'unknownOAuth2Api',
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'stale-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id' };
@@ -2313,6 +2326,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'googleOAuth2Api',
 				isManaged: true,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id' };
@@ -2340,6 +2354,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'customOAuth2Api',
 				isManaged: true,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id' };
