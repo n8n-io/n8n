@@ -559,7 +559,8 @@ export class OidcService {
 
 		const user = await this.resolveUser(login.config, claims, userInfo);
 		const { hostname } = login.config.discoveryEndpoint;
-		await this.userAvatarService.syncSsoPicture(user, userInfo.picture, {
+		// The profile picture is optional. Its download must not delay sign-in.
+		void this.userAvatarService.syncSsoPicture(user, userInfo.picture, {
 			allowHostname: hostname,
 			provider: hostname,
 		});

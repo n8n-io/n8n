@@ -349,6 +349,7 @@ describe('UserAvatarService', () => {
 
 		beforeEach(() => {
 			request.mockReset();
+			personRepository.saveAvatarIfUnchanged.mockResolvedValue(true);
 			outboundHttp.requests.mockReturnValue(
 				mock<ReturnType<OutboundHttp['requests']>>({ request }),
 			);
@@ -368,31 +369,34 @@ describe('UserAvatarService', () => {
 		});
 
 		it('checks a stable URL on sign-in but does not rewrite identical bytes', async () => {
-			const user = userWith(null);
+			const user = userWith({
+				source: 'sso',
+				background: 'pink',
+				sso: { ...ssoImage('previous'), hash: avatarImageHash(PNG) },
+			});
 			const url = 'https://idp.example/me.png';
 			request.mockResolvedValue({ statusCode: 200, body: PNG });
 			await service.syncSsoPicture(user, url);
-			await service.syncSsoPicture(user, url);
 
-			expect(request).toHaveBeenCalledTimes(2);
 			expect(request).toHaveBeenCalledWith(
 				expect.objectContaining({ maxResponseBodyBytes: USER_AVATAR_MAX_FILE_SIZE_BYTES }),
 			);
-			expect(store.write).toHaveBeenCalledTimes(1);
-			expect(personRepository.saveAvatar).toHaveBeenCalledTimes(1);
+			expect(store.write).not.toHaveBeenCalled();
+			expect(personRepository.saveAvatarIfUnchanged).not.toHaveBeenCalled();
 			expect(store.delete).not.toHaveBeenCalled();
 		});
 
 		it('refreshes changed bytes at the same URL', async () => {
-			const user = userWith(null);
-			const url = 'https://idp.example/me.png';
-			request.mockResolvedValueOnce({ statusCode: 200, body: PNG });
-			await service.syncSsoPicture(user, url);
-			const previous = user.avatar?.sso;
+			const previous = { ...ssoImage('previous'), hash: avatarImageHash(PNG) };
+			const user = userWith({ source: 'sso', background: 'pink', sso: previous });
 			request.mockResolvedValueOnce({ statusCode: 200, body: png(256) });
-			await service.syncSsoPicture(user, url);
 
-			expect(user.avatar?.sso?.hash).toBe(avatarImageHash(png(256)));
+			await service.syncSsoPicture(user, 'https://idp.example/me.png');
+
+			expect(personRepository.saveAvatarIfUnchanged.mock.calls[0][2].sso?.hash).toBe(
+				avatarImageHash(png(256)),
+			);
+			expect(personRepository.saveAvatarIfUnchanged).toHaveBeenCalledBefore(store.delete);
 			expect(store.delete).toHaveBeenCalledExactlyOnceWith([previous]);
 		});
 
@@ -404,11 +408,14 @@ describe('UserAvatarService', () => {
 
 			expect(outboundHttp.requests).toHaveBeenCalledWith({ useDefaultSsrfPolicy: 'safe' });
 			expect(store.write).toHaveBeenCalledWith('user-1', 'sso', PNG, 'image/png');
-			expect(user.avatar).toMatchObject({
+			expect(user.avatar).toBeNull();
+			const [, expected, saved] = personRepository.saveAvatarIfUnchanged.mock.calls[0];
+			expect(expected).toBeNull();
+			expect(saved).toMatchObject({
 				source: 'sso',
 				sso: { storageKey: 'stored/sso' },
 			});
-			expect(user.avatar?.sso).not.toHaveProperty('provider');
+			expect(saved.sso).not.toHaveProperty('provider');
 		});
 
 		it('remembers which identity provider the picture is from', async () => {
@@ -420,7 +427,9 @@ describe('UserAvatarService', () => {
 				provider: 'idp.example',
 			});
 
-			expect(user.avatar?.sso?.provider).toBe('idp.example');
+			expect(personRepository.saveAvatarIfUnchanged.mock.calls[0][2].sso?.provider).toBe(
+				'idp.example',
+			);
 		});
 
 		it('refreshes the picture without overriding what the user chose', async () => {
@@ -430,10 +439,33 @@ describe('UserAvatarService', () => {
 
 			await service.syncSsoPicture(user, 'https://idp.example/new.png');
 
-			expect(user.avatar?.source).toBe('generated');
-			expect(user.avatar?.sso?.hash).toBe(avatarImageHash(PNG));
+			expect(personRepository.saveAvatarIfUnchanged).toHaveBeenCalledExactlyOnceWith(
+				user.id,
+				user.avatar,
+				{ ...user.avatar, sso: expect.objectContaining({ hash: avatarImageHash(PNG) }) },
+			);
 			expect(store.delete).toHaveBeenCalledWith([previous]);
 		});
+
+		it.each(['profile changed', 'save failed'])(
+			'discards only the new image if %s',
+			async (reason) => {
+				request.mockResolvedValue({ statusCode: 200, body: PNG });
+				const user = userWith({ source: 'sso', background: 'pink', sso: ssoImage('old-sso') });
+				if (reason === 'profile changed') {
+					personRepository.saveAvatarIfUnchanged.mockResolvedValueOnce(false);
+				} else {
+					personRepository.saveAvatarIfUnchanged.mockRejectedValueOnce(new Error('save failed'));
+				}
+
+				await service.syncSsoPicture(user, 'https://idp.example/new.png');
+
+				expect(store.delete).toHaveBeenCalledExactlyOnceWith([
+					expect.objectContaining({ storageKey: 'stored/sso' }),
+				]);
+				expect(user.avatar?.sso?.storageKey).toBe('old-sso');
+			},
+		);
 
 		it('gives a provider picture more room than an upload', async () => {
 			request.mockResolvedValue({ statusCode: 200, body: png(2048) });
@@ -488,7 +520,7 @@ describe('UserAvatarService', () => {
 			).resolves.toBeUndefined();
 
 			expect(user.avatar).toBeNull();
-			expect(personRepository.saveAvatar).not.toHaveBeenCalled();
+			expect(personRepository.saveAvatarIfUnchanged).not.toHaveBeenCalled();
 			expect(logger.warn).toHaveBeenCalled();
 		});
 	});

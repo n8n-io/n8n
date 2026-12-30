@@ -8,6 +8,7 @@ import {
 	ProjectRepository,
 	ServiceAccount,
 	User,
+	type UserAvatarRecord,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
@@ -73,6 +74,31 @@ describe('PersonRepository', () => {
 			.getRawOne<{ mfaEnabled: boolean | number }>();
 		return Boolean(row?.mfaEnabled);
 	}
+
+	describe('saveAvatarIfUnchanged', () => {
+		it('refreshes the sign-in snapshot but never overwrites a newer choice', async () => {
+			const { id } = await createMember();
+			const picture: UserAvatarRecord = {
+				source: 'sso',
+				background: 'pink',
+				sso: {
+					storedAt: 'fs',
+					storageKey: 'sso',
+					hash: 'abc',
+					mimeType: 'image/png',
+					syncedAt: new Date().toISOString(),
+				},
+			};
+			expect(await personRepository.saveAvatarIfUnchanged(id, null, picture)).toBe(true);
+			const { avatar } = await reloadPerson(id);
+			const updated = { ...picture, background: 'gray' as const };
+			expect(await personRepository.saveAvatarIfUnchanged(id, avatar, updated)).toBe(true);
+
+			expect(await personRepository.saveAvatarIfUnchanged(id, null, picture)).toBe(false);
+			expect(await personRepository.saveAvatarIfUnchanged(id, avatar, picture)).toBe(false);
+			expect((await reloadPerson(id)).avatar).toEqual(updated);
+		});
+	});
 
 	describe('lookups', () => {
 		it('finds a person by id and by email, but not a service account by id', async () => {

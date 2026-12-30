@@ -148,12 +148,11 @@ export class UserAvatarService {
 	}
 
 	/**
-	 * Stores the picture an identity provider supplied at sign-in. Never throws:
-	 * a picture that can't be fetched must not stop the sign-in. The picture
-	 * becomes the shown one only when the user hasn't chosen another.
+	 * Refreshes the provider picture in the background without changing the
+	 * login response. A concurrent profile edit always takes precedence.
 	 */
 	async syncSsoPicture(
-		user: AvatarUser,
+		{ id, avatar }: AvatarUser,
 		pictureUrl: unknown,
 		options: {
 			allowHostname?: string;
@@ -167,18 +166,19 @@ export class UserAvatarService {
 		try {
 			url = new URL(pictureUrl);
 		} catch {
-			this.logger.debug('Ignoring SSO picture with an invalid URL', { userId: user.id });
+			this.logger.debug('Ignoring SSO picture with an invalid URL', { userId: id });
 			return;
 		}
 		if (url.protocol !== 'https:') {
-			this.logger.debug('Ignoring SSO picture that is not served over https', { userId: user.id });
+			this.logger.debug('Ignoring SSO picture that is not served over https', { userId: id });
 			return;
 		}
 
+		let pending: StoredUserAvatarImage | undefined;
 		try {
 			const data = await this.fetchPicture(url, options.allowHostname);
 			const mimeType = await this.sniffImage(data, SSO_PICTURE_MAX_IMAGE_SIZE);
-			const previous = user.avatar?.sso;
+			const previous = avatar?.sso;
 			// Providers can replace the bytes at a stable URL or rotate the URL for the same image.
 			if (
 				previous &&
@@ -188,22 +188,25 @@ export class UserAvatarService {
 				return;
 			}
 
-			const image = await this.store.write(user.id, 'sso', data, mimeType);
-			const record = this.recordFor(user);
-			record.sso = {
-				...image,
-				syncedAt: new Date().toISOString(),
-				...(options.provider ? { provider: options.provider } : {}),
-			};
-			if (!user.avatar) record.source = 'sso';
-
-			await this.save(user, record);
+			pending = await this.store.write(id, 'sso', data, mimeType);
+			const saved = await this.personRepository.saveAvatarIfUnchanged(id, avatar, {
+				...(avatar ?? { source: 'sso', background: defaultBackgroundFor(id) }),
+				sso: {
+					...pending,
+					syncedAt: new Date().toISOString(),
+					...(options.provider ? { provider: options.provider } : {}),
+				},
+			});
+			if (!saved) return;
+			pending = undefined;
 			if (previous) await this.deleteQuietly([previous]);
 		} catch (error) {
 			this.logger.warn('Failed to store the profile picture supplied by the identity provider', {
-				userId: user.id,
+				userId: id,
 				error: error instanceof Error ? error.message : String(error),
 			});
+		} finally {
+			if (pending) await this.deleteQuietly([pending]);
 		}
 	}
 

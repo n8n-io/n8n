@@ -17,6 +17,7 @@ import type {
 	TransactionRunner,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 import type { Cipher, InstanceSettings } from 'n8n-core';
 import * as client from 'openid-client';
@@ -1897,14 +1898,17 @@ describe('OidcService', () => {
 			expect(fallbacks()).toEqual([]);
 		});
 
-		it('syncs the picture using the provider that handled the login', async () => {
+		it('returns the login while the provider picture is still downloading', async () => {
 			useSettingsRow();
 			const picture = `${ISSUER}/picture`;
 			vi.mocked(client.authorizationCodeGrant).mockResolvedValue(
 				tokensWith('id-token', { ...claims, picture }),
 			);
+			const download = createDeferredPromise();
+			userAvatarService.syncSsoPicture.mockReturnValueOnce(download.promise);
 
-			await callback();
+			await expect(callback()).resolves.toMatchObject({ user, idToken: 'id-token' });
+			download.resolve();
 
 			expect(userAvatarService.syncSsoPicture).toHaveBeenCalledWith(user, picture, {
 				allowHostname: 'source.example.com',
