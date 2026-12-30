@@ -62,12 +62,7 @@ import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 
 import { JobProcessor } from '../job-processor';
-<<<<<<< HEAD
-import type { Job } from '../scaling.types';
-=======
 import type { Job, JobMessage } from '../scaling.types';
-import type { SubExecutionTracker } from '../sub-execution-tracker';
->>>>>>> 1ab579532 (fix(core): Limit error size in `job-finished` message in queue mode (#48626))
 import { WebhookResponseRelay } from '../webhook-response-relay';
 import { CHAT_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 
@@ -801,7 +796,6 @@ describe('JobProcessor', () => {
 				mock(),
 				createManualExecutionServiceMock(run),
 				executionsConfig,
-				mock(),
 				mock(),
 				mock(),
 			);
