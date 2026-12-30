@@ -31,7 +31,7 @@ describe('findPlaceholderIds', () => {
 		['teamId', '[object Object]'],
 		['userIds', ['U0123', '<user-id>']],
 	])('finds the placeholder in %s: %j', (field, value) => {
-		expect(inBody(field, value)).toEqual([expect.stringContaining(`${field} = `)]);
+		expect(inBody(field, value)).toEqual([field]);
 	});
 
 	it.each([
@@ -69,7 +69,7 @@ describe('findPlaceholderIds', () => {
 
 	it('reads the path, the query, and nested, form and JSON bodies', () => {
 		const url = 'https://api.example.com/v1';
-		expect(findPlaceholderIds({ url: `${url}/boards/%7Bid%7D/lists` })).toEqual(['path = "{id}"']);
+		expect(findPlaceholderIds({ url: `${url}/boards/%7Bid%7D/lists` })).toEqual(['the URL path']);
 		expect(findPlaceholderIds({ url: `${url}/pages/YOUR_PAGE_ID` })).toHaveLength(1);
 		expect(findPlaceholderIds({ url: `${url}/x?channel=your-channel` })).toHaveLength(1);
 		expect(findPlaceholderIds({ url, qs: { board_id: '<id>' } })).toHaveLength(1);
@@ -80,7 +80,7 @@ describe('findPlaceholderIds', () => {
 				url,
 				body: { query: 'mutation {}', variables: { input: { teamId: 'TODO' } } },
 			}),
-		).toEqual(['teamId = "TODO"']);
+		).toEqual(['teamId']);
 	});
 
 	it('accepts paths of real services', () => {

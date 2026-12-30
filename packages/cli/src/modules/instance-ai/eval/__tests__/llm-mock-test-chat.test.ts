@@ -410,6 +410,24 @@ describe('LLM mock of one test chat', () => {
 	});
 
 	describe('tells the model how to treat an identifier', () => {
+		it('names the field of a placeholder and never shows its value', async () => {
+			const { backend, input, submissions, http, mcp } = setup();
+			const world = await backend.openWorld(input);
+			const value = 'live-value-77a1 {{ $json.id }}';
+			const encoded = encodeURIComponent(value);
+			const url = `https://api.notes.example/${encoded}/x?session_id=${encoded}`;
+			submissions.push({ type: 'json', body: { ok: true } });
+
+			await send(world, 'POST', url, { session_id: value, nested: { auth_id: [value] } });
+			await callTool(world, 'create_page', { session_id: value });
+
+			const sectionOf = (prompt = '') =>
+				prompt.split('## Identifiers of this request')[1].split('## Date anchors')[0];
+			expect(sectionOf(http[0])).toContain('session_id, auth_id, the URL path');
+			expect(sectionOf(mcp[0])).toContain('session_id');
+			expect(sectionOf(http[0]) + sectionOf(mcp[0])).not.toContain('live-value');
+		});
+
 		it('does not read an uploaded file byte by byte', async () => {
 			const { backend, input, submissions, http } = setup();
 			const world = await backend.openWorld(input);
@@ -421,7 +439,7 @@ describe('LLM mock of one test chat', () => {
 
 			expect(entries).not.toHaveBeenCalledWith(file);
 			entries.mockRestore();
-			expect(http[0]).toContain('channel = \\"TODO\\"');
+			expect(http[0]).toContain('needs an identifier, in: channel.');
 		});
 
 		it('plans no failure that the user did not ask for', async () => {
@@ -433,7 +451,7 @@ describe('LLM mock of one test chat', () => {
 		});
 
 		it.each([
-			['your-channel', 'channel = \\"your-channel\\". The setup of the caller is not complete'],
+			['your-channel', 'needs an identifier, in: channel. The setup of the caller is not complete'],
 			['C042ABCDEF', 'Any other identifier is VALID'],
 		])(
 			'gives the rule for the channel %s of an HTTP request and an MCP call',

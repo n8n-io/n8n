@@ -35,16 +35,17 @@ const PLACEHOLDER_FORMS = [
 /** Wrong as an ID only. A path can hold such a word: `/project/TODO` is a project key. */
 const PLACEHOLDER_WORDS = /^(TODO|TBD|FIXME|placeholder)$/;
 
-/** The ID fields of a value that hold a placeholder, as `field = "value"`. It reads a limited part. */
+/**
+ * The names of the ID fields that hold a placeholder. Never the value: such a field can also hold a
+ * secret, for example a session ID with an expression in it. It reads a limited part.
+ */
 export function findPlaceholderIdsIn(value: unknown): string[] {
 	const found: string[] = [];
 	let fieldsLeft = MAX_FIELDS;
 	const visit = (field: string, entry: unknown, depth: number) => {
 		if (fieldsLeft-- <= 0) return;
 		if (typeof entry === 'string') {
-			if (isPlaceholderId(field, entry)) {
-				found.push(`${field} = ${JSON.stringify(entry.slice(0, 100))}`);
-			}
+			if (isPlaceholderId(field, entry)) found.push(field);
 			return;
 		}
 		// Only plain data: a file, a buffer or a stream holds no IDs, and can have an entry for each byte.
@@ -74,7 +75,7 @@ function isPlaceholderId(field: string, value: string): boolean {
 	return [...PLACEHOLDER_FORMS, PLACEHOLDER_WORDS].some((form) => form.test(text));
 }
 
-/** The placeholders in the path, the query and the body of a request. */
+/** The places in the path, the query and the body of a request that hold a placeholder. */
 export function findPlaceholderIds(request: {
 	url: string;
 	qs?: unknown;
@@ -95,7 +96,7 @@ export function findPlaceholderIds(request: {
 	return [
 		...found,
 		...findPlaceholderIdsIn(Object.fromEntries(searchParams)),
-		...segments.map((segment) => `path = ${JSON.stringify(segment)}`),
+		...(segments.length > 0 ? ['the URL path'] : []),
 	];
 }
 
@@ -112,7 +113,8 @@ function readBody(body: unknown): unknown {
 /** The rules of a test chat for the IDs of a request. The mock cannot know which objects exist. */
 export function identifierRules(placeholders: string[]): string {
 	if (placeholders.length > 0) {
-		return `This request sends a placeholder where the API needs an identifier: ${placeholders.slice(0, 5).join(', ')}. The setup of the caller is not complete, and no such object exists, whatever the other sections say. Return the error that the real API gives for an unknown or malformed value there, with its real status, code and message. A success is wrong.`;
+		const places = [...new Set(placeholders)].slice(0, 5).join(', ');
+		return `This request sends a placeholder, such as TODO or an expression that was not filled in, where the API needs an identifier, in: ${places}. The setup of the caller is not complete, and no such object exists, whatever the other sections say. Return the error that the real API gives for an unknown or malformed value there, with its real status, code and message. A success is wrong.`;
 	}
 	return [
 		'Compare each identifier in this request with the form that this API uses:',
