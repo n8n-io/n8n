@@ -1,8 +1,9 @@
 import type { Iso8601DateTimeString } from '../datetime';
+import type { UserAvatar } from '../schemas/user-avatar.schema';
 import type { MinimalUser } from '../user';
 
 export type Collaborator = {
-	user: MinimalUser;
+	user: MinimalUser & { avatar?: UserAvatar };
 	lastSeen: Iso8601DateTimeString;
 };
 

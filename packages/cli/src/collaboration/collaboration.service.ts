@@ -1,5 +1,6 @@
-import type { PushPayload } from '@n8n/api-types';
+import type { CollaborationTarget, PushPayload } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
+import { GlobalConfig } from '@n8n/config';
 import { UserRepository } from '@n8n/db';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -27,6 +28,7 @@ import { Push } from '@/push';
 import type { OnPushMessage } from '@/push/types';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { AccessService } from '@/services/access.service';
+import { toPublicAvatar } from '@/user-avatar/user-avatar.utils';
 
 const OPEN_WORKFLOW_CHECK_BATCH_SIZE = 100;
 
@@ -48,6 +50,7 @@ export class CollaborationService {
 		private readonly userRepository: UserRepository,
 		private readonly accessService: AccessService,
 		private readonly agentProjectLookup: AgentProjectLookupProxy,
+		private readonly globalConfig: GlobalConfig,
 	) {}
 
 	init() {
@@ -129,7 +132,7 @@ export class CollaborationService {
 
 		await this.state.addCollaborator(workflowId, userId, clientId);
 
-		await this.sendWorkflowUsersChangedMessage(workflowId);
+		await this.sendUsersChangedMessage({ workflowId });
 	}
 
 	private async handleWorkflowClosed(
@@ -151,26 +154,25 @@ export class CollaborationService {
 
 		await this.state.removeCollaborator(workflowId, clientId);
 
-		await this.sendWorkflowUsersChangedMessage(workflowId);
+		await this.sendUsersChangedMessage({ workflowId });
 	}
 
-	private async sendWorkflowUsersChangedMessage(workflowId: Workflow['id']) {
-		// We have already validated that all active workflow users
-		// have proper access to the workflow, so we don't need to validate it again
-		const collaborators = await this.state.getCollaborators(workflowId);
-		const userIds = collaborators.map((user) => user.userId);
+	private async sendUsersChangedMessage(target: CollaborationTarget) {
+		const collaborators =
+			target.workflowId !== undefined
+				? await this.state.getCollaborators(target.workflowId)
+				: await this.state.getAgentCollaborators(target.agentId);
+		if (collaborators.length === 0) return;
 
-		if (userIds.length === 0) {
-			return;
-		}
+		const lastSeen = new Map(collaborators.map((entry) => [entry.userId, entry.lastSeen]));
+		const userIds = [...lastSeen.keys()];
 		const users = await this.userRepository.getByIds(this.userRepository.manager, userIds);
-		const activeCollaborators = users.map((user) => ({
-			user: user.toIUser(),
-			lastSeen: collaborators.find(({ userId }) => userId === user.id)!.lastSeen,
-		}));
 		const msgData: PushPayload<'collaboratorsChanged'> = {
-			workflowId,
-			collaborators: activeCollaborators,
+			...target,
+			collaborators: users.map((user) => ({
+				user: { ...user.toIUser(), avatar: toPublicAvatar(this.globalConfig, user) },
+				lastSeen: lastSeen.get(user.id)!,
+			})),
 		};
 
 		this.push.sendToUsers({ type: 'collaboratorsChanged', data: msgData }, userIds);
@@ -466,7 +468,7 @@ export class CollaborationService {
 
 		await this.state.addAgentCollaborator(agentId, userId, clientId);
 
-		await this.sendAgentUsersChangedMessage(agentId);
+		await this.sendUsersChangedMessage({ agentId });
 	}
 
 	private async handleAgentClosed(userId: User['id'], clientId: string, msg: AgentClosedMessage) {
@@ -484,27 +486,7 @@ export class CollaborationService {
 
 		await this.state.removeAgentCollaborator(agentId, clientId);
 
-		await this.sendAgentUsersChangedMessage(agentId);
-	}
-
-	private async sendAgentUsersChangedMessage(agentId: string) {
-		const collaborators = await this.state.getAgentCollaborators(agentId);
-		const userIds = collaborators.map((user) => user.userId);
-
-		if (userIds.length === 0) {
-			return;
-		}
-		const users = await this.userRepository.getByIds(this.userRepository.manager, userIds);
-		const activeCollaborators = users.map((user) => ({
-			user: user.toIUser(),
-			lastSeen: collaborators.find(({ userId }) => userId === user.id)!.lastSeen,
-		}));
-		const msgData: PushPayload<'collaboratorsChanged'> = {
-			agentId,
-			collaborators: activeCollaborators,
-		};
-
-		this.push.sendToUsers({ type: 'collaboratorsChanged', data: msgData }, userIds);
+		await this.sendUsersChangedMessage({ agentId });
 	}
 
 	private async handleAgentWriteAccessRequested(

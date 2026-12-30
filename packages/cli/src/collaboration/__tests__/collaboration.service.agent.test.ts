@@ -1,5 +1,6 @@
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
+import type { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 
 import type { AgentProjectLookupProxy, CollaborationState } from '@n8n/backend-services';
@@ -60,6 +61,7 @@ describe('CollaborationService — agent messages', () => {
 			userRepository,
 			mock<AccessService>(),
 			agentProjectLookup,
+			mock<GlobalConfig>({ path: '/n8n/', endpoints: { rest: 'api' } }),
 		);
 	});
 
@@ -71,6 +73,62 @@ describe('CollaborationService — agent messages', () => {
 		await service.handleUserMessage(userId, 'client-1', msg);
 
 		expect(state.addAgentCollaborator).toHaveBeenCalledWith('agent-1', userId, 'client-1');
+	});
+
+	it('sends only the selected public picture to agent collaborators', async () => {
+		const lastSeen = new Date().toISOString();
+		state.getAgentCollaborators.mockResolvedValue([{ userId, clientId: 'client-1', lastSeen }]);
+		const image = {
+			storedAt: 'fs' as const,
+			storageKey: 'private',
+			mimeType: 'image/png' as const,
+			hash: 'abc',
+		};
+		const user = mock<User>({
+			id: userId,
+			avatar: {
+				source: 'sso',
+				background: 'pink',
+				sso: { ...image, provider: 'idp.example', syncedAt: lastSeen },
+				upload: { ...image, storageKey: 'inactive' },
+			},
+		});
+		user.toIUser.mockReturnValue({
+			id: userId,
+			firstName: 'Sam',
+			lastName: 'Lee',
+			email: 'sam@example.com',
+		});
+		userRepository.getByIds.mockResolvedValue([user]);
+
+		await service.handleUserMessage(userId, 'client-1', {
+			type: 'agentOpened',
+			agentId: 'agent-1',
+		});
+
+		expect(userRepository.getByIds).toHaveBeenCalledTimes(1);
+		expect(push.sendToUsers).toHaveBeenCalledExactlyOnceWith(
+			{
+				type: 'collaboratorsChanged',
+				data: {
+					agentId: 'agent-1',
+					collaborators: [
+						{
+							lastSeen,
+							user: {
+								...user.toIUser(),
+								avatar: {
+									source: 'sso',
+									background: 'pink',
+									sso: { url: '/n8n/api/users/user-1/avatar/sso?v=abc' },
+								},
+							},
+						},
+					],
+				},
+			},
+			[userId],
+		);
 	});
 
 	it('does not add a collaborator on agentOpened when the user lacks read access', async () => {

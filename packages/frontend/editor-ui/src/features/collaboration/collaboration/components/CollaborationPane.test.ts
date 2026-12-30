@@ -60,6 +60,32 @@ describe('CollaborationPane', () => {
 		expect(queryByTestId(`user-stack-avatar-${MEMBER_USER_2.id}`)).toBeNull();
 	});
 
+	it('shows a picture from the presence update even if the collaborator is not in the users store', async () => {
+		const url = '/rest/users/guest/avatar/sso?v=abc';
+		const guest = {
+			id: 'guest',
+			firstName: 'Sam',
+			lastName: 'Lee',
+			email: 'sam@example.com',
+			avatar: { source: 'sso', background: 'pink', sso: { url } },
+		};
+		const { getByTestId } = renderComponent({
+			pinia: createTestingPinia({
+				initialState: {
+					...initialState,
+					[STORES.COLLABORATION]: {
+						collaborators: [{ user: OWNER_USER }, { user: guest }],
+					},
+				},
+			}),
+		});
+		await waitAllPromises();
+
+		const image = getByTestId('user-stack-avatar-guest').querySelector('img');
+		expect(image).toHaveAttribute('src', url);
+		expect(image).toHaveAttribute('alt', 'Sam Lee');
+	});
+
 	it('should always render the current user first in the list', async () => {
 		const { getByTestId } = renderComponent();
 		await waitAllPromises();

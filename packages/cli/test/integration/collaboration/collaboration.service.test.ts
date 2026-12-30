@@ -4,7 +4,7 @@ import {
 	testDb,
 	mockInstance,
 } from '@n8n/backend-test-utils';
-import type { User } from '@n8n/db';
+import { PersonRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { createMember, createOwner } from '@test-integration/db/users';
 import type { IWorkflowBase } from 'n8n-workflow';
@@ -108,6 +108,41 @@ describe('CollaborationService', () => {
 	};
 
 	describe('workflow opened message', () => {
+		it('includes the selected avatar from the database in the workflow presence update', async () => {
+			const member = await createMember();
+			await shareWorkflowWithUsers(workflow, [member]);
+			await Container.get(PersonRepository).saveAvatar(member.id, {
+				source: 'upload',
+				background: 'gray',
+				upload: { storedAt: 'fs', storageKey: 'private', hash: 'abc', mimeType: 'image/png' },
+			});
+
+			await sendWorkflowOpenedMessage(workflow.id, member.id);
+
+			expect(pushService.sendToUsers).toHaveBeenCalledWith(
+				{
+					type: 'collaboratorsChanged',
+					data: {
+						workflowId: workflow.id,
+						collaborators: [
+							{
+								lastSeen: expect.any(String),
+								user: {
+									...member.toIUser(),
+									avatar: {
+										source: 'upload',
+										background: 'gray',
+										upload: { url: `/rest/users/${member.id}/avatar/upload?v=abc` },
+									},
+								},
+							},
+						],
+					},
+				},
+				[member.id],
+			);
+		});
+
 		it('should emit collaboratorsChanged after workflowOpened', async () => {
 			// Arrange
 			const sendToUsersSpy = pushService.sendToUsers;
