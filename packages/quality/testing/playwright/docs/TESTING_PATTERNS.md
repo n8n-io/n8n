@@ -27,13 +27,7 @@ await memberN8n.navigate.toWorkflows();
 
 ## Configure an isolated environment
 
-Set `test.use()` at file scope. Give `TEST_ISOLATION` a unique value when tests need a fresh database.
-
-```typescript
-test.use({ capability: { env: { TEST_ISOLATION: 'my-feature' } } });
-```
-
-Add `@db:reset` to a describe block when each test must reset the database. This reset works only in container mode. See [Playwright fixtures](../fixtures/capabilities.ts) for available capabilities.
+Most specs need no `test.use()`. Add `@db:reset` to a describe block when each test needs an empty database. This reset works only in container mode. See [Choose what a spec needs](ORCHESTRATION.md#choose-what-a-spec-needs) before you add a `capability`.
 
 ## Set a feature override
 
