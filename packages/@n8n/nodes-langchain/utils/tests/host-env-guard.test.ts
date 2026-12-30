@@ -764,6 +764,7 @@ const createContext = (testCase: Case) => {
 	const egressFilter = mock<NodeEgressFilter>({ validateUrl: async () => ({ ok: true }) as never });
 	ctx.helpers = mock<ISupplyDataFunctions['helpers']>({
 		getSecureEgressFilter: () => egressFilter,
+		withGatewayCreditsBackup: (_type, fetchFn) => fetchFn,
 	});
 	return ctx;
 };

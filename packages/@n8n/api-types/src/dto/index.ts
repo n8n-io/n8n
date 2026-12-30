@@ -348,6 +348,10 @@ export { CredentialsGetOneRequestQuery } from './credentials/credentials-get-one
 export { CredentialsGetManyRequestQuery } from './credentials/credentials-get-many-request.dto';
 export { GenerateCredentialNameRequestQuery } from './credentials/generate-credential-name.dto';
 export type { CredentialConnectionStatus } from './credentials/credential-connection-status';
+export type {
+	GatewayCreditsBackupAvailability,
+	GatewayCreditsBackupUnavailableReason,
+} from './credentials/gateway-credits-backup';
 
 export {
 	MAX_PINNED_DATA_SIZE,
