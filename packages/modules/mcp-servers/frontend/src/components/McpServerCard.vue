@@ -101,7 +101,9 @@ function onAction(action: CardAction) {
 				<div :class="$style.actions" data-test-id="mcp-server-card-actions" @click.stop.prevent>
 					<N8nActionDropdown
 						:items="actions"
-						:aria-label="i18n.baseText('mcpServers.server.menu')"
+						:aria-label="
+							i18n.baseText('generic.moreActionsFor', { interpolate: { name: server.name } })
+						"
 						placement="bottom-end"
 						@select="onAction"
 					/>

@@ -446,6 +446,34 @@ describe('NodesMode', () => {
 		},
 	);
 
+	it('shows a node from outside the subcategory under "Results in other categories"', async () => {
+		vi.spyOn(useNodeCreatorStore(), 'mergedNodes', 'get').mockReturnValue([
+			mockSimplifiedNodeType({ name: 'n8n-nodes-base.editImage', displayName: 'Edit Image' }),
+		]);
+		const viewStacks = useViewStacks();
+		viewStacks.pushViewStack({
+			title: 'On app event',
+			mode: 'nodes',
+			rootView: TRIGGER_NODE_CREATOR_VIEW,
+			hasSearch: true,
+			search: 'edit image',
+			items: [],
+		});
+
+		render({ pinia });
+		await nextTick();
+
+		expect(screen.getByText('Results in other categories')).toBeInTheDocument();
+		expect(screen.getByText('Edit Image')).toBeInTheDocument();
+
+		viewStacks.updateCurrentViewStack({ search: 'edit image123123' });
+		await nextTick();
+
+		expect(screen.getByTestId('node-creator-no-results')).toBeInTheDocument();
+		expect(screen.queryByText('Results in other categories')).not.toBeInTheDocument();
+		expect(screen.queryByText('Edit Image')).not.toBeInTheDocument();
+	});
+
 	it('keeps the MCP client pinned once and shows the MCP empty state for no results', async () => {
 		const mcpClient = mcpClientElement();
 		const viewStacks = useViewStacks();

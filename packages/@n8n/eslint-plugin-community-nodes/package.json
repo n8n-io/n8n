@@ -11,8 +11,8 @@
     }
   },
   "scripts": {
-    "build": "tsc --project tsconfig.build.json",
-    "build:unchecked": "tsc --project tsconfig.build.json --noCheck",
+    "build": "tsrs --fast --project tsconfig.build.json",
+    "build:unchecked": "tsrs --fast --project tsconfig.build.json --noCheck",
     "build:docs": "pnpm build && eslint-doc-generator",
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
@@ -24,8 +24,8 @@
     "test": "vitest run",
     "test:unit": "vitest run",
     "test:dev": "vitest",
-    "typecheck": "tsc --noEmit",
-    "watch": "tsc --watch --project tsconfig.build.json"
+    "typecheck": "tsrs --fast --noEmit",
+    "watch": "tsrs --fast --watch --project tsconfig.build.json"
   },
   "dependencies": {
     "@n8n/constants": "workspace:*",
@@ -49,11 +49,11 @@
     "@types/node": "catalog:",
     "@types/pluralize": "catalog:",
     "@typescript-eslint/rule-tester": "catalog:",
-    "@typescript/native": "catalog:typescript-tooling",
     "eslint-doc-generator": "^2.2.2",
     "eslint-plugin-eslint-plugin": "^7.0.0",
     "n8n-workflow": "workspace:*",
     "rimraf": "catalog:",
+    "tsrs": "catalog:",
     "typescript": "catalog:typescript-tooling",
     "vite": "catalog:",
     "vitest": "catalog:"

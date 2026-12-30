@@ -4,8 +4,8 @@ import type {
 	McpServerRequestOutcome,
 } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
+import { McpObservability } from '@n8n/backend-services/observability';
 import { Service } from '@n8n/di';
-import { isRecord } from '@n8n/utils/is-record';
 
 import type { OAuthFlowStepSignal, OAuthFlowStepsPort } from '../ports/oauth-flow-steps.port';
 import type {
@@ -18,25 +18,6 @@ import {
 	McpServerProtectedResource,
 } from './mcp-server-protected-resource.service';
 
-const KNOWN_MCP_METHODS: ReadonlySet<string> = new Set([
-	'initialize',
-	'notifications/initialized',
-	'ping',
-	'tools/list',
-	'tools/call',
-	'resources/list',
-	'resources/templates/list',
-	'resources/read',
-	'prompts/list',
-	'prompts/get',
-	'skills/list',
-	'skills/get',
-	'server/discover',
-	'notifications/cancelled',
-	'logging/setLevel',
-	'completion/complete',
-]);
-
 /** Cap per-method duration samples per hour to bound memory on busy main instances. */
 const MAX_DURATION_SAMPLES = 4096;
 
@@ -44,19 +25,6 @@ interface DurationBucket {
 	samples: number[];
 	count: number;
 	max: number;
-}
-
-/**
- * Extracts a bounded MCP method label from a JSON-RPC request body so arbitrary client strings
- * cannot cause unbounded memory or warehouse column growth.
- */
-export function normalizeMcpMethod(body: unknown): string {
-	const item = Array.isArray(body) ? body[0] : body;
-	if (!isRecord(item) || typeof item.method !== 'string' || item.method.trim() === '') {
-		return 'unknown';
-	}
-	const method = item.method.trim();
-	return KNOWN_MCP_METHODS.has(method) ? method : 'other';
 }
 
 function summarizeDurations(method: string, bucket: DurationBucket): McpServerMethodDurationRow {
@@ -92,6 +60,7 @@ export class McpServerRequestMetricsService {
 	constructor(
 		private readonly events: EventService,
 		private readonly resources: McpServerProtectedResource,
+		private readonly observability: McpObservability,
 	) {}
 
 	start(oauthSteps: OAuthFlowStepsPort): void {
@@ -152,6 +121,7 @@ export class McpServerRequestMetricsService {
 		if (row) row.count++;
 		else this.oauthCounts.set(countKey, { step, outcome, count: 1 });
 		this.totalEvents++;
+		this.observability.recordOAuthStep('custom', step, outcome);
 	}
 
 	/** Emits the hourly summary if any activity was recorded, then resets all in-memory counters. */

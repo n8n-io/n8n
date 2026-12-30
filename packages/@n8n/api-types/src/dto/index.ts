@@ -236,9 +236,7 @@ export {
 	type ExecutionUsageSource,
 } from './execution-limits/execution-usage.dto';
 export {
-	ListProjectExecutionUsageQueryDto,
 	ProjectExecutionUsageDto,
-	ProjectExecutionUsageListDto,
 	ProjectExecutionUsageListItemDto,
 	toProjectExecutionUsage,
 	toProjectExecutionUsageListItem,
@@ -246,6 +244,16 @@ export {
 	type ProjectUsageSource,
 	type ProjectUsageWithPolicySource,
 } from './execution-limits/project-execution-usage.dto';
+export {
+	InstanceExecutionLimitStatusDto,
+	ListProjectExecutionLimitStatusQueryDto,
+	ProjectExecutionLimitStatusDto,
+	ProjectExecutionLimitStatusListDto,
+	ProjectExecutionLimitStatusListItemDto,
+	toInstanceExecutionLimitStatus,
+	toProjectExecutionLimitStatus,
+	toProjectExecutionLimitStatusListItem,
+} from './execution-limits/execution-limit-status.dto';
 
 export {
 	MODEL_USAGE_CALL_SORT_KEYS,
@@ -340,6 +348,10 @@ export { CredentialsGetOneRequestQuery } from './credentials/credentials-get-one
 export { CredentialsGetManyRequestQuery } from './credentials/credentials-get-many-request.dto';
 export { GenerateCredentialNameRequestQuery } from './credentials/generate-credential-name.dto';
 export type { CredentialConnectionStatus } from './credentials/credential-connection-status';
+export type {
+	GatewayCreditsBackupAvailability,
+	GatewayCreditsBackupUnavailableReason,
+} from './credentials/gateway-credits-backup';
 
 export {
 	MAX_PINNED_DATA_SIZE,
@@ -1100,3 +1112,18 @@ export {
 export { CreateCustomFieldDefinitionDto } from './custom-fields/create-custom-field-definition.dto';
 export { UpdateCustomFieldDefinitionDto } from './custom-fields/update-custom-field-definition.dto';
 export { customFieldValuesInputSchema } from './custom-fields/custom-field-values.schema';
+export {
+	customFieldsFilterSchema,
+	type CustomFieldsFilter,
+} from './custom-fields/custom-fields-filter.schema';
+export {
+	CreateCustomFieldPublicDto,
+	CustomFieldDefinitionListPublicDto,
+	CustomFieldDefinitionPublicDto,
+	customFieldDefinitionPublicSchema,
+	customFieldsFilterQueryPublicSchema,
+	customFieldValuesInputPublicSchema,
+	customFieldValuesPublicSchema,
+	ListCustomFieldsPublicQueryDto,
+	UpdateCustomFieldPublicDto,
+} from './custom-fields/custom-field-public.dto';

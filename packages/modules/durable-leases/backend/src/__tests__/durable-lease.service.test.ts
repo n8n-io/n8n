@@ -18,7 +18,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { LeaseTransaction } from '../durable-lease.service';
 import { DurableLeaseService } from '../durable-lease.service';
-import { PrometheusLeaseMetricsService } from '../lease-metrics.service';
+import { LeaseMetricsCollector } from '../lease-metrics.collector';
 
 describe('DurableLeaseService', () => {
 	const validTimings = {
@@ -290,7 +290,7 @@ describe('DurableLeaseService', () => {
 			expect(sessions.countUnexpired).not.toHaveBeenCalled();
 
 			mockInstance(PrometheusMetricsConfig, { prefix: 'test_', includeLeaseMetrics: true });
-			Container.get(PrometheusLeaseMetricsService).init({ app: mock(), promClient });
+			Container.get(LeaseMetricsCollector).init({ app: mock(), promClient });
 			await vi.advanceTimersByTimeAsync(5000);
 			await service.stop();
 

@@ -9,8 +9,7 @@ export const skillImportIssueSchema = z.object({
 export type SkillImportIssue = z.infer<typeof skillImportIssueSchema>;
 
 export const importedSkillSummarySchema = z.object({
-	sourceSkillId: z.string(),
-	localId: z.string(),
+	skillId: z.string(),
 	name: z.string(),
 	projectId: z.string().nullable(),
 	status: z.enum(['created', 'updated', 'unchanged', 'skipped', 'deleted']),

@@ -2545,12 +2545,13 @@ describe('AgentExecutionOrchestratorService', () => {
 				message: 'hello',
 				user,
 				memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+				source: 'instance-ai',
 				simulation,
 			}),
 		);
 
 		expect(simulation).toHaveBeenCalledWith('thread-1');
-		expect(session.markTestChat).toHaveBeenCalled();
+		expect(session.markTestChat).toHaveBeenCalledExactlyOnceWith('instance-ai');
 		expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
 			expect.objectContaining({ simulation: session, allowBackgroundTasks: false }),
 		);
@@ -2756,6 +2757,32 @@ describe('AgentExecutionOrchestratorService', () => {
 		expect(session.markTestChat.mock.invocationCallOrder[0]).toBeLessThan(
 			runtime.agent.stream.mock.invocationCallOrder[0],
 		);
+	});
+
+	it('stops the requests of the test world when the user stops the admitted turn', async () => {
+		const { service, runtimeLoader, chatExecutionService } = makeService();
+		runtimeLoader.loadRuntime.mockResolvedValue(
+			makeRuntime([{ type: 'finish', finishReason: 'stop' }]),
+		);
+		const register = vi.spyOn(chatExecutionService, 'register');
+		const session = mock<SimulationSession>();
+		const turn = new AbortController();
+		session.newTurnController.mockReturnValue(turn);
+
+		await collect(
+			service.executeForChat({
+				agentId,
+				projectId,
+				message: 'hello',
+				user,
+				memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+				previewChat: true,
+				simulation: vi.fn().mockResolvedValue(session),
+			}),
+		);
+
+		// Stop aborts the registered controller, and the session gives its signal to each request.
+		expect(register).toHaveBeenCalledWith(expect.anything(), turn);
 	});
 
 	it('executes in-app chat against the draft runtime with the caller source', async () => {
@@ -5355,6 +5382,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			),
 		});
 		runtimeLoader.loadRuntime.mockResolvedValue(makeRuntime());
+		const session = mock<SimulationSession>();
 
 		const run = collect(
 			service.resumeForChat({
@@ -5366,7 +5394,8 @@ describe('AgentExecutionOrchestratorService', () => {
 				user,
 				usePublishedVersion: false,
 				integrationType: N8N_CHAT_INTEGRATION_TYPE,
-				simulation: vi.fn().mockResolvedValue(mock<SimulationSession>()),
+				source: 'instance-ai',
+				simulation: vi.fn().mockResolvedValue(session),
 			}),
 		);
 
@@ -5375,6 +5404,7 @@ describe('AgentExecutionOrchestratorService', () => {
 			expect(runtimeLoader.loadRuntime).toHaveBeenCalledWith(
 				expect.objectContaining({ sandboxPrincipalHash: testChatHash }),
 			);
+			expect(session.markTestChat).toHaveBeenCalledExactlyOnceWith('instance-ai');
 		} else {
 			await expect(run).rejects.toThrow('unavailable');
 			expect(runtimeLoader.loadRuntime).not.toHaveBeenCalled();

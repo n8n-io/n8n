@@ -22,7 +22,7 @@ const draftMcpServerToolSchema = z
 	})
 	.strict()
 	.refine(({ field, inputName }) => (field === 'inputDescription') === (inputName !== undefined), {
-		message: 'Send `inputName` with `field: "inputDescription"`, and only with it.',
+		error: 'Send `inputName` with `field: "inputDescription"`, and only with it.',
 		path: ['inputName'],
 	});
 

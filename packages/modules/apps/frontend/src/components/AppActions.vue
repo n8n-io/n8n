@@ -52,6 +52,11 @@ async function onAction(action: string) {
 
 <template>
 	<span v-if="canDelete" data-test-id="app-actions">
-		<N8nActionDropdown :items="actions" placement="bottom-end" @select="onAction" />
+		<N8nActionDropdown
+			:items="actions"
+			:aria-label="i18n.baseText('generic.moreActionsFor', { interpolate: { name: app.name } })"
+			placement="bottom-end"
+			@select="onAction"
+		/>
 	</span>
 </template>

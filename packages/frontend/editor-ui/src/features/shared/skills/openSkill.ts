@@ -1,3 +1,4 @@
+import type { SkillViewerOptions } from '@n8n/frontend-module-sdk';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { AgentSkillModalData } from '@/features/agents/components/AgentSkillModal.vue';
 import { AGENT_SKILL_MODAL_KEY } from '@/features/agents/constants';
@@ -12,18 +13,7 @@ import { useSaveSkillContent } from './useSaveSkillContent';
 /** The number of the newest call. A load that ends after a newer call opens nothing. */
 let newestRequest = 0;
 
-export type OpenSkillOptions = {
-	skillId: string;
-	/**
-	 * Adds a remove action to the footer, for example "Remove" from an MCP server. The editor calls
-	 * this and then closes. It does not wait for the result.
-	 */
-	onRemove?: () => void | Promise<void>;
-	/** The label of the remove action. */
-	removeLabel?: string;
-	/** The caller aborts this when it goes away, so the editor does not open on another view. */
-	signal?: AbortSignal;
-};
+export type OpenSkillOptions = SkillViewerOptions;
 
 /**
  * Opens a saved skill in the skill editor, for a place that only lists the skill, such as an
@@ -66,6 +56,14 @@ export async function openSkill(options: OpenSkillOptions): Promise<boolean> {
 		latestVersion: detail.latestVersion,
 		existingSkillNames: [],
 		showOpenInHub: true,
+		...(options.onAttach
+			? {
+					skillRefsEnabled: true,
+					pickerTarget: 'mcp_server' as const,
+					getAttachedSkills: options.getAttachedSkills,
+					onAttach: async (skill) => await options.onAttach?.(skill.id),
+				}
+			: {}),
 		...(options.onRemove
 			? {
 					onRemove: async () => await options.onRemove?.(),

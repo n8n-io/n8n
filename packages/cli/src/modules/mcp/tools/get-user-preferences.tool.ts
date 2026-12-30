@@ -9,6 +9,7 @@ import {
 	type TelemetryProxy,
 } from '@n8n/backend-services';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import {
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
 	MCP_USER_PREFERENCES_TRIGGER_CLAUSE,
@@ -183,11 +184,14 @@ export const createGetUserPreferencesTool = (
 			// `isError` plus the `error` field keep it distinct from "no preferences", which
 			// would send the assistant off to build against nothing.
 			const output = { hasPreferences: false, preferences: [], error: message };
-			return {
-				content: [{ type: 'text', text: `Could not read the saved preferences: ${message}` }],
-				structuredContent: output,
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: `Could not read the saved preferences: ${message}` }],
+					structuredContent: output,
+					isError: true,
+				},
+				error,
+			);
 		}
 	},
 });

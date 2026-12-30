@@ -19,6 +19,7 @@ import type { WorkflowPublicationStatusService } from '@/workflows/publication/w
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { WorkflowAccessError } from '../mcp.errors';
 import type {
@@ -185,10 +186,13 @@ export const createPublishWorkflowTool = (
 			};
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
-			return {
-				content: [{ type: 'text', text: jsonStringify(output) }],
-				structuredContent: output,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: jsonStringify(output) }],
+					structuredContent: output,
+				},
+				error,
+			);
 		}
 	},
 });

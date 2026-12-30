@@ -11,6 +11,7 @@ import {
 	workflowSettingsFieldDocs,
 } from './workflow-public.openapi';
 import { readOnlyPublicSchema } from '../../schemas/read-only-public.schema';
+import { customFieldValuesInputPublicSchema } from '../custom-fields/custom-field-public.dto';
 
 const customTelemetryTagPublicSchema = z
 	.object({
@@ -157,7 +158,7 @@ const staticDataWritePublicSchema = z
 						return false;
 					}
 				},
-				{ message: 'must be a JSON string' },
+				{ error: 'must be a JSON string' },
 			)
 			.meta({ format: 'jsonString' }),
 		z.record(z.string(), z.unknown()),
@@ -181,7 +182,7 @@ export const workflowWritePublicShape = {
 	connections: z
 		.custom<IConnections>(
 			(value) => typeof value === 'object' && value !== null && !Array.isArray(value),
-			{ message: 'must be object' },
+			{ error: 'must be object' },
 		)
 		.meta(connectionsOpenApi),
 	settings: workflowSettingsWritePublicSchema,
@@ -201,4 +202,5 @@ export const workflowWritePublicShape = {
 	tags: readOnlyPublicSchema(workflowCreateReadOnlyFieldDocs.tags),
 	shared: z.array(sharedWorkflowWritePublicSchema).optional().meta(workflowCreateFieldDocs.shared),
 	activeVersion: readOnlyPublicSchema(workflowCreateReadOnlyFieldDocs.activeVersion),
+	customFields: customFieldValuesInputPublicSchema.optional(),
 } as const;

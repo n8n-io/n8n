@@ -100,13 +100,26 @@ Metrics auto-correct over time. As grouped tests run, they report actual executi
 
 ```typescript
 test.use({ capability: 'proxy' });
+```
 
-test.use({
-  capability: {
-	services: ['proxy'],
-	env: { MY_VAR: 'value' },
-  },
-});
+### Choose what a spec needs
+
+| The test needs | Write |
+|----------------|-------|
+| A running n8n | Nothing. Use unique names and assert by identity |
+| An empty database | The `@db:reset` tag. The harness resets the database before and after the test |
+| A service, for example a mail server | A named capability, for example `test.use({ capability: 'email' })` |
+| The same environment as the other specs of its suite | The config of the suite, for example `scheduler-test-config.ts` |
+| An environment variable that n8n reads only at start | An inline `capability` with a comment that gives the reason |
+
+Each inline `capability` object starts one more container stack, also when another spec has an
+equal object. Do not add one to set a product default or to isolate data.
+
+To count the pools, run this command. It does not need Docker:
+
+```bash
+node scripts/distribute-tests.mjs --matrix 40 --orchestrate --include-metadata 2>/dev/null \
+  | jq '[.[].fixturePools[]] | unique | length'
 ```
 
 ### Available Capabilities
@@ -232,10 +245,15 @@ playwright test --list                @n8n/test-impact              distribute-t
 `distribution-counter-reporter.ts`. The reporter writes each runnable spec's fixture pools,
 capabilities, and services. `distribute-tests.mjs` reads `orchestration` settings from
 `janitor.config.mjs` and spec durations from the metrics file, filters the specs, and calls
-`distributeShards` from `@n8n/test-impact` directly. It uses capabilities and services only
-to select the Docker images for each shard.
+`distributeShards` from `@n8n/test-impact` directly. It uses capabilities and services to select the Docker images for each shard.
 
 In PR CI, `Install & Build` runs impact selection with `--select-impact` before it requests a Docker image. If no product E2E specs match, CI skips the product E2E matrix and shards. Engine E2E and performance tests can still request the image. Otherwise, the matrix job passes the saved selection to `--from-impact --devhub` and plans the run while the image builds.
+
+### Representative spec selection
+
+For a partial selection of at least 30 runnable specs, the matrix job can choose representative specs before it packs the shards. It skips this step for full runs, startup expansion, Playwright changes, and dependency changes. It also skips this step when `--grep-invert` excludes tests because the map records coverage for the entire spec. If the saved selection has no coverage context or the map revision differs, the job keeps the original selection.
+
+The selector groups specs by the functions they hit in changed files and by their fixture pools, capabilities, and services. It keeps unmatched specs and at least one spec per group. Within a group, it prefers specs that cover different files outside the change. It ignores files that every member covers. Each file contributes 16, 4, 2, 1, then 0 points on successive hits. The selector stops when no remaining spec adds 16 points. This preserves mapped file coverage in each group, not necessarily the same assertions.
 
 ## Scripts
 
@@ -260,4 +278,4 @@ node scripts/distribute-tests.mjs 14 0
 |---------|----------|
 | Specs not running | Check that the spec matches the Playwright project and `orchestration.specFilter` in `janitor.config.mjs` |
 | Unbalanced shards | Refresh metrics - durations may have drifted |
-| Worker not reused | Reuse the same capability constant for equivalent worker configurations |
+| Worker not reused | Use the config of the suite instead of an inline capability. See [Choose what a spec needs](#choose-what-a-spec-needs) |

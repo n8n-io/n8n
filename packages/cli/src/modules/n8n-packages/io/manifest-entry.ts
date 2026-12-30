@@ -88,13 +88,14 @@ export function projectScopedDirectory(
 	return packageDirectory(collection, prefix);
 }
 
-// A loose package has a destination project but no project entry to name its directory.
-export const LOOSE_PROJECT_SKILLS = packageDirectory('skills', 'project');
-
-export function skillPlacement(target: string, projects: ManifestEntry[] = []): SkillPlacement {
+export function skillPlacement(
+	target: string,
+	projects: ManifestEntry[] = [],
+	looseScope: SkillPlacement['scope'] = 'project',
+): SkillPlacement {
 	const directory = target.substring(0, target.lastIndexOf('/'));
-	if (directory === packageDirectory('skills')) return { scope: 'instance' };
-	if (!projects.length && directory === LOOSE_PROJECT_SKILLS) return { scope: 'project' };
+	if (directory === packageDirectory('skills'))
+		return { scope: projects.length ? 'instance' : looseScope };
 	const owners = projects.filter(
 		(project) => directory === packageDirectory('skills', project.target),
 	);

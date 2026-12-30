@@ -450,6 +450,27 @@ describe('useActions', () => {
 			});
 		});
 
+		test('should add a chat model alone when an AI Agent and a Chat Trigger are present', () => {
+			useNodeTypesStore().nodeTypes = {
+				[OPEN_AI_CHAT_MODEL_NODE_TYPE]: mockLanguageModelNodeType(OPEN_AI_CHAT_MODEL_NODE_TYPE),
+				[CHAT_TRIGGER_NODE_TYPE]: mockTriggerNodeType(CHAT_TRIGGER_NODE_TYPE),
+			};
+			const chatTrigger = { type: CHAT_TRIGGER_NODE_TYPE } as INodeUi;
+			const agent = { type: AGENT_NODE_TYPE } as INodeUi;
+			mockDocumentStoreState.workflowTriggerNodes = [chatTrigger];
+			mockDocumentStoreState.allNodes = [chatTrigger, agent];
+			mockDocumentStoreState.aiNodes = [agent];
+
+			const { getAddedNodesAndConnections } = useActions();
+			const added = getAddedNodesAndConnections([{ type: OPEN_AI_CHAT_MODEL_NODE_TYPE }]);
+			mockDocumentStoreState.aiNodes = [];
+
+			expect(added).toEqual({
+				connections: [],
+				nodes: [{ type: OPEN_AI_CHAT_MODEL_NODE_TYPE, openDetail: true }],
+			});
+		});
+
 		test('should insert a ChatTrigger node when a Message an Agent node is added on an empty canvas', () => {
 			mockDocumentStoreState.workflowTriggerNodes = [];
 			mockDocumentStoreState.allNodes = [];
@@ -516,6 +537,26 @@ describe('useActions', () => {
 						placeholder: true,
 						positionOffset: [0, 208],
 					},
+				],
+			});
+		});
+
+		test('should insert a No Op node when a Loop Over Items Node is added from a plus endpoint', () => {
+			mockDocumentStoreState.workflowTriggerNodes = [{ type: MANUAL_TRIGGER_NODE_TYPE } as never];
+			vi.spyOn(useNodeCreatorStore(), 'openSource', 'get').mockReturnValue(
+				NODE_CREATOR_OPEN_SOURCES.PLUS_ENDPOINT,
+			);
+
+			const { getAddedNodesAndConnections } = useActions();
+
+			expect(getAddedNodesAndConnections([{ type: SPLIT_IN_BATCHES_NODE_TYPE }])).toEqual({
+				connections: [
+					{ from: { nodeIndex: 0, outputIndex: 1 }, to: { nodeIndex: 1 } },
+					{ from: { nodeIndex: 1 }, to: { nodeIndex: 0 } },
+				],
+				nodes: [
+					{ openDetail: true, type: SPLIT_IN_BATCHES_NODE_TYPE },
+					expect.objectContaining({ name: 'Replace Me', type: NO_OP_NODE_TYPE }),
 				],
 			});
 		});

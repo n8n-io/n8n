@@ -1,7 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { fireEvent, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import type { AgentJsonTaskConfig } from '@n8n/api-types';
+import { AI_GATEWAY_MANAGED_TAG, type AgentJsonTaskConfig } from '@n8n/api-types';
 import { ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -72,8 +72,9 @@ vi.mock('../composables/useAgentApi', () => ({
 }));
 
 const showErrorSpy = vi.fn();
+const showMessageSpy = vi.fn();
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({ showError: showErrorSpy }),
+	useToast: () => ({ showError: showErrorSpy, showMessage: showMessageSpy }),
 }));
 
 const projectAgentsListRef = ref<AgentResource[] | null>([]);
@@ -101,6 +102,59 @@ const searchWorkflowsSpy = vi.hoisted(() =>
 vi.mock('@/app/stores/workflowsList.store', () => ({
 	useWorkflowsListStore: () => ({ searchWorkflows: searchWorkflowsSpy }),
 }));
+
+// The card of a blank Agent. The composable has its own tests; these check the wiring.
+const blankAgentGatewayChips = ref<Array<{ slug: string; title: string; nodeTypeName: string }>>(
+	[],
+);
+const addAllBlankAgentGatewayActions = vi.fn();
+const dismissBlankAgentGatewayActions = vi.fn();
+const blankAgentGatewayActionsOptions = vi.hoisted(() => ({
+	current: undefined as
+		| { projectId: () => string; agentId: () => string; isBlank: () => boolean }
+		| undefined,
+}));
+vi.mock('../composables/useBlankAgentGatewayActions', () => ({
+	useBlankAgentGatewayActions: (
+		options: NonNullable<typeof blankAgentGatewayActionsOptions.current>,
+	) => {
+		blankAgentGatewayActionsOptions.current = options;
+		return {
+			chips: blankAgentGatewayChips,
+			addAll: addAllBlankAgentGatewayActions,
+			dismiss: dismissBlankAgentGatewayActions,
+		};
+	},
+}));
+vi.mock('@/features/ai/instanceAi/components/InstanceAiGatewayActionsOffer.vue', () => ({
+	default: {
+		name: 'InstanceAiGatewayActionsOffer',
+		props: ['chips'],
+		emits: ['add-all', 'dismiss', 'more-tools'],
+		template: `<div data-testid="blank-agent-gateway-actions">
+			<button data-testid="blank-agent-add-all" @click="$emit('add-all')" />
+			<button data-testid="blank-agent-dismiss" @click="$emit('dismiss')" />
+			<button data-testid="blank-agent-more-tools" @click="$emit('more-tools')" />
+		</div>`,
+	},
+}));
+
+const trackAddStartedSpy = vi.fn();
+vi.mock('../composables/useAgentToolTelemetry', () => ({
+	useAgentToolTelemetry: () => ({ trackAddStarted: trackAddStartedSpy }),
+}));
+
+const showAdoptionNudges = ref(false);
+vi.mock(
+	'@/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store',
+	() => ({
+		useGatewayCreditsAdoptionNudgesStore: () => ({
+			get shouldShowNudges() {
+				return showAdoptionNudges.value;
+			},
+		}),
+	}),
+);
 
 vi.mock('@/app/stores/posthog.store', () => ({
 	usePostHog: () => ({
@@ -1624,6 +1678,213 @@ describe('AgentCapabilitiesSection', () => {
 			expect(wrapper.emitted('open-tool')).toEqual([
 				[{ kind: 'tool', toolType: 'workflow', id: 'Handle refund' }],
 			]);
+		});
+
+		describe('Gateway credits tools', () => {
+			const config = configWithMcpServers([
+				{
+					name: 'Search the web',
+					url: 'https://gateway.example/mcp/search-the-web',
+					transport: 'streamableHttp',
+					authentication: 'none',
+					credential: AI_GATEWAY_MANAGED_TAG,
+					metadata: { nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb' },
+				},
+				{
+					name: 'github',
+					url: 'https://mcp.github.com',
+					transport: 'streamableHttp',
+					authentication: 'bearerAuth',
+				},
+			]);
+
+			function highlightedChips(wrapper: ReturnType<typeof mountSection>) {
+				return wrapper
+					.findAll('[data-testid="agent-capabilities-tool-row"]')
+					.filter((chip) => chip.classes().some((c) => c.includes('highlighted')))
+					.map((chip) => chip.text());
+			}
+
+			afterEach(() => {
+				showAdoptionNudges.value = false;
+			});
+
+			it('highlights only the Gateway credits tools that are added while the Agent is open', async () => {
+				showAdoptionNudges.value = true;
+				const wrapper = mountSection([], {}, configWithMcpServers([]));
+
+				await wrapper.setProps({ config });
+
+				expect(highlightedChips(wrapper)).toEqual(['Search the web']);
+			});
+
+			it('does not highlight the tools that the Agent had when it opened', async () => {
+				showAdoptionNudges.value = true;
+				const wrapper = mountSection([]);
+
+				// The config loads after the section mounts.
+				await wrapper.setProps({ config });
+				expect(highlightedChips(wrapper)).toEqual([]);
+
+				await wrapper.setProps({ config: { ...config } });
+				expect(highlightedChips(wrapper)).toEqual([]);
+			});
+
+			it('does not highlight the tools of another Agent that the user opens', async () => {
+				showAdoptionNudges.value = true;
+				const wrapper = mountSection([], {}, configWithMcpServers([]));
+
+				await wrapper.setProps({ agentId: 'other-agent', config });
+
+				expect(highlightedChips(wrapper)).toEqual([]);
+			});
+
+			it('highlights no tool outside the adoption experiment', async () => {
+				const wrapper = mountSection([], {}, configWithMcpServers([]));
+
+				await wrapper.setProps({ config });
+
+				expect(highlightedChips(wrapper)).toEqual([]);
+			});
+		});
+
+		describe('Gateway credits card of a blank Agent', () => {
+			const searchTheWeb = {
+				slug: 'n8n-connect-search-the-web',
+				title: 'Search the web',
+				nodeTypeName: '@n8n/mcp-registry.n8nConnectSearchTheWeb',
+			};
+
+			afterEach(() => {
+				blankAgentGatewayChips.value = [];
+			});
+
+			it('counts an Agent as blank only where the builder offers the actions', () => {
+				mountSection([]);
+				expect(blankAgentGatewayActionsOptions.current?.isBlank()).toBe(false);
+
+				mountSection([], {}, null, [], [], { offerGatewayActions: true });
+				expect(blankAgentGatewayActionsOptions.current?.isBlank()).toBe(true);
+			});
+
+			it('follows the open Agent, so a dismissed card does not carry over', async () => {
+				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+				await wrapper.setProps({ agentId: 'other-agent', projectId: 'other-project' });
+
+				const options = blankAgentGatewayActionsOptions.current;
+				expect([options?.agentId(), options?.projectId()]).toEqual([
+					'other-agent',
+					'other-project',
+				]);
+			});
+
+			it('does not offer tools in read-only mode', () => {
+				mountSection([], {}, null, [], [], { offerGatewayActions: true, disabled: true });
+				expect(blankAgentGatewayActionsOptions.current?.isBlank()).toBe(false);
+			});
+
+			it.each([{ agentId: 'other-agent' }, { projectId: 'other-project' }, { disabled: true }])(
+				'ignores a pending add when the context changes to %o',
+				async (props) => {
+					blankAgentGatewayChips.value = [searchTheWeb];
+					let finish!: () => void;
+					addAllBlankAgentGatewayActions.mockReturnValueOnce(
+						new Promise((resolve) => {
+							finish = () => resolve({ servers: [{ name: 'Search the web' }], failed: [] });
+						}),
+					);
+					const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+					await wrapper.find('[data-testid="blank-agent-add-all"]').trigger('click');
+					await wrapper.setProps(props);
+					finish();
+					await flushPromises();
+					expect(wrapper.emitted('update:config')).toBeUndefined();
+				},
+			);
+
+			it('shows the card under the tools row while actions are offered', () => {
+				expect(
+					mountSection([], {}, null, [], [], { offerGatewayActions: true })
+						.find('[data-testid="blank-agent-gateway-actions"]')
+						.exists(),
+				).toBe(false);
+
+				blankAgentGatewayChips.value = [searchTheWeb];
+
+				expect(
+					mountSection([], {}, null, [], [], { offerGatewayActions: true })
+						.find('[data-testid="blank-agent-gateway-actions"]')
+						.exists(),
+				).toBe(true);
+			});
+
+			it('adds the connected actions to the MCP servers of the Agent', async () => {
+				blankAgentGatewayChips.value = [searchTheWeb];
+				const server = {
+					name: 'Search the web',
+					url: 'https://gateway.example/mcp/search-the-web',
+					transport: 'streamableHttp' as const,
+					authentication: 'none',
+					credential: AI_GATEWAY_MANAGED_TAG,
+				};
+				addAllBlankAgentGatewayActions.mockResolvedValue({ servers: [server], failed: [] });
+				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+
+				await wrapper.find('[data-testid="blank-agent-add-all"]').trigger('click');
+				await flushPromises();
+
+				expect(wrapper.emitted('update:config')).toEqual([[{ mcpServers: [server] }]]);
+				expect(showMessageSpy).not.toHaveBeenCalled();
+				expect(trackAddStartedSpy.mock.calls).toEqual([['gateway_action', 'gateway_credits_card']]);
+			});
+
+			it('adds the connected actions and names the ones that failed', async () => {
+				blankAgentGatewayChips.value = [searchTheWeb];
+				const server = { name: 'Search the web' };
+				addAllBlankAgentGatewayActions.mockResolvedValue({
+					servers: [server],
+					failed: ['Read web page', 'Find images'],
+				});
+				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+
+				await wrapper.find('[data-testid="blank-agent-add-all"]').trigger('click');
+				await flushPromises();
+
+				expect(wrapper.emitted('update:config')).toEqual([[{ mcpServers: [server] }]]);
+				expect(showMessageSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ type: 'warning', duration: 0 }),
+				);
+				expect(baseTextSpy).toHaveBeenCalledWith(
+					'agents.builder.gatewayActions.addPartlyFailed.message',
+					{ interpolate: { tools: 'Read web page, Find images' } },
+				);
+			});
+
+			it('tells the user when no action could be added', async () => {
+				blankAgentGatewayChips.value = [searchTheWeb];
+				addAllBlankAgentGatewayActions.mockResolvedValue({
+					servers: [],
+					failed: ['Search the web'],
+				});
+				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+
+				await wrapper.find('[data-testid="blank-agent-add-all"]').trigger('click');
+				await flushPromises();
+
+				expect(wrapper.emitted('update:config')).toBeUndefined();
+				expect(showErrorSpy).toHaveBeenCalled();
+			});
+
+			it('opens the tools picker for more tools, and dismisses the card', async () => {
+				blankAgentGatewayChips.value = [searchTheWeb];
+				const wrapper = mountSection([], {}, null, [], [], { offerGatewayActions: true });
+
+				await wrapper.find('[data-testid="blank-agent-more-tools"]').trigger('click');
+				await wrapper.find('[data-testid="blank-agent-dismiss"]').trigger('click');
+
+				expect(wrapper.emitted('add-tool')).toEqual([['tools']]);
+				expect(dismissBlankAgentGatewayActions).toHaveBeenCalled();
+			});
 		});
 
 		it('emits the picker mode from each add button', async () => {

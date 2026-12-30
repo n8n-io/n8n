@@ -1,4 +1,5 @@
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useUIStore } from '@/app/stores/ui.store';
 import { createComponentRenderer } from '@/__tests__/render';
 import CommunityPackageManageConfirmModal from './CommunityPackageManageConfirmModal.vue';
 import { SETTINGS_STORE_DEFAULT_STATE } from '@/__tests__/utils';
@@ -262,5 +263,30 @@ describe('CommunityPackageManageConfirmModal', () => {
 
 		const testId = screen.queryByTestId('communityPackageManageConfirmModal-warning');
 		expect(testId).not.toBeInTheDocument();
+	});
+
+	it.each([
+		{ mode: 'update', button: 'Confirm update', action: 'updatePackage' },
+		{ mode: 'uninstall', button: 'Confirm uninstall', action: 'uninstallPackage' },
+	] as const)('confirms the $mode of the package', async ({ mode, button, action }) => {
+		useSettingsStore().setSettings({
+			...defaultSettings,
+			communityNodesEnabled: true,
+			unverifiedCommunityNodesEnabled: true,
+		});
+		nodeTypesStore.getCommunityNodeAttributes = vi.fn().mockResolvedValue(null);
+		const communityNodesStore = useCommunityNodesStore();
+		vi.mocked(communityNodesStore[action]).mockClear();
+		vi.mocked(useUIStore().closeModal).mockClear();
+
+		const { getByRole } = renderComponent({
+			props: { modalName: 'test-modal', activePackageName: 'n8n-nodes-test', mode },
+		});
+		await flushPromises();
+		await fireEvent.click(getByRole('button', { name: button }));
+		await flushPromises();
+
+		expect(communityNodesStore[action]).toHaveBeenCalledExactlyOnceWith('n8n-nodes-test');
+		expect(useUIStore().closeModal).toHaveBeenCalledWith(COMMUNITY_PACKAGE_CONFIRM_MODAL_KEY);
 	});
 });

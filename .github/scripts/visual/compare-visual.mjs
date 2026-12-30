@@ -7,7 +7,8 @@
  *    Git worktree, with the base's own dependencies, into REFERENCE_DIR.
  * 2. It renders the head against REFERENCE_DIR.
  * 3. It sorts each screenshot into changed, new or error, and copies the
- *    images of each one to DIFF_ARTIFACT_DIR.
+ *    images of each one to DIFF_ARTIFACT_DIR. RESULT_FILE there describes each
+ *    one for `comment-visual.mjs`.
  *
  * The base render never fails the job: a screenshot that the base cannot
  * render has no reference, so it shows as new. Only the head causes errors.
@@ -17,8 +18,17 @@
  * Outputs: `changed`, `new` and `errors`, as counts.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 
 import { appendStepSummary, ensureEnvVar, sh, writeGithubOutput } from '../github-helpers.mjs';
 
@@ -34,6 +44,8 @@ export const TOOLING_FILES = [
 /** The base render's JSON report, beside its references. `test-visual-baseline.yml` stores it too. */
 export const BASE_REPORT = 'base-report.json';
 export const ARTIFACT_NAME = 'visual-test-diffs';
+/** The result in the artifact, which `comment-visual.mjs` reads. */
+export const RESULT_FILE = 'visual-result.json';
 
 const MISMATCH = 'Screenshot does not match the stored reference';
 /** Vitest prints this, and leaves unhandled errors out of its JSON report. */
@@ -46,14 +58,22 @@ const DIFF_FILE = /^(.+)-(actual|diff|reference)(-[^-]+-[^-]+\.png)$/;
 // With no reference, Vitest writes the new screenshot as `-reference-` in the
 // diff directory, so that file is the head image of a new screenshot.
 const DIFF_KIND_FIELD = { actual: 'actual', diff: 'diff', reference: 'head' };
+/** Vitest's two reasons for a mismatch. With another size, it writes no diff image. */
+const PIXEL_DIFFERENCE = /\d+ pixels \(ratio [\d.]+\)/;
+const SIZE_DIFFERENCE = /image dimensions to be (\d+×\d+)px, but received (\d+×\d+)px/;
 
 /**
  * @typedef {{ dir: string, name: string, referenceName: string, actual?: string, diff?: string, head?: string }} Shot
  *   `dir` is `<story dir>/<story file>`. The image fields are paths in the diff directory.
- * @typedef {{ status: string, fullName: string, failureMessages: string[] }} AssertionResult
+ * @typedef {{ status: string, fullName: string, failureMessages: string[], meta?: { storyId?: string } }} AssertionResult
  * @typedef {{ numFailedTests: number, testResults: Array<{ name: string, status: string, message?: string,
  *             assertionResults: AssertionResult[] }> }} VitestReport
  * @typedef {{ changed: Shot[], new: Shot[], errors: string[] }} Classification
+ * @typedef {{ file: string, name: string, story: string, state: string, theme: string, difference: string }} ShotDescription
+ *   `file` is the story file and `name` the screenshot, so `<file>/<name>` is its folder in the artifact.
+ *   `state` is empty for a story at rest. `difference` is empty for a new screenshot.
+ * @typedef {{ changed: ShotDescription[], new: ShotDescription[], errors: string[], baseReportFound: boolean,
+ *             toolingChanges: string[] }} VisualResult
  */
 
 /** @param {string} message */
@@ -135,19 +155,67 @@ export function classify({ headReport, headExitCode, headUnhandledErrors = false
 	return { changed, new: added, errors };
 }
 
+/** @param {string} message */
+function differenceOf(message) {
+	const size = SIZE_DIFFERENCE.exec(message);
+	if (size) return `size ${size[1]} px → ${size[2]} px`;
+	return PIXEL_DIFFERENCE.exec(message)?.[0] ?? '';
+}
+
 /**
- * @param {{ result: Classification, baseline: { runId: string, url: string } | null, baseRef: string,
- *           baseReportFound: boolean, toolingChanges: string[] }} input
- *   `baseline` is the stored `master` baseline that the job used, or null when it rendered the base.
+ * Describes each changed and new screenshot in words that a reviewer knows.
+ * A failure message names the image it wrote, which links the image to its story.
+ *
+ * @param {{ result: Classification, headReport: VitestReport | null, baseReportFound: boolean,
+ *           toolingChanges: string[] }} input
+ * @returns {VisualResult}
  */
-export function renderSummary({ result, baseline, baseRef, baseReportFound, toolingChanges }) {
-	const lines = ['## Visual tests', ''];
-	lines.push(
-		baseline
-			? `Baseline: \`master\` run [${baseline.runId}](${baseline.url}).`
-			: `Baseline: rendered in this run from \`${baseRef}\`.`,
-		'',
-	);
+export function describeResult({ result, headReport, baseReportFound, toolingChanges }) {
+	/** @type {Map<string, { test: AssertionResult, message: string }>} */
+	const failures = new Map();
+	for (const test of (headReport?.testResults ?? []).flatMap((file) => file.assertionResults)) {
+		for (const message of test.failureMessages.map(stripVTControlCharacters)) {
+			for (const line of message.split('\n')) {
+				const [, image] = line.split(`${DIFF_DIR}/`);
+				if (image) failures.set(image.trim(), { test, message });
+			}
+		}
+	}
+	/** @param {Shot} shot @returns {ShotDescription} */
+	const describe = ({ dir, name, actual, head }) => {
+		const failure = failures.get(/** @type {string} */ (actual ?? head));
+		// The name is `<story id>[-<state>]-<theme>`, and Vitest writes `--` as `-`.
+		const [, untilTheme, theme] = /^(.+)-(light|dark)$/.exec(name) ?? [null, name, ''];
+		const storyId = failure?.test.meta?.storyId?.replace(/-+/g, '-');
+		return {
+			file: dir,
+			name,
+			story: failure?.test.fullName ?? name,
+			state:
+				storyId && untilTheme.startsWith(`${storyId}-`) ? untilTheme.slice(storyId.length + 1) : '',
+			theme,
+			difference: failure ? differenceOf(failure.message) : '',
+		};
+	};
+	return {
+		changed: result.changed.map(describe),
+		new: result.new.map(describe),
+		errors: result.errors,
+		baseReportFound,
+		toolingChanges,
+	};
+}
+
+/** @param {string} storyFile */
+export const componentOf = (storyFile) => path.basename(storyFile).replace(/\.stories\.\w+$/, '');
+
+/**
+ * The warnings that a reviewer needs before an approval, as Markdown lines.
+ *
+ * @param {{ baseReportFound: boolean, toolingChanges: string[] }} input
+ */
+export function renderWarnings({ baseReportFound, toolingChanges }) {
+	const lines = [];
 	if (toolingChanges.length > 0) {
 		lines.push(
 			'> [!WARNING]',
@@ -162,7 +230,24 @@ export function renderSummary({ result, baseline, baseRef, baseReportFound, tool
 			'',
 		);
 	}
+	return lines;
+}
+
+/**
+ * @param {{ result: Classification, baseline: { runId: string, url: string } | null, baseRef: string,
+ *           baseReportFound: boolean, toolingChanges: string[] }} input
+ *   `baseline` is the stored `master` baseline that the job used, or null when it rendered the base.
+ */
+export function renderSummary({ result, baseline, baseRef, baseReportFound, toolingChanges }) {
+	const lines = ['## Visual tests', ''];
 	lines.push(
+		baseline
+			? `Baseline: \`master\` run [${baseline.runId}](${baseline.url}).`
+			: `Baseline: rendered in this run from \`${baseRef}\`.`,
+		'',
+	);
+	lines.push(
+		...renderWarnings({ baseReportFound, toolingChanges }),
 		'| Changed | New | Errors |',
 		'| --- | --- | --- |',
 		`| ${result.changed.length} | ${result.new.length} | ${result.errors.length} |`,
@@ -398,8 +483,9 @@ export async function main() {
 	rmSync(DIFF_DIR, { recursive: true, force: true });
 	const head = await runVisualTests(process.cwd(), referenceDir, headReportFile);
 
+	const headReport = readReport(headReportFile);
 	const result = classify({
-		headReport: readReport(headReportFile),
+		headReport,
 		headExitCode: head.code,
 		headUnhandledErrors: head.unhandledErrors,
 		diffFiles: listFiles(DIFF_DIR),
@@ -407,12 +493,17 @@ export async function main() {
 	const toolingChanges = sh('git', ['diff', '--name-only', baseRef, 'HEAD', '--', ...TOOLING_FILES])
 		.split('\n')
 		.filter(Boolean);
+	const baseReportFound = existsSync(path.join(referenceDir, BASE_REPORT));
 
 	if (result.changed.length + result.new.length + result.errors.length > 0) {
 		buildDiffArtifact({ result, diffDir: DIFF_DIR, referenceDir, artifactDir });
 		mkdirSync(artifactDir, { recursive: true });
 		if (existsSync(headReportFile))
 			copyFileSync(headReportFile, path.join(artifactDir, 'head-report.json'));
+		writeFileSync(
+			path.join(artifactDir, RESULT_FILE),
+			JSON.stringify(describeResult({ result, headReport, baseReportFound, toolingChanges })),
+		);
 	}
 
 	appendStepSummary(
@@ -420,7 +511,7 @@ export async function main() {
 			result,
 			baseline,
 			baseRef,
-			baseReportFound: existsSync(path.join(referenceDir, BASE_REPORT)),
+			baseReportFound,
 			toolingChanges,
 		}),
 	);

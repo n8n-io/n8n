@@ -9,7 +9,15 @@ const PushFileSelectorSchema = z.object({
 });
 
 export class SourceControlPushRequestPublicDto extends Z.class({
-	commitMessage: z.string().trim().min(1).max(1000),
+	commitMessage: z
+		.string()
+		.trim()
+		.min(1)
+		.max(1000)
+		.meta({ description: 'Message of the Git commit' }),
 	fileNames: z.array(PushFileSelectorSchema).min(1),
-	force: z.boolean().optional(),
+	force: z.boolean().optional().meta({
+		description:
+			'Whether to push even with conflicts. This overwrites remote commits that the instance has not pulled.',
+	}),
 }) {}

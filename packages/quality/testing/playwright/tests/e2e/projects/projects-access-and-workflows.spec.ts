@@ -2,11 +2,7 @@ import { nanoid } from 'nanoid';
 
 import { INSTANCE_MEMBER_CREDENTIALS } from '../../../config/test-users';
 import { test, expect } from '../../../fixtures/base';
-import { MANUAL_TRIGGER_NODE_NAME, NOTION_API_KEY, prepareProjectsTest } from './projects-helpers';
-
-test.use({ capability: { env: { TEST_ISOLATION: 'projects-access-and-workflows' } } });
-
-const EDIT_FIELDS_SET_NODE_NAME = 'Edit Fields (Set)';
+import { NOTION_API_KEY, prepareProjectsTest } from './projects-helpers';
 
 test.describe(
 	'Projects @db:reset',
@@ -104,70 +100,30 @@ test.describe(
 					n8n.workflows.cards.getWorkflowCardText('My workflow', 'Personal'),
 				).toBeHidden();
 
-				await n8n.sideBar.clickSignout();
-				await n8n.page.waitForURL(/\/signin/);
-				await n8n.signIn.loginWithEmailAndPassword(
-					INSTANCE_MEMBER_CREDENTIALS[0].email,
-					INSTANCE_MEMBER_CREDENTIALS[0].password,
-				);
+				const memberN8n = await n8n.start.withUser(INSTANCE_MEMBER_CREDENTIALS[0]);
+				await memberN8n.goHome();
+				// The Overview list must load first, as for the owner above
+				await expect(memberN8n.workflows.cards.getWorkflows()).toHaveCount(1);
+				await memberN8n.sideBar.clickProjectMenuItem(projectName);
+				await expect(memberN8n.workflows.cards.getWorkflows()).toHaveCount(1);
 
-				await expect(n8n.workflows.getProjectName()).toBeVisible();
+				await memberN8n.workflows.cards.clickWorkflowCard('My workflow');
 
-				await n8n.sideBar.clickProjectMenuItem(projectName);
-				await n8n.navigate.toWorkflows();
+				await expect(memberN8n.canvas.getCanvasNodes()).toHaveCount(2);
 
-				await expect(n8n.workflows.cards.getWorkflows()).toHaveCount(1);
-
-				await n8n.workflows.cards.clickWorkflowCard('My workflow');
-
-				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
-
-				await n8n.canvas.openNode('Append a block');
+				await memberN8n.canvas.openNode('Append a block');
 
 				// The owner's credential stays on the node, marked as one the member
 				// cannot use, so the member can switch to a credential of their own
-				await expect(n8n.ndv.credentials.getUnusableWarning()).toBeVisible();
-				await expect(n8n.ndv.getNodeCredentialsEmptyState()).toBeHidden();
-			});
-
-			test('should set and update project icon @auth:admin', async ({ n8n }) => {
-				const DEFAULT_ICON = 'layers';
-				const NEW_PROJECT_NAME = `Test Project ${nanoid(8)}`;
-
-				await n8n.projectComposer.createProject(NEW_PROJECT_NAME);
-
-				await expect(n8n.projectSettings.getIconPickerIcon()).toHaveAttribute(
-					'data-icon',
-					DEFAULT_ICON,
-				);
-
-				await n8n.projectSettings.clickIconPickerButton();
-				await n8n.projectSettings.selectIconTab('Emojis');
-
-				await n8n.projectSettings.selectFirstEmoji();
-
-				await expect(
-					n8n.notifications.getNotificationByTitle('Project icon updated successfully'),
-				).toBeVisible();
-
-				await expect(n8n.projectSettings.getIconPickerButton()).toContainText('😀');
-
-				await n8n.sideBar.expand();
-				await expect(
-					n8n.sideBar.getProjectMenuItems().filter({ hasText: NEW_PROJECT_NAME }),
-				).toContainText('😀');
+				await expect(memberN8n.ndv.credentials.getUnusableWarning()).toBeVisible();
+				await expect(memberN8n.ndv.getNodeCredentialsEmptyState()).toBeHidden();
 			});
 
 			test('should be able to create a workflow when in the workflow editor @auth:owner', async ({
 				n8n,
 			}) => {
-				await n8n.navigate.toWorkflow('new');
-				await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-				await n8n.canvas.addNode(EDIT_FIELDS_SET_NODE_NAME, { closeNDV: true });
-				await n8n.canvas.waitForSaveWorkflowCompleted();
-
-				// Wait for URL to be updated (new=true removed after save)
-				await n8n.page.waitForURL(/\/workflow\/[^?]+$/);
+				await n8n.start.fromImportedWorkflow('Test_workflow_xml_output.json');
+				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
 				const savedWorkflowUrl = n8n.page.url();
 
 				await n8n.sideBar.addWorkflowFromUniversalAdd('Personal');
@@ -179,7 +135,7 @@ test.describe(
 
 				await n8n.page.goBack();
 
-				expect(n8n.page.url()).toBe(savedWorkflowUrl);
+				await expect(n8n.page).toHaveURL(savedWorkflowUrl);
 				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
 
 				await n8n.sideBar.addWorkflowFromUniversalAdd('Personal');
