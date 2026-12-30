@@ -1,5 +1,5 @@
 {
-	"issues": 55,
+	"issues": 49,
 	"entries": [
 		"packages/@n8n/agents/eslint.config.mjs -> eslint/config [undeclared-dependency]",
 		"packages/@n8n/ai-node-sdk/eslint.config.mjs -> eslint/config [undeclared-dependency]",
@@ -22,12 +22,6 @@
 		"packages/@n8n/instance-ai/evaluations/harness/stub-services.ts -> ../../../../cli/src/modules/instance-ai/node-definition-resolver [leaves-package]",
 		"packages/@n8n/mcp-apps/eslint.config.mjs -> eslint/config [undeclared-dependency]",
 		"packages/@n8n/mcp-browser/eslint.config.mjs -> eslint/config [undeclared-dependency]",
-		"packages/@n8n/node-cli/src/template/templates/shared/credentials/apiKey.credentials.ts -> n8n-workflow [undeclared-dependency]",
-		"packages/@n8n/node-cli/src/template/templates/shared/credentials/basicAuth.credentials.ts -> n8n-workflow [undeclared-dependency]",
-		"packages/@n8n/node-cli/src/template/templates/shared/credentials/bearer.credentials.ts -> n8n-workflow [undeclared-dependency]",
-		"packages/@n8n/node-cli/src/template/templates/shared/credentials/custom.credentials.ts -> n8n-workflow [undeclared-dependency]",
-		"packages/@n8n/node-cli/src/template/templates/shared/credentials/oauth2AuthorizationCode.credentials.ts -> n8n-workflow [undeclared-dependency]",
-		"packages/@n8n/node-cli/src/template/templates/shared/credentials/oauth2ClientCredentials.credentials.ts -> n8n-workflow [undeclared-dependency]",
 		"packages/@n8n/node-engine-compatibility/eslint.config.mjs -> eslint/config [undeclared-dependency]",
 		"packages/@n8n/nodes-langchain/eslint.config.mjs -> eslint/config [undeclared-dependency]",
 		"packages/@n8n/scheduler/eslint.config.mjs -> eslint/config [undeclared-dependency]",

@@ -236,9 +236,7 @@ export {
 	type ExecutionUsageSource,
 } from './execution-limits/execution-usage.dto';
 export {
-	ListProjectExecutionUsageQueryDto,
 	ProjectExecutionUsageDto,
-	ProjectExecutionUsageListDto,
 	ProjectExecutionUsageListItemDto,
 	toProjectExecutionUsage,
 	toProjectExecutionUsageListItem,
@@ -246,6 +244,16 @@ export {
 	type ProjectUsageSource,
 	type ProjectUsageWithPolicySource,
 } from './execution-limits/project-execution-usage.dto';
+export {
+	InstanceExecutionLimitStatusDto,
+	ListProjectExecutionLimitStatusQueryDto,
+	ProjectExecutionLimitStatusDto,
+	ProjectExecutionLimitStatusListDto,
+	ProjectExecutionLimitStatusListItemDto,
+	toInstanceExecutionLimitStatus,
+	toProjectExecutionLimitStatus,
+	toProjectExecutionLimitStatusListItem,
+} from './execution-limits/execution-limit-status.dto';
 
 export {
 	MODEL_USAGE_CALL_SORT_KEYS,
