@@ -68,7 +68,7 @@ properties:
           description: Agent ID in the package.
         localId:
           type: string
-          description: Agent ID on the target instance. New Agents use the package ID. Updated and skipped Agents keep their destination ID.
+          description: Destination Agent ID. New Agents use the package ID.
         name:
           type: string
         projectId:
@@ -76,7 +76,7 @@ properties:
         activeVersionId:
           type: string
           nullable: true
-          description: Published version on the target after import. Null when no version is published.
+          description: Published Agent version after import, or `null` if unpublished.
         status:
           type: string
           enum:
@@ -94,10 +94,10 @@ properties:
                 - unchanged
                 - blocked
                 - failed
-              description: '`blocked` means the imported version could not be published and no version is active (for example because the Agent or workflow uses an empty or incomplete credential, or a node type this instance does not have, or an Agent channel needs setup while publication is requested). When a prior published version remains active, `state` is `unchanged` with `skippedPublishReason` instead. `failed` means publish or unpublish was attempted but did not succeed.'
+              description: "`blocked` means no version is active. `unchanged` with `skippedPublishReason` means a previous version is still active. `failed` means n8n tried to publish or unpublish but couldn't."
             error:
               type: string
-              description: Present when `state` is `failed`. Explains why publish or unpublish could not be applied.
+              description: Why n8n failed to publish or unpublish.
             blockedReason:
               type: string
               enum:
@@ -105,7 +105,7 @@ properties:
                 - incomplete-credential
                 - missing-node-type
                 - channel-setup-required
-              description: 'Present when `state` is `blocked`: the imported version could not be published and no version is active.'
+              description: Why n8n couldn't publish the imported version when no version was active.
             skippedPublishReason:
               type: string
               enum:
@@ -113,10 +113,10 @@ properties:
                 - incomplete-credential
                 - missing-node-type
                 - channel-setup-required
-              description: 'Present when `state` is `unchanged` but the policy wanted to publish the imported version: a prior published version is still active (for example after an update with empty or incomplete credentials).'
+              description: Why n8n kept the previous version active.
           required:
             - state
-          description: Publication outcome. A failed publication does not undo the definition import.
+          description: Publication result. A failure leaves the imported Agent in place.
         channels:
           type: array
           items:
@@ -129,7 +129,7 @@ properties:
                 reused: importedAgentReusedChannel.generated.yml
                 setup-required: importedAgentSetupRequiredChannel.generated.yml
             type: object
-          description: Channel outcome for each external channel in the imported definition. A credential from the package never connects a channel. Empty for skipped Agents.
+          description: Channel results for this Agent. Package credentials can't connect channels. Empty for skipped Agents.
       required:
         - sourceAgentId
         - localId
@@ -220,10 +220,10 @@ properties:
       properties:
         sourceWorkflowId:
           type: string
-          description: Workflow id as it appeared in the package.
+          description: Workflow ID in the package.
         localId:
           type: string
-          description: Workflow ID on the target instance. New workflows use the package ID. Updated and skipped workflows keep their destination ID.
+          description: Destination workflow ID. New workflows use the package ID.
         name:
           type: string
         projectId:
@@ -234,10 +234,10 @@ properties:
         activeVersionId:
           type: string
           nullable: true
-          description: Published version on the target instance, if any. `null` when the workflow is not published after import.
+          description: Published workflow version after import, or `null` if unpublished.
         isArchived:
           type: boolean
-          description: Whether the workflow is archived on the target after import. Under `new-version` this follows the package's `isArchived` flag. A skipped workflow keeps its own state.
+          description: "`new-version` uses the package's archive status. Skipped workflows keep their status."
         publishing:
           type: object
           properties:
@@ -249,10 +249,10 @@ properties:
                 - unchanged
                 - blocked
                 - failed
-              description: '`blocked` means the imported version could not be published and no version is active (for example because the Agent or workflow uses an empty or incomplete credential, or a node type this instance does not have, or an Agent channel needs setup while publication is requested). When a prior published version remains active, `state` is `unchanged` with `skippedPublishReason` instead. `failed` means publish or unpublish was attempted but did not succeed.'
+              description: "`blocked` means no version is active. `unchanged` with `skippedPublishReason` means a previous version is still active. `failed` means n8n tried to publish or unpublish but couldn't."
             error:
               type: string
-              description: Present when `state` is `failed`. Explains why publish or unpublish could not be applied.
+              description: Why n8n failed to publish or unpublish.
             blockedReason:
               type: string
               enum:
@@ -260,7 +260,7 @@ properties:
                 - incomplete-credential
                 - missing-node-type
                 - channel-setup-required
-              description: 'Present when `state` is `blocked`: the imported version could not be published and no version is active.'
+              description: Why n8n couldn't publish the imported version when no version was active.
             skippedPublishReason:
               type: string
               enum:
@@ -268,17 +268,17 @@ properties:
                 - incomplete-credential
                 - missing-node-type
                 - channel-setup-required
-              description: 'Present when `state` is `unchanged` but the policy wanted to publish the imported version: a prior published version is still active (for example after an update with empty or incomplete credentials).'
+              description: Why n8n kept the previous version active.
           required:
             - state
-          description: Outcome of applying the selected publishing policy to this workflow.
+          description: Publication result for this workflow.
         status:
           type: string
           enum:
             - created
             - updated
             - skipped
-          description: Import outcome for this package workflow.
+          description: Import result for this workflow.
       required:
         - sourceWorkflowId
         - localId
@@ -296,29 +296,29 @@ properties:
       properties:
         workflowId:
           type: string
-          description: Id of the removed workflow on this instance.
+          description: ID of the removed workflow.
         name:
           type: string
         projectId:
           type: string
-          description: Project the workflow was reconciled against.
+          description: Project that contained the workflow.
         parentFolderId:
           type: string
           nullable: true
-          description: Folder that held the workflow, or null at the project root.
+          description: Previous folder, or `null` for the project root.
         deletion:
           type: string
           enum:
             - archived
             - deleted
-          description: 'What actually happened, not what `overwriteDeletionPolicy` asked for: a `hard-delete` whose row could not be dropped yet is reported as `archived`.'
+          description: Actual result. If n8n can't delete a workflow immediately, `hard-delete` can return `archived`.
       required:
         - workflowId
         - name
         - projectId
         - parentFolderId
         - deletion
-    description: Workflows removed from the target during this import.
+    description: Workflows removed from the destination.
   removedFolders:
     type: array
     items:
@@ -333,13 +333,13 @@ properties:
         parentFolderId:
           type: string
           nullable: true
-          description: Folder that held it, or null at the project root.
+          description: Parent folder, or `null` for the project root.
       required:
         - folderId
         - name
         - projectId
         - parentFolderId
-    description: Folders the package does not define that reconciliation left empty, removed by `folderConflictPolicy=overwrite`. A folder still holding anything survives, so target-only content is never swept up. Empty under every other policy.
+    description: Empty folders removed under `folderConflictPolicy=overwrite`.
   folders:
     type: array
     items:
@@ -347,29 +347,29 @@ properties:
       properties:
         sourceFolderId:
           type: string
-          description: Folder id as it appeared in the package.
+          description: Folder ID in the package.
         localId:
           type: string
-          description: Folder id on the target instance (equal to `sourceFolderId`; folder ids are reused).
+          description: Destination folder ID. Matches `sourceFolderId`.
         name:
           type: string
         parentFolderId:
           type: string
           nullable: true
-          description: Resolved parent folder on the target, or `null` at the project root.
+          description: Destination parent folder, or `null` for the project root.
         status:
           type: string
           enum:
             - created
             - skipped
-          description: Import outcome for this package folder.
+          description: Import result for this folder.
       required:
         - sourceFolderId
         - localId
         - name
         - parentFolderId
         - status
-    description: Folder shells created or skipped in the target project.
+    description: Folders the import created or skipped.
   projects:
     type: array
     items:
@@ -377,26 +377,26 @@ properties:
       properties:
         sourceProjectId:
           type: string
-          description: Project id as it appeared in the package.
+          description: Project ID in the package.
         localId:
           type: string
-          description: Project id on the target instance (equal to `sourceProjectId`; project ids are reused).
+          description: Destination project ID. Matches `sourceProjectId`.
         name:
           type: string
-          description: "The project's name on the target: the package's under `overwrite`, the pre-existing one under `merge`."
+          description: Project name after import. `merge` keeps the existing name.
         status:
           type: string
           enum:
             - created
             - updated
             - skipped
-          description: 'Import outcome for this package project. `skipped` means the project already existed and its details stay as they are: `projectConflictPolicy=merge` left them untouched, or the package changes none of them. Its contents were still imported.'
+          description: "`skipped` means the project details didn't change. n8n still imported the contents."
       required:
         - sourceProjectId
         - localId
         - name
         - status
-    description: Project shells created, or matched and then updated or left as-is (see `projectConflictPolicy`). Present for project packages; empty when importing loose workflows/folders.
+    description: Project results. Empty for packages without projects.
   bindings:
     type: object
     properties:
@@ -404,7 +404,7 @@ properties:
         type: object
         additionalProperties:
           type: string
-        description: Source-to-target IDs for created, updated, and skipped package Agents.
+        description: Package Agent IDs mapped to destination IDs, including skipped Agents.
       workflows:
         type: object
         additionalProperties:
@@ -413,12 +413,12 @@ properties:
         type: object
         additionalProperties:
           type: string
-        description: Credential id from `requirements.credentials` in the package manifest → resolved target credential id on the target instance. Covers both a matched existing credential and a credential that the import created under `credentialMissingMode=create-stub` or `create-with-values`.
+        description: Package credential IDs mapped to existing or new destination credentials.
     required:
       - agents
       - workflows
       - credentials
-    description: Source id → target id mappings produced during import, one map per entity type. Each value maps an id as it appeared in the package to the id on the target instance.
+    description: Package IDs mapped to destination IDs by type.
   credentials:
     type: object
     properties:
@@ -426,34 +426,34 @@ properties:
         type: array
         items:
           type: string
-        description: Source credential ids from the package that matched existing credentials on the target instance.
+        description: Package IDs of matching credentials that stayed unchanged.
       stubbed:
         type: array
         items:
           type: string
-        description: Source credential ids for which empty placeholder credentials were created in the target project.
+        description: Package IDs of credentials created without values.
       seeded:
         type: array
         items:
           type: string
-        description: Source credential ids for which credentials were created in the target project with all their source data from the bundled expression values.
+        description: Package IDs of credentials created with all source values.
       incomplete:
         type: array
         items:
           type: string
-        description: Source credential ids for which credentials were created in the target project with bundled expression values, but the package does not confirm that it carries all source data. These credentials need input. The import does not publish the imported version of workflows that use them (`incomplete-credential`).
+        description: Package IDs of new credentials that may lack values. Complete them before publishing workflows or Agents that use them.
       updated:
         type: array
         items:
           type: string
-        description: Source credential ids whose matched credential this import changed under `credentialConflictPolicy=overwrite`. These ids are not listed under `matched`. Empty for other policies.
+        description: Package IDs of credentials updated under `overwrite`. Excludes unchanged matches.
     required:
       - matched
       - stubbed
       - seeded
       - incomplete
       - updated
-    description: Source credential ids grouped by whether they matched an existing credential, were created as empty stubs, seeded credentials, or incomplete credentials, or matched a credential that this import updated. Full source→target id mapping is in `bindings.credentials`.
+    description: Credential results by package ID. See `bindings.credentials` for destination IDs.
   dataTables:
     type: object
     properties:
@@ -477,34 +477,34 @@ properties:
         type: array
         items:
           type: string
-        description: Variable names that resolved to an existing variable (importing project's scope first, then global) and were left untouched. A resolved variable this import rewrote is listed under `updated` instead.
+        description: Existing variables that kept their values.
       missing:
         type: array
         items:
           type: string
-        description: Variable names still unresolved after import. Under `variableMissingMode=do-nothing` these are warnings — the import still succeeds and nothing is created. A successful `create-stub` or `create-with-value` import normally leaves this empty.
+        description: Variables still missing after import. With `do-nothing`, the import can succeed without them.
       created:
         type: array
         items:
           type: string
-        description: Variable names created with a package value under `variableMissingMode=create-with-value`. Empty stubs are listed under `stubbed`.
+        description: Variables created with values from the package.
       stubbed:
         type: array
         items:
           type: string
-        description: Variable names created with an empty value by this import under `variableMissingMode=create-stub`, or because `create-with-value` had no exported value. Empty for other outcomes.
+        description: Variables created with empty values.
       updated:
         type: array
         items:
           type: string
-        description: Variable names whose existing value this import replaced with the package value under `variableConflictPolicy=overwrite`. Empty for other policies.
+        description: Variables whose values the import replaced.
     required:
       - matched
       - missing
       - created
       - stubbed
       - updated
-    description: Resolution of the package's variable requirements. Names only — values never travel in the response. For project packages these arrays are package-level unions of per-destination outcomes and may overlap (for example, a name may be created with a value in one project and stubbed in another); classification under concurrent external writes is best-effort.
+    description: Variable names by result. The same name can have different results in different projects. The response omits values.
   tags:
     type: object
     properties:
@@ -512,34 +512,34 @@ properties:
         type: array
         items:
           type: string
-        description: Tags that resolved to an existing tag with the same id and name; attached as-is.
+        description: Tags with matching IDs and names.
       created:
         type: array
         items:
           type: string
-        description: Tags created by this import, by name, under `tagMissingMode=create`.
+        description: Names of new tags.
       renamed:
         type: array
         items:
           type: string
-        description: Target tags renamed to the package name under `tagConflictPolicy=rename`; listed by their new name.
+        description: New names of existing tags.
       reconciled:
         type: array
         items:
           type: string
-        description: Existing target tags re-keyed to the package (source) id on a name collision under `tagConflictPolicy=rename`; their name, workflow and folder taggings are kept.
+        description: Tags that kept their names and assignments but took the package IDs.
       skipped:
         type: array
         items:
           type: string
-        description: Tags dropped from the import — not created, not renamed, and not attached to any imported workflow — under `tagMissingMode=do-nothing` or `tagConflictPolicy=skip`.
+        description: Tags the import skipped because they were missing or conflicted.
     required:
       - matched
       - created
       - renamed
       - reconciled
       - skipped
-    description: Resolution of the tags referenced by the imported workflows, matched by source id. Tag names only.
+    description: Tag names by import result.
 required:
   - package
   - agents
