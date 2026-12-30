@@ -1,10 +1,11 @@
 import { PrometheusMetricsConfig } from '@n8n/config';
+import type {
+	PrometheusMetricsCollector,
+	PrometheusMetricsCollectorOptions,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import promClient from 'prom-client';
 
-import { AgentQueueMetrics } from '@/modules/agents/queue/agent-queue-metrics';
-
-import type { PrometheusMetricsCollector } from './base';
+import { AgentQueueMetrics } from './queue/agent-queue-metrics';
 
 /**
  * Agent turn metrics: where turns run, turns that wait or get rejected,
@@ -18,11 +19,11 @@ export class AgentQueueMetricsCollector implements PrometheusMetricsCollector {
 	) {}
 
 	get enabled(): boolean {
-		// Always on when Prometheus metrics are enabled (N8N_METRICS); no separate flag.
+		// Queue metrics do not depend on the Agents setting or the execution metrics flag.
 		return true;
 	}
 
-	init() {
+	init({ promClient }: PrometheusMetricsCollectorOptions) {
 		const prefix = this.config.prefix;
 
 		const turnsStarted = new promClient.Counter({
