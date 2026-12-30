@@ -39,7 +39,7 @@ const DIFF_DIR = `${STORYBOOK_DIR}/.vitest/visual`;
 export const TOOLING_FILES = [
 	`${STORYBOOK_DIR}/vitest.visual.config.ts`,
 	`${STORYBOOK_DIR}/.storybook/visual-setup.ts`,
-	`${STORYBOOK_DIR}/scripts/run-visual-tests.ts`,
+	`${STORYBOOK_DIR}/package.json`,
 ];
 /** The base render's JSON report, beside its references. `test-visual-baseline.yml` stores it too. */
 export const BASE_REPORT = 'base-report.json';
@@ -304,6 +304,19 @@ export function buildDiffArtifact({ result, diffDir, referenceDir, artifactDir }
 }
 
 /**
+ * The base and head can use different Playwright versions. Check each install separately.
+ * @param {string} cwd
+ * @param {string} [cache]
+ */
+export function cachedBrowserPath(cwd, cache = '/opt/playwright-browsers') {
+	const marker = path.join(cache, '.playwright-version');
+	const manifest = path.join(cwd, STORYBOOK_DIR, 'node_modules/playwright/package.json');
+	if (!existsSync(marker) || !existsSync(manifest)) return;
+	const { version } = JSON.parse(readFileSync(manifest, 'utf8'));
+	if (readFileSync(marker, 'utf8').trim() === version) return cache;
+}
+
+/**
  * Runs `test:visual` in a checkout. Returns its exit code, and whether its log
  * reports unhandled errors.
  *
@@ -313,6 +326,23 @@ export function buildDiffArtifact({ result, diffDir, referenceDir, artifactDir }
  * @param {string[]} [extraArgs]
  */
 export async function runVisualTests(cwd, referenceDir, reportFile, extraArgs = []) {
+	const env = {
+		...process.env,
+		CI: 'true',
+		N8N_VISUAL_REFERENCE_DIR: referenceDir,
+		PLAYWRIGHT_BROWSERS_PATH: cachedBrowserPath(cwd),
+	};
+	if (!env.PLAYWRIGHT_BROWSERS_PATH) {
+		// Do not change the runner's shared browser cache during a Playwright upgrade.
+		env.PLAYWRIGHT_BROWSERS_PATH = path.join(cwd, STORYBOOK_DIR, 'node_modules/.playwright');
+		const install = spawnSync(
+			'pnpm',
+			['--filter', '@n8n/storybook', 'exec', 'playwright', 'install', '--only-shell', 'chromium'],
+			{ cwd, env, stdio: 'inherit' },
+		);
+		if (install.error) throw install.error;
+		if (install.status !== 0) return { code: install.status ?? 1, unhandledErrors: false };
+	}
 	const child = spawn(
 		'pnpm',
 		[
@@ -327,7 +357,7 @@ export async function runVisualTests(cwd, referenceDir, reportFile, extraArgs = 
 		{
 			cwd,
 			stdio: ['ignore', 'pipe', 'pipe'],
-			env: { ...process.env, CI: 'true', N8N_VISUAL_REFERENCE_DIR: referenceDir },
+			env,
 		},
 	);
 	// Stream the log as it comes, so a render that hangs until the timeout still

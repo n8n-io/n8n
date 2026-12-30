@@ -13,7 +13,9 @@
  * Returns JSON for `run-workflow-script`: `{ key, runId }`, with `runId` empty
  * when no baseline matches.
  */
-import { ensureEnvVar, initGithub } from '../github-helpers.mjs';
+import { readFileSync } from 'node:fs';
+
+import { ensureEnvVar, initGithub, sh } from '../github-helpers.mjs';
 import { visualInputsKey } from './visual-inputs-hash.mjs';
 
 export const BASELINE_WORKFLOW_PATH = '.github/workflows/test-visual-baseline.yml';
@@ -56,14 +58,14 @@ export async function selectBaseline({ artifacts, getRun }) {
 }
 
 /**
- * @param {{ baseRef: string, listArtifacts: (key: string) => Promise<Artifact[]>,
+ * @param {{ baseRef: string, environment?: () => string, listArtifacts: (key: string) => Promise<Artifact[]>,
  *           getRun: (runId: number) => Promise<WorkflowRun> }} input
  * @returns {Promise<{ key: string, runId: string }>}
  */
-export async function findBaseline({ baseRef, listArtifacts, getRun }) {
+export async function findBaseline({ baseRef, environment, listArtifacts, getRun }) {
 	let key = '';
 	try {
-		key = visualInputsKey(baseRef);
+		key = visualInputsKey(baseRef, undefined, environment?.());
 		const run = await selectBaseline({ artifacts: await listArtifacts(key), getRun });
 		console.log(
 			run
@@ -78,11 +80,22 @@ export async function findBaseline({ baseRef, listArtifacts, getRun }) {
 	}
 }
 
+function renderEnvironment() {
+	// A runner update can change font selection without any changes in Git.
+	return [
+		process.arch,
+		readFileSync('/etc/os-release', 'utf8'),
+		sh('fc-list', []).split('\n').sort().join('\n'),
+		sh('dpkg-query', ['-W', 'libfontconfig1', 'libfreetype6', 'fonts-*']),
+	].join('\n');
+}
+
 export async function main() {
 	const baseRef = ensureEnvVar('BASE_REF');
 	const { octokit, owner, repo } = initGithub();
 	const result = await findBaseline({
 		baseRef,
+		environment: renderEnvironment,
 		listArtifacts: async (name) =>
 			await octokit.paginate(octokit.rest.actions.listArtifactsForRepo, {
 				owner,

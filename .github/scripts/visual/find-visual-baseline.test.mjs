@@ -119,6 +119,19 @@ describe('findBaseline', () => {
 		assert.equal(result.runId, '10');
 	});
 
+	it('renders the base if it cannot identify the runner fonts', async () => {
+		const { result, lines } = await find({
+			baseRef: 'HEAD',
+			environment: () => {
+				throw new Error('fc-list failed');
+			},
+			listArtifacts: async () => [artifact(1, 10, '2026-12-01T00:00:00Z')],
+			getRun: async (runId) => validRun(runId),
+		});
+		assert.deepEqual(result, { key: '', runId: '' });
+		assert.match(lines.at(-1), /baseline lookup failed .*fc-list failed/);
+	});
+
 	it('warns and gives no baseline when the API fails', async () => {
 		const { result, lines } = await find({
 			baseRef: 'HEAD',

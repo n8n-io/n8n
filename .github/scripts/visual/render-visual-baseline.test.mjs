@@ -24,6 +24,7 @@ async function render(report, exitCode) {
 			path.join(root, 'pnpm'),
 			[
 				'#!/usr/bin/env node',
+				"if (process.argv.includes('install')) process.exit(0);",
 				"const file = process.argv.find((arg) => arg.startsWith('--outputFile.json=')).split('=')[1];",
 				`require('node:fs').writeFileSync(file, ${JSON.stringify(JSON.stringify(report))});`,
 				`process.exit(${exitCode});`,

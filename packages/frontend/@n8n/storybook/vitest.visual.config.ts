@@ -5,9 +5,8 @@
  * `.storybook/visual-setup.ts` compares a screenshot of it with a reference.
  * The design-system README, "Visual tests", tells how to run and update them.
  *
- * Run it through `pnpm test:visual` (`scripts/run-visual-tests.ts`). That
- * script starts the browser in the pinned Playwright container and gives its
- * address in `N8N_VISUAL_TESTS_WS_ENDPOINT`.
+ * Run `pnpm test:visual`. The script sets Vitest's Chromium GC options before
+ * Vitest loads to prevent browser disconnects on large suites (vitest#12024).
  *
  * Do not rename this file to `vitest.config.ts`: the root `vitest.workspace.ts`
  * would then pick it up with the jsdom unit tests.
@@ -32,23 +31,11 @@ const diffDir = path.resolve(__dirname, '.vitest/visual');
  * Reference images stay out of Git. A local run keeps them under `.vitest/`,
  * and CI sets `N8N_VISUAL_REFERENCE_DIR` to the directory of its base render.
  */
-const referenceDir = process.env.N8N_VISUAL_REFERENCE_DIR || path.join(diffDir, 'references');
+const referenceDir =
+	process.env.N8N_VISUAL_REFERENCE_DIR || path.join(diffDir, 'references', 'native');
 if (!path.isAbsolute(referenceDir)) {
 	throw new Error(`N8N_VISUAL_REFERENCE_DIR must be an absolute path, not "${referenceDir}".`);
 }
-
-const wsEndpoint = process.env.N8N_VISUAL_TESTS_WS_ENDPOINT;
-if (!wsEndpoint) {
-	throw new Error(
-		'Run the visual tests with `pnpm --filter @n8n/storybook test:visual`. It starts the browser in Docker.',
-	);
-}
-
-/**
- * The browser always runs in the Linux container, so the images are Linux
- * images on every computer. Vitest's default names use the host platform.
- */
-const IMAGE_PLATFORM = 'linux';
 
 /** The directory of a stories file, relative to `design-system/src`. */
 function storyDirOf(root: string, testFileDirectory: string): string {
@@ -103,9 +90,7 @@ export default mergeConfig(
 			],
 		},
 		test: {
-			// Each worker is one page in the container's Chromium. Without a cap, Vitest
-			// sizes the pool from the host's CPUs, and on an 18-core host a run used
-			// 5.9 GiB in the container. Two workers use about 2 GiB and take the same time.
+			// Limit the number of open Chromium pages on hosts with many CPUs.
 			maxWorkers: 2,
 			projects: THEMES.map((theme) => ({
 				extends: true,
@@ -128,10 +113,7 @@ export default mergeConfig(
 					browser: {
 						enabled: true,
 						headless: true,
-						provider: playwright({
-							// `<loopback>` lets the browser in the container load the Vite server on this computer.
-							connectOptions: { wsEndpoint, exposeNetwork: '<loopback>' },
-						}),
+						provider: playwright(),
 						instances: [{ browser: 'chromium' }],
 						viewport: { width: 1200, height: 900 },
 						expect: {
@@ -149,7 +131,7 @@ export default mergeConfig(
 										referenceDir,
 										storyDirOf(root, testFileDirectory),
 										testFileName,
-										`${arg}-${browserName}-${IMAGE_PLATFORM}${ext}`,
+										`${arg}-${browserName}-${process.platform}${ext}`,
 									),
 								// One folder for actual, diff and new images, which CI can upload:
 								// `.vitest/visual/<story dir in design-system/src>/<story file>/<name>`.
@@ -165,7 +147,7 @@ export default mergeConfig(
 										diffDir,
 										storyDirOf(root, testFileDirectory),
 										testFileName,
-										`${arg}-${browserName}-${IMAGE_PLATFORM}${ext}`,
+										`${arg}-${browserName}-${process.platform}${ext}`,
 									),
 							},
 						},
