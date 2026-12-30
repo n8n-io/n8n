@@ -142,7 +142,7 @@ describe('LimitPolicyView', () => {
 		expect(track).not.toHaveBeenCalled();
 	});
 
-	it('shows a limit above the instance limit on the hard limit field until a discard, and sends the error event', async () => {
+	it('shows a limit above the instance limit on the hard limit field until an edit, and sends the error event', async () => {
 		const { getByRole, getByTestId, queryByTestId } = await render();
 		respond({
 			patch: async () => {
@@ -164,6 +164,12 @@ describe('LimitPolicyView', () => {
 			TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAW_EXECUTION_LIMIT_POLICY_ERROR,
 			{ error: 'above_instance_limit', action: 'updated' },
 		);
+
+		await userEvent.clear(hardLimit);
+		await userEvent.type(hardLimit, '500');
+		await userEvent.tab();
+
+		expect(hardLimit).not.toHaveAttribute('aria-invalid');
 
 		await userEvent.click(getByRole('button', { name: 'Discard' }));
 

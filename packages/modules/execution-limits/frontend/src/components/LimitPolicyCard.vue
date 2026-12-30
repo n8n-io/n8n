@@ -139,6 +139,8 @@ const describedBy = computed(() =>
 }
 
 .badge {
+	position: relative;
+	z-index: 3;
 	flex: 0 0 auto;
 }
 

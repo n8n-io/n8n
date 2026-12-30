@@ -33,6 +33,7 @@ const draft = shallowRef<T>(props.value);
 const hasPendingEdit = ref(false);
 const adjustment = ref<WholeNumberAdjustment>();
 const isSaving = ref(false);
+const rejectedDraft = shallowRef<T>();
 
 function isSameLimit(limit: T, other: T) {
 	const hasNoLimit = limit.maxExecutions === null && other.maxExecutions === null;
@@ -46,7 +47,8 @@ const hasUnsavedChanges = computed(
 
 const hasInvalidLimit = computed(() => Number.isNaN(draft.value.maxExecutions));
 const fieldErrors = computed<Partial<Record<keyof T, string>>>(() => {
-	const serverErrors = hasUnsavedChanges.value ? props.errors : {};
+	const serverErrors =
+		rejectedDraft.value && isSameLimit(draft.value, rejectedDraft.value) ? props.errors : {};
 	if (hasPendingEdit.value || !hasInvalidLimit.value) return serverErrors;
 	return {
 		...serverErrors,
@@ -91,6 +93,7 @@ async function save() {
 		isSaving.value = false;
 	}
 	if (Object.keys(props.errors).length === 0) return;
+	rejectedDraft.value = draft.value;
 	await nextTick();
 	fields.value?.focus();
 }

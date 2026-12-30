@@ -351,10 +351,11 @@ describe('LimitPolicyForm', () => {
 
 		expect(queryByRole('radiogroup', { name: 'Period' })).not.toBeInTheDocument();
 
-		await userEvent.click(getByRole('button', { name: /^Limit 300/ }));
-		expect(getByText('Limit 7: Too high')).toBeInTheDocument();
+		await userEvent.click(getByRole('button', { name: 'Limit 300: undefined' }));
+		expect(getByText('Limit 7: undefined')).toBeInTheDocument();
 
 		await userEvent.click(getByRole('button', { name: 'Save limits' }));
 		expect(submit).toHaveBeenCalledExactlyOnceWith({ periodUnit: 'month', maxExecutions: 7 });
+		expect(getByText('Limit 7: Too high')).toBeInTheDocument();
 	});
 });
