@@ -164,6 +164,9 @@ export class AgentEvaluationService {
 						rootThreadId,
 						params.userId,
 						ctx,
+						// Eval cleanup cancels descendant jobs first. A child run can still
+						// be winding down, and leftover eval sessions must still be removed.
+						{ allowRunningDescendants: true },
 					);
 				});
 

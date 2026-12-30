@@ -915,6 +915,7 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		threadId: string,
 		userId: string,
 		ctx: OperationContext,
+		options: { allowRunningDescendants?: boolean } = {},
 	): Promise<{ status: 'deleted'; refs: AgentSessionDeletionRefs[] } | { status: 'busy' } | null> {
 		const manager = this.managerFor(ctx);
 		const thread = await manager.findOne(AgentExecutionThread, {
@@ -923,12 +924,23 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
 		});
 		if (!thread) return null;
-		const hasRunningWork = await manager.exists(AgentExecution, {
-			where: { threadId, status: 'running' },
-		});
-		if (hasRunningWork) return { status: 'busy' };
 
 		const sessions = await this.findSessionTree(manager, thread);
+		const threadIds = sessions.map((session) => session.id);
+		// A finished parent turn can still have a running background child. Deleting
+		// the tree would drop that child's rows while the run keeps calling tools.
+		const runningThreadIds = options.allowRunningDescendants ? [threadId] : threadIds;
+		const hasRunningWork = await manager.exists(AgentExecution, {
+			where: { threadId: In(runningThreadIds), status: 'running' },
+		});
+		if (hasRunningWork) return { status: 'busy' };
+		if (!options.allowRunningDescendants) {
+			const hasRunningJob = await manager.exists(AgentBackgroundJob, {
+				where: { parentThreadId: In(threadIds), status: 'running' },
+			});
+			if (hasRunningJob) return { status: 'busy' };
+		}
+
 		const refs: AgentSessionDeletionRefs[] = [];
 		for (const session of sessions) {
 			refs.push(await this.deleteSessionData(manager, projectId, session.agentId, session.id));

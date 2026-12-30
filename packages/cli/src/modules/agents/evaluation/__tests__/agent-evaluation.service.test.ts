@@ -634,6 +634,7 @@ describe('AgentEvaluationService', () => {
 				'thread-1',
 				'user-1',
 				txCtx,
+				{ allowRunningDescendants: true },
 			);
 			expect(chatAttachments.deleteStoredData).toHaveBeenCalledWith(['bin-child'], {
 				threadId: 'child-1',
@@ -696,6 +697,7 @@ describe('AgentEvaluationService', () => {
 				'thread-1',
 				'user-1',
 				txCtx,
+				{ allowRunningDescendants: true },
 			);
 			expect(threads.deleteSession).toHaveBeenNthCalledWith(
 				2,
@@ -704,6 +706,7 @@ describe('AgentEvaluationService', () => {
 				'thread-2',
 				'user-1',
 				txCtx,
+				{ allowRunningDescendants: true },
 			);
 		});
 	});

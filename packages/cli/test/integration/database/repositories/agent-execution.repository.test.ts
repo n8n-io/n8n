@@ -1396,6 +1396,57 @@ describe('AgentExecutionRepository', () => {
 		expect(executionLogStore.delete).toHaveBeenCalledTimes(deleted.length);
 	});
 
+	it('keeps the session tree when a descendant execution is still running', async () => {
+		const parent = await createThread();
+		const child = await createThread({
+			parentThreadId: parent.id,
+			parentAgentId: parent.agentId,
+		});
+		await createExecution({ threadId: parent.id, status: 'success' });
+		const childExecution = await createExecution({ threadId: child.id, status: 'running' });
+		const { executionService } = recordingServices();
+
+		await expect(
+			executionService.deleteThread(projectId, agentId, parent.id, viewerId),
+		).rejects.toMatchObject({ httpStatusCode: 409 });
+
+		expect(await threadRepo.findOneBy({ id: parent.id })).not.toBeNull();
+		expect(await threadRepo.findOneBy({ id: child.id })).not.toBeNull();
+		expect(await repository.findOneBy({ id: childExecution.id })).toMatchObject({
+			status: 'running',
+		});
+	});
+
+	it('keeps the session when a background job is still running', async () => {
+		const parent = await createThread();
+		await createExecution({ threadId: parent.id, status: 'success' });
+		const jobs = Container.get(DataSource).getRepository(AgentBackgroundJob);
+		const job = await jobs.save({
+			id: uuid(),
+			kind: 'subagent',
+			status: 'running',
+			parentAgentId: agentId,
+			parentThreadId: parent.id,
+			parentResourceId: 'user-1',
+			parentPrincipalHash: 'a'.repeat(64),
+			title: 'Background child',
+			subAgentId: agentId,
+			childThreadId: uuid(),
+		});
+		const { executionService } = recordingServices();
+
+		try {
+			await expect(
+				executionService.deleteThread(projectId, agentId, parent.id, viewerId),
+			).rejects.toMatchObject({ httpStatusCode: 409 });
+
+			expect(await threadRepo.findOneBy({ id: parent.id })).not.toBeNull();
+			expect(await jobs.findOneBy({ id: job.id })).toMatchObject({ status: 'running' });
+		} finally {
+			await jobs.delete({ id: job.id });
+		}
+	});
+
 	it.each([false, true])(
 		'deletes cyclic sessions once (self-reference: %s)',
 		async (selfReference) => {
