@@ -19,6 +19,31 @@ Scans repository files for structural and dependency-policy violations:
 - **Editor feature folders** — `packages/frontend/editor-ui/src/features` gets no new feature folder. A new feature starts as a frontend module. The rule fails when the PR adds or moves a file into a folder that `feature-folders.txt` in that directory does not list. It also fails when an entry in the list names a folder that no longer exists.
 - **Skills module boundary** — code outside `packages/cli/src/modules/skills` imports only its public API (`@/modules/skills`, and `@/modules/skills/testing` from tests). The skills module imports only an allowlist from the rest of cli. The rule resolves relative and aliased imports to files, so a relative import cannot bypass it.
 
+## Prometheus collector ownership
+
+Only core collectors belong in `packages/cli/src/metrics/prometheus`. The built-in list can import
+runtime values only from this directory. SSO login and workflow engine metrics stay here. They use
+shared events and a module status check, not module implementations. The agent queue collector
+belongs to Agents and has no exception.
+
+Put a feature collector in `packages/cli/src/modules/<name>` or `packages/modules/<name>/backend/src`.
+In the owner's `*.module.ts` file, import the class inside `prometheusMetrics()` and return it in an
+array. For example:
+
+```ts
+async prometheusMetrics() {
+	const { SampleMetricsCollector } = await import('./sample-metrics.collector.js');
+	return [SampleMetricsCollector];
+}
+```
+
+The `prometheus-collector-ownership` rule checks production TypeScript in the CLI and backend modules.
+It identifies classes that implement `PrometheusMetricsCollector` or end in `MetricsCollector`. It checks
+direct runtime imports and re-exports, including literal `import()` and `require()` calls. It ignores
+type-only imports and does not follow transitive dependencies or computed paths. Use the direct
+import and return pattern above, not a barrel or a helper. The rule cannot infer ownership from
+metric names or events. Update `FEATURE_OWNERS` for collectors that use only shared services.
+
 ## Usage
 
 ```bash

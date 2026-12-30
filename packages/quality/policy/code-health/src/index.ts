@@ -16,6 +16,7 @@ import { MigrationBackportRule } from './rules/migration-backport.rule.js';
 import { MigrationBusyTableRule } from './rules/migration-busy-table.rule.js';
 import { MigrationConventionsRule } from './rules/migration-conventions.rule.js';
 import { MigrationTimestampRule } from './rules/migration-timestamp.rule.js';
+import { PrometheusCollectorOwnershipRule } from './rules/prometheus-collector-ownership.rule.js';
 import { RepositoryCompositionRule } from './rules/repository-composition.rule.js';
 import { SingleInstanceLibsRule } from './rules/single-instance-libs.rule.js';
 import { SingleInstanceLockfileRule } from './rules/single-instance-lockfile.rule.js';
@@ -41,6 +42,7 @@ export { MigrationBackportRule } from './rules/migration-backport.rule.js';
 export { MigrationBusyTableRule } from './rules/migration-busy-table.rule.js';
 export { MigrationConventionsRule } from './rules/migration-conventions.rule.js';
 export { MigrationTimestampRule } from './rules/migration-timestamp.rule.js';
+export { PrometheusCollectorOwnershipRule } from './rules/prometheus-collector-ownership.rule.js';
 export { RepositoryCompositionRule } from './rules/repository-composition.rule.js';
 export { SingleInstanceLibsRule } from './rules/single-instance-libs.rule.js';
 export { SingleInstanceLockfileRule } from './rules/single-instance-lockfile.rule.js';
@@ -64,6 +66,11 @@ const defaultRuleSettings: RuleSettingsMap = {
 		options: {},
 	},
 	'knowledge-module-boundary': {
+		enabled: true,
+		severity: 'error',
+		options: {},
+	},
+	'prometheus-collector-ownership': {
 		enabled: true,
 		severity: 'error',
 		options: {},
@@ -247,6 +254,7 @@ export function createDefaultRunner(settings?: RuleSettingsMap): RuleRunner<Code
 	runner.registerRule(new AgentsInstanceAiBoundaryRule());
 	runner.registerRule(new SkillsModuleBoundaryRule());
 	runner.registerRule(new KnowledgeModuleBoundaryRule());
+	runner.registerRule(new PrometheusCollectorOwnershipRule());
 	runner.registerRule(new RepositoryCompositionRule());
 	runner.registerRule(new DockerConventionsRule());
 	runner.registerRule(new WorkflowPermissionsRule());
