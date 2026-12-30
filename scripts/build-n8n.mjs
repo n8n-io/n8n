@@ -8,7 +8,11 @@
  */
 
 import { $, echo, fs, chalk } from 'zx';
+<<<<<<< HEAD
 import { parseAllDocuments } from 'yaml';
+=======
+import { useGitBashPaths } from './zx-git-bash-paths.mjs';
+>>>>>>> b2f279922 (build: Use the pnpm store for Linux image bindings (#48656))
 import {
 	linuxBindingTargets,
 	stripProductionFiles,
@@ -17,7 +21,6 @@ import {
 import { createRequire } from 'node:module';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
-import os from 'os';
 
 // Check if running in a CI environment
 const isCI = process.env.CI === 'true';
@@ -94,11 +97,11 @@ printDivider();
 echo(chalk.yellow('INFO: Starting local application pre-build...'));
 startTimer('package_build');
 
+const lockfileFlags = isCI ? ['--trust-lockfile'] : [];
 try {
 	// setup-nodejs already installed this checkout with the frozen lockfile.
 	if (process.env.N8N_BUILD_DEPS_INSTALLED !== 'true') {
-		const installFlags = ['--frozen-lockfile', ...(isCI ? ['--trust-lockfile'] : [])];
-		const installProcess = $`cd ${config.rootDir} && pnpm install ${installFlags}`;
+		const installProcess = $`cd ${config.rootDir} && pnpm install --frozen-lockfile ${lockfileFlags}`;
 		installProcess.pipe(process.stdout);
 		await installProcess;
 	}
@@ -255,6 +258,7 @@ async function prepareNativePackages() {
 		path.join(config.compiledAppDir, 'kafka-deps'),
 	);
 
+<<<<<<< HEAD
 	// `--no-optional` drops the napi-rs bindings. npm rejects regular dependencies
 	// for a different host. Add both Linux architectures and C libraries here so
 	// the wrappers and the release SBOM can find them in top-level node_modules.
@@ -268,9 +272,16 @@ async function prepareNativePackages() {
 	);
 
 	async function addLinuxBindings(name) {
+=======
+	// Deploy excludes optional packages. Install only the two wrappers for both Linux
+	// architectures and C libraries, without changing the host's node_modules.
+	await $`cd ${config.rootDir} && pnpm build:linux-bindings ${lockfileFlags}`;
+	for (const name of ['@napi-rs/canvas', '@napi-rs/image']) {
+>>>>>>> b2f279922 (build: Use the pnpm store for Linux image bindings (#48656))
 		const { optionalDependencies } = await fs.readJson(path.join(packageDir(name), 'package.json'));
-		const bindings = linuxBindingTargets.map((target) => {
+		for (const target of linuxBindingTargets) {
 			const binding = `${name}-linux-${target}`;
+<<<<<<< HEAD
 			const version = optionalDependencies[binding];
 			if (!version) throw new Error(`${name} does not list ${binding}`);
 			const spec = `${binding}@${version}`;
@@ -297,14 +308,24 @@ async function prepareNativePackages() {
 			}
 		} finally {
 			await fs.remove(dir);
+=======
+			const source = path.join(config.rootDir, 'node_modules/.linux-bindings', binding);
+			const { version } = await fs.readJson(path.join(source, 'package.json'));
+			if (version !== optionalDependencies[binding]) {
+				throw new Error(`Unexpected version of ${binding}: ${version}`);
+			}
+			await fs.copy(source, path.join(config.compiledAppDir, 'node_modules', binding), {
+				dereference: true,
+			});
+>>>>>>> b2f279922 (build: Use the pnpm store for Linux image bindings (#48656))
 		}
 	}
-	await Promise.all([addLinuxBindings('@napi-rs/canvas'), addLinuxBindings('@napi-rs/image')]);
 	echo(chalk.green('✅ Linux bindings added'));
 }
 
 async function prepareApplication() {
-	await Promise.all([addSdkBundle(), prepareNativePackages()]);
+	await prepareNativePackages();
+	await addSdkBundle();
 	// Size is diagnostic only. A failed traversal during verification still fails the build.
 	const measureKb = async (dir) =>
 		Number((await $`du -sk ${dir} | cut -f1`.nothrow()).stdout.trim()) || 0;
