@@ -71,16 +71,22 @@ describe('rememberCall', () => {
 		]);
 	});
 
-	it('keeps a write when many identical reads follow it', () => {
-		const reads = [1, 2].map((page) => `get_page({"page":${page}}) -> ${'text '.repeat(60)}`);
-		const lines = remember([append, ...Array.from({ length: 100 }, () => reads).flat()]);
+	it('keeps a write when the same read follows it many times', () => {
+		const read = `get_page({"page":1}) -> ${'text '.repeat(60)}`;
 
-		expect(lines[0]).toBe(append);
+		expect(remember([append, ...Array.from({ length: 100 }, () => read)])).toEqual([
+			append,
+			`[100 times] ${read}`,
+		]);
+	});
+
+	it('never moves a call past a later one when the memory is full', () => {
+		const clear = 'POST /clear reply: {"ok":true}';
+		const others = Array.from({ length: 11 }, (_, i) => `POST /note-${i} ${'x'.repeat(522)}`);
+		const lines = remember([append, clear, append, ...others]);
+
+		// The oldest line goes. Two rows after the clear would be wrong.
+		expect(lines.slice(0, 2)).toEqual([clear, append]);
 		expect(lines.join('\n').length).toBeLessThanOrEqual(6_000);
-		const count = (read: string) =>
-			lines
-				.filter((line) => line.endsWith(read))
-				.reduce((sum, line) => sum + Number(/^\[(\d+) times\]/.exec(line)?.[1] ?? 1), 0);
-		expect(reads.map(count)).toEqual([100, 100]);
 	});
 });
