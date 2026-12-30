@@ -20,6 +20,12 @@ import type { WorkflowVariableRequirement } from '../../variable/variable.types'
 import { WorkflowExporter } from '../workflow.exporter';
 import { WorkflowSerializer } from '../workflow.serializer';
 import { PackageWorkflowInvalidError } from '../../package-export.errors';
+import { CustomFieldExporter } from '../../custom-field/custom-field.exporter';
+
+const disabledCustomFieldExporter = () =>
+	mock<CustomFieldExporter>({
+		collect: async () => ({ values: new Map(), usages: [] }),
+	});
 
 const user = mock<User>({ id: 'user-1' });
 
@@ -55,6 +61,7 @@ function makeExporter(
 		dataTableExtractor ?? new DataTableRequirementsExtractor(),
 		variableExtractor ?? new VariableRequirementsExtractor(),
 		new TagRequirementsExtractor(),
+		disabledCustomFieldExporter(),
 	);
 	return { exporter, finder };
 }

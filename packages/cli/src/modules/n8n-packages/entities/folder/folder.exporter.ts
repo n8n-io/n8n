@@ -20,6 +20,7 @@ export interface FolderExportRequest {
 	folderIds: string[];
 	writer: PackageWriter;
 	includeTags: boolean;
+	includeCustomFieldUserValues?: boolean;
 	versionPolicy: ExportVersionPolicy;
 	includeArchived: boolean;
 	includeAgentFolders?: boolean;
@@ -231,6 +232,7 @@ export class FolderExporter {
 			writer: request.writer,
 			workflowIds: selected,
 			includeTags: request.includeTags,
+			includeCustomFieldUserValues: request.includeCustomFieldUserValues,
 			versionPolicy: request.versionPolicy,
 			basePrefix,
 		});

@@ -40,6 +40,7 @@ export default class PackageExport extends BaseCommand {
 		'<%= config.bin %> package export -p abc -p def -o projects.n8np',
 		'<%= config.bin %> package export -w abc --include-variable-values=false -o export.n8np',
 		'<%= config.bin %> package export -w abc --include-tags=false -o export.n8np',
+		'<%= config.bin %> package export -w abc --include-custom-field-user-values -o export.n8np',
 	];
 
 	static override flags = {
@@ -104,6 +105,11 @@ export default class PackageExport extends BaseCommand {
 			default: 'true',
 			aliases: ['include-tags'],
 		})(),
+		includeCustomFieldUserValues: Flags.boolean({
+			description:
+				'Write the values of user custom fields as user emails. The import sets a value only when a user with the same email exists',
+			aliases: ['include-custom-field-user-values'],
+		}),
 		dependencyPolicy: Flags.option({
 			options: ['fail', 'reference-only', 'include-in-package'] as const,
 			default: 'fail',
@@ -182,6 +188,9 @@ export default class PackageExport extends BaseCommand {
 								versionPolicy,
 								credentialExportPolicy,
 								...(includeArchived ? { includeArchived } : {}),
+								...(flags.includeCustomFieldUserValues
+									? { includeCustomFieldUserValues: true }
+									: {}),
 							}
 						: {
 								...(agentIds.length > 0 ? { agentIds } : {}),
@@ -196,6 +205,9 @@ export default class PackageExport extends BaseCommand {
 								versionPolicy,
 								credentialExportPolicy,
 								...(includeArchived ? { includeArchived } : {}),
+								...(flags.includeCustomFieldUserValues
+									? { includeCustomFieldUserValues: true }
+									: {}),
 							},
 				);
 			} catch (error) {

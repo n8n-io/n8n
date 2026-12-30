@@ -146,6 +146,13 @@ properties:
         items:
           type: string
           minLength: 1
+      customFields:
+        type: object
+        additionalProperties:
+          type: array
+          items:
+            type: string
+            minLength: 1
     required:
       - id
       - name
@@ -293,6 +300,13 @@ properties:
         items:
           type: string
           minLength: 1
+      customFields:
+        type: object
+        additionalProperties:
+          type: array
+          items:
+            type: string
+            minLength: 1
     required:
       - id
       - name

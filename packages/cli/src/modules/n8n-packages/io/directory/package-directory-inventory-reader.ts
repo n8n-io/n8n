@@ -21,11 +21,17 @@ import { ZodError } from 'zod';
 
 import { CredentialTypes } from '@/credential-types';
 
+import type { PackageCustomFieldValues } from '../../entities/custom-field/custom-field.types';
 import { dropUnshareableCredentialData } from '../../entities/credential/credential-shareable-values';
 import {
 	WorkflowSerializer,
 	type WorkflowPackageContent,
 } from '../../entities/workflow/workflow.serializer';
+import { CUSTOM_FIELDS_FILE } from '../../spec/constants';
+import {
+	packageCustomFieldDefinitionsSchema,
+	type PackageCustomFieldDefinition,
+} from '../../spec/requirements.schema';
 import { PACKAGE_ENTITY_LAYOUT } from '../manifest-entry';
 import type { PackageReader } from '../package-reader';
 
@@ -44,6 +50,7 @@ export interface InventoryWorkflow {
 	name: string;
 	/** From `workflow.json`. Not on `WorkflowPackageContent`: the importer uses that type. */
 	tagIds: string[];
+	customFields?: PackageCustomFieldValues;
 	content: WorkflowPackageContent;
 }
 
@@ -77,6 +84,11 @@ export interface InventoryTag {
 	tag: SerializedTag;
 }
 
+export interface InventoryCustomField {
+	path: string;
+	definition: PackageCustomFieldDefinition;
+}
+
 export interface PackageDirectoryInventory {
 	projects: InventoryProject[];
 	workflows: InventoryWorkflow[];
@@ -85,6 +97,7 @@ export interface PackageDirectoryInventory {
 	variables: InventoryVariable[];
 	dataTables: InventoryDataTable[];
 	tags: InventoryTag[];
+	customFields: InventoryCustomField[];
 }
 
 type EntityKind =
@@ -146,7 +159,8 @@ export class PackageDirectoryInventoryReader {
 		source: PackageFileSource,
 		options: { includeTags?: boolean } = {},
 	): Promise<PackageDirectoryInventory> {
-		const files = (await source.listEntries()).sort().flatMap((path) => classify(path) ?? []);
+		const entries = await source.listEntries();
+		const files = entries.sort().flatMap((path) => classify(path) ?? []);
 
 		const projects = await this.readProjects(source, files);
 		const projectIdByDir = new Map(projects.map((project) => [project.path, project.id]));
@@ -170,7 +184,22 @@ export class PackageDirectoryInventoryReader {
 			variables: await this.readVariables(source, files, projectIdOf),
 			dataTables: await this.readDataTables(source, files, projectIdOf),
 			tags: options.includeTags ? await this.readTags(source, files) : [],
+			customFields: entries.includes(CUSTOM_FIELDS_FILE) ? await this.readCustomFields(source) : [],
 		};
+	}
+
+	private async readCustomFields(source: PackageFileSource): Promise<InventoryCustomField[]> {
+		const raw = await source.readFile(CUSTOM_FIELDS_FILE);
+		const wire = jsonParse<unknown>(raw.toString('utf-8'), {
+			errorMessage: `Package file at ${CUSTOM_FIELDS_FILE} is not valid JSON.`,
+		});
+		const result = packageCustomFieldDefinitionsSchema.safeParse(wire);
+		if (!result.success) {
+			throw new UserError(`Package file at ${CUSTOM_FIELDS_FILE} failed schema validation.`, {
+				cause: result.error,
+			});
+		}
+		return result.data.map((definition) => ({ path: CUSTOM_FIELDS_FILE, definition }));
 	}
 
 	private async readProjects(
@@ -215,6 +244,7 @@ export class PackageDirectoryInventoryReader {
 				id: serialized.id,
 				name: serialized.name,
 				tagIds: serialized.tagIds ?? [],
+				...(serialized.customFields ? { customFields: serialized.customFields } : {}),
 				content: namedOnOverflow(file, () => this.workflowSerializer.deserialize(serialized)),
 			});
 		}

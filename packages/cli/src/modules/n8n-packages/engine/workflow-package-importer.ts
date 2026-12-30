@@ -11,6 +11,7 @@ import {
 	resolveCredentialConflictPolicy,
 } from '../entities/credential/credential-conflict-policy';
 import type { CredentialBindingRequest } from '../entities/credential/credential.types';
+import { toCustomFieldSummary } from '../entities/custom-field/custom-field-importer';
 import type { DataTableImportRequest } from '../entities/data-table/data-table.types';
 import type { TagImportRequest } from '../entities/tag/tag.types';
 import type { VariableImportRequest } from '../entities/variable/variable.types';
@@ -196,6 +197,8 @@ export class WorkflowPackageImporter {
 			dataTableRequest,
 			variableRequest,
 			tagRequest,
+			customFieldRequirements: manifest.requirements?.customFields,
+			apiKeyScopes: request.apiKeyScopes,
 			options: request,
 			subWorkflowRequirements: identifyRequirements(
 				manifest.requirements?.workflows,
@@ -278,6 +281,7 @@ export class WorkflowPackageImporter {
 				},
 				variables: toVariableSummary(content.variablePlan, content.variableResult),
 				tags: toTagSummary(content.tagPlan),
+				customFields: toCustomFieldSummary([content.customFieldPlan]),
 			});
 
 			return { result: addSkillResults(result, skillOutcomes, skillPlan), scopes, agentOutcomes };

@@ -307,6 +307,7 @@ export class N8nPackageParser {
 			metadata,
 			tools: agent.tools,
 			tasks: agent.tasks,
+			...(agent.customFields !== undefined ? { customFields: agent.customFields } : {}),
 		};
 	}
 
@@ -386,6 +387,7 @@ export class N8nPackageParser {
 			...(sourcePublished !== undefined ? { sourcePublished } : {}),
 			// Read from `wire` only past `deserialize`, which is what validates it.
 			...(wire.tagIds !== undefined ? { tagIds: wire.tagIds } : {}),
+			...(wire.customFields !== undefined ? { customFields: wire.customFields } : {}),
 		};
 	}
 

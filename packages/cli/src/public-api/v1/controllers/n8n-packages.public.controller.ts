@@ -311,6 +311,7 @@ export class N8nPackagesPublicController {
 				includeVariableValues: body.includeVariableValues,
 				canExportVariableValues: apiKeyScopes.includes('variable:list'),
 				includeTags: body.includeTags,
+				includeCustomFieldUserValues: body.includeCustomFieldUserValues,
 				dependencyPolicy: body.dependencyPolicy,
 				versionPolicy: body.versionPolicy,
 				credentialExportPolicy: body.credentialExportPolicy,
