@@ -27,6 +27,7 @@ import { injectCanvasRenderData } from '@/features/workflows/canvas/canvas.utils
 import type { CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import type { NodeProps, XYPosition } from '@xyflow/vue';
 import { Handle, Position } from '@xyflow/vue';
+import { useIdleMount } from '@/features/workflows/canvas/composables/useIdleMount';
 import { useCanvas } from '../../../composables/useCanvas';
 import {
 	createCanvasConnectionHandleString,
@@ -84,6 +85,7 @@ const style = useCssModule();
 const props = defineProps<Props>();
 
 const showToolbar = ref(false);
+const { isMounted: isToolbarMounted, mountNow: mountToolbar } = useIdleMount();
 
 const { connectingHandle, isExperimentalNdvActive } = useCanvas();
 
@@ -408,6 +410,8 @@ onBeforeUnmount(() => {
 		:data-test-id="dataTestId"
 		:data-node-name="data.name"
 		:data-node-type="data.type"
+		@mouseenter="mountToolbar"
+		@focusin="mountToolbar"
 	>
 		<template
 			v-for="source in mappedOutputs"
@@ -456,7 +460,7 @@ onBeforeUnmount(() => {
 		</template>
 
 		<CanvasNodeToolbar
-			v-else-if="hasToolbar"
+			v-else-if="hasToolbar && (isToolbarMounted || isExperimentalNdvActive)"
 			v-model:menu-open="showToolbar"
 			data-test-id="canvas-node-toolbar"
 			:read-only="readOnly"

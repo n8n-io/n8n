@@ -210,11 +210,13 @@ export function createCanvasProvide({
 	isExecuting = false,
 	connectingHandle = undefined,
 	viewport = { x: 0, y: 0, zoom: 1 },
+	isExperimentalNdvActive = false,
 }: {
 	initialized?: boolean;
 	isExecuting?: boolean;
 	connectingHandle?: ConnectStartEvent;
 	viewport?: Viewport;
+	isExperimentalNdvActive?: boolean;
 } = {}) {
 	return {
 		[String(CanvasKey)]: {
@@ -222,7 +224,7 @@ export function createCanvasProvide({
 			isExecuting: ref(isExecuting),
 			connectingHandle: ref(connectingHandle),
 			viewport: ref(viewport),
-			isExperimentalNdvActive: computed(() => false),
+			isExperimentalNdvActive: computed(() => isExperimentalNdvActive),
 			isPaneMoving: ref(false),
 		} satisfies CanvasInjectionData,
 	};
