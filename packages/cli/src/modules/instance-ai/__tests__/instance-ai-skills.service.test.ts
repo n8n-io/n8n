@@ -4,7 +4,7 @@ import { MockLanguageModelV3 } from 'ai/test';
 import { mock } from 'vitest-mock-extended';
 import { loadInstanceAiSkills, resolvePromptProfile } from '@n8n/instance-ai';
 
-import type { SkillRuntimeService, SkillsGate } from '@/modules/skills';
+import type { SkillRuntimeService, SkillsGate } from '@n8n/backend-module-skills';
 
 import {
 	InstanceAiSkillsService,

@@ -3,6 +3,7 @@ import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import { packagedModules } from '@/modules/modules.manifest';
 
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
@@ -10,7 +11,7 @@ import * as utils from '../shared/utils/';
 
 process.env.N8N_ENV_FEAT_CUSTOM_FIELDS = 'true';
 
-beforeAll(async () => await testModules.loadModules(['skills', 'agents']));
+beforeAll(async () => await testModules.loadModules(['skills', 'agents'], packagedModules));
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['publicApi'],

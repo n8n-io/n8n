@@ -61,7 +61,12 @@ import { RuleRegistry } from '@/modules/breaking-changes/breaking-changes.rule-r
 import { MigrationFindingQueryService } from '@/modules/breaking-changes/query/migration-finding-query.service';
 import { MigrationFindingSyncService } from '@/modules/breaking-changes/sync/migration-finding-sync.service';
 import { MigrationFindingTriageService } from '@/modules/breaking-changes/triage/migration-finding-triage.service';
-import { SkillService, SkillSourceService, SkillsGate, SkillSyncGate } from '@/modules/skills';
+import {
+	SkillService,
+	SkillSourceService,
+	SkillsGate,
+	SkillSyncGate,
+} from '@n8n/backend-module-skills';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { DataTableProxyService } from '@n8n/backend-module-data-table';
 import { InstanceContextService } from '@/modules/instance-ai/instance-context.service';

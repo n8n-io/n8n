@@ -39,7 +39,7 @@ import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { AgentUsageTelemetryService } from '../agent-usage-telemetry.service';
 import type { AgentsSettingsService } from '../agents-settings.service';
-import { SkillRuntimeService, SkillService } from '@/modules/skills';
+import { SkillRuntimeService, SkillService } from '@n8n/backend-module-skills';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { ExecutionLevelTracer } from '@/modules/otel/execution-level-tracer';

@@ -76,8 +76,8 @@ import {
 	findSkill,
 	findLatestSkillVersion,
 	toSkillContent,
-} from '@/modules/skills/testing';
-import { SkillService, SkillSyncGate, getSkillHash } from '@/modules/skills';
+} from '@n8n/backend-module-skills/testing';
+import { SkillService, SkillSyncGate, getSkillHash } from '@n8n/backend-module-skills';
 import { serializedVersionedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill-snapshot.schema';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { Telemetry } from '@/telemetry';

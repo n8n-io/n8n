@@ -79,6 +79,15 @@ const alias = {
 		__dirname,
 		'../modules/mcp-servers/backend/src/index.ts',
 	),
+	'@n8n/backend-module-skills/testing': path.resolve(
+		__dirname,
+		'../modules/skills/backend/src/testing/index.ts',
+	),
+	'@n8n/backend-module-skills/module': path.resolve(
+		__dirname,
+		'../modules/skills/backend/src/skills.module.ts',
+	),
+	'@n8n/backend-module-skills': path.resolve(__dirname, '../modules/skills/backend/src/index.ts'),
 	'@n8n/backend-module-apps/hosting': path.resolve(
 		__dirname,
 		'../modules/apps/backend/src/serving/apps-hosting.service.ts',

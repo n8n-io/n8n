@@ -18,7 +18,7 @@ import {
 	type SkillRef,
 	type SkillSnapshotImportInput,
 	type SkillTarget,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 import { isAgentSkillPromotionsEnabled } from '../../agent-skill-promotions-flag';
 import type { ImportConflictPolicy } from '../../n8n-packages.types';

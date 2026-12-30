@@ -9,7 +9,7 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 
-import { skillContentHash } from '@/modules/skills/testing';
+import { skillContentHash } from '@n8n/backend-module-skills/testing';
 
 const migrationName = 'MoveAgentSkillsToProjects1793370894943';
 

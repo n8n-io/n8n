@@ -11,7 +11,7 @@ import {
 	type AssistantSkillSummary,
 	SkillRuntimeService,
 	SkillsGate,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 import {
 	loadHubRunSkills,

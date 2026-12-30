@@ -24,7 +24,7 @@ import {
 	type SkillTelemetrySource,
 	withTrimmedName,
 	withUnsentSkillFiles,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 import {
 	type AgentMutationTelemetryContext,

@@ -8,7 +8,7 @@ import {
 	SkillService,
 	SkillRuntimeService,
 	SkillsGate,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 import type { SkillSelectionPlan } from './skill-import.types';
 

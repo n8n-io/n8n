@@ -4,14 +4,15 @@ import { createTeamProject, mockInstance, testDb, testModules } from '@n8n/backe
 import { TransactionRunner, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 
-import { SkillService, SkillUsageProxy } from '@/modules/skills';
+import { SkillService, SkillUsageProxy } from '@n8n/backend-module-skills';
 import {
 	createSkill,
 	createSkillVersion,
 	deleteAllSkills,
 	FakeSkillUsage,
 	readSkillTables,
-} from '@/modules/skills/testing';
+} from '@n8n/backend-module-skills/testing';
+import { packagedModules } from '@/modules/modules.manifest';
 import { createOwner, createUser } from '@test-integration/db/users';
 
 import {
@@ -28,7 +29,7 @@ const oldId = '11111111-1111-4111-8111-111111111111';
 const newId = '22222222-2222-4222-8222-222222222222';
 
 beforeAll(async () => {
-	await testModules.loadModules(['skills', 'agents']);
+	await testModules.loadModules(['skills', 'agents'], packagedModules);
 	await testDb.init();
 	Container.get(SkillUsageProxy).register(usage);
 	owner = await createOwner();

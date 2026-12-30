@@ -9,7 +9,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { loadHubRunSkills, type AssistantSkillReader } from '../instance-ai-hub-skills';
 import { InstanceAiSkillTelemetry } from '../instance-ai-skill-telemetry';
-import type { AssistantSkillContent } from '@/modules/skills';
+import type { AssistantSkillContent } from '@n8n/backend-module-skills';
 
 const builtIn = {
 	id: 'workflow-builder',

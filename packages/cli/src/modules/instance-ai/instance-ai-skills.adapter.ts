@@ -15,7 +15,7 @@ import {
 	SkillSourceService,
 	skillSourceReasonOf,
 	toSkillToolRefusal,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 const STALE_SKILL_TOOL_MESSAGE =
 	'The skill changed since you read it, so nothing was saved. Read it again with the get action and retry with its new skillHash.';

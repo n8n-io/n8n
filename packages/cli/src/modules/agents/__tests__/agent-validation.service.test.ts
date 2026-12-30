@@ -8,7 +8,7 @@ import { Container } from '@n8n/di';
 import { mock, mockDeep } from 'vitest-mock-extended';
 
 import type { NodeTypesProxy } from '@n8n/backend-services';
-import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
+import type { WorkflowsInSkillsFlagGate } from '@n8n/backend-module-skills';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { CredentialTypes } from '@/credential-types';

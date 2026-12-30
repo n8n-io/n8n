@@ -4,8 +4,12 @@ import { ConflictError, UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { InstanceAiSkillsAdapterService } from '../instance-ai-skills.adapter';
-import { SkillNameTakenError, type SkillService, type SkillSourceService } from '@/modules/skills';
-import { SkillSourceRequestError, SkillSyncedError } from '@/modules/skills/testing';
+import {
+	SkillNameTakenError,
+	type SkillService,
+	type SkillSourceService,
+} from '@n8n/backend-module-skills';
+import { SkillSourceRequestError, SkillSyncedError } from '@n8n/backend-module-skills/testing';
 
 describe('InstanceAiSkillsAdapterService', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });

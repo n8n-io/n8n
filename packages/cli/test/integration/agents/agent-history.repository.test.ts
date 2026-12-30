@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { createAgent } from '@test-integration/db/agents';
 
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
+import { packagedModules } from '@/modules/modules.manifest';
 
 import { createUser } from '../shared/db/users';
 
@@ -16,7 +17,7 @@ describe('AgentHistoryRepository', () => {
 	let agentId: string;
 
 	beforeAll(async () => {
-		await testModules.loadModules(['skills', 'agents']);
+		await testModules.loadModules(['skills', 'agents'], packagedModules);
 		await testDb.init();
 		history = Container.get(AgentHistoryRepository);
 		saver = await createUser({ firstName: 'Draft', lastName: 'Author' });

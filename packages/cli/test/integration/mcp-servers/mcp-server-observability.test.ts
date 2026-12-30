@@ -80,8 +80,8 @@ import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trust
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
-import { SkillsGate } from '@/modules/skills';
-import { createSkill } from '@/modules/skills/testing';
+import { SkillsGate } from '@n8n/backend-module-skills';
+import { createSkill } from '@n8n/backend-module-skills/testing';
 import { InternalSentryTraces } from '@/observability/internal-sentry-traces.service';
 import { OtelSdk } from '@/observability/otel-sdk';
 import { createDataTable } from '@test-integration/db/data-tables';

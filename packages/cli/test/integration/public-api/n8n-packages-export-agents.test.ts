@@ -20,6 +20,7 @@ import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-hist
 import { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
 import { AgentTaskRepository } from '@/modules/agents/repositories/agent-task.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import { packagedModules } from '@/modules/modules.manifest';
 import { looseAgentsFixture } from '@/modules/n8n-packages/__tests__/fixtures/agent-package-fixtures';
 import { streamToBuffer } from '@/modules/n8n-packages/__tests__/utils/tar-support';
 import {
@@ -41,10 +42,12 @@ import { createProjectVariable } from '@test-integration/db/variables';
 import { setupTestServer } from '@test-integration/utils';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
-import { SkillService } from '@/modules/skills';
-import { createSkill, deleteAllSkills, toSkillContent } from '@/modules/skills/testing';
+import { SkillService } from '@n8n/backend-module-skills';
+import { createSkill, deleteAllSkills, toSkillContent } from '@n8n/backend-module-skills/testing';
 
-beforeAll(async () => await testModules.loadModules(['n8n-packages', 'skills', 'agents']));
+beforeAll(
+	async () => await testModules.loadModules(['n8n-packages', 'skills', 'agents'], packagedModules),
+);
 const server = setupTestServer({ endpointGroups: ['publicApi'] });
 let owner: User;
 let project: Project;

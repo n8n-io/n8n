@@ -29,8 +29,8 @@ import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trust
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
-import { createSkill, deleteAllSkills, deleteSkill } from '@/modules/skills/testing';
-import { SkillsGate } from '@/modules/skills';
+import { createSkill, deleteAllSkills, deleteSkill } from '@n8n/backend-module-skills/testing';
+import { SkillsGate } from '@n8n/backend-module-skills';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 

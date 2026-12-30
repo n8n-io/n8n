@@ -19,7 +19,7 @@ import { SandboxSettingsService } from '@/services/sandbox-settings.service';
 import { ServiceAccountProjects } from '@/services/service-account-projects';
 import { AgentUsageProviderProxy } from '@/modules/workflow-index/agent-usage-provider-proxy.service';
 import { KnowledgeSandboxProviderProxy } from '@/modules/knowledge/knowledge-sandbox-provider-proxy';
-import { SkillUsageProxy } from '@/modules/skills';
+import { SkillUsageProxy } from '@n8n/backend-module-skills';
 import { ServiceAccountUsageProxy } from '@/services/service-account-usage-proxy.service';
 
 import { AgentFolderService } from '../agent-folder.service';

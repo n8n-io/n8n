@@ -12,7 +12,7 @@ import { Container, Service } from '@n8n/di';
 
 import type { ProtectedResource, ResourcePrincipal, ResourceUser } from '@n8n/inbound-auth';
 import { UrlService } from '@n8n/backend-services';
-import { SkillsGate, SkillSyncGate } from '@/modules/skills';
+import { SkillsGate, SkillSyncGate } from '@n8n/backend-module-skills';
 
 import {
 	ACTIVITY_LOG_TOOLS,

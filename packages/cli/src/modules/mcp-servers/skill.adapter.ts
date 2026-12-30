@@ -17,7 +17,7 @@ import {
 	SKILL_MD_PATH,
 	toFileContents,
 } from '@/modules/mcp/tools/skills/skill-codec';
-import { SkillService, SkillsGate } from '@/modules/skills';
+import { SkillService, SkillsGate } from '@n8n/backend-module-skills';
 
 /**
  * The skills of custom MCP servers, through the codec of the instance MCP. A server serves the
