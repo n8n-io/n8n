@@ -49,7 +49,8 @@ const i18n = useI18n();
 	display: inline-flex;
 	cursor: pointer;
 	padding: 0;
-	width: 175px;
+	width: auto;
+	min-width: 175px;
 	height: 40px;
 	border: 1px solid #747775;
 	border-radius: 4px;
@@ -64,13 +65,7 @@ const i18n = useI18n();
 
 	&:not([aria-disabled='true']):hover,
 	&:not([aria-disabled='true']):active {
-		.googleAuthContent {
-			filter: brightness(0.9);
-		}
-	}
-
-	&:not([aria-disabled='true']):active .googleAuthContent {
-		filter: brightness(0.9);
+		background: #f1f3f4;
 	}
 
 	&:focus {
@@ -84,10 +79,7 @@ const i18n = useI18n();
 	}
 
 	&[aria-disabled='true'] {
-		opacity: 1;
-		.googleAuthContent {
-			opacity: 0.56;
-		}
+		opacity: 0.56;
 		cursor: not-allowed;
 	}
 }
@@ -100,6 +92,10 @@ const i18n = useI18n();
 	padding: 0 12px;
 	gap: 16px;
 	box-sizing: border-box;
+
+	svg {
+		flex: 0 0 auto;
+	}
 }
 
 .googleAuthLabel {
