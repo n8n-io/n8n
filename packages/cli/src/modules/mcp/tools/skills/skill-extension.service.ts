@@ -23,9 +23,9 @@ import {
 	skillsGetParams,
 	skillsListParams,
 	toFileContents,
-} from './skill-codec';
+} from '@/mcp-skills/skill-codec';
 
-export { toSkillEntry, toSkillName } from './skill-codec';
+export { toSkillEntry, toSkillName } from '@/mcp-skills/skill-codec';
 
 /** The skills of the instance MCP: the skills that the user may list and that are available to MCP. */
 @Service()

@@ -497,6 +497,8 @@ export const setupTestServer = ({
 			Container.get(ControllerRegistry).activate(app);
 
 			await Container.get(AuthHandlerRegistry).init();
+			// As `start` does: the agents module takes queued work only now.
+			await Container.get(ModuleRegistry).readyModules();
 		}
 	}, setupTimeout);
 

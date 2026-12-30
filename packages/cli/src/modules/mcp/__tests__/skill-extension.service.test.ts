@@ -20,7 +20,7 @@ import {
 	toSkillEntry,
 	toSkillName,
 } from '../tools/skills/skill-extension.service';
-import { McpSkillCodec } from '../tools/skills/skill-codec';
+import { McpSkillCodec } from '@/mcp-skills/skill-codec';
 
 const PROTOCOL_VERSION = '2026-07-28';
 

@@ -55,6 +55,7 @@ export class InstanceAiModule implements ModuleInterface {
 		Container.get(SandboxSettingsService).registerCredentialUses();
 		credentialBroker.registerUse(INSTANCE_AI_SEARCH_CREDENTIAL_POLICY);
 		await settingsService.loadFromDb();
+		await this.refreshSandboxDependents();
 		// Instantiating the setup telemetry service registers its settings-updated
 		// listener. A setup finished by env vars only becomes observable at boot,
 		// so the once-per-instance completion telemetry is also checked here.
@@ -111,6 +112,7 @@ export class InstanceAiModule implements ModuleInterface {
 		}
 
 		await this.registerSimulationBackend();
+		await this.registerTextDrafts();
 
 		// Instantiating the relay registers its `user-deleted` listener, which
 		// cleans up Instance AI data owned by the deleted user.
@@ -143,8 +145,30 @@ export class InstanceAiModule implements ModuleInterface {
 		Container.get(SimulationBackendRegistry).register(Container.get(LlmMockSimulationBackend));
 	}
 
+	/**
+	 * The settings of these modules contain the sandbox state, which the saved settings of this
+	 * module change. Refresh the modules that started before this module.
+	 */
+	private async refreshSandboxDependents(): Promise<void> {
+		const modules = Container.get(ModuleRegistry);
+		for (const name of ['agents', 'knowledge'] as const) {
+			if (modules.isActive(name)) await modules.refreshModuleSettings(name);
+		}
+	}
+
+	/**
+	 * Write the text drafts of custom MCP servers. The mcp-servers module can start after this
+	 * module, so check that it will start, not that it is active.
+	 */
+	private async registerTextDrafts(): Promise<void> {
+		if (!Container.get(ModuleRegistry).eligibleModules.includes('mcp-servers')) return;
+		const { TextDraftAdapter } = await import('@/modules/mcp-servers/text-draft.adapter.js');
+		const { AssistantTextDraftProvider } = await import('./assistant-text-draft.provider.js');
+		Container.get(TextDraftAdapter).registerProvider(Container.get(AssistantTextDraftProvider));
+	}
+
 	private async registerSelfHealingAgent(): Promise<void> {
-		// Agents starts after Instance AI. A command can load only a subset of eligible modules.
+		// Do not use `isActive`: agents can start after Instance AI. A command can load only a subset of eligible modules.
 		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) return;
 		if (!Container.get(ModuleMetadata).get('agents')) return;
 		const { SystemAgentRegistrationService } = await import(
@@ -160,7 +184,7 @@ export class InstanceAiModule implements ModuleInterface {
 
 	/** Run the n8n Assistant as a system agent on the Agents runtime, next to its own runtime. */
 	private async registerAssistantAgent(): Promise<void> {
-		// This module starts before the agents module, so check that agents will start, not
+		// The agents module can start after this module, so check that agents will start, not
 		// that it is active. Registration needs only the agents tables.
 		if (!Container.get(ModuleRegistry).eligibleModules.includes('agents')) {
 			Container.get(Logger)
