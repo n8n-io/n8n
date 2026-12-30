@@ -248,6 +248,38 @@ export const Small: Story = {
 	},
 };
 
+export const WithNote: Story = {
+	render: () => ({
+		components: { N8nSettingsRow, N8nSettingsRowGroup, N8nButton, N8nInput, N8nText },
+		template: `
+			<div style="display: flex; flex-direction: column; gap: var(--spacing--lg); max-width: 45rem;">
+				<template v-for="size in ['small', 'medium']" :key="size">
+					<N8nSettingsRowGroup v-for="layout in ['horizontal', 'vertical']" :key="layout">
+						<N8nSettingsRow :size="size" :layout="layout" title="Redact production data" action-fill>
+							<template #action><N8nInput aria-label="Redact production data" model-value="Redact" disabled /></template>
+							<template #note>
+								<N8nText size="small" color="text-light">Production data is always redacted in workflows that use end-user credentials.</N8nText>
+							</template>
+						</N8nSettingsRow>
+						<N8nSettingsRow :size="size" :layout="layout" title="Custom span attributes" action-fill>
+							<template #action><N8nButton variant="outline" size="medium" label="Configure" style="margin-inline-end: auto;" /></template>
+							<template #note><N8nText size="small" color="danger">Duplicate keys are not allowed</N8nText></template>
+						</N8nSettingsRow>
+					</N8nSettingsRowGroup>
+				</template>
+			</div>
+		`,
+	}),
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'The `note` slot shows a hint or an error below the action, in the same column. The title stays level with the action. The first two groups are `small`, the last two are `medium`.',
+			},
+		},
+	},
+};
+
 export const DescriptionTruncation: Story = {
 	render: () => ({
 		components: { N8nSettingsRow, N8nSettingsRowGroup, N8nSwitch },

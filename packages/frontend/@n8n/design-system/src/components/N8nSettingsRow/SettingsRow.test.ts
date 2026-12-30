@@ -149,6 +149,31 @@ describe('N8nSettingsRow', () => {
 		expect(itemClasses(container)).not.toContain('untitled');
 	});
 
+	const itemOf = (text: string) => screen.getByText(text).closest('[data-orientation]');
+
+	it.each(['horizontal', 'vertical'] as const)(
+		'keeps the note out of the item that aligns the title with the action in the %s layout',
+		(layout) => {
+			render(N8nSettingsRow, {
+				props: { title: 'Title', layout },
+				slots: { action: '<button>Do</button>', note: '<span>Note</span>' },
+			});
+
+			expect(itemOf('Do')).toBe(itemOf('Title'));
+			expect(itemOf('Note')).toBeInTheDocument();
+			expect(itemOf('Note')).not.toBe(itemOf('Title'));
+		},
+	);
+
+	it('gives the note the same column width as the action', () => {
+		render(N8nSettingsRow, {
+			props: { title: 'Title', actionFill: true, actionMaxWidth: '12rem' },
+			slots: { action: '<button>Do</button>', note: '<span>Note</span>' },
+		});
+
+		expect(itemOf('Note')?.getAttribute('style')).toBe(itemOf('Title')?.getAttribute('style'));
+	});
+
 	it('shows the visual slot when provided', () => {
 		render(N8nSettingsRow, {
 			props: { title: 'Title' },

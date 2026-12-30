@@ -210,43 +210,37 @@ const onModalOpenChange = (open: boolean) => {
 			/>
 		</template>
 		<template #action>
-			<div
-				:class="[
-					$style.control,
-					{ [$style.controlWithError]: validationError && layout === 'horizontal' },
-				]"
-			>
-				<div :class="$style.summary">
-					<N8nButton
-						variant="outline"
-						size="large"
-						native-type="button"
-						:class="$style.customTelemetryTagsConfigure"
-						:aria-label="configureButtonAriaLabel"
-						data-test-id="workflow-settings-custom-telemetry-tags-configure"
-						@click="openModal"
-					>
-						{{ i18n.baseText('workflowSettings.customSpanAttributes.configure') }}
-					</N8nButton>
-					<span
-						v-if="hasConfiguredTags"
-						:class="$style.customTelemetryTagsCount"
-						data-test-id="workflow-settings-custom-telemetry-tags-count"
-					>
-						{{ configuredTagsCountLabel }}
-					</span>
-				</div>
-				<N8nText
-					v-if="validationError"
-					size="small"
-					color="danger"
-					tag="p"
-					:class="$style.error"
-					data-test-id="workflow-settings-custom-telemetry-tags-error"
+			<div :class="$style.summary">
+				<N8nButton
+					variant="outline"
+					size="large"
+					native-type="button"
+					:class="$style.customTelemetryTagsConfigure"
+					:aria-label="configureButtonAriaLabel"
+					data-test-id="workflow-settings-custom-telemetry-tags-configure"
+					@click="openModal"
 				>
-					{{ validationError }}
-				</N8nText>
+					{{ i18n.baseText('workflowSettings.customSpanAttributes.configure') }}
+				</N8nButton>
+				<span
+					v-if="hasConfiguredTags"
+					:class="$style.customTelemetryTagsCount"
+					data-test-id="workflow-settings-custom-telemetry-tags-count"
+				>
+					{{ configuredTagsCountLabel }}
+				</span>
 			</div>
+		</template>
+		<template v-if="validationError" #note>
+			<N8nText
+				size="small"
+				color="danger"
+				tag="p"
+				:class="$style.error"
+				data-test-id="workflow-settings-custom-telemetry-tags-error"
+			>
+				{{ validationError }}
+			</N8nText>
 		</template>
 	</N8nSettingsRow>
 	<N8nDialog :open="showModal" size="large" @update:open="onModalOpenChange">
@@ -400,22 +394,12 @@ const onModalOpenChange = (open: boolean) => {
 	max-height: 400px;
 }
 
-.control {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--4xs);
-	width: 100%;
-	min-width: 0;
-}
-
-.controlWithError {
-	padding-block: var(--spacing--2xs);
-}
-
 .summary {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
+	width: 100%;
+	min-width: 0;
 }
 
 .error {

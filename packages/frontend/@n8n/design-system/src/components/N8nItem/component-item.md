@@ -145,6 +145,7 @@ N8nSettingsRow
     ├── #visual   → #media, wrapped in the settings tile
     ├── #info     → #content (or title/description props)
     ├── #action   → #actions
+    ├── #note     → #actions of a second N8nItem below the first one
     ├── layout="custom" → #default
     ├── N8nSettingsRowButton (disclosure trigger)
     └── #expanded → Reka Collapsible region

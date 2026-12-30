@@ -1997,61 +1997,59 @@ onBeforeUnmount(() => {
 									</template>
 									<template #action>
 										<div
+											class="ignore-key-press-canvas"
 											:class="[
 												$style.control,
-												{ [$style['control-with-note']]: workflowHasDynamicCredentials },
+												{ [$style['control--disabled']]: isProductionRedactionLocked },
 											]"
 										>
-											<div
-												class="ignore-key-press-canvas"
-												:class="{ [$style['control--disabled']]: isProductionRedactionLocked }"
+											<N8nTooltip
+												:disabled="!isProductionRedactionLocked"
+												:enterable="true"
+												placement="top"
 											>
-												<N8nTooltip
-													:disabled="!isProductionRedactionLocked"
-													:enterable="true"
-													placement="top"
-												>
-													<template #content>
-														<span v-if="productionRedactionLockReason === 'floor'">{{
-															i18n.baseText('workflowSettings.redactionFloorNotice')
-														}}</span>
-														<span v-else
-															>{{ i18n.baseText('workflowSettings.redactionPermissionNotice') }}
-															<span
-																:class="$style['permission-notice-link']"
-																@click="redactionMembersModalOpen = true"
-																>{{
-																	i18n.baseText(
-																		'workflowSettings.redactionPermissionNotice.viewUsers',
-																	)
-																}}</span
-															></span
-														>
-													</template>
-													<N8nSelect2
-														size="medium"
-														:model-value="redactProductionData"
-														:items="redactionItems"
-														:disabled="
-															!isDataRedactionLicensed ||
-															readOnlyEnv ||
-															isProductionRedactionLocked ||
-															workflowHasDynamicCredentials
-														"
-														:placeholder="i18n.baseText('workflowSettings.selectOption')"
-														data-test-id="workflow-settings-redact-production-select"
-														@update:model-value="onRedactProductionDataChange"
-													/>
-												</N8nTooltip>
-											</div>
-											<N8nText v-if="workflowHasDynamicCredentials" size="small" color="text-light">
-												{{
-													i18n.baseText(
-														'workflowSettings.redactProductionData.dynamicCredentialsHint',
-													)
-												}}
-											</N8nText>
+												<template #content>
+													<span v-if="productionRedactionLockReason === 'floor'">{{
+														i18n.baseText('workflowSettings.redactionFloorNotice')
+													}}</span>
+													<span v-else
+														>{{ i18n.baseText('workflowSettings.redactionPermissionNotice') }}
+														<span
+															:class="$style['permission-notice-link']"
+															@click="redactionMembersModalOpen = true"
+															>{{
+																i18n.baseText(
+																	'workflowSettings.redactionPermissionNotice.viewUsers',
+																)
+															}}</span
+														></span
+													>
+												</template>
+												<N8nSelect2
+													size="medium"
+													:model-value="redactProductionData"
+													:items="redactionItems"
+													:disabled="
+														!isDataRedactionLicensed ||
+														readOnlyEnv ||
+														isProductionRedactionLocked ||
+														workflowHasDynamicCredentials
+													"
+													:placeholder="i18n.baseText('workflowSettings.selectOption')"
+													data-test-id="workflow-settings-redact-production-select"
+													@update:model-value="onRedactProductionDataChange"
+												/>
+											</N8nTooltip>
 										</div>
+									</template>
+									<template v-if="workflowHasDynamicCredentials" #note>
+										<N8nText size="small" color="text-light">
+											{{
+												i18n.baseText(
+													'workflowSettings.redactProductionData.dynamicCredentialsHint',
+												)
+											}}
+										</N8nText>
 									</template>
 								</N8nSettingsRow>
 								<N8nSettingsRow v-bind="rowProps">
@@ -2416,17 +2414,6 @@ onBeforeUnmount(() => {
 .control {
 	width: 100%;
 	min-width: 0;
-}
-
-.control-with-note {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--4xs);
-	padding-block: var(--spacing--2xs);
-
-	.narrow & {
-		padding-block: 0;
-	}
 }
 
 .control--disabled {

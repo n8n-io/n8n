@@ -15,6 +15,7 @@ export interface SettingsRowProps {
 	description?: string;
 	/** Arrangement of info vs action. `custom` hands the whole row to the default slot. */
 	layout?: SettingsRowLayout;
+	/** Row density. `small` is for a dense form in a dialog. The `custom` layout ignores it. */
 	size?: ItemSize;
 	/** Soft default 2; hard clamped to a maximum of 3 lines regardless of the value passed. */
 	maxDescriptionLines?: number;
@@ -103,6 +104,8 @@ const slots = defineSlots<{
 	visual?: () => unknown;
 	info?: () => unknown;
 	action?: () => unknown;
+	/** Hint or error below the action. The title stays level with the action. The `custom` layout ignores it. */
+	note?: () => unknown;
 	expanded?: () => unknown;
 }>();
 
@@ -252,7 +255,7 @@ function onActionClick(event: MouseEvent) {
 			v-else
 			:orientation="layout"
 			:size="size"
-			:class="isUntitled ? [$style.untitled, $style[size]] : undefined"
+			:class="[{ [$style.untitled]: isUntitled, [$style.withNote]: slots.note }, $style[size]]"
 			:title="title"
 			:description="description"
 			:description-lines="descriptionLines"
@@ -295,6 +298,17 @@ function onActionClick(event: MouseEvent) {
 						{{ disclosureLabel }}
 					</N8nText>
 				</N8nSettingsRowButton>
+			</template>
+		</N8nItem>
+		<N8nItem
+			v-if="slots.note && layout !== 'custom'"
+			:orientation="layout"
+			:size="size"
+			:class="[$style.note, $style[size]]"
+			:style="itemStyle"
+		>
+			<template #actions>
+				<div :class="$style.noteContent"><slot name="note" /></div>
 			</template>
 		</N8nItem>
 
@@ -373,6 +387,28 @@ $expand-easing: motion.$blur-motion-easing;
 
 .row > .untitled.small[data-orientation='horizontal'] {
 	padding-block: var(--spacing--2xs);
+}
+
+.row > .withNote[data-orientation='vertical'] {
+	padding-block-end: 0;
+}
+
+.row > .note[data-orientation='horizontal'] {
+	min-height: 0;
+	padding-block-end: var(--spacing--xs);
+}
+
+.row > .note.medium[data-orientation='horizontal'] {
+	margin-block-start: calc(-1 * var(--spacing--2xs));
+}
+
+.row > .note[data-orientation='vertical'] {
+	padding-block-start: var(--spacing--4xs);
+}
+
+.noteContent {
+	flex: 1;
+	min-width: 0;
 }
 
 .visual {
