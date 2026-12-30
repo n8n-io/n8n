@@ -1,0 +1,16 @@
+packages/@n8n/code-analyzer-js/package.json
+  h_8fb27e0cdf6d1e 9-11,16,37
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 2485-2486,2488
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb5f9ada51e7b2cce794cc969b62fb7030259668",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
