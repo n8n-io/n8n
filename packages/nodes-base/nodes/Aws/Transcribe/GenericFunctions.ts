@@ -112,38 +112,27 @@ export async function awsApiRequestRESTAllItems(
 	service: string,
 	method: IHttpRequestMethods,
 	path: RequestPath,
-	body?: string,
-	query: IDataObject = {},
-	_headers: IDataObject = {},
-	_option: IDataObject = {},
-	_region?: string,
+	body: IDataObject = {},
+	headers?: object,
 ): Promise<any> {
 	const returnData: IDataObject[] = [];
 
-	let responseData;
-
-	const propertyNameArray = propertyName.split('.');
+	let nextToken: string | undefined;
 
 	do {
-		responseData = await awsApiRequestREST.call(this, service, method, path, body, query);
+		const responseData = await awsApiRequestREST.call(
+			this,
+			service,
+			method,
+			path,
+			JSON.stringify({ ...body, MaxResults: 100, NextToken: nextToken }),
+			// signing adds to the headers, so every request needs its own copy
+			{ ...headers },
+		);
 
-		if (get(responseData, [propertyNameArray[0], propertyNameArray[1], 'NextToken'])) {
-			query.NextToken = get(responseData, [
-				propertyNameArray[0],
-				propertyNameArray[1],
-				'NextToken',
-			]);
-		}
-		if (get(responseData, propertyName)) {
-			if (Array.isArray(get(responseData, propertyName))) {
-				returnData.push.apply(returnData, get(responseData, propertyName) as IDataObject[]);
-			} else {
-				returnData.push(get(responseData, propertyName) as IDataObject);
-			}
-		}
-	} while (
-		get(responseData, [propertyNameArray[0], propertyNameArray[1], 'NextToken']) !== undefined
-	);
+		returnData.push(...((get(responseData, propertyName) ?? []) as IDataObject[]));
+		nextToken = responseData.NextToken || undefined;
+	} while (nextToken !== undefined);
 
 	return returnData;
 }

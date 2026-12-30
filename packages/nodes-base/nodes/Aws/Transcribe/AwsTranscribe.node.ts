@@ -514,7 +514,7 @@ export class AwsTranscribe implements INodeType {
 								'transcribe',
 								'POST',
 								requestPath`/`,
-								JSON.stringify(body),
+								body,
 								{ 'x-amz-target': action, 'Content-Type': 'application/x-amz-json-1.1' },
 							);
 						} else {
