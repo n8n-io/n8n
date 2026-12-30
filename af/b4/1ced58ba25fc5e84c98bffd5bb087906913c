@@ -1,0 +1,1695 @@
+packages/cli/src/modules/instance-ai/turn-setup/__tests__/assistant-turn-input.builder.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 20,817,874-908
+packages/nodes-base/nodes/MondayCom/V2/helpers/archiveOrDelete.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-36
+packages/@n8n/api-types/src/dto/promotions/promotion-provider.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 91,217
+packages/cli/src/metrics/prometheus/workflow-engine-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 22
+packages/quality/testing/playwright/tests/e2e/regression/AI-812-partial-execs-broken-when-using-chat-trigger.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 17,20,22-24,26-33,35-46,48-53,55-61
+packages/quality/testing/playwright/tests/e2e/workflows/editor/viewer-permissions.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6,16-35,38,81,84,105-107,118,121
+packages/quality/environments/containers/services/gym.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-2,4-5,7-8,10-13,15,17-29,31-39,41-49,51,53-97,99-103,105-109
+packages/nodes-base/nodes/MondayCom/V2/actions/group/updateGroup.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-6,8-9,11-13,43-45,86-212
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/updateLdapConfiguration.generated.yml
+  ai_agent 23,27-28,31,39,43,47,51,58,62,66,70,74,82,90,94
+packages/@n8n/backend-services/src/services/oauth-discovery-client.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 26,32
+docker/docker-bake.hcl
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 66
+packages/@n8n/instance-ai/src/tools/task-control.tool.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 37,42,78-92,126
+packages/frontend/editor-ui/src/features/agents/utils/knowledgeFile.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,29-44
+packages/@n8n/api-types/src/dto/assistant/assistant-usage-query.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 59,72
+packages/quality/testing/playwright/tests/e2e/workflows/executions/preview-isolation.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7,10-13,40-52
+packages/cli/src/modules/agents/__tests__/agents-builder-tools.service.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3321,3325,3330,3443,3462,3466-3472,3476-3478,3481,3485-3490,3497-3500
+.github/scripts/docker/base-image-alerts.test.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 430-435,437-443,445-461
+packages/core/src/execution-engine/node-execution-context/execute-single-context.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 67
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1261-1276
+packages/frontend/editor-ui/src/experiments/gatewayCreditsByokFallback/stores/gatewayCreditsByokFallback.store.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-120
+packages/frontend/editor-ui/src/features/agents/components/AgentKnowledgeFileModal.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 14,16,22-23,30,61,64,141-147,149-184,234-240
+packages/cli/src/metrics/prometheus/__tests__/workflow-execution-duration-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9,13,20,33
+packages/modules/mcp-servers/frontend/src/components/McpServerCard.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 99
+packages/quality/testing/playwright/tests/e2e/workflows/editor/canvas/undo-redo.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4,7-13,20-31,34,37,40-41,43-46,49-151,154-155,158-243,249
+packages/cli/src/workflow-helpers.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 309-317,336,347,363,381,406,416
+packages/quality/testing/playwright/tests/e2e/workflows/list/unpublished-workflows-reminder-experiment.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 18-19
+packages/quality/testing/playwright/README.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 314,316,320,337
+packages/cli/src/scaling/__tests__/job-processor.service.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 27,31,42,65,805-916
+packages/quality/testing/playwright/tests/e2e/workflows/editor/workflow-actions/copy-paste.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 12,15,17-18,20-54,56-58
+packages/@n8n/api-types/src/dto/execution-limits/project-execution-usage.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 58-59
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1031,1034
+packages/cli/src/scaling/scaling.types.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 96-103,106
+packages/cli/src/modules/agents/cloud-browser/__tests__/cloud-browser-session-manager.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1384-1458
+packages/cli/src/metrics/prometheus/__tests__/pss-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7,14,19,27
+packages/@n8n/api-types/src/dto/binary-data/binary-data-query.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9,17
+packages/quality/testing/playwright/tests/e2e/data-tables/tables.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 13,15-28,33-34,38-43,45,47-50,52-54,56-59,61-63,65-67,69-72,75-81,83-87,89,94,97,101,103,105-108
+packages/quality/testing/playwright/tests/e2e/type-availability-policies/instance-policy-focus.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-6,10
+packages/cli/src/workflow-runner.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1172
+packages/@n8n/agents/src/vector-stores/__tests__/postgres.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-24
+packages/core/src/execution-engine/node-execution-context/execute-context.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 83-84,98
+packages/cli/src/metrics/prometheus/memory-guard-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 15
+packages/@n8n/api-types/src/schemas/password.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 19,22
+packages/quality/testing/playwright/tests/e2e/building-blocks/credential-mismatch.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 11,58,86-92,95-99,101-102,104-105,107-108
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionSettingsPublicDto.generated.yml
+  ai_agent 11
+packages/frontend/@n8n/design-system/README.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 323-327
+packages/frontend/editor-ui/src/features/core/dataTable/components/DataTableActions.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 180-187
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInputHint.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 30-42
+packages/quality/testing/playwright/tests/e2e/workflows/editor/canvas/node-groups-stickies-and-collapse.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 21-22,26,29-34,37-45,47-52,54-58,61-63,65-69,71-76,78-80,82-83,85,87-89,91-103,112-116,118-120,122-123,126-128,130-138,140,142-143,145,148,151-154
+packages/cli/src/metrics/prometheus/default-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/listAgentExecutions.generated.yml
+  ai_agent 16
+packages/cli/src/modules/mcp/tools/workflow-builder/workflow-operations.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 65,98,126,156,287
+packages/@n8n/instance-ai/src/agent/__tests__/system-prompt.cloud-browser.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 41-78
+packages/core/src/execution-engine/node-execution-context/supply-data-context.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7,68-75,116-118,335,359-370
+packages/frontend/editor-ui/src/experiments/gatewayCreditsByokFallback/gatewayCreditsBackupFailure.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-29
+packages/cli/test/integration/agents/agent-session-binding-cleanup.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 42,54-55,65-75,77-84,86-95
+packages/@n8n/module-cli/src/frontend.test.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 161,164
+packages/quality/testing/playwright/tests/e2e/workflows/editor/execution/logs.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,22-23,71,90-159,162,170-219
+packages/@n8n/telemetry/src/events/agents.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 517-522,526,1481,1488-1492,2068-2071,2085-2088
+packages/nodes-base/nodes/Pipedrive/v2/actions/lead/search.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-212
+.boundaries-baseline.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2
+packages/cli/src/metrics/prometheus/__tests__/version-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6,10,14,19
+packages/nodes-base/nodes/MondayCom/V2/actions/update/index.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-49
+packages/@n8n/api-types/src/dto/model-usage/model-usage.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 44
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promoteProjectSelection.generated.yml
+  ai_agent 8
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/module.descriptor.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 180-196
+packages/@n8n/api-types/src/schemas/agent-safe-testing.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 119,126,130,135
+packages/quality/testing/playwright/tests/e2e/regression/node-5991-tooltip-list.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 54
+packages/core/src/execution-engine/__tests__/workflow-execute.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2111-2165
+packages/quality/testing/playwright/helpers/send-and-wait-step-bound.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-72
+packages/quality/testing/playwright/tests/e2e/workflows/editor/workflow-actions/archive.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 38,46-47,56-61,64-92,116-118,120,122-145,147-149,151-155,157-160,162-164,166-169,171-173,175-178
+packages/cli/test/integration/database/repositories/agent-execution.repository.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 116,338,402-477,1202,1281-1294,1296-1301,1303-1396,1399-1421,1479,1482-1486,1488-1491,1504-1506
+packages/core/src/execution-engine/node-execution-context/node-execution-context.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 339-340,460-462
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/__tests__/InstanceAiGatewayActionsOffer.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-108
+packages/nodes-base/nodes/MondayCom/V2/actions/item/archiveOrDeleteItem.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-200
+packages/@n8n/telemetry/src/events/instance-ai.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 653,655
+packages/cli/src/metrics/prometheus/encryption-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 16
+packages/cli/test/integration/data-table/data-table.controller.integration.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1958-1982
+packages/nodes-base/nodes/MondayCom/V2/helpers/boardSubscribers.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-7
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/transformation.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3-34,42-44,47-52,54-55,57-58,60-62
+packages/@n8n/agents/src/runtime/model/messages.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 322,326
+packages/cli/src/modules/agents/repositories/agent-execution-thread.repository.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 112-113,918,931-970,989-992
+.github/workflows/ci-pull-requests.yml
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 408,436,445-446
+packages/cli/test/integration/scheduling/system-task-runner.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 19,130,296
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentKnowledgeFileViewerModal.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 39-45
+packages/quality/testing/playwright/pages/components/NodeCreator.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 32-39
+packages/nodes-base/nodes/MondayCom/V2/actions/item/bulkImport.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6-7,9,11-12,14,22-23,29,32-47,49-110,112-113,115-207,209-214,216,224
+packages/@n8n/api-types/src/dto/api-keys/update-api-key-request.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 15
+packages/@n8n/workflow-sdk/src/validation/node-parameter-schema/resolve-schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 170,231
+packages/quality/testing/playwright/tests/e2e/workflows/editor/canvas/canvas-nodes.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-2,11-53,61-62,66,72,81-83,85-89,99-102,104-108,110-112,115-117,120-126,135,137,141-143,149-154,156,161,164-165
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/unarchiveAgent.generated.yml
+  ai_agent 14
+packages/quality/testing/playwright/tests/e2e/workflows/editor/ndv/resource-mapper.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 15-16,19-24,26-28,30-32,34-39,41,43-44,47,69-90,112,116,134,138
+packages/frontend/editor-ui/src/app/composables/useNodeHelpers.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 75-78,105-124
+packages/@n8n/nodes-langchain/nodes/llms/LmChatAlibabaCloud/LmChatAlibabaCloud.node.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 330-333
+packages/nodes-base/nodes/MondayCom/V2/actions/group/getGroups.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-73
+packages/@n8n/api-types/src/dto/data-table/data-table-public.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 104,195,241
+packages/quality/testing/playwright/tests/e2e/agents/agent-builder-chat-modes-interactions.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 19,75,118-122,131,231
+packages/quality/testing/playwright/tests/e2e/workflows/editor/code/editors.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6-8,21,25-26,28-31,33-36,38-39,41-47,49-50,52-55,57-58,60-61,63-67,69-71,73-75,108,113,115-118,120-123,125-126,128-135,137-138,140-143,145-146,148-150
+packages/quality/testing/playwright/tests/e2e/workflows/editor/canvas/stickies.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3-4,11-13,16-57
+packages/frontend/editor-ui/src/features/credentials/components/CredentialCard.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 395-402
+packages/@n8n/cli/src/commands/promotion-environment/review-warning.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-17
+packages/@n8n/api-types/src/dto/discover/discover-public.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 47
+.github/workflows/test-linting-reusable.yml
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 46,49-52,54,74-99,103
+packages/quality/testing/playwright/tests/e2e/nodes/send-and-wait.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,3,37,43,46,51,54-56,64,67,75-76,88,91,96,99,127,131,142-144
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/__tests__/useGatewayActionsCard.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-88
+packages/quality/testing/playwright/tests/e2e/nodes/http-request-node.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 13-16,21,25
+packages/quality/testing/playwright/tests/e2e/type-availability-policies/instance-policy-bulk.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-7,13
+packages/quality/testing/playwright/tests/e2e/workflows/list/workflows-search-and-filter.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 13,15-16,18-19,21,24,27-53,55-60,62-65,67,69-72
+packages/cli/src/modules/instance-ai/eval/agent-scenario-seed.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,7-8,36-39,142,146-149,156-161
+packages/@n8n/ai-gym-ts/src/providers/linear/graphql-document.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 65-70,72,76-77,80-82,218-230
+packages/@n8n/ai-gym-ts/src/providers/linear/graphql.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9,27-28,31,44-47,59,72,159,168,170-193,197-198,200-202,204-212,218-234,236-240,245-256,260,268-269,272,275,277-285,288-289,293-295,311-312,317,347,464-467,482-485,528,591-599,607-610,614-623,630-634,638-653,690-692
+packages/cli/src/metrics/prometheus/workflow-info-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 26
+packages/quality/testing/playwright/tests/e2e/regression/ligo-1544-execution-filter-latest-spacing.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 87
+packages/@n8n/api-types/src/dto/promotions/promotion-apply-check.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 424
+packages/nodes-base/nodes/MondayCom/V2/actions/item/clearColumnValues.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-170
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/model.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 124-125,127,132,135,137-139,142,144,147-191,194-195,197
+packages/@n8n/api-types/src/schemas/timezone.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 19
+packages/@n8n/cli/docs/commands/promotions.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 265,1314-1315,1319-1322
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/InstanceAiThreadView.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 178-209,3614-3676
+packages/nodes-base/nodes/MondayCom/V2/actions/update/getUpdates.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,3-10,14-99,101-106,108,115
+packages/@n8n/api-types/src/schemas/project.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 25,34
+packages/nodes-base/nodes/MondayCom/V2/actions/column/getColumns.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-68
+packages/@n8n/instance-ai/skills/agent-builder/SKILL.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 218-220
+packages/@n8n/nodes-langchain/nodes/llms/LMChatAnthropic/LmChatAnthropic.node.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 658-664
+packages/nodes-base/nodes/Pipedrive/v2/actions/node.type.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/CredentialConfig.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1384-1430
+packages/quality/testing/playwright/scripts/run-local-isolated.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 98-101
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-agent.provider.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 237,1602-1606,1608,1615,1619-1662,2017,2530,2771,3150,3305,3425
+packages/frontend/@n8n/storybook/.storybook/visual-setup.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 11-12,173-174,205,216-217
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/searchEmptyPage.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-58
+packages/@n8n/api-types/src/dto/folders/folder-public.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 81,117
+packages/cli/src/metrics/prometheus/active-workflow-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 16
+packages/quality/testing/playwright/tests/e2e/workflows/editor/routing.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,4-6,13-46,49-77,81-82,84-85,88-89
+packages/cli/src/public-api/v1/shared/spec/schemas/oidcConfigurationPublicDto.generated.yml
+  ai_agent 5,14,18
+packages/quality/testing/playwright/config/ai-assistant-fixtures.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 16,168
+packages/@n8n/config/src/configs/nodes.config.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 25-41,66-78
+packages/quality/testing/playwright/scripts/distribute-tests.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 32-38,258-307,337-342,375-378,383,385,387,392-394,403,432-436,443-447,449-450,455
+packages/cli/src/modules/agents/agent-execution.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1116-1117,1136-1146,1153-1167
+packages/@n8n/api-types/src/dto/binary-data/binary-data-signed-query.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7
+packages/quality/testing/playwright/tests/e2e/api/send-and-wait-step-bound.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,5-12,14,47,49-53,55,64,66,77,79-91,93,109,113,133,135,171,173,175-176
+packages/cli/src/modules/agents/agent-test-run.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 39,44,328,343,348-353,367,530-536,543-545,548,554,556-561,563-564,570,580-587,602,610-611,636-656,664,673-674
+packages/cli/src/metrics/prometheus/__tests__/active-workflow-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9,15,25,29
+packages/cli/src/modules/agents/agent-queue-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2-5,8,15,22,26
+.github/test-metrics/e2e-impact-map.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1
+packages/frontend/editor-ui/src/features/shared/tags/components/TagsDropdown.emptyState.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 28,95-111
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/searchCursorCycle.workflow.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-155
+packages/cli/src/node-soft-exclude/node-soft-exclude.types.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 27-29
+packages/@n8n/api-types/src/dto/packages/workflow.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8
+packages/cli/src/modules/agents/integrations/integration-tool-definitions.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 139
+packages/cli/src/scaling/job-processor.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 58,599-600,602,604
+packages/@n8n/ai-workflow-builder.ee/src/code-builder/utils/code-builder-session.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 312
+packages/@n8n/api-types/src/dto/roles/list-role-mapping-rule-query.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 20
+packages/@n8n/api-types/src/dto/data-table/list-data-table-query.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 65
+packages/@n8n/api-types/src/dto/workflows/manual-run.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 73
+packages/cli/src/modules/agents/__tests__/agent-metrics.service.integration.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4,6,8,14,19,22,28-29,32,35-37,39,50,52-95
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/archiveAgent.generated.yml
+  ai_agent 14
+packages/@n8n/nodes-langchain/nodes/llms/LmChatGoogleGemini/test/LmChatGoogleGemini.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 137,180,214,249,281
+packages/cli/test/integration/agents/agent-test-chat-telemetry.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-120
+packages/workflow/src/interfaces.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1153-1162,1923-1929,3828-3840,3852-3862
+packages/quality/testing/playwright/scripts/distribution-images.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 23
+packages/cli/src/utils/shared-work.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-61
+packages/cli/src/modules/agents/cloud-browser/registrable-domain.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 13-18
+packages/nodes-base/nodes/MondayCom/V2/actions/item/getItems.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2-6,8-28,30-31,191-354
+packages/nodes-base/nodes/MondayCom/V2/actions/item/getBulkImportStatus.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-90
+packages/frontend/editor-ui/src/features/integrations/sourceControl.ee/components/SourceControlPullModal.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 412-416,421-425,430-434,439-443,863-865
+packages/frontend/editor-ui/src/app/stores/workflowDocument/useWorkflowDocumentNodes.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 937-971
+packages/frontend/editor-ui/src/features/ai/instanceAi/gatewayActionsOffer.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2-4,13,17-90,118-206
+packages/quality/testing/playwright/tests/e2e/scheduling/schedule-trigger-misfire-coalesce.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,8
+packages/quality/testing/playwright/tests/e2e/credentials/global.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 73-103
+packages/cli/src/metrics/__tests__/prometheus-metrics.service.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 19-21,23,31-37,80,84,89-100,103-114,117-118,120,123-129,132-133,135,137-139,144,154-158,206,214-216
+packages/quality/testing/playwright/tests/e2e/credentials/oauth.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 12,21-22
+packages/frontend/editor-ui/src/app/stores/ui.utils.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-26,28,30-34,37-41,43-44
+packages/quality/testing/playwright/pages/ExecutionsPage.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 105-111
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useGatewayActionsOffer.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-163
+packages/@n8n/api-types/src/dto/user/user-update-request.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 21,24
+packages/@n8n/ai-gym-ts/PROVIDERS.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 37-39
+packages/@n8n/api-types/src/dto/promotions/promotion-common.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 39
+packages/frontend/@n8n/design-system/src/components/N8nInlineTextEdit/InlineTextEdit.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 119-134
+packages/@n8n/instance-ai/src/tools/workflows/build-workflow.tool.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 173
+packages/cli/src/metrics/prometheus/instance-role-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 14
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-session-manager.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 13,192-196,207-210,213-233,515-517,525-526,549-550,563-584,621,846,1256-1259
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/stopAgentExecution.generated.yml
+  ai_agent 15,21
+.github/scripts/docker/base-image-report.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 11-13,33,129,131-132,154-155,159,362,369-372
+packages/frontend/editor-ui/src/features/ai/assistant/components/Agent/BuilderSetupCard.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 41,243-267,292-304
+packages/frontend/editor-ui/src/experiments/gatewayCreditsByokFallback/composables/useGatewayCreditsBackupRunToast.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-108
+packages/cli/src/modules/instance-ai/eval/web-search-mock.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 5,52-53,147,155-156
+packages/quality/testing/playwright/pages/AIAssistantPage.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 120,122
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useGatewayActionsCard.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-45
+packages/quality/testing/playwright/pages/ProjectSettingsPage.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 46
+scripts/dockerize-n8n.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 188,191
+packages/quality/testing/playwright/pages/components/TagsManagerModal.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 36-40
+packages/@n8n/api-types/src/schemas/workflow-version.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 18,24
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/searchInvalidId.workflow.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-80
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/selection/CanvasSelectionToolbar.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 150-161
+packages/frontend/@n8n/stores/src/constants.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 78
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionPromoteEnvironmentSummary.generated.yml
+  ai_agent 101
+packages/nodes-base/nodes/N8n/v2/generated/agent.generated.ts
+  ai_agent 3-1114
+packages/quality/testing/playwright/tests/e2e/workflows/editor/execution/logs-ai.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-3,6,8,11,13-14,16-20,22-26,28-53,56,58-59,61,63-65,67,69-83,86-91,93-95,97-127
+packages/frontend/editor-ui/src/features/ndv/panel/components/InputPanel.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6,20,30,51-52,77-86,215-244
+packages/@n8n/n8n-node-codegen/README.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 78,80
+packages/frontend/editor-ui/src/features/ndv/parameters/components/FilterConditions/FilterConditions.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 329-365
+packages/frontend/editor-ui/src/experiments/gatewayCreditsByokFallback/gatewayCreditsBackupFailure.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-24
+packages/quality/testing/playwright/tests/e2e/projects/folders-basic.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,12-53,56-57,69,71-73,75-77,79-80,82-83,85-87,89-93,95-99,112
+packages/cli/src/metrics/prometheus/route-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 14,30-33,36,58,62-66
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/unpublishAgent.generated.yml
+  ai_agent 14
+packages/quality/testing/playwright/tests/e2e/workflows/editor/workflow-actions/publish.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 13,15-40,42,44-46,97-103,110
+.github/workflows/test-e2e-pc-nightly.yml
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 88
+packages/nodes-base/nodes/MondayCom/V2/actions/item/updateItem.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-94
+packages/@n8n/instance-ai/evaluations/harness/conversation-seed.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 68,125,180,223
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/search.workflow.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-103
+packages/quality/testing/playwright/tests/e2e/scheduling/poll-trigger-cursor-migrated.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,13
+packages/@n8n/instance-ai/src/tools/workflows/resolve-credentials.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 662,801-815
+packages/quality/testing/playwright/tests/e2e/workflows/editor/ndv/pinning.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 31-35,39,46,50-64,115-116
+packages/quality/testing/playwright/pages/CanvasPage.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6,23,178-182,184,367-368
+packages/modules/promotions/frontend/src/components/PromotionReviewsSection.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 26-27
+.github/workflows/test-e2e-reusable.yml
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 49-52,142-148
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/world.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,7-8,18-21
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/AssistantAgentThreadView.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 634-655,665-707,713,820,2084-2102,3953,3996-4140
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/__tests__/google-calendar.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 135-167,501-675
+packages/@n8n/api-types/src/dto/data-table/upsert-data-table-row.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8,14
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/events.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 21-22,77-79,86-93,224-226,228,233-236,243-244,246,283-291,310-311,368-369,371-372,392-397,399-400,412
+packages/@n8n/db/src/repositories/workflow.repository.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 791-795
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/modal.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3-4,11-36,39-41,44-46,49-50,53-54,57,65-76
+packages/quality/testing/playwright/tests/e2e/nodes/mcp-trigger.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 24,37-38,40-42,45-48,50-53,55-56,58-60,65,81-82,84-86,88-91,93-94,312-314,322-324,345-347
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/setOidcConfiguration.generated.yml
+  ai_agent 20,30,34,44
+packages/frontend/editor-ui/src/app/components/WhatsNewModal.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 205-218
+packages/nodes-base/nodes/MondayCom/V2/test/accountSearch.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 33-35
+packages/@n8n/ai-workflow-builder.ee/src/workflow-builder-agent.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 530,558
+packages/quality/testing/playwright/tests/e2e/building-blocks/canvas-actions.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9-11,14-15,21-22,26,29,33-34
+packages/nodes-base/nodes/MondayCom/V2/helpers/itemColumnValues.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-41
+packages/@n8n/ai-gym-ts/src/index.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 23
+packages/quality/testing/playwright/tests/e2e/settings/users/users.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 32-34,37-57
+packages/@n8n/agents/src/__tests__/integration/pg-vector-store.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 69-109
+packages/quality/testing/test-impact/src/representative-selection.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-55
+packages/cli/src/public-api/v1/controllers/__tests__/execution-limits.public.controller.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 37,39-40,47,49,56-57,131,134,137-139
+packages/@n8n/api-types/src/dto/type-availability-policies/replace-attachments.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 29,38
+packages/@n8n/nodes-langchain/nodes/agents/Agent/test/ToolsAgent/ToolsAgentV2.customModels.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 108-110
+packages/@n8n/api-types/src/dto/data-table/update-data-table-row.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8,14
+packages/quality/testing/playwright/tests/e2e/regression/ADO-2372-prevent-clipping-params.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 60-62,64,66-70
+packages/quality/testing/playwright/tests/e2e/scheduling/schedule-trigger-timezone.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4,11
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/listAgentVersions.generated.yml
+  ai_agent 16
+packages/@n8n/instance-ai/src/types.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2729-2737,2789-2790
+packages/@n8n/api-types/src/dto/pagination/pagination.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 13,16,30,38,55,58,67,70
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 128-130,132,560,567,569-573
+packages/@n8n/instance-ai/evaluations/approval-judge/cases.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 76
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/searchInvalidId.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-10
+packages/quality/testing/playwright/utils/workflow-saves.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-47
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/__tests__/useGatewayActionsOffer.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-414
+packages/cli/src/metrics/prometheus/__tests__/db-pool-metrics-exposition.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 14-15,18,56,67,73-77
+packages/@n8n/api-types/src/dto/folders/list-folder-query.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 78,87,126
+packages/quality/environments/containers/README.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 476,495-503
+packages/quality/environments/containers/services/proxy.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 131
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentFilesPanel.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 64
+packages/quality/testing/playwright/tests/e2e/agents/agent-builder-chat-modes-matrix.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 18
+packages/cli/src/metrics/prometheus/__tests__/queue-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9,13,23,35
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/searchReturnAll.workflow.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-127
+packages/quality/environments/containers/stack.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 44,315-323,412,665-673,675
+.github/workflows/sec-base-image-refresh.yml
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 359-360,364-365,372,518-519,533,535,559-592
+packages/frontend/editor-ui/src/features/ndv/agents/components/__tests__/AgentNdvInlineControls.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,80,96,103,132-140
+packages/quality/testing/playwright/pages/DataTableDetails.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 412-415,438
+packages/nodes-base/nodes/MondayCom/V2/actions/item/getItem.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-213
+scripts/build-n8n.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 100,104,263-266,268,270-273,275-277,284-285
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunData.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 111,487-503,1041-1043
+packages/@n8n/inbound-auth/src/trusted-source.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 68
+packages/frontend/editor-ui/src/experiments/gatewayCreditsByokFallback/stores/gatewayCreditsByokFallback.store.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-96
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/quickjs-engine.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 63-64,121-143
+packages/quality/testing/playwright/tests/e2e/workflows/editor/ndv/ndv-floating-nodes.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 12-17,19-21,23-25,33,44,48,53,67-69,71
+packages/cli/src/modules/agents/evaluation/agent-evaluation.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 80,156,161-167,170-173,175
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/searchFilters.workflow.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-104
+packages/nodes-base/nodes/MondayCom/V2/actions/item/createItem.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-210
+packages/nodes-base/nodes/MondayCom/V2/helpers/columnEdit.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-94
+packages/quality/testing/playwright/tests/e2e/workflows/editor/ndv/html-display-mode.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9-18,24-32,34-36,38-42,44-46,48-58,60-62,64-66,68-70
+packages/quality/testing/playwright/tests/e2e/projects/projects-credentials.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4,20-38,56,58,63,72-73,75,77,90,92
+packages/cli/eslint.config.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 378,441
+packages/cli/src/metrics/prometheus/__tests__/instance-role-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8,12,17,23
+packages/cli/src/__tests__/license-renewal-grace.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-535
+packages/nodes-base/nodes/MondayCom/V2/actions/column/addColumnLabel.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-173
+packages/nodes-base/nodes/MondayCom/V2/actions/common.description.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-333
+packages/@n8n/api-types/src/dto/execution-limits/execution-limit-status.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-117
+packages/quality/testing/playwright/tests/e2e/workflows/editor/editor-after-route-changes.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 12
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-tools.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 66
+packages/cli/src/modules/agents/system-agents/system-agent-execution.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,31-34,42-45,1172-1175,1177-1202,1212-1216,1280-1311
+packages/cli/src/modules/promotions.ee/__tests__/utils/promotion-fixtures.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 29-41
+packages/nodes-base/nodes/MondayCom/V2/actions/board/updateBoardSubscribers.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2-12,15-103,106-111,113,173
+packages/modules/promotions/frontend/src/components/PromoteSelectionDialog.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 182,185
+packages/@n8n/api-types/src/dto/user/users-list-filter.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 28
+packages/frontend/@n8n/design-system/src/components/N8nChatInput/ChatInput.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 848
+scripts/lint-parity/OXLINT_MIGRATION_BLOCKERS.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 52
+packages/@n8n/config/src/schemas.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 33
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/__tests__/model.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,6-8,53-66,71-75
+packages/@n8n/instance-ai/src/utils/eval-agents.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 336-340,356-357,368,415-423
+packages/cli/src/metrics/prometheus/system-task-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 41
+packages/quality/testing/playwright/tests/e2e/source-control/pull-layout.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 14-17
+packages/frontend/editor-ui/src/features/agents/components/AgentBuilderEditorColumn.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 530
+packages/quality/testing/playwright/tests/e2e/workflows/executions/list.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 69,73-74,76-78,81-87,96-101,116-121,123-128,131-132,134,136,139-144,146-157,215,217,327
+packages/nodes-base/nodes/MondayCom/V2/actions/column/updateColumnLabel.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-210
+packages/quality/testing/playwright/tests/e2e/api/wait-webhook-deadline.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 5
+packages/cli/src/public-api/v1/handlers/settings/spec/paths/updateSamlConfiguration.generated.yml
+  ai_agent 61,68,72,76,80,84,88,105,135,142,147
+packages/@n8n/api-types/src/agents/rich-card.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 75,143
+packages/nodes-base/nodes/MondayCom/V2/actions/router.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8-13,16-21,29-30,34,36,52-53,56-78,81-83
+packages/cli/src/modules/agents/background/agent-background-job.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 89-92,143-145,1030,1115,1128,1148
+packages/@n8n/instance-ai/src/index.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 554-556,852
+packages/quality/testing/playwright/services/mcp-api-helper.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 574,581
+.github/scripts/docker/base-image-report.test.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 270-307
+packages/frontend/editor-ui/src/features/shared/nodeCreator/composables/useActions.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 453-473,544-559
+packages/nodes-base/nodes/MondayCom/V2/actions/versionDescription.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4-8,77-81
+packages/nodes-base/nodes/MondayCom/V2/actions/board/duplicateBoard.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-149
+packages/frontend/editor-ui/src/features/credentials/views/CredentialsView.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 157-188
+packages/cli/src/modules/agents/sub-agents/__tests__/sub-agent-runner.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,29,65-69,247-303
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/__tests__/gateway-credits-backup.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-812
+packages/@n8n/cli/src/commands/promotion-environment/update.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,28-30
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/GoogleAuthButton.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,4-5,9-22,39-43,52-57,62,68,82,86-107
+packages/@n8n/utils/src/scrub-secrets.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 345-350
+packages/quality/testing/playwright/tests/e2e/workflows/editor/subworkflows/workflow-selector.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-2,4-49,57-71,73,76-78,80-83,85-87,89-91,93-95,97-101,103-106,112
+packages/frontend/editor-ui/src/features/shared/editors/components/InlineExpressionEditor/OutputItemSelect.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 30-32,45
+packages/@n8n/nodes-langchain/nodes/llms/LmChatMinimax/LmChatMinimax.node.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 234-237
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/CommunityPackageManageConfirmModal.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,267-290
+packages/nodes-base/nodes/N8n/v2/generated/settingsLdap.generated.ts
+  ai_agent 3-745
+packages/quality/testing/playwright/tests/e2e/workflows/editor/ndv/paired-item.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 83,92-96,98-104,106-114,116-119,121-126,128-129,131-132,134-136,138-139,141-229,231-244,327-331
+packages/cli/src/public-api/v1/openapi.decorator-routes.generated.yml
+  ai_agent 219,221-222,224-225,227
+packages/cli/src/modules/instance-ai/eval/mock-utils.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,4-9,12-13,22-55,69,75-78,91
+packages/@n8n/api-types/src/dto/execution-limits/execution-usage.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 41
+packages/quality/testing/playwright/tests/e2e/regression/ado-5599-from-ai-button-alignment.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 36,64-70,72-75,77-83,85-96
+packages/frontend/editor-ui/src/features/shared/editors/components/SqlEditor/SQLEditor.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9,204-219
+packages/nodes-base/nodes/MondayCom/V2/actions/item/index.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-139
+scripts/lint-parity/samples.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 165
+pnpm-lock.yaml
+  ai_agent 1482,1521,1549,1661,1797,1861,1888,1964,2073,2197,2261,2328,2362,2399,2448,2491,2528,2568,2678,2718,2739,2764,2880,2944,2975,3060,3094,3346,3371,3413,3447,3484,3611,3659,3690,3842,3885,3959,4050,4120,4481,4513,4626,4697,4779,4822,4859,5025,5087,5160,5402-5403,5872,6071,6168,6256,6467,6543,6579,6634,6710,6756,6830,6891,6970,7070,7500,7717,7850,7947,8029,8093,8190,8257,8327,8412,8488,8588,8661,8782,8876,8994,9067,9179,9270,9367,9497,9555,9625,9716,9813,9943,10019,10125,10222,10337,10404,10825,10860,10927,10988,11046,11077,11135,11169,11221,11362,11405,11550,11614,14355-14356,30631,41537
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/graphql.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 45-47,178-274,376-378,380,398-473,481-491,509,540
+packages/@n8n/api-types/src/dto/ldap/ldap-configuration-public.openapi.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9,13-14,17,21,25,29,33,41,45,49,53,57,66,75,79
+packages/cli/src/modules/agents/simulation/simulation-session.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 167-168,191-194,239-244,261-280,598,600-601
+packages/@n8n/telemetry/src/events/credentials.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 32,41,69-78
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 375,2513,2523,3882-3883,6273-6292,6569,7284-7288,9506,11220-11225,12968,13053-13056
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/getAgent.generated.yml
+  ai_agent 14
+packages/frontend/editor-ui/src/features/workflows/templates/templates.store.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-33
+packages/frontend/editor-ui/src/app/composables/useHistoryHelper.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 119-173
+packages/quality/testing/playwright/pages/components/NotificationsPage.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 71-72,79-84
+packages/@n8n/cli/src/commands/promotion-settings/update.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6-7,17
+packages/quality/testing/playwright/tests/e2e/workflows/editor/ndv/ndv-data-display.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 22-25,30,32-33,35-38,40-42,44-47,49-50,52-55,58,69,90-93,97-114,193
+packages/nodes-base/nodes/MondayCom/V2/actions/group/duplicateGroup.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-152
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 107-109,111,128-130
+packages/cli/src/webhooks/webhook-request-handler.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9,260,275,284,315,326
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/updatePromotionSettings.generated.yml
+  ai_agent 8,27
+packages/@n8n/agents/src/runtime/tools/untrusted-tool-output.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 34,48
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 652-653,656-660,669-670,673,681,701-702
+packages/quality/testing/playwright/tests/e2e/nodes/webhook.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,5,10-85,87,92-95,97-98,100-103,105-111,113,115-116,119-125,127,129-130,133-157,159-162,165-168,170,172,174-175,178-184,186-196,198-204,206-207,209-215,217,219-225,227-229,232-237,240,243,245,248-251,255-256,259,261,264-265,267,270,273,275-276,282-283,285-286,292-293,300,302-325,329,338-368,370
+packages/quality/testing/playwright/tests/e2e/workflows/editor/canvas/node-groups-core.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9-10,25,29-42,44-49,51-54,56-78,80-83,85-89,92-93,95,98,100-101,103,105-111,113-114,116,118-119,121-122,124-125,127-128,131-135,137-141,143-145
+packages/frontend/editor-ui/src/features/credentials/components/NodeCredentials.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 31-32,62-69,945,2571-2856
+packages/@n8n/api-types/src/dto/execution-limits/__tests__/execution-limit-status.dto.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-116
+packages/@n8n/config/src/configs/security.config.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 35
+packages/frontend/editor-ui/src/features/settings/context/views/SettingsSkillsView.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1264,1292,1316,1348,1903-1907,1936,2040
+packages/cli/src/metrics/prometheus/__tests__/sso-login-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8,12,15,27
+packages/cli/src/metrics/prometheus/cache-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 14
+packages/quality/testing/playwright/tests/e2e/api/manual-run-outcome.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 53-94
+packages/cli/src/metrics/prometheus/dns-cache-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 19
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectHeader.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 337-339,341-342
+packages/quality/testing/playwright/tests/e2e/type-availability-policies/credential-type-policy.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,28
+packages/cli/src/metrics/prometheus/__tests__/memory-guard-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6,8,14,39
+packages/workflow/src/schemas.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 465
+packages/cli/src/license.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 55,60-63,71,108-110,169-170,172,180,194-199,211-212,345-352,357,368-376,378-396,398-401,406-407,410-415,418-451,453-454,456-459,461-462,464,467,474-500,505-506,509,513,547-548,567,572-574,582-592,594-600,609-618,658-659
+packages/cli/src/modules/agents/evaluation/__tests__/agent-evaluation.service.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 597-613,631,650-663,673-674
+packages/quality/testing/playwright/tests/e2e/scheduling/schedule-trigger-multimain.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 5,20
+packages/frontend/@n8n/storybook/.storybook/visual-setup.browser-test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-162
+packages/@n8n/nodes-langchain/nodes/llms/LmChatXAiGrok/LmChatXAiGrok.node.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 285-288
+packages/cli/src/node-soft-exclude/node-soft-exclude.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8-9,15,59-92,103-104,115-129,133-230,363-370,372-373,375-378
+packages/@n8n/api-types/src/dto/encryption/list-encryption-keys-query.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 23
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/__tests__/useGatewayActionChips.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-2,25-31,33,39,41,49,61
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsListItem.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 405-407
+packages/quality/testing/playwright/AGENTS.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 26-27
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/getProjectExecutionLimitStatus.generated.yml
+  ai_agent 1,4,8,11-12,14-15,39-40,42-86,89
+packages/quality/testing/playwright/tests/e2e/nodes/pdf-node.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-2,11-19
+packages/workflow/src/from-ai-parse-utils.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 162,168,180,200-205
+packages/frontend/editor-ui/src/features/agents/components/AgentFilesPanel.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 22,121,125
+packages/cli/src/modules/agents/__tests__/agent-queue-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,5-6,8-9,12-17,38,50,68-75,79-81
+packages/quality/testing/playwright/tests/e2e/workflows/editor/execution/logs-layout.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 11-39,41-45,47-48,50-61,63-67
+packages/quality/testing/playwright/pages/components/StickyComponent.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 27-30
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 88-116
+packages/quality/testing/playwright/tests/e2e/workflows/editor/ndv/ndv-parameters.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9-11,19-25,27,29,61,72,74
+packages/frontend/editor-ui/src/app/capabilities.manifest.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 558
+packages/frontend/editor-ui/src/features/agents/utils/knowledgeFile.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-5,32-42
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/publishAgent.generated.yml
+  ai_agent 14
+packages/quality/testing/playwright/tests/e2e/workflows/demo-diff.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 136-146
+packages/nodes-base/nodes/MondayCom/V2/actions/board/searchBoardsAccount.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-33
+packages/frontend/editor-ui/src/experiments/gatewayCreditsByokFallback/components/GatewayCreditsBackupToggle.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-61
+packages/@n8n/api-types/src/dto/workflows/list-workflows-query.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 53,60
+packages/@n8n/api-types/src/schemas/folder.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 47
+packages/cli/src/modules/agents/__tests__/agent-test-run.service.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 22,692,700-704,892-932,978-982,995-1001,1010-1011,1172,1176,1178-1219,1227-1237,1241-1245
+packages/quality/testing/playwright/docs/ORCHESTRATION.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 103,105-122,248,252-257,281
+docker/AGENTS.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 123-132
+packages/quality/testing/playwright/tests/e2e/workflows/editor/tags.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6,11-45,48-89
+packages/cli/src/__tests__/license.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 5,569-632,764-780,791-793,821,828-832,845-877,885,901-903,942-944,961-963,1014,1016-1017,1022,1025-1027,1038-1040,1044-1048,1067-1069,1088-1090,1112,1118,1122-1124,1135-1137,1157-1159,1168-1173,1179,1192-1194,1214-1220,1224-1226,1228,1234,1244,1247,1252,1264,1270,1282,1284,1306,1308-1310,1350,1362,1365,1386,1389-1391,1412,1415-1418
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeWebhooks.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3-12,16-21,88-133
+packages/@n8n/api-types/src/dto/promotions/promotion-repository.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 27
+packages/@n8n/api-types/src/schemas/insights.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 76,94
+packages/@n8n/utils/src/scrub-secrets.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 16
+packages/cli/src/metrics/prometheus/__tests__/cache-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7,13,19,24
+packages/quality/testing/playwright/CONTRIBUTING.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 314,323
+packages/quality/testing/playwright/pages/SettingsUsersPage.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,35,44-55
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 154,157
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ResourceLocator/ResourceLocator.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 578-614
+packages/quality/testing/playwright/utils/requirements.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 26,32
+packages/cli/src/modules/agents/builder/agents-builder-tools.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 323,326,355,975,979-981,1013-1014,1023,1062,1064-1065,1076,1099
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1688,1875,1877,2351,2685-2695
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/search.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-57
+packages/nodes-base/nodes/MondayCom/V2/actions/node.type.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-47
+packages/quality/testing/playwright/tests/e2e/settings/log-streaming/log-streaming-observability.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 85-86
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promotePackage.generated.yml
+  ai_agent 8
+packages/cli/src/scaling/job-finished-error.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-24
+packages/nodes-base/nodes/MondayCom/V2/actions/item/duplicateItem.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-56
+packages/@n8n/oxlint-config/src/configs/base.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6-10
+packages/@n8n/nodes-langchain/nodes/llms/LmChatMoonshot/LmChatMoonshot.node.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 304-307
+packages/cli/src/modules/promotions.ee/__tests__/promote-empty-remote.integration.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 26-30,47,68-69,73
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 93-95,129-131,655-657,888-890
+packages/@n8n/api-types/src/schemas/iso-date-time.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 12
+packages/cli/src/metrics/prometheus/db-pool-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9
+packages/@n8n/api-types/src/dto/saml/saml-configuration-public.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 174,192,196,200,204,208,212,216,233,242,248
+packages/cli/src/metrics/prometheus/built-in-collectors.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-57
+packages/quality/testing/playwright/services/execution-limits-api-helper.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,5,29-30,40-41
+packages/@n8n/api-types/src/dto/user/role-change-request.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10
+packages/cli/test/integration/scheduling/system-task-durable-metrics.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8,39
+packages/frontend/editor-ui/src/features/shared/editors/components/CodeNodeEditor/linter.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-77
+packages/@n8n/instance-ai/src/tools/workflows/__tests__/resolve-credentials.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1495-1586
+packages/frontend/editor-ui/src/features/agents/composables/useAgentToolTelemetry.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 43-47,50
+packages/nodes-base/nodes/MondayCom/V2/actions/board/getBoard.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-63
+packages/cli/src/modules/instance-ai/eval/__tests__/mock-utils.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 5,10-11,39-73
+packages/frontend/editor-ui/src/features/shared/nodeCreator/components/Modes/NodesMode.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 449-476
+packages/@n8n/api-types/src/dto/workflows/base-workflow-public.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 161,185
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.suite.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 633-636,1608-1619
+packages/quality/testing/playwright/tests/e2e/workflows/editor/ndv/io-filter.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 14,91-123
+packages/nodes-base/nodes/N8n/v2/generated/settingsOtel.generated.ts
+  ai_agent 204,518
+packages/quality/testing/playwright/tests/e2e/credentials/credentials.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 40-43,57,65-74,76-87,89-93,176
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environment.resolver.integration.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 178-185
+packages/@n8n/api-types/src/dto/api-keys/create-api-key-request.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 15
+packages/quality/testing/playwright/tests/e2e/workflows/editor/execution/executions-list-infinite-scroll.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 27-36
+packages/quality/testing/playwright/tests/e2e/api/send-and-wait-step-bound-early.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,5-10,12-13,15-16,18-31,34-37,39-60,62-66
+packages/nodes-base/nodes/MondayCom/V2/actions/column/deleteColumn.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-53
+packages/cli/src/modules/instance-ai/eval/mcp-mock-fetch.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,6-7,9,63-67,150,156,197,200-226,228-250,252-260,262-267,270,277,283-316,318-330,333,372,395,403
+packages/frontend/editor-ui/src/features/core/folders/components/CreateFolderModal.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 111-123
+packages/frontend/editor-ui/src/features/ai/assistant/assistant.store.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 29,207-228,435-505
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/searchFilters.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-57
+packages/cli/src/modules/instance-ai/instance-ai.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1300,1302,1314,2179-2181
+packages/quality/testing/playwright/tests/e2e/projects/projects-access-and-workflows.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 5,103-108,110,112,114,118-119,125-126,138
+packages/frontend/editor-ui/src/features/execution/executions/composables/useExecutionHelpers.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,26,38,58-68
+packages/cli/src/credentials/__tests__/gateway-credits-backup.controller.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-53
+packages/@n8n/cli/skills/n8n-cli/SKILL.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 362-364
+packages/cli/src/webhooks/webhook-helpers.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 26,1384-1385,1546-1557
+packages/cli/src/metrics/prometheus/license-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 27
+packages/quality/testing/playwright/tests/e2e/workflows/editor/code/code-node.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 21-24,26-27,29-31,33-37,39-41,43-46,67,90-92,94
+packages/@n8n/api-types/src/dto/credentials/gateway-credits-backup.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-12
+packages/frontend/editor-ui/src/app/components/WorkflowCard.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 931-933
+packages/quality/testing/playwright/tests/e2e/settings/personal/personal.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9,12-23,25-27,34
+packages/frontend/editor-ui/src/features/ai/instanceAi/components/InstanceAiGatewayActionsOffer.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-145
+packages/cli/src/commands/__tests__/start.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 131,138,153-154,605,725,728-734,761,770,816,818
+packages/@n8n/api-types/src/schemas/node-version.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 15
+packages/nodes-base/nodes/MondayCom/V2/actions/item/searchItemsAccount.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-33
+packages/@n8n/nodes-langchain/nodes/embeddings/EmbeddingsOpenAI/EmbeddingsOpenAi.node.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 290-297
+packages/quality/testing/playwright/tests/e2e/building-blocks/credentials.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 79
+packages/cli/src/metrics/prometheus/__tests__/workflow-publication-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,19,34,47
+packages/nodes-base/nodes/MondayCom/V2/actions/update/createUpdate.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,3-7,9-12,14-21,65-118
+packages/frontend/editor-ui/src/features/credentials/credentials.api.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,163-170
+packages/cli/src/metrics/prometheus/__tests__/scheduler-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,19,32,56
+packages/quality/testing/playwright/tests/e2e/workflows/editor/subworkflows/extraction.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,4-5,13,17,19,24-25,27-32,34-46,48-59
+packages/frontend/editor-ui/src/app/composables/usePushConnection/handlers/executionFinished.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1682-1837
+packages/nodes-base/nodes/MondayCom/V2/actions/group/archiveOrDeleteGroup.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-51
+packages/cli/src/modules/instance-ai/eval/__tests__/mcp-mock-fetch.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 13,338-437
+packages/quality/testing/playwright/tests/e2e/app-config/demo-reimport.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 21,24-50
+packages/cli/src/modules/agents/queue/agent-queue-metrics.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 58-59,63
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInput.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 27,30,912,936,942-1023
+packages/frontend/editor-ui/src/features/agents/components/AgentToolsConnectionModalWrapper.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 104,1016
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/inline.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7,12-28,36,38-60,63-64,66-70,73,76-80,83-86,89-91,94-96,99,102-105,109-112,117-120,122-123,126-128,130,135
+packages/cli/src/modules/agents/simulation/tool-simulation.contracts.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 84-88
+scripts/lint-parity/oxlint-gap.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 145
+packages/modules/mcp-servers/frontend/src/components/McpServerCard.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 104-106
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/gateway-credits-backup.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-656
+packages/@n8n/api-types/src/dto/workflows/base-workflow.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 21,23,30,36,44,64,78,91
+packages/nodes-base/nodes/Zammad/test/Zammad.node.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 673-724
+packages/@n8n/instance-ai/docs/e2e-tests.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 226-227
+packages/nodes-base/nodes/MondayCom/V2/test/board.execute.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4,8-13
+packages/quality/testing/playwright/tests/e2e/node-creator/navigation.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 24-31
+packages/frontend/editor-ui/src/features/agents/components/AgentCard.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 386-388
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeSettings.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 856-888
+packages/nodes-base/test/nodes/Helpers.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 33
+packages/@n8n/api-types/src/dto/ai-preference/ai-preference-list-query.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 25,47-48,54
+packages/@n8n/api-types/src/dto/promotions/promotion-environment.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 68-71,143
+packages/nodes-base/nodes/N8n/test/v2/node/settingsSsoSaml.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-56
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/searchRepeatedCursor.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-2,4-42,44-50,53-78,82,84-89
+packages/quality/testing/playwright/tests/e2e/projects/folders-operations.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,13,18-32,35,37-39,41-63,66,81-82,98,103-128,131-137,140-146,162,190
+packages/@n8n/api-types/src/agents/agent-json-config.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 857,907,915,924,1109
+packages/quality/testing/playwright/tests/e2e/workflows/templates/credentials-setup.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 70-72,84-90,94,165-170,173,211
+packages/cli/src/commands/start.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 372-373,375,421-423,432
+packages/quality/testing/playwright/tests/e2e/context/skill-diagrams.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6-9,31-34
+packages/quality/testing/playwright/tests/e2e/ai/rag-callout.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9-10,12,18,20,25-27,29-36
+packages/quality/testing/playwright/tests/e2e/workflows/editor/execution/debug.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 16,107,116-122,135,137,140-141
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 151,978,980,982,1081-1082,6183-6184,6250-6251,6746-6747,6845,6863-6865
+packages/cli/src/metrics/prometheus/version-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 12
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-agent.provider.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 41,142-146,254-255,404-417,1212,1215,1217
+packages/frontend/editor-ui/src/features/ndv/panel/components/NDVFloatingNodes.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-80
+packages/@n8n/cli/src/commands/promotion-environment/create.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,26-28
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7506-7519
+packages/nodes-base/nodes/MondayCom/V2/actions/board/getActivityLogs.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-232
+packages/frontend/editor-ui/src/features/ai/instanceAi/__tests__/gatewayActionsOffer.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 5-9,13,31-57,118-370
+packages/quality/testing/playwright/tests/e2e/workflows/checklist/production-checklist.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-2,4,14-33,35,37-106,112,128
+packages/quality/testing/playwright/tests/e2e/settings/environments/variables.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 36-106
+packages/quality/testing/playwright/tests/e2e/data-tables/details.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 5,41-48,50-63,96-98,100-105,107-110,112-116,118-120,124-129,131-156,159-164,166-168,171-187,190-193,195-228,231-232,235-236,238-241,245,248-257,259-263,265-269,271-274,276,278-283,286,306,364,405-415,417-420,422-423,425-426,428-430,432-433,435-436,438-439,441-442,444-450,452-468
+packages/@n8n/ai-gym-ts/src/core/service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 30-35,60
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/searchReturnAll.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-89
+packages/quality/testing/playwright/docs/TESTING_PATTERNS.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 30-36,39-43,46-50
+.github/scripts/docker/base-image-upgrades.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3-5,34-42,79-82,86-93,100-106,109-129,221-222,224,227-228,230,402,449-450,456,489-505,509,515-517,528,530,534-547,677
+packages/@n8n/api-types/src/dto/workflows/create-workflow.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10-11
+packages/cli/src/__tests__/node-types.soft-exclude.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4,8,18,22-24,30,32-33,37-58,61-68,106-241
+packages/quality/testing/playwright/tests/e2e/ai/assistant-support-chat.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 24,50-54,59
+packages/cli/src/metrics/prometheus/scheduler-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 22
+packages/@n8n/utils/src/scrub-secrets.property.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 15-19
+packages/@n8n/api-types/src/agents/dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 196-197,354,418,773-775,871-878,1108,1278,1440
+packages/nodes-base/nodes/MondayCom/V2/helpers/json.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-14
+packages/cli/src/utils.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 32-51
+.github/workflows/test-e2e-coverage-nightly.yml
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 67
+packages/@n8n/api-types/src/agents/inline-agent-config.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 35,44,78,149
+packages/nodes-base/nodes/MondayCom/V2/actions/column/index.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-86
+packages/cli/src/metrics/prometheus/__tests__/default-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 5,9,14,18
+packages/quality/testing/playwright/tests/e2e/workflow-reviews/review-round-trip.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 84
+packages/frontend/editor-ui/src/features/ai/instanceAi/onboarding/InstanceAiOnboardingWizard.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1701-1722
+packages/nodes-base/nodes/Zammad/descriptions/TicketDescription.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 108-120
+packages/frontend/editor-ui/src/features/credentials/components/NodeCredentials.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 98-101,222-224,510-511,513,515-516,519-520,522,526-529,974-980,1019-1023,1075-1082,1084,1148-1151,1187-1331,2247-2255
+packages/quality/testing/playwright/services/workflow-api-helper.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 200-220
+packages/nodes-base/nodes/MondayCom/V2/actions/board/index.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-109
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentCapabilitiesSection.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4,75,77,106-158,1683-1887
+packages/nodes-base/nodes/MondayCom/V2/actions/update/addFileToUpdate.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-80
+packages/quality/testing/playwright/tests/e2e/ai/assistant-basic.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 23-24,28,30,32-33,35-40,42-45,47-50,52,54-56,58-61,89-90,92,94-95,97-103,218-227
+packages/nodes-base/nodes/N8n/v2/generated/settingsSsoSaml.generated.ts
+  ai_agent 3-453
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsListItem.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,98-101,105-106,114-115
+packages/nodes-base/nodes/MondayCom/V2/actions/column/createOrGetTag.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-64
+packages/cli/src/node-soft-exclude/__tests__/node-soft-exclude.service.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 32-35,138,186-319,323,335,343,354,362,375
+packages/cli/src/modules/agents/integrations/platforms/linear/linear-tool-definitions.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 214
+packages/quality/testing/playwright/config/intercepts.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 20-21
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useDismissedGatewayActions.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-33
+packages/quality/testing/playwright/tests/e2e/nodes/form-trigger-node.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 14,143-177
+packages/quality/testing/playwright/tests/e2e/regression/ADO-4462-template-setup-experiment.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 66-68
+packages/cli/src/modules/mcp/tools/data-table/get-data-table-rows.tool.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 49
+packages/nodes-base/nodes/MondayCom/V2/actions/column/createColumn.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-6,8-22,24-25,53,102,555-845
+packages/quality/testing/playwright/pages/WorkflowsPage.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 50,68-71,84,179-182,187-189
+packages/cli/src/modules/agents/simulation/gym/ts-ai-gym.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6,168-169
+packages/@n8n/api-types/src/dto/workflows/workflow-public.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 32,41
+packages/quality/testing/playwright/tests/e2e/execution-limits/execution-limit-enforcement.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 19-20,80-93,254-259,261-262,272,275
+packages/cli/src/__tests__/workflow-helpers.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 223-225,242-308
+packages/quality/testing/fault-harness/src/hooks/spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 76
+packages/nodes-base/nodes/N8n/test/v2/node/settingsSsoOidc.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-26,28-40
+packages/@n8n/instance-ai/evaluations/harness/schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 35,232,297,322,338,343,357,370
+packages/frontend/editor-ui/src/features/ndv/parameters/components/ParameterInputWrapper.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 21,23,27-31,48,60
+packages/cli/src/modules/agents/agents.module.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 351-356
+packages/cli/src/error-reporting/express-error-handler.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6
+.github/scripts/docker/base-image-alerts.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,61-70,79,130,270,350,450-451,455-459,463-467
+packages/@n8n/nodes-langchain/nodes/embeddings/EmbeddingsGoogleGemini/test/EmbeddingsGoogleGemini.node.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 41,69
+packages/nodes-base/nodes/N8n/v2/generated/logStreaming.generated.ts
+  ai_agent 147,206,363,515,865,869,873,901,1299,1398,1555,1770,1774,1778,1860,1892
+packages/cli/src/metrics/prometheus/__tests__/webhook-and-form-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6,10,17,26
+packages/quality/testing/playwright/tests/e2e/workflows/editor/expressions/mapping.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 80,99,131,273,370,409,413-415,417-419,421-424,426-428,443
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 36,46,49-53
+packages/@n8n/api-types/src/dto/insights/list-workflow-query.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 33
+packages/@n8n/api-types/src/dto/index.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 247-256,351-354
+packages/quality/testing/playwright/tests/e2e/projects/folders-advanced.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,13,16-35,38-45,60,72-73,79-82,84-95,97-108,110-112
+packages/cli/src/metrics/prometheus/prometheus.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8,37-39
+packages/cli/src/modules/agents/simulation/safe-testing-telemetry.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 69-71
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-simulation-backend.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 91-109
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/getAgentVersion.generated.yml
+  ai_agent 14,20
+packages/cli/src/modules/instance-ai/instance-context.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1221
+packages/cli/src/modules/mcp/tools/agents/agent-tools.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 194
+packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/CompareCollectionView.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 228-259
+packages/@n8n/api-types/src/agents/agent-integration.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 190
+packages/cli/src/credentials-helper.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,11-16,63-74,418-491,645-678
+packages/@n8n/ai-gym-ts/src/core/gym.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,23-27,72,231,277-287,314-316
+packages/cli/src/services/__tests__/ai-gateway.service.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 17,65,89,174-201
+packages/cli/src/services/ai-gateway.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 34,171,174-190
+packages/cli/test/integration/shared/utils/test-server.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 264
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4,153-161,237,239,242,374-402,433-444,446-485
+packages/quality/testing/playwright/pages/components/InlineExpressionEditor.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 116-118
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/searchCursorCycle.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-147
+packages/quality/testing/playwright/tests/e2e/workflows/editor/ndv/ndv-core.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 76-78,107-119
+packages/frontend/editor-ui/src/features/ai/instanceAi/InstanceAiThreadView.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 74-76,225-247,1095-1100
+packages/quality/testing/playwright/tests/e2e/workflows/editor/subworkflows/debugging.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 59,63-65,67,78,81,90,93,120,123
+packages/frontend/editor-ui/src/app/composables/usePushConnection/handlers/executionFinished.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 39-41,262-281,414-417
+packages/cli/test/integration/database/repositories/agent-background-job.repository.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 755
+packages/frontend/editor-ui/src/experiments/gatewayCreditsAdoptionNudges/stores/gatewayCreditsAdoptionNudges.store.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 20-21
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/runAgent.generated.yml
+  ai_agent 15,28,32
+packages/cli/src/__tests__/utils.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 12,469-494
+packages/cli/src/commands/__tests__/start-system-task-metrics.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 24,99
+packages/nodes-base/nodes/MondayCom/V2/actions/board/getBoards.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-184
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionWorkflowResourceDetail.generated.yml
+  ai_agent 59-60,206
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/searchRepeatedCursor.workflow.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,6-7,10,14-20,22-32,35-40,43-102,104-113,115,117-123
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review-changes.integration.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 64,78,153,171
+packages/nodes-base/nodes/Pipedrive/v2/actions/lead/index.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7,10,48-53,67
+packages/frontend/editor-ui/src/app/views/NodeView.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1038-1054
+packages/quality/testing/playwright/tests/e2e/scheduling/poll-trigger-misfire-skip.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,6
+packages/cli/src/metrics/prometheus/__tests__/route-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,10,17,35,46,55-63,172-197
+packages/modules/promotions/frontend/src/components/PromoteSelectionDialog.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 73-75
+packages/@n8n/telemetry/src/__tests__/registry-checks.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 284,301
+packages/frontend/editor-ui/src/experiments/gatewayCreditsByokFallback/composables/useGatewayCreditsBackupRunToast.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-146
+packages/@n8n/api-types/src/dto/mcp-server/draft-mcp-server-tool.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 25
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentToolTelemetry.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 34-44
+packages/quality/testing/playwright/tests/e2e/scheduling/scheduler-test-config.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-14,16,19,22,25-43
+packages/quality/testing/playwright/tests/e2e/node-creator/actions.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,15,20,28,30-31
+packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectSettings.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 344-356
+packages/cli/src/modules/mcp-guard/http-simulator.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 128-133
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-browser-agent.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 37-39,42
+packages/cli/src/__tests__/credentials-helper.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,2162-2333
+packages/cli/src/metrics/prometheus/__tests__/poll-trigger-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9,13,23,33
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 28,64-68,422
+packages/modules/mcp-servers/backend/src/services/mcp-server-runtime.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 434
+packages/nodes-base/nodes/MondayCom/V2/actions/item/moveItem.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-337
+packages/cli/src/metrics/prometheus/__tests__/execution-data-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,14,22,38
+packages/quality/environments/containers/test-containers.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 33,121
+packages/quality/testing/playwright/tests/e2e/sharing/credential-visibility.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 21-25,28-29,31-35,59-63,86-90
+packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+  ai_agent 45-47,100-103,112-118
+packages/nodes-base/nodes/MondayCom/V2/test/update.execute.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3
+packages/cli/test/integration/public-api/execution-limits.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 43-82,258-290,296,298,301-303,305-311,314-319,321,323-329,332-337,339,341-343,345-346,348-351,353-356,358-362,364-368,371-372,379-381,386-393,397,400,402-403,406-412,414,417,419-420,422,425-445,449,451,454,457-459,462,465,472-476,481,486,494,507,517,519,523,525-526,531-533,536,544,563-566,577,586,593-594,603,607-609,613-615
+packages/quality/testing/playwright/composables/WorkflowComposer.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 118,147
+packages/cli/src/scheduling/durable-scheduler.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 16,47
+packages/@n8n/instance-ai/docs/tools.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 140-151,167-168,172-180,182-187,189-190
+packages/cli/src/metrics/prometheus/execution-data-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 15
+packages/frontend/@n8n/stores/src/versions.store.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 307,356-375
+packages/cli/src/workflows/deprecated-nodes-validation.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 130,174-177,195-197
+packages/@n8n/syslog-client/src/schemas.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 13,35
+packages/quality/testing/playwright/tests/e2e/regression/ADO-5630-execute-button-layout.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 34
+packages/quality/testing/playwright/tests/e2e/workflows/templates/templates.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 190-203,239-243,247-280
+packages/cli/src/modules/mcp/tools/search-workflows.tool.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 51
+packages/nodes-base/nodes/Zammad/Zammad.node.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 748-763
+packages/quality/testing/playwright/tests/e2e/nodes/community-nodes.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 57,60-64,66,68-69,71-72,74-75,77-101
+packages/quality/testing/playwright/tests/e2e/scheduling/poll-trigger-backoff.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9,14
+packages/@n8n/ai-gym-ts/src/providers/linear/world.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 264-291
+packages/cli/src/server.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 75
+packages/quality/testing/playwright/tests/e2e/instance-ai/instance-ai-execution-preview-dialog.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 58-63
+packages/quality/testing/playwright/tests/e2e/type-availability-policies/node-type-policy.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,27
+packages/cli/src/metrics/prometheus/webhook-and-form-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 14
+packages/nodes-base/nodes/MondayCom/V2/actions/item/getItemSubscribers.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-66
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/updatePromotionEnvironment.generated.yml
+  ai_agent 77
+packages/cli/src/modules/instance-ai/__tests__/internal-messages.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1265,1270-1271,1280,1286,1312-1313
+packages/cli/src/modules/promotions.ee/promotion-environment.resolver.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 144-147,154-156
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentSessionTimelineView.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 555
+packages/nodes-base/nodes/MondayCom/V2/test/group.execute.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3-5
+packages/@n8n/nodes-langchain/nodes/llms/LmChatGoogleGemini/LmChatGoogleGemini.node.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 352-356
+packages/core/src/execution-engine/node-execution-context/base-execute-context.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 33-34,60-63,155-229
+packages/cli/src/metrics/prometheus/__tests__/event-bus-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8,14,24,41
+packages/quality/testing/test-impact/src/representative-selection.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-92
+packages/cli/src/metrics/prometheus/queue-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 14
+packages/core/src/execution-engine/node-execution-context/__tests__/supply-data-context.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 31,111-339
+packages/quality/testing/playwright/tests/e2e/api/wait-form-resume.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,115-142
+packages/cli/src/modules/agents/simulation/__tests__/gym-world-save-restore.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,136-179,361-363
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/listProjectExecutionLimitStatus.generated.yml
+  ai_agent 1,4,8,11-12,35,37-83,86
+packages/@n8n/api-types/src/dto/packages/import-blocking-issue.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 536
+packages/cli/src/metrics/prometheus/workflow-statistics-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 21
+packages/cli/src/modules/instance-ai/turn-setup/assistant-turn-input.builder.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 52,56,147-161,338
+packages/frontend/@n8n/storybook/.storybook/preview.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 15,42
+packages/cli/src/credentials/gateway-credits-backup.controller.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-51
+packages/cli/src/metrics/prometheus/ssrf-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 17
+.github/WORKFLOWS.md
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1118-1120
+packages/quality/testing/playwright/pages/NodeDetailsViewPage.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 189-192,266-269,441-444,728-729
+packages/cli/src/metrics/prometheus/pss-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 14
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 11-13,53,75,213,218,224,251,306-309,386,391,489,716-719,723,761,764-770,774-790,841,848-850
+packages/@n8n/api-types/src/dto/execution-limits/project-execution-limit.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 109-120,127
+packages/nodes-base/nodes/If/test/v2/IfV2.mixed-operators.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,7,14-36,40-41,107-141,143
+packages/frontend/editor-ui/src/features/credentials/components/CredentialEdit/GoogleAuthButton.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-34
+packages/frontend/editor-ui/src/features/agents/composables/useAgentRegistryMcpConfig.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 25,49-55
+packages/@n8n/inbound-auth/src/trusted-source-config.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 51,141
+packages/frontend/editor-ui/src/features/agents/components/AgentCapabilitiesSection.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2-7,27,81,101,159-234,923,943,1102-1109
+packages/nodes-base/nodes/MondayCom/V2/actions/board/archiveOrDeleteBoard.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-39
+packages/nodes-base/nodes/MondayCom/V2/test/column.execute.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4-7
+packages/quality/testing/playwright/tests/e2e/api/publish-unreachable-node.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 98-99
+packages/quality/testing/test-impact/src/index.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8
+packages/cli/src/public-api/v1/shared/spec/schemas/createPromotionPromoteEnvironment.generated.yml
+  ai_agent 47
+packages/@n8n/api-types/src/dto/project/list-projects-query.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 15,18,38,41
+packages/quality/testing/playwright/scripts/distribute-tests.test.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,247,508-571
+packages/cli/src/metrics/prometheus/sso-login-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 24
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 77-81,1165-1167
+packages/cli/src/metrics/prometheus/__tests__/db-pool-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6,33,71,81,93,116,127,138,152,169,191,205,222
+packages/quality/testing/playwright/tests/e2e/instance-ai/instance-ai-chat-basics.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1
+packages/@n8n/backend-common/src/modules/module-registry.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 288-289
+.github/scripts/docker/base-image-upgrades.test.mjs
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4,7,23,134-165,480-501,511-559
+packages/frontend/editor-ui/src/features/execution/executions/composables/useExecutionHelpers.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 29
+packages/nodes-base/nodes/N8n/test/v2/node/settingsLdap.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-56
+packages/workflow/test/from-ai-parse-utils.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 35-42,154-162
+packages/quality/testing/playwright/tests/e2e/type-availability-policies/credential-type-policy-worker.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6,13
+packages/@n8n/nodes-langchain/nodes/llms/LMChatOpenAi/LmChatOpenAi.node.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 831-838
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 28,169-170,861,1226,1268-1269
+packages/quality/testing/playwright/tests/e2e/workflows/editor/ndv/resource-locator.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 28-37,78
+packages/cli/test/integration/execution-limits.controller.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 935-940,978-1111,1157-1162,1181-1184,1190-1195,1239
+packages/cli/src/node-types.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 16,27-29,31-32,36,56-59,61,65,74-103,138-145,201,207,222,226-227,230,254,358-361
+packages/cli/src/metrics/prometheus/__tests__/workflow-statistics-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 9,27,38,57
+packages/cli/src/metrics/prometheus/__tests__/license-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8,18,24,44
+packages/cli/test/integration/scheduling/durable-scheduler-lifecycle.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,83
+packages/@n8n/instance-ai/src/agent/system-prompt.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 260,263-270,272-280
+packages/@n8n/api-types/src/schemas/public-api-path-params.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 24-26,38,43,47,53,57
+packages/nodes-base/nodes/MondayCom/V2/helpers/bulkImportJob.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-64
+packages/quality/testing/playwright/tests/e2e/sharing/credential-picker-scope.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 100-102
+packages/nodes-base/nodes/MondayCom/V2/actions/group/index.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-57
+packages/cli/src/modules/agents/__tests__/agent-execution.service.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3,31,3515-3516,3520-3527,3552-3559,3570-3574,3577-3590,3593-3608,3611-3656,3672-3679,3714-3721
+packages/cli/src/modules/instance-ai/__tests__/instance-ai.service.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 5898,5985-5993,5997
+packages/frontend/editor-ui/src/features/settings/communityNodes/communityNodes.store.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 12-13,68-107
+packages/@n8n/api-types/src/dto/user/__tests__/user-update-request.dto.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 63-98
+packages/quality/testing/playwright/tests/e2e/api/send-and-wait-step-bound-agent.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-221
+packages/@n8n/nodes-langchain/nodes/llms/LmChatDeepSeek/LmChatDeepSeek.node.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 264-267
+packages/core/src/execution-engine/node-execution-context/utils/request-helpers/factory.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 26-29,45-46,82,84,252-257
+packages/core/src/execution-engine/index.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 161
+packages/nodes-base/nodes/Pipedrive/test/v2/node/lead/searchEmptyPage.workflow.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-99
+packages/@n8n/oxlint-config/src/configs/base.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,4-5,7,9-21,23
+packages/cli/src/modules/agents/repositories/agent-background-job.repository.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 72,209
+packages/@n8n/instance-ai/src/utils/__tests__/eval-agents.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 211-220
+packages/@n8n/api-types/src/schemas/execution-limit-settings.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 25
+packages/quality/testing/playwright/tests/e2e/workflows/executions/filter.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 3-4,11-16,18-20,22-23,25-55
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/getInstanceExecutionLimitStatus.generated.yml
+  ai_agent 1,4,8-13,31,38,44,46-50,55
+packages/cli/src/controllers/node-types.controller.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 11
+packages/cli/src/metrics/prometheus/workflow-publication-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 30
+packages/frontend/editor-ui/src/features/shared/nodeCreator/views/NodeCreation.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 54-64,91,161-169
+packages/quality/testing/playwright/tests/e2e/workflows/editor/canvas/canvas-pointer-interactions.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 24-25,103-105,134-135,139,143-147,149,151-158,160-174,177-182,184-185,187-190,192-193,195-200,202-205,207-210,212,214-215,218-221,223,225-228,231,234-296,317
+packages/nodes-base/nodes/N8n/v2/generated/settingsSsoOidc.generated.ts
+  ai_agent 3-285
+packages/@n8n/cli/src/__tests__/promotion-command-wiring.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 41,47-74,242,248-313
+packages/@n8n/instance-ai/src/tools/__tests__/task-control.tool.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 88-98,103,107-128
+packages/cli/src/modules/agents/system-agents/__tests__/system-agent-execution.service.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 23-26,28-31,772-873,884-926
+packages/@n8n/api-types/src/workflow-publish-blocked-details.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 24,30
+packages/frontend/editor-ui/src/app/utils/workflowUtils.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 250-274
+packages/frontend/editor-ui/src/features/ndv/agents/components/AgentNdvInlineControls.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 38,86,88
+packages/quality/testing/playwright/tests/e2e/workflows/editor/canvas/canvas-zoom.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4-5,7-10,18-21,24-26,29-60,63-92,96-99,108-109,111,116
+packages/cli/src/modules/mcp/tools/mcp-servers/custom-mcp-server-tools.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 257
+packages/cli/src/modules/oauth-server/dto/approve-consent-request.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 11
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentKnowledgeFileModal.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 12-15,24-26,31,34,39,52,74,80-82
+packages/quality/testing/playwright/workflows/manual-trigger-with-pinned-set.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,6-8,10,16,20,24,35-46
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-background-job-results.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 32,65-78,83-84,87-94,100-109,165
+packages/frontend/editor-ui/src/app/constants/localStorage.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 39-40
+packages/cli/src/modules/instance-ai/turn-setup/assistant-turn-runtime.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 18-19,23-28,95
+packages/quality/testing/playwright/tests/e2e/ai/langchain-vectorstores.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8
+packages/@n8n/nodes-langchain/nodes/embeddings/EmbeddingsGoogleGemini/EmbeddingsGoogleGemini.node.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 131-135
+packages/quality/testing/playwright/tests/e2e/auth/signin.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 19-21
+packages/nodes-base/nodes/MondayCom/V2/actions/board/createBoard.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-187
+packages/quality/testing/playwright/tests/e2e/ai/builder-setup-wizard.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 62-78,138-140
+packages/cli/src/__tests__/load-nodes-and-credentials.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1449-1494
+packages/cli/src/metrics/prometheus/__tests__/dns-cache-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7,11,30,38
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 482,491,494,497,499-510,522-527,531-532,535-536,544-549,553-554,557,712-735
+packages/quality/testing/playwright/tests/e2e/api/waiting-endpoint-security.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,84-117
+packages/modules/apps/frontend/src/components/AppActions.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 55-60
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeVersionPicker.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 8-9,238-240,264
+packages/cli/src/modules/agents/system-agents/system-agent.types.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 23,32,171-182,189-190,728
+packages/frontend/@n8n/storybook/vitest.visual.config.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 20,53-80,138,150,157,195
+packages/@n8n/agents/src/vector-stores/postgres.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 27,49,57-63,65,68,89,103,151,159-163
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1078-1081,1088,1110,1136,1154,1163-1175,1277-1278,1310-1404
+packages/frontend/@n8n/frontend-module-sdk/src/types/capability.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 318
+packages/quality/testing/playwright/workflows/pinned-nodes-before-edit-fields.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,6-7,10,16-20,24-25,27-29,31,37-38,41,45,49,56,60,67,71,79-104,107
+packages/@n8n/api-types/src/dto/mcp-server/update-mcp-server-tool.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 26
+packages/@n8n/nodes-langchain/utils/tests/host-env-guard.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 767
+packages/cli/src/public-api/v1/shared/spec/schemas/ldapConfigurationPublicDto.generated.yml
+  ai_agent 9,13-14,17,25,29,33,37,44,48,52,56,60,68,76,80
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-background-job-results.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 42-54
+packages/frontend/editor-ui/src/app/components/MainSidebar.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 121-123
+packages/frontend/editor-ui/src/app/composables/useCanvasOperations.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 169,6899-6931,8315-8336,10704-10718
+packages/nodes-base/nodes/MondayCom/V2/actions/group/createGroup.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-163
+packages/quality/testing/playwright/tests/e2e/type-availability-policies/policy-helpers.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 34-38
+packages/quality/testing/playwright/tests/e2e/projects/project-settings.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 78,80,84,112-116,124,126-201
+packages/@n8n/api-types/src/dto/promotions/promotion-settings.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10
+packages/quality/testing/playwright/tests/e2e/workflows/editor/canvas/actions-nodes.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 32,36,38-42,44-47,49-52,54-55,77-79,81,83,91,94-95,97,110
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantAgentThreadView.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 145-147,149,849,856-886,1443,1445,1452-1458
+packages/quality/testing/playwright/tests/e2e/building-blocks/node-details-configuration.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 51
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,32-38,72-73,241-269,272,403-410,425-431,607-618,717,720-730,747,787,795,811,815-821,1214,1225-1226,1448-1450,1503-1504
+packages/frontend/editor-ui/src/features/agents/composables/useBlankAgentGatewayActions.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-136
+packages/nodes-base/nodes/MondayCom/V2/actions/board/aggregateBoardData.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-6,8,12-17,19-29,31-32,227-347
+packages/quality/environments/containers/pull-test-images.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 69-70
+packages/frontend/editor-ui/src/features/agents/components/AgentChipButton.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 15,37,89,157,159-161,169,185-224
+packages/nodes-base/nodes/MondayCom/V2/helpers/accountSearchRequest.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-59
+packages/cli/src/metrics/prometheus/__tests__/workflow-engine-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 11,13,28,35
+packages/cli/src/modules/mcp/dto/update-mcp-settings.dto.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 14
+packages/@n8n/api-types/src/schemas/instance-ai.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1801,2421,3200,4051,4055,4213,4221
+packages/cli/src/metrics/prometheus/__tests__/workflow-info-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10,16,28,38
+packages/quality/testing/playwright/tests/e2e/scheduling/poll-trigger-durable.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7,13,33
+packages/cli/src/scheduling/__tests__/durable-scheduler.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 11,92
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectCreateResource.vue
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 55
+packages/cli/src/modules/agents/__tests__/agent-execution-orchestrator.service.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2548,2554,2762-2787,5385,5397-5398,5407
+packages/cli/src/metrics/prometheus/workflow-execution-duration-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 15
+package.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 17
+packages/quality/testing/playwright/tests/e2e/mcp/mcp-oauth.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 22
+packages/nodes-base/nodes/MondayCom/V2/actions/column/updateColumn.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2-11,14-91,93,99
+packages/@n8n/permissions/src/schemas.ee.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 26,51,74
+packages/@n8n/nodes-langchain/nodes/vendors/OpenAi/v1/actions/assistant/message.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 207-214
+packages/quality/testing/playwright/playwright.config.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6,94
+packages/nodes-base/nodes/MondayCom/V2/test/router.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6-9,11,17-22,31,33,99-145
+packages/quality/testing/playwright/tests/e2e/node-creator/data-worker-node-types.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 99-101
+packages/quality/testing/playwright/utils/workflow-saves.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-51
+packages/@n8n/config/test/config.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 227,1536-1569
+packages/@n8n/instance-ai/evaluations/routing/cases.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 87
+packages/cli/src/modules/instance-ai/internal-messages.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 668
+packages/quality/testing/playwright/composables/NodeDetailsViewComposer.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-2,42-49
+packages/quality/testing/playwright/pages/components/CredentialModal.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 127-131,158,269-275,281-285
+packages/cli/src/modules/agents/builder/interactive/finish-setup.tool.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 102
+packages/modules/execution-limits/backend/src/__tests__/execution-limit-policies.controller.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 14-16
+packages/modules/execution-limits/backend/src/execution-limit-policies.controller.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,6,10,29,36-39,128-183
+packages/cli/src/modules/mcp-guard/__tests__/http-simulator.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 114-119
+packages/quality/testing/playwright/tests/e2e/workflows/list/workflows-lifecycle.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 18-22,24-50,53-76,79,88,91
+packages/cli/src/public-api/v1/controllers/execution-limits.public.controller.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4-5,7-8,15,17-18,54-63,108,112,114,117,119,122,126,130,132,135,137,140-141,146,151,155,157,160,163,167-168
+packages/quality/environments/containers/services/types.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 35,57-58,202-203
+packages/nodes-base/nodes/MondayCom/V2/test/item.execute.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 6-9,12-14,17,684-685,688,691,719-723
+packages/@n8n/ai-gym-ts/src/providers/linear/mcp.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 17,21,576
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/updateAgent.generated.yml
+  ai_agent 14,30,34,44-89
+packages/quality/testing/playwright/workflows/expression-editor-pinned-trigger.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,6-7,9-14,18-31,33,37,41-52,59-70
+packages/cli/src/metrics/prometheus/__tests__/ssrf-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7,11,26,33
+packages/@n8n/oxlint-config/package.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 58
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/deleteAgent.generated.yml
+  ai_agent 14
+packages/cli/src/modules/instance-ai/eval/llm-mock-simulation-backend.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 94,100-109,382-383
+packages/nodes-base/nodes/MondayCom/V2/actions/item/getColumnValue.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-164
+packages/nodes-base/nodes/MondayCom/V2/actions/update/searchUpdatesAccount.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-33
+packages/cli/src/metrics/prometheus/__tests__/system-task-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 12,16,30,89
+packages/quality/testing/playwright/tests/e2e/sharing/access-control.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 53,80
+packages/quality/testing/playwright/playwright-projects.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 4,28-40,225,244,276-282,293
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.service.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 184-339,920-921,928-929,942-962
+packages/cli/src/webhooks/__tests__/webhook-helpers.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 48,50,64,93,3848-3852,3941-4106,4361-4365
+packages/frontend/editor-ui/src/features/agents/composables/useBlankAgentGatewayActions.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-227
+packages/quality/testing/playwright/config/catalog-and-version-checks.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-7
+packages/cli/src/metrics/prometheus/__tests__/encryption-metrics.collector.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7,11,20,25
+packages/nodes-base/nodes/MondayCom/V2/helpers/boardFields.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-54
+packages/quality/environments/containers/services/n8n.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 539,630-631,890
+packages/cli/src/metrics/prometheus/poll-trigger-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 23
+packages/frontend/@n8n/storybook/.storybook/iconLoads.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-74
+packages/quality/testing/playwright/tests/e2e/capabilities/process-internals.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 16
+packages/@n8n/api-types/src/agents/skills.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 39,242,273
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/useGatewayActionChips.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,15,32
+packages/modules/model-catalog/backend/src/catalog-v1.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 29,32,38,40,153
+packages/nodes-base/nodes/MondayCom/V2/actions/board/getBoardSubscribers.operation.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-155
+packages/cli/oxlint.config.mts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 412,477
+packages/quality/environments/containers/services/registry.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7,58,81
+packages/quality/testing/playwright/fixtures/slack.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1-48
+packages/quality/testing/playwright/tests/e2e/agents/agent-chat-description.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 17
+packages/@n8n/api-types/src/dto/oidc/oidc-configuration-public.openapi.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 5,15,19,55
+packages/frontend/editor-ui/src/app/composables/usePinnedData.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 20-21,45,84,89,92
+packages/cli/src/metrics/prometheus/event-bus-metrics.collector.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 16
+packages/quality/testing/playwright/fixtures/base.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 47,155-156,159-160
+packages/quality/testing/playwright/tests/e2e/workflows/editor/execution/inject-previous.spec.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 10-12,14-16,18-47
+packages/frontend/editor-ui/src/features/settings/communityNodes/components/CommunityPackageCard.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,48,51,120-139
+packages/quality/testing/playwright/workflows/wait-webhook-deadline.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 16
+packages/frontend/editor-ui/src/app/stores/workflowDocument/useWorkflowDocumentNodes.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 627-628,671
+packages/quality/testing/playwright/workflows/expression-transformations.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 2,5-14,21-23,30,34,38,50-61,64
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionPromoteEnvironment.generated.yml
+  ai_agent 101
+packages/frontend/editor-ui/src/app/components/WorkflowCard.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 7,205-206,228-237
+packages/cli/package.json
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 216
+packages/quality/testing/playwright/config/intercepts.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 1,11-12,14-19,21-22,24-28,30,32-33,35-36,39,43,45-51,53-59,61-74,76-95,97-98,100,102-108,110
+packages/@n8n/api-types/src/schemas/credential-description.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 11
+packages/frontend/editor-ui/src/features/ndv/runData/components/RunData.test.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 58,883-923,2348-2375
+packages/cli/src/load-nodes-and-credentials.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 725-726,735-736
+packages/@n8n/api-types/src/schemas/object-guard.schema.ts
+  s_f9158cbafaa5e9::t_87f3d01187d9f0 12,15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "afb41ced58ba25fc5e84c98bffd5bb087906913c",
+  "prompts": {},
+  "sessions": {
+    "s_f9158cbafaa5e9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4269930a-c586-41fc-866c-2d32b5307035",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Dmitrii Kulikov <dmitrii.kulikov@n8n.io>"
+    }
+  }
+}

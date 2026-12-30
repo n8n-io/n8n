@@ -1,0 +1,28 @@
+packages/modules/promotions/frontend/src/components/preview/PromotionBlockers.vue
+  h_9b272a633435fb 23-26,397-402,409-412
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.test.ts
+  h_9b272a633435fb 8-9,13,696-764
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.vue
+  h_9b272a633435fb 86-87,136,169,212,216,273,277
+packages/modules/promotions/frontend/src/composables/usePromotionPreviewLabels.ts
+  h_9b272a633435fb 4,26-42,185-201,203-204,206-217,237
+packages/modules/promotions/frontend/src/promotionPreview.tree.test.ts
+  h_9b272a633435fb 3-4,46-63
+packages/modules/promotions/frontend/src/promotionPreview.tree.ts
+  h_9b272a633435fb 33-34,51,54,126-141,143,145,147,151-169,238,244-246,307,369-372
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  h_9b272a633435fb 344-374
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  h_9b272a633435fb 257-260,262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "975af5fd4397463ce9b10a8142f99b51b8b4528d",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
