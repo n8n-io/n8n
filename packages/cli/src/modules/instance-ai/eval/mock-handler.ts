@@ -302,9 +302,10 @@ function serializeForLedger(value: unknown): string {
 }
 
 /** Redacted, serialized and clipped: the form a ledger entry keeps and the prompt shows. */
-function ledgerSnapshot(value: unknown, redact = false): string {
+function ledgerSnapshot(value: unknown, redact = false, hideTokens = false): string {
 	const readable = redact ? redactSecretBodyStrings(value) : value;
-	return clip(serializeForLedger(redactSecretKeys(readable)), LEDGER_BODY_MAX);
+	const text = serializeForLedger(redactSecretKeys(readable));
+	return clip(hideTokens ? redactSecretValuePatterns(text) : text, LEDGER_BODY_MAX);
 }
 
 /** A success status whose body reports a failure: `ok: false`, or GraphQL errors with no data. */
@@ -321,6 +322,8 @@ function writeEntryOf(
 	nodeName: string,
 	response: EvalMockHttpResponse,
 	redact = false,
+	/** Hide a token inside a value before the text is clipped: a cut token is not found later. */
+	hideTokens = false,
 ): WriteLedgerEntry | undefined {
 	if (!request.url || !isWriteRequest(request)) return;
 	if (response.statusCode >= 400 || isMockErrorSentinel(response)) return;
@@ -342,10 +345,14 @@ function writeEntryOf(
 		body:
 			request.body === undefined
 				? undefined
-				: ledgerSnapshot(redactBinaryBody(request.body, getContentType(request.headers)), redact),
+				: ledgerSnapshot(
+						redactBinaryBody(request.body, getContentType(request.headers)),
+						redact,
+						hideTokens,
+					),
 		qs:
 			request.qs && Object.keys(request.qs).length > 0
-				? ledgerSnapshot(request.qs, redact)
+				? ledgerSnapshot(request.qs, redact, hideTokens)
 				: undefined,
 	};
 }
@@ -486,13 +493,20 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 		nodeName: string,
 		response: EvalMockHttpResponse,
 	) => {
-		const entry = writeEntryOf(requestOptions, nodeName, response, options?.redactSecrets);
+		const entry = writeEntryOf(
+			requestOptions,
+			nodeName,
+			response,
+			options?.redactSecrets,
+			testChat !== undefined,
+		);
 		if (!entry) return;
 		const { hostname } = entry;
 		writeVersions.set(hostname, (writeVersions.get(hostname) ?? 0) + 1);
 		if (testChat) {
 			const { method, endpoint, qs, body } = entry;
-			let line = `${method} ${endpoint.slice(0, LEDGER_BODY_MAX)} ("${nodeName}")`;
+			const path = clip(redactSecretValuePatterns(endpoint), LEDGER_BODY_MAX);
+			let line = `${method} ${path} ("${nodeName}")`;
 			if (!Buffer.isBuffer(response.body)) line += ` reply: ${digest(response.body)}`;
 			if (qs !== undefined) line += ` query: ${qs}`;
 			if (body !== undefined) line += ` body: ${body}`;
@@ -598,7 +612,7 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 
 			if (cacheKey) {
 				responseCache.set(cacheKey, generation);
-				if (options?.chat) trimOldest(responseCache, CHAT_MAX_CACHED_RESPONSES);
+				if (options?.chat || testChat) trimOldest(responseCache, CHAT_MAX_CACHED_RESPONSES);
 				void pending.then(
 					(response) => {
 						// In a test chat, only calls at the same time share a write. A later identical write makes

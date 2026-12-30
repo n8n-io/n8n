@@ -24,20 +24,46 @@ const IDENTIFYING_WORDS = new Set(
 		' ',
 	),
 );
-/** Such as `OPS-12` of Jira. Its field is `key`, but it is an ID and no secret. */
+/** Such as `OPS-12` of Jira. Its field is `key` or `issueKey`, but it is an ID and no secret. */
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-\d+$/;
+const ISSUE_KEY_FIELD = /^((issue|epic|parent|project|ticket)[_-]?)?key$/i;
+/** Starts a line that stands for identical calls. Each of them can have added an object. */
+const COUNT = /^\[(\d+) times\] /;
 
 /** Drops the oldest lines of the service and the services used longest ago when there are too many. */
 export function rememberCall(memory: CallMemory, service: string, call: string): void {
+	const lines = [...(memory.get(service) ?? [])];
 	const line = redactSecretValuePatterns(call.slice(0, MAX_CHARS_PER_SERVICE));
-	const lines = [...(memory.get(service) ?? []).filter((earlier) => earlier !== line), line];
-	while (lines.join('\n').length > MAX_CHARS_PER_SERVICE) lines.shift();
+	const last = lines.at(-1);
+	const isRepeated = last?.replace(COUNT, '') === line;
+	if (last !== undefined && isRepeated) lines[lines.length - 1] = joinCalls(last, line);
+	else lines.push(line);
+
+	while (lines.length > 1 && lines.join('\n').length > MAX_CHARS_PER_SERVICE) {
+		// First join a call with a later identical one, so repeated reads do not push out the writes.
+		const calls = lines.map((entry) => entry.replace(COUNT, ''));
+		const repeated = calls.findIndex((entry, index) => calls.lastIndexOf(entry) > index);
+		if (repeated === -1) {
+			lines.shift();
+			continue;
+		}
+		const later = calls.indexOf(calls[repeated], repeated + 1);
+		lines[later] = joinCalls(lines[repeated], lines[later]);
+		lines.splice(repeated, 1);
+	}
 	memory.delete(service);
 	memory.set(service, lines);
 	for (const oldest of memory.keys()) {
 		if (memory.size <= MAX_SERVICES) return;
 		memory.delete(oldest);
 	}
+}
+
+function joinCalls(earlier: string, later: string): string {
+	const count = [earlier, later]
+		.map((line) => Number(COUNT.exec(line)?.[1] ?? 1))
+		.reduce((sum, times) => sum + times);
+	return `[${count} times] ${later.replace(COUNT, '')}`;
 }
 
 /** The memory of a saved test chat. It is empty for a chat saved without one. */
@@ -92,13 +118,15 @@ export function digest(value: unknown, max = MAX_REPLY_CHARS): string {
 	return result;
 }
 
+function isIssueKey(field: string, value: unknown): boolean {
+	return typeof value === 'string' && ISSUE_KEY_FIELD.test(field) && ISSUE_KEY.test(value);
+}
+
 function toSafeJson(value: unknown): string {
 	try {
 		return (
 			JSON.stringify(value, (key, entry: unknown) =>
-				isSecretKey(key) && !(typeof entry === 'string' && ISSUE_KEY.test(entry))
-					? '<redacted>'
-					: entry,
+				isSecretKey(key) && !isIssueKey(key, entry) ? '<redacted>' : entry,
 			) ?? ''
 		);
 	} catch {
