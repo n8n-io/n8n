@@ -126,8 +126,9 @@ export async function execute(this: IExecuteFunctions, items: INodeExecutionData
 					},
 					pairedItem,
 				});
+			} else {
+				throw new NodeOperationError(this.getNode(), error);
 			}
-			throw new NodeOperationError(this.getNode(), error);
 		}
 	} else {
 		for (let i = 0; i < items.length; i++) {
