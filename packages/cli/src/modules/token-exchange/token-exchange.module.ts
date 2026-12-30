@@ -42,9 +42,7 @@ export class TokenExchangeModule implements ModuleInterface {
 			return [];
 		}
 
-		const { TokenExchangeMetricsCollector } = await import(
-			'./token-exchange-metrics.collector.js'
-		);
+		const { TokenExchangeMetricsCollector } = await import('./token-exchange-metrics.collector.js');
 		return [TokenExchangeMetricsCollector];
 	}
 

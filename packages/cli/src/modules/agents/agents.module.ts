@@ -349,11 +349,7 @@ export class AgentsModule implements ModuleInterface {
 		const { AgentMetricsCollector } = await import('./agent-metrics.collector.js');
 		const { LiveAgentMetricsCollector } = await import('./live-agent-metrics.collector.js');
 		const { AgentQueueMetricsCollector } = await import('./agent-queue-metrics.collector.js');
-		return [
-			AgentMetricsCollector,
-			LiveAgentMetricsCollector,
-			AgentQueueMetricsCollector,
-		];
+		return [AgentMetricsCollector, LiveAgentMetricsCollector, AgentQueueMetricsCollector];
 	}
 
 	async systemTasks() {

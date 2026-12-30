@@ -83,11 +83,7 @@ describe('instance-ai-run-finished', () => {
 	beforeEach(() => {
 		events = new EventService();
 		const config = new PrometheusMetricsConfig();
-		const collector = new InstanceAiMetricsCollector(
-			config,
-			events,
-			new InstanceAiRunProbe(),
-		);
+		const collector = new InstanceAiMetricsCollector(config, events, new InstanceAiRunProbe());
 		collector.init({ app: mock(), promClient });
 	});
 
