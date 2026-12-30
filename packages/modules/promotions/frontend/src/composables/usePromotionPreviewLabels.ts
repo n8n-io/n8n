@@ -1,6 +1,7 @@
 import type {
 	PromotionDirection,
 	PromotionMissingDependency,
+	PromotionMissingDependencyReason,
 	PromotionResource,
 } from '@n8n/api-types';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
@@ -21,6 +22,23 @@ const MOVED_DETAIL = {
 		newProject: 'promotions.preview.blockers.movedFolder.newProject',
 	},
 } as const;
+
+/** Why the workflows cannot use a sub-workflow or an error workflow on this instance after an Apply. */
+export const WORKFLOW_DETAILS: Partial<Record<PromotionMissingDependencyReason, BaseTextKey>> = {
+	'not-on-instance': 'promotions.preview.blockers.workflow.notOnInstance',
+	archived: 'promotions.preview.blockers.workflow.archived',
+	'caller-policy': 'promotions.preview.blockers.workflow.callerPolicy',
+};
+
+/**
+ * Apply: why the workflows cannot use a sub-workflow or an error workflow of "Outside your
+ * access". The user cannot change the workflow, so no text asks the user to.
+ */
+const OUTSIDE_WORKFLOW_DETAILS: Partial<Record<PromotionMissingDependencyReason, BaseTextKey>> = {
+	'not-on-instance': 'promotions.preview.blockers.workflow.notOnInstance',
+	archived: 'promotions.preview.blockers.workflow.archived.noAccess',
+	'caller-policy': 'promotions.preview.blockers.workflow.callerPolicy.noAccess',
+};
 
 const isOutsideAccess = ({ group }: PromotionMissingDependency) => group === 'outside-access';
 
@@ -164,9 +182,39 @@ export function usePromotionPreviewLabels() {
 		});
 	}
 
+	/** Apply: why the workflows cannot use a dependency outside the access of the user. */
+	function outsideDetailOnApply({
+		kind,
+		reason,
+	}: Pick<PromotionMissingDependency, 'kind' | 'reason'>): string | undefined {
+		// The credential is on this instance.
+		if (reason === 'not-shared' || reason === 'incompatible-usage-scope') {
+			return i18n.baseText('promotions.preview.blockers.credential.notUsable');
+		}
+		// The data table does not exist where the workflows look for it.
+		if (kind === 'dataTable') {
+			return i18n.baseText('promotions.preview.blockers.dataTable.notFound');
+		}
+		const detail = kind === 'workflow' ? OUTSIDE_WORKFLOW_DETAILS[reason] : undefined;
+		return detail && i18n.baseText(detail);
+	}
+
 	/** Why users cannot select a locked row, on the lock of the row. */
-	function lockedReason({ kind, group, accessible, project }: LockedDependency): string {
+	function lockedReason(dependency: LockedDependency, direction: PromotionDirection): string {
+		const { kind, group, reason, accessible, project } = dependency;
 		const type = i18n.baseText(`promotions.preview.blockers.type.${kind}`).toLowerCase();
+		if (direction === 'apply') {
+			// The same text as the row of the dependency on the Issues tab.
+			const ownDetail =
+				kind === 'workflow' && group === 'needs-action' ? WORKFLOW_DETAILS[reason] : undefined;
+			if (ownDetail) return i18n.baseText(ownDetail);
+			return (
+				outsideDetailOnApply(dependency) ??
+				i18n.baseText('promotions.preview.blockers.disabled.outside.apply', {
+					interpolate: { type },
+				})
+			);
+		}
 		let key: BaseTextKey = 'promotions.preview.blockers.disabled.outside.promote';
 		if (group === 'personal') {
 			key = accessible
@@ -186,6 +234,7 @@ export function usePromotionPreviewLabels() {
 		missingDependencyMarker,
 		selectLabel,
 		moveDetail,
+		outsideDetailOnApply,
 		lockedReason,
 	};
 }

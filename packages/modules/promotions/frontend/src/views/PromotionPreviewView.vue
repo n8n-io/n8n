@@ -254,10 +254,12 @@ const tree = computed(() =>
 					ownPersonalProject: i18n.baseText('promotions.preview.tree.ownPersonalProject'),
 					group: (group) => i18n.baseText(`promotions.preview.tree.group.${group}`),
 				},
-				// Promote lists every dependency that it cannot carry, not only those of the selection.
-				props.direction === 'promote' ? (preview.value.missingDependencies ?? []) : [],
+				// The tree lists every left-out dependency, not only those of the selection.
+				(props.direction === 'promote'
+					? preview.value.missingDependencies
+					: scopedCheck.value?.missingDependencies) ?? [],
 				preview.value.warnings ?? [],
-				{ missingOnly: props.direction === 'promote' },
+				{ missingOnly: true },
 			)
 		: [],
 );

@@ -341,6 +341,37 @@ describe('PromotionPreviewView', () => {
 		expect(queryByText('Select at least one change to apply.')).not.toBeInTheDocument();
 	});
 
+	it('should lock what an Apply leaves out in the tree, whatever the selection', async () => {
+		vi.mocked(api.getPromotionPreview).mockResolvedValue(
+			previewWithCheck(
+				check({
+					missingDependencies: [
+						notOnBranchCredential,
+						notOnBranchDataTable,
+						notOnBranchWorkflow,
+						archivedWorkflow,
+					],
+				}),
+			),
+		);
+		const { getAllByTestId, getByTestId } = await renderApply();
+		const lockedIds = () =>
+			getAllByTestId('promotion-preview-tree-locked-row').map(({ dataset }) => dataset.lockedId);
+		const everyLeftOut = ['locked:workflow:w12', 'locked:credential:c9', 'locked:dataTable:dt9'];
+		expect(lockedIds()).toEqual(everyLeftOut);
+		// This instance has the sub-workflow "w9" and accepts its callers, so the tree leaves it out.
+		expect(
+			getAllByTestId('promotion-preview-tree-row').map(({ dataset }) => dataset.resourceKey),
+		).not.toContain('workflow:w9');
+
+		const selectAll = within(getByTestId('promotion-preview-select-all'));
+		await userEvent.click(
+			selectAll.queryByRole('checkbox') ?? getByTestId('promotion-preview-select-all'),
+		);
+
+		expect(lockedIds()).toEqual(everyLeftOut);
+	});
+
 	it('opens the Issues tab from the marker on a card, and moves focus to the tab', async () => {
 		mockEveryApplyChangeBlocked();
 

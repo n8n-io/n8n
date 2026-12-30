@@ -83,6 +83,8 @@ const rows = computed(() =>
 			group: item.memberKeys
 				? groupCheck(props.graph, props.inclusion, item.memberKeys, props.disabled)
 				: undefined,
+			// The locked rows are not members, because the selection of the group leaves them out.
+			lockedCount: item.children?.filter(({ locked }) => locked).length ?? 0,
 			resource,
 			check: resource
 				? selectionCheck(props.graph, resource, {
@@ -131,7 +133,7 @@ function onToggle(resource: PromotionResource) {
 
 		<ul :class="$style.list" role="list">
 			<template
-				v-for="({ item, indent, resource, check, marker, group }, index) in rows"
+				v-for="({ item, indent, resource, check, marker, group, lockedCount }, index) in rows"
 				:key="item.id"
 			>
 				<li
@@ -164,7 +166,7 @@ function onToggle(resource: PromotionResource) {
 						{{ item.label }}
 						<!-- Inside the label, so the total looks like part of the group name. -->
 						<span v-if="group" data-test-id="promotion-preview-group-total"
-							>({{ group.total }})</span
+							>({{ group.total + lockedCount }})</span
 						>
 					</N8nText>
 				</li>
@@ -207,11 +209,11 @@ function onToggle(resource: PromotionResource) {
 						</span>
 					</span>
 					<N8nTooltip placement="right" as-child>
-						<template #content>{{ lockedReason(item.locked) }}</template>
+						<template #content>{{ lockedReason(item.locked, direction) }}</template>
 						<span
 							role="img"
 							tabindex="0"
-							:aria-label="lockedReason(item.locked)"
+							:aria-label="lockedReason(item.locked, direction)"
 							:class="$style.lock"
 							data-test-id="promotion-preview-tree-lock"
 						>
@@ -268,11 +270,11 @@ function onToggle(resource: PromotionResource) {
 						</span>
 					</button>
 					<N8nTooltip v-if="item.locked" placement="right" as-child>
-						<template #content>{{ lockedReason(item.locked) }}</template>
+						<template #content>{{ lockedReason(item.locked, direction) }}</template>
 						<span
 							role="img"
 							tabindex="0"
-							:aria-label="lockedReason(item.locked)"
+							:aria-label="lockedReason(item.locked, direction)"
 							:class="$style.lock"
 							data-test-id="promotion-preview-tree-lock"
 						>

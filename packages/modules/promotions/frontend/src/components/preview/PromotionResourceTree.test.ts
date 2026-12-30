@@ -5,9 +5,12 @@ import { within } from '@testing-library/vue';
 
 import {
 	archivedWorkflow,
+	notOnBranchCredential,
+	notOnBranchDataTable,
 	notOnBranchWorkflow,
 	otherProjectCredential,
 	outsideAccessWorkflow,
+	outsideCallerPolicyWorkflow,
 	personalCredential,
 	unreachableWorkflow,
 	unsharedCredential,
@@ -688,6 +691,75 @@ describe('PromotionResourceTree', () => {
 			expect(
 				group(getAllByTestId, 'section:workflows').queryByText(/of \d+ selected/),
 			).not.toBeInTheDocument();
+		});
+
+		it('should count the locked rows of a group in Apply, and say why each one is locked', () => {
+			const applyGraph = buildSelectionGraph(billingPreview(), 'apply');
+			// "w9" is on this instance, in a project that the user can access. It refuses its callers.
+			const accessibleWorkflow = {
+				...outsideCallerPolicyWorkflow,
+				id: 'w9',
+				group: 'needs-action' as const,
+				accessible: true,
+			};
+			const { getAllByTestId } = renderComponent({
+				pinia: createTestingPinia(),
+				props: {
+					tree: buildPreviewTree(
+						billingPreview(),
+						{
+							workflows: 'workflows',
+							workflowDependencies: 'Workflows used from other projects',
+							otherProjects: 'Other projects',
+							group: (id) => id,
+						},
+						[
+							notOnBranchCredential,
+							notOnBranchDataTable,
+							notOnBranchWorkflow,
+							outsideCallerPolicyWorkflow,
+							accessibleWorkflow,
+						],
+					),
+					graph: applyGraph,
+					selected: new Set<string>(),
+					inclusion: resolveInclusion(applyGraph, new Set()),
+					disabled: new Set(),
+					locked: false,
+					direction: 'apply',
+					blockers: indexBlockers([]),
+				},
+			});
+
+			const total = (id: string) =>
+				group(getAllByTestId, id).getByTestId('promotion-preview-group-total');
+			expect(total('group:credential')).toHaveTextContent('(3)');
+			expect(total('group:dataTable')).toHaveTextContent('(2)');
+
+			const lockOf = (id: string) => {
+				const match = getAllByTestId('promotion-preview-tree-locked-row').find(
+					(element) => element.dataset.lockedId === id,
+				);
+				if (!match) throw new Error(`No locked row for ${id}`);
+				return within(match).getByTestId('promotion-preview-tree-lock');
+			};
+			expect(lockOf('locked:credential:c9')).toHaveAccessibleName(
+				'This credential is in a project that you do not have access to, so you cannot add it.',
+			);
+			expect(lockOf('locked:dataTable:dt9')).toHaveAccessibleName(
+				'This data table is not in this project or on the branch. Workflows that use it will fail.',
+			);
+			expect(lockOf('locked:workflow:w12')).toHaveAccessibleName(
+				'This workflow is in a project that you do not have access to, so you cannot add it.',
+			);
+			expect(lockOf('locked:workflow:w10')).toHaveAccessibleName(
+				'This workflow does not accept calls from the workflows that use it. Someone with access must change its caller policy.',
+			);
+			expect(
+				row(getAllByTestId, 'workflow:w9').getByTestId('promotion-preview-tree-lock'),
+			).toHaveAccessibleName(
+				'This workflow does not accept calls from the workflows that use it. Change its caller policy to let them run.',
+			);
 		});
 
 		it('should send the workflows of the group when users click its checkbox', async () => {
