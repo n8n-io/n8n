@@ -13,9 +13,8 @@ import type { ResourceKey } from './promotionPreview.selection';
  * The resource tree of the promotion preview pages. Projects, folders and workflows follow the
  * project hierarchy: under the heading "Workflows" when the project has workflows, and as a plain
  * project row when it has none. The workflows of other projects that listed workflows use have
- * their own section "Workflows used from other projects", grouped by project. Promote lists only
- * the workflows that the branch does not hold. The other dependencies are grouped by type and
- * appear once, however many workflows use them.
+ * their own section "Workflows used from other projects", grouped by project. The other
+ * dependencies are grouped by type and appear once, however many workflows use them.
  */
 
 export type PreviewTreeGroup = 'credential' | 'dataTable' | 'variable' | 'tag';
@@ -173,15 +172,13 @@ function changedWithParents(resources: PromotionResource[]): PromotionResource[]
 type OutsideWorkflow = {
 	item: PreviewTreeItem;
 	project?: { id: string; name: string };
-	/** The personal project of the user owns the workflow. */
 	ownPersonal?: boolean;
 };
 
 /**
  * The workflows of other projects. One that belongs to a project that the user may know is under a
  * row with the name of the project. The others share one row, "Other projects", which comes last.
- * The tree never shows an owner. A workflow that the check lists is locked. One that the branch
- * already holds is not missing, so it has no lock. With `missingOnly`, it does not show.
+ * The tree never shows an owner. Only a workflow that the check lists is locked.
  */
 function outsideWorkflowRows(
 	resources: readonly PromotionResource[],
@@ -291,11 +288,9 @@ export function buildPreviewTree(
 	preview: Pick<PromotionPreview, 'resources'>,
 	labels: {
 		workflows: string;
-		/** The section of the workflows of other projects. */
 		workflowDependencies: string;
 		/** The row for outside workflows of projects that users may not know. */
 		otherProjects: string;
-		/** The row for outside workflows of the personal project of the user. */
 		ownPersonalProject?: string;
 		group: (group: PreviewTreeGroup) => string;
 	},
@@ -303,7 +298,7 @@ export function buildPreviewTree(
 	/** The dependencies that listed workflows use and that no longer exist on the source. */
 	warnings: readonly PromotionDependencyWarning[] = [],
 	options: {
-		/** Show only the workflows of other projects that the dependencies list as missing. */
+		/** Promote knows which workflows of other projects the branch lacks, so it lists only those. */
 		missingOnly?: boolean;
 	} = {},
 ): PreviewTreeItem[] {

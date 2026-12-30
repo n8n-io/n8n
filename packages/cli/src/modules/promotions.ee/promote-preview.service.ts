@@ -214,10 +214,7 @@ export class PromotePreviewService {
 	}
 }
 
-/**
- * Names the project of each workflow outside the promoted project, such as a called sub-workflow.
- * Without it, a sub-workflow that the branch already holds shows no sign of its project.
- */
+/** Names the project of each workflow outside the promoted project, such as a called sub-workflow. */
 function withOwnerProjects(
 	resources: PromotionResource[],
 	projects: ReadonlyMap<string, { id: string; name: string }>,

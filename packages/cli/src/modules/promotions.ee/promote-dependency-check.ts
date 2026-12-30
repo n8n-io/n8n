@@ -163,12 +163,7 @@ function addWorkflowRows(
 	}
 }
 
-/**
- * The team project that owns each workflow that the promoted workflows call or use as an error
- * workflow, when that project is outside the Promote and the user can read it. Unlike the missing
- * dependencies, this includes a workflow that the branch already holds, so the preview can always
- * name the project of a workflow that the Promote does not carry.
- */
+/** Unlike the missing dependencies, this includes a workflow that the branch already holds. */
 export function outsideWorkflowProjects(
 	facts: PromoteDependencyFacts,
 ): Map<string, { id: string; name: string }> {
@@ -184,10 +179,7 @@ export function outsideWorkflowProjects(
 	return projects;
 }
 
-/**
- * The workflows outside the Promote that the personal project of the user owns. The preview tells
- * users that these are their own, instead of putting them with the projects of other users.
- */
+/** The workflows outside the Promote that the personal project of the user owns. */
 export function ownPersonalWorkflowIds(facts: PromoteDependencyFacts): Set<string> {
 	const ids = new Set<string>();
 	if (!facts.userPersonalProjectId) return ids;

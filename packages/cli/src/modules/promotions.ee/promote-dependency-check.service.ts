@@ -53,11 +53,7 @@ export class PromoteDependencyCheckService {
 		return checkPromoteDependencies(await this.readFacts(input));
 	}
 
-	/**
-	 * The check, and the team project of each workflow outside the Promote that the user can read.
-	 * The preview names that project, also for a workflow that the branch already holds. It also
-	 * gives the workflows that the personal project of the user owns.
-	 */
+	/** The check, and the owners that the preview names for workflows outside the Promote. */
 	async checkWithWorkflowProjects(input: CheckInput): Promise<
 		PromoteDependencyCheck & {
 			workflowProjects: Map<string, { id: string; name: string }>;

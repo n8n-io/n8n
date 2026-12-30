@@ -237,7 +237,6 @@ const tree = computed(() =>
 				// Promote lists every dependency that it cannot carry, not only those of the selection.
 				props.direction === 'promote' ? (preview.value.missingDependencies ?? []) : [],
 				preview.value.warnings ?? [],
-				// Promote knows which workflows of other projects the branch lacks, so it lists only those.
 				{ missingOnly: props.direction === 'promote' },
 			)
 		: [],
