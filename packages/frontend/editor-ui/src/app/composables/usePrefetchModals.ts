@@ -52,15 +52,12 @@ function loaderFor(key: string): (() => Promise<unknown>) | undefined {
 	return component && isAsyncComponentFactory(component) ? component : undefined;
 }
 
-async function prefetch(key: string): Promise<void> {
-	const load = loaderFor(key);
-	if (!load) return;
-
+async function prefetch(load: () => Promise<unknown>): Promise<void> {
 	runningPrefetches++;
 	try {
 		await load();
 	} catch {
-		// A failed prefetch changes nothing. Opening the modal loads it again.
+		// A failed prefetch changes nothing. Opening the modal or page loads it again.
 	} finally {
 		runningPrefetches--;
 	}
@@ -92,18 +89,29 @@ export function useModalPrefetch(
 	keys: readonly string[],
 	options: { enabled?: () => boolean } = {},
 ): void {
+	useIdlePrefetch(
+		keys.map((key) => async () => await loaderFor(key)?.()),
+		options,
+	);
+}
+
+/** Same as `usePrefetchModals`, for the code of any page or component. */
+export function useIdlePrefetch(
+	loaders: ReadonlyArray<() => Promise<unknown>>,
+	options: { enabled?: () => boolean } = {},
+): void {
 	let cancelPending: (() => void) | undefined;
 	let stopWatching: WatchStopHandle | undefined;
 	let started = false;
 	let unmounted = false;
 
 	function prefetchFrom(index: number) {
-		const key = keys[index];
-		if (unmounted || key === undefined) return;
+		const load = loaders[index];
+		if (unmounted || load === undefined) return;
 
 		cancelPending = onIdle(() => {
 			cancelPending = undefined;
-			void prefetch(key).then(() => prefetchFrom(index + 1));
+			void prefetch(load).then(() => prefetchFrom(index + 1));
 		});
 	}
 

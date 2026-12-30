@@ -8,8 +8,9 @@ import { isCommunityPackageName } from 'n8n-workflow';
  */
 export async function reloadNodeType({ data }: ReloadNodeType) {
 	const nodeTypesStore = useNodeTypesStore();
+	const isCommunityNode = isCommunityPackageName(data.name);
+	if (isCommunityNode) nodeTypesStore.invalidateCommunityNodePreviews();
 
 	await nodeTypesStore.getNodeTypes();
-	const isCommunityNode = isCommunityPackageName(data.name);
 	await nodeTypesStore.getFullNodesProperties([data], !isCommunityNode);
 }

@@ -265,7 +265,7 @@ export function useWorkflowInitialization(
 				loadPromises.push(nodeTypesStore.fetchCommunityNodePreviews());
 			} else {
 				//We don't need to await this as community node previews are not critical and needed only in nodes search panel
-				void nodeTypesStore.fetchCommunityNodePreviews();
+				void nodeTypesStore.loadCommunityNodePreviewsIfNotLoaded();
 			}
 			await Promise.all(loadPromises);
 		} catch (error) {

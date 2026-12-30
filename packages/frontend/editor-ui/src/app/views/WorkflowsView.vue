@@ -20,6 +20,7 @@ import WorkflowTagsDropdown from '@/features/shared/tags/components/WorkflowTags
 import { useAutoScrollOnDrag } from '@/app/composables/useAutoScrollOnDrag';
 import { getDebounceTime, useDebounce } from '@n8n/composables/useDebounce';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
+import { useIdlePrefetch } from '@/app/composables/usePrefetchModals';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import type {
 	DragTarget,
@@ -72,6 +73,7 @@ import type {
 } from '@/Interface';
 import { useFoldersStore } from '@/features/core/folders/folders.store';
 import { foldersEventBus } from '@/features/core/folders/folders.eventBus';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { WORKFLOW_CARD_MCP_TOGGLE_EXPERIMENT } from '@/app/constants/experiments';
@@ -169,6 +171,7 @@ const message = useMessage();
 const toast = useToast();
 const folderHelpers = useFolders();
 
+const nodeTypesStore = useNodeTypesStore();
 const sourceControlStore = useSourceControlStore();
 const usersStore = useUsersStore();
 const workflowsStore = useWorkflowsStore();
@@ -817,6 +820,19 @@ const showTemplateRecommendationV3 = computed(() => {
 /**
  * LIFE-CYCLE HOOKS
  */
+
+// A click on a workflow then opens the canvas without a wait for its code. The community node
+// previews are large, so their load here does not block the first actions on the canvas.
+useIdlePrefetch(
+	[
+		async () => await import('@/app/layouts/WorkflowLayout.vue'),
+		async () => await import('@/app/views/NodeView.vue'),
+		async () => {
+			void nodeTypesStore.loadCommunityNodePreviewsIfNotLoaded();
+		},
+	],
+	{ enabled: () => !loading.value },
+);
 
 onMounted(async () => {
 	documentTitle.set(i18n.baseText('workflows.heading'));
