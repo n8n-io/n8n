@@ -1,6 +1,6 @@
 ---
 title: Authorization
-last_reviewed: 2026-11-06
+last_reviewed: 2026-12-03
 contact: guillaumejacquart
 ---
 

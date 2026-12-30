@@ -28,10 +28,7 @@ import { BadRequestError, ResponseError } from '@n8n/errors';
 import { LdapConnectionError, LdapRejectionError } from '@/modules/ldap.ee/ldap.errors';
 import { LdapService } from '@/modules/ldap.ee/ldap.service.ee';
 import { redactLdapConfig } from '@/modules/ldap.ee/redact-ldap-config';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 
 const tags = ['SettingsLdap'];
 

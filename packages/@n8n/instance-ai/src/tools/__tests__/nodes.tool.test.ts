@@ -6,6 +6,7 @@ import {
 import { validateNodeConfig } from '@n8n/workflow-sdk';
 import { OperationalError } from '@n8n/errors';
 import type { Mock } from 'vitest';
+import type { z } from 'zod/v3';
 
 import { executeTool, parseToolInput } from '../../__tests__/tool-test-utils';
 import { RESOURCE_EXPLORATION_UNAVAILABLE } from '../../constants/resource-exploration';
@@ -196,6 +197,14 @@ describe('nodes tools', () => {
 					version: 1,
 					builderHint: { inputs: { ai_languageModel: { required: true } } },
 				},
+				{
+					name: '@n8n/n8n-nodes-langchain.lmChatAnthropic',
+					displayName: 'Anthropic Chat Model',
+					description: 'Chat model',
+					inputs: [],
+					outputs: ['ai_languageModel'],
+					version: 1,
+				},
 			];
 			const context = createMockContext();
 			(context.nodeService.listSearchable as Mock).mockResolvedValue(searchableNodes);
@@ -213,6 +222,50 @@ describe('nodes tools', () => {
 							expect.objectContaining({
 								connectionType: 'ai_languageModel',
 								suggestedNode: '@n8n/n8n-nodes-langchain.lmChatAnthropic',
+							}),
+						],
+					}),
+				],
+			});
+		});
+
+		it('does not suggest a chat model that the project does not allow', async () => {
+			const searchableNodes = [
+				{
+					name: '@n8n/n8n-nodes-langchain.agent',
+					displayName: 'AI Agent',
+					description: 'Reasoning agent',
+					inputs: ['main'],
+					outputs: ['main'],
+					version: 1,
+					builderHint: { inputs: { ai_languageModel: { required: true } } },
+				},
+				{
+					name: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
+					displayName: 'OpenAI Chat Model',
+					description: 'Chat model',
+					inputs: [],
+					outputs: ['ai_languageModel'],
+					version: 1,
+				},
+			];
+			const context = createMockContext();
+			(context.nodeService.listSearchable as Mock).mockResolvedValue(searchableNodes);
+			(context.credentialService.list as Mock).mockResolvedValue([
+				{ id: 'cred-1', name: 'My Anthropic key', type: 'anthropicApi' },
+				{ id: 'cred-2', name: 'My OpenAI key', type: 'openAiApi' },
+			]);
+
+			const tool = createSearchNodesTool(context);
+			const result = await executeTool(tool, { query: 'agent', limit: 5 } as never, {} as never);
+
+			expect(result).toMatchObject({
+				results: [
+					expect.objectContaining({
+						subnodeRequirements: [
+							expect.objectContaining({
+								connectionType: 'ai_languageModel',
+								suggestedNode: '@n8n/n8n-nodes-langchain.lmChatOpenAi',
 							}),
 						],
 					}),
@@ -243,6 +296,79 @@ describe('nodes tools', () => {
 			expect(node.subnodeRequirements).toEqual([
 				expect.not.objectContaining({ suggestedNode: expect.anything() }),
 			]);
+		});
+
+		it('explains named restrictions without recommending blocked nodes', async () => {
+			const context = createMockContext();
+			const slack = {
+				name: 'n8n-nodes-base.slack',
+				displayName: 'Slack',
+				reason: 'Slack is blocked by a project policy',
+			};
+			context.nodeService.listRestrictedNodes = async () => [slack];
+			const tool = createSearchNodesTool(context);
+
+			expect(await executeTool(tool, { query: ' SLACK ' })).toEqual({
+				results: [],
+				totalResults: 0,
+				restrictedMatches: [slack],
+			});
+			expect(await executeTool(tool, { query: 'slac' })).not.toHaveProperty('restrictedMatches');
+			expect(await executeTool(tool, { categories: ['notification'] })).not.toHaveProperty(
+				'restrictedMatches',
+			);
+			expect(await executeTool(tool, { query: 'slack', scope: 'agent_tool' })).not.toHaveProperty(
+				'restrictedMatches',
+			);
+		});
+
+		it.each(['Google Sheets', 'googleSheets'])(
+			'only reports the blocked tool for %s in agent tool searches',
+			async (query) => {
+				const context = createMockContext();
+				const blocked = {
+					name: 'n8n-nodes-base.googleSheetsTool',
+					displayName: 'Google Sheets Tool',
+					reason: 'Blocked by a project policy',
+				};
+				context.nodeService.listRestrictedNodes = async () => [blocked];
+				const tool = createSearchNodesTool(context);
+
+				expect(await executeTool(tool, { query, scope: 'agent_tool' })).toEqual({
+					results: [],
+					totalResults: 0,
+					restrictedMatches: [blocked],
+				});
+				expect(await executeTool(tool, { query })).not.toHaveProperty('restrictedMatches');
+			},
+		);
+
+		it('keeps restricted matches separate from usable results in a batch', async () => {
+			const context = createMockContext();
+			const blocked = {
+				name: 'n8n-nodes-base.set',
+				displayName: 'Edit Fields',
+				reason: 'Blocked by an instance policy',
+			};
+			context.nodeService.listRestrictedNodes = async () => [blocked];
+			vi.mocked(context.nodeService.listSearchable).mockResolvedValue([
+				{
+					name: 'n8n-nodes-base.gmail',
+					displayName: 'Gmail',
+					description: '',
+					inputs: ['main'],
+					outputs: ['main'],
+					version: 1,
+				},
+			]);
+			const result = await executeTool(createSearchNodesTool(context), {
+				queries: ['gmail', 'Edit Fields', 'n8n-nodes-base.set'],
+			});
+			expect(result).toMatchObject({
+				results: [{ name: 'n8n-nodes-base.gmail' }],
+				totalResults: 1,
+				restrictedMatches: [blocked],
+			});
 		});
 
 		it('should return no search results when neither query nor connection type is provided', async () => {
@@ -283,6 +409,14 @@ describe('nodes tools', () => {
 					outputs: ['main'],
 					version: 1,
 				},
+				...['gmail', 'httpRequest'].map((name) => ({
+					name: `n8n-nodes-base.${name}`,
+					displayName: name,
+					description: '',
+					inputs: [],
+					outputs: [],
+					version: 1,
+				})),
 			] satisfies SearchableNodeType[];
 			const expectedSearchResults = new NodeSearchEngine(searchableNodes).searchByName(
 				'message',
@@ -341,9 +475,11 @@ describe('nodes tools', () => {
 			});
 			expect(suggestedTelegram?.setupPreference).toEqual(searchTelegram?.setupPreference);
 			expect(searchUnknown).not.toHaveProperty('setupPreference');
-			expect(notificationNodes?.map(({ name }) => name)).toEqual(
-				suggestedNodesData.notification.nodes.map(({ name }) => name),
-			);
+			expect(notificationNodes?.map(({ name }) => name)).toEqual([
+				'n8n-nodes-base.gmail',
+				'n8n-nodes-base.telegram',
+				'n8n-nodes-base.httpRequest',
+			]);
 			expect(notificationNodes?.find((node) => node.name === 'n8n-nodes-base.gmail')).toEqual({
 				name: 'n8n-nodes-base.gmail',
 				note: "Default to this because it's easy for users to setup",
@@ -1062,7 +1198,7 @@ describe('nodes tools', () => {
 						credentials: { slackApi: { id: 'cred-1', name: 'Slack' } },
 					},
 					input: [{ json: { text: 'hi' } }],
-					timeoutMs: 10_000,
+					timeoutMs: 120_000,
 				} as never,
 				{ resumeData: { approved: true } } as never,
 			);
@@ -1075,7 +1211,7 @@ describe('nodes tools', () => {
 					credentials: { slackApi: { id: 'cred-1', name: 'Slack' } },
 				},
 				input: [{ json: { text: 'hi' } }],
-				timeoutMs: 10_000,
+				timeoutMs: 120_000,
 			});
 			expect(result).toEqual(serviceResult);
 		});
@@ -1092,6 +1228,203 @@ describe('nodes tools', () => {
 			);
 
 			expect(result).toMatchObject({ status: 'error' });
+		});
+
+		describe('files', () => {
+			const pngBinary = {
+				id: 'filesystem-v2:a',
+				data: 'filesystem-v2',
+				mimeType: 'image/png',
+				fileName: 'a.png',
+			};
+
+			function contextWithFiles(overrides: Parameters<typeof createMockContext>[0] = {}) {
+				const storedFiles = {
+					read: vi.fn(),
+					readBinary: vi.fn(async (fileId: string) =>
+						fileId === 'file-1' ? pngBinary : undefined,
+					),
+					storeWorkflowFile: vi.fn(),
+				};
+				const executeNodeService = {
+					execute: vi.fn().mockResolvedValue({ status: 'success', output: '' }),
+				};
+				const context = createMockContext({ executeNodeService, storedFiles, ...overrides });
+				return { context, storedFiles, executeNodeService };
+			}
+
+			const inputShape = (context: InstanceAiContext) =>
+				(createExecuteNodeTool(context).inputSchema as z.AnyZodObject).shape;
+			const itemShape = (context: InstanceAiContext) =>
+				(
+					(inputShape(context).input as z.ZodOptional<z.ZodArray<z.AnyZodObject>>).unwrap()
+						.element as z.AnyZodObject
+				).shape;
+
+			it('takes files only when the host can pass files to node runs', () => {
+				expect(itemShape(createMockContext())).not.toHaveProperty('files');
+				expect(inputShape(createMockContext())).not.toHaveProperty('storeFiles');
+				expect(itemShape(contextWithFiles().context)).toHaveProperty('files');
+				expect(inputShape(contextWithFiles().context)).toHaveProperty('storeFiles');
+			});
+
+			it('gives each item its files and stores the output files when asked', async () => {
+				const { context, storedFiles, executeNodeService } = contextWithFiles();
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					{
+						...executeInput,
+						input: [{ json: { n: 1 } }, { json: { n: 2 }, files: { data: 'file-1' } }],
+						storeFiles: true,
+					} as never,
+					{ resumeData: { approved: true } } as never,
+				);
+
+				expect(storedFiles.readBinary).toHaveBeenCalledWith('file-1');
+				const request = executeNodeService.execute.mock.calls[0][0];
+				expect(request.input).toEqual([
+					{ json: { n: 1 } },
+					{ json: { n: 2 }, binary: { data: pngBinary } },
+				]);
+				await request.storeOutputFile(pngBinary);
+				expect(storedFiles.storeWorkflowFile).toHaveBeenCalledWith(pngBinary);
+			});
+
+			it('names the input files in the approval prompt', async () => {
+				const { context } = contextWithFiles();
+				const suspendFn = vi.fn();
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					{
+						...executeInput,
+						input: [{ json: {}, files: { data: 'file-1' } }],
+					} as never,
+					{ suspend: suspendFn } as never,
+				);
+
+				expect(suspendFn.mock.calls[0][0].message).toMatch(/ with the file a\.png$/);
+			});
+
+			it('reads a file that several items get one time, and names it one time', async () => {
+				const { context, storedFiles } = contextWithFiles();
+				const suspendFn = vi.fn();
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					{
+						...executeInput,
+						input: [
+							{ json: {}, files: { data: 'file-1' } },
+							{ json: {}, files: { data: 'file-1', copy: 'file-1' } },
+						],
+					} as never,
+					{ suspend: suspendFn } as never,
+				);
+
+				expect(storedFiles.readBinary).toHaveBeenCalledTimes(1);
+				expect(suspendFn.mock.calls[0][0].message).toMatch(/ with the file a\.png$/);
+			});
+
+			it('gives each item its own copy of a file entry', async () => {
+				const { context, executeNodeService } = contextWithFiles();
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					{
+						...executeInput,
+						input: [
+							{ json: {}, files: { data: 'file-1' } },
+							{ json: {}, files: { data: 'file-1' } },
+						],
+					} as never,
+					{ resumeData: { approved: true } } as never,
+				);
+
+				const [first, second] = executeNodeService.execute.mock.calls[0][0].input;
+				expect(first.binary.data).toEqual(pngBinary);
+				expect(first.binary.data).not.toBe(second.binary.data);
+			});
+
+			it.each([
+				[
+					'a session grant for the node type',
+					{ sessionApprovedToolKeys: new Set(['nodes:execute:n8n-nodes-base.set:manual']) },
+				],
+				['always_allow', { permissions: { executeNode: 'always_allow' } as never }],
+			])('asks for every node run with files, also with %s', async (_, overrides) => {
+				const { context, executeNodeService } = contextWithFiles(overrides);
+				const suspendFn = vi.fn();
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					{ ...executeInput, input: [{ json: {}, files: { data: 'file-1' } }] } as never,
+					{ suspend: suspendFn } as never,
+				);
+
+				expect(suspendFn).toHaveBeenCalled();
+				expect(executeNodeService.execute).not.toHaveBeenCalled();
+			});
+
+			it('does not store a grant when the user approves a node run with files for the session', async () => {
+				const grantSessionToolApproval = vi.fn();
+				const { context, executeNodeService } = contextWithFiles({ grantSessionToolApproval });
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					{ ...executeInput, input: [{ json: {}, files: { data: 'file-1' } }] } as never,
+					{ resumeData: { approved: true, scope: 'session' } } as never,
+				);
+
+				expect(grantSessionToolApproval).not.toHaveBeenCalled();
+				expect(executeNodeService.execute).toHaveBeenCalled();
+			});
+
+			it('does not read the files when the user denied the run', async () => {
+				const { context, storedFiles, executeNodeService } = contextWithFiles();
+
+				const result = await executeTool(
+					createExecuteNodeTool(context),
+					{ ...executeInput, input: [{ json: {}, files: { data: 'other' } }] } as never,
+					{ resumeData: { approved: false } } as never,
+				);
+
+				expect(result).toEqual({ status: 'error', denied: true, reason: 'User denied the action' });
+				expect(storedFiles.readBinary).not.toHaveBeenCalled();
+				expect(executeNodeService.execute).not.toHaveBeenCalled();
+			});
+
+			it('stores no output files without storeFiles', async () => {
+				const { context, executeNodeService } = contextWithFiles();
+
+				await executeTool(
+					createExecuteNodeTool(context),
+					executeInput as never,
+					{ resumeData: { approved: true } } as never,
+				);
+
+				expect(executeNodeService.execute.mock.calls[0][0]).not.toHaveProperty('storeOutputFile');
+			});
+
+			it('does not ask for approval or run the node with a file that the conversation does not have', async () => {
+				const { context, executeNodeService } = contextWithFiles();
+				const suspendFn = vi.fn();
+
+				const result = await executeTool(
+					createExecuteNodeTool(context),
+					{ ...executeInput, input: [{ json: {}, files: { data: 'other' } }] } as never,
+					{ suspend: suspendFn } as never,
+				);
+
+				expect(suspendFn).not.toHaveBeenCalled();
+
+				expect(result).toEqual({
+					status: 'error',
+					error: { message: 'File "other" not found in this conversation' },
+				});
+				expect(executeNodeService.execute).not.toHaveBeenCalled();
+			});
 		});
 	});
 
@@ -1175,7 +1508,21 @@ describe('nodes tools', () => {
 				});
 			});
 
-			it('maps category recommendations to executable tool nodes for agent_tool scope', async () => {
+			it.each([
+				{
+					scope: 'all',
+					expected: [
+						'n8n-nodes-base.webhook',
+						'n8n-nodes-base.scheduleTrigger',
+						'n8n-nodes-base.gmail',
+						'n8n-nodes-base.slack',
+					],
+				},
+				{
+					scope: 'agent_tool',
+					expected: ['n8n-nodes-base.gmailTool', 'n8n-nodes-base.slackTool'],
+				},
+			])('filters category suggestions for $scope', async ({ scope, expected }) => {
 				const context = createMockContext();
 				(context.nodeService.listSearchable as Mock).mockResolvedValue(
 					['webhook', 'scheduleTrigger', 'gmail', 'gmailTool', 'slack', 'slackTool'].map(
@@ -1190,32 +1537,14 @@ describe('nodes tools', () => {
 					),
 				);
 				const tool = createSearchNodesTool(context);
-				const toNames = (result: Record<string, unknown>) =>
-					(
-						result.results as Array<{ suggestedNodes: Array<{ name: string }> }>
-					)[0]!.suggestedNodes.map((n) => n.name);
+				const categories = ['notification'];
+				const recommendations = [{ suggestedNodes: expected.map((name) => ({ name })) }];
 
-				const categoryOnly = await executeTool(tool, {
-					categories: ['notification'],
-					scope: 'agent_tool',
-				});
-				expect(toNames(categoryOnly)).toEqual([
-					'n8n-nodes-base.gmailTool',
-					'n8n-nodes-base.slackTool',
-				]);
+				const categoryOnly = await executeTool(tool, { categories, scope });
+				expect(categoryOnly.results).toMatchObject(recommendations);
 
-				const mixed = await executeTool(tool, {
-					categories: ['notification'],
-					queries: ['slack'],
-					scope: 'agent_tool',
-				});
-				const mixedCategoryNames = (
-					mixed.categoryResults as Array<{ suggestedNodes: Array<{ name: string }> }>
-				)[0]!.suggestedNodes.map((n) => n.name);
-				expect(mixedCategoryNames).toEqual([
-					'n8n-nodes-base.gmailTool',
-					'n8n-nodes-base.slackTool',
-				]);
+				const mixed = await executeTool(tool, { categories, queries: ['slack'], scope });
+				expect(mixed.categoryResults).toMatchObject(recommendations);
 			});
 
 			it('sends every batched query to the Gateway credits lookup and merges the results', async () => {

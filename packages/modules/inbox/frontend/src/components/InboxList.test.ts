@@ -141,6 +141,20 @@ it('hides settled empty group headers', () => {
 	const { queryByTestId } = renderComponent();
 	expect(queryByTestId('inbox-section-header')).not.toBeInTheDocument();
 });
+it('shows zero and non-zero tab counts', () => {
+	const { getByTestId } = renderComponent({ props: { openCount: 0, closedCount: 3 } });
+	const tabs = within(getByTestId('inbox-tabs'));
+
+	expect(tabs.getByTestId('tab-open').querySelector('.n8n-count')).toHaveTextContent('0');
+	expect(tabs.getByTestId('tab-closed').querySelector('.n8n-count')).toHaveTextContent('3');
+});
+it('hides tab counts that are not available', () => {
+	const { getByTestId } = renderComponent({ props: { openCount: null, closedCount: null } });
+	const tabs = within(getByTestId('inbox-tabs'));
+
+	expect(tabs.getByTestId('tab-open').querySelector('.n8n-count')).not.toBeInTheDocument();
+	expect(tabs.getByTestId('tab-closed').querySelector('.n8n-count')).not.toBeInTheDocument();
+});
 it('keeps a partial empty group visible with its own retry', () => {
 	const { getByRole, emitted } = renderComponent({
 		props: { sections: [section('waiting', { partial: true }), section('authored')] },
@@ -289,6 +303,8 @@ it('renders promotion review rows with the branch as fallback title and the GitL
 		hasConflicts: false,
 		createdAt: '2026-01-01T00:00:00.000Z',
 		updatedAt: '2026-01-01T00:00:00.000Z',
+		viewerApproval: 'notAllowed',
+		viewerCanClose: false,
 		...props,
 	});
 	const { getByRole } = renderComponent({

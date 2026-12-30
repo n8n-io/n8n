@@ -78,6 +78,13 @@ const skillsModuleEntry = {
 	message: 'Import the skills module from @/modules/skills, its public API.',
 };
 
+// Only tests import the fixtures of the custom MCP servers module. `clearMcpServerTables`
+// deletes every row of the module tables.
+const mcpServersTestingImport = {
+	name: '@n8n/backend-module-mcp-servers/testing',
+	message: 'Only test files may import @n8n/backend-module-mcp-servers/testing.',
+};
+
 // Tests outside the skills module may also use its fixtures.
 const skillsModuleEntryForTests = {
 	group: ['@/modules/skills/**', '!@/modules/skills/testing'],
@@ -135,6 +142,10 @@ export default defineConfig(
 						{
 							rule: 'no-unsealed-credentials-entity-write',
 							message: 'Route the write through a token-gated `CredentialsRepository` method.',
+						},
+						{
+							rule: 'no-unsealed-execution-entity-write',
+							message: 'Create the row through a sealed `ExecutionPersistence` method.',
 						},
 					],
 				},
@@ -198,6 +209,7 @@ export default defineConfig(
 				{
 					paths: [
 						POLICY_INTERNAL_RESTRICTION,
+						mcpServersTestingImport,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenSigningRestriction,
 					],
@@ -217,6 +229,7 @@ export default defineConfig(
 				{
 					paths: [
 						POLICY_INTERNAL_RESTRICTION,
+						mcpServersTestingImport,
 						...instanceAiLazyRuntimeImports,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenSigningRestriction,
@@ -237,6 +250,7 @@ export default defineConfig(
 				{
 					paths: [
 						POLICY_INTERNAL_RESTRICTION,
+						mcpServersTestingImport,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenSigningRestriction,
 					],
@@ -255,7 +269,11 @@ export default defineConfig(
 			'@typescript-eslint/no-restricted-imports': [
 				'error',
 				{
-					paths: [POLICY_INTERNAL_RESTRICTION, jsonwebtokenSigningRestriction],
+					paths: [
+						POLICY_INTERNAL_RESTRICTION,
+						mcpServersTestingImport,
+						jsonwebtokenSigningRestriction,
+					],
 					patterns: [jsonwebtokenSubpathRestriction, skillsModuleEntry],
 				},
 			],
@@ -274,7 +292,7 @@ export default defineConfig(
 			'@typescript-eslint/no-restricted-imports': [
 				'error',
 				{
-					paths: [POLICY_INTERNAL_RESTRICTION, engineV2ModuleOnlyImport],
+					paths: [POLICY_INTERNAL_RESTRICTION, mcpServersTestingImport, engineV2ModuleOnlyImport],
 					patterns: [skillsModuleEntry],
 				},
 			],
@@ -295,6 +313,7 @@ export default defineConfig(
 				{
 					paths: [
 						POLICY_INTERNAL_RESTRICTION,
+						mcpServersTestingImport,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenVerifyOnlyRestriction,
 					],
@@ -356,13 +375,14 @@ export default defineConfig(
 		files: [
 			'./src/scheduling/system-tasks/system-task-runner.ts',
 			'./src/active-workflow-manager.ts',
-			'./src/metrics/prometheus/instance-role-metrics.service.ts',
+			'./src/metrics/prometheus/instance-role-metrics.collector.ts',
 			'./src/scaling/scaling.service.ts',
 			'./src/wait-tracker.ts',
 			'./src/workflows/publication/workflow-publication-outbox-consumer.ts',
 			'./src/workflows/publication/workflow-publication-reconciler.service.ts',
 			'./src/modules/agents/agent-task.service.ts',
 			'./src/modules/agents/integrations/agent-channel-reconciler.service.ts',
+			'./src/modules/agents/scheduling/agent-wakeup-timer.service.ts',
 			'./src/modules/agents/integrations/leader-channel-relay.service.ts',
 			'./src/modules/agents/integrations/platforms/discord/discord-integration.ts',
 			'./src/modules/token-exchange/services/trusted-key.service.ts',
@@ -418,7 +438,7 @@ export default defineConfig(
 			// These files own queries or read connection state. Review their database access directly.
 			'./src/metrics/prometheus/database-metric-query.service.ts',
 			'./src/metrics/prometheus/cached-metric-query.ts',
-			'./src/metrics/prometheus/db-pool-metrics.service.ts',
+			'./src/metrics/prometheus/db-pool-metrics.collector.ts',
 		],
 		rules: {
 			'@typescript-eslint/no-restricted-imports': [
@@ -427,6 +447,7 @@ export default defineConfig(
 					paths: [
 						// Keep the package restrictions: rule options replace earlier options.
 						POLICY_INTERNAL_RESTRICTION,
+						mcpServersTestingImport,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenSigningRestriction,
 						{
@@ -483,8 +504,8 @@ export default defineConfig(
 								'!@/events/maps/',
 								'!@/events/maps/system-task-metrics.event-map',
 								'!@/modules/',
-								'!@/modules/instance-ai/',
-								'!@/modules/instance-ai/instance-ai-run-probe',
+								'!@/modules/agents/',
+								'!@/modules/agents/agent-execution-probe',
 								'!@/services/',
 								'!@/services/database-independent-routes.service',
 							],

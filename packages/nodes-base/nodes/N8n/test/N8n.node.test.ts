@@ -3,14 +3,15 @@ import { N8n } from '../N8n.node';
 describe('n8n versioned node', () => {
 	const node = new N8n();
 
-	it('has version 1 as the only and default version', () => {
-		expect(Object.keys(node.nodeVersions)).toEqual(['1']);
-		expect(node.description.defaultVersion).toBe(1);
-		expect(node.getNodeType().description.version).toBe(1);
+	it('has versions 1 and 2, with version 2 as the default', () => {
+		expect(Object.keys(node.nodeVersions)).toEqual(['1', '2']);
+		expect(node.description.defaultVersion).toBe(2);
+		expect(node.getNodeType().description.version).toBe(2);
+		expect(node.getNodeType(1).description.version).toBe(1);
 	});
 
-	it('keeps the name, icon and credential of version 1', () => {
-		const { description } = node.getNodeType(1);
+	it.each([1, 2])('keeps the name, icon and credential in version %i', (version) => {
+		const { description } = node.getNodeType(version);
 
 		expect(description).toMatchObject({
 			displayName: 'n8n',

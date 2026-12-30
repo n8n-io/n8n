@@ -5,7 +5,7 @@ import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useProjectsStore } from '../projects.store';
 import type { UserFavorite } from '@/app/api/favorites';
 import { useFavoriteNavItems } from './useFavoriteNavItems';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { DATA_TABLE_DETAILS } from '@/features/core/dataTable/constants';
 import { AGENT_BUILDER_VIEW, PROJECT_AGENTS } from '@/features/agents/constants';
 

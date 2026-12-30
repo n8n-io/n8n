@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AgentConfigValidationIssue } from '@n8n/api-types';
-import { computed, watch } from 'vue';
+import { computed, useId, watch } from 'vue';
 import { N8nActionDropdown, N8nButton, N8nIconButton } from '@n8n/design-system';
 import type { ActionDropdownItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -29,6 +29,8 @@ const props = withDefaults(
 		 */
 		configValidationStatus?: 'valid' | 'invalid' | null;
 		configValidationIssues?: AgentConfigValidationIssue[];
+		/** The agent is over its knowledge storage limit, so publishing is blocked. */
+		isOverStorageLimit?: boolean;
 		/**
 		 * Runs immediately before the publish request: flushes pending edits and
 		 * refreshes the readiness result. Returning `false` aborts the publish —
@@ -36,7 +38,7 @@ const props = withDefaults(
 		 */
 		beforePublish?: () => Promise<boolean>;
 	}>(),
-	{ configValidationStatus: 'valid', configValidationIssues: () => [] },
+	{ configValidationStatus: 'valid', configValidationIssues: () => [], isOverStorageLimit: false },
 );
 
 const { canUpdate, canPublish, canUnpublish } = useAgentPermissions(() => props.projectId);
@@ -69,6 +71,12 @@ const isConfigInvalid = computed(
 const invalidConfigTooltip = computed(() =>
 	locale.baseText('agents.publish.button.invalidConfigTooltip'),
 );
+
+const overStorageLimitTooltip = computed(() =>
+	locale.baseText('agents.publish.button.overStorageLimitTooltip'),
+);
+
+const blockReasonId = useId();
 
 const buttonConfig = computed(() => {
 	switch (publishState.value) {
@@ -103,7 +111,16 @@ const isPublishDisabled = computed(
 		publishing.value ||
 		props.isSaving ||
 		!canPublish.value ||
-		isConfigInvalid.value,
+		isConfigInvalid.value ||
+		props.isOverStorageLimit,
+);
+
+// Only a Publish button that could run otherwise explains why it cannot.
+const canExplainBlock = computed(
+	() => buttonConfig.value.enabled && !props.isSaving && canPublish.value,
+);
+const showBlockTooltip = computed(
+	() => canExplainBlock.value && (isConfigInvalid.value || props.isOverStorageLimit),
 );
 
 watch(isPublishDisabled, (disabled) => emit('publish-ready', !disabled), { immediate: true });
@@ -201,15 +218,17 @@ async function onDropdownSelect(action: string) {
 <template>
 	<div :class="$style.buttonGroup">
 		<AgentValidationTooltip
-			:disabled="!(buttonConfig.enabled && !isSaving && canPublish && isConfigInvalid)"
-			:fallback="invalidConfigTooltip"
+			:disabled="!showBlockTooltip"
+			:fallback="isConfigInvalid ? invalidConfigTooltip : overStorageLimitTooltip"
 			action="publish"
-			:issues="configValidationIssues"
+			:issues="isConfigInvalid ? configValidationIssues : []"
 		>
 			<N8nButton
 				:class="$style.groupButtonLeft"
 				:loading="publishing"
 				:disabled="isPublishDisabled"
+				:focusable-when-disabled="showBlockTooltip"
+				:aria-describedby="showBlockTooltip ? blockReasonId : undefined"
 				variant="ghost"
 				data-testid="publish-agent-button"
 				@click="onPublishClick"
@@ -231,6 +250,9 @@ async function onDropdownSelect(action: string) {
 				</div>
 			</N8nButton>
 		</AgentValidationTooltip>
+		<span v-if="showBlockTooltip" :id="blockReasonId" :class="$style.srOnly">
+			{{ isConfigInvalid ? invalidConfigTooltip : overStorageLimitTooltip }}
+		</span>
 		<N8nActionDropdown
 			:items="dropdownActions"
 			placement="bottom-end"
@@ -251,6 +273,12 @@ async function onDropdownSelect(action: string) {
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/utils';
+
+.srOnly {
+	@include utils.utils-sr-only;
+}
+
 .buttonGroup {
 	display: inline-flex;
 	border: var(--border);
@@ -275,7 +303,7 @@ async function onDropdownSelect(action: string) {
 	border-left: var(--border);
 }
 
-.buttonGroup:has(.groupButtonLeft:not(:disabled):hover) .groupButtonRight {
+.buttonGroup:has(.groupButtonLeft:not([aria-disabled='true']):hover) .groupButtonRight {
 	border-left-color: transparent;
 }
 

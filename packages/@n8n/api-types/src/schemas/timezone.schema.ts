@@ -16,7 +16,7 @@ export const StrictTimeZoneSchema = z
 	.max(50)
 	.regex(/^[A-Za-z0-9_/+-]+$/)
 	.refine(isValidTimeZone, {
-		message: 'Unknown or invalid time zone',
+		error: 'Unknown or invalid time zone',
 	});
 
 export const TimeZoneSchema = StrictTimeZoneSchema.optional().catch(undefined);

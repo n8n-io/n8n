@@ -1,0 +1,154 @@
+{
+	"name": "SAP OData Update (V4, S/4HANA)",
+	"nodes": [
+		{
+			"parameters": {},
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 0],
+			"id": "trigger-001",
+			"name": "When clicking 'Execute workflow'"
+		},
+		{
+			"parameters": {
+				"authentication": "sapODataApi",
+				"servicePath": {
+					"__rl": true,
+					"mode": "path",
+					"value": "/sap/opu/odata4/sap/api_cost_center/srvd_a2x/sap/costcenter/0001/"
+				},
+				"resource": "entity",
+				"operation": "update",
+				"entitySet": {
+					"__rl": true,
+					"mode": "name",
+					"value": "A_CostCenter_2"
+				},
+				"entityKey": {
+					"__rl": true,
+					"mode": "id",
+					"value": "ControllingArea='0001',CostCenter='N8NTEST001',ValidityEndDate=9999-12-31"
+				},
+				"data": "{\"CostCtrResponsiblePersonName\":\"Test Owner 2\"}",
+				"advancedOptions": {
+					"odataVersion": "v4",
+					"convertDataTypes": false,
+					"etag": "*"
+				}
+			},
+			"type": "n8n-nodes-base.sapOData",
+			"typeVersion": 1,
+			"position": [220, 0],
+			"id": "update-001",
+			"name": "SAP OData",
+			"credentials": {
+				"sapODataApi": {
+					"id": "cred-001",
+					"name": "SAP system"
+				}
+			}
+		}
+	],
+	"pinData": {
+		"SAP OData": [
+			{
+				"json": {
+					"ControllingArea": "0001",
+					"CostCenter": "N8NTEST001",
+					"ValidityEndDate": "9999-12-31",
+					"ValidityStartDate": "2026-01-01",
+					"CostCenterName": "Test center",
+					"CostCenterDescription": "Recorded test cost center",
+					"IsBlkdForPrimaryCostsPosting": false,
+					"IsBlockedForPlanPrimaryCosts": false,
+					"CompanyCode": "0001",
+					"BusinessArea": "",
+					"CostCenterCategory": "B",
+					"CostCtrResponsiblePersonName": "Test Owner 2",
+					"CostCtrResponsibleUser": "",
+					"CostCenterCurrency": "EUR",
+					"CostingSheet": "",
+					"TaxJurisdiction": "",
+					"ProfitCenter": "SAP-DUMMY",
+					"Plant": "",
+					"LogicalSystem": "",
+					"CostCenterCreationDate": "2026-11-01",
+					"CostCenterCreatedByUser": "TESTUSER",
+					"IsBlkdForSecondaryCostsPosting": false,
+					"IsBlockedForRevenuePosting": true,
+					"IsBlockedForCommitmentPosting": true,
+					"IsBlockedForPlanSecondaryCosts": false,
+					"IsBlockedForPlanRevenues": true,
+					"CostCenterAllocationMethod": "",
+					"ConsumptionQtyIsRecorded": true,
+					"Department": "",
+					"Country": "DE",
+					"FormOfAddress": "",
+					"AddressName": "",
+					"AddressAdditionalName": "",
+					"CostCenterAddrName3": "",
+					"CostCenterAddrName4": "",
+					"CityName": "",
+					"District": "",
+					"StreetAddressName": "",
+					"POBox": "",
+					"PostalCode": "",
+					"POBoxPostalCode": "",
+					"Region": "",
+					"Language": "",
+					"TeleboxNumber": "",
+					"PhoneNumber1": "",
+					"PhoneNumber2": "",
+					"FaxNumber": "",
+					"TeletexNumber": "",
+					"TelexNumber": "",
+					"DataCommunicationPhoneNumber": "",
+					"CostCenterPrinterDestination": "",
+					"CostCenterStandardHierArea": "0001-3-1",
+					"CostCenterFunction": "",
+					"CostCenterAlternativeFunction": "",
+					"FunctionalArea": "",
+					"ActyIndepFormulaPlanningTmpl": "",
+					"ActyDepdntFormulaPlanningTmpl": "",
+					"ActyIndependentAllocationTmpl": "",
+					"ActyDependentAllocationTmpl": "",
+					"ActlIndepStatisticalKeyFigures": "",
+					"ActlDepStatisticalKeyFigures": "",
+					"JointVenture": "",
+					"JointVentureRecoveryCode": "",
+					"JointVentureEquityType": "",
+					"JointVentureObjectType": "",
+					"JointVentureClass": "",
+					"JointVentureSubClass": "",
+					"BudgetCarryingCostCenter": "",
+					"AvailabilityControlProfile": "",
+					"AvailabilityControlIsActive": false,
+					"Fund": "",
+					"GrantID": "",
+					"FundIsFixAssigned": false,
+					"GrantIDIsFixAssigned": false,
+					"FunctionalAreaIsFixAssigned": false,
+					"CostCenterIsBudgetCarrying": false,
+					"SAP__Messages": []
+				}
+			}
+		]
+	},
+	"connections": {
+		"When clicking 'Execute workflow'": {
+			"main": [
+				[
+					{
+						"node": "SAP OData",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"active": false,
+	"settings": {
+		"executionOrder": "v1"
+	}
+}

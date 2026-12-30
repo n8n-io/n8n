@@ -91,6 +91,9 @@ function applyToolFilter<T extends { name: string }>(
 export class McpConnection {
 	private client: McpClient | undefined;
 
+	/** Raw names of server tools removed by the tool filter in the last `listTools()`. */
+	private excludedToolNames = new Set<string>();
+
 	private config: McpServerConfig;
 	private httpFetch: typeof fetch | undefined;
 
@@ -219,11 +222,17 @@ export class McpConnection {
 		const requireApproval = configured?.requireApproval ?? this.config.requireApproval;
 		const resolver = new McpToolResolver();
 		const filteredRawTools = applyToolFilter(result.tools, toolFilter);
+		// Remember what the filter removed so callTool refuses those tools even if a handler
+		// was obtained earlier or the model guesses the name.
+		const offered = new Set(filteredRawTools.map((tool) => tool.name));
+		this.excludedToolNames = new Set(
+			result.tools.map((tool) => tool.name).filter((name) => !offered.has(name)),
+		);
 		const tools = resolver.resolve(this, filteredRawTools);
 		return tools.map((t) =>
 			t.suspendSchema || !this.shouldRequireToolApproval(t, requireApproval)
 				? t
-				: wrapToolForApproval(t, { requireApproval: true }),
+				: (this.config.wrapApproval?.(t) ?? wrapToolForApproval(t, { requireApproval: true })),
 		);
 	}
 
@@ -254,10 +263,14 @@ export class McpConnection {
 		options?: { abortSignal?: AbortSignal; modelToolName?: string },
 	): Promise<McpCallToolResult> {
 		if (!this.client) throw new Error('MCP client not initialized; connect() must be called first');
+		if (this.excludedToolNames.has(name)) {
+			throw new Error(`MCP tool "${name}" is blocked for server "${this.config.name}"`);
+		}
 		const { CallToolResultSchema } = await loadMcpSdk();
 		try {
 			const result = (await this.client.callTool({ name, arguments: args }, CallToolResultSchema, {
 				...(options?.abortSignal ? { signal: options.abortSignal } : {}),
+				...(this.config.callTimeoutMs !== undefined ? { timeout: this.config.callTimeoutMs } : {}),
 				// Reset the SDK's 60s idle timeout on progress notifications so a
 				// long-running MCP call that streams progress stays alive, while
 				// a stalled call (no progress) dies at the idle deadline.

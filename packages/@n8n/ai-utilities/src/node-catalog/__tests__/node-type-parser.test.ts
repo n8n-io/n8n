@@ -129,4 +129,27 @@ describe('NodeTypeParser', () => {
 			expect(Array.isArray(result?.version) && result.version.includes(3.4)).toBe(true);
 		});
 	});
+
+	describe('searchNodeTypes', () => {
+		it('should return the default version when it is lower than the latest version', () => {
+			const parser = new NodeTypeParser([
+				{
+					name: 'n8n-nodes-base.messageAnAgent',
+					displayName: 'Message an Agent',
+					description: 'Send a message to a n8n agent',
+					group: ['transform'],
+					version: [2, 3, 3.1, 4],
+					defaultVersion: 3.1,
+					defaults: { name: 'Message an Agent' },
+					inputs: ['main'],
+					outputs: ['main'],
+					properties: [],
+				},
+			]);
+
+			const [result] = parser.searchNodeTypes('message an agent');
+
+			expect(result?.version).toBe(3.1);
+		});
+	});
 });

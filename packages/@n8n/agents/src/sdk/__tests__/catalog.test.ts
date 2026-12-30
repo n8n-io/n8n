@@ -1,8 +1,17 @@
-import { computeCost, fetchProviderCatalog, getCachedCatalog } from '../catalog';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import { computeCost, fetchProviderCatalog, getCachedCatalog, getModelCost } from '../catalog';
 
 describe('fetchProviderCatalog', () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
+	});
+
+	it('does not fetch or infer a token price for an Ollama model', async () => {
+		const fetchMock = vi.fn();
+		expect(await getModelCost('ollama/gemma4:latest', fetchMock)).toBeUndefined();
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
 	it('returns provider ids that match the agents runtime', async () => {
@@ -45,9 +54,9 @@ describe('fetchProviderCatalog', () => {
 						id: 'amazon-bedrock',
 						name: 'Amazon Bedrock',
 						models: {
-							'anthropic.claude-sonnet-4-5-v1:0': {
-								id: 'anthropic.claude-sonnet-4-5-v1:0',
-								name: 'Claude Sonnet 4.5',
+							'anthropic.claude-sonnet-5-5': {
+								id: 'anthropic.claude-sonnet-5-5',
+								name: 'Claude Sonnet 5.5',
 							},
 						},
 					},
@@ -93,8 +102,8 @@ describe('fetchProviderCatalog', () => {
 		expect(catalog.openai.models['gpt-4.1-mini'].reasoning).toBe(false);
 		expect(catalog.openai.models['gpt-4.1-mini'].toolCall).toBe(false);
 		expect(catalog.openai.models['gpt-4.1-mini'].toolCallKnown).toBe(false);
-		expect(catalog['aws-bedrock'].models['anthropic.claude-sonnet-4-5-v1:0'].name).toBe(
-			'Claude Sonnet 4.5',
+		expect(catalog['aws-bedrock'].models['anthropic.claude-sonnet-5-5'].name).toBe(
+			'Claude Sonnet 5.5',
 		);
 		expect(catalog['azure-openai'].models['gpt-4o'].name).toBe('GPT-4o');
 		expect(catalog['azure-openai'].models['cohere-command-a'].name).toBe('Command A');
@@ -208,6 +217,37 @@ describe('fetchProviderCatalog', () => {
 		expect(catalog.anthropic.models['claude-sonnet-4-6'].name).toBe('Claude Sonnet 4.6');
 		expect(catalog.anthropic.models['claude-beta-model'].name).toBe('Claude Beta Model');
 		expect(catalog.anthropic.models['claude-beta-model'].status).toBe('beta');
+	});
+
+	it('records the family, reasoning and temperature support of deprecated models', async () => {
+		const fetchMock = vi.fn().mockResolvedValue({
+			ok: true,
+			json: async () =>
+				await Promise.resolve({
+					openai: {
+						id: 'openai',
+						name: 'OpenAI',
+						models: {
+							'gpt-4o-mini': {
+								id: 'gpt-4o-mini',
+								name: 'GPT-4o mini',
+								family: 'gpt-mini',
+								reasoning: false,
+								temperature: false,
+								status: 'deprecated',
+							},
+							'gpt-5.4-mini': { id: 'gpt-5.4-mini', name: 'GPT-5.4 mini', family: 'gpt-mini' },
+						},
+					},
+				}),
+		});
+
+		const catalog = await fetchProviderCatalog({ fetch: fetchMock as typeof fetch });
+
+		expect(catalog.openai.models['gpt-5.4-mini'].family).toBe('gpt-mini');
+		expect(catalog.openai.deprecatedModels).toEqual({
+			'gpt-4o-mini': { family: 'gpt-mini', reasoning: false, temperature: false },
+		});
 	});
 
 	it('retains a provider that only has deprecated models so callers can detect them', async () => {
@@ -391,5 +431,100 @@ describe('computeCost', () => {
 		);
 
 		expect(cost).toBeCloseTo(3 * 2);
+	});
+});
+
+describe('getCachedCatalog without an injected fetch', () => {
+	const PROXY_ENV_VARS = [
+		'HTTP_PROXY',
+		'http_proxy',
+		'HTTPS_PROXY',
+		'https_proxy',
+		'NO_PROXY',
+		'no_proxy',
+		'ALL_PROXY',
+		'all_proxy',
+	];
+
+	let proxy: Server;
+	let proxyUrl: string;
+	let tunnelTargets: string[];
+
+	/** Loads a new copy of the module, so the cached catalog of other tests does not apply. */
+	async function loadCatalog() {
+		vi.resetModules();
+		// The shared test setup mocks this module and keeps one instance. These tests need a new one.
+		vi.doUnmock('../catalog');
+		return await import('../catalog.js');
+	}
+
+	beforeEach(async () => {
+		for (const name of PROXY_ENV_VARS) vi.stubEnv(name, undefined);
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		tunnelTargets = [];
+		// An HTTPS request through a forward proxy starts with CONNECT. The proxy records the
+		// target and refuses the tunnel, so the test does not reach the network.
+		proxy = createServer();
+		proxy.on('connect', (req, socket) => {
+			tunnelTargets.push(req.url ?? '');
+			socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+		});
+		await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+		proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+	});
+
+	afterEach(async () => {
+		vi.unstubAllEnvs();
+		vi.restoreAllMocks();
+		proxy.closeAllConnections();
+		await new Promise<void>((resolve) => proxy.close(() => resolve()));
+	});
+
+	it('downloads the catalog through HTTPS_PROXY and keeps the fallback when the download fails', async () => {
+		vi.stubEnv('HTTPS_PROXY', proxyUrl);
+		const catalog = await loadCatalog();
+
+		await expect(catalog.getCachedCatalog()).resolves.toBeUndefined();
+
+		expect(tunnelTargets).toEqual(['models.dev:443']);
+		expect(console.warn).toHaveBeenCalledWith(
+			expect.stringContaining('Failed to fetch model catalog'),
+			expect.anything(),
+		);
+	});
+
+	it('downloads the catalog with the global fetch when no proxy is set', async () => {
+		const globalFetch = vi
+			.spyOn(globalThis, 'fetch')
+			.mockResolvedValue(Response.json({ openai: { id: 'openai', name: 'OpenAI', models: {} } }));
+		const catalog = await loadCatalog();
+
+		await expect(catalog.getCachedCatalog()).resolves.toEqual({});
+
+		expect(globalFetch).toHaveBeenCalledWith('https://models.dev/api.json', { signal: undefined });
+		expect(tunnelTargets).toEqual([]);
+	});
+
+	it.each(['proxy:8080', ' '])('keeps the fallback when HTTPS_PROXY is %j', async (value) => {
+		vi.stubEnv('HTTPS_PROXY', value);
+		const catalog = await loadCatalog();
+
+		await expect(catalog.getCachedCatalog()).resolves.toBeUndefined();
+
+		expect(console.warn).toHaveBeenCalledWith(
+			expect.stringContaining('Failed to fetch model catalog'),
+			expect.anything(),
+		);
+	});
+
+	it('still uses an injected fetch when a proxy is set', async () => {
+		vi.stubEnv('HTTPS_PROXY', proxyUrl);
+		const injected = vi.fn<typeof fetch>().mockResolvedValue(Response.json({}));
+		const catalog = await loadCatalog();
+
+		await catalog.getCachedCatalog({ fetch: injected });
+
+		expect(injected).toHaveBeenCalledWith('https://models.dev/api.json', { signal: undefined });
+		expect(tunnelTargets).toEqual([]);
 	});
 });

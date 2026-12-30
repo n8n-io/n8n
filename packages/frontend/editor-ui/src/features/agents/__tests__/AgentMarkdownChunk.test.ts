@@ -1,5 +1,9 @@
 import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectionKeys';
-import { mount } from '@vue/test-utils';
+import {
+	AGENT_CHAT_MARKDOWN_HOST_KEY,
+	type AgentChatMarkdownHost,
+} from '../components/agentChatInjectionKeys';
+import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AgentMarkdownChunk from '../components/AgentMarkdownChunk.vue';
@@ -14,6 +18,26 @@ describe('AgentMarkdownChunk', () => {
 	beforeEach(() => {
 		routerPush.mockReset();
 	});
+	it.each(['/projects/p1/agents/a1/preview', '/projects/p1/agents/a1?openPreview=true'])(
+		'renders agent Preview links as Test in standalone Assistant agent conversations for %s',
+		async (href) => {
+			const openAgentChatPreview = vi.fn(() => true);
+			const wrapper = mount(AgentMarkdownChunk, {
+				props: { source: `Try it in [Preview](${href}).` },
+				global: { provide: { openAgentChatPreview } },
+			});
+			await flushPromises();
+
+			const link = wrapper.get('a');
+			expect(link.text()).toBe('Test');
+			expect(wrapper.text()).toContain('Try it in Test.');
+
+			await link.trigger('click');
+			expect(openAgentChatPreview).toHaveBeenCalledExactlyOnceWith('a1', 'p1');
+			expect(routerPush).not.toHaveBeenCalled();
+		},
+	);
+
 	it('opens agent Preview links outside the standalone Agents UI through the provider', async () => {
 		const openAgentChatPreview = vi.fn(() => true);
 		const wrapper = mount(AgentMarkdownChunk, {
@@ -30,6 +54,35 @@ describe('AgentMarkdownChunk', () => {
 		expect(openAgentChatPreview).toHaveBeenCalledExactlyOnceWith('a1', 'p1');
 		expect(routerPush).not.toHaveBeenCalled();
 		expect(wrapper.get('a').attributes('href')).toBe('/projects/p1/agents/a1?openPreview=true');
+	});
+
+	it('opens a link to a resource of the host in the host preview', async () => {
+		const openWorkflowPreview = vi.fn(() => true);
+		const host: AgentChatMarkdownHost = {
+			resources: () => [{ type: 'workflow', id: 'w1', name: 'Weekly report' }],
+			linkableResources: () => [],
+			artifactLinks: {
+				artifactHref: (_type, id) => `/workflow/${id}`,
+				routerPathHref: (path) => path,
+				toRouterPath: (href) => ({ pathname: href, fullPath: href }),
+			},
+		};
+		const wrapper = mount(AgentMarkdownChunk, {
+			props: { source: '[Weekly report](/workflow/w1)' },
+			global: {
+				provide: { openWorkflowPreview, [AGENT_CHAT_MARKDOWN_HOST_KEY as symbol]: host },
+			},
+		});
+		// The markdown renders its resource links after it mounts.
+		await flushPromises();
+		let prevented: boolean | undefined;
+		wrapper.element.addEventListener('click', (event: Event) => {
+			prevented = event.defaultPrevented;
+			event.preventDefault();
+		});
+		await wrapper.get('a').trigger('click');
+		expect(prevented).toBe(true);
+		expect(openWorkflowPreview).toHaveBeenCalledExactlyOnceWith('w1');
 	});
 
 	it('routes agent Preview links outside the standalone Agents UI without a provider', async () => {
@@ -157,6 +210,22 @@ describe('AgentMarkdownChunk', () => {
 			expect(openAgentChatPreview).not.toHaveBeenCalled();
 			expect(routerPush).not.toHaveBeenCalled();
 			expect(link.attributes('href')).toBe('/projects/project-1/agents/agent-1?openPreview=true');
+		},
+	);
+
+	it.each([true, false])(
+		'renders knowledge file names as text in standalone %s',
+		async (standalone) => {
+			const wrapper = mount(AgentMarkdownChunk, {
+				props: {
+					source:
+						'See refund-policy.md, [Policy](handbook/policy.txt) and [Flow](n8n-resource://workflow/w1)',
+				},
+				global: { provide: { [AGENT_BUILDER_STANDALONE_KEY as symbol]: standalone } },
+			});
+			await flushPromises();
+			expect(wrapper.findAll('a').map((link) => link.attributes('href'))).toEqual(['/workflow/w1']);
+			expect(wrapper.text()).toBe('See refund-policy.md, Policy and Flow');
 		},
 	);
 });

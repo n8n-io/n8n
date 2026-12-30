@@ -1,5 +1,5 @@
 import { AGENT_BUILDER_TEST_TOOL_NAME } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	canEmitBuilderMetric,

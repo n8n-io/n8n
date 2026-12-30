@@ -2,6 +2,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
+import type * as DesignSystem from '@n8n/design-system';
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	SUB_AGENT_MAX_CHILDREN_DEFAULT,
@@ -74,7 +75,7 @@ vi.mock('../composables/useModelCatalog', async () => {
 			getModelsForPicker: (credentials?: Record<string, string | null> | null) => ({
 				anthropic: {
 					models: [
-						anthropicModel('claude-sonnet-4-5', 'Claude Sonnet 4.5'),
+						anthropicModel('claude-sonnet-5-5', 'Claude Sonnet 5.5'),
 						// n8n Connect serves an allowlist; a user's own credential sees the
 						// provider's full catalog.
 						...(credentials?.anthropic === managedTag
@@ -127,10 +128,10 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 			'warnMissingCredentials',
 			'disabled',
 		],
-		emits: ['change', 'selectCredential'],
+		emits: ['change', 'selectCredential', 'close'],
 		template: '<div data-testid="agent-model-selector-stub" :data-disabled="disabled" />',
-		mounted(this: { $attrs: Record<string, unknown>; $emit: (...args: unknown[]) => void }) {
-			const testId = String(this.$attrs['data-testid'] ?? '');
+		mounted(this: { $attrs: { 'data-testid': string }; $emit: (...args: unknown[]) => void }) {
+			const testId = this.$attrs['data-testid'];
 			agentModelSelectorChangeHandlers.set(testId, (selection) => this.$emit('change', selection));
 			agentModelSelectorCredentialHandlers.set(testId, (provider, credentialId) =>
 				this.$emit('selectCredential', provider, credentialId),
@@ -139,18 +140,17 @@ vi.mock('../components/AgentModelSelector.vue', () => ({
 	},
 }));
 
-vi.mock('@n8n/design-system', () => ({
-	N8nIconButton: {
-		template: '<button :disabled="disabled" v-bind="$attrs"><slot /></button>',
-		props: ['disabled', 'ariaLabel', 'icon', 'variant', 'size', 'iconSize'],
-	},
+vi.mock('@n8n/design-system', async (importOriginal) => ({
+	N8nItem: (await importOriginal<typeof DesignSystem>()).N8nItem,
+	N8nItemGroup: (await importOriginal<typeof DesignSystem>()).N8nItemGroup,
+	N8nIconButton: (await importOriginal<typeof DesignSystem>()).N8nIconButton,
 	N8nInputNumber: {
 		props: ['modelValue', 'disabled', 'min', 'max', 'precision'],
 		emits: ['update:modelValue'],
 		template:
 			'<input :value="modelValue" :disabled="disabled" :min="min" :max="max" @input="$emit(\'update:modelValue\', Number($event.target.value))" />',
 	},
-	N8nSwitch2: {
+	N8nSwitch: {
 		props: ['modelValue', 'disabled'],
 		emits: ['update:modelValue'],
 		template:
@@ -162,7 +162,7 @@ vi.mock('@n8n/design-system', () => ({
 
 const defaultConfig: AgentJsonConfig = {
 	name: 'Agent',
-	model: 'anthropic/claude-sonnet-4-5',
+	model: 'anthropic/claude-sonnet-5-5',
 	instructions: 'Help the user.',
 };
 
@@ -208,6 +208,8 @@ async function enableCustomModelRouting(wrapper: Awaited<ReturnType<typeof mount
 }
 
 describe('AgentSubAgentsPanel', () => {
+	const difficultyRows = '[data-testid^="agent-sub-agents-difficulty-row-"]';
+
 	beforeEach(() => {
 		vi.clearAllMocks();
 		agentModelSelectorChangeHandlers.clear();
@@ -226,7 +228,7 @@ describe('AgentSubAgentsPanel', () => {
 		expect(
 			wrapper.find('[data-testid="agent-sub-agents-custom-model-routing-toggle"]').exists(),
 		).toBe(true);
-		expect(wrapper.find('[data-testid="agent-sub-agents-inline-models"]').exists()).toBe(false);
+		expect(wrapper.findAll(difficultyRows)).toHaveLength(0);
 		expect(wrapper.find('[data-testid="agent-sub-agents-difficulty-low-model"]').exists()).toBe(
 			false,
 		);
@@ -244,7 +246,7 @@ describe('AgentSubAgentsPanel', () => {
 			...defaultConfig,
 			subAgents: {
 				modelsByDifficulty: {
-					low: { model: 'anthropic/claude-sonnet-4-5', credential: AI_GATEWAY_MANAGED_TAG },
+					low: { model: 'anthropic/claude-sonnet-5-5', credential: AI_GATEWAY_MANAGED_TAG },
 				},
 			},
 		} as AgentJsonConfig);
@@ -266,8 +268,8 @@ describe('AgentSubAgentsPanel', () => {
 			...defaultConfig,
 			subAgents: {
 				modelsByDifficulty: {
-					low: { model: 'anthropic/claude-sonnet-4-5', credential: AI_GATEWAY_MANAGED_TAG },
-					high: { model: 'anthropic/claude-sonnet-4-5', credential: 'anthropic-cred' },
+					low: { model: 'anthropic/claude-sonnet-5-5', credential: AI_GATEWAY_MANAGED_TAG },
+					high: { model: 'anthropic/claude-sonnet-5-5', credential: 'anthropic-cred' },
 				},
 			},
 		} as AgentJsonConfig);
@@ -302,7 +304,7 @@ describe('AgentSubAgentsPanel', () => {
 		// A model picked for a different difficulty still gets the global credential.
 		emitDifficultyModelChange('agent-sub-agents-difficulty-medium-model', {
 			provider: 'anthropic',
-			model: 'claude-sonnet-4-5',
+			model: 'claude-sonnet-5-5',
 		});
 
 		const updates = wrapper.emitted('update:config') as
@@ -321,7 +323,7 @@ describe('AgentSubAgentsPanel', () => {
 
 		emitDifficultyModelChange('agent-sub-agents-difficulty-low-model', {
 			provider: 'anthropic',
-			model: 'claude-sonnet-4-5',
+			model: 'claude-sonnet-5-5',
 		});
 
 		const updates = wrapper.emitted('update:config') as
@@ -346,7 +348,7 @@ describe('AgentSubAgentsPanel', () => {
 		);
 		emitDifficultyModelChange('agent-sub-agents-difficulty-low-model', {
 			provider: 'anthropic',
-			model: 'claude-sonnet-4-5',
+			model: 'claude-sonnet-5-5',
 		});
 
 		const updates = wrapper.emitted('update:config') as
@@ -378,7 +380,7 @@ describe('AgentSubAgentsPanel', () => {
 		// 3. Pick a model — the stale own credential must not shadow the managed tag.
 		emitDifficultyModelChange('agent-sub-agents-difficulty-low-model', {
 			provider: 'anthropic',
-			model: 'claude-sonnet-4-5',
+			model: 'claude-sonnet-5-5',
 		});
 
 		const updates = wrapper.emitted('update:config') as
@@ -394,7 +396,7 @@ describe('AgentSubAgentsPanel', () => {
 		const wrapper = await mountPanel();
 		await enableCustomModelRouting(wrapper);
 
-		expect(wrapper.find('[data-testid="agent-sub-agents-inline-models"]').exists()).toBe(true);
+		expect(wrapper.findAll(difficultyRows)).toHaveLength(3);
 		expect(wrapper.text()).not.toContain('Inline sub-agent models');
 		expect(wrapper.text()).not.toContain('Inline models hint');
 		expect(wrapper.find('[data-testid="agent-sub-agents-difficulty-low-model"]').exists()).toBe(
@@ -413,7 +415,7 @@ describe('AgentSubAgentsPanel', () => {
 			...defaultConfig,
 			subAgents: {
 				modelsByDifficulty: {
-					high: { model: 'anthropic/claude-sonnet-4-5', credential: 'anthropic-cred' },
+					high: { model: 'anthropic/claude-sonnet-5-5', credential: 'anthropic-cred' },
 				},
 			},
 		});
@@ -423,7 +425,7 @@ describe('AgentSubAgentsPanel', () => {
 				.find('[data-testid="agent-sub-agents-custom-model-routing-toggle"]')
 				.attributes('data-checked'),
 		).toBe('true');
-		expect(wrapper.find('[data-testid="agent-sub-agents-inline-models"]').exists()).toBe(true);
+		expect(wrapper.findAll(difficultyRows)).toHaveLength(3);
 		expect(wrapper.find('[data-testid="agent-sub-agents-difficulty-high-model"]').exists()).toBe(
 			true,
 		);
@@ -434,7 +436,7 @@ describe('AgentSubAgentsPanel', () => {
 			...defaultConfig,
 			subAgents: {
 				modelsByDifficulty: {
-					high: { model: 'anthropic/claude-sonnet-4-5', credential: 'anthropic-cred' },
+					high: { model: 'anthropic/claude-sonnet-5-5', credential: 'anthropic-cred' },
 				},
 			},
 		});
@@ -459,7 +461,7 @@ describe('AgentSubAgentsPanel', () => {
 				.find('[data-testid="agent-sub-agents-custom-model-routing-toggle"]')
 				.attributes('data-checked'),
 		).toBe('false');
-		expect(wrapper.find('[data-testid="agent-sub-agents-inline-models"]').exists()).toBe(false);
+		expect(wrapper.findAll(difficultyRows)).toHaveLength(0);
 	});
 
 	it('initialises max-children input to the default when unset in config', async () => {
@@ -565,7 +567,7 @@ describe('AgentSubAgentsPanel', () => {
 				agents: [{ agentId: 'agent-2', useWhen: 'Use for billing escalations.' }],
 				modelsByDifficulty: {
 					low: { model: 'openai/gpt-4o-mini', credential: 'openai-cred' },
-					high: { model: 'anthropic/claude-sonnet-4-5', credential: 'anthropic-cred' },
+					high: { model: 'anthropic/claude-sonnet-5-5', credential: 'anthropic-cred' },
 				},
 			},
 		});
@@ -580,7 +582,42 @@ describe('AgentSubAgentsPanel', () => {
 			agents: [{ agentId: 'agent-2', useWhen: 'Use for billing escalations.' }],
 		});
 		expect(last.subAgents).not.toHaveProperty('modelsByDifficulty');
-		expect(wrapper.find('[data-testid="agent-sub-agents-inline-models"]').exists()).toBe(false);
+		expect(wrapper.findAll(difficultyRows)).toHaveLength(0);
+	});
+
+	it('saves the Ollama difficulty credential only with a model selection', async () => {
+		const wrapper = await mountPanel({
+			...defaultConfig,
+			subAgents: {
+				modelsByDifficulty: { low: { model: 'ollama/gemma4:latest', credential: 'ollama-1' } },
+			},
+		});
+		const testId = 'agent-sub-agents-difficulty-low-model';
+		const selector = wrapper
+			.findAllComponents({ name: 'AgentModelSelector' })
+			.find((component) => component.attributes('data-testid') === testId)!;
+
+		emitDifficultyCredentialChange(testId, 'ollama', 'ollama-2');
+		await flushPromises();
+		expect(selector.props('credentials')).toMatchObject({ ollama: 'ollama-2' });
+		expect(wrapper.emitted('update:config')).toBeUndefined();
+
+		selector.vm.$emit('close');
+		await flushPromises();
+		expect(selector.props('credentials')).toMatchObject({ ollama: 'ollama-1' });
+		expect(wrapper.emitted('update:config')).toBeUndefined();
+
+		emitDifficultyCredentialChange(testId, 'ollama', 'ollama-2');
+		emitDifficultyModelChange(testId, { provider: 'ollama', model: 'qwen3:8b' });
+		expect(wrapper.emitted('update:config')).toEqual([
+			[
+				{
+					subAgents: {
+						modelsByDifficulty: { low: { model: 'ollama/qwen3:8b', credential: 'ollama-2' } },
+					},
+				},
+			],
+		]);
 	});
 
 	it('updates only the matching difficulty credential when a credential is selected', async () => {
@@ -589,7 +626,7 @@ describe('AgentSubAgentsPanel', () => {
 			subAgents: {
 				modelsByDifficulty: {
 					low: { model: 'openai/gpt-4o-mini', credential: 'openai-cred' },
-					high: { model: 'anthropic/claude-sonnet-4-5', credential: 'anthropic-cred' },
+					high: { model: 'anthropic/claude-sonnet-5-5', credential: 'anthropic-cred' },
 				},
 			},
 		});
@@ -608,7 +645,7 @@ describe('AgentSubAgentsPanel', () => {
 				subAgents: {
 					modelsByDifficulty: {
 						low: { model: 'openai/gpt-4o-mini', credential: 'openai-cred' },
-						high: { model: 'anthropic/claude-sonnet-4-5', credential: 'anthropic-cred-2' },
+						high: { model: 'anthropic/claude-sonnet-5-5', credential: 'anthropic-cred-2' },
 					},
 				},
 			},
@@ -620,7 +657,7 @@ describe('AgentSubAgentsPanel', () => {
 			...defaultConfig,
 			subAgents: {
 				modelsByDifficulty: {
-					high: { model: 'anthropic/claude-sonnet-4-5', credential: 'anthropic-cred' },
+					high: { model: 'anthropic/claude-sonnet-5-5', credential: 'anthropic-cred' },
 				},
 			},
 		});
@@ -670,8 +707,10 @@ describe('AgentSubAgentsPanel', () => {
 
 		const clearButton = wrapper.find('[data-testid="agent-sub-agents-difficulty-low-clear"]');
 		expect(clearButton.exists()).toBe(true);
-		expect(clearButton.attributes('disabled')).toBeDefined();
+		expect(clearButton.attributes('aria-disabled')).toBe('true');
+		expect(clearButton.attributes('disabled')).toBeUndefined();
 		expect(wrapper.findComponent({ name: 'AgentModelSelector' }).props('disabled')).toBe(true);
+		await clearButton.trigger('click');
 
 		emitDifficultyModelChange('agent-sub-agents-difficulty-low-model', {
 			provider: 'openai',

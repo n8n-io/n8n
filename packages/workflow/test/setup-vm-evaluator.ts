@@ -1,3 +1,5 @@
+import { Tournament } from '@n8n/tournament';
+
 import { Expression } from '../src/expression';
 
 // The engine projects (vitest.config.ts) run the tests that evaluate
@@ -28,6 +30,10 @@ vi.mock('../src/expression-evaluator-proxy', async (importOriginal) => {
 		},
 	};
 });
+
+// Every project needs it: the guard above replaces only the evaluation, and
+// `resolveWithoutWorkflow` uses the legacy evaluator on each engine.
+Expression.registerLegacyEvaluator(Tournament);
 
 // Initializes the expression evaluator once per vitest worker before all tests,
 // and disposes it after.

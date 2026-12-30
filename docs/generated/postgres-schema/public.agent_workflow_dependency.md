@@ -41,7 +41,9 @@ erDiagram
 }
 "public.agents" {
   varchar_36_ activeVersionId FK
+  varchar_36_ approvalWorkflowId FK
   boolean availableInMCP
+  boolean collectTraces
   timestamp_3__with_time_zone createdAt
   varchar_36_ id
   uuid identityId FK
@@ -52,6 +54,7 @@ erDiagram
   varchar_255_ projectId FK
   integer publicationRevision
   integer revision
+  integer runtimeRevision
   json schema
   varchar_16_ scope
   timestamp_3__with_time_zone setupCompletedAt

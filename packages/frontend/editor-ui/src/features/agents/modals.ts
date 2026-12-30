@@ -4,9 +4,10 @@ import {
 	AGENT_VERSION_METADATA_MODAL_KEY,
 	AGENT_CONFIRMATION_MODAL_KEY,
 	AGENT_DESCRIPTION_MODAL_KEY,
+	AGENT_GUARDRAIL_MODAL_KEY,
 	AGENT_JSON_IMPORT_MODAL_KEY,
-	AGENT_PUBLISHED_MODAL_KEY,
 	AGENT_SKILL_MODAL_KEY,
+	AGENT_KNOWLEDGE_FILE_VIEWER_MODAL_KEY,
 	AGENT_SUB_AGENTS_MODAL_KEY,
 	AGENT_TASK_MODAL_KEY,
 	AGENT_TOOLS_MODAL_KEY,
@@ -48,6 +49,20 @@ export const AGENTS_MODALS: ModalDefinition[] = [
 		},
 	},
 	{
+		key: AGENT_GUARDRAIL_MODAL_KEY,
+		component: async () => await import('./components/AgentGuardrailModalHost.vue'),
+		initialState: {
+			open: false,
+			data: {
+				guardrail: null,
+				getGuardrails: () => [],
+				getTools: () => [],
+				onUpdateGuardrails: () => {},
+				onExit: () => {},
+			},
+		},
+	},
+	{
 		key: AGENT_SKILL_MODAL_KEY,
 		component: async () => await import('./components/AgentSkillModal.vue'),
 		initialState: {
@@ -56,6 +71,18 @@ export const AGENTS_MODALS: ModalDefinition[] = [
 				projectId: '',
 				agentId: '',
 				onConfirm: () => {},
+			},
+		},
+	},
+	{
+		key: AGENT_KNOWLEDGE_FILE_VIEWER_MODAL_KEY,
+		component: async () => await import('./components/AgentKnowledgeFileViewerModal.vue'),
+		initialState: {
+			open: false,
+			data: {
+				source: 'mcp_server',
+				file: { id: '', fileName: '', mimeType: '', fileSizeBytes: 0 },
+				loadContent: async () => ({ content: '', truncated: false }),
 			},
 		},
 	},
@@ -122,16 +149,6 @@ export const AGENTS_MODALS: ModalDefinition[] = [
 		key: AGENT_CONFIRMATION_MODAL_KEY,
 		component: async () => await import('./components/AgentConfirmationModal.vue'),
 		initialState: { open: false },
-	},
-	{
-		key: AGENT_PUBLISHED_MODAL_KEY,
-		component: async () => await import('./components/AgentPublishedModal.vue'),
-		initialState: {
-			open: false,
-			data: {
-				agentId: '',
-			},
-		},
 	},
 	{
 		key: AGENT_UNPUBLISHED_WORKFLOWS_MODAL_KEY,

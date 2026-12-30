@@ -1,7 +1,12 @@
 import { Logger } from '@n8n/backend-common';
 import { type OperationContext, ProjectRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { Expression, type IDataObject } from 'n8n-workflow';
+import {
+	Expression,
+	ExpressionEngineError,
+	type IDataObject,
+	type StandaloneResolver,
+} from 'n8n-workflow';
 
 import { withProjectContext } from './claims-context.builder';
 import type {
@@ -28,15 +33,20 @@ export class RoleResolverService {
 	): Promise<ResolvedRoles> {
 		const projects = await this.collectProjectInfoForRules(config.projectRoleRules, ctx);
 
-		const instanceRole = this.resolveInstanceRole(
-			config.instanceRoleRules,
-			context,
-			config.fallbackInstanceRole,
-		);
-
-		const projectRoles = this.resolveProjectRoles(config.projectRoleRules, context, projects);
-
-		return { instanceRole, projectRoles };
+		return await Expression.withStandaloneResolver(async (resolve) => ({
+			instanceRole: await this.resolveInstanceRole(
+				config.instanceRoleRules,
+				context,
+				config.fallbackInstanceRole,
+				resolve,
+			),
+			projectRoles: await this.resolveProjectRoles(
+				config.projectRoleRules,
+				context,
+				projects,
+				resolve,
+			),
+		}));
 	}
 
 	private async collectProjectInfoForRules(
@@ -65,14 +75,15 @@ export class RoleResolverService {
 		return map;
 	}
 
-	private resolveInstanceRole(
+	private async resolveInstanceRole(
 		rules: RoleMappingRule[],
 		context: RoleResolverContext,
 		fallback: string,
-	): ResolvedInstanceRole {
+		resolve: StandaloneResolver,
+	): Promise<ResolvedInstanceRole> {
 		for (const rule of rules) {
 			if (!rule.enabled) continue;
-			if (this.evaluateExpression(rule.expression, context, rule.id)) {
+			if (await this.evaluateExpression(rule.expression, context, rule.id, resolve)) {
 				return {
 					role: rule.role,
 					matchedRuleId: rule.id,
@@ -84,11 +95,12 @@ export class RoleResolverService {
 		return { role: fallback, matchedRuleId: null, expression: null, isFallback: true };
 	}
 
-	private resolveProjectRoles(
+	private async resolveProjectRoles(
 		rules: RoleMappingRule[],
 		context: RoleResolverContext,
 		projects: Map<string, ProjectInfo>,
-	): Map<string, ResolvedProjectRole> {
+		resolve: StandaloneResolver,
+	): Promise<Map<string, ResolvedProjectRole>> {
 		const matched = new Map<string, ResolvedProjectRole>();
 
 		for (const rule of rules) {
@@ -105,7 +117,7 @@ export class RoleResolverService {
 			}
 
 			const enrichedContext = withProjectContext(context, project);
-			if (this.evaluateExpression(rule.expression, enrichedContext, rule.id)) {
+			if (await this.evaluateExpression(rule.expression, enrichedContext, rule.id, resolve)) {
 				matched.set(rule.projectId, {
 					projectId: rule.projectId,
 					role: rule.role,
@@ -118,16 +130,14 @@ export class RoleResolverService {
 		return matched;
 	}
 
-	private evaluateExpression(
+	private async evaluateExpression(
 		expression: string,
 		context: RoleResolverContext,
 		ruleId: string,
-	): boolean {
+		resolve: StandaloneResolver,
+	): Promise<boolean> {
 		try {
-			const result = Expression.resolveWithoutWorkflow(
-				expression,
-				context as unknown as IDataObject,
-			);
+			const result = await resolve(expression, context as unknown as IDataObject);
 			const matched = String(result) === 'true';
 			this.logger.debug('Role mapping rule evaluated', {
 				ruleId,
@@ -136,6 +146,9 @@ export class RoleResolverService {
 			});
 			return matched;
 		} catch (error) {
+			if (error instanceof ExpressionEngineError) {
+				throw error;
+			}
 			this.logger.warn('Role resolver expression evaluation failed, treating as false', {
 				ruleId,
 				expression,

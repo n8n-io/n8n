@@ -35,11 +35,14 @@ const compareNames = (a: string, b: string) => (a < b ? -1 : 1);
 const EXPECTED_GROUPS: Record<string, string[]> = {
 	BuildAndRun: [
 		'Agent',
+		'AiPreference',
 		'Credential',
+		'CustomField',
 		'DataTable',
 		'Evaluation',
 		'Executions',
 		'Folders',
+		'Skill',
 		'Tags',
 		'Variables',
 		'Workflow',
@@ -47,6 +50,7 @@ const EXPECTED_GROUPS: Record<string, string[]> = {
 	AccessAndOrganization: ['Projects', 'Role', 'RoleMappingRule', 'User'],
 	InstanceSettings: [
 		'CredentialTypePolicy',
+		'ExecutionLimits',
 		'LogStreaming',
 		'NodeTypePolicy',
 		'SecurityPolicy',

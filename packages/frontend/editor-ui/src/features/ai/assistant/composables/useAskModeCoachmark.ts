@@ -7,7 +7,7 @@ import { useCalloutHelpers } from '@/app/composables/useCalloutHelpers';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { MERGE_ASK_BUILD_EXPERIMENT } from '@/app/constants/experiments';
 import { BUILDER_ENABLED_VIEWS } from '../constants';
-import type { VIEWS } from '@/app/constants';
+import type { VIEWS } from '@n8n/frontend-constants/views';
 
 export const ASK_MODE_COACHMARK_KEY = 'ask-mode-coachmark';
 

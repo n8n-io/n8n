@@ -9,7 +9,7 @@ import {
 } from '@n8n/api-types';
 import type { DataTableReadToolAction } from '@n8n/api-types';
 import { Tool } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { InstanceAiContext } from '../types';
 import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';

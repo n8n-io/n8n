@@ -1,5 +1,12 @@
 import { GlobalConfig } from '@n8n/config';
-import { In, IsNull, MoreThan, Not, type SelectQueryBuilder } from '@n8n/typeorm';
+import {
+	In,
+	IsNull,
+	MoreThan,
+	Not,
+	type EntityMetadata,
+	type SelectQueryBuilder,
+} from '@n8n/typeorm';
 import type { IWorkflowSettings } from 'n8n-workflow';
 import type { Mock, Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -305,6 +312,67 @@ describe('WorkflowRepository', () => {
 		});
 	});
 
+	describe('applySorting', () => {
+		const nullableColumns = new Set(['description', 'activeVersionId', 'sourceWorkflowId']);
+
+		beforeEach(() => {
+			vi.spyOn(workflowRepository, 'metadata', 'get').mockReturnValue(
+				mock<EntityMetadata>({
+					findColumnWithPropertyPath: (path: string) =>
+						path === 'unknown'
+							? undefined
+							: mock<NonNullable<ReturnType<EntityMetadata['findColumnWithPropertyPath']>>>({
+									isNullable: nullableColumns.has(path),
+								}),
+				}),
+			);
+		});
+
+		it('should put NULL last through a selected alias for a nullable column', async () => {
+			await workflowRepository.getMany(['workflow1'], { sortBy: 'description:desc' });
+
+			expect(queryBuilder.addSelect).toHaveBeenCalledWith(
+				'CASE WHEN workflow.description IS NULL THEN 1 ELSE 0 END',
+				'workflow_null_sort',
+			);
+			expect(queryBuilder.orderBy).toHaveBeenCalledWith('workflow_null_sort', 'ASC');
+			expect(queryBuilder.addOrderBy).toHaveBeenCalledWith('workflow.description', 'DESC');
+			expect(queryBuilder.addOrderBy).toHaveBeenLastCalledWith('workflow.id', 'ASC');
+		});
+
+		it.each(['createdAt', 'unknown'])(
+			'should order %s by the column alone when it cannot be NULL',
+			async (column) => {
+				await workflowRepository.getMany(['workflow1'], { sortBy: `${column}:desc` });
+
+				expect(queryBuilder.addSelect).not.toHaveBeenCalledWith(
+					expect.stringContaining('CASE WHEN'),
+					'workflow_null_sort',
+				);
+				expect(queryBuilder.orderBy).toHaveBeenCalledWith(`workflow.${column}`, 'DESC');
+				expect(queryBuilder.addOrderBy).toHaveBeenLastCalledWith('workflow.id', 'ASC');
+			},
+		);
+
+		it('should order by name without letter case and break ties by id', async () => {
+			await workflowRepository.getMany(['workflow1'], { sortBy: 'name:asc' });
+
+			expect(queryBuilder.addSelect).toHaveBeenCalledWith(
+				'LOWER(workflow.name)',
+				'workflow_name_lower',
+			);
+			expect(queryBuilder.orderBy).toHaveBeenCalledWith('workflow_name_lower', 'ASC');
+			expect(queryBuilder.addOrderBy).toHaveBeenLastCalledWith('workflow.id', 'ASC');
+		});
+
+		it('should not add an id tie-breaker when sorting by id', async () => {
+			await workflowRepository.getMany(['workflow1'], { sortBy: 'id:desc' });
+
+			expect(queryBuilder.orderBy).toHaveBeenCalledWith('workflow.id', 'DESC');
+			expect(queryBuilder.addOrderBy).not.toHaveBeenCalledWith('workflow.id', 'ASC');
+		});
+	});
+
 	describe('applyActiveVersionRelation', () => {
 		it('should join activeVersion with the shared list columns when select.activeVersion is true', async () => {
 			const workflowIds = ['workflow1'];
@@ -357,141 +425,8 @@ describe('WorkflowRepository', () => {
 	});
 
 	describe('applyTriggerNodeTypesFilter', () => {
-		it('should left join activeVersion with addSelect and use COALESCE for PostgreSQL with single trigger type', async () => {
-			const workflowIds = ['workflow1'];
-			const options = {
-				filter: { triggerNodeTypes: ['n8n-nodes-base.executeWorkflowTrigger'] },
-			};
-
-			await workflowRepository.getMany(workflowIds, options);
-
-			expect(queryBuilder.leftJoin).toHaveBeenCalledWith('workflow.activeVersion', 'activeVersion');
-			// addSelect ensures TypeORM includes the join when using raw SQL in andWhere
-			expect(queryBuilder.addSelect).toHaveBeenCalledWith('activeVersion.versionId');
-			// Should use COALESCE to check activeVersion.nodes first, falling back to workflow.nodes
-			// PostgreSQL uses quoted identifiers
-			expect(queryBuilder.andWhere).toHaveBeenCalledWith(
-				'(COALESCE("activeVersion"."nodes"::text, "workflow"."nodes"::text) LIKE :triggerNodeType0)',
-				{ triggerNodeType0: '%n8n-nodes-base.executeWorkflowTrigger%' },
-			);
-		});
-
-		it('should filter by multiple trigger types with OR condition for PostgreSQL', async () => {
-			const workflowIds = ['workflow1'];
-			const options = {
-				filter: {
-					triggerNodeTypes: [
-						'n8n-nodes-base.executeWorkflowTrigger',
-						'n8n-nodes-base.webhook',
-						'n8n-nodes-base.scheduleTrigger',
-					],
-				},
-			};
-
-			await workflowRepository.getMany(workflowIds, options);
-
-			expect(queryBuilder.leftJoin).toHaveBeenCalledWith('workflow.activeVersion', 'activeVersion');
-			expect(queryBuilder.addSelect).toHaveBeenCalledWith('activeVersion.versionId');
-			// Should use OR conditions for multiple trigger types
-			expect(queryBuilder.andWhere).toHaveBeenCalledWith(
-				'(COALESCE("activeVersion"."nodes"::text, "workflow"."nodes"::text) LIKE :triggerNodeType0 OR COALESCE("activeVersion"."nodes"::text, "workflow"."nodes"::text) LIKE :triggerNodeType1 OR COALESCE("activeVersion"."nodes"::text, "workflow"."nodes"::text) LIKE :triggerNodeType2)',
-				{
-					triggerNodeType0: '%n8n-nodes-base.executeWorkflowTrigger%',
-					triggerNodeType1: '%n8n-nodes-base.webhook%',
-					triggerNodeType2: '%n8n-nodes-base.scheduleTrigger%',
-				},
-			);
-		});
-
-		it('should left join activeVersion with addSelect and use COALESCE for SQLite', async () => {
-			const sqliteConfig = mockInstance(GlobalConfig, {
-				database: { type: 'sqlite' },
-			});
-			const sqliteWorkflowRepository = new WorkflowRepository(
-				entityManager.connection,
-				sqliteConfig,
-				folderRepository,
-				sharedWorkflowRepository,
-				transactionRunner,
-			);
-			vi.spyOn(sqliteWorkflowRepository, 'createQueryBuilder').mockReturnValue(queryBuilder);
-
-			const workflowIds = ['workflow1'];
-			const options = {
-				filter: { triggerNodeTypes: ['n8n-nodes-base.errorTrigger'] },
-			};
-
-			await sqliteWorkflowRepository.getMany(workflowIds, options);
-
-			expect(queryBuilder.leftJoin).toHaveBeenCalledWith('workflow.activeVersion', 'activeVersion');
-			expect(queryBuilder.addSelect).toHaveBeenCalledWith('activeVersion.versionId');
-			// Should use COALESCE to check activeVersion.nodes first, falling back to workflow.nodes
-			expect(queryBuilder.andWhere).toHaveBeenCalledWith(
-				'(COALESCE(activeVersion.nodes, workflow.nodes) LIKE :triggerNodeType0)',
-				{ triggerNodeType0: '%n8n-nodes-base.errorTrigger%' },
-			);
-		});
-
-		it('should filter by multiple trigger types with OR condition for SQLite', async () => {
-			const sqliteConfig = mockInstance(GlobalConfig, {
-				database: { type: 'sqlite' },
-			});
-			const sqliteWorkflowRepository = new WorkflowRepository(
-				entityManager.connection,
-				sqliteConfig,
-				folderRepository,
-				sharedWorkflowRepository,
-				transactionRunner,
-			);
-			vi.spyOn(sqliteWorkflowRepository, 'createQueryBuilder').mockReturnValue(queryBuilder);
-
-			const workflowIds = ['workflow1'];
-			const options = {
-				filter: {
-					triggerNodeTypes: ['n8n-nodes-base.webhook', 'n8n-nodes-base.scheduleTrigger'],
-				},
-			};
-
-			await sqliteWorkflowRepository.getMany(workflowIds, options);
-
-			expect(queryBuilder.andWhere).toHaveBeenCalledWith(
-				'(COALESCE(activeVersion.nodes, workflow.nodes) LIKE :triggerNodeType0 OR COALESCE(activeVersion.nodes, workflow.nodes) LIKE :triggerNodeType1)',
-				{
-					triggerNodeType0: '%n8n-nodes-base.webhook%',
-					triggerNodeType1: '%n8n-nodes-base.scheduleTrigger%',
-				},
-			);
-		});
-
-		it('should not join activeVersion again if already joined', async () => {
-			// Simulate activeVersion already being joined
-			Object.defineProperty(queryBuilder, 'expressionMap', {
-				value: {
-					aliases: [{ name: 'activeVersion' }],
-				},
-				writable: true,
-			});
-
-			const workflowIds = ['workflow1'];
-			const options = {
-				filter: { triggerNodeTypes: ['n8n-nodes-base.executeWorkflowTrigger'] },
-			};
-
-			await workflowRepository.getMany(workflowIds, options);
-
-			// leftJoin should not be called for activeVersion since it's already joined
-			const activeVersionJoinCalls = (queryBuilder.leftJoin as Mock).mock.calls.filter(
-				(call) => call[0] === 'workflow.activeVersion',
-			);
-			expect(activeVersionJoinCalls).toHaveLength(0);
-
-			// But the filter should still be applied (with quoted identifiers for PostgreSQL)
-			expect(queryBuilder.andWhere).toHaveBeenCalledWith(
-				'(COALESCE("activeVersion"."nodes"::text, "workflow"."nodes"::text) LIKE :triggerNodeType0)',
-				{ triggerNodeType0: '%n8n-nodes-base.executeWorkflowTrigger%' },
-			);
-		});
-
+		// The matching rules need a database. The integration tests of the repository
+		// in `packages/cli` test them.
 		it('should not apply filter when triggerNodeTypes is not provided', async () => {
 			const workflowIds = ['workflow1'];
 			const options = {
@@ -533,66 +468,38 @@ describe('WorkflowRepository', () => {
 			);
 			expect(triggerFilterCalls).toHaveLength(0);
 		});
-
-		it('should work in combination with other filters', async () => {
-			const workflowIds = ['workflow1'];
-			const options = {
-				filter: {
-					query: 'workflow',
-					triggerNodeTypes: ['n8n-nodes-base.executeWorkflowTrigger'],
-					active: true,
-				},
-			};
-
-			await workflowRepository.getMany(workflowIds, options);
-
-			// Should have called andWhere for both name and triggerNodeTypes filters
-			const nameFilterCalls = (queryBuilder.andWhere as Mock).mock.calls.filter((call) =>
-				call[0]?.includes?.('workflow.name'),
-			);
-			const triggerFilterCalls = (queryBuilder.andWhere as Mock).mock.calls.filter((call) =>
-				call[0]?.includes?.('triggerNodeType'),
-			);
-			expect(nameFilterCalls.length).toBeGreaterThan(0);
-			expect(triggerFilterCalls.length).toBeGreaterThan(0);
-
-			// Should left join activeVersion for the trigger filter
-			expect(queryBuilder.leftJoin).toHaveBeenCalledWith('workflow.activeVersion', 'activeVersion');
-		});
 	});
 
 	describe('findByIds', () => {
 		it('should return an empty array and not call the database when no workflow ids are provided', async () => {
-			const findSpy = vi.spyOn(workflowRepository, 'find');
 			const workflowIds: string[] = [];
 			const result = await workflowRepository.findByIds(workflowIds);
 
 			expect(result).toEqual([]);
-			expect(findSpy).not.toHaveBeenCalled();
+			expect(entityManager.find).not.toHaveBeenCalled();
 		});
 
 		it('should call the database when workflow ids are provided', async () => {
-			const findSpy = vi.spyOn(workflowRepository, 'find').mockResolvedValue([]);
+			entityManager.find.mockResolvedValue([]);
 			const workflowIds = ['workflow1'];
 			const result = await workflowRepository.findByIds(workflowIds);
 			expect(result).toEqual([]);
-			expect(findSpy).toHaveBeenCalledTimes(1);
-			expect(findSpy).toHaveBeenCalledWith({ where: { id: In(workflowIds) } });
+			expect(entityManager.find).toHaveBeenCalledTimes(1);
+			expect(entityManager.find).toHaveBeenCalledWith(WorkflowEntity, {
+				where: { id: In(workflowIds) },
+			});
 		});
 
 		it('merges workflows returned from different chunks', async () => {
 			const first = Object.assign(new WorkflowEntity(), { id: 'first' });
 			const last = Object.assign(new WorkflowEntity(), { id: 'last' });
-			const findSpy = vi
-				.spyOn(workflowRepository, 'find')
-				.mockResolvedValueOnce([first])
-				.mockResolvedValueOnce([last]);
+			entityManager.find.mockResolvedValueOnce([first]).mockResolvedValueOnce([last]);
 			const workflowIds = Array.from({ length: 10_001 }, (_, index) => `workflow-${index}`);
 
 			const result = await workflowRepository.findByIds(workflowIds, { fields: ['name'] });
 
-			expect(findSpy).toHaveBeenCalledTimes(2);
-			expect(findSpy).toHaveBeenNthCalledWith(2, {
+			expect(entityManager.find).toHaveBeenCalledTimes(2);
+			expect(entityManager.find).toHaveBeenNthCalledWith(2, WorkflowEntity, {
 				where: { id: In(['workflow-10000']) },
 				select: ['id', 'name'],
 			});
@@ -1154,6 +1061,31 @@ describe('WorkflowRepository', () => {
 
 			expect(select.setLock).not.toHaveBeenCalled();
 			expect(writes).toEqual([]);
+		});
+	});
+
+	describe('lockPublishedNodeIds', () => {
+		it.each([
+			['postgresdb', 1],
+			['sqlite', 0],
+		] as const)('on %s locks the workflow row %i times', async (type, locks) => {
+			const repository = new WorkflowRepository(
+				entityManager.connection,
+				mockInstance(GlobalConfig, { database: { type } }),
+				folderRepository,
+				sharedWorkflowRepository,
+				transactionRunner,
+			);
+			const select = mock<SelectQueryBuilder<WorkflowEntity>>();
+			select.select.mockReturnThis();
+			select.where.mockReturnThis();
+			select.setLock.mockReturnThis();
+			select.getOne.mockResolvedValue(null);
+			vi.mocked(entityManager.createQueryBuilder).mockReturnValue(select as never);
+
+			await repository.lockPublishedNodeIds('wf', {});
+
+			expect(select.setLock).toHaveBeenCalledTimes(locks);
 		});
 	});
 });

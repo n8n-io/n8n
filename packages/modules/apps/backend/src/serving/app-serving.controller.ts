@@ -9,6 +9,7 @@ import type { NextFunction, Response } from 'express';
 import path from 'node:path';
 
 import { AppBundleCache, etagOf } from './app-bundle-cache';
+import { APP_FAVICON } from './app-favicon';
 import { AppHostService } from './app-host.service';
 import { injectInspectorScript } from './inspector-script';
 import { AppsConfig } from '../apps.config';
@@ -62,6 +63,7 @@ export class AppServingController {
 			if (!file && !path.posix.extname(name) && isNavigation) {
 				file = index;
 			}
+			if (!file && name === 'favicon.ico') file = APP_FAVICON;
 			if (!file) throw new NotFoundError('App file not found.');
 			if (isNavigation && file === index) {
 				const userId = context.preview ? context.previewUserId : context.security?.subject.id;

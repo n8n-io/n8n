@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
+import { CANVAS_HANDLE_PART_CLASS } from '@/features/workflows/canvas/canvas.types';
 
 const props = withDefaults(
 	defineProps<{
@@ -10,7 +11,7 @@ const props = withDefaults(
 	},
 );
 
-const isOutputHandle = computed(() => props.handleClasses === 'source');
+const isOutputHandle = computed(() => props.handleClasses === CANVAS_HANDLE_PART_CLASS.source);
 </script>
 
 <template>

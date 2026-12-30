@@ -1,9 +1,11 @@
 import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import { hasGlobalScope, type AuthPrincipal } from '@n8n/permissions';
 
 import type { CommunityPackagesConfig } from '@/modules/community-packages/community-packages.config';
+import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 
 import type { McpConfig } from './mcp.config';
 
@@ -28,6 +30,13 @@ export function canReadMigrationReport(
 	return isMigrationReportAvailable(moduleRegistry) && hasGlobalScope(user, 'breakingChanges:list');
 }
 
+export function areMcpPreferencesAvailable(moduleRegistry: ModuleRegistry): boolean {
+	return (
+		Container.get(AiPreferenceSettingsService).isEnabled &&
+		moduleRegistry.settings.get('mcp')?.preferencesEnabled === true
+	);
+}
+
 export function areAgentToolsAvailable(
 	globalConfig: GlobalConfig,
 	moduleRegistry: ModuleRegistry,
@@ -37,6 +46,18 @@ export function areAgentToolsAvailable(
 		moduleRegistry.isActive('agents') &&
 		moduleRegistry.settings.get('agents')?.enabled !== false
 	);
+}
+
+/**
+ * Whether custom MCP server tools are available on this instance: the `mcp-servers` module
+ * is active and the instance PostHog flag is enabled.
+ */
+export async function areCustomMcpServerToolsAvailable(
+	moduleRegistry: ModuleRegistry,
+): Promise<boolean> {
+	if (!moduleRegistry.isActive('mcp-servers')) return false;
+	const { CustomMcpServersGate } = await import('@n8n/backend-module-mcp-servers');
+	return await Container.get(CustomMcpServersGate).isEnabled();
 }
 
 /**

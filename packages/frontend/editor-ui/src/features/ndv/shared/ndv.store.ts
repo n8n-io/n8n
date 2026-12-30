@@ -6,6 +6,7 @@ import type {
 	OutputPanel,
 	MainPanelDimensions,
 	MainPanelType,
+	NodeVersionChange,
 } from './ndv.types';
 import { useStorage } from '@n8n/composables/useStorage';
 import {
@@ -25,7 +26,7 @@ import {
 	type WorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
-import { computed, inject, ref, type ShallowRef } from 'vue';
+import { computed, inject, ref, shallowRef, watch, type ShallowRef } from 'vue';
 import { PANE_DEFAULT_DISPLAY_MODE, resolveDisplayMode } from './ndv.utils';
 import type { TelemetryNdvSource } from '@/app/types/telemetry';
 import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
@@ -111,6 +112,8 @@ function defineNDVStore(id: NDVStoreId) {
 
 		const highlightDraggables = ref(false);
 		const lastSetActiveNodeSource = ref<TelemetryNdvSource>();
+		// Keyed by node id. Only ever replaced, never mutated in place.
+		const nodeVersionChanges = shallowRef<Record<string, NodeVersionChange>>({});
 
 		const workflowDocumentStore = useWorkflowDocumentStore(id);
 		const executionStateStore = useWorkflowExecutionStateStore(id);
@@ -241,6 +244,7 @@ function defineNDVStore(id: NDVStoreId) {
 		const unsetActiveNodeName = (): void => {
 			activeNodeName.value = null;
 			lastSetActiveNodeSource.value = undefined;
+			// `nodeVersionChanges` is kept on purpose: the banner outlives the panel and is cleared on publish.
 		};
 
 		const setActiveNodeName = (nodeName: string, source: TelemetryNdvSource): void => {
@@ -358,6 +362,17 @@ function defineNDVStore(id: NDVStoreId) {
 			}
 		};
 
+		const setNDVPanelShownDisplayMode = (params: {
+			pane: NodePanelType;
+			mode: IRunDataDisplayMode;
+		}): void => {
+			if (params.pane === 'input') {
+				input.value.shownDisplayMode = params.mode;
+			} else {
+				output.value.shownDisplayMode = params.mode;
+			}
+		};
+
 		const setNDVPanelDataIsEmpty = (params: { panel: NodePanelType; isEmpty: boolean }): void => {
 			if (params.panel === 'input') {
 				input.value.data.isEmpty = params.isEmpty;
@@ -402,6 +417,18 @@ function defineNDVStore(id: NDVStoreId) {
 			focusedInputPath.value = path;
 		};
 
+		const setNodeVersionChange = (nodeId: string, change: NodeVersionChange): void => {
+			nodeVersionChanges.value = { ...nodeVersionChanges.value, [nodeId]: change };
+		};
+
+		// A publish ends the session in which the version change can be reviewed.
+		watch(
+			() => workflowDocumentStore.activeVersionId,
+			() => {
+				nodeVersionChanges.value = {};
+			},
+		);
+
 		return {
 			activeNode,
 			ndvInputData,
@@ -441,6 +468,7 @@ function defineNDVStore(id: NDVStoreId) {
 			isTableHoverOnboarded,
 			mainPanelDimensions,
 			lastSetActiveNodeSource,
+			nodeVersionChanges,
 			setActiveNodeName,
 			unsetActiveNodeName,
 			setInputNodeName,
@@ -461,12 +489,14 @@ function defineNDVStore(id: NDVStoreId) {
 			setHoveringItem,
 			setNDVBranchIndex,
 			setNDVPanelDataIsEmpty,
+			setNDVPanelShownDisplayMode,
 			setMappingOnboarded,
 			setTableHoverOnboarded,
 			setAutocompleteOnboarded,
 			setHighlightDraggables,
 			updateNodeParameterIssues,
 			setFocusedInputPath,
+			setNodeVersionChange,
 		};
 	});
 }

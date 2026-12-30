@@ -16,11 +16,12 @@ import { AuthService } from '@/auth/auth.service';
 import { ControllerRegistry } from '@/controller.registry';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-relay';
+import { CrashLoopRecovery } from '@/crash-loop/crash-loop-recovery';
 import { EnqueuedExecutionRecoveryService } from '@/executions/enqueued-execution-recovery.service';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { DatabaseMetricQueryService } from '@/metrics/prometheus/database-metric-query.service';
 import { PrometheusMetricsService } from '@/metrics/prometheus/prometheus.service';
-import { PrometheusSystemTaskMetricsService } from '@/metrics/prometheus/system-task-metrics.service';
+import { SystemTaskMetricsCollector } from '@/metrics/prometheus/system-task-metrics.collector';
 import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
 import { Push } from '@/push';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
@@ -77,7 +78,7 @@ describe('Start system task metrics', () => {
 		mockInstance(AuthService, { createAuthMiddleware: () => async (_req, _res, next) => next() });
 		mockInstance(ApiKeyAuthStrategy);
 		mockInstance(SessionCookieAuthStrategy);
-		mockInstance(ControllerRegistry);
+		mockInstance(ControllerRegistry, { activate: () => [] });
 		mockInstance(PubSubRegistry);
 		mockInstance(LogStreamingEventRelay);
 		mockInstance(WorkflowIndexService);
@@ -86,6 +87,7 @@ describe('Start system task metrics', () => {
 		mockInstance(WorkflowHistoryCompactionService);
 		mockInstance(EnqueuedExecutionRecoveryService);
 		mockInstance(DurableScheduler);
+		mockInstance(CrashLoopRecovery);
 		mockInstance(SystemTaskJobRegistrar);
 		mockInstance(SystemTaskScheduledJobOwner);
 		mockInstance(SettingsRepository, { findBy: async () => [] });
@@ -94,7 +96,7 @@ describe('Start system task metrics', () => {
 
 		// Keep the real system task collector. Other collectors are outside this test.
 		mockInstance(PrometheusMetricsService, {
-			init: () => Container.get(PrometheusSystemTaskMetricsService).init(),
+			init: async () => Container.get(SystemTaskMetricsCollector).init(),
 		});
 	}
 

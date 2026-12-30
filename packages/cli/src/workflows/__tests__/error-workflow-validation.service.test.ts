@@ -9,7 +9,11 @@ import type { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks
 import { NodeTypes } from '@/node-types';
 import { ErrorWorkflowValidationService } from '@/workflows/error-workflow-validation.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
-import type { PublishedWorkflowData, WorkflowPublishedDataService } from '@n8n/backend-services';
+import type {
+	PublishedWorkflowData,
+	WorkflowPublishedDataService,
+	WorkflowVersionedSettingsService,
+} from '@n8n/backend-services';
 
 const ERROR_TRIGGER_TYPE = 'n8n-nodes-base.errorTrigger';
 
@@ -20,6 +24,7 @@ describe('ErrorWorkflowValidationService', () => {
 	let workflowFinderService: WorkflowFinderService;
 	let workflowPublishedDataService: WorkflowPublishedDataService;
 	let subworkflowPolicyChecker: SubworkflowPolicyChecker;
+	let workflowVersionedSettings: WorkflowVersionedSettingsService;
 	let service: ErrorWorkflowValidationService;
 
 	const buildErrorWorkflow = (overrides: Partial<WorkflowEntity> = {}) =>
@@ -45,16 +50,27 @@ describe('ErrorWorkflowValidationService', () => {
 			workflowFinderService,
 			workflowPublishedDataService,
 			subworkflowPolicyChecker,
+			workflowVersionedSettings,
 		);
 	};
 
-	const findProblem = async (svc = service) =>
-		await svc.findProblem({ errorWorkflowId: 'err-wf', parentWorkflowId: 'wf-1', user });
+	const findProblem = async (svc = service, parentEngineType?: 'v1' | 'v2') =>
+		await svc.findProblem({
+			errorWorkflowId: 'err-wf',
+			parentWorkflowId: 'wf-1',
+			parentEngineType,
+			user,
+		});
 
 	beforeEach(() => {
 		workflowFinderService = mock<WorkflowFinderService>();
 		workflowPublishedDataService = mock<WorkflowPublishedDataService>();
 		subworkflowPolicyChecker = mock<SubworkflowPolicyChecker>();
+		workflowVersionedSettings = mock<WorkflowVersionedSettingsService>();
+		// The engine of the published version wins over the live settings.
+		vi.mocked(workflowVersionedSettings.forPublishedRun).mockImplementation(
+			(settings, version) => ({ ...settings, ...version.settings }),
+		);
 		service = buildService();
 	});
 
@@ -132,6 +148,57 @@ describe('ErrorWorkflowValidationService', () => {
 		vi.mocked(subworkflowPolicyChecker.check).mockRejectedValue(new Error('db is down'));
 
 		await expect(findProblem()).rejects.toThrow('db is down');
+	});
+
+	describe('the engine of the error workflow', () => {
+		const withPublishedEngine = (engineType: 'v1' | 'v2', draftEngineType = engineType) =>
+			buildErrorWorkflow({
+				settings: { engineType: draftEngineType },
+				activeVersion: mock<WorkflowHistory>({
+					nodes: [{ type: ERROR_TRIGGER_TYPE, disabled: false }] as INode[],
+					settings: { engineType },
+				}),
+			});
+
+		it('reports an error workflow on engine v1 for a workflow on engine v2', async () => {
+			vi.mocked(workflowFinderService.findWorkflowForUser).mockResolvedValue(
+				withPublishedEngine('v1'),
+			);
+
+			expect(await findProblem(service, 'v2')).toEqual({
+				reason: 'engine-mismatch',
+				name: 'Error Handler',
+			});
+		});
+
+		it('reads the engine of the published version, not of the draft', async () => {
+			vi.mocked(workflowFinderService.findWorkflowForUser).mockResolvedValue(
+				withPublishedEngine('v1', 'v2'),
+			);
+
+			expect(await findProblem(service, 'v2')).toEqual(
+				expect.objectContaining({ reason: 'engine-mismatch' }),
+			);
+		});
+
+		it('accepts an error workflow on engine v2 for a workflow on engine v2', async () => {
+			vi.mocked(workflowFinderService.findWorkflowForUser).mockResolvedValue(
+				withPublishedEngine('v2'),
+			);
+
+			expect(await findProblem(service, 'v2')).toBeUndefined();
+		});
+
+		it.each([undefined, 'v1' as const])(
+			'accepts an error workflow on engine v2 for a workflow on engine %s',
+			async (parentEngineType) => {
+				vi.mocked(workflowFinderService.findWorkflowForUser).mockResolvedValue(
+					withPublishedEngine('v2'),
+				);
+
+				expect(await findProblem(service, parentEngineType)).toBeUndefined();
+			},
+		);
 	});
 
 	describe('with the workflow publication service on', () => {

@@ -1,7 +1,8 @@
 import { createActiveWorkflow, createWorkflow, newWorkflow, testDb } from '@n8n/backend-test-utils';
 import { WorkflowsConfig } from '@n8n/config';
-import { UNPUBLISH_VERSION_SENTINEL } from '@n8n/db';
 import {
+	UNPUBLISH_VERSION_SENTINEL,
+	WorkflowPublicationOutbox,
 	WorkflowPublicationOutboxRepository,
 	WorkflowPublicationRetryStateRepository,
 	WorkflowRepository,
@@ -110,6 +111,22 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		await repository.enqueue(workflow.id, workflow.versionId, 'publish');
 
 		expect(await retryStateRepository.findOneBy({ workflowId: workflow.id })).toBeNull();
+	});
+
+	it('finds no due retry while the in-flight records fill the limit', async () => {
+		for (const workflow of [await createActiveWorkflow(), await createActiveWorkflow()]) {
+			await retryStateRepository.scheduleRetry(workflow.id, workflow.versionId);
+		}
+		await retryStateRepository
+			.createQueryBuilder()
+			.update()
+			.set({ updatedAt: new Date('2000-01-01T00:00:00.000Z') })
+			.execute();
+		for (const workflow of [await createActiveWorkflow(), await createActiveWorkflow()]) {
+			await repository.enqueue(workflow.id, workflow.versionId, 'publish');
+		}
+
+		expect(await repository.findRetryDueWorkflowIds(2)).toEqual([]);
 	});
 
 	it('supersedes an existing pending record when re-enqueued for the same workflow', async () => {
@@ -243,6 +260,32 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		expect(await repository.findInFlightByWorkflowId(workflow.id)).toBeNull();
 	});
 
+	it.runIf(process.env.DB_TYPE === 'sqlite')(
+		'loads only the oldest pending record when claiming from a backlog',
+		async ({ onTestFinished }) => {
+			for (let i = 0; i < 10; i++) {
+				await repository.enqueue(`wf-${i}`, 'v-1', 'startup');
+			}
+
+			const loaded: string[] = [];
+			const { subscribers } = repository.manager.connection;
+			const subscriber = {
+				listenTo: () => WorkflowPublicationOutbox,
+				afterLoad(record: WorkflowPublicationOutbox) {
+					loaded.push(record.workflowId);
+				},
+			};
+			subscribers.push(subscriber);
+			onTestFinished(() => {
+				subscribers.splice(subscribers.indexOf(subscriber), 1);
+			});
+
+			await repository.claimNextPendingRecord();
+
+			expect(loaded).toEqual(['wf-0']);
+		},
+	);
+
 	it('claims pending records in FIFO order', async () => {
 		await repository.enqueue('wf-1', 'v-1', 'publish');
 		await repository.enqueue('wf-2', 'v-1', 'publish');
@@ -325,6 +368,23 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		const record = await repository.findOneBy({ id: claimed.id });
 		expect(record?.status).toBe('failed');
 		expect(record?.errorMessage).toBe('boom');
+	});
+
+	describe('hasLaterPublishRequest', () => {
+		it('is true only when a publish or unpublish was requested after the record', async () => {
+			await repository.enqueue('wf-1', 'v-1', 'publish');
+			const record = await repository.claimNextPendingRecord();
+			assert(record);
+
+			expect(await repository.hasLaterPublishRequest(record)).toBe(false);
+
+			await repository.enqueue('wf-2', 'v-1', 'publish');
+			await repository.enqueue('wf-1', 'v-1', 'reconcile');
+			expect(await repository.hasLaterPublishRequest(record)).toBe(false);
+
+			await repository.enqueue('wf-1', 'v-1', 'publish');
+			expect(await repository.hasLaterPublishRequest(record)).toBe(true);
+		});
 	});
 
 	it('throws when transitioning a record that is not in progress', async () => {

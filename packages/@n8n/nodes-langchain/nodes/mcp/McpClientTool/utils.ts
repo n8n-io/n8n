@@ -1,14 +1,18 @@
 import { DynamicStructuredTool, type DynamicStructuredToolInput } from '@langchain/core/tools';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { CompatibilityCallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+	CompatibilityCallToolResultSchema,
+	type CallToolResult,
+} from '@modelcontextprotocol/sdk/types.js';
+import { isRecord } from '@n8n/utils/is-record';
 import { type IDataObject } from 'n8n-workflow';
 import { z } from 'zod';
 
-import { convertJsonSchemaToZod } from '@utils/schemaParsing';
+import { convertJsonSchemaToZod, zodKind } from '@utils/schemaParsing';
 
 import type { McpToolIncludeMode } from './types';
 import type { McpTool } from '../shared/types';
-import { isStructuredContent } from '../shared/utils';
+import { getMcpHttpErrorMessage, isMcpContentArray, isStructuredContent } from '../shared/utils';
 
 export function getSelectedTools({
 	mode,
@@ -48,7 +52,7 @@ export const getErrorDescriptionFromToolCall = (result: unknown): string | undef
 			return result.toolResult;
 		}
 		if ('message' in result && typeof result.message === 'string') {
-			return result.message;
+			return getMcpHttpErrorMessage(result) ?? result.message;
 		}
 	}
 
@@ -71,11 +75,15 @@ export const createCallTool =
 
 		let result: Awaited<ReturnType<Client['callTool']>>;
 
-		function handleError(error: unknown) {
+		function handleError(error: unknown): CallToolResult {
 			const errorDescription =
 				getErrorDescriptionFromToolCall(error) ?? `Failed to execute tool "${name}"`;
 			onError(errorDescription);
-			return errorDescription;
+			const content =
+				isRecord(error) && isMcpContentArray(error.content)
+					? error.content
+					: [{ type: 'text' as const, text: errorDescription }];
+			return { isError: true, content };
 		}
 
 		try {
@@ -122,14 +130,8 @@ export function buildMcpToolName(serverName: string, toolName: string): string {
 	return maxPrefixLen > 0 ? `${sanitizedServerName.slice(0, maxPrefixLen)}_${toolName}` : toolName;
 }
 
-export function isZodObjectSchema(schema: z.ZodTypeAny): schema is z.ZodObject<z.ZodRawShape> {
-	// zod v4 exposes internals under `_zod.def` (type: 'object'); zod v3 under `_def` (typeName: 'ZodObject').
-	const internals = schema as {
-		_zod?: { def?: { type?: unknown } };
-		_def?: { typeName?: unknown };
-	};
-	if (internals._zod?.def) return internals._zod.def.type === 'object';
-	return internals._def?.typeName === 'ZodObject';
+export function isZodObjectSchema(schema: z.ZodType): schema is z.ZodObject<z.ZodRawShape> {
+	return zodKind(schema) === 'object';
 }
 
 export function mcpToolToDynamicTool(

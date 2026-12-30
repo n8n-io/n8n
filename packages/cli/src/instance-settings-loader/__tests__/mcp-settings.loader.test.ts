@@ -27,12 +27,17 @@ describe('McpSettingsLoader', () => {
 
 	describe('gating', () => {
 		it('returns "skipped" when mcpManagedByEnv is false', async () => {
-			const loader = createLoader({ mcpManagedByEnv: false, mcpAccessEnabled: true });
+			const loader = createLoader({
+				mcpManagedByEnv: false,
+				mcpAccessEnabled: true,
+				mcpSkillsEnabled: true,
+			});
 
 			const result = await loader.run();
 
 			expect(result).toBe('skipped');
 			expect(mcpSettingsService.setEnabled).not.toHaveBeenCalled();
+			expect(mcpSettingsService.setSkillsEnabled).not.toHaveBeenCalled();
 		});
 	});
 
@@ -53,6 +58,31 @@ describe('McpSettingsLoader', () => {
 
 			expect(result).toBe('created');
 			expect(mcpSettingsService.setEnabled).toHaveBeenCalledWith(false);
+		});
+
+		it.each([false, true])('applies the Skills switch when set to %s', async (mcpSkillsEnabled) => {
+			const loader = createLoader({ mcpManagedByEnv: true, mcpSkillsEnabled });
+
+			await loader.run();
+
+			expect(mcpSettingsService.setSkillsEnabled).toHaveBeenCalledWith(mcpSkillsEnabled);
+		});
+
+		it('applies the preferences switch when it is set', async () => {
+			const loader = createLoader({ mcpManagedByEnv: true, mcpPreferencesEnabled: false });
+
+			await loader.run();
+
+			expect(mcpSettingsService.setPreferencesEnabled).toHaveBeenCalledWith(false);
+		});
+
+		it('keeps the Preferences and Skills settings when both are unset', async () => {
+			const loader = createLoader({ mcpManagedByEnv: true });
+
+			await loader.run();
+
+			expect(mcpSettingsService.setPreferencesEnabled).not.toHaveBeenCalled();
+			expect(mcpSettingsService.setSkillsEnabled).not.toHaveBeenCalled();
 		});
 	});
 });

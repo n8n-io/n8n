@@ -395,3 +395,49 @@ describe('schema-validator', () => {
 		});
 	});
 });
+
+describe('schema-validator messages', () => {
+	let tmpRoot: string;
+	let previousDirs: string[];
+
+	beforeAll(() => {
+		previousDirs = getSchemaBaseDirs();
+		tmpRoot = mkdtempSync(path.join(tmpdir(), 'sdk-schema-messages-'));
+		const nodeDir = path.join(tmpRoot, 'nodes', 'custom-pkg', 'payload');
+		mkdirSync(nodeDir, { recursive: true });
+		writeFileSync(
+			path.join(nodeDir, 'v1.schema.js'),
+			`module.exports = function ({ z }) {
+	return z.object({ parameters: z.object({ payload: z.unknown(), count: z.number().optional() }) });
+};
+`,
+		);
+		setSchemaBaseDirs([tmpRoot]);
+	});
+
+	afterAll(() => {
+		rmSync(tmpRoot, { recursive: true, force: true });
+		setSchemaBaseDirs(previousDirs);
+	});
+
+	it('names a missing value for z.unknown() in words, not as "nonoptional"', () => {
+		const result = validateNodeConfig('custom-pkg.payload', 1, { parameters: {} });
+
+		expect(result.errors).toEqual([
+			{
+				path: 'parameters.payload',
+				message: 'Required field "parameters.payload" is missing. Expected a value.',
+			},
+		]);
+	});
+
+	it.each([Infinity, NaN])('names a rejected number %s, not as "number"', (count) => {
+		const result = validateNodeConfig('custom-pkg.payload', 1, {
+			parameters: { payload: 'x', count },
+		});
+
+		expect(result.errors.map((e) => e.message)).toEqual([
+			`Field "parameters.count" has wrong type. Expected number, but got ${count}.`,
+		]);
+	});
+});

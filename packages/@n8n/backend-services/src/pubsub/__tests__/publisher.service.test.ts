@@ -172,6 +172,7 @@ describe('Publisher', () => {
 			'relay-agent-execution-update',
 			'cancel-agent-chat-execution',
 			'relay-agent-background-tasks-update',
+			'relay-agent-thread-title-update',
 			'relay-agent-message-queue-update',
 			'relay-agent-update',
 			'display-workflow-activation',
@@ -180,6 +181,11 @@ describe('Publisher', () => {
 			'display-workflow-publication-status',
 			'reload-public-api-rate-limit-settings',
 			'promotion-environment-changed',
+			// Debounce keys on the command name only, so two agents changed within the
+			// window would lose one invalidation.
+			'agent-tasks-changed',
+			'reload-agents-settings',
+			'agent-queue-available',
 		] as const)('should not debounce `%s`', async (command) => {
 			const publisher = new Publisher(
 				logger,

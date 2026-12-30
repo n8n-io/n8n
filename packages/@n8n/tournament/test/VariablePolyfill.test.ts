@@ -323,6 +323,44 @@ describe('jsVariablePolyfill', () => {
 		});
 	});
 
+	describe('statements after the first do not change how the first resolves', () => {
+		const trailingDeclarations = [
+			['var', 'var NAME'],
+			['let', 'let NAME'],
+			['const', 'const NAME = 0'],
+			['function', 'function NAME() {}'],
+			['class', 'class NAME {}'],
+		];
+
+		it.each(trailingDeclarations)(
+			'%s declaration: read resolves through the data context',
+			(_, declaration) => {
+				const expression = `{{ value; ${declaration.replace('NAME', 'value')} }}`;
+				expect(evaluator.execute(expression, { value: 42 })).toBe(42);
+			},
+		);
+
+		it.each(trailingDeclarations)(
+			'%s declaration: a name that is also a host global resolves through the data context',
+			(_, declaration) => {
+				const expression = `{{ typeof process; ${declaration.replace('NAME', 'process')} }}`;
+				expect(evaluator.execute(expression, {})).toBe('undefined');
+			},
+		);
+
+		it('declaration in a text and code expression', () => {
+			expect(evaluator.execute('type: {{ typeof process; var process }}', {})).toBe(
+				'type: undefined',
+			);
+		});
+
+		it('declaration after an object literal', () => {
+			expect(evaluator.execute('{{ {a: typeof process}); var process; ({} }}', {})).toEqual({
+				a: 'undefined',
+			});
+		});
+	});
+
 	describe('bindings are left alone', () => {
 		it.each([
 			['rest property', '{{ (() => { const {...rest} = value; return rest.a; })() }}'],

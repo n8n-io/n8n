@@ -6,6 +6,7 @@ import { createTestingPinia } from '@pinia/testing';
 
 import SqlEditor from '@/features/shared/editors/components/SqlEditor/SqlEditor.vue';
 import { renderComponent, type RenderOptions } from '@/__tests__/render';
+import { EditorView } from '@codemirror/view';
 import { waitFor } from '@testing-library/vue';
 import { userEvent } from '@testing-library/user-event';
 import { setActivePinia } from 'pinia';
@@ -197,6 +198,25 @@ describe('SqlEditor.vue', () => {
 		// Output should have the same number of lines as the input
 		expect(getByTestId('sql-editor-container').getElementsByClassName('cm-line').length).toEqual(
 			getByTestId(EXPRESSION_OUTPUT_TEST_ID).getElementsByClassName('cm-line').length,
+		);
+	});
+
+	it('updates the rendered output as the query is edited', async () => {
+		mockResolveExpression().mockReturnValue(3);
+		const { getByTestId, container } = renderComponent(SqlEditor, {
+			...DEFAULT_SETUP,
+			props: { ...DEFAULT_SETUP.props, modelValue: 'SELECT ' },
+		});
+		await focusEditor(container);
+		const editor = EditorView.findFromDOM(container.querySelector('.cm-content') as HTMLElement);
+
+		editor?.dispatch({
+			changes: { from: editor.state.doc.length, insert: '{{ 1 + 2 }}' },
+			userEvent: 'input.type',
+		});
+
+		await waitFor(() =>
+			expect(getByTestId(EXPRESSION_OUTPUT_TEST_ID)).toHaveTextContent('SELECT 3'),
 		);
 	});
 

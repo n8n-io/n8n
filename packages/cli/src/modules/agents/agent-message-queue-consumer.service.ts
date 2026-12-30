@@ -1,7 +1,16 @@
-import { AGENT_CHAT_ERROR_CODES, type AgentSseEvent } from '@n8n/api-types';
+import {
+	AGENT_CHAT_ERROR_CODES,
+	type AgentIntegrationConfig,
+	type AgentSseEvent,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { UserRepository, type User } from '@n8n/db';
-import { OnShutdown } from '@n8n/decorators';
+import { UserRepository, type OperationContext, type User } from '@n8n/db';
+import {
+	HIGHEST_SHUTDOWN_PRIORITY,
+	OnPubSubEvent,
+	OnShutdown,
+	type PubSubCommandMap,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 
@@ -10,6 +19,8 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AgentsCredentialProvider } from './adapters/agents-credential-provider';
 import { AgentChatExecutionService } from './agent-chat-execution.service';
+import { AgentClusterService } from './agent-cluster.service';
+import { isAgentExecutionInterrupted } from './agent-execution-interrupted.error';
 import { AgentExecutionOrchestratorService } from './agent-execution-orchestrator.service';
 import { AgentExecutionService } from './agent-execution.service';
 import { AgentMessageQueueService, type ClaimedAgentMessage } from './agent-message-queue.service';
@@ -19,11 +30,21 @@ import { AgentTestRunService } from './agent-test-run.service';
 import type { AgentExecutionThread } from './entities/agent-execution-thread.entity';
 import type { AgentChatBridge } from './integrations/agent-chat-bridge';
 import { ChatIntegrationService } from './integrations/chat-integration.service';
+import { type AgentTurnClaim, AgentTurnGate, TURN_PRIORITY } from './queue/agent-turn-gate.service';
+import { AgentTurnPlacement } from './queue/agent-turn-placement.service';
+import { AgentTurnQueue } from './queue/agent-turn-queue.service';
 import { AgentMessageQueueRepository } from './repositories/agent-message-queue.repository';
 import { canUseSystemAgent } from './system-agents/system-agent-access';
 import { SystemAgentExecutionService } from './system-agents/system-agent-execution.service';
 import { SystemAgentRegistry } from './system-agents/system-agent-registry';
 import { chatSurfaceForKind, type AgentChatSurface } from './utils/agent-thread-access';
+import { createRunOperationContext } from './utils/run-operation-context';
+
+/**
+ * A drain job runs the queued messages of one thread: chat messages, chat
+ * platform messages and stop reports. Most of them have a person who waits.
+ */
+const DRAIN_PRIORITY = TURN_PRIORITY.chat;
 
 @Service()
 export class AgentMessageQueueConsumer {
@@ -46,11 +67,16 @@ export class AgentMessageQueueConsumer {
 		private readonly logger: Logger,
 		private readonly systemAgents: SystemAgentRegistry,
 		private readonly systemAgentExecution: SystemAgentExecutionService,
+		private readonly placement: AgentTurnPlacement,
+		private readonly turnQueue: AgentTurnQueue,
+		private readonly cluster: AgentClusterService,
+		private readonly gate: AgentTurnGate,
 	) {}
 
+	/** Start on a main: scan the queue, claim local work, and send worker turns to workers. */
 	start(): void {
 		this.stopped = false;
-		this.queue.onAvailable = (threadId) => this.kick(threadId);
+		this.queue.onAvailable = (threadId) => this.kick(threadId, { dispatch: true });
 		this.timer = setInterval(() => {
 			void this.scan();
 		}, 5_000);
@@ -58,11 +84,45 @@ export class AgentMessageQueueConsumer {
 		void this.scan();
 	}
 
-	@OnShutdown()
+	/**
+	 * Start on a worker. Workers do not scan: they only drain the threads that
+	 * drain jobs name. Messages accepted on a worker, for example a stop
+	 * report, are announced to mains, which dispatch them.
+	 */
+	startOnWorker(): void {
+		this.stopped = false;
+		// Work accepted here, for example a steer or a stop report, goes back on the agent queue.
+		this.queue.onAvailable = (threadId) => {
+			this.turnQueue.enqueueDrain(threadId, DRAIN_PRIORITY).catch((error: unknown) => {
+				this.logger.warn('Failed to send an agent turn to the agent queue', { threadId, error });
+			});
+		};
+	}
+
+	/** Run a drain job: claim and run the messages of one thread that this worker may run. */
+	async drainForJob(threadId: string): Promise<void> {
+		if (this.stopped || this.activeThreads.has(threadId)) return;
+		this.activeThreads.add(threadId);
+		try {
+			await this.drain(threadId);
+		} finally {
+			this.activeThreads.delete(threadId);
+		}
+	}
+
+	/** Stop claiming at once, while running turns drain. See `AgentShutdownDrain`. */
+	@OnShutdown(HIGHEST_SHUTDOWN_PRIORITY)
 	stop(): void {
 		this.stopped = true;
 		clearInterval(this.timer);
 		this.queue.onAvailable = undefined;
+	}
+
+	/** Another process accepted work. Try to claim it here at once, not on the next scan. */
+	@OnPubSubEvent('agent-queue-available', { instanceType: 'main' })
+	handleQueueAvailable({ threadId }: PubSubCommandMap['agent-queue-available']): void {
+		// The process that accepted the work sends the drain job. Only claim local work here.
+		this.kick(threadId, { dispatch: false });
 	}
 
 	/** Find queued sessions after a missed notification, a restart, or acceptance on another main. */
@@ -70,7 +130,15 @@ export class AgentMessageQueueConsumer {
 		if (this.stopped || this.scanning) return;
 		this.scanning = true;
 		try {
-			for (const threadId of await this.repository.findThreadIds()) this.kick(threadId);
+			for (const threadId of await this.repository.findThreadIds()) {
+				this.kick(threadId, { dispatch: false });
+			}
+			// One main sends drain jobs for missed notifications, so mains do not race to send them.
+			if (this.placement.dispatchEnabled && this.cluster.isLeader) {
+				for (const threadId of await this.repository.findDispatchableThreadIds()) {
+					await this.dispatch(threadId);
+				}
+			}
 			await this.previewStreams.closeSettledStreams();
 		} catch (error) {
 			this.logger.warn('Failed to scan queued agent messages', { error });
@@ -79,9 +147,33 @@ export class AgentMessageQueueConsumer {
 		}
 	}
 
-	/** Start a local drain attempt. Database claims coordinate ownership across mains. */
-	private kick(threadId: string): void {
-		if (this.stopped || this.activeThreads.has(threadId)) return;
+	/**
+	 * Send a drain job when an agent worker is registered and the thread's next
+	 * message is one that workers run. Without a worker, mains run the turn. A
+	 * job for a main-only message would only wait in the queue and count toward
+	 * its limit, so do nothing in both cases.
+	 */
+	private async dispatch(threadId: string): Promise<void> {
+		if (!this.placement.dispatchEnabled || !(await this.placement.workersAvailable())) return;
+		try {
+			const next = await this.repository.findNextPending(threadId);
+			// Chat platform messages go to workers only for the platforms that placement allows.
+			if (!next || !this.placement.isWorkerKind(next.kind, next.platform)) return;
+			await this.turnQueue.enqueueDrain(threadId, DRAIN_PRIORITY);
+		} catch (error) {
+			// The leader scan sends it again, and after the fallback wait a main runs it.
+			this.logger.warn('Failed to send an agent turn to a worker', { threadId, error });
+		}
+	}
+
+	/**
+	 * Start a local drain attempt, and send a drain job when asked. Database
+	 * claims coordinate ownership across processes.
+	 */
+	private kick(threadId: string, { dispatch }: { dispatch: boolean }): void {
+		if (this.stopped) return;
+		if (dispatch) void this.dispatch(threadId);
+		if (this.activeThreads.has(threadId)) return;
 		this.activeThreads.add(threadId);
 		void this.drain(threadId)
 			.catch((error: unknown) => {
@@ -93,21 +185,50 @@ export class AgentMessageQueueConsumer {
 	/** Run messages in queue order until the session is empty, blocked, or unavailable on this main. */
 	private async drain(threadId: string): Promise<void> {
 		while (!this.stopped) {
-			if (!(await this.consumeNext(threadId))) return;
+			// An enqueue inside an agent turn can start this drain. Its turns take claims of their own.
+			if (!(await this.gate.outsideClaims(async () => await this.consumeNext(threadId)))) return;
+			// A turn ended here, so a turn that this main held may have room now. Workers do not scan.
+			if (this.timer && this.gate.hasHeldTurns) void this.scan();
 		}
 	}
 
 	/** Claim and process one message. A bridge lease prevents teardown until the attempt finishes. */
 	private async consumeNext(threadId: string): Promise<boolean> {
 		let lease: ReturnType<ChatIntegrationService['acquireQueueBridge']>;
+		/** The connection of a head message that found no ready bridge. */
+		let cold:
+			| { agentId: string; projectId: string; connection: AgentIntegrationConfig }
+			| undefined;
+		let turnClaim: AgentTurnClaim | undefined;
 		const controller = new AbortController();
 		try {
 			const claim = await this.chatExecutionService.withTurnLock(threadId, async (signal) => {
 				signal.throwIfAborted();
 
 				const claimed = await this.queue.claimNext(threadId, async (item, thread, ctx) => {
+					cold = undefined;
 					if (this.stopped) return false;
-					if (item.payload.kind !== 'integration') return true;
+					// An integration message stores its chat platform as the origin source.
+					const platform =
+						item.payload.kind === 'integration'
+							? (item.message.origin?.source ?? undefined)
+							: undefined;
+					// The last check: a place counts as taken until the execution starts, so take it
+					// only when every other check passed. Placement also leaves worker turns to workers,
+					// and keeps the platforms that need the connection of a main off workers.
+					const takePlace = async () => {
+						turnClaim?.release();
+						turnClaim = await this.placement.claimQueued(
+							item.payload.kind,
+							item.createdAt,
+							platform,
+						);
+						return turnClaim !== undefined;
+					};
+					if (item.payload.kind !== 'integration') return await takePlace();
+					// A worker's claim holds no place, so check it first: a worker never looks up or
+					// builds a connection for a platform that stays on mains.
+					if (this.cluster.isWorker && !(await takePlace())) return false;
 
 					const source = item.message.origin?.source;
 					if (!source) throw new UnexpectedError('Queued integration input has no source');
@@ -123,16 +244,15 @@ export class AgentMessageQueueConsumer {
 					if (this.stopped) return false;
 
 					// Removed connections fail the item. A missing or closing bridge leaves it pending.
-					if (!connection) return true;
+					if (!connection) return await takePlace();
 
-					lease = this.integrations.acquireQueueBridge(
-						thread.agentId,
-						source,
-						item.payload.credentialId,
-					);
+					lease = this.integrations.leaseBridge(thread.agentId, connection);
+					if (!lease) cold = { agentId: thread.agentId, projectId: thread.projectId, connection };
 
-					return lease !== undefined;
+					return lease !== undefined && (await takePlace());
 				});
+				// The claim started the execution, so the running execution counts from now on.
+				turnClaim?.release();
 
 				if (!claimed) return null;
 
@@ -155,7 +275,14 @@ export class AgentMessageQueueConsumer {
 				return claimed;
 			});
 
-			if (!claim) return false;
+			if (!claim) {
+				// Building a worker's send-only connection calls the chat platform and
+				// reads the credential. That happens here, not in the claim transaction,
+				// which holds the thread lock and one pool connection. Then claim again.
+				if (!cold || this.stopped) return false;
+				const { agentId, projectId, connection } = cold;
+				return await this.integrations.warmBridge(agentId, projectId, connection);
+			}
 
 			await this.chatExecutionService.settle(
 				claim.admission.executionId,
@@ -164,6 +291,7 @@ export class AgentMessageQueueConsumer {
 
 			return true;
 		} finally {
+			turnClaim?.release();
 			lease?.release();
 		}
 	}
@@ -185,6 +313,8 @@ export class AgentMessageQueueConsumer {
 		try {
 			if (surface && sender) {
 				const user = await this.getThreadOwner(thread, surface);
+				// One `ctx` for the whole run. Later changes put the identity of the run in `security`.
+				const ctx = createRunOperationContext(user);
 				sender.send({
 					type: 'execution-started',
 					...(payload.kind !== 'integration' && payload.stopReportId ? { stopReport: true } : {}),
@@ -198,9 +328,9 @@ export class AgentMessageQueueConsumer {
 				if (payload.kind === 'system') {
 					await this.systemAgentExecution.consume(claim, user, signal, sender.send);
 				} else if (payload.kind === 'n8n_chat') {
-					await this.consumeN8nChat(claim, user, signal, sender.send);
+					await this.consumeN8nChat(claim, user, signal, sender.send, ctx);
 				} else {
-					await this.consumePreview(claim, user, signal, sender.send);
+					await this.consumePreview(claim, user, signal, sender.send, ctx);
 				}
 			} else {
 				signal.throwIfAborted();
@@ -217,7 +347,9 @@ export class AgentMessageQueueConsumer {
 				return;
 			}
 
-			sender?.send(toChatErrorEvent(error, 'Chat failed'));
+			// The runtime may throw a plain abort error. The signal holds why this process stopped the turn.
+			const reported = isAgentExecutionInterrupted(signal.reason) ? signal.reason : error;
+			sender?.send(toChatErrorEvent(reported, 'Chat failed'));
 			this.logger.warn('Queued agent message failed', {
 				queueId: item.id,
 				executionId: admission.executionId,
@@ -263,6 +395,7 @@ export class AgentMessageQueueConsumer {
 		user: User,
 		signal: AbortSignal,
 		send: (event: AgentSseEvent) => void,
+		ctx: OperationContext,
 	): Promise<void> {
 		const { thread, admission, payload } = claim;
 		if (payload.kind !== 'preview') return;
@@ -280,6 +413,7 @@ export class AgentMessageQueueConsumer {
 				thread.projectId,
 				user,
 				thread.agentId,
+				ctx,
 			),
 		});
 
@@ -300,6 +434,7 @@ export class AgentMessageQueueConsumer {
 		}
 
 		const result = await this.testRunService.executePreparedDraftRun({
+			ctx,
 			agentId: thread.agentId,
 			projectId: thread.projectId,
 			user,
@@ -316,6 +451,9 @@ export class AgentMessageQueueConsumer {
 			errorMode: 'forward',
 			onChunk: (chunk) => emitChunkEvents(chunk, send),
 			onBudgetNotice: (notice) => send({ type: 'budget-notice', ...notice }),
+			onGuardrailNotice: (notice) =>
+				send({ type: 'guardrail-notice', outcome: 'approval-failed', ...notice }),
+			...(payload.mode ? { chatMode: payload.mode } : {}),
 		});
 
 		if (result.status === 'completed')
@@ -327,10 +465,12 @@ export class AgentMessageQueueConsumer {
 		user: User,
 		signal: AbortSignal,
 		send: (event: AgentSseEvent) => void,
+		ctx: OperationContext,
 	): Promise<void> {
 		const { thread, admission, payload } = claim;
 		if (payload.kind !== 'n8n_chat') return;
 		const stream = this.orchestrator.executeForN8nChatPublished({
+			ctx,
 			agentId: thread.agentId,
 			projectId: thread.projectId,
 			user,

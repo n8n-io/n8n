@@ -1,0 +1,70 @@
+{
+	"name": "SAP OData Function Import (V4, CAP mock)",
+	"nodes": [
+		{
+			"parameters": {},
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 0],
+			"id": "trigger-001",
+			"name": "When clicking 'Execute workflow'"
+		},
+		{
+			"parameters": {
+				"authentication": "sapODataApi",
+				"servicePath": {
+					"__rl": true,
+					"mode": "path",
+					"value": "/odata/v4/zmock/"
+				},
+				"resource": "functionImport",
+				"functionName": {
+					"__rl": true,
+					"mode": "list",
+					"value": "Function::GetCustomerCount"
+				},
+				"functionParameters": "{\"country\":\"DE\"}",
+				"advancedOptions": {
+					"odataVersion": "v4"
+				}
+			},
+			"type": "n8n-nodes-base.sapOData",
+			"typeVersion": 1,
+			"position": [220, 0],
+			"id": "function-import-001",
+			"name": "SAP OData",
+			"credentials": {
+				"sapODataApi": {
+					"id": "cred-001",
+					"name": "SAP system"
+				}
+			}
+		}
+	],
+	"pinData": {
+		"SAP OData": [
+			{
+				"json": {
+					"value": 4
+				}
+			}
+		]
+	},
+	"connections": {
+		"When clicking 'Execute workflow'": {
+			"main": [
+				[
+					{
+						"node": "SAP OData",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"active": false,
+	"settings": {
+		"executionOrder": "v1"
+	}
+}

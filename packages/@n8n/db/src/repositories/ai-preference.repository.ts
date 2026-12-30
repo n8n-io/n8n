@@ -1,12 +1,16 @@
-import type { AiPreferenceSortOption, AiPreferenceTarget } from '@n8n/api-types';
+import type { AiPreferenceScope, AiPreferenceSortOption, AiPreferenceTarget } from '@n8n/api-types';
 import { Service } from '@n8n/di';
+import { ConflictError } from '@n8n/errors';
 import { DataSource, In, IsNull, Not, Raw } from '@n8n/typeorm';
 import type { FindOptionsOrder, FindOptionsWhere } from '@n8n/typeorm';
 
 import { AiPreference } from '../entities';
 import { BaseRepository } from './base-repository';
+import type { OperationContext } from '../services/transaction';
 import { TransactionRunner } from '../services/transaction';
+import { chunkIds } from '../utils/chunk-ids';
 import { escapeLike, LIKE_ESCAPE_CLAUSE } from '../utils/escape-like';
+import { isUniqueConstraintError } from '../utils/is-unique-constraint-error';
 
 /** `'all'` skips the filter. A full id list could exceed SQLite's bound-parameter limit. */
 export type ReadableProjects = string[] | 'all';
@@ -29,6 +33,7 @@ export type AiPreferencePageQuery = VisibleAiPreferencesQuery & {
 	/** Case-insensitive substring of the content. Never widens what the caller may see. */
 	search?: string;
 	sortBy?: AiPreferenceSortOption;
+	scope?: AiPreferenceScope;
 };
 
 @Service()
@@ -42,9 +47,62 @@ export class AiPreferenceRepository extends BaseRepository<AiPreference> {
 		return await this.find({ where: visibleTo(query, false), order: ORDER });
 	}
 
+	/** The condition is checked by the write, so a changed row cannot be overwritten. */
+	async updateIfUnchanged(
+		previous: AiPreference,
+		changes: Pick<AiPreference, 'content' | 'userId' | 'projectId'>,
+		ctx: OperationContext = {},
+	): Promise<AiPreference> {
+		// Advance the timestamp even when two saves occur in the same millisecond.
+		const updatedAt = new Date(Math.max(Date.now(), previous.updatedAt.getTime() + 1));
+		const result = await this.managerFor(ctx).update(AiPreference, unchangedRow(previous), {
+			...changes,
+			updatedAt,
+		});
+		if (result.affected !== 1) throw preferenceChanged();
+		return Object.assign(new AiPreference(), previous, changes, { updatedAt });
+	}
+
+	async deleteIfUnchanged(previous: AiPreference, ctx: OperationContext = {}): Promise<void> {
+		const result = await this.managerFor(ctx).delete(AiPreference, unchangedRow(previous));
+		if (result.affected !== 1) throw preferenceChanged();
+	}
+
+	/** Check a preview. Updates and deletes repeat this condition in the write itself. */
+	async checkUnchanged(previous: AiPreference, ctx: OperationContext): Promise<void> {
+		if (!(await this.managerFor(ctx).exists(AiPreference, { where: unchangedRow(previous) }))) {
+			throw preferenceChanged();
+		}
+	}
+
+	async createPreference(row: AiPreference, ctx: OperationContext = {}): Promise<AiPreference> {
+		const now = new Date();
+		const created = this.create({ ...row, createdAt: now, updatedAt: now });
+		try {
+			// A create must never replace an existing row.
+			await this.managerFor(ctx).insert(AiPreference, created);
+		} catch (error) {
+			if (isUniqueConstraintError(error)) throw preferenceChanged();
+			throw error;
+		}
+		return created;
+	}
+
+	async findForTarget(
+		target: AiPreferenceTarget,
+		ctx: OperationContext = {},
+	): Promise<AiPreference[]> {
+		return await this.managerFor(ctx).find(AiPreference, { where: whereTarget(target) });
+	}
+
+	async findForChange(id: string, ctx: OperationContext = {}): Promise<AiPreference | null> {
+		return await this.managerFor(ctx).findOne(AiPreference, { where: { id } });
+	}
+
 	/** Wider than `findApplicable`: an admin sees rows that never reach their own prompts. */
 	async findPageVisible(query: AiPreferencePageQuery): Promise<[AiPreference[], number]> {
-		const visible = visibleTo(query, query.allUsers);
+		const visible = visibleTo(query, query.allUsers, query.scope);
+		if (visible.length === 0) return [[], 0];
 		const { ids, search } = query;
 		// Each filter narrows every visibility branch, so it cannot reach past them.
 		const narrowing: FindOptionsWhere<AiPreference> = {
@@ -58,6 +116,10 @@ export class AiPreferenceRepository extends BaseRepository<AiPreference> {
 			skip: query.skip,
 			take: query.take,
 		});
+	}
+
+	async hasAny(): Promise<boolean> {
+		return await this.exists();
 	}
 
 	async countVisible(query: VisibleAiPreferencesQuery): Promise<number> {
@@ -91,9 +153,28 @@ export class AiPreferenceRepository extends BaseRepository<AiPreference> {
 		return count > 0;
 	}
 
+	async findByIdsWithRelations(ids: string[], ctx: OperationContext = {}): Promise<AiPreference[]> {
+		const rows: AiPreference[] = [];
+		for (const chunk of chunkIds(ids)) {
+			rows.push(
+				...(await this.managerFor(ctx).find(AiPreference, {
+					where: { id: In(chunk) },
+					relations: RELATIONS,
+				})),
+			);
+		}
+		return rows;
+	}
+
 	/** No visibility filter. The service authorizes the row before it returns or acts on it. */
-	async findByIdWithRelations(id: string): Promise<AiPreference | null> {
-		return await this.findOne({ where: { id }, relations: RELATIONS });
+	async findByIdWithRelations(
+		id: string,
+		ctx: OperationContext = {},
+	): Promise<AiPreference | null> {
+		return await this.managerFor(ctx).findOne(AiPreference, {
+			where: { id },
+			relations: RELATIONS,
+		});
 	}
 }
 
@@ -131,15 +212,35 @@ function containsIgnoringCase(term: string) {
 function visibleTo(
 	query: ApplicableAiPreferencesQuery,
 	allUsers: boolean,
+	scope?: AiPreferenceScope,
 ): Array<FindOptionsWhere<AiPreference>> {
-	const where: Array<FindOptionsWhere<AiPreference>> = [
-		{ userId: IsNull(), projectId: IsNull() },
-		allUsers ? { userId: Not(IsNull()) } : { userId: query.userId },
-	];
+	const where: Array<FindOptionsWhere<AiPreference>> = [];
 
-	if (query.projectIds === 'all') where.push({ projectId: Not(IsNull()) });
-	// `In([])` is not valid SQL on every driver.
-	else if (query.projectIds.length > 0) where.push({ projectId: In(query.projectIds) });
+	if (!scope || scope === 'instance') where.push({ userId: IsNull(), projectId: IsNull() });
+	if (!scope || scope === 'user') {
+		where.push(allUsers ? { userId: Not(IsNull()) } : { userId: query.userId });
+	}
+	if (!scope || scope === 'project') {
+		if (query.projectIds === 'all') where.push({ projectId: Not(IsNull()) });
+		// `In([])` is not valid SQL on every driver.
+		else if (query.projectIds.length > 0) where.push({ projectId: In(query.projectIds) });
+	}
 
 	return where;
+}
+
+function unchangedRow(previous: AiPreference): FindOptionsWhere<AiPreference> {
+	return {
+		id: previous.id,
+		content: previous.content,
+		userId: previous.userId ?? IsNull(),
+		projectId: previous.projectId ?? IsNull(),
+		updatedAt: previous.updatedAt,
+	};
+}
+
+function preferenceChanged(): ConflictError {
+	return new ConflictError('The Preference changed. Reload it and try again.', undefined, {
+		reason: 'stale',
+	});
 }

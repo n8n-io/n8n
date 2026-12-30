@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, inject, nextTick, onMounted, ref, useId, watch } from 'vue';
 import { useResizeObserver } from '@vueuse/core';
 import { N8nBadge, N8nButton, N8nIcon, N8nSpinner, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -20,11 +20,14 @@ const props = defineProps<{
 	connectLabel?: string;
 	connectAriaLabel?: string;
 	connectedLabel?: string;
+	/** The picker draws no leading icons. */
+	iconless?: boolean;
 }>();
 
 const emit = defineEmits<{
 	'open-detail': [item: ToolConnectionItem];
 	connect: [item: ToolConnectionItem];
+	disconnect: [item: ToolConnectionItem];
 	'select-credential': [item: ToolConnectionItem, authType: string, credentialId: string];
 	'credential-dropdown-open': [item: ToolConnectionItem];
 	'first-credential-connect': [item: ToolConnectionItem];
@@ -32,6 +35,7 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const installReasonId = useId();
 const credentialAdapter = inject(TOOL_CONNECTION_CREDENTIAL_ADAPTER_KEY, null);
 const creditsLabelKey = inject(TOOL_CONNECTION_CREDITS_LABEL_KEY, null);
 
@@ -105,7 +109,15 @@ const installBlocked = computed(
 );
 
 const isDisabled = computed(() => Boolean(props.item.disabled));
-const isRowNavigable = computed(() => props.item.kind !== 'service');
+const addDisabledReason = computed(() =>
+	props.item.kind === 'collection' ? props.item.addDisabledReason : undefined,
+);
+// Skill rows never had an icon, so they stay icon-less in a picker that does not opt in.
+const isIconless = computed(() => props.iconless || props.item.kind === 'skill');
+// A collection row has nothing to open in the picker. Its buttons do all the work.
+const isRowNavigable = computed(
+	() => props.item.kind !== 'service' && props.item.kind !== 'collection',
+);
 
 const restriction = computed(() =>
 	props.item.kind === 'node' ? props.item.restriction : undefined,
@@ -117,32 +129,53 @@ const isActivationBlocked = computed(
 const rowRef = ref<HTMLElement | null>(null);
 
 /**
- * Skill descriptions can be long, so a skill row cuts its description to two lines. The full
- * text shows in a tooltip, but only when the text is cut.
+ * Skill and collection rows cut long descriptions to two lines, and collection rows cut names to
+ * one line. A cut text shows in full in a tooltip.
  */
-const clampsDescription = computed(() => props.item.kind === 'skill');
+const clampsDescription = computed(
+	() => props.item.kind === 'skill' || props.item.kind === 'collection',
+);
+const clampsTitle = computed(() => props.item.kind === 'collection');
 const descriptionRef = ref<InstanceType<typeof N8nText> | null>(null);
+const titleRef = ref<InstanceType<typeof N8nText> | null>(null);
 const isDescriptionTruncated = ref(false);
+const isTitleTruncated = ref(false);
+
+function isCut(element: unknown) {
+	return (
+		element instanceof HTMLElement &&
+		(element.scrollHeight > element.clientHeight + 1 ||
+			element.scrollWidth > element.clientWidth + 1)
+	);
+}
 
 function measureDescription() {
-	const element: unknown = descriptionRef.value?.$el;
-	isDescriptionTruncated.value =
-		element instanceof HTMLElement && element.scrollHeight > element.clientHeight + 1;
+	isDescriptionTruncated.value = isCut(descriptionRef.value?.$el);
+}
+
+function measureTitle() {
+	isTitleTruncated.value = isCut(titleRef.value?.$el);
 }
 
 onMounted(() => {
 	if (clampsDescription.value) measureDescription();
+	if (clampsTitle.value) measureTitle();
 });
 useResizeObserver(
 	computed(() => (clampsDescription.value ? descriptionRef.value?.$el : null)),
 	measureDescription,
 );
+useResizeObserver(
+	computed(() => (clampsTitle.value ? titleRef.value?.$el : null)),
+	measureTitle,
+);
 watch(
-	() => props.item.description,
+	() => [props.item.title, props.item.description],
 	async () => {
-		if (!clampsDescription.value) return;
+		if (!clampsDescription.value && !clampsTitle.value) return;
 		await nextTick();
-		measureDescription();
+		if (clampsDescription.value) measureDescription();
+		if (clampsTitle.value) measureTitle();
 	},
 );
 
@@ -167,28 +200,51 @@ function handleRowClick() {
 }
 
 const mainActionRef = ref<HTMLElement | null>(null);
-/** Set when "Add" had focus, so focus can move once the button is gone. */
-let refocusAfterAdd = false;
+const addRef = ref<InstanceType<typeof N8nButton> | null>(null);
+const removeRef = ref<InstanceType<typeof N8nButton> | null>(null);
+/** Set when "Add" or "Remove" had focus, so focus can move once the button is gone. */
+let refocusAfterToggle = false;
+
+function hadFocus(event: MouseEvent) {
+	return (
+		event.currentTarget instanceof HTMLElement &&
+		event.currentTarget.contains(document.activeElement)
+	);
+}
 
 function handleSkillAdd(event: MouseEvent) {
-	refocusAfterAdd =
-		event.currentTarget instanceof HTMLElement &&
-		event.currentTarget.contains(document.activeElement);
+	refocusAfterToggle = hadFocus(event);
 	emit('connect', props.item);
 }
 
+function handleRemove(event: MouseEvent) {
+	refocusAfterToggle = hadFocus(event);
+	emit('disconnect', props.item);
+}
+
+function elementOf(button: InstanceType<typeof N8nButton> | null) {
+	const element: unknown = button?.$el;
+	return element instanceof HTMLElement ? element : null;
+}
+
 /**
- * "Added" is static text, so the focused "Add" button leaves the page when the
- * skill is added. Move focus to the row's own button (it opens the skill) so
- * keyboard users stay on the same row instead of falling back to the page.
+ * The focused "Add" or "Remove" button leaves the page when the item is added or
+ * removed. Move focus to the button that replaces it: Remove on a collection, the
+ * row's own button on a skill (it opens the skill), or Add after a remove. So
+ * keyboard users stay on the same row.
  */
 watch(
-	() => props.item.kind === 'skill' && props.item.attached,
+	() => (props.item.kind === 'skill' || props.item.kind === 'collection') && props.item.attached,
 	async (attached) => {
-		if (!attached || !refocusAfterAdd) return;
-		refocusAfterAdd = false;
+		if (!refocusAfterToggle) {
+			return;
+		}
+		refocusAfterToggle = false;
 		await nextTick();
-		mainActionRef.value?.focus();
+		const target = attached
+			? (elementOf(removeRef.value) ?? mainActionRef.value)
+			: elementOf(addRef.value);
+		target?.focus();
 	},
 );
 
@@ -207,6 +263,7 @@ function handleConnect() {
 			$style.row,
 			$style[`row--${item.kind}`],
 			{
+				[$style.rowIconless]: isIconless,
 				[$style.rowDisabled]: isDisabled,
 				[$style.rowRestricted]: !!restriction,
 				[$style.rowBlocked]: isActivationBlocked,
@@ -244,14 +301,27 @@ function handleConnect() {
 				</template>
 
 				<template v-else>
-					<ToolIcon
-						v-if="item.kind !== 'skill'"
-						:source="resolvedIcon"
-						:fallback-icon="placeholderIcon"
-					/>
+					<ToolIcon v-if="!isIconless" :source="resolvedIcon" :fallback-icon="placeholderIcon" />
 					<span :class="$style.text">
 						<span :class="$style.titleRow">
-							<N8nText :class="$style.title" tag="span" bold>{{ item.title }}</N8nText>
+							<N8nTooltip
+								:disabled="!isTitleTruncated"
+								as-child
+								placement="top-start"
+								:content-class="$style.fullTextTooltip"
+							>
+								<template #content>{{ item.title }}</template>
+								<N8nText
+									ref="titleRef"
+									:class="[$style.title, clampsTitle && $style.titleClamped]"
+									tag="span"
+									bold
+									:data-cut="isTitleTruncated || undefined"
+									:tabindex="isTitleTruncated && !isRowNavigable ? 0 : undefined"
+									data-test-id="tools-connection-row-title"
+									>{{ item.title }}</N8nText
+								>
+							</N8nTooltip>
 							<N8nTooltip
 								v-if="item.verified"
 								:content="i18n.baseText('communityNodeInfo.approved')"
@@ -279,7 +349,7 @@ function handleConnect() {
 							:disabled="!isDescriptionTruncated"
 							as-child
 							placement="top-start"
-							:content-class="$style.descriptionTooltip"
+							:content-class="$style.fullTextTooltip"
 						>
 							<template #content>{{ item.description }}</template>
 							<N8nText
@@ -289,11 +359,20 @@ function handleConnect() {
 								size="small"
 								color="text-light"
 								:data-cut="isDescriptionTruncated || undefined"
+								:tabindex="isDescriptionTruncated && !isRowNavigable ? 0 : undefined"
 								data-test-id="tools-connection-row-description"
 							>
 								{{ item.description }}
 							</N8nText>
 						</N8nTooltip>
+						<N8nText
+							v-if="installBlocked && !item.installing"
+							:id="installReasonId"
+							tag="span"
+							size="small"
+							color="text-light"
+							>{{ i18n.baseText('tools.connection.install.contactAdmin') }}</N8nText
+						>
 					</span>
 				</template>
 			</component>
@@ -301,7 +380,16 @@ function handleConnect() {
 		</div>
 
 		<div :class="$style.action">
+			<N8nText
+				v-if="item.kind === 'collection'"
+				size="small"
+				color="text-light"
+				data-test-id="tools-connection-row-summary"
+			>
+				{{ item.summary }}
+			</N8nText>
 			<RestrictedNodePopover
+				telemetry-source="tools_connection"
 				v-if="restriction"
 				:node-type-name="item.title"
 				:restriction="restriction"
@@ -320,24 +408,48 @@ function handleConnect() {
 				</span>
 				<template #content>{{ item.disabledReason }}</template>
 			</N8nTooltip>
-			<N8nButton
-				v-else-if="item.kind === 'skill' && !item.attached"
-				variant="outline"
-				size="small"
-				:aria-label="connectAriaLabel"
-				data-test-id="tools-connection-row-attach"
-				@click="handleSkillAdd"
+			<N8nTooltip
+				v-else-if="(item.kind === 'skill' || item.kind === 'collection') && !item.attached"
+				as-child
+				:content="addDisabledReason"
+				:disabled="!addDisabledReason"
+				:show-after="0"
+				placement="top"
 			>
-				{{ connectLabel ?? i18n.baseText('generic.add') }}
-			</N8nButton>
-			<span
-				v-else-if="item.kind === 'skill'"
-				:class="$style.statusMarker"
-				data-test-id="tools-connection-row-added"
-			>
-				<N8nIcon icon="check" :size="14" :class="$style.statusIconConnected" aria-hidden="true" />
-				{{ connectedLabel ?? i18n.baseText('tools.connection.action.added') }}
-			</span>
+				<N8nButton
+					ref="addRef"
+					variant="outline"
+					size="small"
+					:disabled="!!addDisabledReason"
+					focusable-when-disabled
+					:aria-label="connectAriaLabel"
+					data-test-id="tools-connection-row-attach"
+					@click="handleSkillAdd"
+				>
+					{{ connectLabel ?? i18n.baseText('generic.add') }}
+				</N8nButton>
+			</N8nTooltip>
+			<template v-else-if="item.kind === 'skill' || item.kind === 'collection'">
+				<span :class="$style.statusMarker" data-test-id="tools-connection-row-added">
+					<N8nIcon icon="check" :size="14" :class="$style.statusIconConnected" aria-hidden="true" />
+					{{ connectedLabel ?? i18n.baseText('tools.connection.action.added') }}
+				</span>
+				<N8nButton
+					v-if="item.kind === 'collection'"
+					ref="removeRef"
+					variant="ghost"
+					size="small"
+					:aria-label="
+						i18n.baseText('tools.connection.action.removeAriaLabel', {
+							interpolate: { name: item.title },
+						})
+					"
+					data-test-id="tools-connection-row-remove"
+					@click="handleRemove"
+				>
+					{{ i18n.baseText('tools.connection.settings.remove') }}
+				</N8nButton>
+			</template>
 			<N8nButton
 				v-else-if="item.kind === 'service'"
 				variant="outline"
@@ -376,20 +488,17 @@ function handleConnect() {
 				{{ i18n.baseText('tools.connection.action.connecting') }}
 			</span>
 			<template v-else-if="hasDirectAction">
-				<N8nTooltip
-					v-if="installBlocked && !item.installing"
-					:content="i18n.baseText('tools.connection.install.contactAdmin')"
-					placement="top"
-				>
-					<span>
-						<N8nButton
-							:label="actionLabel"
-							variant="outline"
-							size="small"
-							disabled
-							data-test-id="tools-connection-row-install"
-						/>
-					</span>
+				<N8nTooltip v-if="installBlocked && !item.installing" as-child placement="top">
+					<template #content>{{ i18n.baseText('tools.connection.install.contactAdmin') }}</template>
+					<N8nButton
+						:label="actionLabel"
+						variant="outline"
+						size="small"
+						disabled
+						focusable-when-disabled
+						:aria-describedby="installReasonId"
+						data-test-id="tools-connection-row-install"
+					/>
 				</N8nTooltip>
 				<N8nButton
 					v-else
@@ -432,6 +541,8 @@ function handleConnect() {
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/utils';
+
 .row {
 	display: flex;
 	align-items: center;
@@ -447,8 +558,8 @@ function handleConnect() {
 	}
 }
 
-.row--skill {
-	// Skill rows have no icon. Start the text on the same edge as the search icon.
+.rowIconless {
+	// The row has no icon. Start the text on the same edge as the search icon.
 	padding-inline-start: var(--spacing--xs);
 }
 
@@ -554,6 +665,12 @@ function handleConnect() {
 
 .title {
 	font-weight: var(--font-weight--medium);
+	overflow-wrap: anywhere;
+}
+
+.titleClamped {
+	min-width: 0;
+	@include utils.utils-ellipsis;
 }
 
 .verifiedIcon {
@@ -577,7 +694,7 @@ function handleConnect() {
 	overflow: hidden;
 }
 
-.descriptionTooltip {
+.fullTextTooltip {
 	max-width: calc(var(--spacing--5xl) * 2);
 	white-space: pre-line;
 	overflow-wrap: anywhere;

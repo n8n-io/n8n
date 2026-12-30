@@ -13,6 +13,10 @@ describe('resolveAIAPromptCaching', () => {
 			enabled: true,
 			anthropic: { ttl: '5m' },
 		});
+		expect(resolveAIAPromptCaching('google-vertex/claude-opus-5-5')).toEqual({
+			enabled: true,
+			anthropic: { ttl: '5m' },
+		});
 	});
 
 	it('returns enabled caching for OpenAI models', () => {
@@ -22,6 +26,7 @@ describe('resolveAIAPromptCaching', () => {
 	it('returns undefined when the provider does not support prompt caching', () => {
 		expect(resolveAIAPromptCaching('moonshotai/kimi-k3')).toBeUndefined();
 		expect(resolveAIAPromptCaching('google/gemini-2.5-pro')).toBeUndefined();
+		expect(resolveAIAPromptCaching('google-vertex/gemini-4-neon')).toBeUndefined();
 		expect(
 			resolveAIAPromptCaching({
 				provider: 'moonshotai',

@@ -1,4 +1,5 @@
 import type { AgentJsonConfig, InstanceAiEvalAgentExecutionResult } from '@n8n/api-types';
+import { getModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { Logger } from '@n8n/backend-common';
 import type { AgentEvalDataset, AgentEvalDatasetRepository, User } from '@n8n/db';
 import type { Mocked } from 'vitest';
@@ -66,7 +67,7 @@ const user = mock<User>({ id: 'user-1' });
 function makeConfig(over: Partial<AgentJsonConfig> = {}): AgentJsonConfig {
 	return {
 		name: 'Support Bot',
-		model: 'anthropic/claude-sonnet-4-5',
+		model: 'anthropic/claude-sonnet-5-5',
 		credential: 'cred-1',
 		instructions: 'Help customers with billing questions.',
 		tools: [{ type: 'node', name: 'lookupOrder', node: {} }],
@@ -107,7 +108,7 @@ describe('AgentEvalCaseGenerationService', () => {
 
 		generateMock.mockReset();
 		resolveModelMock.mockReset();
-		resolveModelMock.mockResolvedValue({ id: 'anthropic/claude-sonnet-4-5' });
+		resolveModelMock.mockResolvedValue({ id: 'anthropic/claude-sonnet-5-5' });
 		criteriaRunMock.mockReset();
 		criteriaRunMock.mockResolvedValue({ pass: true, reasoning: 'Satisfies the rule.' });
 
@@ -165,7 +166,7 @@ describe('AgentEvalCaseGenerationService', () => {
 	});
 
 	it('rejects an unsupported model provider', async () => {
-		agentConfigService.getConfig.mockResolvedValue(makeConfig({ model: 'ollama/llama3' }));
+		agentConfigService.getConfig.mockResolvedValue(makeConfig({ model: 'unsupported/model' }));
 
 		await expect(service.generateDraftCases(user, 'project-1', 'agent-1')).rejects.toThrow(
 			/not supported for case generation/,
@@ -903,6 +904,24 @@ describe('AgentEvalCaseGenerationService', () => {
 			const result = await service.previewRun(user, 'project-1', 'agent-1');
 
 			expect(result).toEqual({ status: 'failed' });
+		});
+	});
+
+	it('records the model call as an eval call of the agent', async () => {
+		let callContext: unknown;
+		generateMock.mockImplementation(async () => {
+			callContext = getModelCallContext();
+			return { structuredOutput: { cases: makeCases(6) } };
+		});
+
+		await service.generateDraftCases(user, 'project-1', 'agent-1');
+
+		expect(callContext).toEqual({
+			callerType: 'agent',
+			executionMode: 'evaluation',
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			userId: 'user-1',
 		});
 	});
 });

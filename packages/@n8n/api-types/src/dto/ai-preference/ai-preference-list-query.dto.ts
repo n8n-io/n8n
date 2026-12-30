@@ -22,7 +22,7 @@ export class AiPreferenceListQueryDto extends Z.class({
 		AI_PREFERENCES_MAX_PAGE_SIZE,
 		false,
 		AI_PREFERENCES_DEFAULT_PAGE_SIZE,
-	).refine((value) => value > 0, { message: 'Param `take` must be at least 1' }),
+	).refine((value) => value > 0, { error: 'Param `take` must be at least 1' }),
 	/**
 	 * Comma-separated row ids. Narrows the page to those rows, under the same visibility
 	 * rules as an unfiltered read. The plus menu resolves the text of the preferences a
@@ -44,14 +44,14 @@ export class AiPreferenceListQueryDto extends Z.class({
 		)
 		.pipe(
 			z
-				.array(z.string().uuid({ message: 'Param `ids` must contain UUIDs' }))
-				.min(1, { message: 'Param `ids` must name at least one id' })
+				.array(z.guid({ error: 'Param `ids` must contain UUIDs' }))
+				.min(1, { error: 'Param `ids` must name at least one id' })
 				.max(AI_PREFERENCES_MAX_IDS_FILTER)
 				.optional(),
 		),
 	sortBy: z
 		.enum(AI_PREFERENCES_SORT_OPTIONS, {
-			message: `sortBy must be one of: ${AI_PREFERENCES_SORT_OPTIONS.join(', ')}`,
+			error: `sortBy must be one of: ${AI_PREFERENCES_SORT_OPTIONS.join(', ')}`,
 		})
 		.optional(),
 	/** Case-insensitive substring match on the preference text. A blank term matches every row. */
@@ -60,5 +60,6 @@ export class AiPreferenceListQueryDto extends Z.class({
 		.trim()
 		.max(AI_PREFERENCES_MAX_SEARCH_LENGTH)
 		.optional()
-		.transform((value) => (value === '' ? undefined : value)),
+		.transform((value) => (value === '' ? undefined : value))
+		.optional(),
 }) {}

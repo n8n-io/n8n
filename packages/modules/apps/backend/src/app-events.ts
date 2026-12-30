@@ -1,9 +1,11 @@
-import type { AppVisibility } from '@n8n/api-types';
 import '@n8n/backend-services';
 
 export type AppActor = { userId?: string; threadId?: string };
 
 export type AppChangeSource = 'initial' | 'chat' | 'restore' | 'retry' | 'bindings';
+
+/** Who saved a bindings change: the n8n Assistant, or a user in Configure mode or the API. */
+export type AppBindingsChangeSource = 'assistant' | 'user';
 
 /** Data table reads are not counted. */
 export type AppInteractionType = 'workflow_run' | 'data_table_write' | 'agent_message';
@@ -11,17 +13,11 @@ export type AppInteractionType = 'workflow_run' | 'data_table_write' | 'agent_me
 export type AppBuildOrigin = AppActor & { changeSource?: AppChangeSource };
 
 export interface AppEventMap {
-	'app-created': AppActor & { appId: string; projectId: string; visibility: AppVisibility };
-	'app-visibility-changed': AppActor & {
-		appId: string;
-		from: AppVisibility;
-		to: AppVisibility;
-	};
+	'app-created': AppActor & { appId: string; projectId: string };
 	'app-deleted': AppActor & { appId: string; wasPublished: boolean };
 	'app-published': AppActor & {
 		appId: string;
 		versionId: string;
-		visibility: AppVisibility;
 		isFirstPublish: boolean;
 	};
 	'app-unpublished': AppActor & { appId: string };
@@ -39,6 +35,8 @@ export interface AppEventMap {
 		projectId: string;
 		versionId: string;
 		userId: string;
+		threadId?: string;
+		source: AppBindingsChangeSource;
 		workflowCount: number;
 		dataTableCount: number;
 		agentCount: number;

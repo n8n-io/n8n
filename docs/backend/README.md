@@ -1,6 +1,6 @@
 ---
 title: Start here
-last_reviewed: 2026-11-05
+last_reviewed: 2026-12-03
 contact: ivov
 ---
 
@@ -10,7 +10,7 @@ This guide is for an engineer who knows TypeScript, Node.js, and SQL, and who is
 
 ## Run n8n
 
-You need Node.js 24 or newer, and pnpm. From the root of the repository, install and build:
+You need Node.js 26 or newer, and pnpm. From the root of the repository, install and build:
 
 ```bash
 pnpm install

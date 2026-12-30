@@ -1,6 +1,6 @@
 import { useBeforeUnload } from '@/app/composables/useBeforeUnload';
 import { STORES } from '@n8n/stores';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import type { useRoute } from 'vue-router';

@@ -49,15 +49,24 @@ export const IMMEDIATE_COMMANDS = new Set<PubSub.Command['command']>([
 	'stop-agent-session',
 	'relay-agent-message-queue-update',
 	'relay-agent-background-tasks-update',
+	'relay-agent-thread-title-update',
 	'relay-agent-update',
 	'resume-agent-workflow-tool',
 	'self-healing-failure',
 	'cancel-agent-background-job',
 	'wake-agent-background-job',
+	// Debouncing by name would drop the resets of other chats sent at the same time.
+	'reset-agent-test-run',
 	'relay-instance-ai-event',
 	'relay-instance-ai-task-control',
 	'agent-chat-subscription-changed',
 	'agent-chat-integration-changed',
+	// Agent invalidations carry an agent ID. A debounce by command name would drop
+	// the message for the first agent when two agents change within the window.
+	'agent-tasks-changed',
+	'reload-agents-settings',
+	'agent-queue-available',
+	'agent-wakeup-changed',
 	// Correlated request/response pairs: the subscriber debounces by command name,
 	// so debouncing would collapse concurrent requests (or their acks) into one.
 	'agent-chat-leader-channel-request',

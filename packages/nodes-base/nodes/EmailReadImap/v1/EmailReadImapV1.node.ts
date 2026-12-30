@@ -133,14 +133,14 @@ function itemBuilderFor(
 const versionDescription: INodeTypeDescription = {
 	displayName: 'Email Trigger (IMAP)',
 	name: 'emailReadImap',
-	icon: 'fa:inbox',
+	icon: 'node:email-trigger',
 	group: ['trigger'],
 	version: 1,
 	description: 'Triggers the workflow when a new email is received',
 	eventTriggerDescription: 'Waiting for you to receive an email',
+	iconColor: 'green',
 	defaults: {
 		name: 'Email Trigger (IMAP)',
-		color: '#44AA22',
 	},
 	triggerPanel: {
 		header: '',

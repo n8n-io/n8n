@@ -1,3 +1,5 @@
+import { unwrapToolCatalogCall } from '@n8n/api-types';
+import { isRecord } from '@n8n/utils/is-record';
 import type { EmbeddingModel } from 'ai';
 
 import { createBm25Index } from './bm25';
@@ -93,14 +95,15 @@ function toPlainQueryText(text: string): string {
 		.trim();
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** Short form of a tool call: the tool name and the top-level input keys. */
+/**
+ * Short form of a tool call: the tool name and the top-level input keys.
+ * A `call_tool` call names the tool it runs and that tool's argument keys.
+ * The model writes that name, so it gets the same cleanup as other query text.
+ */
 function describeToolCall(toolName: string, input: unknown): string {
-	const keys = isPlainObject(input) ? Object.keys(input) : [];
-	return keys.length ? `${toolName} with ${keys.join(', ')}` : toolName;
+	const call = unwrapToolCatalogCall(toolName, isRecord(input) ? input : {});
+	const keys = Object.keys(call.args);
+	return toPlainQueryText(keys.length ? `${call.toolName} with ${keys.join(', ')}` : call.toolName);
 }
 
 export { detectJustLoadedSkills, detectLoadedSkills };
@@ -121,7 +124,7 @@ export function whenSkillLoads(skillId: string): ContextCueSetPredicate {
 	return (request) => detectJustLoadedSkills(request.messages).has(skillId);
 }
 
-/** User text and tool inputs, searched by a cue's `requiresAny` gate. */
+/** User text and tool inputs in lower case, searched by a cue's `requiresAny` gate. */
 function threadEvidence(
 	messages: readonly AgentMessage[],
 	stripInjectedText: (text: string) => string,
@@ -137,7 +140,8 @@ function threadEvidence(
 			if (part.type === 'tool-call') chunks.push(JSON.stringify(part.input ?? null));
 		}
 	}
-	return chunks.join('\n');
+	// People write "Add another" as often as "add another", so gates ignore letter case.
+	return chunks.join('\n').toLowerCase();
 }
 
 /**
@@ -371,7 +375,7 @@ export function createContextCueProvider(options: ContextCueProviderOptions): Co
 		const requirementMet = (required: readonly string[] | undefined) => {
 			if (!required?.length) return true;
 			evidence ??= threadEvidence(request.messages, stripInjectedText);
-			return required.some((needle) => evidence?.includes(needle));
+			return required.some((needle) => evidence?.includes(needle.toLowerCase()));
 		};
 		const ranked = lastScores
 			.filter(({ setId, cueId }) => {

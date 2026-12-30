@@ -1,8 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { BasePage } from './BasePage';
+import { ResourceLocator } from './components/ResourceLocator';
 
 export class AgentBuilderPage extends BasePage {
+	readonly toolResourceLocator = new ResourceLocator(this.getToolModal());
+
 	constructor(page: Page) {
 		super(page);
 	}
@@ -14,21 +17,6 @@ export class AgentBuilderPage extends BasePage {
 	): Promise<void> {
 		const query = options?.openPreview ? '?openPreview=true' : '';
 		await this.page.goto(`/projects/${projectId}/agents/${agentId}${query}`);
-	}
-
-	async setExperiment(cohort: string, width: string, toggle: string): Promise<void> {
-		await this.page.evaluate(
-			({ cohort, width, toggle }) => {
-				const flags = (
-					window as Window & { featureFlags?: { override: (key: string, value: string) => void } }
-				).featureFlags;
-				if (!flags) throw new Error('Feature flag overrides are not available');
-				flags.override('133_agent_builder_experiment_cohort', cohort);
-				flags.override('134_agent_builder_chat_width', width);
-				flags.override('135_agent_builder_test_toggle', toggle);
-			},
-			{ cohort, width, toggle },
-		);
 	}
 
 	async openAssistantIfClosed(): Promise<void> {
@@ -45,7 +33,7 @@ export class AgentBuilderPage extends BasePage {
 	}
 
 	async hoverTestButtonWarning(button: Locator): Promise<void> {
-		await button.locator('..').hover();
+		await button.hover();
 	}
 
 	getPreviewWorkingWarning(): Locator {
@@ -74,6 +62,34 @@ export class AgentBuilderPage extends BasePage {
 		return this.page.locator('[data-testid="agent-builder-editor-column"]');
 	}
 
+	private getToolModal(): Locator {
+		return this.page.locator('[data-testid="agent-tools-connection-modal"]');
+	}
+
+	async openToolConfig(toolName: string): Promise<void> {
+		await this.getConfiguration().locator('[data-testid="agent-capabilities-add-tool"]').click();
+		const modal = this.getToolModal();
+		await modal.getByTestId('tools-connection-search').fill(toolName);
+		await modal
+			.getByTestId('tools-connection-row-main')
+			.filter({ has: this.page.getByText(toolName, { exact: true }) })
+			.click();
+	}
+
+	getToolParameterSelect(name: string): Locator {
+		return this.getToolModal().getByTestId(`parameter-input-${name}`).getByRole('combobox');
+	}
+
+	getToolResourceOption(name: string): Locator {
+		return this.toolResourceLocator.getItems().getByText(name, { exact: true });
+	}
+
+	getToolMappingField(name: string): Locator {
+		return this.getToolModal()
+			.getByTestId('mapping-fields-container')
+			.getByText(name, { exact: true });
+	}
+
 	async getConfigurationWidthRatio(): Promise<number> {
 		const layout = await this.getLayout().boundingBox();
 		const configuration = await this.getConfiguration().boundingBox();
@@ -81,78 +97,25 @@ export class AgentBuilderPage extends BasePage {
 		return configuration.width / layout.width;
 	}
 
-	getModeButton(mode: 'build' | 'test'): Locator {
-		return this.page.locator(`[data-testid="agent-builder-mode-${mode}"]:visible`);
-	}
-
 	getPreviewLink(name: string): Locator {
 		return this.page.getByRole('link', { name, exact: true });
 	}
 
-	async hoverTestMode(): Promise<void> {
-		await this.getModeButton('test').locator('..').hover();
-	}
-
-	getTestModeWarning(): Locator {
-		return this.page.locator('.n8n-tooltip:visible').filter({ hasText: "Can't test agent yet" });
-	}
-
 	getComposer(mode: 'build' | 'test'): Locator {
-		return (mode === 'build' ? this.getAssistantChat() : this.getPreviewDock()).locator('textarea');
+		const panel = mode === 'build' ? this.getAssistantChat() : this.getPreviewDock();
+		return panel
+			.locator('[data-testid="chat-input"], [data-test-id="instance-ai-composer"]')
+			.locator('textarea, [contenteditable][aria-multiline="true"]');
 	}
 
-	getComposerFrame(mode: 'build' | 'test'): Locator {
-		return (mode === 'build' ? this.getAssistantChat() : this.getPreviewDock()).getByTestId(
-			'chat-input-composer',
+	async getBuildDraft(): Promise<string> {
+		return await this.getComposer('build').evaluate((element) =>
+			element instanceof HTMLTextAreaElement ? element.value : (element.textContent ?? ''),
 		);
 	}
 
 	getBuildAgentAttachment(): Locator {
 		return this.getAssistantChat().getByTestId('instance-ai-handoff-context-chip');
-	}
-
-	getTestAttachIcon(): Locator {
-		return this.getPreviewDock().getByTestId('chat-input-attach-button').locator('[data-icon]');
-	}
-
-	async attachTestFile(filePath: string): Promise<void> {
-		const chooser = this.page.waitForEvent('filechooser');
-		await this.getPreviewDock().getByTestId('chat-input-attach-button').click();
-		await (await chooser).setFiles(filePath);
-	}
-
-	getTestAttachment(name: string): Locator {
-		return this.getComposerFrame('test').getByTitle(name, { exact: true });
-	}
-
-	async removeTestAttachment(): Promise<void> {
-		const removeButton = this.getPreviewDock().getByTestId('attachment-remove');
-		/** The toolbar ignores pointer events until the attachment has hover or focus. */
-		await removeButton.focus();
-		await removeButton.click();
-	}
-
-	async isComposerScrollable(mode: 'build' | 'test'): Promise<boolean> {
-		return await this.getComposer(mode).evaluate(
-			(element) => element.scrollHeight > element.clientHeight,
-		);
-	}
-
-	async getComposerTextInset(mode: 'build' | 'test') {
-		const frame = await this.getComposerFrame(mode).boundingBox();
-		if (!frame) throw new Error('The composer is not visible');
-		return await this.getComposer(mode).evaluate((textarea, bounds) => {
-			const rect = textarea.getBoundingClientRect();
-			const style = getComputedStyle(textarea);
-			return {
-				top: rect.top + Number.parseFloat(style.paddingTop) - bounds.y,
-				left: rect.left + Number.parseFloat(style.paddingLeft) - bounds.x,
-			};
-		}, frame);
-	}
-
-	async dismissBuildAgentAttachment(): Promise<void> {
-		await this.getAssistantChat().getByTestId('instance-ai-handoff-context-chip-dismiss').click();
 	}
 
 	getOpenChatButton(): Locator {
@@ -167,36 +130,6 @@ export class AgentBuilderPage extends BasePage {
 
 	getLayout(): Locator {
 		return this.page.locator('[data-testid="agent-builder-layout"]');
-	}
-
-	getModeSelector(): Locator {
-		return this.page.locator('[data-testid="agent-builder-chat-mode"]:visible');
-	}
-
-	getDisclaimer(mode: 'build' | 'test'): Locator {
-		return (mode === 'build' ? this.getAssistantChat() : this.getPreviewDock()).locator(
-			'[data-testid="agent-builder-chat-disclaimer"]',
-		);
-	}
-
-	getComposerActions(mode: 'build' | 'test'): Locator {
-		return (mode === 'build' ? this.getAssistantChat() : this.getPreviewDock()).locator(
-			'[data-test-id="instance-ai-send-button"], [data-test-id="chat-input-voice-button"]',
-		);
-	}
-
-	async getComposerLayout(mode: 'build' | 'test') {
-		const composer = await this.getComposer(mode).boundingBox();
-		if (!composer) throw new Error('The composer is not visible');
-		const controls = [this.getModeSelector(), ...(await this.getComposerActions(mode).all())];
-		const controlBounds = await Promise.all(
-			controls.map(async (control) => {
-				const bounds = await control.boundingBox();
-				if (!bounds) throw new Error('The composer control is not visible');
-				return bounds;
-			}),
-		);
-		return { composer, controls: controlBounds };
 	}
 
 	getChatResizeHandle(): Locator {

@@ -24,6 +24,10 @@ export class StickyComponent extends BasePage {
 		return this.page.getByTestId('sticky');
 	}
 
+	getSelectedStickies(): Locator {
+		return this.page.locator('.vue-flow__node.selected').filter({ has: this.getStickies() });
+	}
+
 	getStickyByContent(content: string): Locator {
 		return this.getStickies().filter({ hasText: content });
 	}
@@ -34,6 +38,17 @@ export class StickyComponent extends BasePage {
 		const box = await this.getStickyByContent(content).boundingBox();
 		if (!box) throw new Error(`Sticky with content "${content}" not found or not visible`);
 		return box;
+	}
+
+	/**
+	 * The resize handle at the bottom right corner of a sticky. The handle is a
+	 * sibling of the sticky, inside the same canvas node.
+	 */
+	getBottomRightResizeHandle(sticky: Locator): Locator {
+		return this.page
+			.locator('.vue-flow__node')
+			.filter({ has: sticky })
+			.locator('.vue-flow__resize-control.handle.bottom.right');
 	}
 
 	async addSticky(): Promise<void> {

@@ -20,6 +20,7 @@ import {
 import type { WorkflowId } from 'n8n-workflow';
 
 import { NonWebhookTriggerRegistrar } from '@/workflows/triggers/non-webhook-trigger-registrar';
+import { UncoveredTriggerRegistrations } from '@/workflows/triggers/uncovered-trigger-registrations';
 
 import { PublishedWorkflowTriggerDeactivator } from './published-workflow-trigger-deactivator';
 import { WorkflowPublicationLifecycleLock } from './workflow-publication-lifecycle-lock';
@@ -54,13 +55,17 @@ import { WorkflowPublicationOutboxConsumer } from './workflow-publication-outbox
  * trigger-status rows recorded for a version other than the active one, and
  * published workflows with no trigger-status rows at all (also the expected
  * state for anything published before the service was enabled). All heal
- * through the same enqueue path.
+ * through the same enqueue path, as does a failed publication whose retry
+ * note is due. At startup and takeover, a trigger registration that the current
+ * config does not cover is removed after its workflow is re-published.
  */
 @Service()
 export class WorkflowPublicationReconciler {
 	private reconcileInterval: NodeJS.Timeout | undefined;
 
 	private isShuttingDown = false;
+
+	private registrationCheckReason: WorkflowPublicationReason | undefined;
 
 	private readonly logger: Logger;
 
@@ -79,6 +84,7 @@ export class WorkflowPublicationReconciler {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly activeWorkflowTriggers: ActiveWorkflowTriggers,
 		private readonly publishedWorkflowTriggerDeactivator: PublishedWorkflowTriggerDeactivator,
+		private readonly uncoveredTriggerRegistrations: UncoveredTriggerRegistrations,
 	) {
 		this.logger = logger.scoped('workflow-publication');
 	}
@@ -140,36 +146,50 @@ export class WorkflowPublicationReconciler {
 			return;
 		}
 
+		if (reason !== WorkflowPublicationReason.Reconcile) this.registrationCheckReason = reason;
+
 		await this.tracing.startSpan(
 			{ name: 'Publication trigger reconciliation', op: 'publication.reconcile' },
 			async (span) => {
 				const startedAt = Date.now();
 				try {
 					const surplus = await this.removeGhostTriggers(await this.findSurplusWorkflowIds());
-					const missing = await this.republishWorkflows(
+					const enqueuedThisPass = new Set<WorkflowId>();
+					const republish = async (
+						workflowIds: WorkflowId[],
+						logMessage: string,
+					): Promise<number> => {
+						for (const workflowId of workflowIds) enqueuedThisPass.add(workflowId);
+						return await this.republishWorkflows(workflowIds, logMessage, reason);
+					};
+
+					const missing = await republish(
 						await this.findMissingActiveWorkflows(),
 						'Re-publishing workflows with missing in-memory triggers',
-						reason,
 					);
 					// After the missing-trigger drain, so workflows that pass already
 					// converged are not re-detected (and double-counted) as skewed.
-					const versionSkew = await this.republishWorkflows(
+					const versionSkew = await republish(
 						await this.outboxRepository.findVersionSkewedWorkflowIds(),
 						'Re-enqueuing workflows whose published version diverged from the active version',
-						reason,
 					);
 					// Also after the earlier drains, for the same reason: rows those
 					// passes already converged must not be re-detected here.
-					const statusDrift = await this.republishWorkflows(
+					const statusDrift = await republish(
 						await this.outboxRepository.findTriggerStatusDriftedWorkflowIds(),
 						'Re-enqueuing workflows whose trigger-status rows lag the active version',
-						reason,
 					);
-					const unreported = await this.republishWorkflows(
+					const unreported = await republish(
 						await this.outboxRepository.findUnreportedPublishedWorkflowIds(),
 						'Re-enqueuing published workflows that no publication reported trigger statuses for',
-						reason,
 					);
+					// Last, so dead workflows never delay healthy ones; a workflow an
+					// earlier step already tried in this pass gets no second attempt.
+					await republish(
+						(await this.findRetryWorkflowIds(reason)).filter((id) => !enqueuedThisPass.has(id)),
+						'Retrying failed publications on their backoff schedule',
+					);
+					await this.moveUncoveredTriggersToLeader(enqueuedThisPass);
 
 					span.setAttribute('n8n.publication.deficient_workflows', missing);
 					span.setAttribute('n8n.publication.surplus_workflows', surplus);
@@ -217,6 +237,32 @@ export class WorkflowPublicationReconciler {
 		if (!this.reconcileInterval) return;
 
 		await this.reconcile(WorkflowPublicationReason.LeadershipTakeover);
+	}
+
+	/** Moves the triggers of uncovered lease rows to the leader, or retries pending removals if no check is due. */
+	private async moveUncoveredTriggersToLeader(
+		enqueuedThisPass: ReadonlySet<WorkflowId>,
+	): Promise<void> {
+		const checkReason = this.registrationCheckReason;
+		if (checkReason) {
+			// Cleared before the first await, so that an overlapping pass skips the check.
+			this.registrationCheckReason = undefined;
+			try {
+				const uncovered = await this.uncoveredTriggerRegistrations.findWorkflowIds();
+				await this.republishWorkflows(
+					uncovered.filter((id) => !enqueuedThisPass.has(id)),
+					'Re-publishing workflows with uncovered trigger registrations',
+					checkReason,
+				);
+				// Removal comes after the enqueue, so a failed enqueue keeps the rows.
+				await this.uncoveredTriggerRegistrations.remove(uncovered);
+			} catch (error) {
+				this.registrationCheckReason ??= checkReason;
+				this.errorReporter.error(error, { shouldBeLogged: true });
+			}
+		} else {
+			await this.uncoveredTriggerRegistrations.removePending();
+		}
 	}
 
 	private async findSurplusWorkflowIds(): Promise<WorkflowId[]> {
@@ -287,6 +333,18 @@ export class WorkflowPublicationReconciler {
 		}
 
 		return missing;
+	}
+
+	/**
+	 * A restart or takeover pass retries every scheduled retry once; an interval
+	 * pass takes only due ones, within the worker pool's free capacity.
+	 */
+	private async findRetryWorkflowIds(reason: WorkflowPublicationReason): Promise<WorkflowId[]> {
+		return reason === WorkflowPublicationReason.Reconcile
+			? await this.outboxRepository.findRetryDueWorkflowIds(
+					this.workflowsConfig.workflowPublicationConcurrency,
+				)
+			: await this.outboxRepository.findRetryScheduledWorkflowIds();
 	}
 
 	private async republishWorkflows(

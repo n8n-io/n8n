@@ -3,7 +3,7 @@ import type { HttpRequestClient } from '@n8n/backend-network';
 import { OutboundHttp } from '@n8n/backend-network';
 import { EventService } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
-import { LicenseMetricsRepository } from '@n8n/db';
+import { AgentExecutionStatisticsRepository, LicenseMetricsRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import { InstanceSettings } from 'n8n-core';
@@ -89,6 +89,7 @@ export class InstanceReportingService {
 		private readonly logger: Logger,
 		private readonly eventService: EventService,
 		outboundHttp: OutboundHttp,
+		private readonly agentExecutionStatisticsRepository: AgentExecutionStatisticsRepository,
 	) {
 		this.logger = this.logger.scoped('instance-reporting');
 
@@ -116,15 +117,15 @@ export class InstanceReportingService {
 	 */
 	async findDueWork(now: Date): Promise<DueReportWork> {
 		const reportTime = await this.settingsService.getReportTime();
-		let pending = await this.reportRepository.findPending();
-		const retryNow = pending ? await this.reportRepository.readDbNow() : now;
+		let pending = await this.reportRepository.findPending({});
+		const retryNow = pending ? await this.reportRepository.readDbNow({}) : now;
 		if (pending?.status === 'sending') {
 			if (
 				pending.lastAttemptAt === null ||
 				retryNow.getTime() - pending.lastAttemptAt.getTime() >= SEND_CLAIM_TIMEOUT_MS
 			) {
-				await this.reportRepository.releaseStaleSend(pending.id, pending.lastAttemptAt);
-				pending = await this.reportRepository.findPending();
+				await this.reportRepository.releaseStaleSend(pending.id, pending.lastAttemptAt, {});
+				pending = await this.reportRepository.findPending({});
 			}
 		}
 
@@ -137,7 +138,7 @@ export class InstanceReportingService {
 			const slot = dueSlot(reportTime, now);
 			const reportDue = current
 				? !isInRetryDelay(current, retryNow)
-				: slot !== null && !(await this.reportRepository.hasSettledToday(slot));
+				: slot !== null && !(await this.reportRepository.hasSettledToday(slot, {}));
 			work = { expiredReport: current ? null : pending, reportDue, slot };
 		}
 
@@ -204,7 +205,7 @@ export class InstanceReportingService {
 				// Recover a stop between recording the last failure and settling the row.
 				await this.skip(report.id, report.attempts, 'max-retries', report.lastError);
 			} else if (report?.status === 'pending') {
-				const claimedAt = await this.reportRepository.claimForSend(report.id);
+				const claimedAt = await this.reportRepository.claimForSend(report.id, {});
 				if (claimedAt) {
 					await this.deliverReport(report, claimedAt, licenseCert);
 				}
@@ -213,7 +214,7 @@ export class InstanceReportingService {
 	}
 
 	private async findOrCreateReport(slot: Date | null): Promise<InstanceMonitoringReport | null> {
-		let report = await this.reportRepository.findPending();
+		let report = await this.reportRepository.findPending({});
 		if (!report && slot) {
 			const days = await this.missedDays(slot);
 			if (days.length > 0) {
@@ -221,6 +222,7 @@ export class InstanceReportingService {
 				report = await this.reportRepository.createPending(
 					await this.collectDataPoints(days),
 					slot,
+					{},
 				);
 			}
 		}
@@ -278,7 +280,8 @@ export class InstanceReportingService {
 				report.id,
 				claimedAt,
 				message,
-				await this.reportRepository.readDbNow(),
+				await this.reportRepository.readDbNow({}),
+				{},
 			);
 			if (recorded) {
 				this.eventService.emit('instance-report-failed');
@@ -298,7 +301,8 @@ export class InstanceReportingService {
 		if (accepted) {
 			const recorded = await this.reportRepository.markDelivered(
 				report.id,
-				await this.reportRepository.readDbNow(),
+				await this.reportRepository.readDbNow({}),
+				{},
 			);
 			if (recorded) {
 				this.eventService.emit('instance-report-delivered');
@@ -314,7 +318,7 @@ export class InstanceReportingService {
 		reason: SkipReason,
 		lastError: string | null,
 	): Promise<void> {
-		if (await this.reportRepository.markSkipped(id)) {
+		if (await this.reportRepository.markSkipped(id, {})) {
 			this.logger.error(SKIP_MESSAGES[reason], { batchId: id, attempts, lastError });
 		}
 	}
@@ -329,7 +333,7 @@ export class InstanceReportingService {
 	 */
 	private async missedDays(now: Date): Promise<string[]> {
 		const yesterday = utcDayBefore(now, 1);
-		const lastCoveredDay = await this.reportRepository.findLastCoveredDay();
+		const lastCoveredDay = await this.reportRepository.findLastCoveredDay({});
 		if (lastCoveredDay && lastCoveredDay >= yesterday) return [];
 
 		const firstDay = minDay(await this.firstOwedDay(lastCoveredDay, yesterday), yesterday);
@@ -360,8 +364,7 @@ export class InstanceReportingService {
 
 	/**
 	 * The oldest day the next report owes: the day after the last delivered one,
-	 * but never before the first insights data, since nothing before it shows
-	 * that insights was collecting.
+	 * but never before the first workflow Insights data or recorded agent turn.
 	 */
 	private async firstOwedDay(lastCoveredDay: string | null, yesterday: string): Promise<string> {
 		const dayAfterCovered = lastCoveredDay ? addUtcDays(lastCoveredDay, 1) : null;
@@ -369,8 +372,14 @@ export class InstanceReportingService {
 		// Only yesterday is owed, which is the everyday case: skip the history read.
 		if (dayAfterCovered === yesterday) return yesterday;
 
-		const earliest = await this.insightsService.getEarliestDataDate();
-		const dataStart = earliest ? earliest.toISOString().slice(0, 10) : null;
+		const [insightsStart, agentStart] = await Promise.all([
+			this.insightsService.getEarliestDataDate(),
+			this.agentExecutionStatisticsRepository.getFirstAgentExecutionDate(),
+		]);
+		const dataStart =
+			[insightsStart, agentStart]
+				.flatMap((date) => (date ? [date.toISOString().slice(0, 10)] : []))
+				.sort()[0] ?? null;
 
 		// Without any data, a first report still carries yesterday, so that a new
 		// instance shows up on the receiver.
@@ -392,19 +401,25 @@ export class InstanceReportingService {
 		const totalDays = days.filter((day) => firstBillableDay === null || day <= firstBillableDay);
 		const billableDays = days.slice(totalDays.length);
 
-		const [totalsByDay, billableByDay, { productionRootExecutions }] = await Promise.all([
-			this.readDays(
-				totalDays,
-				async (range) => await this.insightsService.getDailyExecutionTotals(range),
-			),
-			this.readDays(
-				billableDays,
-				async (range) => await this.insightsService.getDailyBillableExecutions(range),
-			),
-			// Same source as the `productionRootExecutions` license metric, so the
-			// reported total matches what the license server sees.
-			this.licenseMetricsRepository.getLicenseRenewalMetrics(),
-		]);
+		const [totalsByDay, billableByDay, agentsByDay, { productionRootExecutions }] =
+			await Promise.all([
+				this.readDays(
+					totalDays,
+					async (range) => await this.insightsService.getDailyExecutionTotals(range),
+				),
+				this.readDays(
+					billableDays,
+					async (range) => await this.insightsService.getDailyBillableExecutions(range),
+				),
+				this.readDays(
+					days,
+					async (range) =>
+						await this.agentExecutionStatisticsRepository.getDailyAgentExecutions(range),
+				),
+				// Same source as the `productionRootExecutions` license metric, so the
+				// reported total matches what the license server sees.
+				this.licenseMetricsRepository.getLicenseRenewalMetrics(),
+			]);
 		const executionsByDay = new Map([...totalsByDay, ...billableByDay]);
 
 		return [
@@ -414,7 +429,7 @@ export class InstanceReportingService {
 			...days.map((date) => ({
 				kind: 'daily' as const,
 				name: 'billableExecutions',
-				value: executionsByDay.get(date) ?? 0,
+				value: (executionsByDay.get(date) ?? 0) + (agentsByDay.get(date) ?? 0),
 				date,
 			})),
 		];

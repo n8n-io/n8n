@@ -1,11 +1,11 @@
 /* eslint-disable @typescript-eslint/consistent-type-imports */
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import type MarkdownIt from 'markdown-it';
+import type { StateCore } from 'markdown-it';
 import markdownItKatex from '@vscode/markdown-it-katex';
 import markdownItFootnote from 'markdown-it-footnote';
 import { truncateBeforeLast } from '@n8n/utils/string/truncate';
 import 'katex/dist/katex.min.css';
-import type StateCore from 'markdown-it/lib/rules_core/state_core';
 
 type FootnoteEnv = {
 	footnotes?: { list?: Array<{ label?: string; count?: number; content?: string }> };

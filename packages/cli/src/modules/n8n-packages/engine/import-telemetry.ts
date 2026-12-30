@@ -1,6 +1,5 @@
-import type { EventService } from '@n8n/backend-services';
-
-import { loginIdOf } from '@/events/login-id';
+import type { SkillImportCounts } from '@n8n/api-types';
+import { type EventService, loginOf } from '@n8n/backend-services';
 
 import { resolveCredentialConflictPolicy } from '../entities/credential/credential-conflict-policy';
 import type { AgentImportOutcome } from '../entities/agent/agent-import.types';
@@ -40,9 +39,11 @@ export function emitPackageImportedEvent(
 		request: ResolvedImportPackageRequest;
 		manifest: PackageManifest;
 		scopes: PackageImportScope[];
+		/** Skills are written outside the import scopes, so the caller passes the result counts. */
+		skills?: SkillImportCounts;
 	},
 ): void {
-	const { request, manifest, scopes } = params;
+	const { request, manifest, scopes, skills } = params;
 
 	const workflowOutcomes = scopes.flatMap(({ imported }) => imported.workflowOutcomes);
 	const agentOutcomes = scopes.flatMap(({ imported }) => imported.agentOutcomes);
@@ -194,7 +195,8 @@ export function emitPackageImportedEvent(
 				skipped: uniqueTagIds((plan) => plan.dropped),
 				requirements: tagRequirements,
 			},
+			...(skills !== undefined ? { skills } : {}),
 		},
-		loginId: loginIdOf(request.ctx),
+		...loginOf(request.ctx),
 	});
 }

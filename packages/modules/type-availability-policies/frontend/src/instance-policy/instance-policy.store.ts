@@ -1,14 +1,20 @@
-import { ResponseError } from '@n8n/rest-api-client';
+import type { InstanceTypeAccess, InstanceTypeAccessResponse, PolicyAction } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { isCommunityPackageName } from 'n8n-workflow';
 import { defineStore } from 'pinia';
-import { shallowReactive } from 'vue';
 
+import { useTypeProjectPolicies } from './useTypeProjectPolicies';
+import type { CommunityNodeInfo } from '../policy-access/communityNode';
+import { usePolicyAccessState, type TypeAccessSnapshot } from '../policy-access/policyAccessState';
+import { loadMissingUsage as loadMissing, useTypeUsage } from '../policy-access/useTypeUsage';
 import {
+	fetchCredentialTypeUsage,
 	fetchInstancePolicy,
-	saveInstancePolicy,
+	fetchInstanceAccess,
+	fetchNodeTypeUsage,
+	fetchTypeProjectPolicies,
+	setInstanceTypeAccess,
 	type InstancePolicy,
-	type InstancePolicyContent,
-	type PolicyRuleWarnings,
 } from '../type-availability-policies.api';
 import {
 	INSTANCE_POLICY_STORE_ID,
@@ -16,152 +22,119 @@ import {
 } from '../type-availability-policies.constants';
 import { useTypeAvailabilityPoliciesStore } from '../type-availability-policies.store';
 
-export type InstancePolicyLoadState = 'idle' | 'loading' | 'loaded' | 'failed';
+export type InstanceTypeAccessEntry = InstanceTypeAccess & { community?: CommunityNodeInfo };
 
-export type InstancePolicySaveResult =
-	| { status: 'saved'; warnings: PolicyRuleWarnings }
-	/** The store now holds the newer policy, and nothing was saved. */
-	| { status: 'changed' }
-	/** Queued before a `changed` save of the same kind, so it was not sent. */
-	| { status: 'dropped' }
-	/**
-	 * The server edits a policy in place only when it has one document of its own. `sent` is false
-	 * when the store already knew this and did not send the save.
-	 */
-	| { status: 'notEditable'; sent: boolean }
-	| { status: 'failed'; error: unknown };
+// One map for installed and uninstalled types, so that the table and the details dialog find both.
+function toTypeAccess(
+	response: InstanceTypeAccessResponse,
+): TypeAccessSnapshot<InstanceTypeAccessEntry> {
+	const types = new Map<string, InstanceTypeAccessEntry>();
 
-type PolicyByKind = { [K in RestrictedTypeKind]: InstancePolicy<K> | null };
+	for (const type of response.types) {
+		// A generated tool variant has the name of its package too.
+		types.set(
+			type.name,
+			isCommunityPackageName(type.name) ? { ...type, community: { installed: true } } : type,
+		);
+	}
+	for (const {
+		displayName,
+		icon,
+		iconUrl,
+		iconColor,
+		...type
+	} of response.uninstalledCommunityTypes ?? []) {
+		types.set(type.name, {
+			...type,
+			community: { installed: false, displayName, icon, iconUrl, iconColor },
+		});
+	}
 
-const isConflict = (error: unknown) =>
-	error instanceof ResponseError && error.httpStatusCode === 409;
+	return { version: response.version, types };
+}
 
 export const useInstancePolicyStore = defineStore(INSTANCE_POLICY_STORE_ID, () => {
 	const rootStore = useRootStore();
 	const typeAvailabilityStore = useTypeAvailabilityPoliciesStore();
 
-	// Typed as the plain map, so that `policies[kind]` resolves to `InstancePolicy<K>` for a generic kind.
-	const policies: PolicyByKind = shallowReactive({ node: null, credential: null });
-	const loadStates = shallowReactive<Record<RestrictedTypeKind, InstancePolicyLoadState>>({
-		node: 'idle',
-		credential: 'idle',
-	});
-	const notEditable = shallowReactive<Record<RestrictedTypeKind, boolean>>({
-		node: false,
-		credential: false,
-	});
+	// Only this table lists the catalog, so the landing page reads without it.
+	const accessQuery = (kind: RestrictedTypeKind) =>
+		kind === 'node' ? { includeUninstalledCommunityTypes: true } : undefined;
 
-	// Saves of one kind run one at a time, so each sends the version that the previous save returned.
-	const saveQueues: Record<RestrictedTypeKind, Promise<unknown>> = {
-		node: Promise.resolve(),
-		credential: Promise.resolve(),
+	// Held here, because the Projects dialog of a tab reads the project names.
+	const projectPolicies = {
+		node: useTypeProjectPolicies(
+			async () => await fetchTypeProjectPolicies(rootStore.restApiContext, 'node'),
+		),
+		credential: useTypeProjectPolicies(
+			async () => await fetchTypeProjectPolicies(rootStore.restApiContext, 'credential'),
+		),
 	};
-	// A conflict increments it, so a save queued before the conflict does not apply a change that
-	// the admin made on the old policy.
-	const generations: Record<RestrictedTypeKind, number> = { node: 0, credential: 0 };
-	const loadRequests: Record<RestrictedTypeKind, number> = { node: 0, credential: 0 };
 
-	function accept<K extends RestrictedTypeKind>(kind: K, policy: InstancePolicy<K>): void {
-		const current = policies[kind];
-		// Versions only increase, so a late answer to an older request does not replace a newer policy.
-		if (current && policy.version < current.version) return;
-
-		policies[kind] = policy;
-		if (current && policy.version > current.version) {
-			// A new version may come from a fix to the policy documents, so the next save tries again.
-			notEditable[kind] = false;
+	// The instance source: the three `/instance` calls. The state itself does not know the scope.
+	const state = usePolicyAccessState({
+		readPolicy: async (kind): Promise<InstancePolicy<RestrictedTypeKind>> =>
+			await fetchInstancePolicy(rootStore.restApiContext, kind),
+		readAccess: async (kind) =>
+			toTypeAccess(await fetchInstanceAccess(rootStore.restApiContext, kind, accessQuery(kind))),
+		// The availability store holds the instance answer too, so a new instance policy refreshes it.
+		// The project lists depend on it too: a project opts in only to a type that projects decide.
+		onPolicyChanged: (kind) => {
 			void typeAvailabilityStore.reload();
-		}
-	}
+			void projectPolicies[kind].reload();
+		},
+		writeAccess: async (kind, changes, version) => {
+			const { access, ...policy } = await setInstanceTypeAccess(
+				rootStore.restApiContext,
+				kind,
+				{ changes: [...changes], version },
+				accessQuery(kind),
+			);
+			return { policy, access: toTypeAccess(access) };
+		},
+	});
 
-	async function loadKind<K extends RestrictedTypeKind>(kind: K): Promise<unknown> {
-		// Only the latest load of a kind sets its state, so an older load that fails late does not
-		// mark a newer loaded policy as failed.
-		const request = ++loadRequests[kind];
-		loadStates[kind] = 'loading';
-		try {
-			const policy = await fetchInstancePolicy(rootStore.restApiContext, kind);
-			accept(kind, policy);
-			if (request === loadRequests[kind]) loadStates[kind] = 'loaded';
-			return null;
-		} catch (error) {
-			if (request !== loadRequests[kind]) return null;
+	// Held here and not in each tab, because an access dialog shows the usage of both kinds.
+	const usage = {
+		node: useTypeUsage(async () => await fetchNodeTypeUsage(rootStore.restApiContext)),
+		credential: useTypeUsage(async () => await fetchCredentialTypeUsage(rootStore.restApiContext)),
+	};
 
-			loadStates[kind] = 'failed';
-			return error;
-		}
-	}
+	const loadUsage = async (kind: RestrictedTypeKind) => await usage[kind].load();
 
-	async function load(kinds: readonly RestrictedTypeKind[]): Promise<unknown[]> {
-		const errors = await Promise.all(kinds.map(async (kind) => await loadKind(kind)));
-		return errors.filter((error) => error !== null);
-	}
+	const loadMissingUsage = async (kinds: readonly RestrictedTypeKind[]) =>
+		await loadMissing(usage, kinds);
 
-	/**
-	 * Saves the policy that `update` makes from the current policy. `update` runs when the save
-	 * starts, after the earlier saves of the same kind, so that it builds on their result.
-	 */
-	async function save<K extends RestrictedTypeKind>(
-		kind: K,
-		update: (policy: InstancePolicy<K>) => InstancePolicyContent<K>,
-	): Promise<InstancePolicySaveResult> {
-		const generation = generations[kind];
-		const run = saveQueues[kind].then(async () => await runSave(kind, update, generation));
-		// A rejected save must not block the saves after it.
-		saveQueues[kind] = run.catch(() => undefined);
-		return await run;
-	}
+	const usageOf = (kind: RestrictedTypeKind, typeName: string) => usage[kind].usageOf(typeName);
 
-	async function runSave<K extends RestrictedTypeKind>(
-		kind: K,
-		update: (policy: InstancePolicy<K>) => InstancePolicyContent<K>,
-		generation: number,
-	): Promise<InstancePolicySaveResult> {
-		if (generation !== generations[kind]) return { status: 'dropped' };
-		if (notEditable[kind]) return { status: 'notEditable', sent: false };
+	const loadProjectPolicies = async (kind: RestrictedTypeKind) =>
+		await projectPolicies[kind].load();
 
-		const current = policies[kind];
-		if (!current) {
-			return { status: 'failed', error: new Error(`The ${kind} policy is not loaded`) };
-		}
+	const restrictedByOf = (kind: RestrictedTypeKind, typeName: string, access: PolicyAction) =>
+		projectPolicies[kind].restrictedByOf(typeName, access);
 
-		try {
-			const result = await saveInstancePolicy(rootStore.restApiContext, kind, {
-				...update(current),
-				version: current.version,
-			});
-			accept(kind, result);
-			return { status: 'saved', warnings: result.warnings };
-		} catch (error) {
-			if (!isConflict(error)) return { status: 'failed', error };
+	const projectOf = (kind: RestrictedTypeKind, projectId: string) =>
+		projectPolicies[kind].projectOf(projectId);
 
-			return await resolveConflict(kind, current.version, error);
-		}
-	}
+	const projectCountOf = (kind: RestrictedTypeKind) => projectPolicies[kind].projectCount.value;
 
-	async function resolveConflict<K extends RestrictedTypeKind>(
-		kind: K,
-		sentVersion: number,
-		error: unknown,
-	): Promise<InstancePolicySaveResult> {
-		let latest: InstancePolicy<K>;
-		try {
-			latest = await fetchInstancePolicy(rootStore.restApiContext, kind);
-		} catch {
-			return { status: 'failed', error };
-		}
-
-		// Only a new version means that the policy changed. A 409 at the same version is the server
-		// refusing the in-place edit, which a load does not fix.
-		if (latest.version === sentVersion) {
-			notEditable[kind] = true;
-			return { status: 'notEditable', sent: true };
-		}
-
-		generations[kind]++;
-		accept(kind, latest);
-		return { status: 'changed' };
-	}
-
-	return { policies, loadStates, notEditable, load, save };
+	return {
+		policies: state.policies,
+		loadStates: state.loadStates,
+		notEditable: state.notEditable,
+		typeAccess: state.typeAccess,
+		accessLoading: state.accessLoading,
+		load: state.load,
+		loadAccess: state.loadAccess,
+		loadUsage,
+		loadMissingUsage,
+		usageOf,
+		loadProjectPolicies,
+		restrictedByOf,
+		projectOf,
+		projectCountOf,
+		setAccess: state.setAccess,
+		pendingAccess: state.pendingAccess,
+		isCurrent: state.isCurrent,
+	};
 });

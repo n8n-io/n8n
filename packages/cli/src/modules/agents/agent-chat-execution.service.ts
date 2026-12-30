@@ -2,11 +2,12 @@ import { LockNamespace, LockService } from '@n8n/backend-common';
 import type { SerializableAgentState } from '@n8n/agents';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { InstanceSettings } from 'n8n-core';
 
 import { NotFoundError } from '@n8n/errors';
 import { Publisher } from '@n8n/backend-services';
 
+import { AgentClusterService } from './agent-cluster.service';
+import { AgentExecutionLiveness } from './agent-execution-liveness';
 import { AgentExecutionService } from './agent-execution.service';
 import { SESSION_STOPPED_REASON } from './agent-session-stop-reason';
 import { AgentMessageSteeringService } from './agent-message-steering.service';
@@ -15,11 +16,15 @@ import { AgentBackgroundJobService } from './background/agent-background-job.ser
 import { PARENT_TASK_CANCELLED_REASON } from './background/sub-agent-background-state';
 import type { AgentExecutionThread } from './entities/agent-execution-thread.entity';
 import { N8NCheckpointStorage } from './integrations/n8n-checkpoint-storage';
-import { AgentExecutionRepository } from './repositories/agent-execution.repository';
+import {
+	AgentExecutionRepository,
+	type RunningAgentExecution,
+} from './repositories/agent-execution.repository';
 import { SystemAgentRegistry } from './system-agents/system-agent-registry';
 import {
 	userIdFromDraftChatMemoryResourceId,
 	userIdFromProductionChatMemoryResourceId,
+	userIdFromPublicApiMemoryResourceId,
 	userIdFromSystemChatMemoryResourceId,
 } from './utils/agent-memory-scope';
 import {
@@ -63,11 +68,12 @@ export class AgentChatExecutionService {
 		private readonly executionService: AgentExecutionService,
 		private readonly checkpointStorage: N8NCheckpointStorage,
 		private readonly publisher: Publisher,
-		private readonly instanceSettings: InstanceSettings,
+		private readonly cluster: AgentClusterService,
 		private readonly executionUpdates: AgentExecutionUpdateBroadcaster,
 		private readonly steering: AgentMessageSteeringService,
 		private readonly backgroundJobService: AgentBackgroundJobService,
 		private readonly systemAgents: SystemAgentRegistry,
+		private readonly liveness: AgentExecutionLiveness,
 	) {}
 
 	/** Register each execution under this lock before Stop can inspect its database row. */
@@ -130,20 +136,22 @@ export class AgentChatExecutionService {
 				if (this.cancelLocal(context)) return true;
 
 				const running = execution.status === 'running';
+				// The owner's heartbeat applies the stop if the pub/sub message is lost.
+				if (running && this.cluster.shouldRelayAcrossProcesses()) {
+					await this.executionRepository.requestStop(
+						[context.executionId],
+						context.scope === 'foreground' ? 'foreground' : 'all',
+					);
+				}
 				// Relay full cancellation even after the response ends.
 				// Another main can still be saving a new background job.
-				if (this.instanceSettings.isMultiMain && (running || context.scope !== 'foreground')) {
-					const { surface, scope, ...rest } = context;
-					await this.publisher.publishCommand({
-						command:
-							scope === 'foreground'
-								? 'cancel-agent-chat-foreground'
-								: 'cancel-agent-chat-execution',
-						payload: { ...rest, surface, productionN8nChat: surface === 'n8n-chat' },
-					});
-				}
+				const relayed =
+					this.cluster.shouldRelayAcrossProcesses() && (running || context.scope !== 'foreground');
+				if (relayed) await this.relayCancel(context);
 
-				return running || (await this.cancelRecordedSuspension(context));
+				if (!running) return await this.cancelRecordedSuspension(context);
+				// A relayed Stop is a cancel in flight. The owner's push reports when it ends.
+				return (await this.cancelUnownedExecution(execution)) || relayed;
 			} finally {
 				if (context.scope !== 'foreground')
 					await this.backgroundJobService.cancelForParent(
@@ -155,12 +163,36 @@ export class AgentChatExecutionService {
 		});
 	}
 
-	@OnPubSubEvent('cancel-agent-chat-execution', { instanceType: 'main' })
+	private async relayCancel(context: ExecutionContext): Promise<void> {
+		const { surface, scope, ...rest } = context;
+		await this.publisher.publishCommand({
+			command:
+				scope === 'foreground' ? 'cancel-agent-chat-foreground' : 'cancel-agent-chat-execution',
+			payload: { ...rest, surface, productionN8nChat: surface === 'n8n-chat' },
+		});
+	}
+
+	/**
+	 * Stop a running execution that no chat run in this process owns. In a single
+	 * process, no other process can own it, so it stops at once. Otherwise it
+	 * stops only after it missed its heartbeats. Until then, the relayed command
+	 * stops it on its own process.
+	 */
+	private async cancelUnownedExecution(execution: RunningAgentExecution): Promise<boolean> {
+		// A run in this process that is not a chat run keeps the previous behavior.
+		if (this.executionService.isActive(execution.id)) return true;
+		const staleBefore = this.liveness.isSingleProcess()
+			? undefined
+			: this.liveness.abandonedBefore();
+		return await this.executionService.finalizeCancelledExecution(execution, staleBefore);
+	}
+
+	@OnPubSubEvent('cancel-agent-chat-execution')
 	async onCancelExecution(payload: CancelExecutionPayload): Promise<void> {
 		await this.cancelExecution(payload, 'all');
 	}
 
-	@OnPubSubEvent('cancel-agent-chat-foreground', { instanceType: 'main' })
+	@OnPubSubEvent('cancel-agent-chat-foreground')
 	async onCancelForegroundExecution(payload: CancelExecutionPayload): Promise<void> {
 		await this.cancelExecution(payload, 'foreground');
 	}
@@ -177,6 +209,8 @@ export class AgentChatExecutionService {
 		};
 
 		if (await this.cancelLocalWithChildren(context)) return;
+		// Mains clean up recorded suspensions. A worker only stops the turns it runs.
+		if (this.cluster.isWorker) return;
 
 		await this.withTurnLock(context.threadId, async () => {
 			if (await this.cancelLocalWithChildren(context)) return;
@@ -211,6 +245,22 @@ export class AgentChatExecutionService {
 			chatSurfaceMemoryResourceId(context.surface, context.userId),
 		);
 
+		return true;
+	}
+
+	/**
+	 * Abort a local turn by id, for a durable stop request found by the
+	 * heartbeat. The requester already checked access and cancelled the
+	 * background jobs of an `all` stop.
+	 */
+	abortLocalExecution(executionId: string, scope: 'foreground' | 'all'): boolean {
+		const execution = this.executions.get(executionId);
+		if (!execution) return false;
+		execution.controller.abort(
+			scope === 'foreground'
+				? new DOMException('Response stopped', 'AbortError')
+				: PARENT_TASK_CANCELLED_REASON,
+		);
 		return true;
 	}
 
@@ -375,6 +425,7 @@ export class AgentChatExecutionService {
 		const productionUserId = userIdFromProductionChatMemoryResourceId(params.resourceId);
 		const userId =
 			userIdFromDraftChatMemoryResourceId(params.resourceId) ??
+			userIdFromPublicApiMemoryResourceId(params.resourceId) ??
 			userIdFromSystemChatMemoryResourceId(params.resourceId) ??
 			productionUserId;
 		if (

@@ -152,7 +152,6 @@ describe('instanceAi.liveRunState', () => {
 			const blueprint = {
 				name: 'Planner',
 				namespace: 'planner',
-				visibility: 'project' as const,
 				description: 'Plan weekly tasks.',
 				theme: 'both' as const,
 			};
@@ -191,12 +190,6 @@ describe('instanceAi.liveRunState', () => {
 				}),
 			).toBe(true);
 			expect(shouldRearmRunAfterConfirm({ kind: 'setupWorkflowApply' })).toBe(true);
-			expect(
-				shouldRearmRunAfterConfirm({
-					kind: 'setupWorkflowTestTrigger',
-					testTriggerNode: 'Trigger',
-				}),
-			).toBe(true);
 		});
 
 		test('does not re-arm on terminal confirm kinds', () => {

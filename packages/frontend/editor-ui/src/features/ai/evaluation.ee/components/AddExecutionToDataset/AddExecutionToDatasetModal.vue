@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { useUIStore } from '@/app/stores/ui.store';
 import type {
 	AddDatasetRowDto,
 	DatasetCandidateResponse,
@@ -7,23 +8,25 @@ import type {
 	EvaluationConfigDto,
 } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
-import { createEventBus } from '@n8n/utils/event-bus';
 import {
 	N8nButton,
+	N8nCombobox,
+	N8nDialog,
+	N8nDialogBody,
+	N8nDialogFooter,
 	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
+	N8nSelect2,
 	N8nSpinner,
 	N8nText,
 } from '@n8n/design-system';
 
-import Modal from '@/app/components/Modal.vue';
 import { ADD_EXECUTION_TO_DATASET_MODAL_KEY } from '@/app/constants';
 import { useToast } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useEvaluationStore } from '../../evaluation.store';
 import { stringifyValue } from '../../evaluation.utils';
 
+defineOptions({ inheritAttrs: false });
 const props = defineProps<{
 	modalName: string;
 	data: {
@@ -37,14 +40,29 @@ const locale = useI18n();
 const toast = useToast();
 const telemetry = useTelemetry();
 const evaluationStore = useEvaluationStore();
-const modalBus = createEventBus();
+const uiStore = useUIStore();
+const modalOpen = computed(
+	() => uiStore.modalsById[ADD_EXECUTION_TO_DATASET_MODAL_KEY]?.open === true,
+);
+
+async function closeDialog() {
+	uiStore.closeModal(ADD_EXECUTION_TO_DATASET_MODAL_KEY);
+}
+
+function onDialogOpenUpdate(open: boolean) {
+	if (!open) void closeDialog();
+}
 
 const selectedConfigId = ref<string>(props.data.configs[0]?.id ?? '');
 const candidate = ref<DatasetCandidateResponse | null>(null);
 const loadingCandidate = ref(false);
 const submitting = ref(false);
 
-// Per-column selection. Value is '' (leave empty) or `${source}:${field}`.
+// Combobox items cannot use an empty value. This sentinel is the leave-empty choice.
+// The submit payload stores null for that choice.
+const LEAVE_EMPTY_VALUE = '__leave_empty__';
+
+// Per-column selection. Value is LEAVE_EMPTY_VALUE or `${source}:${field}`.
 const mapping = ref<Record<string, string>>({});
 
 const hasMultipleConfigs = computed(() => props.data.configs.length > 1);
@@ -89,10 +107,29 @@ const sampleByValue = computed<Record<string, unknown>>(() =>
 	}, {}),
 );
 
+const configItems = computed(() =>
+	props.data.configs.map((config) => ({ value: config.id, label: config.name })),
+);
+
+const fieldItems = computed(() => [
+	{
+		value: LEAVE_EMPTY_VALUE,
+		label: locale.baseText('evaluations.addToDataset.leaveEmpty'),
+	},
+	...fieldOptions.value.map((option) => ({
+		value: option.value,
+		label: `${option.field} (${option.sourceLabel})`,
+	})),
+]);
+
+function isMappedField(value: string | undefined): boolean {
+	return Boolean(value) && value !== LEAVE_EMPTY_VALUE;
+}
+
 const hasColumns = computed(() => (candidate.value?.columns.length ?? 0) > 0);
 
 const mappedColumnCount = computed(
-	() => Object.values(mapping.value).filter((value) => value !== '').length,
+	() => Object.values(mapping.value).filter((value) => isMappedField(value)).length,
 );
 
 const canSubmit = computed(
@@ -109,7 +146,7 @@ function formatSample(value: unknown): string {
 function initMappingFromSuggestion(response: DatasetCandidateResponse): void {
 	mapping.value = response.columns.reduce<Record<string, string>>((acc, column) => {
 		const suggestion = response.suggestedMapping[column.name];
-		acc[column.name] = suggestion ? `${suggestion.source}:${suggestion.field}` : '';
+		acc[column.name] = suggestion ? `${suggestion.source}:${suggestion.field}` : LEAVE_EMPTY_VALUE;
 		return acc;
 	}, {});
 }
@@ -141,7 +178,7 @@ function buildPayloadMapping(): AddDatasetRowDto['mapping'] {
 	const result: AddDatasetRowDto['mapping'] = {};
 	for (const column of candidate.value?.columns ?? []) {
 		const selected = mapping.value[column.name];
-		if (!selected) {
+		if (!isMappedField(selected)) {
 			result[column.name] = null;
 			continue;
 		}
@@ -154,21 +191,39 @@ function buildPayloadMapping(): AddDatasetRowDto['mapping'] {
 	return result;
 }
 
+function onConfigChange(value: string | number | undefined) {
+	if (typeof value === 'string') selectedConfigId.value = value;
+}
+
+function onFieldChange(columnName: string, value: string | string[] | undefined) {
+	if (typeof value !== 'string') return;
+	mapping.value[columnName] = value;
+}
+
+function isCurrentDialogSession(session: typeof props.data): boolean {
+	const current = uiStore.modalsById[ADD_EXECUTION_TO_DATASET_MODAL_KEY];
+	if (current?.open !== true) return false;
+	// A later open replaces the store payload. Finish only the session that started this submit.
+	if (current.data !== undefined && current.data !== session) return false;
+	return true;
+}
+
 async function onSubmit(): Promise<void> {
 	if (!canSubmit.value) return;
+	const session = props.data;
 	submitting.value = true;
 	try {
 		await evaluationStore.addExecutionToDataset({
-			workflowId: props.data.workflowId,
+			workflowId: session.workflowId,
 			configId: selectedConfigId.value,
 			payload: {
-				executionId: props.data.executionId,
+				executionId: session.executionId,
 				mapping: buildPayloadMapping(),
 			},
 		});
 		telemetry.track('User added execution to evaluation dataset', {
-			workflow_id: props.data.workflowId,
-			execution_id: props.data.executionId,
+			workflow_id: session.workflowId,
+			execution_id: session.executionId,
 			config_id: selectedConfigId.value,
 			columns_mapped: mappedColumnCount.value,
 		});
@@ -176,7 +231,7 @@ async function onSubmit(): Promise<void> {
 			type: 'success',
 			title: locale.baseText('evaluations.addToDataset.success.title'),
 		});
-		modalBus.emit('close');
+		if (isCurrentDialogSession(session)) void closeDialog();
 	} catch (error) {
 		toast.showError(error, locale.baseText('evaluations.addToDataset.error.submit'));
 	} finally {
@@ -197,35 +252,28 @@ onMounted(async () => {
 </script>
 
 <template>
-	<Modal
-		:name="ADD_EXECUTION_TO_DATASET_MODAL_KEY"
-		:title="locale.baseText('evaluations.addToDataset.title')"
-		:event-bus="modalBus"
-		:center="true"
-		max-width="640px"
-		data-test-id="add-execution-to-dataset-modal"
+	<N8nDialog
+		:open="modalOpen"
+		size="xlarge"
+		:header="locale.baseText('evaluations.addToDataset.title')"
+		@update:open="onDialogOpenUpdate"
 	>
-		<template #content>
-			<div :class="$style.content">
+		<N8nDialogBody>
+			<div :class="$style.content" data-test-id="add-execution-to-dataset-modal">
 				<div :class="$style.field">
 					<N8nInputLabel
 						:label="locale.baseText('evaluations.addToDataset.config.label')"
 						:bold="false"
 						size="small"
 					/>
-					<N8nSelect
+					<N8nSelect2
 						v-if="hasMultipleConfigs"
-						v-model="selectedConfigId"
+						:model-value="selectedConfigId"
+						:items="configItems"
 						size="medium"
 						data-test-id="add-execution-to-dataset-config-select"
-					>
-						<N8nOption
-							v-for="config in props.data.configs"
-							:key="config.id"
-							:label="config.name"
-							:value="config.id"
-						/>
-					</N8nSelect>
+						@update:model-value="onConfigChange"
+					/>
 					<N8nText v-else size="medium" color="text-dark">
 						{{ selectedConfigName }}
 					</N8nText>
@@ -257,26 +305,17 @@ onMounted(async () => {
 							<N8nText size="xsmall" color="text-light">{{ column.type }}</N8nText>
 						</div>
 						<div :class="$style.source">
-							<N8nSelect
-								v-model="mapping[column.name]"
+							<N8nCombobox
+								:model-value="mapping[column.name]"
+								:items="fieldItems"
 								size="medium"
-								filterable
+								:teleported="false"
 								:placeholder="locale.baseText('evaluations.addToDataset.field.placeholder')"
 								:data-test-id="`add-execution-to-dataset-select-${column.name}`"
-							>
-								<N8nOption
-									:label="locale.baseText('evaluations.addToDataset.leaveEmpty')"
-									:value="''"
-								/>
-								<N8nOption
-									v-for="option in fieldOptions"
-									:key="option.value"
-									:label="`${option.field} (${option.sourceLabel})`"
-									:value="option.value"
-								/>
-							</N8nSelect>
+								@update:model-value="onFieldChange(column.name, $event)"
+							/>
 							<N8nText
-								v-if="mapping[column.name]"
+								v-if="isMappedField(mapping[column.name])"
 								size="xsmall"
 								color="text-light"
 								:class="$style.sample"
@@ -287,14 +326,14 @@ onMounted(async () => {
 					</div>
 				</div>
 			</div>
-		</template>
-		<template #footer="{ close }">
+		</N8nDialogBody>
+		<N8nDialogFooter>
 			<div :class="$style.footer">
 				<N8nButton
 					variant="outline"
 					:label="locale.baseText('generic.cancel')"
 					data-test-id="add-execution-to-dataset-cancel"
-					@click="close"
+					@click="closeDialog"
 				/>
 				<N8nButton
 					:label="locale.baseText('evaluations.addToDataset.submit')"
@@ -304,8 +343,8 @@ onMounted(async () => {
 					@click="onSubmit"
 				/>
 			</div>
-		</template>
-	</Modal>
+		</N8nDialogFooter>
+	</N8nDialog>
 </template>
 
 <style module lang="scss">

@@ -25,6 +25,7 @@ import type { Job } from '@/scaling/scaling.types';
 import { WorkflowRunner } from '@/workflow-runner';
 
 import { createOwner } from '../shared/db/users';
+import { admissionFor } from '@test/admission';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { loadNodesFromDist } from '../shared/utils/node-types-data';
@@ -165,7 +166,7 @@ async function expectBlocked(executionId: string, workflowId: string) {
 	};
 
 	expect(error?.message).toBe(deniedMessage(workflowId));
-	expect(stored?.data.resultData.failedBeforeStart).toBe(true);
+	expect(stored?.data.resultData.failedBeforeStart).toBe('policy');
 	expect(error?.violations).toEqual([
 		{
 			kind: VIOLATION_KIND,
@@ -221,11 +222,14 @@ describe('regular main', () => {
 describe('queue-mode worker', () => {
 	/** What `WorkflowRunner.run` does before enqueueing, minus the queue. */
 	const enqueue = async (workflow: IWorkflowDb) =>
-		await Container.get(ActiveExecutions).add({
-			workflowData: workflow,
-			executionMode: 'trigger',
-			executionData: createRunExecutionData({}),
-		});
+		await Container.get(ActiveExecutions).addNewRun(
+			{
+				workflowData: workflow,
+				executionMode: 'trigger',
+				executionData: createRunExecutionData({}),
+			},
+			await admissionFor(workflow.id),
+		);
 
 	/**
 	 * Deliberately a literal and not `mock<Job>`: the auto-mock returns a function for every

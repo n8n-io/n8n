@@ -23,13 +23,13 @@ export async function setupTestRequirements(
 	// 1. Setup frontend settings override
 	if (requirements.config?.settings) {
 		// Store settings for this context
-		setContextSettings(context, requirements.config.settings);
+		await setContextSettings(context, requirements.config.settings);
 		await mergeIntoEmbeddedSettings(context, requirements.config.settings);
 	}
 
 	// 1b. Setup module settings override
 	if (requirements.config?.moduleSettings) {
-		setContextModuleSettings(context, requirements.config.moduleSettings);
+		await setContextModuleSettings(context, requirements.config.moduleSettings);
 	}
 
 	// 2. Setup feature flags
@@ -93,7 +93,8 @@ async function mergeIntoEmbeddedSettings(
 				if (source === undefined) return target;
 				if (!isObject(target) || !isObject(source)) return source;
 				for (const [name, value] of Object.entries(source)) {
-					target[name] = merge(target[name], value);
+					if (name === '__proto__' || name === 'constructor' || name === 'prototype') continue;
+					target[name] = merge(Object.hasOwn(target, name) ? target[name] : undefined, value);
 				}
 				return target;
 			};

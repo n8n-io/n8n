@@ -3,7 +3,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { createPinia, setActivePinia } from 'pinia';
 import type { Router, RouteLocationNormalizedLoaded } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
 import { handleSessionExpired } from '@/app/utils/handleSessionExpired';
 import { useUsersStore } from '@n8n/stores/users.store';

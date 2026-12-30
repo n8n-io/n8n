@@ -1,7 +1,7 @@
 import { DEPENDENCY_PUBLIC_TYPES } from '@n8n/api-types';
 import type { DependencyListPublicDto, ResolvedDependenciesResult } from '@n8n/api-types';
 
-import { paginateArray } from './services/pagination.service';
+import { paginateArray } from '@n8n/backend-services';
 
 /**
  * The service resolves and access-filters the full list in memory, so pages are cut from it.

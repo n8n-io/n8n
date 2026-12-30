@@ -716,11 +716,11 @@ function collectSchemasFromVersionDir(
 			// JSON files directly in the version directory (nodes without resource/operation)
 			if (entry.isFile() && entry.name.endsWith('.json')) {
 				const fileKey = entry.name.replace('.json', '');
-				// `output.<variant>.json` is a variant of the node's output: a parameter
-				// variant such as `simple-false`, or a layout variant such as
-				// `with-parser` that parameter typing ignores. Other dotted names are skipped.
+				// `<operation>.<variant>.json` is a variant of the operation output, and
+				// `output.<variant>.json` a variant of the node output: a parameter variant
+				// such as `simple-false`, or a layout variant such as `with-parser` that
+				// parameter typing ignores.
 				const [operationName, variant] = splitOperationVariant(fileKey);
-				if (variant && operationName !== 'output') continue;
 				if (seen.has(`/${fileKey}`)) continue;
 				const filePath = path.join(versionDir, entry.name);
 
@@ -898,6 +898,8 @@ function indexSignatureType(
 	declaredTypes: string[],
 	hasOptional: boolean,
 ): string {
+	// `unknown` already accepts every declared type
+	if (additionalType === 'unknown') return 'unknown';
 	const members = [additionalType, ...declaredTypes, ...(hasOptional ? ['undefined'] : [])];
 	return [...new Set(members)].join(' | ');
 }
@@ -979,8 +981,11 @@ export function jsonSchemaToTypeScript(schema: JsonSchema, indent = 0): string {
 					declaredTypes.push(propType);
 					return `${nextIndent}${quotedKey}${optional}: ${propType};`;
 				});
-				if (typeof schema.additionalProperties === 'object') {
-					const additionalType = jsonSchemaToTypeScript(schema.additionalProperties, indent + 1);
+				if (schema.additionalProperties) {
+					const additionalType =
+						schema.additionalProperties === true
+							? 'unknown'
+							: jsonSchemaToTypeScript(schema.additionalProperties, indent + 1);
 					const hasOptional = Object.keys(schema.properties).some((key) => !required.has(key));
 					props.push(
 						`${nextIndent}[key: string]: ${indexSignatureType(additionalType, declaredTypes, hasOptional)};`,
@@ -1040,6 +1045,24 @@ export function findVariantSchemasForOperation(
 			s.resource.toLowerCase() === resource.toLowerCase() &&
 			s.operation === operation,
 	);
+}
+
+/**
+ * The root-level schema of a single-discriminator file and its parameter variants.
+ * Only `operation` has schemas: the runtime reads `v<X>/<operation>.json` for a node
+ * without a resource. The runtime does not look up schemas by `mode`, so mode files
+ * get no output type.
+ */
+function findRootSchemasForDiscriminator(
+	schemas: OutputSchema[],
+	discriminatorName: string,
+	value: string,
+): { schema?: OutputSchema; variants: OutputSchema[] } {
+	if (discriminatorName !== 'operation') return { variants: [] };
+	return {
+		schema: findSchemaForOperation(schemas, '', value),
+		variants: findVariantSchemasForOperation(schemas, '', value),
+	};
 }
 
 /**
@@ -1187,10 +1210,6 @@ function mapNestedPropertyTypeInner(
 		case 'credentials':
 		case 'callout':
 			return '';
-		case 'button':
-			// Buttons with `hasInputField: true` (e.g. AiTransform's instructions)
-			// store the user-typed text; pure-action buttons store the default ''.
-			return 'string | Expression<string>';
 		case 'icon':
 			return ICON_TS_TYPE;
 		case 'workflowSelector':
@@ -1956,11 +1975,6 @@ function mapPropertyTypeInner(
 		case 'callout':
 			return ''; // Skip display-only types
 
-		case 'button':
-			// Buttons with `hasInputField: true` (e.g. AiTransform's instructions)
-			// store the user-typed text; pure-action buttons store the default ''.
-			return 'string | Expression<string>';
-
 		case 'icon':
 			return ICON_TS_TYPE;
 
@@ -2409,31 +2423,24 @@ export function buildDiscriminatorPath(combo: DiscriminatorCombination): string 
 }
 
 /**
- * Check if a node uses ANY discriminator pattern that benefits from splitting
- * Only returns true for: resource/operation, mode
- * Does NOT split for: trigger, authentication, agent, promptType (these don't benefit from splitting)
+ * The node description that decides the file split of one version. A node without a
+ * resource can have `operation` in some versions only (Chat has it from 1.1), so this
+ * filters its properties by version. Nodes with a resource keep all their properties,
+ * which keeps their file layout as it was.
+ */
+function nodeForVersionSplit(node: NodeTypeDescription, version: number): NodeTypeDescription {
+	const hasResource = node.properties.some((p) => p.name === 'resource' && p.type === 'options');
+	if (hasResource) return node;
+	return { ...node, properties: filterPropertiesForVersion(node.properties, version) };
+}
+
+/**
+ * Check if a node uses a discriminator pattern that benefits from splitting:
+ * resource/operation, operation without resource, or mode.
+ * Fields such as trigger, authentication, agent and promptType do not split a node.
  */
 export function hasDiscriminatorPattern(node: NodeTypeDescription): boolean {
-	const combinations = extractDiscriminatorCombinations(node);
-	if (combinations.length === 0) {
-		return false;
-	}
-
-	// Check the first combination to see what kind of discriminators it has
-	const first = combinations[0];
-
-	// Resource/operation pattern
-	if (first.resource !== undefined && first.operation !== undefined) {
-		return true;
-	}
-
-	// Mode pattern
-	if (first.mode !== undefined) {
-		return true;
-	}
-
-	// Other discriminators don't benefit from splitting
-	return false;
+	return extractDiscriminatorCombinations(node).length > 0;
 }
 
 /**
@@ -2986,6 +2993,20 @@ export function generateResourceIndexFile(
 }
 
 /**
+ * The default `operation` of a node that splits by operation only. The node
+ * definition resolvers read it from the index header, so a request without an
+ * operation gets the file of the operation that a new node uses.
+ */
+function findDefaultOperation(
+	node: NodeTypeDescription,
+	tree: DiscriminatorTree,
+): string | undefined {
+	if (tree.type !== 'single' || tree.discriminatorName !== 'operation') return undefined;
+	const value = node.properties.find((p) => p.name === 'operation')?.default;
+	return typeof value === 'string' && tree.discriminatorValues?.includes(value) ? value : undefined;
+}
+
+/**
  * Generate version-level index file for split structure (e.g., v1/index.ts)
  * Re-exports _shared.ts and all discriminator directories
  *
@@ -3007,6 +3028,8 @@ export function generateSplitVersionIndexFile(
 	lines.push('/**');
 	lines.push(` * ${node.displayName} Node - Version ${version}`);
 	lines.push(' * Re-exports all discriminator combinations.');
+	const defaultOperation = findDefaultOperation(node, tree);
+	if (defaultOperation) lines.push(` * Default operation: ${defaultOperation}`);
 	lines.push(' */');
 	lines.push('');
 
@@ -3145,8 +3168,17 @@ export function planSplitVersionFiles(
 			const props = getPropertiesForCombination(nodeForCombination, combo);
 			const fileName = `${discName}_${toSnakeCase(value)}.ts`;
 
+			const schemas = findRootSchemasForDiscriminator(outputSchemas, discName, value);
 			// Import depth: 5 levels deep (node/version/mode.ts -> base)
-			const content = generateDiscriminatorFile(node, version, combo, props, undefined, 5);
+			const content = generateDiscriminatorFile(
+				node,
+				version,
+				combo,
+				props,
+				schemas.schema?.schema,
+				5,
+				schemas.variants,
+			);
 			files.set(fileName, content);
 		}
 	}
@@ -3285,12 +3317,11 @@ export function generateSingleVersionTypeFile(
 				? findSchemaForOperation(outputSchemas, configInfo.resource, configInfo.operation)
 				: undefined;
 
-		// Fallback for nodes without resource/operation discriminators: use a
-		// root-level schema file (resource === ''). Prefer `output.json`, because a
-		// trigger can share its schema folder with an action's root-level files.
+		// Fallback for nodes without resource/operation discriminators: use the
+		// root-level `output.json`, as the runtime does. Other root-level files belong
+		// to operations, and a trigger can share its schema folder with an action.
 		if (!matchingSchema && !configInfo.resource && !configInfo.operation) {
-			const rootSchemas = outputSchemas.filter((s) => s.resource === '' && !s.variant);
-			matchingSchema = rootSchemas.find((s) => s.operation === 'output') ?? rootSchemas[0];
+			matchingSchema = findSchemaForOperation(outputSchemas, '', 'output');
 			const outputVariants = outputSchemas.filter(
 				(s) => s.resource === '' && s.operation === 'output' && s.variant !== undefined,
 			);
@@ -4347,10 +4378,11 @@ async function generateVersionSpecificFiles(
 			for (const version of allVersions) {
 				const sourceNode = versionToNode.get(version)!;
 				const fileName = versionToFileName(version);
+				const versionNode = nodeForVersionSplit(sourceNode, version);
 
-				if (hasDiscriminatorPattern(sourceNode)) {
+				if (hasDiscriminatorPattern(versionNode)) {
 					const versionDir = path.join(nodeDir, fileName);
-					const plan = planSplitVersionFiles(sourceNode, version);
+					const plan = planSplitVersionFiles(versionNode, version);
 					nodeSplitPlans.push({ baseDir: versionDir, plan });
 					splitVersionsSet.add(version);
 				} else {

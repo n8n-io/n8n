@@ -4,6 +4,7 @@
 		"testCases": 2,
 		"built": 1,
 		"notVerified": 0,
+		"notTested": 0,
 		"scenariosTotal": 2,
 		"passAtK": 0.5,
 		"passHatK": 0.5,

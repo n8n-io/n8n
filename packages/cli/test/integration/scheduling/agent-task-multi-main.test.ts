@@ -9,9 +9,11 @@ import type { Scheduler, SchedulerPasses } from '@n8n/scheduler';
 import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
 
+import { createAgent } from '@test-integration/db/agents';
+
 import { AgentTaskService } from '@/modules/agents/agent-task.service';
-import type { Agent } from '@/modules/agents/entities/agent.entity';
 import { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
+import { AgentTaskSnapshot } from '@/modules/agents/entities/agent-task-snapshot.entity';
 import { AgentTaskSnapshotRepository } from '@/modules/agents/repositories/agent-task-snapshot.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AGENT_TASK_TASK_TYPE } from '@/modules/agents/scheduling/agent-task-job';
@@ -68,18 +70,16 @@ describe('agent tasks across two mains over one database', () => {
 		const versionId = uuid();
 		// Task ids are capped at 32 characters.
 		const taskId = uuid().replaceAll('-', '');
-		const agent = await agentRepo.save(
-			agentRepo.create({
-				id: uuid(),
-				name: 'Scheduled agent',
-				projectId,
-				schema: { name: 'Scheduled agent', model: 'm', instructions: 'i' },
-				integrations: [],
-				tools: {},
-				versionId,
-				activeVersionId: null,
-			} as Partial<Agent>),
-		);
+		const agent = await createAgent({
+			id: uuid(),
+			name: 'Scheduled agent',
+			projectId,
+			schema: { name: 'Scheduled agent', model: 'm', instructions: 'i' },
+			integrations: [],
+			tools: {},
+			versionId,
+			activeVersionId: null,
+		});
 		await historyRepo.insert({
 			versionId,
 			agentId: agent.id,
@@ -87,17 +87,20 @@ describe('agent tasks across two mains over one database', () => {
 			schema: null,
 			tools: null,
 		});
-		await snapshotRepo.saveForVersion([
-			{
-				versionId,
-				taskId,
-				enabled: true,
-				name: 'Every minute',
-				objective: 'Report',
-				cronExpression,
-				timezone: null,
-			},
-		]);
+		await snapshotRepo.saveForVersion(
+			[
+				{
+					versionId,
+					taskId,
+					enabled: true,
+					name: 'Every minute',
+					objective: 'Report',
+					cronExpression,
+					timezone: null,
+				},
+			],
+			{},
+		);
 		await agentRepo.update({ id: agent.id }, { activeVersionId: versionId });
 		return { agentId: agent.id, taskId };
 	};
@@ -133,7 +136,7 @@ describe('agent tasks across two mains over one database', () => {
 		startScheduledRun.mockResolvedValue('started');
 		schedulerConfig.enabledForAgentTasks = true;
 		await testDb.truncate(['ScheduledTask', 'ScheduledJob']);
-		await snapshotRepo.delete({});
+		await Container.get(DataSource).getRepository(AgentTaskSnapshot).delete({});
 		await historyRepo.delete({});
 		await agentRepo.delete({});
 		projectId = (await createTeamProject()).id;

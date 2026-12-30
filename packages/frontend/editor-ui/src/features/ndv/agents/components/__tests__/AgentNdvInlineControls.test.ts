@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { describe, it, expect, vi } from 'vitest';
 
 import AgentNdvInlineControls from '../AgentNdvInlineControls.vue';
@@ -30,6 +30,7 @@ const CapabilitiesStub = {
 		'taskRefs',
 		'reloadKey',
 		'sections',
+		'rowVariant',
 	],
 	emits: [
 		'add-tool',
@@ -60,7 +61,7 @@ const MarkdownEditorStub = {
 function makeConfig(overrides: Partial<AgentJsonConfig> = {}): AgentJsonConfig {
 	return {
 		name: 'Embedded Agent',
-		model: 'anthropic/claude-sonnet-4-5',
+		model: 'anthropic/claude-sonnet-5-5',
 		instructions: 'Help the user.',
 		tools: [],
 		...overrides,
@@ -76,6 +77,7 @@ function createNdvStub(
 	}> = {},
 ) {
 	const scheduleConfigUpdate = vi.fn();
+	const hostId = ref('inline:node-1');
 	const actions = {
 		onOpenAddToolModal: vi.fn(),
 		onOpenToolFromList: vi.fn(),
@@ -91,14 +93,14 @@ function createNdvStub(
 		mode: computed(() => overrides.mode ?? 'inline'),
 		inline: {
 			projectId: computed(() => 'project-1'),
-			hostId: computed(() => 'inline:node-1'),
+			hostId,
 			localConfig: ref(overrides.localConfig ?? makeConfig()),
 			scheduleConfigUpdate,
 			actions,
 		},
 	} as unknown as UseNdvAgentConfigReturn;
 
-	return { value, scheduleConfigUpdate, actions };
+	return { value, scheduleConfigUpdate, actions, hostId };
 }
 
 function mountControls(ndv: UseNdvAgentConfigReturn, props: { isReadOnly?: boolean } = {}) {
@@ -127,6 +129,17 @@ describe('AgentNdvInlineControls', () => {
 		expect(nonAgent.find('[data-test-id="agent-ndv-inline-controls"]').exists()).toBe(false);
 	});
 
+	it('starts a new capabilities section when the panel goes to another Agent node', async () => {
+		const { value, hostId } = createNdvStub();
+		const wrapper = mountControls(value);
+		const first = wrapper.findComponent(CapabilitiesStub).element;
+
+		hostId.value = 'inline:node-2';
+		await nextTick();
+
+		expect(wrapper.findComponent(CapabilitiesStub).element).not.toBe(first);
+	});
+
 	it('passes the local config to the panels and enables the tools + skills sections', () => {
 		const config = makeConfig();
 		const appliedSkills = [
@@ -147,6 +160,7 @@ describe('AgentNdvInlineControls', () => {
 		const capabilities = wrapper.findComponent(CapabilitiesStub);
 		expect(capabilities.props('sections')).toEqual(['tools', 'skills']);
 		expect(capabilities.props('skills')).toEqual(appliedSkills);
+		expect(capabilities.props('rowVariant')).toBe('chipRow');
 	});
 
 	it('routes panel edits and tool actions to the inline adapter', async () => {

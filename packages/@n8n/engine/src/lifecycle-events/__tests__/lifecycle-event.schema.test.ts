@@ -26,6 +26,13 @@ const every: LifecycleEvent[] = [
 	{ type: 'execution:completed', ...executionEvent },
 	{ type: 'execution:failed', ...executionEvent },
 	{ type: 'execution:cancelled', ...executionEvent },
+	{
+		type: 'execution:waiting',
+		...executionEvent,
+		awaitsRequest: false,
+		lastDeadline: '2026-08-25T10:00:00.000Z',
+	},
+	{ type: 'execution:waiting', ...executionEvent, awaitsRequest: true },
 	{ type: 'step:started', ...stepEvent },
 	{ type: 'step:completed', ...stepEvent, outputs: [[{ json: { x: 1 } }], null] },
 	{ type: 'step:completed', ...stepEvent },
@@ -36,6 +43,22 @@ const every: LifecycleEvent[] = [
 		error: { name: 'NodeApiError', message: 'boom', stack: 'at x', details: { httpCode: '429' } },
 	},
 	{ type: 'step:waiting', ...stepEvent },
+	{
+		type: 'step:started',
+		...stepEvent,
+		spawnedBy: { stepId: 'step-0' },
+		actionContext: { call: 'call-1' },
+	},
+	{ type: 'step:completed', ...stepEvent, journalRef: { attempt: 1, round: 0 } },
+	{ type: 'step:waiting', ...stepEvent, journalRef: { attempt: 2, round: 1 } },
+	{ type: 'step:round-recorded', ...stepEvent, round: 0 },
+	{ type: 'step:round-recorded', ...stepEvent, round: 2, journalRef: { attempt: 1, round: 2 } },
+	{
+		type: 'step:failed',
+		...stepEvent,
+		error: { name: 'Error', message: 'boom' },
+		journalRef: { attempt: 3 },
+	},
 ];
 
 describe('lifecycleEventSchema', () => {
@@ -67,6 +90,16 @@ describe('lifecycleEventSchema', () => {
 	it('rejects an event type the engine cannot emit yet', () => {
 		expect(
 			lifecycleEventSchema.safeParse({ type: 'execution:paused', ...executionEvent }).success,
+		).toBe(false);
+	});
+
+	it.each([
+		['without the request flag', {}],
+		['with a deadline that is not ISO-8601', { awaitsRequest: false, lastDeadline: 'tomorrow' }],
+	])('rejects an execution:waiting event %s', (_name, fields) => {
+		expect(
+			lifecycleEventSchema.safeParse({ type: 'execution:waiting', ...executionEvent, ...fields })
+				.success,
 		).toBe(false);
 	});
 
@@ -102,6 +135,27 @@ describe('lifecycleEventSchema', () => {
 		});
 
 		expect(parsed.success).toBe(true);
+	});
+
+	it.each([
+		['an attempt of 0', { attempt: 0, round: 0 }],
+		['a negative round', { attempt: 1, round: -1 }],
+		['no round', { attempt: 1 }],
+	])('rejects a journal pointer with %s', (_name, journalRef) => {
+		expect(
+			lifecycleEventSchema.safeParse({ type: 'step:completed', ...stepEvent, journalRef }).success,
+		).toBe(false);
+	});
+
+	it('rejects a step:failed journal pointer with an attempt of 0', () => {
+		expect(
+			lifecycleEventSchema.safeParse({
+				type: 'step:failed',
+				...stepEvent,
+				error: { name: 'Error', message: 'boom' },
+				journalRef: { attempt: 0 },
+			}).success,
+		).toBe(false);
 	});
 
 	it('accepts a completed step without outputs', () => {

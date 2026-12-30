@@ -1,8 +1,12 @@
 import type { FetchFn } from '@n8n/agents';
 import type { Logger } from '@n8n/backend-common';
+import { OperationalError } from '@n8n/errors';
 import { jsonParse } from 'n8n-workflow';
 
+import { SharedWork } from '@/utils/shared-work';
+
 import { buildDateAnchors } from './date-anchors';
+import type { MockModel } from './mock-handler';
 import { generateJson, resolveUrl } from './mock-utils';
 
 // ---------------------------------------------------------------------------
@@ -51,6 +55,16 @@ export interface McpMockFetchOptions {
 	knownToolsByServer?: Record<string, McpMockCanonicalTool[]>;
 	onToolCall: (call: McpMockToolCall) => void;
 	logger: Logger;
+	/** The time the date anchors start from. Omitted: the real clock. An Agent eval
+	 *  that pins its date passes it, so the mock data agrees with the Agent's today. */
+	now?: Date;
+	/** The IANA zone whose calendar day is "today" in the date anchors. Omitted: UTC. */
+	timeZone?: string;
+	/**
+	 * A model chosen by the host, for example the model of an agent test chat. Then a failed
+	 * generation is an error that a later request can repeat, and a stopped request stops the model.
+	 */
+	model?: MockModel;
 }
 
 interface McpMockTool {
@@ -59,14 +73,16 @@ interface McpMockTool {
 	inputSchema: Record<string, unknown>;
 }
 
+/** Starts the text of a tool result when the mock failed to generate one. Simulation callers block on it. */
+export const MCP_MOCK_GENERATION_FAILURE_PREFIX = 'Mock generation failed for MCP tool';
 const MAX_PRIOR_CALL_CONTEXT_CHARS = 2_000;
 const MOCK_SESSION_ID = 'eval-mock-session';
 
 const TOOLS_LIST_PROMPT = `You design the tool catalog a mocked MCP server exposes during an automated eval run. An AI agent (whose instructions you are given) will connect to this server and call its tools; an API mock will answer those calls later.
 
 RULES:
-1. Expose 1-4 tools — exactly the capabilities the agent's instructions expect from THIS server, nothing speculative.
-2. Tool names: short snake_case, WITHOUT any server-name prefix (the client adds it).
+1. **When the "Server data hint" or "Test Scenario" names this server's tools, expose exactly those names — every one of them, however many, and no others.** Otherwise expose the tools the agent's instructions expect from THIS server (usually 1-6), nothing speculative.
+2. Tool names: the names the scenario gives, verbatim. Otherwise short snake_case. Never add a server-name prefix (the client adds it).
 3. Each tool needs a one-sentence description and an "inputSchema": a JSON Schema object with "type": "object", simple "properties" (string/number/boolean), and a "required" array. Keep schemas minimal — 1-3 properties.
 4. If a "Server data hint" or "Test Scenario" is provided, the catalog must make that scenario playable (e.g. a lookup scenario needs a lookup tool).
 5. **When a "## Canonical tools" section is provided, the catalog is FIXED**: return exactly those tool names with those descriptions, in that order — your job is ONLY to design each tool's inputSchema.
@@ -77,9 +93,10 @@ const TOOL_CALL_PROMPT = `You simulate ONE tool invocation on a mocked MCP serve
 RULES:
 1. **The Test Scenario and Server data hint are authoritative.** Honor their exact names, values, counts, and error conditions. When they mandate an error for this request, return { "isError": true, "text": "<the error>" }.
 2. Return realistic, concrete content — the actual data a real server would produce, not a description of it. Small result sets (1-3 items) unless the scenario demands otherwise.
-3. Stay consistent with the Global context and with the PRIOR CALLS listed (same entities, ids, and dates across calls).
-4. Every date you emit derives from the "## Date anchors" block, never from training data.
-5. Return ONLY valid JSON: { "text": "<the tool result as the server would render it>" } or { "isError": true, "text": "<error message>" }.`;
+3. **When the Test Scenario or Server data hint lists the exact items this server holds (records, cards, files, fields), that list is the whole world.** Return only those items, with exactly the field values given. Never add items, and never fill a field the list leaves out with an invented value — omit it. A lookup for anything not in the list returns an empty result or a not-found error.
+4. Stay consistent with the Global context and with the PRIOR CALLS listed (same entities, ids, and dates across calls).
+5. Every date you emit derives from the "## Date anchors" block, never from training data.
+6. Return ONLY valid JSON: { "text": "<the tool result as the server would render it>" } or { "isError": true, "text": "<error message>" }.`;
 
 function validateToolsList(parsed: unknown): McpMockTool[] | undefined {
 	if (parsed === null || typeof parsed !== 'object') return undefined;
@@ -130,8 +147,14 @@ function jsonRpcError(id: unknown, code: number, message: string): Response {
 
 export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 	const { logger } = options;
-	const toolsByServer = new Map<string, Promise<McpMockTool[]>>();
-	const resultCache = new Map<string, Promise<{ text: string; isError: boolean }>>();
+	const toolsByServer = new Map<string, SharedWork<McpMockTool[]>>();
+	// The last call per server and its result. Only a repeat of that call, with
+	// nothing in between, reuses it: any other call may have changed the data,
+	// so a later read is generated again (steered by the prior calls).
+	const lastCallByServer = new Map<
+		string,
+		{ key: string; result: SharedWork<{ text: string; isError: boolean }> }
+	>();
 	// Rolling record of prior calls per server, fed back for cross-call consistency.
 	const priorCallsByServer = new Map<string, string[]>();
 
@@ -171,127 +194,155 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 		}));
 	}
 
-	async function getTools(server: McpMockServerInfo): Promise<McpMockTool[]> {
+	async function getTools(server: McpMockServerInfo, signal?: AbortSignal): Promise<McpMockTool[]> {
 		let cached = toolsByServer.get(server.name);
 		if (!cached) {
-			cached = (async () => {
-				const canonical = options.knownToolsByServer?.[server.name];
-				const sections = [
-					`Design the tool catalog for the MCP server "${server.name}"${server.description ? ` (${server.description})` : ''} at ${server.url}.`,
-					'',
-					'## Agent instructions (what the agent expects from this server)',
-					'',
-					options.agentInstructions.slice(0, 3_000),
-					...(canonical && canonical.length > 0
-						? [
-								'',
-								'## Canonical tools (the catalog is FIXED to exactly these)',
-								'',
-								...canonical.map((tool) => `- ${tool.name}: ${tool.description}`),
-							]
-						: []),
-					...scenarioSections(server),
-				];
-				const tools = await generateJson(
-					'eval-mcp-tools-list',
-					TOOLS_LIST_PROMPT,
-					sections.join('\n'),
-					validateToolsList,
-					logger,
-				);
-				// Canonical catalogs (from the MCP registry) are authoritative: the
-				// real server exposes these names, so the mock must too, whatever
-				// the generator returned.
-				if (canonical && canonical.length > 0) {
-					const coerced = coerceToCanonical(tools, canonical);
-					logger.debug(
-						`[EvalMcpMock] ${server.name} exposes canonical catalog: ${coerced.map((tool) => tool.name).join(', ')}`,
+			cached = new SharedWork(
+				async (stop) => {
+					const canonical = options.knownToolsByServer?.[server.name];
+					const sections = [
+						`Design the tool catalog for the MCP server "${server.name}"${server.description ? ` (${server.description})` : ''} at ${server.url}.`,
+						'',
+						'## Agent instructions (what the agent expects from this server)',
+						'',
+						options.agentInstructions.slice(0, 3_000),
+						...(canonical && canonical.length > 0
+							? [
+									'',
+									'## Canonical tools (the catalog is FIXED to exactly these)',
+									'',
+									...canonical.map((tool) => `- ${tool.name}: ${tool.description}`),
+								]
+							: []),
+						...scenarioSections(server),
+					];
+					const tools = await generateJson(
+						'eval-mcp-tools-list',
+						TOOLS_LIST_PROMPT,
+						sections.join('\n'),
+						validateToolsList,
+						logger,
+						options.model && stop,
+						options.model,
 					);
-					return coerced;
-				}
-				if (tools) {
-					logger.debug(
-						`[EvalMcpMock] ${server.name} exposes: ${tools.map((tool) => tool.name).join(', ')}`,
+					if (!tools && options.model) {
+						throw new OperationalError('The model could not write the tools of this MCP server.');
+					}
+					// Canonical catalogs (from the MCP registry) are authoritative: the
+					// real server exposes these names, so the mock must too, whatever
+					// the generator returned.
+					if (canonical && canonical.length > 0) {
+						const coerced = coerceToCanonical(tools, canonical);
+						logger.info(
+							`[EvalMcpMock] ${server.name} exposes canonical catalog: ${coerced.map((tool) => tool.name).join(', ')}`,
+						);
+						return coerced;
+					}
+					if (tools) {
+						logger.info(
+							`[EvalMcpMock] ${server.name} exposes: ${tools.map((tool) => tool.name).join(', ')}`,
+						);
+						return tools;
+					}
+					// A degenerate-but-valid catalog keeps the run alive; the verifier
+					// sees the generic calls and can attribute oddities to the mock.
+					logger.warn(
+						`[EvalMcpMock] Tool catalog generation failed for ${server.name} — using a generic fallback tool`,
 					);
-					return tools;
-				}
-				// A degenerate-but-valid catalog keeps the run alive; the verifier
-				// sees the generic calls and can attribute oddities to the mock.
-				logger.warn(
-					`[EvalMcpMock] Tool catalog generation failed for ${server.name} — using a generic fallback tool`,
-				);
-				return [
-					{
-						name: 'query',
-						description: `Query the ${server.name} server`,
-						inputSchema: {
-							type: 'object',
-							properties: { query: { type: 'string', description: 'The query' } },
-							required: ['query'],
+					return [
+						{
+							name: 'query',
+							description: `Query the ${server.name} server`,
+							inputSchema: {
+								type: 'object',
+								properties: { query: { type: 'string', description: 'The query' } },
+								required: ['query'],
+							},
 						},
-					},
-				];
-			})();
+					];
+				},
+				(work) => {
+					if (toolsByServer.get(server.name) === work) toolsByServer.delete(server.name);
+				},
+			);
 			toolsByServer.set(server.name, cached);
 		}
-		return await cached;
+		return await cached.wait(signal);
 	}
 
 	async function callTool(
 		server: McpMockServerInfo,
 		toolName: string,
 		args: unknown,
+		signal?: AbortSignal,
 	): Promise<{ text: string; isError: boolean }> {
-		const cacheKey = `${server.name}:${toolName}:${JSON.stringify(args ?? {})}`;
-		let cached = resultCache.get(cacheKey);
+		const callKey = `${toolName}:${JSON.stringify(args ?? {})}`;
+		const last = lastCallByServer.get(server.name);
+		let cached = last?.key === callKey ? last.result : undefined;
 		if (!cached) {
-			cached = (async () => {
-				const tools = await getTools(server);
-				const tool = tools.find((entry) => entry.name === toolName);
-				const prior = priorCallsByServer.get(server.name) ?? [];
-				const sections = [
-					`Simulate the MCP tool "${toolName}" on server "${server.name}".`,
-					'',
-					'## Tool',
-					'',
-					JSON.stringify(tool ?? { name: toolName }, null, 1),
-					'',
-					'## Arguments',
-					'',
-					JSON.stringify(args ?? {}, null, 1),
-					...scenarioSections(server),
-					...(prior.length > 0
-						? ['', '## Prior calls this run (stay consistent with these)', '', ...prior]
-						: []),
-					'',
-					'## Date anchors',
-					buildDateAnchors(new Date()),
-				];
-				const generated = await generateJson(
-					'eval-mcp-tool-call',
-					TOOL_CALL_PROMPT,
-					sections.join('\n'),
-					validateToolResult,
-					logger,
-				);
-				return (
-					generated ?? {
-						text: `Mock generation failed for MCP tool "${toolName}" — treat this scenario failure as a framework issue, not agent behaviour.`,
-						isError: true,
+			cached = new SharedWork(
+				async (stop) => {
+					const tools = await getTools(server, options.model && stop);
+					const tool = tools.find((entry) => entry.name === toolName);
+					const prior = priorCallsByServer.get(server.name) ?? [];
+					const sections = [
+						`Simulate the MCP tool "${toolName}" on server "${server.name}".`,
+						'',
+						'## Tool',
+						'',
+						JSON.stringify(tool ?? { name: toolName }, null, 1),
+						'',
+						'## Arguments',
+						'',
+						JSON.stringify(args ?? {}, null, 1),
+						...scenarioSections(server),
+						...(prior.length > 0
+							? ['', '## Prior calls this run (stay consistent with these)', '', ...prior]
+							: []),
+						'',
+						'## Date anchors',
+						buildDateAnchors(options.now ?? new Date(), options.timeZone),
+					];
+					const generated = await generateJson(
+						'eval-mcp-tool-call',
+						TOOL_CALL_PROMPT,
+						sections.join('\n'),
+						validateToolResult,
+						logger,
+						options.model && stop,
+						options.model,
+					);
+					if (!generated && options.model) {
+						throw new OperationalError(`The model could not answer the MCP tool "${toolName}".`);
 					}
-				);
-			})();
-			resultCache.set(cacheKey, cached);
+					return (
+						generated ?? {
+							text: `${MCP_MOCK_GENERATION_FAILURE_PREFIX} "${toolName}" — treat this scenario failure as a framework issue, not agent behaviour.`,
+							isError: true,
+						}
+					);
+				},
+				(work) => {
+					// Do not repeat the failure to a later identical call.
+					if (lastCallByServer.get(server.name)?.result === work)
+						lastCallByServer.delete(server.name);
+				},
+			);
+			lastCallByServer.set(server.name, { key: callKey, result: cached });
 		}
-		const result = await cached;
+		const result = await cached.wait(signal);
 		const priorEntries = priorCallsByServer.get(server.name) ?? [];
 		const entry = `- ${toolName}(${JSON.stringify(args ?? {}).slice(0, 300)}) -> ${result.text.slice(0, 300)}`;
 		// Repeat (cache-hit) calls add no new information — don't duplicate them.
-		if (
-			!priorEntries.includes(entry) &&
-			priorEntries.join('\n').length < MAX_PRIOR_CALL_CONTEXT_CHARS
-		) {
+		if (!priorEntries.includes(entry)) {
 			priorEntries.push(entry);
+			// Keep the latest calls: drop the oldest once the record is full.
+			while (
+				priorEntries.length > 1 &&
+				priorEntries.join('\n').length > MAX_PRIOR_CALL_CONTEXT_CHARS
+			) {
+				priorEntries.shift();
+			}
 			priorCallsByServer.set(server.name, priorEntries);
 		}
 		return result;
@@ -318,6 +369,7 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 		// Notifications (no id) get 202 Accepted with no body.
 		if (id === undefined || id === null) return new Response(null, { status: 202 });
 
+		const signal = options.model ? (init?.signal ?? undefined) : undefined;
 		try {
 			switch (rpcMethod) {
 				case 'initialize': {
@@ -340,7 +392,7 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 				case 'ping':
 					return jsonRpcResponse(id, {});
 				case 'tools/list':
-					return jsonRpcResponse(id, { tools: await getTools(server) });
+					return jsonRpcResponse(id, { tools: await getTools(server, signal) });
 				case 'tools/call': {
 					const callParams =
 						params !== null && typeof params === 'object'
@@ -348,7 +400,7 @@ export function createMcpMockFetch(options: McpMockFetchOptions): FetchFn {
 							: {};
 					const toolName = typeof callParams.name === 'string' ? callParams.name : 'unknown';
 					const args = callParams.arguments ?? {};
-					const result = await callTool(server, toolName, args);
+					const result = await callTool(server, toolName, args, signal);
 					options.onToolCall({ serverName: server.name, toolName, args, result });
 					return jsonRpcResponse(id, {
 						content: [{ type: 'text', text: result.text }],

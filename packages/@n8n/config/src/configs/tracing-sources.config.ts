@@ -1,4 +1,4 @@
-import z from 'zod';
+import z from 'zod/v4';
 
 import { Config, Env } from '../decorators';
 
@@ -6,6 +6,13 @@ const onWhenUnsetOrTrueSchema = z.string().transform((value) => value === '' || 
 
 @Config
 export class TracingSourcesConfig {
+	/**
+	 * For n8n's internal use. When on, n8n sends traces of its own features to the Sentry
+	 * project in `N8N_SENTRY_DSN`. These traces don't go to your OpenTelemetry endpoint.
+	 */
+	@Env('N8N_INTERNAL_SENTRY_TRACES_ENABLED')
+	internalSentryTracesEnabled: boolean = false;
+
 	/**
 	 * Whether n8n sends spans from the Daytona sandbox client to your OpenTelemetry
 	 * endpoint. These spans cover the sandbox calls that AI agents make. OpenTelemetry

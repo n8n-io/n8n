@@ -126,7 +126,6 @@ export interface WorkflowDetailsResult {
 		meta: Record<string, unknown> | null;
 		parentFolderId: string | null;
 		description?: string;
-		scopes: string[];
 		canExecute: boolean;
 	};
 	triggerInfo: unknown;
@@ -572,13 +571,14 @@ export class McpApiHelper {
 		session: McpSession,
 		path: string,
 		message: unknown,
-		options?: { headers?: Record<string, string> },
+		options?: { headers?: Record<string, string>; maxNotFoundRetries?: number },
 	): Promise<APIResponse> {
 		if (session.transport !== 'streamableHttp') {
 			throw new Error('Invalid Streamable HTTP session');
 		}
 
 		return await this.trigger(path, {
+			maxNotFoundRetries: options?.maxNotFoundRetries,
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json',

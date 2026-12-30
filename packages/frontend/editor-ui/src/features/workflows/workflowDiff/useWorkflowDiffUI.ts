@@ -1,10 +1,11 @@
 import type { IWorkflowDb, INodeUi } from '@/Interface';
 import type { IWorkflowSettings } from 'n8n-workflow';
-import { NodeDiffStatus } from 'n8n-workflow';
+import { NodeDiffStatus, omitVersionedSettings } from 'n8n-workflow';
 import { computed, ref, type Ref, type ComputedRef } from 'vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useI18n } from '@n8n/i18n';
 import { STICKY_NODE_TYPE } from '@/app/constants';
+import { useVersionedSettingsDiff } from './useVersionedSettingsDiff';
 
 export type SettingsChange = {
 	name: string;
@@ -35,11 +36,13 @@ export function useWorkflowDiffUI(options: UseWorkflowDiffUIOptions) {
 
 	const nodeTypesStore = useNodeTypesStore();
 	const i18n = useI18n();
+	const versionedSettingsDiff = useVersionedSettingsDiff();
 
 	// Settings diff calculation
 	const settingsDiff = computed<SettingsChange[]>(() => {
-		const sourceSettings: IWorkflowSettings = sourceWorkflow.value?.settings ?? {};
-		const targetSettings: IWorkflowSettings = targetWorkflow.value?.settings ?? {};
+		// The version-scoped settings have their own comparison below.
+		const sourceSettings = omitVersionedSettings(sourceWorkflow.value?.settings);
+		const targetSettings = omitVersionedSettings(targetWorkflow.value?.settings);
 
 		const allKeys = new Set<keyof IWorkflowSettings>(
 			[...Object.keys(sourceSettings), ...Object.keys(targetSettings)].filter(
@@ -61,6 +64,13 @@ export function useWorkflowDiffUI(options: UseWorkflowDiffUIOptions) {
 			return acc;
 		}, []);
 
+		// A missing workflow has no engine, so the default must not show as its engine.
+		if (sourceWorkflow.value && targetWorkflow.value) {
+			settings.push(
+				...versionedSettingsDiff(sourceWorkflow.value.settings, targetWorkflow.value.settings),
+			);
+		}
+
 		const sourceName = sourceWorkflow.value?.name;
 		const targetName = targetWorkflow.value?.name;
 
@@ -72,12 +82,13 @@ export function useWorkflowDiffUI(options: UseWorkflowDiffUIOptions) {
 			});
 		}
 
-		const sourceTags = (sourceWorkflow.value?.tags ?? []).map((tag) =>
-			typeof tag === 'string' ? tag : tag.name,
-		);
-		const targetTags = (targetWorkflow.value?.tags ?? []).map((tag) =>
-			typeof tag === 'string' ? tag : tag.name,
-		);
+		// Sorted, because the two sides can list the same tags in a different order.
+		const sourceTags = (sourceWorkflow.value?.tags ?? [])
+			.map((tag) => (typeof tag === 'string' ? tag : tag.name))
+			.sort();
+		const targetTags = (targetWorkflow.value?.tags ?? [])
+			.map((tag) => (typeof tag === 'string' ? tag : tag.name))
+			.sort();
 
 		if (JSON.stringify(sourceTags) !== JSON.stringify(targetTags)) {
 			settings.push({

@@ -10,6 +10,7 @@ import { Request, Response } from 'express';
 import { AuthService } from '@/auth/auth.service';
 import { OIDC_NONCE_COOKIE_NAME, OIDC_STATE_COOKIE_NAME } from '@/constants';
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
+import { validateRedirectUrl } from '@n8n/utils/validate-redirect-url';
 import {
 	SSO_ACCESS_DENIED_REDIRECT_PATH,
 	SSO_LOGIN_FAILED_REDIRECT_PATH,
@@ -17,7 +18,7 @@ import {
 import { SsoAccessDeniedError } from '@/modules/provisioning.ee/errors/sso-access-denied.error';
 import { AuthlessRequest } from '@/requests';
 import { isOidcCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
-import { validateRedirectUrl } from '@/utils/validate-redirect-url';
+import { getChangedFields } from '@/utils/changed-fields';
 
 import {
 	OIDC_CLIENT_SECRET_REDACTED_VALUE,
@@ -43,7 +44,7 @@ export class OidcController {
 	@Licensed('feat:oidc')
 	@GlobalScope('oidc:manage')
 	async retrieveConfiguration(_req: AuthenticatedRequest) {
-		const config = await this.oidcService.loadConfig();
+		const config = await this.oidcService.loadSavedConfig();
 		if (config.clientSecret) {
 			config.clientSecret = OIDC_CLIENT_SECRET_REDACTED_VALUE;
 		}
@@ -53,18 +54,26 @@ export class OidcController {
 	@Post('/config')
 	@Licensed('feat:oidc')
 	@GlobalScope('oidc:manage')
-	async saveConfiguration(
-		_req: AuthenticatedRequest,
-		_res: Response,
-		@Body payload: OidcConfigDto,
-	) {
+	async saveConfiguration(req: AuthenticatedRequest, _res: Response, @Body payload: OidcConfigDto) {
 		if (this.instanceSettingsLoaderConfig.ssoManagedByEnv) {
 			throw new ForbiddenError(
 				'OIDC configuration is managed via environment variables and cannot be modified through the API',
 			);
 		}
+		const previous = this.oidcService.getRedactedConfig();
+		// `updateConfig` swaps the redaction sentinel for the stored secret in place, so decide first.
+		const clientSecretSubmitted = payload.clientSecret !== OIDC_CLIENT_SECRET_REDACTED_VALUE;
 		await this.oidcService.updateConfig(payload);
 		const config = this.oidcService.getRedactedConfig();
+		const fieldsChanged = getChangedFields(previous, config);
+		if (clientSecretSubmitted) fieldsChanged.push('clientSecret');
+		this.eventService.emit('sso-settings-updated', {
+			user: req.user,
+			protocol: 'oidc',
+			loginEnabled: config.loginEnabled,
+			fieldsChanged,
+			publicApi: false,
+		});
 		return config;
 	}
 
@@ -73,21 +82,7 @@ export class OidcController {
 	@GlobalScope('oidc:manage')
 	async testConnection(_req: AuthenticatedRequest, res: Response) {
 		const authorization = await this.oidcService.generateTestLoginUrl();
-		const { samesite, secure } = this.globalConfig.auth.cookie;
-
-		res.cookie(OIDC_STATE_COOKIE_NAME, authorization.state, {
-			maxAge: 15 * Time.minutes.toMilliseconds,
-			httpOnly: true,
-			sameSite: samesite,
-			secure,
-		});
-		res.cookie(OIDC_NONCE_COOKIE_NAME, authorization.nonce, {
-			maxAge: 15 * Time.minutes.toMilliseconds,
-			httpOnly: true,
-			sameSite: samesite,
-			secure,
-		});
-
+		this.setStateAndNonceCookies(res, authorization);
 		return { url: authorization.url.toString() };
 	}
 
@@ -97,21 +92,24 @@ export class OidcController {
 		// Same in-app destination the sign-in page received; the callback redirects there.
 		const redirectUrl = validateRedirectUrl(req.query.redirect ?? '');
 		const authorization = await this.oidcService.generateLoginUrl(redirectUrl);
-		const { samesite, secure } = this.globalConfig.auth.cookie;
-
-		res.cookie(OIDC_STATE_COOKIE_NAME, authorization.state, {
-			maxAge: 15 * Time.minutes.toMilliseconds,
-			httpOnly: true,
-			sameSite: samesite,
-			secure,
-		});
-		res.cookie(OIDC_NONCE_COOKIE_NAME, authorization.nonce, {
-			maxAge: 15 * Time.minutes.toMilliseconds,
-			httpOnly: true,
-			sameSite: samesite,
-			secure,
-		});
+		this.setStateAndNonceCookies(res, authorization);
 		res.redirect(authorization.url.toString());
+	}
+
+	/** The callback reads the signed state and nonce of the login start from these cookies. */
+	private setStateAndNonceCookies(
+		res: Response,
+		{ state, nonce }: { state: string; nonce: string },
+	) {
+		const { samesite, secure } = this.globalConfig.auth.cookie;
+		const options = {
+			maxAge: 15 * Time.minutes.toMilliseconds,
+			httpOnly: true,
+			sameSite: samesite,
+			secure,
+		};
+		res.cookie(OIDC_STATE_COOKIE_NAME, state, options);
+		res.cookie(OIDC_NONCE_COOKIE_NAME, nonce, options);
 	}
 
 	@Get('/callback', { skipAuth: true, usesTemplates: true })
@@ -149,9 +147,19 @@ export class OidcController {
 				}
 			}
 
-			const { user, idToken } = await this.oidcService.loginUser(callbackUrl, state, nonce);
+			const result = await this.oidcService.loginUser(callbackUrl, state, nonce);
+			if ('restart' in result) {
+				// The trusted source could not sign the user in after the code was used. Record the
+				// failed attempt, then start the login again with the saved OIDC settings.
+				this.emitLoginFailed(callbackUrl);
+				this.setStateAndNonceCookies(res, result.restart);
+				return res.redirect(result.restart.url.toString());
+			}
+			const { user, idToken, loginPath } = result;
 
-			this.oidcService.assertOidcLoginEnabled();
+			// The login can turn off while the user is at the provider. Check again with the settings
+			// of the path that the login used.
+			await this.oidcService.assertOidcLoginEnabled(loginPath.path);
 			this.authService.issueCookie(res, user, true, req.browserId);
 
 			// Persist the encrypted ID token so a later sign-out can perform OIDC
@@ -195,22 +203,34 @@ export class OidcController {
 				this.eventService.emit('user-login-failed', {
 					userEmail: 'unknown',
 					authenticationMethod: 'oidc',
+					reasonCode: 'access_denied',
 				});
 				return res.redirect(this.urlService.getInstanceBaseUrl() + SSO_ACCESS_DENIED_REDIRECT_PATH);
 			}
 			// Any other failure (IdP `error` response, invalid state/nonce, token or
 			// userinfo failure) must not dead-end on a blank error page. Record the
 			// failed attempt and send the user back to sign-in with a generic error.
-			// The raw provider `error_description` is untrusted, so it is never
-			// reflected; only the short `error` code is kept, for the audit reason.
 			this.logger.error('OIDC callback failed', { error });
-			this.eventService.emit('user-login-failed', {
-				userEmail: 'unknown',
-				authenticationMethod: 'oidc',
-				reason: callbackUrl.searchParams.get('error')?.slice(0, 100) ?? 'oidc_callback_failed',
-			});
+			this.emitLoginFailed(callbackUrl);
 			return res.redirect(this.urlService.getInstanceBaseUrl() + SSO_LOGIN_FAILED_REDIRECT_PATH);
 		}
+	}
+
+	/**
+	 * Records a failed callback for the audit log, telemetry and metrics. The raw provider
+	 * `error_description` is untrusted, so it is never reflected; only the short `error` code is
+	 * kept, for the audit reason.
+	 */
+	private emitLoginFailed(callbackUrl: URL) {
+		const errorParam = callbackUrl.searchParams.get('error');
+		// An empty `error` value is a malformed response, not a provider error.
+		const providerError = errorParam ? errorParam.slice(0, 100) : undefined;
+		this.eventService.emit('user-login-failed', {
+			userEmail: 'unknown',
+			authenticationMethod: 'oidc',
+			reason: providerError ?? 'oidc_callback_failed',
+			reasonCode: providerError ? 'provider_error' : 'other',
+		});
 	}
 
 	/**

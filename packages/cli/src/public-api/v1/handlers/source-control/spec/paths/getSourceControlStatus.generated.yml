@@ -100,6 +100,9 @@ responses:
                       - type
                       - projectId
                       - projectName
+                  transferTo:
+                    type: string
+                    nullable: true
                   publishingError:
                     type: string
                   publishingErrorDetails:
@@ -110,6 +113,7 @@ responses:
                         enum:
                           - review_pending
                           - changes_requested
+                          - review_required
                           - insufficient_api_key_scope
                           - insufficient_permissions
                       workflowReviewRequestId:
@@ -141,12 +145,28 @@ responses:
                               type: string
                             scope:
                               type: string
+                            managedBy:
+                              type: string
+                              enum:
+                                - n8n
+                                - admin
                             matchedRuleId:
                               type: string
                             projectId:
                               type: string
                             optInAvailable:
                               type: boolean
+                            limit:
+                              type: number
+                            usage:
+                              type: number
+                            resetsAt:
+                              type: string
+                            policyId:
+                              type: string
+                            policyName:
+                              type: string
+                              nullable: true
                           required:
                             - kind
                             - checkId

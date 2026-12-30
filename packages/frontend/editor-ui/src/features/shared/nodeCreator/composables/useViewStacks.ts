@@ -12,7 +12,6 @@ import {
 	AI_CATEGORY_ROOT_NODES,
 	AI_CATEGORY_TOOLS,
 	AI_CATEGORY_VECTOR_STORES,
-	AI_CODE_NODE_TYPE,
 	AI_MCP_TOOL_NODE_TYPE,
 	AI_NODE_CREATOR_VIEW,
 	AI_OTHERS_NODE_CREATOR_VIEW,
@@ -39,6 +38,7 @@ import {
 	getHumanInTheLoopActions,
 	getNodeCreatorSearchItems,
 	isNodeItemRestricted,
+	keepsFullTriggerName,
 	sinkRestrictedNodesLast,
 	withoutRestrictedNodes,
 	groupItemsInSections,
@@ -63,9 +63,9 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useKeyboardNavigation } from './useKeyboardNavigation';
 
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { AI_TRANSFORM_NODE_TYPE, NodeConnectionTypes } from 'n8n-workflow';
+import { useTriggerPickerScheduleFirstStore } from '@/experiments/triggerPickerScheduleFirst/stores/triggerPickerScheduleFirst.store'; // Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+import { NodeConnectionTypes } from 'n8n-workflow';
 import type { NodeConnectionType, INodeFilter } from 'n8n-workflow';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 
 export type CommunityNodeDetails = {
 	key: string;
@@ -114,6 +114,8 @@ export interface ViewStack {
 	connectionType?: NodeConnectionType;
 	sections?: string[] | NodeViewItemSection[];
 	communityNodeDetails?: CommunityNodeDetails;
+	/** List restricted nodes last and locked, instead of hiding them. Lists opened from this one inherit it. */
+	showRestrictedNodes?: boolean;
 }
 
 const nodePopularityMap = Object.values(nodePopularity).reduce((acc, node) => {
@@ -129,7 +131,6 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 	const workflowDocumentStore = injectWorkflowDocumentStore();
 	const { getActiveItemIndex } = useKeyboardNavigation();
 	const i18n = useI18n();
-	const settingsStore = useSettingsStore();
 
 	const viewStacks = ref<ViewStack[]>([]);
 
@@ -185,17 +186,17 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 		}
 
 		// baselineItems stays unfiltered: it is also the search base, where restricted types stay findable.
-		const browseItems = withoutRestrictedNodes(stack.baselineItems, isNodeItemRestricted);
+		const browseItems = stack.showRestrictedNodes
+			? stack.baselineItems
+			: withoutRestrictedNodes(stack.baselineItems, isNodeItemRestricted);
 
 		// Surface n8n Connect-powered nodes in a dedicated section at the top,
 		// extracted before grouping so they don't also land in the AI sections
-		if (showsAiGatewaySection(stack)) {
-			const extracted = extractAiGatewaySection(browseItems);
-			if (extracted) {
-				return finalizeItems([extracted.section, ...groupIfAiNodes(extracted.rest, stack, true)]);
-			}
-		}
-		return finalizeItems(groupIfAiNodes(browseItems, stack, true));
+		const extracted = showsAiGatewaySection(stack) ? extractAiGatewaySection(browseItems) : null;
+		const items = extracted
+			? [extracted.section, ...groupIfAiNodes(extracted.rest, stack, true)]
+			: groupIfAiNodes(browseItems, stack, true);
+		return finalizeItems(sinkRestrictedNodesLast(items, isNodeItemRestricted));
 	});
 
 	const activeViewStack = computed<ViewStack>(() => {
@@ -309,7 +310,7 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 		};
 	});
 
-	const TOOL_SUBCATEGORY_ORDER = [
+	const TOOL_SUBCATEGORY_ORDER: string[] = [
 		AI_CATEGORY_OTHER_TOOLS,
 		AI_CATEGORY_MCP_NODES,
 		AI_CATEGORY_VECTOR_STORES,
@@ -324,7 +325,7 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 	// above the registry-derived servers, with a divider in between.
 	function withMcpClientToolFirst(items: INodeCreateElement[]): INodeCreateElement[] {
 		const clientTool = items.find((item) => item.key === AI_MCP_TOOL_NODE_TYPE);
-		if (!clientTool) return items;
+		if (!clientTool || isNodeItemRestricted(AI_MCP_TOOL_NODE_TYPE)) return items;
 
 		const rest = items.filter((item) => item.key !== AI_MCP_TOOL_NODE_TYPE);
 		const clientToolSection: SectionCreateElement = {
@@ -514,10 +515,8 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 					: undefined,
 				panelClass: relatedAIView?.properties.panelClass,
 				connectionType,
+				showRestrictedNodes: true,
 				baseFilter: (i: INodeCreateElement) => {
-					// AI Code node could have any connection type so we don't want to display it
-					// in the compatible connection view as it would be displayed in all of them
-					if (i.key === AI_CODE_NODE_TYPE) return false;
 					const displayNode = nodesByConnectionType[connectionType].includes(i.key);
 
 					// TODO: Filtering works currently fine for displaying compatible node when dropping
@@ -586,7 +585,7 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 		const hasTriggerGroup = item.properties.group.includes('trigger');
 		const hasActions = getFilteredActions(stack, item, nodeCreatorStore.actions).length > 0;
 
-		if (!hasTriggerGroup || !hasActions) return item;
+		if (!hasTriggerGroup || !hasActions || keepsFullTriggerName(item.key)) return item;
 
 		// Items are cached and share `codex` with the node types, so copy before changing them
 		const { properties } = item;
@@ -647,6 +646,8 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 			rootView,
 			// Root search should include all nodes and command items.
 			searchItems: getNodeCreatorSearchItems(nodeCreatorStore.mergedNodes, view.items),
+			// A root view opens the main panel, even on top of a sub-node slot list.
+			showRestrictedNodes: false,
 		};
 	}
 
@@ -656,9 +657,7 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 	}
 
 	function subcategoryItems(stack: ViewStack): INodeCreateElement[] {
-		const items = (itemsBySubcategory.value[stack.subcategory ?? DEFAULT_SUBCATEGORY] ?? []).filter(
-			(item) => settingsStore.isAskAiEnabled || item.key !== AI_TRANSFORM_NODE_TYPE,
-		);
+		const items = itemsBySubcategory.value[stack.subcategory ?? DEFAULT_SUBCATEGORY] ?? [];
 		return stack.sections ? groupItemsInSections(items, stack.sections) : items;
 	}
 
@@ -729,6 +728,7 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 		if (options.resetStacks) {
 			resetViewStacks();
 		}
+		const inherited = getLastActiveStack()?.showRestrictedNodes;
 
 		if (activeViewStack.value.uuid) {
 			updateCurrentViewStack({ activeIndex: getActiveItemIndex() });
@@ -736,12 +736,19 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 
 		const newStackUuid = uuid();
 		viewStacks.value.push({
+			showRestrictedNodes: inherited,
 			...stack,
 			uuid: newStackUuid,
 			transitionDirection: options.transitionDirection ?? 'in',
 			activeIndex: 0,
 		});
 		setStackBaselineItems();
+
+		// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+		if (stack.rootView === TRIGGER_NODE_CREATOR_VIEW) {
+			useTriggerPickerScheduleFirstStore().trackExposed();
+		}
+		// EOF Experiment cleanup
 	}
 
 	function popViewStack() {

@@ -26,6 +26,7 @@ import type {
 	IDataObject,
 	IHttpRequestOptions,
 	INode,
+	INodeCredentialsDetails,
 	IOAuth2Options,
 	IRequestOptions,
 	IWorkflowExecuteAdditionalData,
@@ -142,7 +143,41 @@ function buildOAuth2ReconnectError(node: INode, credentialsType: string): NodeOp
 	);
 }
 
+/**
+ * Removes a per-user token whose refresh token the provider rejected, so the
+ * next run asks the caller to connect again. A failure here must not hide the
+ * reconnect error, so it is only logged.
+ */
+async function discardRejectedToken(
+	ctx: RefreshOAuth2TokenContext,
+	nodeCredentials: INodeCredentialsDetails,
+): Promise<void> {
+	const rejectedRefreshToken = ctx.token.refreshToken;
+	if (!rejectedRefreshToken) return;
+
+	try {
+		await ctx.additionalData.credentialsHelper.discardRejectedOauthTokenData?.(
+			nodeCredentials,
+			ctx.credentialsType,
+			rejectedRefreshToken,
+			ctx.additionalData,
+		);
+	} catch (error) {
+		ctx.logger.warn(`Could not discard the rejected OAuth2 token for "${ctx.credentialsType}"`, {
+			error,
+		});
+	}
+}
+
 const inFlightRefreshes = new SingleFlightLease<ClientOAuth2Token>();
+
+/**
+ * Whether the node's credential is n8n Connect's: its token comes from the AI gateway for
+ * each execution, and it has no stored credential to refresh it on.
+ */
+function isAiGatewayManaged(node: INode, credentialsType: string): boolean {
+	return node.credentials?.[credentialsType]?.__aiGatewayManaged === true;
+}
 
 async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<ClientOAuth2Token> {
 	const nodeCredentials = ctx.node.credentials?.[ctx.credentialsType];
@@ -222,6 +257,9 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 			}
 		} catch (error) {
 			if (isRevokedOAuth2GrantError(error)) {
+				if (credentials.grantType !== 'clientCredentials') {
+					await discardRejectedToken(ctx, nodeCredentials);
+				}
 				throw buildOAuth2ReconnectError(node, credentialsType);
 			}
 			throw error;
@@ -501,7 +539,7 @@ export async function requestOAuth2(
 	 * expiry to be checked first, instead of paying a refresh per missing item.
 	 */
 	const shouldRefreshToken = (status: unknown): boolean => {
-		if (shouldSkipTokenRefresh) return false;
+		if (shouldSkipTokenRefresh || isAiGatewayManaged(node, credentialsType)) return false;
 		if (!isTokenExpiredStatusCode(status, tokenExpiredStatusCode)) return false;
 		if (status === 401 || oAuth2Options?.skipRefreshWhileTokenIsFresh !== true) return true;
 		return !isTokenExpiryInFuture(credentials.oauthTokenData?.n8n_expires_at);
@@ -675,6 +713,10 @@ export async function refreshOAuth2Token(
 	const credentials = (await this.getCredentials(
 		credentialsType,
 	)) as unknown as OAuth2CredentialData;
+	// Nothing to refresh: the node's next request surfaces the gateway's own error.
+	if (isAiGatewayManaged(node, credentialsType)) {
+		return credentials.oauthTokenData as ClientOAuth2TokenData;
+	}
 	if (credentials.grantType === 'authorizationCode' && credentials.oauthTokenData === undefined) {
 		throw new UserError('OAuth credentials not connected');
 	}

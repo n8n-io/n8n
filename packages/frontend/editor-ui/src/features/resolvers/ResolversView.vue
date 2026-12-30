@@ -3,22 +3,24 @@ import TimeAgo from '@/app/components/TimeAgo.vue';
 import type { CredentialResolver } from '@n8n/api-types';
 import {
 	N8nEmptyState,
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nButton,
 	N8nCard,
-	N8nHeading,
 	N8nIcon,
 	N8nLink,
 	N8nLoading2,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { usePrefetchModals } from '@/app/composables/usePrefetchModals';
 import dateformat from 'dateformat';
-import { computed, onMounted } from 'vue';
-import { END_USER_CREDENTIALS_DOCS_URL } from '@/app/constants';
+import { computed, onMounted, ref } from 'vue';
+import { CREDENTIAL_RESOLVER_EDIT_MODAL_KEY, END_USER_CREDENTIALS_DOCS_URL } from '@/app/constants';
+import ResolverDeleteDialog from '@/features/resolvers/components/ResolverDeleteDialog.vue';
 import { useCredentialResolvers } from './composables/useCredentialResolvers';
 
 const i18n = useI18n();
+const resolverToDelete = ref<CredentialResolver>();
 
 const {
 	resolvers,
@@ -26,10 +28,11 @@ const {
 	isLoading,
 	fetchResolvers,
 	fetchResolverTypes,
-	deleteResolver,
 	openCreateModal,
 	openEditModal,
 } = useCredentialResolvers();
+
+usePrefetchModals([CREDENTIAL_RESOLVER_EDIT_MODAL_KEY]);
 
 const RESOLVER_LIST_ITEM_ACTIONS = {
 	EDIT: 'edit',
@@ -50,11 +53,11 @@ const actions = computed(() => {
 	return [
 		{
 			label: i18n.baseText('credentialResolver.action.edit'),
-			value: RESOLVER_LIST_ITEM_ACTIONS.EDIT,
+			id: RESOLVER_LIST_ITEM_ACTIONS.EDIT,
 		},
 		{
 			label: i18n.baseText('credentialResolver.action.delete'),
-			value: RESOLVER_LIST_ITEM_ACTIONS.DELETE,
+			id: RESOLVER_LIST_ITEM_ACTIONS.DELETE,
 		},
 	];
 });
@@ -67,20 +70,13 @@ function editResolver(resolver: CredentialResolver) {
 	openEditModal(resolver.id);
 }
 
-async function handleDeleteResolver(resolver: CredentialResolver) {
-	const deleted = await deleteResolver(resolver);
-	if (deleted) {
-		void fetchResolvers();
-	}
-}
-
-async function onAction(action: string, resolver: CredentialResolver) {
+function onAction(action: string, resolver: CredentialResolver) {
 	switch (action) {
 		case RESOLVER_LIST_ITEM_ACTIONS.EDIT:
 			editResolver(resolver);
 			break;
 		case RESOLVER_LIST_ITEM_ACTIONS.DELETE:
-			await handleDeleteResolver(resolver);
+			resolverToDelete.value = resolver;
 			break;
 	}
 }
@@ -90,9 +86,9 @@ async function onAction(action: string, resolver: CredentialResolver) {
 	<div :class="$style.container">
 		<div class="mb-xl" :class="$style.headerContainer">
 			<div :class="$style.headerTitle">
-				<N8nHeading tag="h1" size="2xlarge">
+				<N8nText tag="h1" step="2xl">
 					{{ i18n.baseText('credentialResolver.view.title') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText v-if="resolvers.length" color="text-base" size="medium">
 					{{ i18n.baseText('credentialResolver.view.description') }}
 					{{ i18n.baseText('credentialResolver.view.learnMore') }}
@@ -114,9 +110,9 @@ async function onAction(action: string, resolver: CredentialResolver) {
 						<div :class="$style.iconCard"><N8nIcon icon="split" /></div>
 						<div :class="$style.iconCard"><N8nIcon icon="user" /></div>
 					</div>
-					<N8nHeading tag="h2" size="medium" align="center" class="mb-2xs">
+					<N8nText tag="h2" step="md" align="center" class="mb-2xs">
 						Resolve end-user credentials from user identity
-					</N8nHeading>
+					</N8nText>
 					<div>
 						{{ i18n.baseText('credentialResolver.view.description') }}
 					</div>
@@ -172,10 +168,22 @@ async function onAction(action: string, resolver: CredentialResolver) {
 					</N8nText>
 				</div>
 				<template #append>
-					<N8nActionToggle :actions="actions" @action="onAction($event, resolver)" />
+					<N8nActionDropdown
+						:items="actions"
+						placement="bottom-end"
+						@click.stop
+						@select="onAction($event, resolver)"
+					/>
 				</template>
 			</N8nCard>
 		</div>
+		<ResolverDeleteDialog
+			v-if="resolverToDelete"
+			:resolver-id="resolverToDelete.id"
+			:resolver-name="resolverToDelete.name"
+			@close="resolverToDelete = undefined"
+			@deleted="fetchResolvers()"
+		/>
 	</div>
 </template>
 

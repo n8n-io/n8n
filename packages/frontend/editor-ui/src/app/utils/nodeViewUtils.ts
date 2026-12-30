@@ -7,8 +7,8 @@ import {
 	SET_NODE_TYPE,
 	SPLIT_IN_BATCHES_NODE_TYPE,
 	VALID_WORKFLOW_IMPORT_URL_REGEX,
-	VIEWS,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { INodeUi, XYPosition } from '@/Interface';
 import type {
 	AssignmentCollectionValue,
@@ -23,12 +23,12 @@ import { jsonParse, NodeConnectionTypes, NodeHelpers, SEND_AND_WAIT_OPERATION } 
 import type { RouteLocation } from 'vue-router';
 import type { ViewportBoundaries } from '@/features/workflows/canvas/canvas.types';
 import {
-	getRectOfNodes,
+	getNodesBounds,
 	type Dimensions,
-	type GraphNode,
+	type InternalNode,
 	type Rect,
-	type ViewportTransform,
-} from '@vue-flow/core';
+	type Viewport,
+} from '@xyflow/vue';
 import * as workflowUtils from 'n8n-workflow/common';
 import { isRecord } from '@n8n/utils/is-record';
 
@@ -52,9 +52,14 @@ export const PUSH_NODES_OFFSET = DEFAULT_NODE_SIZE[0] * 2 + GRID_SIZE;
 // Horizontal gap the auto-layout leaves between adjacent nodes (dagre `ranksep`).
 // Shared so manual placement and cleanup stay in lockstep.
 export const NODE_X_SPACING = GRID_SIZE * 8;
-// Center-to-center horizontal step when placing a node directly after another
-// (plus button, connection drop, mid-flow insert). Must equal a node width plus
-// NODE_X_SPACING so a freshly placed node lands exactly where cleanup would put it.
+// Vertical gap the auto-layout leaves between nodes in one column (dagre `nodesep`)
+export const NODE_Y_SPACING = GRID_SIZE * 6;
+// Gaps the auto-layout leaves between an AI node and its sub-nodes
+export const AI_X_SPACING = GRID_SIZE * 3;
+export const AI_Y_SPACING = GRID_SIZE * 8;
+// Horizontal step past a default-width node: its width plus NODE_X_SPACING. To
+// place a node after another node, use getNextNodeSlot, which uses the rendered
+// width of the source.
 export const HORIZONTAL_NODE_STEP = DEFAULT_NODE_SIZE[0] + NODE_X_SPACING;
 export const DEFAULT_VIEWPORT_BOUNDARIES: ViewportBoundaries = {
 	xMin: -Infinity,
@@ -182,13 +187,11 @@ export const getNewNodePosition = (
 	{
 		offset = [DEFAULT_NODE_SIZE[0] / 2, DEFAULT_NODE_SIZE[1] / 2],
 		size = DEFAULT_NODE_SIZE,
-		viewport = DEFAULT_VIEWPORT_BOUNDARIES,
 		normalize = true,
 		getNodeSize = () => DEFAULT_NODE_SIZE,
 	}: {
 		offset?: XYPosition;
 		size?: [number, number];
-		viewport?: ViewportBoundaries;
 		normalize?: boolean;
 		getNodeSize?: (node: INodeUi) => [number, number];
 	} = {},
@@ -222,25 +225,11 @@ export const getNewNodePosition = (
 			);
 		};
 
+		// The position is not pulled back into the viewport: that can move it onto a node.
+		// The canvas pans to the new node instead.
 		while (isBlocked()) {
 			resolvedPosition[0] += resolvedOffset[0];
 			resolvedPosition[1] += resolvedOffset[1];
-		}
-
-		if (resolvedPosition[0] < viewport.xMin + resolvedOffset[0]) {
-			resolvedPosition[0] = viewport.xMin + resolvedOffset[0];
-		}
-
-		if (resolvedPosition[1] < viewport.yMin + resolvedOffset[1]) {
-			resolvedPosition[1] = viewport.yMin + resolvedOffset[1];
-		}
-
-		if (resolvedPosition[0] > viewport.xMax - resolvedOffset[0]) {
-			resolvedPosition[0] = viewport.xMax - size[0] - resolvedOffset[0];
-		}
-
-		if (resolvedPosition[1] > viewport.yMax - resolvedOffset[1]) {
-			resolvedPosition[1] = viewport.yMax - size[1] - resolvedOffset[1];
 		}
 	}
 
@@ -350,32 +339,6 @@ export function calculateElementIntersection(
 	if (intersectX === null && intersectY === null) return null;
 
 	return { x: intersectX, y: intersectY };
-}
-
-/**
- * Checks if the mouse event coordinates intersect with the given element's boundaries,
- * adjusted by the specified offset.
- *
- * @param {Element} element - The DOM element to check against.
- * @param {MouseEvent | TouchEvent} mouseEvent - The mouse or touch event with the coordinates.
- * @param {number} offset - Offset to adjust the element's boundaries.
- * @returns {boolean} True if the mouse coordinates intersect with the element.
- */
-export function isElementIntersection(
-	element: Element,
-	mouseEvent: MouseEvent | TouchEvent,
-	offset: number,
-): boolean {
-	const intersection = calculateElementIntersection(element, mouseEvent, offset);
-
-	if (intersection === null) {
-		return false;
-	}
-
-	const isWithinVerticalBounds = intersection.y !== null;
-	const isWithinHorizontalBounds = intersection.x !== null;
-
-	return isWithinVerticalBounds && isWithinHorizontalBounds;
 }
 
 /**
@@ -516,34 +479,65 @@ export function getGenericHints({
 }
 
 /**
- * Generate vertical insertion offsets for the given node count
+ * Generates vertical offsets for the given node count, centered on 0.
+ * Each offset is one `nodeSize + spacing` step from the next one:
  *
- * 2 nodes -> [-nodeSize, nodeSize],
- * 3 nodes -> [-nodeSize - 2 * gridSize, 0, nodeSize + 2 * gridSize],
- * 4 nodes ->	[-2 * nodeSize - 2 * gridSize, -nodeSize, nodeSize, 2 * nodeSize + 2 * gridSize]
- * 5 nodes ->	[-2 * nodeSize - 2 * gridSize, -nodeSize, 0, nodeSize, 2 * nodeSize + 2 * gridSize]
+ * 2 nodes -> [-step / 2, step / 2]
+ * 3 nodes -> [-step, 0, step]
  */
-export function generateOffsets(nodeCount: number, nodeSize: number, gridSize: number) {
-	const offsets = [];
-	const half = Math.floor(nodeCount / 2);
-	const isOdd = nodeCount % 2 === 1;
+export function generateOffsets(nodeCount: number, nodeSize: number, spacing: number) {
+	const step = nodeSize + spacing;
 
-	if (nodeCount === 0) {
-		return [];
-	}
+	return Array.from({ length: nodeCount }, (_, index) => (index - (nodeCount - 1) / 2) * step);
+}
 
-	for (let i = -half; i <= half; i++) {
-		if (i === 0) {
-			if (isOdd) {
-				offsets.push(0);
-			}
-		} else {
-			const offset = i * nodeSize + Math.sign(i) * (Math.abs(i) - (isOdd ? 0 : 1)) * gridSize;
-			offsets.push(offset);
-		}
-	}
+/** The node that the new node comes after */
+export type NextNodeSlotSource = {
+	position: XYPosition;
+	/** Rendered width */
+	width: number;
+	/** Offset of the main output handle from the top */
+	handleOffset: number;
+};
 
-	return offsets;
+/** The node to place */
+export type NextNodeSlotTarget = {
+	/** Rendered height */
+	height: number;
+	/** Offset of the main input handle from the top */
+	handleOffset: number;
+};
+
+/** The main output of the source that the new node connects to, of `count` main outputs */
+export type NextNodeSlotFan = {
+	index: number;
+	count: number;
+};
+
+export type NextNodeSlotOptions = {
+	source: NextNodeSlotSource;
+	target: NextNodeSlotTarget;
+	fan?: NextNodeSlotFan;
+};
+
+/**
+ * Gets the position of a node that comes after the source node. The node is one
+ * NODE_X_SPACING gap past the source's right edge, and its main input handle is
+ * on the line of the source's main output handle, the same as after tidy-up.
+ * For a source with more than one main output, `fan` moves the node to the row of
+ * output `index`. The rows are one new node height plus NODE_Y_SPACING apart.
+ */
+export function getNextNodeSlot({
+	source,
+	target,
+	fan = { index: 0, count: 1 },
+}: NextNodeSlotOptions): XYPosition {
+	const fanOffset = generateOffsets(fan.count, target.height, NODE_Y_SPACING)[fan.index] ?? 0;
+
+	return [
+		source.position[0] + source.width + NODE_X_SPACING,
+		source.position[1] + source.handleOffset + fanOffset - target.handleOffset,
+	];
 }
 
 /**
@@ -567,7 +561,7 @@ export const getNodeViewTab = (route: RouteLocation): string | null => {
 };
 
 export function getBounds(
-	{ x, y, zoom }: ViewportTransform,
+	{ x, y, zoom }: Viewport,
 	{ width, height }: Dimensions,
 ): ViewportBoundaries {
 	const xMin = -x / zoom;
@@ -588,11 +582,11 @@ export function addPadding({ x, y, width, height }: Rect, amount: number): Rect 
 }
 
 export function updateViewportToContainNodes(
-	viewport: ViewportTransform,
+	viewport: Viewport,
 	dimensions: Dimensions,
-	nodes: GraphNode[],
+	nodes: InternalNode[],
 	padding: number,
-): ViewportTransform {
+): Viewport {
 	function computeDelta(start: number, end: number, min: number, max: number) {
 		if (start >= min && end <= max) {
 			// Both ends are already in the range, no need for adjustment
@@ -617,7 +611,7 @@ export function updateViewportToContainNodes(
 	}
 
 	const zoom = viewport.zoom;
-	const rect = addPadding(getRectOfNodes(nodes), padding / zoom);
+	const rect = addPadding(getNodesBounds(nodes), padding / zoom);
 	const { xMax, xMin, yMax, yMin } = getBounds(viewport, dimensions);
 	const dx = computeDelta(rect.x, rect.x + rect.width, xMin, xMax);
 	const dy = computeDelta(rect.y, rect.y + rect.height, yMin, yMax);

@@ -9,6 +9,7 @@ import {
 } from './useAgentApi';
 import {
 	AGENT_MODEL_PROVIDERS,
+	isAgentModelProvider,
 	type AgentCredentialsByProvider,
 	type AgentModelOption,
 	type AgentModelProvider,
@@ -34,7 +35,7 @@ const verifiedDefaultModelsByKey = ref<Record<string, string | null>>({});
 // "couldn't load" rather than "no models available".
 const unavailableByKey = ref<Record<string, boolean>>({});
 const unavailableReasonByKey = ref<Record<string, AgentModelsUnavailableReason | undefined>>({});
-const verifiedFetchesInFlight = new Set<string>();
+const verifiedFetchesInFlight = new Map<string, Promise<void>>();
 const verificationStatusByKey = ref<Record<string, 'loading' | 'resolved' | 'failed'>>({});
 
 function createEmptyModelsResponse(): AgentModelsByProvider {
@@ -56,6 +57,7 @@ function toAgentModel(provider: AgentModelProvider, model: ModelInfo): AgentMode
 			functionCalling: model.toolCall,
 			available: true,
 		},
+		details: model,
 	};
 }
 
@@ -102,6 +104,24 @@ export function useModelCatalog() {
 		return Object.values(p.models).sort((a, b) => a.name.localeCompare(b.name));
 	}
 
+	/** Prefer metadata from the selected server over the public catalog. */
+	function getModelInfo(
+		provider: string,
+		modelId: string,
+		credentialId?: string,
+	): ModelInfo | undefined {
+		const projectId = activeProjectId.value;
+		const catalogModel =
+			provider === 'ollama' ? undefined : catalog.value[provider]?.models[modelId];
+		if (projectId && credentialId && isAgentModelProvider(provider)) {
+			ensureVerifiedModels(projectId, provider, credentialId);
+			const models = verifiedModelsByKey.value[`${projectId}|${provider}|${credentialId}`];
+			const verifiedModel = models?.find((model) => model.id === modelId);
+			if (verifiedModel) return { ...catalogModel, ...verifiedModel };
+		}
+		return catalogModel;
+	}
+
 	/**
 	 * Kick off (once per project+provider+credential) the fetch of the
 	 * provider-verified model list. Idempotent and guarded, so it is safe to
@@ -116,9 +136,13 @@ export function useModelCatalog() {
 		const key = `${projectId}|${provider}|${providerCredentialId}`;
 		if (key in verifiedModelsByKey.value || verifiedFetchesInFlight.has(key)) return;
 
-		verifiedFetchesInFlight.add(key);
 		verificationStatusByKey.value = { ...verificationStatusByKey.value, [key]: 'loading' };
-		getProviderModels(rootStore.restApiContext, projectId, provider, providerCredentialId)
+		const request = getProviderModels(
+			rootStore.restApiContext,
+			projectId,
+			provider,
+			providerCredentialId,
+		)
 			.then((result) => {
 				verifiedModelsByKey.value = {
 					...verifiedModelsByKey.value,
@@ -148,6 +172,15 @@ export function useModelCatalog() {
 			.finally(() => {
 				verifiedFetchesInFlight.delete(key);
 			});
+		verifiedFetchesInFlight.set(key, request);
+	}
+
+	/** Loads the provider's list for the credential, and settles when it has arrived or failed. */
+	async function loadVerifiedModels(provider: AgentModelProvider, credentialId: string) {
+		const projectId = activeProjectId.value;
+		if (!projectId) return;
+		ensureVerifiedModels(projectId, provider, credentialId);
+		await verifiedFetchesInFlight.get(`${projectId}|${provider}|${credentialId}`);
 	}
 
 	function getVerificationStatus(
@@ -156,6 +189,23 @@ export function useModelCatalog() {
 		credentialId: string,
 	): 'idle' | 'loading' | 'resolved' | 'failed' {
 		return verificationStatusByKey.value[`${projectId}|${provider}|${credentialId}`] ?? 'idle';
+	}
+
+	/**
+	 * The models that the provider confirmed for the credential. `undefined` while
+	 * loading, after a failure, for an unverified list, or when the provider could
+	 * not give a list.
+	 */
+	function getVerifiedModels(
+		provider: AgentModelProvider,
+		credentialId: string,
+	): ModelInfo[] | undefined {
+		const projectId = activeProjectId.value;
+		if (!projectId) return undefined;
+		const key = `${projectId}|${provider}|${credentialId}`;
+		// An unavailable list arrives as verified and empty. It says nothing about the model.
+		if (unavailableByKey.value[key] === true) return undefined;
+		return verifiedModelsByKey.value[key] ?? undefined;
 	}
 
 	function getModelsForPicker(
@@ -198,6 +248,17 @@ export function useModelCatalog() {
 		return response;
 	}
 
+	/** Every provider's models in the public catalog, to preview them before the user connects. */
+	function getCatalogForPicker(): AgentModelsByProvider {
+		const response = createEmptyModelsResponse();
+		for (const provider of AGENT_MODEL_PROVIDERS) {
+			response[provider] = {
+				models: getModelsForProvider(provider).map((model) => toAgentModel(provider, model)),
+			};
+		}
+		return response;
+	}
+
 	function getDefaultModelForPicker(
 		credentials: AgentCredentialsByProvider | null,
 		provider: AgentModelProvider,
@@ -224,7 +285,11 @@ export function useModelCatalog() {
 		ensureLoaded,
 		getVerificationStatus,
 		getModelsForProvider,
+		getModelInfo,
 		getModelsForPicker,
+		getCatalogForPicker,
 		getDefaultModelForPicker,
+		getVerifiedModels,
+		loadVerifiedModels,
 	};
 }

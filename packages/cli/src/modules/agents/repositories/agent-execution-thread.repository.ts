@@ -28,11 +28,13 @@ import { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import { AgentChatAttachment } from '../entities/agent-chat-attachment.entity';
 import { AgentCheckpoint } from '../entities/agent-checkpoint.entity';
 import { AgentExecution } from '../entities/agent-execution.entity';
+import { AgentWakeupTimer } from '../entities/agent-wakeup-timer.entity';
 import {
 	AgentExecutionThread,
 	type AgentThreadAccess,
 } from '../entities/agent-execution-thread.entity';
 import type { AgentTaskStop } from '../types/agent-task-stop';
+import type { TestChatSimulatorChoice } from '../types/test-chat-simulator';
 import {
 	getDelegatedChildCheckpoints,
 	type DelegatedChildCheckpoint,
@@ -50,6 +52,22 @@ type TaskStopScope = AgentTaskStop & { threadId: string };
 export interface AgentExecutionThreadMetadata {
 	parentThreadId?: string;
 	parentAgentId?: string;
+	/** Marks a new Preview session as a test of this task. See `AgentExecutionThread.testTaskId`. */
+	testTaskId?: string;
+}
+
+export interface TestChatState {
+	testChat: boolean;
+	simulator: TestChatSimulatorChoice | null;
+	/** The chat had a simulated world. See `AgentExecutionThread.testChatHadWorld`. */
+	hadWorld: boolean;
+}
+
+export interface TestChatMark {
+	/** The simulator that the thread holds after the update. */
+	simulator: TestChatSimulatorChoice;
+	/** True only for the one call, on all mains, that made the thread a test chat. */
+	started: boolean;
 }
 
 export interface AgentExecutionThreadPage {
@@ -91,6 +109,8 @@ function accessibleSessionWhere(
 }
 
 interface AgentSessionDeletionRefs {
+	agentId: string;
+	threadId: string;
 	attachmentBinaryDataIds: string[];
 	executionLogs: Array<Pick<AgentExecution, 'id' | 'storedAt'>>;
 }
@@ -255,6 +275,7 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 			sessionNumber: (maxResult?.max ?? 0) + 1,
 			parentThreadId: metadata?.parentThreadId ?? null,
 			parentAgentId: metadata?.parentAgentId ?? null,
+			testTaskId: metadata?.testTaskId ?? null,
 		};
 		const insert = repository
 			.createQueryBuilder()
@@ -273,9 +294,8 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 	}
 
 	/**
-	 * Paginated thread listing sorted by updatedAt DESC.
-	 * Uses cursor-based pagination where the cursor is the updatedAt ISO string
-	 * of the last item on the previous page.
+	 * Lists threads by update time, with the thread ID as a tie-breaker.
+	 * Pass the previous page's cursor to continue the listing.
 	 */
 	async findByProjectIdPaginated(
 		projectId: string,
@@ -416,17 +436,37 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		limit: number,
 		cursor?: string,
 	): Promise<AgentExecutionThreadPage> {
-		query.orderBy('thread.updatedAt', 'DESC').take(limit + 1);
+		const updatedAt = this.updatedAtExpression();
+		if (updatedAt === 'thread.updatedAt') {
+			query.orderBy(updatedAt, 'DESC');
+		} else {
+			// TypeORM needs a selected alias for the SQLite expression when paginating joins.
+			query.addSelect(updatedAt, 'page_updated_at').orderBy('page_updated_at', 'DESC');
+		}
+		query.addOrderBy('thread.id', 'DESC').take(limit + 1);
 		if (cursor) {
-			query.andWhere(`${this.updatedAtExpression()} < :cursor`, { cursor: new Date(cursor) });
+			// Timestamp-only cursors from older clients still work.
+			const [timestamp, ...idParts] = cursor.split('|');
+			const id = idParts.join('|');
+			const date = new Date(timestamp);
+			if (Number.isNaN(date.getTime()) || cursor.includes('\0') || (idParts.length && !id)) {
+				throw new UserError('Invalid session cursor');
+			}
+			query.andWhere(
+				id
+					? `(${updatedAt} < :cursor OR (${updatedAt} = :cursor AND thread.id < :cursorId))`
+					: `${updatedAt} < :cursor`,
+				{ cursor: date, cursorId: id },
+			);
 		}
 		const threads = await query.getMany();
 		const hasMore = threads.length > limit;
 		if (hasMore) threads.pop();
 
+		const last = threads.at(-1);
 		return {
 			threads,
-			nextCursor: hasMore ? threads[threads.length - 1].updatedAt.toISOString() : null,
+			nextCursor: hasMore && last ? `${last.updatedAt.toISOString()}|${last.id}` : null,
 		};
 	}
 
@@ -436,6 +476,11 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		userId: string,
 		updatedAt: string,
 	) {
+		if (filters.sessionIds !== undefined) {
+			query.andWhere(filters.sessionIds.length ? 'thread.id IN (:...sessionIds)' : '1 = 0', {
+				sessionIds: filters.sessionIds,
+			});
+		}
 		if (filters.scope === 'mine') {
 			query.andWhere('thread.ownerId = :userId', { userId });
 		}
@@ -456,6 +501,16 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 			this.applyOriginFilter(query, filters.origin);
 		}
 		if (filters.previewOnly) this.applyPreviewFilter(query);
+		if (filters.excludeReplays) query.andWhere('thread.isReplay = :isReplay', { isReplay: false });
+	}
+
+	async findExistingIds(ids: string[]): Promise<Set<string>> {
+		if (ids.length === 0) return new Set();
+		const rows = await this.find({
+			where: { id: In(ids) },
+			select: { id: true },
+		});
+		return new Set(rows.map((row) => row.id));
 	}
 
 	private applyStatusFilter(
@@ -463,11 +518,30 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		status: NonNullable<AgentSessionQueryFilters['status']>,
 	) {
 		const latestStatus = this.latestExecutionStatusSubquery(query);
-		if (status === 'succeeded') {
-			query.andWhere(`(${latestStatus}) = 'success'`);
-		} else {
+		const pendingWakeup = this.pendingWakeupExistsSubquery(query);
+		if (status === 'awaiting') {
+			query.andWhere(
+				`((${latestStatus}) = 'awaiting' OR (EXISTS ${pendingWakeup} AND COALESCE((${latestStatus}), '') NOT IN ('running', 'error')))`,
+			);
+		} else if (status === 'running' || status === 'error') {
 			query.andWhere(`(${latestStatus}) = :sessionStatus`, { sessionStatus: status });
+		} else if (status === 'succeeded') {
+			query.andWhere(`(${latestStatus}) = 'success' AND NOT EXISTS ${pendingWakeup}`);
+		} else {
+			query.andWhere(`(${latestStatus}) = :sessionStatus AND NOT EXISTS ${pendingWakeup}`, {
+				sessionStatus: status,
+			});
 		}
+	}
+
+	private pendingWakeupExistsSubquery(query: SelectQueryBuilder<AgentExecutionThread>): string {
+		return query
+			.subQuery()
+			.select('1')
+			.from(AgentWakeupTimer, 'pendingWakeup')
+			.where('pendingWakeup.threadId = thread.id')
+			.andWhere("pendingWakeup.status = 'pending'")
+			.getQuery();
 	}
 
 	private applyPreviewFilter(query: SelectQueryBuilder<AgentExecutionThread>) {
@@ -605,10 +679,15 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 
 	/**
 	 * Store a generated title and emoji on a thread that has no title yet. A
-	 * title that the user set before the generated one arrived stays.
+	 * title that the user set before the generated one arrived stays. Returns
+	 * whether the thread got the title.
 	 */
-	async setGeneratedTitle(threadId: string, title: string, emoji: string | null): Promise<void> {
-		await this.update({ id: threadId, title: IsNull() }, { title, ...(emoji && { emoji }) });
+	async setGeneratedTitle(threadId: string, title: string, emoji: string | null): Promise<boolean> {
+		const result = await this.update(
+			{ id: threadId, title: IsNull() },
+			{ title, ...(emoji && { emoji }) },
+		);
+		return result.affected === 1;
 	}
 
 	/**
@@ -731,9 +810,67 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		return chain;
 	}
 
+	/** `undefined` when the thread does not exist yet: its first turn creates it. */
+	async findTestChatState(threadId: string): Promise<TestChatState | undefined> {
+		const thread = await this.findOne({
+			select: ['testChat', 'testChatSimulator', 'testChatHadWorld'],
+			where: { id: threadId },
+		});
+		return thread
+			? {
+					testChat: thread.testChat,
+					simulator: thread.testChatSimulator ?? null,
+					hadWorld: thread.testChatHadWorld,
+				}
+			: undefined;
+	}
+
+	/**
+	 * Marks the thread and, in the same statement, saves the simulator of the chat if it has
+	 * none. `hadWorld` also marks that the chat had a simulated world. The update never clears
+	 * that mark. The returned simulator is the earlier one when another turn saved first.
+	 * `undefined` when the thread does not exist.
+	 */
+	async markTestChat(
+		threadId: string,
+		simulator: TestChatSimulatorChoice,
+		hadWorld = false,
+	): Promise<TestChatMark | undefined> {
+		const isPostgres = this.manager.connection.options.type === 'postgres';
+		const mark = this.createQueryBuilder()
+			.update()
+			.set({
+				testChat: true,
+				...(hadWorld ? { testChatHadWorld: true } : {}),
+				testChatSimulator: () =>
+					isPostgres
+						? 'COALESCE("testChatSimulator", CAST(:simulator AS json))'
+						: 'COALESCE("testChatSimulator", :simulator)',
+			})
+			.setParameter('simulator', JSON.stringify(simulator));
+		// The database lets only one update find the thread without the marker.
+		const first = await mark.where({ id: threadId, testChat: false }).execute();
+		if ((first.affected ?? 0) > 0) return { simulator, started: true };
+		const again = await mark.where({ id: threadId }).execute();
+		if ((again.affected ?? 0) === 0) return undefined;
+		const saved = (await this.findTestChatState(threadId))?.simulator;
+		return saved ? { simulator: saved, started: false } : undefined;
+	}
+
+	/** Marks a session of a model comparison. `false` when the session does not exist yet. */
+	async markReplay(threadId: string): Promise<boolean> {
+		const result = await this.update({ id: threadId }, { isReplay: true });
+		return (result.affected ?? 0) > 0;
+	}
+
 	async findProjectId(threadId: string): Promise<string | null> {
 		const thread = await this.findOne({ select: ['projectId'], where: { id: threadId } });
 		return thread?.projectId ?? null;
+	}
+
+	/** A schedule test runs one turn, like the scheduled run, and no background work. */
+	async isScheduleTest(threadId: string): Promise<boolean> {
+		return await this.existsBy({ id: threadId, testTaskId: Not(IsNull()) });
 	}
 
 	/** Bump updatedAt to now so the thread sorts to top of the list. */
@@ -778,7 +915,7 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		threadId: string,
 		userId: string,
 		ctx: OperationContext,
-	): Promise<{ status: 'deleted'; refs: AgentSessionDeletionRefs } | { status: 'busy' } | null> {
+	): Promise<{ status: 'deleted'; refs: AgentSessionDeletionRefs[] } | { status: 'busy' } | null> {
 		const manager = this.managerFor(ctx);
 		const thread = await manager.findOne(AgentExecutionThread, {
 			where: accessibleSessionWhere(projectId, agentId, threadId, userId),
@@ -791,6 +928,46 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		});
 		if (hasRunningWork) return { status: 'busy' };
 
+		const sessions = await this.findSessionTree(manager, thread);
+		const refs: AgentSessionDeletionRefs[] = [];
+		for (const session of sessions) {
+			refs.push(await this.deleteSessionData(manager, projectId, session.agentId, session.id));
+		}
+		return { status: 'deleted', refs };
+	}
+
+	private async findSessionTree(
+		manager: EntityManager,
+		root: AgentExecutionThread,
+	): Promise<Pick<AgentExecutionThread, 'id' | 'agentId'>[]> {
+		const sessions: Pick<AgentExecutionThread, 'id' | 'agentId'>[] = [root];
+		const visited = new Set([root.id]);
+		let parents = [root.id];
+		while (parents.length > 0) {
+			const next: string[] = [];
+			for (const batch of chunk(parents, CHECKPOINT_BATCH_SIZE)) {
+				const children = await manager.find(AgentExecutionThread, {
+					select: ['id', 'agentId'],
+					where: { projectId: root.projectId, parentThreadId: In(batch) },
+				});
+				for (const child of children) {
+					if (visited.has(child.id)) continue;
+					visited.add(child.id);
+					sessions.push(child);
+					next.push(child.id);
+				}
+			}
+			parents = next;
+		}
+		return sessions;
+	}
+
+	private async deleteSessionData(
+		manager: EntityManager,
+		projectId: string,
+		agentId: string,
+		threadId: string,
+	): Promise<AgentSessionDeletionRefs> {
 		const { attachments, executionLogs } = await this.findExternalRefs(
 			manager,
 			projectId,
@@ -809,11 +986,10 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		await manager.delete(AgentExecutionThread, { id: threadId });
 
 		return {
-			status: 'deleted',
-			refs: {
-				executionLogs,
-				attachmentBinaryDataIds: attachments.map(({ binaryDataId }) => binaryDataId),
-			},
+			agentId,
+			threadId,
+			executionLogs,
+			attachmentBinaryDataIds: attachments.map(({ binaryDataId }) => binaryDataId),
 		};
 	}
 

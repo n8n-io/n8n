@@ -1,6 +1,6 @@
 ---
 title: Licensing
-last_reviewed: 2026-11-06
+last_reviewed: 2026-12-03
 contact: martintsch
 ---
 
@@ -28,7 +28,7 @@ n8n reads `licenseFlag` only at startup, so a new license starts a module only a
 
 ## Usage reporting
 
-The leader renews the license certificate before it expires. Each renewal sends usage counts to the license server, e.g. active workflows, users, credentials, and executions. The license server records these counts for each instance.
+A [system task](coordination.md#system-tasks) renews the license certificate before it expires. Each renewal sends usage counts to the license server, e.g. active workflows, users, credentials, and executions. The license server records these counts for each instance.
 
 > [!WARNING]
 > **Ask the License and Billing team before you change how n8n computes a usage count.**

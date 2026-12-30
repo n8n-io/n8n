@@ -121,7 +121,6 @@ export const allowedElementPlusComponents = [
 	'ElCollapseTransition',
 	'ElColorPicker',
 	'ElDatePicker',
-	'ElDialog',
 	'ElDrawer',
 	'ElDropdown',
 	'ElDropdownItem',

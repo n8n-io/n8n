@@ -1,4 +1,7 @@
+import { InternalServerError, UnexpectedError } from '@n8n/errors';
+import { ErrorReporter } from 'n8n-core';
 import type { Mock } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 import {
 	getAgentErrorSeverity,
@@ -244,17 +247,40 @@ describe('InstanceAiErrorReporterService', () => {
 		);
 	});
 
-	it('still reports errors that declare an error level', () => {
+	it('redacts thread and error tags only in the Sentry event', async () => {
 		const { service, errorReporter } = createService();
-		const error = Object.assign(new Error('Internal Server Error'), { level: 'error' });
+		const context = { component: 'instance-ai-run', threadId: 'thread@example.com' };
+		const error = new UnexpectedError('Run failed', { tags: { userId: 'user@example.com' } });
 
-		service.report(error, {
-			component: 'instance-ai-run',
-			threadId: 't',
-			runId: 'r',
-		});
+		service.report(error, context);
+
+		const [originalException, { tags, extra }] = errorReporter.error.mock.calls[0];
+		const reporter = new ErrorReporter(mock(), mock());
+		const event = await reporter.beforeSend(
+			{ type: undefined, tags, extra },
+			{ originalException },
+		);
+
+		expect(event?.tags).toMatchObject({ threadId: '[REDACTED]', userId: '[REDACTED]' });
+		expect(JSON.stringify(event)).not.toContain('thread@example.com');
+		expect(originalException).toBe(error);
+		expect(error.tags.userId).toBe('user@example.com');
+		expect(context.threadId).toBe('thread@example.com');
+	});
+
+	it('reports a 500 once with its component and correlation tags', () => {
+		const { service, errorReporter } = createService();
+		const error = new InternalServerError();
+
+		service.report(error, { component: 'instance-ai-run', threadId: 'thread-1', runId: 'run-1' });
 
 		expect(errorReporter.error).toHaveBeenCalledTimes(1);
+		expect(errorReporter.error.mock.calls[0][1].tags).toEqual({
+			component: 'instance-ai-run',
+			source: 'instance-ai',
+			threadId: 'thread-1',
+			runId: 'run-1',
+		});
 	});
 
 	it('drops per-run dedup state after endRun', () => {

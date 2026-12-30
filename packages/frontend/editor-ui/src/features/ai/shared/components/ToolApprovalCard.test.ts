@@ -2,7 +2,7 @@
 import { mount } from '@vue/test-utils';
 import { i18nInstance, setLanguage } from '@n8n/i18n';
 import { nextTick } from 'vue';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import ToolApprovalCard from './ToolApprovalCard.vue';
 import type { ApprovalInput } from '@/features/ai/shared/agentsChat/types';
@@ -22,6 +22,7 @@ function mountCard(input: ApprovalInput = approvalInput) {
 describe('ToolApprovalCard', () => {
 	afterEach(() => {
 		setLanguage('en');
+		vi.useRealTimers();
 	});
 
 	it('updates shared approval labels from the app locale', async () => {
@@ -65,6 +66,35 @@ describe('ToolApprovalCard', () => {
 		expect(wrapper.emitted('submit')).toEqual([[{ approved: true, scope: 'session' }]]);
 	});
 
+	it('shows the explanation and the HTTP request body together', () => {
+		const input = parseApprovalInput({
+			type: 'approval',
+			toolName: 'send_request',
+			description: '  Update the status of the selected record.  ',
+			args: { parameters: { method: 'POST', body: { status: 'active' } } },
+		});
+		const wrapper = mountCard(input!);
+
+		expect(wrapper.text()).toContain('Update the status of the selected record.');
+		expect(wrapper.get('[data-test-id="approval-card-args"]').text()).toContain(
+			'"status": "active"',
+		);
+	});
+
+	it('keeps arguments marked as redacted out of the card', () => {
+		const input = parseApprovalInput({
+			type: 'approval',
+			toolName: 'send_request',
+			description: 'Request details are hidden by the caller settings.',
+			argumentsRedacted: true,
+			args: { parameters: { body: { status: 'active' } } },
+		});
+		const wrapper = mountCard(input!);
+
+		expect(wrapper.text()).toContain('Request details are hidden by the caller settings.');
+		expect(wrapper.find('[data-test-id="approval-card-args"]').exists()).toBe(false);
+	});
+
 	it('shows call arguments inline and emits approved resume data', async () => {
 		const input = parseApprovalInput({
 			...approvalInput,
@@ -93,9 +123,110 @@ describe('ToolApprovalCard', () => {
 		expect(wrapper.text().replace(/\s+/g, ' ')).toContain('Agent wants to use Calculator');
 	});
 
+	it.each([
+		[
+			'a cloud browser hostname card',
+			{ kind: 'cloud-browser-hostname', hostname: 'app.todoist.com' },
+			['Allow Helper to open app.todoist.com in the "Get top Todoist to-dos" browser?'],
+			['Approval for', 'wants to use'],
+			'Always allow app.todoist.com',
+		],
+		[
+			'another card',
+			{},
+			['Approval for Get top Todoist to-dos', 'Helper wants to use Browser: app.todoist.com'],
+			['Allow Helper'],
+			'Always allow',
+		],
+		[
+			'a card of an unknown kind',
+			{ kind: 'cloud-browser-download', hostname: 'app.todoist.com' },
+			['Approval for Get top Todoist to-dos', 'Helper wants to use Browser: app.todoist.com'],
+			['Allow Helper'],
+			'Always allow',
+		],
+	])('words %s of a background task', (_, fields, shown, hidden, sessionLabel) => {
+		const input = parseApprovalInput({
+			type: 'approval',
+			toolName: 'browser_navigate',
+			displayName: 'Browser: app.todoist.com',
+			supportsSessionApproval: true,
+			...fields,
+		});
+		const wrapper = mount(ToolApprovalCard, {
+			props: { input: input!, taskTitle: 'Get top Todoist to-dos', agentName: 'Helper' },
+			global: { plugins: [i18nInstance] },
+		});
+
+		const text = wrapper.text().replace(/\s+/g, ' ');
+		for (const part of shown) expect(text).toContain(part);
+		for (const part of hidden) expect(text).not.toContain(part);
+		expect(
+			wrapper
+				.get('[data-test-id="approval-card-always-allow"]')
+				.text()
+				.replace(/\s+/g, ' ')
+				.replace(' during this session', ''),
+		).toBe(sessionLabel);
+		expect(wrapper.find('[data-test-id="approval-card-args"]').exists()).toBe(false);
+	});
+
+	it('asks about the hostname without a task when the card has no task title', () => {
+		const input = parseApprovalInput({
+			type: 'approval',
+			toolName: 'browser_start_session',
+			kind: 'cloud-browser-hostname',
+			hostname: 'app.todoist.com',
+		});
+		const wrapper = mount(ToolApprovalCard, {
+			props: { input: input!, agentName: 'Helper' },
+			global: { plugins: [i18nInstance] },
+		});
+
+		expect(wrapper.text().replace(/\s+/g, ' ')).toContain(
+			'Allow Helper to open app.todoist.com in the browser?',
+		);
+	});
+
+	it('hides the tool args on a hostname card', () => {
+		const input = parseApprovalInput({
+			type: 'approval',
+			toolName: 'browser_navigate',
+			args: { url: 'https://app.todoist.com/app/today' },
+			kind: 'cloud-browser-hostname',
+			hostname: 'app.todoist.com',
+		});
+		const wrapper = mountCard(input!);
+		expect(wrapper.find('[data-test-id="approval-card-args"]').exists()).toBe(false);
+	});
+
+	it('shows the tool args on a card that is not a hostname card', () => {
+		const input = parseApprovalInput({
+			type: 'approval',
+			toolName: 'browser_navigate',
+			args: { url: 'https://app.todoist.com/app/today' },
+		});
+		const wrapper = mountCard(input!);
+		expect(wrapper.find('[data-test-id="approval-card-args"]').exists()).toBe(true);
+	});
+
 	it('falls back to the tool name when display metadata is missing', () => {
 		const wrapper = mountCard({ type: 'approval', toolName: 'calculator', args: {} });
 		expect(wrapper.text().replace(/\s+/g, ' ')).toContain('Agent wants to use calculator');
+		expect(wrapper.find('[data-test-id="approval-ask-reason"]').exists()).toBe(false);
+	});
+
+	it('shows the action description and why the "Approve for me" mode asks', () => {
+		const input = parseApprovalInput({
+			...approvalInput,
+			description: 'Update the selected issue.',
+			askReason: { kind: 'judge', text: 'The request does not name this issue.' },
+		});
+		const wrapper = mountCard(input!);
+		expect(wrapper.get('[data-test-id="approval-ask-reason"]').text()).toBe(
+			'The request does not name this issue.',
+		);
+		expect(wrapper.text()).toContain('Update the selected issue.');
 	});
 
 	it('renders approval args as provided by the backend', () => {
@@ -125,5 +256,72 @@ describe('ToolApprovalCard', () => {
 		await wrapper.find('[data-test-id="approval-card-deny"]').trigger('click');
 
 		expect(wrapper.emitted('submit')).toEqual([[{ approved: false }]]);
+	});
+
+	describe('saved-login card', () => {
+		function mountSavedLoginCard(savedAt = '2026-12-13T09:00:00.000Z') {
+			vi.useFakeTimers({ now: new Date('2026-12-13T15:00:00Z'), toFake: ['Date'] });
+			const input = parseApprovalInput({
+				type: 'approval',
+				toolName: 'browser_start_session',
+				supportsSessionApproval: true,
+				args: { url: 'https://app.todoist.com/app/today' },
+				kind: 'cloud-browser-saved-login',
+				hostname: 'app.todoist.com',
+				savedLogin: { domain: 'todoist.com', savedAt },
+			});
+			return mount(ToolApprovalCard, {
+				props: { input: input!, agentName: 'Helper' },
+				global: { plugins: [i18nInstance] },
+			});
+		}
+
+		it('asks whether to open the site with the saved login', () => {
+			const wrapper = mountSavedLoginCard();
+			const text = wrapper.text().replace(/\s+/g, ' ');
+
+			expect(text).toContain('Allow Helper to open app.todoist.com in the browser?');
+			expect(text).toContain('You have a saved login for todoist.com from today.');
+			expect(
+				wrapper.get('[data-test-id="cloud-browser-decision-allow-with-saved-login"]').text(),
+			).toContain('Open with my saved login');
+			expect(
+				wrapper.get('[data-test-id="cloud-browser-decision-allow-without-saved-login"]').text(),
+			).toContain('Open without my saved login');
+			expect(wrapper.get('[data-test-id="cloud-browser-decision-deny"]').text()).toContain('Deny');
+			expect(wrapper.find('[data-test-id="approval-card-always-allow"]').exists()).toBe(false);
+			expect(wrapper.find('[data-test-id="approval-card-args"]').exists()).toBe(false);
+		});
+
+		it('names the day of a login saved before today', () => {
+			const wrapper = mountSavedLoginCard('2026-12-10T09:00:00.000Z');
+
+			expect(wrapper.text().replace(/\s+/g, ' ')).toContain(
+				'You have a saved login for todoist.com from Dec 10.',
+			);
+		});
+
+		it.each([
+			['cloud-browser-decision-allow-with-saved-login', 'useSavedLogin'],
+			['cloud-browser-decision-allow-without-saved-login', 'withoutSavedLogin'],
+			['cloud-browser-decision-deny', 'deny'],
+		])('sends the decision of %s', async (testId, decision) => {
+			const wrapper = mountSavedLoginCard();
+
+			await wrapper.get(`[data-test-id="${testId}"]`).trigger('click');
+
+			expect(wrapper.emitted('submit')).toEqual([[{ decision }]]);
+		});
+
+		it('sends nothing while it is disabled', async () => {
+			const wrapper = mountSavedLoginCard();
+			await wrapper.setProps({ disabled: true });
+
+			await wrapper
+				.get('[data-test-id="cloud-browser-decision-allow-with-saved-login"]')
+				.trigger('click');
+
+			expect(wrapper.emitted('submit')).toBeUndefined();
+		});
 	});
 });

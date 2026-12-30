@@ -1,0 +1,9 @@
+import { trigger, workflow } from '@n8n/workflow-sdk';
+
+const start = trigger({
+	type: 'n8n-nodes-base.manualTrigger',
+	version: 1,
+	config: { name: 'Start' },
+});
+
+export default workflow('volume-smoke', 'Volume smoke test').add(start);

@@ -5,6 +5,7 @@ import {
 	EventService,
 	ExecutionRedactionServiceProxy,
 	WorkflowVersionedSettingsService,
+	loginOf,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import type {
@@ -34,6 +35,7 @@ import type {
 	INode,
 	IWorkflowBase,
 	IWorkflowExecutionDataProcess,
+	IWorkflowExecutionTelemetryMetadata,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
 import {
@@ -42,15 +44,18 @@ import {
 	WorkflowOperationError,
 	createEmptyRunExecutionData,
 	createErrorExecutionData,
+	isTerminalExecutionStatus,
 	runDataUsedDynamicCredentials,
 	WORKFLOW_ENGINE_TYPES,
 } from 'n8n-workflow';
 
 import { ActiveExecutions } from '@/active-executions';
+import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
+import { AgentRunAttributionService } from '@/modules/agents/agent-run-attribution.service';
 import { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
+import { EngineV2ExecutionRetryError } from '@/errors/engine-v2-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
-import { loginIdOf } from '@/events/login-id';
 import { QueuedExecutionRetryError } from '@/errors/queued-execution-retry.error';
 import {
 	BadRequestError,
@@ -75,6 +80,7 @@ import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 import { EngineV2ExecutionReader } from './engine-v2-execution-reader.service';
 import { MissingExecutionDataError } from './execution-data/missing-execution-data.error';
 import { isExecutionIdV2, type ExecutionIdV2 } from './execution-id';
+import { ExecutionCancelService } from './execution-cancel.service';
 import { ExecutionPersistence } from './execution-persistence';
 
 import type { ExecutionRequest, RetriedExecution, StopResult } from './execution.types';
@@ -145,6 +151,9 @@ export class ExecutionService {
 		private readonly engineV2ExecutionReader: EngineV2ExecutionReader,
 		private readonly engineDataPlane: EngineDataPlaneProxyService,
 		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
+		private readonly executionCancelService: ExecutionCancelService,
+		private readonly binaryDataAccessService: BinaryDataAccessService,
+		private readonly agentRunAttribution: AgentRunAttributionService,
 	) {}
 
 	/**
@@ -203,10 +212,26 @@ export class ExecutionService {
 			},
 		);
 
+		// A retry copies the run data of the original execution, but its caller starts it.
+		// A queued execution has no run data yet.
+		const parentAgentRun = execution.mode === 'retry' ? undefined : execution.data?.parentAgentRun;
+		const agentRun = parentAgentRun
+			? await this.agentRunAttribution.resolve(req.user, parentAgentRun)
+			: undefined;
+		// The run data names the agent also for runs from before the `startedById` column,
+		// and names the person who asked it. Without it, the controller names the account
+		// in the column, as the lists do. The column is not selected by default.
+		const startedById =
+			agentRun || isExecutionIdV2(executionId)
+				? undefined
+				: (await this.executionRepository.findStartedBy(executionId))?.startedById;
+
 		return {
 			...execution,
 			data: stringify(processedExecution.data),
 			dataTooLargeToDisplay: execution.dataTooLargeToDisplay,
+			...(agentRun && { runBy: { kind: 'agent', agent: agentRun } }),
+			...(startedById && { startedById }),
 		};
 	}
 
@@ -291,14 +316,18 @@ export class ExecutionService {
 			options = {},
 			sharedWorkflowIds,
 			user,
+			telemetryMetadata,
 		}: {
 			executionId: string;
 			options?: { loadWorkflow?: boolean; redactExecutionData?: boolean };
 			sharedWorkflowIds: string[];
 			user: User;
+			telemetryMetadata?: IWorkflowExecutionTelemetryMetadata;
 		},
 		ctx: OperationContext = {},
 	): Promise<RetriedExecution> {
+		if (isExecutionIdV2(executionId)) throw new EngineV2ExecutionRetryError();
+
 		const execution = await this.executionPersistence.findWithUnflattenedData(
 			executionId,
 			sharedWorkflowIds,
@@ -348,6 +377,18 @@ export class ExecutionService {
 			delete runtimeData.secureArtifacts;
 		}
 
+		// The saved run can grant read access to stored files that its own workflow
+		// does not own, such as chat files. The grant is for the user who started
+		// the run. Chat hub and the Assistant record that user in `manualData`, and
+		// that user keeps the grant. For other users, or when the run records no
+		// user, keep only the files that the user who retries can read, as a manual
+		// run does. Chat files never pass this check.
+		const grantedIds = execution.data.binaryDataAccess;
+		if (grantedIds?.length && execution.data.manualData?.userId !== user.id) {
+			const readable = await this.filterReadableBinaryDataIds(user, grantedIds);
+			execution.data.binaryDataAccess = readable.length > 0 ? readable : undefined;
+		}
+
 		const executionMode = 'retry';
 
 		// oxlint-disable-next-line typescript/no-deprecated
@@ -357,12 +398,14 @@ export class ExecutionService {
 		// Start the workflow
 		const data: IWorkflowExecutionDataProcess = {
 			executionMode,
-			executionData: execution.data,
+			// A retry is a new root execution. It must not take the root mode of the original run.
+			executionData: { ...execution.data, rootExecutionMode: undefined },
 			retryOf: executionId,
 			workflowData: execution.workflowData,
 			userId: user.id,
 			// The retry caller awaits the result below, so a worker must not park it.
 			callerAwaitsOutcome: 'completion',
+			...(telemetryMetadata ? { telemetryMetadata } : {}),
 		};
 
 		const { lastNodeExecuted } = data.executionData!.resultData;
@@ -452,7 +495,7 @@ export class ExecutionService {
 			projectId,
 			projectName,
 			source: 'user-retry',
-			loginId: loginIdOf(ctx),
+			...loginOf(ctx),
 		});
 
 		const summary: RetriedExecution = {
@@ -490,6 +533,13 @@ export class ExecutionService {
 		});
 
 		return response;
+	}
+
+	private async filterReadableBinaryDataIds(user: User, ids: string[]): Promise<string[]> {
+		const readable = await Promise.all(
+			ids.map(async (id) => await this.binaryDataAccessService.hasReadAccess(user, id)),
+		);
+		return ids.filter((_, index) => readable[index]);
 	}
 
 	async delete(user: User, payload: DeleteExecutionsDto, sharedWorkflowIds: string[]) {
@@ -563,7 +613,7 @@ export class ExecutionService {
 			status: 'error',
 		};
 
-		await this.executionPersistence.create(fullExecutionData);
+		await this.executionPersistence.createRecordWithoutRun(fullExecutionData);
 	}
 
 	// ----------------------------------
@@ -622,6 +672,10 @@ export class ExecutionService {
 			throw new MissingExecutionStopError(executionId);
 		}
 
+		return await this.stopV1Execution(execution);
+	}
+
+	private async stopV1Execution(execution: IExecutionResponse): Promise<StopResult> {
 		this.assertStoppable(execution);
 
 		// oxlint-disable-next-line typescript/no-deprecated
@@ -658,6 +712,49 @@ export class ExecutionService {
 		}
 
 		return stopped;
+	}
+
+	/**
+	 * Stop the sub-executions that a waiting parent waits for. The caller may not have access to
+	 * a child's workflow. The child is stopped anyway, because it only runs for the parent.
+	 */
+	private async stopWaitingChildren(parentId: string, childIds: string[]) {
+		if (childIds.length === 0) return;
+
+		let unfinishedIds: string[];
+		try {
+			unfinishedIds = await this.findUnfinishedIds(childIds);
+		} catch (error) {
+			this.logger.warn('Failed to find the sub-executions of a stopped parent', {
+				parentExecutionId: parentId,
+				error: ensureError(error).message,
+			});
+			return;
+		}
+
+		for (const childId of unfinishedIds) {
+			try {
+				const child = await this.executionPersistence.findSingleExecution(childId, {
+					includeData: true,
+					unflattenData: true,
+				});
+				if (!child || isTerminalExecutionStatus(child.status)) continue;
+
+				await this.stopV1Execution(child);
+			} catch (error) {
+				this.logger.warn('Failed to stop a sub-execution of a stopped parent', {
+					parentExecutionId: parentId,
+					executionId: childId,
+					error: ensureError(error).message,
+				});
+			}
+		}
+	}
+
+	/** Reads only the status column, so the data of executions that ended is never loaded. */
+	private async findUnfinishedIds(executionIds: string[]) {
+		const statuses = await this.executionPersistence.findStatusesByIds(executionIds);
+		return statuses.filter(({ status }) => !isTerminalExecutionStatus(status)).map(({ id }) => id);
 	}
 
 	private assertStoppable(execution: IExecutionResponse) {
@@ -754,7 +851,9 @@ export class ExecutionService {
 	}
 
 	private async stopBeforeRun(execution: IExecutionResponse): Promise<IExecutionResponse> {
-		const [canceled] = await this.executionRepository.markAsCanceled([execution.id]);
+		const {
+			canceled: [canceled],
+		} = await this.executionCancelService.markAsCanceled([execution.id]);
 		if (canceled) {
 			return { ...execution, status: 'canceled', stoppedAt: canceled.stoppedAt, waitTill: null };
 		}
@@ -773,6 +872,7 @@ export class ExecutionService {
 
 	private async stopDuringRun(execution: IExecutionResponse): Promise<IExecutionResponse> {
 		const expectedStatus = execution.status;
+		const waitingChildIds = expectedStatus === 'waiting' ? getWaitingChildIds(execution) : [];
 		const error = new ManualExecutionCancelledError(execution.id);
 
 		execution.data = execution.data ?? createEmptyRunExecutionData();
@@ -785,12 +885,24 @@ export class ExecutionService {
 		execution.waitTill = null;
 		execution.status = 'canceled';
 
-		const stopped = await this.executionPersistence.updateExistingExecution(
+		const { updated, ended } = await this.executionPersistence.saveExecutionOutcome(
 			execution.id,
 			execution,
 			{ requireStatus: expectedStatus },
 		);
-		if (!stopped) {
+		if (ended) {
+			void this.executionCancelService.recordEnded([
+				{
+					id: execution.id,
+					workflowId: execution.workflowId,
+					workflowName: execution.workflowData?.name,
+					mode: execution.mode,
+					startedAt: execution.startedAt ?? null,
+					stoppedAt: execution.stoppedAt,
+				},
+			]);
+		}
+		if (!updated) {
 			const current = await this.findCurrentOrThrow(execution);
 			if (current.status === 'canceled') return current;
 			this.assertStoppable(current);
@@ -798,6 +910,10 @@ export class ExecutionService {
 				? await this.stopInRegularMode(current)
 				: await this.stopInScalingMode(current);
 		}
+
+		// The parent is canceled now, so a child that ends cannot resume it. The queue-mode
+		// broadcast runs after this, so a failed broadcast does not skip the children.
+		await this.stopWaitingChildren(execution.id, waitingChildIds);
 
 		return execution;
 	}
@@ -822,18 +938,18 @@ export class ExecutionService {
 		}
 
 		// Create or update execution annotation
-		await this.executionAnnotationRepository.upsert(
-			{ execution: { id: executionId }, vote: updateData.vote },
-			['execution'],
+		await this.executionAnnotationRepository.upsertVoteByExecutionId(
+			executionId,
+			updateData.vote,
+			{},
 		);
 
 		// Upsert behavior differs for Postgres and sqlite,
 		// so we need to fetch the annotation to get the ID
-		const annotation = await this.executionAnnotationRepository.findOneOrFail({
-			where: {
-				execution: { id: executionId },
-			},
-		});
+		const annotation = await this.executionAnnotationRepository.findByExecutionIdOrFail(
+			executionId,
+			{},
+		);
 
 		if (updateData.tags) {
 			await this.annotationTagMappingRepository.overwriteTags(annotation.id, updateData.tags);
@@ -895,7 +1011,7 @@ export class ExecutionService {
 			startedAfter?: string;
 			startedBefore?: string;
 		},
-	): Promise<{ executions: IExecutionBase[]; count: number }> {
+	): Promise<{ executions: IExecutionBase[]; count: number; lastId: string }> {
 		const excludedExecutionsIds = options.excludeRunning
 			? this.activeExecutions
 					.getActiveExecutions()
@@ -913,19 +1029,22 @@ export class ExecutionService {
 			startedBefore: options.startedBefore,
 		};
 
-		const executions = await this.executionPersistence.findManyInWorkflows(
+		const { executions, lastReadId } = await this.executionPersistence.findManyInWorkflows(
 			workflowIds,
 			listOptions,
 			options.maxDataSizeBytes,
 		);
 
-		const newLastId = executions.length === 0 ? '0' : executions.at(-1)!.id;
+		// Page on from the last row read, not from the last row returned. The result does not
+		// include rows whose data is gone. If the next page starts from a returned row, it reads
+		// those rows again, or the paging stops when no row was returned.
+		const lastId = lastReadId ?? '0';
 		const count = await this.executionRepository.countInWorkflows(workflowIds, {
 			...listOptions,
-			lastId: newLastId,
+			lastId,
 		});
 
-		return { executions, count };
+		return { executions, count, lastId };
 	}
 
 	async deleteOne(executionId: string, sharedWorkflowIds: string[]) {
@@ -968,10 +1087,10 @@ export class ExecutionService {
 			throw new NotFoundError('Not Found');
 		}
 
-		const annotation = await this.executionAnnotationRepository.findOne({
-			where: { execution: { id: executionId } },
-			relations: ['tags'],
-		});
+		const annotation = await this.executionAnnotationRepository.findWithTagsByExecutionId(
+			executionId,
+			{},
+		);
 
 		return (annotation?.tags ?? []).map(({ id, name, createdAt, updatedAt }) => ({
 			id,
@@ -991,13 +1110,12 @@ export class ExecutionService {
 			throw new NotFoundError('Not Found');
 		}
 
-		await this.executionAnnotationRepository.upsert({ execution: { id: executionId } }, [
-			'execution',
-		]);
+		await this.executionAnnotationRepository.upsertForTagUpdate(executionId, {});
 
-		const annotation = await this.executionAnnotationRepository.findOneOrFail({
-			where: { execution: { id: executionId } },
-		});
+		const annotation = await this.executionAnnotationRepository.findByExecutionIdOrFail(
+			executionId,
+			{},
+		);
 
 		try {
 			await this.annotationTagMappingRepository.overwriteTags(annotation.id, tagIds);
@@ -1008,10 +1126,8 @@ export class ExecutionService {
 			throw error;
 		}
 
-		const updatedAnnotation = await this.executionAnnotationRepository.findOneOrFail({
-			where: { execution: { id: executionId } },
-			relations: ['tags'],
-		});
+		const updatedAnnotation =
+			await this.executionAnnotationRepository.findWithTagsByExecutionIdOrFail(executionId, {});
 
 		return (updatedAnnotation.tags ?? []).map(({ id, name, createdAt, updatedAt }) => ({
 			id,
@@ -1038,4 +1154,10 @@ export class ExecutionService {
 			createdAt: v.createdAt,
 		}));
 	}
+}
+
+function getWaitingChildIds(execution: IExecutionResponse): string[] {
+	return (
+		execution.data?.executionData?.nodeExecutionStack?.[0]?.metadata?.waitingChildExecutionIds ?? []
+	);
 }

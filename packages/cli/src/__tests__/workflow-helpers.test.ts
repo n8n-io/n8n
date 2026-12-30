@@ -220,7 +220,9 @@ describe('replaceInvalidCredentials', () => {
 
 	afterEach(() => vi.clearAllMocks());
 
-	function makeWorkflow(credentials: Record<string, { id: string | null; name: string }>) {
+	function makeWorkflow(
+		credentials: Record<string, { id: string | null; name: string; __aiGatewayFallback?: boolean }>,
+	) {
 		return {
 			nodes: [
 				{
@@ -236,6 +238,74 @@ describe('replaceInvalidCredentials', () => {
 			connections: {},
 		} as unknown as IWorkflowBase;
 	}
+
+	it('should keep the backup choice of each node when a credential name resolves from the cache', async () => {
+		credentialsRepository.findByNameAndTypeInProject.mockResolvedValueOnce([
+			{ id: 'cred-1', name: 'My Cred' } as CredentialsEntity,
+		]);
+
+		const workflow = makeWorkflow({
+			openAiApi: { id: null, name: 'My Cred', __aiGatewayFallback: true },
+		});
+		workflow.nodes.push({
+			...workflow.nodes[0],
+			id: 'node-2',
+			name: 'HTTP Request 2',
+			credentials: { openAiApi: { id: null, name: 'My Cred' } },
+		});
+		await replaceInvalidCredentials(workflow, 'project-1');
+
+		expect(credentialsRepository.findByNameAndTypeInProject).toHaveBeenCalledTimes(1);
+		expect(workflow.nodes[0].credentials!.openAiApi).toEqual({
+			id: 'cred-1',
+			name: 'My Cred',
+			__aiGatewayFallback: true,
+		});
+		expect(workflow.nodes[1].credentials!.openAiApi).toEqual({ id: 'cred-1', name: 'My Cred' });
+	});
+
+	it('should keep the Gateway credits backup choice when the credential ID resolves', async () => {
+		credentialsRepository.findOneBy.mockResolvedValueOnce({
+			id: 'cred-1',
+			name: 'Renamed Cred',
+		} as CredentialsEntity);
+
+		const workflow = makeWorkflow({
+			openAiApi: { id: 'cred-1', name: 'My Cred', __aiGatewayFallback: true },
+		});
+		await replaceInvalidCredentials(workflow, 'project-1');
+
+		expect(workflow.nodes[0].credentials!.openAiApi).toEqual({
+			id: 'cred-1',
+			name: 'Renamed Cred',
+			__aiGatewayFallback: true,
+		});
+	});
+
+	it('should not copy the Gateway credits backup choice from a cached reference', async () => {
+		credentialsRepository.findOneBy.mockResolvedValueOnce({
+			id: 'cred-1',
+			name: 'My Cred',
+		} as CredentialsEntity);
+
+		const workflow = makeWorkflow({
+			openAiApi: { id: 'cred-1', name: 'My Cred', __aiGatewayFallback: true },
+		});
+		workflow.nodes.push({
+			...workflow.nodes[0],
+			id: 'node-2',
+			name: 'Second',
+			credentials: { openAiApi: { id: 'cred-1', name: 'My Cred' } },
+		});
+		await replaceInvalidCredentials(workflow, 'project-1');
+
+		expect(workflow.nodes[0].credentials!.openAiApi).toEqual({
+			id: 'cred-1',
+			name: 'My Cred',
+			__aiGatewayFallback: true,
+		});
+		expect(workflow.nodes[1].credentials!.openAiApi).toEqual({ id: 'cred-1', name: 'My Cred' });
+	});
 
 	it('should resolve credentials by name scoped to the given project', async () => {
 		const cred = { id: 'cred-1', name: 'My Cred' } as CredentialsEntity;
@@ -299,6 +369,41 @@ describe('replaceInvalidCredentials', () => {
 		expect(workflow.nodes[0].credentials!.httpHeaderAuth).toEqual({
 			id: 'cred-new',
 			name: 'My Cred',
+		});
+	});
+
+	it('should keep a reference that a package import leaves unresolved, without a name lookup', async () => {
+		credentialsRepository.findOneBy.mockResolvedValue(null);
+		credentialsRepository.findByNameAndTypeInProject.mockResolvedValue([
+			{ id: 'cred-same-name', name: 'My Cred' } as CredentialsEntity,
+		]);
+		const authored = { id: 'cred-unresolved', name: 'My Cred' };
+		const cache = new Map<string, INodeCredentialsDetails>();
+		const unresolvedIds = new Set(['cred-unresolved']);
+
+		const first = makeWorkflow({ httpHeaderAuth: { ...authored } });
+		const second = makeWorkflow({ httpHeaderAuth: { ...authored } });
+		await replaceInvalidCredentials(first, 'project-1', cache, unresolvedIds);
+		await replaceInvalidCredentials(second, 'project-1', cache, unresolvedIds);
+
+		expect(first.nodes[0].credentials!.httpHeaderAuth).toEqual(authored);
+		expect(second.nodes[0].credentials!.httpHeaderAuth).toEqual(authored);
+		expect(credentialsRepository.findByNameAndTypeInProject).not.toHaveBeenCalled();
+		expect(credentialsRepository.findOneBy).toHaveBeenCalledTimes(1);
+	});
+
+	it('should take the stored name of an unresolved id when a credential has the id', async () => {
+		credentialsRepository.findOneBy.mockResolvedValue({
+			id: 'cred-1',
+			name: 'Stored name',
+		} as CredentialsEntity);
+
+		const workflow = makeWorkflow({ httpHeaderAuth: { id: 'cred-1', name: 'My Cred' } });
+		await replaceInvalidCredentials(workflow, 'project-1', new Map(), new Set(['cred-1']));
+
+		expect(workflow.nodes[0].credentials!.httpHeaderAuth).toEqual({
+			id: 'cred-1',
+			name: 'Stored name',
 		});
 	});
 

@@ -99,10 +99,49 @@ export class AgentChatAttachmentRepository {
 	 */
 	async findByIdForSystemAgent(
 		id: string,
-		scope: { agentId: string; resourceId: string; source: string },
+		scope: { agentId: string; resourceId: string; sources: readonly string[] },
 		ctx: OperationContext,
 	): Promise<AgentChatAttachment | null> {
-		return await this.table.managerFor(ctx).findOneBy(AgentChatAttachment, { id, ...scope });
+		const { agentId, resourceId, sources } = scope;
+		return await this.table
+			.managerFor(ctx)
+			.findOneBy(AgentChatAttachment, { id, agentId, resourceId, source: In([...sources]) });
+	}
+
+	/**
+	 * Files that a system chat stored in one thread for one memory resource,
+	 * newest first. The scope is the same as for `findByIdForSystemAgent`, so
+	 * the list has only files that a read by id finds. The caller checks access
+	 * to the thread.
+	 */
+	async findInSystemThreadNewestFirst(
+		threadId: string,
+		scope: { agentId: string; resourceId: string; sources: readonly string[] },
+		ctx: OperationContext,
+	): Promise<AgentChatAttachment[]> {
+		const { agentId, resourceId, sources } = scope;
+		return await this.table.managerFor(ctx).find(AgentChatAttachment, {
+			where: { threadId, agentId, resourceId, source: In([...sources]) },
+			order: { createdAt: 'DESC' },
+		});
+	}
+
+	/**
+	 * The newest file of a system chat thread with these stored bytes, in the
+	 * scope of `findByIdForSystemAgent`. The caller checks access to the thread.
+	 */
+	async findInSystemThreadByBinaryDataId(
+		threadId: string,
+		binaryDataId: string,
+		scope: { agentId: string; resourceId: string; sources: readonly string[] },
+		ctx: OperationContext,
+	): Promise<AgentChatAttachment | null> {
+		const { agentId, resourceId, sources } = scope;
+		return await this.table.managerFor(ctx).findOne(AgentChatAttachment, {
+			where: { threadId, binaryDataId, agentId, resourceId, source: In([...sources]) },
+			// Two files can have the same createdAt, so the id makes the result stable.
+			order: { createdAt: 'DESC', id: 'DESC' },
+		});
 	}
 
 	/**

@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import {
 	narrowDisplayOptionsByDisabled,
 	type NodeProperty,
@@ -104,6 +106,41 @@ describe('mapPropertyToZodSchema for resourceMapper', () => {
 		const schema = mapPropertyToZodSchema(prop);
 
 		expect(schema).toBe('resourceMapperValueSchema');
+	});
+});
+
+describe('mapPropertyToZodSchema for hidden and unknown types', () => {
+	// zod 4 rejects a missing z.unknown() key, so these schemas must be optional.
+	const hidden: NodeProperty = {
+		name: 'internal',
+		displayName: 'Internal',
+		type: 'hidden',
+		default: '',
+	};
+	const unknownType = { ...hidden, type: 'futureType' } as unknown as NodeProperty;
+	const inCollection = (option: NodeProperty): NodeProperty => ({
+		name: 'options',
+		displayName: 'Options',
+		type: 'collection',
+		default: {},
+		options: [option],
+	});
+	const toSchema = (prop: NodeProperty) =>
+		// eslint-disable-next-line @typescript-eslint/no-implied-eval
+		new Function('z', `return ${mapPropertyToZodSchema(prop)}`)(z) as z.ZodType;
+
+	it.each([
+		['hidden', hidden],
+		['unknown type', unknownType],
+	])('allows a missing %s field', (_, prop) => {
+		expect(z.object({ field: toSchema(prop) }).safeParse({}).success).toBe(true);
+	});
+
+	it.each([
+		['hidden', hidden],
+		['unknown type', unknownType],
+	])('allows a missing %s field in a collection', (_, prop) => {
+		expect(toSchema(inCollection(prop)).safeParse({}).success).toBe(true);
 	});
 });
 
@@ -537,6 +574,63 @@ describe('duplicate property declarations with mutually-exclusive displayOptions
 		const result = schema.safeParse({ parameters });
 		expect(result.success).toBe(true);
 	});
+
+	describe('root-path show condition', () => {
+		// Mirrors the OpenAI Chat Model node: `builtInTools` is shown by
+		// `/responsesApiEnabled`, which defaults to true.
+		const rootPathNode: NodeTypeDescription = {
+			...baseNode,
+			name: 'n8n-nodes-base.rootPathShow',
+			displayName: 'Root Path Show',
+			version: 1,
+			properties: [
+				{
+					displayName: 'Use Responses API',
+					name: 'responsesApiEnabled',
+					type: 'boolean',
+					default: true,
+				},
+				{
+					displayName: 'Built-in Tools',
+					name: 'builtInTools',
+					type: 'collection',
+					default: {},
+					options: [
+						{
+							displayName: 'Code Interpreter',
+							name: 'codeInterpreter',
+							type: 'boolean',
+							default: true,
+						} as NodeProperty,
+					],
+					displayOptions: { show: { '/responsesApiEnabled': [true] } },
+				},
+			],
+		};
+
+		function parse(parameters: Record<string, unknown>): boolean {
+			const factory = loadFactory(generateSingleVersionSchemaFile(rootPathNode, 1));
+			const schema = factory({
+				...schemaHelpers,
+				parameters,
+				resolveSchema: (cfg: Parameters<typeof schemaHelpers.resolveSchema>[0]) =>
+					schemaHelpers.resolveSchema(cfg),
+				resolveOneOfSchemas: (cfg: Parameters<typeof schemaHelpers.resolveOneOfSchemas>[0]) =>
+					schemaHelpers.resolveOneOfSchemas(cfg),
+			});
+			return schema.safeParse({ parameters }).success;
+		}
+
+		it('accepts the field when the root-path property is unset and its default shows it', () => {
+			expect(parse({ builtInTools: { codeInterpreter: true } })).toBe(true);
+		});
+
+		it('rejects the field when the root-path property is set to a value that hides it', () => {
+			expect(parse({ responsesApiEnabled: false, builtInTools: { codeInterpreter: true } })).toBe(
+				false,
+			);
+		});
+	});
 });
 
 describe('extractDefaultsForDisplayOptions', () => {
@@ -644,7 +738,7 @@ describe('extractDefaultsForDisplayOptions', () => {
 		expect(defaults).not.toHaveProperty('@version');
 	});
 
-	it('skips root path references (/ prefix)', () => {
+	it('extracts defaults for root path references (/ prefix) without the prefix', () => {
 		const displayOptions = { show: { '/globalSetting': ['enabled'], mode: ['advanced'] } };
 		const allProperties: NodeProperty[] = [
 			{
@@ -663,8 +757,7 @@ describe('extractDefaultsForDisplayOptions', () => {
 
 		const defaults = extractDefaultsForDisplayOptions(displayOptions, allProperties);
 
-		// Should only include mode, not globalSetting (since it was referenced with /)
-		expect(defaults).toEqual({ mode: 'simple' });
+		expect(defaults).toEqual({ mode: 'simple', globalSetting: 'enabled' });
 	});
 
 	it('handles nested property paths by extracting base property', () => {
@@ -2332,41 +2425,7 @@ describe('mapPropertyToZodSchema for display-only callout property', () => {
 	});
 });
 
-describe('mapPropertyToZodSchema for data-carrying button and icon types', () => {
-	it('maps a top-level button property to stringOrExpression (covers AiTransform instructions)', () => {
-		const prop = {
-			name: 'instructions',
-			displayName: 'Instructions',
-			type: 'button',
-			default: '',
-			typeOptions: { buttonConfig: { hasInputField: true } },
-		} as unknown as NodeProperty;
-
-		expect(mapPropertyToZodSchema(prop)).toBe('stringOrExpression');
-	});
-
-	it('maps a button nested inside a collection to stringOrExpression', () => {
-		const prop = {
-			name: 'options',
-			displayName: 'Options',
-			type: 'collection',
-			default: {},
-			options: [
-				{
-					name: 'instructions',
-					displayName: 'Instructions',
-					type: 'button',
-					default: '',
-				},
-			],
-		} as unknown as NodeProperty;
-
-		const schema = mapPropertyToZodSchema(prop);
-
-		expect(schema).not.toContain('z.unknown()');
-		expect(schema).toContain('instructions: stringOrExpression.optional()');
-	});
-
+describe('mapPropertyToZodSchema for data-carrying icon types', () => {
 	it('maps a top-level icon property to a { type, value } object schema (covers ChatTrigger)', () => {
 		const prop = {
 			name: 'agentIcon',

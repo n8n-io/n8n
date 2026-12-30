@@ -27,7 +27,10 @@ function values(value: object): unknown[] {
 
 function hasField(value: object, extraArgs: string[]): boolean {
 	const [name] = extraArgs;
-	return name in value;
+	// Count own and proxy-exposed fields; ignore names inherited from the prototype.
+	if (Object.hasOwn(value, name)) return true;
+	const proto = Object.getPrototypeOf(value) as object | null;
+	return name in value && (proto === null || !(name in proto));
 }
 
 function removeField(value: object, extraArgs: string[]): object {
@@ -217,7 +220,7 @@ removeFieldsContaining.doc = {
 			evaluated: "{ city: 'hanoi', age: 42 }",
 		},
 		{
-			example: "({ name: 'Mr Nathan', city: 'hanoi', age: 42 }).removeFieldsContaining('Han')",
+			example: "({ name: 'Mr Nathan', city: 'hanoi', age: 42 }).removeFieldsContaining('han')",
 			evaluated: '{ age: 42 }',
 		},
 		{
@@ -298,7 +301,7 @@ toJsonString.doc = {
 	examples: [
 		{
 			example: "({ name: 'Mr Nathan', age: 42 }).toJsonString()",
-			evaluated: '\'{"name":"Nathan","age":42}\'',
+			evaluated: '\'{"name":"Mr Nathan","age":42}\'',
 		},
 	],
 	docURL:

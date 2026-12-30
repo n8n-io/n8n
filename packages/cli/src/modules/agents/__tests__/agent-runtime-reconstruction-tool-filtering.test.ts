@@ -10,6 +10,7 @@ import {
 } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-network';
+import { AgentsConfig } from '@n8n/config';
 import type {
 	CredentialsEntity,
 	PersonRepository,
@@ -19,8 +20,10 @@ import type {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
+import type { INode, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { ActiveExecutions } from '@/active-executions';
 import type { CredentialsFinderService } from '@n8n/backend-services';
 import { SubworkflowPolicyChecker } from '@/executions/pre-execution-checks';
@@ -37,9 +40,16 @@ import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/
 
 import { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import type { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
+import { AgentSkillWorkflowTelemetry } from '../agent-skill-workflow-telemetry.service';
+import { AgentDecisionWorkflowService } from '../approval/agent-decision-workflow.service';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
+import type { AgentRuntimeInstrumentation } from '../evaluation/agent-evaluation.contracts';
+import { ToolGuardrailApprovalService } from '../guardrail-approval';
+import { SIMULATED_REVIEW_DETAIL, SimulationSession } from '../simulation/simulation-session';
+import { withToolGuardrails } from '../tool-guardrails';
 import type { AgentSandboxRuntimeService } from '../agent-sandbox-runtime.service';
 import type { AgentWorkspaceService } from '../agent-workspace.service';
 import type { ProjectAgent } from '../entities/agent.entity';
@@ -141,7 +151,7 @@ vi.mock('../json-config/from-json-config', async () => {
 function makeAgentEntity(tools: AgentJsonToolConfig[]): AgentRunSource {
 	const schema: AgentJsonConfig = {
 		name: 'Test Agent',
-		model: 'anthropic/claude-sonnet-4-5',
+		model: 'anthropic/claude-sonnet-5-5',
 		instructions: 'Be helpful',
 		tools,
 	};
@@ -172,6 +182,7 @@ function makeService(overrides: {
 	const workflowFinderService = overrides.workflowFinderService ?? mock<WorkflowFinderService>();
 	const workflowRepository = overrides.workflowRepository ?? mock<WorkflowRepository>();
 	const credentialsService = overrides.credentialsService ?? mock<CredentialsService>();
+	const workflowsInSkillsFlagGate = mock<WorkflowsInSkillsFlagGate>();
 
 	const service = new AgentRuntimeReconstructionService(
 		mock<Logger>(),
@@ -196,10 +207,13 @@ function makeService(overrides: {
 		mock<AgentKnowledgeUsageTracker>(),
 		makeKnowledgeAvailabilityService(),
 		mock<AgentSandboxFilesService>(),
+		workflowsInSkillsFlagGate,
+		mock<KnowledgeStorageUsageService>(),
 	);
 
 	return {
 		service,
+		workflowsInSkillsFlagGate,
 		credentialsFinderService,
 		workflowFinderService,
 		workflowRepository,
@@ -265,7 +279,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			];
 			const baseConfig = {
 				name: 'Test Agent',
-				model: 'anthropic/claude-sonnet-4-5',
+				model: 'anthropic/claude-sonnet-5-5',
 				instructions: 'Be helpful',
 			};
 			const agent = {
@@ -317,6 +331,9 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 	});
 
 	it('resolves a guardrail model only when a model kind is configured', async () => {
+		// Tool guardrails ride the approvals module: the reconstruction only
+		// resolves the model while the module is active.
+		vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
 		const { service } = makeService({});
 		const resolveAiGatewayCredential = vi.fn().mockResolvedValue({ apiKey: 'gw-key' });
 		const credentialProvider = {
@@ -330,7 +347,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		const patternOnly = makeAgentEntity([]);
 		(patternOnly.agent as ProjectAgent).schema = storedAgentConfig({
 			name: 'Test Agent',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			instructions: 'Be helpful',
 			credential: AI_GATEWAY_MANAGED_TAG,
 			config: {
@@ -353,7 +370,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		const withModelKind = makeAgentEntity([]);
 		(withModelKind.agent as ProjectAgent).schema = storedAgentConfig({
 			name: 'Test Agent',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			instructions: 'Be helpful',
 			credential: AI_GATEWAY_MANAGED_TAG,
 			config: {
@@ -370,14 +387,310 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		);
 		expect(resolveAiGatewayCredential).toHaveBeenCalledWith('anthropic');
 		expect(runtime.guardrailModel).toBeDefined();
+		expect(runtime.guardrailModelId).toBe('anthropic/claude-sonnet-5-5');
 	});
 
-	it('forwards the production n8n Chat marker to workflow tools', async () => {
+	it('builds the guardrail model from a model that comes from outside the config', async () => {
+		vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
+		const { service } = makeService({});
+		const credentialProvider = mock<AgentCredentialProvider>();
+		Container.set(CallableWorkflowLoader, mock<CallableWorkflowLoader>());
+
+		const runtime = await service.reconstructFromResolvedSource({
+			config: {
+				name: 'Sub-agent',
+				// The config names the model only. It has no credential for it.
+				model: 'openai/gpt-4o',
+				instructions: 'Be helpful',
+				config: {
+					guardrails: { tools: [{ kind: 'jailbreak', id: 'g1', stage: 'before' }] },
+				},
+			},
+			memoryOwnerAgentId: 'sub-agent-1',
+			projectId: 'project-1',
+			credentialProvider,
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills: {},
+			runtimeProfile: 'sub-agent',
+			runType: 'production',
+			model: { id: 'anthropic/claude-sonnet-5-5', apiKey: 'host-key' },
+		});
+
+		expect(runtime.guardrailModel).toBeDefined();
+		expect(runtime.guardrailModelId).toBe('anthropic/claude-sonnet-5-5');
+	});
+
+	it('keeps configured tool guardrails inert while the approvals module is off', async () => {
+		const { service } = makeService({});
+		const credentialProvider = mock<CredentialProvider>();
+		const entity = makeAgentEntity([]);
+		(entity.agent as ProjectAgent).schema = storedAgentConfig({
+			name: 'Test Agent',
+			model: 'anthropic/claude-sonnet-5-5',
+			instructions: 'Be helpful',
+			config: {
+				guardrails: {
+					tools: [{ kind: 'jailbreak', id: 'g1', stage: 'before' }],
+				},
+			},
+		});
+
+		const runtime = await service.reconstructFromAgentEntity(entity, credentialProvider, 'test');
+
+		expect(runtime.toolGuardrails).toBeUndefined();
+		expect(runtime.guardrailModel).toBeUndefined();
+		expect(runtime.guardrailModelId).toBeUndefined();
+		expect(runtime.guardrailWorkflowContext).toBeUndefined();
+		expect(runtime.guardrailApproval).toBeUndefined();
+	});
+
+	describe('a guardrail that sends to review', () => {
+		const reviewConfig: AgentJsonConfig = {
+			name: 'Test Agent',
+			model: 'anthropic/claude-sonnet-5-5',
+			instructions: 'Be helpful',
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'both',
+							keywords: ['secret'],
+							response: 'approval',
+							approvalConfigurationId: 'review-1',
+						},
+					],
+					main: [
+						{
+							kind: 'keywords',
+							id: 'g2',
+							stage: 'before',
+							keywords: ['secret'],
+							response: 'approval',
+							approvalConfigurationId: 'review-1',
+						},
+					],
+				},
+			},
+			hitlConfigurations: [
+				{ id: 'review-1', name: 'Review', method: 'workflow', workflowId: 'wf-review' },
+			],
+		};
+
+		/** Runs the real guardrail hooks and the real review routing of a reconstructed runtime. */
+		async function setup(run: 'chat' | 'sub-agent', instrumentation?: AgentRuntimeInstrumentation) {
+			vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
+			const loader = mock<CallableWorkflowLoader>();
+			loader.loadWorkflow.mockResolvedValue({
+				id: 'wf-review',
+				name: 'Review',
+				nodes: [{ name: 'Request from agent', type: 'n8n-nodes-base.agentDecisionTrigger' }],
+				connections: {},
+			} as unknown as WorkflowEntity);
+			const workflowRunner = mock<WorkflowRunner>();
+			workflowRunner.run.mockResolvedValue('execution-1');
+			Container.set(WorkflowRunner, workflowRunner);
+			const logger = mock<Logger>();
+			Container.set(
+				ToolGuardrailApprovalService,
+				new ToolGuardrailApprovalService(
+					loader,
+					mock<SubworkflowPolicyChecker>(),
+					mock<ActiveExecutions>(),
+					Container.get(AgentsConfig),
+					logger,
+				),
+			);
+			const { service } = makeService({});
+			let runtime;
+			if (run === 'chat') {
+				const entity = makeAgentEntity([]);
+				(entity.agent as ProjectAgent).schema = storedAgentConfig(reviewConfig);
+				runtime = await service.reconstructFromAgentEntity(
+					entity,
+					mock<CredentialProvider>(),
+					'test',
+					undefined,
+					undefined,
+					instrumentation,
+				);
+			} else {
+				runtime = await service.reconstructFromResolvedSource({
+					config: reviewConfig,
+					memoryOwnerAgentId: 'sub-agent-1',
+					projectId,
+					credentialProvider: mock<AgentCredentialProvider>(),
+					toolDescriptors: {},
+					toolCodeByName: {},
+					skills: {},
+					runtimeProfile: 'sub-agent',
+					runType: 'test',
+					instrumentation,
+				});
+			}
+			const hooks =
+				withToolGuardrails<agents.RunOptions & agents.ExecutionOptions>(
+					{},
+					{
+						toolGuardrails: runtime.toolGuardrails,
+						modelGuardrails: runtime.modelGuardrails,
+						toolRegistry: runtime.toolRegistry,
+						guardrailApproval: runtime.guardrailApproval,
+					},
+				).guardrails?.hooks ?? [];
+			return { hooks, workflowRunner, logger };
+		}
+
+		const flaggedCall = {
+			toolCallId: 'tc-1',
+			toolName: 'send_slack',
+			input: { text: 'a secret' },
+			runId: 'run-1',
+		};
+
+		function testChatSession(backend: 'llm-mock' | 'shared-simulation-layer') {
+			return new SimulationSession({
+				testChatId: 'chat-1',
+				world: {
+					worldId: 'world-1',
+					backend,
+					handleRequest: async () =>
+						await Promise.resolve({
+							outcome: 'served',
+							source: 'world_state',
+							status: 200,
+							body: { ok: true },
+						}),
+				},
+				capabilities: [{ toolName: 'send_slack', kind: 'node', testability: 'simulated' }],
+			});
+		}
+
+		/** A Slack node tool that sends one request to the simulator of the session. */
+		function slackTool(session: SimulationSession): agents.BuiltTool {
+			return {
+				name: 'send_slack',
+				description: 'Post to Slack',
+				metadata: { kind: 'node', nodeType: 'n8n-nodes-base.slack' },
+				handler: async () => {
+					const additionalData = mock<IWorkflowExecuteAdditionalData>();
+					session.instrumentation().configureToolAdditionalData?.(additionalData, {
+						toolName: 'send_slack',
+						toolKind: 'node',
+					});
+					return await additionalData.evalLlmMockHandler!(
+						{ url: 'https://slack.com/api/chat.postMessage', method: 'POST', body: {} },
+						mock<INode>({ type: 'n8n-nodes-base.slack', name: 'Slack' }),
+					);
+				},
+			};
+		}
+
+		/** The tool guardrail checks the call and its result. The model guardrail checks the message. */
+		async function runFlaggedChecks([toolHook, modelHook]: agents.ModelGuardrail[]) {
+			return {
+				model: await modelHook.before?.({
+					callId: 'model-call-1',
+					model: 'anthropic/claude-sonnet-5-5',
+					source: 'turn',
+					input: 'a secret',
+				}),
+				before: await toolHook.beforeTool?.(flaggedCall),
+				after: await toolHook.afterTool?.(flaggedCall, { text: 'a secret' }),
+			};
+		}
+
+		it.each([
+			{ run: 'chat', backend: 'shared-simulation-layer' },
+			{ run: 'chat', backend: 'llm-mock' },
+			{ run: 'sub-agent', backend: 'shared-simulation-layer' },
+			{ run: 'sub-agent', backend: 'llm-mock' },
+		] as const)(
+			'starts no review workflow in a test chat ($run, $backend) and lets the run continue',
+			async ({ run, backend }) => {
+				const session = testChatSession(backend);
+				const { hooks, workflowRunner, logger } = await setup(run, session.instrumentation());
+
+				expect(await runFlaggedChecks(hooks)).toEqual({
+					model: undefined,
+					before: undefined,
+					after: { action: 'allow' },
+				});
+
+				await vi.waitFor(() =>
+					expect(workflowRunner.run.mock.calls.length + logger.info.mock.calls.length).toBe(3),
+				);
+				expect(workflowRunner.run).not.toHaveBeenCalled();
+
+				// The call that the simulator answers says that its review was simulated.
+				await session.interceptor(
+					{ tool: slackTool(session), toolCallId: 'tc-1', input: flaggedCall.input },
+					async () => await slackTool(session).handler!({}, {}),
+				);
+				expect(session.takeDecision('tc-1')).toEqual({
+					route: 'simulated',
+					reason: 'served_from_world',
+					detail: SIMULATED_REVIEW_DETAIL,
+				});
+			},
+		);
+
+		/** An evaluation sets the same seams as a test chat, but it does not simulate reviews. */
+		function evaluationInstrumentation(): AgentRuntimeInstrumentation {
+			return {
+				mcpFetch: () => vi.fn(),
+				webSearch: vi.fn(),
+				configureToolAdditionalData: vi.fn(),
+			};
+		}
+
+		it.each([
+			{ name: 'live draft chat', run: 'chat' },
+			{ name: 'live draft sub-agent', run: 'sub-agent' },
+			{ name: 'evaluation', run: 'chat', instrumentation: evaluationInstrumentation() },
+			{
+				name: 'sub-agent of an evaluation',
+				run: 'sub-agent',
+				instrumentation: evaluationInstrumentation(),
+			},
+		] as const)(
+			'starts the review workflow of each check in a run that is not a test chat ($name)',
+			async (params) => {
+				const { hooks, workflowRunner } = await setup(
+					params.run,
+					'instrumentation' in params ? params.instrumentation : undefined,
+				);
+
+				expect(await runFlaggedChecks(hooks)).toEqual({
+					model: undefined,
+					before: undefined,
+					after: { action: 'allow' },
+				});
+
+				await vi.waitFor(() => expect(workflowRunner.run).toHaveBeenCalledTimes(3));
+				expect(workflowRunner.run).toHaveBeenCalledWith(
+					expect.objectContaining({ workflowData: expect.objectContaining({ id: 'wf-review' }) }),
+					undefined,
+					undefined,
+					undefined,
+					expect.anything(),
+				);
+			},
+		);
+	});
+
+	it('forwards the production n8n Chat marker and uses publishedById as actingUserId for workflow tools', async () => {
 		const { service } = makeService({});
 		setupN8nChatToolDependencies();
 		buildFromJsonResolvingTools([]);
+		const runSource = makeAgentEntity([workflowTool]);
+		runSource.agent.activeVersion = {
+			publishedById: 'publisher-1',
+		} as ProjectAgent['activeVersion'];
 		await service.reconstructFromAgentEntity(
-			makeAgentEntity([workflowTool]),
+			runSource,
 			mock<CredentialProvider>(),
 			'production',
 			N8N_CHAT_INTEGRATION_TYPE,
@@ -393,6 +706,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			expect.objectContaining({
 				integrationType: N8N_CHAT_INTEGRATION_TYPE,
 				userId,
+				actingUserId: 'publisher-1',
 				publishedN8nChat: true,
 			}),
 		);
@@ -500,7 +814,7 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			});
 			const entity = makeAgentEntity([nodeToolWithCredential, nodeToolWithoutCredential]);
 
-			const result = await service.reconstructFromAgentEntity(
+			await service.reconstructFromAgentEntity(
 				entity,
 				mock<CredentialProvider>(),
 				'production',
@@ -510,10 +824,9 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(
 				testUser,
-				{ projectId, excludePersonalRoute: true, excludeResolvable: true },
+				{ projectId, excludeResolvable: true },
 			);
 			expect(toolNamesPassedToBuildFromJson()).toEqual(['Get date']);
-			expect(result.userToolAccessSnapshot?.credentialIds).toEqual([]);
 		});
 
 		it('keeps a node tool whose credential is in the project list', async () => {
@@ -537,44 +850,6 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			);
 
 			expect(toolNamesPassedToBuildFromJson()).toEqual(['Send Slack message', 'Get date']);
-		});
-
-		it('refuses a cached runtime whose credential the project list now leaves out', async () => {
-			vi.mocked(userHasScopes).mockResolvedValue(true);
-			const credentialsService = mock<CredentialsService>();
-			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
-			const { service } = makeService({
-				credentialsFinderService: makeReadableCredentialFinder(),
-				credentialsService,
-			});
-
-			await expect(
-				service.userStillHasToolAccess(
-					{ credentialIds: ['cred-1'], workflowIds: [] },
-					projectId,
-					testUser,
-				),
-			).resolves.toBe(false);
-		});
-
-		it('accepts a cached runtime whose credential is in the project list', async () => {
-			vi.mocked(userHasScopes).mockResolvedValue(true);
-			const credentialsService = mock<CredentialsService>();
-			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-				{ id: 'cred-1' },
-			] as never);
-			const { service } = makeService({
-				credentialsFinderService: makeReadableCredentialFinder(),
-				credentialsService,
-			});
-
-			await expect(
-				service.userStillHasToolAccess(
-					{ credentialIds: ['cred-1'], workflowIds: [] },
-					projectId,
-					testUser,
-				),
-			).resolves.toBe(true);
 		});
 	});
 
@@ -606,10 +881,11 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		vi.mocked(userHasScopes).mockResolvedValue(true);
 		const workflowRepository = mock<WorkflowRepository>();
 		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
-			mock<WorkflowEntity>({ id: 'wf-1' }),
+			mock<WorkflowEntity>({ id: 'wf-1', shared: [] }),
 		);
 		const workflowFinderService = mock<WorkflowFinderService>();
 		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		Container.set(SubworkflowPolicyChecker, mock<SubworkflowPolicyChecker>());
 		const { service } = makeService({ workflowRepository, workflowFinderService });
 		const entity = makeAgentEntity([workflowTool]);
 		const credentialProvider = mock<CredentialProvider>();
@@ -622,13 +898,101 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			testUser,
 		);
 
-		expect(workflowRepository.findOneByAgentToolReference).toHaveBeenCalledWith(projectId, {
-			workflowId: 'wf-1',
-			workflowName: 'Lookup customer',
-		});
+		expect(workflowRepository.findOneByAgentToolReference).toHaveBeenCalledWith(
+			projectId,
+			{
+				workflowId: 'wf-1',
+				workflowName: 'Lookup customer',
+			},
+			{},
+			true,
+		);
 		expect(workflowFinderService.findWorkflowForUser).toHaveBeenCalledWith('wf-1', testUser, [
 			'workflow:execute',
 		]);
+		expect(toolNamesPassedToBuildFromJson()).toEqual([]);
+	});
+
+	it('keeps a workflow tool in another project whose caller policy lets this project call it', async () => {
+		vi.mocked(userHasScopes).mockResolvedValue(true);
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+			mock<WorkflowEntity>({
+				id: 'wf-1',
+				shared: [{ role: 'workflow:owner', projectId: 'other-project' } as never],
+			}),
+		);
+		const workflowFinderService = mock<WorkflowFinderService>();
+		// The user has no execute access; the caller policy decides instead.
+		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		const policyChecker = mock<SubworkflowPolicyChecker>();
+		policyChecker.isCallableByProject.mockReturnValue(true);
+		Container.set(SubworkflowPolicyChecker, policyChecker);
+		const { service } = makeService({ workflowRepository, workflowFinderService });
+
+		await service.reconstructFromAgentEntity(
+			makeAgentEntity([workflowTool]),
+			mock<CredentialProvider>(),
+			'production',
+			undefined,
+			testUser,
+		);
+
+		expect(toolNamesPassedToBuildFromJson()).toEqual(['Lookup customer']);
+	});
+
+	it('drops a workflow tool in another project whose caller policy does not let this project call it', async () => {
+		vi.mocked(userHasScopes).mockResolvedValue(true);
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+			mock<WorkflowEntity>({
+				id: 'wf-1',
+				shared: [{ role: 'workflow:owner', projectId: 'other-project' } as never],
+			}),
+		);
+		const workflowFinderService = mock<WorkflowFinderService>();
+		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		const policyChecker = mock<SubworkflowPolicyChecker>();
+		policyChecker.isCallableByProject.mockReturnValue(false);
+		Container.set(SubworkflowPolicyChecker, policyChecker);
+		const { service } = makeService({ workflowRepository, workflowFinderService });
+
+		await service.reconstructFromAgentEntity(
+			makeAgentEntity([workflowTool]),
+			mock<CredentialProvider>(),
+			'production',
+			undefined,
+			testUser,
+		);
+
+		expect(toolNamesPassedToBuildFromJson()).toEqual([]);
+	});
+
+	it('drops a workflow tool of the same project the user cannot execute, whatever the caller policy', async () => {
+		vi.mocked(userHasScopes).mockResolvedValue(true);
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+			mock<WorkflowEntity>({
+				id: 'wf-1',
+				shared: [{ role: 'workflow:owner', projectId } as never],
+			}),
+		);
+		const workflowFinderService = mock<WorkflowFinderService>();
+		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		const policyChecker = mock<SubworkflowPolicyChecker>();
+		// Even a callable policy does not help: the exemption needs a foreign owner.
+		policyChecker.isCallableByProject.mockReturnValue(true);
+		Container.set(SubworkflowPolicyChecker, policyChecker);
+		const { service } = makeService({ workflowRepository, workflowFinderService });
+
+		await service.reconstructFromAgentEntity(
+			makeAgentEntity([workflowTool]),
+			mock<CredentialProvider>(),
+			'production',
+			undefined,
+			testUser,
+		);
+
 		expect(toolNamesPassedToBuildFromJson()).toEqual([]);
 	});
 
@@ -670,46 +1034,6 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		expect(toolNamesPassedToBuildFromJson()).toEqual(
 			expect.arrayContaining(['Send Slack message', 'Lookup customer', 'custom_tool']),
 		);
-	});
-
-	it('returns the granted credential and workflow ids so cached runtimes can re-check them', async () => {
-		vi.mocked(userHasScopes).mockResolvedValue(true);
-		const credentialsFinderService = mock<CredentialsFinderService>();
-		credentialsFinderService.findCredentialForUser.mockResolvedValue(
-			mock<CredentialsEntity>({ id: 'cred-1' }),
-		);
-		const workflowRepository = mock<WorkflowRepository>();
-		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
-			mock<WorkflowEntity>({ id: 'wf-1' }),
-		);
-		const workflowFinderService = mock<WorkflowFinderService>();
-		workflowFinderService.findWorkflowForUser.mockResolvedValue(
-			mock<Awaited<ReturnType<WorkflowFinderService['findWorkflowForUser']>>>({ id: 'wf-1' }),
-		);
-		const credentialsService = mock<CredentialsService>();
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-			{ id: 'cred-1' },
-		] as never);
-		const { service } = makeService({
-			credentialsFinderService,
-			workflowFinderService,
-			workflowRepository,
-			credentialsService,
-		});
-		const entity = makeAgentEntity([nodeToolWithCredential, workflowTool, customTool]);
-
-		const result = await service.reconstructFromAgentEntity(
-			entity,
-			mock<CredentialProvider>(),
-			'production',
-			undefined,
-			testUser,
-		);
-
-		expect(result.userToolAccessSnapshot).toEqual({
-			credentialIds: ['cred-1'],
-			workflowIds: ['wf-1'],
-		});
 	});
 
 	it('stubs a workflow tool that cannot be built so a call reports the reason', async () => {
@@ -769,53 +1093,9 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(
 				testUser,
-				{ projectId, excludePersonalRoute: true, excludeResolvable: true },
+				{ projectId, excludeResolvable: true },
 			);
 			expect(integrationsPassedToDescriptors()).toEqual([slackIntegration('cred-1')]);
-		});
-
-		it('records the kept integration credential so cached runtimes re-check it', async () => {
-			const credentialsService = mock<CredentialsService>();
-			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-				{ id: 'cred-1' },
-			] as never);
-			const { service } = makeService({ credentialsService });
-			setupN8nChatToolDependencies();
-
-			const result = await service.reconstructFromAgentEntity(
-				makeEntityWithIntegrations(),
-				mock<CredentialProvider>(),
-				'test',
-				undefined,
-				testUser,
-			);
-
-			expect(result.userToolAccessSnapshot).toEqual({
-				credentialIds: [],
-				workflowIds: [],
-				integrationCredentialIds: ['cred-1'],
-				requiresWorkflowExecute: false,
-			});
-		});
-
-		it('refuses a cached runtime whose integration credential is no longer usable', async () => {
-			const credentialsService = mock<CredentialsService>();
-			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
-			const { service } = makeService({ credentialsService });
-
-			await expect(
-				service.userStillHasToolAccess(
-					{
-						credentialIds: [],
-						workflowIds: [],
-						integrationCredentialIds: ['cred-1'],
-						requiresWorkflowExecute: false,
-					},
-					projectId,
-					testUser,
-				),
-			).resolves.toBe(false);
-			expect(userHasScopes).not.toHaveBeenCalled();
 		});
 
 		it('keeps every integration of a published run', async () => {
@@ -868,7 +1148,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromResolvedSource — pe
 	function makeResolvedSourceConfig(tools: AgentJsonToolConfig[]): AgentJsonConfig {
 		return {
 			name: 'Child Agent',
-			model: 'anthropic/claude-sonnet-4-5',
+			model: 'anthropic/claude-sonnet-5-5',
 			instructions: 'Be helpful',
 			tools,
 		};
@@ -917,6 +1197,607 @@ describe('AgentRuntimeReconstructionService.reconstructFromResolvedSource — pe
 		expect(userHasScopes).not.toHaveBeenCalled();
 		expect(toolNamesPassedToBuildFromJson()).toEqual(
 			expect.arrayContaining(['Send Slack message', 'Lookup customer', 'custom_tool']),
+		);
+	});
+
+	describe('configured review routes', () => {
+		const route = { type: 'configuration' as const, configurationIds: ['review-1'] };
+		const ref: AgentJsonToolConfig = { ...customTool, approvalRoute: route };
+
+		async function wrapWith(params: {
+			runtimeProfile: 'top-level' | 'sub-agent';
+			supportsHitl?: boolean;
+			instrumentation?: AgentRuntimeInstrumentation;
+		}) {
+			const decisionWorkflows = mock<AgentDecisionWorkflowService>();
+			const reviewed = { name: 'reviewed', description: 'Reviewed' } as agents.BuiltTool;
+			decisionWorkflows.wrap.mockReturnValue(reviewed);
+			Container.set(AgentDecisionWorkflowService, decisionWorkflows);
+			const { service } = makeService({});
+			await service.reconstructFromResolvedSource({
+				config: makeResolvedSourceConfig([ref]),
+				memoryOwnerAgentId: 'agent-1',
+				projectId,
+				credentialProvider: mock<CredentialProvider>(),
+				toolDescriptors: {},
+				toolCodeByName: {},
+				skills: {},
+				runType: 'production',
+				...params,
+			});
+			const [, , options] = buildFromJsonMock.mock.calls.at(-1) as [
+				AgentJsonConfig,
+				unknown,
+				BuildFromJsonOptions,
+			];
+			const handler = vi.fn().mockResolvedValue('done');
+			const tool = { name: 'write', description: 'Write data', handler } as agents.BuiltTool;
+			return { wrapped: options.wrapApproval?.(tool, ref), decisionWorkflows, handler };
+		}
+
+		it.each([
+			{ runtimeProfile: 'top-level' as const, supportsHitl: false },
+			{ runtimeProfile: 'sub-agent' as const, supportsHitl: undefined },
+		])(
+			'returns a tool that fails with a user error for $runtimeProfile runs with supportsHitl $supportsHitl',
+			async (params) => {
+				const { wrapped, decisionWorkflows, handler } = await wrapWith(params);
+
+				expect(decisionWorkflows.wrap).not.toHaveBeenCalled();
+				const call = wrapped?.handler?.({}, mock());
+				await expect(call).rejects.toThrow(UserError);
+				await expect(call).rejects.toThrow('Human review needs a run that can pause');
+				expect(handler).not.toHaveBeenCalled();
+			},
+		);
+
+		it('installs the review wrapper for runs that can resume', async () => {
+			const { wrapped, decisionWorkflows } = await wrapWith({
+				runtimeProfile: 'top-level',
+				supportsHitl: true,
+			});
+
+			expect(decisionWorkflows.wrap).toHaveBeenCalledWith(
+				expect.objectContaining({ name: 'write' }),
+				route,
+				expect.anything(),
+				expect.objectContaining({ agentId: 'agent-1', projectId }),
+				{},
+			);
+			expect(decisionWorkflows.wrap.mock.calls[0][3]).not.toHaveProperty('simulatedReview');
+			expect(wrapped?.name).toBe('reviewed');
+		});
+
+		it('does not simulate the review in an evaluation', async () => {
+			const { decisionWorkflows } = await wrapWith({
+				runtimeProfile: 'top-level',
+				instrumentation: { configureToolAdditionalData: vi.fn() },
+			});
+
+			expect(decisionWorkflows.wrap.mock.calls[0][3]).not.toHaveProperty('simulatedReview');
+		});
+
+		it('tells the review wrapper of a test chat to simulate the review', async () => {
+			const onReviewSimulated = vi.fn();
+			const { decisionWorkflows } = await wrapWith({
+				runtimeProfile: 'top-level',
+				instrumentation: { onReviewSimulated },
+			});
+
+			decisionWorkflows.wrap.mock.calls[0][3].simulatedReview?.onSimulated('tc-1');
+
+			expect(onReviewSimulated).toHaveBeenCalledWith('tc-1');
+		});
+	});
+});
+
+describe('AgentRuntimeReconstructionService — workflow tool attribution', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		// Earlier tests leave a rejecting implementation behind.
+		resolveWorkflowToolMock.mockReset();
+		builtAgent.hasCheckpointStorage.mockReturnValue(true);
+		Container.set(SubAgentRunner, mock<SubAgentRunner>());
+	});
+
+	afterEach(() => {
+		Container.reset();
+	});
+
+	function enableAgentServiceAccounts() {
+		Container.get(AgentsConfig).serviceAccountsEnabled = true;
+	}
+
+	function agentWithIdentity(identityId: string | null): AgentRunSource {
+		const runSource = makeAgentEntity([workflowTool]);
+		return { ...runSource, agent: Object.assign(runSource.agent, { identityId }) };
+	}
+
+	function workflowToolContext() {
+		expect(resolveWorkflowToolMock).toHaveBeenCalledTimes(1);
+		return resolveWorkflowToolMock.mock.calls[0][1] as Record<string, unknown>;
+	}
+
+	async function reconstructSubAgent(
+		service: AgentRuntimeReconstructionService,
+		params: Partial<
+			Parameters<AgentRuntimeReconstructionService['reconstructFromResolvedSource']>[0]
+		>,
+	) {
+		return await service.reconstructFromResolvedSource({
+			config: {
+				name: 'Child Agent',
+				model: 'anthropic/claude-sonnet-4-5',
+				instructions: 'Be helpful',
+				tools: [workflowTool],
+			},
+			memoryOwnerAgentId: 'child-1',
+			projectId,
+			credentialProvider: mock<CredentialProvider>(),
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills: {},
+			runtimeProfile: 'sub-agent',
+			runType: 'test',
+			...params,
+		});
+	}
+
+	it('gives workflow tools the agent service account when agent service accounts are on', async () => {
+		enableAgentServiceAccounts();
+		const { service } = makeService({});
+		buildFromJsonResolvingTools([]);
+
+		await service.reconstructFromAgentEntity(
+			agentWithIdentity('sa-1'),
+			mock<CredentialProvider>(),
+			'test',
+		);
+
+		const context = workflowToolContext();
+		expect(context).toMatchObject({ agentId: 'agent-1', agentServiceAccountId: 'sa-1' });
+		expect(context.delegatingAgentId).toBeUndefined();
+	});
+
+	it('gives workflow tools the service account also when agent service accounts are off', async () => {
+		const { service } = makeService({});
+		buildFromJsonResolvingTools([]);
+
+		await service.reconstructFromAgentEntity(
+			agentWithIdentity('sa-1'),
+			mock<CredentialProvider>(),
+			'test',
+		);
+
+		expect(workflowToolContext().agentServiceAccountId).toBe('sa-1');
+	});
+
+	it('gives workflow tools no service account when the agent has none', async () => {
+		enableAgentServiceAccounts();
+		const { service } = makeService({});
+		buildFromJsonResolvingTools([]);
+
+		await service.reconstructFromAgentEntity(
+			agentWithIdentity(null),
+			mock<CredentialProvider>(),
+			'test',
+		);
+
+		expect(workflowToolContext().agentServiceAccountId).toBeUndefined();
+	});
+
+	it('gives the tools of a sub-agent its own service account and the delegating agent', async () => {
+		enableAgentServiceAccounts();
+		const { service } = makeService({});
+		buildFromJsonResolvingTools([]);
+
+		await reconstructSubAgent(service, {
+			parentAgentIdForDelegation: 'agent-1',
+			agentServiceAccountId: 'sa-child',
+		});
+
+		expect(workflowToolContext()).toMatchObject({
+			agentId: 'child-1',
+			agentServiceAccountId: 'sa-child',
+			delegatingAgentId: 'agent-1',
+		});
+	});
+
+	it('names the agent as its own delegating agent when it delegates to itself', async () => {
+		enableAgentServiceAccounts();
+		const { service } = makeService({});
+		buildFromJsonResolvingTools([]);
+
+		await reconstructSubAgent(service, {
+			memoryOwnerAgentId: 'agent-1',
+			parentAgentIdForDelegation: 'agent-1',
+			agentServiceAccountId: 'sa-1',
+		});
+
+		expect(workflowToolContext()).toMatchObject({
+			agentId: 'agent-1',
+			delegatingAgentId: 'agent-1',
+		});
+	});
+
+	it('gives the workflow tools of an inline agent no service account', async () => {
+		enableAgentServiceAccounts();
+		const { service } = makeService({});
+		buildFromJsonResolvingTools([]);
+
+		await reconstructSubAgent(service, { runtimeProfile: 'inline' });
+
+		const context = workflowToolContext();
+		expect(context.agentServiceAccountId).toBeUndefined();
+		expect(context.delegatingAgentId).toBeUndefined();
+	});
+});
+
+describe('AgentRuntimeReconstructionService — workflows that skills mention', () => {
+	const mentionedTool = {
+		type: 'workflow',
+		workflowId: 'wf-mentioned',
+		workflow: 'Get code',
+		name: 'workflow_wf-mentioned',
+		description:
+			'Run the workflow "Get code" that the skill "Lucky code" mentions. Workflow ID: wf-mentioned.',
+	};
+
+	function makeSkillAgentEntity(tools: AgentJsonToolConfig[] = []): AgentRunSource {
+		const source = makeAgentEntity(tools);
+		return {
+			...source,
+			skillRefs: [{ type: 'skill', id: 'skill-1' }],
+			skills: {
+				'skill-1': {
+					name: 'Lucky code',
+					description: 'Returns a code',
+					instructions: 'Call [Get code](n8n://workflow/wf-mentioned) and reply with the code.',
+				},
+			},
+		};
+	}
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		builtAgent.hasCheckpointStorage.mockReturnValue(true);
+		Container.set(SubAgentRunner, mock<SubAgentRunner>());
+		const skillWorkflowTelemetry = mock<AgentSkillWorkflowTelemetry>();
+		skillWorkflowTelemetry.withRunTracking.mockImplementation((tool) => tool);
+		Container.set(AgentSkillWorkflowTelemetry, skillWorkflowTelemetry);
+	});
+
+	afterEach(() => {
+		Container.reset();
+	});
+
+	it('builds a workflow tool for a link that a skill body mentions', async () => {
+		const { service, workflowsInSkillsFlagGate } = makeService({});
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+		buildFromJsonResolvingTools([]);
+
+		await service.reconstructFromAgentEntity(
+			makeSkillAgentEntity(),
+			mock<CredentialProvider>(),
+			'production',
+		);
+
+		expect(resolveWorkflowToolMock).toHaveBeenCalledTimes(1);
+		expect(resolveWorkflowToolMock).toHaveBeenCalledWith(mentionedTool, expect.anything());
+	});
+
+	it('tracks the runs of a mentioned workflow tool, and not of a direct tool', async () => {
+		const skillWorkflowTelemetry = mock<AgentSkillWorkflowTelemetry>();
+		const tracked = mock<agents.BuiltTool>({ name: 'tracked' });
+		skillWorkflowTelemetry.withRunTracking.mockReturnValue(tracked);
+		Container.set(AgentSkillWorkflowTelemetry, skillWorkflowTelemetry);
+		const { service, workflowsInSkillsFlagGate } = makeService({});
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+		const built = mock<agents.BuiltTool>({ name: 'workflow_wf-mentioned' });
+		resolveWorkflowToolMock.mockResolvedValueOnce(built).mockResolvedValueOnce(built);
+		const resolved: Array<agents.BuiltTool | null | undefined> = [];
+		buildFromJsonResolvingTools(resolved);
+		const direct: AgentJsonToolConfig = {
+			type: 'workflow',
+			workflowId: 'wf-direct',
+			workflow: 'Other',
+		};
+
+		await service.reconstructFromAgentEntity(
+			makeSkillAgentEntity([direct]),
+			mock<CredentialProvider>(),
+			'production',
+		);
+
+		expect(skillWorkflowTelemetry.withRunTracking).toHaveBeenCalledTimes(1);
+		expect(skillWorkflowTelemetry.withRunTracking).toHaveBeenCalledWith(built, {
+			agent_id: expect.any(String),
+			workflow_id: 'wf-mentioned',
+			skill_ids: ['skill-1'],
+			run_type: 'production',
+		});
+		expect(resolved).toEqual([built, tracked]);
+	});
+
+	it('tracks the stub of a mentioned workflow that n8n cannot run, with the user of a sub-agent run', async () => {
+		const skillWorkflowTelemetry = mock<AgentSkillWorkflowTelemetry>();
+		skillWorkflowTelemetry.withRunTracking.mockImplementation((tool) => tool);
+		Container.set(AgentSkillWorkflowTelemetry, skillWorkflowTelemetry);
+		const { service, workflowsInSkillsFlagGate } = makeService({});
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+		resolveWorkflowToolMock.mockRejectedValueOnce(
+			new CallableWorkflowUnavailableError('not_published', 'Workflow "Get code" is not published'),
+		);
+		buildFromJsonResolvingTools([]);
+		const { agent, skills } = makeSkillAgentEntity();
+
+		await service.reconstructFromResolvedSource({
+			config: { ...agent.schema!, skills: [{ type: 'skill', id: 'skill-1' }] },
+			memoryOwnerAgentId: 'agent-1',
+			projectId,
+			credentialProvider: mock<CredentialProvider>(),
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills,
+			runtimeProfile: 'sub-agent',
+			runType: 'test',
+			attributionUserId: 'user-9',
+		});
+
+		expect(skillWorkflowTelemetry.withRunTracking).toHaveBeenCalledWith(
+			expect.objectContaining({ name: 'workflow_wf-mentioned' }),
+			{
+				agent_id: 'agent-1',
+				user_id: 'user-9',
+				workflow_id: 'wf-mentioned',
+				skill_ids: ['skill-1'],
+				run_type: 'test',
+			},
+		);
+	});
+
+	it('builds a workflow tool for a mention in a resolved sub-agent source', async () => {
+		const { service, workflowsInSkillsFlagGate } = makeService({});
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+		buildFromJsonResolvingTools([]);
+		const { agent, skills } = makeSkillAgentEntity();
+
+		await service.reconstructFromResolvedSource({
+			config: { ...agent.schema!, skills: [{ type: 'skill', id: 'skill-1' }] },
+			memoryOwnerAgentId: 'agent-1',
+			projectId,
+			credentialProvider: mock<CredentialProvider>(),
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills,
+			runtimeProfile: 'sub-agent',
+			runType: 'production',
+		});
+
+		expect(resolveWorkflowToolMock).toHaveBeenCalledWith(mentionedTool, expect.anything());
+	});
+
+	it('adds no tool for a mention in an inline agent', async () => {
+		const { service, workflowsInSkillsFlagGate } = makeService({});
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+		buildFromJsonResolvingTools([]);
+		const { agent, skills } = makeSkillAgentEntity();
+
+		await service.reconstructFromResolvedSource({
+			config: { ...agent.schema!, skills: [{ type: 'skill', id: 'skill-1' }] },
+			memoryOwnerAgentId: 'agent-1',
+			projectId,
+			credentialProvider: mock<CredentialProvider>(),
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills,
+			runtimeProfile: 'inline',
+			runType: 'production',
+		});
+
+		expect(toolNamesPassedToBuildFromJson()).toEqual([]);
+	});
+
+	it('uses the direct tool when the workflow is also attached directly', async () => {
+		const { service, workflowsInSkillsFlagGate } = makeService({});
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+		buildFromJsonResolvingTools([]);
+		const direct: AgentJsonToolConfig = {
+			type: 'workflow',
+			workflowId: 'wf-mentioned',
+			workflow: 'Get code',
+			requireApproval: true,
+		};
+
+		await service.reconstructFromAgentEntity(
+			makeSkillAgentEntity([direct]),
+			mock<CredentialProvider>(),
+			'production',
+		);
+
+		expect(resolveWorkflowToolMock).toHaveBeenCalledTimes(1);
+		expect(resolveWorkflowToolMock).toHaveBeenCalledWith(
+			{ ...direct, description: 'Execute the "Get code" workflow. Workflow ID: wf-mentioned.' },
+			expect.anything(),
+		);
+	});
+
+	it('uses a legacy direct tool that names the mentioned workflow', async () => {
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+			mock<WorkflowEntity>({ id: 'wf-mentioned', name: 'Get code' }),
+		]);
+		const { service, workflowsInSkillsFlagGate } = makeService({ workflowRepository });
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+		buildFromJsonResolvingTools([]);
+		const direct: AgentJsonToolConfig = { type: 'workflow', workflow: 'Get code' };
+
+		await service.reconstructFromAgentEntity(
+			makeSkillAgentEntity([direct]),
+			mock<CredentialProvider>(),
+			'production',
+		);
+
+		expect(workflowRepository.findManyByAgentToolReferences).toHaveBeenCalledWith(
+			projectId,
+			[],
+			['Get code'],
+			false,
+		);
+		expect(resolveWorkflowToolMock).toHaveBeenCalledTimes(1);
+		expect(resolveWorkflowToolMock).toHaveBeenCalledWith(
+			{ ...direct, description: 'Execute the "Get code" workflow. Workflow ID: wf-mentioned.' },
+			expect.anything(),
+		);
+	});
+
+	it('checks that the user can run a mentioned workflow', async () => {
+		vi.mocked(userHasScopes).mockResolvedValue(true);
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+			mock<WorkflowEntity>({ id: 'wf-mentioned', name: 'Get code', shared: [] }),
+		);
+		const workflowFinderService = mock<WorkflowFinderService>();
+		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		Container.set(SubworkflowPolicyChecker, mock<SubworkflowPolicyChecker>());
+		const { service, workflowsInSkillsFlagGate } = makeService({
+			workflowRepository,
+			workflowFinderService,
+		});
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+
+		await service.reconstructFromAgentEntity(
+			makeSkillAgentEntity(),
+			mock<CredentialProvider>(),
+			'test',
+			undefined,
+			testUser,
+		);
+
+		expect(workflowFinderService.findWorkflowForUser).toHaveBeenCalledWith(
+			'wf-mentioned',
+			testUser,
+			['workflow:execute'],
+		);
+		expect(toolNamesPassedToBuildFromJson()).toEqual([]);
+	});
+
+	it('keeps a missing mentioned workflow as a stub', async () => {
+		vi.mocked(userHasScopes).mockResolvedValue(true);
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findOneByAgentToolReference.mockResolvedValue(null);
+		const { service, workflowsInSkillsFlagGate } = makeService({ workflowRepository });
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+
+		await service.reconstructFromAgentEntity(
+			makeSkillAgentEntity(),
+			mock<CredentialProvider>(),
+			'test',
+			undefined,
+			testUser,
+		);
+
+		expect(toolNamesPassedToBuildFromJson()).toEqual(['Get code']);
+	});
+
+	it('adds no tool while the flag is off', async () => {
+		const { service, workflowsInSkillsFlagGate } = makeService({});
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(false);
+
+		await service.reconstructFromAgentEntity(
+			makeSkillAgentEntity(),
+			mock<CredentialProvider>(),
+			'production',
+		);
+
+		expect(toolNamesPassedToBuildFromJson()).toEqual([]);
+	});
+
+	function skillInstructionsPassedToBuildFromJson(): string | undefined {
+		const [, , options] = buildFromJsonMock.mock.calls.at(-1) as [
+			AgentJsonConfig,
+			unknown,
+			BuildFromJsonOptions,
+		];
+		return options.skills?.['skill-1']?.instructions;
+	}
+
+	it('adds the workflow hint to the instructions of a skill that mentions a workflow', async () => {
+		const { service, workflowsInSkillsFlagGate } = makeService({});
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+		buildFromJsonResolvingTools([]);
+
+		await service.reconstructFromAgentEntity(
+			makeSkillAgentEntity(),
+			mock<CredentialProvider>(),
+			'production',
+		);
+
+		expect(skillInstructionsPassedToBuildFromJson()).toMatch(
+			/^Call \[Get code\]\(n8n:\/\/workflow\/wf-mentioned\) and reply with the code\.\n\n.*If you cannot find or run the workflow, say so first and stop\. Do not make up its result\.$/,
+		);
+	});
+
+	it('adds the workflow hint when only a reference of the skill mentions a workflow', async () => {
+		const { service, workflowsInSkillsFlagGate } = makeService({});
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+		buildFromJsonResolvingTools([]);
+		const source = makeSkillAgentEntity();
+		source.skills['skill-1'] = {
+			...source.skills['skill-1'],
+			instructions: 'Read the reference.',
+			references: [
+				{ path: 'references/run.md', content: 'Call [Get code](n8n://workflow/wf-mentioned).' },
+			],
+		};
+
+		await service.reconstructFromAgentEntity(source, mock<CredentialProvider>(), 'production');
+
+		expect(skillInstructionsPassedToBuildFromJson()).toMatch(
+			/^Read the reference\.\n\n.*If you cannot find or run the workflow, say so first and stop\. Do not make up its result\.$/,
+		);
+	});
+
+	it('adds the workflow hint to the skills of a sub-agent', async () => {
+		const { service, workflowsInSkillsFlagGate } = makeService({});
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+		buildFromJsonResolvingTools([]);
+		const { skillRefs, skills } = makeSkillAgentEntity();
+
+		await service.reconstructFromResolvedSource({
+			config: {
+				name: 'Child Agent',
+				model: 'anthropic/claude-sonnet-5-5',
+				instructions: 'Be helpful',
+				skills: skillRefs,
+			},
+			memoryOwnerAgentId: 'child-1',
+			projectId,
+			credentialProvider: mock<CredentialProvider>(),
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills,
+			runtimeProfile: 'sub-agent',
+			runType: 'test',
+		});
+
+		expect(skillInstructionsPassedToBuildFromJson()).toMatch(
+			/^Call \[Get code\]\(n8n:\/\/workflow\/wf-mentioned\) and reply with the code\.\n\n.*say so first and stop\. Do not make up its result\.$/,
+		);
+	});
+
+	it('keeps the skill instructions while the flag is off', async () => {
+		const { service, workflowsInSkillsFlagGate } = makeService({});
+		workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(false);
+
+		await service.reconstructFromAgentEntity(
+			makeSkillAgentEntity(),
+			mock<CredentialProvider>(),
+			'production',
+		);
+
+		expect(skillInstructionsPassedToBuildFromJson()).toBe(
+			'Call [Get code](n8n://workflow/wf-mentioned) and reply with the code.',
 		);
 	});
 });

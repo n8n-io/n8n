@@ -37,45 +37,6 @@ test.describe(
 			);
 		});
 
-		test('should auto-detect parameter types', async ({ n8n }) => {
-			await n8n.canvas.addNode('Webhook');
-
-			await n8n.ndv.setupHelper.setParameter('httpMethod', 'PUT');
-			await n8n.ndv.setupHelper.setParameter('path', 'auto-detect-test');
-
-			await expect(n8n.ndv.getParameterInputField('path')).toHaveValue('auto-detect-test');
-		});
-
-		test('should use explicit types for better performance', async ({ n8n }) => {
-			await n8n.canvas.addNode('Webhook');
-
-			await n8n.ndv.setupHelper.setParameter('httpMethod', 'PATCH', 'dropdown');
-			await n8n.ndv.setupHelper.setParameter('path', 'explicit-types', 'text');
-
-			await expect(n8n.ndv.getParameterInputField('path')).toHaveValue('explicit-types');
-		});
-
-		test('should configure Edit Fields node with single field', async ({ n8n }) => {
-			await n8n.canvas.addNode('Edit Fields (Set)');
-
-			await n8n.ndv.editFields.setSingleFieldValue('testField', 'string', 'Hello World');
-
-			const nameInput = n8n.ndv.getAssignmentNameTextbox('assignments', 0);
-			await expect(nameInput).toHaveValue('testField');
-		});
-
-		test('should configure Edit Fields node with multiple fields', async ({ n8n }) => {
-			await n8n.canvas.addNode('Edit Fields (Set)');
-
-			await n8n.ndv.editFields.setFieldsValues([
-				{ name: 'stringField', type: 'string', value: 'Test String' },
-				{ name: 'numberField', type: 'number', value: 123 },
-				{ name: 'booleanField', type: 'boolean', value: true },
-			]);
-
-			await expect(n8n.ndv.getAssignments('assignments')).toHaveCount(3);
-		});
-
 		test('should configure Edit Fields node with all field types', async ({ n8n }) => {
 			await n8n.canvas.addNode('Edit Fields (Set)');
 
@@ -87,6 +48,7 @@ test.describe(
 			]);
 
 			await expect(n8n.ndv.getAssignments('assignments')).toHaveCount(4);
+			await expect(n8n.ndv.getAssignmentNameTextbox('assignments', 0)).toHaveValue('myString');
 		});
 	},
 );

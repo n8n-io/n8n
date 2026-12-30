@@ -1,4 +1,4 @@
-import { DeleteExecutionsDto } from '@n8n/api-types';
+import { DEFAULT_AGENT_PERSONALISATION, DeleteExecutionsDto } from '@n8n/api-types';
 import type { ModuleName, ModuleRegistry } from '@n8n/backend-common';
 import {
 	type EventService,
@@ -27,12 +27,15 @@ import type { SecurityContext } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import type { ActiveExecutions } from '@/active-executions';
+import type { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import type { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import type { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
 import { MissingExecutionDataError } from '@/executions/execution-data/missing-execution-data.error';
+import type { ExecutionCancelService } from '@/executions/execution-cancel.service';
+import type { AgentRunAttributionService } from '@/modules/agents/agent-run-attribution.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 
 import { ExecutionService } from '@/executions/execution.service';
@@ -59,6 +62,8 @@ describe('ExecutionService', () => {
 	const annotationTagMappingRepository = mock<AnnotationTagMappingRepository>();
 	const executionRepository = mock<ExecutionRepository>();
 	const executionPersistence = mock<ExecutionPersistence>();
+	const executionCancelService = mock<ExecutionCancelService>();
+	const agentRunAttribution = mock<AgentRunAttributionService>();
 	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
 	const waitTracker = mock<WaitTracker>();
 	const concurrencyControl = mock<ConcurrencyControlService>();
@@ -95,6 +100,9 @@ describe('ExecutionService', () => {
 		engineV2ExecutionReader,
 		engineDataPlane,
 		new WorkflowVersionedSettingsService(moduleRegistry),
+		executionCancelService,
+		mock(),
+		agentRunAttribution,
 	);
 
 	beforeEach(() => {
@@ -106,6 +114,125 @@ describe('ExecutionService', () => {
 	});
 
 	describe('findOne', () => {
+		it('should return the agent that started the execution', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			const agentRun = {
+				status: 'found' as const,
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				name: 'Support Agent',
+				canOpen: true,
+				personalisation: DEFAULT_AGENT_PERSONALISATION,
+			};
+			agentRunAttribution.resolve.mockResolvedValue(agentRun);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(agentRunAttribution.resolve).toHaveBeenCalledWith(req.user, { agentId: 'agent-1' });
+			expect(result?.runBy).toEqual({ kind: 'agent', agent: agentRun });
+		});
+
+		it('should return no agent when no agent started the execution', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {} },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
+			expect(result).not.toHaveProperty('runBy');
+		});
+
+		it('should return the account in the column when no agent is in the run data', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {} },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			executionRepository.findStartedBy.mockResolvedValueOnce({ startedById: 'person-1' });
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(executionRepository.findStartedBy).toHaveBeenCalledWith('123');
+			expect(result?.startedById).toBe('person-1');
+		});
+
+		it('should not read the column when the run data names the agent', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockResolvedValueOnce({ status: 'deleted' });
+			executionRepository.findStartedBy.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(executionRepository.findStartedBy).not.toHaveBeenCalled();
+			expect(result?.runBy).toEqual({ kind: 'agent', agent: { status: 'deleted' } });
+		});
+
+		it('should return a queued execution that has no run data yet, with no agent', async () => {
+			const execution = { id: '123', data: undefined } as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(result).toMatchObject({ id: '123' });
+			expect(result).not.toHaveProperty('runBy');
+			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
+		});
+
+		it('should return no agent when the agents module is not active', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockResolvedValue(undefined);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(result).not.toHaveProperty('runBy');
+		});
+
+		it('should return no agent for a retry, which copies the run data of the agent tool run', async () => {
+			const execution = {
+				id: '123',
+				mode: 'retry',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
+			expect(result).not.toHaveProperty('runBy');
+		});
+
 		it('should parse redactExecutionData from query string and pass to redaction proxy', async () => {
 			/**
 			 * Arrange
@@ -281,6 +408,21 @@ describe('ExecutionService', () => {
 	});
 
 	describe('retry', () => {
+		it('explains why engine v2 executions cannot be retried', async () => {
+			const retry = executionService.retry({
+				executionId: V2_EXECUTION_ID,
+				sharedWorkflowIds: ['workflow-1'],
+				user: mock<User>(),
+			});
+
+			await expect(retry).rejects.toMatchObject({
+				httpStatusCode: 501,
+				level: 'warning',
+				shouldReport: false,
+				message: "Retrying executions isn't supported for engine v2 yet.",
+			});
+		});
+
 		it('should error on retrying a execution that was aborted before starting', async () => {
 			/**
 			 * Arrange
@@ -331,6 +473,9 @@ describe('ExecutionService', () => {
 				mock(),
 				mock(),
 				new WorkflowVersionedSettingsService(moduleRegistry),
+				executionCancelService,
+				mock(),
+				agentRunAttribution,
 			);
 
 			const mockUser = mock<User>({ id: 'user-1' });
@@ -393,6 +538,7 @@ describe('ExecutionService', () => {
 		const buildRetryService = () => {
 			const workflowRunner = mock<WorkflowRunner>();
 			const redactionProxy = mock<ExecutionRedactionServiceProxy>();
+			const binaryDataAccessService = mock<BinaryDataAccessService>();
 			const service = new ExecutionService(
 				globalConfig,
 				mock(),
@@ -415,6 +561,9 @@ describe('ExecutionService', () => {
 				mock(),
 				mock(),
 				new WorkflowVersionedSettingsService(moduleRegistry),
+				executionCancelService,
+				binaryDataAccessService,
+				agentRunAttribution,
 			);
 
 			workflowRunner.run.mockResolvedValue('retried-123');
@@ -430,7 +579,7 @@ describe('ExecutionService', () => {
 			);
 			redactionProxy.processExecution.mockImplementation(async (exec) => exec);
 
-			return { service, workflowRunner, redactionProxy };
+			return { service, workflowRunner, redactionProxy, binaryDataAccessService };
 		};
 
 		const retryArgs = (): Parameters<ExecutionService['retry']>[0] => ({
@@ -548,6 +697,46 @@ describe('ExecutionService', () => {
 
 			expect(workflowRunner.run).toHaveBeenCalledWith(
 				expect.objectContaining({ callerAwaitsOutcome: 'completion' }),
+			);
+		});
+
+		it('should pass the telemetry metadata to the run', async () => {
+			const { service, workflowRunner } = buildRetryService();
+			executionPersistence.findWithUnflattenedData.mockResolvedValue(
+				buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} }),
+			);
+
+			await service.retry({
+				...retryArgs(),
+				telemetryMetadata: { origin: { caller: 'public_api' } },
+			});
+
+			expect(workflowRunner.run).toHaveBeenCalledWith(
+				expect.objectContaining({ telemetryMetadata: { origin: { caller: 'public_api' } } }),
+			);
+		});
+
+		it('should not carry the root execution mode of the original run into the retry', async () => {
+			const { service, workflowRunner } = buildRetryService();
+			const execution = buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} });
+			execution.data.rootExecutionMode = 'manual';
+			executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+
+			await service.retry(retryArgs());
+
+			expect(workflowRunner.run.mock.calls[0][0].executionData?.rootExecutionMode).toBeUndefined();
+		});
+
+		it('keeps the recorded trigger of the original run', async () => {
+			const { service, workflowRunner } = buildRetryService();
+			const execution = buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} });
+			execution.data.startData = { triggerNodeType: 'n8n-nodes-base.webhook' };
+			executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+
+			await service.retry(retryArgs());
+
+			expect(workflowRunner.run.mock.calls[0][0].executionData?.startData?.triggerNodeType).toBe(
+				'n8n-nodes-base.webhook',
 			);
 		});
 
@@ -697,6 +886,83 @@ describe('ExecutionService', () => {
 
 				await expect(service.retry(retryArgs())).resolves.toBeDefined();
 				expect(workflowRunner.run).toHaveBeenCalledTimes(1);
+			});
+		});
+
+		describe('with a binary data grant', () => {
+			const withGrant = (grantedIds: string[]) => {
+				const execution = buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} });
+				execution.data.binaryDataAccess = grantedIds;
+				return execution;
+			};
+
+			it('keeps only the granted files that the user who retries can read', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(
+					withGrant(['filesystem-v2:readable', 'filesystem-v2:other']),
+				);
+				binaryDataAccessService.hasReadAccess.mockImplementation(
+					async (_user, id) => id === 'filesystem-v2:readable',
+				);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toEqual(['filesystem-v2:readable']);
+				expect(binaryDataAccessService.hasReadAccess).toHaveBeenCalledWith(
+					expect.objectContaining({ id: 'user-1' }),
+					'filesystem-v2:other',
+				);
+			});
+
+			it('drops the grant when the user who retries can read none of its files', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(
+					withGrant(['filesystem-v2:other']),
+				);
+				binaryDataAccessService.hasReadAccess.mockResolvedValue(false);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toBeUndefined();
+			});
+
+			it('keeps the grant for the user who started the run', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				const execution = withGrant(['filesystem-v2:chat-file']);
+				execution.data.manualData = { userId: 'user-1' };
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toEqual(['filesystem-v2:chat-file']);
+				expect(binaryDataAccessService.hasReadAccess).not.toHaveBeenCalled();
+			});
+
+			it('filters the grant when another user started the run', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				const execution = withGrant(['filesystem-v2:chat-file']);
+				execution.data.manualData = { userId: 'user-2' };
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+				binaryDataAccessService.hasReadAccess.mockResolvedValue(false);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toBeUndefined();
+			});
+
+			it('checks nothing when the run has no grant', async () => {
+				const { service, binaryDataAccessService } = buildRetryService();
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(
+					buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} }),
+				);
+
+				await service.retry(retryArgs());
+
+				expect(binaryDataAccessService.hasReadAccess).not.toHaveBeenCalled();
 			});
 		});
 
@@ -958,7 +1224,10 @@ describe('ExecutionService', () => {
 					executionPersistence.findWithUnflattenedData
 						.mockResolvedValueOnce(execution)
 						.mockResolvedValue({ ...execution, status });
-					executionPersistence.updateExistingExecution.mockResolvedValueOnce(false);
+					executionPersistence.saveExecutionOutcome.mockResolvedValueOnce({
+						updated: false,
+						ended: false,
+					});
 					concurrencyControl.has.mockReturnValue(false);
 					activeExecutions.has.mockReturnValue(false);
 					waitTracker.has.mockReturnValue(false);
@@ -969,7 +1238,7 @@ describe('ExecutionService', () => {
 					} else {
 						await expect(stop).rejects.toThrow(`currently ${status}`);
 					}
-					expect(executionPersistence.updateExistingExecution).toHaveBeenCalledExactlyOnceWith(
+					expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledExactlyOnceWith(
 						execution.id,
 						execution,
 						{ requireStatus: 'running' },
@@ -988,9 +1257,9 @@ describe('ExecutionService', () => {
 				executionPersistence.findWithUnflattenedData
 					.mockResolvedValueOnce(execution)
 					.mockResolvedValue({ ...execution, status: 'running' });
-				executionPersistence.updateExistingExecution
-					.mockResolvedValueOnce(false)
-					.mockResolvedValue(true);
+				executionPersistence.saveExecutionOutcome
+					.mockResolvedValueOnce({ updated: false, ended: false })
+					.mockResolvedValue({ updated: true, ended: true });
 				concurrencyControl.has.mockReturnValue(false);
 				activeExecutions.has.mockReturnValue(false);
 				waitTracker.has.mockReturnValue(false);
@@ -998,13 +1267,13 @@ describe('ExecutionService', () => {
 				await expect(executionService.stop(execution.id, ['workflow-1'])).resolves.toMatchObject({
 					status: 'canceled',
 				});
-				expect(executionPersistence.updateExistingExecution).toHaveBeenNthCalledWith(
+				expect(executionPersistence.saveExecutionOutcome).toHaveBeenNthCalledWith(
 					1,
 					execution.id,
 					expect.objectContaining({ status: 'canceled' }),
 					{ requireStatus: 'waiting' },
 				);
-				expect(executionPersistence.updateExistingExecution).toHaveBeenNthCalledWith(
+				expect(executionPersistence.saveExecutionOutcome).toHaveBeenNthCalledWith(
 					2,
 					execution.id,
 					expect.objectContaining({ status: 'canceled' }),
@@ -1099,7 +1368,7 @@ describe('ExecutionService', () => {
 				concurrencyControl.has.mockReturnValue(false);
 				activeExecutions.has.mockReturnValue(true);
 				waitTracker.has.mockReturnValue(false);
-				executionPersistence.updateExistingExecution.mockResolvedValue(true);
+				executionPersistence.saveExecutionOutcome.mockResolvedValue({ updated: true, ended: true });
 
 				const req = mock<ExecutionRequest.Stop>({ params: { id: execution.id } });
 
@@ -1117,12 +1386,43 @@ describe('ExecutionService', () => {
 					expect.any(ManualExecutionCancelledError),
 				);
 				expect(waitTracker.stopExecution).not.toHaveBeenCalled();
-				expect(executionPersistence.updateExistingExecution).toHaveBeenCalledWith(
+				expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledWith(
 					execution.id,
 					execution,
 					{ requireStatus: 'running' },
 				);
 			});
+
+			it.each([
+				{ ended: false, records: false },
+				{ ended: true, records: true },
+			])(
+				'records the ended row when the write ended the run: $ended',
+				async ({ ended, records }) => {
+					const execution = mock<IExecutionResponse>({
+						id: '123',
+						workflowId: 'workflow-1',
+						status: 'running',
+						mode: 'trigger',
+						startedAt: undefined,
+						data: { resultData: {} },
+					});
+					executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+					concurrencyControl.has.mockReturnValue(false);
+					activeExecutions.has.mockReturnValue(true);
+					waitTracker.has.mockReturnValue(false);
+					executionPersistence.saveExecutionOutcome.mockResolvedValue({ updated: true, ended });
+
+					await executionService.stop(execution.id, ['workflow-1']);
+
+					expect(executionCancelService.recordEnded).toHaveBeenCalledTimes(records ? 1 : 0);
+					if (records) {
+						expect(executionCancelService.recordEnded).toHaveBeenCalledWith([
+							expect.objectContaining({ id: '123', workflowId: 'workflow-1', startedAt: null }),
+						]);
+					}
+				},
+			);
 
 			it('should stop a `waiting` execution in regular mode', async () => {
 				/**
@@ -1137,7 +1437,7 @@ describe('ExecutionService', () => {
 				concurrencyControl.has.mockReturnValue(false);
 				activeExecutions.has.mockReturnValue(true);
 				waitTracker.has.mockReturnValue(true);
-				executionPersistence.updateExistingExecution.mockResolvedValue(true);
+				executionPersistence.saveExecutionOutcome.mockResolvedValue({ updated: true, ended: true });
 
 				const req = mock<ExecutionRequest.Stop>({ params: { id: execution.id } });
 
@@ -1155,7 +1455,7 @@ describe('ExecutionService', () => {
 					expect.any(ManualExecutionCancelledError),
 				);
 				expect(waitTracker.stopExecution).toHaveBeenCalledWith(execution.id);
-				expect(executionPersistence.updateExistingExecution).toHaveBeenCalledWith(
+				expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledWith(
 					execution.id,
 					execution,
 					{ requireStatus: 'waiting' },
@@ -1172,9 +1472,10 @@ describe('ExecutionService', () => {
 				activeExecutions.has.mockReturnValue(false);
 				waitTracker.has.mockReturnValue(false);
 				const stoppedAt = new Date();
-				executionRepository.markAsCanceled.mockResolvedValue([
-					{ id: '123', workflowId: 'wf', mode: 'trigger', startedAt: null, stoppedAt },
-				]);
+				executionCancelService.markAsCanceled.mockResolvedValue({
+					canceled: [{ id: '123', workflowId: 'wf', mode: 'trigger', startedAt: null, stoppedAt }],
+					recorded: Promise.resolve(),
+				});
 
 				const req = mock<ExecutionRequest.Stop>({ params: { id: execution.id } });
 
@@ -1192,8 +1493,8 @@ describe('ExecutionService', () => {
 				});
 				expect(activeExecutions.stopExecution).not.toHaveBeenCalled();
 				expect(waitTracker.stopExecution).not.toHaveBeenCalled();
-				expect(executionPersistence.updateExistingExecution).not.toHaveBeenCalled();
-				expect(executionRepository.markAsCanceled).toHaveBeenCalledWith(['123']);
+				expect(executionPersistence.saveExecutionOutcome).not.toHaveBeenCalled();
+				expect(executionCancelService.markAsCanceled).toHaveBeenCalledWith(['123']);
 				expect(result).toMatchObject({ status: 'canceled', stoppedAt });
 			});
 
@@ -1204,7 +1505,10 @@ describe('ExecutionService', () => {
 					.mockResolvedValueOnce(execution)
 					.mockResolvedValueOnce(finished);
 				concurrencyControl.has.mockReturnValue(true);
-				executionRepository.markAsCanceled.mockResolvedValue([]);
+				executionCancelService.markAsCanceled.mockResolvedValue({
+					canceled: [],
+					recorded: Promise.resolve(),
+				});
 
 				const result = await executionService.stop('123', ['wf']);
 
@@ -1233,7 +1537,10 @@ describe('ExecutionService', () => {
 					const req = mock<ExecutionRequest.Stop>({ params: { id: execution.id } });
 					const job = mock<Job>({ data: { executionId: execution.id } });
 					scalingService.findJobsByStatus.mockResolvedValue([job]);
-					executionPersistence.updateExistingExecution.mockResolvedValue(true);
+					executionPersistence.saveExecutionOutcome.mockResolvedValue({
+						updated: true,
+						ended: true,
+					});
 					const stopInRegularModeSpy = vi.spyOn(executionService, 'stopInRegularMode');
 
 					/**
@@ -1249,7 +1556,7 @@ describe('ExecutionService', () => {
 						execution.id,
 						expect.any(ManualExecutionCancelledError),
 					);
-					expect(executionPersistence.updateExistingExecution).toHaveBeenCalledWith(
+					expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledWith(
 						execution.id,
 						execution,
 						{ requireStatus: 'running' },
@@ -1278,7 +1585,10 @@ describe('ExecutionService', () => {
 					const req = mock<ExecutionRequest.Stop>({ params: { id: execution.id } });
 					const job = mock<Job>({ data: { executionId: execution.id } });
 					scalingService.findJobsByStatus.mockResolvedValue([job]);
-					executionPersistence.updateExistingExecution.mockResolvedValue(true);
+					executionPersistence.saveExecutionOutcome.mockResolvedValue({
+						updated: true,
+						ended: true,
+					});
 
 					/**
 					 * Act
@@ -1292,7 +1602,7 @@ describe('ExecutionService', () => {
 					expect(activeExecutions.stopExecution).toHaveBeenCalled();
 					expect(scalingService.findJobsByStatus).not.toHaveBeenCalled();
 					expect(scalingService.stopJob).not.toHaveBeenCalled();
-					expect(executionPersistence.updateExistingExecution).toHaveBeenCalled();
+					expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalled();
 				});
 
 				it('should stop a `waiting` execution in scaling mode', async () => {
@@ -1311,7 +1621,10 @@ describe('ExecutionService', () => {
 					const req = mock<ExecutionRequest.Stop>({ params: { id: execution.id } });
 					const job = mock<Job>({ data: { executionId: execution.id } });
 					scalingService.findJobsByStatus.mockResolvedValue([job]);
-					executionPersistence.updateExistingExecution.mockResolvedValue(true);
+					executionPersistence.saveExecutionOutcome.mockResolvedValue({
+						updated: true,
+						ended: true,
+					});
 
 					/**
 					 * Act
@@ -1324,7 +1637,7 @@ describe('ExecutionService', () => {
 					expect(waitTracker.stopExecution).toHaveBeenCalledWith(execution.id);
 					expect(scalingService.findJobsByStatus).not.toHaveBeenCalled();
 					expect(scalingService.stopJob).not.toHaveBeenCalled();
-					expect(executionPersistence.updateExistingExecution).toHaveBeenCalled();
+					expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalled();
 				});
 			});
 
@@ -1343,7 +1656,10 @@ describe('ExecutionService', () => {
 					executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
 					activeExecutions.has.mockReturnValue(false);
 					waitTracker.has.mockReturnValue(false);
-					executionPersistence.updateExistingExecution.mockResolvedValue(true);
+					executionPersistence.saveExecutionOutcome.mockResolvedValue({
+						updated: true,
+						ended: true,
+					});
 
 					const req = mock<ExecutionRequest.Stop>({ params: { id: execution.id } });
 
@@ -1352,7 +1668,7 @@ describe('ExecutionService', () => {
 					expect(executionStopService.requestStop).toHaveBeenCalledWith(execution.id);
 					expect(activeExecutions.stopExecution).not.toHaveBeenCalled();
 					// The canceled status is still persisted by the main process.
-					expect(executionPersistence.updateExistingExecution).toHaveBeenCalledWith(
+					expect(executionPersistence.saveExecutionOutcome).toHaveBeenCalledWith(
 						execution.id,
 						execution,
 						{ requireStatus: 'running' },
@@ -1369,12 +1685,14 @@ describe('ExecutionService', () => {
 					executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
 					activeExecutions.has.mockReturnValue(false);
 					waitTracker.has.mockReturnValue(false);
-					executionPersistence.updateExistingExecution.mockResolvedValue(true);
+					executionPersistence.saveExecutionOutcome.mockResolvedValue({
+						updated: true,
+						ended: true,
+					});
 
 					await executionService.stop(execution.id, [execution.id]);
 
-					const [updateOrder] =
-						executionPersistence.updateExistingExecution.mock.invocationCallOrder;
+					const [updateOrder] = executionPersistence.saveExecutionOutcome.mock.invocationCallOrder;
 					const [broadcastOrder] = executionStopService.requestStop.mock.invocationCallOrder;
 					expect(updateOrder).toBeLessThan(broadcastOrder);
 				});
@@ -1389,7 +1707,7 @@ describe('ExecutionService', () => {
 					executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
 					activeExecutions.has.mockReturnValue(false);
 					waitTracker.has.mockReturnValue(false);
-					executionPersistence.updateExistingExecution.mockRejectedValue(
+					executionPersistence.saveExecutionOutcome.mockRejectedValue(
 						new Error('database unavailable'),
 					);
 
@@ -1401,6 +1719,169 @@ describe('ExecutionService', () => {
 				});
 			});
 		});
+
+		describe.each(['regular', 'queue'] as const)(
+			'sub-executions of a waiting parent in %s mode',
+			(mode) => {
+				const execution = (
+					id: string,
+					status: IExecutionResponse['status'],
+					waitingChildExecutionIds?: string[],
+				) =>
+					({
+						id,
+						workflowId: `workflow-of-${id}`,
+						mode: 'webhook',
+						status,
+						startedAt: new Date(),
+						data: {
+							resultData: {},
+							executionData: {
+								nodeExecutionStack: [{ metadata: { waitingChildExecutionIds } }],
+							},
+						},
+					}) as unknown as IExecutionResponse;
+
+				// Only the parent goes through the access-checked read.
+				const arrange = (parent: IExecutionResponse, executions: IExecutionResponse[]) => {
+					executionPersistence.findWithUnflattenedData.mockResolvedValue(parent);
+					executionPersistence.findSingleExecution.mockImplementation(
+						async (id: string) => executions.find((e) => e.id === id) as never,
+					);
+					executionPersistence.findStatusesByIds.mockImplementation(async (ids: string[]) =>
+						executions.filter((e) => ids.includes(e.id)).map(({ id, status }) => ({ id, status })),
+					);
+				};
+
+				const stoppedIds = () =>
+					executionPersistence.saveExecutionOutcome.mock.calls.map(([id]) => id);
+
+				beforeEach(() => {
+					globalConfig.executions.mode = mode;
+					concurrencyControl.has.mockReturnValue(false);
+					activeExecutions.has.mockReturnValue(false);
+					waitTracker.has.mockReturnValue(false);
+					executionPersistence.saveExecutionOutcome.mockResolvedValue({
+						updated: true,
+						ended: true,
+					});
+					executionStopService.requestStop.mockResolvedValue(undefined);
+				});
+
+				it('stops each child after the parent, also in a workflow the caller cannot access', async () => {
+					arrange(execution('parent', 'waiting', ['child-1', 'child-2']), [
+						execution('child-1', 'waiting'),
+						execution('child-2', 'running'),
+					]);
+
+					const result = await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(result.status).toBe('canceled');
+					expect(stoppedIds()).toEqual(['parent', 'child-1', 'child-2']);
+				});
+
+				it('stops the children of a waiting child', async () => {
+					arrange(execution('parent', 'waiting', ['child']), [
+						execution('child', 'waiting', ['grandchild']),
+						execution('grandchild', 'waiting'),
+					]);
+
+					await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(stoppedIds()).toEqual(['parent', 'child', 'grandchild']);
+				});
+
+				it('skips a child that has already ended without loading its data', async () => {
+					arrange(execution('parent', 'waiting', ['child']), [execution('child', 'success')]);
+
+					await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(stoppedIds()).toEqual(['parent']);
+					expect(executionPersistence.findSingleExecution).not.toHaveBeenCalled();
+				});
+
+				it('skips a child whose execution is gone when it is loaded', async () => {
+					arrange(execution('parent', 'waiting', ['child-1', 'child-2']), [
+						execution('child-1', 'waiting'),
+						execution('child-2', 'waiting'),
+					]);
+					executionPersistence.findSingleExecution.mockResolvedValueOnce(undefined);
+
+					const result = await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(result.status).toBe('canceled');
+					expect(stoppedIds()).toEqual(['parent', 'child-2']);
+					// A missing child is skipped on purpose, not reported as a failed stop.
+					expect(executionService['logger'].warn).not.toHaveBeenCalled();
+				});
+
+				it('keeps the parent stopped when the child status lookup fails', async () => {
+					arrange(execution('parent', 'waiting', ['child']), [execution('child', 'waiting')]);
+					executionPersistence.findStatusesByIds.mockRejectedValueOnce(
+						new Error('database unavailable'),
+					);
+
+					const result = await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(result.status).toBe('canceled');
+					expect(stoppedIds()).toEqual(['parent']);
+				});
+
+				it('stops the other children when one child fails to stop', async () => {
+					arrange(execution('parent', 'waiting', ['child-1', 'child-2']), [
+						execution('child-1', 'waiting'),
+						execution('child-2', 'waiting'),
+					]);
+					executionPersistence.findSingleExecution.mockRejectedValueOnce(
+						new Error('database unavailable'),
+					);
+
+					const result = await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(result.status).toBe('canceled');
+					expect(stoppedIds()).toEqual(['parent', 'child-2']);
+				});
+
+				it('does not stop the children when the parent ended before the stop', async () => {
+					const parent = execution('parent', 'waiting', ['child']);
+					arrange(parent, [execution('child', 'waiting')]);
+					executionPersistence.saveExecutionOutcome.mockResolvedValueOnce({
+						updated: false,
+						ended: false,
+					});
+					executionPersistence.findWithUnflattenedData
+						.mockResolvedValueOnce(parent)
+						.mockResolvedValue({ ...parent, status: 'success' });
+
+					await expect(executionService.stop('parent', ['workflow-of-parent'])).rejects.toThrow(
+						'currently success',
+					);
+
+					expect(executionPersistence.findSingleExecution).not.toHaveBeenCalled();
+				});
+
+				it.runIf(mode === 'queue')('stops the children when the stop broadcast fails', async () => {
+					arrange(execution('parent', 'waiting', ['child']), [execution('child', 'waiting')]);
+					executionStopService.requestStop.mockImplementation(async (id) => {
+						if (id === 'parent') throw new Error('publish failed');
+					});
+
+					await expect(executionService.stop('parent', ['workflow-of-parent'])).rejects.toThrow(
+						'publish failed',
+					);
+
+					expect(stoppedIds()).toEqual(['parent', 'child']);
+				});
+
+				it('does not look for children when the parent is running', async () => {
+					arrange(execution('parent', 'running', ['child']), [execution('child', 'waiting')]);
+
+					await executionService.stop('parent', ['workflow-of-parent']);
+
+					expect(stoppedIds()).toEqual(['parent']);
+				});
+			},
+		);
 	});
 	describe('stopMany', () => {
 		it('should call stop function for the given filters', async () => {
@@ -1487,9 +1968,10 @@ describe('ExecutionService', () => {
 				{ id: 'run-1', status: 'running' },
 				{ id: 'wait-1', status: 'waiting' },
 			] as never);
-			executionPersistence.findManyInWorkflows.mockResolvedValue([
-				mock<IExecutionBase>({ id: '10' }),
-			]);
+			executionPersistence.findManyInWorkflows.mockResolvedValue({
+				executions: [mock<IExecutionBase>({ id: '10' })],
+				lastReadId: '10',
+			});
 			executionRepository.countInWorkflows.mockResolvedValue(0);
 
 			await executionService.findManyAndCount(['wf-1'], {
@@ -1505,7 +1987,7 @@ describe('ExecutionService', () => {
 		});
 
 		it('should not exclude running executions when excludeRunning is false', async () => {
-			executionPersistence.findManyInWorkflows.mockResolvedValue([]);
+			executionPersistence.findManyInWorkflows.mockResolvedValue({ executions: [] });
 			executionRepository.countInWorkflows.mockResolvedValue(0);
 
 			await executionService.findManyAndCount(['wf-1'], {
@@ -1522,7 +2004,7 @@ describe('ExecutionService', () => {
 		});
 
 		it('should forward startedAfter and startedBefore to the query', async () => {
-			executionPersistence.findManyInWorkflows.mockResolvedValue([]);
+			executionPersistence.findManyInWorkflows.mockResolvedValue({ executions: [] });
 			executionRepository.countInWorkflows.mockResolvedValue(0);
 			const startedAfter = '2024-01-01T00:00:00.000Z';
 			const startedBefore = '2024-12-31T23:59:59.999Z';
@@ -1542,6 +2024,34 @@ describe('ExecutionService', () => {
 				['wf-1'],
 				expect.objectContaining({ startedAfter, startedBefore }),
 			);
+		});
+
+		it('should continue after the last row read when the data of the rows is gone', async () => {
+			executionPersistence.findManyInWorkflows.mockResolvedValue({
+				executions: [],
+				lastReadId: '7',
+			});
+			executionRepository.countInWorkflows.mockResolvedValue(3);
+
+			const result = await executionService.findManyAndCount(['wf-1'], {
+				limit: 2,
+				includeData: true,
+			});
+
+			expect(result).toEqual({ executions: [], count: 3, lastId: '7' });
+			expect(executionRepository.countInWorkflows).toHaveBeenCalledWith(
+				['wf-1'],
+				expect.objectContaining({ lastId: '7' }),
+			);
+		});
+
+		it('should end paging when no row was read', async () => {
+			executionPersistence.findManyInWorkflows.mockResolvedValue({ executions: [] });
+			executionRepository.countInWorkflows.mockResolvedValue(0);
+
+			const result = await executionService.findManyAndCount(['wf-1'], { limit: 2 });
+
+			expect(result).toEqual({ executions: [], count: 0, lastId: '0' });
 		});
 	});
 
@@ -1690,7 +2200,7 @@ describe('ExecutionService', () => {
 	describe('getExecutionTags', () => {
 		it('should return mapped tags for an accessible execution', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOne.mockResolvedValue({
+			executionAnnotationRepository.findWithTagsByExecutionId.mockResolvedValue({
 				tags: [
 					{
 						id: 'tag-1',
@@ -1723,18 +2233,19 @@ describe('ExecutionService', () => {
 	describe('updateExecutionTags', () => {
 		it('should overwrite tags and return the updated list', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOneOrFail
-				.mockResolvedValueOnce({ id: 42 } as never)
-				.mockResolvedValueOnce({
-					tags: [
-						{
-							id: 'tag-1',
-							name: 'A',
-							createdAt: new Date('2025-01-01'),
-							updatedAt: new Date('2025-01-01'),
-						},
-					],
-				} as never);
+			executionAnnotationRepository.findByExecutionIdOrFail.mockResolvedValueOnce({
+				id: 42,
+			} as never);
+			executionAnnotationRepository.findWithTagsByExecutionIdOrFail.mockResolvedValueOnce({
+				tags: [
+					{
+						id: 'tag-1',
+						name: 'A',
+						createdAt: new Date('2025-01-01'),
+						updatedAt: new Date('2025-01-01'),
+					},
+				],
+			} as never);
 
 			const result = await executionService.updateExecutionTags('1', ['tag-1'], ['wf-1']);
 
@@ -1751,7 +2262,7 @@ describe('ExecutionService', () => {
 
 		it('should map a foreign-key-constraint violation to NotFoundError for missing tags', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOneOrFail.mockResolvedValue({ id: 42 } as never);
+			executionAnnotationRepository.findByExecutionIdOrFail.mockResolvedValue({ id: 42 } as never);
 			annotationTagMappingRepository.overwriteTags.mockRejectedValue(
 				new QueryFailedError(
 					'INSERT',
@@ -1769,7 +2280,7 @@ describe('ExecutionService', () => {
 
 		it('should let a non-foreign-key QueryFailedError propagate instead of mapping it to a 404', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOneOrFail.mockResolvedValue({ id: 42 } as never);
+			executionAnnotationRepository.findByExecutionIdOrFail.mockResolvedValue({ id: 42 } as never);
 			const dbError = new QueryFailedError(
 				'INSERT',
 				[],

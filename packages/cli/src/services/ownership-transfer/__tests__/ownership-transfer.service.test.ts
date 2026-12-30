@@ -1,3 +1,4 @@
+import type { Logger } from '@n8n/backend-common';
 import {
 	OwnershipTransferHandlerRegistry,
 	type ProjectOwnershipTransferHandler,
@@ -37,6 +38,7 @@ describe('OwnershipTransferService', () => {
 	const workflowRepository = mock<WorkflowRepository>();
 	const sharedCredentialsRepository = mock<SharedCredentialsRepository>();
 	const policyEnforcementService = mock<PolicyEnforcementService>();
+	const logger = mock<Logger>();
 
 	let service: OwnershipTransferService;
 
@@ -62,6 +64,7 @@ describe('OwnershipTransferService', () => {
 			workflowRepository,
 			sharedCredentialsRepository,
 			policyEnforcementService,
+			logger,
 		);
 	});
 
@@ -210,6 +213,7 @@ describe('OwnershipTransferService', () => {
 				workflowRepository,
 				sharedCredentialsRepository,
 				policyEnforcementService,
+				logger,
 			);
 
 			const deletion = { actor: mock<User>({ id: 'actor-1' }), transferId: 'target-1' };
@@ -221,6 +225,48 @@ describe('OwnershipTransferService', () => {
 			expect(projectOnlyHandler.transferAll).not.toHaveBeenCalled();
 			expect(userHandler.deleteAll).not.toHaveBeenCalled();
 			expect(manager.transaction).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('finalizeUserDeletion', () => {
+		it('runs the after-commit work of each handler only when the callback runs, and logs a failure', async () => {
+			const failingWork = vi.fn(async () => {
+				throw new Error('Store is down');
+			});
+			const work = vi.fn(async () => {});
+			const transferHandlers = new OwnershipTransferHandlerRegistry<EntityManager>();
+			for (const afterCommit of [failingWork, work]) {
+				transferHandlers.register({
+					resource: 'module',
+					transferAll: vi.fn(),
+					deleteAll: vi.fn(),
+					finalizeUserDeletion: async () => afterCommit,
+				});
+			}
+			service = new OwnershipTransferService(
+				userRepository,
+				workflowService,
+				credentialsService,
+				folderService,
+				ownershipService,
+				transferHandlers,
+				sharedWorkflowRepository,
+				workflowRepository,
+				sharedCredentialsRepository,
+				policyEnforcementService,
+				logger,
+			);
+
+			const afterUserDeleted = await service.finalizeUserDeletion('u-1', 'personal-1', {});
+			expect(work).not.toHaveBeenCalled();
+
+			await afterUserDeleted();
+
+			expect(work).toHaveBeenCalledOnce();
+			expect(logger.error).toHaveBeenCalledWith(
+				'Module work after a user delete failed',
+				expect.objectContaining({ userId: 'u-1' }),
+			);
 		});
 	});
 });

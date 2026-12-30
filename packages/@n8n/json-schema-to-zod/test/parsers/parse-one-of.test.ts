@@ -26,9 +26,8 @@ describe('parseOneOf', () => {
 				);
 				if (schemas.length - errors.length !== 1) {
 					ctx.addIssue({
-						path: ctx.path,
 						code: 'invalid_union',
-						unionErrors: errors,
+						errors: errors.map((error) => error.issues),
 						message: 'Invalid input: Should pass single schema',
 					});
 				}

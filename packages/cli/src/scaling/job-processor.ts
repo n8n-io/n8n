@@ -7,7 +7,13 @@ import { MAX_INTEGER_32BITS_SIGNED } from '@n8n/constants';
 import type { IExecutionResponse } from '@n8n/db';
 import { ExecutionRepository, WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { InstanceSettings, WorkflowExecute, SupplyDataContext, StructuredToolkit } from 'n8n-core';
+import {
+	InstanceSettings,
+	WorkflowExecute,
+	SupplyDataContext,
+	StructuredToolkit,
+	runWithErrorTrace,
+} from 'n8n-core';
 import {
 	ManualExecutionCancelledError,
 	NodeConnectionTypes,
@@ -49,6 +55,7 @@ import { NodeTypes } from '@/node-types';
 import { withExpressionIsolate } from '@/utils';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 
+import { toJobFinishedError } from './job-finished-error';
 import type {
 	Job,
 	JobFinishedMessage,
@@ -60,6 +67,7 @@ import type {
 	RunningJob,
 	SendChunkMessage,
 } from './scaling.types';
+import { SubExecutionTracker } from './sub-execution-tracker';
 import { WebhookResponseRelay } from './webhook-response-relay';
 
 function isInvokableTool(value: unknown): value is Pick<Tool, 'invoke'> {
@@ -122,20 +130,32 @@ export class JobProcessor {
 		private readonly executionsConfig: ExecutionsConfig,
 		private readonly eventService: EventService,
 		private readonly webhookResponseRelay: WebhookResponseRelay,
+		private readonly subExecutionTracker: SubExecutionTracker,
 	) {
 		this.logger = this.logger.scoped('scaling');
 	}
 
 	async processJob(job: Job): Promise<JobResult> {
 		this.trackedJobs.set(String(job.id), job.data.executionId);
+		this.subExecutionTracker.startJob(job);
 		try {
-			return await this.runJob(job);
+			const { errorTrace } = job.data;
+			if (!errorTrace) return await this.runJob(job);
+			let errorTraceUsed = false;
+			const onError = () => {
+				errorTraceUsed = true;
+			};
+			return await runWithErrorTrace(
+				{ ...errorTrace, onError },
+				async () => await this.runJob(job, () => errorTraceUsed),
+			);
 		} finally {
 			this.trackedJobs.delete(String(job.id));
+			this.subExecutionTracker.endJob(job);
 		}
 	}
 
-	private async runJob(job: Job): Promise<JobResult> {
+	private async runJob(job: Job, isErrorTraceUsed = () => false): Promise<JobResult> {
 		const { executionId, loadStaticData } = job.data;
 
 		const execution = await this.executionPersistence.findSingleExecution(executionId, {
@@ -230,6 +250,7 @@ export class JobProcessor {
 		additionalData.streamingEnabled = job.data.streamingEnabled;
 		additionalData.restartExecutionId = job.data.restartExecutionId;
 		additionalData.evaluationRunId = execution.data.manualData?.evaluationRunId;
+		additionalData.rootExecutionMode = execution.data.rootExecutionMode;
 		// Rehydrate the manual-execution identity for private credential resolution.
 		additionalData.encryptedRunnerIdentity = job.data.encryptedRunnerIdentity;
 
@@ -348,6 +369,7 @@ export class JobProcessor {
 			workflowRun = workflowExecute.processRunExecutionData(workflow);
 		} else {
 			const data: IWorkflowExecutionDataProcess = {
+				binaryDataAccess: execution.data.binaryDataAccess,
 				executionMode: execution.mode,
 				workflowData: execution.workflowData,
 				destinationNode: startData?.destinationNode,
@@ -367,6 +389,7 @@ export class JobProcessor {
 				executionId,
 				resultData.pinData,
 				execution.storedAt,
+				execution.data.resumeToken,
 			);
 		}
 
@@ -452,6 +475,7 @@ export class JobProcessor {
 			executionId,
 			workerId: this.instanceSettings.hostId,
 			...props,
+			...(isErrorTraceUsed() && { errorTraceUsed: true }),
 		};
 
 		await job.progress(msg);
@@ -542,6 +566,7 @@ export class JobProcessor {
 				mcpType: 'trigger',
 				sessionId: job.data.mcpSessionId,
 				messageId: job.data.mcpMessageId ?? '',
+				toolName,
 				response: toolResult, // Actual tool result
 				workerId: this.instanceSettings.hostId,
 			};
@@ -571,17 +596,22 @@ export class JobProcessor {
 	}
 
 	private deriveJobFinishedProps(run: IRun, startedAt: Date): JobFinishedProps {
+		const { error } = run.data.resultData;
+
 		return {
-			success: run.status !== 'error' && run.data.resultData.error === undefined,
+			success: run.status !== 'error' && error === undefined,
 			status: run.status,
-			error: run.data.resultData.error,
+			error: error && toJobFinishedError(error),
 			startedAt,
 			stoppedAt: run.stoppedAt!,
 			lastNodeExecuted: run.data.resultData.lastNodeExecuted,
 			usedDynamicCredentials: !!run.data.executionData?.runtimeData?.credentials,
 			metadata: run.data.resultData.metadata,
+			triggerNodeType: run.data.startData?.triggerNodeType,
 			waitTill: run.waitTill ?? null,
-			...(run.data.resultData.failedBeforeStart && { failedBeforeStart: true }),
+			...(run.data.resultData.failedBeforeStart && {
+				failedBeforeStart: run.data.resultData.failedBeforeStart,
+			}),
 			nodeTimeSavedMinutes: sumNodeTimeSavedMinutes(run.data.resultData.runData),
 		};
 	}

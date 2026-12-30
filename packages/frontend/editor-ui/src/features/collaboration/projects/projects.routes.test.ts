@@ -1,6 +1,6 @@
 import type { NavigationGuardWithThis, RouteLocationNormalized, RouteRecordRaw } from 'vue-router';
 import type { Scope } from '@n8n/permissions';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { CustomMiddlewareOptions } from '@/app/types/router';
 import { projectsRoutes } from './projects.routes';
 import { ProjectTypes } from './projects.types';

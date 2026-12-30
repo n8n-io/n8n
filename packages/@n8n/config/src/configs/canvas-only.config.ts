@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { Config, Env } from '../decorators';
 
@@ -10,6 +10,8 @@ export const CANVAS_ONLY_PERSONAL_SPACE_DENIABLE_SCOPES = [
 	'credential:create',
 	'dataTable:create',
 	'agent:create',
+	'mcpServer:create',
+	'projectVariable:create',
 ] as const;
 
 export type CanvasOnlyPersonalSpaceDeniableScope =
@@ -37,8 +39,10 @@ export class CanvasOnlyConfig {
 	/**
 	 * Comma-separated scopes to remove from the personal space role, which every
 	 * user holds in their own personal project. Only `credential:create`,
-	 * `dataTable:create` and `agent:create` are accepted. Has no effect unless
-	 * `N8N_CANVAS_ONLY` is `true`. Applied by the role sync on every start.
+	 * `dataTable:create`, `agent:create`, `mcpServer:create` and
+	 * `projectVariable:create` are accepted.
+	 * Has no effect unless `N8N_CANVAS_ONLY` is `true`. Applied by the role sync
+	 * on every start.
 	 *
 	 * @example `N8N_CANVAS_ONLY_PERSONAL_SPACE_SCOPE_DENY_LIST=credential:create,agent:create`
 	 */

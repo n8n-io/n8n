@@ -72,7 +72,7 @@ export interface NodeStreamingState {
 	startTime: number;
 }
 
-export const credentialsMapSchema = z.record(chatHubProviderSchema, z.string().or(z.null()));
+export const credentialsMapSchema = z.partialRecord(chatHubProviderSchema, z.string().or(z.null()));
 
 export type CredentialsMap = z.infer<typeof credentialsMapSchema>;
 

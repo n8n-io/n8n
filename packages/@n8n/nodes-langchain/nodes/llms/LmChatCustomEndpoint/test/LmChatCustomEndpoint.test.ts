@@ -1,6 +1,13 @@
-import { ChatOpenAICompletions } from '@langchain/openai';
+import { openAiTokensUsageParser } from '@n8n/ai-utilities';
+import { ChatOpenAI, ChatOpenAICompletions } from '@langchain/openai';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
-import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
+import {
+	NodeHelpers,
+	type INode,
+	type INodeParameters,
+	type INodeProperties,
+	type ISupplyDataFunctions,
+} from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
 import { LmChatCustomEndpoint } from '../LmChatCustomEndpoint.node';
@@ -16,7 +23,8 @@ vi.mock('@utils/custom-model-endpoint/gateway-config', async (importOriginal) =>
 	})),
 }));
 
-const MockedChatOpenAI = vi.mocked(ChatOpenAICompletions);
+const MockedChatOpenAI = vi.mocked(ChatOpenAI);
+const MockedChatOpenAICompletions = vi.mocked(ChatOpenAICompletions);
 
 const nodeDef: INode = {
 	id: '1',
@@ -29,6 +37,8 @@ const nodeDef: INode = {
 };
 
 type Params = Record<string, unknown>;
+
+const RESPONSES: Params = { apiFormat: 'responses' };
 
 /** Built rather than written, so the node-param lint rule does not read it as a display name. */
 const BLANK = ' '.repeat(2);
@@ -54,7 +64,7 @@ const contextWith = (params: Params = {}) => {
 };
 
 const constructorArgs = () => {
-	const args = MockedChatOpenAI.mock.calls[0]?.[0];
+	const args = (MockedChatOpenAICompletions.mock.calls[0] ?? MockedChatOpenAI.mock.calls[0])?.[0];
 	if (!args) throw new Error('the chat client was never constructed');
 	return args;
 };
@@ -180,7 +190,22 @@ describe('LmChatCustomEndpoint', () => {
 		])('%s', async (_name, params, expected) => {
 			await node.supplyData.call(contextWith(params), 0);
 
-			expect(configOptions().requestHeaders).toEqual(expected);
+			const { contextHeaders, userHeaders } = configOptions();
+			expect({ ...contextHeaders, ...userHeaders }).toEqual(expected);
+		});
+
+		// Only what the user typed is a candidate secret. n8n's own context headers carry the
+		// workflow name and the execution id, which an error is allowed to name.
+		it('marks only the headers the user typed as secret', async () => {
+			await node.supplyData.call(
+				contextWith({
+					sendContextHeaders: true,
+					'headers.header': [{ name: 'x-api-key', value: 'typed-secret' }],
+				}),
+				0,
+			);
+
+			expect(configOptions().userHeaders).toEqual({ 'x-api-key': 'typed-secret' });
 		});
 	});
 
@@ -189,6 +214,169 @@ describe('LmChatCustomEndpoint', () => {
 
 		expect(configOptions()).toMatchObject({ timeout: 5_000 });
 		expect(constructorArgs()).toMatchObject({ timeout: 5_000 });
+	});
+
+	describe('the API format it calls', () => {
+		it('offers both formats and leaves a saved node on Chat Completions', () => {
+			const field = node.description.properties.find(({ name }) => name === 'apiFormat');
+
+			expect(field).toMatchObject({
+				type: 'options',
+				default: 'chatCompletions',
+				options: [
+					{ name: 'Chat Completions', value: 'chatCompletions' },
+					{ name: 'Responses', value: 'responses' },
+				],
+			});
+		});
+
+		it('keeps a model named after a Responses-preferring one on Chat Completions', async () => {
+			await node.supplyData.call(contextWith({ model: 'codex-mini' }), 0);
+
+			expect(MockedChatOpenAICompletions).toHaveBeenCalledTimes(1);
+			expect(MockedChatOpenAI).not.toHaveBeenCalled();
+		});
+
+		it('asks the client for Responses, so the Agent can tell the two protocols apart', async () => {
+			await node.supplyData.call(contextWith(RESPONSES), 0);
+
+			expect(MockedChatOpenAICompletions).not.toHaveBeenCalled();
+			expect(constructorArgs()).toMatchObject({ useResponsesApi: true });
+		});
+
+		it('uses the OpenAI usage parser so Responses usage is not estimated', async () => {
+			await node.supplyData.call(contextWith(RESPONSES), 0);
+
+			const callbacks = constructorArgs().callbacks as Array<{
+				options?: { tokensUsageParser?: unknown };
+			}>;
+			expect(callbacks[0]?.options?.tokensUsageParser).toBe(openAiTokensUsageParser);
+		});
+
+		it.each([['chatCompletions'], ['responses']])(
+			'reads the same credential and model on %s',
+			async (apiFormat) => {
+				await node.supplyData.call(contextWith({ apiFormat, model: 'llama-3.1-70b' }), 0);
+
+				expect(constructorArgs()).toMatchObject({
+					model: 'llama-3.1-70b',
+					configuration: { baseURL: 'https://gateway.example.com/v1' },
+				});
+			},
+		);
+
+		it('leaves a Responses model unwrapped, as the message wrapper reshapes Chat Completions', async () => {
+			const { response } = await node.supplyData.call(contextWith(RESPONSES), 0);
+
+			const marked = Object.getOwnPropertySymbols(response).some(
+				(symbol) => symbol.description === 'wrappedChatModelMessageInput',
+			);
+
+			expect(marked).toBe(false);
+		});
+
+		const chatCompletions = [
+			'frequencyPenalty',
+			'maxTokens',
+			'maxRetries',
+			'presencePenalty',
+			'temperature',
+			'seed',
+			'stop',
+			'timeout',
+			'topP',
+		];
+		const responses = [
+			'maxOutputTokens',
+			'maxRetries',
+			'reasoningSummary',
+			'temperature',
+			'storeResponse',
+			'timeout',
+			'topP',
+			'truncation',
+		];
+
+		// The editor and the run fill in defaults first, so a node saved before API Format existed reads as Chat Completions
+		it.each([
+			['a node saved with no API Format', {}, chatCompletions],
+			['Chat Completions', { apiFormat: 'chatCompletions' }, chatCompletions],
+			['Responses', { apiFormat: 'responses' }, responses],
+		])('lists and keeps every option of %s', (_name, saved, expected) => {
+			const { description } = node;
+			const offered = description.properties.find(({ name }) => name === 'options')
+				?.options as INodeProperties[];
+			const every = Object.fromEntries(offered.map(({ name, default: value }) => [name, value]));
+
+			const parameters =
+				NodeHelpers.getNodeParameters(
+					description.properties,
+					{ ...saved, options: every },
+					true,
+					false,
+					nodeDef,
+					description,
+				) ?? {};
+			const listed = offered
+				.filter((option) =>
+					NodeHelpers.displayParameterPath(
+						{ parameters },
+						option,
+						'parameters.options',
+						nodeDef,
+						description,
+					),
+				)
+				.map(({ name }) => name);
+
+			expect(listed).toEqual(expected);
+			expect(Object.keys(parameters.options as INodeParameters).sort()).toEqual(
+				[...expected].sort(),
+			);
+		});
+	});
+
+	describe('the Responses options it sends', () => {
+		it.each<[string, Params, Record<string, unknown>]>([
+			[
+				'the reasoning summary, nested as the API takes it',
+				{ reasoningSummary: 'concise' },
+				{ reasoning: { summary: 'concise' } },
+			],
+			[
+				'the store flag, including when it is turned off',
+				{ storeResponse: false },
+				{ store: false },
+			],
+			['the truncation strategy', { truncation: 'disabled' }, { truncation: 'disabled' }],
+		])('sends %s', async (_name, options, expected) => {
+			await node.supplyData.call(contextWith({ ...RESPONSES, options }), 0);
+
+			expect(constructorArgs().modelKwargs).toEqual(expected);
+		});
+
+		it('sends the Max Output Tokens field rather than the Chat Completions one', async () => {
+			await node.supplyData.call(
+				contextWith({ ...RESPONSES, options: { maxOutputTokens: 512, maxTokens: 256 } }),
+				0,
+			);
+
+			expect(constructorArgs()).toMatchObject({ maxTokens: 512 });
+		});
+
+		it.each<[string, Params]>([
+			['the seed', { seed: 7 }],
+			['the frequency penalty', { frequencyPenalty: 1 }],
+			['the presence penalty', { presencePenalty: 1 }],
+			['the stop sequences', { stop: 'END' }],
+		])('leaves out %s, which the hidden Chat Completions field holds', async (_name, options) => {
+			await node.supplyData.call(contextWith({ ...RESPONSES, options }), 0);
+
+			expect(constructorArgs().modelKwargs).toBeUndefined();
+			expect(constructorArgs()).not.toHaveProperty('frequencyPenalty');
+			expect(constructorArgs()).not.toHaveProperty('presencePenalty');
+			expect(constructorArgs()).not.toHaveProperty('stop');
+		});
 	});
 });
 
@@ -212,20 +400,48 @@ describe('the retry rule', () => {
 		expect(() => handler({ status } as never)).toThrow();
 	});
 
-	it('names the reason the OpenAI SDK hides behind "Connection error."', async () => {
-		const handler = await onFailedAttempt();
-		const error = Object.assign(new Error('Connection error.'), {
-			cause: { code: 'ECONNREFUSED' },
-		});
+	describe('the reason the OpenAI SDK hides behind "Connection error."', () => {
+		const coded = (message: string, code: string) => Object.assign(new Error(message), { code });
+		// The SDK wraps what undici throws, and undici wraps what Node throws
+		const unreachable = (cause: Error) =>
+			new Error('Connection error.', { cause: new TypeError('fetch failed', { cause }) });
+		const refused = coded('connect ECONNREFUSED 127.0.0.1:1234', 'ECONNREFUSED');
 
-		expect(() => handler(error as never)).not.toThrow();
-		expect(error.message).toBe('Connection error (ECONNREFUSED)');
+		it.each([
+			['a refused port', unreachable(refused), 'connect ECONNREFUSED 127.0.0.1:1234'],
+			[
+				'localhost, where Node leaves the message empty',
+				unreachable(Object.assign(new AggregateError([refused], ''), { code: 'ECONNREFUSED' })),
+				'ECONNREFUSED',
+			],
+			[
+				'a host that does not resolve',
+				unreachable(coded('getaddrinfo ENOTFOUND no-such-host.invalid', 'ENOTFOUND')),
+				'getaddrinfo ENOTFOUND no-such-host.invalid',
+			],
+			[
+				'a certificate the client does not trust',
+				unreachable(coded('self-signed certificate', 'DEPTH_ZERO_SELF_SIGNED_CERT')),
+				'self-signed certificate',
+			],
+			[
+				'a refused sign-in',
+				new Error('Connection error.', {
+					cause: new Error('Could not sign in to the gateway: Client authentication failed'),
+				}),
+				'Could not sign in to the gateway: Client authentication failed',
+			],
+		])('names %s', async (_name, error, expected) => {
+			const handler = await onFailedAttempt();
+
+			expect(() => handler(error as never)).not.toThrow();
+			expect(error.message).toBe(expected);
+		});
 	});
 
 	it('does not reach the Responses API for a model name that asks for it', async () => {
 		await new LmChatCustomEndpoint().supplyData.call(contextWith({ model: 'codex-mini' }), 0);
 
-		expect(MockedChatOpenAI).toHaveBeenCalled();
-		expect(constructorArgs().model).toBe('codex-mini');
+		expect(MockedChatOpenAICompletions).toHaveBeenCalled();
 	});
 });

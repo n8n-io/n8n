@@ -226,6 +226,25 @@ describe('listAzureOpenAiModels', () => {
 			});
 		});
 
+		it('rejects a non-Latin-1 header and does not call fetch', async () => {
+			const fetch = vi.fn() as unknown as typeof globalThis.fetch;
+
+			const error = await listAzureOpenAiModels({
+				baseURL: 'https://my-resource.services.ai.azure.com',
+				project: 'my-project',
+				headers: { 'api-key': 'key\u202f' },
+				fetch,
+			}).catch((caught: unknown) => caught);
+
+			expect(fetch).not.toHaveBeenCalled();
+			expect(error).toBeInstanceOf(UserError);
+			expect(error).toMatchObject({
+				message:
+					'The credential contains a character that cannot be sent in an HTTP header. Check the API key and custom headers for extra spaces or non-ASCII characters, then try again.',
+				shouldReport: false,
+			});
+		});
+
 		it('omits the trailing colon when the error body is empty', async () => {
 			const fetch = vi.fn().mockResolvedValue({
 				ok: false,

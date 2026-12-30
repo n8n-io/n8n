@@ -73,11 +73,16 @@ export interface OAuthResourceGrant {
 	audiences: string[];
 	/** Workflow the holder must keep `workflow:execute` on. Absent if none is required. */
 	executeAccessWorkflowId?: string;
+	/** Project in which the holder must keep all `scopes`. Absent if none is required. */
+	projectAccess?: { projectId: string; scopes: string[] };
 }
 
 export const OAuthResourceGrantSchema = z.object({
 	audiences: z.array(z.string()).min(1),
 	executeAccessWorkflowId: z.string().optional(),
+	projectAccess: z
+		.object({ projectId: z.string().min(1), scopes: z.array(z.string()).min(1) })
+		.optional(),
 }) satisfies ZodType<OAuthResourceGrant>;
 
 const CredentialContextSchemaV1 = z.object({
@@ -265,6 +270,14 @@ const ExecutionContextSchemaV1 = z.object({
 	 * cannot cover the failed/partial path on its own.
 	 */
 	usesDynamicCredentials: z.boolean().optional(),
+
+	/**
+	 * True when the context was established before the trigger produced its items
+	 * (a trigger that establishes the caller's identity from inside its webhook).
+	 * The context hooks then still have to process the real trigger items. The
+	 * next establishment call that sees them runs the hooks and clears this flag.
+	 */
+	triggerItemHooksPending: z.boolean().optional(),
 });
 
 export type IExecutionContextV1 = z.output<typeof ExecutionContextSchemaV1>;
@@ -371,7 +384,8 @@ const N8NOAuthMetadataV2Schema = N8NOAuthMetadataBaseSchema.extend({
  * and the legacy path in `N8NIdentifier`, when no legacy seals remain.
  */
 const LegacyN8NOAuthMetadataSchema = N8NOAuthMetadataBaseSchema.extend({
-	version: z.undefined(),
+	// zod 4.6 requires a `z.undefined()` key unless it is optional. A legacy seal has no `version`.
+	version: z.undefined().optional(),
 	grant: OAuthResourceGrantSchema.optional(),
 });
 

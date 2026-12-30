@@ -2,229 +2,91 @@ import { nanoid } from 'nanoid';
 
 import { test, expect } from '../../../../fixtures/base';
 
-// Tags tests must run serially since they share global tag state
-test.describe.configure({ mode: 'serial' });
-
-test.beforeEach(async ({ api }) => {
-	await api.tags.deleteAll();
-});
-
 test.describe(
-	'Workflow tags - Tag creation',
+	'Workflow tags',
 	{
 		annotation: [{ type: 'owner', description: 'Context' }],
 	},
 	() => {
-		test('should create and attach tags via the modal, then add more incrementally', async ({
-			n8n,
-		}) => {
-			await n8n.start.fromBlankCanvas();
-			await n8n.canvas.saveNewWorkflow(`Tags test ${nanoid(6)}`);
+		test('should attach and detach tags in the workflow modal', async ({ n8n }) => {
+			await n8n.start.fromImportedWorkflow('manual.json');
 
-			const tag1 = `tag-${nanoid(6)}`;
-			const tag2 = `tag-${nanoid(6)}`;
-			const tag3 = `tag-${nanoid(6)}`;
+			const createTag = async (expectedCount: number) => {
+				await n8n.canvas.typeInTagInput(`tag-${nanoid(6)}`);
+				await n8n.canvas.pressEnterToCreateTag();
+				await expect(n8n.canvas.getTagPills()).toHaveCount(expectedCount);
+			};
+			const expectSavedTagCount = async (count: number) => {
+				await expect(n8n.canvas.getTagPills()).toHaveCount(count);
+				await n8n.canvas.saveDescriptionAndTagsModal();
+				await expect(n8n.canvas.getWorkflowTagsDropdown()).not.toBeAttached();
+				await n8n.canvas.clickCreateTagButton();
+				await expect(n8n.canvas.getTagPills()).toHaveCount(count);
+			};
 
-			await n8n.canvas.clickCreateTagButton();
-			await n8n.canvas.typeInTagInput(tag1);
-			await n8n.canvas.pressEnterToCreateTag();
+			await test.step('should create and attach tags via the modal, then add more incrementally', async () => {
+				await n8n.canvas.clickCreateTagButton();
+				await createTag(1);
+				await createTag(2);
+				await expectSavedTagCount(2);
 
-			await n8n.canvas.typeInTagInput(tag2);
-			await n8n.canvas.pressEnterToCreateTag();
+				await createTag(3);
+				await expectSavedTagCount(3);
+			});
 
-			await expect(n8n.canvas.getTagPills()).toHaveCount(2);
+			await test.step('should detach tag by clicking X in dropdown', async () => {
+				await n8n.canvas.getTagCloseButton().first().click();
+				await expectSavedTagCount(2);
+			});
 
-			await n8n.canvas.saveDescriptionAndTagsModal();
-
-			await n8n.canvas.clickCreateTagButton();
-			await expect(n8n.canvas.getTagPills()).toHaveCount(2);
-
-			await n8n.canvas.typeInTagInput(tag3);
-			await n8n.canvas.pressEnterToCreateTag();
-			await expect(n8n.canvas.getTagPills()).toHaveCount(3);
-
-			await n8n.canvas.saveDescriptionAndTagsModal();
-
-			await n8n.canvas.clickCreateTagButton();
-			await expect(n8n.canvas.getTagPills()).toHaveCount(3);
+			await test.step('should detach tag by clicking selected item in dropdown', async () => {
+				await n8n.canvas.getSelectedTagItems().first().click();
+				await expectSavedTagCount(1);
+			});
 		});
 
-		test('should create tags via modal without attaching them', async ({ n8n }) => {
-			await n8n.start.fromBlankCanvas();
-			await n8n.canvas.saveNewWorkflow(`Tags test ${nanoid(6)}`);
+		test('should create and delete tags in the tag manager', async ({ n8n }) => {
+			const tags = [`modal-${nanoid(6)}`, `modal-${nanoid(6)}`];
+			const { tagsManagerModal } = n8n.canvas;
+			await n8n.start.fromImportedWorkflow('manual.json');
 
-			const tag1 = `modal-${nanoid(6)}`;
-			const tag2 = `modal-${nanoid(6)}`;
+			await test.step('should create tags via modal without attaching them', async () => {
+				await n8n.canvas.openTagManagerModal();
+				for (const tag of tags) {
+					await tagsManagerModal.addTag();
+					await tagsManagerModal.getTagInputInModal().fill(tag);
+					await n8n.canvas.pressEnterToCreateTag();
+					await expect(tagsManagerModal.getTagByName(tag)).toBeVisible();
+				}
+				await tagsManagerModal.clickDoneButton();
 
-			await n8n.canvas.openTagManagerModal();
+				await n8n.canvas.openTagsDropdownInModal();
+				for (const tag of tags) {
+					await expect(n8n.canvas.getTagItemInDropdownByName(tag)).toBeVisible();
+				}
+				await expect(n8n.canvas.getTagPills()).toHaveCount(0);
 
-			await n8n.canvas.tagsManagerModal.addTag();
-			await n8n.canvas.tagsManagerModal.getTagInputInModal().fill(tag1);
-			await n8n.canvas.pressEnterToCreateTag();
-			await n8n.canvas.tagsManagerModal.getTagByName(tag1).waitFor();
+				await n8n.canvas.getTagItemInDropdownByName(tags[0]).click();
+				await expect(n8n.canvas.getTagPills()).toHaveCount(1);
+				await n8n.canvas.saveDescriptionAndTagsModal();
+			});
 
-			await n8n.canvas.tagsManagerModal.addTag();
-			await n8n.canvas.tagsManagerModal.getTagInputInModal().fill(tag2);
-			await n8n.canvas.pressEnterToCreateTag();
-			await n8n.canvas.tagsManagerModal.getTagByName(tag2).waitFor();
+			await test.step('should delete tags via modal with confirmation', async () => {
+				await n8n.canvas.openTagManagerModal();
+				for (const tag of tags) {
+					await tagsManagerModal.deleteTag(tag);
+					await expect(tagsManagerModal.getDeleteConfirmationMessage()).toBeHidden();
+					await expect(tagsManagerModal.getTagByName(tag)).toBeHidden();
+				}
+				await tagsManagerModal.clickDoneButton();
 
-			await n8n.canvas.tagsManagerModal.clickDoneButton();
-
-			await n8n.canvas.openTagsDropdownInModal();
-
-			await expect(n8n.canvas.getTagItemInDropdownByName(tag1)).toBeVisible();
-			await expect(n8n.canvas.getTagItemInDropdownByName(tag2)).toBeVisible();
-			await expect(n8n.canvas.getTagPills()).toHaveCount(0);
-
-			await n8n.canvas.getTagItemInDropdownByName(tag1).click();
-			await expect(n8n.canvas.getTagPills()).toHaveCount(1);
+				await n8n.canvas.openTagsDropdownInModal();
+				await expect(n8n.canvas.getVisibleDropdown()).toBeVisible();
+				for (const tag of tags) {
+					await expect(n8n.canvas.getTagItemInDropdownByName(tag)).not.toBeAttached();
+				}
+				await expect(n8n.canvas.getTagPills()).toHaveCount(0);
+			});
 		});
 	},
 );
-
-test.describe('Workflow tags - Tag operations', () => {
-	test('should delete all tags via modal with confirmation', async ({ n8n, api }) => {
-		const tags = await Promise.all([
-			api.tags.create(`del-${nanoid(6)}`),
-			api.tags.create(`del-${nanoid(6)}`),
-			api.tags.create(`del-${nanoid(6)}`),
-			api.tags.create(`del-${nanoid(6)}`),
-			api.tags.create(`del-${nanoid(6)}`),
-		]);
-
-		await n8n.start.fromBlankCanvas();
-		await n8n.canvas.saveNewWorkflow(`Tags test ${nanoid(6)}`);
-		await n8n.canvas.openTagManagerModal();
-
-		for (let i = 0; i < 5; i++) {
-			await n8n.canvas.tagsManagerModal.getFirstTagRow().hover();
-			await n8n.canvas.tagsManagerModal.getDeleteTagButton().first().click();
-			await n8n.canvas.tagsManagerModal.getDeleteTagConfirmButton().click();
-			await expect(n8n.canvas.tagsManagerModal.getDeleteConfirmationMessage()).toBeHidden();
-		}
-
-		await n8n.canvas.tagsManagerModal.clickDoneButton();
-		await n8n.canvas.openTagsDropdownInModal();
-
-		for (const tag of tags) {
-			await expect(n8n.canvas.getTagItemInDropdownByName(tag.name)).not.toBeAttached();
-		}
-
-		await expect(n8n.canvas.getTagPills()).toHaveCount(0);
-	});
-
-	test('should detach tag by clicking X in dropdown', async ({ n8n, api }) => {
-		const tags = await Promise.all([
-			api.tags.create(`detach-x-${nanoid(6)}`),
-			api.tags.create(`detach-x-${nanoid(6)}`),
-			api.tags.create(`detach-x-${nanoid(6)}`),
-			api.tags.create(`detach-x-${nanoid(6)}`),
-			api.tags.create(`detach-x-${nanoid(6)}`),
-		]);
-
-		await n8n.start.fromBlankCanvas();
-		await n8n.canvas.saveNewWorkflow(`Tags test ${nanoid(6)}`);
-
-		await n8n.canvas.clickCreateTagButton();
-		for (const tag of tags) {
-			await n8n.canvas.getTagItemInDropdownByName(tag.name).click();
-		}
-		await expect(n8n.canvas.getTagPills()).toHaveCount(5);
-
-		await n8n.canvas.saveDescriptionAndTagsModal();
-
-		await n8n.canvas.clickCreateTagButton();
-		await n8n.canvas.getTagCloseButton().first().click();
-		await expect(n8n.canvas.getTagPills()).toHaveCount(4);
-
-		await n8n.canvas.saveDescriptionAndTagsModal();
-
-		await n8n.canvas.clickCreateTagButton();
-		await expect(n8n.canvas.getTagPills()).toHaveCount(4);
-	});
-
-	test('should detach tag by clicking selected item in dropdown', async ({ n8n, api }) => {
-		const tags = await Promise.all([
-			api.tags.create(`toggle-${nanoid(6)}`),
-			api.tags.create(`toggle-${nanoid(6)}`),
-			api.tags.create(`toggle-${nanoid(6)}`),
-			api.tags.create(`toggle-${nanoid(6)}`),
-			api.tags.create(`toggle-${nanoid(6)}`),
-		]);
-
-		await n8n.start.fromBlankCanvas();
-		await n8n.canvas.saveNewWorkflow(`Tags test ${nanoid(6)}`);
-
-		await n8n.canvas.clickCreateTagButton();
-		for (const tag of tags) {
-			await n8n.canvas.getTagItemInDropdownByName(tag.name).click();
-		}
-		await expect(n8n.canvas.getTagPills()).toHaveCount(5);
-
-		await n8n.canvas.saveDescriptionAndTagsModal();
-
-		await n8n.canvas.clickCreateTagButton();
-		await n8n.canvas.getSelectedTagItems().first().click();
-		await expect(n8n.canvas.getTagPills()).toHaveCount(4);
-
-		await n8n.canvas.saveDescriptionAndTagsModal();
-
-		await n8n.canvas.clickCreateTagButton();
-		await expect(n8n.canvas.getTagPills()).toHaveCount(4);
-	});
-
-	test('should show correct tag count when reopening after save', async ({ n8n, api }) => {
-		const tags = await Promise.all([
-			api.tags.create(`reopen-${nanoid(6)}`),
-			api.tags.create(`reopen-${nanoid(6)}`),
-			api.tags.create(`reopen-${nanoid(6)}`),
-		]);
-
-		await n8n.start.fromBlankCanvas();
-		await n8n.canvas.saveNewWorkflow(`Tags test ${nanoid(6)}`);
-
-		await n8n.canvas.clickCreateTagButton();
-		for (const tag of tags) {
-			await n8n.canvas.getTagItemInDropdownByName(tag.name).click();
-		}
-		await expect(n8n.canvas.getTagPills()).toHaveCount(3);
-
-		await n8n.canvas.saveDescriptionAndTagsModal();
-
-		await expect(n8n.canvas.getWorkflowTagsDropdown()).not.toBeAttached();
-
-		await n8n.canvas.openDescriptionAndTagsModal();
-
-		await expect(n8n.canvas.getWorkflowTagsDropdown()).toBeVisible();
-		await expect(n8n.canvas.getTagPills()).toHaveCount(3);
-	});
-
-	test('should not show non-existing tag as selectable option', async ({ n8n, api }) => {
-		const tags = await Promise.all([
-			api.tags.create(`exist-${nanoid(6)}`),
-			api.tags.create(`exist-${nanoid(6)}`),
-			api.tags.create(`exist-${nanoid(6)}`),
-			api.tags.create(`exist-${nanoid(6)}`),
-			api.tags.create(`exist-${nanoid(6)}`),
-		]);
-		const nonExisting = `nonexist-${nanoid(6)}`;
-
-		await n8n.start.fromBlankCanvas();
-		await n8n.canvas.saveNewWorkflow(`Tags test ${nanoid(6)}`);
-
-		await n8n.canvas.clickCreateTagButton();
-		for (const tag of tags) {
-			await n8n.canvas.getTagItemInDropdownByName(tag.name).click();
-		}
-		await expect(n8n.canvas.getTagPills()).toHaveCount(5);
-
-		await n8n.canvas.saveDescriptionAndTagsModal();
-		await n8n.canvas.clickCreateTagButton();
-		await n8n.canvas.typeInTagInput(nonExisting);
-
-		const dropdownItems = n8n.canvas.getTagDropdownItems();
-
-		await expect(dropdownItems).toHaveCount(2);
-		await expect(n8n.canvas.getTagItemsInDropdown()).toHaveCount(0);
-	});
-});

@@ -1,4 +1,4 @@
-import { SYSTEM_RESOLVER_ID } from '@n8n/api-types';
+import { SYSTEM_RESOLVER_ID, type GatewayCreditsBackupUnavailableReason } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
 import type { CredentialsEntity, ICredentialsDb } from '@n8n/db';
 import {
@@ -8,7 +8,12 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
-import { Credentials, FULL_ACCESS_NODE_TYPES, getAdditionalKeys } from 'n8n-core';
+import {
+	Credentials,
+	FULL_ACCESS_NODE_TYPES,
+	GatewayCreditsBackupRefusedError,
+	getAdditionalKeys,
+} from 'n8n-core';
 import type {
 	CredentialInformation,
 	ICredentialDataDecryptedObject,
@@ -54,6 +59,18 @@ import { createMockNodeTypes } from './credentials/mock-node-types';
 import { CredentialMissingIdError } from './errors/credential-missing-id.error';
 import { CredentialNotFoundError } from './errors/credential-not-found.error';
 import { UnsupportedEndUserCredentialTriggerError } from './errors/unsupported-end-user-credential-trigger.error';
+
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+/** The regions in China of the credentials that Gateway credits support (Moonshot, MiniMax, Alibaba Cloud). */
+const CHINA_REGIONS = new Set(['china', 'cn-beijing', 'cn-hongkong']);
+
+const GATEWAY_CREDITS_BACKUP_REFUSALS: Record<GatewayCreditsBackupUnavailableReason, string> = {
+	unsupportedType: 'Gateway credits do not support this credential type.',
+	customUrl: 'Gateway credits cannot replace a credential with a custom URL.',
+	customHeader: 'Gateway credits cannot replace a credential with a custom header.',
+	region: 'Gateway credits cannot replace a credential for a region in China.',
+};
+// EOF Experiment cleanup
 
 /**
  * Applies the credential's allowlist to the requests its `preAuthentication` hook issues.
@@ -217,21 +234,12 @@ export class CredentialsHelper extends ICredentialsHelper {
 			return undefined;
 		}
 
-		// check if the node is the mockup node used for testing
-		// if so, it means this is a credential test and not normal node execution
-		const isTestingCredentials =
-			node?.parameters?.temp === '' && node?.type === 'n8n-nodes-base.noOp';
-
 		if (credentialType.preAuthentication) {
 			if (typeof credentialType.preAuthentication === 'function') {
-				// if the expirable property is empty in the credentials
-				// or are expired, call pre authentication method
-				// or the credentials are being tested
-				if (
-					credentials[expirableProperty?.name] === '' ||
-					credentialsExpired ||
-					isTestingCredentials
-				) {
+				// Mint a token when the expirable property is empty or the caller reports the
+				// cached one as expired. A request-based credential test always reports it as
+				// expired (see CredentialsTester.runRequestTest), so no node-shape check is needed.
+				if (credentials[expirableProperty?.name] === '' || credentialsExpired) {
 					const output = await credentialType.preAuthentication.call(
 						restrictToCredentialDomains(helpers, credentials),
 						credentials,
@@ -244,6 +252,9 @@ export class CredentialsHelper extends ICredentialsHelper {
 						return undefined;
 					}
 
+					// Cache the token on the stored credential the node points at. A node without
+					// credentials (the credential test) has no stored credential to update: the
+					// token then serves the current request only.
 					if (node.credentials) {
 						const nodeCredentials = node.credentials[credentialType.name];
 						// Cache the freshly-fetched token onto the raw stored credentials, but
@@ -260,8 +271,8 @@ export class CredentialsHelper extends ICredentialsHelper {
 						}
 
 						await this.updateCredentials(nodeCredentials, credentialType.name, dataToPersist);
-						return Object.assign(credentials, output);
 					}
+					return Object.assign(credentials, output);
 				}
 			}
 		}
@@ -401,41 +412,81 @@ export class CredentialsHelper extends ICredentialsHelper {
 	 * Returns all the properties of the credentials with the given name
 	 */
 	getCredentialsProperties(type: string): INodeProperties[] {
-		const credentialTypeData = this.credentialTypes.getByName(type);
+		return this.credentialTypes.getProperties(type);
+	}
 
-		if (credentialTypeData === undefined) {
-			throw new UnexpectedError('Unknown credential type', { tags: { credentialType: type } });
+	/**
+	 * Why Gateway credits cannot replace the credential, or null when they can. They replace
+	 * only a credential that uses the provider's default URL. A custom URL (for example a
+	 * self-hosted model) must not send its requests to the Gateway.
+	 */
+	async getGatewayCreditsBackupUnavailableReason(
+		type: string,
+		own: ICredentialDataDecryptedObject,
+		additionalData: IWorkflowExecuteAdditionalData,
+		mode: WorkflowExecuteMode,
+	): Promise<GatewayCreditsBackupUnavailableReason | null> {
+		const { providerConfig } = await this.aiGatewayService.getGatewayConfig();
+		const config = providerConfig[type];
+		if (!config) return 'unsupportedType';
+
+		const urlFields = config.routing ? Object.keys(config.routing) : [];
+		if (urlFields.length === 0) urlFields.push(config.urlField);
+		const defaults = await this.resolveDefaults(type, urlFields, own, additionalData, mode);
+		const normalize = (value: unknown) =>
+			typeof value === 'string' ? value.trim().replace(/\/+$/, '') : value;
+
+		const usesCustomUrl = urlFields.some(
+			(field) => normalize(own[field]) !== normalize(defaults[field]),
+		);
+		if (usesCustomUrl) return 'customUrl';
+		// The value of a custom header can be a secret, and the Gateway must not get it.
+		if (own.header === true) return 'customHeader';
+		// The Gateway is outside China, so the requests of these regions must not go there.
+		if (typeof own.region === 'string' && CHINA_REGIONS.has(own.region)) return 'region';
+		return null;
+	}
+
+	/**
+	 * The default values of the fields. A default can be an expression that reads the
+	 * credential, for example a URL that follows the region. Only the default of the
+	 * credential type is evaluated, never a value of the credential.
+	 */
+	private async resolveDefaults(
+		type: string,
+		fields: string[],
+		credential: ICredentialDataDecryptedObject,
+		additionalData: IWorkflowExecuteAdditionalData,
+		mode: WorkflowExecuteMode,
+	): Promise<ICredentialDataDecryptedObject> {
+		const properties = this.getCredentialsProperties(type).filter(({ name }) =>
+			fields.includes(name),
+		);
+		const defaults = Object.fromEntries(
+			properties.map((property) => [property.name, property.default]),
+		) as ICredentialDataDecryptedObject;
+		if (!Object.values(defaults).some(isExpression)) return defaults;
+
+		const workflow = new Workflow({
+			nodes: [mockNode],
+			connections: {},
+			active: false,
+			nodeTypes: mockNodeTypes,
+		});
+		const additionalKeys = getAdditionalKeys(additionalData, mode, null, { isCredential: true });
+		await workflow.expression.acquireIsolate();
+		try {
+			return this.resolveCredentialExpressions(
+				workflow,
+				properties,
+				defaults,
+				mode,
+				additionalKeys,
+				credential,
+			);
+		} finally {
+			await workflow.expression.releaseIsolate();
 		}
-
-		if (credentialTypeData.extends === undefined) {
-			// Manually add the special OAuth parameter which stores
-			// data like access- and refresh-token
-			if (['oAuth1Api', 'oAuth2Api'].includes(type)) {
-				return [
-					...credentialTypeData.properties,
-					{
-						displayName: 'oauthTokenData',
-						name: 'oauthTokenData',
-						type: 'json',
-						required: false,
-						default: {},
-					},
-				];
-			}
-
-			return credentialTypeData.properties;
-		}
-
-		const combineProperties = [] as INodeProperties[];
-		for (const credentialsTypeName of credentialTypeData.extends) {
-			const mergeCredentialProperties = this.getCredentialsProperties(credentialsTypeName);
-			NodeHelpers.mergeNodeProperties(combineProperties, mergeCredentialProperties);
-		}
-
-		// The properties defined on the parent credentials take precedence
-		NodeHelpers.mergeNodeProperties(combineProperties, credentialTypeData.properties);
-
-		return combineProperties;
 	}
 
 	private resolveCredentialExpressions(
@@ -591,6 +642,40 @@ export class CredentialsHelper extends ICredentialsHelper {
 		const consumerNode = expressionResolveValues?.node ?? executeData?.node;
 
 		if (nodeCredentials.__aiGatewayManaged) {
+			// A Gateway credits backup request keeps the id of the own credential. The backup is
+			// only for the experiment variant, and the own credential must still pass its checks
+			// (for example the policy) and use the provider's URL.
+			if (nodeCredentials.__aiGatewayFallback === true && nodeCredentials.id) {
+				if (!(await this.aiGatewayService.isOwnCredentialBackupEnabled())) {
+					throw new GatewayCreditsBackupRefusedError(
+						'The Gateway credits backup is not available on this instance.',
+					);
+				}
+				const { id, name } = nodeCredentials;
+				const own = await this.getDecrypted(
+					additionalData,
+					{ id, name },
+					type,
+					mode,
+					executeData,
+					false,
+					expressionResolveValues,
+					options,
+				);
+				const reason = await this.getGatewayCreditsBackupUnavailableReason(
+					type,
+					own,
+					additionalData,
+					mode,
+				);
+				if (reason) {
+					throw new GatewayCreditsBackupRefusedError(
+						GATEWAY_CREDITS_BACKUP_REFUSALS[reason],
+						reason,
+					);
+				}
+			}
+
 			const { userId, workflowId, projectId, executionId } = additionalData;
 			return await this.aiGatewayService.getSyntheticCredential({
 				credentialType: type,
@@ -695,18 +780,10 @@ export class CredentialsHelper extends ICredentialsHelper {
 			return this.trackStoredData(decryptedDataOriginal, credentialsEntity);
 		}
 
-		if (
-			this.licenseState.isExternalSecretsLicensed() &&
-			this.externalSecretsConfig.externalSecretsForProjects
-		) {
-			const accessibleProviderKeys =
-				await this.secretsProviderConnectionRepository.findAllAccessibleProviderKeysByCredentialId(
-					credentialsEntity.id,
-				);
-			additionalData.externalSecretProviderKeysAccessibleByCredential = new Set(
-				accessibleProviderKeys,
-			);
-		}
+		await this.limitExternalSecretProvidersToCredentialProject(
+			additionalData,
+			credentialsEntity.id,
+		);
 
 		const decryptedData = await this.applyDefaultsAndOverwrites(
 			additionalData,
@@ -718,6 +795,42 @@ export class CredentialsHelper extends ICredentialsHelper {
 			options?.managedVersion,
 		);
 		return this.trackStoredData(decryptedData, credentialsEntity);
+	}
+
+	/** Call before resolving `$secrets`: `getSecretsProxy` allows every provider when no set is given. */
+	async limitExternalSecretProvidersToCredentialProject(
+		additionalData: IWorkflowExecuteAdditionalData,
+		credentialId: string,
+	) {
+		if (!this.isProjectScopingOfSecretProvidersEnabled()) return;
+		const accessibleProviderKeys =
+			await this.secretsProviderConnectionRepository.findAllAccessibleProviderKeysByCredentialId(
+				credentialId,
+			);
+		additionalData.externalSecretProviderKeysAccessibleByCredential = new Set(
+			accessibleProviderKeys,
+		);
+	}
+
+	async limitExternalSecretProvidersToProject(
+		additionalData: IWorkflowExecuteAdditionalData,
+		projectId: string | null,
+	) {
+		if (!this.isProjectScopingOfSecretProvidersEnabled()) return;
+		const accessibleProviderKeys =
+			await this.secretsProviderConnectionRepository.findAllAccessibleProviderKeysByProjectId(
+				projectId,
+			);
+		additionalData.externalSecretProviderKeysAccessibleByCredential = new Set(
+			accessibleProviderKeys,
+		);
+	}
+
+	private isProjectScopingOfSecretProvidersEnabled() {
+		return (
+			this.licenseState.isExternalSecretsLicensed() &&
+			this.externalSecretsConfig.externalSecretsForProjects
+		);
 	}
 
 	private trackStoredData<T extends ICredentialDataDecryptedObject>(
@@ -911,6 +1024,47 @@ export class CredentialsHelper extends ICredentialsHelper {
 		};
 
 		await this.credentialsRepository.update(findQuery, newCredentialsData);
+	}
+
+	/**
+	 * Removes the caller's stored token of a per-user credential after the provider
+	 * rejected its refresh token. The pre-run check then reports the credential as
+	 * missing, and the next webhook call answers with a connect link.
+	 * Shared credentials keep their token: the owner reconnects them in the editor.
+	 */
+	async discardRejectedOauthTokenData(
+		nodeCredentials: INodeCredentialsDetails,
+		type: string,
+		rejectedRefreshToken: string,
+		additionalData: IWorkflowExecuteAdditionalData,
+	): Promise<void> {
+		const credentialsEntity = await this.getCredentialsEntity(nodeCredentials, type);
+
+		const resolverId =
+			credentialsEntity.resolverId ??
+			this.dynamicCredentialsProxy.getEffectiveResolverId(additionalData.workflowSettings);
+
+		if (
+			!credentialsEntity.isResolvable ||
+			!resolverId ||
+			!additionalData.executionContext?.credentials
+		) {
+			return;
+		}
+
+		await this.dynamicCredentialsProxy.discardRejectedOAuthTokenDataIfNeeded(
+			{
+				id: credentialsEntity.id,
+				name: credentialsEntity.name,
+				type: credentialsEntity.type,
+				isResolvable: credentialsEntity.isResolvable,
+				resolverId,
+			},
+			rejectedRefreshToken,
+			additionalData.executionContext,
+			additionalData.workflowSettings,
+			additionalData.executionId,
+		);
 	}
 
 	/**

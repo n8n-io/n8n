@@ -49,6 +49,26 @@ describe('unpublish-workflow MCP tool', () => {
 			expect(tool.config.outputSchema).toBeDefined();
 			expect(typeof tool.handler).toBe('function');
 		});
+
+		// Unpublishing removes live triggers and external webhooks, like the Unpublish Agent tool
+		test('declares annotations that match the Unpublish Agent tool', () => {
+			const tool = createUnpublishWorkflowTool(
+				user,
+				workflowFinderService,
+				workflowService,
+				telemetry,
+				collaborationService,
+			);
+
+			expect(tool.config.annotations).toEqual(
+				expect.objectContaining({
+					readOnlyHint: false,
+					destructiveHint: true,
+					idempotentHint: true,
+					openWorldHint: true,
+				}),
+			);
+		});
 	});
 
 	describe('handler tests', () => {

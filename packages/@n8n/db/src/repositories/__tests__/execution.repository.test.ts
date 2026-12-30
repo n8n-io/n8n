@@ -5,8 +5,7 @@ import type { SqliteConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { SelectQueryBuilder } from '@n8n/typeorm';
 import { In, LessThan, LessThanOrEqual, MoreThanOrEqual, And, Not } from '@n8n/typeorm';
-import { DateUtils } from '@n8n/typeorm/util/DateUtils';
-import { ErrorReporter } from 'n8n-core';
+import { ErrorReporter, shouldReportError } from 'n8n-core';
 import type { IRunExecutionData, IWorkflowBase } from 'n8n-workflow';
 import { nanoid } from 'nanoid';
 import { mock } from 'vitest-mock-extended';
@@ -38,6 +37,7 @@ describe('ExecutionRepository', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		globalConfig.database.type = 'sqlite';
 		transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
 		sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
 	});
@@ -164,15 +164,19 @@ describe('ExecutionRepository', () => {
 			});
 		});
 
-		describe('with startedAfter and startedBefore filters', () => {
+		describe.each(['sqlite', 'postgresdb'] as const)('with start-time filters on %s', (dbType) => {
 			const startedAfter = '2024-01-01T00:00:00.000Z';
 			const startedBefore = '2024-12-31T23:59:59.999Z';
 			const startedAfterCondition = MoreThanOrEqual(
-				DateUtils.mixedDateToUtcDatetimeString(new Date(startedAfter)),
+				dbType === 'sqlite' ? '2024-01-01 00:00:00.000' : new Date(startedAfter),
 			);
 			const startedBeforeCondition = LessThanOrEqual(
-				DateUtils.mixedDateToUtcDatetimeString(new Date(startedBefore)),
+				dbType === 'sqlite' ? '2024-12-31 23:59:59.999' : new Date(startedBefore),
 			);
+
+			beforeEach(() => {
+				globalConfig.database.type = dbType;
+			});
 
 			test('should filter executions started after a given time', async () => {
 				const limit = 10;
@@ -236,6 +240,102 @@ describe('ExecutionRepository', () => {
 					take: limit,
 				});
 				expect(result).toBe(mockCount);
+			});
+		});
+	});
+
+	describe('logMissingFilesystemData', () => {
+		test('should log the executions and not report them', () => {
+			const execution = Object.assign(new ExecutionEntity(), {
+				id: '42',
+				storedAt: 'fs',
+				status: 'success',
+				jsonSizeBytes: 1024,
+			});
+
+			executionRepository.logMissingFilesystemData([execution]);
+
+			expect(logger.info).toHaveBeenCalledWith(
+				'Found executions with missing filesystem data and retained bundle folders',
+				{
+					executionIds: ['42'],
+					executions: [{ id: '42', storedAt: 'fs', status: 'success', jsonSizeBytes: 1024 }],
+				},
+			);
+			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('reportMissingFilesystemData', () => {
+		test('should report the executions to Sentry as a warning with a fingerprint of its own', () => {
+			const execution = Object.assign(new ExecutionEntity(), {
+				id: '42',
+				storedAt: 'fs',
+				status: 'success',
+				jsonSizeBytes: 1024,
+			});
+
+			executionRepository.reportMissingFilesystemData([execution]);
+
+			const [error, options] = errorReporter.error.mock.calls[0];
+			expect(error).toMatchObject({
+				message: 'Found executions with missing filesystem data and retained bundle folders',
+				extra: {
+					executionIds: ['42'],
+					executions: [{ id: '42', storedAt: 'fs', status: 'success', jsonSizeBytes: 1024 }],
+				},
+			});
+			expect(shouldReportError(error)).toBe(true);
+			expect(options).toEqual({ level: 'warning', fingerprint: ['executions-without-fs-bundle'] });
+		});
+	});
+
+	describe('logMissingObjectStoreData', () => {
+		test('should log the executions and not report them', () => {
+			const execution = Object.assign(new ExecutionEntity(), {
+				id: '42',
+				storedAt: 'az',
+				status: 'success',
+				jsonSizeBytes: 1024,
+			});
+
+			executionRepository.logMissingObjectStoreData([execution]);
+
+			expect(logger.info).toHaveBeenCalledWith(
+				'Found executions whose data the object store no longer has',
+				{
+					executionIds: ['42'],
+					executions: [{ id: '42', storedAt: 'az', status: 'success', jsonSizeBytes: 1024 }],
+				},
+			);
+			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('reportMissingObjectStoreData', () => {
+		test('should report the executions to Sentry as a warning with a fingerprint of its own', () => {
+			const execution = Object.assign(new ExecutionEntity(), {
+				id: '42',
+				storedAt: 'az',
+				status: 'success',
+				jsonSizeBytes: 1024,
+			});
+
+			executionRepository.reportMissingObjectStoreData([execution]);
+
+			const [error, options] = errorReporter.error.mock.calls[0];
+			expect(error).toMatchObject({
+				message: 'Found executions whose data the object store no longer has',
+				extra: {
+					executionIds: ['42'],
+					executions: [{ id: '42', storedAt: 'az', status: 'success', jsonSizeBytes: 1024 }],
+				},
+			});
+			// A warning level on the error itself would stop it before Sentry.
+			expect(shouldReportError(error)).toBe(true);
+			expect(options).toEqual({
+				level: 'warning',
+				fingerprint: ['executions-without-object-store-data'],
 			});
 		});
 	});
@@ -322,6 +422,20 @@ describe('ExecutionRepository', () => {
 				where: { status: In(['running', 'unknown']) },
 			});
 			expect(result).toEqual(['1', '2']);
+		});
+	});
+
+	describe('findRunningIds', () => {
+		test('should select the ids among the given ones of running executions', async () => {
+			entityManager.find.mockResolvedValueOnce([{ id: '1' }]);
+
+			const result = await executionRepository.findRunningIds(['1', '2']);
+
+			expect(entityManager.find).toHaveBeenCalledWith(ExecutionEntity, {
+				select: ['id'],
+				where: { id: In(['1', '2']), status: 'running' },
+			});
+			expect(result).toEqual(['1']);
 		});
 	});
 
@@ -741,5 +855,29 @@ describe('ExecutionRepository', () => {
 				expect(txCallback).toHaveBeenCalledTimes(1);
 			},
 		);
+	});
+
+	describe('findWorkflowIdByExecutionId', () => {
+		test('returns null for a non-integer id without querying', async () => {
+			await expect(executionRepository.findWorkflowIdByExecutionId('abc')).resolves.toBeNull();
+
+			expect(entityManager.findOne).not.toHaveBeenCalled();
+		});
+
+		test('returns null when the id is above the PostgreSQL integer limit', async () => {
+			await expect(
+				executionRepository.findWorkflowIdByExecutionId('2147483648'),
+			).resolves.toBeNull();
+
+			expect(entityManager.findOne).not.toHaveBeenCalled();
+		});
+
+		test('returns the workflow id for the largest PostgreSQL integer id', async () => {
+			entityManager.findOne.mockResolvedValueOnce({ workflowId: 'wf-1' });
+
+			await expect(executionRepository.findWorkflowIdByExecutionId('2147483647')).resolves.toBe(
+				'wf-1',
+			);
+		});
 	});
 });

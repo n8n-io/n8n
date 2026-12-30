@@ -100,13 +100,12 @@ describe('Manual execution credential context (integration)', () => {
 			user,
 		);
 
-		const result = await workflowExecutionService.executeManually(
-			workflow,
-			{ triggerToStartFrom: { name: 'Trigger' } },
+		const result = await workflowExecutionService.executeManually({
+			workflowData: workflow,
+			payload: { triggerToStartFrom: { name: 'Trigger' } },
 			user,
-			undefined,
-			cookie,
-		);
+			n8nAuthCookie: cookie,
+		});
 
 		if (!('executionId' in result)) {
 			throw new Error(`Expected an executionId, got ${JSON.stringify(result)}`);
@@ -193,10 +192,11 @@ describe('Manual execution credential context (integration)', () => {
 			const ctx = await getExecutionContext(executionId);
 
 			// Simulate the user logging out between execution start and resolver invocation.
-			await invalidAuthTokenRepository.insert({
-				token: cookie,
-				expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-			});
+			await invalidAuthTokenRepository.insertToken(
+				cookie,
+				new Date(Date.now() + 60 * 60 * 1000),
+				{},
+			);
 
 			const credentialContext = toCredentialContext(await cipher.decryptV2(ctx.credentials!));
 

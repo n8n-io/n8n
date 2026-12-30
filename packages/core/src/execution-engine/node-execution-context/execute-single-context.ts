@@ -63,8 +63,10 @@ export class ExecuteSingleContext extends BaseExecuteContext implements IExecute
 				additionalData,
 				runExecutionData,
 				connectionInputData,
+				mode,
+				this.getGatewayCreditsBackupContext(),
 			),
-			...getBinaryHelperFunctions(additionalData, workflow.id),
+			...getBinaryHelperFunctions(additionalData, workflow.id, runExecutionData),
 
 			assertBinaryData: (propertyName, inputIndex = 0) =>
 				assertBinaryData(
@@ -82,6 +84,9 @@ export class ExecuteSingleContext extends BaseExecuteContext implements IExecute
 					propertyName,
 					inputIndex,
 					workflow.settings.binaryMode,
+					additionalData,
+					workflow.id,
+					runExecutionData,
 				),
 			detectBinaryEncoding: (buffer) => detectBinaryEncoding(buffer),
 		};
@@ -92,7 +97,7 @@ export class ExecuteSingleContext extends BaseExecuteContext implements IExecute
 	}
 
 	getInputData(inputIndex = 0, connectionType = NodeConnectionTypes.Main) {
-		if (!this.inputData.hasOwnProperty(connectionType)) {
+		if (!Object.hasOwn(this.inputData, connectionType)) {
 			// Return empty array because else it would throw error when nothing is connected to input
 			return { json: {} };
 		}

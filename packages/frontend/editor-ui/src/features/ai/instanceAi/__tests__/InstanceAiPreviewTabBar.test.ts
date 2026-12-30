@@ -202,6 +202,19 @@ describe('InstanceAiPreviewTabBar', () => {
 		expect(idleTab?.querySelector('[data-test-id="instance-ai-tab-building-spinner"]')).toBeNull();
 	});
 
+	it('shows a red dot instead of the spinner while the run waits on the user', () => {
+		const { container } = renderComponent({
+			props: {
+				tabs: [{ ...workflowTab, building: true, waiting: true }],
+				activeTabId: 'wf-1',
+			},
+		});
+
+		const tab = container.querySelector('[data-tab-id="wf-1"]');
+		expect(tab?.querySelector('[data-test-id="instance-ai-tab-waiting-dot"]')).not.toBeNull();
+		expect(tab?.querySelector('[data-test-id="instance-ai-tab-building-spinner"]')).toBeNull();
+	});
+
 	it('marks the active tab with data-state=active', () => {
 		const { container } = renderComponent({
 			props: { tabs: [workflowTab, dataTableTab], activeTabId: 'wf-1' },
@@ -382,7 +395,7 @@ describe('InstanceAiPreviewTabBar', () => {
 			await selectContextMenuItem('Open in skill hub');
 
 			expect(window.open).toHaveBeenCalledWith(
-				'/settings/context/skills?skillId=skill-1',
+				'/settings/context/skills?skillsFrom=assistant_artifact&skillId=skill-1',
 				'_blank',
 				'noopener',
 			);
@@ -477,12 +490,12 @@ describe('InstanceAiPreviewTabBar', () => {
 			});
 		}
 
-		function drag(container: Element, tabId: string, fromX: number, toX: number) {
+		async function drag(container: Element, tabId: string, fromX: number, toX: number) {
 			const pointer = { pointerId: 1, pointerType: 'mouse', button: 0 };
 			const tab = container.querySelector(`[data-tab-item-id="${tabId}"]`)!;
-			fireEvent.pointerDown(tab, { clientX: fromX, ...pointer });
-			fireEvent.pointerMove(window, { clientX: toX, ...pointer });
-			fireEvent.pointerUp(window, { clientX: toX, ...pointer });
+			await fireEvent.pointerDown(tab, { clientX: fromX, ...pointer });
+			await fireEvent.pointerMove(window, { clientX: toX, ...pointer });
+			await fireEvent.pointerUp(window, { clientX: toX, ...pointer });
 		}
 
 		// The drag draws once per animation frame. Here each frame runs at once.
@@ -496,24 +509,24 @@ describe('InstanceAiPreviewTabBar', () => {
 
 		afterEach(() => animationFrame.mockRestore());
 
-		it('drops an artifact tab after a browser tab when it is dragged past it', () => {
+		it('drops an artifact tab after a browser tab when it is dragged past it', async () => {
 			const { container, emitted } = renderComponent({
 				props: { tabs: [workflowTab, dataTableTab, browserTab], activeTabId: 'wf-1' },
 			});
 			layOutTabs(container);
 
-			drag(container, 'wf-1', 50, 400);
+			await drag(container, 'wf-1', 50, 400);
 
 			expect(emitted().reorderTab).toEqual([['wf-1', 2]]);
 		});
 
-		it('drags a browser tab', () => {
+		it('drags a browser tab', async () => {
 			const { container, emitted } = renderComponent({
 				props: { tabs: [workflowTab, dataTableTab, browserTab], activeTabId: 'wf-1' },
 			});
 			layOutTabs(container);
 
-			drag(container, 'browser:task-1', 250, 0);
+			await drag(container, 'browser:task-1', 250, 0);
 
 			expect(emitted().reorderTab).toEqual([['browser:task-1', 0]]);
 		});
@@ -788,6 +801,7 @@ describe('InstanceAiPreviewTabBar', () => {
 					name: 'My Workflow',
 					updatedAt: new Date().toISOString(),
 					activeVersionId: null,
+					isArchived: false,
 				},
 			]);
 			const { container } = renderComponent({
@@ -799,6 +813,86 @@ describe('InstanceAiPreviewTabBar', () => {
 			expect(
 				document.body.querySelector('[data-test-id="instance-ai-tab-hover-card-status"]'),
 			).toHaveTextContent('Draft');
+		});
+
+		it('shows the archived status of an archived workflow instead of draft', async () => {
+			mockSearchWorkflows.mockResolvedValue([
+				{
+					id: 'wf-1',
+					name: 'My Workflow',
+					updatedAt: new Date().toISOString(),
+					activeVersionId: null,
+					isArchived: true,
+				},
+			]);
+			const { container } = renderComponent({
+				props: { tabs: [workflowTab], activeTabId: 'wf-1' },
+			});
+
+			await hoverTab(container, 'wf-1');
+
+			const statusTag = document.body.querySelector(
+				'[data-test-id="instance-ai-tab-hover-card-status"]',
+			);
+			expect(statusTag).toHaveTextContent('Archived');
+			expect(statusTag?.className).not.toMatch(/statusTagPublished/);
+		});
+
+		it('shows the archived status even when an archived workflow still has an active version', async () => {
+			mockSearchWorkflows.mockResolvedValue([
+				{
+					id: 'wf-1',
+					name: 'My Workflow',
+					updatedAt: new Date().toISOString(),
+					activeVersionId: 'v1',
+					isArchived: true,
+				},
+			]);
+			const { container } = renderComponent({
+				props: { tabs: [workflowTab], activeTabId: 'wf-1' },
+			});
+
+			await hoverTab(container, 'wf-1');
+
+			const statusTag = document.body.querySelector(
+				'[data-test-id="instance-ai-tab-hover-card-status"]',
+			);
+			expect(statusTag).toHaveTextContent('Archived');
+			expect(statusTag?.className).not.toMatch(/statusTagPublished/);
+		});
+
+		it('updates a previously published workflow hover status to archived after it is archived', async () => {
+			mockSearchWorkflows.mockResolvedValueOnce([
+				{
+					id: 'wf-1',
+					name: 'My Workflow',
+					updatedAt: new Date().toISOString(),
+					activeVersionId: 'v1',
+					isArchived: false,
+				},
+			]);
+			const { container } = renderComponent({
+				props: { tabs: [workflowTab], activeTabId: 'wf-1' },
+			});
+			await flushPromises();
+
+			mockSearchWorkflows.mockResolvedValueOnce([
+				{
+					id: 'wf-1',
+					name: 'My Workflow',
+					updatedAt: new Date().toISOString(),
+					activeVersionId: null,
+					isArchived: true,
+				},
+			]);
+
+			await hoverTab(container, 'wf-1');
+
+			const statusTag = document.body.querySelector(
+				'[data-test-id="instance-ai-tab-hover-card-status"]',
+			);
+			expect(statusTag).toHaveTextContent('Archived');
+			expect(statusTag?.className).not.toMatch(/statusTagPublished/);
 		});
 
 		it('shows placeholders until the workflow details load', async () => {

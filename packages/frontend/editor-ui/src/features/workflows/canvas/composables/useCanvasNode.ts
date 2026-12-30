@@ -4,7 +4,7 @@ import { isCommunityPackageName } from 'n8n-workflow';
 import type { CanvasNodeData } from '../canvas.types';
 import { CanvasNodeRenderType, CanvasConnectionMode } from '../canvas.types';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { useNodeTypeRestriction } from '@n8n/frontend-module-type-availability-policies';
+import { usePastRunNodeTypeRestriction } from '@/app/composables/usePastRunRestrictions';
 
 export function useCanvasNode() {
 	const node = inject(CanvasNodeKey);
@@ -14,6 +14,7 @@ export function useCanvasNode() {
 			({
 				id: '',
 				name: '',
+				label: '',
 				subtitle: '',
 				type: '',
 				typeVersion: 1,
@@ -45,6 +46,7 @@ export function useCanvasNode() {
 	const validationErrors = computed(() => data.value.issues.validation ?? []);
 	const hasIssues = computed(() => data.value.issues.visible);
 	const hasValidationErrors = computed(() => data.value.issues.validation.length > 0);
+	const isSetupRequired = computed(() => data.value.issues.setupRequired === true);
 
 	const executionStatus = computed(() => data.value.execution.status);
 	const executionWaiting = computed(() => data.value.execution.waiting);
@@ -79,7 +81,8 @@ export function useCanvasNode() {
 			!useNodeTypesStore().getIsNodeInstalled(data.value.type),
 	);
 
-	const { isRestricted, restrictionScope } = useNodeTypeRestriction(() => data.value.type);
+	const { restriction, isRestricted, restrictionHint, restrictionScope } =
+		usePastRunNodeTypeRestriction(() => data.value.type);
 
 	return {
 		node,
@@ -97,6 +100,7 @@ export function useCanvasNode() {
 		validationErrors,
 		hasIssues,
 		hasValidationErrors,
+		isSetupRequired,
 		executionStatus,
 		executionWaiting,
 		executionWaitingForNext,
@@ -106,7 +110,9 @@ export function useCanvasNode() {
 		deprecatedReplacementName,
 		eventBus,
 		isNotInstalledCommunityNode,
+		restriction,
 		isRestricted,
+		restrictionHint,
 		restrictionScope,
 	};
 }

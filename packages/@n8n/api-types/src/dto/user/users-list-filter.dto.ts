@@ -25,7 +25,7 @@ export type UsersListSortOptions = (typeof USERS_LIST_SORT_OPTIONS)[number];
 const usersListSortByValidator = z
 	.array(
 		z.enum(USERS_LIST_SORT_OPTIONS, {
-			message: `sortBy must be one of: ${USERS_LIST_SORT_OPTIONS.join(', ')}`,
+			error: `sortBy must be one of: ${USERS_LIST_SORT_OPTIONS.join(', ')}`,
 		}),
 	)
 	.optional();
@@ -68,7 +68,7 @@ const filterValidatorSchema = z
 				return userFilterSchema.parse(parsed);
 			} catch (e) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'Invalid filter fields',
 					path: ['filter'],
 				});
@@ -76,13 +76,14 @@ const filterValidatorSchema = z
 			}
 		} catch (e) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Invalid filter format',
 				path: ['filter'],
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 const userExpandSchema = z.array(z.enum(['projectRelations']));
 

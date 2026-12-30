@@ -66,7 +66,8 @@ describe('EvalTestCaseSchema', () => {
 		expect(() =>
 			EvalTestCaseSchema.parse({
 				...validFixture(),
-				credentials: [{ type: 'slackApi', description: '🔑'.repeat(257) }],
+				// zod 4.6 counts code points, as Postgres does, so 513 emoji exceed the 512 limit.
+				credentials: [{ type: 'slackApi', description: '🔑'.repeat(513) }],
 			}),
 		).toThrow();
 	});
@@ -513,7 +514,7 @@ describe('EvalTestCaseSchema', () => {
 						id: 'agent12345678',
 						config: {
 							name: 'Notion research',
-							model: 'anthropic/claude-sonnet-4-5',
+							model: 'anthropic/claude-sonnet-5-5',
 							instructions: 'Research company notes.',
 						},
 					},
@@ -587,7 +588,7 @@ describe('EvalTestCaseSchema', () => {
 							id: 'agent12345678',
 							config: {
 								name: 'Notion research',
-								model: 'anthropic/claude-sonnet-4-5',
+								model: 'anthropic/claude-sonnet-5-5',
 								instructions: 'Research company notes.',
 							},
 						},

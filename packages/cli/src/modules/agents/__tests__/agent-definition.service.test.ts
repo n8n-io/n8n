@@ -30,6 +30,33 @@ describe('Agent definition snapshots', () => {
 
 	beforeEach(() => vi.resetAllMocks());
 
+	it.each([false, true])(
+		'reads published Skill references without content: %s',
+		async (referencesOnly) => {
+			const pin = { type: 'skill' as const, id: 'guide', versionId: 'saved-version' };
+			const body = { name: 'Guide', description: 'Guide', instructions: 'Saved content.' };
+			snapshots.findByVersionId.mockResolvedValue([]);
+			skills.pinnedRefsForVersion.mockResolvedValue([pin]);
+			skills.readVersion.mockImplementation(async () => {
+				if (referencesOnly) throw new Error('Skill content is unavailable');
+				return { skillRefs: [{ type: 'skill', id: 'guide' }], skills: { guide: body } };
+			});
+			const definition = await service.readVersion(
+				{
+					versionId: 'published',
+					schema: { name: 'Agent', model: '', instructions: '' },
+					tools: {},
+				} as AgentHistory,
+				ctx,
+				referencesOnly ? { skills: 'references' } : undefined,
+			);
+			expect(definition.schema?.skills).toEqual(
+				referencesOnly ? [pin] : [{ type: 'skill', id: 'guide' }],
+			);
+			expect(definition.skills).toEqual(referencesOnly ? {} : { guide: body });
+		},
+	);
+
 	it('captures all task bodies and keeps save attribution separate from publication', async () => {
 		const schema: StoredAgentConfig = {
 			name: 'Draft',
