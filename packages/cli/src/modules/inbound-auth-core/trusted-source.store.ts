@@ -103,6 +103,15 @@ const holdsOidcLoginDiscovery = (config: TrustedSourceConfigLatest): boolean => 
 	);
 };
 
+/** `authentication` without the client that triggers sign users in with. */
+const withoutTriggerClient = (
+	authentication: TrustedSourceConfigLatest['authentication'],
+): TrustedSourceConfigLatest['authentication'] => {
+	if (authentication.type !== 'oauth2') return authentication;
+	const { client: _client, ...withoutClient } = authentication;
+	return withoutClient;
+};
+
 export class SystemTrustedSourceModificationError extends UserError {
 	constructor(action: 'update' | 'delete') {
 		super(`Cannot ${action} a system-managed trusted source.`);
@@ -582,14 +591,20 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 						'Cannot store the SSO settings: the trusted source for this issuer cannot be read.',
 					);
 				}
+				const leavesSaml =
+					current.authentication.type === 'saml' && config.authentication.type !== 'saml';
+				// A SAML source takes the authentication of the save without the trigger client. The OIDC
+				// login then writes the client as on any other source, and records that it wrote it.
+				const base = leavesSaml
+					? { ...current, authentication: withoutTriggerClient(config.authentication) }
+					: current;
 				// The OIDC login decides which trigger settings it gave before it is replaced.
 				let merged =
 					protocol === 'oidc'
-						? withOidcLoginOf(current, config)
-						: withSsoLoginPartOf(current, config, protocol);
+						? withOidcLoginOf(base, config)
+						: withSsoLoginPartOf(base, config, protocol);
 				const rowChanges: TrustedSourceRowChanges = {};
-				if (current.authentication.type === 'saml' && config.authentication.type !== 'saml') {
-					merged = { ...merged, authentication: config.authentication };
+				if (leavesSaml) {
 					rowChanges.type = config.authentication.type;
 					// As after an API update of the config: the source is due for its first discovery.
 					rowChanges.metadata = null;
