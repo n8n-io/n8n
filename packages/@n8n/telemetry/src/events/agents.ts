@@ -1471,14 +1471,18 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_STARTED_ADDING_AGENT_TOOL: {
 		name: 'User started adding agent tool',
 		description:
-			'The user started adding an available tool manually by connecting it or creating a workflow.',
+			'The user started adding an available tool, by connecting it, creating a workflow, or accepting the Gateway credits card of an empty Agent. The card sends one event for each offered tool.',
 		properties: z.object({
 			tool_type: z
 				.enum(['custom', 'workflow', 'node', 'gateway_action'])
 				.describe(
 					'Kind of tool. `gateway_action` is a Gateway credits action, such as Read web page. Other MCP servers send no event',
 				),
-			source: z.literal('manual'),
+			source: z
+				.enum(['manual', 'gateway_credits_card'])
+				.describe(
+					'`manual` is the tools window. `gateway_credits_card` is the card of an empty Agent in the experiment 171_gateway_credits_adoption_nudges',
+				),
 			agent_id: optionalAgentId,
 		}),
 	},
