@@ -185,10 +185,10 @@ async function buildWithBake(targets) {
 
 /**
  * Podman has no bake, so read a pin from the default of its bake variable. An
- * environment variable overrides the default, as it does for bake.
+ * environment variable overrides the default, also when it is empty, as it does for bake.
  */
 async function bakeVariable(name) {
-	if (process.env[name]) return process.env[name];
+	if (process.env[name] !== undefined) return process.env[name];
 	const hcl = await fs.readFile(BAKE_FILE, 'utf8');
 	const match = hcl.match(new RegExp(`^variable "${name}" \\{\\s*default = "([^"]*)"`, 'm'));
 	if (!match) throw new Error(`${BAKE_FILE} has no plain string default for ${name}`);

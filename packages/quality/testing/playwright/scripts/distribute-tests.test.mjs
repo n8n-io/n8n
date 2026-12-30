@@ -1,3 +1,4 @@
+import { encodeImpactMap } from '@n8n/test-impact';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -243,6 +244,7 @@ describe('Shard matrix from one Playwright list pass', () => {
 	afterEach(() => {
 		process.argv = originalArgv;
 		vi.doUnmock('../janitor.config.mjs');
+		vi.doUnmock('./select-affected-e2e.mjs');
 		vi.unstubAllEnvs();
 		vi.restoreAllMocks();
 		rmSync(tempDir, { recursive: true, force: true });
@@ -501,6 +503,72 @@ describe('Shard matrix from one Playwright list pass', () => {
 		expect(execFileSync).toHaveBeenCalledTimes(1);
 		expect(execFileSync.mock.calls[0][1]).toContain('--list');
 		expect(execFileSync.mock.calls[0][1]).toContain('--project=sqlite:e2e');
+	});
+
+	async function representativeSelectionMatrix({
+		extra = '',
+		full = false,
+		drift = false,
+		allRunnable = false,
+	} = {}) {
+		const file = 'packages/cli/src/server.ts';
+		const paths = Array.from({ length: 30 }, (_, i) => `tests/e2e/case-${i}.spec.ts`);
+		const selected = ['tests/e2e/absent.spec.ts', ...paths];
+		const other = 'tests/e2e/other.spec.ts';
+		const mapPath = join(tempDir, 'map.json');
+		const map = encodeImpactMap(
+			{
+				[file]: { 1: selected },
+				'other.ts': { 1: [other] },
+				'boot.ts': { 1: ['<boot>'] },
+			},
+			'map-sha',
+		);
+		writeFileSync(mapPath, JSON.stringify(map));
+		vi.doMock('./select-affected-e2e.mjs', async (importOriginal) => ({
+			...(await importOriginal()),
+			resolveMapPath: () => mapPath,
+		}));
+		process.argv = ['node', 'distribute-tests.mjs', '--select-impact', '--files=' + file + extra];
+		await distribute({ mode: 'scoped', specs: full ? [...selected, other] : selected });
+		vi.stubEnv('PLAYWRIGHT_IMPACT_SELECTION', log.mock.calls[0][0]);
+		if (drift) writeFileSync(mapPath, JSON.stringify({ ...map, sha: 'other-map' }));
+		vi.resetModules();
+		log.mockClear();
+		const discovered = paths.map((path, i) =>
+			spec(path, { fixturePools: [i === 1 ? 'special' : 'default'] }),
+		);
+		const matrix = await matrixFor(
+			['--from-impact'],
+			allRunnable ? discovered : [...discovered, spec(full ? 'tests/e2e/new.spec.ts' : other)],
+		);
+		return matrix.flatMap((shard) => shard.specs.split(' ')).sort();
+	}
+
+	it('chooses representatives from runnable specs in each fixture pool after the CI handoff', async () => {
+		expect(await representativeSelectionMatrix()).toEqual([
+			'tests/e2e/case-0.spec.ts',
+			'tests/e2e/case-1.spec.ts',
+		]);
+	});
+
+	it('keeps all runnable impact specs when Playwright excludes licensed tests', async () => {
+		vi.stubEnv('PLAYWRIGHT_GREP_INVERT', '@licensed');
+
+		expect(await representativeSelectionMatrix()).toHaveLength(30);
+	});
+
+	it.each([
+		['startup expands to every mapped spec before discovery', { full: true }],
+		['the whole runnable project matches', { allRunnable: true }],
+		['the map changes between jobs', { drift: true }],
+		['a dependency also changes', { extra: ',packages/cli/package.json' }],
+		[
+			'a Playwright fixture also changes',
+			{ extra: ',packages/quality/testing/playwright/fixtures/base.ts' },
+		],
+	])('keeps all selected specs when %s', async (_, options) => {
+		expect(await representativeSelectionMatrix(options)).toHaveLength(30);
 	});
 
 	it('runs the full discovered suite from a saved broad impact selection', async () => {

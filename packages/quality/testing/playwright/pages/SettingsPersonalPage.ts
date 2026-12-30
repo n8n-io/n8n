@@ -112,8 +112,4 @@ export class SettingsPersonalPage extends BasePage {
 		await this.getMfaCodeOrRecoveryCodeInput().fill(code);
 		await this.getMfaConfirmButton().click();
 	}
-
-	getUpgradeCta(): Locator {
-		return this.page.getByTestId('public-api-upgrade-cta');
-	}
 }

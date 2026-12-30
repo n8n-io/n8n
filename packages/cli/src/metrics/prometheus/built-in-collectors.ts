@@ -1,59 +1,57 @@
 import type { PrometheusMetricsCollectorClass } from '@n8n/decorators';
 
-import { PrometheusActiveWorkflowMetricsService } from './active-workflow-metrics.service';
-import { PrometheusAgentQueueMetricsService } from './agent-queue-metrics.service';
-import { PrometheusCacheMetricsService } from './cache-metrics.service';
-import { PrometheusDbPoolMetricsService } from './db-pool-metrics.service';
-import { PrometheusDefaultMetricsService } from './default-metrics.service';
-import { PrometheusDnsCacheMetricsService } from './dns-cache-metrics.service';
-import { PrometheusEncryptionMetricsService } from './encryption-metrics.service';
-import { PrometheusEventBusMetricsService } from './event-bus-metrics.service';
-import { PrometheusExecutionDataMetricsService } from './execution-data-metrics.service';
-import { PrometheusInstanceRoleMetricsService } from './instance-role-metrics.service';
-import { PrometheusLicenseMetricsService } from './license-metrics.service';
-import { PrometheusMemoryGuardMetricsService } from './memory-guard-metrics.service';
-import { PrometheusPollTriggerMetricsService } from './poll-trigger-metrics.service';
-import { PrometheusPssMetricsService } from './pss-metrics.service';
-import { PrometheusQueueMetricsService } from './queue-metrics.service';
-import { PrometheusRouteMetricsService } from './route-metrics.service';
-import { PrometheusSchedulerMetricsService } from './scheduler-metrics.service';
-import { PrometheusSsoLoginMetricsService } from './sso-login-metrics.service';
-import { PrometheusSsrfMetricsService } from './ssrf-metrics.service';
-import { PrometheusSystemTaskMetricsService } from './system-task-metrics.service';
-import { PrometheusVersionMetricsService } from './version-metrics.service';
-import { PrometheusWebhookAndFormMetricsService } from './webhook-and-form-metrics.service';
-import { PrometheusWorkflowEngineMetricsService } from './workflow-engine-metrics.service';
-import { PrometheusWorkflowExecutionDurationMetricsService } from './workflow-execution-duration-metrics.service';
-import { PrometheusWorkflowInfoMetricsService } from './workflow-info-metrics.service';
-import { PrometheusWorkflowPublicationMetricsService } from './workflow-publication-metrics.service';
-import { PrometheusWorkflowStatisticsMetricsService } from './workflow-statistics-metrics.service';
+import { ActiveWorkflowMetricsCollector } from './active-workflow-metrics.collector';
+import { CacheMetricsCollector } from './cache-metrics.collector';
+import { DbPoolMetricsCollector } from './db-pool-metrics.collector';
+import { DefaultMetricsCollector } from './default-metrics.collector';
+import { DnsCacheMetricsCollector } from './dns-cache-metrics.collector';
+import { EncryptionMetricsCollector } from './encryption-metrics.collector';
+import { EventBusMetricsCollector } from './event-bus-metrics.collector';
+import { ExecutionDataMetricsCollector } from './execution-data-metrics.collector';
+import { InstanceRoleMetricsCollector } from './instance-role-metrics.collector';
+import { LicenseMetricsCollector } from './license-metrics.collector';
+import { MemoryGuardMetricsCollector } from './memory-guard-metrics.collector';
+import { PollTriggerMetricsCollector } from './poll-trigger-metrics.collector';
+import { PssMetricsCollector } from './pss-metrics.collector';
+import { QueueMetricsCollector } from './queue-metrics.collector';
+import { RouteMetricsCollector } from './route-metrics.collector';
+import { SchedulerMetricsCollector } from './scheduler-metrics.collector';
+import { SsoLoginMetricsCollector } from './sso-login-metrics.collector';
+import { SsrfMetricsCollector } from './ssrf-metrics.collector';
+import { SystemTaskMetricsCollector } from './system-task-metrics.collector';
+import { VersionMetricsCollector } from './version-metrics.collector';
+import { WebhookAndFormMetricsCollector } from './webhook-and-form-metrics.collector';
+import { WorkflowEngineMetricsCollector } from './workflow-engine-metrics.collector';
+import { WorkflowExecutionDurationMetricsCollector } from './workflow-execution-duration-metrics.collector';
+import { WorkflowInfoMetricsCollector } from './workflow-info-metrics.collector';
+import { WorkflowPublicationMetricsCollector } from './workflow-publication-metrics.collector';
+import { WorkflowStatisticsMetricsCollector } from './workflow-statistics-metrics.collector';
 
 export const BUILT_IN_COLLECTORS: readonly PrometheusMetricsCollectorClass[] = [
-	PrometheusCacheMetricsService,
-	PrometheusEventBusMetricsService,
-	PrometheusQueueMetricsService,
-	PrometheusRouteMetricsService,
-	PrometheusInstanceRoleMetricsService,
-	PrometheusActiveWorkflowMetricsService,
-	PrometheusWorkflowEngineMetricsService,
-	PrometheusWorkflowExecutionDurationMetricsService,
-	PrometheusWorkflowStatisticsMetricsService,
-	PrometheusExecutionDataMetricsService,
-	PrometheusPssMetricsService,
-	PrometheusVersionMetricsService,
-	PrometheusDefaultMetricsService,
-	PrometheusSsrfMetricsService,
-	PrometheusDnsCacheMetricsService,
-	PrometheusWebhookAndFormMetricsService,
-	PrometheusWorkflowInfoMetricsService,
-	PrometheusDbPoolMetricsService,
-	PrometheusWorkflowPublicationMetricsService,
-	PrometheusSchedulerMetricsService,
-	PrometheusPollTriggerMetricsService,
-	PrometheusEncryptionMetricsService,
-	PrometheusSystemTaskMetricsService,
-	PrometheusMemoryGuardMetricsService,
-	PrometheusLicenseMetricsService,
-	PrometheusSsoLoginMetricsService,
-	PrometheusAgentQueueMetricsService,
+	CacheMetricsCollector,
+	EventBusMetricsCollector,
+	QueueMetricsCollector,
+	RouteMetricsCollector,
+	InstanceRoleMetricsCollector,
+	ActiveWorkflowMetricsCollector,
+	WorkflowEngineMetricsCollector,
+	WorkflowExecutionDurationMetricsCollector,
+	WorkflowStatisticsMetricsCollector,
+	ExecutionDataMetricsCollector,
+	PssMetricsCollector,
+	VersionMetricsCollector,
+	DefaultMetricsCollector,
+	SsrfMetricsCollector,
+	DnsCacheMetricsCollector,
+	WebhookAndFormMetricsCollector,
+	WorkflowInfoMetricsCollector,
+	DbPoolMetricsCollector,
+	WorkflowPublicationMetricsCollector,
+	SchedulerMetricsCollector,
+	PollTriggerMetricsCollector,
+	EncryptionMetricsCollector,
+	SystemTaskMetricsCollector,
+	MemoryGuardMetricsCollector,
+	LicenseMetricsCollector,
+	SsoLoginMetricsCollector,
 ];

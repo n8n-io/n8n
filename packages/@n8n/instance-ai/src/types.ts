@@ -2726,6 +2726,15 @@ export interface WorkflowTaskService {
 
 // ── Orchestration context (plan tools) ──────────────────────────────────────
 
+/** `already-settled`: the task ended before the cancel request. */
+export type CancelBackgroundTaskOutcome = 'cancelled' | 'not-found' | 'already-settled';
+
+export interface CancelBackgroundTaskResult {
+	outcome: CancelBackgroundTaskOutcome;
+	/** Lines of n8n about the logins of a cancelled browser task, for the Assistant to pass on. */
+	loginMessages?: string[];
+}
+
 export interface OrchestrationContext {
 	threadId: string;
 	runId: string;
@@ -2777,8 +2786,8 @@ export interface OrchestrationContext {
 	skills?: RuntimeSkillSource;
 	/** OAuth2 callback URL for the n8n instance (e.g. http://localhost:5678/rest/oauth2-credential/callback) */
 	oauth2CallbackUrl?: string;
-	/** Cancel a running background task by its ID */
-	cancelBackgroundTask?: (taskId: string) => Promise<void>;
+	/** Cancel a running background task of this thread by its ID */
+	cancelBackgroundTask?: (taskId: string) => Promise<CancelBackgroundTaskResult>;
 	/** Start a browser task in the background. Set only when this run can use the cloud browser. */
 	startCloudBrowserTask?: StartCloudBrowserTask;
 	/** Hand off durable work to follow-up tasks once the current tool result reaches the UI. */

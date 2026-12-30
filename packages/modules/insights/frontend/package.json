@@ -56,7 +56,6 @@
     "@types/dateformat": "catalog:frontend",
     "@types/lodash": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "stylelint": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:typescript-tooling",

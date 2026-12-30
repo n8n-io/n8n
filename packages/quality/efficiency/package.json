@@ -19,7 +19,6 @@
 		"@playwright/test": "catalog:e2e",
 		"n8n-playwright": "workspace:*",
 		"oxlint": "catalog:",
-		"oxlint-tsgolint": "catalog:",
 		"tsrs": "catalog:",
 		"zod": "catalog:"
 	},

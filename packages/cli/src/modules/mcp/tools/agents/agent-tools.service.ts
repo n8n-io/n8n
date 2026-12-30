@@ -191,7 +191,7 @@ const WEBHOOK_SETTINGS_JSON_SCHEMA = z.toJSONSchema(
 
 const httpUrlSchema = z
 	.url()
-	.refine((value) => /^https?:\/\//i.test(value), { message: 'Must be a valid HTTP(S) URL' });
+	.refine((value) => /^https?:\/\//i.test(value), { error: 'Must be a valid HTTP(S) URL' });
 
 /**
  * A registry server's endpoint can be an unresolved `$self`-expression instead

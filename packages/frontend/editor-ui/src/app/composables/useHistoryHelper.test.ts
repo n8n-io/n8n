@@ -116,6 +116,61 @@ describe('useHistoryHelper', () => {
 
 			expect(pop).toHaveBeenCalledTimes(0);
 		});
+
+		describe('when another element takes the shortcut', () => {
+			const elements: HTMLElement[] = [];
+			const addElement = (tag: string, className = '') => {
+				const element = document.createElement(tag);
+				element.className = className;
+				document.body.append(element);
+				elements.push(element);
+				return element;
+			};
+
+			afterEach(() => {
+				mockNdvStoreValue.isNDVOpen = false;
+				uiStoreMock.isAnyModalOpen = false;
+				elements.splice(0).forEach((element) => element.remove());
+			});
+
+			async function pressUndoAndRedo() {
+				await userEvent.keyboard('{Control>}z{/Control}');
+				await userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+			}
+
+			it.each<[string, () => void, () => void]>([
+				[
+					'the NDV is open',
+					() => (mockNdvStoreValue.isNDVOpen = true),
+					() => (mockNdvStoreValue.isNDVOpen = false),
+				],
+				[
+					'a modal is open',
+					() => (uiStoreMock.isAnyModalOpen = true),
+					() => (uiStoreMock.isAnyModalOpen = false),
+				],
+				[
+					'a message dialog is open',
+					() => addElement('div', 'el-overlay'),
+					() => (elements[0].style.display = 'none'),
+				],
+				['a text input has the focus', () => addElement('input').focus(), () => elements[0].blur()],
+			])('should not undo or redo while %s', async (_, start, end) => {
+				const popUndo = vi.spyOn(historyStore, 'popUndoableToUndo');
+				const popRedo = vi.spyOn(historyStore, 'popUndoableToRedo');
+				render(TestComponent, { props: { route: workflowRoute } });
+
+				start();
+				await pressUndoAndRedo();
+				expect(popUndo).not.toHaveBeenCalled();
+				expect(popRedo).not.toHaveBeenCalled();
+
+				end();
+				await pressUndoAndRedo();
+				expect(popUndo).toHaveBeenCalledOnce();
+				expect(popRedo).toHaveBeenCalledOnce();
+			});
+		});
 	});
 
 	describe('undo', () => {

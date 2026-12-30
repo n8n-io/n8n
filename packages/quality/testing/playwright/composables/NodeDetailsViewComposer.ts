@@ -1,3 +1,5 @@
+import { expect } from '@playwright/test';
+
 import type { n8nPage } from '../pages/n8nPage';
 
 /**
@@ -20,16 +22,6 @@ export class NodeDetailsViewComposer {
 	}
 
 	/**
-	 * Filters the resource locator list by search term
-	 * @param paramName - The parameter name for the resource locator
-	 * @param searchTerm - The term to search for
-	 */
-	async filterWorkflowList(paramName: string, searchTerm: string): Promise<void> {
-		await this.n8n.ndv.openResourceLocator(paramName);
-		await this.n8n.ndv.getResourceLocatorSearch(paramName).fill(searchTerm);
-	}
-
-	/**
 	 * Selects the first workflow item from a filtered list
 	 */
 	async selectFirstFilteredWorkflow(): Promise<void> {
@@ -47,8 +39,14 @@ export class NodeDetailsViewComposer {
 			await this.selectWorkflowFromList(paramName, workflowName);
 		}
 
-		// Switch to expression mode
-		await this.n8n.ndv.getExpressionModeToggle().click();
+		const toggle = this.n8n.ndv.getExpressionModeToggle();
+		const modeSelector = this.n8n.ndv.getResourceLocatorModeSelectorInput(paramName);
+		// The change to ID mode can replace the expression with the old fixed value
+		await expect(async () => {
+			await toggle.click();
+			await expect(modeSelector).toHaveValue('By ID', { timeout: 2000 });
+			await expect(toggle).toBeChecked({ timeout: 1000 });
+		}).toPass();
 	}
 
 	/**

@@ -47,7 +47,6 @@
     "@n8n/typescript-config": "workspace:*",
     "@types/k6": "^0.52.0",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:"
   },
   "bin": {

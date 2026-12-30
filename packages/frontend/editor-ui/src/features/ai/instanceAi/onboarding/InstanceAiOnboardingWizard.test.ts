@@ -1698,6 +1698,28 @@ describe('InstanceAiOnboardingWizard', () => {
 		expect(emitted().advance).toBeUndefined();
 	});
 
+	it('keeps the search step open when the provider rejects the credential', async () => {
+		const { pinia, store } = setupStore();
+		vi.mocked(store.verifySearch).mockResolvedValue({ ok: false, failure: 'unauthorized' });
+		const { emitted, findByTestId, getByTestId } = renderWizard({
+			pinia,
+			props: { step: 'search' },
+		});
+
+		await fireEvent.click(await findByTestId('assistant-search-brave'));
+		await fireEvent.update(inputFor(getByTestId('assistant-search-value')), 'invalid-key');
+		await fireEvent.click(getByTestId('wizard-primary'));
+
+		await waitFor(() =>
+			expect(getByTestId('assistant-verification-error')).toHaveTextContent(
+				'instanceAi.onboarding.verification.unauthorized',
+			),
+		);
+		expect(getByTestId('assistant-search-brave')).toBeVisible();
+		expect(store.save).not.toHaveBeenCalled();
+		expect(emitted().advance).toBeUndefined();
+	});
+
 	it('selects and assigns an existing Brave Search credential in settings', async () => {
 		const { pinia, store } = setupStore();
 		store.$patch({

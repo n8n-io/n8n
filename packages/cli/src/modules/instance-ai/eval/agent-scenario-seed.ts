@@ -1,9 +1,11 @@
 import { extractJsonCandidate } from '@n8n/ai-utilities/llm-output';
 import type { InstanceAiEvalAgentScenarioSeed } from '@n8n/api-types';
-import { createEvalAgent, extractText } from '@n8n/instance-ai';
+import { createEvalAgent, extractText, isRetryableEvalError } from '@n8n/instance-ai';
 import { jsonParse } from 'n8n-workflow';
 
 import { buildDateAnchors } from './date-anchors';
+import type { MockModel } from './mock-handler';
+import { hostModelOptions, modelErrorText } from './mock-utils';
 
 // ---------------------------------------------------------------------------
 // Phase 1 for agent scenarios. Workflows get LLM-generated trigger pin data
@@ -31,6 +33,8 @@ export interface GenerateAgentScenarioSeedOptions {
 	now?: Date;
 	/** The IANA zone whose calendar day is "today" in the date anchors. Omitted: UTC. */
 	timeZone?: string;
+	/** A model chosen by the host, for example the model of an agent test chat. */
+	model?: MockModel;
 	/** Ends the generation, with no more attempts. */
 	signal?: AbortSignal;
 }
@@ -135,6 +139,7 @@ export async function generateAgentScenarioSeed(
 		try {
 			const agent = createEvalAgent('eval-agent-seed-generator', {
 				instructions: SYSTEM_PROMPT,
+				...(options.model && (await hostModelOptions(options.model))),
 			});
 			const result = await agent.generate(userPrompt, {
 				providerOptions: { anthropic: { maxTokens: 8192 } },
@@ -148,8 +153,11 @@ export async function generateAgentScenarioSeed(
 			if (seed) return { ...seed, warnings };
 			warnings.push(`Seed generation attempt ${attempt} returned no usable openingMessage`);
 		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			warnings.push(`Seed generation attempt ${attempt} failed: ${message}`);
+			warnings.push(
+				`Seed generation attempt ${attempt} failed: ${modelErrorText(error, options.model)}`,
+			);
+			// The eval model keeps its second attempt. A host model stops at a permanent error.
+			if (options.model && !isRetryableEvalError(error)) break;
 			if (options.signal?.aborted) break;
 		}
 	}

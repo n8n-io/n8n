@@ -1381,6 +1381,53 @@ describe('CredentialConfig', () => {
 		});
 	});
 
+	describe('Ask assistant button', () => {
+		const optionalField = {
+			displayName: 'User Principal Name',
+			name: 'userPrincipalName',
+			type: 'string' as const,
+			default: '',
+		};
+
+		const renderOAuthCredential = (requiredPropertiesFilled: boolean) =>
+			renderComponent({
+				pinia: createTestingPinia({
+					initialState: {
+						[STORES.SETTINGS]: {
+							settings: {
+								enterprise: { sharing: false, externalSecrets: false },
+								aiAssistant: { enabled: true, setup: true },
+							},
+						},
+					},
+					stubActions: false,
+				}),
+				props: {
+					isManaged: false,
+					mode: 'new',
+					credentialType: { ...mockCredentialType, documentationUrl: 'slack' },
+					credentialProperties: [optionalField],
+					credentialData: {} as ICredentialDataDecryptedObject,
+					isOAuthType: true,
+					requiredPropertiesFilled,
+					credentialPermissions: { create: true, read: true, update: true },
+				},
+			});
+
+		it('is hidden when an OAuth credential has only optional fields left', () => {
+			renderOAuthCredential(true);
+
+			expect(screen.getByTestId('credential-connection-parameter')).toBeInTheDocument();
+			expect(screen.queryByTestId('credential-edit-ask-assistant-button')).not.toBeInTheDocument();
+		});
+
+		it('is shown when an OAuth credential has required fields to fill', () => {
+			renderOAuthCredential(false);
+
+			expect(screen.getByTestId('credential-edit-ask-assistant-button')).toBeInTheDocument();
+		});
+	});
+
 	describe('Read-only access (view without edit)', () => {
 		const credentialTypeWithField: ICredentialType = {
 			name: 'testCredential',

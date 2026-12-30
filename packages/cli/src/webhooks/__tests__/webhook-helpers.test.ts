@@ -45,7 +45,9 @@ import {
 	ExecutionContextService,
 	getHtmlSandboxCSP,
 	isWebhookHtmlSandboxingDisabled,
+	PLACEHOLDER_EMPTY_EXECUTION_ID,
 	type StorageConfig,
+	WAITING_TOKEN_QUERY_PARAM,
 } from 'n8n-core';
 
 import type { ExecutionResponseReceiver } from '@/modules/engine-v2/execution-channel/execution-response-receiver';
@@ -57,9 +59,9 @@ vi.mock('n8n-core', async () => ({
 }));
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type {
-	Workflow,
 	INode,
 	INodeType,
+	INodeTypes,
 	IDataObject,
 	IWebhookResponseData,
 	WebhookResponseMode,
@@ -88,6 +90,7 @@ import {
 	SEND_AND_WAIT_OPERATION,
 	createRunExecutionData,
 	ExpressionError,
+	Workflow,
 	WorkflowExpression,
 } from 'n8n-workflow';
 import { Readable } from 'stream';
@@ -3842,7 +3845,11 @@ describe('executeWebhook onReceived response body', () => {
 		responseData?: string,
 	) => {
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
-			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
+			mock<IWorkflowExecuteAdditionalData>({
+				otel: undefined,
+				webhookWaitingBaseUrl: 'http://localhost/webhook-waiting',
+				formWaitingBaseUrl: 'http://localhost/form-waiting',
+			}),
 		);
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(
 			mock<Project>({ id: 'project-1', name: 'Project 1' }),
@@ -3930,6 +3937,172 @@ describe('executeWebhook onReceived response body', () => {
 
 		expect(responseCallback).toHaveBeenCalledTimes(1);
 		expect(responseCallback).toHaveBeenCalledWith(null, expect.objectContaining({ body }));
+	});
+
+	describe('when the response data is an expression', () => {
+		const WAITING_URL = 'http://localhost/webhook-waiting';
+
+		const signedResumeUrl = (resumeToken: string) => {
+			const url = new URL(`${WAITING_URL}/${EXECUTION_ID}`);
+			url.searchParams.set(WAITING_TOKEN_QUERY_PARAM, resumeToken);
+			return url.toString();
+		};
+
+		/** Runs the webhook with the real expression engine and returns the response body. */
+		const respondWithExpression = async ({
+			responseData,
+			nodeResponse,
+			nodeType = WEBHOOK_NODE_TYPE,
+			waitingRunData,
+		}: {
+			responseData: string;
+			/** What the node itself evaluated the response data to, before the run starts. */
+			nodeResponse: unknown;
+			nodeType?: string;
+			/** The data of the waiting execution that the webhook resumes. */
+			waitingRunData?: IRunExecutionData;
+		}) => {
+			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
+				mock<IWorkflowExecuteAdditionalData>({
+					otel: undefined,
+					variables: { project_id: 'abc' },
+					webhookWaitingBaseUrl: WAITING_URL,
+					formWaitingBaseUrl: 'http://localhost/form-waiting',
+				}),
+			);
+			ownershipService.getWorkflowProjectCached.mockResolvedValue(
+				mock<Project>({ id: 'project-1', name: 'Project 1' }),
+			);
+			webhookService.runWebhook.mockResolvedValue({
+				workflowData: [[{ json: {} }]],
+				webhookResponse: nodeResponse,
+			});
+			workflowRunner.run.mockResolvedValue(EXECUTION_ID);
+
+			const startNode: INode = {
+				id: 'webhook-node',
+				name: 'Webhook',
+				type: nodeType,
+				typeVersion: 2,
+				position: [0, 0],
+				parameters: { options: { responseData } },
+			};
+			// A plain object: a deep mock returns truthy values for unset property flags,
+			// and the Workflow constructor then removes the `=` from the expression.
+			const nodeTypeDescription = {
+				description: {
+					name: 'webhook',
+					properties: [
+						{
+							displayName: 'Options',
+							name: 'options',
+							type: 'collection',
+							default: {},
+							options: [
+								{ displayName: 'Response Data', name: 'responseData', type: 'string', default: '' },
+							],
+						},
+					],
+				},
+			} as unknown as INodeType;
+			const workflow = new Workflow({
+				id: WORKFLOW_ID,
+				name: 'Test Workflow',
+				nodes: [startNode],
+				connections: {},
+				active: true,
+				nodeTypes: mock<INodeTypes>({ getByNameAndVersion: () => nodeTypeDescription }),
+			});
+			const responseCallback = vi.fn();
+
+			await executeWebhook(
+				workflow,
+				{
+					webhookDescription: {
+						name: 'default',
+						httpMethod: 'POST',
+						responseMode: 'onReceived',
+						path: 'webhook',
+						responseData: '={{ $parameter.options.responseData }}',
+					},
+					workflowId: WORKFLOW_ID,
+				} as unknown as IWebhookData,
+				mock<IWorkflowBase>({ id: WORKFLOW_ID, name: 'Test Workflow' }),
+				startNode,
+				'webhook',
+				undefined,
+				waitingRunData,
+				waitingRunData ? EXECUTION_ID : undefined,
+				mock<WebhookRequest>({ method: 'POST', contentType: undefined, headers: {} }),
+				mock<express.Response>({ headersSent: false }),
+				responseCallback,
+			);
+			await new Promise(process.nextTick);
+
+			expect(responseCallback).toHaveBeenCalledTimes(1);
+			const [error, response] = responseCallback.mock.calls[0];
+			expect(error).toBeNull();
+			return response.body as unknown;
+		};
+
+		it('answers with the execution id and the variables', async () => {
+			const body = await respondWithExpression({
+				responseData: '={{ { projectId: $vars.project_id, executionId: $execution.id } }}',
+				nodeResponse: { projectId: 'abc', executionId: PLACEHOLDER_EMPTY_EXECUTION_ID },
+			});
+
+			expect(body).toEqual({ projectId: 'abc', executionId: EXECUTION_ID });
+		});
+
+		it.each([
+			'={{ { url: $execution.resumeUrl } }}',
+			'={{ { url: $execution.resumeUrl, projectId: $vars.project_id } }}',
+			'={{ { url: $execution.resumeFormUrl, projectId: $vars.project_id } }}',
+			'={{ { url: $resumeWebhookUrl } }}',
+			'={{ { execution: $execution, projectId: $vars.project_id } }}',
+		])('answers without the resume token of a new execution for %s', async (responseData) => {
+			const body = await respondWithExpression({ responseData, nodeResponse: 'node response' });
+
+			const { resumeToken } = workflowRunner.run.mock.calls[0][0].executionData!;
+			expect(resumeToken).toEqual(expect.any(String));
+			// The body comes from the evaluation after the run starts, not from the node.
+			expect(JSON.stringify(body)).toContain(EXECUTION_ID);
+			expect(JSON.stringify(body)).not.toContain(resumeToken);
+		});
+
+		it.each([
+			[
+				'$execution.resumeUrl with a variable',
+				'={{ { projectId: $vars.project_id, resumeUrl: $execution.resumeUrl } }}',
+				{ projectId: 'abc', resumeUrl: signedResumeUrl('resume-token') },
+			],
+			['$resumeWebhookUrl', '={{ $resumeWebhookUrl }}', signedResumeUrl('resume-token')],
+		])(
+			'keeps the resume URL of a resumed Wait node valid for %s',
+			async (_, responseData, body) => {
+				const waitingRunData = createRunExecutionData({
+					resumeToken: 'resume-token',
+					executionData: {
+						nodeExecutionStack: [
+							{
+								node: mock<INode>({ name: 'Webhook' }),
+								data: { main: [[{ json: {} }]] },
+								source: null,
+							},
+						],
+					},
+				});
+
+				await expect(
+					respondWithExpression({
+						responseData,
+						nodeResponse: body,
+						nodeType: WAIT_NODE_TYPE,
+						waitingRunData,
+					}),
+				).resolves.toEqual(body);
+			},
+		);
 	});
 });
 
@@ -4185,7 +4358,11 @@ describe('executeWebhook on engine v2', () => {
 		vi.clearAllMocks();
 
 		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
-			mock<IWorkflowExecuteAdditionalData>({ otel: undefined }),
+			mock<IWorkflowExecuteAdditionalData>({
+				otel: undefined,
+				webhookWaitingBaseUrl: 'http://localhost/webhook-waiting',
+				formWaitingBaseUrl: 'http://localhost/form-waiting',
+			}),
 		);
 		ownershipService.getWorkflowProjectCached.mockResolvedValue(
 			mock<Project>({ id: 'project-1', name: 'Project 1' }),

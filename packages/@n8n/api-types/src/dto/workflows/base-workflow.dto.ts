@@ -18,22 +18,22 @@ export const MAX_EXPECTED_REQUEST_SIZE = 2048;
 
 export const workflowNameSchema = z
 	.string()
-	.min(1, { message: 'Workflow name is required' })
+	.min(1, { error: 'Workflow name is required' })
 	.max(WORKFLOW_NAME_MAX_LENGTH, {
-		message: `Workflow name must be ${WORKFLOW_NAME_MAX_LENGTH} characters or less`,
+		error: `Workflow name must be ${WORKFLOW_NAME_MAX_LENGTH} characters or less`,
 	});
 
 export const workflowDescriptionSchema = z.string().nullable();
 
 // Use z.custom() with type predicates for better type safety
 export const workflowNodesSchema = z.custom<INode[]>((val) => Array.isArray(val), {
-	message: 'Nodes must be an array',
+	error: 'Nodes must be an array',
 });
 
 export const workflowConnectionsSchema = z.custom<IConnections>(
 	(val) => typeof val === 'object' && val !== null && !Array.isArray(val),
 	{
-		message: 'Connections must be an object',
+		error: 'Connections must be an object',
 	},
 );
 
@@ -41,7 +41,7 @@ const customTelemetryTagSchema = z.strictObject(
 	{
 		key: z
 			.string({ error: invalidTypeError('Key must be a string') })
-			.refine((key) => key.trim().length > 0, { message: 'Key must not be empty' }),
+			.refine((key) => key.trim().length > 0, { error: 'Key must not be empty' }),
 		value: z.string({ error: invalidTypeError('Value must be a string') }),
 	},
 	{
@@ -61,7 +61,7 @@ const customTelemetryTagsSchema = z
 			const trimmedKeys = tags.map((tag) => tag.key.trim());
 			return trimmedKeys.length === new Set(trimmedKeys).size;
 		},
-		{ message: 'Duplicate keys are not allowed in custom span attributes' },
+		{ error: 'Duplicate keys are not allowed in custom span attributes' },
 	);
 
 export const workflowSettingsSchema: z.ZodType<IWorkflowSettings | null> = z
@@ -75,7 +75,7 @@ export const workflowSettingsSchema: z.ZodType<IWorkflowSettings | null> = z
 export const workflowPinDataSchema = z.custom<IPinData | null>(
 	(val) => val === null || (typeof val === 'object' && val !== null && !Array.isArray(val)),
 	{
-		message: 'Pin data must be an object or null',
+		error: 'Pin data must be an object or null',
 	},
 );
 
@@ -88,7 +88,7 @@ const workflowGroupSchema = z.object({
 	description: z
 		.string()
 		.max(GROUP_DESCRIPTION_MAX_LENGTH, {
-			message: `Group description must be ${GROUP_DESCRIPTION_MAX_LENGTH} characters or less`,
+			error: `Group description must be ${GROUP_DESCRIPTION_MAX_LENGTH} characters or less`,
 		})
 		.optional(),
 });

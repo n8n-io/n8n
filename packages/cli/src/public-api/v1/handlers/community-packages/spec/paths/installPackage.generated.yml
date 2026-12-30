@@ -18,7 +18,7 @@ requestBody:
         properties:
           name:
             type: string
-            description: npm package name. Unscoped names start with n8n-nodes-. Scoped names use the @[author]/n8n-nodes- form.
+            description: Name of the npm package. Unscoped names start with n8n-nodes-. Scoped names use the @[author]/n8n-nodes- form.
           version:
             type: string
             description: Semver version or npm dist-tag, such as latest or beta. When unverified packages are disabled, only versions verified by n8n can be installed.

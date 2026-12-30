@@ -64,7 +64,6 @@
     "express": "catalog:",
     "n8n-containers": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "testcontainers": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",
