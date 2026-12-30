@@ -3,7 +3,6 @@ import type {
 	AiGatewayModelPricesResponse,
 	AiModelPriceProvider,
 } from '@n8n/api-types';
-import get from 'lodash/get';
 import isEmpty from 'lodash/isEmpty';
 import {
 	applyAccessPatterns,
@@ -104,8 +103,10 @@ const TIER_BY_FAMILY: Record<string, ModelTier> = {
 	grok: 3,
 };
 
-/** The tier of a model whose family has models of more than one tier. */
+/** Models whose family does not tell the tier. */
 const TIER_BY_MODEL: Record<string, ModelTier> = {
+	'openai/gpt-5.6': 2,
+	'google/gemini-4-argon': 3,
 	'google/gemini-4-carbon': 3,
 	'google/gemini-4-neon': 3,
 	'google/gemini-4-hydrogen': 2,
@@ -114,10 +115,16 @@ const TIER_BY_MODEL: Record<string, ModelTier> = {
 	'xai/grok-4.20-0309-non-reasoning': 2,
 };
 
-/** The tier of the current model, or `undefined` when it is not known. */
+/** For example `gpt-sol` for `gpt-6.2-sol`. */
+function getUnversionedName(catalogId: string): string {
+	return catalogId.replace(/^\w+\//, '').replace(/-(\d[\w.]*|preview|latest)(?=-|$)/g, '');
+}
+
+/** Special-purpose models, such as `gpt-6.2-sol-healthcare`, get no tier. */
 export function getModelTier(catalogId: string, family: string | undefined): ModelTier | undefined {
 	if (Object.hasOwn(TIER_BY_MODEL, catalogId)) return TIER_BY_MODEL[catalogId];
-	return family && Object.hasOwn(TIER_BY_FAMILY, family) ? TIER_BY_FAMILY[family] : undefined;
+	if (!family || family !== getUnversionedName(catalogId)) return undefined;
+	return Object.hasOwn(TIER_BY_FAMILY, family) ? TIER_BY_FAMILY[family] : undefined;
 }
 
 export function isSuggestibleChatModel(nodeType: string): boolean {
@@ -142,22 +149,14 @@ export function getCurrentModel(parameters: INodeParameters | undefined): string
 	return value.replace(/^models\//, '');
 }
 
-/**
- * Options for a saved prompt, a stored conversation, and a custom endpoint. Newer OpenAI
- * nodes set the endpoint on the credential, which the server checks.
- */
-const PROVIDER_OPTIONS = ['promptConfig', 'conversationId', 'baseURL'];
+/** Options that the replacement keeps. Kimi K3 does not accept a temperature. */
+const PORTABLE_OPTIONS = ['responseFormat', 'timeout', 'maxRetries'];
 
-/**
- * Whether the node uses features that the suggested nodes do not have: built-in tools,
- * such as web search, JSON output of the Responses API, or one of `PROVIDER_OPTIONS`.
- */
-export function usesProviderFeatures(parameters: INodeParameters | undefined): boolean {
-	const format = get(parameters, 'options.textFormat.textOptions.type', 'text');
+/** Whether the replacement would lose settings of the node. */
+export function hasUnportableSettings(parameters: INodeParameters | undefined): boolean {
 	return (
 		!isEmpty(parameters?.builtInTools) ||
-		format !== 'text' ||
-		PROVIDER_OPTIONS.some((name) => !isEmpty(get(parameters, ['options', name])))
+		Object.keys(parameters?.options ?? {}).some((name) => !PORTABLE_OPTIONS.includes(name))
 	);
 }
 
@@ -172,23 +171,6 @@ export function refersToNode(value: unknown, nodeName: string): boolean {
 		value !== null &&
 		Object.values(value).some((child) => refersToNode(child, nodeName))
 	);
-}
-
-/** Options that mean the same for each model and exist on each chat model node here. */
-const PORTABLE_OPTIONS = ['responseFormat', 'timeout', 'maxRetries'];
-
-/**
- * The options to keep on the suggested node. Sampling options and token limits stay
- * behind: Kimi K3 does not accept a temperature, and a low token limit can cut off a
- * model that reasons before it answers.
- */
-export function getPortableOptions(
-	parameters: INodeParameters | undefined,
-): { options: INodeParameters } | undefined {
-	const kept = Object.entries(parameters?.options ?? {}).filter(([name]) =>
-		PORTABLE_OPTIONS.includes(name),
-	);
-	return kept.length > 0 ? { options: Object.fromEntries(kept) } : undefined;
 }
 
 /**

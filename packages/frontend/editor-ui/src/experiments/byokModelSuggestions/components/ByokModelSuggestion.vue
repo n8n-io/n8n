@@ -24,10 +24,9 @@ import {
 	getCurrentCatalogIds,
 	getCurrentModel,
 	getOwnCredentialType,
-	getPortableOptions,
+	hasUnportableSettings,
 	isSuggestibleChatModel,
 	refersToNode,
-	usesProviderFeatures,
 	type ModelOffer,
 } from '@/experiments/byokModelSuggestions/modelSuggestions';
 
@@ -98,7 +97,7 @@ const isNodeSuitable = computed(
 		aiGateway.isEnabled.value &&
 		(aiGateway.balance.value ?? 0) > 0 &&
 		isSuggestibleChatModel(props.node.type) &&
-		!usesProviderFeatures(props.node.parameters) &&
+		!hasUnportableSettings(props.node.parameters) &&
 		availableModels.value.length > 0 &&
 		currentCatalogIds.value.length > 0 &&
 		!isReferencedByName.value,
@@ -209,7 +208,7 @@ async function tryModel(offer: ModelOffer) {
 			{
 				...pick(original, NODE_SETTINGS),
 				type: suggestion.nodeType,
-				parameters: { model: candidate.model, ...getPortableOptions(props.node.parameters) },
+				parameters: { model: candidate.model, ...deepCopy(pick(props.node.parameters, 'options')) },
 				credentials: {
 					[suggestion.credentialType]: { id: null, name: '', __aiGatewayManaged: true },
 				},
