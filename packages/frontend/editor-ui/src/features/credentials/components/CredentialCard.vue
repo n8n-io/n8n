@@ -392,7 +392,14 @@ function moveResource() {
 					</N8nButton>
 				</N8nTooltip>
 				<span data-test-id="credential-card-actions">
-					<N8nActionDropdown :items="actions" placement="bottom-end" @select="onAction" />
+					<N8nActionDropdown
+						:items="actions"
+						:aria-label="
+							locale.baseText('generic.moreActionsFor', { interpolate: { name: data.name } })
+						"
+						placement="bottom-end"
+						@select="onAction"
+					/>
 				</span>
 			</div>
 		</template>
