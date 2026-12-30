@@ -14,11 +14,21 @@ import type {
 	AgentResource,
 } from '@/features/agents/types';
 import type { BudgetAmountField } from '@/features/agents/utils/budget-config';
+import type { AgentsChatInteractionExtension } from '@/features/ai/shared/agentsChat/interactionRegistry';
+import AgentSkillUpdateNotice from '@/features/agents/components/AgentSkillUpdateNotice.vue';
 import AgentChatPanel from './AgentChatPanel.vue';
 import AgentTestScenariosEmptyState from './AgentTestScenariosEmptyState.vue';
 import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
 
 const standaloneBuilder = inject(AGENT_BUILDER_STANDALONE_KEY, false);
+
+const interactionExtensions: AgentsChatInteractionExtension[] = [
+	{
+		key: 'skill-updated',
+		matchHostEvent: (event) => event.name === 'skill-updated' && typeof event.payload === 'string',
+		hostEventComponent: AgentSkillUpdateNotice,
+	},
+];
 
 const props = withDefaults(
 	defineProps<{
@@ -150,6 +160,7 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				:background-jobs-active="visible"
 				mode="inline"
 				:continue-session-id="effectiveSessionId"
+				:interaction-extensions="interactionExtensions"
 				:new-session="newSession"
 				:agent-config="localConfig"
 				:agent-status="deriveAgentStatus(agent)"
