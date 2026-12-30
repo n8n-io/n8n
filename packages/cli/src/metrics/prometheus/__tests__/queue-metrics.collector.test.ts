@@ -32,12 +32,7 @@ describe('QueueMetricsCollector', () => {
 		Object.assign(config, { prefix: 'n8n_', includeQueueMetrics: true });
 		Object.assign(executionsConfig, { mode: 'queue' });
 		Object.assign(instanceSettings, { instanceType: 'main' });
-		service = new QueueMetricsCollector(
-			config,
-			executionsConfig,
-			instanceSettings,
-			eventService,
-		);
+		service = new QueueMetricsCollector(config, executionsConfig, instanceSettings, eventService);
 		mockGaugeSet = vi.fn();
 		promClient.Gauge.prototype.set = mockGaugeSet;
 		mockCounterInc = vi.fn();

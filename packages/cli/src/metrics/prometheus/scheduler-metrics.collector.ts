@@ -19,9 +19,7 @@ import { DatabaseMetricQueryService } from './database-metric-query.service';
  * touches `prom-client` for scheduler metrics.
  */
 @Service()
-export class SchedulerMetricsCollector
-	implements PrometheusMetricsCollector, SchedulerMetrics
-{
+export class SchedulerMetricsCollector implements PrometheusMetricsCollector, SchedulerMetrics {
 	private initialized = false;
 
 	private tasksDispatched!: promClient.Counter<'task_type'>;

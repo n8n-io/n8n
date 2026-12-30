@@ -12,9 +12,7 @@ import { EXECUTION_DURATION_BUCKETS_SECONDS } from './constant';
  * and optionally `workflow_id` (gated by config flag).
  */
 @Service()
-export class WorkflowExecutionDurationMetricsCollector
-	implements PrometheusMetricsCollector
-{
+export class WorkflowExecutionDurationMetricsCollector implements PrometheusMetricsCollector {
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
 		private readonly eventService: EventService,
