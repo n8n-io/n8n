@@ -39,8 +39,9 @@ export interface ResolvedDependency {
 	/** Set only on a workflow item whose workflow is archived. */
 	archived?: true;
 	/**
-	 * Set on a custom MCP server item when the workflow is no longer in the project of the server.
-	 * The server refuses to run the workflow, so an unpublish does not affect the server.
+	 * Set on a custom MCP server item when the workflow, agent or project skill is no longer in the
+	 * project of the server. The server refuses to use it, so an unpublish, an archive or a delete
+	 * does not affect the server.
 	 */
 	moved?: true;
 }
@@ -51,7 +52,10 @@ export interface ResolvedDependenciesResult {
 	inaccessibleCount: number;
 	/** Unique inaccessible workflow parents, agents and custom MCP servers affected by unpublishing */
 	inaccessibleAffectedCount?: number;
-	/** `inaccessibleCount` per dependency type. Set only when something is hidden. */
+	/**
+	 * `inaccessibleCount` per dependency type. A hidden custom MCP server that can no longer use the
+	 * resource (see `moved`) counts only in `inaccessibleCount`. Set only when the map has a count.
+	 */
 	inaccessibleCountByType?: Partial<Record<DependencyType, number>>;
 }
 

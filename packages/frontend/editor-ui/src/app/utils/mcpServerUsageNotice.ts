@@ -19,7 +19,8 @@ export async function mcpServerUsageNotice(
 	await fetchDependencies([resourceId], resourceType);
 	const result = getDependencies(resourceId, resourceType);
 	const servers = (result?.dependencies ?? []).flatMap((dependency) =>
-		dependency.type === 'mcpServerUsage' && dependency.projectId
+		// A moved server already refuses the resource, so the action cannot break it.
+		dependency.type === 'mcpServerUsage' && !dependency.moved && dependency.projectId
 			? [{ id: dependency.id, name: dependency.name, projectId: dependency.projectId }]
 			: [],
 	);

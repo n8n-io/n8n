@@ -122,7 +122,8 @@ describe('custom MCP servers in the workflow dependencies', () => {
 			],
 			inaccessibleCount: 2,
 			inaccessibleAffectedCount: 0,
-			hiddenServers: 2,
+			// Both hidden servers are in Sales, so they can no longer run the Marketing workflow.
+			hiddenServers: 0,
 		});
 	});
 

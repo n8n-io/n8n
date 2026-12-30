@@ -251,7 +251,7 @@ export class WorkflowDependencyQueryService {
 		// Load all referenced resources (not just accessible ones) so that ids whose
 		// resource has been deleted — the index may still reference them — can be
 		// dropped instead of being reported as inaccessible.
-		const [credentials, workflows, dataTables, agents, mcpServers, workflowOwners] =
+		const [credentials, workflows, dataTables, agents, mcpServers, targetProjectIds] =
 			await Promise.all([
 				maps.allCredIds.size > 0
 					? this.credentialsRepository.find({
@@ -272,14 +272,10 @@ export class WorkflowDependencyQueryService {
 				maps.allMcpServerIds.size > 0
 					? this.mcpServerUsageProvider.findMcpServerSummaries([...maps.allMcpServerIds])
 					: [],
-				// A server runs only a workflow of its own project, so the project of the workflow matters.
-				resourceType === 'workflow' && maps.allMcpServerIds.size > 0
-					? this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(accessibleInputIds)
-					: new Map<string, { id: string }>(),
+				maps.allMcpServerIds.size > 0
+					? this.findTargetProjectIds(resourceType, accessibleInputIds)
+					: new Map<string, string | null>(),
 			]);
-		const workflowProjectIds = new Map(
-			[...workflowOwners].map(([workflowId, project]) => [workflowId, project.id]),
-		);
 
 		const accessibleWfIdSet = new Set(accessibleWfIds);
 		const accessibleCredIdSet = new Set(accessibleCredIds);
@@ -337,7 +333,7 @@ export class WorkflowDependencyQueryService {
 			{
 				agents: agentAccess,
 				mcpServers: mcpServerAccess,
-				workflowProjectIds,
+				targetProjectIds,
 				wfNames,
 				credNames,
 				unavailableCredNames,
@@ -589,8 +585,8 @@ export class WorkflowDependencyQueryService {
 		accessMaps: {
 			agents: ProjectResourceAccess;
 			mcpServers: ProjectResourceAccess;
-			/** The owner project of each requested workflow. Read only when a server uses one. */
-			workflowProjectIds: Map<string, string>;
+			/** The project of each requested resource. Read only when a server uses one. */
+			targetProjectIds: Map<string, string | null>;
 			wfNames: Map<string, { name: string; projectId?: string; archived: boolean }>;
 			credNames: Map<string, string>;
 			unavailableCredNames: Map<string, string>;
@@ -609,8 +605,11 @@ export class WorkflowDependencyQueryService {
 			const dependencies: ResolvedDependency[] = [];
 			let inaccessibleCount = 0;
 			const inaccessibleCountByType: Partial<Record<ResolvedDependency['type'], number>> = {};
-			const countHidden = (type: ResolvedDependency['type']) => {
+			const countHidden = (type: ResolvedDependency['type'], moved = false) => {
 				inaccessibleCount++;
+				// No action can break a server that can no longer use the resource, so a warning
+				// that reads the count per type leaves it out.
+				if (moved) return;
 				inaccessibleCountByType[type] = (inaccessibleCountByType[type] ?? 0) + 1;
 			};
 			const inaccessibleAffectedIds = new Set<string>();
@@ -648,7 +647,7 @@ export class WorkflowDependencyQueryService {
 							...(moved ? { moved: true as const } : {}),
 						});
 					} else {
-						countHidden(type);
+						countHidden(type, moved);
 						if (!moved && (!versions || versions.includes('published'))) {
 							inaccessibleAffectedIds.add(`${affectedKey}:${id}`);
 						}
@@ -662,7 +661,8 @@ export class WorkflowDependencyQueryService {
 				'agentUsage',
 				'agent',
 			);
-			const workflowProjectId = accessMaps.workflowProjectIds.get(resourceId);
+			// A server uses only a workflow, an agent or a project skill of its own project.
+			const targetProjectId = accessMaps.targetProjectIds.get(resourceId);
 			resolveProjectResource(
 				maps.mcpServerUsageMap.get(resourceId),
 				accessMaps.mcpServers,
@@ -671,8 +671,8 @@ export class WorkflowDependencyQueryService {
 				(id) => ({
 					versions: maps.mcpServerVersions.get(`${resourceId}:${id}`),
 					moved:
-						workflowProjectId !== undefined &&
-						accessMaps.mcpServers.projectOf.get(id) !== workflowProjectId,
+						typeof targetProjectId === 'string' &&
+						accessMaps.mcpServers.projectOf.get(id) !== targetProjectId,
 				}),
 			);
 
@@ -760,7 +760,7 @@ export class WorkflowDependencyQueryService {
 				...(inaccessibleAffectedIds.size > 0
 					? { inaccessibleAffectedCount: inaccessibleAffectedIds.size }
 					: {}),
-				...(inaccessibleCount > 0 ? { inaccessibleCountByType } : {}),
+				...(Object.keys(inaccessibleCountByType).length > 0 ? { inaccessibleCountByType } : {}),
 			};
 		}
 
@@ -837,6 +837,30 @@ export class WorkflowDependencyQueryService {
 			case 'skill': {
 				return await this.filterSkillIdsByAccess(ids, user);
 			}
+		}
+	}
+
+	/**
+	 * The project of each requested resource, to find the custom MCP servers that can no longer use
+	 * it. An instance skill has no project, so it maps to `null`: every server can serve it.
+	 */
+	private async findTargetProjectIds(
+		resourceType: DependencyResourceType,
+		ids: string[],
+	): Promise<Map<string, string | null>> {
+		switch (resourceType) {
+			case 'workflow': {
+				const owners = await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(ids);
+				return new Map([...owners].map(([workflowId, project]) => [workflowId, project.id]));
+			}
+			case 'agent': {
+				const agents = await this.agentUsageProvider.findAgentSummaries(ids);
+				return new Map(agents.map((agent) => [agent.id, agent.projectId]));
+			}
+			case 'skill':
+				return await Container.get(SkillAccessService).findProjectIds(ids);
+			default:
+				return new Map();
 		}
 	}
 

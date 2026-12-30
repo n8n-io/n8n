@@ -299,6 +299,7 @@ describe('WorkflowDependencyQueryService', () => {
 		beforeEach(() => {
 			agentUsageProvider.findAgentSummaries.mockResolvedValue([copywriter]);
 			mcpServerUsageProvider.findMcpServerSummaries.mockResolvedValue([salesTools]);
+			dependencyRepository.findWorkflowsCallingAgents.mockResolvedValue([]);
 		});
 
 		it('lists the workflows of the project that call the agent, and the servers that use it', async () => {
@@ -358,6 +359,8 @@ describe('WorkflowDependencyQueryService', () => {
 			Container.set(SkillsGate, mock<SkillsGate>({ isEnabled: true }));
 			const skillAccess = mock<SkillAccessService>();
 			skillAccess.filterReadable.mockResolvedValue(['skill-1']);
+			// An instance skill: every server can serve it.
+			skillAccess.findProjectIds.mockResolvedValue(new Map([['skill-1', null]]));
 			Container.set(SkillAccessService, skillAccess);
 			agentUsageProvider.findAgentUsages.mockResolvedValue([
 				{ agentId: 'agent-1', resourceId: 'skill-1' },
@@ -374,6 +377,29 @@ describe('WorkflowDependencyQueryService', () => {
 			]);
 			expect(skillAccess.filterReadable).toHaveBeenCalledWith(owner, ['skill-1']);
 			expect(agentUsageProvider.findAgentUsages).toHaveBeenCalledWith('skill', ['skill-1']);
+		});
+
+		it.each([
+			['an agent of another project', 'agent' as const, 'agent-1'],
+			['a project skill of another project', 'skill' as const, 'skill-1'],
+		])('marks a server that uses %s as moved', async (_case, resourceType, resourceId) => {
+			moduleRegistry.isActive.mockImplementation((name) => name === 'skills');
+			Container.set(SkillsGate, mock<SkillsGate>({ isEnabled: true }));
+			const skillAccess = mock<SkillAccessService>();
+			skillAccess.filterReadable.mockResolvedValue(['skill-1']);
+			skillAccess.findProjectIds.mockResolvedValue(new Map([['skill-1', 'project-1']]));
+			Container.set(SkillAccessService, skillAccess);
+			const otherProjectServer = { id: 'server-2', name: 'Support desk', projectId: 'project-2' };
+			mcpServerUsageProvider.findMcpServerSummaries.mockResolvedValue([otherProjectServer]);
+			mcpServerUsageProvider.findMcpServerUsages.mockResolvedValue([
+				{ serverId: 'server-2', resourceId, versions: ['published'] },
+			]);
+
+			const result = await service.getResourceDependencies([resourceId], resourceType, owner);
+
+			expect(result[resourceId].dependencies).toEqual([
+				{ ...otherProjectServer, type: 'mcpServerUsage', versions: ['published'], moved: true },
+			]);
 		});
 
 		it('reads no skill while the skills module is off', async () => {

@@ -136,6 +136,22 @@ describe('SkillAccessService', () => {
 		});
 	});
 
+	describe('findProjectIds', () => {
+		it('gives the project of each skill, and null for an instance skill', async () => {
+			skills.findByIds.mockResolvedValue([
+				skillRow('skill_a', { projectId: PROJECT }),
+				skillRow('skill_c'),
+			]);
+
+			await expect(access.findProjectIds(['skill_a', 'skill_c', 'skill_gone'])).resolves.toEqual(
+				new Map([
+					['skill_a', PROJECT],
+					['skill_c', null],
+				]),
+			);
+		});
+	});
+
 	describe('assertCanEdit', () => {
 		it('names the skills the user cannot edit', async () => {
 			vi.mocked(hasGlobalScope).mockReturnValue(false);

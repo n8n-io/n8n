@@ -60,6 +60,23 @@ describe('mcpServerUsageNotice', () => {
 		});
 	});
 
+	it('leaves out a server that already refuses the resource after a move', async () => {
+		mocks.getDependencies.mockReturnValue({
+			dependencies: [
+				{
+					type: 'mcpServerUsage',
+					id: 'server-2',
+					name: 'Old project server',
+					projectId: 'project-2',
+					moved: true,
+				},
+			],
+			inaccessibleCount: 1,
+		});
+
+		await expect(mcpServerUsageNotice('workflow', 'wf-1')).resolves.toBeNull();
+	});
+
 	it('gives nothing when no server uses the resource', async () => {
 		mocks.getDependencies.mockReturnValue({
 			dependencies: [{ type: 'workflowParent', id: 'wf-2', name: 'Caller' }],
