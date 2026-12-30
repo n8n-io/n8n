@@ -10,7 +10,7 @@ import type {
 import { KNOWLEDGE_COLLECTION_NAME_MAX_LENGTH } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, ProjectScopeService, TelemetryProxy } from '@n8n/backend-services';
-import type { AfterUserDeleted } from '@n8n/backend-services';
+import type { AfterCommitCallback } from '@n8n/backend-services';
 import {
 	isUniqueConstraintError,
 	ProjectRepository,
@@ -476,7 +476,7 @@ export class KnowledgeCollectionCatalogService {
 		toProjectId: string,
 		ctx: OperationContext,
 		{ sourceIsBeingDeleted }: TransferAllInProjectOptions,
-	): Promise<AfterUserDeleted> {
+	): Promise<AfterCommitCallback> {
 		const collections = await this.collectionRepository.findSharedByProjectId(fromProjectId, ctx);
 		if (collections.length === 0) {
 			return async () => {};

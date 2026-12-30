@@ -2,7 +2,7 @@ import { Logger } from '@n8n/backend-common';
 import type { OperationContext } from '@n8n/db';
 import {
 	OwnershipTransferHandlerRegistry,
-	type AfterUserDeleted,
+	type AfterCommitCallback,
 	type UserDeletionContext,
 } from '@n8n/backend-services';
 import {
@@ -90,7 +90,7 @@ export class OwnershipTransferService {
 	 */
 	async transferAllResources(fromProjectIds: string[], toProjectId: string): Promise<void> {
 		const transferredWorkflowIds: string[] = [];
-		const afterCommits: AfterUserDeleted[] = [];
+		const afterCommits: AfterCommitCallback[] = [];
 
 		await this.userRepository.runInTransaction({}, async (trx, ctx) => {
 			for (const fromProjectId of fromProjectIds) {
@@ -163,8 +163,8 @@ export class OwnershipTransferService {
 		userId: string,
 		personalProjectId: string,
 		ctx: OperationContext,
-	): Promise<AfterUserDeleted> {
-		const afterCommits: AfterUserDeleted[] = [];
+	): Promise<AfterCommitCallback> {
+		const afterCommits: AfterCommitCallback[] = [];
 		for (const handler of this.transferHandlers.getAll()) {
 			const afterCommit = await handler.finalizeUserDeletion?.(userId, personalProjectId, ctx);
 			if (afterCommit) {

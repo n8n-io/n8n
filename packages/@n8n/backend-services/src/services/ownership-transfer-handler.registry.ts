@@ -7,8 +7,8 @@ import { Service } from '@n8n/di';
  */
 export type UserDeletionActor = User | { kind: 'system'; reason: 'scim' };
 
-/** Module work that must wait until the account delete commits. */
-export type AfterUserDeleted = () => Promise<void>;
+/** Module work that must wait until the transaction commits. */
+export type AfterCommitCallback = () => Promise<void>;
 
 /** The context of a user deletion, for handlers that delete more accounts. */
 export interface UserDeletionContext {
@@ -38,7 +38,7 @@ export interface ProjectOwnershipTransferHandler<TTransaction> {
 		toProjectId: string,
 		trx: TTransaction,
 		ctx: OperationContext,
-	): Promise<AfterUserDeleted | undefined>;
+	): Promise<AfterCommitCallback | undefined>;
 
 	/** Remove all rows owned by the project before the project is deleted. */
 	deleteAll(projectId: string): Promise<void>;
@@ -59,7 +59,7 @@ export interface ProjectOwnershipTransferHandler<TTransaction> {
 		userId: string,
 		personalProjectId: string,
 		ctx: OperationContext,
-	): Promise<AfterUserDeleted | undefined>;
+	): Promise<AfterCommitCallback | undefined>;
 }
 
 @Service()
