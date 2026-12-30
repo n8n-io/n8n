@@ -244,6 +244,102 @@ describe('ExecutionRepository', () => {
 		});
 	});
 
+	describe('logMissingFilesystemData', () => {
+		test('should log the executions and not report them', () => {
+			const execution = Object.assign(new ExecutionEntity(), {
+				id: '42',
+				storedAt: 'fs',
+				status: 'success',
+				jsonSizeBytes: 1024,
+			});
+
+			executionRepository.logMissingFilesystemData([execution]);
+
+			expect(logger.info).toHaveBeenCalledWith(
+				'Found executions with missing filesystem data and retained bundle folders',
+				{
+					executionIds: ['42'],
+					executions: [{ id: '42', storedAt: 'fs', status: 'success', jsonSizeBytes: 1024 }],
+				},
+			);
+			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('reportMissingFilesystemData', () => {
+		test('should report the executions to Sentry as a warning with a fingerprint of its own', () => {
+			const execution = Object.assign(new ExecutionEntity(), {
+				id: '42',
+				storedAt: 'fs',
+				status: 'success',
+				jsonSizeBytes: 1024,
+			});
+
+			executionRepository.reportMissingFilesystemData([execution]);
+
+			const [error, options] = errorReporter.error.mock.calls[0];
+			expect(error).toMatchObject({
+				message: 'Found executions with missing filesystem data and retained bundle folders',
+				extra: {
+					executionIds: ['42'],
+					executions: [{ id: '42', storedAt: 'fs', status: 'success', jsonSizeBytes: 1024 }],
+				},
+			});
+			expect(error).toMatchObject({ level: 'error', shouldReport: true });
+			expect(options).toEqual({ level: 'warning', fingerprint: ['executions-without-fs-bundle'] });
+		});
+	});
+
+	describe('logMissingObjectStoreData', () => {
+		test('should log the executions and not report them', () => {
+			const execution = Object.assign(new ExecutionEntity(), {
+				id: '42',
+				storedAt: 'az',
+				status: 'success',
+				jsonSizeBytes: 1024,
+			});
+
+			executionRepository.logMissingObjectStoreData([execution]);
+
+			expect(logger.info).toHaveBeenCalledWith(
+				'Found executions whose data the object store no longer has',
+				{
+					executionIds: ['42'],
+					executions: [{ id: '42', storedAt: 'az', status: 'success', jsonSizeBytes: 1024 }],
+				},
+			);
+			expect(errorReporter.error).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('reportMissingObjectStoreData', () => {
+		test('should report the executions to Sentry as a warning with a fingerprint of its own', () => {
+			const execution = Object.assign(new ExecutionEntity(), {
+				id: '42',
+				storedAt: 'az',
+				status: 'success',
+				jsonSizeBytes: 1024,
+			});
+
+			executionRepository.reportMissingObjectStoreData([execution]);
+
+			const [error, options] = errorReporter.error.mock.calls[0];
+			expect(error).toMatchObject({
+				message: 'Found executions whose data the object store no longer has',
+				extra: {
+					executionIds: ['42'],
+					executions: [{ id: '42', storedAt: 'az', status: 'success', jsonSizeBytes: 1024 }],
+				},
+			});
+			// A warning level on the error itself would stop it before Sentry.
+			expect(error).toMatchObject({ level: 'error', shouldReport: true });
+			expect(options).toEqual({
+				level: 'warning',
+				fingerprint: ['executions-without-object-store-data'],
+			});
+		});
+	});
+
 	describe('reportInvalidExecutions', () => {
 		test('should report the loaded row fields of each execution without data', () => {
 			const execution = Object.assign(new ExecutionEntity(), {
