@@ -1209,9 +1209,10 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			eventBus,
 			// The `<running-tasks>` block of the user's message. The title tells the Assistant which task it is.
 			getRunningBackgroundTasks: async () =>
-				(await turn.listRunningBackgroundJobs()).map(({ id, title }) => ({
+				(await turn.listRunningBackgroundJobs()).map(({ id, title, cloudBrowserState }) => ({
 					role: title,
 					taskId: id,
+					cloudBrowserState,
 				})),
 			cancelBackgroundTask: async (taskId) => await this.cancelBackgroundTask(turn, taskId),
 			// Keeps the trace open until the observer and reflector of the turn finish.

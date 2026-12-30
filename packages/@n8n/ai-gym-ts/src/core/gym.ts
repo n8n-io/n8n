@@ -7,7 +7,7 @@ import {
 	type ProviderService,
 	providerOfService,
 } from './provider';
-import type { LazyServiceDefinition, ServiceDefinition } from './service';
+import type { LazyServiceDefinition, SeedOptions, ServiceDefinition } from './service';
 import { type ByteBudget, SeedTemplate, SnapshotFormatError } from './store';
 import { parseTenantSnapshot, type ProviderSnapshot, Tenant, type TenantServices } from './tenant';
 import { DEFAULT_LIMITS, type GymLimits, type GymManifest } from './types';
@@ -20,6 +20,11 @@ export interface GymOptions {
 	/** Services without a provider, for tests. Each gets a provider of its own. */
 	services?: Array<ServiceDefinition | LazyServiceDefinition>;
 	limits?: Partial<GymLimits>;
+	/**
+	 * The time zone of the simulated accounts, for example of the primary Google calendar, as an
+	 * IANA name. UTC when it is omitted or is not a time zone.
+	 */
+	timeZone?: string;
 }
 
 interface ServiceEntry {
@@ -64,6 +69,7 @@ export class ServiceRegistry implements TenantServices {
 	constructor(
 		providers: Iterable<ProviderDefinition>,
 		services: Iterable<ServiceDefinition | LazyServiceDefinition> = [],
+		private readonly seedOptions: SeedOptions = { timeZone: 'UTC' },
 	) {
 		for (const provider of [...providers, ...[...services].map(providerOfService)]) {
 			if (this.providers.has(provider.id)) {
@@ -222,7 +228,7 @@ export class ServiceRegistry implements TenantServices {
 	seed(service: ServiceDefinition): SeedTemplate {
 		let template = this.seeds.get(service.slug);
 		if (!template) {
-			template = new SeedTemplate(service.seedRecords?.() ?? []);
+			template = new SeedTemplate(service.seedRecords?.(this.seedOptions) ?? []);
 			this.seeds.set(service.slug, template);
 		}
 		return template;
@@ -268,6 +274,17 @@ function withDefaults(limits: Partial<GymLimits>): GymLimits {
 	return merged;
 }
 
+/** The time zone, or UTC for a name that is not a time zone, so a wrong setting stops no chat. */
+function knownTimeZone(timeZone: string | undefined): string {
+	if (!timeZone) return 'UTC';
+	try {
+		new Intl.DateTimeFormat('en-US', { timeZone });
+		return timeZone;
+	} catch {
+		return 'UTC';
+	}
+}
+
 function sameHosts(loaded: readonly string[], declared: readonly string[]): boolean {
 	const normal = (hosts: readonly string[]) =>
 		[...new Set(hosts.map((host) => host.toLowerCase()))].sort();
@@ -294,7 +311,9 @@ export class Gym {
 	private closed = false;
 
 	constructor(options: GymOptions = {}) {
-		this.services = new ServiceRegistry(options.providers ?? [], options.services ?? []);
+		this.services = new ServiceRegistry(options.providers ?? [], options.services ?? [], {
+			timeZone: knownTimeZone(options.timeZone),
+		});
 		this.limits = Object.freeze(withDefaults(options.limits ?? {}));
 		this.budget = { maxBytes: this.limits.maxBytes, usedBytes: 0 };
 	}

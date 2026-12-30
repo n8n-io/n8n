@@ -27,6 +27,12 @@ export interface ServiceContext {
 	recordChange(type: string, entity: { type: string; id: string }): void;
 }
 
+/** What the seed records of a service can depend on: the options of the Gym, not the tenant. */
+export interface SeedOptions {
+	/** The time zone of the Gym, a valid IANA name. */
+	timeZone: string;
+}
+
 export interface ServiceReply {
 	response: GymResponse;
 	/** The type of the event to log, for example `chat_message.sent`. */
@@ -51,7 +57,7 @@ export interface ServiceDefinition {
 	 * `[kind, key, record]`. The Gym builds them once and shares them between its tenants, so
 	 * they cannot depend on the tenant. A tenant gets them on its first call to the service.
 	 */
-	seedRecords?(): Iterable<[kind: string, key: string, record: StoredRecord]>;
+	seedRecords?(options: SeedOptions): Iterable<[kind: string, key: string, record: StoredRecord]>;
 
 	/**
 	 * Builds the credential from the token and the signing secret that the tenant made. The

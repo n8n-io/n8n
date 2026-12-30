@@ -137,6 +137,18 @@ them. Some are conditional on context availability.
 
 Progress tracking and background-task control. One tool, three actions.
 
+The `<running-tasks>` block of the latest message lists the background tasks and
+their IDs. The line of a browser task also says what the task does now:
+
+```
+[Running task — Compare prices]: taskId=abc, state=waitingForSignIn, hostname=example.com, since=12m ago
+```
+
+`state` is `working`, `waitingForApproval`, `waitingForSignIn`,
+`waitingForUserAction` or `userInControl`. While the user has control, `hostname`
+is the site where they got it. The block is built when a turn starts, so it does
+not change during the turn.
+
 #### `workflow_builder_task_control(action="update-checklist")`
 
 Update a visible task checklist for the user. Lightweight progress tracking

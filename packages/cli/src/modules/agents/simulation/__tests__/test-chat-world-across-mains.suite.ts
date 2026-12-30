@@ -61,7 +61,7 @@ import { TsAiGym } from '../gym/ts-ai-gym';
 import { HeldActionCommitService } from '../held-action-commit.service';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
-import type { SimulationSession } from '../simulation-session';
+import { SIMULATED_REVIEW_DETAIL, type SimulationSession } from '../simulation-session';
 import {
 	HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
 	IDLE_SESSION_TTL_MS,
@@ -184,6 +184,8 @@ interface Main {
 	replay: ReturnType<typeof vi.fn>;
 	/** The telemetry of the Gym backend of this main. */
 	telemetry: ReturnType<typeof mock<TelemetryProxy>>;
+	/** The telemetry of the sessions of this main, which counts the started test chats. */
+	sessionTelemetry: ReturnType<typeof mock<TelemetryProxy>>;
 	registry: SimulationBackendRegistry;
 }
 
@@ -310,12 +312,13 @@ export function describeTestChatAcrossMains(
 					simulator: saved,
 					hadWorld: thread?.hadWorld === true || hadWorld === true,
 				});
-				return saved;
+				return { simulator: saved, started: thread?.testChat !== true };
 			});
 			const executionRepository = mock<AgentExecutionRepository>();
 			executionRepository.hasFinishedByThread.mockResolvedValue(false);
 			const workflowRepository = mock<WorkflowRepository>();
 			workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
+			const sessionTelemetry = mock<TelemetryProxy>();
 			const sessions = new SimulationSessionService(
 				logger,
 				flagGate,
@@ -327,7 +330,7 @@ export function describeTestChatAcrossMains(
 				workflowRepository,
 				mock<ChatIntegrationRegistry>(),
 				mock<CredentialsFinderService>(),
-				mock<TelemetryProxy>(),
+				sessionTelemetry,
 				simulatorFlag,
 			);
 			const connected = shared && worldStore.connect ? worldStore.connect(shared) : shared;
@@ -359,6 +362,7 @@ export function describeTestChatAcrossMains(
 				),
 				replay,
 				telemetry,
+				sessionTelemetry,
 				registry,
 			};
 			mains.push(main);
@@ -429,9 +433,12 @@ export function describeTestChatAcrossMains(
 		}
 
 		/** Runs one node tool as the agent runtime does, and returns its output items. */
-		async function callTool(session: SimulationSession, name: ToolName) {
+		async function callTool(
+			session: SimulationSession,
+			name: ToolName,
+			toolCallId = `tc-${++toolCalls}`,
+		) {
 			const node = nodeTools[name];
-			const toolCallId = `tc-${++toolCalls}`;
 			const tool: BuiltTool = {
 				name,
 				description: name,
@@ -623,22 +630,13 @@ export function describeTestChatAcrossMains(
 					await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
 					await find;
 
-					// The end of the turn: the save must not wait for the LLM mock world.
-					let saved = false;
-					void session.saveWorld().then(() => {
-						saved = true;
-					});
-					await vi.waitFor(async () => {
-						await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
-						expect(saved).toBe(true);
-					});
+					// The end of the turn: no call waits for the LLM mock world, so it stopped and the save
+					// does not wait for it. The test fails on its time limit when the save waits.
+					expect(llmMock.openWorld.mock.calls[0][0].signal?.aborted).toBe(true);
+					await session.saveWorld();
 				} finally {
 					vi.useRealTimers();
 				}
-				expect(logger.warn).toHaveBeenCalledWith(
-					'The LLM mock world of a test chat did not open in time, so it is not saved',
-					{ worldId: session.worldId, timeoutMs: LLM_MOCK_CALL_TIMEOUT_MS },
-				);
 
 				// The next turn on another main gets the Gym world of the turn, with its held action.
 				const read = await turn(mainB, testChatId, 'Read_Slack');
@@ -678,6 +676,20 @@ export function describeTestChatAcrossMains(
 				]);
 				expect(mainB.replay).toHaveBeenCalledTimes(1);
 				expect(mainA.replay).not.toHaveBeenCalled();
+			});
+
+			it('says that a review was simulated when another main resumes the call', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				// The guardrail flags the call on main A. The call then waits for the user to confirm.
+				const waiting = await startTurn(mainA, testChatId);
+				waiting.instrumentation().onReviewSimulated?.('tc-review');
+				await waiting.saveWorld();
+
+				const resumed = await startTurn(mainB, testChatId);
+				await callTool(resumed, 'Send_Slack', 'tc-review');
+
+				expect(resumed.takeDecision('tc-review')?.detail).toBe(SIMULATED_REVIEW_DETAIL);
 			});
 
 			it('replays a held action once when two mains commit it at the same time', async () => {
@@ -1528,6 +1540,98 @@ export function describeTestChatAcrossMains(
 				// The saved world stays for a main with room.
 				const read = await turn(mainA, saved, 'Read_Slack');
 				expect(messageTexts(read.output)).toContain(MESSAGE);
+			});
+		});
+
+		describe('start event of a test chat', () => {
+			const startEvents = (...of: Main[]) =>
+				of.flatMap(({ name, sessionTelemetry }) =>
+					sessionTelemetry.track.mock.calls
+						.filter(([event]: unknown[]) => event === TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED)
+						.map(() => name),
+				);
+			const inputOf = (testChatId: string) => ({
+				user,
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				testChatId,
+				message: 'Post the release note',
+				testRunRequested: true,
+			});
+
+			/** A turn that holds the lock of the chat. It can fail after the open, before it starts. */
+			async function lockedTurn(main: Main, testChatId: string, { starts = true } = {}) {
+				const hold = await main.sessions.holdTestChat(inputOf(testChatId));
+				try {
+					const session = await main.sessions.openForDraftRun(inputOf(testChatId));
+					if (starts) await session!.markTestChat();
+					await session!.saveWorld();
+				} finally {
+					await hold.release();
+				}
+			}
+
+			it('is sent once when two mains open a new chat at the same time without the lock', async () => {
+				const withoutLock = (connection: SimulationWorldStore) =>
+					delegateTo(connection, {
+						withChatLock: async () => await Promise.reject(new Error('Connection is closed.')),
+					});
+				const mainA = startMain('main-a', undefined, store, withoutLock);
+				const mainB = startMain('main-b', undefined, store, withoutLock);
+				const testChatId = newTestChat();
+				const input = inputOf(testChatId);
+				await mainA.sessions.holdTestChat(input);
+				await mainB.sessions.holdTestChat(input);
+				const onA = await mainA.sessions.openForDraftRun(input);
+				const onB = await mainB.sessions.openForDraftRun(input);
+
+				await Promise.all([onA!.markTestChat(), onB!.markTestChat()]);
+
+				expect(startEvents(mainA, mainB)).toHaveLength(1);
+			});
+
+			it.each([
+				{ title: 'with a world', limits: undefined },
+				{ title: 'without a world', limits: { maxOpenWorlds: 0 } },
+			])('is sent once for a chat $title when the first turn did not start', async ({ limits }) => {
+				const [mainA, mainB] = [startMain('main-a', limits), startMain('main-b', limits)];
+				const testChatId = newTestChat();
+
+				await lockedTurn(mainB, testChatId, { starts: false });
+				expect(startEvents(mainA, mainB)).toEqual([]);
+				await lockedTurn(mainA, testChatId);
+				await lockedTurn(mainB, testChatId);
+
+				expect(startEvents(mainA, mainB)).toEqual(['main-a']);
+			});
+
+			it('is sent once when a first turn stops before its agent starts and another main continues', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const input = inputOf(testChatId);
+				// Both mains open the new chat before one of them marks it.
+				await mainA.sessions.openForDraftRun(input);
+				const onB = await mainB.sessions.openForDraftRun(input);
+
+				await onB!.markTestChat();
+				await mainA.sessions.keepUnstartedTestChat(input);
+
+				expect(startEvents(mainA, mainB)).toEqual(['main-b']);
+			});
+
+			it('is not sent again after a reset, on another main, or after a restart', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await lockedTurn(mainA, testChatId);
+				await lockedTurn(mainB, testChatId);
+
+				await reset(testChatId, [mainA, mainB]);
+				await lockedTurn(mainB, testChatId);
+				await lockedTurn(mainA, testChatId);
+				const restarted = startMain('main-a-restarted');
+				await lockedTurn(restarted, testChatId);
+
+				expect(startEvents(mainA, mainB, restarted)).toEqual(['main-a']);
 			});
 		});
 

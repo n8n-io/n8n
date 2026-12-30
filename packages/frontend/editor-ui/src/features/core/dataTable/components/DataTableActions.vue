@@ -177,7 +177,14 @@ const deleteDataTable = async () => {
 <template>
 	<div>
 		<span data-test-id="data-table-card-actions" @click.stop.prevent>
-			<N8nActionDropdown :items="actions" placement="bottom-end" @select="onAction" />
+			<N8nActionDropdown
+				:items="actions"
+				:aria-label="
+					i18n.baseText('generic.moreActionsFor', { interpolate: { name: dataTable.name } })
+				"
+				placement="bottom-end"
+				@select="onAction"
+			/>
 		</span>
 		<DownloadDataTableModal
 			:modal-name="downloadModalKey"

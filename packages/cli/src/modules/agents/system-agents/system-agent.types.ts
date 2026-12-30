@@ -29,6 +29,7 @@ import type {
 	CloudBrowserSiteApprovalPolicy,
 } from '../cloud-browser/cloud-browser-session-provider';
 import type {
+	CloudBrowserJobState,
 	CloudBrowserLoginSaveResult,
 	CloudBrowserSessionEvent,
 } from '../cloud-browser/cloud-browser-session-manager';
@@ -185,6 +186,8 @@ export interface SystemAgentBackgroundJobCancellation {
 export interface SystemAgentRunningBackgroundJob {
 	id: string;
 	title: string;
+	/** Set while the job has an open cloud browser, or waits for the approval to open one. */
+	cloudBrowserState?: CloudBrowserJobState;
 }
 
 /** The sandbox files feature of project agents, as a system-agent turn uses it. */
@@ -721,6 +724,8 @@ export interface SystemAgentBackgroundJobRequest {
 export type SystemAgentCloudBrowserLoginResult = CloudBrowserLoginSaveResult;
 
 export type SystemAgentCloudBrowserSessionEvent = CloudBrowserSessionEvent;
+
+export type SystemAgentCloudBrowserJobState = CloudBrowserJobState;
 
 /** A background job that ended: it completed, failed, timed out or was cancelled. */
 export type SystemAgentEndedBackgroundJob = Pick<

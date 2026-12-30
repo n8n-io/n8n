@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Upgrades the inherited OS packages of n8nio/base that have a fix, before a
- * new digest of the OS image comes, and without a full upgrade of the OS.
+ * Upgrades the inherited OS packages of n8nio/base and of the Alpine
+ * n8nio/runners image that have a fix, before a new digest of the OS image
+ * comes, and without a full upgrade of the OS.
  *
  * The scan decides. A package is in scope when the pinned OS image has a
  * fixable finding for it, the pinned base still has the package, and the OS
@@ -30,7 +31,15 @@
  * chain PR pins it. When a new digest of the OS image has the fix, the
  * package leaves the list.
  *
- * Usage: node base-image-upgrades.mjs --candidates <json> --body <file> [--plan <json>]
+ * The Alpine runners image builds on PYTHON_IMAGE and has no pinned base. Each
+ * package of PYTHON_IMAGE with a finding is in scope, less the packages that
+ * the image removes. The result is PYTHON_ALPINE_UPGRADES, with the rules of
+ * ALPINE_UPGRADES. The next build of the image takes the list, so no pin PR is
+ * necessary. This list has its own PR, because only this list can go to a
+ * release branch: master alone builds the bases.
+ *
+ * Usage: node base-image-upgrades.mjs --group base|runners --candidates <json>
+ *   --body <file> [--plan <json>]
  * --plan writes, for each OS image, the findings that the upgrades PR fixes,
  * the findings in the package gate, and the packages in the list, for the
  * report (see base-image-report.mjs). Needs docker and trivy. Reads the hours of the package gate from
@@ -67,19 +76,56 @@ import { autoMergeOutput, renderAutoMerge } from './base-image-pin-pr.mjs';
 const BAKE_FILE = 'docker/docker-bake.hcl';
 
 /**
- * The bases whose inherited packages get upgrades, with the bake variable of
- * their list and the operator of its entries.
+ * The images whose inherited packages get upgrades, with the bake variable of
+ * their list and the operator of its entries. Each group has its own PR. A
+ * target without a `pin` has no pinned base: `removes` lists the packages of
+ * the OS image that its Dockerfile deletes (`apk del apk-tools`).
  */
 export const UPGRADE_TARGETS = [
-	{ pin: 'RUNTIME_IMAGE', source: 'ALPINE_IMAGE', variable: 'ALPINE_UPGRADES', op: '>=' },
 	{
+		group: 'base',
+		pin: 'RUNTIME_IMAGE',
+		source: 'ALPINE_IMAGE',
+		variable: 'ALPINE_UPGRADES',
+		op: '>=',
+	},
+	{
+		group: 'base',
 		pin: 'DEBIAN_RUNTIME_IMAGE',
 		source: 'DEBIAN_IMAGE',
 		variable: 'DEBIAN_UPGRADES',
 		snapshot: 'DEBIAN_SNAPSHOT',
 		op: '=',
 	},
+	{
+		group: 'runners',
+		source: 'PYTHON_IMAGE',
+		variable: 'PYTHON_ALPINE_UPGRADES',
+		op: '>=',
+		removes: ['apk-tools', 'libapk', 'ca-certificates-bundle'],
+	},
 ];
+
+/** The image of each group, and the introduction of its PR. */
+const GROUPS = {
+	base: {
+		image: 'n8nio/base',
+		intro:
+			'This PR upgrades inherited OS packages of `n8nio/base` that have a fix in the OS repository, before a new digest of the OS image has the fix. It changes the build args below in `docker/docker-bake.hcl`. After the merge, master builds the base again, and the chain PR pins it.',
+	},
+	runners: {
+		image: 'n8nio/runners (Alpine)',
+		intro:
+			'This PR upgrades inherited OS packages of the Alpine `n8nio/runners` image that have a fix in the OS repository, before a new digest of `PYTHON_IMAGE` has the fix. It changes the build arg below in `docker/docker-bake.hcl`. The next build of the image takes the list. No pin PR is necessary.\n\nA release branch gets the fix only with a backport of this PR. Keep a package in the list of a release branch until the `PYTHON_IMAGE` of that branch has the fix.',
+	},
+};
+
+/** The targets of a group. */
+export function targetsOf(group) {
+	if (!Object.hasOwn(GROUPS, group))
+		throw new Error(`${group} is not a group of upgrades: ${Object.keys(GROUPS).join(', ')}`);
+	return UPGRADE_TARGETS.filter((target) => target.group === group);
+}
 
 /**
  * A shell script that runs in the pinned OS image. It reads "<package>
@@ -172,14 +218,16 @@ export function pinnedFindings(platform) {
  * The findings in scope, once for each CVE and package, with their platforms:
  * the pinned OS image has the finding, and the pinned base still has the
  * package. `basePackages` maps each platform to the package names of the base.
+ * Without a pinned base it is null, and each package of the OS image is in
+ * scope, less the packages in `removes`.
  */
-export function scopeFindings(source, basePackages) {
+export function scopeFindings(source, basePackages, removes = []) {
 	const findings = new Map();
 	for (const platform of source.platforms) {
-		const packages = basePackages.get(platform.platform);
-		if (!packages) continue;
+		const packages = basePackages?.get(platform.platform);
+		if (basePackages && !packages) continue;
 		for (const finding of pinnedFindings(platform)) {
-			if (!packages.has(finding.pkg)) continue;
+			if (packages ? !packages.has(finding.pkg) : removes.includes(finding.pkg)) continue;
 			const entry = findings.get(keyOf(finding)) ?? { ...finding, platforms: [] };
 			entry.platforms.push(platform.platform);
 			findings.set(keyOf(finding), entry);
@@ -351,7 +399,7 @@ export function diffUpgrades(current, next) {
 	};
 }
 
-/** The section of one base in the upgrades PR body. `op` is the operator of the entries. */
+/** The section of one list in the upgrades PR body. `op` is the operator of the entries. */
 export function renderSection({
 	variable,
 	current,
@@ -398,14 +446,14 @@ export function renderSection({
 	return lines;
 }
 
-/** The Markdown body of the upgrades PR: one section for each base that changes. */
-export function renderBody(sections, { newPackages = [], runUrl }) {
+/** The Markdown body of the upgrades PR of a group: one section for each list that changes. */
+export function renderBody(sections, { group = 'base', newPackages = [], runUrl }) {
 	const reasons =
 		newPackages.length > 0
 			? [`an upgrade adds packages to the image (${newPackages.join(', ')})`]
 			: [];
 	return `${[
-		'This PR upgrades inherited OS packages of `n8nio/base` that have a fix in the OS repository, before a new digest of the OS image has the fix. It changes the build args below in `docker/docker-bake.hcl`. After the merge, master builds the base again, and the chain PR pins it.',
+		GROUPS[group].intro,
 		'',
 		renderAutoMerge({ ready: reasons.length === 0, reasons }),
 		'',
@@ -438,15 +486,35 @@ function runIn(ref, platform, script, { input, args = [] } = {}) {
 	);
 }
 
+/** Whether a candidates result has the scans of each platform. */
+const hasScans = (source) =>
+	PLATFORMS.every((platform) => source.platforms.some((entry) => entry.platform === platform));
+
+/** Scans the pinned base of a target on each platform. */
+async function scanBase(hcl, target, workDir) {
+	const pin = readPin(hcl, target.pin);
+	const builtFrom = commitOf(pin.ref);
+	const distro = builtFrom ? baseDistro(await bakeFileAt(builtFrom), target.source) : null;
+	return new Map(
+		PLATFORMS.map((platform) => [
+			platform,
+			scan(`${pin.repository}@${pin.digest}`, platform, workDir, distro),
+		]),
+	);
+}
+
 async function main() {
 	const { values } = parseArgs({
 		options: {
+			group: { type: 'string' },
 			candidates: { type: 'string' },
 			body: { type: 'string' },
 			plan: { type: 'string' },
 		},
 	});
-	if (!values.candidates || !values.body) throw new Error('--candidates and --body are required');
+	if (!values.group || !values.candidates || !values.body)
+		throw new Error('--group, --candidates and --body are required');
+	const targets = targetsOf(values.group);
 
 	const gateHours = gateHoursFromEnv('UPSTREAM_GATE_HOURS', DEFAULT_UPSTREAM_GATE_HOURS);
 	const results = JSON.parse(readFileSync(values.candidates, 'utf8'));
@@ -457,25 +525,26 @@ async function main() {
 	const sections = [];
 	const newPackagesAll = [];
 	const states = [];
-	const summary = ['## Package upgrades of n8nio/base', ''];
+	const summary = [`## Package upgrades of ${GROUPS[values.group].image}`, ''];
 	try {
-		for (const target of UPGRADE_TARGETS) {
+		for (const target of targets) {
 			const source = results.find((result) => result.source === target.source);
 			if (!source) throw new Error(`The candidates have no ${target.source}`);
-			const pin = readPin(hcl, target.pin);
-			const builtFrom = commitOf(pin.ref);
-			const distro = builtFrom ? baseDistro(await bakeFileAt(builtFrom), target.source) : null;
-			const scans = new Map(
-				PLATFORMS.map((platform) => [
-					platform,
-					scan(`${pin.repository}@${pin.digest}`, platform, workDir, distro),
-				]),
-			);
-			const basePackages = new Map(
-				[...scans].map(([platform, result]) => [platform, new Set(result.packages)]),
-			);
-			const findings = scopeFindings(source, basePackages);
 			const current = parseUpgrades(readVariable(hcl, target.variable), target.op);
+			// Without a scan of each platform, no finding does not mean that the image has the fix.
+			// For example, a Python update that fails the publisher check has no scans.
+			if (!hasScans(source)) {
+				summary.push(
+					`- \`${target.variable}\`: no change, because \`${target.source}\` has no scan of each platform.`,
+				);
+				states.push(upgradeState({ source: target.source, current, next: current, findings: [] }));
+				continue;
+			}
+			const scans = target.pin ? await scanBase(hcl, target, workDir) : null;
+			const basePackages =
+				scans &&
+				new Map([...scans].map(([platform, result]) => [platform, new Set(result.packages)]));
+			const findings = scopeFindings(source, basePackages, target.removes);
 			const lines = (list) =>
 				[...new Set(list.map((finding) => `${finding.pkg} ${fixedOf(finding)}\n`))].join('');
 			const candidatesIn = (script, input, args = []) =>
@@ -605,7 +674,7 @@ async function main() {
 			? [`an upgrade adds packages to the image (${newPackages.join(', ')})`]
 			: [];
 	if (changed) {
-		const body = renderBody(sections, { newPackages, runUrl });
+		const body = renderBody(sections, { group: values.group, newPackages, runUrl });
 		writeFileSync(BAKE_FILE, hcl);
 		writeFileSync(values.body, body);
 		summary.push('', '### The upgrades PR', '', body);

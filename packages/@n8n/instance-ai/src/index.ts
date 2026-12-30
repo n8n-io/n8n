@@ -551,6 +551,9 @@ export const createEvalAgent: typeof EvalAgentsMod.createEvalAgent = lazyFunctio
 export const extractText: typeof EvalAgentsMod.extractText = lazyFunction(
 	() => loadEvalAgents().extractText,
 );
+export const evalErrorSummary: typeof EvalAgentsMod.evalErrorSummary = lazyFunction(
+	() => loadEvalAgents().evalErrorSummary,
+);
 export const isRetryableEvalError: typeof EvalAgentsMod.isRetryableEvalError = lazyFunction(
 	() => loadEvalAgents().isRetryableEvalError,
 );
