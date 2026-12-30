@@ -392,6 +392,49 @@ describe('WorkflowSelectorParameterInput', () => {
 		expect(workflowsListStore.fetchWorkflow).toHaveBeenCalledWith(props.modelValue.value);
 	});
 
+	it.each([
+		[
+			'an expression',
+			{ modelValue: { __rl: true, value: '=workflow-id', mode: 'list' }, isValueExpression: true },
+		],
+		[
+			'an expression in ID mode',
+			{ modelValue: { __rl: true, value: '=workflow-id', mode: 'id' }, isValueExpression: true },
+		],
+		['another workflow', { modelValue: { __rl: true, value: 'other-id', mode: 'list' } }],
+	] satisfies Array<[string, Partial<Props>]>)(
+		'does not restore the old workflow when the field changes to %s during the refresh',
+		async (_name, changedProps) => {
+			let resolveFetch = () => {};
+			workflowsListStore.fetchWorkflow.mockReturnValue(
+				new Promise((resolve) => {
+					resolveFetch = () => resolve(createTestWorkflow({ id: 'workflow-id' }));
+				}),
+			);
+			const { emitted, rerender } = renderComponent({
+				props: {
+					modelValue: { __rl: true, value: 'workflow-id', mode: 'list' },
+					path: '',
+					parameter: {
+						displayName: 'Workflow',
+						name: 'workflowId',
+						type: 'workflowSelector',
+						default: '',
+					},
+				},
+			});
+			expect(workflowsListStore.fetchWorkflow).toHaveBeenCalledWith('workflow-id');
+
+			await rerender(changedProps);
+			resolveFetch();
+			await flushPromises();
+
+			expect(emitted('update:modelValue') ?? []).not.toContainEqual([
+				expect.objectContaining({ value: 'workflow-id' }),
+			]);
+		},
+	);
+
 	it('should show parameter issues selector with resource link', async () => {
 		const props: Props = {
 			modelValue: {
