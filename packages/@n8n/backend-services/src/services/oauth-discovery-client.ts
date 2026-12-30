@@ -23,13 +23,13 @@ export type DiscoveryFetchOptions = { network?: DiscoveryNetworkRules };
 // An admin-supplied endpoint is fetched server-side, so it must be https.
 const HttpsUrl = z
 	.url()
-	.refine((url) => url.startsWith('https://'), { message: 'must be an https URL' });
+	.refine((url) => url.startsWith('https://'), { error: 'must be an https URL' });
 
 // The SSO login accepts an internal http identity provider.
 const HttpOrHttpsUrl = z
 	.url()
 	.refine((url) => url.startsWith('https://') || url.startsWith('http://'), {
-		message: 'must be an http or https URL',
+		error: 'must be an http or https URL',
 	});
 
 /** RFC 8414 fields. OIDC Discovery documents carry the same core fields, so one schema reads both. */

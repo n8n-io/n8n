@@ -27,7 +27,9 @@ describe('OutputItemSelect', () => {
 			isTableHoverOnboarded: false,
 		});
 		const user = userEvent.setup();
-		const { getByRole } = renderComponent();
+		const { getByRole, getByTestId } = renderComponent();
+		const itemInput = getByTestId('inline-expression-editor-item-input').querySelector('input');
+		expect(itemInput).toHaveValue('1');
 		const next = getByRole('button', { name: 'Next item' });
 		const previous = getByRole('button', { name: 'Previous item' });
 		expect(next).not.toBeDisabled();
@@ -40,6 +42,7 @@ describe('OutputItemSelect', () => {
 
 		await user.click(previous);
 		expect(mockNdvState.expressionOutputItemIndex).toBe(0);
+		expect(itemInput).toHaveValue('0');
 		expect(previous).toBeDisabled();
 		expect(next).not.toHaveAttribute('aria-disabled');
 		await user.click(next);

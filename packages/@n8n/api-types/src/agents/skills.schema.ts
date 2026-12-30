@@ -36,7 +36,7 @@ const optionalTake = z
 	.optional()
 	.transform((value) => (value === undefined || value === '' ? undefined : Number(value)))
 	.refine((value) => value === undefined || (Number.isInteger(value) && value > 0), {
-		message: 'Param `take` must be a positive integer',
+		error: 'Param `take` must be a positive integer',
 	})
 	.transform((value) => (value === undefined ? undefined : Math.min(value, SKILLS_MAX_PAGE_SIZE)))
 	.optional();
@@ -239,7 +239,7 @@ export class ListSkillsQueryDto extends Z.class({
 	attachableTo: z.string().max(36).optional(),
 	sortBy: z
 		.enum(SKILLS_SORT_OPTIONS, {
-			message: `sortBy must be one of: ${SKILLS_SORT_OPTIONS.join(', ')}`,
+			error: `sortBy must be one of: ${SKILLS_SORT_OPTIONS.join(', ')}`,
 		})
 		.optional(),
 	/**
@@ -270,7 +270,7 @@ export class ListSkillAgentsQueryDto extends Z.class({
 		.optional()
 		.transform((value) => (value === undefined || value === '' ? undefined : Number(value)))
 		.refine((value) => value === undefined || (Number.isInteger(value) && value > 0), {
-			message: 'Param `take` must be a positive integer',
+			error: 'Param `take` must be a positive integer',
 		})
 		.transform((value) =>
 			Math.min(value ?? SKILL_AGENTS_MAX_PAGE_SIZE, SKILL_AGENTS_MAX_PAGE_SIZE),

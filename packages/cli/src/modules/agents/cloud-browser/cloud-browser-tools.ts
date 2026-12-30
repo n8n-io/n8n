@@ -63,7 +63,7 @@ import {
 	CLOUD_BROWSER_TOOLKIT_TOOL_NAMES,
 	CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS,
 } from './cloud-browser.constants';
-import { registrableDomainOf } from './registrable-domain';
+import { hostnameOf, registrableDomainOf } from './registrable-domain';
 import { getRunOperationContext } from '../utils/run-operation-context';
 
 const CAPTURE_SECRET_TOOL_NAME = 'browser_capture_secret';
@@ -1015,12 +1015,6 @@ function windowChangeNote({ type, pageId }: CloudBrowserWindowChange, pageUrl?: 
 		`If you do not need it, close it with browser_tab_close and pageId "${pageId}". ` +
 		'When it closes, the tools act on the previous window again.'
 	);
-}
-
-/** The hostname of a page URL, or nothing when the URL has none. */
-function hostnameOf(pageUrl: string | undefined): string | undefined {
-	if (!pageUrl || !URL.canParse(pageUrl)) return undefined;
-	return new URL(pageUrl).hostname || undefined;
 }
 
 /** Like the browser location, the note goes first in the structured content, to stay visible when a large page is cut. */

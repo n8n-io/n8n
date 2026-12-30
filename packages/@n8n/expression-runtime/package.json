@@ -76,7 +76,6 @@
     "@types/md5": "^2.3.5",
     "esbuild": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:"
   },

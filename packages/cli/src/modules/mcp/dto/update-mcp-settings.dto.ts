@@ -11,7 +11,7 @@ const updateMcpSettingsShape = {
 const updateMcpSettingsSchema = z
 	.object(updateMcpSettingsShape)
 	.refine((value) => Object.values(value).some((setting) => setting !== undefined), {
-		message:
+		error:
 			'Provide at least one of mcpAccessEnabled, autoExposeNewWorkflows, preferencesEnabled or skillsEnabled',
 	});
 

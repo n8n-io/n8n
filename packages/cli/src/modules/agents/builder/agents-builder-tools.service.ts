@@ -320,10 +320,10 @@ const updateSkillFieldsSchema = z
 	})
 	.strict()
 	.refine((updates) => Object.keys(updates).length > 0, {
-		message: 'At least one skill field must be supplied.',
+		error: 'At least one skill field must be supplied.',
 	})
 	.refine((updates) => !(updates.instructions && updates.instructionEdits), {
-		message: 'Pass either instructions or instructionEdits, not both.',
+		error: 'Pass either instructions or instructionEdits, not both.',
 	});
 
 const updateSkillInputSchema = z
@@ -352,7 +352,7 @@ const updateTaskFieldsSchema = z
 	})
 	.strict()
 	.refine((updates) => Object.keys(updates).length > 0, {
-		message: 'At least one task field must be supplied.',
+		error: 'At least one task field must be supplied.',
 	});
 
 const updateTaskInputSchema = z

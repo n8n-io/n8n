@@ -52,7 +52,6 @@
     "@testcontainers/redis": "catalog:",
     "n8n-nodes-base": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "testcontainers": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:",

@@ -854,7 +854,7 @@ export const AgentJsonConfigBaseSchema = z.object({
 	hitlConfigurations: z
 		.array(AgentHitlConfigurationSchema)
 		.refine((entries) => new Set(entries.map(({ id }) => id)).size === entries.length, {
-			message: 'Human review IDs must be unique',
+			error: 'Human review IDs must be unique',
 		})
 		.optional(),
 	name: z.string().min(1).max(128),
@@ -904,7 +904,7 @@ export const AgentJsonConfigBaseSchema = z.object({
 		.refine(
 			(integrations) => integrations.filter((entry) => entry.type === 'n8n_chat').length <= 1,
 			{
-				message: 'Only one n8n Chat channel is allowed',
+				error: 'Only one n8n Chat channel is allowed',
 			},
 		)
 		.optional(),
@@ -912,7 +912,7 @@ export const AgentJsonConfigBaseSchema = z.object({
 		.array(McpServerConfigSchema)
 		.max(20)
 		.refine((servers) => new Set(servers.map((s) => s.name)).size === servers.length, {
-			message: 'MCP server names must be unique within an agent',
+			error: 'MCP server names must be unique within an agent',
 		})
 		.optional(),
 	vectorStores: z
@@ -921,7 +921,7 @@ export const AgentJsonConfigBaseSchema = z.object({
 		// Two stores must not register the same search tool, so compare the derived tool names.
 		.refine(
 			(stores) => new Set(stores.map((s) => getVectorStoreToolName(s.name))).size === stores.length,
-			{ message: 'Vector store names must be unique within an agent' },
+			{ error: 'Vector store names must be unique within an agent' },
 		)
 		.optional(),
 	config: z
@@ -1106,7 +1106,7 @@ export const AgentJsonConfigSchema = AgentJsonConfigBaseSchema.superRefine((conf
 export const RunnableAgentJsonConfigSchema = AgentJsonConfigBaseSchema.extend({
 	model: AgentModelSchema,
 	credential: z.string().refine((value) => value.trim().length > 0, {
-		message: 'Credential is required',
+		error: 'Credential is required',
 	}),
 }).superRefine(checkApprovalConfigurationReferences);
 

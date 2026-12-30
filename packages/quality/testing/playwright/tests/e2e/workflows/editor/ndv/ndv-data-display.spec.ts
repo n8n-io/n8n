@@ -1,5 +1,4 @@
 import { test, expect } from '../../../../../fixtures/base';
-import type { n8nPage } from '../../../../../pages/n8nPage';
 
 test.describe(
 	'NDV Data Display',
@@ -20,72 +19,43 @@ test.describe(
 				'prop2',
 			];
 
-			const setupSchemaWorkflow = async (n8n: n8nPage) => {
+			test('should keep the schema view across executions and collapse nested objects', async ({
+				n8n,
+			}) => {
+				const { outputPanel } = n8n.ndv;
 				await n8n.start.fromImportedWorkflow('Test_workflow_schema_test.json');
 				await n8n.canvas.clickZoomToFitButton();
 				await n8n.canvas.openNode('Set');
 				await n8n.ndv.execute();
-			};
+				await n8n.notifications.waitForNotificationAndClose('Node executed successfully');
 
-			test('should switch to output schema view and validate it', async ({ n8n }) => {
-				await setupSchemaWorkflow(n8n);
-				await n8n.ndv.outputPanel.switchDisplayMode('schema');
+				await test.step('should switch to output schema view and validate it', async () => {
+					await outputPanel.switchDisplayMode('schema');
 
-				for (const key of schemaKeys) {
-					await expect(n8n.ndv.outputPanel.getSchemaItem(key)).toBeVisible();
-				}
+					for (const key of schemaKeys) {
+						await expect(outputPanel.getSchemaItem(key)).toBeVisible();
+					}
+				});
+
+				await test.step('should preserve schema view after execution', async () => {
+					await n8n.ndv.execute();
+					await n8n.notifications.waitForNotificationAndClose('Node executed successfully');
+
+					for (const key of schemaKeys) {
+						await expect(outputPanel.getSchemaItem(key)).toBeVisible();
+					}
+				});
+
+				await test.step('should collapse and expand nested schema object', async () => {
+					await outputPanel.getSchemaItemToggle('objectValue').click();
+
+					for (const key of ['prop1', 'prop2']) {
+						await expect(outputPanel.getSchemaItem(key)).not.toBeInViewport();
+					}
+				});
 			});
 
-			test('should preserve schema view after execution', async ({ n8n }) => {
-				await setupSchemaWorkflow(n8n);
-				await n8n.ndv.outputPanel.switchDisplayMode('schema');
-				await n8n.ndv.execute();
-
-				for (const key of schemaKeys) {
-					await expect(n8n.ndv.outputPanel.getSchemaItem(key)).toBeVisible();
-				}
-			});
-
-			test('should collapse and expand nested schema object', async ({ n8n }) => {
-				await setupSchemaWorkflow(n8n);
-				const expandedObjectProps = ['prop1', 'prop2'];
-
-				await n8n.ndv.outputPanel.switchDisplayMode('schema');
-
-				for (const key of expandedObjectProps) {
-					await expect(n8n.ndv.outputPanel.getSchemaItem(key)).toBeVisible();
-				}
-
-				await n8n.ndv.outputPanel.getSchemaItemToggle('objectValue').click();
-
-				for (const key of expandedObjectProps) {
-					await expect(n8n.ndv.outputPanel.getSchemaItem(key)).not.toBeInViewport();
-				}
-			});
-
-			test('should not display pagination for schema', async ({ n8n }) => {
-				await setupSchemaWorkflow(n8n);
-
-				await n8n.ndv.clickBackToCanvasButton();
-				await n8n.canvas.deselectAll();
-				await n8n.canvas.nodeByName('Set').click();
-				await n8n.canvas.addNode('Customer Datastore (n8n training)');
-
-				await n8n.canvas.openNode('Customer Datastore (n8n training)');
-
-				await n8n.ndv.execute();
-
-				await expect(n8n.ndv.outputPanel.getItemsCountText('5 items')).toBeVisible();
-
-				await n8n.ndv.outputPanel.switchDisplayMode('schema');
-
-				const schemaItemsCount = await n8n.ndv.outputPanel.getSchemaItems().count();
-				expect(schemaItemsCount).toBeGreaterThan(0);
-
-				await n8n.ndv.outputPanel.switchDisplayMode('json');
-			});
-
-			test('should display large schema', async ({ n8n }) => {
+			test('should display large schema without pagination', async ({ n8n }) => {
 				await n8n.start.fromImportedWorkflow('Test_workflow_schema_test_pinned_data.json');
 				await n8n.canvas.clickZoomToFitButton();
 				await n8n.canvas.openNode('Set');
@@ -96,6 +66,7 @@ test.describe(
 
 				await n8n.ndv.outputPanel.switchDisplayMode('schema');
 
+				await expect(n8n.ndv.outputPanel.getSchemaItems().first()).toBeVisible();
 				await expect(n8n.ndv.outputPanel.getPagination()).toBeHidden();
 			});
 		});
@@ -116,9 +87,31 @@ test.describe(
 				await expect(n8n.ndv.outputPanel.getTableRowHighlights(1)).toContainText('US');
 
 				await n8n.ndv.execute();
+				// The panel makes a new search field when the run ends, and loses text typed just before
+				await expect(
+					n8n.notifications.getNotificationByTitle('Node executed successfully').first(),
+				).toBeVisible();
 
 				await expect(n8n.ndv.outputPanel.getSearchInput()).toBeVisible();
 				await expect(n8n.ndv.outputPanel.getSearchInput()).toHaveValue('US');
+
+				await test.step('should not show items count when searching in schema view', async () => {
+					await expect(n8n.ndv.outputPanel.getItemsCount()).toBeVisible();
+					await n8n.ndv.outputPanel.switchDisplayMode('schema');
+
+					await expect(n8n.ndv.outputPanel.getSearchInput()).toHaveValue('US');
+					await expect(n8n.ndv.outputPanel.getItemsCount()).toBeHidden();
+				});
+
+				await test.step('should show additional tooltip when searching in schema view if no matches', async () => {
+					await n8n.ndv.searchOutputData('foo');
+
+					await expect(
+						n8n.ndv.outputPanel.getBranchTab(
+							'To search field values, switch to table or JSON view.',
+						),
+					).toBeVisible();
+				});
 			});
 
 			test('Should render xml and html tags as strings and can search', async ({ n8n }) => {
@@ -197,8 +190,7 @@ test.describe(
 
 		test.describe('Schema & Data Views', () => {
 			test('should show data from the correct output in schema view', async ({ n8n }) => {
-				await n8n.start.fromBlankCanvas();
-				await n8n.canvas.importWorkflow('Test_workflow_multiple_outputs.json', 'Multiple outputs');
+				await n8n.start.fromImportedWorkflow('Test_workflow_multiple_outputs.json');
 				await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
 					'Workflow executed successfully',
 				);
@@ -220,39 +212,6 @@ test.describe(
 				await n8n.ndv.inputPanel.switchDisplayMode('schema');
 				await expect(n8n.ndv.inputPanel.getSchemaItem('onlyOnItem3')).toBeVisible();
 				await n8n.ndv.close();
-			});
-		});
-
-		test.describe('Search Functionality - Advanced', () => {
-			test('should not show items count when searching in schema view', async ({ n8n }) => {
-				await n8n.start.fromBlankCanvas();
-				await n8n.canvas.importWorkflow('Test_ndv_search.json', 'NDV Search Test');
-				await n8n.canvas.openNode('Edit Fields');
-				await expect(n8n.ndv.outputPanel.get()).toBeVisible();
-
-				await n8n.ndv.execute();
-				await n8n.ndv.outputPanel.switchDisplayMode('schema');
-				await n8n.ndv.searchOutputData('US');
-
-				await expect(n8n.ndv.outputPanel.getItemsCount()).toBeHidden();
-			});
-
-			test('should show additional tooltip when searching in schema view if no matches', async ({
-				n8n,
-			}) => {
-				await n8n.start.fromBlankCanvas();
-				await n8n.canvas.importWorkflow('Test_ndv_search.json', 'NDV Search Test');
-
-				await n8n.canvas.openNode('Edit Fields');
-				await expect(n8n.ndv.outputPanel.get()).toBeVisible();
-
-				await n8n.ndv.execute();
-				await n8n.ndv.outputPanel.switchDisplayMode('schema');
-				await n8n.ndv.searchOutputData('foo');
-
-				await expect(
-					n8n.ndv.outputPanel.getBranchTab('To search field values, switch to table or JSON view.'),
-				).toBeVisible();
 			});
 		});
 	},

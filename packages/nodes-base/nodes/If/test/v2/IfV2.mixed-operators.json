@@ -1,22 +1,44 @@
 {
-	"name": "Filter test",
+	"name": "Filter test with mixed operators",
 	"nodes": [
 		{
 			"parameters": {},
 			"id": "f332a7d1-31b4-4e78-b31e-9e8db945bf3f",
-			"name": "When clicking ‘Execute workflow’",
+			"name": "When clicking \"Execute Workflow\"",
 			"type": "n8n-nodes-base.manualTrigger",
 			"typeVersion": 1,
 			"position": [-60, 480]
 		},
 		{
 			"parameters": {
-				"jsCode": "return [\n  {\n    \"label\": \"Apple\",\n    tags: [],\n    meta: {foo: 'bar'}\n  },\n  {\n    \"label\": \"Banana\",\n    tags: ['exotic'],\n    meta: {}\n  },\n  {\n    \"label\": \"Pear\",\n    tags: ['other'],\n    meta: {}\n  },\n  {\n    \"label\": \"Orange\",\n    meta: {}\n  }\n]"
+				"data": [
+					{
+						"label": "Apple",
+						"tags": [],
+						"meta": {
+							"foo": "bar"
+						}
+					},
+					{
+						"label": "Banana",
+						"tags": ["exotic"],
+						"meta": {}
+					},
+					{
+						"label": "Pear",
+						"tags": ["other"],
+						"meta": {}
+					},
+					{
+						"label": "Orange",
+						"meta": {}
+					}
+				]
 			},
 			"id": "60697c7f-3948-4790-97ba-8aba03d02ac2",
 			"name": "Code",
-			"type": "n8n-nodes-base.code",
-			"typeVersion": 2,
+			"type": "n8n-nodes-testing.testData",
+			"typeVersion": 1,
 			"position": [160, 480]
 		},
 		{
@@ -82,9 +104,43 @@
 			"position": [600, 580]
 		}
 	],
-	"pinData": {},
+	"pinData": {
+		"Then": [
+			{
+				"json": {
+					"label": "Apple",
+					"tags": [],
+					"meta": {
+						"foo": "bar"
+					}
+				}
+			},
+			{
+				"json": {
+					"label": "Banana",
+					"tags": ["exotic"],
+					"meta": {}
+				}
+			},
+			{
+				"json": {
+					"label": "Pear",
+					"tags": ["other"],
+					"meta": {}
+				}
+			}
+		],
+		"Else": [
+			{
+				"json": {
+					"label": "Orange",
+					"meta": {}
+				}
+			}
+		]
+	},
 	"connections": {
-		"When clicking ‘Execute workflow’": {
+		"When clicking \"Execute Workflow\"": {
 			"main": [
 				[
 					{
