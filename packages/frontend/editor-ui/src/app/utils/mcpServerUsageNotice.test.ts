@@ -20,14 +20,23 @@ vi.mock('@/app/composables/useDependencies', () => ({
 }));
 
 const NoticeStub = defineComponent({ name: 'McpServerUsageNotice', render: () => null });
+const loadNotice = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/frontend-module-mcp-servers', () => ({
-	loadMcpServerUsageNotice: async () => NoticeStub,
+	loadMcpServerUsageNotice: loadNotice,
 }));
+
+const usedByOneServer: ResolvedDependenciesResult = {
+	dependencies: [
+		{ type: 'mcpServerUsage', id: 'server-1', name: 'Sales tools', projectId: 'project-1' },
+	],
+	inaccessibleCount: 0,
+};
 
 describe('mcpServerUsageNotice', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mocks.enabled.mockReturnValue(true);
+		loadNotice.mockResolvedValue(NoticeStub);
 	});
 
 	it('lists the servers that use the resource, and counts only the hidden servers', async () => {
@@ -65,6 +74,13 @@ describe('mcpServerUsageNotice', () => {
 		mocks.getDependencies.mockReturnValue(undefined);
 
 		await expect(mcpServerUsageNotice('skill', 'skill-1')).resolves.toBeNull();
+	});
+
+	it('gives nothing when the warning component does not load, so the action goes on', async () => {
+		mocks.getDependencies.mockReturnValue(usedByOneServer);
+		loadNotice.mockRejectedValue(new Error('Failed to fetch dynamically imported module'));
+
+		await expect(mcpServerUsageNotice('workflow', 'wf-1')).resolves.toBeNull();
 	});
 
 	it('asks nothing while custom MCP servers are off', async () => {
