@@ -30,8 +30,8 @@ export type PreviewTreeItem = {
 	/** A section counts these resources: workflows only in "Workflows", never projects or folders. */
 	memberKeys?: ResourceKey[];
 	/**
-	 * A dependency that users cannot select, because it is outside their access or in a personal
-	 * project. The row is locked: unchecked, disabled and muted, with the reason on a lock.
+	 * A dependency that the operation leaves out, so users cannot select it. The row is locked:
+	 * unchecked, disabled and muted, with the reason on a lock.
 	 */
 	locked?: LockedDependency;
 	/**
@@ -48,10 +48,10 @@ export type PreviewTreeItem = {
 
 export type LockedDependency = Pick<
 	PromotionMissingDependency,
-	'kind' | 'group' | 'accessible' | 'project'
+	'kind' | 'group' | 'reason' | 'accessible' | 'project'
 >;
 
-/** The groups of a dependency that a Promote does not carry, and that the tree shows as locked. */
+/** The groups of a dependency that the operation leaves out, and that the tree shows as locked. */
 const LOCKED_GROUPS = new Set<PromotionMissingDependency['group']>([
 	'personal',
 	'outside-access',
@@ -123,16 +123,48 @@ function toItem(
 	};
 }
 
-/** A credential that the Promote cannot carry. It has no resource, so the tree adds a row for it. */
-function lockedCredentialItem(dependency: PromotionMissingDependency): PreviewTreeItem {
-	const { kind, group, accessible, project } = dependency;
+const toLocked = ({
+	kind,
+	group,
+	reason,
+	accessible,
+	project,
+}: PromotionMissingDependency): LockedDependency => ({
+	kind,
+	group,
+	reason,
+	accessible,
+	...(project ? { project } : {}),
+});
+
+/** A dependency that the operation leaves out. It has no resource, so the tree adds a row for it. */
+function lockedItem(dependency: PromotionMissingDependency): PreviewTreeItem {
 	return {
-		id: `locked:credential:${dependency.id ?? dependency.name}`,
+		id: `locked:${dependency.kind}:${dependency.id ?? dependency.name}`,
 		label: dependency.name,
-		icon: resourceIcon('credential'),
+		icon: resourceIcon(dependency.kind),
 		kind: 'resource',
-		locked: { kind, group, accessible, ...(project ? { project } : {}) },
+		locked: toLocked(dependency),
 	};
+}
+
+/**
+ * The left-out dependencies of one kind that have no resource in the preview. The check can have
+ * more than one entry for a dependency, one for each reason. The tree has one row for each.
+ */
+function leftOutOf(
+	kind: PromotionMissingDependency['kind'],
+	dependencies: readonly PromotionMissingDependency[],
+	known: ReadonlySet<ResourceKey>,
+): PromotionMissingDependency[] {
+	const byId = new Map<string, PromotionMissingDependency>();
+	for (const entry of dependencies) {
+		if (entry.kind !== kind || !LOCKED_GROUPS.has(entry.group)) continue;
+		if (entry.id && known.has(`${kind}:${entry.id}`)) continue;
+		const id = entry.id ?? entry.name;
+		if (!byId.has(id)) byId.set(id, entry);
+	}
+	return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function hierarchyItems(resources: PromotionResource[]): PreviewTreeItem[] {
@@ -203,41 +235,15 @@ function outsideWorkflowRows(
 			}
 			return [
 				{
-					item: toItem(resource, undefined, {
-						kind: entry.kind,
-						group: entry.group,
-						accessible: entry.accessible,
-						project: entry.project,
-					}),
+					item: toItem(resource, undefined, toLocked(entry)),
 					project: entry.project,
 					ownPersonal,
 				},
 			];
 		}),
-		...dependencies
-			.filter(
-				(entry) =>
-					entry.kind === 'workflow' &&
-					LOCKED_GROUPS.has(entry.group) &&
-					!(entry.id && known.has(`workflow:${entry.id}`)),
-			)
-			.map(
-				(entry): OutsideWorkflow => ({
-					item: {
-						id: `locked:workflow:${entry.id ?? entry.name}`,
-						label: entry.name,
-						icon: resourceIcon('workflow'),
-						kind: 'resource',
-						locked: {
-							kind: entry.kind,
-							group: entry.group,
-							accessible: entry.accessible,
-							...(entry.project ? { project: entry.project } : {}),
-						},
-					},
-					project: entry.project,
-				}),
-			),
+		...leftOutOf('workflow', dependencies, known).map(
+			(entry): OutsideWorkflow => ({ item: lockedItem(entry), project: entry.project }),
+		),
 	];
 	if (outside.length === 0) return [];
 
@@ -298,7 +304,7 @@ export function buildPreviewTree(
 	/** The dependencies that listed workflows use and that no longer exist on the source. */
 	warnings: readonly PromotionDependencyWarning[] = [],
 	options: {
-		/** Promote knows which workflows of other projects the branch lacks, so it lists only those. */
+		/** Lists only the workflows of other projects that `dependencies` names as missing. */
 		missingOnly?: boolean;
 	} = {},
 ): PreviewTreeItem[] {
@@ -358,19 +364,12 @@ export function buildPreviewTree(
 		});
 	}
 
-	const lockedCredentials = dependencies
-		.filter(
-			(entry) =>
-				entry.kind === 'credential' &&
-				LOCKED_GROUPS.has(entry.group) &&
-				!(entry.id && known.has(`credential:${entry.id}`)),
-		)
-		.sort((a, b) => a.name.localeCompare(b.name))
-		.map(lockedCredentialItem);
-
 	for (const group of GROUP_ORDER) {
 		const members = groups.get(group) ?? [];
-		const locked = group === 'credential' ? lockedCredentials : [];
+		const locked =
+			group === 'credential' || group === 'dataTable'
+				? leftOutOf(group, dependencies, known).map(lockedItem)
+				: [];
 		if (members.length === 0 && locked.length === 0) continue;
 		sections.push({
 			id: `group:${group}`,

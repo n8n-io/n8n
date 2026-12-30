@@ -20,7 +20,10 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 import { usePromotionBindingCreation } from '../../composables/usePromotionBindingCreation';
 import { usePromotionBindings } from '../../composables/usePromotionBindings';
-import { usePromotionPreviewLabels } from '../../composables/usePromotionPreviewLabels';
+import {
+	usePromotionPreviewLabels,
+	WORKFLOW_DETAILS,
+} from '../../composables/usePromotionPreviewLabels';
 import {
 	PROMOTE_GROUP_STATUS,
 	PROMOTE_STATUS_STYLES,
@@ -319,13 +322,6 @@ function dependencyDescription(
 	);
 }
 
-/** Why the workflows cannot use a sub-workflow or an error workflow on this instance after an Apply. */
-const WORKFLOW_DETAILS: Partial<Record<PromotionMissingDependencyReason, BaseTextKey>> = {
-	'not-on-instance': 'promotions.preview.blockers.workflow.notOnInstance',
-	archived: 'promotions.preview.blockers.workflow.archived',
-	'caller-policy': 'promotions.preview.blockers.workflow.callerPolicy',
-};
-
 /**
  * With `target-selected`, the Apply itself archives or deletes the workflow. The text tells what
  * the Apply does, because the workflow is not in that state yet.
@@ -398,39 +394,22 @@ function includeAction(
 	};
 }
 
-/**
- * Apply: why the workflows cannot use a sub-workflow or an error workflow of "Outside your
- * access". The user cannot change the workflow, so no text asks the user to.
- */
-const OUTSIDE_WORKFLOW_DETAILS: Partial<Record<PromotionMissingDependencyReason, BaseTextKey>> = {
-	'not-on-instance': 'promotions.preview.blockers.workflow.notOnInstance',
-	archived: 'promotions.preview.blockers.workflow.archived.noAccess',
-	'caller-policy': 'promotions.preview.blockers.workflow.callerPolicy.noAccess',
-};
+const ON_INSTANCE_REASONS = new Set<PromotionMissingDependencyReason>([
+	'not-shared',
+	'incompatible-usage-scope',
+	'archived',
+	'caller-policy',
+]);
 
 // Apply: what the row of a dependency outside the access of the user shows, by its reason.
 function outsideAccessOnApply({
 	kind,
 	reason,
 }: PromotionMissingDependency): Pick<BlockerRow, 'status' | 'detail' | 'disabledAction'> {
-	// The credential is on this instance, so the row offers nothing to add.
-	if (reason === 'not-shared' || reason === 'incompatible-usage-scope') {
-		return {
-			status: status('outside'),
-			detail: i18n.baseText('promotions.preview.blockers.credential.notUsable'),
-		};
-	}
-	// The data table does not exist where the workflows look for it, so nobody can add it here.
-	if (kind === 'dataTable') {
-		return {
-			status: status('outside'),
-			detail: i18n.baseText('promotions.preview.blockers.dataTable.notFound'),
-		};
-	}
-	const detailKey = kind === 'workflow' ? OUTSIDE_WORKFLOW_DETAILS[reason] : undefined;
-	const detail = detailKey && i18n.baseText(detailKey);
-	// The workflow is on this instance, so the row offers nothing to add.
-	if (reason === 'archived' || reason === 'caller-policy') {
+	const detail = labels.outsideDetailOnApply({ kind, reason });
+	// The credential or the workflow is on this instance, so the row offers nothing to add. A data
+	// table does not exist where the workflows look for it, so nobody can add it here.
+	if (ON_INSTANCE_REASONS.has(reason) || kind === 'dataTable') {
 		return { status: status('outside'), detail };
 	}
 	// Apply cannot add a dependency that users cannot access. The button of the action only says why.

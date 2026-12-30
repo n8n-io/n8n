@@ -1,5 +1,7 @@
 import {
 	deletedWorkflowWarning,
+	notOnBranchCredential,
+	notOnBranchDataTable,
 	otherProjectCredential,
 	outsideAccessWorkflow,
 	personalCredential,
@@ -39,6 +41,24 @@ describe('promotion preview tree', () => {
 		expect(group?.children?.[3].locked).toMatchObject({ group: 'personal', accessible: true });
 		// A locked row is not a resource, so the selection of the group does not count it.
 		expect(group?.memberKeys).toEqual(['credential:c1', 'credential:c2']);
+	});
+
+	it('should add one locked row, last in its group, for a data table that the branch does not hold', () => {
+		const locked = buildPreviewTree(billingPreview(), labels, [
+			notOnBranchDataTable,
+			// The check has one entry for each reason, and the tree has one row for each dependency.
+			notOnBranchCredential,
+			{ ...notOnBranchCredential, reason: 'not-shared' },
+		]);
+		const rowsOf = (id: string) =>
+			locked.find((item) => item.id === id)?.children?.map((item) => item.id);
+
+		expect(rowsOf('group:dataTable')).toEqual(['dataTable:t1', 'locked:dataTable:dt9']);
+		expect(rowsOf('group:credential')).toEqual([
+			'credential:c2',
+			'credential:c1',
+			'locked:credential:c9',
+		]);
 	});
 
 	it('should lock a workflow of another project, under its project or under "Other projects"', () => {
