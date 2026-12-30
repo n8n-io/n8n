@@ -61,7 +61,7 @@ import { TsAiGym } from '../gym/ts-ai-gym';
 import { HeldActionCommitService } from '../held-action-commit.service';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
-import type { SimulationSession } from '../simulation-session';
+import { SIMULATED_REVIEW_DETAIL, type SimulationSession } from '../simulation-session';
 import {
 	HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
 	IDLE_SESSION_TTL_MS,
@@ -433,9 +433,12 @@ export function describeTestChatAcrossMains(
 		}
 
 		/** Runs one node tool as the agent runtime does, and returns its output items. */
-		async function callTool(session: SimulationSession, name: ToolName) {
+		async function callTool(
+			session: SimulationSession,
+			name: ToolName,
+			toolCallId = `tc-${++toolCalls}`,
+		) {
 			const node = nodeTools[name];
-			const toolCallId = `tc-${++toolCalls}`;
 			const tool: BuiltTool = {
 				name,
 				description: name,
@@ -627,22 +630,13 @@ export function describeTestChatAcrossMains(
 					await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
 					await find;
 
-					// The end of the turn: the save must not wait for the LLM mock world.
-					let saved = false;
-					void session.saveWorld().then(() => {
-						saved = true;
-					});
-					await vi.waitFor(async () => {
-						await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
-						expect(saved).toBe(true);
-					});
+					// The end of the turn: no call waits for the LLM mock world, so it stopped and the save
+					// does not wait for it. The test fails on its time limit when the save waits.
+					expect(llmMock.openWorld.mock.calls[0][0].signal?.aborted).toBe(true);
+					await session.saveWorld();
 				} finally {
 					vi.useRealTimers();
 				}
-				expect(logger.warn).toHaveBeenCalledWith(
-					'The LLM mock world of a test chat did not open in time, so it is not saved',
-					{ worldId: session.worldId, timeoutMs: LLM_MOCK_CALL_TIMEOUT_MS },
-				);
 
 				// The next turn on another main gets the Gym world of the turn, with its held action.
 				const read = await turn(mainB, testChatId, 'Read_Slack');
@@ -682,6 +676,20 @@ export function describeTestChatAcrossMains(
 				]);
 				expect(mainB.replay).toHaveBeenCalledTimes(1);
 				expect(mainA.replay).not.toHaveBeenCalled();
+			});
+
+			it('says that a review was simulated when another main resumes the call', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				// The guardrail flags the call on main A. The call then waits for the user to confirm.
+				const waiting = await startTurn(mainA, testChatId);
+				waiting.instrumentation().onReviewSimulated?.('tc-review');
+				await waiting.saveWorld();
+
+				const resumed = await startTurn(mainB, testChatId);
+				await callTool(resumed, 'Send_Slack', 'tc-review');
+
+				expect(resumed.takeDecision('tc-review')?.detail).toBe(SIMULATED_REVIEW_DETAIL);
 			});
 
 			it('replays a held action once when two mains commit it at the same time', async () => {
@@ -1595,6 +1603,20 @@ export function describeTestChatAcrossMains(
 				await lockedTurn(mainB, testChatId);
 
 				expect(startEvents(mainA, mainB)).toEqual(['main-a']);
+			});
+
+			it('is sent once when a first turn stops before its agent starts and another main continues', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const input = inputOf(testChatId);
+				// Both mains open the new chat before one of them marks it.
+				await mainA.sessions.openForDraftRun(input);
+				const onB = await mainB.sessions.openForDraftRun(input);
+
+				await onB!.markTestChat();
+				await mainA.sessions.keepUnstartedTestChat(input);
+
+				expect(startEvents(mainA, mainB)).toEqual(['main-b']);
 			});
 
 			it('is not sent again after a reset, on another main, or after a restart', async () => {

@@ -419,6 +419,7 @@ export class N8nPackagesService {
 			writer,
 			// Routes project-owned data tables into their project namespace; others stay top-level.
 			projectTargetsById,
+			keepMissingDataTableReferences: request.keepMissingDataTableReferences,
 		});
 
 		const workflowRequirementExportResult = await this.workflowRequirementExporter.export({
