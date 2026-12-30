@@ -204,6 +204,9 @@ function isMatch(
  * values may share one too, because the candidates in a group are still compared with `isEntriesEqual`.
  *
  * Returns `undefined` for a value that can be equal to values with another token.
+ *
+ * The contents of objects and arrays are not part of the token, so items that have one in a match field are
+ * still compared one by one.
  */
 function getValueToken(value: unknown, useFuzzyCompare: boolean) {
 	const isObject = typeof value === 'object' && value !== null;
