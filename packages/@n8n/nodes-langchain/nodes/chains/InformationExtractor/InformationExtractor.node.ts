@@ -273,7 +273,7 @@ export class InformationExtractor implements INodeType {
 				jsonSchema = parseJsonSchemaParameter(inputSchema);
 			}
 
-			const zodSchema = convertJsonSchemaToZod<z.ZodSchema<object>>(jsonSchema);
+			const zodSchema = convertJsonSchemaToZod<z.ZodType<object>>(jsonSchema);
 
 			parser = OutputFixingParser.fromLLM(llm, StructuredOutputParser.fromZodSchema(zodSchema));
 		}

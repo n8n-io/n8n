@@ -128,6 +128,7 @@ export class ErrorWorkflowStarter {
 			callerContext: resolution.callerContext,
 			errorSource: { executionId: execution.id, workflowId: execution.workflowId },
 			resolveErrorWorkflowOnFailure: resolution.resolveErrorWorkflowOnFailure,
+			deadline: resolution.deadline ?? undefined,
 		});
 	}
 

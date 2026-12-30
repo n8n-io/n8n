@@ -1,6 +1,6 @@
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { RunnableConfig } from '@langchain/core/runnables';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { createEvaluatorChain, invokeEvaluatorChain } from './evaluator-chain';
 import type { EvalCriteria } from './judge-panel';

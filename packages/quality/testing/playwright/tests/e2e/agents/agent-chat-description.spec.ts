@@ -130,6 +130,7 @@ test.describe(
 			const userMessage = transcript.getMessageText(prompt);
 			const toolStep = transcript.getToolStepText(/^Close plan/i);
 			const taskReply = transcript.getTaskSummaryText(reply);
+			await transcript.getWorkGroupToggle().click();
 			await expect(userMessage).toHaveCSS('font-size', '16px');
 			await expect(toolStep).toHaveCSS('font-size', '16px');
 			await expect(taskReply).toHaveCSS('font-size', '16px');

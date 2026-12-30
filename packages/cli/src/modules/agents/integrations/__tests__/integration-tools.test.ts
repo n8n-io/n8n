@@ -9,7 +9,7 @@ import {
 	encodeIntegrationMessageContext,
 	readIntegrationMessageContext,
 } from '../integration-message-context';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import {
 	createIntegrationActionTool,

@@ -1,6 +1,6 @@
 import { DynamicStructuredTool, DynamicTool } from '@langchain/classic/tools';
 import type { EngineResponse, IDataObject } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { buildHitlNodeInput, createEngineRequests } from '../createEngineRequests';
 import { processHitlResponses } from '../processHitlResponses';

@@ -5,11 +5,12 @@ import {
 	type InstanceAiEvalAgentRunOptions,
 } from '@n8n/api-types';
 import { Container, Service } from '@n8n/di';
-import { ExecutionsConfig } from '@n8n/config';
 import { TransactionRunner, type User } from '@n8n/db';
 import { UserError } from '@n8n/errors';
 
 import { CredentialsService } from '@/credentials/credentials.service';
+import { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
+import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-availability.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AgentChatAttachmentService } from '../agent-chat-attachment.service';
@@ -45,6 +46,7 @@ import type {
 	AgentEvaluationSkippedFeature,
 } from './agent-evaluation.contracts';
 import { EvalAgentMemoryReader, type StoredMemory } from './agent-evaluation-memory-reader';
+import { createEvalWakeupTimerStore, type EvalWakeupTimerStore } from './eval-wakeup-timer.service';
 import { pruneConfigForEval, summarizeTools } from './evaluation-config';
 
 /** Production attaches these on the turn. Eval generate options do not carry them. */
@@ -55,6 +57,10 @@ function evalRunOptions(runtime: ReconstructedAgentRuntime): AgentEvaluationRunt
 			sessionId: scope.sessionId,
 			agentId: scope.agentId,
 			...(runtime.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(runtime.budget?.alertConfigurationId
+				? { alertConfigurationId: runtime.budget.alertConfigurationId }
+				: {}),
+			...(runtime.guardrailApproval ? { approvalContext: runtime.guardrailApproval } : {}),
 		};
 		return withToolGuardrails(withBudgetGuardrail(options, budgetInput), {
 			toolGuardrails: runtime.toolGuardrails,
@@ -71,13 +77,12 @@ function evalRunOptions(runtime: ReconstructedAgentRuntime): AgentEvaluationRunt
 type EvalThreadDeletionRefs = Extract<
 	Awaited<ReturnType<AgentExecutionThreadRepository['deleteSession']>>,
 	{ status: 'deleted' }
->['refs'];
+>['refs'][number];
 
 @Service()
 export class AgentEvaluationService {
 	constructor(
 		private readonly settings: AgentsSettingsService,
-		private readonly executionsConfig: ExecutionsConfig,
 		private readonly repository: AgentRepository,
 		private readonly skillRefs: AgentSkillRefsService,
 		private readonly reconstruction: AgentRuntimeReconstructionService,
@@ -89,6 +94,8 @@ export class AgentEvaluationService {
 		private readonly backgroundJobRepository: AgentBackgroundJobRepository,
 		private readonly chatAttachments: AgentChatAttachmentService,
 		private readonly executionLogs: AgentExecutionLogStore,
+		private readonly knowledgeStorageUsage: KnowledgeStorageUsageService,
+		private readonly knowledgeAvailability: KnowledgeAvailabilityService,
 	) {}
 
 	/** The zone that `get_environment` reports to an Agent run with this clock. */
@@ -146,36 +153,26 @@ export class AgentEvaluationService {
 					await this.backgroundJobs.cancelForSession(entry.agentId, entry.threadId);
 				}
 
-				const externalCleanups: Array<{
-					threadId: string;
-					agentId: string;
-					refs: EvalThreadDeletionRefs;
-				}> = [];
-				await this.txRunner.run({}, async (ctx) => {
+				const deletion = await this.txRunner.run({}, async (ctx) => {
 					await this.backgroundJobRepository.deleteByParentThreadIds(
 						lineage.map((entry) => entry.threadId),
 						ctx,
 					);
-
-					for (const entry of [...lineage].reverse()) {
-						const deletion = await this.threads.deleteSession(
-							params.projectId,
-							entry.agentId,
-							entry.threadId,
-							params.userId,
-							ctx,
-						);
-						if (deletion?.status === 'deleted') {
-							externalCleanups.push({ ...entry, refs: deletion.refs });
-						}
-					}
+					return await this.threads.deleteSession(
+						params.projectId,
+						params.agentId,
+						rootThreadId,
+						params.userId,
+						ctx,
+					);
 				});
 
-				for (const { threadId, agentId, refs } of externalCleanups) {
-					if (refs.attachmentBinaryDataIds.length > 0) {
-						await this.chatAttachments.deleteStoredData(refs.attachmentBinaryDataIds, { threadId });
+				if (deletion?.status !== 'deleted') continue;
+				for (const { threadId, agentId, attachmentBinaryDataIds, executionLogs } of deletion.refs) {
+					if (attachmentBinaryDataIds.length > 0) {
+						await this.chatAttachments.deleteStoredData(attachmentBinaryDataIds, { threadId });
 					}
-					await this.deleteExternalExecutionLogs(agentId, threadId, refs.executionLogs);
+					await this.deleteExternalExecutionLogs(agentId, threadId, executionLogs);
 				}
 			} catch {
 				// Best-effort cleanup: ignore missing or already-removed eval threads.
@@ -203,9 +200,9 @@ export class AgentEvaluationService {
 	async evalBackgroundJobs(threadId: string): Promise<AgentEvaluationBackgroundJobs> {
 		// Settles orphaned rows first, so a lost run does not look like a running job.
 		const jobs = await this.backgroundJobs.listForThread(threadId);
-		const unreceived = (await this.backgroundJobRepository.findWakeableUnconsumed(threadId)).filter(
-			(job) => job.status !== 'suspended',
-		);
+		const unreceived = (
+			await this.backgroundJobRepository.findWakeableUnconsumed(threadId, {})
+		).filter((job) => job.status !== 'suspended');
 		return {
 			running: jobs.filter((job) => job.status === 'running').length,
 			awaitingApproval: jobs.filter((job) => job.status === 'suspended').length,
@@ -270,9 +267,6 @@ export class AgentEvaluationService {
 		agentId: string,
 		abortSignal?: AbortSignal,
 	) {
-		if (this.executionsConfig.mode === 'queue') {
-			return 'Agent eval execution requires main process mode — queue mode is not supported.';
-		}
 		if (!(await raceWithAbort(async () => await this.settings.getEnabled(), abortSignal))) {
 			return 'Agents are disabled. Ask an instance admin to enable them in Settings > Agents.';
 		}
@@ -315,7 +309,15 @@ export class AgentEvaluationService {
 					'Chat integrations are not attached in eval runs — the harness drives the agent directly.',
 			});
 		}
+		// The knowledge tools still run and give the model this error, so the result says why scores drop.
+		const knowledgeOffReason = this.knowledgeAvailability.isModuleActive()
+			? await this.knowledgeStorageUsage.getOverLimitMessage(agentId, {})
+			: undefined;
+		if (knowledgeOffReason) {
+			skippedFeatures.push({ feature: 'knowledge', reason: knowledgeOffReason });
+		}
 		const detached = Object.assign(new Agent(), saved, { schema: pruned.config, integrations: [] });
+		const evalWakeupTimers = createEvalWakeupTimerStore();
 		return {
 			preparation: {
 				config: structuredClone(config),
@@ -328,6 +330,7 @@ export class AgentEvaluationService {
 						{ agent: detached, skillRefs: pruned.skillRefs },
 						skippedFeatures,
 						instrumentation,
+						evalWakeupTimers,
 						abortSignal,
 						runOptions.previewChat,
 					),
@@ -340,7 +343,11 @@ export class AgentEvaluationService {
 		projectId: string,
 		snapshot: { agent: ProjectAgent; skillRefs: AgentSkillRefs },
 		skippedFeatures: AgentEvaluationSkippedFeature[],
-		instrumentation: Omit<AgentRuntimeInstrumentation, 'transformDelegatedAgentConfig'>,
+		instrumentation: Omit<
+			AgentRuntimeInstrumentation,
+			'transformDelegatedAgentConfig' | 'wakeupTimers'
+		>,
+		evalWakeupTimers: EvalWakeupTimerStore,
 		abortSignal?: AbortSignal,
 		previewChat?: boolean,
 	) {
@@ -357,7 +364,7 @@ export class AgentEvaluationService {
 				'test',
 				undefined,
 				user,
-				this.runtimeInstrumentation(instrumentation, skippedFeatures),
+				this.runtimeInstrumentation(instrumentation, skippedFeatures, evalWakeupTimers),
 				'manual',
 				hashAgentSandboxPrincipal({ type: 'n8n-user', userId: user.id }),
 				{ abortSignal, previewChat },
@@ -369,11 +376,23 @@ export class AgentEvaluationService {
 	}
 
 	private runtimeInstrumentation(
-		instrumentation: Omit<AgentRuntimeInstrumentation, 'transformDelegatedAgentConfig'>,
+		instrumentation: Omit<
+			AgentRuntimeInstrumentation,
+			'transformDelegatedAgentConfig' | 'wakeupTimers'
+		>,
 		skippedFeatures: AgentEvaluationSkippedFeature[],
+		evalWakeupTimers: EvalWakeupTimerStore,
 	): AgentRuntimeInstrumentation {
+		const pinnedNow = instrumentation.pinnedClock?.now;
+		const wakeupNow =
+			pinnedNow !== undefined ? () => new Date(pinnedNow) : instrumentation.memoryClock;
+
 		return {
 			...instrumentation,
+			wakeupTimers: {
+				service: evalWakeupTimers.service(wakeupNow),
+				...(wakeupNow !== undefined ? { now: wakeupNow } : {}),
+			},
 			transformDelegatedAgentConfig: (childConfig, context) => {
 				const child = pruneConfigForEval(childConfig);
 				skippedFeatures.push(

@@ -44,7 +44,7 @@ import ExperimentalNodeDetailsDrawer from '@/features/workflows/canvas/experimen
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import ExperimentalFocusPanelHeader from '@/features/workflows/canvas/experimental/components/ExperimentalFocusPanelHeader.vue';
-import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
+import { type CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import { type CanvasNodeOrGroup } from '@/features/workflows/canvas/canvas.types';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useSetupPanelStore } from '@/features/setupPanel/setupPanel.store';
@@ -61,7 +61,7 @@ const props = defineProps<{
 const emit = defineEmits<{
 	focus: [];
 	saveKeyboardShortcut: [event: KeyboardEvent];
-	contextMenuAction: [action: ContextMenuAction, nodeIds: string[]];
+	canvasMenuAction: [action: CanvasMenuAction, nodeIds: string[]];
 }>();
 
 // ESLint: false positive
@@ -557,7 +557,7 @@ function onRenameNode(value: string) {
 			:node-ids="selectedNodeIds"
 			:is-read-only="isReadOnly"
 			@open-ndv="onOpenNdv"
-			@context-menu-action="(action, nodeIds) => emit('contextMenuAction', action, nodeIds)"
+			@canvas-menu-action="(action, nodeIds) => emit('canvasMenuAction', action, nodeIds)"
 		/>
 		<div v-else :class="[$style.content, $style.emptyContent]">
 			<div :class="$style.focusParameterWrapper">

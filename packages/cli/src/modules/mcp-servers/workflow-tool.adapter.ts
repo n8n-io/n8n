@@ -14,12 +14,19 @@ import {
 	type WorkflowToolRunOptions,
 	type WorkflowToolRunResult,
 } from '@n8n/backend-module-mcp-servers';
-import { SharedWorkflowRepository, type User, WorkflowRepository } from '@n8n/db';
+import {
+	type OperationContext,
+	SharedWorkflowRepository,
+	type User,
+	WorkflowRepository,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
+import { parseTraceParent } from '@opentelemetry/core';
 import type { INodeExecutionData } from 'n8n-workflow';
 
 import { ExecutionService } from '@/executions/execution.service';
+import { listenToWorkflowTrace } from '@/observability/workflow-trace-listener';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-loader.service';
 import { collectResultItems } from '@/workflows/callable/callable-workflow-result';
@@ -106,13 +113,32 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		super();
 	}
 
-	async list(projectId: string, workflowIds?: string[]): Promise<WorkflowToolListItem[]> {
-		const owned = await this.sharedWorkflowRepository.findOwnedWorkflowIdsByProjects([projectId]);
+	async canAddWorkflows(user: User, projectId: string): Promise<boolean> {
+		return await userHasScopes(
+			user,
+			['workflow:list', 'workflow:read', 'workflow:execute'],
+			false,
+			{
+				projectId,
+			},
+		);
+	}
+
+	async list(
+		projectId: string,
+		workflowIds?: string[],
+		ctx?: OperationContext,
+	): Promise<WorkflowToolListItem[]> {
+		const owned = await this.sharedWorkflowRepository.findOwnedWorkflowIdsByProjects(
+			[projectId],
+			ctx,
+		);
 		const wanted = workflowIds ? new Set(workflowIds) : undefined;
 		const ids = wanted ? owned.filter((id) => wanted.has(id)) : owned;
 		if (ids.length === 0) return [];
 		const workflows = await this.workflowRepository.findByIds(ids, {
 			fields: ['name', 'description', 'isArchived'],
+			ctx,
 		});
 		return workflows
 			.filter((workflow) => !workflow.isArchived)
@@ -123,14 +149,36 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 			}));
 	}
 
-	async check(projectId: string, workflowId: string): Promise<WorkflowToolCheck> {
+	async publishedVersionIds(
+		projectId: string,
+		workflowIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string | null>> {
+		const owned = new Set(
+			await this.sharedWorkflowRepository.findOwnedWorkflowIdsByProjects([projectId], ctx),
+		);
+		const ids = workflowIds.filter((id) => owned.has(id));
+		const workflows = await this.workflowRepository.findByIds(ids, {
+			fields: ['activeVersionId'],
+			ctx,
+		});
+		const versions = new Map(workflows.map((workflow) => [workflow.id, workflow.activeVersionId]));
+		return new Map(workflowIds.map((id) => [id, versions.get(id) ?? null]));
+	}
+
+	async check(
+		projectId: string,
+		workflowId: string,
+		ctx?: OperationContext,
+	): Promise<WorkflowToolCheck> {
 		const check = await this.runner.check(projectId, workflowId, {
+			ctx,
 			supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
 		});
 		if (check.callable) return check;
 		return {
 			callable: false,
-			reason: await this.classifyRefusal(projectId, workflowId, check.reason),
+			reason: await this.classifyRefusal(projectId, workflowId, check.reason, ctx),
 		};
 	}
 
@@ -146,7 +194,7 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		if (described.callable) return described;
 		return {
 			callable: false,
-			reason: await this.classifyRefusal(projectId, workflowId, described.reason),
+			reason: await this.classifyRefusal(projectId, workflowId, described.reason, options?.ctx),
 		};
 	}
 
@@ -229,10 +277,24 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		input: unknown,
 		options: WorkflowToolRunOptions,
 	): Promise<WorkflowToolRunResult> {
-		const result = await this.runner.run(projectId, workflowId, input, {
-			...options,
-			supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
-		});
+		const run = async () =>
+			await this.runner.run(projectId, workflowId, input, {
+				...options,
+				supportedTriggers: SUPPORTED_CUSTOM_MCP_WORKFLOW_TRIGGERS,
+			});
+		// A sub-workflow also starts inside the run, so keep the trace of each execution.
+		const traceparents = new Map<string, string>();
+		const result = options.collectTrace
+			? await listenToWorkflowTrace((id, traceparent) => traceparents.set(id, traceparent), run)
+			: await run();
+		if ('executionId' in result) {
+			if (!options.collectTrace) return result;
+			const traceparent = traceparents.get(result.executionId);
+			return {
+				...result,
+				spanContext: (traceparent && parseTraceParent(traceparent)) || undefined,
+			};
+		}
 		if (result.status !== 'refused') return result;
 		return {
 			status: 'refused',
@@ -244,18 +306,27 @@ export class WorkflowToolAdapter extends WorkflowToolPort {
 		projectId: string,
 		workflowId: string,
 		reason: CallableWorkflowRefusal,
+		ctx?: OperationContext,
 	): Promise<WorkflowToolRefusal> {
 		if (reason !== 'not_found') return reason;
 		// The builder can move the workflow back, so a move is not a delete.
-		return (await this.isOwnedByAnotherProject(projectId, workflowId)) ? 'moved' : 'not_found';
+		return (await this.isOwnedByAnotherProject(projectId, workflowId, ctx)) ? 'moved' : 'not_found';
 	}
 
-	private async isOwnedByAnotherProject(projectId: string, workflowId: string): Promise<boolean> {
-		const owners = await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds([workflowId]);
+	private async isOwnedByAnotherProject(
+		projectId: string,
+		workflowId: string,
+		ctx?: OperationContext,
+	): Promise<boolean> {
+		const owners = await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(
+			[workflowId],
+			ctx,
+		);
 		const owner = owners.get(workflowId);
 		if (!owner || owner.id === projectId) return false;
 		const [workflow] = await this.workflowRepository.findByIds([workflowId], {
 			fields: ['isArchived'],
+			ctx,
 		});
 		return !!workflow && !workflow.isArchived;
 	}

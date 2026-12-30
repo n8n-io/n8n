@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import { fireEvent, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { WAIT_INDEFINITELY, type ExecutionSummary } from 'n8n-workflow';
 import type { SelfHealingResultOutcome } from '@n8n/api-types';
 import GlobalExecutionsListItem from './GlobalExecutionsListItem.vue';
@@ -94,14 +95,15 @@ describe('GlobalExecutionsListItem', () => {
 		expect(emitted().retryOriginal).toBeTruthy();
 	});
 
-	it('should emit delete event on delete dropdown item click', async () => {
-		const { getByTestId, emitted } = renderComponent({
+	// LIGO-1702
+	it('emits delete from the actions menu labeled with the execution ID', async () => {
+		const { getByRole, emitted } = renderComponent({
+			global: { stubs: { N8nButton: false } },
 			props: {
 				execution: {
 					status: 'error',
-					id: 123,
-					stoppedAt: undefined,
-				} as unknown as ExecutionSummary,
+					id: '123',
+				} as ExecutionSummary,
 				workflowPermissions: {},
 				executionPermissions: {
 					delete: true,
@@ -109,8 +111,8 @@ describe('GlobalExecutionsListItem', () => {
 			},
 		});
 
-		await fireEvent.click(getByTestId('execution-actions-menu'));
-		await fireEvent.click(getByTestId('execution-delete-dropdown-item'));
+		await userEvent.click(getByRole('button', { name: 'More actions for execution 123' }));
+		await userEvent.click(getByRole('menuitem', { name: 'Delete' }));
 		expect(emitted().delete).toBeTruthy();
 	});
 
@@ -452,5 +454,42 @@ describe('GlobalExecutionsListItem', () => {
 		const executionTimeElement = getByTestId('execution-time');
 		expect(executionTimeElement).toBeVisible();
 		expect(executionTimeElement.textContent).toBe('30m 0s');
+	});
+
+	it('shows who started the execution in the run-by column', () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				execution: {
+					status: 'success',
+					id: 123,
+					runBy: { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' },
+				},
+			} as unknown as ExecutionSummary,
+		});
+
+		expect(getByTestId('execution-run-by')).toHaveTextContent('Ada Lovelace');
+	});
+
+	it.each([
+		['webhook', 'Webhook'],
+		['trigger', 'Trigger'],
+	])('names the source of a %s execution that no account started', (mode, label) => {
+		const { getByTestId } = renderComponent({
+			props: {
+				execution: { status: 'success', id: 123, mode },
+			} as unknown as ExecutionSummary,
+		});
+
+		expect(getByTestId('execution-run-by')).toHaveTextContent(label);
+	});
+
+	it('leaves the column empty for a manual execution with no recorded account', () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				execution: { status: 'success', id: 123, mode: 'manual' },
+			} as unknown as ExecutionSummary,
+		});
+
+		expect(getByTestId('execution-run-by')).toBeEmptyDOMElement();
 	});
 });

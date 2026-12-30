@@ -8,7 +8,7 @@ import { createScheduler } from '@n8n/scheduler';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
-import type { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
+import type { SchedulerMetricsCollector } from '@/metrics/prometheus/scheduler-metrics.collector';
 
 import { DurableScheduler } from '../durable-scheduler';
 import { POLL_TRIGGER_TASK_TYPE } from '../poll-trigger-node/poll-trigger-task';
@@ -16,7 +16,9 @@ import type { PollTriggerTaskHandler } from '../poll-trigger-node/poll-trigger-t
 import { SCHEDULE_TRIGGER_TASK_TYPE } from '../schedule-trigger-node/schedule-trigger-task';
 import type { ScheduleTriggerTaskHandler } from '../schedule-trigger-node/schedule-trigger-task-handler';
 import type { AgentScheduledJobOwner } from '../agent-scheduled-job-owner';
+import type { AgentSessionScheduledJobOwner } from '../agent-session-scheduled-job-owner';
 import { SystemTaskScheduledJobOwner } from '../system-tasks/system-task-scheduled-job-owner';
+import type { AgentQualityCheckScheduledJobOwner } from '../agent-quality-check-scheduled-job-owner';
 import type { WorkflowScheduledJobOwner } from '../workflow-scheduled-job-owner';
 
 // Keep the real exports (e.g. pollLookaheadSeconds) so the wiring is tested
@@ -55,6 +57,7 @@ describe('DurableScheduler', () => {
 		const workflowOwner = mock<WorkflowScheduledJobOwner>();
 		const agentOwner = mock<AgentScheduledJobOwner>();
 		const systemTaskOwner = new SystemTaskScheduledJobOwner(mock<ScheduledJobRepository>());
+		const agentSessionOwner = mock<AgentSessionScheduledJobOwner>();
 		const eventService = mock<EventService>();
 		const scheduler = new DurableScheduler(
 			logger,
@@ -86,11 +89,13 @@ describe('DurableScheduler', () => {
 			}),
 			scheduleTriggerTaskHandler,
 			pollTriggerTaskHandler,
-			mock<PrometheusSchedulerMetricsService>(),
+			mock<SchedulerMetricsCollector>(),
 			workflowOwner,
 			agentOwner,
 			systemTaskOwner,
+			agentSessionOwner,
 			eventService,
+			mock<AgentQualityCheckScheduledJobOwner>(),
 		);
 		return {
 			scheduler,

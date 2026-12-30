@@ -114,6 +114,15 @@ export const baseConfig = mergeConfig(createVitestConfigWithDecorators(), {
 		// mocks into the `@n8n/di` Container (`mockInstance`), and a shared worker
 		// would leak that state across files.
 		pool: 'forks',
+		// The CJS entry points and setup files must share the version and key provider.
+		server: {
+			deps: {
+				external: [
+					/\/backend-common\/dist\/n8n-version\.js$/,
+					/\/core\/dist\/encryption\/encryption-key-proxy\.js$/,
+				],
+			},
+		},
 		globalSetup: ['./test/global-setup.ts'],
 		setupFiles: [
 			'./test/setup-test-folder.ts',

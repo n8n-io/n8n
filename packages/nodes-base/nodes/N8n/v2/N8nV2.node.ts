@@ -7,18 +7,27 @@ import {
 } from 'n8n-workflow';
 
 import { N8N_CLIENT_HEADER, N8N_CLIENT_N8N_NODE } from '@n8n/constants';
-import { getProjectRoles } from '../shared/ProjectRoles';
+import { getGlobalRoles, getProjectRoles } from '../shared/Roles';
 import { searchWorkflows } from '../shared/WorkflowLocator';
+import { sendArrayBodyAsJson, splitArrayResponse } from './ArrayPayloads';
 import { publicApiErrorRouting } from './PublicApiError';
 import { properties } from './generated/properties.generated';
 
-const withPublicApiErrors = (property: INodeProperties): INodeProperties =>
-	property.name === 'resource' ? { ...property, routing: publicApiErrorRouting } : property;
+const resourceRouting = {
+	...publicApiErrorRouting,
+	send: { preSend: [sendArrayBodyAsJson] },
+	output: {
+		postReceive: [...(publicApiErrorRouting.output?.postReceive ?? []), splitArrayResponse],
+	},
+};
+
+const withResourceRouting = (property: INodeProperties): INodeProperties =>
+	property.name === 'resource' ? { ...property, routing: resourceRouting } : property;
 
 export class N8nV2 implements INodeType {
 	description: INodeTypeDescription;
 
-	methods = { listSearch: { searchWorkflows }, loadOptions: { getProjectRoles } };
+	methods = { listSearch: { searchWorkflows }, loadOptions: { getGlobalRoles, getProjectRoles } };
 
 	constructor(baseDescription: INodeTypeBaseDescription) {
 		this.description = {
@@ -44,7 +53,7 @@ export class N8nV2 implements INodeType {
 					[N8N_CLIENT_HEADER]: N8N_CLIENT_N8N_NODE,
 				},
 			},
-			properties: properties.map(withPublicApiErrors),
+			properties: properties.map(withResourceRouting),
 		};
 	}
 }

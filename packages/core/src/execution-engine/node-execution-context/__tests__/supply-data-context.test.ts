@@ -14,6 +14,7 @@ import type {
 	NodeConnectionType,
 	IRunData,
 	WorkflowExpression,
+	ModelUsageNodeRecord,
 } from 'n8n-workflow';
 import {
 	createRunExecutionData,
@@ -27,6 +28,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { describeCommonTests } from './shared-tests';
 import { SupplyDataContext } from '../supply-data-context';
+import { GatewayCreditsBackupRefusedError } from '../utils/request-helpers/gateway-credits-backup';
 
 describe('SupplyDataContext', () => {
 	const testCredentialType = 'testCredential';
@@ -106,12 +108,274 @@ describe('SupplyDataContext', () => {
 		runExecutionData,
 	});
 
+	describe('Gateway credits backup', () => {
+		it('gets Gateway credits for the own slot and tells the run of the root node', async () => {
+			const slot = { id: 'own-1', name: 'My OpenAI', __aiGatewayFallback: true };
+			const chatModel = {
+				...node,
+				name: 'OpenAI Chat Model',
+				credentials: { [testCredentialType]: slot },
+			};
+			const rootExecuteData = { node: { ...node, name: 'Agent' }, data: {}, source: null };
+			credentialsHelper.isCredentialUsableByNode.mockReturnValue(true);
+			credentialsHelper.getDecrypted.mockResolvedValue({ apiKey: 'gateway-token' });
+			const context = new SupplyDataContext(
+				workflow,
+				chatModel,
+				additionalData,
+				mode,
+				runExecutionData,
+				runIndex,
+				connectionInputData,
+				inputData,
+				connectionType,
+				rootExecuteData,
+				[closeFn],
+				abortSignal,
+			);
+			const backup = context['getGatewayCreditsBackupContext'](context.hints);
+
+			await expect(backup.getGatewayCredentials(testCredentialType)).resolves.toEqual({
+				apiKey: 'gateway-token',
+			});
+			backup.markUsed();
+			backup.markUsed();
+
+			expect(credentialsHelper.getDecrypted).toHaveBeenCalledWith(
+				additionalData,
+				{ ...slot, __aiGatewayManaged: true },
+				testCredentialType,
+				mode,
+				rootExecuteData,
+				false,
+				expect.objectContaining({ node: chatModel }),
+				undefined,
+			);
+			expect(rootExecuteData).toMatchObject({
+				metadata: { gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } },
+			});
+			expect(context.hints).toEqual([
+				expect.objectContaining({ type: 'warning', location: 'outputPane' }),
+			]);
+		});
+
+		it('keeps the last reason of each node next to the nodes that used the backup', () => {
+			const rootExecuteData: IExecuteData = {
+				node: { ...node, name: 'Agent' },
+				data: {},
+				source: null,
+				metadata: {
+					gatewayCreditsFallback: {
+						nodes: ['Other Model'],
+						failures: [{ node: 'Third Model', reason: 'region' }],
+					},
+				},
+			};
+			const context = new SupplyDataContext(
+				workflow,
+				{ ...node, name: 'OpenAI Chat Model' },
+				additionalData,
+				mode,
+				runExecutionData,
+				runIndex,
+				connectionInputData,
+				inputData,
+				connectionType,
+				rootExecuteData,
+				[closeFn],
+				abortSignal,
+			);
+			const backup = context['getGatewayCreditsBackupContext'](context.hints);
+
+			backup.markFailed('requestFailed');
+			backup.markFailed('noCredits');
+			expect(rootExecuteData.metadata?.gatewayCreditsFallback?.failures).toEqual([
+				{ node: 'Third Model', reason: 'region' },
+				{ node: 'OpenAI Chat Model', reason: 'noCredits' },
+			]);
+
+			// The node could use the backup in the end, so its failure does not count.
+			backup.markUsed();
+			expect(rootExecuteData.metadata?.gatewayCreditsFallback).toEqual({
+				nodes: ['Other Model', 'OpenAI Chat Model'],
+				failures: [{ node: 'Third Model', reason: 'region' }],
+			});
+		});
+
+		describe('the reason on the runs of a sub-node', () => {
+			const model = NodeConnectionTypes.AiLanguageModel;
+			const ownUrl = 'https://api.example.com/v1';
+			const own = { apiKey: 'own-key-123456', url: ownUrl };
+			const gateway = { apiKey: 'gateway-token', url: 'https://gateway.example.com/v1' };
+
+			/** A model below a Model Selector. Its runs do not have the index of the Agent run. */
+			function setup(getGatewayCredentials: () => Promise<ICredentialDataDecryptedObject>) {
+				const runData: IRunData = {};
+				const slot = { id: 'own-1', name: 'My key', __aiGatewayFallback: true };
+				credentialsHelper.isCredentialUsableByNode.mockReturnValue(true);
+				credentialsHelper.getParentTypes.mockReturnValue([]);
+				credentialsHelper.getDecrypted.mockImplementation(async (_, credentials) =>
+					credentials.__aiGatewayManaged ? await getGatewayCredentials() : own,
+				);
+				const context = new SupplyDataContext(
+					workflow,
+					{ ...node, name: 'Chat Model', credentials: { [testCredentialType]: slot } },
+					mock<IWorkflowExecuteAdditionalData>({
+						credentialsHelper,
+						hooks: undefined,
+						currentNodeExecutionIndex: 0,
+					}),
+					mode,
+					createRunExecutionData({ resultData: { runData } }),
+					0,
+					connectionInputData,
+					inputData,
+					model,
+					{ node: { ...node, name: 'Agent' }, data: {}, source: null },
+					[closeFn],
+					abortSignal,
+					{ ...node, name: 'Model Selector' },
+				);
+				/** One call of the model: the provider and then the Gateway answer with a status. */
+				const call = async (ownStatus: number, gatewayStatus = 200) => {
+					const { index } = context.addInputData(model, [[{ json: {} }]]);
+					const send = vi.fn(async (url: string, _init?: RequestInit) => {
+						await new Promise((resolve) => setImmediate(resolve));
+						return new Response('{}', {
+							status: url.startsWith(ownUrl) ? ownStatus : gatewayStatus,
+						});
+					});
+					const response = await context.helpers.withGatewayCreditsBackup(testCredentialType, send)(
+						`${ownUrl}/chat`,
+						{ headers: { Authorization: `Bearer ${own.apiKey}` } },
+					);
+					context.addOutputData(
+						model,
+						index,
+						response.ok
+							? [[{ json: {} }]]
+							: new NodeOperationError(
+									node,
+									Object.assign(new Error('Failed'), { status: response.status }),
+								),
+					);
+				};
+				const reasons = () =>
+					runData['Chat Model'].map((task) => task.metadata?.gatewayCreditsFallback?.ownFailure);
+				return { call, reasons };
+			}
+
+			it('is only on the runs in which the backup did not help', async () => {
+				const { call, reasons } = setup(async () => gateway);
+
+				await call(500);
+				await call(401, 402);
+				await call(500);
+				await call(200);
+				await call(401, 503);
+
+				expect(reasons()).toEqual([undefined, 'noCredits', undefined, undefined, 'requestFailed']);
+			});
+
+			it('is on a run for which no Gateway credits are left after the switch', async () => {
+				const { call, reasons } = setup(async () => gateway);
+
+				await call(401, 200);
+				await call(401, 402);
+
+				expect(reasons()).toEqual([undefined, 'noCredits']);
+			});
+
+			it.each(['one after the other', 'in parallel'])(
+				'is on each run when the CLI refuses the backup and the runs go %s',
+				async (order) => {
+					const { call, reasons } = setup(async () => {
+						throw new GatewayCreditsBackupRefusedError('No.', 'customUrl');
+					});
+
+					if (order === 'in parallel') await Promise.all([call(401), call(401)]);
+					else {
+						await call(401);
+						await call(401);
+					}
+
+					expect(reasons()).toEqual(['customUrl', 'customUrl']);
+				},
+			);
+		});
+
+		it('shows the hint on each parallel run that used the backup', () => {
+			const chatModel = { ...node, name: 'OpenAI Chat Model' };
+			const rootExecuteData = { node: { ...node, name: 'LLM Chain' }, data: {}, source: null };
+			// The chain makes one context for each item, and the items run in parallel.
+			const contexts = [0, 1, 2].map(
+				() =>
+					new SupplyDataContext(
+						workflow,
+						chatModel,
+						additionalData,
+						mode,
+						runExecutionData,
+						runIndex,
+						connectionInputData,
+						inputData,
+						connectionType,
+						rootExecuteData,
+						[closeFn],
+						abortSignal,
+					),
+			);
+
+			for (const context of contexts) {
+				context['getGatewayCreditsBackupContext'](context.hints).markUsed();
+			}
+
+			for (const context of contexts) {
+				expect(context.hints).toHaveLength(1);
+			}
+			expect(rootExecuteData).toMatchObject({
+				metadata: { gatewayCreditsFallback: { nodes: ['OpenAI Chat Model'] } },
+			});
+		});
+	});
+
 	describe('getModelUsageContext', () => {
 		it('describes this node for the records of its model calls', () => {
 			expect(supplyDataContext.getModelUsageContext()).toMatchObject({
 				callerType: 'node',
 				nodeName: 'Test Node',
 			});
+		});
+	});
+
+	describe('getModelUsageSink', () => {
+		const contextWith = (modelUsage: IWorkflowExecuteAdditionalData['model-usage']) =>
+			new SupplyDataContext(
+				workflow,
+				node,
+				mock<IWorkflowExecuteAdditionalData>({ 'model-usage': modelUsage }),
+				mode,
+				runExecutionData,
+				runIndex,
+				connectionInputData,
+				inputData,
+				connectionType,
+				executeData,
+				[closeFn],
+				abortSignal,
+			);
+
+		it('returns the sink that the model usage module provides', () => {
+			const sink = { write: vi.fn() };
+			const record = mock<ModelUsageNodeRecord>();
+
+			contextWith({ sink }).getModelUsageSink()?.write(record);
+
+			expect(sink.write).toHaveBeenCalledWith(record);
+		});
+
+		it('returns undefined while the module provides no sink', () => {
+			expect(contextWith(undefined).getModelUsageSink()).toBeUndefined();
 		});
 	});
 

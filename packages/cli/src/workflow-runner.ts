@@ -17,6 +17,7 @@ import {
 	InstanceSettings,
 	StorageConfig,
 	WorkflowExecute,
+	getErrorTrace,
 } from 'n8n-core';
 import type {
 	ExecutionBlockedReason,
@@ -53,6 +54,7 @@ import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 // in `execute-error-workflow`, which creates no evaluation-order edge.
 
 import {
+	addScalingMainWorkflowEventHooks,
 	getLifecycleHooksForRegularMain,
 	getLifecycleHooksForScalingWorker,
 	getLifecycleHooksForScalingMain,
@@ -104,12 +106,19 @@ const MAX_STALLED_COUNT_RECHECK_JITTER_RATIO = 0.2;
  * Whether `WorkflowRunner.run` hands a v1 run to a queue worker instead of running it in this
  * process. A run with `configureAdditionalData` (a test run or an eval) stays in this process:
  * the hook is a closure over state in this process, and a queue job cannot carry it.
+ * A run with `runInCurrentProcess` stays too: its caller already holds a queue slot, for
+ * example an agent turn on a worker that calls a workflow tool, and waiting for another slot
+ * in the same queue can deadlock.
  */
 export function runsOnQueueWorker(
 	executionsConfig: Pick<ExecutionsConfig, 'mode'>,
-	data: Pick<IWorkflowExecutionDataProcess, 'configureAdditionalData'>,
+	data: Pick<IWorkflowExecutionDataProcess, 'configureAdditionalData' | 'runInCurrentProcess'>,
 ): boolean {
-	return executionsConfig.mode === 'queue' && data.configureAdditionalData === undefined;
+	return (
+		executionsConfig.mode === 'queue' &&
+		data.configureAdditionalData === undefined &&
+		data.runInCurrentProcess !== true
+	);
 }
 
 @Service()
@@ -959,8 +968,10 @@ export class WorkflowRunner {
 
 		// TODO: For realtime jobs should probably also not do retry or not retry if they are older than x seconds.
 		//       Check if they get retried by default and how often.
+		const errorTrace = getErrorTrace();
 		let job: Job | undefined;
 		let lifecycleHooks: ExecutionLifecycleHooks;
+		let startHookCalled = false;
 		try {
 			const { queueName, poolName } = await this.poolConfigService.resolvePoolForExecution(data);
 
@@ -978,6 +989,9 @@ export class WorkflowRunner {
 				// Carry the manual-execution identity for private credential resolution on the worker.
 				encryptedRunnerIdentity: data.encryptedRunnerIdentity,
 				poolName,
+				...(errorTrace && {
+					errorTrace: { traceId: errorTrace.traceId, spanId: errorTrace.spanId },
+				}),
 				// MCP-specific fields for queue mode support
 				isMcpExecution: data.isMcpExecution,
 				mcpType: data.mcpType,
@@ -987,23 +1001,31 @@ export class WorkflowRunner {
 				mcpToolInput: data.mcpToolInput,
 			};
 
-			job = await this.scalingService.addJob(jobData, { priority: realtime ? 50 : 100, queueName });
-
 			lifecycleHooks = getLifecycleHooksForScalingMain(data, executionId);
 
-			// Normally also workflow should be supplied here but as it only used for sending
-			// data to editor-UI is not needed.
+			// Run this hook before the job goes into the queue. The hook starts the OTel
+			// workflow span and saves its trace context on the execution. The worker reads
+			// that trace context to put its spans under the main span. If the job goes into
+			// the queue first, the worker can start before the save is complete.
+			startHookCalled = true;
+			// No workflow instance: the worker runs the nodes, so the before hooks
+			// skip their pre-run gates.
 			await lifecycleHooks.runHook('workflowExecuteBefore', [undefined, data.executionData]);
+
+			job = await this.scalingService.addJob(jobData, { priority: realtime ? 50 : 100, queueName });
 		} catch (error) {
 			// We use "getLifecycleHooksForScalingWorker" as "getLifecycleHooksForScalingMain" does not contain the
 			// "workflowExecuteAfter" which we require.
 			const lifecycleHooks = getLifecycleHooksForScalingWorker(data, executionId);
-			// Without a job, no worker can have run a node.
-			const failedBeforeStart =
-				job === undefined &&
-				!hasExecutionRunNodes(data.executionData?.resultData?.runData, !!restartExecutionId)
-					? 'startFailed'
-					: undefined;
+			// The start hook on main sent the workflow start event. The job is not in the queue,
+			// so the end hook of main does not run. Add the handler that sends the end event.
+			if (startHookCalled) addScalingMainWorkflowEventHooks(lifecycleHooks, data);
+			const failedBeforeStart = !hasExecutionRunNodes(
+				data.executionData?.resultData?.runData,
+				!!restartExecutionId,
+			)
+				? 'startFailed'
+				: undefined;
 			await this.processError(
 				error,
 				new Date(),
@@ -1013,8 +1035,6 @@ export class WorkflowRunner {
 				undefined,
 				failedBeforeStart,
 			);
-			// Nobody will wait for this job, so drop any outcome the worker already reported
-			if (job) this.scalingService.popJobResult(job);
 			throw error;
 		}
 
@@ -1074,6 +1094,7 @@ export class WorkflowRunner {
 				}
 
 				const jobResult = this.scalingService.popJobResult(job);
+				if (jobResult?.errorTraceUsed) errorTrace?.onError?.();
 
 				let runData: IRun;
 
@@ -1148,7 +1169,7 @@ export class WorkflowRunner {
 							resultData: {
 								runData: {},
 								lastNodeExecuted: jobResult.lastNodeExecuted,
-								error: jobResult.error,
+								error: jobResult.error as ExecutionError | undefined,
 								metadata: jobResult.metadata,
 								failedBeforeStart: jobResult.failedBeforeStart,
 							},

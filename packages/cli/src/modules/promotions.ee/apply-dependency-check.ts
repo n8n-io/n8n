@@ -6,11 +6,11 @@ import type {
 	InventoryWorkflow,
 	PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
-import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
 import {
 	compare,
 	consumersOf,
+	type DataTableReference,
 	type ProjectLookup,
 	type WorkflowReference,
 } from './package-references';
@@ -33,6 +33,17 @@ export type ApplyDependencyFacts = {
 	 * scope. The import tells only a user who can read all credentials that they exist.
 	 */
 	unusableCredentials: ReadonlyMap<string, CredentialUsageScope>;
+	/**
+	 * The names on this instance of the credentials that the user can read, when the plan did not
+	 * resolve the credential or a workflow references it with two types. A credential with a file on
+	 * the branch shows the name in its file. Otherwise it shows this name, or its id.
+	 */
+	credentialNames: ReadonlyMap<string, string>;
+	/**
+	 * The names on this instance of the referenced workflows that the user can read. A workflow with a
+	 * file on the branch shows the name in its file. Otherwise it shows this name, or its id.
+	 */
+	workflowNames: ReadonlyMap<string, string>;
 	/** The workflows that the Apply imports. The branch gives their state after the Apply. */
 	appliedWorkflowIds: ReadonlySet<string>;
 	/** The referenced workflows that the Apply deletes. A reference to one does not resolve after it. */
@@ -51,6 +62,8 @@ export type ApplyDependencyFacts = {
 	/** The projects on which the user holds `project:read`. */
 	readableProjectIds: ReadonlySet<string>;
 	callerPolicyDefault: WorkflowSettings.CallerPolicy;
+	/** The project on this instance of each referenced data table without a file on the branch. */
+	dataTableProjectIds: ReadonlyMap<string, string>;
 };
 
 type Placement = Pick<PromotionMissingDependency, 'group' | 'reason' | 'accessible'>;
@@ -112,22 +125,16 @@ type Finding = Pick<PromotionMissingDependency, 'reason' | 'accessible' | 'condi
 export function missingWorkflowDependencies({
 	references,
 	inventory,
-	manifest,
 	facts,
 	projectOf,
 }: {
 	references: WorkflowReference[];
 	/** The whole package. */
 	inventory: PackageDirectoryInventory;
-	manifest: PackageManifest;
 	facts: ApplyDependencyFacts;
 	projectOf: ProjectLookup;
 }): PromotionMissingDependency[] {
 	const onBranch = new Map(inventory.workflows.map((workflow) => [workflow.id, workflow]));
-	// The name on this instance can belong to a workflow that the user cannot read.
-	const names = new Map(
-		(manifest.requirements?.workflows ?? []).map(({ id, name }) => [id, name ?? id]),
-	);
 
 	return references.flatMap(({ id, workflows }) => {
 		const branchWorkflow = onBranch.get(id);
@@ -159,7 +166,7 @@ export function missingWorkflowDependencies({
 				{
 					kind: 'workflow',
 					id,
-					name: names.get(id) ?? id,
+					name: branchWorkflow?.name ?? facts.workflowNames.get(id) ?? id,
 					...placementOf(reason, accessible),
 					blocking: false,
 					...(condition ? { condition } : {}),
@@ -167,6 +174,43 @@ export function missingWorkflowDependencies({
 				},
 			];
 		});
+	});
+}
+
+/**
+ * Lists the data tables that the applied workflows cannot use after the Apply. The Apply creates a
+ * table that has a file on the branch. A node finds any other table only in the project of its
+ * workflow. The entry shows the id, because the branch holds no name.
+ */
+export function missingDataTableDependencies({
+	references,
+	inventory,
+	facts,
+	projectOf,
+}: {
+	references: DataTableReference[];
+	/** The whole package. */
+	inventory: PackageDirectoryInventory;
+	facts: ApplyDependencyFacts;
+	projectOf: ProjectLookup;
+}): PromotionMissingDependency[] {
+	const onBranch = new Set(inventory.dataTables.map(({ dataTable }) => dataTable.id));
+	return references.flatMap(({ id, workflows }) => {
+		if (onBranch.has(id)) return [];
+		const consumers = workflows.filter(
+			({ projectId }) => projectId !== facts.dataTableProjectIds.get(id),
+		);
+		if (consumers.length === 0) return [];
+		return [
+			{
+				kind: 'dataTable',
+				id,
+				name: id,
+				...placementOf('not-on-branch', false),
+				blocking: false,
+				consumers: consumersOf(consumers, projectOf),
+			},
+		];
 	});
 }
 

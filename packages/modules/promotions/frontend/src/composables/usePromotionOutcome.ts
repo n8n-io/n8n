@@ -6,7 +6,12 @@ import { getProject, ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useUsersStore } from '@n8n/stores/users.store';
 
-import { promoteSuccessToast, stillMissingNote, withFolderNotes } from '../promotionResult';
+import {
+	promoteSuccessToast,
+	stillMissingNote,
+	withFolderNotes,
+	type PromotionToastTarget,
+} from '../promotionResult';
 import { promotionEventBus } from '../promotions.eventBus';
 import type { AppliedResult, PromotedResult } from '../promotions.types';
 
@@ -18,14 +23,14 @@ export function usePromotionOutcome() {
 	const projectContext = capabilityRegistry.use(capabilities.projectContext);
 	const usersStore = useUsersStore();
 
-	function showPromoted(projectId: string, result: PromotedResult, environmentName?: string) {
+	function showPromoted(projectId: string, result: PromotedResult, target?: PromotionToastTarget) {
 		promotionEventBus.emit('promoted', { projectId });
 		toast.showMessage(
 			promoteSuccessToast(
 				i18n,
 				result,
 				i18n.baseText('promotions.operation.toast.success.title'),
-				environmentName,
+				target,
 			),
 		);
 	}

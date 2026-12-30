@@ -14,7 +14,7 @@ describe('HeldLease', () => {
 
 	const fence = {
 		leaseKind: 'test-kind',
-		key: 'a',
+		id: 7,
 		leaseSessionId: 'session-1',
 		fencingToken: 11,
 	};
@@ -22,7 +22,8 @@ describe('HeldLease', () => {
 	const build = (fenceBound: FenceBound, remainingMs: () => number | undefined = () => 10_000) =>
 		new HeldLease({
 			kind: 'test-kind',
-			key: 'a',
+			id: 7,
+			key: { workflowId: 'a' },
 			data: { name: 'x' },
 			fencingToken: 11,
 			leaseSessionId: 'session-1',
@@ -32,6 +33,7 @@ describe('HeldLease', () => {
 			onReady,
 			onFenceChecked: vi.fn(),
 			remainingMs,
+			readyTimeoutMs: 60_000,
 			fenceBound,
 		});
 
@@ -47,7 +49,7 @@ describe('HeldLease', () => {
 	it('exposes the claimed row and no group', () => {
 		expect(lease).toMatchObject({
 			kind: 'test-kind',
-			key: 'a',
+			key: { workflowId: 'a' },
 			data: { name: 'x' },
 			fencingToken: 11,
 			group: undefined,
@@ -63,7 +65,11 @@ describe('HeldLease', () => {
 		await lease.ready();
 
 		expect(leases.markReadyIfStillHeld).toHaveBeenCalledTimes(1);
-		expect(leases.markReadyIfStillHeld).toHaveBeenCalledWith(expect.objectContaining(fence), {});
+		expect(leases.markReadyIfStillHeld).toHaveBeenCalledWith(
+			expect.objectContaining(fence),
+			60_000,
+			{},
+		);
 		expect(lease.isReady).toBe(true);
 		expect(lease.signal.aborted).toBe(false);
 		expect(onReady).toHaveBeenCalledTimes(1);
@@ -93,8 +99,22 @@ describe('HeldLease', () => {
 		expect(leases.markReadyIfStillHeld).not.toHaveBeenCalled();
 	});
 
+	it('rejects a pending ready with the end reason when the lease ends', async () => {
+		leases.markReadyIfStillHeld.mockReturnValue(new Promise<boolean>(() => {}));
+		let outcome: unknown = 'pending';
+		void lease.ready().then(
+			() => (outcome = 'resolved'),
+			(error: unknown) => (outcome = error),
+		);
+
+		lease.abort('start-timeout');
+		await new Promise((resolve) => setImmediate(resolve));
+
+		expect(outcome).toMatchObject({ name: 'LeaseEndedError', reason: 'start-timeout' });
+	});
+
 	it.each(['shutdown', 'start-timeout'] as const)(
-		'records a committed ready mark without reporting a live lease after %s',
+		'rejects ready and reports no live lease when the mark commits after %s',
 		async (reason) => {
 			let resolveMarkReady: (marked: boolean) => void = () => {};
 			leases.markReadyIfStillHeld.mockReturnValue(
@@ -108,7 +128,6 @@ describe('HeldLease', () => {
 			resolveMarkReady(true);
 
 			await expect(result).rejects.toMatchObject({ name: 'LeaseEndedError', reason });
-			expect(lease.getEndReason()).toBe(reason);
 			expect(lease.isReady).toBe(true);
 			expect(onReady).not.toHaveBeenCalled();
 		},
@@ -163,7 +182,7 @@ describe('HeldLease', () => {
 			const result = lease.isHeld({});
 
 			await expect(result).rejects.toThrow(UnexpectedError);
-			await expect(result).rejects.toThrow(/test-kind.*\ba\b/);
+			await expect(result).rejects.toThrow(/test-kind.*"workflowId":"a"/);
 			expect(leases.limitFencedTransaction).not.toHaveBeenCalled();
 			expect(leases.lockAndCheckStillHeld).not.toHaveBeenCalled();
 		});

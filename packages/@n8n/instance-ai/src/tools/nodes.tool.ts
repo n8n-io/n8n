@@ -91,10 +91,11 @@ const executeNodeFieldsShape = {
 	config: z
 		.object({
 			parameters: z
-				.record(z.unknown())
+				.record(z.string(), z.unknown())
 				.describe('Node parameters — same shape as workflow-sdk NodeConfig.parameters'),
 			credentials: z
 				.record(
+					z.string(),
 					z.object({
 						id: z.string().nullable(),
 						name: z.string(),
@@ -110,7 +111,7 @@ const executeNodeFieldsShape = {
 		})
 		.describe('Node config — same shape as a workflow-sdk node config'),
 	input: z
-		.array(z.object({ json: z.record(z.unknown()) }))
+		.array(z.object({ json: z.record(z.string(), z.unknown()) }))
 		.optional()
 		.describe(INPUT_ITEMS_DESCRIPTION),
 	timeoutMs: z
@@ -129,7 +130,7 @@ const executeNodeFileFieldsShape = {
 	input: z
 		.array(
 			z.object({
-				json: z.record(z.unknown()),
+				json: z.record(z.string(), z.unknown()),
 				files: inputItemFilesSchema,
 			}),
 		)
@@ -185,6 +186,7 @@ async function enrichWithSetupPreference<T extends { name: string }>(
 async function enrichSearchResults(
 	context: InstanceAiContext,
 	results: ReturnType<NodeSearchEngine['searchByName']>,
+	nodeTypes: SearchableNodeType[],
 ) {
 	// Enrich results with discriminator and credential setup metadata when available.
 	const enriched = await Promise.all(
@@ -209,7 +211,11 @@ async function enrichSearchResults(
 	}
 
 	const credentialMap = await buildCredentialMap(context.credentialService);
-	const suggestedModelNode = pickPreferredChatModelNode(credentialMap.keys());
+	// The catalog excludes node types that the project's policies block.
+	const suggestedModelNode = pickPreferredChatModelNode(
+		credentialMap.keys(),
+		new Set(nodeTypes.map((n) => n.name)),
+	);
 	if (!suggestedModelNode) {
 		return { results: enriched, totalResults: enriched.length };
 	}
@@ -334,7 +340,7 @@ async function resolveNodeTypeDefinitions(
 async function handleSuggested(
 	context: InstanceAiContext,
 	categories: string[],
-	toNodeName: (name: string) => string | undefined = (name) => name,
+	toNodeName: (name: string) => string | undefined,
 ) {
 	const results: Array<{
 		category: string;
@@ -369,14 +375,17 @@ async function handleSuggested(
 }
 
 /**
- * Curated categories list workflow nodes such as `gmail`. An n8n Agent can only run the
- * `*Tool` variant, so map each name to that variant and drop nodes without one.
+ * Keeps only curated category nodes that this run can use. Curated categories list workflow
+ * nodes such as `gmail`. An n8n Agent can only run the `*Tool` variant, so in agent scope map
+ * each name to that variant and drop nodes without one.
  */
-async function buildAgentToolNameResolver(
-	context: InstanceAiContext,
-): Promise<(name: string) => string | undefined> {
-	const available = new Set((await context.nodeService.listSearchable()).map((n) => n.name));
+function buildCategoryNodeNameResolver(
+	nodeTypes: SearchableNodeType[],
+	agentToolsOnly: boolean,
+): (name: string) => string | undefined {
+	const available = new Set(nodeTypes.map((n) => n.name));
 	return (name) => {
+		if (!agentToolsOnly) return available.has(name) ? name : undefined;
 		if (isAgentToolNodeType(name) && available.has(name)) return name;
 		const toolName = `${name}Tool`;
 		return isAgentToolNodeType(toolName) && available.has(toolName) ? toolName : undefined;
@@ -568,7 +577,7 @@ const searchNodesInputSchema = z.object({
 	scope: z
 		.enum(['all', 'agent_tool'])
 		.optional()
-		.default('all')
+		.prefault('all')
 		.describe(
 			'Filter scope: "all" (default) searches workflow and tool nodes; "agent_tool" restricts to executable *Tool nodes usable by an n8n Agent.',
 		),
@@ -585,7 +594,7 @@ const searchNodesInputSchema = z.object({
 	limit: z
 		.number()
 		.optional()
-		.default(10)
+		.prefault(10)
 		.describe('Maximum number of results to return per query (default: 10)'),
 });
 
@@ -601,6 +610,7 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					'Use `categories` for curated workflow category recommendations, `query` or `queries` for service-specific discovery ' +
 					'(short service names like "Gmail" or "Slack", not full task phrases), `scope="agent_tool"` when finding executable *Tool ' +
 					'nodes for an n8n Agent, and `gatewayCreditsOnly=true` to list services covered by Gateway credits (no API key needed). ' +
+					'If a requested node appears in `restrictedMatches`, explain the restriction to the user. Do not use the blocked node. ' +
 					'After finding a node, read its parameter schema with `get_node_types`.',
 			)
 			.input(searchNodesInputSchema)
@@ -615,21 +625,23 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					Boolean(input.connectionType) ||
 					Boolean(input.gatewayCreditsOnly);
 
-				const toCategoryNodeName =
-					input.scope === 'agent_tool' && hasCategoryLookup
-						? await buildAgentToolNameResolver(context)
-						: undefined;
-				const categories = input.categories ?? [];
-
-				if (hasCategoryLookup && !hasSearchLookup) {
-					return await handleSuggested(context, categories, toCategoryNodeName);
-				}
-
+				const gatewayOnly = input.gatewayCreditsOnly && !input.connectionType;
+				const nameSearch = queryList.length > 0 && !input.connectionType && !gatewayOnly;
+				const [nodeTypes, restricted] = await Promise.all([
+					gatewayOnly && !hasCategoryLookup ? [] : context.nodeService.listSearchable(),
+					nameSearch ? context.nodeService.listRestrictedNodes?.() : undefined,
+				]);
 				const categorySummary = hasCategoryLookup
-					? await handleSuggested(context, categories, toCategoryNodeName)
+					? await handleSuggested(
+							context,
+							input.categories ?? [],
+							buildCategoryNodeNameResolver(nodeTypes, input.scope === 'agent_tool'),
+						)
 					: undefined;
 
-				if (input.gatewayCreditsOnly && !input.connectionType) {
+				if (categorySummary && !hasSearchLookup) return categorySummary;
+
+				if (gatewayOnly) {
 					const queriesOrUndefined = queryList.length > 0 ? queryList : [undefined];
 					const batches = await Promise.all(
 						queriesOrUndefined.map(
@@ -654,7 +666,6 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					};
 				}
 
-				const nodeTypes = await context.nodeService.listSearchable();
 				const engine = getOrBuildSearchEngine(nodeTypes, searchEngineCache);
 				const nodeFilter = input.scope === 'agent_tool' ? isAgentToolNodeType : undefined;
 
@@ -690,9 +701,25 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 					return { results: [], totalResults: 0 };
 				}
 
-				const enriched = await enrichSearchResults(context, [...matchedByName.values()]);
+				const queries = new Set(queryList.map((query) => query.trim().toLowerCase()));
+				const restrictedMatches = restricted?.filter(({ name, displayName }) => {
+					if (nodeFilter && !nodeFilter(name)) return false;
+					const type = name.toLowerCase();
+					const shortType = type.slice(type.lastIndexOf('.') + 1);
+					const label = displayName.toLowerCase();
+					if (queries.has(label) || queries.has(type) || queries.has(shortType)) return true;
+
+					// Agent searches use the service name without the generated tool suffix.
+					return (
+						input.scope === 'agent_tool' &&
+						(queries.has(label.replace(/ tool$/, '')) ||
+							queries.has(shortType.replace(/tool$/, '')))
+					);
+				});
+				const enriched = await enrichSearchResults(context, [...matchedByName.values()], nodeTypes);
 				return {
 					...enriched,
+					...(restrictedMatches?.length ? { restrictedMatches } : {}),
 					...(categorySummary
 						? {
 								categoryResults: categorySummary.results,
@@ -759,16 +786,19 @@ const getNodeParameterOptionsInputSchema = z.object({
 		.describe('Credential type key, e.g. "googleSheetsOAuth2Api" or "slackApi"'),
 	credentialId: z.string().optional().describe('Credential ID from credential lookup or setup'),
 	credentials: z
-		.record(z.object({ id: z.string(), name: z.string() }))
+		.record(z.string(), z.object({ id: z.string(), name: z.string() }))
 		.optional()
 		.describe(
 			'Node credentials map (e.g. built from a credentials setup result), as an alternative to credentialType + credentialId.',
 		),
 	currentNodeParameters: z
-		.record(z.unknown())
+		.record(z.string(), z.unknown())
 		.optional()
 		.describe(CURRENT_NODE_PARAMETERS_DESCRIPTION),
-	nodeParameters: z.record(z.unknown()).optional().describe('Alias for currentNodeParameters'),
+	nodeParameters: z
+		.record(z.string(), z.unknown())
+		.optional()
+		.describe('Alias for currentNodeParameters'),
 	filter: z.string().optional().describe('Search/filter text to narrow results'),
 	paginationToken: z
 		.string()

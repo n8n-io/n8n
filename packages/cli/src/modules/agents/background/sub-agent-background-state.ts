@@ -4,7 +4,7 @@ import {
 	type SerializableAgentState,
 } from '@n8n/agents';
 import { SUB_AGENT_TASK_DIFFICULTIES } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { isIntegrationMessageContext } from '../integrations/integration-message-context';
 import type { IntegrationMessageContext } from '../integrations/integration-tool-types';

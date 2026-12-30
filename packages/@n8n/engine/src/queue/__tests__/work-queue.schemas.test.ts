@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import { orchestrationMessageSchema, stepMessageSchema } from '../work-queue.schemas';
 import type { OrchestrationMessage, StepMessage } from '../work-queue.types';

@@ -272,6 +272,138 @@ describe('ActiveExecutions', () => {
 		},
 	);
 
+	const startedByIdOfCall = () =>
+		executionPersistence.createForAdmittedRun.mock.calls[0][0].startedById;
+
+	test.each(['manual', 'chat', 'retry', 'evaluation'] as const)(
+		'Should store the user who starts a %s execution',
+		async (executionMode) => {
+			await activeExecutions.addNewRun({ ...executionData, executionMode }, admission);
+
+			expect(startedByIdOfCall()).toBe(executionData.userId);
+		},
+	);
+
+	// For these modes, `userId` can be the user who published the workflow.
+	test.each(['trigger', 'webhook'] as const)(
+		'Should store no account for a %s execution',
+		async (executionMode) => {
+			await activeExecutions.addNewRun({ ...executionData, executionMode }, admission);
+
+			expect(startedByIdOfCall()).toBeNull();
+		},
+	);
+
+	test.each([
+		['the caller that a trigger verified', 'webhook'],
+		['the visitor of an app', 'integrated'],
+	] as const)('Should store %s', async (_case, executionMode) => {
+		await activeExecutions.addNewRun(
+			{ ...executionData, executionMode, triggerUserId: 'caller-1' },
+			admission,
+		);
+
+		expect(startedByIdOfCall()).toBe('caller-1');
+	});
+
+	const agentToolRunData = (agentServiceAccountId?: string) => {
+		const runData = createEmptyRunExecutionData();
+		runData.parentAgentRun = {
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			threadId: 'thread-1',
+			runId: 'run-1',
+			toolCallId: 'tool-call-1',
+			...(agentServiceAccountId && { agentServiceAccountId }),
+		};
+		return runData;
+	};
+
+	test('Should store the account of the agent whose workflow tool starts an execution', async () => {
+		await activeExecutions.addNewRun(
+			{
+				...executionData,
+				executionMode: 'integrated',
+				executionData: agentToolRunData('agent-account-1'),
+			},
+			admission,
+		);
+
+		expect(startedByIdOfCall()).toBe('agent-account-1');
+	});
+
+	test('Should store no account for an inline agent, which has none, and not the user', async () => {
+		await activeExecutions.addNewRun(
+			{
+				...executionData,
+				executionMode: 'integrated',
+				triggerUserId: 'caller-1',
+				executionData: agentToolRunData(),
+			},
+			admission,
+		);
+
+		expect(startedByIdOfCall()).toBeNull();
+	});
+
+	test('Should store the retrier, not the agent, for a retry of an agent tool run', async () => {
+		await activeExecutions.addNewRun(
+			{
+				...executionData,
+				executionMode: 'retry',
+				executionData: agentToolRunData('agent-account-1'),
+			},
+			admission,
+		);
+
+		expect(startedByIdOfCall()).toBe(executionData.userId);
+	});
+
+	const subExecutionRunData = () => {
+		const runData = createEmptyRunExecutionData();
+		runData.parentExecution = { executionId: 'parent-1', workflowId: 'parent-workflow' };
+		return runData;
+	};
+
+	test('Should copy who started the parent to a sub-execution', async () => {
+		executionRepository.findStartedBy.mockResolvedValueOnce({ startedById: 'agent-account-1' });
+
+		await activeExecutions.addNewRun(
+			{ ...executionData, executionMode: 'integrated', executionData: subExecutionRunData() },
+			admission,
+		);
+
+		expect(executionRepository.findStartedBy).toHaveBeenCalledWith('parent-1');
+		expect(startedByIdOfCall()).toBe('agent-account-1');
+	});
+
+	test('Should store nobody for a sub-execution whose parent is not found', async () => {
+		executionRepository.findStartedBy.mockResolvedValueOnce(null);
+
+		await activeExecutions.addNewRun(
+			{ ...executionData, executionMode: 'integrated', executionData: subExecutionRunData() },
+			admission,
+		);
+
+		expect(startedByIdOfCall()).toBeNull();
+	});
+
+	test('Should start a sub-execution with nobody as starter when the parent lookup fails', async () => {
+		executionRepository.findStartedBy.mockRejectedValueOnce(new Error('connection lost'));
+
+		const executionId = await activeExecutions.addNewRun(
+			{ ...executionData, executionMode: 'integrated', executionData: subExecutionRunData() },
+			admission,
+		);
+
+		expect(executionId).toBe(FAKE_EXECUTION_ID);
+		expect(startedByIdOfCall()).toBeNull();
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Could not find who started the parent execution',
+			expect.objectContaining({ parentExecutionId: 'parent-1' }),
+		);
+	});
+
 	test('Should record the starter of a new execution', async () => {
 		await activeExecutions.addNewRun(executionData, admission);
 
@@ -1069,6 +1201,76 @@ describe('ActiveExecutions', () => {
 			);
 
 			vi.useRealTimers();
+		});
+
+		test('Should stop the engine before it waits for the cancellation to be recorded', async () => {
+			const executionId = await addExecutionWithStatus('running');
+			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
+			let finishRecording = () => {};
+			executionCancelService.markAsCanceled.mockReturnValueOnce(
+				new Promise((resolve) => {
+					finishRecording = () => resolve({ canceled: [], recorded: Promise.resolve() });
+				}),
+			);
+
+			const cancelling = activeExecutions.cancelRunningExecutions(1_000);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			// While the write is pending, the engine must not run its next node.
+			expect(workflowExecution.cancel).toHaveBeenCalled();
+
+			finishRecording();
+			await expect(cancelling).resolves.toEqual([executionId]);
+		});
+
+		test('Should still cancel an execution that starts to wait while its cancellation is recorded', async () => {
+			const executionId = await addExecutionWithStatus('running');
+			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
+			const postExecute = activeExecutions.getPostExecutePromise(executionId);
+
+			let finishRecording = () => {};
+			executionCancelService.markAsCanceled.mockReturnValueOnce(
+				new Promise((resolve) => {
+					finishRecording = () => resolve({ canceled: [], recorded: Promise.resolve() });
+				}),
+			);
+
+			const cancelling = activeExecutions.cancelRunningExecutions();
+			// A Wait node puts the in-process execution to wait while the write is pending.
+			activeExecutions.setStatus(executionId, 'waiting');
+			finishRecording();
+			await cancelling;
+
+			expect(workflowExecution.cancel).toHaveBeenCalled();
+			await expect(postExecute).rejects.toThrow(SystemShutdownExecutionCancelledError);
+		});
+
+		// A draining worker sweeps repeatedly, so a later sweep must not cancel the same run again.
+		test('Should not cancel an execution again in a later sweep', async () => {
+			const executionId = await addExecutionWithStatus('running');
+			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
+			const postExecute = activeExecutions.getPostExecutePromise(executionId);
+
+			await expect(activeExecutions.cancelRunningExecutions()).resolves.toEqual([executionId]);
+			await expect(activeExecutions.cancelRunningExecutions()).resolves.toEqual([]);
+
+			expect(executionCancelService.markAsCanceled).toHaveBeenCalledTimes(1);
+			expect(workflowExecution.cancel).toHaveBeenCalledTimes(1);
+			await expect(postExecute).rejects.toThrow(SystemShutdownExecutionCancelledError);
+		});
+	});
+
+	// A worker at its drain deadline must not let a parent job start a new in-process run that
+	// then runs until the force exit (CET-593).
+	describe('refuseNewInProcessExecutions', () => {
+		test('Should not refuse new in-process executions before it is called', () => {
+			expect(activeExecutions.isRefusingNewInProcessExecutions()).toBe(false);
+		});
+
+		test('Should refuse new in-process executions once it is called', () => {
+			activeExecutions.refuseNewInProcessExecutions();
+
+			expect(activeExecutions.isRefusingNewInProcessExecutions()).toBe(true);
 		});
 	});
 

@@ -17,6 +17,9 @@ import type { Skill, SkillSource } from '../database/entities/skill.entity';
 /** Where a skill lives: a project, or the instance (null). */
 export type SkillTarget = { projectId: string | null };
 
+/** The switches that make a skill available to the n8n Assistant and to MCP clients. */
+export type SkillAvailability = Pick<Skill, 'availableToAssistant' | 'availableToMCP'>;
+
 export function isSameSkillTarget(a: SkillTarget, b: SkillTarget): boolean {
 	return a.projectId === b.projectId;
 }

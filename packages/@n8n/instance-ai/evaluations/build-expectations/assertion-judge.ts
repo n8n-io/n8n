@@ -1,5 +1,5 @@
 import type { Message } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { JUDGE_MODEL, createEvalAgent } from '../../src/utils/eval-agents';
 import { BUILD_EXPECTATIONS_VERIFY_PROMPT } from '../system-prompts/build-expectations-verify';

@@ -1,6 +1,7 @@
 import type {
 	PutObjectCommandInput,
 	DeleteObjectsCommandInput,
+	DeleteObjectsCommandOutput,
 	ListObjectsV2CommandInput,
 	S3ClientConfig,
 } from '@aws-sdk/client-s3';
@@ -17,7 +18,9 @@ import {
 import { Logger } from '@n8n/backend-common';
 import { streamToBuffer } from '@n8n/backend-network';
 import { Service } from '@n8n/di';
+import type { BuildMiddleware } from '@smithy/types';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { isRecord } from '@n8n/utils/is-record';
 import chunk from 'lodash/chunk';
 import { UnexpectedError } from '@n8n/errors';
 import { createHash } from 'node:crypto';
@@ -30,6 +33,40 @@ import type { PreWriteBlobMetadata } from '../types';
 
 /** How many per-key delete failures to name in the error before truncating, to keep the message bounded. */
 const MAX_REPORTED_DELETE_ERRORS = 5;
+
+/**
+ * Send `Content-MD5` instead of the CRC32 checksum that the AWS SDK adds by default.
+ * Some S3-compatible stores (e.g. Dell ECS, Scality) reject `DeleteObjects` without it.
+ * Do not add this middleware to the client: commands without
+ * `flexibleChecksumsMiddleware` (e.g. `HeadBucket`) then fail.
+ * See https://github.com/aws/aws-sdk-js-v3/blob/main/supplemental-docs/MD5_FALLBACK.md
+ */
+function withContentMd5(command: DeleteObjectsCommand) {
+	const contentMd5: BuildMiddleware<DeleteObjectsCommandInput, DeleteObjectsCommandOutput> =
+		(next) => async (args) => {
+			const { request } = args;
+			// Stryker disable next-line ConditionalExpression,LogicalOperator,BlockStatement: narrows `unknown`, `DeleteObjects` has headers and a string body
+			if (!isRecord(request) || !isRecord(request.headers) || typeof request.body !== 'string') {
+				return await next(args);
+			}
+
+			for (const name of Object.keys(request.headers)) {
+				if (/x-amz-(sdk-)?checksum-/i.test(name)) delete request.headers[name];
+			}
+			request.headers['content-md5'] = createHash('md5').update(request.body).digest('base64');
+
+			return await next(args);
+		};
+
+	command.middlewareStack.addRelativeTo(contentMd5, {
+		relation: 'after',
+		toMiddleware: 'flexibleChecksumsMiddleware',
+		// Stryker disable next-line StringLiteral: the name does not change the request
+		name: 'contentMd5Fallback',
+	});
+
+	return command;
+}
 
 @Service()
 export class ObjectStoreService {
@@ -300,7 +337,8 @@ export class ObjectStoreService {
 				});
 
 				// `DeleteObjects` reports per-key failures in the response rather than failing the request
-				const { Errors: errors } = await this.s3Client.send(new DeleteObjectsCommand(params));
+				const command = withContentMd5(new DeleteObjectsCommand(params));
+				const { Errors: errors } = await this.s3Client.send(command);
 
 				if (errors && errors.length > 0) {
 					this.logger.error('Failed to delete objects from S3', {

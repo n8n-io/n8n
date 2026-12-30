@@ -4,7 +4,7 @@ Guidance for reviewing and fixing keyboard and focus behavior, ARIA, accessible 
 
 ## Rules
 
-- Color contrast should be 4.5:1 for normal text. At least 3:1 for large text.
+- Color contrast must meet WCAG AA. Use `contrast.md` to check it.
 - Prefer a native element when it exists. `<button>` for actions, `<a href>` for navigation, never `<div @click>`. A real link must support Cmd/Ctrl/middle-click.
 - Use native `disabled` when a control is genuinely unavailable. Reach for `aria-disabled="true"` only when it should stay focusable, then block pointer, keyboard and form behavior in code and style the state explicitly.
 - WCAG 2.5.8's Level AA baseline is a 24×24 CSS-pixel target, or one of its exceptions. Extend with a pseudo-element when the visible element should stay smaller. Never let extended hit areas overlap.

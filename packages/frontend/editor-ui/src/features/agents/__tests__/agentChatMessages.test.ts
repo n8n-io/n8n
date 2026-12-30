@@ -286,6 +286,7 @@ describe('convertDbMessages — interactive turn synthesis', () => {
 		expect(assistant.content).toBe('Before the card.After the card.');
 		expect(assistant.renderParts).toEqual([
 			{ type: 'text', text: 'Before the card.' },
+			{ type: 'tool-call', toolCallId: 'card-1' },
 			{ type: 'interactive', toolCallId: 'card-1' },
 			{ type: 'text', text: 'After the card.' },
 		]);

@@ -1,6 +1,7 @@
 import {
 	ImportBlockedErrorDto,
 	isWorkflowPublishBlockedDetails,
+	PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE,
 	PROMOTIONS_WORKFLOWS_MOVED_CROSS_PROJECT_CODE,
 } from '@n8n/api-types';
 
@@ -61,6 +62,9 @@ export function serializePublicApiError(descriptor: RestErrorDescriptor): {
 					code: PROMOTIONS_WORKFLOWS_MOVED_CROSS_PROJECT_CODE,
 					workflowIds: descriptor.meta.workflowIds,
 				};
+			}
+			if (descriptor.meta?.code === PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE) {
+				body.meta = { code: PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE };
 			}
 			return {
 				status: descriptor.status,

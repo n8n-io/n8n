@@ -351,7 +351,7 @@ async function toggleMCPAccess(enabled: boolean) {
 						button, so keyboard and screen reader users get the reason too.
 					-->
 						<N8nIconButton
-							icon="message-circle"
+							icon="message-circle-plus"
 							variant="ghost"
 							size="medium"
 							:href="isTalkToAgentDisabled ? undefined : agentChatHref(agent.id)"
@@ -383,6 +383,9 @@ async function toggleMCPAccess(enabled: boolean) {
 				<span v-if="showActions" data-test-id="agent-card-actions">
 					<N8nActionDropdown
 						:items="actions"
+						:aria-label="
+							locale.baseText('generic.moreActionsFor', { interpolate: { name: agent.name } })
+						"
 						placement="bottom-end"
 						:modal="false"
 						@select="onAction"

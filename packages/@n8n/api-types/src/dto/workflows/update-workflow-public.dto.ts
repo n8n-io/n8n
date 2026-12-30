@@ -9,12 +9,8 @@ const { projectId: _projectId, ...workflowUpdatePublicShape } = workflowWritePub
 export class UpdateWorkflowPublicDto extends Z.class(
 	{
 		...workflowUpdatePublicShape,
-		description: z.string().optional().openapi(workflowUpdateFieldDocs.description),
-		parentFolderId: z
-			.string()
-			.nullable()
-			.optional()
-			.openapi(workflowUpdateFieldDocs.parentFolderId),
+		description: z.string().optional().meta(workflowUpdateFieldDocs.description),
+		parentFolderId: z.string().nullable().optional().meta(workflowUpdateFieldDocs.parentFolderId),
 	},
 	{ strict: true },
 ) {}

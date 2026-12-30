@@ -1,12 +1,13 @@
 import { z } from 'zod';
+import { isoDateTime } from './iso-date-time.schema';
 
 export const encryptionKeySchema = z.object({
 	id: z.string(),
 	type: z.string(),
 	algorithm: z.string().nullable(),
 	status: z.string(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 
 export const encryptionKeysListSchema = z.object({

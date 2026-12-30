@@ -27,7 +27,7 @@ describe('publicApiUploadedFileSchema', () => {
 		});
 	});
 
-	it('produces an invalid_type issue with received undefined for a missing value', () => {
+	it('produces an invalid_type issue for a missing value', () => {
 		const result = publicApiUploadedFileSchema.safeParse(undefined);
 
 		assert(!result.success, 'Expected undefined to be invalid');
@@ -35,9 +35,8 @@ describe('publicApiUploadedFileSchema', () => {
 		expect(result.error.issues[0]).toStrictEqual({
 			code: 'invalid_type',
 			expected: 'object',
-			message: 'Required',
+			message: 'Invalid input: expected object, received undefined',
 			path: [],
-			received: 'undefined',
 		});
 	});
 });

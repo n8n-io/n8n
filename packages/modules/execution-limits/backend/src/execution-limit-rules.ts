@@ -1,4 +1,7 @@
-import type { ExecutionLimitPeriodUnit, ResolvedProjectLimit } from '@n8n/api-types';
+import {
+	EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD as PERIOD_DAYS,
+	type ResolvedProjectLimit,
+} from '@n8n/api-types';
 
 import type { PolicyAssignmentRow, PolicyLimitsRow } from './execution-limit-assignment.repository';
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
@@ -34,21 +37,32 @@ export function isAboveInstanceLimit(
 	);
 }
 
-/** True when the name, the period and the maximum stay the same. */
+/** True when the name, the description, the period and the maximum stay the same. */
 export function isSamePolicy(
 	a: ExecutionLimitPolicyValues,
 	b: ExecutionLimitPolicyValues,
 ): boolean {
-	return a.name === b.name && a.periodUnit === b.periodUnit && a.maxExecutions === b.maxExecutions;
+	return (
+		a.name === b.name &&
+		(a.description ?? null) === (b.description ?? null) &&
+		a.periodUnit === b.periodUnit &&
+		a.maxExecutions === b.maxExecutions
+	);
 }
 
 /** The values that the audit keeps. A row also has ids that must not reach the audit JSON. */
 export function toPolicyValues({
 	name,
+	description,
 	periodUnit,
 	maxExecutions,
 }: ExecutionLimitPolicyValues): ExecutionLimitPolicyValues {
-	return { name, periodUnit, maxExecutions };
+	return {
+		name,
+		...(description !== undefined && { description }),
+		periodUnit,
+		maxExecutions,
+	};
 }
 
 type AuditTarget = Pick<ExecutionLimitAuditEntry, 'projectId' | 'scope'>;
@@ -197,12 +211,6 @@ export function diffSharedPolicy(
 }
 
 type RankedPolicy = Pick<PolicyAssignmentRow, 'policyId' | 'periodUnit' | 'maxExecutions'>;
-
-const PERIOD_DAYS: Record<ExecutionLimitPeriodUnit, number> = {
-	day: 1,
-	week: 7,
-	month: 30,
-};
 
 export function toProjectLimits(row: PolicyLimitsRow): ResolvedProjectLimit {
 	const { policyId, name, periodUnit, maxExecutions } = row;

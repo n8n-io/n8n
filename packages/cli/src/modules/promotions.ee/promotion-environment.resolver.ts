@@ -36,7 +36,7 @@ export class PromotionEnvironmentResolver {
 		environmentId: string,
 		direction?: PromotionDirection,
 	): Promise<PromotionOperationInput> {
-		const environment = await this.environmentRepository.findByIdWithProvider(environmentId);
+		const environment = await this.environmentRepository.findByIdWithProvider(environmentId, {});
 		if (!environment) throw new NotFoundError('Promotion environment not found');
 		return await this.toOperationInput(environment, direction);
 	}
@@ -60,7 +60,8 @@ export class PromotionEnvironmentResolver {
 			? await this.linkRepository.findForProject(projectId, direction)
 			: null;
 		const environment =
-			link?.environment ?? (await this.environmentRepository.findInstanceEnvironment(direction));
+			link?.environment ??
+			(await this.environmentRepository.findInstanceEnvironment(direction, {}));
 		if (!environment) {
 			throw new NotFoundError(
 				`No ${direction} promotion environment is configured for this instance`,
@@ -73,7 +74,7 @@ export class PromotionEnvironmentResolver {
 	async resolveInstanceEnvironment(
 		direction: PromotionDirection,
 	): Promise<PromotionOperationInput | null> {
-		const environment = await this.environmentRepository.findInstanceEnvironment(direction);
+		const environment = await this.environmentRepository.findInstanceEnvironment(direction, {});
 		return environment ? await this.toOperationInput(environment, direction) : null;
 	}
 
@@ -140,18 +141,20 @@ export class PromotionEnvironmentResolver {
 
 	/**
 	 * The instance review settings override the stored setting of a Promote environment.
-	 * Reviews off push to the base branch. "Always required" pushes to a new branch, only for
-	 * providers that support reviews: the others cannot enforce one. The stored setting stays,
-	 * so the environment uses it again with "When configured".
+	 * Reviews off push to the base branch. "Always required" pushes to a new branch. A provider
+	 * that does not support reviews always pushes to the base branch, because a new branch gets
+	 * no review. The stored setting stays, so the environment uses it again with "When
+	 * configured", or when its provider supports reviews.
 	 */
 	private async applyApprovalPolicy(
 		config: ResolvedPromotionConfig,
 		providerType: PromotionProviderType,
 	): Promise<ResolvedPromotionConfig> {
 		if (config.direction !== 'promote') return config;
-		const policy = await this.promotionSettings.getReviewPolicy();
+		const policy = supportsPromotionReviews(providerType)
+			? await this.promotionSettings.getReviewPolicy()
+			: 'off';
 		if (policy === 'perEnvironment') return config;
-		if (policy === 'alwaysRequired' && !supportsPromotionReviews(providerType)) return config;
 		const createBranchOnPromotion = policy === 'alwaysRequired';
 		if (config.settings.createBranchOnPromotion === createBranchOnPromotion) return config;
 		return { ...config, settings: { ...config.settings, createBranchOnPromotion } };

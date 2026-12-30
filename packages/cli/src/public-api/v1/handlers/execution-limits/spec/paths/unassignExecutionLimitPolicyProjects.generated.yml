@@ -23,6 +23,7 @@ parameters:
       description: Comma-separated IDs of the team projects. A request accepts at most 100 projects.
       example: a1B2c3D4e5F6g7H8,i9J0k1L2m3N4o5P6
     required: true
+    description: Comma-separated IDs of the team projects. A request accepts at most 100 projects.
     name: projectIds
     in: query
 responses:

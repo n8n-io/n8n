@@ -30,6 +30,7 @@ import type { McpService } from '@/modules/mcp/mcp.service';
 import type { WorkflowRunner } from '@/workflow-runner';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { McpExecutionTimeoutError, WorkflowAccessError } from '../mcp.errors';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
@@ -45,7 +46,7 @@ import { getMcpWorkflow } from './workflow-validation.utils';
 const inputSchema = z.object({
 	workflowId: z.string().describe('The ID of the workflow to test'),
 	pinData: z
-		.record(z.array(z.record(z.unknown())))
+		.record(z.string(), z.array(z.record(z.string(), z.unknown())))
 		.describe(
 			'Pin data for all workflow nodes. Use the prepare_workflow_pin_data tool to generate this. Keys are node names, values are arrays of items. Each item MUST be wrapped in a "json" property, e.g. [{"json": {"id": "123", "name": "test"}}]. Do NOT pass flat objects like [{"id": "123"}].',
 		),
@@ -204,10 +205,13 @@ export const createTestWorkflowTool = (
 			};
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
-			return {
-				content: [{ type: 'text', text: jsonStringify(output) }],
-				structuredContent: output,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: jsonStringify(output) }],
+					structuredContent: output,
+				},
+				error,
+			);
 		}
 	},
 });

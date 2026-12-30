@@ -1150,6 +1150,16 @@ export interface RequestHelperFunctions {
 	 * serves many spans.
 	 */
 	getTraceHeaders(): Record<string, string>;
+	/**
+	 * Wraps the `fetch` of an AI SDK client that the node builds from a credential. When the
+	 * credential slot has the Gateway credits backup turned on, a request that fails with
+	 * status 401, 402, 403 or 429 goes again to the Gateway with Gateway credits. Otherwise
+	 * returns `fetch` unchanged.
+	 */
+	withGatewayCreditsBackup<T extends (input: any, init?: any) => Promise<Response>>(
+		credentialsType: string,
+		fetch: T,
+	): T;
 }
 
 export type SSHCredentials = {
@@ -1565,6 +1575,51 @@ export interface ModelUsageNodeContext {
 	userId?: string;
 }
 
+/** Who pays for a model call: a credential, or a key that n8n manages. */
+export type ModelUsageNodeCredential = { id: string } | { managedBy: 'aiGateway' | 'assistant' };
+
+/** Who made a model call. Mirrors `ModelCallContext` of `@n8n/ai-utilities/model-usage`. */
+export interface ModelUsageCallContext {
+	callerType: 'node' | 'agent' | 'instance-ai' | 'unknown';
+	workflowId?: string;
+	executionId?: string;
+	executionMode?: string;
+	nodeName?: string;
+	nodeType?: string;
+	agentId?: string;
+	threadId?: string;
+	projectId?: string;
+	userId?: string;
+	credential?: ModelUsageNodeCredential;
+}
+
+/**
+ * One model call, ready to store. Mirrors `ModelUsageRecord` of `@n8n/ai-utilities/model-usage`,
+ * which documents each field. A type test in that package keeps the two the same.
+ */
+export interface ModelUsageNodeRecord {
+	id: string;
+	provider: string;
+	model: string;
+	providerResponseId?: string;
+	inputTokens: number;
+	outputTokens: number;
+	reasoningTokens?: number;
+	cacheReadTokens?: number;
+	cacheWriteTokens?: number;
+	units?: Partial<Record<'webSearchCall' | 'fileSearchCall' | 'codeExecutionCall', number>>;
+	startedAt?: Date;
+	finishedAt: Date;
+	capturedBy?: 'langchain' | 'ai-sdk' | 'http';
+	credential?: ModelUsageNodeCredential;
+	context: ModelUsageCallContext;
+}
+
+/** Receives the model calls that nodes report. Must not block and must not throw. */
+export interface ModelUsageNodeSink {
+	write(record: ModelUsageNodeRecord): void;
+}
+
 export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 	FunctionsBaseWithRequiredKeys<'getMode'> &
 	Pick<
@@ -1598,6 +1653,8 @@ export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 		}): ISupplyDataFunctions;
 		/** Who runs this node, for the records of its model calls. */
 		getModelUsageContext?(): ModelUsageNodeContext;
+		/** Where this node reports its model calls. `undefined` while model usage capture is off. */
+		getModelUsageSink?(): ModelUsageNodeSink | undefined;
 	};
 
 export interface IExecutePaginationFunctions extends IExecuteSingleFunctions {
@@ -1863,6 +1920,13 @@ export interface INodeCredentialsDetails {
 	 * Not intended to be set or modified manually.
 	 */
 	__aiGatewayManaged?: boolean;
+	/**
+	 * When a request with the credential fails with status 401, 402, 403 or 429, the request
+	 * goes again to the Gateway with Gateway credits. To get the Gateway credits, the request
+	 * helpers also set `__aiGatewayManaged` on a copy of the slot, which keeps the id of the
+	 * own credential.
+	 */
+	__aiGatewayFallback?: boolean;
 }
 
 export interface INodeCredentials {
@@ -2627,6 +2691,8 @@ export interface ExecuteAgentWorkflowContext {
 	nodes: Array<{ name: string; type: string }>;
 	/** The calling execution's run data (read-only by convention). */
 	runExecutionData: IRunExecutionData;
+	/** Aborts when the calling workflow execution stops. */
+	abortSignal?: AbortSignal;
 }
 
 export interface ExecuteAgentInvocationContext {
@@ -2967,8 +3033,12 @@ export interface NodeParametersCarryOver {
 	parameters: INodeParameters;
 	/**
 	 * Values that the target version cannot keep.
-	 * `name` is a display label, for example `options.compression` or `rules.values[0].kind`.
+	 * `name` is the internal path as text, for example `options.compression` or `rules.values[0].kind`.
 	 * Do not use it as a lodash path, because a saved key can contain a dot. Use `path`.
+	 * `displayName` is the text to show: the display name of a top-level parameter, or for a nested
+	 * value the labels of each level joined with ` > `, for example `Options > Compression` or
+	 * `Headers > Header 2 > Name`. A level without a label shows its internal name.
+	 * Nested values that would get the same label show `name`.
 	 * The values are raw user data. Do not log them.
 	 */
 	setAside: Array<{
@@ -3755,6 +3825,19 @@ type SubNodeExecutionDataAction = {
 	response?: object;
 };
 
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+/** Why the Gateway credits backup did not help after the user's own credential failed. */
+export type GatewayCreditsBackupFailureReason =
+	| 'unsupportedType'
+	| 'customUrl'
+	| 'customHeader'
+	| 'region'
+	| 'noCredits'
+	| 'planLimit'
+	| 'unsupportedRequest'
+	| 'requestFailed';
+// EOF Experiment cleanup
+
 export interface ITaskMetadata {
 	/**
 	 * Waiting nodes normally resume by forwarding the child output without running again.
@@ -3766,6 +3849,17 @@ export interface ITaskMetadata {
 	parentExecution?: RelatedExecution;
 	subExecution?: RelatedExecution;
 	subExecutionsCount?: number;
+	/**
+	 * Nodes whose own credential failed in this run, so the run used Gateway credits
+	 * as a backup. `failures` has the nodes for which the backup did not help, and why.
+	 * A root node also has the entries of its sub-nodes, for the toast after the run.
+	 * `ownFailure` is the reason of only this run of this node, for its output pane.
+	 */
+	gatewayCreditsFallback?: {
+		nodes: string[];
+		failures?: Array<{ node: string; reason: GatewayCreditsBackupFailureReason }>;
+		ownFailure?: GatewayCreditsBackupFailureReason;
+	};
 	/** Sub-executions whose wait parked this execution; read by the sweep that resumes the parent. */
 	waitingChildExecutionIds?: string[];
 	/**
@@ -4146,6 +4240,13 @@ export interface IWorkflowExecutionDataProcess {
 	tracingContext?: Omit<ExecutionTracingContext, 'identity'>;
 	/** Encrypted credential context for a triggered execution. */
 	encryptedRunnerIdentity?: string;
+	/**
+	 * The n8n user that n8n verified as the caller, for "Started by": the caller of a
+	 * trigger with n8n user auth, the visitor of an app, or the user who ran the
+	 * workflow from the assistant or an MCP client. Unlike `userId`, never the user
+	 * who published the workflow.
+	 */
+	triggerUserId?: string;
 	/** Parent evaluation TestRun.id, exposed to expressions as `$evaluation.runId`. */
 	evaluationRunId?: string;
 }
@@ -4261,6 +4362,8 @@ export interface IWorkflowExecuteAdditionalData {
 		resourceUrl: string,
 	) => Promise<N8nOAuth2ValidationResult>;
 	establishTriggerIdentity?(token: string, resource: string, subject?: string): Promise<void>;
+	/** The n8n user whose identity `establishTriggerIdentity` accepted. */
+	triggerUserId?: string;
 	checkTriggerCredentialStatus?(): Promise<CredentialCheckResult | undefined>;
 	checkExecutionAdmission?(): Promise<ExecutionAdmissionResult>;
 	currentNodeExecutionIndex: number;
@@ -4434,7 +4537,7 @@ export interface WorkflowTestData {
 			requestBody?: RequestBodyMatcher;
 			requestHeaders?: Record<string, RequestHeaderMatcher>;
 			statusCode: number;
-			responseBody: string | object;
+			responseBody: string | object | boolean;
 			responseHeaders?: ReplyHeaders;
 		}>;
 	};
@@ -4641,6 +4744,8 @@ export interface ExecutionSummary {
 		[key: string]: IExecutionSummaryNodeExecutionResult;
 	};
 	usedPrivateCredentials?: boolean;
+	/** The account that started this execution: a person, or the service account of an agent. */
+	startedById?: string | null;
 	annotation?: {
 		vote?: AnnotationVote | null;
 		tags: Array<{
@@ -4835,6 +4940,7 @@ export interface IUserSettings {
 	easyAIWorkflowOnboarded?: boolean;
 	userClaimedAiCredits?: boolean;
 	dismissedCallouts?: Record<string, boolean>;
+	locale?: string;
 	instanceAi?: {
 		credentialId?: string | null;
 		modelName?: string;

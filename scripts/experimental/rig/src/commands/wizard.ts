@@ -7,17 +7,38 @@ import {
 	type EngineMode,
 	type Language,
 	MAX_SLOT,
+	MAX_WEBHOOKS,
 	parseTopology,
+	requiredServices,
+	SHARED_SERVICES_NAME,
 	type TopologyInput,
 } from '../config/env-yaml';
 import { isPresetName, PRESETS, type PresetName } from '../config/presets';
 import { envPaths } from '../environment';
 import { defaultLicense, describeLicense, listLicenses } from '../licenses';
 import { addLicenseInteractively } from './license';
-import { launcherComponents, processComponents, runnerComponents } from '../topology/components';
+import {
+	launcherComponents,
+	MAIN_PORT_BASE,
+	processComponents,
+	runnerComponents,
+	slotPortOffset,
+} from '../topology/components';
 import { validateTopology } from '../topology/validate';
-import { ask, type Choice, confirm, intro, multiselect, note, outro, select } from '../ui/prompt';
+import {
+	ask,
+	type Choice,
+	confirm,
+	editSettings,
+	intro,
+	multiselect,
+	note,
+	outro,
+	select,
+	setting,
+} from '../ui/prompt';
 import { slotsInUse } from '../topology/slots';
+import { DEFAULT_OWNER } from '../runtime/owner';
 
 type Start = PresetName | 'custom';
 
@@ -55,8 +76,12 @@ async function customTopology(): Promise<Omit<TopologyInput, 'name'>> {
 					1,
 				),
 				workers: await select('Workers', counts(0, 4), 1),
+				webhooks: await select('Webhook processes', counts(0, MAX_WEBHOOKS), 0),
 			}
 		: {};
+
+	// Engine v2 does not support webhook processes.
+	if (scale.webhooks) return { db, queue, ...scale, ...(await runnerSetup()) };
 
 	// The in-process engine cannot share queue mode.
 	const engine = await select<EngineMode>('Engine v2', [
@@ -113,9 +138,10 @@ export function slotChoices(used: Map<number, string[]>): Array<Choice<number>> 
 		{
 			value: 0,
 			label: 'Default ports (slot 0)',
-			hint: sharing
+			warning: sharing
 				? `editor on port 5678, same as ${sharing.join(', ')}: they cannot run at the same time`
-				: 'editor on port 5678',
+				: undefined,
+			hint: sharing ? undefined : 'editor on port 5678',
 		},
 	];
 	const slot = preferredSlot(used);
@@ -123,7 +149,7 @@ export function slotChoices(used: Map<number, string[]>): Array<Choice<number>> 
 		choices.push({
 			value: slot,
 			label: `Own ports (slot ${slot})`,
-			hint: `runs next to other environments, editor on port ${5678 + 1000 * slot}`,
+			hint: `runs next to other environments, editor on port ${MAIN_PORT_BASE + slotPortOffset(slot)}`,
 		});
 	}
 	return choices;
@@ -150,6 +176,8 @@ function freeName(base: string): string {
 
 function validateName(name: string): string | undefined {
 	if (!ENV_NAME_PATTERN.test(name)) return 'Use lowercase letters, digits, and dashes.';
+	if (name === SHARED_SERVICES_NAME)
+		return 'The shared services use this name. Choose another name.';
 	if (existsSync(envPaths(name).envYaml)) return `"${name}" exists. Choose another name.`;
 	return undefined;
 }
@@ -165,6 +193,7 @@ function summary(input: TopologyInput): string {
 	];
 	return [
 		describeTopology(topology),
+		`Owner account: ${topology.owner ? 'Yes' : 'No'}`,
 		'',
 		...components.map(
 			(c) => `${pc.cyan(c.name)}${c.kind === 'process' ? pc.dim(` :${c.ports.http}`) : ''}`,
@@ -176,33 +205,103 @@ function summary(input: TopologyInput): string {
 const NO_LICENSE = ':none';
 const NEW_LICENSE = ':new';
 
-/** Asks for a stored license, or adds a new one. Returns undefined for no license. */
-async function licenseStep(mains: number): Promise<string | undefined> {
+function licenseSetting(mains: number) {
+	const names = listLicenses();
+	const fallback = defaultLicense();
+	return setting<string>(
+		'License',
+		[
+			{
+				value: NO_LICENSE,
+				label: 'None',
+				warning: mains > 1 ? 'multi-main needs a license' : undefined,
+			},
+			...names.map((name) => ({
+				value: name,
+				label: describeLicense(name),
+				hint: name === fallback ? 'default' : undefined,
+			})),
+			{ value: NEW_LICENSE, label: '+ Add a new license…' },
+		],
+		fallback ?? (mains > 1 && names.length > 0 ? names[0] : NO_LICENSE),
+	);
+}
+
+async function configureAddOns(
+	topology: Omit<TopologyInput, 'name'>,
+	givenLicense?: string | false,
+) {
+	const tunnel = setting('Public HTTPS URL', [
+		{ value: false, label: 'Off', hint: 'localhost only' },
+		{
+			value: true,
+			label: 'Cloudflare quick tunnel',
+			hint: 'random trycloudflare.com URL for webhooks and OAuth, no account needed',
+		},
+	]);
+	const mail = setting('Email', [
+		{ value: false, label: 'Off', hint: 'n8n sends no emails' },
+		{
+			value: true,
+			label: 'Mailpit',
+			hint: 'catches invites and password resets, shows them in a web UI',
+		},
+	]);
+	const services = setting<'shared' | 'dedicated'>(
+		'Postgres and Redis',
+		[
+			{
+				value: 'shared',
+				label: 'Shared',
+				hint: 'one container each for all shared environments, a database per instance',
+			},
+			{ value: 'dedicated', label: 'Dedicated', hint: 'own containers for this environment' },
+		],
+		'shared',
+	);
+	const owner = setting(
+		'Owner account',
+		[
+			{
+				value: true,
+				label: 'Yes',
+				hint: `log in as ${DEFAULT_OWNER.email} with ${DEFAULT_OWNER.password}, no setup screen`,
+			},
+			{ value: false, label: 'No', hint: 'n8n shows its setup screen' },
+		],
+		true,
+	);
+
+	const used = slotsInUse();
+	const ports = setting('Ports', slotChoices(used), preferredSlot(used));
+	const containers = requiredServices(parseTopology({ name: 'wizard', ...topology }));
+
+	const needsServices = containers.includes('postgres') || containers.includes('redis');
+	const license = givenLicense === undefined ? licenseSetting(topology.mains ?? 1) : undefined;
+	const settings = [
+		tunnel,
+		mail,
+		...(needsServices ? [services] : []),
+		owner,
+		...(license ? [license] : []),
+		ports,
+	];
+	let selected = givenLicense;
 	while (true) {
-		const names = listLicenses();
-		const fallback = defaultLicense();
-		const choice = await select<string>(
-			'License',
-			[
-				{
-					value: NO_LICENSE,
-					label: 'None',
-					hint: mains > 1 ? 'multi-main needs a license' : undefined,
-				},
-				...names.map((name) => ({
-					value: name,
-					label: describeLicense(name),
-					hint: name === fallback ? 'default' : undefined,
-				})),
-				{ value: NEW_LICENSE, label: '+ Add a new license…' },
-			],
-			fallback ?? (mains > 1 && names.length > 0 ? names[0] : NO_LICENSE),
-		);
-		if (choice === NO_LICENSE) return undefined;
-		if (choice !== NEW_LICENSE) return choice;
-		const added = await addLicenseInteractively();
-		if (added) return added;
+		await editSettings(settings);
+		if (!license) break;
+		selected = license.value;
+		if (selected !== NEW_LICENSE) break;
+		selected = await addLicenseInteractively();
+		if (selected) break;
+		license.reset();
 	}
+	if (selected && selected !== NO_LICENSE) topology.license = selected;
+	if (tunnel.value) topology.tunnel = { provider: 'cloudflare' };
+	if (mail.value) topology.mail = { provider: 'mailpit' };
+	topology.services = services.value;
+	topology.owner = owner.value;
+	topology.slot = ports.value;
 }
 
 /**
@@ -224,29 +323,7 @@ export async function wizard(
 	const topology: Omit<TopologyInput, 'name'> = {
 		...(start === 'custom' ? await customTopology() : PRESETS[start].topology),
 	};
-	const tunnel = await select('Public HTTPS URL', [
-		{ value: false, label: 'No', hint: 'localhost only' },
-		{
-			value: true,
-			label: 'Cloudflare quick tunnel',
-			hint: 'random trycloudflare.com URL for webhooks and OAuth, no account needed',
-		},
-	]);
-	if (tunnel) topology.tunnel = { provider: 'cloudflare' };
-	const mail = await select('Email', [
-		{ value: false, label: 'Off', hint: 'n8n sends no emails' },
-		{
-			value: true,
-			label: 'Mailpit',
-			hint: 'catches invites and password resets, shows them in a web UI',
-		},
-	]);
-	if (mail) topology.mail = { provider: 'mailpit' };
-	const license =
-		options.license === undefined ? await licenseStep(topology.mains ?? 1) : options.license;
-	if (license) topology.license = license;
-	const used = slotsInUse();
-	topology.slot = await select('Ports', slotChoices(used), preferredSlot(used));
+	await configureAddOns(topology, options.license);
 	const name =
 		givenName ??
 		(await ask('Environment name', {

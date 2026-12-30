@@ -7,7 +7,7 @@ export const exportPackageRequestFieldDocs = {
 	},
 	includePreferences: {
 		description:
-			'Include the Preferences of selected team or personal projects. Requires projectIds. Defaults to false. Instance and user-scoped Preferences require explicit preferenceIds. Requires package format 2 support on the destination.',
+			'Include the Preferences of selected team or personal projects. Requires projectIds. Defaults to false. Instance and user-scoped Preferences require explicit preferenceIds. All packages require format 1 support on the destination.',
 	},
 	skillIds: {
 		description:
@@ -50,12 +50,12 @@ export const exportPackageRequestFieldDocs = {
 	},
 	versionPolicy: {
 		description:
-			'Which version of each workflow and agent travels in the package. `latest` exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Dependencies that cannot be included cause the export to fail only when `dependencyPolicy` is `fail` or `include-in-package`. With `reference-only`, the export records them as external requirements. The selected version supplies the definition and its references. Workflow names, settings, and tags always use their current values. Agent IDs, names, and MCP availability always use their current values. Skills have no published versions. The package always contains the latest saved version of each skill, also under `published-strict`. The package does not pin skill versions.',
+			'Which version of each workflow and agent travels in the package. `latest` exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Dependencies that cannot be included cause the export to fail only when `dependencyPolicy` is `fail` or `include-in-package`. With `reference-only`, the export records them as external requirements. The selected version supplies the definition and its references. Workflow names, settings, and tags always use their current values. Agent IDs, names, and MCP availability always use their current values. Selected Skills use the latest saved version, even under `published-strict`. By default, Agent references follow the latest Skill version. The package includes Skill pins and their exact snapshots only when the Agent Skill promotions preview is enabled.',
 		example: 'latest' as const,
 	},
 	credentialExportPolicy: {
 		description:
-			'Which credential data travels in the package. `expression-values-only` (the default) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`). A literal value travels only when it decides whether another credential field shows and an exported expression sits in that field. Packages that use it stay readable by older n8n versions. `expressions-and-settings` also includes settings: the values of toggle, dropdown, multi-select and number fields that the credential type declares, that are not password fields, and that hold a valid value for the field. The allowed domains list travels together with its mode. Secrets and other text stay out of the package, and the file lists the names of those fields in `omittedFields`, never their values. Older n8n versions cannot read files with `omittedFields`. `no-values` keeps credential data out of the package entirely, so each credential file carries only its id, name, type and description.',
+			'Which credential data travels in the package. `expression-values-only` (the default) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`). A literal value travels only when it decides whether another credential field shows and an exported expression sits in that field. Packages that use it stay readable by older n8n versions. `expressions-and-settings` also includes settings: the values of toggle, dropdown, multi-select and number fields that the credential type declares, that are not password fields, and that hold a valid value for the field. The allowed domains list travels together with its mode. Secrets and other text stay out of the package, and the file lists the names of those fields in `omittedFields`, never their values. Older n8n versions cannot read files with `omittedFields`. `no-values` keeps credential data out of the package entirely, so each credential file carries only its id, name, type and description. The file of a credential that you cannot update carries no values, as with `no-values`.',
 		example: 'expression-values-only' as const,
 	},
 	includeArchived: {

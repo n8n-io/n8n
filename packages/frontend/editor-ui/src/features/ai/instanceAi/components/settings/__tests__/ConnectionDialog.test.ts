@@ -118,7 +118,7 @@ describe('ConnectionDialog', () => {
 		expect(queryByTestId('n8n-agent-sandbox-existing-credential-select')).toBeNull();
 	});
 
-	it('assigns a selected compatible credential', async () => {
+	it('puts the saved connection that it gets in use', async () => {
 		store.$patch({
 			instanceModelCredentials: [
 				{ id: 'anthropic-id', name: 'Existing Anthropic', type: 'anthropicApi' },
@@ -126,22 +126,24 @@ describe('ConnectionDialog', () => {
 			],
 		});
 		vi.spyOn(store, 'verifyModel').mockResolvedValue({ ok: true });
-		const { emitted, findByTestId, getByTestId } = renderDialog({
-			props: { kind: 'model', open: true },
+		const { emitted, findByTestId, getByTestId, queryByTestId } = renderDialog({
+			props: { kind: 'model', open: true, modelMode: 'model', modelConnectionId: 'anthropic-id' },
 		});
 
-		const existing = await findByTestId('n8n-agent-model-existing-credential-select');
-		await openMenu(existing);
-		await chooseOption('Existing Anthropic · Anthropic');
+		expect(await findByTestId('assistant-model-connection-summary')).toHaveValue(
+			'Existing Anthropic',
+		);
+		// The page starts each job, so the dialog has no list of connections
+		expect(queryByTestId('n8n-agent-model-existing-credential-select')).toBeNull();
 		await fireEvent.click(getByTestId('n8n-agent-model-dialog-save'));
 
 		await waitFor(() => expect(emitted().saved).toEqual([[]]));
 		expect(store.verifyModel).toHaveBeenCalledWith({
 			credentialId: 'anthropic-id',
-			modelName: 'claude-opus-5-5',
+			modelName: 'claude-sonnet-5-5',
 		});
 		expect(store.setField).toHaveBeenCalledWith('modelCredentialId', 'anthropic-id');
-		expect(store.setField).toHaveBeenCalledWith('modelName', 'claude-opus-5-5');
+		expect(store.setField).toHaveBeenCalledWith('modelName', 'claude-sonnet-5-5');
 		expect(emitted()['update:open']).toContainEqual([false]);
 	});
 

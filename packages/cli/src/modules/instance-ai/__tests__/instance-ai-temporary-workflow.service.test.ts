@@ -43,7 +43,6 @@ function createService() {
 		configEvalsEnabled: false,
 		conversationHistoryEnabled: false,
 		draftWorkflowPreviewEnabled: false,
-		conciseStyleEnabled: false,
 		setupPanelEnabled: false,
 		nodeUsageEnabled: false,
 		folderExplorationEnabled: false,

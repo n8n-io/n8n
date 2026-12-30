@@ -149,8 +149,8 @@ export class AssistantController {
 
 	@Get('/settings/model-credentials')
 	@GlobalScope('instanceAi:manage')
-	async listInstanceModelCredentials(_req: AuthenticatedRequest) {
-		return await this.settingsService.listInstanceModelCredentials();
+	async listInstanceModelCredentials(req: AuthenticatedRequest) {
+		return await this.settingsService.listInstanceModelCredentials(req.user);
 	}
 
 	@OnPubSubEvent('reload-instance-ai-settings', { instanceType: 'main' })

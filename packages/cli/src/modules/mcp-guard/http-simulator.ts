@@ -125,7 +125,12 @@ export class HttpSimulator {
 	private async createHandler(scope: NodeRequestGuardScope): Promise<SignalAwareMockHandler> {
 		// Load the mock only when a chat needs it. It brings the eval code of Instance AI.
 		const { createLlmMockHandler } = await import('../instance-ai/eval/mock-handler.js');
-		return createLlmMockHandler({ model: scope.model, redactSecrets: true, chat: true });
+		return createLlmMockHandler({
+			// The model of the agent gets no reasoning setting that its own turn and the planner do not send.
+			...(scope.model && { model: { ...scope.model, plain: true } }),
+			redactSecrets: true,
+			chat: true,
+		});
 	}
 
 	// Drops the chats that were used longest ago, until at most `keep` are left.

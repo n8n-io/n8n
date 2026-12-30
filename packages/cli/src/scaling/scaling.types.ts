@@ -2,7 +2,6 @@ import type { RunningJobSummary } from '@n8n/api-types';
 import type Bull from 'bull';
 import type {
 	FailedBeforeStartMarker,
-	ExecutionError,
 	ExecutionStatus,
 	IDataObject,
 	IExecuteResponsePromiseData,
@@ -40,6 +39,9 @@ export type JobData = {
 	 * queue recovery reads them here. The worker writes this field, never main.
 	 */
 	subExecutionIds?: string[];
+
+	/** The internal trace of the call that started this run. The worker links its errors to it. */
+	errorTrace?: { traceId: string; spanId: string };
 
 	// MCP-specific fields for queue mode support
 	/** Whether this execution was triggered by an MCP tool call. */
@@ -91,9 +93,17 @@ export type RespondToWebhookMessage = {
 	workerId: string;
 };
 
+export type JobFinishedError = {
+	name?: string;
+	message: string;
+	stack?: string;
+	httpCode?: string;
+	node?: { name: string; type: string };
+};
+
 export type JobFinishedProps = {
 	success: boolean;
-	error?: ExecutionError;
+	error?: JobFinishedError;
 	status: ExecutionStatus;
 	lastNodeExecuted?: string;
 	usedDynamicCredentials?: boolean;
@@ -104,6 +114,8 @@ export type JobFinishedProps = {
 	failedBeforeStart?: FailedBeforeStartMarker;
 	triggerNodeType?: string | null;
 	nodeTimeSavedMinutes?: number;
+	/** The worker reported an error with the `errorTrace` of the job, so main must keep the trace. */
+	errorTraceUsed?: boolean;
 };
 
 /** Message sent by worker to main to report a job has finished. */

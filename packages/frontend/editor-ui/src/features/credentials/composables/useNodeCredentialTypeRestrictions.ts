@@ -1,9 +1,6 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import type { CredentialTypeAvailability } from '@n8n/api-types';
-import {
-	describeTypeRestriction,
-	getCredentialTypeRestriction,
-} from '@n8n/frontend-module-type-availability-policies';
+import { getCredentialTypeRestriction } from '@n8n/frontend-module-type-availability-policies';
 import { getRequestedCredentialTypes, type INode } from 'n8n-workflow';
 
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -52,11 +49,5 @@ export function useNodeCredentialTypeRestrictions(
 		});
 	});
 
-	const descriptions = computed(() =>
-		restrictions.value.map(({ displayName, restriction }) =>
-			describeTypeRestriction('credential', displayName, restriction),
-		),
-	);
-
-	return { restrictions, descriptions };
+	return { restrictions };
 }

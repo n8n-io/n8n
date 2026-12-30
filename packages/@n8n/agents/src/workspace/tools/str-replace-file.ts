@@ -1,5 +1,5 @@
 import { TextEditorDocument, type BatchReplaceResult } from '@n8n/ai-utilities/generic-text-editor';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { isAbortError } from '../../sdk/abort';
 import { Tool } from '../../sdk/tool';

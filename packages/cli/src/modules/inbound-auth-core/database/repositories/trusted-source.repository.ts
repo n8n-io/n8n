@@ -37,6 +37,7 @@ export type TrustedSourceRowChanges = Partial<
 	Pick<
 		TrustedSourceEntity,
 		| 'name'
+		| 'type'
 		| 'issuer'
 		| 'configVersion'
 		| 'config'
@@ -87,6 +88,11 @@ export class TrustedSourceRepository {
 
 	async findAll(ctx: OperationContext) {
 		return await this.table.managerFor(ctx).find(TrustedSourceEntity, { order: { name: 'ASC' } });
+	}
+
+	/** The name is unique, so a source that n8n names itself needs one that no row has. */
+	async existsByName(name: string, ctx: OperationContext): Promise<boolean> {
+		return await this.table.managerFor(ctx).existsBy(TrustedSourceEntity, { name });
 	}
 
 	async findWithConfigVersionBelow(version: number, ctx: OperationContext) {
@@ -206,6 +212,26 @@ export class TrustedSourceRepository {
 			)
 			.execute();
 		return result.affected === 1;
+	}
+
+	/**
+	 * Sets the source to `error` and counts it as checked now. Ends any discovery lease, so a run
+	 * that is in flight cannot record over the error.
+	 */
+	async markError(id: string, lastError: string, ctx: OperationContext): Promise<void> {
+		await this.table
+			.managerFor(ctx)
+			.createQueryBuilder()
+			.update(TrustedSourceEntity)
+			.set({
+				status: 'error',
+				lastError,
+				lastCheckedAt: () => dbTxNowLiteral(this.isPostgres),
+				discoveryClaimToken: null,
+				discoveryClaimedAt: null,
+			})
+			.where('id = :id', { id })
+			.execute();
 	}
 
 	/** Writes the result and releases the lease, only while `token` still holds it. */

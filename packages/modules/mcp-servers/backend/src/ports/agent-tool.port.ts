@@ -1,5 +1,6 @@
 import type { McpServerAgentToolCandidate, McpServerAgentUnavailableReason } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import type { McpAgentRun } from '@n8n/backend-services/observability';
+import type { OperationContext, User } from '@n8n/db';
 
 export type AgentToolRefusal = 'not_published' | 'not_found' | 'moved' | 'agents_disabled';
 
@@ -39,9 +40,21 @@ export interface AgentToolRunOptions {
 	maxRunMs: number;
 	/** Called when `maxRunMs` aborts a run that is still going. */
 	onHardStop?: (durationMs: number) => void;
+	/**
+	 * Call the draft of the agent as the person of the caller, as the test chat of the agent does.
+	 * The preview URL of a server uses it. Without it, n8n calls the published agent.
+	 */
+	draft?: boolean;
+	/** Also return the trace of the agent, for the internal trace of the call. */
+	collectTrace?: boolean;
 }
 
-type AgentToolStartedRun = { finished: Promise<void>; sessionId: string } & (
+type AgentToolStartedRun = {
+	finished: Promise<void>;
+	sessionId: string;
+	/** Only with `collectTrace`, and only when agent tracing is on. */
+	spanContext?: McpAgentRun['spanContext'];
+} & (
 	| { status: 'success'; text: string }
 	| { status: 'error'; message: string | null }
 	| { status: 'running' }
@@ -54,15 +67,25 @@ export type AgentToolRunResult =
 export abstract class AgentToolPort {
 	abstract canAddAgents(user: User, projectId: string): Promise<boolean>;
 
-	abstract list(projectId: string): Promise<AgentToolListItem[]>;
+	abstract list(projectId: string, ctx?: OperationContext): Promise<AgentToolListItem[]>;
 
 	abstract describe(
 		projectId: string,
 		agentId: string,
-		options?: { allowDraft?: boolean },
+		options?: { allowDraft?: boolean; ctx?: OperationContext },
 	): Promise<AgentToolDescription>;
 
 	abstract inspect(projectId: string, agentId: string, user: User): Promise<AgentToolInspection>;
+
+	/**
+	 * The id of the published version of each agent, for the record of a server publish. An agent
+	 * that the project does not own, or that is not published, maps to `null`.
+	 */
+	abstract publishedVersionIds(
+		projectId: string,
+		agentIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string | null>>;
 
 	abstract run(
 		projectId: string,

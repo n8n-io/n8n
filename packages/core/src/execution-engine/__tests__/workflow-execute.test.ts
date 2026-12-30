@@ -608,6 +608,7 @@ describe('WorkflowExecute', () => {
 			// ASSERT
 			const workflowHooks = runHookSpy.mock.calls.filter(
 				(call) =>
+					call[0] === 'workflowExecuteStart' ||
 					call[0] === 'workflowExecuteBefore' ||
 					call[0] === 'workflowExecuteAfter' ||
 					call[0] === 'workflowExecuteResume',
@@ -615,6 +616,7 @@ describe('WorkflowExecute', () => {
 
 			// Should have workflowExecuteResume instead of workflowExecuteBefore
 			expect(workflowHooks.map((hook) => hook[0])).toEqual([
+				'workflowExecuteStart',
 				'workflowExecuteResume',
 				'workflowExecuteAfter',
 			]);
@@ -641,6 +643,7 @@ describe('WorkflowExecute', () => {
 			// ASSERT
 			const workflowHooks = runHookSpy.mock.calls.filter(
 				(call) =>
+					call[0] === 'workflowExecuteStart' ||
 					call[0] === 'workflowExecuteBefore' ||
 					call[0] === 'workflowExecuteAfter' ||
 					call[0] === 'workflowExecuteResume',
@@ -648,6 +651,7 @@ describe('WorkflowExecute', () => {
 
 			// Should have workflowExecuteBefore, not workflowExecuteResume
 			expect(workflowHooks.map((hook) => hook[0])).toEqual([
+				'workflowExecuteStart',
 				'workflowExecuteBefore',
 				'workflowExecuteAfter',
 			]);
@@ -2103,6 +2107,61 @@ describe('WorkflowExecute', () => {
 			expect(closeFunctionSpy).toHaveBeenCalled();
 		});
 	});
+
+	// The editor reads from this metadata why the Gateway credits backup did not help.
+	test.each([
+		{ tries: 'the only try', retryOnFail: false },
+		{ tries: 'the first of two tries', retryOnFail: true },
+	])(
+		'should keep the reason of the Gateway credits backup only when $tries fails',
+		async ({ retryOnFail }) => {
+			const metadata: ITaskMetadata = {
+				gatewayCreditsFallback: {
+					nodes: ['model'],
+					failures: [{ node: 'node', reason: 'noCredits' }],
+					ownFailure: 'noCredits',
+				},
+			};
+			let runs = 0;
+			const failing: INodeType = {
+				description: passThroughNode.description,
+				async execute() {
+					if (runs++ > 0) return [[{ json: {} }]];
+					this.setMetadata(metadata);
+					throw new UserError('Authorization failed');
+				},
+			};
+			const nodeTypes = Helpers.NodeTypes({
+				...nodeTypeArguments,
+				failing: { type: failing, sourcePath: '' },
+			});
+			const trigger = createNodeData({ name: 'trigger', type: types.passThrough });
+			const node = {
+				...createNodeData({ name: 'node', type: 'failing' }),
+				retryOnFail,
+				waitBetweenTries: 1,
+			};
+			const workflow = new DirectedGraph()
+				.addNodes(trigger, node)
+				.addConnections({ from: trigger, to: node, type: NodeConnectionTypes.Main })
+				.toWorkflow({ name: '', active: false, nodeTypes });
+			const workflowExecute = new WorkflowExecute(
+				Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>()),
+				'manual',
+			);
+
+			const result = await workflowExecute.run({ workflow, startNode: trigger });
+
+			const [task] = result.data.resultData.runData[node.name];
+			if (retryOnFail) {
+				expect(task.error).toBeUndefined();
+				expect(task.metadata?.gatewayCreditsFallback).toEqual({ nodes: ['model'] });
+			} else {
+				expect(task.error?.message).toBe('Authorization failed');
+				expect(task.metadata).toMatchObject(metadata);
+			}
+		},
+	);
 
 	describe('continueErrorOutput pairedItem', () => {
 		// Runs a node with the error output enabled on two input items. The node

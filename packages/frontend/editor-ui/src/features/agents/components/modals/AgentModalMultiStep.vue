@@ -20,6 +20,7 @@ const props = withDefaults(defineProps<SlotAgentModalMultiStepProps>(), {
 	headerDivider: false,
 	headerDividerTone: 'default',
 	bodyFlush: false,
+	bodyScrollable: undefined,
 	fixedSize: false,
 	stableHeight: false,
 	busy: false,
@@ -64,7 +65,7 @@ watch(
 		:cancel-label="cancelLabel"
 		:header-divider="headerDivider"
 		:header-divider-tone="headerDividerTone"
-		:body-scrollable="!isPickerStep"
+		:body-scrollable="bodyScrollable ?? !isPickerStep"
 		:body-flush="bodyFlush"
 		:fixed-size="fixedSize"
 		:stable-height="stableHeight"

@@ -292,6 +292,16 @@ describe('AppWorkflowAdapter', () => {
 			expect(runner.run.mock.calls[0][0].encryptedRunnerIdentity).toBe('sealed-identity');
 		});
 
+		it('records the signed-in visitor as the account that started the run', async () => {
+			const { adapter, loader, runner } = setup();
+			loader.loadWorkflow.mockResolvedValue(workflow());
+			runner.run.mockResolvedValue('12');
+
+			await adapter.run(ctx, 'workflow-1', {});
+
+			expect(runner.run.mock.calls[0][0].triggerUserId).toBe('user-1');
+		});
+
 		it('runs without an identity when the visitor has no sealed identity', async () => {
 			const { adapter, loader, runner } = setup();
 			loader.loadWorkflow.mockResolvedValue(workflow());
@@ -426,6 +436,25 @@ describe('AppWorkflowAdapter', () => {
 
 			expect(runner.run.mock.calls[0][0].executionData?.resultData.metadata).toMatchObject({
 				appVisitor: 'user:user-1',
+			});
+		});
+
+		it('returns the generic failure message when an error run has data without resultData', async () => {
+			const { adapter, loader, runner, executions } = setup();
+			loader.loadWorkflow.mockResolvedValue(workflow());
+			runner.run.mockResolvedValue('12');
+			executions.findSingleExecution.mockResolvedValue({
+				workflowId: 'workflow-1',
+				status: 'crashed',
+				workflowData: { nodes },
+				data: { version: 1 },
+			} as never);
+
+			expect(await adapter.run(ctx, 'workflow-1', {})).toEqual({
+				executionId: '12',
+				status: 'error',
+				output: [],
+				error: 'The workflow failed.',
 			});
 		});
 	});

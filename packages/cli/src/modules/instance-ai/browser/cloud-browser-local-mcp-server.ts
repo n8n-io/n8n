@@ -21,7 +21,7 @@ import type {
 import { BaseError } from '@n8n/errors';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	browserErrorResult,

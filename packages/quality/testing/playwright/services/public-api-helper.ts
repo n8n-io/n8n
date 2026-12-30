@@ -145,6 +145,20 @@ export class PublicApiHelper {
 		});
 	}
 
+	/** Calls a Public API route with a bearer token. Returns the raw response. */
+	async sendWithBearerRaw(
+		token: string,
+		method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+		path: string,
+		data?: object,
+	): Promise<APIResponse> {
+		return await this.api.request.fetch(path, {
+			method,
+			headers: { Authorization: `Bearer ${token}` },
+			data,
+		});
+	}
+
 	/** Invite a user and return the invite accept URL for completing registration. */
 	async inviteUser(
 		email: string,

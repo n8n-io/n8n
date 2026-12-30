@@ -108,14 +108,11 @@ describe('WorkflowsTable', () => {
 			container.querySelectorAll<HTMLElement>('tbody [role="checkbox"]');
 
 		it('should emit bulkRemoveMcpAccess with the selected workflow ids', async () => {
-			const { container, getByTestId, emitted } = createComponent({
+			const { getByRole, getByTestId, emitted } = createComponent({
 				props: { workflows: selectableWorkflows(), totalCount: 2, loading: false },
 			});
 
-			const rowCheckboxes = getRowCheckboxes(container);
-			expect(rowCheckboxes.length).toBe(2);
-
-			await userEvent.click(rowCheckboxes[0]);
+			await userEvent.click(getByRole('checkbox', { name: 'Select Workflow 1' }));
 
 			expect(getByTestId('selected-items-info')).toBeVisible();
 

@@ -11,7 +11,7 @@ import type { AuthlessRequest } from '@/requests';
 import { TokenExchangeService } from '../../services/token-exchange.service';
 import { TokenExchangeConfig } from '../../token-exchange.config';
 import { TokenExchangeAuthError } from '../../token-exchange.errors';
-import { TOKEN_EXCHANGE_GRANT_TYPE } from '../../token-exchange.schemas';
+import { ExternalTokenClaimsSchema, TOKEN_EXCHANGE_GRANT_TYPE } from '../../token-exchange.schemas';
 import { TokenExchangeFailureReason, type IssuedTokenResult } from '../../token-exchange.types';
 import { TokenExchangeController } from '../token-exchange.controller';
 
@@ -250,6 +250,20 @@ describe('TokenExchangeController', () => {
 				vi.mocked(tokenExchangeService.exchange).mockRejectedValue(
 					new BadRequestError('Invalid token format'),
 				);
+
+				await controller.exchangeToken(req, res);
+
+				expect(res.status).toHaveBeenCalledWith(400);
+				expect(res.json).toHaveBeenCalledWith(
+					expect.objectContaining({ error: 'invalid_request' }),
+				);
+				expect(errorReporter.error).not.toHaveBeenCalled();
+			});
+
+			test('returns 400 invalid_request when the token claims fail validation', async () => {
+				req.body = validBody;
+				const claimsError = ExternalTokenClaimsSchema.safeParse({}).error;
+				vi.mocked(tokenExchangeService.exchange).mockRejectedValue(claimsError);
 
 				await controller.exchangeToken(req, res);
 

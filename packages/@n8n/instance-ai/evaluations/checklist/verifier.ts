@@ -1,6 +1,6 @@
 import type { Message, StreamChunk } from '@n8n/agents';
 import { sleep } from '@n8n/utils/sleep';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	EPHEMERAL_CACHE,

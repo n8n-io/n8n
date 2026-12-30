@@ -109,9 +109,12 @@ export class InstancePolicyPage extends BasePage {
 		return this.page.getByRole('checkbox', { name: `Select ${displayName}` });
 	}
 
-	/** Selects the rows of the current page. */
+	/**
+	 * Selects the rows of the current page. Its name says "on this page" only when the table has
+	 * other pages, so a search that shows one page changes the name.
+	 */
 	getSelectAllCheckbox(): Locator {
-		return this.page.getByRole('checkbox', { name: 'Select all rows on this page' });
+		return this.page.getByRole('checkbox', { name: /^Select all rows( on this page)?$/ });
 	}
 
 	/** The bar that shows the count of the selected rows and the bulk actions. */

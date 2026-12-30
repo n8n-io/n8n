@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * Page object for the Code-node editor surface.
@@ -31,6 +31,16 @@ export class CodeNodeEditor {
 	/** In-NDV CodeMirror editor for the `jsCode` parameter. */
 	getCodeEditor(): Locator {
 		return this.getJsCodeParameter().locator('.cm-content');
+	}
+
+	async replaceCode(code: string): Promise<void> {
+		const editor = this.getCodeEditor();
+		await expect(async () => {
+			await editor.click();
+			await this.page.keyboard.press('ControlOrMeta+A');
+			await this.page.keyboard.insertText(code);
+			await expect(editor).toHaveText(code, { timeout: 1_000 });
+		}).toPass({ timeout: 15_000 });
 	}
 
 	getLintErrors(): Locator {

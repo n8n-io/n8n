@@ -128,11 +128,11 @@ export class AgentChannelHitlService {
 	}
 
 	private async findApprovalJob(executionId: string) {
-		let job = await this.jobs.findWorkflowJobByExecutionId(executionId);
+		let job = await this.jobs.findWorkflowJobByExecutionId(executionId, {});
 		for (const delay of APPROVAL_JOB_LOOKUP_DELAYS_MS) {
 			if (job) break;
 			await sleep(delay);
-			job = await this.jobs.findWorkflowJobByExecutionId(executionId);
+			job = await this.jobs.findWorkflowJobByExecutionId(executionId, {});
 		}
 		return job;
 	}

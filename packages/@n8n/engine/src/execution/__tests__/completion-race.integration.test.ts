@@ -71,12 +71,13 @@ async function setup(dataSource: DataSource, graph: WorkflowGraph, queued: strin
 	const { executionStore, stepStore } = createStores(dataSource);
 	const stepQueue = new RecordingQueue<StepMessage>();
 	const publisher = new RecordingPublisher();
+	const lifecycleEventPublisherFactory = new LifecycleEventPublisherFactory(publisher);
 	const handler = new StepSettledHandler(
 		executionStore,
 		stepStore,
 		stepQueue,
 		new RecordingQueue<OrchestrationMessage>(),
-		new LifecycleEventPublisherFactory(publisher),
+		lifecycleEventPublisherFactory,
 		noopExecutionResponseSender,
 		{ cancelSubExecutions: vi.fn() } as unknown as CancelExecutionService,
 		{ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },

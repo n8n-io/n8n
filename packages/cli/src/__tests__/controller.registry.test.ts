@@ -16,6 +16,7 @@ import {
 	GlobalScope,
 	Post,
 	Body,
+	EnabledWhen,
 	Licensed,
 	RestController,
 	RootLevelController,
@@ -180,6 +181,18 @@ describe('ControllerRegistry', () => {
 				.expect(400);
 
 			expect(body).toMatchObject({ code: 'invalid_type', path: ['email'] });
+		});
+
+		it('parses the body with abortEarly so that parsing stops at the first issue', async () => {
+			const safeParse = vi.spyOn(ValidationBodyDto, 'safeParse');
+
+			await request(app).post('/rest/validation/body').send({ email: 'a@b.com' }).expect(200);
+
+			expect(safeParse).toHaveBeenCalledWith(
+				{ email: 'a@b.com' },
+				expect.objectContaining({ abortEarly: true }),
+			);
+			safeParse.mockRestore();
 		});
 	});
 
@@ -408,6 +421,41 @@ describe('ControllerRegistry', () => {
 			});
 			await request(app).get('/rest/test/auth').expect(401);
 			expect(authMiddleware).toHaveBeenCalled();
+		});
+	});
+
+	describe('@EnabledWhen', () => {
+		let enabled = false;
+
+		@RestController('/test')
+		// @ts-expect-error tsc complains about unused class
+		class TestController {
+			@Get('/conditional')
+			@EnabledWhen(() => enabled)
+			conditional() {
+				return { ok: true };
+			}
+		}
+
+		beforeEach(() => {
+			authMiddleware.mockImplementation(async (_req, _res, next) => next());
+			lastActiveAtService.middleware.mockImplementation(async (_req, _res, next) => next());
+		});
+
+		it('should answer 404 before auth when the condition is false', async () => {
+			enabled = false;
+
+			await request(app).get('/rest/test/conditional').expect(404);
+
+			expect(authMiddleware).not.toHaveBeenCalled();
+		});
+
+		it('should run the route when the condition is true', async () => {
+			enabled = true;
+
+			await request(app)
+				.get('/rest/test/conditional')
+				.expect(200, { data: { ok: true } });
 		});
 	});
 

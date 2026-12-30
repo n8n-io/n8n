@@ -1,7 +1,13 @@
 import type { PromotionResource } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
 import { DataTableService } from '@n8n/backend-module-data-table';
-import { CredentialsRepository, SharedCredentialsRepository, VariablesRepository } from '@n8n/db';
+import type { User } from '@n8n/db';
+import {
+	CredentialsRepository,
+	SharedCredentialsRepository,
+	VariablesRepository,
+	WorkflowRepository,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { DataTableSerializer } from '@/modules/n8n-packages/entities/data-table/data-table.serializer';
@@ -9,12 +15,14 @@ import { TagImporter } from '@/modules/n8n-packages/entities/tag/tag-importer';
 import { serializeTag } from '@/modules/n8n-packages/entities/tag/tag.exporter';
 import { formatEntityFile } from '@/modules/n8n-packages/io/entity-file-format';
 import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
+import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { resourceKey, variableResourceKey } from './promotion-preview';
 
-export type LocalDataTable = { content: string; blobSha: string };
+/** `content` is `null` when the user cannot read the table. */
+export type LocalDataTable = { content: string | null; blobSha: string };
 
-export type LocalTag = LocalDataTable & { id: string; name: string };
+export type LocalTag = { id: string; name: string; content: string; blobSha: string };
 
 /**
  * Tags, data tables and credentials on this instance that Apply reuses. The local export holds only those that
@@ -31,6 +39,8 @@ export class LocalPackageEntities {
 		private readonly credentialsRepository: CredentialsRepository,
 		private readonly sharedCredentialsRepository: SharedCredentialsRepository,
 		private readonly variablesRepository: VariablesRepository,
+		private readonly workflowRepository: WorkflowRepository,
+		private readonly workflowFinder: WorkflowFinderService,
 	) {}
 
 	/**
@@ -87,6 +97,18 @@ export class LocalPackageEntities {
 		return new Map(credentials.map(({ id, name }) => [id, name]));
 	}
 
+	/** The local name of each workflow that the user can read. */
+	async readableWorkflowNames(user: User, ids: string[]): Promise<Map<string, string>> {
+		if (ids.length === 0) return new Map();
+		const [workflows, readable] = await Promise.all([
+			this.workflowRepository.findByIds(ids, { fields: ['name'] }),
+			this.workflowFinder.findWorkflowIdsWithScopeForUser(ids, user, ['workflow:read']),
+		]);
+		return new Map(
+			workflows.flatMap(({ id, name }) => (readable.has(id) ? [[id, name] as const] : [])),
+		);
+	}
+
 	/** The local tag that Apply uses for each branch tag: the tag with the same ID, else the tag with the same name. */
 	async tags(
 		branchTags: ReadonlyArray<{ id: string; name: string }>,
@@ -103,16 +125,33 @@ export class LocalPackageEntities {
 		);
 	}
 
-	/** With a `projectId`, only the tables that this project owns. */
-	async dataTables(ids: string[], projectId: string | null): Promise<Map<string, LocalDataTable>> {
+	/**
+	 * With a `projectId`, only the tables that this project owns. A table that the user cannot read
+	 * keeps its hash, so that a preview still changes when its schema changes.
+	 */
+	async dataTables(
+		user: User,
+		ids: string[],
+		projectId: string | null,
+	): Promise<Map<string, LocalDataTable>> {
 		if (ids.length === 0 || !this.moduleRegistry.isActive('data-table')) return new Map();
-		const tables = await this.dataTableService.findDataTablesByIds(ids);
+		const [tables, readable] = await Promise.all([
+			this.dataTableService.findDataTablesByIds(ids),
+			this.dataTableService.findDataTablesByIdsForUser(ids, user, ['dataTable:read']),
+		]);
+		const readableIds = new Set(readable.map(({ id }) => id));
 		return new Map(
 			tables
 				.filter((table) => projectId === null || table.projectId === projectId)
 				.map((table) => {
 					const content = formatEntityFile(this.dataTableSerializer.serialize(table));
-					return [table.id, { content, blobSha: gitBlobSha(content) }];
+					return [
+						table.id,
+						{
+							content: readableIds.has(table.id) ? content : null,
+							blobSha: gitBlobSha(content),
+						},
+					];
 				}),
 		);
 	}

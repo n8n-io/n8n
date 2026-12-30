@@ -17,6 +17,8 @@ export const N8N_NODE_CONFIG: GenerateConfig = {
 		cursorParameter: 'cursor',
 		offsetParameter: 'offset',
 		limitParameter: 'limit',
+		skipParameter: 'skip',
+		takeParameter: 'take',
 		nextCursorProperty: 'nextCursor',
 		itemsProperty: 'data',
 	},

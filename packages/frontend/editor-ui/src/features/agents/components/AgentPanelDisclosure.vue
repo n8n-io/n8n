@@ -31,7 +31,7 @@ watch(
 		>
 			<span :class="$style.heading">
 				<N8nText :class="shared.dataEntryLabel">{{ title }}</N8nText>
-				<N8nText v-if="description" :class="shared.dataEntrySubLabel">{{ description }}</N8nText>
+				<N8nText v-if="description" :class="$style.description">{{ description }}</N8nText>
 			</span>
 			<N8nIcon :icon="open ? 'chevron-up' : 'chevron-down'" :size="12" aria-hidden="true" />
 		</button>
@@ -67,8 +67,14 @@ watch(
 .heading {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--5xs);
+	gap: var(--spacing--4xs);
 	min-width: 0;
+}
+/* Matches the N8nItem description size used by the other panel sections. */
+.description {
+	color: var(--text-color--subtler);
+	font-size: var(--font-size--sm);
+	font-weight: var(--font-weight--regular);
 }
 .content {
 	padding-block-start: var(--spacing--sm);

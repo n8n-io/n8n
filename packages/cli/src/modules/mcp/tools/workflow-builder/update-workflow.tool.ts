@@ -12,12 +12,16 @@ import { hasGlobalScope } from '@n8n/permissions';
 import {
 	connectRequiredSubnodeInputs,
 	describeAddedSubnodeConnection,
+	resolveNodePorts,
+	workflow as workflowBuilder,
 	type ClearedSubnodeInput,
+	type NodeJSON,
 } from '@n8n/workflow-sdk';
 import isEqual from 'lodash/isEqual';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
 import {
 	NodeConnectionTypes,
+	STICKY_NODE_TYPE,
 	type INode,
 	type INodeType,
 	type IWorkflowSettings,
@@ -44,9 +48,11 @@ import { assertExecutionTimeoutWithinMax } from '@/workflows/execution-timeout-v
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
+import { rememberToolError } from '../../mcp-tool-error-reason';
 import { buildInvalidAiToolSourceErrorResponse } from './connection-structure-check';
 import { MCP_UPDATE_WORKFLOW_TOOL } from './constants';
 import { validateCredentialReferences } from './credential-validation';
+import { createHttpCredentialCheck, type ReadCredential } from './http-credential-warnings';
 import {
 	autoPopulateNodeCredentials,
 	trackAutoassignOutcomes,
@@ -299,7 +305,7 @@ function parseStrictOperations(operations: OperationInput[]): PartialUpdateOpera
 			return `${path.length ? path.join('.') : 'operations'}: ${message}`;
 		})
 		.join('; ');
-	throw new Error(`Invalid operations: ${details}`);
+	throw new UserError(`Invalid operations: ${details}`);
 }
 
 const NON_FATAL_OPERATION_TYPES_LIST = [...NON_FATAL_OPERATION_TYPES].join(', ');
@@ -439,7 +445,7 @@ async function assertErrorWorkflowIsUsable({
 	// id, so the handler would never run. Caught before `staticErrorWorkflowId`,
 	// which reports "no id to validate" for an expression and a cleared value alike.
 	if (isExpressionErrorWorkflowId(errorWorkflowId)) {
-		throw new Error(
+		throw new UserError(
 			`errorWorkflow does not accept expressions, and '${errorWorkflowId}' would be stored as a literal workflow ID that never matches, so the error workflow would never run. Pass a plain workflow ID (find one with search_workflows), or "DEFAULT" to clear it.`,
 		);
 	}
@@ -463,23 +469,23 @@ async function assertErrorWorkflowIsUsable({
 
 	switch (problem.reason) {
 		case 'not-found':
-			throw new Error(
+			throw new UserError(
 				`Error workflow '${staticId}' was not found or you do not have access to it. Find a valid workflow ID with search_workflows, or create an error-handler workflow first.`,
 			);
 		case 'not-published':
-			throw new Error(
+			throw new UserError(
 				`Error workflow '${problem.name}' (${staticId}) has no published version, so n8n cannot run it when this workflow fails. Publish that workflow first (publish_workflow), then set it as the error workflow.`,
 			);
 		case 'no-error-trigger':
-			throw new Error(
+			throw new UserError(
 				`The published version of workflow '${problem.name}' (${staticId}) has no active Error Trigger node, so it would never run when this workflow fails. Add an Error Trigger node (${problem.errorTriggerType}) and publish it, pick a different error workflow, or create a new error-handler workflow.`,
 			);
 		case 'caller-policy':
-			throw new Error(
+			throw new UserError(
 				`Error workflow '${problem.name}' (${staticId}) cannot be called by this workflow because of its caller policy, so n8n would block it at runtime. Update that workflow's settings ("This workflow can be called by …") to allow this one — set it to any workflow, or add this workflow to its allowlist — or pick a different error workflow.`,
 			);
 		case 'engine-mismatch':
-			throw new Error(
+			throw new UserError(
 				`Error workflow '${problem.name}' (${staticId}) runs on engine v1, and this workflow runs on engine v2, so n8n would not run it when this workflow fails. Pick an error workflow that runs on engine v2 (find one with search_workflows).`,
 			);
 	}
@@ -502,7 +508,7 @@ function assertCallerPolicyConsistent(settings: IWorkflowSettings | undefined): 
 		.filter((id) => id.length > 0);
 
 	if (callerIds.length === 0) {
-		throw new Error(
+		throw new UserError(
 			'callerPolicy "workflowsFromAList" requires callerIds — a comma-separated list of workflow IDs allowed to call this workflow. Without it, no workflow can call this one. Provide callerIds, or choose a different callerPolicy.',
 		);
 	}
@@ -634,7 +640,7 @@ async function assertPublishAllowedForSettingsChange(
 	]);
 
 	if (!canPublish) {
-		throw new Error(
+		throw new UserError(
 			'Changing settings on a published workflow reactivates it, which requires publish permission. Your account can edit but not publish this workflow. Ask the owner for publish access, or unpublish the workflow first.',
 		);
 	}
@@ -761,6 +767,9 @@ const isTagOperation = (op: PartialUpdateOperation) =>
 
 const isSettingsOperation = (op: PartialUpdateOperation) => op.type === 'setWorkflowSettings';
 
+const setsNodePosition = (op: PartialUpdateOperation) =>
+	op.type === 'setNodePosition' || (op.type === 'addNode' && op.node.position !== undefined);
+
 /**
  * Operations that cannot leave a required subnode input unsatisfied: they touch
  * neither connections nor the parameters a conditional `inputs` expression reads.
@@ -845,6 +854,51 @@ function resolveNodeGroupViolations(
 		// re-validated (and rejected) by WorkflowService.update right after.
 		nodeGroupsNeedPersisting: violations.length > 0 || result.nodeGroupsChanged,
 	};
+}
+
+const isStickyNote = (node: INode) => node.type === STICKY_NODE_TYPE;
+
+/**
+ * Reserve space for collapsed groups only if the stored canvas still has the SDK
+ * layout, with the stored groups or with no groups. Groups saved before this
+ * check have the layout with no groups. Sticky notes stay where they are.
+ */
+async function layoutUpdatedGroups(
+	workflow: ApplyOperationsSuccess['workflow'],
+	stored: WorkflowEntity,
+	nodeTypes: INodeTypes,
+) {
+	const layout = async (
+		{ name, nodes, connections }: Pick<WorkflowEntity, 'name' | 'nodes' | 'connections'>,
+		nodeGroups: ApplyOperationsSuccess['workflow']['nodeGroups'],
+	) => {
+		// Sticky notes do not move other nodes. The SDK treats any saved position as
+		// fixed, so omit positions on the layout copy.
+		const unpositioned = nodes
+			.filter((node) => !isStickyNote(node))
+			.map(({ position: _position, ...node }) => node as NodeJSON);
+		const nodePorts = await resolveNodePorts({ name, nodes: unpositioned, connections }, nodeTypes);
+		const json = workflowBuilder
+			.fromJSON({ name, nodes: unpositioned, connections, nodeGroups })
+			.toJSON({ tidyUp: true, nodePorts });
+		return new Map(json.nodes.map((node) => [node.name, node.position]));
+	};
+	const matches = (positions: Awaited<ReturnType<typeof layout>>) =>
+		stored.nodes.every(
+			(node) => isStickyNote(node) || isEqual(node.position, positions.get(node.name)),
+		);
+
+	if (
+		!matches(await layout(stored, stored.nodeGroups)) &&
+		!matches(await layout(stored, undefined))
+	) {
+		return;
+	}
+
+	const updated = await layout(workflow, workflow.nodeGroups);
+	for (const node of workflow.nodes) {
+		node.position = updated.get(node.name) ?? node.position;
+	}
 }
 
 /**
@@ -1131,7 +1185,7 @@ async function resolveTagIds(
 	const missing = uniqueTagNames.filter((name) => !resolvedNames.has(name));
 
 	if (missing.length > 0) {
-		throw new Error(
+		throw new UserError(
 			`Cannot apply the following tags because they don't exist and your account does not have permission to create them: ${missing.join(', ')}`,
 		);
 	}
@@ -1178,6 +1232,7 @@ export const createUpdateWorkflowTool = (
 		 * extra check. Supplied only when the caller can read the migration report.
 		 */
 		readMigrationFindings?: ReadWorkflowMigrationFindings;
+		readCredential?: ReadCredential;
 	} = {},
 	logger: Logger,
 	postSaveMetrics: McpPostSaveMetricsService,
@@ -1264,7 +1319,7 @@ export const createUpdateWorkflowTool = (
 				);
 
 				if (!result.success) {
-					throw new Error(result.error);
+					throw new UserError(result.error);
 				}
 
 				const addedNodes = result.workflow.nodes.filter((node) =>
@@ -1308,7 +1363,7 @@ export const createUpdateWorkflowTool = (
 				);
 
 				if (!credentialCheck.ok) {
-					throw new Error(credentialCheck.error);
+					throw new UserError(credentialCheck.error);
 				}
 
 				const invalidToolSourceResponse = buildInvalidAiToolSourceErrorResponse(
@@ -1336,7 +1391,7 @@ export const createUpdateWorkflowTool = (
 				);
 
 				if (!dataTableCheck.ok) {
-					throw new Error(dataTableCheck.error);
+					throw new UserError(dataTableCheck.error);
 				}
 
 				await assertWorkflowSettingsValid(
@@ -1352,6 +1407,14 @@ export const createUpdateWorkflowTool = (
 					},
 					settingsGuardDependencies,
 				);
+
+				if (result.nodeGroupsChanged && !strictOperations.some(setsNodePosition)) {
+					try {
+						await layoutUpdatedGroups(result.workflow, existingWorkflow, nodeTypes);
+					} catch (error) {
+						logger.debug('Could not lay out updated groups. Keeping node positions.', { error });
+					}
+				}
 
 				const workflowUpdateData = buildWorkflowUpdateEntity({
 					workflow: result.workflow,
@@ -1382,6 +1445,10 @@ export const createUpdateWorkflowTool = (
 					workflowUpdateData,
 					existingWorkflow,
 					nodeTypes,
+				);
+				const checkCredentials = createHttpCredentialCheck(options.readCredential);
+				validationWarnings.push(
+					...(await checkCredentials(workflowUpdateData.nodes, existingWorkflow.nodes)),
 				);
 
 				for (const link of addedSubnodeLinks) {
@@ -1652,11 +1719,14 @@ export const createUpdateWorkflowTool = (
 					errorCode,
 				};
 
-				return {
-					content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
-					structuredContent: output,
-					isError: true,
-				};
+				return rememberToolError(
+					{
+						content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+						structuredContent: output,
+						isError: true,
+					},
+					error,
+				);
 			}
 		},
 	};

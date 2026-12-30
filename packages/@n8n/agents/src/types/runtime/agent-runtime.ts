@@ -1,6 +1,5 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { JSONSchema7 } from 'json-schema';
-import type { z } from 'zod';
 
 import type { FetchFn } from '../../runtime/model/model-factory';
 import type { MemoryTaskEvent } from '../../runtime/memory/scoped-memory-task-runner';
@@ -34,6 +33,7 @@ import type {
 	PromptCachingConfig,
 	ToolDeferralConfig,
 } from '../sdk/agent';
+import type { AnyZodSchema } from '../sdk/tool';
 
 export interface VolatileInstructionsContext {
 	persistence?: AgentPersistenceOptions;
@@ -118,7 +118,7 @@ export interface AgentRuntimeConfig {
 	episodicMemory?: EpisodicMemoryConfig;
 	/** Dates memory. See {@link MemoryClock}. Default: the real clock. */
 	memoryClock?: MemoryClock;
-	structuredOutput?: z.ZodType | JSONSchema7;
+	structuredOutput?: AnyZodSchema | JSONSchema7;
 	checkpointStorage?: 'memory' | CheckpointStore;
 	thinking?: ThinkingConfig;
 	reasoning?: ReasoningLevel;

@@ -4,7 +4,7 @@ import { Service } from '@n8n/di';
 import type { Algorithm } from 'jsonwebtoken';
 import { OperationalError } from '@n8n/errors';
 import { createPublicKey } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { JwksKeySource } from '../token-exchange.schemas';
 import { JwtAlgorithmSchema } from '../token-exchange.schemas';

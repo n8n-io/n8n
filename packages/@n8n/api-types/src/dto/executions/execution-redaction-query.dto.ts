@@ -8,6 +8,6 @@ export const ExecutionRedactionQueryDtoSchema = z
 	.object({
 		redactExecutionData: booleanFromStringOrBoolean.optional(),
 	})
-	.passthrough();
+	.loose();
 
 export type ExecutionRedactionQueryDto = z.output<typeof ExecutionRedactionQueryDtoSchema>;

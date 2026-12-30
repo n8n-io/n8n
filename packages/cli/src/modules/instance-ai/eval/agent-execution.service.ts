@@ -12,6 +12,7 @@ import {
 	type JSONObject,
 	type MemoryTaskEvent,
 	type SideCallUsageReport,
+	type StreamResult,
 } from '@n8n/agents';
 import type {
 	AgentJsonConfig,
@@ -26,13 +27,16 @@ import type {
 	InstanceAiEvalAgentPinnedClock,
 	InstanceAiEvalAgentRunOptions,
 	InstanceAiEvalAgentSideCallUsage,
+	InstanceAiEvalAgentSubAgentUsage,
 	InstanceAiEvalAgentApprovalPolicy,
 	InstanceAiEvalAgentBackgroundWake,
+	InstanceAiEvalAgentTurnTiming,
+	InstanceAiEvalAgentUsage,
 } from '@n8n/api-types';
-import { unwrapToolCatalogCall } from '@n8n/api-types';
+import { addInstanceAiEvalAgentUsage, unwrapToolCatalogCall } from '@n8n/api-types';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
-import { ExecutionsConfig } from '@n8n/config';
+import { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import type { EvalLlmMockHandler } from 'n8n-core';
@@ -41,6 +45,7 @@ import type {
 	AgentEvaluationBackgroundJobs,
 	AgentEvaluationPreparation,
 	AgentEvaluationRuntime,
+	AgentSubAgentUsageReport,
 } from '@/modules/agents/evaluation/agent-evaluation.contracts';
 import { AgentEvaluationService } from '@/modules/agents/evaluation/agent-evaluation.service';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
@@ -48,6 +53,8 @@ import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
 import { EvalAgentThreadStore, planThreadTurn, type EvalAgentThread } from './agent-eval-threads';
 import { createAgentModelTurnRecorder } from './agent-model-turn-recorder';
+import { createStreamTurnReader } from './agent-stream-turn';
+import { evalAgentUsageOf, startAgentTurnClock, type AgentTurnClock } from './agent-turn-clock';
 import { generateAgentScenarioSeed } from './agent-scenario-seed';
 import { EvalMockedCredentialsHelper } from './eval-mocked-credentials-helper';
 import { snapshotLedgerBody } from './ledger-snapshot';
@@ -94,8 +101,8 @@ function deniesApproval(policy: InstanceAiEvalAgentApprovalPolicy | undefined, t
 //     the request keeps it) are pruned from a config copy and reported as
 //     `skippedFeatures`. Kept memory runs for real: worker models, embeddings,
 //     and the runtime's own thread history.
-// The runtime is built UNCACHED (never through AgentRuntimeCacheService) so an
-// instrumented runtime can never leak into a normal chat run.
+// Each eval turn builds its own isolated runtime so an instrumented runtime
+// is never shared with a normal chat run.
 // ---------------------------------------------------------------------------
 
 const DEFAULT_TIMEOUT_MS = 600_000;
@@ -122,13 +129,15 @@ interface AgentRunEvidence {
 	recorder: ReturnType<typeof createAgentModelTurnRecorder>;
 	toolLedger: ToolLedger;
 	credentialHelpers: EvalMockedCredentialsHelper[];
+	/** The model calls of sub-agents, delegated and background, while this evidence was current. */
+	subAgentUsage: InstanceAiEvalAgentSubAgentUsage[];
 }
 
 /** What background sub-agents recorded while the harness waited. */
 type BackgroundCalls = Pick<
 	InstanceAiEvalAgentExecutionResult,
 	'toolCalls' | 'modelTurns' | 'mockedCredentials'
->;
+> & { subAgentUsage: InstanceAiEvalAgentSubAgentUsage[] };
 
 interface AgentRunOutput {
 	result: GenerateResult;
@@ -138,6 +147,8 @@ interface AgentRunOutput {
 	deniedToolNames: Set<string>;
 	/** A tool call suspended and was resumed, so the turn ran in segments. */
 	resumed: boolean;
+	/** The usage of every segment of the turn. Each segment reports only its own. */
+	usage?: InstanceAiEvalAgentUsage;
 }
 
 type RuntimeInstrumentation = Parameters<AgentEvaluationPreparation['buildRuntime']>[0];
@@ -362,7 +373,7 @@ export class EvalAgentExecutionService {
 
 	constructor(
 		private readonly logger: Logger,
-		private readonly executionsConfig: ExecutionsConfig,
+		private readonly globalConfig: GlobalConfig,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly outboundHttp: OutboundHttp,
 	) {}
@@ -377,20 +388,22 @@ export class EvalAgentExecutionService {
 		// receives is this input verbatim — how a fixed eval case is executed.
 		caseInput?: string,
 	): Promise<InstanceAiEvalAgentExecutionResult> {
-		// Workflow-tool sub-executions carry a configureAdditionalData closure
-		// that doesn't survive queue serialization — refuse upfront so tool
-		// HTTP can't leak to real services.
-		if (this.executionsConfig.mode === 'queue') {
-			return this.errorResult(
-				'Agent eval execution requires main process mode — queue mode is not supported.',
-			);
-		}
-
+		// Workflow-tool sub-executions carry a configureAdditionalData closure.
+		// WorkflowRunner keeps them in this process, also in queue mode.
 		if (!this.moduleRegistry.isActive('agents')) {
 			return this.errorResult('Agent eval execution requires the agents module to be active.');
 		}
-		if (options.thread)
+		if (options.thread) {
+			// The threads, their worlds and the busy resources live in this
+			// process, so a later turn that reaches another main would not find
+			// its thread.
+			if (this.globalConfig.multiMainSetup.enabled) {
+				return this.errorResult(
+					'Multi-turn eval threads are not supported with more than one main: each turn must reach the main that holds the thread.',
+				);
+			}
 			return await this.executeGuardedThreadTurn(agentId, user, options, options.thread);
+		}
 		// Only a thread turn passes persistence, so a single-shot run would keep
 		// the memory config without using it.
 		if (options.agentRun?.keepMemory) {
@@ -808,6 +821,7 @@ export class EvalAgentExecutionService {
 			recorder: createAgentModelTurnRecorder(createAiProxyFetch(this.outboundHttp), this.logger),
 			toolLedger: new Map(),
 			credentialHelpers: [],
+			subAgentUsage: [],
 		};
 	}
 
@@ -913,7 +927,7 @@ export class EvalAgentExecutionService {
 	 */
 	private async backgroundCalls(
 		world: EvalAgentWorld,
-		{ recorder, toolLedger, credentialHelpers }: AgentRunEvidence,
+		{ recorder, toolLedger, credentialHelpers, subAgentUsage }: AgentRunEvidence,
 	): Promise<BackgroundCalls> {
 		await recorder.flush();
 		return {
@@ -924,6 +938,7 @@ export class EvalAgentExecutionService {
 			),
 			modelTurns: recorder.turns,
 			mockedCredentials: credentialHelpers.flatMap((helper) => helper.mockedCredentials),
+			subAgentUsage,
 		};
 	}
 
@@ -1105,6 +1120,10 @@ export class EvalAgentExecutionService {
 			onMcpToolCallSettled: ({ serverName, toolName, modelToolName }) => {
 				recordSettledMcpCall(serverName, toolName, modelToolName);
 			},
+			// A background sub-agent reports into the evidence current when it ends.
+			onSubAgentUsage: (report) => {
+				evidence.current.subAgentUsage.push(subAgentUsageOf(report));
+			},
 			webSearch: webSearchMock,
 			configureToolAdditionalData: (additionalData, toolContext) => {
 				const helper = new EvalMockedCredentialsHelper(
@@ -1179,12 +1198,15 @@ export class EvalAgentExecutionService {
 		if (memoryTurn) this.observeMemoryTasks(agent, memoryTurn);
 		let run: AgentRunOutput;
 		let memoryError: string | undefined;
+		let timing: InstanceAiEvalAgentTurnTiming | undefined;
+		const clock = startAgentTurnClock(agent);
 		try {
 			const effectivePersistence = persistence ?? memoryTurn?.persistence;
-			run = await this.generateWithAutoApprovals(
+			run = await this.runWithAutoApprovals(
 				agent,
 				input,
 				approvals,
+				clock,
 				runOptions(
 					{
 						abortSignal: budgetSignal,
@@ -1197,30 +1219,44 @@ export class EvalAgentExecutionService {
 					{ sessionId: persistence?.threadId, agentId },
 				),
 			);
+			// Agent time ends here: the memory settle below is not part of the reply.
+			timing = clock.finish(run.usage);
 			// Same agent, before it is closed: the next request builds a new runtime.
 			if (memoryTurn) memoryError = await this.settleMemory(agent, memoryTurn, deadline);
 		} catch (error) {
 			// Flush so the failure result carries the recorded response bodies too.
 			await recorder.flush();
-			return {
-				output: this.errorResult(
-					this.runErrorMessage(error, budgetSignal, budgetMs, 'Agent run failed'),
-					seed,
-					skippedFeatures,
-					{ modelTurns: recorder.turns, toolLedger, credentialHelpers },
-				),
+			const failed = this.errorResult(
+				this.runErrorMessage(error, budgetSignal, budgetMs, 'Agent run failed'),
+				seed,
+				skippedFeatures,
+				{ modelTurns: recorder.turns, toolLedger, credentialHelpers },
+			);
+			// The reply can succeed before a later step throws: keep its usage in the total.
+			const failedTiming = timing ?? clock.finish();
+			// Side calls and sub-agents spent before the failure, as on success.
+			const output = {
+				...failed,
+				...(failedTiming.usage ? { usage: failedTiming.usage } : {}),
+				...(sideCalls.length > 0 ? { sideCallUsage: sideCalls } : {}),
+				turnTimings: [failedTiming],
 			};
+			return { output: withSubAgentUsage(output, evidence.subAgentUsage) };
 		} finally {
 			await recorder.flush();
 			if (budgetSignal.aborted) void this.closeRuntime(agent);
 			else await this.closeRuntime(agent);
 		}
-		const output = withTurnExtras(this.executionResult(run, preparation, seed, evidence), {
-			sideCalls,
-			memoryError,
-			// Only a turn with persistence used the memory config.
-			memoryConfig: memoryTurn ? config.memory : undefined,
-		});
+		const output = withSubAgentUsage(
+			withTurnExtras(this.executionResult(run, preparation, seed, evidence), {
+				timing,
+				sideCalls,
+				memoryError,
+				// Only a turn with persistence used the memory config.
+				memoryConfig: memoryTurn ? config.memory : undefined,
+			}),
+			evidence.subAgentUsage,
+		);
 		return output.success
 			? { output, threadMessages: threadMessagesOf(run, output.finalText) }
 			: { output };
@@ -1303,11 +1339,15 @@ export class EvalAgentExecutionService {
 		return `${prefix}: ${message}`;
 	}
 
-	/** Run the turn, resuming each suspended approval as the policy says. */
-	private async generateWithAutoApprovals(
+	/**
+	 * Run the turn over the Agent's stream, as a chat does, and resume each
+	 * suspended approval as the policy says. The clock gets the first token.
+	 */
+	private async runWithAutoApprovals(
 		agent: RuntimeAgent,
 		input: AgentInput,
 		approvals: InstanceAiEvalAgentApprovalPolicy | undefined,
+		clock: AgentTurnClock,
 		options: {
 			abortSignal: AbortSignal;
 			maxIterations: number;
@@ -1318,15 +1358,20 @@ export class EvalAgentExecutionService {
 		const autoApprovedToolNames = new Set<string>();
 		const deniedToolNames = new Set<string>();
 		const segmentToolCalls: NonNullable<GenerateResult['toolCalls']> = [];
+		let usage: InstanceAiEvalAgentUsage | undefined;
 		const collectToolCalls = (segment: GenerateResult) => {
 			for (const entry of segment.toolCalls ?? []) {
 				if (!segmentToolCalls.includes(entry)) segmentToolCalls.push(entry);
 			}
+			usage = addInstanceAiEvalAgentUsage(usage, evalAgentUsageOf(segment.usage));
 		};
-		let result = await raceWithAbort(
-			async () => await agent.generate(input, options),
-			options.abortSignal,
-		);
+		const reader = createStreamTurnReader(agent);
+		const readSegment = async (start: () => Promise<StreamResult>) =>
+			await raceWithAbort(
+				async () => await reader.read(await start(), () => clock.markFirstToken()),
+				options.abortSignal,
+			);
+		let result = await readSegment(async () => await agent.stream(input, options));
 		collectToolCalls(result);
 		let decisions = 0;
 		while (decisions < MAX_AUTO_APPROVALS) {
@@ -1337,10 +1382,8 @@ export class EvalAgentExecutionService {
 			(deny ? deniedToolNames : autoApprovedToolNames).add(tool);
 			decisions++;
 			const resume = { runId: pending.runId, toolCallId: pending.toolCallId, ...options };
-			result = await raceWithAbort(
-				async () =>
-					deny ? await agent.deny('generate', resume) : await agent.approve('generate', resume),
-				options.abortSignal,
+			result = await readSegment(async () =>
+				deny ? await agent.deny('stream', resume) : await agent.approve('stream', resume),
 			);
 			collectToolCalls(result);
 		}
@@ -1350,11 +1393,12 @@ export class EvalAgentExecutionService {
 			autoApprovedToolNames,
 			deniedToolNames,
 			resumed: decisions > 0,
+			...(usage ? { usage } : {}),
 		};
 	}
 
 	private executionResult(
-		{ result, segmentToolCalls, autoApprovedToolNames, deniedToolNames }: AgentRunOutput,
+		{ result, segmentToolCalls, autoApprovedToolNames, deniedToolNames, usage }: AgentRunOutput,
 		preparation: AgentEvaluationPreparation,
 		seed: InstanceAiEvalAgentScenarioSeed,
 		{ recorder, toolLedger, credentialHelpers }: AgentRunEvidence,
@@ -1406,14 +1450,7 @@ export class EvalAgentExecutionService {
 			finishReason: result.finishReason,
 			toolCalls,
 			modelTurns: recorder.turns,
-			...(result.usage
-				? {
-						usage: {
-							inputTokens: result.usage.promptTokens,
-							outputTokens: result.usage.completionTokens,
-						},
-					}
-				: {}),
+			...(usage ? { usage } : {}),
 			seed,
 			skippedFeatures,
 			mockedCredentials: credentialHelpers.flatMap((helper) => helper.mockedCredentials),
@@ -1532,11 +1569,50 @@ function withBackgroundCalls(
 	output: InstanceAiEvalAgentExecutionResult,
 	background: BackgroundCalls,
 ): InstanceAiEvalAgentExecutionResult {
+	return withSubAgentUsage(
+		{
+			...output,
+			toolCalls: [...output.toolCalls, ...background.toolCalls],
+			modelTurns: [...output.modelTurns, ...background.modelTurns],
+			mockedCredentials: [...output.mockedCredentials, ...background.mockedCredentials],
+		},
+		background.subAgentUsage,
+	);
+}
+
+/**
+ * Add sub-agent usage to the result and to the timing of its turn. Background
+ * work belongs to the turn that started it, as its wakes do.
+ */
+function withSubAgentUsage(
+	output: InstanceAiEvalAgentExecutionResult,
+	entries: InstanceAiEvalAgentSubAgentUsage[],
+): InstanceAiEvalAgentExecutionResult {
+	if (entries.length === 0) return output;
+	const [timing, ...laterTimings] = output.turnTimings ?? [];
 	return {
 		...output,
-		toolCalls: [...output.toolCalls, ...background.toolCalls],
-		modelTurns: [...output.modelTurns, ...background.modelTurns],
-		mockedCredentials: [...output.mockedCredentials, ...background.mockedCredentials],
+		subAgentUsage: [...(output.subAgentUsage ?? []), ...entries],
+		...(timing
+			? {
+					turnTimings: [
+						{ ...timing, subAgentUsage: [...(timing.subAgentUsage ?? []), ...entries] },
+						...laterTimings,
+					],
+				}
+			: {}),
+	};
+}
+
+function subAgentUsageOf(report: AgentSubAgentUsageReport): InstanceAiEvalAgentSubAgentUsage {
+	return {
+		agent: report.subAgentId,
+		agentName: report.subAgentName,
+		mode: report.mode,
+		...(report.task !== undefined ? { task: report.task } : {}),
+		...(report.model !== undefined ? { model: report.model } : {}),
+		usage: evalAgentUsageOf(report.usage),
+		...(report.reportId !== undefined ? { reportId: report.reportId } : {}),
 	};
 }
 
@@ -1556,8 +1632,39 @@ function countInLastWake(
 	];
 }
 
-function sumTokens(a: number | undefined, b: number | undefined): number | undefined {
-	return a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0);
+/**
+ * A wake turn answers the same user turn, so its timing extends the turn's:
+ * the turn ends with the wake, and the wake's usage adds to the turn's.
+ */
+function extendTurnTiming(
+	turn: InstanceAiEvalAgentTurnTiming,
+	wake: InstanceAiEvalAgentTurnTiming,
+): InstanceAiEvalAgentTurnTiming {
+	const turnStart = Date.parse(turn.startedAt);
+	const wakeOffsetMs = Date.parse(wake.startedAt) - turnStart;
+	const usage = addInstanceAiEvalAgentUsage(turn.usage, wake.usage);
+	const subAgentUsage = [...(turn.subAgentUsage ?? []), ...(wake.subAgentUsage ?? [])];
+	const firstToolCallMs =
+		turn.firstToolCallMs ??
+		(wake.firstToolCallMs !== undefined ? wakeOffsetMs + wake.firstToolCallMs : undefined);
+	return {
+		startedAt: turn.startedAt,
+		...(turn.firstTokenMs !== undefined ? { firstTokenMs: turn.firstTokenMs } : {}),
+		...(firstToolCallMs !== undefined ? { firstToolCallMs } : {}),
+		endMs: wakeOffsetMs + wake.endMs,
+		...(usage ? { usage } : {}),
+		...(subAgentUsage.length > 0 ? { subAgentUsage } : {}),
+	};
+}
+
+function mergeWakeTimings(
+	turn: InstanceAiEvalAgentTurnTiming[] | undefined,
+	wake: InstanceAiEvalAgentTurnTiming[] | undefined,
+): InstanceAiEvalAgentTurnTiming[] | undefined {
+	const [turnTiming] = turn ?? [];
+	const [wakeTiming] = wake ?? [];
+	if (!turnTiming || !wakeTiming) return turn ?? wake;
+	return [extendTurnTiming(turnTiming, wakeTiming)];
 }
 
 /** The turn so far plus one wake turn: the wake's reply, and the calls and usage of both. */
@@ -1566,10 +1673,9 @@ function mergeWakeOutput(
 	wake: InstanceAiEvalAgentExecutionResult,
 ): InstanceAiEvalAgentExecutionResult {
 	const sideCallUsage = [...(turn.sideCallUsage ?? []), ...(wake.sideCallUsage ?? [])];
-	const usage = {
-		inputTokens: sumTokens(turn.usage?.inputTokens, wake.usage?.inputTokens),
-		outputTokens: sumTokens(turn.usage?.outputTokens, wake.usage?.outputTokens),
-	};
+	const subAgentUsage = [...(turn.subAgentUsage ?? []), ...(wake.subAgentUsage ?? [])];
+	const usage = addInstanceAiEvalAgentUsage(turn.usage, wake.usage);
+	const turnTimings = mergeWakeTimings(turn.turnTimings, wake.turnTimings);
 	return {
 		...turn,
 		success: turn.success && wake.success,
@@ -1580,8 +1686,10 @@ function mergeWakeOutput(
 		toolCalls: [...turn.toolCalls, ...wake.toolCalls],
 		modelTurns: [...turn.modelTurns, ...wake.modelTurns],
 		mockedCredentials: [...turn.mockedCredentials, ...wake.mockedCredentials],
-		...(turn.usage || wake.usage ? { usage } : {}),
+		...(usage ? { usage } : {}),
+		...(turnTimings ? { turnTimings } : {}),
 		...(sideCallUsage.length > 0 ? { sideCallUsage } : {}),
+		...(subAgentUsage.length > 0 ? { subAgentUsage } : {}),
 	};
 }
 
@@ -1614,10 +1722,12 @@ function unfinishedMemoryTasks(tasks: InstanceAiEvalAgentMemoryTask[]): string {
 function withTurnExtras(
 	output: InstanceAiEvalAgentExecutionResult,
 	{
+		timing,
 		sideCalls,
 		memoryError,
 		memoryConfig,
 	}: {
+		timing?: InstanceAiEvalAgentTurnTiming;
 		sideCalls: InstanceAiEvalAgentSideCallUsage[];
 		memoryError?: string;
 		memoryConfig?: AgentJsonConfig['memory'];
@@ -1625,6 +1735,7 @@ function withTurnExtras(
 ): InstanceAiEvalAgentExecutionResult {
 	return {
 		...output,
+		...(timing ? { turnTimings: [timing] } : {}),
 		...(memoryConfig ? { memoryConfig } : {}),
 		...(sideCalls.length > 0 ? { sideCallUsage: sideCalls } : {}),
 		...(memoryError ? { success: false, errors: [...output.errors, memoryError] } : {}),

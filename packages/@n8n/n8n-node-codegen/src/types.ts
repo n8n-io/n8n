@@ -8,6 +8,7 @@ export interface Schema {
 	enum?: unknown[];
 	default?: unknown;
 	minimum?: number;
+	exclusiveMinimum?: boolean;
 	maximum?: number;
 	description?: string;
 	readOnly?: boolean;
@@ -15,6 +16,8 @@ export interface Schema {
 	items?: Schema;
 	properties?: Record<string, Schema>;
 	anyOf?: Schema[];
+	oneOf?: Schema[];
+	discriminator?: { propertyName: string };
 	required?: string[];
 	[key: string]: unknown;
 }
@@ -29,6 +32,7 @@ export interface ApiParameter {
 	schema: Schema;
 	description?: string;
 	property?: string;
+	variantOf?: { property: string; values: string[] };
 }
 
 export interface SpecGroup {
@@ -64,6 +68,8 @@ export interface SpecOptions {
 	cursorParameter: string;
 	offsetParameter: string;
 	limitParameter: string;
+	skipParameter: string;
+	takeParameter: string;
 	nextCursorProperty: string;
 	itemsProperty: string;
 }
@@ -86,5 +92,9 @@ export interface OperationRow {
 	resource: Resource;
 	excludeReason?: string;
 	isDefault: boolean;
+	pagination?: 'offset';
+	splitItems?: true;
+	topLevel?: string[];
+	eslintDisable?: string[];
 	fields: Record<string, Partial<INodeProperties>>;
 }

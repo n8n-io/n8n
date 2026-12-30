@@ -1,7 +1,7 @@
 import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectionKeys';
 /* eslint-disable import-x/no-extraneous-dependencies -- test-only patterns */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { enableAutoUnmount, mount, shallowMount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount, shallowMount } from '@vue/test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import AgentTestDock from '../components/AgentTestDock.vue';
@@ -15,7 +15,7 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track }),
 }));
 vi.mock('@n8n/stores/useRootStore', () => ({
-	useRootStore: () => ({ pushRef: 'session-xyz' }),
+	useRootStore: () => ({ pushRef: 'session-xyz', restApiContext: { baseUrl: '/rest' } }),
 }));
 const enabledFlags = vi.hoisted(() => new Set<string>());
 vi.mock('@/app/stores/posthog.store', () => ({
@@ -33,6 +33,12 @@ vi.mock('../composables/useAgentSessionLangSmithExport', () => ({
 vi.mock('@n8n/i18n', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/i18n')>()),
 	useI18n: () => ({ baseText: (key: string) => key }),
+}));
+
+const getSessionFilesMock = vi.hoisted(() => vi.fn());
+vi.mock('../composables/useAgentApi', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../composables/useAgentApi')>()),
+	getSessionFiles: async (...args: unknown[]) => await getSessionFilesMock(...args),
 }));
 
 vi.mock('../agentSessions.store', () => ({
@@ -188,6 +194,55 @@ describe('AgentTestDock', () => {
 	beforeEach(function resetMocks() {
 		vi.clearAllMocks();
 		localStorage.removeItem('N8N_AGENT_PREVIEW_LAYOUT');
+	});
+
+	describe('session files', () => {
+		const file = {
+			fileId: 'f-1',
+			fileName: 'q1.csv',
+			mimeType: 'text/csv',
+			sizeBytes: 3,
+			source: 'sandbox',
+			createdAt: '2026-10-29T10:00:00.000Z',
+		};
+		const toggle = '[data-test-id="agent-session-files-toggle"]';
+
+		afterEach(() => {
+			enabledFlags.clear();
+		});
+
+		it('shows the files menu when the flag is on and the session has files', async () => {
+			enabledFlags.add('137_agent_sandbox_files');
+			getSessionFilesMock.mockResolvedValue({ files: [file] });
+			const wrapper = mountDock();
+			await flushPromises();
+
+			expect(getSessionFilesMock).toHaveBeenCalledWith(
+				expect.anything(),
+				'project-1',
+				'agent-1',
+				'thread-1',
+				'chat',
+			);
+			expect(wrapper.find(toggle).exists()).toBe(true);
+		});
+
+		it('hides the files menu when the session has no files', async () => {
+			enabledFlags.add('137_agent_sandbox_files');
+			getSessionFilesMock.mockResolvedValue({ files: [] });
+			const wrapper = mountDock();
+			await flushPromises();
+
+			expect(wrapper.find(toggle).exists()).toBe(false);
+		});
+
+		it('does not load files when the flag is off', async () => {
+			const wrapper = mountDock();
+			await flushPromises();
+
+			expect(getSessionFilesMock).not.toHaveBeenCalled();
+			expect(wrapper.find(toggle).exists()).toBe(false);
+		});
 	});
 
 	it('ignores the saved full-width layout in an overlay', async () => {
@@ -687,18 +742,6 @@ describe('AgentTestChatPage', () => {
 		const wrapper = mountChatPage(beforeSend);
 
 		expect(wrapper.findComponent({ name: 'AgentChatPanel' }).props('beforeSend')).toBe(beforeSend);
-	});
-
-	it('shows session files only when the sandbox files flag of project agents is on', () => {
-		const sessionFiles = () =>
-			mountChatPage().getComponent({ name: 'AgentChatPanel' }).props('sessionFilesEnabled');
-		enabledFlags.clear();
-		enabledFlags.add('170_assistant_sandbox_files');
-		expect(sessionFiles()).toBe(false);
-
-		enabledFlags.add('137_agent_sandbox_files');
-		expect(sessionFiles()).toBe(true);
-		enabledFlags.clear();
 	});
 
 	it('forwards the budget increase handler to the chat panel', () => {

@@ -7,11 +7,12 @@ import type {
 } from '@n8n/engine';
 import { attachStepErrorDetails } from '@n8n/engine';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
-import type { INode, INodeExecutionData, INodeType, Workflow } from 'n8n-workflow';
+import type { EngineRequest, INode, INodeExecutionData, INodeType, Workflow } from 'n8n-workflow';
 import {
 	CHAT_NODE_TYPE,
 	Expression,
 	isNodeClassInstance,
+	LoggerProxy,
 	NodeConnectionTypes,
 	NodeHelpers,
 	WAIT_FOR_SUB_EXECUTION,
@@ -29,15 +30,24 @@ import {
 	UnsupportedWaitError,
 	VmExpressionEngineRequiredError,
 } from './errors';
-import { isV1NodeStepConfig } from './guards';
+import {
+	isSpawnedStep,
+	toActionsDeclaration,
+	toEngineResponse,
+	toolExpressionContext,
+} from './engine-actions';
+import { isEngineRequest, isV1NodeStepConfig } from './guards';
 import { fromStepInputs, toStepOutputs } from './io';
 import { convergingSlots, itemLinks, relinkOutputItems } from './item-links';
+import { collectSubNodeRuns } from './sub-node-journal';
 import { SubWorkflowCalls } from './sub-workflow-calls';
 import { attachResponseHooks } from './v1-response-hooks';
 import type {
 	ExecutableNodeType,
+	ExpressionContext,
 	NodeRunResult,
 	RunNodeParams,
+	StepData,
 	SubNode,
 	V1NodeStepConfig,
 	V1StepExecutorDeps,
@@ -46,12 +56,11 @@ import type { DurableWaitExecuteContext } from './v1-adapters';
 import { toV1ErrorDetails } from './v1-error-details';
 import {
 	toAdditionalDataContext,
+	toStepExecution,
 	toV1ExecuteContext,
-	toV1Execution,
 	toV1Node,
 	toV1Sources,
 	toV1Workflow,
-	withSubNodes,
 } from './v1-adapters';
 import { nodeNamesById } from './v1-run-data';
 
@@ -154,16 +163,11 @@ export class V1StepExecutor implements IStepExecutor {
 			throw new UnsupportedWaitError(node.name, 'an approval');
 		}
 
-		const execution = withSubNodes(
-			toV1Execution(
-				stepData.graph,
-				stepData.outputsByNode,
-				request.node.id,
-				request.context.iteration,
-				stepData.outputSourcesByNode,
-			),
-			node.name,
-			stepConfig.subNodes,
+		const { execution, source, items, links } = this.expressionContext(
+			request,
+			stepData,
+			node,
+			stepConfig,
 		);
 		const workflow = toV1Workflow(request.context.workflowId, node, execution, this.deps.nodeTypes);
 
@@ -172,24 +176,14 @@ export class V1StepExecutor implements IStepExecutor {
 		);
 		attachResponseHooks(additionalData, request);
 
-		const links = itemLinks(
-			request.inputSources,
-			convergingSlots(stepData.graph, request.node.id),
-			nodeNamesById(stepData.graph),
-		);
 		const context = toV1ExecuteContext({
 			node,
 			workflow,
 			execution,
-			source: toV1Sources(
-				stepData.graph,
-				stepData.outputsByNode,
-				node.id,
-				request.context.iteration,
-			),
+			source,
 			additionalData,
 			stepContext: request.context,
-			itemsByConnection: fromStepInputs(request.inputs),
+			itemsByConnection: items,
 			itemLinks: links,
 			resumeToken: this.deps.resumeToken?.({ executionId: request.context.executionId }),
 			subWorkflowCalls: new SubWorkflowCalls(node, request.context, this.deps.resolveSubWorkflow),
@@ -200,17 +194,72 @@ export class V1StepExecutor implements IStepExecutor {
 			},
 		});
 
-		return await workflow.expression.withIsolate(async () => {
-			const nodeResult = await this.runNode({ nodeType, context });
-			const outputs = stepConfig.alwaysOutputData
-				? ensureAlwaysOutputData(
-						nodeResult,
-						request.inputs,
-						countMainOutputs(workflow, node, nodeType),
-					)
-				: nodeResult;
-			return toStepResult(context, relinkOutputItems(outputs, links));
-		});
+		const response = request.continuation ? toEngineResponse(request.continuation) : undefined;
+		context.subNodeExecutionResults = response;
+
+		const appendSubNodeRuns = async () => {
+			const entries = collectSubNodeRuns(
+				context.runExecutionData.resultData.runData,
+				stepConfig.subNodes,
+			);
+			if (entries.length > 0) await request.appendToJournal(entries);
+		};
+
+		try {
+			return await workflow.expression.withIsolate(async () => {
+				const nodeResult = await this.runNode({ nodeType, context, stepConfig, response });
+				if (Array.isArray(nodeResult)) {
+					const outputs = stepConfig.alwaysOutputData
+						? ensureAlwaysOutputData(
+								nodeResult,
+								request.inputs,
+								countMainOutputs(workflow, node, nodeType),
+							)
+						: nodeResult;
+					return toStepResult(context, relinkOutputItems(outputs, links));
+				} else {
+					return {
+						actions: toActionsDeclaration(
+							nodeResult,
+							node.name,
+							stepConfig.subNodes ?? [],
+							items[0]?.length ?? 0,
+						),
+					};
+				}
+			});
+		} finally {
+			// The journal only feeds the logs, so a failed append does not fail the step.
+			await appendSubNodeRuns().catch((error: unknown) =>
+				LoggerProxy.warn('Failed to write the sub-node runs of a step to the journal', {
+					executionId: request.context.executionId,
+					nodeName: node.name,
+					error,
+				}),
+			);
+		}
+	}
+
+	private expressionContext(
+		request: StepExecutionRequest,
+		stepData: StepData,
+		node: INode,
+		stepConfig: V1NodeStepConfig,
+	): ExpressionContext {
+		if (isSpawnedStep(request)) return toolExpressionContext(request, stepData, node.name);
+
+		const { iteration } = request.context;
+
+		return {
+			execution: toStepExecution(stepData, node, stepConfig.subNodes, iteration),
+			source: toV1Sources(stepData.graph, stepData.outputsByNode, node.id, iteration),
+			items: fromStepInputs(request.inputs),
+			links: itemLinks(
+				request.inputSources,
+				convergingSlots(stepData.graph, request.node.id),
+				nodeNamesById(stepData.graph),
+			),
+		};
 	}
 
 	private validateExpressionEngine(): void {
@@ -261,13 +310,19 @@ export class V1StepExecutor implements IStepExecutor {
 	 * Cleanup errors propagate only when the node itself succeeded. A node
 	 * failure with `continueOnFail` passes the input items through as output.
 	 * A null result yields no output.
+	 * Only a node with sub-nodes may return an `EngineRequest`.
 	 */
-	private async runNode({ nodeType, context }: RunNodeParams): Promise<INodeExecutionData[][]> {
+	private async runNode({
+		nodeType,
+		context,
+		stepConfig,
+		response,
+	}: RunNodeParams): Promise<INodeExecutionData[][] | EngineRequest<unknown>> {
 		let result: NodeRunResult;
 		try {
 			const value = isNodeClassInstance(nodeType)
-				? await nodeType.execute(context)
-				: await nodeType.execute.call(context);
+				? await nodeType.execute(context, response)
+				: await nodeType.execute.call(context, response);
 			result = { ok: true, value };
 		} catch (error) {
 			result = { ok: false, error };
@@ -308,6 +363,8 @@ export class V1StepExecutor implements IStepExecutor {
 		if (result.value === null || result.value === undefined) return [];
 
 		if (Array.isArray(result.value)) return result.value as INodeExecutionData[][];
+
+		if (stepConfig.subNodes && isEngineRequest(result.value)) return result.value;
 
 		throw new EngineRequestNotSupportedError(context.getNode().type);
 	}

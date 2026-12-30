@@ -226,10 +226,11 @@ function processParameterReplacements(
 
 		if (matchIndex >= 0 && matchIndex < replacements.length) {
 			if (isName) {
-				processedQuery = processedQuery.replace(
-					matchStr,
-					escapeSqlIdentifier(toIdentifierText(replacements[matchIndex], paramNumber)),
+				// A function keeps $ in the name as it is, a replacement string would expand it
+				const identifier = escapeSqlIdentifier(
+					toIdentifierText(replacements[matchIndex], paramNumber),
 				);
+				processedQuery = processedQuery.replace(matchStr, () => identifier);
 			} else {
 				processedQuery = processedQuery.replace(matchStr, '?');
 			}
@@ -320,10 +321,10 @@ export const prepareQueryLegacy = (
 		if (match.includes(':name')) {
 			const paramNumber = match.replace('$', '').replace(':name', '');
 			const matchIndex = Number(paramNumber) - 1;
-			query = query.replace(
-				match,
-				escapeSqlIdentifier(toIdentifierText(replacements[matchIndex], paramNumber)),
+			const identifier = escapeSqlIdentifier(
+				toIdentifierText(replacements[matchIndex], paramNumber),
 			);
+			query = query.replace(match, () => identifier);
 		} else {
 			const matchIndex = Number(match.replace('$', '')) - 1;
 			query = query.replace(match, '?');
@@ -346,12 +347,141 @@ export function prepareErrorItem(
 	};
 }
 
+/**
+ * Maps the error that the value formatter throws when the SQL modes read a quote in the
+ * query text differently. Returns undefined for other errors.
+ */
+export function quoteAfterBackslashError(node: INode, error: unknown, itemIndex: number) {
+	if (
+		!(error instanceof TypeError) ||
+		!error.message.startsWith('argument sql has a quote after an odd number of backslashes')
+	) {
+		return undefined;
+	}
+
+	return quoteAfterBackslash(node, itemIndex);
+}
+
+const quoteAfterBackslash = (node: INode, itemIndex: number) =>
+	new NodeOperationError(node, 'Query text has a quote that follows a backslash', {
+		description:
+			'Write a quote inside quoted text as \'\' (two single quotes), or "" inside double quotes, or pass the text as a query parameter.',
+		itemIndex,
+	});
+
+// The server can read -- followed by DEL, or by a character that the session character set
+// counts as a space, as the start of a comment. The formatter does not.
+const LINE_COMMENT_MARKER_NOT_READ = /--[\u007f-\uffff]/;
+
+function assertLineCommentMarkersReadable(node: INode, query: string, itemIndex: number) {
+	// Quoted text and comments can hold any text, so check only the rest, under both quote readings
+	const hasMarker = [QUOTED_TEXT_OR_COMMENT, QUOTED_TEXT_OR_COMMENT_WITHOUT_ESCAPES].some(
+		(pattern) =>
+			LINE_COMMENT_MARKER_NOT_READ.test(maskQuotedTextAndComments(query, ' ', ' ', pattern)),
+	);
+	if (hasMarker) {
+		throw new NodeOperationError(
+			node,
+			'Query text has a comment marker that the value formatter cannot read',
+			{ description: 'Put a space after -- in a comment.', itemIndex },
+		);
+	}
+}
+
+// The parts of a SET statement that set the client character set, up to the name.
+// NAMES, CHARSET and CHARACTER SET follow SET or a comma of a SET list.
+const CLIENT_CHARSET_CLAUSE =
+	/(?:\bSET|,)\s*(?:(?:SESSION|LOCAL)\s+)?(?:NAMES|CHARSET|CHARACTER\s+SET)\b(?!\s*:?=)\s*|\bcharacter_set_client\s*:?=\s*/gi;
+// utf8 and utf8mb3 have no ASCII bytes inside a character. A user variable restores a saved value,
+// as mysqldump does at the end of a dump.
+const KEEPS_CLIENT_CHARSET = /^(?:utf8mb4|utf8mb3|utf8|@\w+)$/i;
+
+// A comma inside a function or subquery does not start another SET list item.
+function maskNestedCommas(statement: string) {
+	let depth = 0;
+	return statement.replace(/[(),]/g, (token) => {
+		if (token === '(') depth++;
+		else if (token === ')') depth = Math.max(0, depth - 1);
+		else if (depth > 0) return '#';
+		return token;
+	});
+}
+
+/** True when a SET statement in the query sets a client character set that reads the query in another way. */
+function changesClientCharset(query: string, pattern: RegExp) {
+	// Same length as the query, so an index in it is also an index in the query. Quoted text is
+	// blanked. The server runs the content of an executable comment and reads a backticked name.
+	const blank = (text: string) => ' '.repeat(text.length);
+	const code = query
+		.replace(pattern, (match, quoted?: string) => {
+			if (!quoted) return blank(match);
+			if (quoted.startsWith('`')) return match.replace(/[`;]/g, ' ').replace(/[(),]/g, '#');
+			return `${match[0]}${' '.repeat(match.length - 2)}${match[0]}`;
+		})
+		.replace(/\/\*\+[\s\S]*?\*\//g, blank)
+		.replace(/\/\*M?!\d*|\*\//g, blank);
+	// If the server can skip or read extra text, its parentheses need not match this scan.
+	const canReadNesting =
+		!EXECUTABLE_COMMENT_START.test(query) &&
+		!LINE_COMMENT_MARKER_NOT_READ.test(query) &&
+		!/\\['"]/.test(query);
+	return [...code.matchAll(/[^;]+/g)].some((statement) => {
+		if (!/^\s*SET\b/i.test(statement[0])) return false;
+		const list = canReadNesting ? maskNestedCommas(statement[0]) : statement[0];
+		return [...list.matchAll(CLIENT_CHARSET_CLAUSE)].some((clause) => {
+			const nameStart = statement.index + clause.index + clause[0].length;
+			const name = /^['"]/.test(code[nameStart] ?? '')
+				? (/^(?:'[^']*'|"[^"]*")/.exec(query.slice(nameStart))?.[0] ?? '').slice(1, -1)
+				: (/^[\w$@.]*/.exec(code.slice(nameStart))?.[0] ?? '');
+			return !KEEPS_CLIENT_CHARSET.test(name);
+		});
+	});
+}
+
+/**
+ * Throws for query text that changes the client character set to anything other than utf8mb4.
+ * mysql2 writes each query in utf8mb4 and reads a change only from the server response, so the
+ * server could read the rest of the query, or of a later query, in another character set.
+ * ponytail: a scan of the usual SET forms, not a parser. Text that the author writes to hide a
+ * change (dynamic SQL, a skipped executable comment) is not found.
+ */
+function assertClientCharsetKept(node: INode, query: string, itemIndex: number) {
+	if (
+		[QUOTED_TEXT_OR_COMMENT, QUOTED_TEXT_OR_COMMENT_WITHOUT_ESCAPES].some((pattern) =>
+			changesClientCharset(query, pattern),
+		)
+	) {
+		throw new NodeOperationError(node, 'Query text changes the client character set', {
+			description:
+				'The node sends each query as utf8mb4. Remove the character set change, or set it to utf8mb4.',
+			itemIndex,
+		});
+	}
+}
+
+/**
+ * Throws for query text that the value formatter or the client encoding reads in another way
+ * than the server does.
+ */
+export function assertFormatterCanRead(
+	node: INode,
+	query: string,
+	values: unknown[],
+	itemIndex: number,
+) {
+	assertClientCharsetKept(node, query, itemIndex);
+	if (values.length) assertLineCommentMarkersReadable(node, query, itemIndex);
+}
+
 export function parseMySqlError(
 	this: IExecuteFunctions,
 	error: any,
 	itemIndex = 0,
 	queries?: string[],
 ) {
+	const quoteError = quoteAfterBackslashError(this.getNode(), error, itemIndex);
+	if (quoteError) return quoteError;
+
 	let message: string = error.message;
 	const description = `sql: ${error.sql}, code: ${error.code}`;
 
@@ -360,9 +490,10 @@ export function parseMySqlError(
 		(message || '').toLowerCase().includes('you have an error in your sql syntax')
 	) {
 		let queryIndex = itemIndex;
-		const failedStatement = ((message.split("near '")[1] || '').split("' at")[0] || '').split(
-			';',
-		)[0];
+		// Single mode joins the queries with line breaks, so trim them
+		const failedStatement = ((message.split("near '")[1] || '').split("' at")[0] || '')
+			.split(';')[0]
+			.trim();
 
 		if (failedStatement) {
 			if (queryIndex === 0 && queries.length > 1) {
@@ -371,7 +502,8 @@ export function parseMySqlError(
 					queryIndex = failedQueryIndex;
 				}
 			}
-			const lines = queries[queryIndex].split('\n');
+			// Independent and transaction modes pass only the item's own query
+			const lines = (queries[queryIndex] ?? queries[0]).split('\n');
 
 			const failedLine = lines.findIndex((line) => line.includes(failedStatement));
 			if (failedLine !== -1) {
@@ -382,7 +514,7 @@ export function parseMySqlError(
 		}
 	}
 
-	if ((error?.message as string).includes('ECONNREFUSED')) {
+	if (typeof error?.message === 'string' && error.message.includes('ECONNREFUSED')) {
 		message = 'Connection refused';
 	}
 
@@ -472,6 +604,127 @@ export const splitQueryToStatements = (query: string, filterOutEmpty = true) => 
 	return filterOutEmpty ? statements.filter((statement) => statement !== '') : statements;
 };
 
+function splitStatements(query: string, nodeVersion: number) {
+	// A ; in a quoted value does not end a statement.
+	// ponytail: the split reads the rest of the text at each ;, as at typeVersion 2.4 and up.
+	return nodeVersion <= 2.3
+		? query.split(END_OF_STATEMENT).map((statement) => statement.trim())
+		: splitQueryToStatements(query, false);
+}
+
+// ponytail: a regex scan, not a parser. It reads a backslash as an escape inside quotes and
+// keeps executable comments and optimizer hints whole, so a ; inside one of them still counts.
+// On a server with NO_BACKSLASH_ESCAPES, text without values that has a backslash before a
+// quote can count wrong, which changes only the result shape. Use a SQL tokenizer if that matters.
+// A line comment starts at -- followed by a space or a control character, as both the server and the
+// formatter read it. The checks reject the other characters that the server can read as a space.
+const QUOTED_TEXT_OR_COMMENT =
+	/('(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"|`[^`]*`)|--(?![!-\uffff])[^\n]*|#[^\n]*|\/\*(?!M?!|\+)[\s\S]*?\*\//g;
+// The same scan for a server that reads a backslash as a plain character
+const QUOTED_TEXT_OR_COMMENT_WITHOUT_ESCAPES =
+	/('[^']*'|"[^"]*"|`[^`]*`)|--(?![!-\uffff])[^\n]*|#[^\n]*|\/\*(?!M?!|\+)[\s\S]*?\*\//g;
+const EXECUTABLE_COMMENT = /\/\*(?:M?!\d*|\+)([\s\S]*?)\*\//g;
+const EXECUTABLE_COMMENT_START = /\/\*(?:M?!|\+)/;
+const SKIPPED_EXECUTABLE_COMMENT = /^\/\*(?:M?!\d*|\+)([\s\S]*?)\*\//;
+
+const maskQuotedTextAndComments = (
+	query: string,
+	quotedText: string,
+	comment: string,
+	pattern = QUOTED_TEXT_OR_COMMENT,
+) => query.replace(pattern, (_match, quoted?: string) => (quoted ? quotedText : comment));
+
+function countStatements(query: string, nodeVersion: number) {
+	// A ; in quoted text or in a comment does not count. A comment stays as a word, because
+	// the server also gives a result for a comment after the last ;
+	const masked = maskQuotedTextAndComments(query, "''", ' c ');
+	return splitStatements(masked, nodeVersion).filter((statement) => statement !== '').length;
+}
+
+/** Gives the query without quoted text and comments. It is empty when the query has no statement. */
+const statementCode = (query: string) => maskQuotedTextAndComments(query, "''", ' ').trim();
+
+/** True when the query has a statement and does not end with ; before its trailing comments. */
+function needsSeparatorAfter(query: string) {
+	const code = statementCode(query);
+	return code !== '' && !code.endsWith(';');
+}
+
+/**
+ * Gives the content of each executable comment outside quoted text, read up to its first star-slash
+ * as by a server that skips the comment.
+ */
+function executableCommentContents(query: string, pattern: RegExp) {
+	const contents: string[] = [];
+	let rest = query;
+	for (;;) {
+		// Masks with text of the same length, so that the index of the next comment stays the same
+		const masked = rest.replace(pattern, (text) => ' '.repeat(text.length));
+		const start = masked.search(EXECUTABLE_COMMENT_START);
+		const comment = start === -1 ? null : SKIPPED_EXECUTABLE_COMMENT.exec(rest.slice(start));
+		if (!comment) return contents;
+		contents.push(comment[1]);
+		rest = rest.slice(start + comment[0].length);
+	}
+}
+
+/**
+ * Throws for query text that ends inside quoted text or a comment.
+ * Checks the text both with and without backslash escapes, because the SQL mode decides which applies.
+ */
+function assertClosedAtEnd(node: INode, query: string, itemIndex: number) {
+	assertLineCommentMarkersReadable(node, query, itemIndex);
+	// The server runs the content of an executable comment, or skips the comment up to its first */,
+	// by its version number or its place. Both readings end the comment at that */ when its content
+	// closes each quote and comment before it, so also check each content alone.
+	const isOpen = (pattern: RegExp) =>
+		/['"`]|\/\*/.test(
+			maskQuotedTextAndComments(query, ' ', ' ', pattern).replace(EXECUTABLE_COMMENT, ' $1 '),
+		) ||
+		// A comment that is complete in a content is a line comment, shown as #, which must end before */
+		executableCommentContents(query, pattern).some((content) =>
+			/['"`]|\/\*|#$/.test(maskQuotedTextAndComments(content, ' ', '#', pattern)),
+		);
+	if (isOpen(QUOTED_TEXT_OR_COMMENT)) {
+		throw new NodeOperationError(node, 'Query text has a quote or a comment that is not closed', {
+			description: 'Close each quote and each /* comment in the query.',
+			itemIndex,
+		});
+	}
+	// Only a backslash before a quote makes the two readings differ
+	if (isOpen(QUOTED_TEXT_OR_COMMENT_WITHOUT_ESCAPES)) throw quoteAfterBackslash(node, itemIndex);
+}
+
+/** mysql2 returns one fields entry for each result set when a query gives more than one. */
+function isMultiResult(fields: unknown) {
+	return (
+		Array.isArray(fields) &&
+		fields.length > 0 &&
+		fields.every((field) => field === undefined || Array.isArray(field))
+	);
+}
+
+/** Sends the query of one item to the server as one batch. */
+async function queryItem(
+	connection: Mysql2PoolConnection,
+	template: string,
+	formattedQuery: string,
+	nodeVersion: number,
+): Promise<IDataObject[]> {
+	// The server rejects ; before the first statement. A formatted value never starts with ; or a space.
+	const query = formattedQuery.replace(/^[\s;]+/, '');
+	if (query === '') return [];
+
+	const [result, fields] = await connection.query(query);
+	const response = result as unknown as IDataObject;
+
+	return countStatements(template, nodeVersion) > 1 &&
+		isMultiResult(fields) &&
+		Array.isArray(response)
+		? response
+		: [response];
+}
+
 export function configureQueryRunner(
 	this: IExecuteFunctions,
 	options: IDataObject,
@@ -484,6 +737,7 @@ export function configureQueryRunner(
 
 		let returnData: INodeExecutionData[] = [];
 		const mode = (options.queryBatching as QueryMode) || BATCH_MODE.SINGLE;
+		const nodeVersion = options?.nodeVersion as number;
 
 		let connection: Mysql2PoolConnection;
 		try {
@@ -497,27 +751,54 @@ export function configureQueryRunner(
 			return [{ json: { message: error.message, error: { ...error } } }];
 		}
 
+		const format = ({ query, values }: QueryWithValues, itemIndex: number) => {
+			assertFormatterCanRead(this.getNode(), query, values, itemIndex);
+			return connection.format(query, values);
+		};
+
 		if (mode === BATCH_MODE.SINGLE) {
-			const formattedQueries = queries.map(({ query, values }) => connection.format(query, values));
+			const formattedQueries: string[] = [];
+			// The queries are joined, so each query must close its quotes and comments
+			const joinsValues = queries.length > 1 && queries.some(({ values }) => values.length);
+			let errorItemIndex = 0;
 			try {
-				//releasing connection after formatting queries, otherwise pool.query() will fail with timeout
-				connection.release();
+				try {
+					for (const [index, queryWithValues] of queries.entries()) {
+						errorItemIndex = queryWithValues.itemIndex ?? index;
+						// Formats first, so that its clearer error for a quote after a backslash comes first
+						formattedQueries.push(format(queryWithValues, errorItemIndex));
+						if (joinsValues)
+							assertClosedAtEnd(this.getNode(), queryWithValues.query, errorItemIndex);
+					}
+					// A query error after formatting belongs to the whole batch
+					errorItemIndex = 0;
+				} finally {
+					//releasing connection after formatting queries, otherwise pool.query() will fail with timeout
+					connection.release();
+				}
 
 				let singleQuery = '';
 				if (formattedQueries.length > 1) {
-					singleQuery = formattedQueries.map((query) => query.trim().replace(/;$/, '')).join(';');
+					// A line break ends a line comment at the end of a query before the next query.
+					// A query that already ends with ; gets no second ;, which would be an empty statement.
+					singleQuery = formattedQueries
+						.map((query, index) => {
+							const text = query.trim();
+							if (index === formattedQueries.length - 1) return text;
+							return needsSeparatorAfter(queries[index].query) ? `${text}\n;\n` : `${text}\n`;
+						})
+						.join('');
 				} else {
 					singleQuery = formattedQueries[0];
 				}
 
-				let response: IDataObject | IDataObject[] = (
-					await pool.query(singleQuery)
-				)[0] as unknown as IDataObject;
+				const [result, fields] = await pool.query(singleQuery);
+				let response: IDataObject | IDataObject[] = result as unknown as IDataObject;
 
 				if (!response) return [];
 
 				let statements;
-				if ((options?.nodeVersion as number) <= 2.3) {
+				if (nodeVersion <= 2.3) {
 					statements = singleQuery
 						.replace(/\n/g, '')
 						.split(';')
@@ -526,14 +807,22 @@ export function configureQueryRunner(
 					statements = splitQueryToStatements(singleQuery);
 				}
 
-				if (Array.isArray(response)) {
-					if (statements.length === 1) response = [response];
-				} else {
+				// Several queries give several results, also when a comment hides a separator from the split
+				if (
+					!(
+						(queries.length > 1 || statements.length > 1) &&
+						isMultiResult(fields) &&
+						Array.isArray(response)
+					)
+				) {
 					response = [response];
 				}
 
-				//because single query is used in this mode mapping itemIndex not possible, setting all items as paired
-				const pairedItem = queries.map((q, index) => ({ item: q.itemIndex ?? index }));
+				// The items share one query, so the results are paired to the items by position.
+				// An item that is blank or only comments gives no result set, so it takes no place.
+				const pairedItem = queries
+					.map((q, index) => ({ item: q.itemIndex ?? index }))
+					.filter((_, index) => statementCode(queries[index].query) !== '');
 
 				returnData = returnData.concat(
 					prepareOutput(
@@ -545,34 +834,26 @@ export function configureQueryRunner(
 					),
 				);
 			} catch (err) {
-				const error = parseMySqlError.call(this, err, 0, formattedQueries);
+				const error = parseMySqlError.call(this, err, errorItemIndex, formattedQueries);
 
 				if (!this.continueOnFail()) throw error;
 				returnData.push({ json: { message: error.message, error: { ...error } } });
 			}
 		} else {
 			if (mode === BATCH_MODE.INDEPENDENTLY) {
-				let formattedQuery = '';
 				for (const [index, queryWithValues] of queries.entries()) {
 					const itemIndex = queryWithValues.itemIndex ?? index;
+					let formattedQuery = '';
 					try {
-						const { query, values } = queryWithValues;
-						formattedQuery = connection.format(query, values);
+						formattedQuery = format(queryWithValues, itemIndex);
 
-						let statements;
-						if ((options?.nodeVersion as number) <= 2.3) {
-							statements = formattedQuery.split(';').map((q) => q.trim());
-						} else {
-							statements = splitQueryToStatements(formattedQuery, false);
-						}
-
-						const responses: IDataObject[] = [];
-						for (const statement of statements) {
-							if (statement === '') continue;
-							const response = (await connection.query(statement))[0] as unknown as IDataObject;
-
-							responses.push(response);
-						}
+						const statements = splitStatements(formattedQuery, nodeVersion);
+						const responses = await queryItem(
+							connection,
+							queryWithValues.query,
+							formattedQuery,
+							nodeVersion,
+						);
 
 						returnData = returnData.concat(
 							prepareOutput(
@@ -598,27 +879,19 @@ export function configureQueryRunner(
 			if (mode === BATCH_MODE.TRANSACTION) {
 				await connection.beginTransaction();
 
-				let formattedQuery = '';
 				for (const [index, queryWithValues] of queries.entries()) {
 					const itemIndex = queryWithValues.itemIndex ?? index;
+					let formattedQuery = '';
 					try {
-						const { query, values } = queryWithValues;
-						formattedQuery = connection.format(query, values);
+						formattedQuery = format(queryWithValues, itemIndex);
 
-						let statements;
-						if ((options?.nodeVersion as number) <= 2.3) {
-							statements = formattedQuery.split(';').map((q) => q.trim());
-						} else {
-							statements = splitQueryToStatements(formattedQuery, false);
-						}
-
-						const responses: IDataObject[] = [];
-						for (const statement of statements) {
-							if (statement === '') continue;
-							const response = (await connection.query(statement))[0] as unknown as IDataObject;
-
-							responses.push(response);
-						}
+						const statements = splitStatements(formattedQuery, nodeVersion);
+						const responses = await queryItem(
+							connection,
+							queryWithValues.query,
+							formattedQuery,
+							nodeVersion,
+						);
 
 						returnData = returnData.concat(
 							prepareOutput(
@@ -630,12 +903,17 @@ export function configureQueryRunner(
 							),
 						);
 					} catch (err) {
-						const error = parseMySqlError.call(this, err, itemIndex, [formattedQuery]);
-
 						if (connection) {
-							await connection.rollback();
-							connection.release();
+							try {
+								await connection.rollback();
+							} catch {
+								// Report the error of the query, not the error of the rollback
+							} finally {
+								connection.release();
+							}
 						}
+
+						const error = parseMySqlError.call(this, err, itemIndex, [formattedQuery]);
 
 						if (!this.continueOnFail()) throw error;
 						returnData.push(prepareErrorItem(queries[index], error, itemIndex));

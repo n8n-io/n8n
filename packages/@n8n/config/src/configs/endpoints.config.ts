@@ -172,7 +172,9 @@ export class PrometheusMetricsConfig {
 	/**
 	 * Whether to include metrics for the `durable-leases` module: leases this instance
 	 * holds, leases ready, live sessions for each lease kind, leases claimed,
-	 * sessions lost, and fence checks.
+	 * sessions lost, fence checks, sync rounds, rows that sync inserts, revokes,
+	 * and removes, time from claim to ready, hand-over time, leases that used up
+	 * their start attempts, session renewal time and failures, and engine errors.
 	 * Only main instances report them, and only when you enable the module.
 	 */
 	@Env('N8N_METRICS_INCLUDE_LEASE_METRICS')

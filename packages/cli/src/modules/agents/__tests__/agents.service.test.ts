@@ -33,6 +33,7 @@ import {
 	type ProjectRelationRepository,
 	type TagEntity,
 	type TransactionRunner,
+	type CredentialsRepository,
 	type User,
 	type WorkflowRepository,
 	type ProjectRepository,
@@ -49,7 +50,6 @@ import { ConflictError, ForbiddenError, NotFoundError, UserError } from '@n8n/er
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import type { AgentKnowledgeService } from '../agent-knowledge.service';
 import type { AgentExecutionService } from '../agent-execution.service';
-import type { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentTaskService } from '../agent-task.service';
 import type { AgentTestChatService } from '../agent-test-chat.service';
 import { AgentsService } from '../agents.service';
@@ -68,6 +68,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import type { TagService } from '@/services/tag.service';
 import type { AgentPolicyService } from '../agent-policy.service';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
+import type { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 const agentId = vi.hoisted(() => 'agent-1');
 
@@ -107,7 +108,6 @@ function makeService() {
 	const projectRelationRepository = mock<ProjectRelationRepository>();
 	const projectRepository = mock<ProjectRepository>();
 	const agentKnowledgeService = mock<AgentKnowledgeService>();
-	const runtimeCacheService = mock<AgentRuntimeCacheService>();
 	const testChatService = mock<AgentTestChatService>();
 	const agentTaskService = mock<AgentTaskService>();
 	const agentTaskRepository = mock<AgentTaskRepository>();
@@ -135,6 +135,7 @@ function makeService() {
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			eventService,
 			// EOF Experiment cleanup
+			mock<CredentialsRepository>(),
 		),
 		skillVersionTelemetry,
 	);
@@ -204,7 +205,6 @@ function makeService() {
 		projectRepository,
 		mock<AgentChatAttachmentService>(),
 		agentKnowledgeService,
-		runtimeCacheService,
 		testChatService,
 		agentTaskRepository,
 		subAgentCleanupService,
@@ -227,6 +227,7 @@ function makeService() {
 		licenseState,
 		agentServiceAccount,
 		skillVersionTelemetry,
+		mock<CustomFieldValuesProxyService>(),
 	);
 
 	return {
@@ -245,7 +246,6 @@ function makeService() {
 		projectRelationRepository,
 		projectRepository,
 		agentKnowledgeService,
-		runtimeCacheService,
 		testChatService,
 		agentTaskService,
 		agentTaskRepository,
@@ -405,12 +405,12 @@ describe('AgentsService', () => {
 	});
 
 	it.each([
-		['user', undefined, TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '3'],
-		['user', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '3'],
-		['builder', undefined, TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '3'],
-		['builder', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '3'],
-		['mcp', undefined, TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '2'],
-		['mcp', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '2'],
+		['user', undefined, TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '4'],
+		['user', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, '4'],
+		['builder', undefined, TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '4'],
+		['builder', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, '4'],
+		['mcp', undefined, TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '3'],
+		['mcp', 'openai/gpt-5-mini', TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, '3'],
 	] as const)(
 		'reports a committed %s creation with model %s',
 		async (createdBy, model, entry, version) => {
@@ -1102,7 +1102,7 @@ describe('AgentsService', () => {
 			expect(eventService.emit).toHaveBeenCalledWith('agent-saved', { agentId: saved.id });
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT,
-				expect.objectContaining({ event_version: '3', model: 'anthropic/claude-sonnet-5-5' }),
+				expect.objectContaining({ event_version: '4', model: 'anthropic/claude-sonnet-5-5' }),
 			);
 		});
 
@@ -1308,7 +1308,6 @@ describe('AgentsService', () => {
 			service,
 			agentRepository,
 			agentKnowledgeService,
-			runtimeCacheService,
 			testChatService,
 			agentTaskService,
 			chatIntegrationService,
@@ -1344,7 +1343,6 @@ describe('AgentsService', () => {
 			type: 'telegram',
 			credentialId: 'telegram-1',
 		});
-		expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 		expect(subAgentCleanupService.removeSubAgentFromParents).toHaveBeenCalledWith(
 			agentId,
 			projectId,

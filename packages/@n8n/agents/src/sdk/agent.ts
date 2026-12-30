@@ -1,7 +1,6 @@
 import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import { getProviderPrefix } from '@n8n/ai-utilities/agent-config';
 import type { JSONSchema7 } from 'json-schema';
-import type { z } from 'zod';
 
 import { getModelCost } from './catalog';
 import type { Eval } from './eval';
@@ -94,6 +93,7 @@ import type {
 	ResumeOptions,
 	McpConnectionFailedEvent,
 } from '../types';
+import type { AnyZodSchema } from '../types/sdk/tool';
 import type { AgentEvent } from '../types/runtime/event';
 import type { StreamChunk } from '../types/sdk/agent';
 import type { AgentBuilder } from '../types/sdk/agent-builder';
@@ -301,7 +301,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 	private agentEvals: BuiltEval[] = [];
 
-	private outputSchema?: z.ZodType | JSONSchema7;
+	private outputSchema?: AnyZodSchema | JSONSchema7;
 
 	private checkpointStore?: 'memory' | CheckpointStore;
 
@@ -653,7 +653,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 * console.log(result.structuredOutput); // { code: '...', explanation: '...' }
 	 * ```
 	 */
-	structuredOutput(schema: z.ZodType | JSONSchema7): this {
+	structuredOutput(schema: AnyZodSchema | JSONSchema7): this {
 		this.outputSchema = schema;
 		return this;
 	}

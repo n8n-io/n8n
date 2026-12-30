@@ -8,7 +8,7 @@ import { Z } from '../../zod-class';
  * instance role, and an IdP that sends roles must not get an error.
  */
 export class ScimUserCreateDto extends Z.class({
-	schemas: z.array(z.string()).default(['urn:ietf:params:scim:schemas:core:2.0:User']),
+	schemas: z.array(z.string()).prefault(['urn:ietf:params:scim:schemas:core:2.0:User']),
 	externalId: z.string().optional(),
 	userName: z.string(),
 	name: z
@@ -25,7 +25,7 @@ export class ScimUserCreateDto extends Z.class({
 	emails: z
 		.array(
 			z.object({
-				value: z.string().email(),
+				value: z.email(),
 				type: z.string().optional(),
 				primary: z.boolean().optional(),
 				display: z.string().optional(),

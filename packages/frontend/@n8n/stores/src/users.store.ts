@@ -117,11 +117,11 @@ export const useUsersStore = defineStore(STORES.USERS, () => {
 		Boolean(currentUser.value?.settings?.dismissedCallouts?.[callout]);
 
 	const setCalloutDismissed = (callout: string) => {
-		if (currentUser.value?.settings) {
-			currentUser.value.settings.dismissedCallouts ??= {};
-
-			currentUser.value.settings.dismissedCallouts[callout] = true;
-		}
+		if (!currentUser.value) return;
+		// A new user has no settings yet.
+		currentUser.value.settings ??= {};
+		currentUser.value.settings.dismissedCallouts ??= {};
+		currentUser.value.settings.dismissedCallouts[callout] = true;
 	};
 
 	const usersLimitNotReached = computed(

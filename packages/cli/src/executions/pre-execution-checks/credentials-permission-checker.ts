@@ -261,6 +261,30 @@ export class CredentialsPermissionChecker {
 		return unusable.map((c) => c.id);
 	}
 
+	/** The ids among `credentialIds` that a team project owns. */
+	async findTeamOwnedCredentialIds(credentialIds: string[]): Promise<Set<string>> {
+		return await this.credentialsFinderService.findTeamOwnedCredentialIds(credentialIds);
+	}
+
+	/**
+	 * {@link resolveInaccessibleCredentialIdsForUser}, split by whether each
+	 * credential still exists. Nobody can use a deleted credential, so redaction
+	 * has to tell the two apart to decide who can reveal the data.
+	 */
+	async partitionInaccessibleCredentialIdsForUser(
+		user: User,
+		credentialIds: string[],
+		options: CredentialUsabilityOptions = {},
+	): Promise<{ inaccessible: string[]; deleted: string[] }> {
+		const unusable = CredentialsPermissionChecker.flatten(
+			await this.findUnusable(user, credentialIds, options),
+		);
+		return {
+			inaccessible: unusable.filter((c) => c.exists).map((c) => c.id),
+			deleted: unusable.filter((c) => !c.exists).map((c) => c.id),
+		};
+	}
+
 	/**
 	 * The credentials that `user` can use through their own access: owned, shared
 	 * with them, in a project they belong to, or global. An instance-wide

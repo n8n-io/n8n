@@ -47,7 +47,7 @@ const metricInputSchema = z.object({
 	model: z.string().min(1).describe('LLM judge model name, e.g. "gpt-4o"'),
 	outputType: z
 		.enum(['numeric', 'boolean'])
-		.default('numeric')
+		.prefault('numeric')
 		.describe('Score type the judge returns'),
 	actualAnswer: z
 		.string()
@@ -145,7 +145,7 @@ const allActions = [
 	deleteAction,
 ] as const;
 
-type FullInput = z.infer<z.ZodDiscriminatedUnion<'action', typeof allActions>>;
+type FullInput = z.infer<(typeof allActions)[number]>;
 export type EvalConfigToolAction = FullInput['action'];
 
 const confirmationSuspendSchema = z.object({

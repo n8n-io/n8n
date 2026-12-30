@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import {
 	N8nActionDropdown,
-	N8nButton,
 	N8nIcon,
 	N8nIconButton,
+	N8nInfoTip,
 	N8nText,
 	type ActionDropdownItem,
 } from '@n8n/design-system';
 import { N8nDataTableServer, type TableHeader } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, type ComponentPublicInstance } from 'vue';
 
-import type { PromotionEnvironmentSummary } from '../promotionsSettings.api';
+import type {
+	PromotionEnvironmentProject,
+	PromotionEnvironmentSummary,
+} from '../promotionsSettings.api';
+import PromotionProjectPicker, { type PromotionProjectPage } from './PromotionProjectPicker.vue';
 import {
 	promotionDirectionIcon,
 	promotionEnvironmentBranch,
@@ -21,8 +25,13 @@ import {
 defineProps<{
 	environments: PromotionEnvironmentSummary[];
 	loading: boolean;
-	/** A removal or a link reloads the whole table, so every row waits for it. */
+	/** A change reloads the whole table, so every row waits for it. */
 	busy?: boolean;
+	fetchProjects: (
+		environment: PromotionEnvironmentSummary,
+		search: string,
+		skip: number,
+	) => Promise<PromotionProjectPage>;
 }>();
 
 defineSlots<{ empty?: () => unknown }>();
@@ -30,7 +39,10 @@ defineSlots<{ empty?: () => unknown }>();
 const emit = defineEmits<{
 	edit: [environment: PromotionEnvironmentSummary];
 	remove: [environment: PromotionEnvironmentSummary];
-	link: [environment: PromotionEnvironmentSummary];
+	change: [
+		environment: PromotionEnvironmentSummary,
+		project: PromotionEnvironmentProject | undefined,
+	];
 }>();
 
 const i18n = useI18n();
@@ -55,9 +67,17 @@ const headers = computed<Array<TableHeader<PromotionEnvironmentSummary>>>(() => 
 	{
 		title: i18n.baseText('settings.promotions.projectEnvironments.table.repository'),
 		key: 'remote',
-		width: 144,
+		width: 128,
 		disableSort: true,
 		resize: false,
+	},
+	{
+		title: i18n.baseText('settings.promotions.projectEnvironments.table.branch'),
+		key: 'branch',
+		width: 96,
+		disableSort: true,
+		resize: false,
+		value: () => undefined,
 	},
 	{
 		title: i18n.baseText('generic.project'),
@@ -77,17 +97,45 @@ const headers = computed<Array<TableHeader<PromotionEnvironmentSummary>>>(() => 
 	},
 ]);
 
-const actions = computed<Array<ActionDropdownItem<'edit' | 'remove'>>>(() => [
-	{ label: i18n.baseText('generic.edit'), id: 'edit' },
+type RowAction = 'edit' | 'remove';
+
+const actions = computed<Array<ActionDropdownItem<RowAction>>>(() => [
 	{
-		label: i18n.baseText('settings.promotions.environment.remove'),
+		label: i18n.baseText('settings.promotions.projectEnvironments.menu.editEnvironment'),
+		id: 'edit',
+	},
+	{
+		label: i18n.baseText('settings.promotions.projectEnvironments.menu.removeEnvironment'),
 		id: 'remove',
 		variant: 'destructive',
 		divided: true,
 	},
 ]);
 
-function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSummary) {
+const menus = new Map<string, Element>();
+const pickers = new Map<string, Element>();
+
+function track(
+	elements: Map<string, Element>,
+	environmentId: string,
+	element: Element | ComponentPublicInstance | null,
+) {
+	if (element instanceof Element) elements.set(environmentId, element);
+	else elements.delete(environmentId);
+}
+
+function focusIn(elements: Map<string, Element>, environmentId: string): boolean {
+	const button = elements.get(environmentId)?.querySelector('button');
+	button?.focus();
+	return !!button;
+}
+
+const focusMenuIfPresent = (environmentId: string) => focusIn(menus, environmentId);
+const focusPickerIfPresent = (environmentId: string) => focusIn(pickers, environmentId);
+
+defineExpose({ focusMenuIfPresent, focusPickerIfPresent });
+
+function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 	if (action === 'edit') emit('edit', environment);
 	else emit('remove', environment);
 }
@@ -110,6 +158,19 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 		<template #[`item.name`]="{ item }">
 			<N8nText :title="item.name">{{ item.name }}</N8nText>
 		</template>
+		<template #[`header.direction`]>
+			<span :class="$style.direction">
+				{{ i18n.baseText('settings.promotions.projectEnvironments.direction') }}
+				<N8nInfoTip type="tooltip" tooltip-placement="top" data-test-id="promotion-direction-info">
+					<span :class="$style.directionHint">
+						{{ i18n.baseText('settings.promotions.projectEnvironments.direction.hint.promote') }}
+					</span>
+					<span :class="$style.directionHint">
+						{{ i18n.baseText('settings.promotions.projectEnvironments.direction.hint.apply') }}
+					</span>
+				</N8nInfoTip>
+			</span>
+		</template>
 		<template #[`item.direction`]="{ item }">
 			<div :class="$style.direction">
 				<N8nIcon :icon="promotionDirectionIcon[item.direction]" color="text-dark" size="small" />
@@ -119,40 +180,36 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 			</div>
 		</template>
 		<template #[`item.remote`]="{ item }">
-			<div :class="$style.repository">
-				<N8nText :class="$style.ellipsis" :title="item.remote.remoteUrl">
-					{{ promotionRepositoryLabel(item.remote) }}
-				</N8nText>
-				<N8nText :class="$style.ellipsis" size="small" color="text-light">
-					{{ promotionEnvironmentBranch(item) }}
-				</N8nText>
-			</div>
+			<N8nText :class="$style.ellipsis" :title="item.remote.remoteUrl">
+				{{ promotionRepositoryLabel(item.remote) }}
+			</N8nText>
+		</template>
+		<template #[`item.branch`]="{ item }">
+			<N8nText :class="$style.ellipsis" :title="promotionEnvironmentBranch(item)">
+				{{ promotionEnvironmentBranch(item) }}
+			</N8nText>
 		</template>
 		<template #[`item.projects`]="{ item }">
-			<N8nText v-if="item.projects.length > 0" :class="$style.wrap">
-				{{ item.projects.map((project) => project.name).join(', ') }}
-			</N8nText>
-			<N8nButton
-				v-else-if="item.direction === 'promote'"
-				variant="outline"
-				size="small"
-				:disabled="busy"
-				:aria-label="
-					i18n.baseText('settings.promotions.projectEnvironments.link.button.label', {
-						interpolate: { name: item.name },
-					})
-				"
-				data-test-id="promotion-project-environment-link"
-				@click="emit('link', item)"
-			>
-				{{ i18n.baseText('settings.promotions.projectEnvironments.link.button') }}
-			</N8nButton>
-			<N8nText v-else color="text-light">
-				{{ i18n.baseText('settings.promotions.projectEnvironments.notLinked') }}
-			</N8nText>
+			<div v-if="item.projects.length > 1">
+				<N8nText v-for="project in item.projects" :key="project.id" :class="$style.wrap">
+					{{ project.name }}
+				</N8nText>
+			</div>
+			<span v-else :ref="(element) => track(pickers, item.id, element)" :class="$style.picker">
+				<PromotionProjectPicker
+					:environment-name="item.name"
+					:project="item.projects[0]"
+					:fetch-page="(search, skip) => fetchProjects(item, search, skip)"
+					:disabled="busy"
+					@select="emit('change', item, $event)"
+				/>
+			</span>
 		</template>
 		<template #[`item.actions`]="{ item }">
-			<span data-test-id="promotion-project-environment-menu">
+			<span
+				:ref="(element) => track(menus, item.id, element)"
+				data-test-id="promotion-project-environment-menu"
+			>
 				<N8nActionDropdown
 					:items="actions"
 					:disabled="busy"
@@ -187,6 +244,15 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 	gap: var(--spacing--2xs);
 }
 
+/* One line for each direction in the header tooltip. */
+.directionHint {
+	display: block;
+
+	& + & {
+		margin-top: var(--spacing--2xs);
+	}
+}
+
 .repository {
 	display: flex;
 	flex-direction: column;
@@ -194,15 +260,23 @@ function onAction(action: 'edit' | 'remove', environment: PromotionEnvironmentSu
 }
 
 .ellipsis {
+	display: block;
+	min-width: 0;
 	@include utils.utils-ellipsis;
 }
 
-/* The cells truncate by default. All linked project names must show. */
 .wrap {
 	display: block;
+	min-width: 0;
 	padding-block: var(--spacing--2xs);
 	white-space: normal;
-	overflow-wrap: anywhere;
+	overflow-wrap: break-word;
+}
+
+/* The picker trigger can shrink below its text, so long project names end in an ellipsis. */
+.picker {
+	display: flex;
+	min-width: 0;
 }
 
 /* The cover cell has no padding or height. Match the height and inset of a row. */

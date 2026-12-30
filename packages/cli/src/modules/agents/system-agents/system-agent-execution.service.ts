@@ -1,5 +1,6 @@
 import type { JSONObject, SerializableAgentState } from '@n8n/agents';
 import {
+	cloudBrowserApprovalSchema,
 	resolveModelCapabilities,
 	type AgentBackgroundJobSignal,
 	type AgentExecutionUsage,
@@ -27,6 +28,10 @@ import { AgentExecutionService, type StartExecutionParams } from '../agent-execu
 import { AgentFormattedTurnError } from '../agent-formatted-turn.error';
 import { AgentRunTracingService, modelIdFromSnapshot } from '../agent-run-tracing.service';
 import { CloudBrowserAvailabilityService } from '../cloud-browser/cloud-browser-availability.service';
+import {
+	type CloudBrowserJobState,
+	CloudBrowserSessionManager,
+} from '../cloud-browser/cloud-browser-session-manager';
 import type { ClaimedAgentMessage } from '../agent-message-queue.service';
 import { AgentMessageQueueService } from '../agent-message-queue.service';
 import { AgentFileBridge, attachmentToBinaryData } from '../agent-file-bridge.service';
@@ -34,7 +39,10 @@ import { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import { chatErrorCode, emitChunkEvents } from '../agent-sse-stream';
 import { AgentTurnExecutionService, type AgentTurnRequest } from '../agent-turn-execution.service';
-import { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import {
+	AgentBackgroundJobService,
+	type BackgroundJobWithSuspension,
+} from '../background/agent-background-job.service';
 import {
 	type BackgroundSubAgentRunContext,
 	SubAgentBackgroundRunner,
@@ -189,6 +197,7 @@ export class SystemAgentExecutionService {
 		private readonly agentRunTracing: AgentRunTracingService,
 		private readonly cloudBrowserAvailability: CloudBrowserAvailabilityService,
 		private readonly backgroundJobService: AgentBackgroundJobService,
+		private readonly cloudBrowserSessions: CloudBrowserSessionManager,
 	) {}
 
 	resourceIdFor(user: Pick<User, 'id'>): string {
@@ -231,6 +240,10 @@ export class SystemAgentExecutionService {
 			});
 			return {};
 		}
+	}
+
+	isUserFacing(agentId: string): boolean {
+		return this.registry.get(agentId)?.visibility === 'user';
 	}
 
 	/** Throws NotFoundError when no provider is registered for the id. */
@@ -1094,7 +1107,7 @@ export class SystemAgentExecutionService {
 	}
 
 	/**
-	 * Answers the approval that a background job of the thread waits for. The job runs on
+	 * Answers the approval or the user action that a background job of the thread waits for. The job runs on
 	 * as the parent turn started it.
 	 */
 	async resumeBackgroundJob({
@@ -1112,16 +1125,23 @@ export class SystemAgentExecutionService {
 	}): Promise<void> {
 		if (!job.subAgentId) throw new UserError('This background approval is no longer available');
 		const provider = this.getProvider(thread.agentId);
-		await this.backgroundRunner.resume(
+		const answer = provider.normalizeResumeData
+			? provider.normalizeResumeData(resumeData)
+			: resumeData;
+		const card = await this.backgroundRunner.resume(
 			job,
-			{
-				token: toolCallId,
-				resumeData: provider.normalizeResumeData
-					? provider.normalizeResumeData(resumeData)
-					: resumeData,
-			},
+			{ token: toolCallId, resumeData: answer },
 			this.backgroundRunContextOf(thread, user, job.subAgentId),
 		);
+		// Only an answer that the job accepted is recorded, as an answer in the chat is.
+		try {
+			provider.onBackgroundJobCardAnswered?.({ user, thread, card, resumeData: answer });
+		} catch (error) {
+			this.logger.warn('Failed to record the answer to a background job card', {
+				jobId: job.id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 
 	/** The Agents state of the thread that the provider builds the turn with. */
@@ -1132,9 +1152,9 @@ export class SystemAgentExecutionService {
 			memory: this.n8nMemory.getImplementation(thread.agentId),
 			checkpointStore: this.checkpointStorage.getStorage(thread.agentId),
 			sessionGrants: {
-				load: async () => await this.threadGrants.findKeys(thread.id),
-				grant: async (key) => await this.threadGrants.grant(thread.id, key),
-				revoke: async (key) => await this.threadGrants.revoke(thread.id, key),
+				load: async () => await this.threadGrants.findKeys(thread.id, {}),
+				grant: async (key) => await this.threadGrants.grant(thread.id, key, {}),
+				revoke: async (key) => await this.threadGrants.revoke(thread.id, key, {}),
 			},
 		};
 	}
@@ -1160,7 +1180,11 @@ export class SystemAgentExecutionService {
 					);
 					return jobs
 						.filter(({ status }) => ['running', 'suspended', 'paused'].includes(status))
-						.map(({ id, title }) => ({ id, title }));
+						.map((job) => ({
+							id: job.id,
+							title: job.title,
+							cloudBrowserState: this.cloudBrowserStateOf(job),
+						}));
 				} catch (error) {
 					// The list only informs the agent, so the turn continues without it.
 					this.logger.warn('Failed to list the running background jobs of a system agent thread', {
@@ -1171,7 +1195,13 @@ export class SystemAgentExecutionService {
 					return [];
 				}
 			},
-			startBackgroundJob: async ({ subAgentId, title, goal, context }) => {
+			startBackgroundJob: async ({
+				subAgentId,
+				title,
+				goal,
+				context,
+				cloudBrowserAllowedCredentials,
+			}) => {
 				const subAgent = provider.subAgents?.find(({ id }) => id === subAgentId);
 				if (!subAgent) {
 					throw new NotFoundError(`"${subAgentId}" is not a sub-agent of this agent`);
@@ -1185,7 +1215,7 @@ export class SystemAgentExecutionService {
 					'first-use',
 				);
 
-				return await this.backgroundRunner.spawn(
+				const receipt = await this.backgroundRunner.spawn(
 					{
 						subAgentId,
 						source: { agentId: subAgentId },
@@ -1206,7 +1236,50 @@ export class SystemAgentExecutionService {
 					},
 					this.backgroundRunContextOf(thread, user, subAgentId),
 				);
+				// The job needs many steps before it creates a credential, so the list is here in time.
+				if (receipt.status === 'started' && cloudBrowserAllowedCredentials) {
+					this.cloudBrowserSessions.setAllowedCredentials(
+						receipt.childThreadId,
+						cloudBrowserAllowedCredentials,
+					);
+				}
+				return receipt;
 			},
+		};
+	}
+
+	/**
+	 * What a job with an open cloud browser, or with an open approval for one, does now. Nothing for
+	 * any other job. The job status is not enough: a suspended job waits for an approval or for the
+	 * user, and a job still runs when the user takes over the browser.
+	 */
+	private cloudBrowserStateOf({
+		updatedAt,
+		childThreadId,
+		approval,
+	}: BackgroundJobWithSuspension): CloudBrowserJobState | undefined {
+		if (!childThreadId) return undefined;
+
+		const controlState = this.cloudBrowserSessions.getControlState(childThreadId);
+		const browserApproval = cloudBrowserApprovalSchema.safeParse(approval?.suspendPayload).data;
+
+		// The first site approval comes before the browser opens, so there is no control state yet.
+		const isBrowserJob = controlState !== undefined || browserApproval !== undefined;
+		if (!isBrowserJob) return undefined;
+
+		if (!approval) {
+			// An approval does not change who has control, so a job that resumed after one started to
+			// work when it resumed. The resume updates the job.
+			if (controlState?.status === 'working' && updatedAt > controlState.statusChangedAt) {
+				return { ...controlState, statusChangedAt: updatedAt };
+			}
+			return controlState;
+		}
+
+		return {
+			status: 'waitingForApproval',
+			statusChangedAt: updatedAt,
+			hostname: browserApproval?.hostname ?? controlState?.hostname,
 		};
 	}
 
@@ -1683,6 +1756,7 @@ export class SystemAgentExecutionService {
 				...(handle.onCompletingBoundary
 					? { onCompletingBoundary: handle.onCompletingBoundary }
 					: {}),
+				...(handle.modelCallContext ? { modelCallContext: handle.modelCallContext } : {}),
 				onExecutionStarted: (id, threadId, inputMessageIds) => {
 					executionId = id;
 					try {

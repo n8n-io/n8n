@@ -2,6 +2,7 @@ import type { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import z from 'zod';
 
+import { rememberToolError } from '../../mcp-tool-error-reason';
 import { CODE_BUILDER_VALIDATE_NODE_TOOL } from './constants';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
@@ -14,10 +15,10 @@ const nodeInputSchema = z.object({
 	type: z
 		.string()
 		.describe('Full node type, e.g. "n8n-nodes-base.set" or "@n8n/n8n-nodes-langchain.agent".'),
-	typeVersion: z.number().positive().default(1).describe('Node type version. Defaults to 1.'),
+	typeVersion: z.number().positive().prefault(1).describe('Node type version. Defaults to 1.'),
 	parameters: z
-		.record(z.unknown())
-		.default({})
+		.record(z.string(), z.unknown())
+		.prefault({})
 		.describe('Node parameters object — same shape as workflow JSON.'),
 	subnodes: z
 		.unknown()
@@ -152,11 +153,14 @@ export const createValidateNodeTool = (
 				error: errorMessage,
 			};
 
-			return {
-				content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
-				structuredContent: output,
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: JSON.stringify(output, null, 2) }],
+					structuredContent: output,
+					isError: true,
+				},
+				error,
+			);
 		}
 	},
 });

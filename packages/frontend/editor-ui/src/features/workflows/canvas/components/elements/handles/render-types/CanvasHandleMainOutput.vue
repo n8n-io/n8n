@@ -9,6 +9,7 @@ import { useCanvas } from '../../../../composables/useCanvas';
 import { useZoomAdjustedValues } from '../../../../composables/useZoomAdjustedValues';
 import { getMaxNodePortsLabelSize } from '../../../../canvas.utils';
 import { injectCanvasRenderData } from '@/features/workflows/canvas/canvas.utils';
+import { CANVAS_HANDLE_PART_CLASS } from '@/features/workflows/canvas/canvas.types';
 
 const emit = defineEmits<{
 	add: [];
@@ -24,7 +25,7 @@ const { label, isConnected, isConnecting, isReadOnly, isRequired, runData } = us
 const { viewport } = useCanvas();
 const { calculateHandleLightness } = useZoomAdjustedValues(viewport);
 
-const handleClasses = 'source';
+const handleClasses = CANVAS_HANDLE_PART_CLASS.source;
 
 const classes = computed(() => ({
 	'canvas-node-handle-main-output': true,

@@ -135,13 +135,31 @@ const getItemClasses = (item: ActionDropdownItem<T>): Record<string, boolean> =>
 				<N8nIconButton
 					v-else
 					variant="ghost"
-					:class="$style.activator"
 					:size="activatorSize"
 					:icon-size="activatorIconSize"
 					:icon="activatorIcon"
 					:disabled="disabled"
 					:aria-label="ariaLabel ?? t('actionDropdown.activator')"
 					:aria-controls="dropdownId"
+				/>
+			</template>
+			<!-- With a description under the label, the icon stays on the label line. -->
+			<template v-if="hasDescriptions" #item-leading="slotProps">
+				<N8nIcon
+					v-if="slotProps.item.icon?.type === 'icon'"
+					:icon="slotProps.item.icon.value"
+					:class="[
+						slotProps.ui.class,
+						{ [$style.leadingIconTop]: !!slotProps.item.data?.description },
+					]"
+					:color="
+						slotProps.item.disabled
+							? 'text-xlight'
+							: slotProps.item.destructive
+								? 'danger'
+								: 'text-light'
+					"
+					:size="slotProps.item.iconSize"
 				/>
 			</template>
 			<template v-if="$slots.menuItem || hasDescriptions" #item-label="slotProps">
@@ -208,12 +226,6 @@ const getItemClasses = (item: ActionDropdownItem<T>): Record<string, boolean> =>
 	display: inline-block;
 }
 
-.activator {
-	&:hover {
-		background-color: var(--color--background);
-	}
-}
-
 .itemContainer {
 	&.disabled {
 		.shortcut {
@@ -235,7 +247,12 @@ const getItemClasses = (item: ActionDropdownItem<T>): Record<string, boolean> =>
 
 .description {
 	color: var(--text-color--subtler);
-	font-size: var(--font-size--3xs);
+	font-size: var(--font-size--2xs);
+}
+
+.leadingIconTop {
+	align-self: flex-start;
+	margin-top: var(--spacing--4xs);
 }
 
 .shortcut {

@@ -1,6 +1,6 @@
 import { listModelsForProvider } from '@n8n/ai-utilities/model-discovery';
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { chunksOfType, collectStreamChunks, collectTextDeltas } from './helpers';
 import { IS_REPLAY_MODE } from './vcr';

@@ -1,5 +1,5 @@
 import type { SerializableAgentState } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /**
  * Continuation that a configured review stores on a suspended tool call.

@@ -9,12 +9,27 @@ export const skillImportIssueSchema = z.object({
 export type SkillImportIssue = z.infer<typeof skillImportIssueSchema>;
 
 export const importedSkillSummarySchema = z.object({
-	sourceSkillId: z.string(),
-	localId: z.string(),
+	skillId: z.string(),
 	name: z.string(),
 	projectId: z.string().nullable(),
 	status: z.enum(['created', 'updated', 'unchanged', 'skipped', 'deleted']),
 	followingAgentCount: z.number().int().nonnegative(),
+	snapshots: z
+		.object({
+			mappings: z.array(
+				z.object({
+					originVersionId: z.guid(),
+					versionId: z.guid(),
+					version: z.number().int().positive(),
+				}),
+			),
+			addedVersionIds: z.array(z.guid()),
+			preservationVersionId: z.guid().nullable(),
+			currentVersionId: z.guid(),
+			copyPolicy: z.literal('independent-unsynced'),
+		})
+		.meta({ id: 'SkillSnapshotImportSummary' })
+		.optional(),
 });
 
 export type ImportedSkillSummary = z.infer<typeof importedSkillSummarySchema>;

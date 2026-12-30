@@ -40,10 +40,11 @@ export function separateDatabaseContent(
 	};
 }
 
-/** A new knowledge file and its owner: an agent, or a collection, never both. */
+/** A new knowledge file and its owner: an agent, a collection or a custom MCP server, never two. */
 type KnowledgeFileOwnerReference = { fileId: string } & (
-	| { agentId: string; collectionId?: never }
-	| { collectionId: string; agentId?: never }
+	| { agentId: string; collectionId?: never; mcpServerId?: never }
+	| { collectionId: string; agentId?: never; mcpServerId?: never }
+	| { mcpServerId: string; agentId?: never; collectionId?: never }
 );
 
 /**
@@ -180,7 +181,9 @@ export class KnowledgeFileStore {
 		const ownerSegments =
 			ref.agentId !== undefined
 				? ['agents', encodeURIComponent(ref.agentId), 'knowledge-files']
-				: ['knowledge-collections', encodeURIComponent(ref.collectionId), 'files'];
+				: ref.collectionId !== undefined
+					? ['knowledge-collections', encodeURIComponent(ref.collectionId), 'files']
+					: ['mcp-servers', encodeURIComponent(ref.mcpServerId), 'files'];
 
 		return [...ownerSegments, encodeURIComponent(ref.fileId), 'content'].join('/');
 	}

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	DELEGATE_SUB_AGENT_TOOL_NAME,

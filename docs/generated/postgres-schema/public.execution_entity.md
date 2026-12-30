@@ -16,6 +16,7 @@
 | retryOf | varchar |  | true |  |  |  |
 | retrySuccessId | varchar |  | true |  |  |  |
 | startedAt | timestamp(3) with time zone |  | true |  |  |  |
+| startedById | uuid |  | true |  |  | ID of the account (person or agent service account) that started this execution. Kept after the account is deleted. |
 | status | varchar |  | false |  |  |  |
 | stoppedAt | timestamp(3) with time zone |  | true |  |  |  |
 | storedAt | varchar(2) | 'db'::character varying | false |  |  |  |
@@ -83,6 +84,7 @@ erDiagram
   varchar retryOf
   varchar retrySuccessId
   timestamp_3__with_time_zone startedAt
+  uuid startedById
   varchar status
   timestamp_3__with_time_zone stoppedAt
   varchar_2_ storedAt

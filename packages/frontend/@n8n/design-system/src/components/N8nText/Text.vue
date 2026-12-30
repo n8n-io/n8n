@@ -177,7 +177,7 @@ const classes = computed(() => {
 }
 
 .success {
-	color: var(--color--success);
+	color: light-dark(var(--text-color--success), var(--color--success));
 }
 
 .warning {

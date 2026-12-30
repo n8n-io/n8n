@@ -181,6 +181,20 @@ describe('AgentRepository instance scope', () => {
 		});
 	});
 
+	describe('findNamesByIds', () => {
+		it('names project and instance agents, and leaves out missing ones', async () => {
+			const names = await agentRepo.findNamesByIds([projectAgentId, instanceAgentId, 'missing']);
+
+			expect(names).toEqual(
+				expect.arrayContaining([
+					{ id: projectAgentId, name: 'Project agent' },
+					{ id: instanceAgentId, name: 'Instance agent' },
+				]),
+			);
+			expect(names).toHaveLength(2);
+		});
+	});
+
 	describe('getAgentOrThrow', () => {
 		it('reports an instance agent as not found', async () => {
 			await expect(getAgentOrThrow(agentRepo, instanceAgentId, projectId)).rejects.toThrow(

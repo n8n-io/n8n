@@ -38,6 +38,7 @@ describe('useCommunityNodesStore', () => {
 					nodeTypes: [
 						{ type: 'n8n-nodes-example.example', blockedOn: 'instance', optInAvailable: false },
 					],
+					credentialTypes: [],
 				},
 			};
 			vi.mocked(communityNodesApi.installNewPackage).mockResolvedValue(response);

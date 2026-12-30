@@ -4,6 +4,7 @@ import type {
 	INode,
 	INodeExecutionData,
 	INodeType,
+	JsonObject,
 } from 'n8n-workflow';
 import {
 	NodeApiError,
@@ -36,10 +37,73 @@ const ocsUserListResponse = `<?xml version="1.0"?>
   <data><users><element>alice</element><element>bob</element></users></data>
 </ocs>`;
 
+const ocsSingleUserListResponse = `<?xml version="1.0"?>
+<ocs>
+  <meta><status>ok</status></meta>
+  <data><users><element>alice</element></users></data>
+</ocs>`;
+
+const ocsEmptyUserListResponse = `<?xml version="1.0"?>
+<ocs>
+  <meta><status>ok</status><statuscode>100</statuscode><message>OK</message><totalitems></totalitems><itemsperpage></itemsperpage></meta>
+  <data><users/></data>
+</ocs>`;
+
 const ocsErrorResponse = `<?xml version="1.0"?>
 <ocs>
-  <meta><status>failure</status><message>User not found</message></meta>
+  <meta><status>failure</status><statuscode>102</statuscode><message>User already exists</message><totalitems></totalitems><itemsperpage></itemsperpage></meta>
+  <data/>
 </ocs>`;
+
+const ocsEmptyMessageErrorResponse = `<?xml version="1.0"?>
+<ocs>
+  <meta><status>failure</status><statuscode>998</statuscode><message></message><totalitems></totalitems><itemsperpage></itemsperpage></meta>
+  <data/>
+</ocs>`;
+
+const ocsShareNotFoundResponse = `<?xml version="1.0"?>
+<ocs>
+ <meta>
+  <status>failure</status>
+  <statuscode>404</statuscode>
+  <message>Wrong path, file/folder does not exist</message>
+ </meta>
+ <data/>
+</ocs>
+`;
+
+const ocsAlreadySharedResponse = `<?xml version="1.0"?>
+<ocs>
+ <meta>
+  <status>failure</status>
+  <statuscode>403</statuscode>
+  <message>Sharing Preexisting conditions.pdf failed, because this item is already shared with the account bob</message>
+ </meta>
+ <data/>
+</ocs>
+`;
+
+const ocsUnauthorisedResponse = `<?xml version="1.0"?>
+<ocs>
+ <meta>
+  <status>failure</status>
+  <statuscode>997</statuscode>
+  <message>Unauthorised</message>
+ </meta>
+ <data/>
+</ocs>
+`;
+
+const ocsMaintenanceResponse = `<?xml version="1.0"?>
+<ocs>
+ <meta>
+  <status>failure</status>
+  <statuscode>503</statuscode>
+  <message>Service unavailable</message>
+ </meta>
+ <data/>
+</ocs>
+`;
 
 const webDavFilePropfindResponse = `<?xml version="1.0"?>
 <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
@@ -195,6 +259,14 @@ async function executeNode(executeFunctions: IExecuteFunctions) {
 	return (await (nextCloudNode as INodeType).execute!.call(
 		executeFunctions,
 	)) as INodeExecutionData[][];
+}
+
+function httpError(node: INode, statusCode: number, body: string) {
+	const cause = Object.assign(new Error(`${statusCode} - ${JSON.stringify(body)}`), {
+		statusCode,
+		error: body,
+	});
+	return new NodeApiError(node, cause as unknown as JsonObject);
 }
 
 function requestOptions(requestWithAuthentication: Mock, callIndex = 0): IDataObject {
@@ -701,11 +773,33 @@ describe('NextCloud Node', () => {
 					'OCS-APIRequest': true,
 					'Content-Type': 'application/x-www-form-urlencoded',
 				},
-				body: 'userid=alice&email=alice@example.com&displayName=Alice',
+				body: 'userid=alice&email=alice%40example.com&displayName=Alice',
 			});
 			expectOcsUri(requestOptions(requestWithAuthentication).uri);
 			expect(result).toEqual([
 				[{ json: { id: '123', url: 'https://nc.example.com/s/abc' }, pairedItem: { item: 0 } }],
+			]);
+		});
+
+		it('sends &, =, + and % in every create value unchanged', async () => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+				parameters: {
+					resource: 'user',
+					operation: 'create',
+					userId: '1+1=2 & 100%',
+					email: 'r=d+1%20&100%@example.com',
+					additionalFields: { displayName: 'R&D = 100% + 1' },
+				},
+			});
+			requestWithAuthentication.mockResolvedValue(ocsSuccessResponse);
+
+			await executeNode(executeFunctions);
+
+			const body = requestOptions(requestWithAuthentication).body as string;
+			expect([...new URLSearchParams(body)]).toEqual([
+				['userid', '1+1=2 & 100%'],
+				['email', 'r=d+1%20&100%@example.com'],
+				['displayName', 'R&D = 100% + 1'],
 			]);
 		});
 
@@ -805,6 +899,20 @@ describe('NextCloud Node', () => {
 			expectOcsUri(requestOptions(requestWithAuthentication).uri);
 		});
 
+		it.each([
+			{ name: 'one user', response: ocsSingleUserListResponse, ids: ['alice'] },
+			{ name: 'no user', response: ocsEmptyUserListResponse, ids: [] },
+		])('gets all users when $name matches', async ({ response, ids }) => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+				parameters: { resource: 'user', operation: 'getAll', returnAll: true, options: {} },
+			});
+			requestWithAuthentication.mockResolvedValue(response);
+
+			const result = await executeNode(executeFunctions);
+
+			expect(result).toEqual([ids.map((id) => ({ json: { id }, pairedItem: { item: 0 } }))]);
+		});
+
 		it('updates a user', async () => {
 			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
 				parameters: {
@@ -826,10 +934,53 @@ describe('NextCloud Node', () => {
 			expect(requestOptions(requestWithAuthentication)).toMatchObject({
 				method: 'PUT',
 				uri: `${baseUrl}/ocs/v1.php/cloud/users/alice`,
-				body: 'key=email&value=alice.updated@example.com',
+				body: 'key=email&value=alice.updated%40example.com',
 			});
 			expectOcsUri(requestOptions(requestWithAuthentication).uri);
 			expect(result).toEqual([[{ json: { status: 'ok' }, pairedItem: { item: 0 } }]]);
+		});
+
+		it('sends &, =, + and % in the update key and value unchanged', async () => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+				parameters: {
+					resource: 'user',
+					operation: 'update',
+					userId: 'alice',
+					updateFields: {
+						field: {
+							key: 'web=site+1&100%',
+							value: 'https://example.com/?q=100%20+ R&D',
+						},
+					},
+				},
+			});
+			requestWithAuthentication.mockResolvedValue(ocsSuccessResponse);
+
+			await executeNode(executeFunctions);
+
+			const body = requestOptions(requestWithAuthentication).body as string;
+			expect([...new URLSearchParams(body)]).toEqual([
+				['key', 'web=site+1&100%'],
+				['value', 'https://example.com/?q=100%20+ R&D'],
+			]);
+		});
+
+		it('sends +, & and % in a website value unchanged', async () => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+				parameters: {
+					resource: 'user',
+					operation: 'update',
+					userId: 'alice',
+					updateFields: { field: { key: 'website', value: 'https://example.com/R+D & 100%' } },
+				},
+			});
+			requestWithAuthentication.mockResolvedValue(ocsSuccessResponse);
+
+			await executeNode(executeFunctions);
+
+			expect(requestOptions(requestWithAuthentication).body).toBe(
+				'key=website&value=https%3A%2F%2Fexample.com%2FR%2BD+%26+100%25',
+			);
 		});
 	});
 
@@ -981,17 +1132,119 @@ describe('NextCloud Node', () => {
 	});
 
 	describe('errors', () => {
-		it('throws NodeApiError on an OCS error response', async () => {
+		it.each<{ name: string; parameters: Record<string, ParameterValue> }>([
+			{
+				name: 'user',
+				parameters: {
+					resource: 'user',
+					operation: 'create',
+					userId: 'alice',
+					email: 'alice@example.com',
+					additionalFields: {},
+				},
+			},
+			{
+				name: 'user list',
+				parameters: { resource: 'user', operation: 'getAll', returnAll: true, options: {} },
+			},
+		])('shows the Nextcloud message when an OCS $name request fails', async ({ parameters }) => {
+			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({ parameters });
+			requestWithAuthentication.mockResolvedValue(ocsErrorResponse);
+
+			const promise = executeNode(executeFunctions);
+			await expect(promise).rejects.toThrow(NodeApiError);
+			await expect(promise).rejects.toMatchObject({
+				message: 'User already exists',
+				httpCode: null,
+			});
+		});
+
+		it('shows the OCS status code when Nextcloud sends no message', async () => {
 			const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
 				parameters: {
 					resource: 'user',
-					operation: 'get',
+					operation: 'delete',
 					userId: 'missing-user',
 				},
 			});
-			requestWithAuthentication.mockResolvedValue(ocsErrorResponse);
+			requestWithAuthentication.mockResolvedValue(ocsEmptyMessageErrorResponse);
 
-			await expect(executeNode(executeFunctions)).rejects.toThrow(NodeApiError);
+			await expect(executeNode(executeFunctions)).rejects.toThrow(
+				'Nextcloud rejected the request (OCS status code 998)',
+			);
+		});
+
+		describe('share request fails', () => {
+			const parameters = {
+				resource: 'file',
+				operation: 'share',
+				path: '/missing.txt',
+				shareType: 3,
+				options: {},
+			};
+
+			it.each([
+				{
+					name: 'a path that does not exist',
+					statusCode: 404,
+					body: ocsShareNotFoundResponse,
+					message: 'Wrong path, file/folder does not exist',
+				},
+				{
+					name: 'a message that contains EEXIST',
+					statusCode: 403,
+					body: ocsAlreadySharedResponse,
+					message:
+						'Sharing Preexisting conditions.pdf failed, because this item is already shared with the account bob',
+				},
+			])(
+				'shows the Nextcloud message and keeps the HTTP code for $name',
+				async ({ statusCode, body, message }) => {
+					const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+						parameters,
+					});
+					requestWithAuthentication.mockRejectedValue(
+						httpError(executeFunctions.getNode(), statusCode, body),
+					);
+
+					const promise = executeNode(executeFunctions);
+					await expect(promise).rejects.toThrow(NodeApiError);
+					await expect(promise).rejects.toMatchObject({
+						message,
+						httpCode: String(statusCode),
+						description: undefined,
+					});
+				},
+			);
+
+			it.each([
+				{ name: 'a 401', statusCode: 401, body: ocsUnauthorisedResponse },
+				{ name: 'a 503', statusCode: 503, body: ocsMaintenanceResponse },
+				{ name: 'an empty OCS message', statusCode: 404, body: ocsEmptyMessageErrorResponse },
+				{ name: 'a body that is not OCS XML', statusCode: 404, body: '<html>Not Found</html>' },
+				{ name: 'a body that is not XML', statusCode: 400, body: 'Bad Request' },
+			])('keeps the n8n error for $name', async ({ statusCode, body }) => {
+				const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+					parameters,
+				});
+				const error = httpError(executeFunctions.getNode(), statusCode, body);
+				requestWithAuthentication.mockRejectedValue(error);
+
+				await expect(executeNode(executeFunctions)).rejects.toBe(error);
+			});
+
+			it('keeps the n8n error when Nextcloud cannot be reached', async () => {
+				const { executeFunctions, requestWithAuthentication } = buildExecuteFunctions({
+					parameters,
+				});
+				const error = new NodeApiError(
+					executeFunctions.getNode(),
+					new Error('connect ECONNREFUSED') as unknown as JsonObject,
+				);
+				requestWithAuthentication.mockRejectedValue(error);
+
+				await expect(executeNode(executeFunctions)).rejects.toBe(error);
+			});
 		});
 
 		it('propagates WebDAV request errors', async () => {

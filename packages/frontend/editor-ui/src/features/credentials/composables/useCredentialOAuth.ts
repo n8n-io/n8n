@@ -45,6 +45,8 @@ interface CreateAndAuthorizeOptions {
 	credentialFetchScope?: CredentialFetchScope;
 	data?: ICredentialDataDecryptedObject;
 	name?: string;
+	/** A name that gets a number when another credential has it. `name` has priority. */
+	suggestedName?: string;
 }
 
 /**
@@ -459,10 +461,12 @@ export function useCredentialOAuth() {
 			const name =
 				existingCredential?.name ??
 				options.name ??
-				(await credentialsStore.getNewCredentialName({
-					credentialTypeName,
-					fallbackName: credentialType.displayName,
-				}));
+				(options.suggestedName
+					? await credentialsStore.getDedupedCredentialName(options.suggestedName)
+					: await credentialsStore.getNewCredentialName({
+							credentialTypeName,
+							fallbackName: credentialType.displayName,
+						}));
 			credential =
 				existingCredential ??
 				(await credentialsStore.createNewCredential(

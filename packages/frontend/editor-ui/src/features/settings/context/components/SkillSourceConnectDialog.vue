@@ -47,7 +47,11 @@ import {
 	resolveBlockedDuplicate,
 	sourceLineOf,
 } from '@/features/settings/context/skillSourceReview.utils';
-import { parseScope, useSkillSourceReasons } from '@/features/settings/context/skills.utils';
+import {
+	toScopeItem,
+	parseScope,
+	useSkillSourceReasons,
+} from '@/features/settings/context/skills.utils';
 
 /** What the page needs to confirm an import: the answer, and the names it shows in the toast. */
 export type SkillSourceConnected = {
@@ -281,13 +285,7 @@ const scopeSkill = computed(() => {
 	};
 });
 
-const scopeItems = computed<SelectItem[]>(() =>
-	props.scopeOptions.map((option) => ({
-		value: option.value,
-		label: option.label,
-		icon: { type: 'icon', value: option.icon },
-	})),
-);
+const scopeItems = computed(() => props.scopeOptions.map(toScopeItem));
 
 const scopeLabel = computed(() =>
 	i18n.baseText(

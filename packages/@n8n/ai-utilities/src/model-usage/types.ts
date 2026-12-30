@@ -34,6 +34,8 @@ export interface ModelUsage {
 	inputTokens: number;
 	/** All output tokens, reasoning included. */
 	outputTokens: number;
+	/** Reasoning tokens. Part of `outputTokens`. */
+	reasoningTokens?: number;
 	cacheReadTokens?: number;
 	cacheWriteTokens?: number;
 	units?: ModelUsageUnits;

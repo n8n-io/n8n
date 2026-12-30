@@ -20,14 +20,14 @@ export type InstanceAiSearchProvider = 'searxng' | 'brave' | 'disabled';
 type ModelCredentialType = (typeof INSTANCE_AI_MODEL_CREDENTIAL_TYPES)[number];
 
 export const INSTANCE_AI_CURATED_MODELS = {
-	anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5'],
-	openai: ['gpt-6.1-sol', 'gpt-6-astra'],
+	anthropic: ['claude-sonnet-5-5', 'claude-opus-5-5'],
+	openai: ['gpt-6.2-sol', 'gpt-6.3-astra'],
 	// OpenRouter uses dotted versions for Claude (`claude-opus-5.5`, not `claude-opus-5-5`).
 	openrouter: [
-		'anthropic/claude-opus-5.5',
 		'anthropic/claude-sonnet-5.5',
-		'openai/gpt-6.1-sol',
-		'openai/gpt-6-astra',
+		'anthropic/claude-opus-5.5',
+		'openai/gpt-6.2-sol',
+		'openai/gpt-6.3-astra',
 		'moonshotai/kimi-k3',
 	],
 	'aws-bedrock': [],
@@ -100,6 +100,8 @@ export const MODEL_CREDENTIAL_FORMS: Partial<
 				? { ...saved, projectId: project }
 				: saved,
 	},
+	// Only an old custom endpoint, which is an OpenAI credential with a URL, shows these fields
+	openAiApi: { fields: ['url', 'apiKey'] },
 	azureOpenAiApi: {
 		label: 'instanceAi.onboarding.model.apiKey',
 		fields: ['foundryEndpoint', 'apiKey'],
@@ -137,6 +139,7 @@ export const INSTANCE_AI_MODEL_PROVIDERS: ReadonlyArray<{
 		credentialTypes: ['openAiApi'],
 		label: 'OpenAI',
 		placeholder: 'sk-…',
+		modelHint: 'instanceAi.onboarding.model.openaiHint',
 	},
 	{
 		id: 'openrouter',
@@ -150,14 +153,14 @@ export const INSTANCE_AI_MODEL_PROVIDERS: ReadonlyArray<{
 		credentialTypes: ['aws', 'awsAssumeRole'],
 		label: 'Amazon Bedrock',
 		// The ID of a model or of an inference profile
-		modelPlaceholder: 'eu.anthropic.claude-opus-5-5',
+		modelPlaceholder: 'eu.anthropic.claude-sonnet-5-5',
 		modelHint: 'instanceAi.onboarding.model.bedrockModelHint',
 	},
 	{
 		id: 'google-vertex',
 		credentialTypes: ['googleVertexAiApi'],
 		label: 'Google Vertex AI',
-		modelPlaceholder: 'claude-opus-5-5',
+		modelPlaceholder: 'claude-sonnet-5-5',
 		modelHint: 'instanceAi.onboarding.model.vertexModelHint',
 	},
 	{
@@ -166,7 +169,7 @@ export const INSTANCE_AI_MODEL_PROVIDERS: ReadonlyArray<{
 		credentialTypes: ['azureOpenAiApi', 'azureEntraCognitiveServicesOAuth2Api'],
 		label: 'Microsoft Foundry',
 		// The name of a deployment
-		modelPlaceholder: 'claude-opus-5-5',
+		modelPlaceholder: 'claude-sonnet-5-5',
 		modelHint: 'instanceAi.onboarding.model.foundryModelHint',
 		apiFormatHint: 'instanceAi.onboarding.model.apiFormat.foundryHint',
 	},

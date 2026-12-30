@@ -6,6 +6,7 @@ test.use({
 		env: {
 			TEST_ISOLATION: 'instance-ai-onboarding',
 			N8N_ENABLED_MODULES: 'instance-ai',
+			N8N_INSTANCE_AI_ASSISTANT_AGENT_ENABLED: 'false',
 			N8N_INSTANCE_AI_MODEL: 'anthropic/claude-sonnet-4-6',
 			N8N_INSTANCE_AI_MODEL_API_KEY: 'test-model-key',
 			N8N_INSTANCE_AI_SANDBOX_ENABLED: 'true',

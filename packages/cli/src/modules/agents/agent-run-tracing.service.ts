@@ -4,6 +4,7 @@ import { AgentsConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import { trace } from '@opentelemetry/api';
 
+import { withAgentTraceListener } from '@/observability/agent-trace-listener';
 import { AGENTS_TRACER_NAME } from '@/observability/tracer-names';
 
 interface AgentRunTracingMetadataBase {
@@ -91,7 +92,7 @@ export class AgentRunTracingService {
 		}
 
 		const built = await new Telemetry()
-			.tracer(trace.getTracer(AGENTS_TRACER_NAME))
+			.tracer(withAgentTraceListener(trace.getTracer(AGENTS_TRACER_NAME)))
 			.metadata(attributes)
 			.recordInputs(recordContent && this.agentsConfig.tracingRecordInputs)
 			.recordOutputs(recordContent && this.agentsConfig.tracingRecordOutputs)

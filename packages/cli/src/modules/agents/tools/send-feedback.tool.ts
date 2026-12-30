@@ -2,7 +2,7 @@ import { Tool } from '@n8n/agents/tool';
 import { agentFeedbackToolInputSchema } from '@n8n/api-types';
 import { z } from 'zod';
 
-export const SEND_FEEDBACK_TOOL_NAME = 'send_feedback';
+import { SEND_FEEDBACK_TOOL_NAME } from './built-in-tool-names';
 
 /** One run can send a few distinct problems, but a loop must not flood the team. */
 const MAX_REPORTS_PER_RUN = 3;

@@ -40,17 +40,22 @@ import type {
 	NodeLoader,
 } from 'n8n-workflow';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { injectDomainRestrictionFields, NodeHelpers } from 'n8n-workflow';
+import {
+	injectCustomApiCallOptions,
+	injectDomainRestrictionFields,
+	NodeHelpers,
+} from 'n8n-workflow';
 import { UnexpectedError, UserError } from '@n8n/errors';
 import path from 'path';
 import picocolors from 'picocolors';
 
-import { CUSTOM_API_CALL_KEY, CUSTOM_API_CALL_NAME, CLI_DIR, inE2ETests } from '@/constants';
+import { CLI_DIR, inE2ETests } from '@/constants';
 import {
 	CredentialTypeConflictError,
 	formatCredentialTypeConflicts,
 } from '@/errors/response-errors/credential-type-conflict.error';
 import { defaultDiscriminators, getParameterDefaults } from '@/output-schema-parameter-defaults';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 import { createAiTools, createHitlTools } from '@/tool-generation';
 
 /**
@@ -109,6 +114,7 @@ export class LoadNodesAndCredentials {
 		private readonly globalConfig: GlobalConfig,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly executionContextHookRegistry: ExecutionContextHookRegistry,
+		private readonly nodeSoftExclude: NodeSoftExcludeService,
 	) {}
 
 	async init() {
@@ -244,6 +250,13 @@ export class LoadNodesAndCredentials {
 
 	get knownNodes() {
 		return this.known.nodes;
+	}
+
+	/** The folder of each loader: the folder of a node package, or a custom folder. */
+	get loaderDirectories(): string[] {
+		return Object.values(this.loaders).flatMap((loader) =>
+			loader instanceof DirectoryLoader ? [loader.directory] : [],
+		);
 	}
 
 	private async loadNodesFromNodeModules(
@@ -438,70 +451,14 @@ export class LoadNodesAndCredentials {
 	}
 
 	/**
-	 * Whether any of the node's credential types may be used to
-	 * make a request from a node other than itself.
-	 */
-	private supportsProxyAuth(description: INodeTypeDescription) {
-		if (!description.credentials) return false;
-
-		return description.credentials.some(({ name }) => {
-			const credType = this.types.credentials.find((t) => t.name === name);
-			if (!credType) {
-				this.logger.warn(
-					`Failed to load Custom API options for the node "${description.name}": Unknown credential name "${name}"`,
-				);
-				return false;
-			}
-			if (credType.authenticate !== undefined) return true;
-
-			return this.extendsProxyAuthBaseType(credType);
-		});
-	}
-
-	/**
-	 * Whether a credential type reaches one of the OAuth base types through its
-	 * `extends` chain. Walks the chain transitively (cycle-guarded), since OAuth
-	 * credentials often extend a vendor intermediate (e.g. `atlassianOAuth2Api`)
-	 * rather than a base type directly.
-	 */
-	private extendsProxyAuthBaseType(credType: ICredentialType, seen = new Set<string>()): boolean {
-		if (!Array.isArray(credType.extends)) return false;
-
-		return credType.extends.some((parentName) => {
-			if (['oAuth2Api', 'googleOAuth2Api', 'oAuth1Api'].includes(parentName)) return true;
-			if (seen.has(parentName)) return false;
-			seen.add(parentName);
-
-			const parent = this.types.credentials.find((t) => t.name === parentName);
-			return parent !== undefined && this.extendsProxyAuthBaseType(parent, seen);
-		});
-	}
-
-	/**
 	 * Inject a `Custom API Call` option into `resource` and `operation`
 	 * parameters in a latest-version node that supports proxy auth.
 	 */
 	private injectCustomApiCallOptions() {
-		this.types.nodes.forEach((node: INodeTypeDescription) => {
-			const isLatestVersion =
-				node.defaultVersion === undefined || node.defaultVersion === node.version;
-
-			if (isLatestVersion) {
-				if (!this.supportsProxyAuth(node)) return;
-
-				node.properties.forEach((p) => {
-					if (
-						['resource', 'operation'].includes(p.name) &&
-						Array.isArray(p.options) &&
-						p.options[p.options.length - 1].name !== CUSTOM_API_CALL_NAME
-					) {
-						p.options.push({
-							name: CUSTOM_API_CALL_NAME,
-							value: CUSTOM_API_CALL_KEY,
-						});
-					}
-				});
-			}
+		injectCustomApiCallOptions(this.types.nodes, this.types.credentials, (node, name) => {
+			this.logger.warn(
+				`Failed to load Custom API options for the node "${node.name}": Unknown credential name "${name}"`,
+			);
 		});
 	}
 
@@ -765,22 +722,27 @@ export class LoadNodesAndCredentials {
 		this.loaded = loaded;
 		this.types = types;
 
+		// Marked before the tool variants are generated, so each variant gets the mark of its base node.
+		this.types.nodes = this.nodeSoftExclude.markDeprecatedVersions(this.types.nodes);
 		createAiTools(this.types, this.known);
 		createHitlTools(this.types, this.known);
 
 		// Loaders filter base nodes only. Generated tool variants are filtered here.
-		this.types.nodes = this.types.nodes.filter(({ name }) => !this.excludeNodes.includes(name));
+		// Soft-excluded nodes are filtered here too, because they can change at runtime.
+		const isExcluded = (name: string) =>
+			this.excludeNodes.includes(name) || this.nodeSoftExclude.isNodeExcluded(name);
+		this.types.nodes = this.types.nodes.filter(({ name }) => !isExcluded(name));
+		this.types.nodes = this.nodeSoftExclude.removeExcludedVersions(this.types.nodes);
+		this.types.nodes = this.nodeSoftExclude.markBlockedVersions(this.types.nodes);
 		this.known.nodes = Object.fromEntries(
-			Object.entries(this.known.nodes).filter(([name]) => !this.excludeNodes.includes(name)),
+			Object.entries(this.known.nodes).filter(([name]) => !isExcluded(name)),
 		);
 		this.known.credentials = Object.fromEntries(
 			Object.entries(this.known.credentials).map(([name, credential]) => [
 				name,
 				{
 					...credential,
-					supportedNodes: credential.supportedNodes?.filter(
-						(node) => !this.excludeNodes.includes(node),
-					),
+					supportedNodes: credential.supportedNodes?.filter((node) => !isExcluded(node)),
 				},
 			]),
 		);
@@ -805,14 +767,19 @@ export class LoadNodesAndCredentials {
 		const [packageName, nodeType] = this.splitNodeType(fullNodeType);
 		const { loaders } = this;
 		const loader = loaders[packageName];
-		return !!loader && nodeType in loader.known.nodes;
+		return (
+			!!loader &&
+			nodeType in loader.known.nodes &&
+			!this.nodeSoftExclude.isNodeExcluded(fullNodeType)
+		);
 	}
 
 	getNode(fullNodeType: string): LoadedClass<INodeType | IVersionedNodeType> {
 		const [packageName, nodeType] = this.splitNodeType(fullNodeType);
 		const { loaders } = this;
 		const loader = loaders[packageName];
-		if (!loader) {
+		// A loader still knows a soft-excluded node, because the exclusion can change at runtime.
+		if (!loader || this.nodeSoftExclude.isNodeExcluded(fullNodeType)) {
 			throw new UnrecognizedNodeTypeError(packageName, nodeType);
 		}
 		const loadedNode = loader.getNode(nodeType);
@@ -823,6 +790,11 @@ export class LoadNodesAndCredentials {
 			this.augmentNodeTypeDescription(loadedNode.type.description);
 		}
 		return loadedNode;
+	}
+
+	/** Credential types the package ships, not the ones its nodes use from other packages. */
+	getPackageCredentialTypes(packageName: string): string[] {
+		return Object.keys(this.loaders[packageName]?.known.credentials ?? {});
 	}
 
 	/**

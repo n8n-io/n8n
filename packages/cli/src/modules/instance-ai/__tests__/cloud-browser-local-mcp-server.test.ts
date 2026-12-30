@@ -11,7 +11,7 @@ import {
 import { OperationalError } from '@n8n/errors';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	CLOUD_BROWSER_TOOLS,

@@ -1,6 +1,6 @@
 import { Container } from '@n8n/di';
 import fs from 'fs';
-import { z as z3 } from 'zod';
+import { z as z3 } from 'zod/v3';
 import { z } from 'zod/v4';
 
 import { Config, Env, readEnvValue } from '../src/decorators';

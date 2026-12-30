@@ -4,7 +4,7 @@ import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
 import { hasGlobalScope } from '@n8n/permissions';
-import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
+import type { ICredentialDataDecryptedObject, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 
 import { CredentialTypes } from '@/credential-types';
 import { CredentialsHelper } from '@/credentials-helper';
@@ -43,7 +43,9 @@ export class CredentialOptionsService {
 			projectId,
 		);
 		await this.validateExternalSecrets(user, request.data, projectId);
-		return await this.load(user, request, request.data, projectId);
+		return await this.load(user, request, request.data, projectId, async (additionalData) => {
+			await this.credentialsHelper.limitExternalSecretProvidersToProject(additionalData, projectId);
+		});
 	}
 
 	async lookupStored(user: User, credentialId: string, request: CredentialOptionsRequestDto) {
@@ -67,7 +69,12 @@ export class CredentialOptionsService {
 		const projectId = credentials.homeProject?.id ?? null;
 		const data = credentials.data ?? {};
 		await this.validateExternalSecrets(user, data, projectId, storedData);
-		return await this.load(user, request, data, projectId);
+		return await this.load(user, request, data, projectId, async (additionalData) => {
+			await this.credentialsHelper.limitExternalSecretProvidersToCredentialProject(
+				additionalData,
+				credentialId,
+			);
+		});
 	}
 
 	private async validateExternalSecrets(
@@ -101,6 +108,7 @@ export class CredentialOptionsService {
 		request: CredentialOptionsRequestDto,
 		data: ICredentialDataDecryptedObject,
 		projectId: string | null,
+		limitSecretProviders: (additionalData: IWorkflowExecuteAdditionalData) => Promise<void>,
 	) {
 		const credentialType = this.credentialTypes.getByName(request.type);
 		const property = this.credentialsHelper
@@ -116,6 +124,7 @@ export class CredentialOptionsService {
 		}
 		try {
 			const additionalData = await getBase({ userId: user.id, projectId: projectId ?? undefined });
+			await limitSecretProviders(additionalData);
 			const resolvedData = await this.credentialsHelper.applyDefaultsAndOverwrites(
 				additionalData,
 				data,

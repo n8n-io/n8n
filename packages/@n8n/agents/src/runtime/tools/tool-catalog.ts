@@ -1,6 +1,6 @@
 import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { isZodSchema } from '../../utils/zod';
 import type { BuiltTool } from '../../types/sdk/tool';

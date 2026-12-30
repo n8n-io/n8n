@@ -1,4 +1,8 @@
-import type { InstanceAiEvalExecutionResult, InstanceAiEvalLlmUsage } from '@n8n/api-types';
+import type {
+	InstanceAiEvalAgentExecutionResult,
+	InstanceAiEvalExecutionResult,
+	InstanceAiEvalLlmUsage,
+} from '@n8n/api-types';
 import { mkdtempSync, readFileSync } from 'fs';
 import { jsonParse } from 'n8n-workflow';
 import { tmpdir } from 'os';
@@ -201,6 +205,11 @@ interface DispatcherView {
 				sideCallCostUsd?: number;
 				/** Agent runs: side calls with no known pricing, left out of sideCallCostUsd. */
 				unpricedSideCalls?: number;
+				/** Agent runs: the Agent's result; the golden set reads its timing, model and usage. */
+				agentEvalResult?: Pick<
+					InstanceAiEvalAgentExecutionResult,
+					'turnTimings' | 'model' | 'usage' | 'subAgentUsage'
+				>;
 			}>;
 		}>;
 	}>;
@@ -525,6 +534,86 @@ describe('eval-results.json — dispatcher contract', () => {
 			unpricedSideCalls: 0,
 		});
 		expect(report.testCases[0].scenarios[0].runs[0].sideCallUsage).toHaveLength(2);
+	});
+
+	it('serializes the turn timings, model, usage and sub-agent usage of an Agent run on the run row', () => {
+		const directCase: WorkflowTestCase = {
+			complexity: 'simple',
+			tags: [],
+			datasets: ['full'],
+			executionScenarios: [scenario],
+			agentRun: {},
+		};
+		const timing = {
+			startedAt: '2026-12-15T10:00:00.000Z',
+			firstTokenMs: 400,
+			firstToolCallMs: 900,
+			endMs: 2500,
+			usage: { inputTokens: 100, outputTokens: 10, costUsd: 0.5 },
+		};
+		const subAgentCall = {
+			agent: 'agent-2',
+			agentName: 'Researcher',
+			mode: 'background' as const,
+			model: 'openai/gpt-5-mini',
+			usage: { inputTokens: 700, outputTokens: 70, costUsd: 0.3 },
+		};
+		const usage = {
+			inputTokens: 300,
+			outputTokens: 30,
+			cacheReadTokens: 50,
+			cacheWriteTokens: 5,
+			reasoningTokens: 7,
+			costUsd: 1.5,
+		};
+		const run = (): WorkflowTestCaseResult => ({
+			testCase: directCase,
+			workflowBuildSuccess: true,
+			agentId: 'agent-1',
+			executionScenarioResults: [
+				{
+					scenario,
+					success: true,
+					score: 1,
+					reasoning: 'ok',
+					agentEvalResult: {
+						runId: 'run-1',
+						success: true,
+						errors: [],
+						finalText: 'Done.',
+						toolCalls: [],
+						modelTurns: [],
+						seed: { openingMessage: 'hi', globalContext: '', toolHints: {}, warnings: [] },
+						skippedFeatures: [],
+						mockedCredentials: [],
+						model: 'anthropic/claude-sonnet-5-5',
+						usage,
+						subAgentUsage: [subAgentCall],
+						turnTimings: [timing, { ...timing, endMs: 1200 }],
+					},
+				},
+			],
+		});
+		const dir = mkdtempSync(join(tmpdir(), 'eval-results-contract-'));
+		const { jsonPath } = writeEvalResults(
+			aggregateResults([[run()]], 1),
+			1234,
+			dir,
+			'exp-direct-agent',
+			undefined,
+			undefined,
+			new Map([[directCase, 'timed-agent']]),
+			undefined,
+			undefined,
+		);
+		const report = jsonParse<DispatcherView>(readFileSync(jsonPath, 'utf8'));
+
+		expect(report.testCases[0].scenarios[0].runs[0].agentEvalResult).toMatchObject({
+			model: 'anthropic/claude-sonnet-5-5',
+			usage,
+			subAgentUsage: [subAgentCall],
+			turnTimings: [timing, { ...timing, endMs: 1200 }],
+		});
 	});
 
 	it('marks every run of a scenario graded by its expectations', () => {

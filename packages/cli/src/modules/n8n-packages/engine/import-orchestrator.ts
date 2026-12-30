@@ -14,6 +14,7 @@ import {
 import {
 	requiredAgentScopes,
 	type AgentImportOutcome,
+	type ResolvedAgentSkillRefs,
 	type AgentImportPlan,
 	type AgentPlanItem,
 	type PreparedAgent,
@@ -33,9 +34,7 @@ import {
 	DataTableImporter,
 } from '../entities/data-table/data-table-importer';
 import {
-	reconcileSharedWrites,
 	requiredSkillSelectionScopes,
-	skillIssue,
 	type SkillSelectionPlan,
 } from '../entities/skill/skill-import.types';
 import type {
@@ -101,7 +100,6 @@ import type {
 	ResolvedImportFolderProperties,
 } from '../n8n-packages.types';
 import { mergeRequirementConsumers } from '../spec/requirement-consumers';
-import type { SerializedSkill } from '../spec/serialized/skill.schema';
 import type {
 	PackageRequirementConsumer,
 	PackageAgentRequirement,
@@ -116,7 +114,6 @@ import {
 	assertDataTableWritesAllowed,
 	assertFolderWritesAllowed,
 	assertWorkflowRemovalsAllowed,
-	assertSharedSkillWritesAllowed,
 	assertTagWritesAllowed,
 	assertVariableWritesAllowed,
 	assertPackageImportApiKeyScopes,
@@ -130,8 +127,6 @@ export interface ImportOrchestrationInput {
 	folders: PreparedFolder[];
 	workflows: PreparedWorkflow[];
 	agents?: PreparedAgent[];
-	/** Every skill of the package. A scope imports the ones its Agents reference. */
-	skills?: SerializedSkill[];
 	agentRequirements?: PackageAgentRequirement[];
 	credentialRequest: CredentialBindingRequest;
 	dataTableRequest: DataTableImportRequest;
@@ -288,39 +283,16 @@ export class ImportOrchestrator {
 			if (!plan.agentPlan) continue;
 			assertPackageImportApiKeyScopes(options.apiKeyScopes, requiredAgentScopes(plan.agentPlan));
 		}
-		assertSharedSkillWritesAllowed(options.apiKeyScopes, [
-			...plans.flatMap(({ agentPlan }) => (agentPlan?.skills ? [agentPlan.skills] : [])),
-			...(options.skillPlan ? [options.skillPlan.writes] : []),
-		]);
 		if (options.skillPlan) {
 			assertPackageImportApiKeyScopes(
 				options.apiKeyScopes,
 				requiredSkillSelectionScopes(options.skillPlan),
 			);
 		}
-		const skillWrites = [
-			...(options.skillPlan?.writes.shared ?? []),
-			...plans.flatMap(({ agentPlan }) => agentPlan?.skills?.shared ?? []),
-		];
-		const renameIssues: BlockingIssue[] = [];
-		if (skillWrites.length) {
-			const { SkillImporter } = await import('../entities/skill/skill-importer.js');
-			for (const issue of await Container.get(SkillImporter).renameIssues(skillWrites)) {
-				const write = skillWrites.find(({ skill }) => skill.id === issue.skillId);
-				renameIssues.push(
-					...(write?.usedBy.length
-						? write.usedBy.map((agentId) =>
-								skillIssue(agentId, write.packageSkillId ?? issue.skillId, issue.message),
-							)
-						: [issue]),
-				);
-			}
-		}
 
 		return [
 			...(await this.collectPackageBlockingIssues(plans, options.mode)),
 			...(options.skillPlan?.issues ?? []),
-			...renameIssues,
 		];
 	}
 
@@ -419,8 +391,8 @@ export class ImportOrchestrator {
 	): Promise<ImportPlan[]> {
 		const plans: ImportPlan[] = [];
 		for (const input of inputs) plans.push(await this.planScope(input, mode));
+		this.reconcileCredentialStubs(plans);
 		if (!plans.some((plan) => plan.agentPlan)) return plans;
-		this.reconcileSkillWrites(plans);
 
 		const agentImporter = await this.getAgentImporter();
 		const { AgentImportBindings } = await import('../entities/agent/agent-import-bindings.js');
@@ -432,14 +404,28 @@ export class ImportOrchestrator {
 		return plans;
 	}
 
-	/** Applies the skill checks that span the project scopes of one package. */
-	private reconcileSkillWrites(plans: ImportPlan[]): void {
-		const scopes = plans.flatMap(({ agentPlan }) =>
-			agentPlan?.skills ? [{ agentPlan, skills: agentPlan.skills }] : [],
-		);
-		const skillPlans = scopes.map(({ skills }) => skills);
-		const issues = reconcileSharedWrites(skillPlans);
-		for (const [index, { agentPlan }] of scopes.entries()) agentPlan.issues.push(...issues[index]);
+	/**
+	 * Under `id-only`, a created credential gets the source id, and an id exists once on the
+	 * instance. A missing credential that several project scopes use would need one owner and a
+	 * share, which the package does not describe. The import blocks before the first write.
+	 */
+	private reconcileCredentialStubs(plans: ImportPlan[]): void {
+		const taken = new Set<string>();
+		for (const { credentialPlan, input, blockingIssues } of plans) {
+			if (input.credentialRequest.matchingMode !== 'id-only') continue;
+			for (const [sourceId] of credentialPlan.stubIds) {
+				if (!taken.has(sourceId)) {
+					taken.add(sourceId);
+					continue;
+				}
+				blockingIssues.push(
+					toCredentialBlockingIssue(
+						{ kind: 'not_found', reason: 'used-in-several-projects', sourceId },
+						input.credentialRequest,
+					),
+				);
+			}
+		}
 	}
 
 	private async getAgentImporter(): Promise<AgentImporter> {
@@ -457,8 +443,10 @@ export class ImportOrchestrator {
 			agentPlan = await agentImporter.plan(
 				{ ...input.context, projectPendingCreation: input.projectPendingCreation },
 				input.agents,
-				input.skills ?? [],
-				{ ...input.options, checkRootPlacement: input.checkRootPlacement },
+				{
+					...input.options,
+					checkRootPlacement: input.checkRootPlacement,
+				},
 			);
 			input = scopeAgentRequirements(input, agentPlan);
 		}
@@ -550,6 +538,7 @@ export class ImportOrchestrator {
 			actor,
 			mode,
 		);
+
 		const refusedStubs = await this.credentialSavePolicyGate.refusedStubs(
 			credentialRequest,
 			credentialPlan,
@@ -582,6 +571,7 @@ export class ImportOrchestrator {
 	async apply(
 		plan: ImportPlan,
 		seedWorkflowBindings?: ImportBindingMap,
+		agentSkillRefs?: ResolvedAgentSkillRefs,
 	): Promise<ImportContentResult> {
 		const {
 			input,
@@ -629,7 +619,7 @@ export class ImportOrchestrator {
 		let agentOutcomes: PersistedAgentOutcome[] = [];
 		if (plan.agentPlan) {
 			const agentImporter = await this.getAgentImporter();
-			agentOutcomes = await agentImporter.apply(context, plan.agentPlan);
+			agentOutcomes = await agentImporter.apply(context, plan.agentPlan, agentSkillRefs);
 		}
 		for (const { sourceAgentId, agent } of agentOutcomes) {
 			bindings.agents.set(sourceAgentId, agent.id);

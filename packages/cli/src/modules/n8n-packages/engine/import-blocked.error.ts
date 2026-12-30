@@ -68,3 +68,8 @@ export function toImportBlockedError(
 
 	return new UnprocessableRequestError(message, undefined, { issues });
 }
+
+export function throwWithSkillResults(error: unknown, skills: ImportedSkillSummary[]): never {
+	if (!skills.some(({ status }) => ['created', 'updated', 'deleted'].includes(status))) throw error;
+	throw new SkillImportFailedError(error, skills);
+}

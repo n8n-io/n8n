@@ -293,6 +293,23 @@ describe('buildWorkflowViaMcp', () => {
 		);
 	});
 
+	it('retries a failed connection when building a standalone manifest', async () => {
+		let call = 0;
+		spawnReturning(() =>
+			++call === 1
+				? emitting([
+						{ ...initEvent('sess-1'), mcp_servers: [{ name: 'n8n-local', status: 'failed' }] },
+						resultEvent({ result: 'No tools.' }),
+					])
+				: emitting([initEvent('sess-2'), resultEvent({ result: 'WORKFLOW_ID=wf9' })]),
+		);
+
+		const result = await buildWorkflowViaMcp(buildOpts());
+
+		expect(result.workflowId).toBe('wf9');
+		expect(result.mcpConnectionFailed).toBeFalsy();
+	});
+
 	it('retries up to maxAttempts when claude exits without a WORKFLOW_ID', async () => {
 		spawnReturning(() => emitting([resultEvent({ result: 'built something, forgot the id' })]));
 
@@ -743,9 +760,56 @@ describe('buildWorkflowViaMcp', () => {
 			expect(result.timeout).toEqual({ kind: 'conversation', turn: 2, elapsedMs: 50 });
 		});
 
+		it('keeps the saved ID for cleanup when a follow-up cannot connect', async () => {
+			let call = 0;
+			spawnReturning(() =>
+				++call === 1
+					? emitting([initEvent('sess-1'), resultEvent({ result: 'WORKFLOW_ID=wf9' })])
+					: emitting([
+							{ ...initEvent('sess-1'), mcp_servers: [{ name: 'n8n-local', status: 'failed' }] },
+							resultEvent({ result: 'No tools.' }),
+						]),
+			);
+
+			const result = await buildWorkflowViaMcp({
+				...buildOpts(),
+				conversation: multiTurn,
+				createDriver: () => makeDriver([{ kind: 'followUp', message: 'Use #alerts' }]),
+			});
+
+			expect(result.workflowId).toBe('wf9');
+			expect(result.mcpConnectionFailed).toBe(true);
+			expect(result.finished).toBe(false);
+		});
+
+		it.each(['failed', 'needs-auth'])(
+			'does not credit a seeded workflow when the MCP server reports %s',
+			async (status) => {
+				spawnReturning(() =>
+					emitting([
+						{ ...initEvent('sess-1'), mcp_servers: [{ name: 'n8n-local', status }] },
+						resultEvent({ result: 'I cannot help.' }),
+					]),
+				);
+
+				const result = await buildWorkflowViaMcp({
+					...buildOpts(),
+					seededWorkflowIds: ['existing'],
+					createDriver: () => makeDriver([]),
+				});
+
+				expect(result.workflowId).toBeNull();
+				expect(result.finished).toBe(false);
+				expect(result.mcpConnectionFailed).toBe(true);
+			},
+		);
+
 		it('does not retry a conversation that ended without a workflow', async () => {
 			spawnReturning(() =>
-				emitting([initEvent('sess-1'), resultEvent({ result: 'I need more details.' })]),
+				emitting([
+					{ ...initEvent('sess-1'), mcp_servers: [{ name: 'other', status: 'failed' }] },
+					resultEvent({ result: 'I need more details.' }),
+				]),
 			);
 
 			const result = await buildWorkflowViaMcp({

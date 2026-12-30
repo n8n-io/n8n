@@ -11,7 +11,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { FileNotFoundError } from 'n8n-core';
 
-import { AgentTaskCancellationService } from '@/modules/agents/agent-task-cancellation.service';
+import type { AgentTaskCancellationService } from '@/modules/agents/agent-task-cancellation.service';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
@@ -20,10 +20,11 @@ import type { AgentGoalBasedTelemetryService } from '../agent-goal-based-telemet
 import { AgentChatController } from '../agent-chat.controller';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { InstanceSettings } from 'n8n-core';
-import type { Publisher, Subscriber } from '@n8n/backend-services';
+import { testCluster } from './test-utils/cluster';
+import type { Publisher, Subscriber, TelemetryProxy } from '@n8n/backend-services';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import { AgentQueuedTestStreamService } from '../agent-queued-test-stream.service';
+import type { AgentStreamChannel } from '../queue/agent-stream-channel.service';
 import type { AgentMessageQueueRepository } from '../repositories/agent-message-queue.repository';
 import type { AgentMessageQueue } from '../entities/agent-message-queue.entity';
 import type { AgentExecutionService } from '../agent-execution.service';
@@ -39,6 +40,11 @@ import type { AgentTestChatService } from '../agent-test-chat.service';
 import { AgentTestRunService } from '../agent-test-run.service';
 import type { AgentTestScenariosService } from '../agent-test-scenarios.service';
 import { AgentChatRelayService } from '../agent-chat-relay.service';
+import { AgentChatResumeService } from '../agent-chat-resume.service';
+import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
+import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
+import type { User, UserRepository } from '@n8n/db';
+import { testTurns } from './test-utils/turns';
 import type { AgentsService } from '../agents.service';
 import type { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
 import {
@@ -96,6 +102,8 @@ function makeController() {
 		agentExecutionOrchestratorService,
 		mock<N8NCheckpointStorage>(),
 		mock<SimulationSessionService>(),
+		mock<TelemetryProxy>(),
+		mockLogger(),
 	);
 
 	const messageQueue = mock<AgentMessageQueueService>();
@@ -106,10 +114,11 @@ function makeController() {
 	});
 	const previewStreams = new AgentQueuedTestStreamService(
 		mock<Publisher>(),
-		mock<InstanceSettings>({ isMultiMain: false }),
+		testCluster(),
 		mock<AgentMessageQueueRepository>(),
 		mockLogger(),
 		mock<Subscriber>(),
+		mock<AgentStreamChannel>({ enabled: false }),
 	);
 
 	const taskCancellation = mock<AgentTaskCancellationService>();
@@ -118,11 +127,18 @@ function makeController() {
 	goalBasedTelemetry.isEnabled.mockReturnValue(true);
 	const agentTestScenariosService = mock<AgentTestScenariosService>();
 	const agentTaskService = mock<AgentTaskService>();
+	const agentTestChatService = mock<AgentTestChatService>();
+	// The resume handler reads the user again before it runs the turn.
+	const userRepository = mock<UserRepository>();
+	userRepository.findByIdWithRole.mockImplementation(
+		async (id) => ({ id, disabled: false }) as unknown as User,
+	);
+	const turns = testTurns({ streams: previewStreams });
 	const controller = new AgentChatController(
 		taskCancellation,
 		agentExecutionOrchestratorService,
 		agentTestRunService,
-		mock<AgentTestChatService>(),
+		agentTestChatService,
 		checkpointStorage,
 		mock<CredentialsService>(),
 		agentsService as unknown as AgentsService,
@@ -131,15 +147,32 @@ function makeController() {
 		backgroundJobService,
 		chatExecutionService,
 		messageQueue,
-		new AgentChatRelayService(messageQueue, previewStreams, agentChatAttachmentService),
+		new AgentChatRelayService(
+			messageQueue,
+			previewStreams,
+			agentChatAttachmentService,
+			mock<AgentTurnPlacement>({ queueFull: async () => false }),
+			mock<AgentTurnGate>({
+				enterIntake: async () => () => {},
+				openStream: () => () => {},
+			}),
+		),
 		plans,
 		goalBasedTelemetry,
 		agentTestScenariosService,
 		agentTaskService,
+		new AgentChatResumeService(
+			userRepository,
+			agentTestRunService,
+			agentExecutionOrchestratorService,
+			turns.dispatcher,
+			turns.handlers,
+		),
 	);
 
 	return {
 		plans,
+		agentTestChatService,
 		agentTestScenariosService,
 		agentTaskService,
 		taskCancellation,
@@ -254,9 +287,11 @@ describe('AgentChatController route access scopes', () => {
 describe('AgentChatController.generateTestScenarios', () => {
 	it('delegates to AgentTestScenariosService with params, user, and payload', async () => {
 		const { controller, agentTestScenariosService } = makeController();
-		agentTestScenariosService.generateTestScenarios.mockResolvedValue({
-			scenarios: ['Scenario A', 'Scenario B'],
-		});
+		const scenarios = [
+			{ prompt: 'Scenario A', source: { type: 'chat' as const } },
+			{ prompt: 'Scenario B', source: { type: 'chat' as const } },
+		];
+		agentTestScenariosService.generateTestScenarios.mockResolvedValue({ scenarios });
 
 		const result = await controller.generateTestScenarios(
 			{
@@ -267,7 +302,7 @@ describe('AgentChatController.generateTestScenarios', () => {
 			{ previousScenarios: ['Old scenario'] },
 		);
 
-		expect(result).toEqual({ scenarios: ['Scenario A', 'Scenario B'] });
+		expect(result).toEqual({ scenarios });
 		expect(agentTestScenariosService.generateTestScenarios).toHaveBeenCalledWith(
 			{ id: 'user-1' },
 			'project-1',
@@ -804,6 +839,66 @@ describe('AgentChatController chat message history', () => {
 		);
 
 		expect(result.testTaskId).toBe('task-1');
+	});
+
+	it.each([
+		{ testChat: true, testChatSimulator: { simulator: 'gym' as const }, simulator: 'gym' },
+		{
+			testChat: true,
+			testChatSimulator: { simulator: 'llm-mock' as const },
+			simulator: 'llm-mock',
+		},
+		{ testChat: true, testChatSimulator: null, simulator: undefined },
+		{ testChat: false, testChatSimulator: null, simulator: undefined },
+	])(
+		'reports the simulator $simulator of a chat with testChat $testChat',
+		async ({ testChat, testChatSimulator, simulator }) => {
+			const { controller, agentsService, agentExecutionService } = makeController();
+			agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+			agentsService.getConversationHistory.mockResolvedValue({
+				messages: [],
+				activeExecutionId: null,
+			});
+			agentExecutionService.findThreadById.mockResolvedValue(
+				mock<AgentExecutionThread>({
+					projectId: 'project-1',
+					agentId: 'agent-1',
+					accessScope: 'user',
+					ownerId: 'user-1',
+					testTaskId: null,
+					testChat,
+					testChatSimulator,
+				}),
+			);
+			agentExecutionService.canUseDraftThread.mockResolvedValue(true);
+
+			const result = await controller.getChatMessages(
+				{
+					user: { id: 'user-1' },
+					params: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+				} as never,
+				mock<express.Response>(),
+			);
+
+			expect(result.simulator).toBe(simulator);
+		},
+	);
+
+	it('reports the simulator of the current test chat with its messages', async () => {
+		const { controller, agentsService, agentExecutionService, agentTestChatService } =
+			makeController();
+		agentsService.findById.mockResolvedValue({ id: 'agent-1' } as never);
+		agentTestChatService.getTestChatMessages.mockResolvedValue([]);
+		agentExecutionService.findThreadById.mockResolvedValue(
+			mock<AgentExecutionThread>({ testChat: true, testChatSimulator: { simulator: 'gym' } }),
+		);
+
+		const result = await controller.getTestChatMessages({
+			user: { id: 'user-1' },
+			params: { projectId: 'project-1', agentId: 'agent-1' },
+		} as never);
+
+		expect(result.simulator).toBe('gym');
 	});
 
 	it('reads one page of turns when the query has a limit', async () => {

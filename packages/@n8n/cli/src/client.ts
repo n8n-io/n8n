@@ -275,6 +275,9 @@ export class ApiError extends Error {
 	}
 }
 
+/** Older servers answer 204 without a body. */
+type PromotionWarningsResult = { warnings?: Array<{ message: string }> };
+
 export class N8nClient {
 	private readonly baseUrl: string;
 
@@ -508,7 +511,7 @@ export class N8nClient {
 	}
 
 	async deletePromotionEnvironment(id: string) {
-		return await this.del<undefined>(`/promotions/environments/${id}`);
+		return await this.del<PromotionWarningsResult | undefined>(`/promotions/environments/${id}`);
 	}
 
 	async connectPromotionCheckout(id: string) {
@@ -530,13 +533,17 @@ export class N8nClient {
 	}
 
 	async addProjectToPromotionEnvironment(id: string, projectId: string) {
-		return await this.post<{ environmentId: string; projectId: string }>(
-			`/promotions/environments/${id}/projects/${projectId}`,
-		);
+		return await this.post<{
+			environmentId: string;
+			projectId: string;
+			warnings?: Array<{ message: string }>;
+		}>(`/promotions/environments/${id}/projects/${projectId}`);
 	}
 
 	async removeProjectFromPromotionEnvironment(id: string, projectId: string) {
-		return await this.del<undefined>(`/promotions/environments/${id}/projects/${projectId}`);
+		return await this.del<PromotionWarningsResult | undefined>(
+			`/promotions/environments/${id}/projects/${projectId}`,
+		);
 	}
 
 	async promotePackage(

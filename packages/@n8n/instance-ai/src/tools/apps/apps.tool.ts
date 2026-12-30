@@ -30,13 +30,15 @@ import {
 	writeBaseVersion,
 } from './app-workspace';
 
+type ActionSchema = z.ZodObject<{ action: z.ZodType } & z.core.$ZodShape, z.core.$ZodObjectConfig>;
+
 const MAX_LOG_CHARS = 4000;
 
 const APP_URL_NOTE =
 	'`url` is the address of the app. It works only after the user publishes the app. ' +
 	'`publishedUrl` is null until then.';
 
-const appIdSchema = z.string().uuid().describe('ID of the app');
+const appIdSchema = z.guid().describe('ID of the app');
 
 const labelSchema = z.string().max(255).describe('Short summary of the change set');
 const appBlueprintProposalSchema = appBlueprintSchema.omit({ additionalInstructions: true });
@@ -115,7 +117,7 @@ const ACTION_SCHEMAS = {
 			.describe('Replace the open app folder with the current draft. Drops uncommitted edits.'),
 		appId: appIdSchema,
 	}),
-} satisfies Record<AppToolAction, z.ZodDiscriminatedUnionOption<'action'>>;
+} satisfies Record<AppToolAction, ActionSchema>;
 
 type UngatedAction = Exclude<AppToolAction, 'create' | 'bind'>;
 type UngatedInput = {
@@ -428,7 +430,7 @@ function createBindAppTool(context: InstanceAiContext) {
 export function createAppTool(context: InstanceAiContext, action: AppToolAction) {
 	if (action === 'create') return createCreateAppTool(context);
 	if (action === 'bind') return createBindAppTool(context);
-	const schema: z.ZodDiscriminatedUnionOption<'action'> = ACTION_SCHEMAS[action];
+	const schema: ActionSchema = ACTION_SCHEMAS[action];
 	// The input schema omits `action`, so restore it for the shared handler.
 	const withAction = (input: unknown) =>
 		({ ...(typeof input === 'object' && input !== null ? input : {}), action }) as UngatedInput;

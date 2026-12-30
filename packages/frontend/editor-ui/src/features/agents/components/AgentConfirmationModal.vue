@@ -60,6 +60,7 @@ async function onOpenChange(open: boolean) {
 		:busy="submitting"
 		:show-cancel="false"
 		size="large"
+		stacked
 		data-testid="agent-confirmation-modal"
 		@update:open="onOpenChange"
 	>

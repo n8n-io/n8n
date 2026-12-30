@@ -6,7 +6,7 @@
 // ---------------------------------------------------------------------------
 
 import type { ModelConfig } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { AGENT_USER_SYSTEM_PROMPT, buildAgentUserPrompt } from './agent-user-prompts';
 import { createEvalAgent } from '../utils/eval-agents';

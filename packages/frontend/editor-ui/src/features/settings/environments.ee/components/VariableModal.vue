@@ -67,7 +67,11 @@ function getInitialProjectId() {
 	if (props.destination?.kind === 'pending') return props.destination.id;
 	if (props.variable) return props.variable.project?.id;
 	if (props.projectId !== undefined) return props.projectId;
-	return projectsStore.currentProjectId;
+	if (projectsStore.currentProject) return projectsStore.currentProject.id;
+	// Outside a project, users who cannot create global variables start in their personal project.
+	const canCreateGlobal = getResourcePermissions(usersStore.currentUser?.globalScopes).variable
+		?.create;
+	return canCreateGlobal ? undefined : projectsStore.personalProject?.id;
 }
 
 const form = reactive<{
@@ -179,7 +183,7 @@ const showScopeField = computed(() => {
 		!props.destination &&
 		props.mode === 'new' &&
 		props.projectId === undefined &&
-		!projectsStore.currentProjectId
+		!projectsStore.currentProject
 	);
 });
 

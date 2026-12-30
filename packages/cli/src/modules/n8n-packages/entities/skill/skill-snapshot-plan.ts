@@ -14,21 +14,21 @@ import {
 	SkillService,
 	SkillsGate,
 	type LatestSkill,
+	type SkillAvailability,
 	type SkillRef,
 	type SkillSnapshotImportInput,
 	type SkillTarget,
 } from '@/modules/skills';
 
+import { isAgentSkillPromotionsEnabled } from '../../agent-skill-promotions-flag';
 import type { ImportConflictPolicy } from '../../n8n-packages.types';
 import type { SerializedVersionedSkill } from '../../spec/serialized/skill-snapshot.schema';
 import { decideImportConflictAction } from '../import-conflict-policy';
 
 const SKILL_IMPORT_PERMISSION_MESSAGE = 'You do not have permission to import this skill.';
 
-/** The package's scope/identity matching step supplies local IDs, including existing copies. */
 export type SnapshotSkillSelection = {
 	skill: SerializedVersionedSkill;
-	localId: string;
 	target: SkillTarget;
 	/** An explicit review choice overrides the API/CLI policy. */
 	current?: 'keep' | { originVersionId: string };
@@ -42,10 +42,43 @@ export type SnapshotPlanRequest = {
 };
 
 type SnapshotPlanItem = {
-	sourceSkillId: string;
+	status: 'created' | 'updated' | 'unchanged' | 'skipped';
 	input: SkillSnapshotImportInput;
+	previousContentHash?: string;
 	preview: Awaited<ReturnType<SkillService['previewSnapshotImport']>>;
+	/** Only the switches that the import changes. */
+	availability?: Partial<SkillAvailability>;
 };
+
+const AVAILABILITY_KEYS = ['availableToAssistant', 'availableToMCP'] as const;
+
+/**
+ * The switches follow the current content. A kept destination keeps its switches. Like a
+ * content change, a switch change of an existing Skill needs a choice under the `fail` policy.
+ */
+function availabilityChanges(
+	selection: SnapshotSkillSelection,
+	input: SkillSnapshotImportInput,
+	destination: SkillAvailability | undefined,
+	conflictPolicy: ImportConflictPolicy,
+): Partial<SkillAvailability> | undefined {
+	if (input.current === 'keep') return undefined;
+	const changes: Partial<SkillAvailability> = {};
+	for (const key of AVAILABILITY_KEYS) {
+		const value = selection.skill[key];
+		// A new Skill starts with both switches off.
+		if (value !== undefined && value !== (destination?.[key] ?? false)) changes[key] = value;
+	}
+	if (Object.keys(changes).length === 0) return undefined;
+	if (
+		destination &&
+		!selection.current &&
+		decideImportConflictAction(conflictPolicy, true).blocked
+	) {
+		throw new ConflictError('Choose which Skill availability to keep.');
+	}
+	return changes;
+}
 
 type PlannedBinding = {
 	id: string;
@@ -63,6 +96,31 @@ export type SkillSnapshotPlan = {
 	/** Source connections and their future updates never transfer with snapshots. */
 	copyPolicy: 'independent-unsynced';
 };
+
+/** Keep preview and apply statuses consistent with the chosen content and writes. */
+function snapshotImportStatus(
+	skill: SerializedVersionedSkill,
+	latest: LatestSkill | undefined,
+	input: SkillSnapshotImportInput,
+	preview: SnapshotPlanItem['preview'],
+	availability: SnapshotPlanItem['availability'],
+): SnapshotPlanItem['status'] {
+	if (preview.addedSnapshots.length || preview.preservationCopy) {
+		return latest ? 'updated' : 'created';
+	}
+	if (latest && availability) return 'updated';
+	const sourceCurrent = skill.snapshots.find(
+		({ versionId }) => versionId === skill.currentVersionId,
+	);
+	if (
+		input.current === 'keep' &&
+		sourceCurrent &&
+		latest?.contentHash !== skillContentHashOf(sourceCurrent.skill, sourceCurrent.frontmatter)
+	) {
+		return 'skipped';
+	}
+	return 'unchanged';
+}
 
 /** Plans snapshot writes and Agent bindings without writing content. */
 @Service()
@@ -100,25 +158,31 @@ export class SkillSnapshotPlanner {
 			return plan;
 		}
 		const existing = await this.skills.findLatest(
-			plan.request.skills.map(({ localId }) => localId),
+			plan.request.skills.map(({ skill }) => skill.id),
 			ctx,
 		);
+		const availabilityEnabled = isAgentSkillPromotionsEnabled();
+		const carriesAvailability = plan.request.skills.some(({ skill }) =>
+			AVAILABILITY_KEYS.some((key) => skill[key] !== undefined),
+		);
+		const destinationAvailability =
+			carriesAvailability && availabilityEnabled
+				? await this.skills.findAvailability([...existing.keys()], ctx)
+				: new Map<string, SkillAvailability>();
 		const canRead = await this.access.accessCheck(user, 'read', ctx);
 		const canCreate = await this.access.accessCheck(user, 'create', ctx);
 		const canUpdate = await this.access.accessCheck(user, 'update', ctx);
 		const seen = new Set<string>();
-		const sources = new Set<string>();
 		for (const selection of plan.request.skills) {
-			const { skill, localId, target } = selection;
-			if (seen.has(localId))
-				throw new UserError('Two package Skills map to the same destination Skill.');
-			seen.add(localId);
-			const sourceKey = JSON.stringify([skill.id, target.projectId]);
-			if (sources.has(sourceKey))
-				throw new UserError('A source Skill has multiple mappings in one scope.');
-			sources.add(sourceKey);
+			const { skill, target } = selection;
+			if (seen.has(skill.id))
+				throw new UserError('The package selects the same Skill ID more than once.');
+			seen.add(skill.id);
 			try {
-				const latest = existing.get(localId);
+				if (!availabilityEnabled && AVAILABILITY_KEYS.some((key) => skill[key] !== undefined)) {
+					throw new UserError('This instance cannot import Skill availability.');
+				}
+				const latest = existing.get(skill.id);
 				const pendingProject =
 					// Stryker disable next-line ConditionalExpression: The null check narrows a Set<string> lookup.
 					target.projectId !== null && plan.request.pendingProjectIds?.has(target.projectId);
@@ -130,20 +194,30 @@ export class SkillSnapshotPlanner {
 				) {
 					throw new ConflictError('The Skill identity belongs to another scope.');
 				}
-				if (latest && (await this.skills.isSourceManaged(localId, ctx))) {
-					throw new ConflictError(
-						'The destination Skill is managed by a source. Choose an independent destination copy.',
-					);
+				if (latest && (await this.skills.isSourceManaged(skill.id, ctx))) {
+					throw new ConflictError('The destination Skill is managed by a source.');
 				}
 				const input = this.inputFor(selection, latest, plan.request);
 				const preview = await this.skills.previewSnapshotImport(input, ctx);
-				if (preview.addedSnapshots.length || preview.preservationCopy) {
+				const availability = availabilityChanges(
+					selection,
+					input,
+					latest && destinationAvailability.get(skill.id),
+					plan.request.conflictPolicy,
+				);
+				if (preview.addedSnapshots.length || preview.preservationCopy || availability) {
 					if (latest && !canUpdate(target)) {
 						throw new ForbiddenError(SKILL_IMPORT_PERMISSION_MESSAGE);
 					}
 					this.skills.assertWritable();
 				}
-				plan.items.push({ sourceSkillId: skill.id, input, preview });
+				plan.items.push({
+					previousContentHash: latest?.contentHash,
+					input,
+					preview,
+					...(availability ? { availability } : {}),
+					status: snapshotImportStatus(skill, latest, input, preview, availability),
+				});
 			} catch (error) {
 				this.addIssue(plan, skill.id, error);
 			}
@@ -172,7 +246,14 @@ export class SkillSnapshotPlanner {
 		latest: LatestSkill | undefined,
 		request: SnapshotPlanRequest,
 	): SkillSnapshotImportInput {
-		const { skill, localId, target } = selection;
+		const { skill, target } = selection;
+		const required = new Set(
+			request.agents
+				.filter((agent) => target.projectId === null || target.projectId === agent.projectId)
+				.flatMap(({ refs }) => refs)
+				.filter((ref) => ref.id === skill.id)
+				.map(({ versionId }) => versionId),
+		);
 		const sourceCurrent = skill.snapshots.find(
 			({ versionId }) => versionId === skill.currentVersionId,
 		);
@@ -194,18 +275,15 @@ export class SkillSnapshotPlanner {
 					? 'keep'
 					: sourceCurrent && { originVersionId: sourceCurrent.versionId };
 		}
+		if (!current && !latest) {
+			const lastRequired = skill.snapshots.findLast(({ versionId }) => required.has(versionId));
+			if (lastRequired) current = { originVersionId: lastRequired.versionId };
+		}
 		if (!current) throw new UserError('Choose a current snapshot for this new Skill.');
-		const required = new Set(
-			request.agents
-				.filter((agent) => target.projectId === null || target.projectId === agent.projectId)
-				.flatMap(({ refs }) => refs)
-				.filter((ref) => ref.id === skill.id)
-				.map(({ versionId }) => versionId),
-		);
 		// Stryker disable next-line ConditionalExpression,StringLiteral: An undefined ID cannot select a snapshot.
 		if (current !== 'keep') required.add(current.originVersionId);
 		const base = {
-			skillId: localId,
+			skillId: skill.id,
 			target,
 			snapshots: skill.snapshots
 				.filter(({ versionId }) => required.has(versionId))
@@ -223,12 +301,12 @@ export class SkillSnapshotPlanner {
 	) {
 		const names = new Map<string, string>();
 		const claimed = new Map<string, string>();
-		for (const { sourceSkillId, input, preview } of plan.items) {
+		for (const { input, preview } of plan.items) {
 			try {
 				const key = JSON.stringify([input.target.projectId, skillNameKey(preview.name)]);
 				if (claimed.has(key))
 					throw new ConflictError(`Final Skill name conflicts with Skill "${claimed.get(key)}".`);
-				claimed.set(key, sourceSkillId);
+				claimed.set(key, input.skillId);
 				const latest = existing.get(input.skillId);
 				if (latest) {
 					await this.skills.assertCanRename(
@@ -246,7 +324,7 @@ export class SkillSnapshotPlanner {
 				}
 				names.set(input.skillId, preview.name);
 			} catch (error) {
-				this.addIssue(plan, sourceSkillId, error);
+				this.addIssue(plan, input.skillId, error);
 			}
 		}
 	}
@@ -273,7 +351,7 @@ export class SkillSnapshotPlanner {
 					);
 					if (!selection)
 						throw new UserError('An Agent references a missing or wrong-scope Skill.');
-					const item = plan.items.find(({ input }) => input.skillId === selection.localId);
+					const item = plan.items.find(({ input }) => input.skillId === ref.id);
 					if (!item) continue;
 					const versionId = ref.versionId ?? selection.skill.currentVersionId;
 					const snapshot = selection.skill.snapshots.find(

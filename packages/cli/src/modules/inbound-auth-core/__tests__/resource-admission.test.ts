@@ -1,4 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
+import type { EventService } from '@n8n/backend-services';
 import type {
 	AuthenticationPipeline,
 	AuthenticationService,
@@ -39,7 +40,13 @@ const context: SecurityContext = {
 const pipeline = mock<AuthenticationPipeline>();
 const authenticationService = mock<AuthenticationService>();
 const logger = mock<Logger>();
-const admission = new InboundResourceAdmission(pipeline, authenticationService, logger);
+const eventService = mock<EventService>();
+const admission = new InboundResourceAdmission(
+	pipeline,
+	authenticationService,
+	logger,
+	eventService,
+);
 
 /** What the pipeline advertises for this resource, as every challenge must name it. */
 const advertised = expect.objectContaining({
@@ -171,6 +178,49 @@ describe('InboundResourceAdmission', () => {
 			});
 			expect(JSON.stringify(result)).not.toContain('the-token');
 		});
+
+		describe('accepted requests of service accounts', () => {
+			const serviceContext: SecurityContext = {
+				...context,
+				subject: { id: 'service-account-1', type: 'service' } as Principal,
+			};
+			const accepted = [
+				'service-account-request-accepted',
+				{ serviceAccountId: 'service-account-1', surface: 'public-api' },
+			] as const;
+
+			it('reports an admitted request of a service account with the surface of the request', async () => {
+				pipeline.run.mockResolvedValue({ ok: true, value: serviceContext });
+
+				await admission.admit(resource, extracted);
+
+				expect(eventService.emit).toHaveBeenCalledTimes(1);
+				expect(eventService.emit).toHaveBeenCalledWith(...accepted);
+			});
+
+			it('reports no request of a person', async () => {
+				await admission.admit(resource, extracted);
+				pipeline.run.mockResolvedValue({ ok: true, value: serviceContext });
+				await admission.admit(resource, extracted);
+
+				expect(eventService.emit).toHaveBeenCalledTimes(1);
+				expect(eventService.emit).toHaveBeenCalledWith(...accepted);
+			});
+
+			it('reports no request that the pipeline rejects or that the resource does not authorize', async () => {
+				pipeline.run.mockResolvedValueOnce({ ok: false, reason: 'expired' });
+				await admission.admit(resource, extracted);
+
+				pipeline.run.mockResolvedValue({ ok: true, value: serviceContext });
+				authorize.mockResolvedValueOnce(false);
+				await admission.admit(resource, extracted);
+
+				await admission.admit(resource, extracted);
+
+				expect(eventService.emit).toHaveBeenCalledTimes(1);
+				expect(eventService.emit).toHaveBeenCalledWith(...accepted);
+			});
+		});
 	});
 
 	describe('challenge', () => {
@@ -266,6 +316,22 @@ describe('InboundResourceAdmission', () => {
 				reason: 'unknown-subject',
 			});
 			expect(JSON.stringify(refused)).not.toContain('the-token');
+		});
+
+		it('names the login of a service account in the denial line', () => {
+			const inbound = {
+				surface: 'trigger' as const,
+				resource: { url: RESOURCE_URL, acceptedAudiences: [RESOURCE_URL] },
+				request: { ...REQUEST, headers: {} },
+				receivedAt: new Date(),
+			};
+
+			admission.refuse(inbound, 'insufficient_scope', { ...context, subIdentityId: 'token-1' });
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Inbound authentication denied',
+				expect.objectContaining({ loginId: 'token-1' }),
+			);
 		});
 	});
 });

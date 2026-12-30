@@ -1173,6 +1173,24 @@ describe('useCredentialOAuth', () => {
 			);
 		});
 
+		it('gives a suggested name a number when another credential has it', async () => {
+			const credentialsStore = setupSuccessfulOAuthFlow();
+			credentialsStore.getDedupedCredentialName.mockResolvedValue('Slack MCP (Jan D) 2');
+
+			await useCredentialOAuth().createAndAuthorize('slackOAuth2Api', undefined, {
+				suggestedName: 'Slack MCP (Jan D)',
+			});
+
+			expect(credentialsStore.getDedupedCredentialName).toHaveBeenCalledWith('Slack MCP (Jan D)');
+			expect(credentialsStore.getNewCredentialName).not.toHaveBeenCalled();
+			expect(credentialsStore.createNewCredential).toHaveBeenCalledWith(
+				expect.objectContaining({ name: 'Slack MCP (Jan D) 2' }),
+				undefined,
+				undefined,
+				{ skipStoreUpdate: true, pendingAuthorization: true },
+			);
+		});
+
 		it('includes the description', async () => {
 			const credentialsStore = setupSuccessfulOAuthFlow();
 

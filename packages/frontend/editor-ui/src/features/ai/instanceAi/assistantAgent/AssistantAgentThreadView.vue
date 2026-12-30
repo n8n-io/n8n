@@ -50,7 +50,10 @@ import type { ChatMessage } from '@/features/ai/shared/agentsChat/types';
 import { useOnboardingPromptEdits } from '@/features/ai/instanceAi/onboardingPromptTelemetry'; // Experiment cleanup (162_onboarding_builds_prompt)
 import { useN8nAssistantIdentity } from '@/features/agents/n8nChatPage/composables/useN8nAssistantIdentity';
 import AssistantAtMentionPicker from '@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue';
-import type { WorkflowArtifactReference } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
+import type {
+	AssistantMentionPickMetrics,
+	WorkflowArtifactReference,
+} from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 
 import { provideArtifactAgentTargets } from '../artifactAgentTargets';
 import { provideArtifactThread } from '../artifactThread';
@@ -60,9 +63,16 @@ import AttachmentPreview from '../components/AttachmentPreview.vue';
 import InstanceAiCanvasRunOverlay from '../components/InstanceAiCanvasRunOverlay.vue';
 import InstanceAiAgentPreview from '../components/InstanceAiAgentPreview.vue';
 import InstanceAiArtifactsPanel from '../components/InstanceAiArtifactsPanel.vue';
+import {
+	CloudBrowserControlKey,
+	CloudBrowserLiveViewsKey,
+} from '../composables/useCloudBrowserLiveViews';
+import { CloudBrowserTasksKey } from '../composables/useCloudBrowserTasks';
 import InstanceAiAppPreview from '../components/InstanceAiAppPreview.vue';
 import InstanceAiMcpServerEmptyState from '@/features/ai/instanceAi/components/InstanceAiMcpServerEmptyState.vue';
 import InstanceAiMcpServerPreview from '@/features/ai/instanceAi/components/InstanceAiMcpServerPreview.vue';
+import InstanceAiBrowserPreview from '@/features/ai/instanceAi/components/InstanceAiBrowserPreview.vue';
+import InstanceAiCloudBrowserUserActionPanel from '@/features/ai/instanceAi/components/InstanceAiCloudBrowserUserActionPanel.vue';
 import InstanceAiDataTablePreview from '../components/InstanceAiDataTablePreview.vue';
 import InstanceAiFixWithAiPanel from '../components/InstanceAiFixWithAiPanel.vue';
 import InstanceAiPostPublishPanel from '@/features/ai/instanceAi/components/InstanceAiPostPublishPanel.vue';
@@ -77,7 +87,6 @@ import InstanceAiWorkflowDraftPreview from '../components/InstanceAiWorkflowDraf
 import { useDraftWorkflowPreview } from '../composables/useDraftWorkflowPreview';
 import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
 import { useDraftCanvasRenderTelemetry } from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry';
-import { useInstanceAiCloudBrowserExperiment } from '@/experiments/instanceAiCloudBrowser';
 import { useToolLabel } from '../toolLabels';
 import {
 	AGENT_CHAT_MARKDOWN_HOST_KEY,
@@ -133,6 +142,12 @@ import { buildThreadArtifactsContext, createDisplayedExecutionReader } from '../
 import { isArtifactTab, isSavedArtifactTab, useCanvasPreview } from '../useCanvasPreview';
 import { provideOpenResource } from '@/features/ai/instanceAi/openResourceContext';
 import { toAgentPreviewComposerAttachment } from './assistantAgentPreviewHandoff';
+import { chatTokensToPlainText } from '@n8n/utils/chat-tokens';
+import InstanceAiGatewayActionsOffer from '../components/InstanceAiGatewayActionsOffer.vue';
+import { useGatewayActionsOffer } from '../composables/useGatewayActionsOffer';
+import { useMentionGatewayActions } from '@/features/ai/instanceAi/composables/useMentionGatewayActions';
+import { useGatewayActionsCard } from '../composables/useGatewayActionsCard';
+import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
 import {
 	fetchAssistantAgentThreadTabs,
 	saveAssistantAgentThreadTabs,
@@ -148,6 +163,8 @@ import {
 	type PendingAssistantAgentMessage,
 } from './assistantAgentThreads';
 import { assistantAnsweredQuestionsExtension } from './assistantAnsweredQuestions';
+import { useAssistantBrowserLiveViews } from './useAssistantBrowserLiveViews';
+import { useAssistantBrowserTasks } from './useAssistantBrowserTasks';
 import { assistantAutoApprovalExtension } from './assistantAutoApproval';
 import { assistantConfirmationExtension } from './assistantConfirmation';
 import { assistantHostEventExtensions } from './assistantHostEvents';
@@ -192,6 +209,10 @@ import { useAssistantArtifactThread } from './useAssistantArtifactThread';
 import { useAssistantWorkflowDrafts } from './useAssistantWorkflowDrafts';
 import { formatThreadTitle } from '@/features/agents/utils/thread-title';
 import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
+import {
+	provideAssistantSessionFiles,
+	useAssistantSessionFiles,
+} from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
 
 const props = defineProps<{ threadId: string; projectId: string }>();
 
@@ -212,8 +233,6 @@ const router = useRouter();
 const route = useRoute();
 const rootStore = useRootStore();
 const settingsStore = useInstanceAiSettingsStore();
-// The Assistant's background jobs are its cloud browser jobs, so they show only with the flag.
-const { isEnabled: isCloudBrowserEnabled } = useInstanceAiCloudBrowserExperiment();
 const identity = useN8nAssistantIdentity();
 const threadsStore = useAssistantAgentThreadsStore();
 const toast = useToast();
@@ -361,6 +380,7 @@ function onMessageAccepted({
 	}
 	pendingReferences = [];
 	pendingHandoffContext = undefined;
+	menuGatewayActionSlugs.value = [];
 }
 
 /** The resources that a sent message shows: the ones its client context attaches. */
@@ -616,6 +636,15 @@ const thread = useAssistantArtifactThread({
 	activeArtifactId: () => activeArtifactId.value,
 });
 provideArtifactThread(thread);
+provideAssistantSessionFiles(
+	useAssistantSessionFiles({
+		projectId: () => props.projectId,
+		threadId: () => props.threadId,
+		enabled: sessionFilesEnabled,
+		isNewSession,
+		isStreaming: () => panel.value?.isStreaming ?? false,
+	}),
+);
 useBuiltWorkflowViewedTelemetry({
 	threadId: props.threadId,
 	artifactTurns: () => thread.artifactTurns,
@@ -660,8 +689,21 @@ provide(AGENT_TOOL_STEP_LABEL_KEY, (toolName, input) =>
 );
 // EOF Experiment cleanup
 
+const {
+	activeJobs: activeBrowserJobs,
+	tasks: browserTasks,
+	stop: stopBrowserTask,
+	takeControl: takeBrowserControl,
+	returnControl: returnBrowserControl,
+	findLoginToSave: findBrowserLoginToSave,
+} = useAssistantBrowserTasks(
+	() => panel.value?.backgroundJobs ?? [],
+	() => props.threadId,
+);
+
 const preview = useCanvasPreview({
 	thread,
+	cloudBrowserTasks: () => browserTasks.value,
 	threadId: () => props.threadId,
 	initialAgentId: () => launchAgentTargets?.bound?.agentId,
 	initialAppId: () => requestedAppId.value ?? appTargets.value[0]?.appId,
@@ -680,6 +722,33 @@ const preview = useCanvasPreview({
 });
 
 const canvasRunState = draftPreview.useCanvasRunState(preview);
+
+// Each active task loads a live view: the Browsers card shows it, and so does an open tab.
+const { views: browserLiveViews, setUserInControl } = useAssistantBrowserLiveViews(
+	() => activeBrowserJobs.value,
+	() => props.threadId,
+);
+
+// The browser tab and the Browsers card show at once who has control.
+provide(CloudBrowserControlKey, {
+	takeOver: async (jobId) => {
+		await takeBrowserControl(jobId);
+		setUserInControl(jobId, true);
+	},
+	returnControl: async (jobId, options) => {
+		const { loginWillBeSaved } = await returnBrowserControl(jobId, options);
+		setUserInControl(jobId, false);
+		return { ok: true, loginWillBeSaved };
+	},
+	findLoginToSave: findBrowserLoginToSave,
+});
+
+// The Browsers card in the sidebar reads these.
+provide(CloudBrowserTasksKey, browserTasks);
+provide(CloudBrowserLiveViewsKey, browserLiveViews);
+provide('openCloudBrowserTab', preview.openCloudBrowserTab);
+// It handles its own errors, so the card does not wait for it.
+provide('stopCloudBrowserTask', stopBrowserTask);
 
 // --- Setup panel (checklist docked above the composer) ---
 const setupPanelRef = useTemplateRef<InstanceType<typeof InstanceAiSetupPanel>>('setupPanel');
@@ -766,6 +835,7 @@ const mentions = useAssistantAgentMentions({
 	composer: () => panel.value,
 	picker: () => mentionPicker.value,
 	artifacts: () => mentionArtifacts.value,
+	offersGatewayActions: true,
 	reservedAttachmentCount: () => reservedResources().length,
 	reservedResources,
 	// An answer to an open card is sent without the client context, so it cannot carry a mention.
@@ -775,6 +845,55 @@ const mentions = useAssistantAgentMentions({
 const mentionInput = computed(() =>
 	mentions.menuOpen.value ? panel.value?.getInputElement() : null,
 );
+
+// --- Gateway credits actions: the @ menu section and the offer under the reply ---
+// An action picked in the @ menu stays out of the offer until the draft is sent.
+const menuGatewayActionSlugs = ref<string[]>([]);
+const mentionGatewayActions = useMentionGatewayActions({
+	menuOpen: () => mentions.menuOpen.value,
+	attachedSlugs: mentions.gatewayActionSlugs,
+});
+const gatewayActionsOffer = useGatewayActionsOffer({
+	artifactTurns: () => thread.artifactTurns,
+	requestText: () =>
+		chatTokensToPlainText(
+			panel.value?.messages.findLast((message) => message.role === 'user')?.content ?? '',
+		),
+	isStreaming: () => panel.value?.isBusy ?? true,
+	canSend: () => !creditsStore.isOutOfCredits,
+	attachedSlugs: mentions.gatewayActionSlugs,
+	hiddenSlugs: menuGatewayActionSlugs,
+});
+
+const {
+	active: activeGatewayActionsOffer,
+	dismiss: dismissGatewayActionsOffer,
+	addAll: addAllGatewayActions,
+} = useGatewayActionsCard(gatewayActionsOffer, async (text, attachments) => {
+	if (!panel.value) return false;
+	messageTelemetry.expectHostSend({
+		text,
+		authorship: { kind: 'prefill', prefillType: 'gateway_actions_offer' },
+	});
+	// Send outside the composer to preserve the draft and its attachments.
+	return (await panel.value.sendHostMessage(text, { attachments })) === 'sent';
+});
+
+/** The @ menu lists every action that fits, so "More tools" opens it. */
+function openGatewayActionsMenu(): void {
+	panel.value?.focusInput();
+	mentions.handleMenuOpenChange(true);
+}
+
+function handleGatewayActionMention(
+	action: GatewayActionChip,
+	metrics: AssistantMentionPickMetrics,
+): void {
+	if (!mentions.handleGatewayActionSelect(action, metrics)) return;
+	if (!menuGatewayActionSlugs.value.includes(action.slug)) {
+		menuGatewayActionSlugs.value = [...menuGatewayActionSlugs.value, action.slug];
+	}
+}
 
 watch(
 	[() => preview.activeTabId.value, () => preview.isPreviewVisible.value],
@@ -1240,7 +1359,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							icon-size="large"
 							data-test-id="assistant-agent-artifacts-panel-toggle"
 							:aria-label="artifactsPanelToggleLabel"
-							:aria-pressed="showArtifactsPanel"
+							:aria-expanded="showArtifactsPanel"
 							@click="toggleArtifactsPanel"
 						/>
 					</N8nTooltip>
@@ -1290,8 +1409,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 						agent-status="production"
 						:connected-triggers="[]"
 						channel="system"
-						:background-jobs-active="isCloudBrowserEnabled"
-						:session-files-enabled="sessionFilesEnabled"
+						:background-jobs-active="true"
 						:thinking-label="draftPreview.thinkingWord.value"
 						:stopped-label="i18n.baseText('instanceAi.agentTree.stoppedByUser')"
 						:client-context="clientContext"
@@ -1322,13 +1440,22 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							/>
 						</template>
 						<!-- Passed only with an offer, so the chat keeps its empty state and spacing. -->
-						<template v-if="activeFixWithAiOffer" #inline-offers>
+						<template v-if="activeFixWithAiOffer || activeGatewayActionsOffer" #inline-offers>
 							<InstanceAiFixWithAiPanel
+								v-if="activeFixWithAiOffer"
 								:node-name="activeFixWithAiOffer.errors[0].nodeName"
 								:error-message="activeFixWithAiOffer.errors[0].errorMessage"
 								:failed-count="activeFixWithAiOffer.errors.length"
 								@fix-with-ai="handleFixWithAiFromOffer"
 								@dismiss="dismissFixWithAiOffer"
+							/>
+							<InstanceAiGatewayActionsOffer
+								v-if="activeGatewayActionsOffer"
+								:chips="activeGatewayActionsOffer.chips"
+								:show-more-tools="mentions.canUseMentions.value && !activePostPublishWorkflowId"
+								@add-all="addAllGatewayActions"
+								@dismiss="dismissGatewayActionsOffer"
+								@more-tools="openGatewayActionsMenu"
 							/>
 						</template>
 						<template v-if="activePostPublishWorkflowId" #composer-replacement>
@@ -1341,6 +1468,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							/>
 						</template>
 						<template #above-input>
+							<InstanceAiCloudBrowserUserActionPanel />
 							<LimitedModeNotice />
 							<CreditWarningBanner
 								v-if="creditsStore.isOutOfCredits || creditBanner.visible.value"
@@ -1400,7 +1528,9 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:reference="mentions.menuAnchor.value"
 								:disabled="!mentions.canUseMentions.value"
 								@update:model-value="mentions.handleMenuOpenChange"
+								:gateway-actions="mentionGatewayActions"
 								@select="mentions.handleSelect"
+								@select-gateway-action="handleGatewayActionMention"
 								@empty-search="mentions.handleEmptySearch"
 							/>
 						</template>
@@ -1536,6 +1666,18 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:pending="preview.activeAgentPending.value"
 								@preview-open-change="handleAgentTestDockOpenChange"
 								@assistant-handoff="handleAgentPreviewAssistantHandoff"
+							/>
+							<!-- Keep each opened live view mounted, so a switch back does not reload it. -->
+							<InstanceAiBrowserPreview
+								v-for="browserTab in preview.viewedBrowserTabs.value"
+								v-show="
+									preview.isPreviewVisible.value &&
+									preview.activeBrowserTab.value?.id === browserTab.id
+								"
+								:key="browserTab.id"
+								:class="$style.previewSlot"
+								:task-id="browserTab.taskId"
+								:user-action="browserTab.userAction"
 							/>
 							<!-- Retain each open skill's draft while another artifact is visible. -->
 							<KeepAlive v-for="tab in openSkillTabs" :key="tab.id">

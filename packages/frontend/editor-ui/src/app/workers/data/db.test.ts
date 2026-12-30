@@ -7,8 +7,13 @@ describe('Data Worker Database Schema', () => {
 			expect(databaseSchema.tables).toHaveProperty('nodeTypes');
 		});
 
-		it('should have exactly 2 tables', () => {
-			expect(Object.keys(databaseSchema.tables)).toHaveLength(2);
+		it('should have exactly 4 tables', () => {
+			expect(Object.keys(databaseSchema.tables)).toHaveLength(4);
+		});
+
+		it('should have the node type version and translation tables defined', () => {
+			expect(databaseSchema.tables).toHaveProperty('nodeTypeVersions');
+			expect(databaseSchema.tables).toHaveProperty('nodeTypeTranslations');
 		});
 
 		it('should have metadata table defined', () => {
@@ -41,9 +46,9 @@ describe('Data Worker Database Schema', () => {
 			expect(Array.isArray(schemas)).toBe(true);
 		});
 
-		it('should return 2 schemas (one for each table)', () => {
+		it('should return 4 schemas (one for each table)', () => {
 			const schemas = getAllTableSchemas();
-			expect(schemas).toHaveLength(2);
+			expect(schemas).toHaveLength(4);
 		});
 
 		it('should return strings containing CREATE TABLE statements', () => {

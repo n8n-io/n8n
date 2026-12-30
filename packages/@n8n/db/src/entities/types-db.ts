@@ -77,6 +77,7 @@ export interface IExecutionBase {
 	resumeAttempts?: number; // see `ExecutionEntity.resumeAttempts`
 	workflowVersionId?: string | null; // see `ExecutionEntity.workflowVersionId`
 	usedPrivateCredentials?: boolean; // see `ExecutionEntity.usedPrivateCredentials`
+	startedById?: string | null; // see `ExecutionEntity.startedById`
 }
 
 // Required by PublicUser

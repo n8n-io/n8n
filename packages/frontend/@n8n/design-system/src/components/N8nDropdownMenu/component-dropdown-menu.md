@@ -25,6 +25,8 @@ It's built on Reka UI's `DropdownMenu` for accessibility and interaction pattern
 - `maxHeight?: string | number` Maximum height of the dropdown menu
 - `loading?: boolean` Whether to show loading state
 - `loadingItemCount?: number` Number of skeleton items to show when loading | `default: 3`
+- `hasMore?: boolean` More items exist than the menu shows. The menu shows a loading row at the end of the list and emits `load-more` near the end | `default: false`
+- `loadingMore?: boolean` A request for the next page is in progress. The menu does not emit `load-more` until it ends | `default: false`
 - `extraPopperClass?: string` Additional CSS class for the dropdown popper
 
 
@@ -42,6 +44,7 @@ It's built on Reka UI's `DropdownMenu` for accessibility and interaction pattern
 - `select(value: T)` Emitted when a menu item is selected
 - `search(searchTerm: string, itemId?: T)` Emitted when search input changes (debounced). `itemId` is undefined for root-level search, or the item's ID for sub-menu search
 - `submenu:toggle(itemId: T, open: boolean)` Emitted when a sub-menu opens or closes. Useful for lazy loading sub-menu content
+- `load-more(itemId?: T)` Emitted when the end of a list that has more items comes near the visible area. `itemId` is undefined for the root list, or the item's ID for a sub-menu. It does not fire while `loadingMore` is true
 
 **Exposed Methods**
 
@@ -59,6 +62,13 @@ It's built on Reka UI's `DropdownMenu` for accessibility and interaction pattern
 - `item-trailing` Pass-through to N8nDropdownMenuItem `{ item: DropdownMenuItemProps<T>, ui: { class: string } }`
 - `loading` Custom loading state
 - `empty` Custom empty state when no items
+- `footer` Content below the item list, such as an info notice or an action. See [Actions after the list](#actions-after-the-list).
+
+**Keyboard**
+
+- Tab and Shift+Tab move focus between the search input and the controls in item slots, for example a button in `item-trailing`. Tab closes the menu when no control is left in that direction.
+- Enter on a button in an item slot clicks that button. The menu does not handle the key itself.
+- A click on a button in an item slot also reaches the item and selects it. This applies to a pointer click and to the click that Enter sends. Stop the click in the slot (`@click.stop`) when the button must not select the item.
 
 **Types**
 
@@ -79,6 +89,8 @@ type DropdownMenuItemProps<T = string> = {
   children?: Array<DropdownMenuItemProps<T>>;
   loading?: boolean;
   loadingItemCount?: number;
+  hasMore?: boolean; // More children exist; the sub-menu emits load-more with this item's ID
+  loadingMore?: boolean; // A request for the next page of children is in progress
   searchable?: boolean;
   selectable?: boolean; // Lets a sub-menu parent label select the parent
   searchPlaceholder?: string;
@@ -101,6 +113,8 @@ A companion component for rendering individual dropdown items with full slot-bas
 - `children?: Array<DropdownMenuItemProps<T>>` Nested menu items (creates a sub-menu)
 - `loading?: boolean` Whether to show loading state in sub-menu
 - `loadingItemCount?: number` Number of skeleton items when loading | `default: 3`
+- `hasMore?: boolean` More children exist than the sub-menu shows
+- `loadingMore?: boolean` A request for the next page of children is in progress
 - `searchable?: boolean` Enable search functionality for this item's children
 - `selectable?: boolean` Allow the sub-menu parent label and Enter key to select the parent
 - `searchPlaceholder?: string` Search input placeholder
@@ -109,6 +123,7 @@ A companion component for rendering individual dropdown items with full slot-bas
 
 - `select(value: T)` Emitted when item or child is selected
 - `search(searchTerm: string, itemId: T)` Emitted when sub-menu search changes
+- `load-more(itemId: T)` Emitted when the end of a sub-menu that has more children comes near the visible area
 - `update:subMenuOpen(open: boolean)` Emitted when sub-menu open state changes
 
 **Slots**
@@ -296,6 +311,72 @@ const handleSearch = async (term: string, itemId?: string) => {
 </template>
 ```
 
+**Paged async search**
+
+Set `hasMore` when the server has more results than the menu shows. Set it on the menu for the root list, or on an item for its sub-menu. The menu shows a loading row with a spinner after the current items. It emits `load-more` before the user scrolls to the end. Set `loadingMore` while the request runs, then append the next page to the items. The menu checks the end of the list again when the item count changes and `loadingMore` is false. If a request fails or adds no items, the user can retry by scrolling away from the end and back, or by reopening the menu. The current items stay visible while the next page loads. Use `loading` only for the first page of a search term, because it replaces the items with skeletons.
+
+```vue
+<script setup lang="ts">
+const users = ref([])
+const loading = ref(false)
+const loadingMore = ref(false)
+const hasMore = ref(false)
+let term = ''
+let request = 0
+
+const items = computed(() => [
+  {
+    id: 'select-user',
+    label: 'Assign to...',
+    searchable: true,
+    searchPlaceholder: 'Search users...',
+    loading: loading.value,
+    hasMore: hasMore.value,
+    loadingMore: loadingMore.value,
+    children: users.value
+  },
+])
+
+const handleSearch = async (searchTerm: string) => {
+  term = searchTerm
+  const id = ++request
+  loading.value = true
+  loadingMore.value = false
+  try {
+    const page = await fetchUsers(term, { offset: 0 })
+    if (id !== request) return
+    users.value = page.items
+    hasMore.value = page.hasMore
+  } finally {
+    if (id === request) loading.value = false
+  }
+}
+
+const handleLoadMore = async (itemId?: string) => {
+  if (itemId !== 'select-user' || loading.value) return
+  const id = request
+  loadingMore.value = true
+  try {
+    const page = await fetchUsers(term, { offset: users.value.length })
+    if (id !== request) return
+    users.value = [...users.value, ...page.items]
+    hasMore.value = page.hasMore
+  } finally {
+    if (id === request) loadingMore.value = false
+  }
+}
+</script>
+
+<template>
+  <N8nDropdownMenu
+    :items="items"
+    @select="handleSelect"
+    @search="handleSearch"
+    @load-more="handleLoadMore"
+  />
+</template>
+```
+
 **Search with an external text control**
 
 Use external mode when a text control outside the menu owns the query. Pass each keydown event to `handleExternalKeydown()`. Invoke it before the text control's other keydown handlers, such as from an ancestor capture listener. The method handles ArrowUp, ArrowDown, Enter, Tab, Escape, ArrowRight, and ArrowLeft. It stops handled events from continuing through the propagation path. Tab keeps its browser default so focus can move. The method ignores modified editing keys and keys during input method editor (IME) composition.
@@ -333,6 +414,40 @@ const handleSelect = (itemId: string) => {
     search-mode="external"
     @select="handleSelect"
   />
+</template>
+```
+
+**Actions after the list**
+
+Use an `N8nDropdownMenuItem` in the `#footer` slot to keep an action below a searchable list. Press ArrowDown from the last result to highlight the first enabled footer action. Press ArrowUp to move back to the list. Press Enter to select the highlighted action. The same keys work when the search returns no results.
+
+Listen for `select` on the footer item. Set `keep-open` if the menu must stay open after selection.
+
+The footer always shows a full-width divider above it. Do not set `divided` on a footer item.
+
+```vue
+<script setup lang="ts">
+import {
+  N8nDropdownMenu,
+  N8nDropdownMenuItem,
+  useDropdownSearch,
+  type DropdownMenuItemProps
+} from '@n8n/design-system'
+
+const agents: Array<DropdownMenuItemProps<string>> = [
+  { id: 'support', label: 'Customer support' },
+  { id: 'sales', label: 'Sales assistant' }
+]
+
+const { filteredItems, handleSearch } = useDropdownSearch(agents)
+</script>
+
+<template>
+  <N8nDropdownMenu :items="filteredItems" searchable @search="handleSearch" @select="openAgent">
+    <template #footer>
+      <N8nDropdownMenuItem id="create" label="New agent" @select="createAgent" />
+    </template>
+  </N8nDropdownMenu>
 </template>
 ```
 
@@ -471,6 +586,7 @@ const items = ref([
 - The new `update:modelValue` replaces both `visible-change` and `visibleChange` events
 - Search is opt-in via `searchable` prop. Both root-level and sub-menu search are supported
 - Search filtering is not built-in - use the `search` event to filter items externally (e.g., for async search)
+- Paging is not built-in - use `hasMore`, `loadingMore` and the `load-more` event to append pages. A new search term replaces the items and resets paging
 - External search mode does not render a search input or emit search text. The consumer updates `items` from its text control.
 - External search mode uses non-modal menu content so the external text control can keep focus.
 - Set `reference` when the menu must be positioned against a different element than its trigger.

@@ -2,6 +2,7 @@
 import type { McpServerToolKind, McpServerToolResponse } from '@n8n/api-types';
 import { N8nIcon, N8nSpinner, N8nText, N8nTooltip, type IconName } from '@n8n/design-system';
 import { capabilities, capabilityRegistry, componentRegistry } from '@n8n/frontend-module-sdk';
+import { useI18n } from '@n8n/i18n';
 import { computed, onMounted } from 'vue';
 
 // One tool chip inside a Capabilities chip row, matching AgentChipButton in the agent builder.
@@ -14,11 +15,14 @@ const props = withDefaults(
 		highlighted?: boolean;
 		/** Reasons shown in the warning tooltip when the tool needs attention. */
 		warningReasons?: string[];
+		/** The server has a published version, so the tooltip can say what changed since then. */
+		serverPublished?: boolean;
 	}>(),
 	{
 		drafting: false,
 		highlighted: false,
 		warningReasons: () => [],
+		serverPublished: true,
 	},
 );
 
@@ -49,13 +53,29 @@ onMounted(() => {
 		?.load()
 		.catch(() => undefined);
 });
+const i18n = useI18n();
 const hasWarning = computed(() => !props.drafting && props.warningReasons.length > 0);
+/** The pencil marks a tool that the published version does not have in this form. */
+const hasUnpublishedChange = computed(
+	() => !props.drafting && props.tool.unpublishedChange !== null,
+);
+const unpublishedNotes = computed(() => {
+	const change = props.tool.unpublishedChange;
+	if (!hasUnpublishedChange.value || change === null) return [];
+	const notes = [i18n.baseText('mcpServers.publish.chip.notPublished')];
+	if (props.serverPublished) notes.push(i18n.baseText(`mcpServers.publish.chip.${change}`));
+	return notes;
+});
+const tooltipLines = computed(() => [
+	...(hasWarning.value ? props.warningReasons : []),
+	...unpublishedNotes.value,
+]);
 </script>
 
 <template>
 	<div :class="$style.chipGroup">
-		<N8nTooltip :disabled="!hasWarning" placement="top" as-child>
-			<!-- Raw button: N8nButton does not support a pill chip with a truncating label and trailing warning icon. -->
+		<N8nTooltip :disabled="tooltipLines.length === 0" placement="top" as-child>
+			<!-- Raw button: N8nButton does not support a pill chip with a truncating label and trailing icons. -->
 			<button
 				type="button"
 				:class="[
@@ -70,6 +90,7 @@ const hasWarning = computed(() => !props.drafting && props.warningReasons.length
 				:data-drafting="String(drafting)"
 				:data-warning="String(hasWarning)"
 				:data-highlighted="String(highlighted)"
+				:data-unpublished-change="tool.unpublishedChange ?? undefined"
 				@click="emit('click')"
 			>
 				<span :class="$style.iconWrapper">
@@ -92,9 +113,16 @@ const hasWarning = computed(() => !props.drafting && props.warningReasons.length
 					:class="$style.warningIcon"
 					data-test-id="mcp-tool-chip-warning"
 				/>
+				<N8nIcon
+					v-if="hasUnpublishedChange"
+					icon="pencil"
+					:size="14"
+					:class="$style.unpublishedIcon"
+					data-test-id="mcp-tool-chip-unpublished"
+				/>
 			</button>
 			<template #content>
-				<div v-for="reason in warningReasons" :key="reason">{{ reason }}</div>
+				<div v-for="line in tooltipLines" :key="line">{{ line }}</div>
 			</template>
 		</N8nTooltip>
 	</div>
@@ -171,5 +199,11 @@ const hasWarning = computed(() => !props.drafting && props.warningReasons.length
 	display: block;
 	flex-shrink: 0;
 	color: var(--text-color--warning);
+}
+
+.unpublishedIcon {
+	display: block;
+	flex-shrink: 0;
+	color: var(--text-color--subtler);
 }
 </style>

@@ -29,6 +29,23 @@ vi.mock('@/features/ai/instanceAi/instanceAiPermissions', () => ({
 	canManageInstanceAi: () => false,
 }));
 
+const availability = vi.hoisted(() => ({ canManage: false }));
+
+// Follows the switch in the settings store, so a change on the page shows.
+vi.mock('@/features/shared/knowledge/useCollectionsAvailability', async () => {
+	const { computed } = await import('vue');
+	const { useSettingsStore } = await import('@n8n/stores/settings.store');
+	return {
+		useCollectionsAvailability: () =>
+			computed(() =>
+				useSettingsStore().moduleSettings.knowledge?.collectionsSwitchEnabled
+					? 'enabled'
+					: 'switchOff',
+			),
+		canManageCollections: () => availability.canManage,
+	};
+});
+
 vi.mock('vue-router', () => ({
 	useRouter: () => ({ push }),
 	useRoute: () => ({ params: {}, query: {} }),
@@ -120,11 +137,16 @@ function collection(id: string, name: string): KnowledgeCollectionDto {
 	};
 }
 
-function setSandbox(enabled: boolean) {
+function setSandbox(
+	enabled: boolean,
+	{ switchOn = true, managedByEnv = false }: { switchOn?: boolean; managedByEnv?: boolean } = {},
+) {
 	mockedStore(useSettingsStore).moduleSettings = {
 		knowledge: {
 			limits: { maxFileSizeBytes: 1, maxFilesPerUpload: 1, maxTotalSizeBytes: 1 },
 			sandboxConfigured: enabled,
+			collectionsSwitchEnabled: switchOn,
+			collectionsManagedByEnv: managedByEnv,
 		},
 	} satisfies FrontendModuleSettings;
 }
@@ -167,6 +189,7 @@ describe('SettingsCollectionsView', () => {
 		createTestingPinia();
 		mockedStore(useProjectsStore).personalProject = personalProject(['agent:read', 'agent:update']);
 		setSandbox(true);
+		availability.canManage = false;
 		mockedStore(useRootStore).pushRef = 'push-ref-1';
 		push.mockClear();
 		showErrorMock.mockClear();
@@ -334,7 +357,7 @@ describe('SettingsCollectionsView', () => {
 		expect(getByTestId('collection-modal-stub')).toHaveAttribute('data-open', 'false');
 		expect(push).toHaveBeenCalledWith({
 			name: 'KnowledgeCollection',
-			params: { projectId: 'p1', collectionId: 'c1' },
+			params: { collectionProjectId: 'p1', collectionId: 'c1' },
 		});
 	});
 
@@ -438,7 +461,7 @@ describe('SettingsCollectionsView', () => {
 
 		expect(push).toHaveBeenCalledWith({
 			name: 'KnowledgeCollection',
-			params: { projectId: 'team-1', collectionId: 'c1' },
+			params: { collectionProjectId: 'team-1', collectionId: 'c1' },
 		});
 	});
 
@@ -514,5 +537,100 @@ describe('SettingsCollectionsView', () => {
 
 		expect(queryByTestId('collection-delete-dialog-stub')).toBeNull();
 		expect(collectionsStore.fetchCollections).toHaveBeenCalledTimes(1);
+	});
+
+	describe('collections switch', () => {
+		it('hides the switch from a user who cannot manage collections', async () => {
+			const { queryByTestId } = renderView();
+			await new Promise(process.nextTick);
+
+			expect(queryByTestId('collections-enable-toggle')).toBeNull();
+		});
+
+		it('shows an admin the switch in the header, above the list', async () => {
+			availability.canManage = true;
+
+			const { getByTestId } = renderView();
+			await new Promise(process.nextTick);
+
+			expect(getByTestId('collections-enable-toggle')).toHaveAttribute('aria-checked', 'true');
+			expect(mockedStore(useCollectionsStore).fetchCollections).toHaveBeenCalled();
+		});
+
+		it('shows an admin the off state while the switch is off, and loads nothing', async () => {
+			availability.canManage = true;
+			setSandbox(true, { switchOn: false });
+
+			const { getByTestId, queryByTestId } = renderView();
+			await new Promise(process.nextTick);
+
+			expect(getByTestId('collections-enable-toggle')).toHaveAttribute('aria-checked', 'false');
+			expect(getByTestId('collections-off-state')).toHaveTextContent('Collections are off');
+			expect(queryByTestId('collections-create-button')).toBeNull();
+			expect(mockedStore(useCollectionsStore).fetchCollections).not.toHaveBeenCalled();
+			expect(track).not.toHaveBeenCalled();
+		});
+
+		it('turns collections on, reports it and loads the list', async () => {
+			availability.canManage = true;
+			setSandbox(true, { switchOn: false });
+			const collectionsStore = mockedStore(useCollectionsStore);
+			collectionsStore.setCollectionsEnabled.mockImplementation(async (enabled: boolean) => {
+				setSandbox(true, { switchOn: enabled });
+			});
+
+			const { getByTestId } = renderView();
+			await new Promise(process.nextTick);
+			await userEvent.click(getByTestId('collections-enable-toggle'));
+
+			expect(collectionsStore.setCollectionsEnabled).toHaveBeenCalledWith(true);
+			await waitFor(() => expect(collectionsStore.fetchCollections).toHaveBeenCalled());
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.USER_TOGGLED_KNOWLEDGE_COLLECTIONS,
+				{ state: true, push_ref: 'push-ref-1' },
+			);
+		});
+
+		it('reports a failed change', async () => {
+			availability.canManage = true;
+			const collectionsStore = mockedStore(useCollectionsStore);
+			collectionsStore.setCollectionsEnabled.mockRejectedValue(new Error('boom'));
+
+			const { getByTestId } = renderView();
+			await new Promise(process.nextTick);
+			await userEvent.click(getByTestId('collections-enable-toggle'));
+
+			await waitFor(() =>
+				expect(showErrorMock).toHaveBeenCalledWith(
+					expect.any(Error),
+					'Could not change the collections setting',
+				),
+			);
+		});
+
+		it('locks the switch while the env manages it', async () => {
+			availability.canManage = true;
+			setSandbox(true, { managedByEnv: true });
+
+			const { getByTestId, getByText } = renderView();
+			await new Promise(process.nextTick);
+
+			expect(getByTestId('collections-enable-toggle')).toBeDisabled();
+			expect(getByText('Managed via environment variables')).toBeVisible();
+		});
+
+		it.each([true, false])(
+			'shows the enterprise readiness badge only on the enterprise plan: %s',
+			async (isEnterprisePlan) => {
+				mockedStore(useSettingsStore).isEnterprisePlan = isEnterprisePlan;
+
+				const { queryByTestId } = renderView();
+				await new Promise(process.nextTick);
+
+				expect(queryByTestId('collections-enterprise-readiness-badge') !== null).toBe(
+					isEnterprisePlan,
+				);
+			},
+		);
 	});
 });

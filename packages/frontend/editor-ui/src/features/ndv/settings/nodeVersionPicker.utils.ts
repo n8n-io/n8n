@@ -7,37 +7,64 @@ import {
 	type INodePropertyCollection,
 	type INodePropertyOptions,
 	type NodeParameterValueType,
+	type INodeTypeDescription,
 } from 'n8n-workflow';
+import isEmpty from 'lodash/isEmpty';
+import type { INodeUi } from '@/Interface';
 import { MASK } from '@/app/utils/maskSecret';
+import { getInactiveCredentials } from '@/app/utils/nodeTypesUtils';
 
 /**
- * Returns the versions that the version picker lists, highest first, and the version to tag as latest.
+ * Returns the versions that the version picker lists, highest first, the version to tag as latest,
+ * and the listed versions that are deprecated. Latest is never hidden or deprecated.
  * A hidden version, or a version above the latest one, is listed only when the node uses it.
+ * A deprecated version above the latest one stays listed, so the picker can show why it is greyed out.
  */
 export function getNodeVersionChoices(
 	versions: number[],
 	isHidden: (version: number) => boolean,
+	isDeprecated: (version: number) => boolean,
 	currentVersion: number,
 	defaultVersion: number | undefined,
-): { latest: number | undefined; listed: number[] } {
-	const visible = versions.filter((version) => !isHidden(version));
-
-	const latest =
-		defaultVersion !== undefined && visible.includes(defaultVersion)
-			? defaultVersion
-			: visible.length > 0
-				? Math.max(...visible)
-				: undefined;
+): { latest: number | undefined; listed: number[]; deprecated: number[] } {
+	const latest = NodeHelpers.getLatestSupportedVersion(
+		versions,
+		(version) => !isHidden(version) && !isDeprecated(version),
+		defaultVersion,
+	);
 
 	const listed = versions
 		.filter(
 			(version) =>
 				version === currentVersion ||
-				(!isHidden(version) && (latest === undefined || version <= latest)),
+				(!isHidden(version) &&
+					(latest === undefined || version <= latest || isDeprecated(version))),
 		)
 		.sort((a, b) => b - a);
 
-	return { latest, listed };
+	return { latest, listed, deprecated: listed.filter(isDeprecated) };
+}
+
+type NodeVersionLookup = {
+	getNodeVersions: (type: string) => number[];
+	getNodeType: (type: string, version?: number) => INodeTypeDescription | null;
+	isNodeDeprecated: (node: { type: string; typeVersion: number }) => boolean;
+};
+
+/** Returns the version choices of a node from the loaded node types. */
+export function getLoadedNodeVersionChoices(
+	nodeTypes: NodeVersionLookup,
+	type: string,
+	typeVersion: number,
+) {
+	return getNodeVersionChoices(
+		nodeTypes.getNodeVersions(type),
+		(version) => nodeTypes.getNodeType(type, version)?.hidden === true,
+		(version) => nodeTypes.isNodeDeprecated({ type, typeVersion: version }),
+		typeVersion,
+		// The server reads the base description. Where the newest version leaves it out, the result is the same while the default is the highest version.
+		nodeTypes.getNodeType(type)?.defaultVersion,
+	);
 }
 
 /** Returns the name of every password parameter, at any depth. */
@@ -181,4 +208,30 @@ export function isNewParameterPath(newPaths: ReadonlySet<string>, path: string):
 	if (eq === -1) return newPaths.has(path.replace(/\[\d+\](?=\.)/g, ''));
 	// Before the `=`, the path of a repeated dropdown ends in an index (`values[0]=foo`).
 	return newPaths.has(path.slice(0, eq).replace(/\[\d+\](?=\.|$)/g, '') + path.slice(eq));
+}
+
+// An empty value gives the user nothing to set again, so the banner leaves it out.
+// Telemetry does not count such a value either.
+const isBlank = (value: NodeParameterValueType) =>
+	value === '' ||
+	value === null ||
+	value === undefined ||
+	(typeof value === 'object' && isEmpty(value));
+
+/** Returns the set-aside values that the version change banner lists. */
+export function getVisibleSetAside<T extends { value: NodeParameterValueType }>(
+	setAside: readonly T[],
+): T[] {
+	return setAside.filter(({ value }) => !isBlank(value));
+}
+
+/** Returns the types of the dropped credentials that the node does not use with its current values. */
+export function getUnusedDroppedCredentials(
+	node: INodeUi,
+	nodeType: INodeTypeDescription,
+	droppedCredentials: readonly string[],
+): string[] {
+	const inactive = getInactiveCredentials(node, nodeType);
+
+	return droppedCredentials.filter((type) => inactive.includes(type));
 }

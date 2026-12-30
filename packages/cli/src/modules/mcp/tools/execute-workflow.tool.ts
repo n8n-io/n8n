@@ -20,6 +20,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import z from 'zod';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import {
 	SUPPORTED_MCP_TRIGGERS,
 	SUPPORTED_PRODUCTION_MCP_TRIGGERS,
@@ -181,10 +182,13 @@ export const createExecuteWorkflowTool = (
 			};
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
-			return {
-				content: [{ type: 'text', text: jsonStringify(output) }],
-				structuredContent: output,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: jsonStringify(output) }],
+					structuredContent: output,
+				},
+				error,
+			);
 		}
 	},
 });
@@ -316,6 +320,8 @@ const buildRunData = async (
 		executionMode: isManualExecution ? 'manual' : getExecutionModeForTrigger(triggerNode),
 		workflowData: { ...workflow, nodes, connections, settings },
 		userId,
+		// A trigger-mode run still has a person behind it. `userId` alone shows only for manual modes.
+		triggerUserId: userId,
 		// MCP metadata for queue mode support
 		isMcpExecution: mcpService.isQueueMode,
 		mcpType: 'service',

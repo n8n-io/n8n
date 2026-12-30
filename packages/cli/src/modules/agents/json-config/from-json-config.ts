@@ -38,7 +38,7 @@ import {
 } from '@n8n/api-types';
 import { UserError } from '@n8n/errors';
 import { createHash } from 'crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	resolveEpisodicMemoryEmbeddingProviderOptions,
@@ -53,8 +53,8 @@ import {
 import { buildVectorStore } from '@/modules/knowledge/vector-stores/factory';
 import { createVectorStoreErrorSanitizer } from '@/modules/knowledge/vector-stores/error-sanitizer';
 import type { FinishKnowledgeToolCall } from '../agent-knowledge-usage-tracker';
+import { WEB_SEARCH_TOOL_NAME } from '../tools/built-in-tool-names';
 
-const WEB_SEARCH_TOOL_NAME = 'web_search';
 const WEB_SEARCH_INPUT_SCHEMA = z.object({
 	query: z.string().min(1).describe('Search query'),
 	maxResults: z.number().int().min(1).max(10).optional().describe('Maximum number of results'),
@@ -84,7 +84,7 @@ const WEB_SEARCH_POLICY_INSTRUCTION =
 const PREVIEW_SELF_MODIFICATION_POLICY =
 	'### Preview chat policy\n' +
 	'This conversation only runs you. You can change things in n8n, including your own setup, only through your tools. Your setup is your instructions, model, tools, skills, knowledge, channels, integrations, schedules, name and any other part of your configuration. A request that names no other owner, such as "add a tool" or "connect a Slack channel", is about your setup.\n' +
-	'If none of your tools can make a change that the user asks for, say plainly that you cannot make it here, and tell them to ask the n8n Assistant, which edits the agent for them.\n' +
+	'If none of your tools can make a requested change, say plainly that you cannot make it here and suggest asking the n8n Assistant. If asked how to edit your setup, also mention the n8n editor and MCP.\n' +
 	'Never claim that a change was applied unless a tool result confirms it.';
 
 /** `null` drops the tool from the agent; `undefined` falls back to the inert marker tool. */
@@ -125,8 +125,7 @@ export interface BuildFromJsonOptions {
 	/**
 	 * When provided, each entry in `config.mcpServers` is built into an
 	 * `McpClient` and attached to the agent via `agent.mcp(client)`. The
-	 * platform layer is responsible for tracking returned clients for
-	 * teardown when the runtime is evicted.
+	 * platform layer is responsible for closing the runtime when the run ends.
 	 *
 	 */
 	buildMcpClient?: McpClientBuilder;
@@ -161,9 +160,7 @@ export interface BuildFromJsonOptions {
 	attachAuthPendingMcpServers?: boolean;
 	/**
 	 * Build for the in-app preview chat, which appends
-	 * {@link PREVIEW_SELF_MODIFICATION_POLICY} to the instructions. Runtimes
-	 * built with this differ from every other surface, so callers must keep
-	 * them on their own cache key.
+	 * {@link PREVIEW_SELF_MODIFICATION_POLICY} to the instructions.
 	 */
 	previewChat?: boolean;
 	/** Called when each vector store search starts. The returned function gets the size of the output that the model gets. */

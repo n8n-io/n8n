@@ -1,5 +1,8 @@
 import type { ClientOAuth2Options } from '@n8n/client-oauth2';
-import { z } from 'zod';
+import { z } from 'zod/v3';
+
+// Give declaration emit a local name for the OAuth client contract.
+interface OAuthBridge extends NonNullable<ClientOAuth2Options['ssrfBridge']> {}
 
 const apiKeyCreds = z.object({
 	apiKey: z.string().optional(),
@@ -104,9 +107,7 @@ export const PROVIDER_CREDENTIAL_SCHEMAS = {
 			oauthTokenData: z.object({ access_token: z.string() }).passthrough().optional(),
 			/** Validates the Entra token URL against the instance's outbound policy. */
 			ssrfBridge: z
-				.custom<NonNullable<ClientOAuth2Options['ssrfBridge']>>(
-					(value) => typeof value === 'object' && value !== null,
-				)
+				.custom<OAuthBridge>((value) => typeof value === 'object' && value !== null)
 				.optional(),
 		})
 		.superRefine((data, ctx) => {

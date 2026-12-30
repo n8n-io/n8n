@@ -1,5 +1,5 @@
 export { EventService, type EventMap } from './events/event.service';
-export { loginIdOf } from './events/login-id';
+export { loginOf, type LoginRef } from './events/login-id';
 export type { PublicApiCaller, PublicApiClient } from './events/public-api-caller';
 export { EventRelay } from './events/relays/event-relay';
 export {
@@ -45,6 +45,7 @@ export {
 export { UncacheableValueError } from './errors/cache-errors/uncacheable-value.error';
 export { PROJECT_OWNER_CACHE_KEY } from './services/cache/cache.constants';
 export { CacheService } from './services/cache/cache.service';
+export { CachedMetricQuery, CachedMetricQueryFactory } from './services/cache/cached-metric-query';
 export type { Hash, MaybeHash } from './services/cache/cache.types';
 export { RedisClientService } from './services/redis-client.service';
 export type { RedisClientType } from './services/redis.types';
@@ -79,6 +80,10 @@ export {
 	AgentProjectLookupProxy,
 	type AgentProjectLookup,
 } from './collaboration/agent-project-lookup-proxy.service';
+export {
+	AgentNameLookupProxy,
+	type AgentNameLookup,
+} from './services/agent-name-lookup-proxy.service';
 export { WorkflowProjectService } from './services/workflow-project.service';
 export {
 	OwnershipTransferHandlerRegistry,
@@ -146,7 +151,11 @@ export {
 	type InstanceRegistryProvider,
 } from './services/instance-registry-proxy.service';
 export { PushProxy, type PushSender } from './services/push-proxy.service';
-export { TelemetryProxy, type TelemetryTracker } from './services/telemetry-proxy.service';
+export {
+	holdTelemetryEvents,
+	TelemetryProxy,
+	type TelemetryTracker,
+} from './services/telemetry-proxy.service';
 export { ExecutingUserIdentifierProxy } from './credentials/executing-user-identifier-proxy';
 export type { IExecutingUserIdentifier } from './credentials/executing-user-identifier.interface';
 export { ExecutionLedger, type CreatedExecution } from './executions/execution-ledger.service';
@@ -181,15 +190,17 @@ export {
 	type WorkflowPublishGuard,
 	type WorkflowPublishTarget,
 } from './workflows/workflow-publish-guard-proxy.service';
-export {
-	NodeTypesProviderMissingError,
-	NodeTypesProxy,
-} from './services/node-types-proxy.service';
+export { NodeTypesProviderMissingError, NodeTypesProxy } from './services/node-types-proxy.service';
 export {
 	CredentialRestrictionsProviderProxy,
 	type CredentialRestrictionsProvider,
 	type CredentialToJudge,
 } from './credentials/credential-restrictions-provider-proxy.service';
+export {
+	ExecutionBlockedWorkflowsProviderProxy,
+	type ExecutionBlockedWorkflowsProvider,
+	type ExecutionBlockedWorkflowIds,
+} from './workflows/execution-blocked-workflows-provider-proxy.service';
 export {
 	RestrictedNodeTypesProviderProxy,
 	type RestrictedNodeTypesProvider,
@@ -227,3 +238,10 @@ export {
 	type SharedPreferenceChange,
 	type SharedPreferencePlan,
 } from './services/ai-preference-changes';
+
+export {
+	decodeCursor,
+	encodeNextCursor,
+	paginateArray,
+	resolveOffsetPagination,
+} from './pagination/offset-pagination';

@@ -7,6 +7,11 @@ export class AgentChatTranscript {
 		return this.root.getByText(text, { exact: true });
 	}
 
+	/** Finished work collapses into a "Worked" step. Click it to show the steps. */
+	getWorkGroupToggle(): Locator {
+		return this.root.getByTestId('ai-activity-work-group').getByRole('button', { name: /^Worked/ });
+	}
+
 	getToolStepText(text: RegExp): Locator {
 		return this.root.getByTestId('ai-activity-tool').getByText(text);
 	}

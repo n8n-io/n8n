@@ -16,7 +16,7 @@ export class Perplexity extends VersionedNodeType {
 			group: ['transform'],
 			subtitle: '={{ $parameter["operation"] + ": " + $parameter["resource"] }}',
 			description:
-				'AI-powered answer engine that provides accurate, trusted, and real-time answers to any question. Supports agent responses, web search, and embeddings.',
+				'AI-powered answer engine that provides accurate, trusted, and real-time answers to any question. Supports agent responses, web search, embeddings, and decisions.',
 			defaultVersion: 3,
 		};
 

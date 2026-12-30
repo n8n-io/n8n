@@ -17,7 +17,7 @@ export type SerializedCredentialDataValue =
 const serializedCredentialDataValueSchema: z.ZodType<SerializedCredentialDataValue> = z.lazy(() =>
 	z.union([
 		z.string(),
-		z.number().finite(),
+		z.number(),
 		z.boolean(),
 		z.array(serializedCredentialDataValueSchema),
 		z.record(z.string(), serializedCredentialDataValueSchema),

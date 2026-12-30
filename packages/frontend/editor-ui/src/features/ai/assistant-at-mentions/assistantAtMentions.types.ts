@@ -3,7 +3,7 @@ import type { InstanceAiResourceAttachment } from '@n8n/api-types';
 
 import type { ArtifactOrigin } from '@/features/ai/instanceAi/useResourceRegistry';
 
-export type AssistantMentionKind = 'workflow' | 'node' | 'group' | 'agent';
+export type AssistantMentionKind = 'workflow' | 'node' | 'group' | 'agent' | 'gateway_action';
 
 export type AssistantMentionSourceId = 'artifacts' | 'workflows' | 'agents';
 
@@ -119,15 +119,18 @@ export interface WorkflowArtifactIndexEntry {
 	error?: unknown;
 }
 
+/** Where in the picker the user made a pick. Telemetry only. */
+export interface AssistantMentionPickMetrics {
+	mode: 'browse' | 'search';
+	resultPosition: number;
+	queryLength: number;
+}
+
 export interface AssistantMentionSelection {
 	item: AssistantMentionItem;
 	attachment: InstanceAiResourceAttachment;
 	truncated: boolean;
-	telemetry?: {
-		mode: 'browse' | 'search';
-		resultPosition: number;
-		queryLength: number;
-	};
+	telemetry?: AssistantMentionPickMetrics;
 }
 
 /**
@@ -142,4 +145,5 @@ export const EMPTY_ASSISTANT_MENTION_COUNTS: AssistantMentionCounts = {
 	node: 0,
 	group: 0,
 	agent: 0,
+	gateway_action: 0,
 };

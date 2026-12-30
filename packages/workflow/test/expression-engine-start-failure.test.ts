@@ -255,6 +255,80 @@ describe('Expression.registerLegacyEvaluator', () => {
 	});
 });
 
+describe('Expression without a registered legacy evaluator', () => {
+	// The setup file registered the evaluator, so these tests need fresh modules.
+	// The setup file also mocks the proxy module, and a mock keeps its first copy
+	// across `vi.resetModules()`. That copy holds the registered evaluator.
+	async function loadUnregisteredExpression() {
+		vi.doUnmock('../src/expression-evaluator-proxy');
+		vi.resetModules();
+		const [{ Expression: UnregisteredExpression }, { ExpressionEngineError: EngineError }] =
+			await Promise.all([import('../src/expression'), import('../src/errors')]);
+		return { UnregisteredExpression, EngineError };
+	}
+
+	const NOT_REGISTERED = {
+		reason: 'not_started',
+		message:
+			'The legacy expression evaluator is not registered. Call Expression.registerLegacyEvaluator() during application startup.',
+	};
+
+	afterEach(() => {
+		vi.resetModules();
+	});
+
+	it('throws from a parameter evaluation and starts no shadow run', async () => {
+		const { UnregisteredExpression, EngineError } = await loadUnregisteredExpression();
+		const beforeLegacy = vi.fn();
+		UnregisteredExpression.setShadowRunner({ beforeLegacy });
+
+		let thrown: unknown;
+		try {
+			new UnregisteredExpression('UTC').resolveSimpleParameterValue('={{ (() => 1 + 2)() }}', {
+				$json: {},
+				$thisRunIndex: 0,
+				$thisItemIndex: 0,
+			} as never);
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeInstanceOf(EngineError);
+		expect(thrown).toMatchObject(NOT_REGISTERED);
+		expect(beforeLegacy).not.toHaveBeenCalled();
+	});
+
+	it('throws from resolveWithoutWorkflow', async () => {
+		const { UnregisteredExpression, EngineError } = await loadUnregisteredExpression();
+
+		let thrown: unknown;
+		try {
+			UnregisteredExpression.resolveWithoutWorkflow('{{ 1 + 2 }}');
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeInstanceOf(EngineError);
+		expect(thrown).toMatchObject(NOT_REGISTERED);
+	});
+
+	it('rejects in withStandaloneResolver', async () => {
+		const { UnregisteredExpression, EngineError } = await loadUnregisteredExpression();
+
+		let thrown: unknown;
+		try {
+			await UnregisteredExpression.withStandaloneResolver(
+				async (resolve) => await resolve('{{ 1 + 2 }}'),
+			);
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeInstanceOf(EngineError);
+		expect(thrown).toMatchObject(NOT_REGISTERED);
+	});
+});
+
 describe('Expression.disposeExpressionEngine', () => {
 	afterAll(async () => {
 		await Expression.disposeExpressionEngine();

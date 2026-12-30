@@ -64,8 +64,9 @@ vi.mock('@n8n/composables/useToast', () => {
 	};
 });
 
+const trackMock = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/composables/useTelemetry', () => ({
-	useTelemetry: () => ({ track: vi.fn() }),
+	useTelemetry: () => ({ track: trackMock }),
 }));
 
 vi.mock('@/app/composables/useExternalHooks', () => ({
@@ -285,6 +286,10 @@ describe('useExecutionPreviewDocument', () => {
 
 			const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
 			await preview.load();
+			expect(showMessage).not.toHaveBeenCalled();
+
+			preview.showExecutionErrorToast();
+			preview.showExecutionErrorToast();
 
 			expect(showMessage).toHaveBeenCalledTimes(1);
 			expect(showMessage).toHaveBeenCalledWith(
@@ -330,6 +335,7 @@ describe('useExecutionPreviewDocument', () => {
 
 				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
 				await preview.load();
+				preview.showExecutionErrorToast();
 
 				expect(showMessage).toHaveBeenCalledTimes(1);
 				expect(isNudgeShownAfterDelay()).toBe(false);
@@ -338,6 +344,7 @@ describe('useExecutionPreviewDocument', () => {
 			it('is withdrawn when the self-healing result loads after the toast', async () => {
 				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
 				await preview.load();
+				preview.showExecutionErrorToast();
 				expect(isNudgeShownAfterDelay()).toBe(true);
 
 				await loadFixReadyStatus(EXECUTION_ID);
@@ -349,6 +356,7 @@ describe('useExecutionPreviewDocument', () => {
 				await loadFixReadyStatus(EXECUTION_ID);
 				const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
 				await preview.load();
+				preview.showExecutionErrorToast();
 
 				useWorkflowErrorNudge().triggerOnWorkflowError('execution-2', WORKFLOW_ID);
 				expect(isNudgeShownAfterDelay()).toBe(true);
@@ -368,11 +376,72 @@ describe('useExecutionPreviewDocument', () => {
 
 			const preview = useExecutionPreviewDocument({ executionId });
 			await preview.load();
+			preview.showExecutionErrorToast();
 			executionId.value = 'execution-next';
 			await preview.load();
+			preview.showExecutionErrorToast();
 
 			expect(previousToast.close).toHaveBeenCalled();
 			expect(nextToast.close).not.toHaveBeenCalled();
+		});
+
+		it('does not show the error toast of a load that a newer load replaced', async () => {
+			const failedFetch = createDeferred<IExecutionResponse>();
+			const executionId = ref('execution-failed');
+			workflowsStore.getExecution = vi.fn(async (id: string) =>
+				id === 'execution-failed' ? await failedFetch.promise : createExecution({ id }),
+			);
+
+			const preview = useExecutionPreviewDocument({ executionId });
+			const replacedLoad = preview.load();
+			executionId.value = 'execution-succeeded';
+			await preview.load();
+			failedFetch.resolve(createFailedExecution('execution-failed'));
+			await replacedLoad;
+			preview.showExecutionErrorToast();
+
+			expect(showMessage).not.toHaveBeenCalled();
+		});
+
+		it('closes the error toast when the preview is disposed', async () => {
+			const toast = { close: vi.fn() };
+			showMessage.mockReturnValueOnce(toast);
+			workflowsStore.getExecution = vi.fn().mockResolvedValue(createFailedExecution(EXECUTION_ID));
+
+			const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
+			await preview.load();
+			preview.showExecutionErrorToast();
+			preview.dispose();
+
+			expect(toast.close).toHaveBeenCalled();
+		});
+	});
+
+	describe('open telemetry', () => {
+		beforeEach(() => trackMock.mockClear());
+
+		it('sends the source of the preview', async () => {
+			const preview = useExecutionPreviewDocument({
+				executionId: () => EXECUTION_ID,
+				source: 'assistant_artifact',
+			});
+			await preview.load();
+
+			expect(trackMock).toHaveBeenCalledTimes(1);
+			expect(trackMock).toHaveBeenCalledWith(
+				'User opened read-only execution',
+				expect.objectContaining({ workflow_id: WORKFLOW_ID, source: 'assistant_artifact' }),
+			);
+		});
+
+		it('sends no source for the executions tab', async () => {
+			const preview = useExecutionPreviewDocument({ executionId: () => EXECUTION_ID });
+			await preview.load();
+
+			expect(trackMock).toHaveBeenCalledWith(
+				'User opened read-only execution',
+				expect.not.objectContaining({ source: expect.anything() }),
+			);
 		});
 	});
 

@@ -100,7 +100,7 @@ describe('initialization safeguards', () => {
 		await insightsCollectionService.flushEvents();
 
 		// ASSERT - no insights raw and metadata in the buffer should have been saved
-		expect(insightsMetadataRepository.upsert).not.toHaveBeenCalled();
+		expect(insightsMetadataRepository.upsertWorkflowMetadata).not.toHaveBeenCalled();
 		expect(insightsRawRepository.insertEvents).not.toHaveBeenCalled();
 	});
 

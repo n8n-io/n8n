@@ -10,7 +10,7 @@ export const baseConfig = mergeConfig(
 	// CJS dist. See `cjsPinAliases` in @n8n/vitest-config/node for the rationale.
 	// Pin `n8n-workflow` too: `@n8n/workflow-sdk` loads it from dist as CommonJS, and each
 	// copy has its own registered legacy expression evaluator.
-	createVitestConfigWithDecorators({}, { pinCjs: ['zod', 'n8n-workflow'] }),
+	createVitestConfigWithDecorators({}, { pinCjs: ['zod', 'zod/v3', 'n8n-workflow'] }),
 	{
 		resolve: {
 			alias: [{ find: '@', replacement: path.resolve(__dirname, './src') }],

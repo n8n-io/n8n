@@ -129,7 +129,7 @@ test.describe(
 				await expect(n8n.page).toHaveURL(url);
 				expect(documentRequests).toBe(0);
 				await builder.getCloseChatButton('test').click();
-				await expect(composer).toHaveValue('Keep my Build draft');
+				await expect.poll(async () => await builder.getBuildDraft()).toBe('Keep my Build draft');
 			}
 		});
 
@@ -219,15 +219,15 @@ test.describe(
 					assistantRequests++;
 			});
 			await builder.getPreviewLink('Open Build').click();
-			await expect(composer).toHaveValue('Keep my Build draft');
+			await expect.poll(async () => await builder.getBuildDraft()).toBe('Keep my Build draft');
 			await builder.getHeaderTestButton().click();
 			await builder.getPreviewLink('Edit with Assistant').click();
 			await expect(builder.getComposer('test')).toBeVisible();
-			await expect(composer).toHaveValue('Keep my Build draft');
+			await expect.poll(async () => await builder.getBuildDraft()).toBe('Keep my Build draft');
 			await composer.fill('');
 			await builder.getPreviewLink('Edit with Assistant').click();
 			await expect(composer).toBeVisible();
-			await expect(composer).toHaveValue(new RegExp(request));
+			await expect.poll(async () => await builder.getBuildDraft()).toContain(request);
 			expect(documentRequests).toBe(0);
 			expect(assistantRequests).toBe(0);
 		});
@@ -246,13 +246,12 @@ test.describe(
 			await expect
 				.poll(async () => await builder.getConfigurationWidthRatio())
 				.toBeCloseTo(0.35, 3);
-			for (const width of [1280, 1920, 2560]) {
+			for (const width of [1280, 1920, 2560, 1440]) {
 				await n8n.page.setViewportSize({ width, height: 900 });
 				await expect
 					.poll(async () => await builder.getConfigurationWidthRatio())
 					.toBeCloseTo(0.35, 3);
 			}
-			await n8n.page.setViewportSize({ width: 1440, height: 900 });
 			await expect(builder.getBuildAgentAttachment()).toBeVisible();
 			await builder.getComposer('build').fill('Add a project knowledge tool');
 			await builder.resizeConfiguration(600);
@@ -295,7 +294,9 @@ test.describe(
 						.poll(async () => (await builder.getConfiguration().boundingBox())?.width)
 						.toBe(width);
 					await builder.getOpenChatButton().click();
-					await expect(builder.getComposer('build')).toHaveValue('Add a project knowledge tool');
+					await expect
+						.poll(async () => await builder.getBuildDraft())
+						.toBe('Add a project knowledge tool');
 				}
 			}
 			await n8n.page.setViewportSize({ width: 1440, height: 900 });
@@ -303,8 +304,15 @@ test.describe(
 			await expect
 				.poll(async () => await builder.getConfigurationWidthRatio())
 				.toBeCloseTo(0.35, 3);
-			await expect(builder.getComposer('build')).toHaveValue('Add a project knowledge tool');
-			await expect(builder.getCloseChatButton('build')).toBeHidden();
+			await expect
+				.poll(async () => await builder.getBuildDraft())
+				.toBe('Add a project knowledge tool');
+			await expect(builder.getCloseChatButton('build')).toBeVisible();
+			await builder.getCloseChatButton('build').click();
+			await expect(builder.getComposer('build')).toBeHidden();
+			await builder.openAssistantIfClosed();
+			await expect(builder.getComposer('build')).toBeVisible();
+			await expect.poll(async () => await builder.getBuildDraft()).toBe('');
 		});
 	},
 );

@@ -2136,6 +2136,37 @@ describe('WhatsApp Cloud API integration scenarios', () => {
 		});
 	});
 
+	describe('handshake answered by a connected channel (same-length mismatch)', () => {
+		const expectedToken = deriveWhatsAppVerifyToken('test-hmac-signature-secret', 'agent-1');
+
+		it('rejects a token with the right length but different content', async () => {
+			const webhookVerification = mock<WhatsAppWebhookVerificationStore>();
+			const setupTelemetry = mock<WhatsAppSetupTelemetryService>();
+			const ctx = await createWhatsAppReplayContext(whatsAppReplayFixtures(), {
+				webhookVerification,
+				setupTelemetry,
+			});
+			const lastChar = expectedToken.slice(-1);
+			const sameLengthToken = `${expectedToken.slice(0, -1)}${lastChar === '0' ? '1' : '0'}`;
+
+			try {
+				const response = await ctx.adapter.handleWebhook(
+					new Request(
+						`https://n8n.example.com/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=${sameLengthToken}&hub.challenge=12345`,
+					),
+				);
+
+				expect(sameLengthToken).toHaveLength(expectedToken.length);
+				expect(response.status).toBe(403);
+				expect(await response.text()).toBe('Forbidden');
+				expect(webhookVerification.markVerified).not.toHaveBeenCalled();
+				expect(setupTelemetry.webhookVerified).not.toHaveBeenCalled();
+			} finally {
+				await ctx.shutdown();
+			}
+		});
+	});
+
 	describe('handleUnauthenticatedWebhook', () => {
 		// createWhatsAppIntegration() wires a fixed 'test-hmac-signature-secret', so
 		// the expected token for 'agent-1' is derivable the same way the real
@@ -2193,6 +2224,29 @@ describe('WhatsApp Cloud API integration scenarios', () => {
 				body: undefined,
 			});
 
+			expect(result).toEqual({ status: 403, body: 'Forbidden', raw: true });
+			expect(webhookVerification.markVerified).not.toHaveBeenCalled();
+		});
+
+		it('rejects the handshake when the verify token has the right length but different content', () => {
+			const webhookVerification = mock<WhatsAppWebhookVerificationStore>();
+			const integration = createWhatsAppIntegration(undefined, webhookVerification);
+			const lastChar = expectedToken.slice(-1);
+			const sameLengthToken = `${expectedToken.slice(0, -1)}${lastChar === '0' ? '1' : '0'}`;
+
+			const result = integration.handleUnauthenticatedWebhook({
+				agentId: 'agent-1',
+				method: 'GET',
+				query: {
+					'hub.mode': 'subscribe',
+					'hub.verify_token': sameLengthToken,
+					'hub.challenge': '12345',
+				},
+				headers: {},
+				body: undefined,
+			});
+
+			expect(sameLengthToken).toHaveLength(expectedToken.length);
 			expect(result).toEqual({ status: 403, body: 'Forbidden', raw: true });
 			expect(webhookVerification.markVerified).not.toHaveBeenCalled();
 		});

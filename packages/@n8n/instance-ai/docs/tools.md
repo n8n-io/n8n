@@ -137,6 +137,18 @@ them. Some are conditional on context availability.
 
 Progress tracking and background-task control. One tool, three actions.
 
+The `<running-tasks>` block of the latest message lists the background tasks and
+their IDs. The line of a browser task also says what the task does now:
+
+```
+[Running task — Compare prices]: taskId=abc, state=waitingForSignIn, hostname=example.com, since=12m ago
+```
+
+`state` is `working`, `waitingForApproval`, `waitingForSignIn`,
+`waitingForUserAction` or `userInControl`. While the user has control, `hostname`
+is the site where they got it. The block is built when a turn starts, so it does
+not change during the turn.
+
 #### `workflow_builder_task_control(action="update-checklist")`
 
 Update a visible task checklist for the user. Lightweight progress tracking
@@ -411,11 +423,12 @@ There is deliberately **no `projectId`**: a build writes to the project the
 conversation is bound to, and nothing can redirect it. The field used to exist and
 the adapter ignored it, so a build could report a project it had not written to.
 
-**Returns**: `{ success, workflowId?, workflowName?, workItemId?, filePath, sourceHash?, folder?, nodeVersionChanges?, remediation?, errors?, warnings? }`
+**Returns**: `{ success, workflowId?, workflowName?, workItemId?, filePath, sourceHash?, folder?, nodeVersionChanges?, nodeVersionChangesNote?, remediation?, errors?, warnings? }`
 — `folder` is `{ id, name, path }` when the workflow was created inside a folder.
 `nodeVersionChanges` has one entry for each node whose `typeVersion` changed in a successful save, when the save can compare the two versions (same node type, both versions installed).
 An entry lists the values that did not carry over, the defaults that changed and the values that the model mapped.
 Past the limits, `outcomesOmitted` counts the rows that are not listed.
+`nodeVersionChangesNote` comes with the list when the chat shows the list (the host sets `nodeVersionChangesShownInChat`). It tells the model not to repeat the list, which the chat shows under the save step, and to name the parameters whose values did not carry over, without their values. For a node with `outcomesOmitted`, the model tells the user to check that node.
 
 **Behavior**: Reads the source file from the runtime workspace, compiles
 TypeScript sources through the sandbox `tsx` runner or parses WorkflowJSON

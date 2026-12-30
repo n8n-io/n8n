@@ -82,6 +82,7 @@ function setMcpAccess(enabled: boolean) {
 			mcpManagedByEnv: false,
 			autoExposeNewWorkflows: false,
 			preferencesEnabled: false,
+			skillsEnabled: false,
 		},
 	};
 }

@@ -1,11 +1,13 @@
 import type { OpenAiModel } from '@n8n/ai-utilities';
 import type { EgressFilter } from '@n8n/ai-utilities/http-proxy-agent';
+import { setModelUsageSink, type ModelUsageRecord } from '@n8n/ai-utilities/model-usage';
 import { generateText, Output, stepCountIs, streamText, tool } from 'ai';
 import { lookup } from 'node:dns';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
+import { createModel } from '../model-factory';
 import { createOpenAiConfigModel } from '../openai-config-model';
 
 // Retries wait without delay, and the tests read the delays they asked for.
@@ -205,6 +207,33 @@ describe('createOpenAiConfigModel', () => {
 		response_format: { type: 'json_object' },
 		provider: { data_residency: 'eu' },
 	};
+
+	it('reports its calls with the provider of its id and the credential of the host', async () => {
+		const records: ModelUsageRecord[] = [];
+		setModelUsageSink({ write: (record) => records.push(record) });
+		try {
+			responders.push(json(completion({ content: 'Hello' })));
+			const configModel = await createOpenAiConfigModel(integratorConfig(), allowAll, {
+				id: 'community/vendor-model',
+				modelUsageCredential: { id: 'cred-1' },
+			});
+			// The agent passes the model through the model factory, which must not wrap it again.
+			const model = createModel(configModel);
+
+			await generateText({ model, prompt: 'Hi' });
+		} finally {
+			setModelUsageSink(undefined);
+		}
+
+		expect(records).toEqual([
+			expect.objectContaining({
+				provider: 'community',
+				inputTokens: 11,
+				outputTokens: 7,
+				credential: { id: 'cred-1' },
+			}),
+		]);
+	});
 
 	it('sends the config to the chat completions endpoint on generate', async () => {
 		responders.push(json(completion({ content: 'Hello' })));

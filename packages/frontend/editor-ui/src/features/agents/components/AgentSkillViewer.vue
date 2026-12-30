@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
 	AGENT_SKILL_DESCRIPTION_MAX_LENGTH,
@@ -179,6 +179,14 @@ const instructionsCharacterCount = computed(() =>
 		},
 	}),
 );
+const panel = useTemplateRef<HTMLElement>('panel');
+watch(
+	() => props.selectedPath,
+	() => {
+		if (panel.value) panel.value.scrollTop = 0;
+	},
+);
+
 const isSkillFileSelected = computed(() => props.selectedPath === SKILL_FILE);
 const selectedReference = computed(() =>
 	(props.skill.references ?? []).find((reference) => reference.path === props.selectedPath),
@@ -384,10 +392,27 @@ function onDiagramRenderEnd(outcome: SkillMermaidResult['outcome']) {
 		// Telemetry must not break the skill view.
 	}
 }
+
+const instructionsEditor =
+	useTemplateRef<InstanceType<typeof AgentSkillMarkdownEditor>>('instructionsEditor');
+const referenceEditor =
+	useTemplateRef<InstanceType<typeof AgentSkillMarkdownEditor>>('referenceEditor');
+
+function scrollToWorkflowMention(workflowId: string) {
+	const activeEditor = isSkillFileSelected.value ? instructionsEditor.value : referenceEditor.value;
+	activeEditor?.scrollToWorkflowMention(workflowId);
+}
+
+defineExpose({ scrollToWorkflowMention });
 </script>
 
 <template>
-	<div :class="$style.panel" data-testid="agent-skill-viewer" @click="onEditorLinkClick">
+	<div
+		ref="panel"
+		:class="$style.panel"
+		data-testid="agent-skill-viewer"
+		@click="onEditorLinkClick"
+	>
 		<template v-if="props.readOnly && isSkillFileSelected">
 			<N8nInputLabel
 				:class="$style.readOnlyField"
@@ -515,6 +540,7 @@ function onDiagramRenderEnd(outcome: SkillMermaidResult['outcome']) {
 					size="small"
 				>
 					<AgentSkillMarkdownEditor
+						ref="instructionsEditor"
 						:class="$style.editor"
 						:container-class="$style.resizable"
 						:model-value="props.skill.instructions ?? ''"
@@ -568,6 +594,7 @@ function onDiagramRenderEnd(outcome: SkillMermaidResult['outcome']) {
 				size="small"
 			>
 				<AgentSkillMarkdownEditor
+					ref="referenceEditor"
 					:class="[$style.editor, $style.referenceEditor]"
 					:model-value="selectedReference.content"
 					:placeholder="i18n.baseText('agents.builder.skills.references.content.placeholder')"

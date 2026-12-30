@@ -173,8 +173,8 @@ describe('N8nSettingsEnableRow', () => {
 		expect(emitted()['update:enabled']).toBeUndefined();
 	});
 
-	it('renders a divider and leaves the card to the page', () => {
-		const { getByTestId, queryByTestId } = render(N8nSettingsEnableRow, {
+	it('leaves the card and the dividers to the group', () => {
+		const { container, queryByTestId } = render(N8nSettingsEnableRow, {
 			props: {
 				title: 'Enable Agents',
 				description: 'Allow users to build and run agents.',
@@ -182,6 +182,7 @@ describe('N8nSettingsEnableRow', () => {
 		});
 
 		expect(queryByTestId('settings-row-group')).not.toBeInTheDocument();
-		expect(getByTestId('settings-row-divider')).toBeInTheDocument();
+		expect(queryByTestId('settings-row-divider')).not.toBeInTheDocument();
+		expect(container.firstElementChild).toHaveAttribute('data-item');
 	});
 });

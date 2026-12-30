@@ -1,0 +1,97 @@
+/** n8n syntax theme for highlight.js.
+ * Two bright colors: Accent Pink (#FF91AC, pink-500) and mint. All other syntax uses neutrals.
+ * highlight.js uses the same scope classes for all languages, so one map covers all of them.
+ * Darker steps on light surfaces and lighter steps on dark surfaces keep syntax readable.
+ **/
+@mixin tokens {
+	--code-block--color--comment: light-dark(var(--color--neutral-700), var(--color--neutral-500));
+	--code-block--color--muted: light-dark(var(--color--neutral-700), var(--color--neutral-400));
+	--code-block--color--accent: light-dark(var(--color--pink-800), var(--color--pink-500));
+	--code-block--color--string: light-dark(var(--color--mint-800), var(--color--mint-300));
+}
+
+@mixin scopes {
+	.hljs-comment,
+	.hljs-quote,
+	.hljs-doc {
+		color: var(--code-block--color--comment);
+	}
+
+	/** Muted: keywords, operators, language variables, regex, escapes. **/
+	.hljs-keyword,
+	.hljs-operator,
+	.hljs-meta,
+	.hljs-meta .hljs-keyword,
+	.hljs-variable.language_,
+	.hljs-template-tag,
+	.hljs-selector-tag,
+	.hljs-selector-attr,
+	.hljs-selector-pseudo,
+	.hljs-regexp,
+	.hljs-char.escape_,
+	.hljs-code {
+		color: var(--code-block--color--muted);
+	}
+
+	/** Accent: functions, types, tags, numbers, booleans, JSON keys, headings.
+	 * `attr` is also used for object keys in code, which stay neutral.
+	 * Only JSON keys use the accent.
+	 **/
+	.hljs-title,
+	.hljs-title.function_,
+	.hljs-title.class_,
+	.hljs-title.class_.inherited__,
+	.hljs-function,
+	.hljs-class,
+	.hljs-built_in,
+	.hljs-type,
+	.hljs-tag,
+	.hljs-name,
+	.language-json .hljs-attr,
+	.hljs-selector-id,
+	.hljs-selector-class,
+	.hljs-number,
+	.hljs-literal,
+	.hljs-variable.constant_,
+	.hljs-section {
+		color: var(--code-block--color--accent);
+	}
+
+	/** String: strings, symbols, inserted lines. **/
+	.hljs-string,
+	.hljs-meta .hljs-string,
+	.hljs-symbol,
+	.hljs-addition {
+		color: var(--code-block--color--string);
+	}
+
+	/** Text color: variables, properties, parameters, punctuation. **/
+	.hljs-variable,
+	.hljs-attr,
+	.hljs-property,
+	.hljs-attribute,
+	.hljs-params,
+	.hljs-punctuation,
+	.hljs-subst,
+	.hljs-template-variable,
+	.hljs-bullet {
+		color: inherit;
+	}
+
+	/** Danger: deleted lines. **/
+	.hljs-deletion {
+		color: var(--text-color--danger);
+	}
+
+	.hljs-link {
+		text-decoration: underline;
+	}
+
+	.hljs-emphasis {
+		font-style: italic;
+	}
+
+	.hljs-strong {
+		font-weight: var(--font-weight--bold);
+	}
+}

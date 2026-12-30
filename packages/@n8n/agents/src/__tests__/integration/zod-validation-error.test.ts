@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { describeIf, findLastTextContent } from './helpers';
 import { Agent, Tool, filterLlmMessages } from '../../index';

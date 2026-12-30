@@ -13,9 +13,11 @@ import {
 } from '@n8n/scheduler';
 import { InstanceSettings } from 'n8n-core';
 
-import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
+import { SchedulerMetricsCollector } from '@/metrics/prometheus/scheduler-metrics.collector';
 
+import { AgentQualityCheckScheduledJobOwner } from './agent-quality-check-scheduled-job-owner';
 import { AgentScheduledJobOwner } from './agent-scheduled-job-owner';
+import { AgentSessionScheduledJobOwner } from './agent-session-scheduled-job-owner';
 import { PollTriggerTaskHandler } from './poll-trigger-node/poll-trigger-task-handler';
 import { ScheduleTriggerTaskHandler } from './schedule-trigger-node/schedule-trigger-task-handler';
 import { createScheduledJobOwnerRegistry } from './scheduled-job-owner-registry';
@@ -42,11 +44,13 @@ export class DurableScheduler implements Scheduler {
 		globalConfig: GlobalConfig,
 		scheduleTriggerTaskHandler: ScheduleTriggerTaskHandler,
 		pollTriggerTaskHandler: PollTriggerTaskHandler,
-		metrics: PrometheusSchedulerMetricsService,
+		metrics: SchedulerMetricsCollector,
 		workflowOwner: WorkflowScheduledJobOwner,
 		agentOwner: AgentScheduledJobOwner,
 		systemTaskOwner: SystemTaskScheduledJobOwner,
+		agentSessionOwner: AgentSessionScheduledJobOwner,
 		eventService: EventService,
+		qualityCheckOwner: AgentQualityCheckScheduledJobOwner,
 	) {
 		const config = globalConfig.scheduler;
 		// oxlint-disable-next-line typescript/no-deprecated -- the in-memory scheduler will be removed in a future version
@@ -81,7 +85,13 @@ export class DurableScheduler implements Scheduler {
 					reconciliation: config.ownerReconciliationEnabled
 						? {
 								jobStore: jobs,
-								owners: createScheduledJobOwnerRegistry(workflowOwner, agentOwner, systemTaskOwner),
+								owners: createScheduledJobOwnerRegistry(
+									workflowOwner,
+									agentOwner,
+									systemTaskOwner,
+									qualityCheckOwner,
+									agentSessionOwner,
+								),
 								options: {
 									settleSeconds: config.ownerSettleSeconds,
 									quarantineGraceSeconds: config.ownerQuarantineGraceSeconds,

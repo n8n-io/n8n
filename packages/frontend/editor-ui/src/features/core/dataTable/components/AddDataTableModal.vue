@@ -27,9 +27,9 @@ import {
 	N8nInputLabel,
 	N8nRadioGroup,
 	N8nRadioGroupItem,
+	N8nSelect2,
 	N8nText,
 } from '@n8n/design-system';
-import { N8nSelect, N8nOption } from '@n8n/design-system/legacy';
 import { ElUpload } from 'element-plus';
 import type { UploadFile } from 'element-plus';
 
@@ -194,6 +194,12 @@ const onColumnNameChange = (index: number) => {
 const onColumnIncludedChange = () => {
 	revalidateAllColumns();
 };
+
+function onCsvColumnTypeChange(column: CsvColumn, value: string | number | undefined) {
+	if (isColumnType(value)) {
+		column.type = value;
+	}
+}
 
 const reset = (clearTableName = false) => {
 	if (clearTableName) {
@@ -486,19 +492,14 @@ function onDialogOpenUpdate(open: boolean) {
 								</div>
 							</div>
 							<div :class="$style.columnTypeWrapper">
-								<N8nSelect
-									v-model="column.type"
+								<N8nSelect2
+									:model-value="column.type"
+									:items="column.typeOptions"
+									size="large"
 									:disabled="!column.included || column.typeOptions.length === 1"
-									:class="{ 'column-type-excluded': !column.included }"
 									:data-test-id="`column-type-${index}`"
-								>
-									<N8nOption
-										v-for="option in column.typeOptions"
-										:key="option.value"
-										:value="option.value"
-										:label="option.label"
-									/>
-								</N8nSelect>
+									@update:model-value="onCsvColumnTypeChange(column, $event)"
+								/>
 							</div>
 						</div>
 					</div>
@@ -640,15 +641,7 @@ function onDialogOpenUpdate(open: boolean) {
 .columnTypeWrapper {
 	display: flex;
 	align-items: center;
-
-	:global(.column-type-excluded.n8n-select) {
-		/* stylelint-disable-next-line @n8n/css-var-naming */
-		--el-disabled-bg-color: var(--color--background--light-3);
-		--input--color--background--disabled: var(--color--background--light-3);
-		pointer-events: none;
-		cursor: not-allowed;
-		opacity: 0.6;
-	}
+	min-width: 0;
 }
 
 .inputError {

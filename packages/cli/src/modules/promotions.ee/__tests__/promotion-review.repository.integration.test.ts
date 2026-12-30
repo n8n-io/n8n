@@ -8,6 +8,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { createMember, createOwner } from '@test-integration/db/users';
 
 import type { InboxSourceBoundary } from '../../inbox/inbox-source.registry';
+import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
 import { PromotionProvider } from '../database/entities/promotion-provider.entity';
 import { PromotionEnvironmentRepository } from '../database/repositories/promotion-environment.repository';
 import { PromotionProviderRepository } from '../database/repositories/promotion-provider.repository';
@@ -43,7 +44,7 @@ beforeEach(async () => {
 	// Runs point at reviews and environments, so delete the runs first.
 	await runRepository.delete({});
 	await reviewRepository.delete({});
-	await environmentRepository.delete({});
+	await Container.get(DataSource).getRepository(PromotionEnvironment).delete({});
 	await Container.get(DataSource).getRepository(PromotionProvider).delete({});
 	await testDb.truncate(['User']);
 	owner = await createOwner();
@@ -59,14 +60,17 @@ beforeEach(async () => {
 		{},
 	);
 	providerId = provider.id;
-	const environment = await environmentRepository.insertEnvironment({
-		name: 'repo',
-		scope: 'instance',
-		providerId: provider.id,
-		remote: { schemaVersion: 1, remoteUrl: 'https://example.com/org/repo.git' },
-		direction: 'promote',
-		settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
-	});
+	const environment = await environmentRepository.insertEnvironment(
+		{
+			name: 'repo',
+			scope: 'instance',
+			providerId: provider.id,
+			remote: { schemaVersion: 1, remoteUrl: 'https://example.com/org/repo.git' },
+			direction: 'promote',
+			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
+		},
+		{},
+	);
 	environmentId = environment.id;
 });
 
@@ -191,7 +195,9 @@ describe('PromotionReviewRepository', () => {
 			{ approvedById: member.id, approvedAt: new Date() },
 		);
 
-		await environmentRepository.delete({ id: environmentId });
+		await Container.get(DataSource)
+			.getRepository(PromotionEnvironment)
+			.delete({ id: environmentId });
 		await Container.get(UserRepository).delete({ id: member.id });
 
 		const found = await reviewRepository.findByIdWithRelations(review.id);
@@ -219,9 +225,14 @@ describe('PromotionReviewRepository', () => {
 
 	it('lists by latest activity, filters by Inbox state, and counts both states', async () => {
 		const { review: open } = await insertReview();
+		const { review: changesRequested } = await insertReview();
 		const { review: merged } = await insertReview();
 		const { review: closed } = await insertReview();
 		await reviewRepository.update({ id: open.id }, { createdAt: new Date('2026-01-01') });
+		await reviewRepository.update(
+			{ id: changesRequested.id },
+			{ state: 'changes_requested', createdAt: new Date('2025-12-31') },
+		);
 		await reviewRepository.update(
 			{ id: merged.id },
 			{
@@ -242,10 +253,16 @@ describe('PromotionReviewRepository', () => {
 		const openRows = await reviewRepository.findForInbox({ state: 'open', limit: 10 }, ALL);
 		const closedRows = await reviewRepository.findForInbox({ state: 'closed', limit: 10 }, ALL);
 
-		expect(openRows.map((r) => r.id)).toEqual([open.id]);
+		expect(openRows.map((r) => r.id)).toEqual([open.id, changesRequested.id]);
 		expect(openRows[0]?.environment?.id).toBe(environmentId);
 		expect(closedRows.map((r) => r.id)).toEqual([merged.id, closed.id]);
-		expect(await reviewRepository.countForInbox(ALL)).toEqual({ open: 1, closed: 2 });
+
+		// With two queries, a merge between them counts one review as open and closed.
+		const logQuery = vi.spyOn(reviewRepository.manager.connection.logger, 'logQuery');
+		const counts = await reviewRepository.countForInbox(ALL);
+		expect(logQuery).toHaveBeenCalledOnce();
+		logQuery.mockRestore();
+		expect(counts).toEqual({ open: 2, closed: 2 });
 	});
 
 	it('pages from each Inbox boundary when reviews share a timestamp', async () => {
@@ -347,14 +364,17 @@ describe('PromotionReviewRepository', () => {
 
 	it('allows the same remote id on another environment', async () => {
 		await insertReview({ remoteReviewId: '7!1' });
-		const other = await environmentRepository.insertEnvironment({
-			name: 'other',
-			scope: 'projects',
-			providerId,
-			remote: { schemaVersion: 1, remoteUrl: 'https://example.com/org/other.git' },
-			direction: 'promote',
-			settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
-		});
+		const other = await environmentRepository.insertEnvironment(
+			{
+				name: 'other',
+				scope: 'projects',
+				providerId,
+				remote: { schemaVersion: 1, remoteUrl: 'https://example.com/org/other.git' },
+				direction: 'promote',
+				settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: true },
+			},
+			{},
+		);
 
 		const review = await reviewRepository.insertReview({
 			id: uuidv7(),

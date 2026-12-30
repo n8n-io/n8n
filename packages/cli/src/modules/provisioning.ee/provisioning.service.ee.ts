@@ -174,17 +174,22 @@ export class ProvisioningService {
 	 *   "<projectUuid>:<projectRoleDisplayName>",
 	 *   ...
 	 * ]
+	 *
+	 * A missing claim (`undefined` or `null`) means that the IdP assigns no project roles.
+	 * Some IdPs (for example Microsoft Entra ID) do not send the claim when it has no values.
 	 */
 	async provisionProjectRolesForUser(userId: string, projectIdToRoles: unknown): Promise<void> {
 		if (!(await this.isProjectRolesProvisioningEnabled())) {
 			return;
 		}
 
-		// Some IdPs send a single project role claim as a plain string instead of an array.
-		const normalizedProjectIdToRoles =
-			typeof projectIdToRoles === 'string' && projectIdToRoles.length > 0
-				? [projectIdToRoles]
-				: projectIdToRoles;
+		let normalizedProjectIdToRoles = projectIdToRoles;
+		if (projectIdToRoles === undefined || projectIdToRoles === null) {
+			normalizedProjectIdToRoles = [];
+		} else if (typeof projectIdToRoles === 'string' && projectIdToRoles.length > 0) {
+			// Some IdPs send a single project role claim as a plain string instead of an array.
+			normalizedProjectIdToRoles = [projectIdToRoles];
+		}
 
 		if (!Array.isArray(normalizedProjectIdToRoles)) {
 			this.logger.warn(

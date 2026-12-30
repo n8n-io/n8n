@@ -5,7 +5,12 @@ import { ExecutionsConfig, GlobalConfig } from '@n8n/config';
 import type { Project } from '@n8n/db';
 import { UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { ResourceAdmission, SYSTEM_TRUSTED_SOURCE_ID, TrustedSourceStore } from '@n8n/inbound-auth';
+import {
+	ResourceAdmission,
+	SsoNotAvailableError,
+	SYSTEM_TRUSTED_SOURCE_ID,
+	TrustedSourceStore,
+} from '@n8n/inbound-auth';
 import type { SecurityContext } from '@n8n/permissions';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
@@ -18,6 +23,7 @@ import {
 	ErrorReporter,
 	establishExecutionContext,
 	ExecutionContextService,
+	getAdditionalKeys,
 	WAITING_TOKEN_QUERY_PARAM,
 } from 'n8n-core';
 import type {
@@ -938,7 +944,17 @@ async function prepareWebhookAdditionalData({
 	};
 
 	const oauth2FlowProxy = Container.get(OAuth2FlowProxy);
-	additionalData.beginN8nOAuth2Flow = oauth2FlowProxy.begin.bind(oauth2FlowProxy);
+	additionalData.beginN8nOAuth2Flow = async (resourceUrl, metadata) => {
+		try {
+			return await oauth2FlowProxy.begin(resourceUrl, metadata);
+		} catch (error) {
+			// A configuration error is the one kind of error that the trigger shows to its caller.
+			if (error instanceof SsoNotAvailableError) {
+				throw new WorkflowConfigurationError(workflowStartNode, error.message);
+			}
+			throw error;
+		}
+	};
 	additionalData.completeN8nOAuth2Flow = async (code, state) =>
 		await oauth2FlowProxy.complete(code, state, {
 			method: req.method,
@@ -1035,6 +1051,8 @@ async function prepareWebhookAdditionalData({
 		// token, for example the Chat trigger when another user is signed in.
 		if (admittedBy?.resource === resource && admittedBy.token === token) {
 			recordOAuthClientUse(res, admittedBy.context, token);
+			// Use the subject that the admission verified, not the one the node passes.
+			additionalData.triggerUserId = admittedBy.context.subject.id;
 		}
 
 		const runExecutionData = getRunExecutionData();
@@ -1363,6 +1381,8 @@ export async function executeWebhook(
 		// For "onReceived" mode, we need to defer response sending until after the execution
 		// is created, so that `$execution.id` is available in response data expressions.
 		const shouldDeferOnReceivedResponse = responseMode === 'onReceived' && !responder.hasResponded;
+		// Read before the run, which also gives a new execution an id.
+		const resumesExecution = executionId !== undefined;
 
 		// Prepare execution data
 		const { runExecutionData: preparedRunExecutionData, pinData } = prepareExecutionData(
@@ -1395,6 +1415,7 @@ export async function executeWebhook(
 			projectType: project?.type,
 			userId: webhookData.userId,
 			encryptedRunnerIdentity: additionalData.encryptedRunnerIdentity,
+			...(additionalData.triggerUserId ? { triggerUserId: additionalData.triggerUserId } : {}),
 			callerAwaitsOutcome: IMMEDIATE_RESPONSE_MODES.has(responseMode) ? 'none' : 'response',
 			// A queue worker can finish before this handler registers the response mode.
 			forceFullExecutionData: useLastNodeForChatHistory,
@@ -1522,14 +1543,18 @@ export async function executeWebhook(
 		}
 
 		if (shouldDeferOnReceivedResponse) {
-			// oxlint-disable-next-line typescript/no-deprecated
-			additionalKeys.$executionId = executionId;
-			additionalKeys.$execution = {
-				id: executionId,
-				mode: executionMode === 'manual' ? 'test' : 'production',
-				resumeUrl: `${additionalData.webhookWaitingBaseUrl}/${executionId}`,
-				resumeFormUrl: `${additionalData.formWaitingBaseUrl}/${executionId}`,
-			};
+			// Use the same keys as the node context (for example `$vars`), with the id of the execution.
+			// The run data adds the resume token to the resume URLs. Pass it only when this request
+			// resumes an execution: its caller already has the token. The response of a new execution
+			// must not contain the token.
+			Object.assign(
+				additionalKeys,
+				getAdditionalKeys(
+					{ ...additionalData, executionId },
+					executionMode,
+					resumesExecution ? runExecutionData : null,
+				),
+			);
 			const evaluatedResponseData =
 				context.evaluateComplexWebhookDescriptionExpression<string>('responseData');
 

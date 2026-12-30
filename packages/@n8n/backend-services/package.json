@@ -1,17 +1,17 @@
 {
   "name": "@n8n/backend-services",
-  "version": "2.6.0",
+  "version": "2.8.0",
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json",
-    "build:unchecked": "tsc -p tsconfig.build.json --noCheck",
+    "typecheck": "tsrs --fast --noEmit",
+    "build": "tsrs --fast -p tsconfig.build.json",
+    "build:unchecked": "tsrs --fast -p tsconfig.build.json --noCheck",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "oxlint --quiet",
     "lint:fix": "oxlint --fix",
-    "watch": "tsc -p tsconfig.build.json --watch",
+    "watch": "tsrs --fast -p tsconfig.build.json --watch",
     "test": "vitest run --passWithNoTests",
     "test:unit": "vitest run --passWithNoTests",
     "test:dev": "vitest --silent=false"
@@ -29,6 +29,11 @@
       "types": "./dist/auth.d.ts",
       "module": "./src/auth.ts",
       "default": "./dist/auth.js"
+    },
+    "./observability": {
+      "types": "./dist/observability.d.ts",
+      "module": "./src/observability.ts",
+      "default": "./dist/observability.js"
     }
   },
   "files": [
@@ -49,8 +54,9 @@
     "@n8n/permissions": "workspace:*",
     "@n8n/telemetry": "workspace:*",
     "@n8n/utils": "workspace:*",
+    "@opentelemetry/api": "catalog:",
     "@types/express": "catalog:",
-    "bcryptjs": "2.4.3",
+    "bcryptjs": "catalog:",
     "cache-manager": "catalog:",
     "ioredis": "catalog:",
     "jose": "^6.2.9",
@@ -69,7 +75,7 @@
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
-    "@types/bcryptjs": "^2.4.2",
+    "@types/bcryptjs": "catalog:",
     "@types/jsonwebtoken": "catalog:",
     "@types/lodash": "catalog:",
     "@vitest/coverage-v8": "catalog:",
@@ -77,7 +83,7 @@
     "ioredis-mock": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "vitest": "catalog:",
     "vitest-mock-extended": "catalog:",
     "zod": "catalog:"

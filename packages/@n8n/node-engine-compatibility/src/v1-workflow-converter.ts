@@ -180,17 +180,12 @@ export class V1WorkflowConverter {
 			return { id: node.id, name: node.name, type: 'trigger', config };
 		}
 
-		const isTool = subNodeTrees.isSpawnable(node);
-
-		// v1 returns the error of a tool to its agent, so a tool has no error output to route.
-		if (node.onError === 'continueErrorOutput' && !isTool) {
+		if (node.onError === 'continueErrorOutput') {
 			throw new UnsupportedWorkflowError(
 				`Node "${node.name}" uses onError=continueErrorOutput, which is not supported yet.`,
 			);
 		}
-
-		// The sub-node trees check the settings of a tool.
-		if (!isTool) assertSupportedExecutionSettings(node);
+		assertSupportedExecutionSettings(node);
 
 		if (node.type === MERGE_TYPE) this.assertSupportedMergeMode(node);
 
@@ -543,10 +538,6 @@ class SubNodeTrees {
 		return [...this.spawnableByName.values()];
 	}
 
-	isSpawnable(node: INode): boolean {
-		return this.spawnableByName.has(node.name);
-	}
-
 	subNodesOf(node: INode): SubNode[] {
 		return this.subNodesByParent.get(node.name) ?? [];
 	}
@@ -579,7 +570,10 @@ class SubNodeTrees {
 
 			this.assertSupportedSubNode(source, parent);
 			assertSupportedExecutionSettings(source, UNSUPPORTED_SUB_NODE_EXECUTION_SETTINGS);
-			if (type === NodeConnectionTypes.AiTool) this.spawnableByName.set(source.name, source);
+			if (type === NodeConnectionTypes.AiTool) {
+				this.assertSupportedToolNodeSettings(source);
+				this.spawnableByName.set(source.name, source);
+			}
 
 			subNodesByKey.set(entryKey, {
 				id: source.id,
@@ -609,6 +603,19 @@ class SubNodeTrees {
 		if (source.type === TOOL_WORKFLOW_TYPE) {
 			throw new UnsupportedWorkflowError(
 				`Node "${source.name}" is a Call n8n Workflow tool, which is not supported yet.`,
+			);
+		}
+	}
+
+	/**
+	 * The UI hides continueOnFail and onError on a tool sub-node.
+	 * Engine v2 does not copy their v1 behavior on a tool yet.
+	 * TODO(CET-1298): decide how a tool handles these settings.
+	 */
+	private assertSupportedToolNodeSettings(node: INode): void {
+		if (node.continueOnFail === true || node.onError !== undefined) {
+			throw new UnsupportedWorkflowError(
+				`Sub-node "${node.name}" has an explicit continueOnFail or onError setting, which is not supported.`,
 			);
 		}
 	}

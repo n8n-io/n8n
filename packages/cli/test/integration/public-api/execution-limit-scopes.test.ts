@@ -1,4 +1,5 @@
 import { ModuleRegistry } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { ExecutionLimitAssignmentService } from '@n8n/backend-module-execution-limits';
 import { createTeamProject, testDb } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
@@ -25,6 +26,15 @@ const policyTable = () =>
 	Container.get(DataSource).getRepository<{ id: string; name: string | null }>(
 		'ExecutionLimitPolicy',
 	);
+const auditTable = () =>
+	Container.get(DataSource).getRepository<{
+		action: string;
+		policyId: string;
+		projectId: string | null;
+		scope: string | null;
+		after: unknown;
+		updatedBy: string | null;
+	}>('ExecutionLimitAudit');
 const assignmentTable = () =>
 	Container.get(DataSource).getRepository<{ policyId: string; projectId: string }>(
 		'ExecutionLimitPolicyAssignment',
@@ -40,10 +50,13 @@ let readOnlyOwner: User;
 
 const agent = (user: User = owner) => testServer.publicApiAgentFor(user);
 
-const createPolicy = async (name = `Policy ${randomUUID()}`): Promise<string> => {
+const createPolicy = async (
+	name = `Policy ${randomUUID()}`,
+	description?: string,
+): Promise<string> => {
 	const response = await agent()
 		.post('/execution-limits/policies')
-		.send({ name, periodUnit: 'month', maxExecutions: 1000 });
+		.send({ name, description, periodUnit: 'month', maxExecutions: 1000 });
 	expect(response.statusCode).toBe(201);
 	return response.body.id as string;
 };
@@ -70,27 +83,103 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 			const response = await agent().get(scopePath);
 
 			expect(response.statusCode).toBe(200);
-			expect(response.body).toEqual({ policyId: null, policyName: null });
+			expect(response.body).toEqual({ policy: null });
 		},
 	);
 
 	test.each([NEW_PROJECTS, PERSONAL_PROJECTS])(
-		'assigns a named policy to %s, then removes it with null',
+		'assigns a named policy to %s, then removes it with DELETE',
 		async (scopePath) => {
 			const policyId = await createPolicy('Standard');
-			const expected = { policyId, policyName: 'Standard' };
+			const expected = {
+				policy: {
+					id: policyId,
+					name: 'Standard',
+					description: null,
+					periodUnit: 'month',
+					maxExecutions: 1000,
+				},
+			};
 
 			const assigned = await agent().put(scopePath).send({ policyId });
 			expect(assigned.statusCode).toBe(200);
 			expect(assigned.body).toEqual(expected);
 			expect((await agent().get(scopePath)).body).toEqual(expected);
 
-			const removed = await agent().put(scopePath).send({ policyId: null });
-			expect(removed.statusCode).toBe(200);
-			expect(removed.body).toEqual({ policyId: null, policyName: null });
-			expect((await agent().get(scopePath)).body).toEqual({ policyId: null, policyName: null });
+			const removed = await agent().delete(scopePath);
+			expect(removed.statusCode).toBe(204);
+			expect(removed.body).toEqual({});
+			expect((await agent().get(scopePath)).body).toEqual({ policy: null });
 		},
 	);
+
+	test.each([NEW_PROJECTS, PERSONAL_PROJECTS])(
+		'returns the description of the scope policy for %s',
+		async (scopePath) => {
+			const policyId = await createPolicy('Described', 'Limit for trials');
+
+			const assigned = await agent().put(scopePath).send({ policyId });
+
+			expect(assigned.statusCode).toBe(200);
+			expect(assigned.body.policy.description).toBe('Limit for trials');
+			expect((await agent().get(scopePath)).body.policy.description).toBe('Limit for trials');
+		},
+	);
+
+	test.each([NEW_PROJECTS, PERSONAL_PROJECTS])(
+		'returns 204 for %s when it has no policy and records nothing',
+		async (scopePath) => {
+			const reported: unknown[] = [];
+			const listener = (event: unknown) => reported.push(event);
+			const eventService = Container.get(EventService);
+			eventService.on('execution-limit-policy-assignments-updated', listener);
+
+			try {
+				const response = await agent().delete(scopePath);
+
+				expect(response.statusCode).toBe(204);
+				expect(reported).toEqual([]);
+				expect(await auditTable().count()).toBe(0);
+			} finally {
+				eventService.off('execution-limit-policy-assignments-updated', listener);
+			}
+		},
+	);
+
+	test('reports a removed scope policy with an unassigned audit row and event', async () => {
+		const policyId = await createPolicy();
+		expect((await agent().put(NEW_PROJECTS).send({ policyId })).statusCode).toBe(200);
+		const reported: unknown[] = [];
+		const listener = (event: unknown) => reported.push(event);
+		const eventService = Container.get(EventService);
+		eventService.on('execution-limit-policy-assignments-updated', listener);
+
+		try {
+			expect((await agent().delete(NEW_PROJECTS)).statusCode).toBe(204);
+
+			expect(reported).toEqual([
+				{
+					userId: owner.id,
+					publicApi: 'other',
+					action: 'unassigned',
+					target: 'newProjects',
+					policyId,
+					projectCount: null,
+				},
+			]);
+			expect(await auditTable().findBy({ action: 'unassigned' })).toEqual([
+				expect.objectContaining({
+					policyId,
+					projectId: null,
+					scope: 'newProjects',
+					after: null,
+					updatedBy: owner.id,
+				}),
+			]);
+		} finally {
+			eventService.off('execution-limit-policy-assignments-updated', listener);
+		}
+	});
 
 	test('gives the scope policy to a new team project and keeps the policy of an existing project', async () => {
 		const existing = await createTeamProject();
@@ -116,6 +205,7 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 			expect(
 				(await agent().put(`/execution-limits/scopes/${scope}`).send({ policyId })).statusCode,
 			).toBe(400);
+			expect((await agent().delete(`/execution-limits/scopes/${scope}`)).statusCode).toBe(400);
 		},
 	);
 
@@ -126,7 +216,7 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 		const response = await agent().put(NEW_PROJECTS).send({ policyId: randomUUID() });
 
 		expect(response.statusCode).toBe(404);
-		expect((await agent().get(NEW_PROJECTS)).body.policyId).toBe(policyId);
+		expect((await agent().get(NEW_PROJECTS)).body.policy.id).toBe(policyId);
 	});
 
 	test('rejects the project-specific limits of a project with 400', async () => {
@@ -141,21 +231,24 @@ describe('Public API /api/v1/execution-limits/scopes/:scope', () => {
 		const response = await agent().put(NEW_PROJECTS).send({ policyId: own.id });
 
 		expect(response.statusCode).toBe(400);
-		expect((await agent().get(NEW_PROJECTS)).body.policyId).toBeNull();
+		expect((await agent().get(NEW_PROJECTS)).body.policy).toBeNull();
 	});
 
-	test('rejects a body with no policyId or with unknown fields with 400', async () => {
+	test('rejects a null or missing policyId, or unknown fields, with 400', async () => {
+		const policyId = await createPolicy();
+
 		expect((await agent().put(NEW_PROJECTS).send({})).statusCode).toBe(400);
-		expect((await agent().put(NEW_PROJECTS).send({ policyId: null, other: true })).statusCode).toBe(
-			400,
-		);
+		expect((await agent().put(NEW_PROJECTS).send({ policyId: null })).statusCode).toBe(400);
+		expect((await agent().put(NEW_PROJECTS).send({ policyId, other: true })).statusCode).toBe(400);
+		expect((await agent().get(NEW_PROJECTS)).body).toEqual({ policy: null });
 	});
 });
 
 describe('Public API /api/v1/execution-limits/scopes/:scope access', () => {
 	const routes = [
 		{ method: 'get', write: false },
-		{ method: 'put', write: true, body: { policyId: null } },
+		{ method: 'put', write: true, body: { policyId: randomUUID() } },
+		{ method: 'delete', write: true },
 	] as const;
 
 	// Valid input, so validation cannot answer before the check under test.

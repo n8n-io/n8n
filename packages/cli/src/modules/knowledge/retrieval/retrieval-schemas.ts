@@ -1,5 +1,5 @@
 import type { ExecutionDataStorageLocation } from '@n8n/db';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { BadRequestError } from '@n8n/errors';
 

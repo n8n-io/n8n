@@ -617,7 +617,8 @@ export class MemoryOrchestrator {
 		let calls: string | undefined;
 		if (observationalMemory?.historyRecall) {
 			const all = list.messages();
-			const visible = list.llmVisibleMessages();
+			// The index must outlive the one request that still includes fresh results.
+			const visible = list.llmVisibleMessages({ includeUnseenTools: false });
 			const kept = new Set(visible);
 			const masked = all === visible ? [] : all.filter((message) => !kept.has(message));
 			calls = renderCompactedToolCalls(
@@ -654,8 +655,8 @@ export class MemoryOrchestrator {
 		// Seed both timestamps to keep new messages after the trusted cursor.
 		if (observations.length > 0) {
 			list.seedLastCreatedAt(observations[observations.length - 1].createdAt.getTime());
-			if (cursor) list.seedLastCreatedAt(new Date(cursor.lastObservedAt).getTime());
 		}
+		if (cursor) list.seedLastCreatedAt(new Date(cursor.lastObservedAt).getTime());
 		return rendered;
 	}
 

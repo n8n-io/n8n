@@ -20,6 +20,7 @@ import type { BlockingIssue } from '@/modules/n8n-packages/n8n-packages.types';
 import type { PackageRequirementConsumer } from '@/modules/n8n-packages/spec/requirements.schema';
 
 import {
+	missingDataTableDependencies,
 	missingWorkflowDependencies,
 	placementOf,
 	sortDependencies,
@@ -31,6 +32,7 @@ import {
 	referenceFiles,
 	workflowRefs,
 	type CredentialReference,
+	type DataTableReference,
 	type ProjectLookup,
 	type VariableReference,
 	type WorkflowReference,
@@ -154,6 +156,7 @@ export type ApplyCheckInput = {
 	credentials: CredentialReference[];
 	variables: VariableReference[];
 	workflows: WorkflowReference[];
+	dataTables: DataTableReference[];
 	moves: CrossProjectMoves;
 	dependencies: ApplyDependencyFacts;
 };
@@ -185,13 +188,7 @@ export function toPreviewCheck(input: ApplyCheckInput): PromotionPreviewCheck {
 			projectOf,
 		);
 
-	const unusableWorkflows = missingWorkflowDependencies({
-		references: input.workflows,
-		inventory,
-		manifest: plan.manifest,
-		facts: input.dependencies,
-		projectOf,
-	});
+	const target = { inventory, facts: input.dependencies, projectOf };
 	const result: PromotionApplyCheck = {
 		missingProjects: plan.projectPlan.items
 			.filter(({ action }) => action === 'create')
@@ -213,7 +210,10 @@ export function toPreviewCheck(input: ApplyCheckInput): PromotionPreviewCheck {
 		accessRequirements: [],
 		conflicts: [],
 		warnings: [],
-		missingDependencies: unusableWorkflows,
+		missingDependencies: [
+			...missingWorkflowDependencies({ references: input.workflows, ...target }),
+			...missingDataTableDependencies({ references: input.dataTables, ...target }),
+		],
 	};
 
 	const handled = new Set<BlockingIssue>();
@@ -467,13 +467,10 @@ function addCredentialRules(
 	);
 	const files = new Map(inventory.credentials.map((file) => [file.credential.id, file]));
 	const workflowsById = new Map(inventory.workflows.map((workflow) => [workflow.id, workflow]));
-	// A workflow file holds no credential name, so a credential without a file takes the name of
-	// its requirement row.
-	const rowNames = new Map(
-		(plan.manifest.requirements?.credentials ?? []).map(({ id, name }) => [id, name ?? id]),
-	);
-	const nameOf = (sourceId: string, { file }: CredentialReference) =>
-		file?.credential.name ?? rowNames.get(sourceId) ?? sourceId;
+	// A credential without a file takes its name on this instance when the user can read it. Else it
+	// takes the name in workflow.json, and its id when an older branch holds no name.
+	const nameOf = (sourceId: string, { file, name }: CredentialReference) =>
+		file?.credential.name ?? dependencies.credentialNames.get(sourceId) ?? name ?? sourceId;
 
 	for (const reference of credentials) {
 		const { sourceId, expectedTypes, file, workflows } = reference;

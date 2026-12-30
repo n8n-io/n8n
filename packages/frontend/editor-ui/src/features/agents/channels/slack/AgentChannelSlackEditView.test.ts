@@ -85,7 +85,6 @@ function mountForm(
 			plugins: [createTestingPinia({ createSpy: vi.fn }), router],
 			stubs: {
 				AgentIntegrationCredentialConnection: true,
-				AgentChannelSlackManagedSettings: true,
 			},
 		},
 	});
@@ -354,7 +353,7 @@ describe('AgentChannelSlackEditView', () => {
 		await nextTick();
 
 		expect(wrapper.vm.loading).toBe(true);
-		expect(wrapper.get(switchSelector).attributes('disabled')).toBeDefined();
+		expect(wrapper.get(switchSelector).element).toBeDisabled();
 	});
 
 	it.each([false, true])(
@@ -375,6 +374,23 @@ describe('AgentChannelSlackEditView', () => {
 			});
 		},
 	);
+
+	it('allows saving the reply setting when managed Slack app settings fail to load', async () => {
+		const { wrapper, runtime } = mountForm({ savedCredentialId: 'slack-credential' }, true);
+		runtime.settingsError.value = true;
+		await nextTick();
+
+		const toggle = wrapper.get(switchSelector);
+		await userEvent.click(toggle.element);
+
+		expect(toggle.attributes('aria-checked')).toBe('true');
+		expect(wrapper.vm.currentSettings?.onlyRespondWhenMentioned).toBe(true);
+		expect(wrapper.text()).toContain("Slack app settings couldn't be loaded. Try again.");
+		expect(wrapper.vm.validationError).toBeNull();
+
+		await wrapper.vm.beforeSave();
+		expect(runtime.saveSettings).not.toHaveBeenCalled();
+	});
 
 	it('loads the saved choice and preserves the other Slack settings', async () => {
 		const savedSettings = {
@@ -416,6 +432,6 @@ describe('AgentChannelSlackEditView', () => {
 
 	it('disables the reply setting for read-only access', () => {
 		const { wrapper } = mountForm({ disabled: true });
-		expect(wrapper.get(switchSelector).attributes('disabled')).toBeDefined();
+		expect(wrapper.get(switchSelector).element).toBeDisabled();
 	});
 });

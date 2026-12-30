@@ -18,6 +18,7 @@ import {
 } from './mcp-registry-connection';
 import {
 	AI_GATEWAY_MANAGED_AUTH_TYPE,
+	isAiGatewayAction,
 	mcpRegistryExtendsCredentialSchema,
 	mcpRegistryUsesCredentialsSchema,
 	type McpRegistryAiGatewayPair,
@@ -411,6 +412,11 @@ export function serverToCredentialDescription(
 	}
 }
 
+// Marks a Gateway credits action, so the Assistant's node search can leave it out.
+export type RegistryNodeDescription = INodeTypeDescription & {
+	gatewayAction?: McpRegistryServer['status'];
+};
+
 /**
  * Registry MCP server + runtime base description → synthetic node type
  */
@@ -418,7 +424,7 @@ export function serverToNodeDescription(
 	server: McpRegistryServer,
 	baseDescription: INodeTypeDescription,
 	isKnownCredentialType: IsKnownCredentialType,
-): INodeTypeDescription | null {
+): RegistryNodeDescription | null {
 	if (
 		server.authType !== 'oauth2' &&
 		server.authType !== 'extendsCredential' &&
@@ -433,11 +439,14 @@ export function serverToNodeDescription(
 	const credentials = getNodeDescriptionCredentials(server, isKnownCredentialType);
 	if (credentials.length === 0) return null;
 
-	const displayName = `${server.title} MCP`;
-	const description = structuredClone(baseDescription);
+	// An action is named after its task ("Read web page").
+	const isAction = isAiGatewayAction(server);
+	const displayName = isAction ? server.title : `${server.title} MCP`;
+	const description: RegistryNodeDescription = structuredClone(baseDescription);
 
 	// A paired AI Gateway row stays loaded for saved workflows. Its twin offers it.
-	if (server.status === 'deprecated' || server.pairedSlug) {
+	// An action is for Agents only, so the node panel does not offer it.
+	if (server.status === 'deprecated' || server.pairedSlug || isAction) {
 		description.hidden = true;
 	} else {
 		delete description.hidden;
@@ -449,7 +458,7 @@ export function serverToNodeDescription(
 	description.defaults = { name: displayName };
 	description.credentials = credentials;
 	if (description.codex) {
-		description.codex.alias?.push(server.title, displayName);
+		if (!isAction) description.codex.alias?.push(server.title, displayName);
 		if (server.websiteUrl) {
 			description.codex.resources = { primaryDocumentation: [{ url: server.websiteUrl }] };
 		}
@@ -464,6 +473,10 @@ export function serverToNodeDescription(
 		description.properties = [authenticationProperty, ...description.properties];
 	}
 	if (server.aiGateway) addAiGatewayChoice(description, server, server.aiGateway);
+	if (isAction) {
+		description.gatewayAction = server.status;
+		return description;
+	}
 	description.builderHint = {
 		...description.builderHint,
 		searchHint: `Agent-optimised ${server.title} integration. When wiring an ai_tool to an AI Agent for ${server.title}, use THIS node, not the native action node — this variant exposes ${server.title}'s tools in the shape AI Agents expect and ships pre-configured connection details.`,

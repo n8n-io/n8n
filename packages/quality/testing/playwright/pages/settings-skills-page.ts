@@ -14,11 +14,16 @@ export class SettingsSkillsPage extends BasePage {
 
 	async openVersion(version: number) {
 		await this.getSkillDialog().getByRole('button', { name: 'Show versions' }).click();
-		await this.getSkillDialog().locator(`[data-testid="skill-version-row-${version}"]`).click();
+		// The version list is the design-system list, which names each row with its version number.
+		await this.getSkillDialog()
+			.locator(`[data-test-id="version-history-item"][data-version-id="${version}"]`)
+			.click();
 	}
 
 	async selectSkillFile(name: string) {
-		await this.getSkillDialog().getByRole('button', { name, exact: true }).click();
+		// A file is an option of the file list. Its name is the full path of the file. Compare mode
+		// and a file that blocks a save add a status to the name, so this does not find them.
+		await this.getSkillDialog().getByRole('option', { name, exact: true }).click();
 	}
 
 	getSkillDiagram(name: string) {

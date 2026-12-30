@@ -239,6 +239,47 @@ describe('PersonRepository', () => {
 		});
 	});
 
+	describe('setAnalyticsUserIdIfUnset()', () => {
+		const firstId = '019b2a6e-1111-7000-8000-000000000001';
+		const secondId = '019b2a6e-2222-7000-8000-000000000002';
+
+		it('stores the id when the person has none, and returns it', async () => {
+			const person = await createMember();
+
+			expect(await personRepository.setAnalyticsUserIdIfUnset(person.id, firstId)).toBe(firstId);
+			expect(await personRepository.findAnalyticsUserId(person.id)).toBe(firstId);
+		});
+
+		it('keeps the stored id, and returns it instead of the given one', async () => {
+			const person = await createMember();
+			await personRepository.setAnalyticsUserIdIfUnset(person.id, firstId);
+
+			expect(await personRepository.setAnalyticsUserIdIfUnset(person.id, secondId)).toBe(firstId);
+			expect(await personRepository.findAnalyticsUserId(person.id)).toBe(firstId);
+		});
+
+		it('does not load the id with the person', async () => {
+			const person = await createMember();
+			await personRepository.setAnalyticsUserIdIfUnset(person.id, firstId);
+
+			expect(await reloadPerson(person.id)).not.toHaveProperty('analyticsUserId');
+		});
+
+		it('returns null for an id that is not a person', async () => {
+			const serviceAccount = await createServiceAccount();
+
+			expect(
+				await personRepository.setAnalyticsUserIdIfUnset(serviceAccount.id, firstId),
+			).toBeNull();
+			expect(
+				await personRepository.setAnalyticsUserIdIfUnset(
+					'0e9f4d36-5a49-4c55-bb5f-9d8b9b7f0009',
+					firstId,
+				),
+			).toBeNull();
+		});
+	});
+
 	describe('forCloudHooks()', () => {
 		it('returns people only', async () => {
 			const person = await createMember();

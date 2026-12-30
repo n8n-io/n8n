@@ -1383,12 +1383,12 @@ describe('MigrationRuleDetail', () => {
 				},
 			});
 
-			await waitFor(() => {
-				const rows = screen.getAllByRole('row');
-				const firstDataRow = rows[1]; // Skip header row
-				expect(firstDataRow.textContent).toContain('Test Workflow 1');
-				expect(firstDataRow.textContent).toContain('100 runs');
+			const firstDataRow = await waitFor(() => {
+				const row = screen.getAllByRole('row')[1]; // Skip header row
+				expect(row.textContent).toContain('100 runs');
+				return row;
 			});
+			expect(firstDataRow.textContent).toContain('Test Workflow 1');
 		});
 	});
 
@@ -2062,7 +2062,7 @@ describe('MigrationRuleDetail', () => {
 
 		describe('bulk', () => {
 			const selectRow = async (workflowName: string) =>
-				await userEvent.click(within(getRow(workflowName)).getByRole('checkbox'));
+				await userEvent.click(screen.getByRole('checkbox', { name: `Select ${workflowName}` }));
 
 			it('should notify the selected owners in one request and keep the rows without an owner selected', async () => {
 				vi.mocked(breakingChangesApi.notifyFindingOwners).mockResolvedValue({

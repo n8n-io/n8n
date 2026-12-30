@@ -17,6 +17,8 @@ const props = withDefaults(
 		/** Names the item, such as "Remove Billing", because a page can hold many x buttons. */
 		actionAriaLabel: string;
 		icon?: IconName;
+		/** A short detail after the name, such as a size. */
+		meta?: string;
 		disabled?: boolean;
 		/** Hides the x while the chip stays usable, for a user who can open the item but not change it. */
 		removable?: boolean;
@@ -29,6 +31,7 @@ const props = withDefaults(
 	}>(),
 	{
 		icon: undefined,
+		meta: undefined,
 		disabled: false,
 		removable: true,
 		invalid: false,
@@ -64,6 +67,7 @@ const chipAttrs = computed(() => {
 			@click="emit('open')"
 		>
 			{{ props.name }}
+			<span v-if="props.meta" :class="$style.meta">{{ props.meta }}</span>
 		</AgentChipButton>
 		<!-- A sibling of the chip, because a button cannot hold another button. -->
 		<span v-if="showAction" :class="$style.remove">
@@ -94,8 +98,11 @@ const chipAttrs = computed(() => {
 	width: 100%;
 }
 
-// A badge on the top-right corner, so showing it does not move the chips after it.
-// The z-index keeps the part outside the chip above the next chip.
+.meta {
+	margin-inline-start: var(--spacing--3xs);
+	color: var(--text-color--subtle);
+}
+
 .remove {
 	position: absolute;
 	top: calc(-1 * var(--spacing--2xs));
@@ -105,17 +112,15 @@ const chipAttrs = computed(() => {
 	opacity: 0;
 }
 
-// Three classes, so the height wins over the button's own size class.
 .removable .remove .removeButton {
 	--button--height: var(--height--2xs);
 }
 
 .removable:hover .remove,
-.removable:focus-within .remove {
+.removable:has(:focus-visible) .remove {
 	opacity: 1;
 }
 
-// A touch screen has no hover, and the x is the only remove action on the chip.
 @media (hover: none) {
 	.removable .remove {
 		opacity: 1;

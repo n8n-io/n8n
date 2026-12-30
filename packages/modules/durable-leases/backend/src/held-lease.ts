@@ -1,7 +1,8 @@
-import type { LeaseHolderFence, LeaseRepository } from '@n8n/db';
+import type { LeaseHolderFence, LeaseRepository, StoredLeaseKey } from '@n8n/db';
 import { UnexpectedError } from '@n8n/errors';
 import { LeaseEndedError } from '@n8n/leases';
 import type { Lease, LeaseEndReason } from '@n8n/leases';
+import { raceAbort } from '@n8n/utils/race-abort';
 
 import type { LeaseTransaction } from './durable-lease.service';
 import type { FenceBound } from './fence-bound';
@@ -11,7 +12,8 @@ const MIN_SESSION_REMAINING_MS = 1000;
 
 interface HeldLeaseArgs {
 	kind: string;
-	key: string;
+	id: number;
+	key: StoredLeaseKey;
 	data: Record<string, unknown>;
 	fencingToken: number;
 	leaseSessionId: string;
@@ -21,13 +23,17 @@ interface HeldLeaseArgs {
 	onReady: () => void;
 	onFenceChecked: (held: boolean) => void;
 	remainingMs: () => number | undefined;
+	readyTimeoutMs: number;
 	fenceBound: FenceBound;
 }
 
-export class HeldLease implements Lease<LeaseTransaction> {
+/** A claimed lease of any kind. The provider gives it to the kind's handler as that kind's `Lease`. */
+export class HeldLease implements Omit<Lease<LeaseTransaction>, 'kind' | 'key'> {
 	readonly kind: string;
 
-	readonly key: string;
+	readonly id: number;
+
+	readonly key: StoredLeaseKey;
 
 	readonly data: Record<string, unknown>;
 
@@ -49,6 +55,8 @@ export class HeldLease implements Lease<LeaseTransaction> {
 
 	private readonly remainingMs: () => number | undefined;
 
+	private readonly readyTimeoutMs: number;
+
 	private readonly fenceBound: FenceBound;
 
 	private readonly controller = new AbortController();
@@ -63,6 +71,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 
 	constructor(args: HeldLeaseArgs) {
 		this.kind = args.kind;
+		this.id = args.id;
 		this.key = args.key;
 		this.data = args.data;
 		this.fencingToken = args.fencingToken;
@@ -73,6 +82,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		this.onReady = args.onReady;
 		this.onFenceChecked = args.onFenceChecked;
 		this.remainingMs = args.remainingMs;
+		this.readyTimeoutMs = args.readyTimeoutMs;
 		this.fenceBound = args.fenceBound;
 	}
 
@@ -83,7 +93,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 	get fence(): LeaseHolderFence {
 		return {
 			leaseKind: this.kind,
-			key: this.key,
+			id: this.id,
 			leaseSessionId: this.leaseSessionId,
 			fencingToken: this.fencingToken,
 		};
@@ -117,7 +127,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 		return await call;
 	}
 
-	/** Settles once the last `ready()` call settles, so the release sees whether its mark committed. */
+	/** Settles once the last `ready()` call settles, which is no later than an abort of the lease. */
 	async readyCallSettled(): Promise<void> {
 		await this.lastReadyCall?.then(
 			() => {},
@@ -128,18 +138,28 @@ export class HeldLease implements Lease<LeaseTransaction> {
 	private async markReady(): Promise<void> {
 		if (this.endReason !== undefined) throw new LeaseEndedError(this.endReason);
 		if (this.readyMarked) return;
-		const marked = await this.leases.markReadyIfStillHeld(this.fence, {});
-		// A committed mark counts for release, but only a live lease counts toward the ready gauge.
-		if (marked && !this.readyMarked) {
-			this.readyMarked = true;
-			if (!this.ended) this.onReady();
-		}
+		const marked = await raceAbort(
+			this.writeReadyMark(),
+			this.signal,
+			() => this.signal.reason as LeaseEndedError,
+		);
 		// The lease can end while `markReadyIfStillHeld` runs.
 		if (this.endReason !== undefined) throw new LeaseEndedError(this.endReason);
 		if (!marked) {
 			this.abort('lost');
 			throw new LeaseEndedError('lost');
 		}
+	}
+
+	/** Records a committed mark also when the lease ended before the write settled. */
+	private async writeReadyMark(): Promise<boolean> {
+		const marked = await this.leases.markReadyIfStillHeld(this.fence, this.readyTimeoutMs, {});
+		// A committed mark counts for release, but only a live lease counts toward the ready gauge.
+		if (marked && !this.readyMarked) {
+			this.readyMarked = true;
+			if (!this.ended) this.onReady();
+		}
+		return marked;
 	}
 
 	/**
@@ -150,7 +170,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 	async isHeld(ctx: LeaseTransaction): Promise<boolean> {
 		if (ctx.trx === undefined) {
 			throw new UnexpectedError(
-				`Lease fencing for kind "${this.kind}" and key "${this.key}" needs a transaction`,
+				`Lease fencing for kind "${this.kind}" and key ${JSON.stringify(this.key)} needs a transaction`,
 			);
 		}
 		let held = false;

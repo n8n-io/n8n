@@ -125,19 +125,13 @@ const pageTitle = computed(() =>
 watch(pageTitle, (title) => documentTitle.set(title), { immediate: true });
 const providerId = computed(() => sharedProvider.value?.id ?? createdProviderId.value);
 const providerType = computed(() => sharedProvider.value?.type ?? pickedType.value);
-// "Always required" applies only to providers that can enforce a review.
-const isReviewLocked = computed(() =>
-	providerType.value && supportsPromotionReviews(providerType.value)
-		? isAlwaysRequired.value
-		: false,
+// Only a provider that supports reviews has the review setting.
+const hasReviewSetting = computed(
+	() => !!providerType.value && supportsPromotionReviews(providerType.value),
 );
+const isReviewLocked = computed(() => (hasReviewSetting.value ? isAlwaysRequired.value : false));
 const hasHostApi = computed(
 	() => !!providerType.value && isPromotionGitHostType(providerType.value),
-);
-const createBranchLabelKey = computed(() =>
-	hasHostApi.value
-		? 'settings.promotions.environment.form.createBranch.gitlab'
-		: 'settings.promotions.environment.form.createBranch.git',
 );
 const needsRepositorySelection = computed(
 	() => hasHostApi.value && !!form.remoteUrl && !form.repositoryPath,
@@ -169,13 +163,10 @@ onMounted(async () => {
 				createBranchOnPromotion:
 					environment.direction === 'promote' && environment.settings.createBranchOnPromotion,
 			});
-		} else {
-			// The instance environments seed the shared provider, also on the project add page (LIGO-1603).
+		} else if (!isProjectEnvironment) {
+			// Only default environments share a provider. A project environment gets its own.
 			const environments = await fetchPromotionEnvironments(context, { scope: 'instance' });
-			if (
-				!isProjectEnvironment &&
-				environments.some((environment) => environment.direction === props.direction)
-			) {
+			if (environments.some((environment) => environment.direction === props.direction)) {
 				await router.replace(overview);
 				return;
 			}
@@ -212,6 +203,9 @@ function pickType(type: PromotionProviderType) {
 }
 
 function onProviderSaved(change: PromotionProviderChange) {
+	if (sharedProvider.value?.id === change.id) {
+		sharedProvider.value = { ...sharedProvider.value, name: change.name };
+	}
 	if (!loaded.value) {
 		createdProviderId.value = change.id;
 		return;
@@ -318,7 +312,12 @@ async function save() {
 			title: i18n.baseText('settings.promotions.projectEnvironments.toast.error.connect', {
 				interpolate: { name: saved.name },
 			}),
-			message: connectErrors.get(saved.id),
+			message: [
+				i18n.baseText('settings.promotions.projectEnvironments.toast.error.connect.description'),
+				connectErrors.get(saved.id),
+			]
+				.filter(Boolean)
+				.join(' '),
 			type: 'error',
 			duration: 0,
 		});
@@ -558,16 +557,20 @@ onBeforeRouteLeave(() => {
 							/>
 
 							<N8nCheckbox
-								v-if="direction === 'promote' && !isReviewsOff"
+								v-if="direction === 'promote' && !isReviewsOff && hasReviewSetting"
 								:model-value="isReviewLocked === true || form.createBranchOnPromotion"
 								:disabled="isSaving || isReviewLocked === true"
 								data-test-id="promotion-environment-create-branch"
 								@update:model-value="form.createBranchOnPromotion = $event"
 							>
 								<template #label>
-									{{ i18n.baseText(createBranchLabelKey) }}
+									{{ i18n.baseText('settings.promotions.environment.form.createBranch.gitlab') }}
 									<N8nText :class="$style.hint" size="small" color="text-light">
-										{{ i18n.baseText(`${createBranchLabelKey}.description`) }}
+										{{
+											i18n.baseText(
+												'settings.promotions.environment.form.createBranch.gitlab.description',
+											)
+										}}
 									</N8nText>
 									<N8nText
 										v-if="isReviewLocked"

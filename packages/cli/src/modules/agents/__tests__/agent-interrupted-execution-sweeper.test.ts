@@ -1,22 +1,40 @@
 import { mockLogger } from '@n8n/backend-test-utils';
 import { mock } from 'vitest-mock-extended';
 
-import type { AgentExecutionLiveness } from '../agent-execution-liveness';
+import {
+	AGENT_EXECUTION_LIVENESS_GRACE_MS,
+	AGENT_EXECUTION_OWNER_GONE_GRACE_MS,
+	AgentExecutionLiveness,
+} from '../agent-execution-liveness';
 import type { AgentExecutionService } from '../agent-execution.service';
 import { AgentInterruptedExecutionSweeper } from '../agent-interrupted-execution-sweeper';
 import type { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import type { AgentWakeService } from '../background/agent-wake.service';
 import type { AgentExecution } from '../entities/agent-execution.entity';
 import type { AgentExecutionRepository } from '../repositories/agent-execution.repository';
+import { testCluster, type TestClusterOptions } from './test-utils/cluster';
 
-function setup() {
+/**
+ * Without `cluster`, a mocked liveness returns one fixed cutoff. With
+ * `cluster`, the real liveness rules of that topology apply.
+ */
+function setup(options: { cluster?: TestClusterOptions } = {}) {
 	const repository = mock<AgentExecutionRepository>();
 	const executionService = mock<AgentExecutionService>();
 	const backgroundJobService = mock<AgentBackgroundJobService>();
 	const agentWakeService = mock<AgentWakeService>();
 	const logger = mockLogger();
-	const liveness = mock<AgentExecutionLiveness>();
-	liveness.abandonedBefore.mockReturnValue(new Date('2026-01-01T00:00:00.000Z'));
+	const cluster = testCluster(options.cluster);
+	let liveness: AgentExecutionLiveness;
+	if (options.cluster) {
+		liveness = new AgentExecutionLiveness(cluster);
+	} else {
+		const cutoff = new Date('2026-01-01T00:00:00.000Z');
+		const fixed = mock<AgentExecutionLiveness>();
+		fixed.abandonedBefore.mockReturnValue(cutoff);
+		fixed.ownerGoneAbandonedBefore.mockReturnValue(cutoff);
+		liveness = fixed;
+	}
 	const sweeper = new AgentInterruptedExecutionSweeper(
 		logger,
 		repository,
@@ -24,6 +42,7 @@ function setup() {
 		backgroundJobService,
 		agentWakeService,
 		liveness,
+		cluster,
 	);
 	return {
 		sweeper,
@@ -60,10 +79,9 @@ describe('AgentInterruptedExecutionSweeper', () => {
 
 		await sweeper.sweep();
 
-		expect(executionService.finalizeInterruptedExecution).toHaveBeenCalledWith(
-			execution,
-			new Date('2026-01-01T00:00:00.000Z'),
-		);
+		expect(executionService.finalizeInterruptedExecution).toHaveBeenCalledWith(execution, {
+			staleBefore: new Date('2026-01-01T00:00:00.000Z'),
+		});
 	});
 
 	it('leaves an execution that is newer than the liveness cutoff running', async () => {
@@ -81,6 +99,92 @@ describe('AgentInterruptedExecutionSweeper', () => {
 		await sweeper.sweep();
 
 		expect(executionService.finalizeInterruptedExecution).not.toHaveBeenCalled();
+	});
+
+	describe('owner check', () => {
+		const now = new Date('2026-01-01T00:10:00.000Z');
+		const queueCluster = (activeInstanceKeys: string[]) => ({
+			queue: true,
+			instanceKey: 'main-a',
+			activeInstanceKeys,
+		});
+		const ownedRow = (ownerKey: string, secondsAgo: number) =>
+			({
+				id: `execution-${ownerKey}`,
+				threadId: 'thread-1',
+				status: 'running',
+				startedAt: new Date(0),
+				updatedAt: new Date(now.getTime() - secondsAgo * 1000),
+				ownerKey,
+			}) as AgentExecution;
+
+		beforeEach(() => {
+			vi.useFakeTimers();
+			vi.setSystemTime(now);
+		});
+
+		afterEach(() => vi.useRealTimers());
+
+		it('interrupts a turn whose owner left the registry after the short grace', async () => {
+			const { sweeper, repository, executionService } = setup({
+				cluster: queueCluster(['main-a']),
+			});
+			const row = ownedRow('worker-gone', 80);
+			repository.findRunning.mockResolvedValue([row]);
+
+			await sweeper.sweep();
+
+			expect(executionService.finalizeInterruptedExecution).toHaveBeenCalledWith(row, {
+				staleBefore: new Date(now.getTime() - AGENT_EXECUTION_OWNER_GONE_GRACE_MS),
+			});
+		});
+
+		it('interrupts a turn whose owner is alive only after the liveness grace', async () => {
+			const { sweeper, repository, executionService } = setup({
+				cluster: queueCluster(['main-a', 'worker-b']),
+			});
+			const row = ownedRow('worker-b', 100);
+			repository.findRunning.mockResolvedValue([row]);
+
+			await sweeper.sweep();
+
+			expect(executionService.finalizeInterruptedExecution).toHaveBeenCalledWith(row, {
+				staleBefore: new Date(now.getTime() - AGENT_EXECUTION_LIVENESS_GRACE_MS),
+			});
+		});
+
+		it('keeps a turn whose owner left the registry but still heartbeats the row', async () => {
+			const { sweeper, repository, executionService } = setup({
+				cluster: queueCluster(['main-a']),
+			});
+			repository.findRunning.mockResolvedValue([ownedRow('worker-gone', 10)]);
+
+			await sweeper.sweep();
+
+			expect(executionService.finalizeInterruptedExecution).not.toHaveBeenCalled();
+		});
+
+		it('uses the liveness grace for a turn whose owner is alive', async () => {
+			const { sweeper, repository, executionService } = setup({
+				cluster: queueCluster(['main-a', 'worker-b']),
+			});
+			repository.findRunning.mockResolvedValue([ownedRow('worker-b', 50)]);
+
+			await sweeper.sweep();
+
+			expect(executionService.finalizeInterruptedExecution).not.toHaveBeenCalled();
+		});
+
+		it('ignores the registry when its read does not contain this process', async () => {
+			const { sweeper, repository, executionService } = setup({
+				cluster: queueCluster([]),
+			});
+			repository.findRunning.mockResolvedValue([ownedRow('worker-b', 50)]);
+
+			await sweeper.sweep();
+
+			expect(executionService.finalizeInterruptedExecution).not.toHaveBeenCalled();
+		});
 	});
 
 	it('always runs full reconciliation so sub-agent and workflow jobs never strand', async () => {

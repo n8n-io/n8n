@@ -8,7 +8,12 @@ import type { CodeHealthContext } from '../context.js';
 
 // Require an explicit tag separator before @sha256 (e.g. `n8nio/base:26.13.1@sha256:<64-hex>`).
 const PINNED_TAG_AND_DIGEST = /^[^@\s]+:[^:@\s]+@sha256:[a-f0-9]{64}$/;
-const NON_PIN_IMAGE_VARS = new Set(['IMAGE_BASE_NAME', 'RUNNERS_IMAGE_BASE_NAME', 'IMAGE_TAG']);
+const NON_PIN_IMAGE_VARS = new Set([
+	'IMAGE_BASE_NAME',
+	'RUNNERS_IMAGE_BASE_NAME',
+	'IMAGE_TAG',
+	'DOCKER_BUILD_BASE_IMAGE',
+]);
 
 const BAKE_OWNED_DOCKERFILES = [
 	'docker/images/n8n/Dockerfile*',
@@ -17,18 +22,13 @@ const BAKE_OWNED_DOCKERFILES = [
 	'docker/images/node-pc/Dockerfile*',
 ];
 
-// `Dockerfile.distroless` deletes `node_modules/.modules.yaml` before rebuilding `isolated-vm`.
-const NPM_REBUILD_EXEMPT_FILES = new Set(['docker/images/runners/Dockerfile.distroless']);
-
 const NATIVE_BUILD_FORBIDDEN = [
 	{
-		id: 'npm-rebuild',
 		pattern: /\bnpm\s+rebuild\b/,
 		message:
 			'Avoid `npm rebuild` in native-module Docker stages. Invoke bundled `node-gyp.js rebuild --release` directly.',
 	},
 	{
-		id: 'npx-node-gyp',
 		pattern: /\bnpx\s+node-gyp\b/,
 		message: "Avoid `npx node-gyp` in Dockerfiles. Use npm's bundled `node-gyp.js` path directly.",
 	},
@@ -199,7 +199,6 @@ export class DockerConventionsRule extends BaseRule<CodeHealthContext> {
 		});
 
 		for (const filePath of allDockerfiles) {
-			const relPosix = path.relative(rootDir, filePath).split(path.sep).join('/');
 			const lines = fs.readFileSync(filePath, 'utf-8').split('\n');
 			const isBakeOwned = bakeOwned.has(filePath);
 
@@ -222,8 +221,7 @@ export class DockerConventionsRule extends BaseRule<CodeHealthContext> {
 					}
 				}
 
-				for (const { id, pattern, message } of NATIVE_BUILD_FORBIDDEN) {
-					if (id === 'npm-rebuild' && NPM_REBUILD_EXEMPT_FILES.has(relPosix)) continue;
+				for (const { pattern, message } of NATIVE_BUILD_FORBIDDEN) {
 					if (pattern.test(trimmed)) {
 						violations.push(this.createViolation(filePath, i + 1, 1, message));
 					}

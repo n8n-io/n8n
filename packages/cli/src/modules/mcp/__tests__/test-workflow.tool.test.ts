@@ -26,6 +26,7 @@ import { McpService } from '@/modules/mcp/mcp.service';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
+import { reasonOfErrorResult } from '../mcp-tool-error-reason';
 import { McpExecutionTimeoutError, WorkflowAccessError } from '../mcp.errors';
 import { createWorkflow } from './mock.utils';
 import { REDACTION_CHECK_FAILED_MESSAGE } from '../tools/execution-utils';
@@ -1264,6 +1265,7 @@ describe('test-workflow MCP tool', () => {
 				status: 'error',
 				error: expect.stringContaining('timed out'),
 			});
+			expect(reasonOfErrorResult(result, undefined)).toEqual({ errorReason: 'still_running' });
 		});
 
 		test('records whether a custom timeout was provided in telemetry', async () => {

@@ -29,12 +29,14 @@ describe('toBackgroundJobsResponse', () => {
 		expect(response.pendingTaskIds).toEqual(['completed', 'failed']);
 	});
 
-	it('gives the plan task, the stop request, the end time and a redacted approval', () => {
+	it('gives the sub-agent, its thread, the plan task, the stop request, the end time and a redacted approval', () => {
 		const settledAt = new Date('2026-12-09T10:05:00.000Z');
 
 		const response = toBackgroundJobsResponse([
 			job({
 				status: 'suspended',
+				subAgentId: 'browser-agent',
+				childThreadId: 'child-thread-1',
 				planId: 'plan-1',
 				planTaskId: 'task-1',
 				pauseRequestId: 'pause-1',
@@ -52,6 +54,8 @@ describe('toBackgroundJobsResponse', () => {
 				id: 'job-1',
 				title: 'Find the price',
 				kind: 'subagent',
+				subAgentId: 'browser-agent',
+				childThreadId: 'child-thread-1',
 				status: 'suspended',
 				planTask: { planId: 'plan-1', planTaskId: 'task-1' },
 				pauseRequested: true,
@@ -64,6 +68,61 @@ describe('toBackgroundJobsResponse', () => {
 				settledAt: '2026-12-09T10:05:00.000Z',
 			},
 		]);
+	});
+
+	it('shows the fields of a new credential on its card, but still removes a value that looks like a secret', () => {
+		const [task] = toBackgroundJobsResponse([
+			job({
+				status: 'suspended',
+				approval: {
+					runId: 'background-job-job-1',
+					toolCallId: 'token-1',
+					suspendPayload: {
+						toolName: 'browser_create_credential',
+						args: {
+							type: 'oAuth2Api',
+							data: {
+								accessTokenUrl: 'https://example.com/token',
+								clientSecret: 'from the page',
+								note: 'key sk-ant-abcdefghijklmnopqrst',
+							},
+						},
+					},
+				},
+			}),
+		]).tasks;
+
+		expect(task.approval?.suspendPayload).toEqual({
+			toolName: 'browser_create_credential',
+			args: {
+				type: 'oAuth2Api',
+				data: {
+					accessTokenUrl: 'https://example.com/token',
+					clientSecret: 'from the page',
+					note: 'key [REDACTED]',
+				},
+			},
+		});
+	});
+
+	it('gives a redacted user action in its own field', () => {
+		const [task] = toBackgroundJobsResponse([
+			job({
+				status: 'suspended',
+				userAction: {
+					runId: 'background-job-job-1',
+					toolCallId: 'token-1',
+					suspendPayload: { type: 'userAction', reason: 'Sign in.', password: 'hunter2' },
+				},
+			}),
+		]).tasks;
+
+		expect(task.userAction).toEqual({
+			runId: 'background-job-job-1',
+			toolCallId: 'token-1',
+			suspendPayload: { type: 'userAction', reason: 'Sign in.', password: '[REDACTED]' },
+		});
+		expect(task).not.toHaveProperty('approval');
 	});
 
 	it.each([

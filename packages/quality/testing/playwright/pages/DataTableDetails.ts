@@ -98,10 +98,7 @@ export class DataTableDetails extends BasePage {
 			.first();
 		await nameInput.fill(name);
 
-		const typeSelect = this.page
-			.getByTestId('add-column-popover-content')
-			.locator('.n8n-select')
-			.first();
+		const typeSelect = this.getAddColumnPopoverContent().getByTestId('add-column-type-select');
 		await typeSelect.click();
 
 		const typeLabel = type === 'date' ? 'datetime' : type;

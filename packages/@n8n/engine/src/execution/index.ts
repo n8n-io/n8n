@@ -8,17 +8,27 @@ export type {
 	StartExecutionRequest,
 	StartExecutionResult,
 } from './start-execution.service';
-export { isLiveExecutionStatus, STEP_KINDS, stepKeyId } from './execution.types';
+export {
+	isLiveExecutionStatus,
+	isRetryWaitDeclaration,
+	STEP_KINDS,
+	stepKeyId,
+} from './execution.types';
 export type {
 	ActionDeclaration,
+	ActionInput,
+	ActionOutcome,
 	ActionsDeclaration,
 	CallerContext,
+	Continuation,
+	ContinuationRound,
 	SubExecutionOutcome,
 	SubExecutionResult,
 	SubExecutionResumeCause,
 	ExecutionMode,
 	ExecutionStatus,
 	ExecutorWaitDeclaration,
+	RetryWaitDeclaration,
 	ErrorSourceLink,
 	ParentLink,
 	StepError,
@@ -56,6 +66,8 @@ export type {
 	ExecutionListFilter,
 	ExecutionProgressView,
 	StepProgressView,
+	StepJournalEntryView,
+	StepJournalFilter,
 	StepView,
 } from './execution-view-store';
 export { StepNotFoundError } from './step-store';
@@ -65,9 +77,13 @@ export type {
 	DueStep,
 	NewSpawnedSteps,
 	NewStepRecord,
+	RoundProgress,
 	RoundRecord,
+	NumberedRoundRecord,
+	SpawnedStepOutcome,
 	StaleQueuedStep,
 	StaleRunningStep,
+	StaleRoundStep,
 	StaleSettledStep,
 	GraphStepRecord,
 	SpawnedStepRecord,
@@ -82,6 +98,8 @@ export { ExecutionStartHandler } from './execution-start-handler';
 export { ExecutionQueryService } from './execution-query.service';
 export { OrchestrationWorker } from './orchestration-worker';
 export { StepSettledHandler } from './step-settled-handler';
+export { neverRetry, type RetryDecision } from './retry-decision';
+export { retryByNodePolicy } from './retry-policy';
 export { RoundRecordedHandler } from './round-recorded-handler';
 export { StepReadyHandler } from './step-ready-handler';
 export { attachStepErrorDetails, stepErrorDetails } from './step-error-details';
@@ -91,6 +109,11 @@ export {
 	DEFAULT_WAIT_SWEEP_BATCH_SIZE,
 	DEFAULT_WAIT_SWEEP_INTERVAL_MS,
 } from './wait-sweeper';
+export {
+	TimeoutSweeper,
+	DEFAULT_TIMEOUT_SWEEP_BATCH_SIZE,
+	DEFAULT_TIMEOUT_SWEEP_INTERVAL_MS,
+} from './timeout-sweeper';
 export { ExecutionFileCleanup } from './execution-file-cleanup';
 export { ResumeRejectedError, ResumeRequestService } from './resume-request.service';
 export type {
