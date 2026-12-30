@@ -545,8 +545,11 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 			repeatStreaks.set(node.name, { key: cacheKey, count: repeats });
 			if (cached) {
 				// Join before the delay: the first caller can stop during it, and then ends the generation.
-				const shared = awaitGeneration(cached, signal);
-				await sleep(CACHED_REPLY_DELAY_MS);
+				// Wait for both, so a generation that fails during the delay has a caller that handles it.
+				const [shared] = await Promise.all([
+					awaitGeneration(cached, signal),
+					sleep(CACHED_REPLY_DELAY_MS),
+				]);
 				if (repeats > MAX_CACHED_REPLIES) {
 					throw new OperationalError(
 						`The mock served the same answer to this request ${MAX_CACHED_REPLIES} times in a row. The node is likely in a loop, for example asking for the next page of a list forever`,
@@ -555,7 +558,7 @@ export function createLlmMockHandler(options?: MockHandlerOptions): SignalAwareM
 				Container.get(Logger).debug(
 					`[EvalMock] Serving cached mock for ${requestOptions.method ?? 'GET'} ${extractEndpoint(requestOptions.url, options?.redactSecrets)} ("${node.name}")`,
 				);
-				const response = cloneMockResponse(await shared);
+				const response = cloneMockResponse(shared);
 				if (signal?.aborted) return buildCancelledResponse();
 				if (!testChat) record(requestOptions, node.name, response);
 				return response;

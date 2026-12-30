@@ -12,7 +12,7 @@ import type {
 import { LlmMockSimulationBackend } from '../llm-mock-simulation-backend';
 import { simulatorModel } from './simulator-model.fixture';
 
-mockInstance(Logger);
+const loggerInstance = mockInstance(Logger);
 
 /** The real mocks and the real agent loop. Only the provider is fake. */
 
@@ -255,6 +255,31 @@ describe('LLM mock of one test chat', () => {
 			const saved = (await backend.saveWorld(world.worldId)) ?? '';
 			expect(saved.match(/chat\.postMessage/g)).toHaveLength(1);
 			expect(saved.match(/create_page/g)).toHaveLength(1);
+		});
+
+		it('gives each caller an error when a shared write fails while the second one still waits', async () => {
+			const { backend, input, hold } = setup();
+			const world = await backend.openWorld(input);
+			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+			// No submission, so the mock wants to log a retry. A log that throws rejects the generation.
+			loggerInstance.warn.mockImplementationOnce(() => {
+				throw new Error('no log');
+			});
+			const unhandled = vi.fn();
+			process.on('unhandledRejection', unhandled);
+			const { held, release } = hold(1);
+
+			const first = send(world, 'POST', POST_MESSAGE, { text: 'Hi' });
+			const second = send(world, 'POST', POST_MESSAGE, { text: 'Hi' });
+			await held;
+			release();
+			await first;
+			await new Promise((resolve) => setImmediate(resolve));
+			await vi.advanceTimersByTimeAsync(1_000);
+
+			await expect(second).resolves.toMatchObject({ outcome: 'unavailable' });
+			process.off('unhandledRejection', unhandled);
+			expect(unhandled).not.toHaveBeenCalled();
 		});
 
 		it('makes a second object for an identical second write, and shows the last write to a read', async () => {
