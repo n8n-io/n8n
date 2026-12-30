@@ -68,7 +68,7 @@ jobs:
       # Build still uses the Turbo build cache.
       - name: Run Integration Tests
         env:
-          TURBO_FORCE: ${{ inputs.changed-files == '' || contains(inputs.changed-files, '.github/workflows/test-db-reusable.yml') || contains(inputs.changed-files, '.github/scripts/db-test-matrix.mjs') }}
+          TURBO_FORCE: 'true'
         run: ${{ matrix.test-cmd }}
 
       # A packaged backend module opts in by defining `test:postgres`.
@@ -76,7 +76,7 @@ jobs:
         if: matrix.packaged-modules-cmd != ''
         env:
           COVERAGE_ENABLED: 'false'
-          TURBO_FORCE: ${{ inputs.changed-files == '' || contains(inputs.changed-files, '.github/workflows/test-db-reusable.yml') || contains(inputs.changed-files, '.github/scripts/db-test-matrix.mjs') }}
+          TURBO_FORCE: 'true'
         run: ${{ matrix.packaged-modules-cmd }}
 
       # Regenerates the schema docs for this leg's database (sqlite temp file /

@@ -103,6 +103,7 @@ jobs:
       - name: Test Unit (backend)
         shell: bash
         env:
+          TURBO_FORCE: 'true'
           GROUP: ${{ matrix.group }}
         run: |
           longest=(@n8n/instance-ai @n8n/n8n-nodes-langchain n8n-workflow @n8n/agents @n8n/db n8n-core)
@@ -117,6 +118,8 @@ jobs:
           node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:unit --scoped-task=test:changed --continue --concurrency=2 "${filters[@]}" --summarize
 
       - name: Test Unit (rig)
+        env:
+          TURBO_FORCE: 'true'
         if: ${{ !cancelled() && matrix.group == 'remaining' && (inputs.changedFiles == '' || contains(inputs.changedFiles, 'scripts/experimental/rig/')) }}
         run: pnpm --filter=@n8n/rig test:unit
 
@@ -169,6 +172,7 @@ jobs:
 
       - name: Test Unit (cli, scoped)
         env:
+          TURBO_FORCE: 'true'
           VITEST_SHARD: ${{ matrix.shard }}/2
         run: VITEST_MAX_WORKERS="$(nproc)" node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:unit --scoped-task=test:unit:changed --filter=n8n --only --summarize
 
@@ -226,6 +230,8 @@ jobs:
       # run serially to avoid cross-package interference. Unit jobs above
       # don't need this because they isolate per-process.
       - name: Test Integration (backend, except cli)
+        env:
+          TURBO_FORCE: 'true'
         run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:integration --continue --concurrency=1 --filter='!./packages/frontend/**' --filter='!./packages/modules/*/frontend' --filter='!n8n' --summarize
 
       - name: Send Test Stats
@@ -277,6 +283,7 @@ jobs:
 
       - name: Test Integration (cli, scoped)
         env:
+          TURBO_FORCE: 'true'
           VITEST_SHARD: ${{ matrix.shard }}/3
         run: VITEST_MAX_WORKERS="$(nproc)" node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:integration ${{ !inputs.fullCliIntegration && '--scoped-task=test:integration:changed' || '' }} --filter=n8n --only --summarize
 
@@ -326,6 +333,8 @@ jobs:
       # One package runs on this runner, so use every CPU. The CI default
       # (half the CPUs) is for jobs that run many suites at once.
       - name: Test Nodes
+        env:
+          TURBO_FORCE: 'true'
         run: VITEST_MAX_WORKERS="$(nproc)" node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --filter=n8n-nodes-base --summarize
 
       - name: Send Test Stats
@@ -380,12 +389,14 @@ jobs:
       - name: Test frontend packages
         if: matrix.shard == 'packages'
         env:
+          TURBO_FORCE: 'true'
           VITEST_MAX_WORKERS: '2'
         run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --continue --concurrency=2 --filter='./packages/frontend/**' --filter='./packages/modules/*/frontend' --filter='!n8n-editor-ui' --only --summarize
 
       - name: Test editor
         if: matrix.shard != 'packages'
         env:
+          TURBO_FORCE: 'true'
           VITEST_SHARD: ${{ matrix.shard }}/4
         run: VITEST_MAX_WORKERS="$(nproc)" node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test --scoped-task=test:changed --filter=n8n-editor-ui --only --summarize
 

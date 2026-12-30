@@ -53,6 +53,7 @@ export const createBaseInlineConfig = (options: InlineConfig = {}): InlineConfig
 	// Tests near the 5 s vitest default fail on a busy CI runner, and master runs do
 	// not retry. Keep in sync with `frontend.ts`.
 	testTimeout: 10_000,
+	sequence: { shuffle: { files: true } },
 	// Inline so vitest maps the `vitest` import inside it to the running instance.
 	// Externalized, pnpm can link it to a second vitest copy, which breaks snapshot state.
 	server: { deps: { inline: ['vitest-mock-extended'] } },
