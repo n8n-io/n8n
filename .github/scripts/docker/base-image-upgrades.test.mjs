@@ -499,12 +499,11 @@ describe('renderBody', () => {
 		);
 	});
 
-	it('makes the PR not ready for auto-merge when an upgrade adds a package', () => {
-		const body = renderBody([], { newPackages: ['libfoo'], runUrl });
-		assert.match(
-			body,
-			/\*\*Ready for auto-merge: no\.\*\* .* Reasons: an upgrade adds packages to the image \(libfoo\)\./,
-		);
+	it('lists the new packages of an upgrade and stays ready for auto-merge', () => {
+		const body = renderBody([], { newPackages: ['libfoo', 'libbar'], runUrl });
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
+		assert.match(body, /New packages: `libfoo`, `libbar`\./);
+		assert.doesNotMatch(renderBody([], { runUrl }), /New packages/);
 	});
 });
 

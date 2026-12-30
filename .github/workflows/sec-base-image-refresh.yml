@@ -111,7 +111,7 @@ jobs:
             fi
           done
 
-      # A manual run skips the upstream gate (UPSTREAM_GATE_HOURS). These exceptions require review.
+      # A manual run skips the upstream gate (UPSTREAM_GATE_HOURS). These digests require a review.
       - name: Find candidate digests
         env:
           EVENT: ${{ github.event_name }}
@@ -169,7 +169,7 @@ jobs:
       - name: Reset the bake file
         run: git checkout -- docker/docker-bake.hcl
 
-      # Digests that add a package get their own PR without auto-merge.
+      # Digests that skipped the upstream gate get their own PR without auto-merge.
       - name: Prepare the review PR
         id: review
         run: |

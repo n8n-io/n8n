@@ -373,7 +373,7 @@ describe('renderBody', () => {
 					publishedAt: '2026-11-24T02:30:00Z',
 					runUrl: 'https://github.com/n8n-io/n8n/actions/runs/7',
 					gateSkipped: false,
-					platforms: [{ platform: 'linux/amd64', removed: [openssh] }],
+					platforms: [{ platform: 'linux/amd64', removed: [openssh], addedPackages: ['libfido2'] }],
 				},
 			],
 			{ runUrl: 'https://github.com/n8n-io/n8n/actions/runs/8' },
@@ -385,6 +385,7 @@ describe('renderBody', () => {
 		);
 		assert.doesNotMatch(body, /skipped the 24-hour gate/);
 		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
+		assert.match(body, /New packages: `libfido2`\./);
 	});
 
 	it('lists the findings that the rebuilt base adds', () => {
