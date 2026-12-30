@@ -1,3 +1,4 @@
+import { fireEvent } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createPinia, setActivePinia } from 'pinia';
 import { nextTick } from 'vue';
@@ -226,5 +227,40 @@ describe('RunDataSearch', () => {
 
 		await rerender({ modelValue: '' });
 		expect(container.querySelector('.ioSearchOpened')).not.toBeInTheDocument();
+	});
+
+	it('keeps the text when the input unmounts before the debounce ends', async () => {
+		const { getByRole, emitted, unmount } = renderComponent({
+			pinia,
+			props: { modelValue: '' },
+		});
+
+		await fireEvent.update(getByRole('textbox'), 'zzz');
+		unmount();
+
+		expect(emitted('update:modelValue')).toContainEqual(['zzz']);
+	});
+
+	it('does not send the text again after ESC cancels it', async () => {
+		vi.useFakeTimers();
+		try {
+			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+			const onUpdate = vi.fn();
+			const { getByRole, unmount } = renderComponent({
+				pinia,
+				props: { modelValue: '', 'onUpdate:modelValue': onUpdate },
+			});
+			const input = getByRole('textbox');
+
+			await user.click(input);
+			await fireEvent.update(input, 'zzz');
+			await user.keyboard('{Escape}');
+			vi.advanceTimersByTime(1000);
+			unmount();
+
+			expect(onUpdate.mock.calls).toEqual([['']]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
