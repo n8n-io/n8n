@@ -38,30 +38,6 @@ describe('getSystemPrompt — cloud browser', () => {
 		expect(section).not.toContain('n8n Assistant can reuse');
 	});
 
-<<<<<<< HEAD
-=======
-	it('explains each state that a running browser task can have', () => {
-		const section = cloudBrowserSection();
-
-		// The names must match the states in the `<running-tasks>` block.
-		expect(section).toContain('`state`, `hostname` and `since`');
-		for (const state of [
-			'working',
-			'waitingForApproval',
-			'waitingForSignIn',
-			'waitingForUserAction',
-			'userInControl',
-		]) {
-			expect(section).toContain(`  - \`${state}\`: `);
-		}
-	});
-
-	it('tells the model to keep one task for each goal', () => {
-		expect(cloudBrowserSection()).toContain(
-			'When a listed task has the same goal, do not start a second one',
-		);
-	});
-
 	it('tells the model when to cancel a task', () => {
 		const section = cloudBrowserSection();
 
@@ -72,7 +48,6 @@ describe('getSystemPrompt — cloud browser', () => {
 		expect(section).toContain('Never cancel a task only because it has waited for a long time');
 	});
 
->>>>>>> 82d6c8530 (feat(ai-builder): Let the Assistant cancel its background tasks (#48924))
 	it('names the start tool when the cloud browser is on', () => {
 		expect(cloudBrowserSection()).toContain(ORCHESTRATION_TOOL_IDS.START_CLOUD_BROWSER_TASK);
 	});
