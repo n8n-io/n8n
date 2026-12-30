@@ -14,6 +14,7 @@ import type { ProjectRole, Scope } from '@n8n/permissions';
 import type { FrontendSettings, ProjectPoolSettingsResponse } from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { ResponseError } from '@n8n/rest-api-client/utils';
+import { AxiosError, type AxiosResponse } from 'axios';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import * as workflowReviewsApi from '@/features/workflow-reviews/workflowReviews.api';
 import * as restApiClient from '@n8n/rest-api-client';
@@ -647,6 +648,25 @@ describe('useProjectsStore.getResourceCounts', () => {
 	it('still counts the other resources when the collections cannot be read', async () => {
 		vi.mocked(collectionsApi.fetchProjectCollectionCount).mockRejectedValue(
 			new ResponseError('Forbidden', { httpStatusCode: 403 }),
+		);
+
+		const counts = await useProjectsStore().getResourceCounts('project-1');
+
+		expect(counts).toEqual({ credentials: 1, workflows: 2, dataTables: 0 });
+	});
+
+	it('still counts the other resources when the knowledge module is off', async () => {
+		vi.mocked(collectionsApi.fetchProjectCollectionCount).mockRejectedValue(
+			new AxiosError(
+				'Request failed with status code 404',
+				'ERR_BAD_REQUEST',
+				undefined,
+				undefined,
+				{
+					status: 404,
+					data: '<!DOCTYPE html>',
+				} as AxiosResponse,
+			),
 		);
 
 		const counts = await useProjectsStore().getResourceCounts('project-1');

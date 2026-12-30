@@ -41,7 +41,6 @@ const isCollectionsEnabled = useIsCollectionsEnabled();
 
 // The message for an empty project joins the resources with "or", not "and".
 // So it needs its own texts.
-// Name collections also when the switch is off but the project still has some.
 const showsCollections = computed(
 	() => isCollectionsEnabled.value || (props.resourceCounts.collections ?? 0) > 0,
 );

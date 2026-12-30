@@ -37,7 +37,6 @@ export async function fetchProjectCollections(
 	);
 }
 
-/** How many collections the project owns. The server answers also when collections are off. */
 export async function fetchProjectCollectionCount(
 	context: IRestApiContext,
 	projectId: string,

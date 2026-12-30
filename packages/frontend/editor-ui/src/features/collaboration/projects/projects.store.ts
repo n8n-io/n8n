@@ -22,6 +22,7 @@ import type { IWorkflowDb } from '@/Interface';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { STORES } from '@n8n/stores';
 import { ResponseError } from '@n8n/rest-api-client/utils';
+import { isAxiosError } from 'axios';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { getResourcePermissions } from '@n8n/permissions';
 import type {
@@ -53,6 +54,18 @@ export type ResourceCounts = {
 	 */
 	collections?: number;
 };
+
+function getHttpStatus(error: unknown): number | undefined {
+	if (error instanceof ResponseError) {
+		return error.httpStatusCode;
+	}
+
+	if (isAxiosError(error)) {
+		return error.response?.status;
+	}
+
+	return undefined;
+}
 
 export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 	const route = useRoute();
@@ -366,16 +379,14 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 		return undefined;
 	};
 
-	// Count the collections also when the collections switch is off. They stay in the project,
-	// and a delete without a transfer removes them.
 	const countProjectCollections = async (projectId: string): Promise<number | undefined> => {
 		try {
 			return await fetchProjectCollectionCount(rootStore.restApiContext, projectId);
 		} catch (error) {
 			// Make sure that an unexpected error stops the dialog, so a project never looks empty by mistake.
-			const isCountUnavailable =
-				error instanceof ResponseError &&
-				(error.httpStatusCode === 403 || error.httpStatusCode === 404);
+			// A 404 without a JSON body comes when the knowledge module is off.
+			const httpStatus = getHttpStatus(error);
+			const isCountUnavailable = httpStatus === 403 || httpStatus === 404;
 			if (!isCountUnavailable) {
 				throw error;
 			}
