@@ -570,6 +570,92 @@ describe('credentials.store', () => {
 		});
 	});
 
+	describe('isWaitingForUsableCredentials', () => {
+		const credential = (id: string) =>
+			({ id, name: 'Same name', type: 'slackApi' }) as ICredentialsResponse;
+
+		it('is true while a scope loads again and the list has another scope', async () => {
+			const store = useCredentialsStore();
+			vi.mocked(credentialsApi.getUsableCredentials)
+				.mockResolvedValueOnce([credential('y')])
+				.mockResolvedValueOnce([credential('x')]);
+			await store.fetchUsableCredentials({ workflowId: 'b' });
+			await store.fetchUsableCredentials({ workflowId: 'a' });
+
+			const { promise, resolve } = Promise.withResolvers<ICredentialsResponse[]>();
+			vi.mocked(credentialsApi.getUsableCredentials).mockReturnValueOnce(promise);
+			const load = store.fetchUsableCredentials({ workflowId: 'b' });
+			let done = false;
+			const waiting = store.waitForUsableCredentials().then(() => {
+				done = true;
+			});
+
+			expect(store.isWaitingForUsableCredentials).toBe(true);
+			await Promise.resolve();
+			expect(done).toBe(false);
+
+			resolve([credential('y')]);
+			await Promise.all([load, waiting]);
+			expect(store.isWaitingForUsableCredentials).toBe(false);
+			expect(Object.keys(store.state.credentials)).toEqual(['y']);
+		});
+
+		it('is false while the scope of the list refreshes', async () => {
+			const store = useCredentialsStore();
+			vi.mocked(credentialsApi.getUsableCredentials).mockResolvedValueOnce([]);
+			await store.fetchUsableCredentials({ workflowId: 'a' });
+
+			vi.mocked(credentialsApi.getUsableCredentials).mockReturnValueOnce(new Promise(() => {}));
+			void store.fetchUsableCredentials({ workflowId: 'a' });
+
+			expect(store.isWaitingForUsableCredentials).toBe(false);
+		});
+
+		it('is true before the request when the request waits', async () => {
+			const store = useCredentialsStore();
+			vi.mocked(credentialsApi.getUsableCredentials).mockResolvedValueOnce([]);
+			const { promise, resolve } = Promise.withResolvers<void>();
+
+			const load = store.fetchUsableCredentials({ workflowId: 'a' }, promise);
+			expect(store.isWaitingForUsableCredentials).toBe(true);
+			await Promise.resolve();
+			expect(credentialsApi.getUsableCredentials).not.toHaveBeenCalled();
+
+			resolve();
+			await load;
+			expect(credentialsApi.getUsableCredentials).toHaveBeenCalledTimes(1);
+		});
+
+		it('ends when the load fails', async () => {
+			const store = useCredentialsStore();
+			vi.mocked(credentialsApi.getUsableCredentials).mockRejectedValueOnce(new Error('failed'));
+
+			await expect(store.fetchUsableCredentials({ workflowId: 'a' })).rejects.toThrow('failed');
+			await expect(store.waitForUsableCredentials()).resolves.toBe(false);
+
+			expect(store.isWaitingForUsableCredentials).toBe(false);
+		});
+
+		it('waits for the newest request', async () => {
+			const store = useCredentialsStore();
+			const second = Promise.withResolvers<ICredentialsResponse[]>();
+			vi.mocked(credentialsApi.getUsableCredentials)
+				.mockResolvedValueOnce([credential('old')])
+				.mockReturnValueOnce(second.promise);
+			const first = store.fetchUsableCredentials({ workflowId: 'a' });
+			const refresh = store.fetchUsableCredentials({ workflowId: 'a' });
+			const waiting = store.waitForUsableCredentials();
+
+			await first;
+			expect(store.isWaitingForUsableCredentials).toBe(true);
+
+			second.resolve([credential('new')]);
+			await refresh;
+			await expect(waiting).resolves.toBe(true);
+			expect(Object.keys(store.state.credentials)).toEqual(['new']);
+		});
+	});
+
 	describe('refreshUsableCredentials', () => {
 		const inScope = mock<ICredentialsResponse>({
 			id: 'in-scope',

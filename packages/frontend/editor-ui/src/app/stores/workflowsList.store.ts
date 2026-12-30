@@ -1,5 +1,6 @@
 import type { WorkflowExecutionBlockCause, WorkflowExecutionBlockCounts } from '@n8n/api-types';
 import { DEFAULT_WORKFLOW_PAGE_SIZE } from '@/app/constants';
+import { TIME } from '@/app/constants/durations';
 import { STORES } from '@n8n/stores';
 import type { IWorkflowDb, IWorkflowsMap, WorkflowListResource } from '@/Interface';
 import { defineStore } from 'pinia';
@@ -23,6 +24,7 @@ export type WorkflowListFilters = {
 };
 
 const ALL_PROJECTS_KEY = '__all_projects__';
+const PREFETCHED_WORKFLOW_MAX_AGE = 30 * TIME.SECOND;
 
 export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 	const rootStore = useRootStore();
@@ -33,6 +35,7 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 	const executionBlockedCounts = ref<WorkflowExecutionBlockCounts | undefined>();
 	const workflowsById = ref<Record<string, IWorkflowDb>>({});
 	const activeWorkflows = ref<string[]>([]);
+	let prefetchedWorkflow: { id: string; load: Promise<IWorkflowDb>; startedAt: number } | undefined;
 	// Set once fetchAllWorkflows resolves — distinguishes "no workflows" from "not fetched yet"
 	const allWorkflowsFetched = ref(false);
 	const allWorkflowsFetchedByProjectKey = ref<Record<string, true>>({});
@@ -261,8 +264,40 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 		return workflows;
 	}
 
-	async function fetchWorkflow(id: string): Promise<IWorkflowDb> {
-		const workflowData = await workflowsApi.getWorkflow(rootStore.restApiContext, id);
+	/**
+	 * Starts the load of a workflow that is about to open, while the editor code loads.
+	 * Resolves when the load ends, also when it fails: the editor handles the failure.
+	 */
+	async function prefetchWorkflow(id: string) {
+		if (!hasPrefetchedWorkflow(id)) {
+			const load = workflowsApi.getWorkflow(rootStore.restApiContext, id);
+			prefetchedWorkflow = { id, load, startedAt: Date.now() };
+		}
+		await prefetchedWorkflow?.load.catch(() => {});
+	}
+
+	function hasPrefetchedWorkflow(id: string) {
+		return (
+			prefetchedWorkflow?.id === id &&
+			Date.now() - prefetchedWorkflow.startedAt < PREFETCHED_WORKFLOW_MAX_AGE
+		);
+	}
+
+	/** Each prefetch gives its load to one caller only. */
+	async function takePrefetchedWorkflow(id: string) {
+		const prefetched = hasPrefetchedWorkflow(id) ? prefetchedWorkflow : undefined;
+		prefetchedWorkflow = undefined;
+		return await (prefetched?.load ?? workflowsApi.getWorkflow(rootStore.restApiContext, id));
+	}
+
+	/** `usePrefetched` takes the load that `prefetchWorkflow` started, if there is one. */
+	async function fetchWorkflow(
+		id: string,
+		{ usePrefetched = false }: { usePrefetched?: boolean } = {},
+	): Promise<IWorkflowDb> {
+		const workflowData = usePrefetched
+			? await takePrefetchedWorkflow(id)
+			: await workflowsApi.getWorkflow(rootStore.restApiContext, id);
 		addWorkflow(workflowData);
 		return workflowData;
 	}
@@ -355,6 +390,7 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 		fetchCallableSubworkflowsPage,
 		searchWorkflows,
 		fetchAllWorkflows,
+		prefetchWorkflow,
 		fetchWorkflow,
 		fetchWorkflowsWithNodesIncluded,
 		fetchActiveWorkflows,

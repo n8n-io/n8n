@@ -250,6 +250,60 @@ describe('useWorkflowsListStore', () => {
 		});
 	});
 
+	describe('prefetchWorkflow', () => {
+		const workflow = createTestWorkflow({ id: 'wf-1' });
+
+		it('gives its load to the next fetch that accepts it, one time', async () => {
+			vi.mocked(workflowsApi.getWorkflow).mockResolvedValue(workflow);
+
+			void workflowsListStore.prefetchWorkflow('wf-1');
+			await expect(workflowsListStore.fetchWorkflow('wf-1', { usePrefetched: true })).resolves.toBe(
+				workflow,
+			);
+			expect(workflowsApi.getWorkflow).toHaveBeenCalledTimes(1);
+
+			await workflowsListStore.fetchWorkflow('wf-1', { usePrefetched: true });
+			expect(workflowsApi.getWorkflow).toHaveBeenCalledTimes(2);
+		});
+
+		it.each([
+			['another workflow', 'wf-2', { usePrefetched: true }],
+			['a fetch that needs the current state', 'wf-1', undefined],
+		])('does not give its load to %s', async (_, id, options) => {
+			vi.mocked(workflowsApi.getWorkflow).mockResolvedValue(workflow);
+
+			void workflowsListStore.prefetchWorkflow('wf-1');
+			await workflowsListStore.fetchWorkflow(id, options);
+
+			expect(workflowsApi.getWorkflow).toHaveBeenCalledTimes(2);
+		});
+
+		it('does not use an old load', async () => {
+			vi.useFakeTimers();
+			try {
+				vi.mocked(workflowsApi.getWorkflow).mockResolvedValue(workflow);
+				void workflowsListStore.prefetchWorkflow('wf-1');
+				vi.advanceTimersByTime(31_000);
+
+				await workflowsListStore.fetchWorkflow('wf-1', { usePrefetched: true });
+
+				expect(workflowsApi.getWorkflow).toHaveBeenCalledTimes(2);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('reports a failure only to the fetch that takes the load', async () => {
+			const error = new Error('Forbidden');
+			vi.mocked(workflowsApi.getWorkflow).mockRejectedValueOnce(error);
+
+			await expect(workflowsListStore.prefetchWorkflow('wf-1')).resolves.toBeUndefined();
+			await expect(workflowsListStore.fetchWorkflow('wf-1', { usePrefetched: true })).rejects.toBe(
+				error,
+			);
+		});
+	});
+
 	describe('fetchWorkflowsPage', () => {
 		it('should fetch workflows and update store', async () => {
 			const mockWorkflows = [

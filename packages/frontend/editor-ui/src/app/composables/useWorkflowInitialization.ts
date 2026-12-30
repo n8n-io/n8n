@@ -1,7 +1,11 @@
 import { ref, computed } from 'vue';
 import { type RouteRecordNameGeneric, useRoute, useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
-import { safeParseWorkflowStructure, WorkflowStructureValidationError } from 'n8n-workflow';
+import {
+	deepCopy,
+	safeParseWorkflowStructure,
+	WorkflowStructureValidationError,
+} from 'n8n-workflow';
 import { useToast } from '@n8n/composables/useToast';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
@@ -15,7 +19,9 @@ import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
+import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import { useEnvironmentsStore } from '@/features/settings/environments.ee/environments.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -82,10 +88,12 @@ export function useWorkflowInitialization(
 		openWorkflowTemplateFromJSON,
 	} = useCanvasOperations();
 	const { applyExecutionData } = useExecutionDebugging();
+	const nodeHelpers = useNodeHelpers();
 
 	const isLoading = ref(true);
 	const initializedWorkflowId = ref<string | undefined>();
 	let latestInitializationRun = 0;
+	let pendingBackgroundLoads: ((sendAfter?: Promise<unknown>) => Promise<void>) | undefined;
 
 	const { fetchParentFolder } = useParentFolder();
 
@@ -110,7 +118,8 @@ export function useWorkflowInitialization(
 	const isOnboardingRoute = computed(() => route.name === VIEWS.WORKFLOW_ONBOARDING);
 	const isDebugRoute = computed(() => route.name === VIEWS.EXECUTION_DEBUG);
 
-	async function loadCredentials() {
+	/** `sendAfter` delays the request. The store knows immediately that the credentials load. */
+	async function loadCredentials(sendAfter?: Promise<unknown>) {
 		let options: { workflowId: string } | { projectId: string };
 
 		if (workflowId.value && !isNewWorkflowRoute.value) {
@@ -128,7 +137,7 @@ export function useWorkflowInitialization(
 			options = { projectId };
 		}
 
-		await credentialsStore.fetchUsableCredentials(options);
+		await credentialsStore.fetchUsableCredentials(options, sendAfter);
 	}
 
 	/**
@@ -237,42 +246,82 @@ export function useWorkflowInitialization(
 		}
 	}
 
-	async function initializeData() {
-		const isPreviewPage = settingsStore.isPreviewMode && isDemoRoute.value;
-		const loadPromises = (() => {
-			if (isPreviewPage) return [];
+	/** Applies the credentials to a workflow that opened before they loaded. */
+	async function applyCredentialsAfterLoad(documentStore: WorkflowDocumentStore) {
+		const areLoaded = await credentialsStore.waitForUsableCredentials();
+		if (currentWorkflowDocumentStore.value !== documentStore) return;
 
-			const promises: Array<Promise<unknown>> = [
-				workflowsListStore.fetchActiveWorkflows(),
-				credentialsStore.fetchCredentialTypes(true),
-				loadCredentials(),
-			];
+		// After a failure, the store has the credentials of another page: do not match with those.
+		for (const node of areLoaded ? documentStore.allNodes : []) {
+			if (!node.credentials) continue;
+			const matched = { ...node, credentials: deepCopy(node.credentials) };
+			nodeHelpers.matchCredentials(matched);
+			documentStore.updateNodeById(node.id, { credentials: matched.credentials });
+		}
+		// The checks skip the selected credentials during the load.
+		nodeHelpers.updateNodesCredentialsIssues();
+	}
 
-			if (settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Variables]) {
-				promises.push(environmentsStore.fetchAllVariables());
-			}
-
-			return promises;
-		})();
-
-		// Joins the node types load that startup began, so the canvas sends no second request.
-		// A new instance on each call retries a load that failed.
-		loadPromises.push(useNodeTypesLoad().whenLoaded());
-
+	async function showLoadErrors(loads: Array<Promise<unknown>>) {
 		try {
-			// important to load community nodes to render them correctly
-			if (isPreviewPage) {
-				loadPromises.push(nodeTypesStore.fetchCommunityNodePreviews());
-			} else {
-				//We don't need to await this as community node previews are not critical and needed only in nodes search panel
-				void nodeTypesStore.loadCommunityNodePreviewsIfNotLoaded();
-			}
-			await Promise.all(loadPromises);
+			await Promise.all(loads);
 		} catch (error) {
 			toast.showError(error, i18n.baseText('nodeView.showError.mounted1.title'), {
 				message: i18n.baseText('nodeView.showError.mounted1.message') + ':',
 			});
 		}
+	}
+
+	/**
+	 * Resolves when the canvas can render. The other data loads in the background,
+	 * after the workflow, so that these requests do not slow down the workflow request.
+	 */
+	async function initializeData() {
+		// Joins the node types load that startup began, so the canvas sends no second request.
+		// A new instance on each call retries a load that failed.
+		const requiredLoads: Array<Promise<unknown>> = [useNodeTypesLoad().whenLoaded()];
+
+		if (settingsStore.isPreviewMode && isDemoRoute.value) {
+			// important to load community nodes to render them correctly
+			requiredLoads.push(nodeTypesStore.fetchCommunityNodePreviews());
+			return await showLoadErrors(requiredLoads);
+		}
+
+		requiredLoads.push(useCredentialTypesLoad().whenLoaded());
+		// Only the nodes search panel needs the community node previews.
+		void nodeTypesStore.loadCommunityNodePreviewsIfNotLoaded();
+
+		// A new or imported workflow assigns default credentials to its nodes, so it needs them first.
+		const needsCredentialsFirst =
+			!workflowId.value ||
+			isNewWorkflowRoute.value ||
+			isDemoRoute.value ||
+			isTemplateRoute.value ||
+			isDebugRoute.value;
+		if (needsCredentialsFirst) requiredLoads.push(loadCredentials());
+
+		pendingBackgroundLoads = async (sendAfter) => {
+			const loads: Array<Promise<unknown>> = [];
+			if (!needsCredentialsFirst) loads.push(loadCredentials(sendAfter));
+			await sendAfter;
+			// Only telemetry reads the list, and the workflow list page already loads it.
+			if (workflowsListStore.activeWorkflows.length === 0) {
+				loads.push(workflowsListStore.fetchActiveWorkflows());
+			}
+			if (settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Variables]) {
+				loads.push(environmentsStore.fetchAllVariables());
+			}
+			await showLoadErrors(loads);
+		};
+		if (needsCredentialsFirst) startBackgroundLoads();
+
+		await showLoadErrors(requiredLoads);
+	}
+
+	function startBackgroundLoads(sendAfter?: Promise<unknown>) {
+		const load = pendingBackgroundLoads;
+		pendingBackgroundLoads = undefined;
+		void load?.(sendAfter);
 	}
 
 	async function openWorkflow(
@@ -306,7 +355,10 @@ export function useWorkflowInitialization(
 		}
 
 		try {
-			const { workflowDocumentStore } = await initializeWorkspace(data, isSaved);
+			const initialization = initializeWorkspace(data, isSaved);
+			// The canvas waits for the version details, so no large request competes with that one.
+			startBackgroundLoads(initialization.catch(() => {}));
+			const { workflowDocumentStore } = await initialization;
 			if (isSuperseded()) {
 				if (workflowDocumentStore.workflowId !== workflowId.value) {
 					disposeWorkflowDocument(workflowDocumentStore);
@@ -314,6 +366,9 @@ export function useWorkflowInitialization(
 				return;
 			}
 			currentWorkflowDocumentStore.value = workflowDocumentStore;
+			if (credentialsStore.isWaitingForUsableCredentials) {
+				void applyCredentialsAfterLoad(workflowDocumentStore);
+			}
 		} catch (error) {
 			if (isSuperseded()) return;
 			// Using error instead of warn so that unexpected errors are captured by Sentry
@@ -405,7 +460,7 @@ export function useWorkflowInitialization(
 				});
 			}
 
-			const workflowData = await workflowsListStore.fetchWorkflow(id);
+			const workflowData = await workflowsListStore.fetchWorkflow(id, { usePrefetched: true });
 			if (isSuperseded()) return;
 
 			await openWorkflow(workflowData, undefined, isSuperseded);
@@ -431,10 +486,15 @@ export function useWorkflowInitialization(
 				);
 			}
 
-			await projectsStore.setProjectNavActiveIdByWorkflowHomeProject(
-				workflowData.homeProject,
-				workflowData.sharedWithProjects,
-			);
+			// The canvas does not wait for the project: only the navigation shows it.
+			void projectsStore
+				.setProjectNavActiveIdByWorkflowHomeProject(
+					workflowData.homeProject,
+					workflowData.sharedWithProjects,
+				)
+				.catch((error: unknown) => {
+					console.error('Failed to load the home project of the workflow', error);
+				});
 			void workflowsStore.fetchLastSuccessfulExecution();
 		} catch (error) {
 			if (isSuperseded()) return;
@@ -532,6 +592,7 @@ export function useWorkflowInitialization(
 			await handleDebugModeRoute();
 			return !isSuperseded();
 		} finally {
+			startBackgroundLoads();
 			if (!isSuperseded()) isLoading.value = false;
 		}
 	}

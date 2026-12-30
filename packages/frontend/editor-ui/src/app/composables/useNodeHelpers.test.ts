@@ -2,6 +2,7 @@ import { shallowRef, computed } from 'vue';
 import { setActivePinia } from 'pinia';
 import type {
 	ExecutionStatus,
+	ICredentialType,
 	IRunData,
 	INode,
 	INodeTypeDescription,
@@ -97,6 +98,73 @@ describe('useNodeHelpers()', () => {
 		for (const key of Object.keys(mockDocumentStoreUsedCredentials)) {
 			delete mockDocumentStoreUsedCredentials[key];
 		}
+	});
+
+	describe('matchCredentials()', () => {
+		const setup = (isWaiting: boolean) => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.isWaitingForUsableCredentials = isWaiting;
+			credentialsStore.getCredentialsByType = () => [
+				{ id: 'c1', name: 'Slack', type: 'slackApi' } as ICredentialsResponse,
+			];
+			const node = createTestNode({ credentials: { slackApi: { id: null, name: 'Slack' } } });
+			useNodeHelpers().matchCredentials(node);
+			return node;
+		};
+
+		it('sets the id of the only credential with the same name', () => {
+			expect(setup(false).credentials).toEqual({ slackApi: { id: 'c1', name: 'Slack' } });
+		});
+
+		it('does not match by name before the credentials of the workflow load', () => {
+			expect(setup(true).credentials).toEqual({ slackApi: { id: null, name: 'Slack' } });
+		});
+	});
+
+	describe('credential issues while the credentials load', () => {
+		const selected = { slackApi: { id: 'c1', name: 'Slack' } };
+		const getCredentialIssues = (node: Partial<INodeUi>, isWaiting: boolean) => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.isWaitingForUsableCredentials = isWaiting;
+			credentialsStore.getCredentialsByType = () => [];
+			credentialsStore.getCredentialTypeByName = () =>
+				({ name: 'slackApi', displayName: 'Slack', properties: [] }) as ICredentialType;
+			const nodeType = mock<INodeTypeDescription>({
+				displayName: 'Slack',
+				credentials: [{ name: 'slackApi', required: true, displayOptions: undefined }],
+			});
+			mockedStore(useNodeTypesStore).getNodeType = vi.fn().mockReturnValue(nodeType);
+
+			return useNodeHelpers().getNodeIssues(
+				nodeType,
+				createTestNode({ disabled: false, ...node }),
+				mock<WorkflowObjectAccessors>(),
+				['parameters', 'input', 'execution', 'typeUnknown'],
+			)?.credentials;
+		};
+
+		it('reports a required credential that is not selected', () => {
+			expect(getCredentialIssues({ credentials: undefined }, true)).toBeDefined();
+		});
+
+		it.each([
+			['of the node', { credentials: selected }],
+			[
+				'of a predefined type',
+				{
+					type: 'n8n-nodes-base.httpRequest',
+					typeVersion: 4.2,
+					parameters: {
+						authentication: 'predefinedCredentialType',
+						nodeCredentialType: 'slackApi',
+					},
+					credentials: selected,
+				},
+			],
+		])('reports a missing selected credential %s only after the load', (_, node) => {
+			expect(getCredentialIssues(node, true)).toBeUndefined();
+			expect(getCredentialIssues(node, false)).toBeDefined();
+		});
 	});
 
 	describe('isNodeExecutable()', () => {

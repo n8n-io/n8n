@@ -5621,6 +5621,49 @@ describe('useCanvasOperations', () => {
 	});
 
 	describe('copyNodes', () => {
+		it('waits for the credentials of the workflow before it filters them', async () => {
+			const credentials = Promise.withResolvers<boolean>();
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.isWaitingForUsableCredentials = true;
+			credentialsStore.waitForUsableCredentials.mockReturnValue(credentials.promise);
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodesByIds').mockReturnValue([]);
+
+			const copying = useCanvasOperations().copyNodes(['1']);
+			await Promise.resolve();
+			expect(useClipboard().copy).not.toHaveBeenCalled();
+
+			credentials.resolve(true);
+			await copying;
+			expect(useClipboard().copy).toHaveBeenCalledTimes(1);
+		});
+
+		it('changes nothing when another workflow opens during the wait', async () => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.isWaitingForUsableCredentials = true;
+			const { documentId } = workflowDocumentStoreInstance;
+			const nodes = [createTestNode({ id: '1', type: SET_NODE_TYPE })];
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodesByIds').mockReturnValue(nodes);
+			const { cutNodes, duplicateNodes, importWorkflowData } = useCanvasOperations();
+
+			for (const [operation, result] of [
+				[async () => await cutNodes(['1']), undefined],
+				[async () => await duplicateNodes(['1']), []],
+				[async () => await importWorkflowData({ nodes, connections: {} }, 'paste'), {}],
+			] as const) {
+				Object.assign(workflowDocumentStoreInstance, { documentId });
+				credentialsStore.waitForUsableCredentials.mockImplementation(async () => {
+					Object.assign(workflowDocumentStoreInstance, { documentId: 'another@latest' });
+					return true;
+				});
+				await expect(operation()).resolves.toEqual(result);
+			}
+			Object.assign(workflowDocumentStoreInstance, { documentId });
+
+			expect(useClipboard().copy).not.toHaveBeenCalled();
+			expect(workflowDocumentStoreInstance.removeNodeById).not.toHaveBeenCalled();
+			expect(workflowDocumentStoreInstance.addNode).not.toHaveBeenCalled();
+		});
+
 		it('should copy nodes', async () => {
 			const nodeTypesStore = useNodeTypesStore();
 			const nodeTypeDescription = mockNodeTypeDescription({ name: SET_NODE_TYPE });
@@ -6845,6 +6888,30 @@ describe('useCanvasOperations', () => {
 	});
 
 	describe('importWorkflowData', () => {
+		it('keeps a credential that loads during the import', async () => {
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.isWaitingForUsableCredentials = true;
+			credentialsStore.state.credentials = {};
+			credentialsStore.waitForUsableCredentials.mockImplementation(async () => {
+				credentialsStore.state.credentials = {
+					c1: { id: 'c1', name: 'Slack', type: 'slackApi' } as ICredentialsResponse,
+				};
+				return true;
+			});
+			useNodeTypesStore().nodeTypes = {
+				[SET_NODE_TYPE]: { 1: mockNodeTypeDescription({ name: SET_NODE_TYPE }) },
+			};
+			const node = createTestNode({
+				type: SET_NODE_TYPE,
+				credentials: { slackApi: { id: 'c1', name: 'Slack' } },
+			});
+
+			const data = { nodes: [node], connections: {} };
+			await useCanvasOperations().importWorkflowData(data, 'paste');
+
+			expect(data.nodes[0].credentials).toEqual({ slackApi: { id: 'c1', name: 'Slack' } });
+		});
+
 		const WEBHOOK_BEARING_NODE_TYPES = [
 			WEBHOOK_NODE_TYPE,
 			FORM_TRIGGER_NODE_TYPE,

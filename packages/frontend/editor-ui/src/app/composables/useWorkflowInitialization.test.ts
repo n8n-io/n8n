@@ -13,6 +13,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { mockedStore } from '@/__tests__/utils';
 import type { IWorkflowDb } from '@/Interface';
@@ -88,6 +89,15 @@ vi.mock('@n8n/i18n', () => ({
 	})),
 }));
 
+const mockMatchCredentials = vi.hoisted(() => vi.fn());
+const mockUpdateNodesCredentialsIssues = vi.hoisted(() => vi.fn());
+vi.mock('@/app/composables/useNodeHelpers', () => ({
+	useNodeHelpers: vi.fn(() => ({
+		matchCredentials: mockMatchCredentials,
+		updateNodesCredentialsIssues: mockUpdateNodesCredentialsIssues,
+	})),
+}));
+
 const mockBuilderStore = vi.hoisted(() => ({ streaming: false }));
 vi.mock('@/features/ai/assistant/builder.store', () => ({
 	useBuilderStore: vi.fn(() => mockBuilderStore),
@@ -117,6 +127,8 @@ vi.mock('@/features/ndv/shared/ndv.store', () => ({
 }));
 
 const mockWorkflowDocumentStore = vi.hoisted(() => ({
+	allNodes: [] as unknown[],
+	updateNodeById: vi.fn(),
 	workflowId: 'wf-1',
 	workflowVersion: 1,
 	name: 'New Workflow',
@@ -184,6 +196,7 @@ describe('useWorkflowInitialization', () => {
 		setActivePinia(createTestingPinia());
 		vi.clearAllMocks();
 		mockBuilderStore.streaming = false;
+		mockWorkflowDocumentStore.allNodes = [];
 		mockRoute.name = 'workflow';
 		mockRoute.params = {};
 		mockRoute.query = {};
@@ -266,6 +279,151 @@ describe('useWorkflowInitialization', () => {
 			await initializing;
 			expect(done).toBe(true);
 		});
+	});
+
+	describe('initializeData for a saved workflow', () => {
+		function setup() {
+			mockRoute.name = VIEWS.WORKFLOW;
+			const credentialsStore = mockedStore(useCredentialsStore);
+			const workflowsListStore = mockedStore(useWorkflowsListStore);
+			workflowsListStore.activeWorkflows = [];
+			credentialsStore.fetchUsableCredentials.mockResolvedValue([]);
+
+			let init!: ReturnType<typeof useWorkflowInitialization>;
+			renderWithComposable((composable) => {
+				init = composable;
+			});
+			return { init, credentialsStore, workflowsListStore };
+		}
+
+		it('requests the credentials after the workflow, and opens it without them', async () => {
+			const { init, credentialsStore, workflowsListStore } = setup();
+			const credentials = Promise.withResolvers<never[]>();
+			credentialsStore.fetchUsableCredentials.mockReturnValue(credentials.promise);
+			const workflow = Promise.withResolvers<IWorkflowDb>();
+			workflowsListStore.fetchWorkflow.mockReturnValue(workflow.promise);
+
+			await init.initializeData();
+			const opening = init.initializeWorkflow();
+			await flushPromises();
+			expect(credentialsStore.fetchUsableCredentials).not.toHaveBeenCalled();
+
+			workflow.resolve({ id: 'wf-1' } as IWorkflowDb);
+			await opening;
+
+			expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalledWith(
+				{ workflowId: 'wf-1' },
+				expect.any(Promise),
+			);
+			expect(init.isLoading.value).toBe(false);
+		});
+
+		it('updates the credential names and issues when the credentials load', async () => {
+			const node = { id: 'n1', name: 'A', credentials: { slackApi: { id: 'c1', name: 'Old' } } };
+			mockWorkflowDocumentStore.allNodes = [node];
+			mockMatchCredentials.mockImplementation((target: typeof node) => {
+				target.credentials.slackApi = { id: 'c1', name: 'New' };
+			});
+			mockInitializeWorkspace.mockResolvedValueOnce({
+				workflowDocumentStore: mockWorkflowDocumentStore,
+			});
+			const { init, credentialsStore } = setup();
+			const credentials = Promise.withResolvers<boolean>();
+			credentialsStore.isWaitingForUsableCredentials = true;
+			credentialsStore.waitForUsableCredentials.mockReturnValue(credentials.promise);
+
+			await init.initializeData();
+			await init.openWorkflow({ id: 'wf-1', name: 'Saved' } as IWorkflowDb);
+			expect(mockUpdateNodesCredentialsIssues).not.toHaveBeenCalled();
+
+			credentials.resolve(true);
+			await flushPromises();
+
+			expect(mockWorkflowDocumentStore.updateNodeById).toHaveBeenCalledWith('n1', {
+				credentials: { slackApi: { id: 'c1', name: 'New' } },
+			});
+			expect(node.credentials.slackApi.name).toBe('Old');
+			expect(mockUpdateNodesCredentialsIssues).toHaveBeenCalled();
+		});
+
+		it('does not change a workflow that the user left during the load', async () => {
+			const left = { ...mockWorkflowDocumentStore, allNodes: [{ id: 'n1', credentials: {} }] };
+			mockInitializeWorkspace
+				.mockResolvedValueOnce({ workflowDocumentStore: left })
+				.mockResolvedValueOnce({ workflowDocumentStore: mockWorkflowDocumentStore });
+			const { init, credentialsStore } = setup();
+			const credentials = Promise.withResolvers<boolean>();
+			credentialsStore.isWaitingForUsableCredentials = true;
+			credentialsStore.waitForUsableCredentials.mockReturnValue(credentials.promise);
+
+			await init.openWorkflow({ id: 'wf-1', name: 'First' } as IWorkflowDb);
+			await init.openWorkflow({ id: 'wf-2', name: 'Second' } as IWorkflowDb);
+			credentials.resolve(true);
+			await flushPromises();
+
+			expect(mockMatchCredentials).not.toHaveBeenCalled();
+			// Only the open workflow gets the checks.
+			expect(mockUpdateNodesCredentialsIssues).toHaveBeenCalledTimes(1);
+		});
+
+		it('checks the credential issues also when the credentials do not load', async () => {
+			mockInitializeWorkspace.mockResolvedValueOnce({
+				workflowDocumentStore: mockWorkflowDocumentStore,
+			});
+			const { init, credentialsStore } = setup();
+			credentialsStore.isWaitingForUsableCredentials = true;
+			credentialsStore.waitForUsableCredentials.mockResolvedValue(false);
+
+			await init.initializeData();
+			await init.openWorkflow({ id: 'wf-1', name: 'Saved' } as IWorkflowDb);
+			await flushPromises();
+
+			expect(mockUpdateNodesCredentialsIssues).toHaveBeenCalled();
+			expect(mockMatchCredentials).not.toHaveBeenCalled();
+		});
+
+		it('requests the background data also when the workflow does not load', async () => {
+			const { init, credentialsStore, workflowsListStore } = setup();
+			workflowsListStore.fetchWorkflow.mockRejectedValue(new Error('failed'));
+
+			await init.initializeData();
+			await init.initializeWorkflow();
+
+			expect(credentialsStore.fetchUsableCredentials).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not request the active workflows again when the list is loaded', async () => {
+			const { init, workflowsListStore } = setup();
+			workflowsListStore.activeWorkflows = ['wf-1'];
+
+			await init.initializeData();
+			await init.openWorkflow({ id: 'wf-1', name: 'Saved' } as IWorkflowDb);
+
+			expect(workflowsListStore.fetchActiveWorkflows).not.toHaveBeenCalled();
+		});
+	});
+
+	it('waits for the credentials of a new workflow', async () => {
+		mockRoute.query = { new: 'true' };
+		mockedStore(useProjectsStore).personalProject = { id: 'personal' } as Project;
+		const credentialsStore = mockedStore(useCredentialsStore);
+		const { promise, resolve } = Promise.withResolvers<never[]>();
+		credentialsStore.fetchUsableCredentials.mockReturnValue(promise);
+		let init!: ReturnType<typeof useWorkflowInitialization>;
+		renderWithComposable((composable) => {
+			init = composable;
+		});
+
+		let done = false;
+		const initializing = init.initializeData().then(() => {
+			done = true;
+		});
+		await flushPromises();
+		expect(done).toBe(false);
+
+		resolve([]);
+		await initializing;
+		expect(done).toBe(true);
 	});
 
 	describe('initializeData when the node types do not load', () => {

@@ -31,6 +31,7 @@ import type {
 } from 'n8n-workflow';
 import { defineStore } from 'pinia';
 import { computed, ref, type DeepReadonly } from 'vue';
+import { until } from '@vueuse/core';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -85,6 +86,29 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 			usableCredentialsScope.value !== null &&
 			usableCredentialsByScope.value[scopeKey(usableCredentialsScope.value)] !== undefined,
 	);
+
+	/** The scope that the flat map holds, or `null` for a list that is not of one scope. */
+	const flatMapScopeKey = ref<string | null>(null);
+	const loadingUsableScopeKey = ref<string | null>(null);
+	/**
+	 * The credentials of the current scope are loading, and the flat map still holds those of
+	 * another page. Do not decide from the flat map that a credential is missing or has a match.
+	 */
+	const isWaitingForUsableCredentials = computed(
+		() =>
+			loadingUsableScopeKey.value !== null && loadingUsableScopeKey.value !== flatMapScopeKey.value,
+	);
+	/**
+	 * Resolves when no such load runs. Newer requests extend the wait. The result tells if the
+	 * flat map has the credentials of the current scope: a failed load keeps the previous list.
+	 */
+	const waitForUsableCredentials = async (): Promise<boolean> => {
+		await until(isWaitingForUsableCredentials).toBe(false);
+		return (
+			usableCredentialsScope.value !== null &&
+			flatMapScopeKey.value === scopeKey(usableCredentialsScope.value)
+		);
+	};
 
 	/** Applies `update` to the credential in every scope that lists it. */
 	const updateUsableCredentialInEveryScope = (
@@ -419,6 +443,7 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 			externalSecretsStore,
 		});
 		setCredentials(credentials);
+		flatMapScopeKey.value = null;
 		if (includeRestrictions) {
 			restrictionsById.value = Object.fromEntries(
 				credentials.flatMap(({ id, restriction }) => (restriction ? [[id, restriction]] : [])),
@@ -429,6 +454,7 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 
 	const fetchUsableCredentials = async (
 		options: CredentialFetchScope,
+		sendAfter?: Promise<unknown>,
 	): Promise<ICredentialsResponse[]> => {
 		const requestedScope = scopeKey(options);
 		// The unscoped getters follow the newest fetch right away. While a scope that was
@@ -437,11 +463,16 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		usableCredentialsScope.value = options;
 		const requestId = ++usableCredentialsRequestId;
 		usableCredentialsRequestIds.set(requestedScope, requestId);
+		loadingUsableScopeKey.value = requestedScope;
 
-		const credentials = await credentialsApi.getUsableCredentials(
-			rootStore.restApiContext,
-			options,
-		);
+		let credentials: ICredentialsResponse[];
+		try {
+			await sendAfter;
+			credentials = await credentialsApi.getUsableCredentials(rootStore.restApiContext, options);
+		} catch (error) {
+			if (requestId === usableCredentialsRequestId) loadingUsableScopeKey.value = null;
+			throw error;
+		}
 		// Several fetches of one scope can be in flight at once — a mount racing the
 		// refresh a quick connect triggers, say — and an older response landing last
 		// would reinstate a list we already know is out of date.
@@ -459,6 +490,8 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		// Keep the flat map and the current scope on the same response.
 		if (requestId === usableCredentialsRequestId) {
 			setCredentials(credentials);
+			flatMapScopeKey.value = requestedScope;
+			loadingUsableScopeKey.value = null;
 		}
 		return credentials;
 	};
@@ -724,6 +757,8 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		state,
 		usableCredentials,
 		hasFetchedUsableCredentials,
+		isWaitingForUsableCredentials,
+		waitForUsableCredentials,
 		hasUsableCredentialsForScope,
 		getUsableCredentialsForScope,
 		refreshUsableCredentials,
