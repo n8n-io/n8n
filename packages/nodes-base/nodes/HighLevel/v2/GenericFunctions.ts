@@ -288,7 +288,7 @@ export async function highLevelApiPagination(
 		const meta = pageResponseData[0].json.meta as IDataObject;
 		const startAfterId = meta.startAfterId as string;
 		const startAfter = meta.startAfter as number;
-		requestData.options.qs = { startAfterId, startAfter };
+		requestData.options.qs = { ...requestData.options.qs, startAfterId, startAfter };
 		responseTotal = (meta.total as number) || 0;
 	} while (returnAll && responseTotal > responseData.length);
 
