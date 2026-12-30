@@ -130,6 +130,46 @@ it('recognizes extra items downstream of the call', async () => {
 	expect(result.failures).toEqual([]);
 });
 
+it.each([
+	{ catalogId: 'set.manual', extra: ['b', 'x'], source: ['big'] },
+	{ catalogId: 'noOp', extra: ['other'], source: ['big'] },
+	{ catalogId: 'noOp', extra: ['big', 'big'], source: ['big', 'other'] },
+])(
+	'reports unexplained $catalogId items $extra after a call',
+	async ({ catalogId, extra, source }) => {
+		const ir = branchingCall();
+		const parent = structuredClone(handWrittenCases['sub-workflow'].ir);
+		if (catalogId === 'noOp') {
+			parent.nodes[1] = { key: 'After', catalogId, params: {}, via: 'chain' };
+		}
+		const result = await checkCase(
+			toParityCase({ ...ir, nodes: parent.nodes, edges: parent.edges }),
+			{
+				v1: runner('v1', ['small'], ['small']),
+				v2: runner('v2', [...source, 'small'], [...extra, 'small']),
+			},
+			ruleSets.subWorkflows,
+		);
+
+		expect(result.failures).toMatchObject([{ kind: 'terminal' }, { kind: 'items', node: 'After' }]);
+	},
+);
+
+it('recognizes repeated items passed through a No Op after a call', async () => {
+	const ir = branchingCall();
+	ir.nodes.push({ key: 'After', catalogId: 'noOp', params: {}, via: 'chain' });
+	ir.edges.push({ from: 'Call', out: 0, to: 'After', in: 0 });
+	const items = ['big', 'big', 'small'];
+	const result = await checkCase(
+		toParityCase(ir),
+		{ v1: runner('v1', ['small'], ['small']), v2: runner('v2', items, items) },
+		ruleSets.subWorkflows,
+	);
+
+	expect(result.failures).toEqual([]);
+	expect(result.known).toEqual(['SUB_WORKFLOW_TERMINALS']);
+});
+
 it('reports downstream item changes that the extra child output does not explain', async () => {
 	const ir = branchingCall();
 	const parent = handWrittenCases['sub-workflow'].ir;

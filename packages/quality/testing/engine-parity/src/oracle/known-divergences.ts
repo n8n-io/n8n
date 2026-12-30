@@ -70,6 +70,27 @@ function childTerminalItems(
 	);
 }
 
+function explainsOutput(source: Diff, next: Diff, node: IrNode): boolean {
+	const side = extraItemsOn(source);
+	if (!side || extraItemsOn(next) !== side) return false;
+	const input = source[side];
+	const output = next[side];
+	if (!Array.isArray(input) || !Array.isArray(output) || output.length > input.length) return false;
+
+	// Set can change each item but cannot add more items. Disabled nodes pass items through.
+	if (!node.flags?.disabled && (node.catalogId === 'set.manual' || node.catalogId === 'set.raw')) {
+		return true;
+	}
+	// The diffs contain canonical JSON strings. Use each input item at most once.
+	const remaining: unknown[] = [...input];
+	for (const item of output) {
+		const index = remaining.indexOf(item);
+		if (index === -1) return false;
+		remaining.splice(index, 1);
+	}
+	return true;
+}
+
 function matchesChildTerminals(diff: Diff, parityCase: ParityCase, diffs: Diff[]): boolean {
 	if (diff.kind !== 'terminal' && !extraItemsOn(diff)) return false;
 	const { nodes, edges } = parityCase.ir;
@@ -84,8 +105,10 @@ function matchesChildTerminals(diff: Diff, parityCase: ParityCase, diffs: Diff[]
 	for (const source of explained) {
 		for (const edge of edges) {
 			if (edge.from !== source.node || edge.out !== source.output) continue;
+			const target = nodes.find((node) => node.key === edge.to);
+			if (!target) continue;
 			for (const next of changes) {
-				if (next.node === edge.to && extraItemsOn(next) === extraItemsOn(source)) {
+				if (next.node === edge.to && explainsOutput(source, next, target)) {
 					explained.add(next);
 				}
 			}
