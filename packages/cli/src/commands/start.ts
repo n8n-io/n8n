@@ -369,10 +369,10 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		const { RunDataTracker } = await import('@/memory-guard/run-data-tracker.js');
 		Container.get(RunDataTracker);
 		if (this.globalConfig.endpoints.metrics.enable) {
-			const { PrometheusMemoryGuardMetricsService } = await import(
-				'@/metrics/prometheus/memory-guard-metrics.service.js'
+			const { MemoryGuardMetricsCollector } = await import(
+				'@/metrics/prometheus/memory-guard-metrics.collector.js'
 			);
-			Container.get(PrometheusMemoryGuardMetricsService).init();
+			Container.get(MemoryGuardMetricsCollector).init();
 		}
 		const { MemoryGuardService } = await import('@/memory-guard/memory-guard.service.js');
 		Container.get(MemoryGuardService).init();

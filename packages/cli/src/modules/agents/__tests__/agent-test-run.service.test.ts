@@ -19,6 +19,7 @@ import type { AgentExecutionOrchestratorService } from '../agent-execution-orche
 import type { AgentExecutionService } from '../agent-execution.service';
 import { AgentTestRunService } from '../agent-test-run.service';
 import type { AgentValidationService } from '../agent-validation.service';
+import type { AgentExecution } from '../entities/agent-execution.entity';
 import type { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
 import type { SimulationSession } from '../simulation/simulation-session';
 import type { SimulationSessionService } from '../simulation/simulation-session.service';
@@ -688,6 +689,7 @@ describe('AgentTestRunService', () => {
 			orchestrator: ReturnType<typeof makeService>['agentExecutionOrchestratorService'],
 			chunks: StreamChunk[],
 			onChunk = vi.fn(),
+			source?: string,
 		) {
 			orchestrator.executeForChat.mockImplementation(async function* (config) {
 				const session = await config.simulation?.(config.memory.threadId);
@@ -695,7 +697,11 @@ describe('AgentTestRunService', () => {
 				yield* chunks;
 				config.onExecutionRecorded?.('execution-1');
 			});
-			return await service.executePreparedDraftRun({ ...preparedDraftRunInput, onChunk });
+			return await service.executePreparedDraftRun({
+				...preparedDraftRunInput,
+				onChunk,
+				...(source !== undefined ? { source } : {}),
+			});
 		}
 
 		/** Counts the admitted turns as the real session does. */
@@ -904,13 +910,18 @@ describe('AgentTestRunService', () => {
 			});
 
 			await expect(
-				service.executePreparedDraftRun({ ...preparedDraftRunInput, onChunk: vi.fn() }),
+				service.executePreparedDraftRun({
+					...preparedDraftRunInput,
+					source: 'chat',
+					onChunk: vi.fn(),
+				}),
 			).rejects.toThrow('ended early');
 
 			expect(simulationSessions.keepUnstartedTestChat).toHaveBeenCalledTimes(kept);
 			if (kept) {
 				expect(simulationSessions.keepUnstartedTestChat).toHaveBeenCalledWith(
 					expect.objectContaining({ testChatId: 'session-1' }),
+					'chat',
 				);
 				// The next turn waits for the lock and then sees the marker.
 				expect(simulationSessions.keepUnstartedTestChat.mock.invocationCallOrder[0]).toBeLessThan(
@@ -964,7 +975,11 @@ describe('AgentTestRunService', () => {
 			const { service, agentExecutionOrchestratorService, simulationSessions, telemetry } =
 				makeService();
 			const session = countAdmittedTurns(
-				mock<SimulationSession>({ worldId: 'world-1', backend: 'llm-mock' }),
+				mock<SimulationSession>({
+					testChatId: 'session-1',
+					worldId: 'world-1',
+					backend: 'llm-mock',
+				}),
 			);
 			const decisions: Record<string, ToolCallSimulation> = {
 				'tc-1': { route: 'simulated', reason: 'served_from_world', evidence: ['world_write'] },
@@ -977,11 +992,13 @@ describe('AgentTestRunService', () => {
 			);
 			simulationSessions.openForDraftRun.mockResolvedValue(session);
 
-			await runWithStream(service, agentExecutionOrchestratorService, [
-				toolResult('tc-1'),
-				toolResult('tc-2'),
-				toolResult('tc-3'),
-			]);
+			await runWithStream(
+				service,
+				agentExecutionOrchestratorService,
+				[toolResult('tc-1'), toolResult('tc-2'), toolResult('tc-3')],
+				vi.fn(),
+				'chat',
+			);
 
 			expect(telemetry.track).toHaveBeenCalledTimes(1);
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -990,6 +1007,8 @@ describe('AgentTestRunService', () => {
 					agent_id: agentId,
 					project_id: projectId,
 					user_id: 'user-1',
+					thread_id: 'session-1',
+					source: 'chat',
 					backend: 'llm-mock',
 					status: 'completed',
 					tool_call_count: 3,
@@ -1150,12 +1169,54 @@ describe('AgentTestRunService', () => {
 			});
 		});
 
-		it('tracks a resumed turn after a tool approval', async () => {
+		it('tracks a turn without a source as unknown', async () => {
 			const { service, agentExecutionOrchestratorService, simulationSessions, telemetry } =
 				makeService();
 			simulationSessions.openForDraftRun.mockResolvedValue(
-				countAdmittedTurns(mock<SimulationSession>({ backend: 'llm-mock' })),
+				countAdmittedTurns(mock<SimulationSession>({ testChatId: 'session-1' })),
 			);
+
+			await runWithStream(service, agentExecutionOrchestratorService, [toolResult('tc-1')]);
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_TURN_FINISHED,
+				expect.objectContaining({ thread_id: 'session-1', source: 'unknown' }),
+			);
+		});
+
+		it.each([
+			{
+				name: 'the source of the caller',
+				source: 'instance-ai',
+				suspended: async () => mock<AgentExecution>({ source: 'chat' }),
+				tracked: 'instance-ai',
+			},
+			{
+				name: 'the source of the suspended run, as Preview gives none',
+				source: undefined,
+				suspended: async () => mock<AgentExecution>({ source: 'chat' }),
+				tracked: 'chat',
+			},
+			{
+				name: 'unknown when the suspended run cannot be read',
+				source: undefined,
+				suspended: async () => await Promise.reject(new Error('database down')),
+				tracked: 'unknown',
+			},
+		])('tracks a resumed turn after a tool approval with $name', async (resumed) => {
+			const {
+				service,
+				agentExecutionOrchestratorService,
+				agentExecutionService,
+				simulationSessions,
+				telemetry,
+			} = makeService();
+			simulationSessions.openForDraftRun.mockResolvedValue(
+				countAdmittedTurns(
+					mock<SimulationSession>({ testChatId: 'session-1', backend: 'llm-mock' }),
+				),
+			);
+			agentExecutionService.findLatestSuspendedRun.mockImplementation(resumed.suspended);
 			agentExecutionOrchestratorService.resumeForChat.mockImplementation(async function* (config) {
 				const session = await config.simulation?.('session-1');
 				await session?.markTestChat();
@@ -1163,18 +1224,25 @@ describe('AgentTestRunService', () => {
 				config.onExecutionRecorded?.('execution-2');
 			});
 
-			await service.resumePreparedDraftRun({
-				agentId,
-				projectId,
-				runId: 'run-1',
-				toolCallId: 'tc-2',
-				resumeData: { approved: true },
-				user,
-			});
+			await expect(
+				service.resumePreparedDraftRun({
+					agentId,
+					projectId,
+					runId: 'run-1',
+					toolCallId: 'tc-2',
+					resumeData: { approved: true },
+					user,
+					...(resumed.source ? { source: resumed.source } : {}),
+				}),
+			).resolves.toMatchObject({ status: 'completed' });
 
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_TURN_FINISHED,
-				expect.objectContaining({ status: 'completed' }),
+				expect.objectContaining({
+					status: 'completed',
+					thread_id: 'session-1',
+					source: resumed.tracked,
+				}),
 			);
 		});
 
