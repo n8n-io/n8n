@@ -69,6 +69,7 @@ async function serverDependencies(agent: SuperAgentTest) {
 			.sort((a, b) => a.name.localeCompare(b.name)),
 		inaccessibleCount: result?.inaccessibleCount ?? 0,
 		inaccessibleAffectedCount: result?.inaccessibleAffectedCount ?? 0,
+		hiddenServers: result?.inaccessibleCountByType?.mcpServerUsage ?? 0,
 	};
 }
 
@@ -103,6 +104,7 @@ describe('custom MCP servers in the workflow dependencies', () => {
 			],
 			inaccessibleCount: 0,
 			inaccessibleAffectedCount: 0,
+			hiddenServers: 0,
 		});
 	});
 
@@ -114,6 +116,7 @@ describe('custom MCP servers in the workflow dependencies', () => {
 			],
 			inaccessibleCount: 2,
 			inaccessibleAffectedCount: 1,
+			hiddenServers: 2,
 		});
 	});
 
@@ -157,6 +160,7 @@ describe('custom MCP servers in the workflow dependencies', () => {
 			servers: [],
 			inaccessibleCount: 0,
 			inaccessibleAffectedCount: 0,
+			hiddenServers: 0,
 		});
 	});
 });

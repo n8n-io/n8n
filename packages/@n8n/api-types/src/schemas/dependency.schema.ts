@@ -46,6 +46,8 @@ export interface ResolvedDependenciesResult {
 	inaccessibleCount: number;
 	/** Unique inaccessible workflow parents, agents and custom MCP servers affected by unpublishing */
 	inaccessibleAffectedCount?: number;
+	/** `inaccessibleCount` per dependency type. Set only when something is hidden. */
+	inaccessibleCountByType?: Partial<Record<DependencyType, number>>;
 }
 
 export type DependenciesBatchResponse = Record<string, ResolvedDependenciesResult>;

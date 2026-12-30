@@ -422,7 +422,11 @@ describe('WorkflowDependencyQueryService', () => {
 		it('counts it as hidden when not asked to list it', async () => {
 			const result = await service.getResourceDependencies(['wf-1'], 'workflow', user);
 
-			expect(result['wf-1']).toEqual({ dependencies: [], inaccessibleCount: 1 });
+			expect(result['wf-1']).toEqual({
+				dependencies: [],
+				inaccessibleCount: 1,
+				inaccessibleCountByType: { credentialId: 1 },
+			});
 		});
 	});
 

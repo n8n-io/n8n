@@ -486,6 +486,7 @@ describe('POST /workflow-dependencies/details', () => {
 			dependencies: [],
 			inaccessibleCount: 1,
 			inaccessibleAffectedCount: 1,
+			inaccessibleCountByType: { agentUsage: 1 },
 		});
 	});
 
@@ -508,6 +509,7 @@ describe('POST /workflow-dependencies/details', () => {
 			dependencies: [],
 			inaccessibleCount: 2,
 			inaccessibleAffectedCount: 1,
+			inaccessibleCountByType: { workflowParent: 1, errorWorkflowParent: 1 },
 		});
 	});
 
@@ -758,6 +760,7 @@ describe('Workflow and credential ID collisions', () => {
 			dependencies: [{ id: caller.id, name: caller.name, type: 'workflowParent' }],
 			inaccessibleCount: 1,
 			inaccessibleAffectedCount: 1,
+			inaccessibleCountByType: { workflowParent: 1 },
 		});
 
 		if (batch) {

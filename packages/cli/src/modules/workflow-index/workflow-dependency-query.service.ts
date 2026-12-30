@@ -593,6 +593,11 @@ export class WorkflowDependencyQueryService {
 		for (const resourceId of resourceIds) {
 			const dependencies: ResolvedDependency[] = [];
 			let inaccessibleCount = 0;
+			const inaccessibleCountByType: Partial<Record<ResolvedDependency['type'], number>> = {};
+			const countHidden = (type: ResolvedDependency['type']) => {
+				inaccessibleCount++;
+				inaccessibleCountByType[type] = (inaccessibleCountByType[type] ?? 0) + 1;
+			};
 			const inaccessibleAffectedIds = new Set<string>();
 
 			const versionsOf = (type: ResolvedDependency['type'], id: string) => {
@@ -626,7 +631,7 @@ export class WorkflowDependencyQueryService {
 							...(versions ? { versions } : {}),
 						});
 					} else {
-						inaccessibleCount++;
+						countHidden(type);
 						if (!versions || versions.includes('published')) {
 							inaccessibleAffectedIds.add(`${affectedKey}:${id}`);
 						}
@@ -669,7 +674,7 @@ export class WorkflowDependencyQueryService {
 							...versionsOf(type, id),
 						});
 					} else {
-						inaccessibleCount++;
+						countHidden(type);
 					}
 				}
 			};
@@ -691,7 +696,7 @@ export class WorkflowDependencyQueryService {
 							...versionsOf(type, id),
 						});
 					} else {
-						inaccessibleCount++;
+						countHidden(type);
 						if (type === 'workflowParent' || type === 'errorWorkflowParent') {
 							inaccessibleAffectedIds.add(`workflow:${id}`);
 						}
@@ -722,7 +727,7 @@ export class WorkflowDependencyQueryService {
 						...versionsOf('dataTableId', id),
 					});
 				} else {
-					inaccessibleCount++;
+					countHidden('dataTableId');
 				}
 			}
 
@@ -732,6 +737,7 @@ export class WorkflowDependencyQueryService {
 				...(inaccessibleAffectedIds.size > 0
 					? { inaccessibleAffectedCount: inaccessibleAffectedIds.size }
 					: {}),
+				...(inaccessibleCount > 0 ? { inaccessibleCountByType } : {}),
 			};
 		}
 
