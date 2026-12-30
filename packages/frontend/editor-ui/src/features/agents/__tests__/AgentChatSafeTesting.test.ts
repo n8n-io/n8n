@@ -222,8 +222,8 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isVariantEnabled.mockImplementation(
-			(flag, variant) => flag === AGENT_SAFE_TESTING_FLAG && variant === 'test',
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
 		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
@@ -294,8 +294,8 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isVariantEnabled.mockImplementation(
-			(flag, variant) => flag === AGENT_SAFE_TESTING_FLAG && variant === 'test',
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
 		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
@@ -339,8 +339,8 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isVariantEnabled.mockImplementation(
-			(flag, variant) => flag === AGENT_SAFE_TESTING_FLAG && variant === 'test',
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
 		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
@@ -394,8 +394,8 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isVariantEnabled.mockImplementation(
-			(flag, variant) => flag === AGENT_SAFE_TESTING_FLAG && variant === 'test',
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
 		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
@@ -458,8 +458,8 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isVariantEnabled.mockImplementation(
-			(flag, variant) => flag === AGENT_SAFE_TESTING_FLAG && variant === 'test',
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
 		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
@@ -515,8 +515,8 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isVariantEnabled.mockImplementation(
-			(flag, variant) => flag === AGENT_SAFE_TESTING_FLAG && variant === 'test',
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
 		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});

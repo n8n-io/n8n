@@ -3,8 +3,17 @@ import { z } from 'zod';
 /** PostHog flag: agent draft runs are test runs that send nothing to real services. */
 export const AGENT_SAFE_TESTING_FLAG = '140_agent_safe_testing';
 
-/** The flag is multivariate. Only this variant turns safe testing on; `control` keeps it off. */
+/** The variant that turns safe testing on when the flag is multivariate. */
 export const AGENT_SAFE_TESTING_TEST_VARIANT = 'test';
+
+/**
+ * Whether a value of the flag turns safe testing on. The flag can be a boolean or multivariate, so
+ * `true` and the `test` variant turn it on. Every other value keeps it off. The backend and the
+ * editor both use this check, so they cannot disagree.
+ */
+export function isAgentSafeTestingEnabled(flagValue: unknown): boolean {
+	return flagValue === true || flagValue === AGENT_SAFE_TESTING_TEST_VARIANT;
+}
 
 /**
  * Per-user PostHog flag: which simulator a new test chat uses. Variants are the values of
