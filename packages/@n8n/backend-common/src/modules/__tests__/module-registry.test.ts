@@ -183,8 +183,24 @@ describe('eligibleModules', () => {
 
 			expect(eligible).not.toContain('skills');
 			expect(eligible).not.toContain('agents');
-			expect(warn).not.toHaveBeenCalled();
+			expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('cannot be disabled'));
 		});
+	});
+
+	it('should warn once for each module that runs without a disabled module of a legacy requirement', () => {
+		process.env.N8N_DISABLED_MODULES = 'inbox';
+		const warn = vi.spyOn(Container.get(Logger), 'warn').mockImplementation(() => {});
+		const registry = Container.get(ModuleRegistry);
+
+		expect(registry.eligibleModules).not.toContain('inbox');
+		expect(registry.eligibleModules).toContain('workflow-reviews');
+
+		const warnings = warn.mock.calls.map(([message]) => message);
+		expect(warnings).toEqual(
+			['instance-ai', 'workflow-reviews', 'promotions'].map((name) =>
+				expect.stringContaining(`The "${name}" module requires the "inbox" module`),
+			),
+		);
 	});
 
 	it('should initialize custom MCP servers by default, after the OAuth server', () => {
@@ -213,16 +229,26 @@ describe('eligibleModules', () => {
 			'community-packages',
 			'data-table',
 			'oauth-server',
-			'mcp',
+			'skills',
+			'mcp-registry',
+			'mcp-guard',
+			'type-availability-policies',
+			'otel',
+			'knowledge',
+			'agents',
 			'mcp-servers',
+			'dynamic-credentials',
+			'inbox',
+			'breaking-changes',
+			'instance-ai',
+			'mcp',
 			'service-accounts',
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			'mcp-discovery',
 			// EOF Experiment cleanup
 			'provisioning',
-			'breaking-changes',
+			'redaction',
 			'source-control',
-			'dynamic-credentials',
 			'sso-oidc',
 			'sso-saml',
 			'log-streaming',
@@ -230,28 +256,18 @@ describe('eligibleModules', () => {
 			'quick-connect',
 			'workflow-builder',
 			'favorites',
-			'redaction',
 			'instance-registry',
-			'otel',
 			'token-exchange',
 			'instance-version-history',
 			'encryption-key-manager',
 			'oauth-jwe',
 			'n8n-packages',
 			'runtime-credentials',
-			'mcp-registry',
-			'mcp-guard',
 			'workflow-reviews',
-			'inbox',
 			'promotions',
-			'skills',
-			'instance-ai',
-			'knowledge',
-			'agents',
 			'hardening-rules',
 			'agent-evals',
 			'scim',
-			'type-availability-policies',
 			'execution-ledger',
 			'execution-limits',
 			'custom-fields',
@@ -268,16 +284,27 @@ describe('eligibleModules', () => {
 			'community-packages',
 			'data-table',
 			'oauth-server',
-			'mcp',
+			'skills',
+			'mcp-registry',
+			'mcp-guard',
+			'type-availability-policies',
+			'otel',
+			'knowledge',
+			'agents',
 			'mcp-servers',
+			'engine-v2',
+			'dynamic-credentials',
+			'inbox',
+			'breaking-changes',
+			'instance-ai',
+			'mcp',
 			'service-accounts',
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			'mcp-discovery',
 			// EOF Experiment cleanup
 			'provisioning',
-			'breaking-changes',
+			'redaction',
 			'source-control',
-			'dynamic-credentials',
 			'sso-oidc',
 			'sso-saml',
 			'log-streaming',
@@ -285,32 +312,21 @@ describe('eligibleModules', () => {
 			'quick-connect',
 			'workflow-builder',
 			'favorites',
-			'redaction',
 			'instance-registry',
-			'otel',
 			'token-exchange',
 			'instance-version-history',
 			'encryption-key-manager',
 			'oauth-jwe',
 			'n8n-packages',
 			'runtime-credentials',
-			'mcp-registry',
-			'mcp-guard',
 			'workflow-reviews',
-			'inbox',
 			'promotions',
-			'skills',
-			'instance-ai',
-			'knowledge',
-			'agents',
 			'hardening-rules',
 			'agent-evals',
 			'scim',
-			'type-availability-policies',
 			'execution-ledger',
 			'execution-limits',
 			'custom-fields',
-			'engine-v2',
 		]);
 	});
 
@@ -610,6 +626,39 @@ describe('initModules', () => {
 		await moduleRegistry.initModules('main');
 
 		expect(ModuleClass.init).not.toHaveBeenCalled();
+	});
+
+	it('should init a module when the module of a legacy requirement is unlicensed', async () => {
+		const agents = { init: vi.fn() };
+		const moduleMetadata = mock<ModuleMetadata>({
+			getEntries: vi.fn().mockReturnValue([
+				['skills', { licenseFlag: 'feat:testFeature', class: {} }],
+				['agents', { class: agents }],
+			]),
+		});
+		const licenseState = mock<LicenseState>({ isLicensed: vi.fn().mockReturnValue(false) });
+		Container.get = vi.fn().mockReturnValue(agents);
+
+		const moduleRegistry = new ModuleRegistry(moduleMetadata, licenseState, mock(), mock(), mock());
+
+		await moduleRegistry.initModules('main');
+
+		expect(agents.init).toHaveBeenCalled();
+		expect(moduleRegistry.isActive('agents')).toBe(true);
+	});
+
+	it('should init a module when a module that it requires is not loaded', async () => {
+		const agents = { init: vi.fn() };
+		const moduleMetadata = mock<ModuleMetadata>({
+			getEntries: vi.fn().mockReturnValue([['agents', { class: agents }]]),
+		});
+		Container.get = vi.fn().mockReturnValue(agents);
+
+		const moduleRegistry = new ModuleRegistry(moduleMetadata, mock(), mock(), mock(), mock());
+
+		await moduleRegistry.initModules('main');
+
+		expect(agents.init).toHaveBeenCalled();
 	});
 
 	it('should init only the listed modules when given a list', async () => {
