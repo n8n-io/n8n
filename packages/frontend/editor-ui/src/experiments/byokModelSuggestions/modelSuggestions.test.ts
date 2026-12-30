@@ -21,7 +21,7 @@ const prices = {
 	'anthropic/claude-haiku-5-5': { input: 0.1, output: 0.5, family: 'claude-haiku' },
 	'google/gemini-4-hydrogen': { input: 1.5, output: 7.5, family: 'gemini' },
 	// Blended 2.8125: Qwen 4 Max (2.25) costs exactly 20% less.
-	'openai/exactly-20': { input: 2.8125, output: 2.8125, family: 'gpt' },
+	'openai/gpt-9': { input: 2.8125, output: 2.8125, family: 'gpt' },
 };
 
 function offersFor(currentId: string) {
@@ -104,7 +104,7 @@ describe('modelSuggestions', () => {
 	});
 
 	it('suggests a model that saves exactly 20%', () => {
-		expect(offersFor('openai/exactly-20')).toEqual(['qwen4-max 20%']);
+		expect(offersFor('openai/gpt-9')).toEqual(['qwen4-max 20%']);
 	});
 
 	it('does not suggest a model of a lower tier, even when it is cheaper', () => {
@@ -183,12 +183,26 @@ describe('modelSuggestions', () => {
 		['openai/gpt-6-luna', { input: 0.1, output: 0.5, family: 'gpt-luna' }, []],
 		['anthropic/claude-haiku-5-5', { input: 0.1, output: 0.5, family: 'claude-haiku' }, []],
 		['openai/gpt-6.1-terra', { input: 1, output: 5, family: 'gpt-terra' }, []],
+		[
+			'google/gemini-4-argon',
+			{ input: 4, output: 20, family: 'gemini' },
+			['kimi-k3.1-pro 50%', 'qwen4-max 71%'],
+		],
 	])('maps %s to %j', (id, price, expected) => {
 		expect(
 			getCheaperModelOffers([id], SUGGESTED_MODELS, { [id]: price }).map(
 				(offer) => `${offer.candidate.model} ${offer.savingsPercent}%`,
 			),
 		).toEqual(expected);
+	});
+
+	it.each([
+		['openai/gpt-6.2-sol-healthcare', { input: 2, output: 10, family: 'gpt-sol' }],
+		['openai/gpt-7-sol-law', { input: 5, output: 30, family: 'gpt-sol' }],
+		['openai/gpt-daybreak-blue-latest', { input: 5, output: 30, family: 'gpt-sol' }],
+		['google/gemini-3.1-pro-preview-customtools', { input: 2, output: 12, family: 'gemini-pro' }],
+	])('suggests nothing for the special-purpose model %s', (id, price) => {
+		expect(getCheaperModelOffers([id], SUGGESTED_MODELS, { [id]: price })).toEqual([]);
 	});
 
 	it.each([

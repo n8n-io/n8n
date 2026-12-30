@@ -214,24 +214,16 @@ describe('ByokModelSuggestion', () => {
 		);
 	});
 
-	it('keeps only the options that each model accepts', async () => {
+	it('keeps the options that mean the same on each node', async () => {
 		setVariant('variant');
-		const options = {
-			temperature: 0.2,
-			maxTokens: 256,
-			responseFormat: 'json_object',
-			timeout: 9000,
-		};
+		const options = { responseFormat: 'json_object', timeout: 9000, maxRetries: 3 };
 		const node = { ...openAiChatModel, parameters: { ...openAiChatModel.parameters, options } };
 		renderComponent({ props: { node } });
 
 		await userEvent.click(await screen.findByTestId('byok-model-suggestion-try'));
 
 		const [[[added]]] = addNodesAndConnections.mock.calls;
-		expect(added.parameters).toEqual({
-			model: 'kimi-k3.1-pro',
-			options: { responseFormat: 'json_object', timeout: 9000 },
-		});
+		expect(added.parameters).toEqual({ model: 'kimi-k3.1-pro', options });
 	});
 
 	it('switches back to the original node from the toast', async () => {
@@ -387,7 +379,7 @@ describe('ByokModelSuggestion', () => {
 		await rerender({
 			node: {
 				...openAiChatModel,
-				parameters: { ...openAiChatModel.parameters, options: { temperature: 0.5 } },
+				parameters: { ...openAiChatModel.parameters, options: { timeout: 9000 } },
 			},
 		});
 		await flushPromises();
@@ -510,10 +502,10 @@ describe('ByokModelSuggestion', () => {
 
 	it.each([
 		['a built-in tool', { builtInTools: { webSearch: { searchContextSize: 'medium' } } }],
-		['JSON output', { options: { textFormat: { textOptions: { type: 'json_schema' } } } }],
 		['a saved prompt', { options: { promptConfig: { promptOptions: { promptId: 'pmpt_1' } } } }],
-		['a stored conversation', { options: { conversationId: 'conv_1' } }],
-		['a custom endpoint', { options: { baseURL: 'https://llm.example.com/v1' } }],
+		['extra body fields', { options: { extraBody: '{"store": false}' } }],
+		['a reasoning effort', { options: { reasoningEffort: 'high', timeout: 9000 } }],
+		['a temperature of zero', { options: { temperature: 0 } }],
 	])('shows nothing when the node uses %s', async (_, parameters) => {
 		setVariant('variant');
 		const node = {
