@@ -1014,6 +1014,7 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 			latestVersion: detail.latestVersion,
 			onRefresh: (latest) => {
 				baseSkillHash = latest.skillHash;
+				currentValue = scopeValueOf(latest);
 			},
 			initialVersionsOpen: show === 'versions',
 			onDelete: async () => await onDelete(detail, () => uiStore.closeModal(AGENT_SKILL_MODAL_KEY)),

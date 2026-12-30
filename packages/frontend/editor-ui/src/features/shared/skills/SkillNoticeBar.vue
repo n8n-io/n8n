@@ -76,7 +76,14 @@ defineSlots<{
 
 @media (max-width: 480px) {
 	.strip {
+		flex-direction: column;
+		align-items: stretch;
+		gap: var(--spacing--2xs);
 		padding-inline: var(--spacing--md);
+	}
+
+	.actions {
+		flex-wrap: wrap;
 	}
 }
 </style>

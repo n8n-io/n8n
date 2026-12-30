@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import cloneDeep from 'lodash/cloneDeep';
 import isEqual from 'lodash/isEqual';
-import { computed, nextTick, onMounted, ref, useCssModule, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	nextTick,
+	onMounted,
+	ref,
+	useCssModule,
+	useId,
+	useTemplateRef,
+	watch,
+} from 'vue';
 import { useRouter } from 'vue-router';
 import { I18nT } from 'vue-i18n';
 import { useEventListener } from '@vueuse/core';
@@ -1260,6 +1269,7 @@ const hasChanges = computed(
 		(canChangeScope.value && scope.value !== savedScope.value),
 );
 
+const updateNoticeId = useId();
 const confirmRefreshOpen = ref(false);
 const reviewingUpdate = ref(false);
 const { update: skillUpdate, checkForUpdates } = useSkillUpdates({
@@ -1310,6 +1320,11 @@ async function refreshSkillContent() {
 		if (!modalOpen.value || currentSkillId.value !== id) return;
 		props.data.onRefresh?.(detail);
 		savedSkillHash.value = detail.skillHash;
+		if (availableTo.value === savedTarget.value) availableTo.value = detail.scope;
+		const latestScope =
+			detail.scope === 'project' && detail.projectId ? `project:${detail.projectId}` : detail.scope;
+		if (scope.value === savedScope.value) scope.value = latestScope;
+		savedScope.value = latestScope;
 		skillAccess.value = detail;
 		showSavedSkill(detail.skill);
 		reviewingUpdate.value = false;
@@ -1630,7 +1645,7 @@ const viewingText = computed(() => {
 		},
 	});
 });
-const canRestore = computed(() => !isReadOnly.value);
+const canRestore = computed(() => !isReadOnly.value && !skillUpdate.value && !isRefreshing.value);
 
 async function onOpenVersion(version: number) {
 	selectedPath.value = SKILL_FILE;
@@ -2160,7 +2175,9 @@ function onRemove() {
 		</div>
 		<template v-if="step !== 'select'">
 			<SkillNoticeBar v-if="skillUpdate" theme="warning" role="status">
-				{{ i18n.baseText('agents.builder.skills.updates.available') }}
+				<span :id="updateNoticeId">
+					{{ i18n.baseText('agents.builder.skills.updates.available') }}
+				</span>
 				<template #actions>
 					<N8nButton
 						variant="outline"
@@ -2459,23 +2476,31 @@ function onRemove() {
 			>
 				{{ i18n.baseText('agents.builder.skills.useLatest') }}
 			</N8nButton>
-			<N8nButton
+			<N8nTooltip
 				v-else
-				variant="solid"
-				:disabled="
-					!hasChanges ||
-					defaultNameLoading ||
-					!!accessWarning ||
-					isPinned ||
-					!!skillUpdate ||
-					isRefreshing
-				"
-				:loading="isSaving"
-				data-testid="agent-skill-create-save"
-				@click="onSave"
+				as-child
+				:disabled="!skillUpdate"
+				:content="i18n.baseText('agents.builder.skills.updates.available')"
 			>
-				{{ i18n.baseText('agents.builder.skills.save') }}
-			</N8nButton>
+				<N8nButton
+					variant="solid"
+					:focusable-when-disabled="!!skillUpdate"
+					:aria-describedby="skillUpdate ? updateNoticeId : undefined"
+					:disabled="
+						!hasChanges ||
+						defaultNameLoading ||
+						!!accessWarning ||
+						isPinned ||
+						!!skillUpdate ||
+						isRefreshing
+					"
+					:loading="isSaving"
+					data-testid="agent-skill-create-save"
+					@click="onSave"
+				>
+					{{ i18n.baseText('agents.builder.skills.save') }}
+				</N8nButton>
+			</N8nTooltip>
 		</template>
 		<N8nAlertDialog
 			v-model:open="confirmRefreshOpen"

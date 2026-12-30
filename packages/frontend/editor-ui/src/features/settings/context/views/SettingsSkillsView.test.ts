@@ -1944,6 +1944,38 @@ describe('SettingsSkillsView', () => {
 			expect(showMessageMock).toHaveBeenCalledWith({ title: 'Nothing to save', type: 'info' });
 		});
 
+		it('keeps the refreshed scope when saving again', async () => {
+			skillsStore.skills = [skill()];
+			skillsStore.count = 1;
+			skillsStore.fetchSkill.mockResolvedValue(detail());
+			skillsStore.saveSkill.mockResolvedValue({
+				id: 's1',
+				versionId: 'v2',
+				version: 2,
+				created: true,
+				skill: detail().skill,
+				skillHash: 'hash-3',
+			});
+			const { getByText } = renderView();
+			await userEvent.click(await getByText('research-search'));
+			await new Promise(process.nextTick);
+			lastModalData().onRefresh?.({
+				...detail(),
+				scope: 'project',
+				projectId: 'p1',
+				skillHash: 'hash-2',
+			});
+			await lastModalData().onConfirm({ id: 's1', skill: detail().skill, scope: 'project:p1' });
+			expect(skillsStore.saveSkill).toHaveBeenLastCalledWith(
+				's1',
+				expect.objectContaining({ baseSkillHash: 'hash-2' }),
+			);
+			expect(skillsStore.saveSkill).toHaveBeenLastCalledWith(
+				's1',
+				expect.not.objectContaining({ scope: expect.anything() }),
+			);
+		});
+
 		it.each(['save', 'refresh'])(
 			'sends the hash of the last %s when the modal saves again',
 			async (source) => {
