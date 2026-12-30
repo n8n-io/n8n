@@ -3,6 +3,7 @@ import { getStaticSubworkflowId } from 'n8n-workflow';
 
 import {
 	extractAgentWorkflowRefs,
+	extractErrorHandlingWorkflowId,
 	extractGuardrailCheckWorkflowIds,
 } from '@/modules/agents/utils/extract-agent-workflow-refs';
 
@@ -44,6 +45,8 @@ export class AgentRequirementsExtractor {
 			}),
 		);
 		for (const id of extractGuardrailCheckWorkflowIds(config)) workflowIds.add(id);
+		const errorHandlingWorkflowId = extractErrorHandlingWorkflowId(config);
+		if (errorHandlingWorkflowId) workflowIds.add(errorHandlingWorkflowId);
 		for (const interaction of config?.hitlConfigurations ?? []) {
 			if (interaction.method === 'workflow') workflowIds.add(interaction.workflowId);
 		}

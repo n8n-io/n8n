@@ -13,6 +13,7 @@ import { AgentWorkflowDependency } from '../entities/agent-workflow-dependency.e
 import { Agent, isProjectAgent } from '../entities/agent.entity';
 import {
 	extractAgentWorkflowRefs,
+	extractErrorHandlingWorkflowId,
 	extractGuardrailCheckWorkflowIds,
 } from '../utils/extract-agent-workflow-refs';
 
@@ -77,6 +78,10 @@ export class AgentWorkflowDependencyRepository {
 					...refs.flatMap((ref) => (ref.workflowId === undefined ? [] : [ref.workflowId])),
 					...extractGuardrailCheckWorkflowIds(agent.schema),
 					...extractGuardrailCheckWorkflowIds(publishedVersion?.schema),
+					...[agent.schema, publishedVersion?.schema].flatMap((schema) => {
+						const id = extractErrorHandlingWorkflowId(schema);
+						return id ? [id] : [];
+					}),
 					...decisions,
 				]),
 			];

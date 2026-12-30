@@ -3,7 +3,10 @@ import { Service } from '@n8n/di';
 import { getStaticSubworkflowId, setStaticSubworkflowId } from 'n8n-workflow';
 
 import type { PlannedAgentDestinations } from '@/modules/agents/utils/agent-definition';
-import { extractAgentWorkflowRefs } from '@/modules/agents/utils/extract-agent-workflow-refs';
+import {
+	extractAgentWorkflowRefs,
+	extractErrorHandlingWorkflowId,
+} from '@/modules/agents/utils/extract-agent-workflow-refs';
 import { visitAgentCredentialReferences } from '@/modules/agents/utils/visit-agent-credential-references';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
@@ -352,6 +355,19 @@ function collectReferences(item: AgentPlanItem, scope: AgentImportBindingScope):
 			projectLocal: true,
 			setId: (id) => {
 				guardrail.workflowId = id;
+			},
+		});
+	}
+	const errorHandlingWorkflowId = extractErrorHandlingWorkflowId(item.config);
+	if (errorHandlingWorkflowId && item.config?.config?.errorHandling) {
+		const errorHandling = item.config.config.errorHandling;
+		refs.push({
+			kind: 'workflow',
+			id: errorHandlingWorkflowId,
+			path: 'config.config.errorHandling.workflowId',
+			projectLocal: true,
+			setId: (id) => {
+				errorHandling.workflowId = id;
 			},
 		});
 	}

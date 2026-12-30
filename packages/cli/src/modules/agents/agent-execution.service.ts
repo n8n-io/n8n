@@ -45,6 +45,7 @@ import {
 	AGENT_EXECUTION_HEARTBEAT_TIMEOUT_MS,
 } from './agent-execution-liveness';
 import { AgentTraceCollectionService } from './agent-trace-collection.service';
+import { AgentErrorWorkflowService } from './agent-error-workflow.service';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
 import { AgentExecutionInterruptedError } from './agent-execution-interrupted.error';
 import { AgentInstanceShuttingDownError } from './agent-instance-shutting-down.error';
@@ -316,6 +317,7 @@ export class AgentExecutionService {
 		private readonly cluster: AgentClusterService,
 		private readonly queueMetrics: AgentQueueMetrics,
 		private readonly agentsConfig: AgentsConfig,
+		private readonly agentErrorWorkflowService: AgentErrorWorkflowService,
 		private readonly wakeupTimerRepository?: AgentWakeupTimerRepository,
 	) {
 		this.queueMetrics.registerGauges({ localTurns: () => this.heartbeatTimers.size });
@@ -669,6 +671,19 @@ export class AgentExecutionService {
 			// Report as soon as the outcome is stored. A failed write leaves the row
 			// running, and the sweep counts it as interrupted.
 			this.reportFinishedExecution(settled, status);
+			if (status === 'error') {
+				void this.agentErrorWorkflowService.maybeStart({
+					agentId: params.agentId,
+					agentName: params.agentName,
+					projectId: params.projectId,
+					threadId: params.threadId,
+					executionId,
+					status,
+					error: record.error,
+					source: params.source ?? null,
+					runType: params.telemetry?.runType,
+				});
+			}
 
 			// Save the terminal row first. A rejected finalization must not replace a stored blob.
 			await this.moveFinalTimelineToBlob(executionId, settled, storedAt);

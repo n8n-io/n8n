@@ -224,6 +224,22 @@ describe('AgentRequirementsExtractor', () => {
 		]);
 	});
 
+	it('includes an error-handling workflow', () => {
+		const snapshot = prepare({
+			name: 'Support',
+			model: 'openai/gpt-4o',
+			credential: 'model-credential',
+			instructions: '',
+			config: {
+				errorHandling: { enabled: true, workflowId: 'error-workflow' },
+			},
+		});
+
+		expect(extractor.extract(snapshot).workflows).toEqual([
+			{ ...source, referencedWorkflowId: 'error-workflow', origin: 'top-level' },
+		]);
+	});
+
 	it('includes a workflow guardrail check workflow', () => {
 		const snapshot = prepare({
 			name: 'Support',

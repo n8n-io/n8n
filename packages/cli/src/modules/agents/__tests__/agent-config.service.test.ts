@@ -3,6 +3,7 @@ import type { AgentDefinitionService } from '@/modules/agents/agent-definition.s
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore a type-only EventService import; keep the import.
 import type { CredentialsFinderService, EventService, TelemetryProxy } from '@n8n/backend-services';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+import { ErrorWorkflowValidationService } from '@/workflows/error-workflow-validation.service';
 import type { Mocked } from 'vitest';
 import {
 	DEFAULT_AGENT_PERSONALISATION,
@@ -146,12 +147,16 @@ function makeService() {
 	workflowFinderService.findWorkflowIdsWithScopeForUser.mockImplementation(
 		async (ids) => new Set(ids),
 	);
+	workflowFinderService.findExistingWorkflowIds.mockImplementation(async (ids) => new Set(ids));
 
 	const transactionRunner = mock<TransactionRunner>();
 	transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
 	Container.set(WorkflowFinderService, workflowFinderService);
 	Container.set(AgentTaskService, mock<AgentTaskService>());
 	Container.set(AgentPolicyService, agentPolicyService);
+	const errorWorkflowValidationService = mock<ErrorWorkflowValidationService>();
+	errorWorkflowValidationService.findProblemForAgent.mockResolvedValue(undefined);
+	Container.set(ErrorWorkflowValidationService, errorWorkflowValidationService);
 	const configPreparation = new AgentConfigPreparationService(
 		credentialsService,
 		workflowRepository,
@@ -503,6 +508,27 @@ describe('AgentConfigService', () => {
 			await expect(
 				configPreparation.prepareDefinition(agentId, definition, projectId, user),
 			).rejects.toThrow('Workflow "wf-guard" is missing or inaccessible.');
+		});
+
+		it('rejects an inaccessible error-handling workflow', async () => {
+			const { configPreparation, credentialsService, workflowFinderService } = makeService();
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
+			workflowFinderService.findExistingWorkflowIds.mockResolvedValue(new Set());
+			const definition: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: {
+					...baseConfig,
+					config: { errorHandling: { enabled: true, workflowId: 'wf-missing' } },
+				},
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(configPreparation, 'validateDefinition').mockResolvedValue(definition);
+			mockAccessibleCredentials(credentialsService, ['model-credential']);
+
+			await expect(
+				configPreparation.prepareDefinition(agentId, definition, projectId, user),
+			).rejects.toThrow('Workflow "wf-missing" is missing or inaccessible.');
 		});
 	});
 

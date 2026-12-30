@@ -9,9 +9,12 @@ import {
 	resolveAgentSandboxEgressEnabled,
 	type AgentReasoningLevel,
 } from '@n8n/api-types';
-import { N8nInputNumber, N8nItem, N8nSelect2, N8nSwitch } from '@n8n/design-system';
+import { useRemoteSearch } from '@n8n/composables/useRemoteSearch';
+import { useToast } from '@n8n/composables/useToast';
+import { N8nCombobox, N8nInputNumber, N8nItem, N8nSelect2, N8nSwitch } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import AgentMemoryModelSetting from './AgentMemoryModelSetting.vue';
 import AgentPanel from './AgentPanel.vue';
 
@@ -23,6 +26,8 @@ import shared from '../styles/agent-panel.module.scss';
 
 const i18n = useI18n();
 const settingsStore = useSettingsStore();
+const toast = useToast();
+const workflowsListStore = useWorkflowsListStore();
 const { getModelInfo, ensureLoaded } = useModelCatalog();
 
 function normalizeReasoningLevel(value: unknown): AgentReasoningLevel {
@@ -319,6 +324,144 @@ function onSandboxEgressToggle(enabled: boolean) {
 		},
 	});
 }
+
+type ErrorWorkflowChoice = {
+	id: string;
+	name: string;
+	active?: boolean;
+};
+
+const errorHandlingEnabled = computed(() => props.config?.config?.errorHandling?.enabled === true);
+const errorHandlingWorkflowId = computed(
+	() => props.config?.config?.errorHandling?.workflowId ?? '',
+);
+
+function emitErrorHandling(next: { enabled: boolean; workflowId?: string } | undefined) {
+	const cfg = { ...(props.config?.config ?? {}) };
+	if (!next) {
+		delete cfg.errorHandling;
+	} else {
+		cfg.errorHandling = next.workflowId
+			? { enabled: true, workflowId: next.workflowId }
+			: { enabled: true };
+	}
+	emit('update:config', { config: cfg });
+}
+
+function onErrorHandlingToggle(enabled: boolean) {
+	if (!enabled) {
+		emitErrorHandling(undefined);
+		return;
+	}
+	emitErrorHandling({
+		enabled: true,
+		workflowId: props.config?.config?.errorHandling?.workflowId,
+	});
+}
+
+function onErrorHandlingWorkflowChange(workflowId: unknown) {
+	emitErrorHandling({
+		enabled: true,
+		workflowId: typeof workflowId === 'string' && workflowId ? workflowId : undefined,
+	});
+}
+
+async function fetchErrorWorkflows(query: string): Promise<ErrorWorkflowChoice[]> {
+	const matches = await workflowsListStore.searchWorkflows({
+		query: query || undefined,
+		isArchived: false,
+		triggerNodeTypes: ['n8n-nodes-base.errorTrigger'],
+	});
+	const choices: ErrorWorkflowChoice[] = matches.map((workflow) => ({
+		id: workflow.id,
+		name: workflow.name,
+		active: workflow.active,
+	}));
+	choices.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+	return choices;
+}
+
+async function fetchSelectedErrorWorkflow(
+	id: string | undefined,
+): Promise<ErrorWorkflowChoice | undefined> {
+	if (!id) return undefined;
+	try {
+		const [workflow] = await workflowsListStore.searchWorkflows({
+			ids: [id],
+			select: ['id', 'name', 'active'],
+		});
+		if (workflow?.id !== id) return undefined;
+		return { id: workflow.id, name: workflow.name, active: workflow.active };
+	} catch (error) {
+		console.debug('Failed to load the selected error workflow', error);
+		return undefined;
+	}
+}
+
+function showErrorWorkflowsLoadError(error: unknown) {
+	toast.showError(error, i18n.baseText('agents.builder.advanced.errorHandling.loadError.title'), {
+		message: i18n.baseText('agents.builder.advanced.errorHandling.loadError.message'),
+	});
+}
+
+const {
+	results: errorWorkflows,
+	loading: errorWorkflowsLoading,
+	load: loadErrorWorkflows,
+	search: searchErrorWorkflows,
+} = useRemoteSearch<ErrorWorkflowChoice>({
+	fetch: fetchErrorWorkflows,
+	onError: showErrorWorkflowsLoadError,
+});
+
+const selectedErrorWorkflow = ref<ErrorWorkflowChoice>();
+let requestedErrorWorkflowQuery = '';
+
+watch([errorWorkflows, errorHandlingWorkflowId], ([workflows, id]) => {
+	selectedErrorWorkflow.value =
+		workflows.find((workflow) => workflow.id === id) ??
+		(selectedErrorWorkflow.value?.id === id ? selectedErrorWorkflow.value : undefined);
+});
+
+const errorWorkflowItems = computed(() => {
+	const selected = selectedErrorWorkflow.value;
+	const workflows =
+		selected && !errorWorkflows.value.some((workflow) => workflow.id === selected.id)
+			? [...errorWorkflows.value, selected]
+			: errorWorkflows.value;
+	return workflows.map((workflow) => ({
+		value: workflow.id,
+		label: workflow.name ?? '',
+		disabled: workflow.active === false,
+	}));
+});
+
+function onErrorWorkflowSearchTerm(term: string) {
+	const selectedId = errorHandlingWorkflowId.value;
+	const selectedName = errorWorkflowItems.value.find((item) => item.value === selectedId)?.label;
+	const query = term === selectedId || term === selectedName ? '' : term;
+	if (query === requestedErrorWorkflowQuery) return;
+	requestedErrorWorkflowQuery = query;
+	searchErrorWorkflows(query);
+}
+
+watch(
+	errorHandlingEnabled,
+	(enabled) => {
+		if (enabled) void loadErrorWorkflows();
+	},
+	{ immediate: true },
+);
+
+watch(
+	errorHandlingWorkflowId,
+	(id) => {
+		void fetchSelectedErrorWorkflow(id || undefined).then((workflow) => {
+			if (workflow) selectedErrorWorkflow.value = workflow;
+		});
+	},
+	{ immediate: true },
+);
 </script>
 
 <template>
@@ -483,6 +626,52 @@ function onSandboxEgressToggle(enabled: boolean) {
 					data-attr="agent-sandbox-egress-toggle"
 					@update:model-value="(v) => onSandboxEgressToggle(Boolean(v))"
 				/>
+			</template>
+		</N8nItem>
+
+		<N8nItem
+			:class="shared.agentItem"
+			:title="i18n.baseText('agents.builder.advanced.errorHandling.label')"
+			:description="i18n.baseText('agents.builder.advanced.errorHandling.hint')"
+			data-divider="none"
+			data-testid="agent-error-handling-row"
+		>
+			<template #actions>
+				<N8nSwitch
+					:model-value="errorHandlingEnabled"
+					:disabled="props.disabled"
+					:class="$style.switchControl"
+					data-testid="agent-error-handling-toggle"
+					data-attr="agent-error-handling-toggle"
+					@update:model-value="(v) => onErrorHandlingToggle(Boolean(v))"
+				/>
+			</template>
+		</N8nItem>
+
+		<N8nItem
+			v-if="errorHandlingEnabled"
+			:class="shared.agentItem"
+			:title="i18n.baseText('agents.builder.advanced.errorHandling.workflow.label')"
+			data-testid="agent-error-handling-workflow-row"
+		>
+			<template #actions>
+				<div :class="shared.settingControlWide">
+					<N8nCombobox
+						:model-value="errorHandlingWorkflowId"
+						size="medium"
+						clearable
+						:items="errorWorkflowItems"
+						:loading="errorWorkflowsLoading"
+						:placeholder="
+							i18n.baseText('agents.builder.advanced.errorHandling.workflow.placeholder')
+						"
+						ignore-filter
+						:disabled="props.disabled"
+						data-testid="agent-error-handling-workflow"
+						@update:model-value="onErrorHandlingWorkflowChange"
+						@update:search-term="onErrorWorkflowSearchTerm"
+					/>
+				</div>
 			</template>
 		</N8nItem>
 	</AgentPanel>

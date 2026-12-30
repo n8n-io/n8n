@@ -11,6 +11,7 @@ import type { NodeTypesProxy } from '@n8n/backend-services';
 import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+import type { ErrorWorkflowValidationService } from '@/workflows/error-workflow-validation.service';
 import { CredentialTypes } from '@/credential-types';
 import { NodeTypes } from '@/node-types';
 import { NodeConnectionTypes, type INodeType } from 'n8n-workflow';
@@ -103,6 +104,8 @@ function makeService() {
 	agentPolicyService.evaluatePublish.mockResolvedValue({ violations: [] });
 	const workflowsInSkillsFlagGate = mock<WorkflowsInSkillsFlagGate>();
 	const workflowFinderService = mock<WorkflowFinderService>();
+	const errorWorkflowValidationService = mock<ErrorWorkflowValidationService>();
+	errorWorkflowValidationService.findProblemForAgent.mockResolvedValue(undefined);
 	return {
 		service: new AgentValidationService(
 			agentRepository,
@@ -122,6 +125,7 @@ function makeService() {
 			agentPolicyService,
 			workflowsInSkillsFlagGate,
 			workflowFinderService,
+			errorWorkflowValidationService,
 		),
 		skillRefs,
 		agentRepository,
@@ -135,6 +139,7 @@ function makeService() {
 		agentPolicyService,
 		workflowsInSkillsFlagGate,
 		workflowFinderService,
+		errorWorkflowValidationService,
 	};
 }
 
@@ -3465,6 +3470,77 @@ describe('human review validation', () => {
 			expect(result.issues).toEqual(
 				expect.arrayContaining([
 					expect.objectContaining({ code: 'invalid_value', path: 'tools.0.id' }),
+				]),
+			);
+		});
+	});
+
+	describe('error handling', () => {
+		const user = mock<User>({ id: 'user-1' });
+		const credentials = makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]);
+
+		it.each(['publish', 'runtime'] as const)(
+			'reports a missing error workflow when error handling is enabled in %s',
+			async (scope) => {
+				const { service, agentRepository } = makeService();
+				agentRepository.findByIdAndProjectId.mockResolvedValue(
+					makeAgent({
+						...runnableConfig,
+						config: { errorHandling: { enabled: true } },
+					}),
+				);
+
+				const result = await service.validateLoadedAgentConfiguration(
+					makeAgent({
+						...runnableConfig,
+						config: { errorHandling: { enabled: true } },
+					}),
+					projectId,
+					credentials,
+					scope,
+					undefined,
+					user,
+				);
+
+				expect(result.issues).toEqual(
+					expect.arrayContaining([
+						{
+							code: 'missing_required',
+							path: 'config.errorHandling.workflowId',
+							capability: { kind: 'agent' },
+						},
+					]),
+				);
+			},
+		);
+
+		it('reports an unpublished error workflow on publish', async () => {
+			const { service, errorWorkflowValidationService } = makeService();
+			errorWorkflowValidationService.findProblemForAgent.mockResolvedValue({
+				reason: 'not-published',
+				name: 'Error Handler',
+			});
+
+			const result = await service.validateLoadedAgentConfiguration(
+				makeAgent({
+					...runnableConfig,
+					config: { errorHandling: { enabled: true, workflowId: 'wf-error' } },
+				}),
+				projectId,
+				credentials,
+				'publish',
+				undefined,
+				user,
+			);
+
+			expect(result.issues).toEqual(
+				expect.arrayContaining([
+					{
+						code: 'incompatible_reference',
+						path: 'config.errorHandling.workflowId',
+						capability: { kind: 'agent' },
+						reason: 'not_published',
+					},
 				]),
 			);
 		});

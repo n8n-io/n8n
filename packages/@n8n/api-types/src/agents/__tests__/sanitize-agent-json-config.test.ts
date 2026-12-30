@@ -117,6 +117,27 @@ describe('sanitizeAgentJsonConfig', () => {
 		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
 	});
 
+	it('keeps errorHandling and strips unknown keys inside it', () => {
+		const sanitized = sanitizeAgentJsonConfig({
+			...baseConfig,
+			config: {
+				errorHandling: {
+					enabled: true,
+					workflowId: 'wf-error',
+					legacyHandler: true,
+				},
+			},
+		});
+
+		expect(sanitized).toEqual({
+			...baseConfig,
+			config: {
+				errorHandling: { enabled: true, workflowId: 'wf-error' },
+			},
+		});
+		expect(AgentJsonConfigSchema.safeParse(sanitized).success).toBe(true);
+	});
+
 	it('strips unknown keys from supported typed-array entries', () => {
 		const sanitized = sanitizeAgentJsonConfig({
 			...baseConfig,

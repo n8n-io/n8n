@@ -55,6 +55,7 @@ import {
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+import { ErrorWorkflowValidationService } from '@/workflows/error-workflow-validation.service';
 
 import { AgentDefinitionService } from './agent-definition.service';
 import { AgentPolicyService } from './agent-policy.service';
@@ -81,6 +82,7 @@ import {
 } from './tools/workflow-tool-workflow-resolver';
 import {
 	extractAgentWorkflowRefs,
+	extractErrorHandlingWorkflowId,
 	extractGuardrailCheckWorkflowIds,
 } from './utils/extract-agent-workflow-refs';
 import { findHttpRequestToolUrlFromAiViolations } from './utils/node-tool-validation';
@@ -179,6 +181,7 @@ export class AgentValidationService {
 		private readonly agentPolicyService: AgentPolicyService,
 		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
 		private readonly workflowFinderService: WorkflowFinderService,
+		private readonly errorWorkflowValidationService: ErrorWorkflowValidationService,
 	) {}
 
 	/**
@@ -454,8 +457,66 @@ export class AgentValidationService {
 		}
 		await this.collectMcpServerIssues(config, findCredential, issues);
 		await this.collectHumanReviewIssues(ctx, findCredential, issues, scope);
+		await this.collectErrorHandlingIssues(ctx, issues);
 
 		return this.dedupe(withoutIssuesOfLockedEntries(issues));
+	}
+
+	/**
+	 * Publish and runtime both require a usable error workflow when the toggle
+	 * is on. Draft save does not reach this service.
+	 */
+	private async collectErrorHandlingIssues(
+		ctx: ConfigurationValidationContext,
+		issues: AgentConfigValidationIssue[],
+	): Promise<void> {
+		const handling = ctx.config.config?.errorHandling;
+		if (handling?.enabled !== true) return;
+
+		const path = 'config.errorHandling.workflowId';
+		const capability: AgentConfigValidationIssue['capability'] = { kind: 'agent' };
+		const workflowId = extractErrorHandlingWorkflowId(ctx.config);
+		if (!workflowId) {
+			issues.push(issue('missing_required', path, capability));
+			return;
+		}
+
+		if (!ctx.user) {
+			const workflow = await this.workflowRepository.findOne({
+				where: { id: workflowId },
+				relations: { activeVersion: true },
+			});
+			if (!workflow || workflow.isArchived) {
+				issues.push(issue('missing_reference', path, capability));
+				return;
+			}
+			if (!workflow.activeVersionId) {
+				issues.push(issue('incompatible_reference', path, capability, 'not_published'));
+			}
+			return;
+		}
+
+		const problem = await this.errorWorkflowValidationService.findProblemForAgent({
+			errorWorkflowId: workflowId,
+			parentProjectId: ctx.projectId,
+			user: ctx.user,
+		});
+		if (!problem) return;
+		if (problem.reason === 'not-found') {
+			issues.push(issue('missing_reference', path, capability));
+			return;
+		}
+		if (problem.reason === 'not-published') {
+			issues.push(issue('incompatible_reference', path, capability, 'not_published'));
+			return;
+		}
+		if (problem.reason === 'no-error-trigger') {
+			issues.push(issue('incompatible_reference', path, capability, 'no_error_trigger'));
+			return;
+		}
+		if (problem.reason === 'caller-policy') {
+			issues.push(issue('incompatible_reference', path, capability, 'caller_policy'));
+		}
 	}
 
 	private async findSkillWorkflowTools(

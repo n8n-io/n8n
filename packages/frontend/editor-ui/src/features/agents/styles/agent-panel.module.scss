@@ -93,8 +93,10 @@
 	width: 100%;
 }
 
-// The menu width follows the trigger. Keep the trigger inside the control.
-.settingControlWide > :first-child :global(button) {
+// The model-selector menu follows the trigger width. Stretch that trigger so
+// it fills the wide control. Combobox clear and chevron buttons must keep
+// their own size, or the selected label disappears behind the icon.
+.settingControlWide :global(button[data-test-id='agent-model-selector']) {
 	width: 100%;
 	max-width: 100%;
 	min-width: 0;
