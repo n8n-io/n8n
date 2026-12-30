@@ -10321,6 +10321,71 @@ describe('AgentRuntime — mid-run observation', () => {
 		]);
 	});
 
+	it('sends the current skill text with the update when the source asks for it', async () => {
+		const skillSource = (instructions?: string): RuntimeSkillSource => ({
+			...createRuntimeSkillSource(
+				instructions
+					? [{ id: 'hub-1', name: 'Triage', description: 'Triage cases.', instructions }]
+					: [],
+			),
+			shouldAppendSkillUpdates: (id) => id === 'hub-1',
+			includeSkillContentInUpdates: true,
+		});
+		const memory = new InMemoryMemory();
+		const run = async (source: RuntimeSkillSource, input: string) => {
+			const runtime = new AgentRuntime({
+				name: 'skill-update-agent',
+				model: 'openai/gpt-4o-mini',
+				instructions: 'You are a test assistant.',
+				memory,
+				skillSource: source,
+				tools: createRuntimeSkillTools(source),
+			});
+			await runtime.generate(input, { persistence: PERSISTENCE });
+			await runtime.dispose();
+		};
+		const sentText = () => JSON.stringify(generateText.mock.calls.at(-1)?.[0].messages);
+
+		generateText
+			.mockResolvedValueOnce(makeGenerateWithToolCall('load', 'load_skill', { skillId: 'hub-1' }))
+			.mockResolvedValueOnce(makeGenerateSuccess('Loaded.'));
+		await run(skillSource('Use the inbox queue.'), 'Triage this');
+
+		// The model gets the new text in the update, without another load_skill call.
+		generateText.mockResolvedValueOnce(makeGenerateSuccess('Updated.'));
+		const updated = skillSource('Use the review queue.');
+		await run(updated, 'Next case');
+		expect(generateText).toHaveBeenCalledTimes(3);
+		expect(sentText()).toContain('Use these instructions in place of the earlier copy.');
+		expect(sentText()).toContain('Use the review queue.');
+		expect(sentText()).not.toContain('Load it again with load_skill');
+
+		generateText.mockResolvedValueOnce(makeGenerateSuccess('Gone.'));
+		await run(skillSource(), 'Removed case');
+
+		// A skill that comes back also arrives with its current text.
+		generateText.mockResolvedValueOnce(makeGenerateSuccess('Back.'));
+		await run(skillSource('Use the escalation queue.'), 'Restored case');
+		expect(sentText()).toContain('Use the escalation queue.');
+
+		const updates = (await memory.getMessages(PERSISTENCE.threadId)).flatMap((message) =>
+			isRuntimeSkillUpdate(message) ? [message.data.skillUpdate] : [],
+		);
+		expect(updates).toEqual([
+			expect.objectContaining({
+				change: 'updated',
+				version: updated.registry.skills[0].hash,
+				content: expect.stringContaining('Use the review queue.'),
+			}),
+			expect.objectContaining({ change: 'unavailable', version: null }),
+			expect.objectContaining({
+				change: 'restored',
+				name: 'Triage',
+				content: expect.stringContaining('Use the escalation queue.'),
+			}),
+		]);
+	});
+
 	it('sends no skill update after compaction hid the load result', async () => {
 		const memory = new InMemoryMemory();
 		const run = async (source: RuntimeSkillSource, input: string) => {
