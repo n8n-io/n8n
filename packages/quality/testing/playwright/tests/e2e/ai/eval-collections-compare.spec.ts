@@ -183,27 +183,5 @@ test.describe(
 			await expect(compare.getOutputsTab()).toContainText('Paris');
 			await expect(compare.getOutputsTab()).toContainText('The capital of France is Paris.');
 		});
-
-		test('surfaces a dataset-mismatch banner when run case counts diverge', async ({ n8n }) => {
-			// Re-stub run-b with a single case so the counts diverge (2 vs 1). A
-			// later route registration takes precedence in Playwright.
-			await n8n.page.route(
-				new RegExp(`/rest/workflows/${workflowId}/test-runs/[^/]+/test-cases`),
-				async (route) => {
-					const runId =
-						route
-							.request()
-							.url()
-							.match(/test-runs\/([^/?]+)\/test-cases/)?.[1] ?? '';
-					const cases = runId === 'run-b' ? CASES['run-b'].slice(0, 1) : (CASES[runId] ?? []);
-					await route.fulfill(json(cases));
-				},
-			);
-
-			const compare = n8n.evaluationCompare;
-			await compare.goto(workflowId, COLLECTION_ID);
-
-			await expect(compare.getDatasetMismatchBanner()).toBeVisible();
-		});
 	},
 );

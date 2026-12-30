@@ -22,13 +22,6 @@ export class WorkflowsPage extends BasePage {
 		await workflowItem.getByTestId('workflow-card-actions').getByRole('button').click();
 	}
 
-	/**
-	 * This is the new workflow button on the workflows page, visible when there are no workflows.
-	 */
-	async clickNewWorkflowButtonFromOverview() {
-		await this.clickByTestId('new-workflow-card');
-	}
-
 	async clickNewWorkflowButtonFromProject() {
 		await this.clickByTestId('add-resource-workflow');
 	}

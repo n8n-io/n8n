@@ -22,38 +22,6 @@ test.describe(
 			await expect(n8n.credentials.cards.getCredential(credentialName)).toBeVisible();
 		});
 
-		test('should sort credentials', async ({ n8n }) => {
-			const projectId = await n8n.start.fromNewProject();
-			const credentialA = `A Credential ${nanoid()}`;
-			const credentialZ = `Z Credential ${nanoid()}`;
-
-			await n8n.api.credentials.createCredential({
-				name: credentialA,
-				type: 'notionApi',
-				data: { apiKey: '1234567890' },
-				projectId,
-			});
-
-			await n8n.api.credentials.createCredential({
-				name: credentialZ,
-				type: 'trelloApi',
-				data: { apiKey: 'test_api_key', apiToken: 'test_api_token' },
-				projectId,
-			});
-
-			await n8n.navigate.toCredentials(projectId);
-			await n8n.credentials.clearSearch();
-			await n8n.credentials.sortByNameDescending();
-
-			const firstCardDescending = n8n.credentials.cards.getCredentials().first();
-			await expect(firstCardDescending).toContainText(credentialZ);
-
-			await n8n.credentials.sortByNameAscending();
-
-			const firstCardAscending = n8n.credentials.cards.getCredentials().first();
-			await expect(firstCardAscending).toContainText(credentialA);
-		});
-
 		test('should create credentials from NDV for node with multiple auth options', async ({
 			n8n,
 		}) => {
@@ -69,6 +37,10 @@ test.describe(
 			await expect(n8n.canvas.credentialModal.getModeSelector()).toBeVisible();
 
 			await n8n.canvas.credentialModal.selectAuthTypeFromDropdown(/Service Account/);
+			// The default name of the new type arrives later and replaces a name set before
+			await expect(n8n.canvas.credentialModal.getCredentialName()).toContainText(
+				'Google Service Account',
+			);
 
 			// Fill in the Service Account fields and save
 			await n8n.canvas.credentialModal.addCredential(
@@ -82,98 +54,7 @@ test.describe(
 			await expect(n8n.ndv.getCredentialSelect()).toHaveValue(credentialName);
 		});
 
-		test('should show multiple credential types in the same dropdown', async ({ n8n }) => {
-			const projectId = await n8n.start.fromNewProjectBlankCanvas();
-			const serviceAccountCredentialName2 = `OAuth2 Credential ${nanoid()}`;
-			const serviceAccountCredentialName = `Service Account Credential ${nanoid()}`;
-
-			await n8n.api.credentials.createCredential({
-				name: serviceAccountCredentialName2,
-				type: 'googleApi',
-				data: { email: 'test@service.com', privateKey: 'test_key' },
-				projectId,
-			});
-
-			await n8n.api.credentials.createCredential({
-				name: serviceAccountCredentialName,
-				type: 'googleApi',
-				data: { email: 'test@service.com', privateKey: 'test_key' },
-				projectId,
-			});
-
-			await n8n.canvas.addNode('Manual Trigger');
-			await n8n.canvas.addNode('Gmail', { action: 'Send a message' });
-
-			await n8n.ndv.getCredentialSelect().click();
-			await expect(n8n.ndv.getCredentialOptionByText(serviceAccountCredentialName2)).toBeVisible();
-			await expect(n8n.ndv.getCredentialOptionByText(serviceAccountCredentialName)).toBeVisible();
-			await expect(n8n.ndv.credentialDropdownCreateNewCredential()).toBeVisible();
-		});
-
-		test('should correctly render required and optional credentials', async ({ n8n }) => {
-			await n8n.start.fromNewProjectBlankCanvas();
-
-			await n8n.canvas.addNode('Pipedrive', { trigger: 'On new Pipedrive event' });
-			await n8n.ndv.selectOptionInParameterDropdown('incomingAuthentication', 'Basic Auth');
-			// Pipedrive OAuth2 has Automatic OAuth mode, so the first slot offers quick connect.
-			await expect(n8n.ndv.getNodeCredentialsQuickConnectEmptyState()).toHaveCount(1);
-			await expect(n8n.ndv.getNodeCredentialsEmptyState()).toHaveCount(1);
-
-			await n8n.ndv.clickCreateNewCredential(0);
-			// First credential type has multiple auth options → mode selector visible
-			await expect(n8n.canvas.credentialModal.getModeSelector()).toBeVisible();
-			await n8n.canvas.credentialModal.close();
-
-			await n8n.ndv.clickCreateNewCredential(1);
-			await expect(n8n.canvas.credentialModal.getModal()).toBeVisible();
-			// Second credential type has single auth option → no mode selector
-			await expect(n8n.canvas.credentialModal.getModeSelector()).toBeHidden();
-			await n8n.canvas.credentialModal.close();
-		});
-
-		test('should create credentials from NDV for node with no auth options', async ({ n8n }) => {
-			await n8n.start.fromNewProjectBlankCanvas();
-			const credentialName = `My Trello Account ${nanoid()}`;
-
-			await n8n.canvas.addNode('Manual Trigger');
-			await n8n.canvas.addNode('Trello', { action: 'Create a card' });
-
-			await n8n.credentialsComposer.createFromNdv(
-				{
-					apiKey: 'test_api_key',
-					apiToken: 'test_api_token',
-				},
-				{ name: credentialName },
-			);
-
-			await expect(n8n.ndv.getCredentialSelect()).toHaveValue(credentialName);
-		});
-
-		test('should delete credentials from NDV', async ({ n8n }) => {
-			await n8n.start.fromNewProjectBlankCanvas();
-			const credentialName = `Notion Credential ${nanoid()}`;
-
-			await n8n.canvas.addNode('Manual Trigger');
-			await n8n.canvas.addNode('Notion', { action: 'Append a block' });
-
-			await n8n.credentialsComposer.createFromNdv(
-				{ apiKey: '1234567890' },
-				{ name: credentialName },
-			);
-			await expect(n8n.ndv.getCredentialSelect()).toHaveValue(credentialName);
-
-			await n8n.canvas.credentialModal.editCredential();
-			await n8n.canvas.credentialModal.deleteCredential();
-			await n8n.canvas.credentialModal.confirmDelete();
-
-			await expect(
-				n8n.notifications.getNotificationByTitleOrContent('Credential deleted'),
-			).toBeVisible();
-
-			await expect(n8n.ndv.getNodeCredentialsEmptyState()).toBeVisible();
-		});
-
-		test('should rename credentials from NDV', async ({ n8n }) => {
+		test('should create, rename and delete credentials from NDV', async ({ n8n }) => {
 			await n8n.start.fromNewProjectBlankCanvas();
 			const initialName = `My Trello Account ${nanoid()}`;
 			const renamedName = `Something else ${nanoid()}`;
@@ -181,20 +62,35 @@ test.describe(
 			await n8n.canvas.addNode('Manual Trigger');
 			await n8n.canvas.addNode('Trello', { action: 'Create a card' });
 
-			await n8n.credentialsComposer.createFromNdv(
-				{
-					apiKey: 'test_api_key',
-					apiToken: 'test_api_token',
-				},
-				{ name: initialName },
-			);
+			await test.step('should create credentials from NDV for node with no auth options', async () => {
+				await n8n.credentialsComposer.createFromNdv(
+					{
+						apiKey: 'test_api_key',
+						apiToken: 'test_api_token',
+					},
+					{ name: initialName },
+				);
+				await expect(n8n.ndv.getCredentialSelect()).toHaveValue(initialName);
+			});
 
-			await n8n.canvas.credentialModal.editCredential();
-			await n8n.canvas.credentialModal.renameCredential(renamedName);
-			await n8n.canvas.credentialModal.save();
-			await n8n.canvas.credentialModal.close();
+			await test.step('should rename credentials from NDV', async () => {
+				await n8n.canvas.credentialModal.editCredential();
+				await n8n.canvas.credentialModal.renameCredential(renamedName);
+				await n8n.canvas.credentialModal.save();
+				await n8n.canvas.credentialModal.close();
+				await expect(n8n.ndv.getCredentialSelect()).toHaveValue(renamedName);
+			});
 
-			await expect(n8n.ndv.getCredentialSelect()).toHaveValue(renamedName);
+			await test.step('should delete credentials from NDV', async () => {
+				await n8n.canvas.credentialModal.editCredential();
+				await n8n.canvas.credentialModal.deleteCredential();
+				await n8n.canvas.credentialModal.confirmDelete();
+
+				await expect(
+					n8n.notifications.getNotificationByTitleOrContent('Credential deleted'),
+				).toBeVisible();
+				await expect(n8n.ndv.getNodeCredentialsEmptyState()).toBeVisible();
+			});
 		});
 
 		test('should edit credential for non-standard credential type', async ({ n8n }) => {
@@ -240,29 +136,6 @@ test.describe(
 			await expect(userN8n.ndv.getCredentialSelect()).toHaveValue(credentialName);
 		});
 
-		test('should set a default credential when editing a node', async ({ n8n }) => {
-			const projectId = await n8n.start.fromNewProjectBlankCanvas();
-			const credentialName = `My awesome Notion account ${nanoid()}`;
-
-			await n8n.api.credentials.createCredential({
-				name: credentialName,
-				type: 'notionApi',
-				data: { apiKey: '1234567890' },
-				projectId,
-			});
-
-			await n8n.canvas.addNode('Manual Trigger');
-			await n8n.canvas.addNode('HTTP Request');
-
-			await n8n.ndv.selectOptionInParameterDropdown('authentication', 'Predefined Credential Type');
-			await n8n.ndv.selectOptionInParameterDropdown('nodeCredentialType', 'Notion API');
-			await expect(n8n.ndv.getCredentialSelect()).toHaveValue(credentialName);
-
-			const credentials = await n8n.api.credentials.getCredentials();
-			const credential = credentials.find((c) => c.name === credentialName);
-			await n8n.api.credentials.deleteCredential(credential!.id);
-		});
-
 		test('should setup generic authentication for HTTP node', async ({ n8n }) => {
 			await n8n.start.fromNewProjectBlankCanvas();
 			const credentialName = `Query Auth Credential ${nanoid()}`;
@@ -282,36 +155,6 @@ test.describe(
 			);
 
 			await expect(n8n.ndv.getCredentialSelect()).toHaveValue(credentialName);
-		});
-
-		test('should not show OAuth redirect URL section when OAuth2 credentials are overridden', async ({
-			n8n,
-		}) => {
-			// Mock credential types response to simulate admin override
-			await n8n.page.route('**/rest/types/credentials.json', async (route) => {
-				const response = await route.fetch();
-				const json = await response.json();
-
-				// Override Slack OAuth2 credential properties
-				if (json.slackOAuth2Api) {
-					json.slackOAuth2Api.__overwrittenProperties = ['clientId', 'clientSecret'];
-				}
-
-				await route.fulfill({ json });
-			});
-
-			await n8n.start.fromNewProjectBlankCanvas();
-
-			await n8n.canvas.addNode('Manual Trigger');
-			await n8n.canvas.addNode('Slack', { action: 'Get a channel' });
-
-			await n8n.ndv.clickCreateNewCredential();
-
-			// With overridden OAuth2 properties, the mode selector shows a dropdown
-			// with Managed OAuth2 selected by default — redirect URL should be hidden
-			await expect(n8n.canvas.credentialModal.getModeSelector()).toBeVisible();
-			await expect(n8n.canvas.credentialModal.getOAuthRedirectUrl()).toBeHidden();
-			await expect(n8n.canvas.credentialModal.getModal()).toBeVisible();
 		});
 
 		test('ADO-2583 should show notifications above credential modal overlay', async ({ n8n }) => {

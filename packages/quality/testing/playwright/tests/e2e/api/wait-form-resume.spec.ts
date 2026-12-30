@@ -1,4 +1,5 @@
 import flatted from 'flatted';
+import { nanoid } from 'nanoid';
 
 import { test, expect } from '../../../fixtures/base';
 import { PublicFormPage } from '../../../pages/PublicFormPage';
@@ -111,17 +112,34 @@ test.describe(
 
 		test.describe('manual execution form popup', () => {
 			test('should open form when Wait node enters waiting state', async ({ n8n }) => {
-				await n8n.start.fromBlankCanvas();
-
-				await n8n.canvas.clickNodeCreatorPlusButton();
-				await n8n.canvas.nodeCreatorItemByName('Trigger manually').click();
-
-				await n8n.canvas.addNode('Wait', { closeNDV: false });
-				await n8n.ndv.setParameterDropdown('resume', 'On Form Submitted');
-				await n8n.ndv.fillParameterInput('Form Title', 'Test Wait Form');
-				await n8n.ndv.addFixedCollectionItem();
-				await n8n.ndv.fillParameterInputByName('fieldLabel', 'Test Field');
-				await n8n.ndv.clickBackToCanvasButton();
+				const { workflowId } = await n8n.api.workflows.createWorkflowFromDefinition({
+					nodes: [
+						{
+							id: nanoid(),
+							name: 'Manual Trigger',
+							type: 'n8n-nodes-base.manualTrigger',
+							typeVersion: 1,
+							position: [0, 0],
+							parameters: {},
+						},
+						{
+							id: nanoid(),
+							name: 'Wait',
+							type: 'n8n-nodes-base.wait',
+							typeVersion: 1.1,
+							position: [220, 0],
+							webhookId: crypto.randomUUID(),
+							parameters: {
+								resume: 'form',
+								formTitle: 'Test Wait Form',
+								formFields: { values: [{ fieldLabel: 'Test Field' }] },
+								options: {},
+							},
+						},
+					],
+					connections: { 'Manual Trigger': { main: [[{ node: 'Wait', type: 'main', index: 0 }]] } },
+				});
+				await n8n.start.fromExistingWorkflow(workflowId);
 
 				const formPagePromise = PublicFormPage.fromPopup(n8n.page.context());
 				await n8n.canvas.clickExecuteWorkflowButton();
