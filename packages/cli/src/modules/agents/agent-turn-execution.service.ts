@@ -9,6 +9,7 @@ import type {
 	ThreadTitleUpdate,
 	StreamChunk,
 } from '@n8n/agents';
+import { isRuntimeSkillUpdate } from '@n8n/agents';
 import { runWithModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
@@ -20,11 +21,12 @@ import { UnexpectedError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 
 import type { AgentChatSurface, AgentSessionMode } from './utils/agent-thread-access';
+import { isAgentExecutionInterrupted } from './agent-execution-interrupted.error';
 import { AgentExecutionRecordingError } from './agent-execution-recording.error';
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
+import { AgentTurnTimeoutError } from './agent-turn-timeout.error';
 import { AgentChatExecutionService } from './agent-chat-execution.service';
 import { SESSION_STOPPED_REASON } from './agent-session-stop-reason';
-import { isAgentExecutionInterrupted } from './agent-execution-interrupted.error';
 import { AgentKnowledgeUsageTracker } from './agent-knowledge-usage-tracker';
 import { AgentMessageQueueService } from './agent-message-queue.service';
 import { AgentMessageSteeringService } from './agent-message-steering.service';
@@ -230,11 +232,17 @@ export class AgentTurnExecutionService {
 				return;
 			}
 
-			state.executionError = error;
-			const formatted = await config.formatError?.(error);
-			recorder.record({ type: 'error', error: formatted?.message ?? error });
+			// The runtime throws a plain abort error when this process interrupts the
+			// turn, for example at shutdown. Throw the reason instead, so callers can
+			// tell the user that the turn was interrupted, also from a worker.
+			const reason: unknown = turn?.options.abortSignal?.reason;
+			const thrown =
+				isAgentExecutionInterrupted(reason) && !isAgentExecutionInterrupted(error) ? reason : error;
+			state.executionError = thrown;
+			const formatted = await config.formatError?.(thrown);
+			recorder.record({ type: 'error', error: formatted?.message ?? thrown });
 			recorder.record({ type: 'finish', finishReason: 'error' });
-			throw error;
+			throw thrown;
 		} finally {
 			this.sandboxFiles.untrackRun(threadId, activeRun);
 			chatControl?.dispose();
@@ -375,6 +383,25 @@ export class AgentTurnExecutionService {
 				if (event) {
 					state.steeredMessages.delete(chunk.message.id);
 					yield event;
+				}
+				continue;
+			}
+
+			if (
+				config.chatSurface === 'preview' &&
+				chunk.type === 'message' &&
+				isRuntimeSkillUpdate(chunk.message)
+			) {
+				// Keep skill instructions in model memory. The chat only needs the name.
+				const { change, skillId, name } = chunk.message.data.skillUpdate;
+				if (change === 'updated' && name) {
+					const recorded = recorder.recordHostEvent('skill-updated', name, skillId);
+					yield {
+						type: 'host-event',
+						name: 'skill-updated',
+						key: skillId,
+						payload: recorded.payload,
+					};
 				}
 				continue;
 			}
@@ -523,10 +550,15 @@ export class AgentTurnExecutionService {
 			if (!isAbortError(state.executionError) && !isAgentExecutionInterrupted(state.executionError))
 				return false;
 		}
-		return (
-			turn.options.abortSignal?.aborted === true ||
-			(!state.receivedFinish && !recorder.suspended && recorder.getMessageRecord().error === null)
-		);
+		const signal = turn.options.abortSignal;
+		const completedOrSuspended = state.receivedFinish || recorder.suspended;
+		if (
+			signal?.aborted === true &&
+			!(completedOrSuspended && signal.reason instanceof AgentTurnTimeoutError)
+		) {
+			return true;
+		}
+		return !completedOrSuspended && recorder.getMessageRecord().error === null;
 	}
 
 	/** Store the new files of the sandbox `outputs/` before the turn ends, for each status. */
@@ -612,6 +644,11 @@ export class AgentTurnExecutionService {
 			if (cause instanceof AgentTurnAlreadyRunningError) throw cause;
 			throw new AgentExecutionRecordingError({ phase: 'create', cause, executionError });
 		}
+	}
+
+	/** Aborts when the execution is stopped or runs longer than the turn time limit. */
+	getAbortSignal(executionId: string): AbortSignal {
+		return this.agentExecutionService.getAbortSignal(executionId);
 	}
 
 	async finalizeExecution(args: {

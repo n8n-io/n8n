@@ -40,7 +40,8 @@ export class AgentsModule implements ModuleInterface {
 		const { registerKnowledgeAdapters } = await import('./register-knowledge-adapters.js');
 		registerKnowledgeAdapters();
 
-		// Registers the Gym only when it is selected. The instance AI module registers the LLM mock otherwise.
+		// Registers the Gym, the default simulator of test chats. The instance AI module registers the
+		// LLM mock. It serves the tools that the Gym does not support, and the chats that turn off the Gym.
 		const { registerGymSimulationBackend } = await import(
 			'./simulation/gym/register-gym-simulation-backend.js'
 		);
@@ -55,6 +56,11 @@ export class AgentsModule implements ModuleInterface {
 		// Imported for its `@OnLifecycleEvent` registration, which happens at
 		// class-decoration time — nothing else references this service.
 		await import('./agent-workflow-tool-resume.service.js');
+
+		const { limitPlatformWebhookBodySize } = await import(
+			'./integrations/platform-webhook-body-limit.js'
+		);
+		limitPlatformWebhookBodySize();
 
 		await import('./agents-catalog.controller.js');
 		await import('./agent-threads.controller.js');
@@ -143,9 +149,6 @@ export class AgentsModule implements ModuleInterface {
 		const { registerAgentUsageProvider } = await import('./register-agent-usage-provider.js');
 		registerAgentUsageProvider();
 
-		const { AgentRuntimeCacheService } = await import('./agent-runtime-cache.service.js');
-		Container.get(AgentRuntimeCacheService);
-
 		const { AgentHistoryRepository } = await import('./repositories/agent-history.repository.js');
 		Container.get(AgentHistoryRepository);
 
@@ -230,6 +233,13 @@ export class AgentsModule implements ModuleInterface {
 			const { AgentMessageQueueConsumer } = await import(
 				'./agent-message-queue-consumer.service.js'
 			);
+			// Open the agent queue before the first scan, so that the scan can send drain jobs.
+			const { AgentQueueLifecycle } = await import('./queue/agent-queue-lifecycle.service.js');
+			try {
+				await Container.get(AgentQueueLifecycle).startOnMain();
+			} catch (error) {
+				logger.error('[Agents] Failed to open the agent queue. Mains run agent turns.', { error });
+			}
 			Container.get(AgentMessageQueueConsumer).start();
 			// Loaded for its pubsub decorator
 			const { AgentBackgroundJobService } = await import(
@@ -322,6 +332,26 @@ export class AgentsModule implements ModuleInterface {
 		}
 	}
 
+	/** A worker pulls agent turns only once it can run them. */
+	async ready() {
+		if (Container.get(InstanceSettings).instanceType !== 'worker') return;
+		const { AgentQueueLifecycle } = await import('./queue/agent-queue-lifecycle.service.js');
+		try {
+			await Container.get(AgentQueueLifecycle).startOnWorker();
+		} catch (error) {
+			Container.get(Logger).error('[Agents] Failed to start running agent turns on this worker', {
+				error,
+			});
+		}
+	}
+
+	async prometheusMetrics() {
+		const { AgentMetricsCollector } = await import('./agent-metrics.collector.js');
+		const { LiveAgentMetricsCollector } = await import('./live-agent-metrics.collector.js');
+		const { AgentQueueMetricsCollector } = await import('./agent-queue-metrics.collector.js');
+		return [AgentMetricsCollector, LiveAgentMetricsCollector, AgentQueueMetricsCollector];
+	}
+
 	async systemTasks() {
 		const { AgentCheckpointPruningTask } = await import('./agent-checkpoint-pruning.task.js');
 		const { AgentInterruptedExecutionSweepTask } = await import(
@@ -411,6 +441,7 @@ export class AgentsModule implements ModuleInterface {
 		const { AgentTask } = await import('./entities/agent-task.entity.js');
 		const { AgentWakeupTimer } = await import('./entities/agent-wakeup-timer.entity.js');
 		const { AgentTaskRunLock } = await import('./entities/agent-task-run-lock.entity.js');
+		const { AgentTurnRequest } = await import('./entities/agent-turn-request.entity.js');
 		const { AgentBudgetSpend } = await import('./entities/agent-budget-spend.entity.js');
 		const { AgentBudgetAppliedCall } = await import(
 			'./entities/agent-budget-applied-call.entity.js'
@@ -464,6 +495,7 @@ export class AgentsModule implements ModuleInterface {
 			AgentTask,
 			AgentWakeupTimer,
 			AgentTaskRunLock,
+			AgentTurnRequest,
 			AgentBudgetSpend,
 			AgentBudgetAppliedCall,
 			AgentTaskSnapshot,

@@ -47,6 +47,20 @@ function setup() {
 }
 
 describe('WorkflowToolAdapter', () => {
+	it('checks workflow list, read, and execute scopes on the project in canAddWorkflows', async () => {
+		const { adapter } = setup();
+		const user = mock<User>({ id: 'user-1' });
+		vi.mocked(userHasScopes).mockResolvedValueOnce(false);
+
+		await expect(adapter.canAddWorkflows(user, PROJECT_ID)).resolves.toBe(false);
+		expect(userHasScopes).toHaveBeenCalledWith(
+			user,
+			['workflow:list', 'workflow:read', 'workflow:execute'],
+			false,
+			{ projectId: PROJECT_ID },
+		);
+	});
+
 	it('reports a callable workflow', async () => {
 		const { runner, adapter } = setup();
 		runner.check.mockResolvedValue({ callable: true });

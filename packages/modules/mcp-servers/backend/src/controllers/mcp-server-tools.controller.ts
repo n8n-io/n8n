@@ -62,7 +62,11 @@ export class McpServerToolsController {
 	@ProjectScope(MCP_SERVER_ACTION_SCOPES.toolCandidates)
 	async candidates(req: ToolsRequest) {
 		await this.gate.assertEnabled();
-		return await this.toolsService.listCandidates(req.params.projectId, req.params.serverId);
+		return await this.toolsService.listCandidates(
+			req.user,
+			req.params.projectId,
+			req.params.serverId,
+		);
 	}
 
 	/** The skills of the project and the instance skills. A skill is removed as a tool. */
@@ -200,6 +204,7 @@ export class McpServerToolsController {
 			res,
 			async () =>
 				await this.toolsService.addWorkflowTools(
+					req.user,
 					req.params.projectId,
 					req.params.serverId,
 					dto.workflowIds,
@@ -240,6 +245,7 @@ export class McpServerToolsController {
 			res,
 			async () =>
 				await this.toolsService.updateTool(
+					req.user,
 					req.params.projectId,
 					req.params.serverId,
 					req.params.toolId,

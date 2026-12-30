@@ -13,6 +13,12 @@ import {
 	type SupplyData,
 } from 'n8n-workflow';
 
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
+
 import { NvidiaEmbeddings } from './helpers';
 import { DEFAULT_NVIDIA_EMBEDDING_MODEL, searchModels } from './methods/searchModels';
 import type { OpenAICompatibleCredential } from '../../../types/types';
@@ -154,11 +160,17 @@ export class EmbeddingsNvidia implements INodeType {
 			options.timeout = undefined;
 		}
 
+		// Explicit, so the client does not read a base URL from the host environment
+		const baseURL = credentials.url || 'https://integrate.api.nvidia.com/v1';
 		const configuration: ClientOptions = {
-			baseURL: credentials.url,
-			fetch: aiClientFetch,
+			baseURL,
+			fetch: withoutHostEnvHeaders(
+				aiClientFetch,
+				bearerAuthHeaders(credentials.apiKey || 'unused'),
+			),
+			...getOpenAiClientIdentity(),
 			fetchOptions: {
-				dispatcher: getProxyAgent(credentials.url, {}, this.helpers.getSecureEgressFilter()),
+				dispatcher: getProxyAgent(baseURL, {}, this.helpers.getSecureEgressFilter()),
 			},
 		};
 

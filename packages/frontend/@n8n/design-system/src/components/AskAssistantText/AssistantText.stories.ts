@@ -4,6 +4,7 @@ import AssistantText from './AssistantText.vue';
 
 export default {
 	title: 'Areas/Assistant/AssistantText',
+	tags: ['visual'],
 	component: AssistantText,
 	argTypes: {},
 };

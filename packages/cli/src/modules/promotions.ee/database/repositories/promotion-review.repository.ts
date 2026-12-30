@@ -175,11 +175,19 @@ export class PromotionReviewRepository extends BaseRepository<PromotionReview> {
 
 	/** The caller returns early for a `projects` visibility without projects. */
 	async countForInbox(visibility: PromotionReviewVisibility): Promise<InboxCounts> {
-		const projectId = visibility.scope === 'projects' ? In(visibility.projectIds) : undefined;
-		const [open, closed] = await Promise.all([
-			this.countBy({ state: In(OPEN_STATES), projectId }),
-			this.countBy({ state: In(TERMINAL_STATES), projectId }),
-		]);
-		return { open, closed };
+		// One statement, so a merge during the count cannot count a review twice.
+		const query = this.createQueryBuilder('review')
+			.select('review.state', 'state')
+			.addSelect('COUNT(*)', 'count')
+			.groupBy('review.state');
+		if (visibility.scope === 'projects') {
+			query.where('review.projectId IN (:...projectIds)', { projectIds: visibility.projectIds });
+		}
+		const rows = await query.getRawMany<{ state: PromotionReviewState; count: string | number }>();
+		const total = (states: PromotionReviewState[]) =>
+			rows
+				.filter(({ state }) => states.includes(state))
+				.reduce((sum, { count }) => sum + Number(count), 0);
+		return { open: total(OPEN_STATES), closed: total(TERMINAL_STATES) };
 	}
 }

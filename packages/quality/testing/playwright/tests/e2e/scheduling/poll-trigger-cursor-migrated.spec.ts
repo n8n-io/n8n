@@ -7,10 +7,10 @@ import {
 	fetchTriggerExecutionIds,
 } from './poll-trigger-helpers';
 import { makePollTriggerWorkflow, POLL_TRIGGER_NODE_NAME } from './poll-trigger-workflow';
-import { migratedPollTestConfig } from './scheduler-test-config';
+import { durablePollTestConfig } from './scheduler-test-config';
 import { test, expect } from '../../../fixtures/base';
 
-test.use(migratedPollTestConfig);
+test.use(durablePollTestConfig);
 
 test.describe(
 	'Poll Trigger cursor (migrated)',

@@ -50,7 +50,7 @@ test.describe(
 			const admin = await api.publicApi.createUser({
 				email: `admin-${nanoid()}@test.com`,
 				firstName: 'Test',
-				lastName: 'Admin',
+				lastName: `Admin ${nanoid(8)}`,
 				role: 'global:admin',
 			});
 
@@ -74,11 +74,10 @@ test.describe(
 			await expect(apiKeyInput).toHaveValue(/__n8n_BLANK_VALUE_/);
 
 			await adminN8n.credentials.credentialModal.changeTab('Sharing');
-			await expect(adminN8n.credentials.credentialModal.getUsersSelect()).toBeVisible();
 
-			await adminN8n.credentials.credentialModal.getUsersSelect().click();
 			// Personal projects show "Name (Personal space)" instead of email
 			const adminName = `${admin.firstName} ${admin.lastName}`;
+			await adminN8n.credentials.credentialModal.searchUserToShareWith(adminName);
 			await expect(
 				adminN8n.credentials.credentialModal.getVisibleDropdownOption(adminName),
 			).toBeVisible();

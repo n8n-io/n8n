@@ -938,18 +938,18 @@ export class ExecutionService {
 		}
 
 		// Create or update execution annotation
-		await this.executionAnnotationRepository.upsert(
-			{ execution: { id: executionId }, vote: updateData.vote },
-			['execution'],
+		await this.executionAnnotationRepository.upsertVoteByExecutionId(
+			executionId,
+			updateData.vote,
+			{},
 		);
 
 		// Upsert behavior differs for Postgres and sqlite,
 		// so we need to fetch the annotation to get the ID
-		const annotation = await this.executionAnnotationRepository.findOneOrFail({
-			where: {
-				execution: { id: executionId },
-			},
-		});
+		const annotation = await this.executionAnnotationRepository.findByExecutionIdOrFail(
+			executionId,
+			{},
+		);
 
 		if (updateData.tags) {
 			await this.annotationTagMappingRepository.overwriteTags(annotation.id, updateData.tags);
@@ -1011,7 +1011,7 @@ export class ExecutionService {
 			startedAfter?: string;
 			startedBefore?: string;
 		},
-	): Promise<{ executions: IExecutionBase[]; count: number }> {
+	): Promise<{ executions: IExecutionBase[]; count: number; lastId: string }> {
 		const excludedExecutionsIds = options.excludeRunning
 			? this.activeExecutions
 					.getActiveExecutions()
@@ -1029,19 +1029,22 @@ export class ExecutionService {
 			startedBefore: options.startedBefore,
 		};
 
-		const executions = await this.executionPersistence.findManyInWorkflows(
+		const { executions, lastReadId } = await this.executionPersistence.findManyInWorkflows(
 			workflowIds,
 			listOptions,
 			options.maxDataSizeBytes,
 		);
 
-		const newLastId = executions.length === 0 ? '0' : executions.at(-1)!.id;
+		// Page on from the last row read, not from the last row returned. The result does not
+		// include rows whose data is gone. If the next page starts from a returned row, it reads
+		// those rows again, or the paging stops when no row was returned.
+		const lastId = lastReadId ?? '0';
 		const count = await this.executionRepository.countInWorkflows(workflowIds, {
 			...listOptions,
-			lastId: newLastId,
+			lastId,
 		});
 
-		return { executions, count };
+		return { executions, count, lastId };
 	}
 
 	async deleteOne(executionId: string, sharedWorkflowIds: string[]) {
@@ -1084,10 +1087,10 @@ export class ExecutionService {
 			throw new NotFoundError('Not Found');
 		}
 
-		const annotation = await this.executionAnnotationRepository.findOne({
-			where: { execution: { id: executionId } },
-			relations: ['tags'],
-		});
+		const annotation = await this.executionAnnotationRepository.findWithTagsByExecutionId(
+			executionId,
+			{},
+		);
 
 		return (annotation?.tags ?? []).map(({ id, name, createdAt, updatedAt }) => ({
 			id,
@@ -1107,13 +1110,12 @@ export class ExecutionService {
 			throw new NotFoundError('Not Found');
 		}
 
-		await this.executionAnnotationRepository.upsert({ execution: { id: executionId } }, [
-			'execution',
-		]);
+		await this.executionAnnotationRepository.upsertForTagUpdate(executionId, {});
 
-		const annotation = await this.executionAnnotationRepository.findOneOrFail({
-			where: { execution: { id: executionId } },
-		});
+		const annotation = await this.executionAnnotationRepository.findByExecutionIdOrFail(
+			executionId,
+			{},
+		);
 
 		try {
 			await this.annotationTagMappingRepository.overwriteTags(annotation.id, tagIds);
@@ -1124,10 +1126,8 @@ export class ExecutionService {
 			throw error;
 		}
 
-		const updatedAnnotation = await this.executionAnnotationRepository.findOneOrFail({
-			where: { execution: { id: executionId } },
-			relations: ['tags'],
-		});
+		const updatedAnnotation =
+			await this.executionAnnotationRepository.findWithTagsByExecutionIdOrFail(executionId, {});
 
 		return (updatedAnnotation.tags ?? []).map(({ id, name, createdAt, updatedAt }) => ({
 			id,

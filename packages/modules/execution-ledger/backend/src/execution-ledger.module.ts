@@ -17,6 +17,13 @@ export class ExecutionLedgerModule implements ModuleInterface {
 		await import('./execution-ended.handler.js');
 	}
 
+	async prometheusMetrics() {
+		const { ExecutionLedgerMetricsCollector } = await import(
+			'./execution-ledger-metrics.collector.js'
+		);
+		return [ExecutionLedgerMetricsCollector];
+	}
+
 	async systemTasks() {
 		const { ExecutionLedgerFoldTask } = await import('./fold/execution-ledger-fold.task.js');
 		const { ExecutionLedgerParkedPruningTask } = await import(

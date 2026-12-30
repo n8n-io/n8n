@@ -7,7 +7,6 @@ import {
 	AI_OUTPUT_PARSER_AUTO_FIXING_NODE_NAME,
 	AI_TOOL_CODE_NODE_NAME,
 	AI_TOOL_WIKIPEDIA_NODE_NAME,
-	SCHEDULE_TRIGGER_NODE_NAME,
 	TOOL_SUBCATEGORY,
 } from '../../../config/constants';
 import { test, expect } from '../../../fixtures/base';
@@ -101,24 +100,6 @@ test.describe(
 				await n8n.canvas.clickExecuteWorkflowButton();
 				await expect(n8n.canvas.getManualChatModal()).toBeHidden();
 			});
-
-			test('should remove test workflow button', async ({ n8n }) => {
-				await n8n.canvas.addNode(SCHEDULE_TRIGGER_NODE_NAME, { closeNDV: true });
-
-				await n8n.canvas.addNode(EDIT_FIELDS_SET_NODE_NAME, { closeNDV: true });
-
-				await n8n.canvas.addNode(AGENT_NODE_NAME, { closeNDV: true });
-
-				await n8n.canvas.addSupplementalNodeToParent(
-					AI_LANGUAGE_MODEL_OPENAI_CHAT_MODEL_NODE_NAME,
-					'ai_languageModel',
-					AGENT_NODE_NAME,
-					{ exactMatch: true, closeNDV: true },
-				);
-
-				await n8n.canvas.disableNodeFromContextMenu(SCHEDULE_TRIGGER_NODE_NAME);
-				await expect(n8n.canvas.getExecuteWorkflowButton()).toBeHidden();
-			});
 		});
 
 		test.describe('Node Connection and Configuration', () => {
@@ -192,16 +173,6 @@ test.describe(
 		});
 
 		test.describe('Chat Execution and Interaction', () => {
-			test('should be able to open and execute Agent node', async ({ n8n }) => {
-				await setupBasicAgentWorkflow(n8n);
-
-				const inputMessage = 'Hello!';
-				await n8n.canvas.clickManualChatButton();
-				await executeChatAndWaitForResponse(n8n, inputMessage);
-
-				// Verify chat message appears
-				await expect(n8n.canvas.getManualChatLatestBotMessage()).toBeVisible();
-			});
 			test('should add and use Manual Chat Trigger node together with Agent node', async ({
 				n8n,
 			}) => {

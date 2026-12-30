@@ -45,6 +45,8 @@ import { AgentsCredentialProvider } from './adapters/agents-credential-provider'
 import { AgentChatAttachmentService } from './agent-chat-attachment.service';
 import { AgentN8nChatUnavailableError } from './agent-n8n-chat-unavailable.error';
 import { AgentChatRelayService } from './agent-chat-relay.service';
+import { AgentChatResumeService } from './agent-chat-resume.service';
+import { toResumeJson } from './queue/agent-turn-request.types';
 import { AgentExecutionOrchestratorService } from './agent-execution-orchestrator.service';
 import { AgentMessageQueueService } from './agent-message-queue.service';
 import { AgentChatExecutionService } from './agent-chat-execution.service';
@@ -100,6 +102,7 @@ export class AgentChatController {
 		private readonly goalBasedTelemetry: AgentGoalBasedTelemetryService,
 		private readonly agentTestScenariosService: AgentTestScenariosService,
 		private readonly agentTaskService: AgentTaskService,
+		private readonly chatResumeService: AgentChatResumeService,
 		private readonly wakeupTimerService?: AgentWakeupTimerService,
 	) {}
 
@@ -241,34 +244,15 @@ export class AgentChatController {
 		@Param('agentId') agentId: string,
 		@Body payload: AgentChatResumeDto,
 	) {
-		await this.chatRelay.relayResume(res, async ({ send, onChunk, onExecutionStarted }) => {
-			let executionId: string | undefined;
-			const stream = this.agentExecutionOrchestratorService.resumeForChat({
-				agentId,
-				projectId: req.params.projectId,
-				runId: payload.runId,
-				toolCallId: payload.toolCallId,
-				resumeData: payload.resumeData,
-				user: req.user,
-				usePublishedVersion: true,
-				integrationType: N8N_CHAT_INTEGRATION_TYPE,
-				chatSurface: 'n8n-chat',
-				expectedMemory: { resourceId: productionChatMemoryResourceId(req.user.id) },
-				onExecutionStarted,
-				onExecutionRecorded: (id) => {
-					executionId = id;
-				},
-			});
-			let suspended = false;
-			let failed = false;
-			for await (const chunk of stream) {
-				onChunk(chunk);
-				if (chunk.type === 'tool-call-suspended') suspended = true;
-				if (chunk.type === 'error') failed = true;
-			}
-			if (!suspended && !failed) {
-				send({ type: 'done', ...(executionId ? { executionId } : {}) });
-			}
+		await this.chatResumeService.relay(res, {
+			kind: 'chat-resume',
+			surface: 'n8n-chat',
+			agentId,
+			projectId: req.params.projectId,
+			userId: req.user.id,
+			runId: payload.runId,
+			toolCallId: payload.toolCallId,
+			resumeData: toResumeJson(payload.resumeData),
 		});
 	}
 
@@ -356,30 +340,15 @@ export class AgentChatController {
 		@Param('agentId') agentId: string,
 		@Body payload: AgentChatResumeDto,
 	) {
-		const { projectId } = req.params;
-		const { runId, toolCallId, resumeData } = payload;
-		await this.chatRelay.relayResume(res, async ({ send, onChunk, onExecutionStarted }) => {
-			const result = await this.agentTestRunService.resumePreparedDraftRun({
-				agentId,
-				projectId,
-				runId,
-				toolCallId,
-				resumeData,
-				user: req.user,
-				chatSurface: 'preview',
-				errorMode: 'forward',
-				onChunk,
-				onBudgetNotice: (notice) => send({ type: 'budget-notice', ...notice }),
-				onGuardrailNotice: (notice) =>
-					send({ type: 'guardrail-notice', outcome: 'approval-failed', ...notice }),
-				onExecutionStarted,
-			});
-			if (result.status === 'completed') {
-				send({
-					type: 'done',
-					...(result.executionId ? { executionId: result.executionId } : {}),
-				});
-			}
+		await this.chatResumeService.relay(res, {
+			kind: 'chat-resume',
+			surface: 'preview',
+			agentId,
+			projectId: req.params.projectId,
+			userId: req.user.id,
+			runId: payload.runId,
+			toolCallId: payload.toolCallId,
+			resumeData: toResumeJson(payload.resumeData),
 		});
 	}
 

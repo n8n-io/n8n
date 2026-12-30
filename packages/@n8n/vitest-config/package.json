@@ -24,7 +24,7 @@
     "@n8n/typescript-config": "workspace:*",
     "@testing-library/jest-dom": "catalog:frontend",
     "@testing-library/vue": "catalog:frontend",
-    "@typescript/native": "catalog:typescript-tooling",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   },
@@ -67,11 +67,11 @@
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
-    "typecheck": "tsc --noEmit",
-    "build:test-tooling": "tsc -p tsconfig.build.json",
+    "typecheck": "tsrs --fast --noEmit",
+    "build:test-tooling": "tsrs --fast -p tsconfig.build.json",
     "format": "biome format --write .",
     "format:check": "biome ci .",
-    "watch": "tsc -p tsconfig.build.json --watch",
+    "watch": "tsrs --fast -p tsconfig.build.json --watch",
     "test": "vitest run",
     "test:unit": "vitest run"
   },

@@ -251,7 +251,7 @@ import { UNLIMITED_CREDITS, type InstanceAiHandoffContext } from '@n8n/api-types
 import { getModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import { ModuleRegistry } from '@n8n/backend-common';
 import type { InstanceAiConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import {
@@ -2197,7 +2197,7 @@ type ResolveConfirmationServiceInternals = {
 		dropPendingConfirmation: Mock;
 	};
 	pendingConfirmationRepo: {
-		isPastExpiry: Mock<(...args: [string, string, Date]) => Promise<boolean>>;
+		isPastExpiry: Mock<(...args: [string, string, Date, OperationContext]) => Promise<boolean>>;
 	};
 	agentMemory: { getThreadProjectId: Mock };
 	eventService: { emit: Mock };
@@ -2458,6 +2458,7 @@ describe('InstanceAiService — resolveConfirmation', () => {
 			'req-1',
 			'user-1',
 			expect.any(Date),
+			{},
 		);
 		expect(service.runState.resolvePendingConfirmation).not.toHaveBeenCalled();
 		expect(service.suspendedRunRestorer.resolveOrphanedConfirmation).not.toHaveBeenCalled();
@@ -5894,7 +5895,7 @@ describe('InstanceAiService — background task cancellation', () => {
 			reason?: string,
 			options?: { skipTasksDetachedFromTurn?: boolean },
 		) => void;
-		cancelBackgroundTask: (threadId: string, taskId: string) => void;
+		cancelBackgroundTask: (threadId: string, taskId: string) => 'cancelled' | 'not-found';
 		eventBus: { publish: Mock };
 		backgroundTasks: {
 			cancelThread: Mock;
@@ -5981,10 +5982,19 @@ describe('InstanceAiService — background task cancellation', () => {
 		);
 	});
 
+	it('reports not-found and publishes nothing when the task to cancel does not run', () => {
+		const service = createCancellationService();
+		service.backgroundTasks.cancelTask.mockReturnValue(undefined);
+
+		expect(service.cancelBackgroundTask('thread-a', 'task-1')).toBe('not-found');
+
+		expect(service.eventBus.publish).not.toHaveBeenCalled();
+	});
+
 	it('publishes a cancelled completion when a single background task is cancelled', () => {
 		const service = createCancellationService();
 
-		service.cancelBackgroundTask('thread-a', 'task-1');
+		expect(service.cancelBackgroundTask('thread-a', 'task-1')).toBe('cancelled');
 
 		expect(service.eventBus.publish).toHaveBeenCalledWith(
 			'thread-a',

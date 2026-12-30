@@ -33,7 +33,6 @@ import { AgentsSettingsService } from '../agents-settings.service';
 import { AgentsModule } from '../agents.module';
 import { AgentDependencyIndexListener } from '../agent-dependency-index.listener';
 import { AgentExecutionService } from '../agent-execution.service';
-import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentTaskService } from '../agent-task.service';
 import { AgentsService } from '../agents.service';
 import { AgentChannelReconciler } from '../integrations/agent-channel-reconciler.service';
@@ -60,6 +59,11 @@ import { KnowledgeAvailabilityService } from '@/modules/knowledge/knowledge-avai
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 import { testCluster } from './test-utils/cluster';
 
+// Module startup must not load the collector before Prometheus starts.
+vi.mock('../agent-metrics.collector', () => {
+	throw new Error('Unexpected import of the Agent metrics collector');
+});
+
 /**
  * Stubs every dependency `AgentsModule.init()` resolves via `Container.get`,
  * so the real `init()` can run end to end. `instanceType: 'worker'` and
@@ -82,7 +86,6 @@ function setUpContainerForInit() {
 	Container.set(AgentInterruptedReplyNotifier, mock<AgentInterruptedReplyNotifier>());
 	Container.set(AgentExecutionLogStore, mock<AgentExecutionLogStore>());
 	Container.set(ExecutionDataJsonStore, mock<ExecutionDataJsonStore>());
-	Container.set(AgentRuntimeCacheService, mock<AgentRuntimeCacheService>());
 	Container.set(AgentHistoryRepository, mock<AgentHistoryRepository>());
 	Container.set(AgentBudgetSpendRepository, mock<AgentBudgetSpendRepository>());
 	Container.set(AgentSecureRuntime, mock<AgentSecureRuntime>());

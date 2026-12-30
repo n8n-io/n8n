@@ -341,6 +341,40 @@ describe('buildMcpClientForServer — SDK config mapping', () => {
 		});
 	});
 
+	it('blocks tools by server-prefixed key and raw key', async () => {
+		await buildMcpClientForServer(
+			makeServer({
+				toolPermissions: {
+					categories: { read: 'always_allow', write: 'always_allow' },
+					tools: {
+						srv_list_collections: 'blocked',
+						get_collection: 'blocked',
+						typo_tool: 'blocked',
+					},
+				},
+			}),
+			{
+				credentialProvider: mock<CredentialProvider>(),
+				oauthService: mock<OauthService>(),
+				projectId: 'proj-1',
+				proxyFetch,
+			},
+		);
+
+		const [configs] = mcpClientCtor.mock.calls[0] as [Array<Record<string, unknown>>];
+		const configureTools = configs[0].configureTools as (tools: Array<{ name: string }>) => unknown;
+		expect(
+			configureTools([
+				{ name: 'list_collections' },
+				{ name: 'get_collection' },
+				{ name: 'search' },
+			]),
+		).toEqual({
+			toolFilter: { mode: 'exclude', tools: ['list_collections', 'get_collection'] },
+			requireApproval: [],
+		});
+	});
+
 	it('omits configureTools from the SDK config when tool permissions are not provided', async () => {
 		const credentialProvider = mock<CredentialProvider>();
 		const oauthService = mock<OauthService>();
@@ -1037,6 +1071,16 @@ describe('listMcpServerTools', () => {
 			{ name: 'bare', description: '' },
 		]);
 		expect(closeMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('returns raw server tool names, not the server-prefixed model-facing names', async () => {
+		listToolsMock.mockResolvedValue([
+			{ name: 'srv_list_collections', mcpToolName: 'list_collections', description: 'd' },
+		]);
+
+		await expect(listMcpServerTools(makeServer(), deps())).resolves.toEqual([
+			{ name: 'list_collections', description: 'd' },
+		]);
 	});
 
 	it('still closes the client and propagates the error when listing fails', async () => {

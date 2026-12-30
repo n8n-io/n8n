@@ -17,6 +17,4 @@
 - **Knowledge events:** keep `AgentKnowledgeChangeListener` handlers
   synchronous (not `async`) — `EventService` does not await handlers, so
   synchronous throws surface errors instead of unhandled rejections. Collection
-  membership changes (add, remove, delete, move) must invalidate cached
-  runtimes; file-only updates do not. Collection agent counts
-  (`KnowledgeCollectionUsageProxy`) exclude archived agents.
+  agent counts (`KnowledgeCollectionUsageProxy`) exclude archived agents.

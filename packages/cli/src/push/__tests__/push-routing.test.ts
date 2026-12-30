@@ -1,6 +1,7 @@
 import type { PushMessage } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { Publisher } from '@n8n/backend-services';
+import type { AuthSession } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { EventEmitter } from 'events';
 import type { InstanceSettings } from 'n8n-core';
@@ -29,6 +30,11 @@ class MockWebSocket extends EventEmitter {
 
 const createMockWebSocket = () => new MockWebSocket() as unknown as Mocked<WebSocket>;
 
+const createSession = (): AuthSession => ({
+	token: 'session-token',
+	expiresAt: new Date('2099-01-01'),
+});
+
 describe('Push routing', () => {
 	const PUSH_REF = 'push-ref';
 	const USER_A = 'user-a';
@@ -48,6 +54,7 @@ describe('Push routing', () => {
 			logger,
 			mock(),
 			publisher,
+			mock(),
 		);
 
 	beforeEach(() => {
@@ -72,7 +79,7 @@ describe('Push routing', () => {
 
 	it('relays every message on a worker', () => {
 		const socket = createMockWebSocket();
-		backend.add(PUSH_REF, USER_A, socket);
+		backend.add(PUSH_REF, USER_A, socket, createSession());
 		const push = createPush({ isWorker: true, isMultiMain: false });
 
 		push.send(pushMessage, PUSH_REF, USER_A);
@@ -85,7 +92,7 @@ describe('Push routing', () => {
 
 	it('delivers a relayed message to the local socket of its user', () => {
 		const socket = createMockWebSocket();
-		backend.add(PUSH_REF, USER_A, socket);
+		backend.add(PUSH_REF, USER_A, socket, createSession());
 		const push = createPush({ isWorker: false, isMultiMain: true });
 
 		push.handleRelayExecutionLifecycleEvent({
@@ -99,7 +106,7 @@ describe('Push routing', () => {
 	});
 
 	it('relays when the local socket for the pushRef belongs to another user', () => {
-		backend.add(PUSH_REF, USER_B, createMockWebSocket());
+		backend.add(PUSH_REF, USER_B, createMockWebSocket(), createSession());
 		const push = createPush({ isWorker: false, isMultiMain: true });
 
 		push.send(pushMessage, PUSH_REF, USER_A);
@@ -114,7 +121,7 @@ describe('Push routing', () => {
 
 	it('drops a relayed message when the local socket for the pushRef belongs to another user', () => {
 		const otherUserSocket = createMockWebSocket();
-		backend.add(PUSH_REF, USER_B, otherUserSocket);
+		backend.add(PUSH_REF, USER_B, otherUserSocket, createSession());
 		const push = createPush({ isWorker: false, isMultiMain: true });
 
 		push.handleRelayExecutionLifecycleEvent({
@@ -129,7 +136,7 @@ describe('Push routing', () => {
 
 	it('drops a relayed message without a user id', () => {
 		const socket = createMockWebSocket();
-		backend.add(PUSH_REF, USER_A, socket);
+		backend.add(PUSH_REF, USER_A, socket, createSession());
 		const push = createPush({ isWorker: false, isMultiMain: true });
 
 		push.handleRelayExecutionLifecycleEvent({ ...pushMessage, pushRef: PUSH_REF, asBinary: false });

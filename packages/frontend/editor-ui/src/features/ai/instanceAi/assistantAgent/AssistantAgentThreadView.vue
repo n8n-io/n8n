@@ -87,7 +87,6 @@ import InstanceAiWorkflowDraftPreview from '../components/InstanceAiWorkflowDraf
 import { useDraftWorkflowPreview } from '../composables/useDraftWorkflowPreview';
 import { useBuiltWorkflowViewedTelemetry } from '@/features/ai/instanceAi/useBuiltWorkflowViewedTelemetry';
 import { useDraftCanvasRenderTelemetry } from '@/experiments/instanceAiDraftWorkflowPreview/useDraftWorkflowPreviewTelemetry';
-import { useInstanceAiCloudBrowserExperiment } from '@/experiments/instanceAiCloudBrowser';
 import { useToolLabel } from '../toolLabels';
 import {
 	AGENT_CHAT_MARKDOWN_HOST_KEY,
@@ -143,7 +142,11 @@ import { buildThreadArtifactsContext, createDisplayedExecutionReader } from '../
 import { isArtifactTab, isSavedArtifactTab, useCanvasPreview } from '../useCanvasPreview';
 import { provideOpenResource } from '@/features/ai/instanceAi/openResourceContext';
 import { toAgentPreviewComposerAttachment } from './assistantAgentPreviewHandoff';
+import { chatTokensToPlainText } from '@n8n/utils/chat-tokens';
+import InstanceAiGatewayActionsOffer from '../components/InstanceAiGatewayActionsOffer.vue';
+import { useGatewayActionsOffer } from '../composables/useGatewayActionsOffer';
 import { useMentionGatewayActions } from '@/features/ai/instanceAi/composables/useMentionGatewayActions';
+import { useGatewayActionsCard } from '../composables/useGatewayActionsCard';
 import type { GatewayActionChip } from '@/features/ai/instanceAi/gatewayActionsOffer';
 import {
 	fetchAssistantAgentThreadTabs,
@@ -236,8 +239,6 @@ const router = useRouter();
 const route = useRoute();
 const rootStore = useRootStore();
 const settingsStore = useInstanceAiSettingsStore();
-// The Assistant's background jobs are its cloud browser jobs, so they show only with the flag.
-const { isEnabled: isCloudBrowserEnabled } = useInstanceAiCloudBrowserExperiment();
 const identity = useN8nAssistantIdentity();
 const threadsStore = useAssistantAgentThreadsStore();
 const toast = useToast();
@@ -877,12 +878,44 @@ const mentionInput = computed(() =>
 	mentions.menuOpen.value ? panel.value?.getInputElement() : null,
 );
 
+// --- Gateway credits actions: the @ menu section and the offer under the reply ---
 // An action picked in the @ menu stays out of the offer until the draft is sent.
 const menuGatewayActionSlugs = ref<string[]>([]);
 const mentionGatewayActions = useMentionGatewayActions({
 	menuOpen: () => mentions.menuOpen.value,
 	attachedSlugs: mentions.gatewayActionSlugs,
 });
+const gatewayActionsOffer = useGatewayActionsOffer({
+	artifactTurns: () => thread.artifactTurns,
+	requestText: () =>
+		chatTokensToPlainText(
+			panel.value?.messages.findLast((message) => message.role === 'user')?.content ?? '',
+		),
+	isStreaming: () => panel.value?.isBusy ?? true,
+	canSend: () => !creditsStore.isOutOfCredits,
+	attachedSlugs: mentions.gatewayActionSlugs,
+	hiddenSlugs: menuGatewayActionSlugs,
+});
+
+const {
+	active: activeGatewayActionsOffer,
+	dismiss: dismissGatewayActionsOffer,
+	addAll: addAllGatewayActions,
+} = useGatewayActionsCard(gatewayActionsOffer, async (text, attachments) => {
+	if (!panel.value) return false;
+	messageTelemetry.expectHostSend({
+		text,
+		authorship: { kind: 'prefill', prefillType: 'gateway_actions_offer' },
+	});
+	// Send outside the composer to preserve the draft and its attachments.
+	return (await panel.value.sendHostMessage(text, { attachments })) === 'sent';
+});
+
+/** The @ menu lists every action that fits, so "More tools" opens it. */
+function openGatewayActionsMenu(): void {
+	panel.value?.focusInput();
+	mentions.handleMenuOpenChange(true);
+}
 
 function handleGatewayActionMention(
 	action: GatewayActionChip,
@@ -1410,7 +1443,7 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 						agent-status="production"
 						:connected-triggers="[]"
 						channel="system"
-						:background-jobs-active="isCloudBrowserEnabled"
+						:background-jobs-active="true"
 						:thinking-label="draftPreview.thinkingWord.value"
 						:stopped-label="i18n.baseText('instanceAi.agentTree.stoppedByUser')"
 						:client-context="clientContext"
@@ -1442,7 +1475,12 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 						</template>
 						<!-- Passed only with an offer, so the chat keeps its empty state and spacing. -->
 						<template
-							v-if="activeFixWithAiOffer || manualScheduleOffer || manualPublishOffer"
+							v-if="
+								activeFixWithAiOffer ||
+								activeGatewayActionsOffer ||
+								manualScheduleOffer ||
+								manualPublishOffer
+							"
 							#inline-offers
 						>
 							<InstanceAiFixWithAiPanel
@@ -1452,6 +1490,14 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								:failed-count="activeFixWithAiOffer.errors.length"
 								@fix-with-ai="handleFixWithAiFromOffer"
 								@dismiss="dismissFixWithAiOffer"
+							/>
+							<InstanceAiGatewayActionsOffer
+								v-if="activeGatewayActionsOffer"
+								:chips="activeGatewayActionsOffer.chips"
+								:show-more-tools="mentions.canUseMentions.value && !activePostPublishWorkflowId"
+								@add-all="addAllGatewayActions"
+								@dismiss="dismissGatewayActionsOffer"
+								@more-tools="openGatewayActionsMenu"
 							/>
 							<!-- Experiment cleanup (P-GROX-1970 manual workflow runs on its own) -->
 							<Transition name="confirmation-slide">

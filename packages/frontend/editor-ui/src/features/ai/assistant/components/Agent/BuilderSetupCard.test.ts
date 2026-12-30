@@ -38,7 +38,7 @@ vi.mock('@/features/credentials/components/CredentialIcon.vue', () => ({
 
 vi.mock('@/features/credentials/components/NodeCredentials.vue', () => ({
 	default: {
-		template: '<div data-test-id="node-credentials" />',
+		template: '<div data-test-id="node-credentials"><slot name="label-postfix" /></div>',
 		props: ['node', 'overrideCredType', 'skipAutoSelect', 'hideIssues'],
 	},
 }));
@@ -240,6 +240,31 @@ describe('BuilderSetupCard', () => {
 	});
 
 	describe('execute button', () => {
+		it('shows the execute button for the first trigger only', () => {
+			const trigger = createNode({ name: 'Telegram Listener' });
+
+			const first = render(
+				{ node: trigger, isTrigger: true },
+				{ totalCards: 2, firstTriggerName: 'Telegram Listener' },
+			);
+			expect(first.getByTestId('trigger-execute-button')).toBeInTheDocument();
+			first.unmount();
+
+			const second = render(
+				{ node: trigger, isTrigger: true },
+				{ totalCards: 2, firstTriggerName: 'Morning Schedule' },
+			);
+			expect(second.queryByTestId('trigger-execute-button')).not.toBeInTheDocument();
+		});
+
+		it('shows the execute button for an executable node that is not a trigger', () => {
+			mockIsNodeExecutable.mockReturnValue(true);
+
+			const { getByTestId } = render({}, { totalCards: 2, firstTriggerName: 'Morning Schedule' });
+
+			expect(getByTestId('trigger-execute-button')).toBeInTheDocument();
+		});
+
 		it('does not show execute button for tool nodes', () => {
 			mockIsNodeExecutable.mockReturnValue(true);
 			const nodeTypesStore = useNodeTypesStore();
@@ -262,6 +287,21 @@ describe('BuilderSetupCard', () => {
 				credentialDisplayName: 'OpenAI',
 			});
 			expect(getByTestId('node-credentials')).toBeInTheDocument();
+		});
+
+		it.each([
+			[1, false],
+			[2, true],
+		])('with %i nodes that use the credential, shows the nodes hint: %s', (count, shown) => {
+			const { queryByTestId } = render({
+				showCredentialPicker: true,
+				credentialType: 'slackApi',
+				allNodesUsingCredential: Array.from({ length: count }, (_, i) =>
+					createNode({ name: `Slack ${i}` }),
+				),
+			});
+
+			expect(queryByTestId('builder-setup-card-nodes-hint') !== null).toBe(shown);
 		});
 
 		it('hides credential section when showCredentialPicker is false', () => {

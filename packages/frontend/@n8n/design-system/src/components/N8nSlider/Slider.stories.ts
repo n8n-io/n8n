@@ -7,6 +7,7 @@ import Slider from './Slider.vue';
 const meta = {
 	title: 'Core/Slider',
 	component: Slider,
+	tags: ['visual'],
 	argTypes: {
 		size: {
 			control: 'select',
@@ -24,7 +25,16 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
+export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: '[role="slider"]' },
+				{ name: 'focus', action: 'focus', selector: '[role="slider"]' },
+			],
+		},
+	},
+};
 
 export const Mini: Story = { args: { size: 'mini' } };
 export const Small: Story = { args: { size: 'small' } };

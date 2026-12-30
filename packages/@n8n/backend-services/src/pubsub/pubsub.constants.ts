@@ -41,6 +41,7 @@ export const IMMEDIATE_COMMANDS = new Set<PubSub.Command['command']>([
 	'add-webhooks-triggers-and-pollers',
 	'remove-triggers-and-pollers',
 	'relay-execution-lifecycle-event',
+	'close-push-connections',
 	'relay-chat-stream-event',
 	'relay-agent-execution-update',
 	'relay-agent-queued-chat',
@@ -63,7 +64,6 @@ export const IMMEDIATE_COMMANDS = new Set<PubSub.Command['command']>([
 	'agent-chat-integration-changed',
 	// Agent invalidations carry an agent ID. A debounce by command name would drop
 	// the message for the first agent when two agents change within the window.
-	'agent-config-changed',
 	'agent-tasks-changed',
 	'reload-agents-settings',
 	'agent-queue-available',

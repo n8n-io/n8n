@@ -6,6 +6,7 @@ import N8nToggle from './Toggle.vue';
 const meta = {
 	title: 'Core/Toggle',
 	component: N8nToggle,
+	tags: ['visual'],
 	argTypes: {
 		variant: {
 			control: 'select',
@@ -34,6 +35,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'button' },
+				{ name: 'focus', action: 'focus', selector: 'button' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { N8nToggle },
 		setup() {

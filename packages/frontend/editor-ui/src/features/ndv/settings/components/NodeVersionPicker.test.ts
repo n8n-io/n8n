@@ -5,7 +5,8 @@ import NodeVersionPicker from './NodeVersionPicker.vue';
 
 const OLDER_DISABLED =
 	"You can't switch to an older version here. To go back, use Undo or Version History.";
-const DEPRECATED_DISABLED = 'Deprecated versions are greyed out. n8n no longer supports them.';
+const DEPRECATED_DISABLED = "Deprecated versions are grayed out. You can't move a node to them.";
+const DEPRECATED_TOOLTIP = "This version is deprecated. You can't move the node to it.";
 const UNDO_TEXT =
 	'You can undo the update until you publish. Undoing also removes any edits made after updating.';
 
@@ -234,13 +235,9 @@ describe('NodeVersionPicker', () => {
 			expect(screen.queryByText(OLDER_DISABLED)).not.toBeInTheDocument();
 
 			hover(within(deprecatedRow).getByText('3'));
-			await waitFor(
-				() =>
-					expect(
-						screen.getByText("n8n deprecated this version. You can't move the node to it."),
-					).toBeInTheDocument(),
-				{ timeout: 2000 },
-			);
+			await waitFor(() => expect(screen.getByText(DEPRECATED_TOOLTIP)).toBeInTheDocument(), {
+				timeout: 2000,
+			});
 		});
 
 		it('gives both reasons, as separate sentences, when older and deprecated versions are disabled', async () => {
@@ -264,9 +261,7 @@ describe('NodeVersionPicker', () => {
 			// Longer than the tooltip delay, so a tooltip would have opened.
 			await vi.advanceTimersByTimeAsync(900);
 
-			expect(
-				screen.queryByText("n8n deprecated this version. You can't move the node to it."),
-			).not.toBeInTheDocument();
+			expect(screen.queryByText(DEPRECATED_TOOLTIP)).not.toBeInTheDocument();
 		});
 
 		it('does not offer Undo for an older version that is deprecated', async () => {

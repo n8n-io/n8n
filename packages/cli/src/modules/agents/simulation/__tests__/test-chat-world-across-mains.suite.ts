@@ -40,10 +40,15 @@ import { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
-import type { AgentRuntime, AgentRuntimeCacheService } from '../../agent-runtime-cache.service';
+import type { AgentRuntime, AgentRuntimeLoaderService } from '../../agent-runtime-loader.service';
+import type { AgentExecutionOrchestratorService } from '../../agent-execution-orchestrator.service';
+import type { AgentExecutionService } from '../../agent-execution.service';
 import type { AgentSkillRefsService } from '../../agent-skill-refs.service';
+import { AgentTestRunService } from '../../agent-test-run.service';
+import type { AgentValidationService } from '../../agent-validation.service';
 import type { ProjectAgent } from '../../entities/agent.entity';
 import type { ChatIntegrationRegistry } from '../../integrations/agent-chat-integration';
+import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
 import type {
 	AgentExecutionThreadRepository,
 	TestChatState,
@@ -56,12 +61,14 @@ import { TsAiGym } from '../gym/ts-ai-gym';
 import { HeldActionCommitService } from '../held-action-commit.service';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
-import type { SimulationSession } from '../simulation-session';
+import { SIMULATED_REVIEW_DETAIL, type SimulationSession } from '../simulation-session';
 import {
 	HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
 	IDLE_SESSION_TTL_MS,
 	LOST_WORLD_DETAILS,
+	SAVE_LOST_DETAIL,
 	SimulationSessionService,
+	TEST_CHAT_BUSY,
 	type WorldStoreLimits,
 } from '../simulation-session.service';
 import { InMemorySimulationWorldStore, type SimulationWorldStore } from '../simulation-world-store';
@@ -177,6 +184,8 @@ interface Main {
 	replay: ReturnType<typeof vi.fn>;
 	/** The telemetry of the Gym backend of this main. */
 	telemetry: ReturnType<typeof mock<TelemetryProxy>>;
+	/** The telemetry of the sessions of this main, which counts the started test chats. */
+	sessionTelemetry: ReturnType<typeof mock<TelemetryProxy>>;
 	registry: SimulationBackendRegistry;
 }
 
@@ -205,6 +214,10 @@ function delegateTo(
 		reset: async (...args) => await connection.reset(...args),
 		claimAction: async (...args) => await connection.claimAction(...args),
 		releaseAction: async (...args) => await connection.releaseAction(...args),
+		withChatLock: async (...args) => await connection.withChatLock(...args),
+		markSaveLost: async (...args) => await connection.markSaveLost(...args),
+		hasSaveLost: async (...args) => await connection.hasSaveLost(...args),
+		clearSaveLost: async (...args) => await connection.clearSaveLost(...args),
 		...overrides,
 	};
 }
@@ -299,12 +312,13 @@ export function describeTestChatAcrossMains(
 					simulator: saved,
 					hadWorld: thread?.hadWorld === true || hadWorld === true,
 				});
-				return saved;
+				return { simulator: saved, started: thread?.testChat !== true };
 			});
 			const executionRepository = mock<AgentExecutionRepository>();
 			executionRepository.hasFinishedByThread.mockResolvedValue(false);
 			const workflowRepository = mock<WorkflowRepository>();
 			workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
+			const sessionTelemetry = mock<TelemetryProxy>();
 			const sessions = new SimulationSessionService(
 				logger,
 				flagGate,
@@ -316,7 +330,7 @@ export function describeTestChatAcrossMains(
 				workflowRepository,
 				mock<ChatIntegrationRegistry>(),
 				mock<CredentialsFinderService>(),
-				mock<TelemetryProxy>(),
+				sessionTelemetry,
 				simulatorFlag,
 			);
 			const connected = shared && worldStore.connect ? worldStore.connect(shared) : shared;
@@ -326,22 +340,29 @@ export function describeTestChatAcrossMains(
 			);
 			// The replay runs the real draft runtime. Here it is a Send_Slack tool that sends nothing.
 			const replay = vi.fn(async () => ({ ok: true }));
-			const runtimeCache = mock<AgentRuntimeCacheService>();
+			const runtimeLoader = mock<AgentRuntimeLoaderService>();
 			const agent = {
 				declaredTools: [{ name: 'Send_Slack', description: '', handler: replay }],
 				listMcpTools: async () => [],
 			} as unknown as RuntimeAgent;
-			runtimeCache.getRuntime.mockResolvedValue(
+			runtimeLoader.loadRuntime.mockResolvedValue(
 				mock<AgentRuntime>({ agent, toolGuardrails: [], toolRegistry: new Map() }),
 			);
+			runtimeLoader.closeRuntime.mockResolvedValue(undefined);
 			const main = {
 				name,
 				gym,
 				backend,
 				sessions,
-				commit: new HeldActionCommitService(logger, sessions, runtimeCache, mock<TelemetryProxy>()),
+				commit: new HeldActionCommitService(
+					logger,
+					sessions,
+					runtimeLoader,
+					mock<TelemetryProxy>(),
+				),
 				replay,
 				telemetry,
+				sessionTelemetry,
 				registry,
 			};
 			mains.push(main);
@@ -412,9 +433,12 @@ export function describeTestChatAcrossMains(
 		}
 
 		/** Runs one node tool as the agent runtime does, and returns its output items. */
-		async function callTool(session: SimulationSession, name: ToolName) {
+		async function callTool(
+			session: SimulationSession,
+			name: ToolName,
+			toolCallId = `tc-${++toolCalls}`,
+		) {
 			const node = nodeTools[name];
-			const toolCallId = `tc-${++toolCalls}`;
 			const tool: BuiltTool = {
 				name,
 				description: name,
@@ -606,22 +630,13 @@ export function describeTestChatAcrossMains(
 					await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
 					await find;
 
-					// The end of the turn: the save must not wait for the LLM mock world.
-					let saved = false;
-					void session.saveWorld().then(() => {
-						saved = true;
-					});
-					await vi.waitFor(async () => {
-						await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
-						expect(saved).toBe(true);
-					});
+					// The end of the turn: no call waits for the LLM mock world, so it stopped and the save
+					// does not wait for it. The test fails on its time limit when the save waits.
+					expect(llmMock.openWorld.mock.calls[0][0].signal?.aborted).toBe(true);
+					await session.saveWorld();
 				} finally {
 					vi.useRealTimers();
 				}
-				expect(logger.warn).toHaveBeenCalledWith(
-					'The LLM mock world of a test chat did not open in time, so it is not saved',
-					{ worldId: session.worldId, timeoutMs: LLM_MOCK_CALL_TIMEOUT_MS },
-				);
 
 				// The next turn on another main gets the Gym world of the turn, with its held action.
 				const read = await turn(mainB, testChatId, 'Read_Slack');
@@ -661,6 +676,20 @@ export function describeTestChatAcrossMains(
 				]);
 				expect(mainB.replay).toHaveBeenCalledTimes(1);
 				expect(mainA.replay).not.toHaveBeenCalled();
+			});
+
+			it('says that a review was simulated when another main resumes the call', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				// The guardrail flags the call on main A. The call then waits for the user to confirm.
+				const waiting = await startTurn(mainA, testChatId);
+				waiting.instrumentation().onReviewSimulated?.('tc-review');
+				await waiting.saveWorld();
+
+				const resumed = await startTurn(mainB, testChatId);
+				await callTool(resumed, 'Send_Slack', 'tc-review');
+
+				expect(resumed.takeDecision('tc-review')?.detail).toBe(SIMULATED_REVIEW_DETAIL);
 			});
 
 			it('replays a held action once when two mains commit it at the same time', async () => {
@@ -1200,6 +1229,10 @@ export function describeTestChatAcrossMains(
 					reset: down,
 					claimAction: down,
 					releaseAction: down,
+					withChatLock: down,
+					markSaveLost: down,
+					hasSaveLost: down,
+					clearSaveLost: down,
 				};
 			};
 
@@ -1507,6 +1540,563 @@ export function describeTestChatAcrossMains(
 				// The saved world stays for a main with room.
 				const read = await turn(mainA, saved, 'Read_Slack');
 				expect(messageTexts(read.output)).toContain(MESSAGE);
+			});
+		});
+
+		describe('start event of a test chat', () => {
+			const startEvents = (...of: Main[]) =>
+				of.flatMap(({ name, sessionTelemetry }) =>
+					sessionTelemetry.track.mock.calls
+						.filter(([event]: unknown[]) => event === TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED)
+						.map(() => name),
+				);
+			const inputOf = (testChatId: string) => ({
+				user,
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				testChatId,
+				message: 'Post the release note',
+				testRunRequested: true,
+			});
+
+			/** A turn that holds the lock of the chat. It can fail after the open, before it starts. */
+			async function lockedTurn(main: Main, testChatId: string, { starts = true } = {}) {
+				const hold = await main.sessions.holdTestChat(inputOf(testChatId));
+				try {
+					const session = await main.sessions.openForDraftRun(inputOf(testChatId));
+					if (starts) await session!.markTestChat();
+					await session!.saveWorld();
+				} finally {
+					await hold.release();
+				}
+			}
+
+			it('is sent once when two mains open a new chat at the same time without the lock', async () => {
+				const withoutLock = (connection: SimulationWorldStore) =>
+					delegateTo(connection, {
+						withChatLock: async () => await Promise.reject(new Error('Connection is closed.')),
+					});
+				const mainA = startMain('main-a', undefined, store, withoutLock);
+				const mainB = startMain('main-b', undefined, store, withoutLock);
+				const testChatId = newTestChat();
+				const input = inputOf(testChatId);
+				await mainA.sessions.holdTestChat(input);
+				await mainB.sessions.holdTestChat(input);
+				const onA = await mainA.sessions.openForDraftRun(input);
+				const onB = await mainB.sessions.openForDraftRun(input);
+
+				await Promise.all([onA!.markTestChat(), onB!.markTestChat()]);
+
+				expect(startEvents(mainA, mainB)).toHaveLength(1);
+			});
+
+			it.each([
+				{ title: 'with a world', limits: undefined },
+				{ title: 'without a world', limits: { maxOpenWorlds: 0 } },
+			])('is sent once for a chat $title when the first turn did not start', async ({ limits }) => {
+				const [mainA, mainB] = [startMain('main-a', limits), startMain('main-b', limits)];
+				const testChatId = newTestChat();
+
+				await lockedTurn(mainB, testChatId, { starts: false });
+				expect(startEvents(mainA, mainB)).toEqual([]);
+				await lockedTurn(mainA, testChatId);
+				await lockedTurn(mainB, testChatId);
+
+				expect(startEvents(mainA, mainB)).toEqual(['main-a']);
+			});
+
+			it('is sent once when a first turn stops before its agent starts and another main continues', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const input = inputOf(testChatId);
+				// Both mains open the new chat before one of them marks it.
+				await mainA.sessions.openForDraftRun(input);
+				const onB = await mainB.sessions.openForDraftRun(input);
+
+				await onB!.markTestChat();
+				await mainA.sessions.keepUnstartedTestChat(input);
+
+				expect(startEvents(mainA, mainB)).toEqual(['main-b']);
+			});
+
+			it('is not sent again after a reset, on another main, or after a restart', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await lockedTurn(mainA, testChatId);
+				await lockedTurn(mainB, testChatId);
+
+				await reset(testChatId, [mainA, mainB]);
+				await lockedTurn(mainB, testChatId);
+				await lockedTurn(mainA, testChatId);
+				const restarted = startMain('main-a-restarted');
+				await lockedTurn(restarted, testChatId);
+
+				expect(startEvents(mainA, mainB, restarted)).toEqual(['main-a']);
+			});
+		});
+
+		describe('when a turn and a Run of held actions work on one chat on two mains (TRUST-1669)', () => {
+			const ownerOf = (testChatId: string) => ({
+				user,
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				testChatId,
+			});
+			const detailOf = (session: SimulationSession, toolCallId: string) =>
+				session.takeDecision(toolCallId)?.detail;
+			const countOf = (items: INodeExecutionData[]) =>
+				messageTexts(items).filter((text) => text === MESSAGE).length;
+
+			/** A whole turn that holds the lock of the chat, as a draft run does. */
+			async function lockedTurn(main: Main, testChatId: string, name: ToolName) {
+				const hold = await main.sessions.holdTestChat(ownerOf(testChatId));
+				try {
+					return await turn(main, testChatId, name);
+				} finally {
+					await hold.release();
+				}
+			}
+
+			/** A main that records when it asks for, holds and gives back the lock of a chat. */
+			const watchLock = (name: string, events: string[]) =>
+				startMain(name, undefined, store, (connection) =>
+					delegateTo(connection, {
+						withChatLock: async (key, fn, options) => {
+							events.push(`${name} asks`);
+							const watched = async (signal: AbortSignal) => {
+								events.push(`${name} holds`);
+								try {
+									return await fn(signal);
+								} finally {
+									events.push(`${name} releases`);
+								}
+							};
+							return await connection.withChatLock(key, watched, options);
+						},
+					}),
+				);
+
+			it('keeps the held action and the changes of a turn when a Run on another main starts during the turn', async () => {
+				const events: string[] = [];
+				const [mainA, mainB] = [watchLock('main-a', events), watchLock('main-b', events)];
+				const testChatId = newTestChat();
+				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const hold = await mainA.sessions.holdTestChat(ownerOf(testChatId));
+				const second = await startTurn(mainA, testChatId);
+				events.length = 0;
+
+				const run = commitOn(mainB, testChatId, [first.toolCallId]);
+				await vi.waitFor(() => expect(events).toContain('main-b asks'));
+				const post = await callTool(second, 'Send_Slack');
+				await second.saveWorld();
+				await hold.release();
+
+				await expect(run).resolves.toMatchObject({
+					results: [{ actionId: first.toolCallId, status: 'done' }],
+				});
+				expect(events).toEqual([
+					'main-b asks',
+					'main-a releases',
+					'main-b holds',
+					'main-b releases',
+				]);
+				const read = await lockedTurn(startMain('main-c'), testChatId, 'Read_Slack');
+				expect(countOf(read.output)).toBe(2);
+				const later = await commitOn(mainA, testChatId, [post.toolCallId]);
+				expect(later.results).toEqual([
+					{ actionId: post.toolCallId, toolName: 'Send_Slack', status: 'done' },
+				]);
+			});
+
+			it('keeps the commit of a Run when a turn on another main starts during the Run', async () => {
+				const events: string[] = [];
+				const [mainA, mainB] = [watchLock('main-a', events), watchLock('main-b', events)];
+				const testChatId = newTestChat();
+				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
+				events.length = 0;
+				let open!: () => void;
+				const gate = new Promise<void>((resolve) => (open = resolve));
+				mainB.replay.mockImplementationOnce(async () => {
+					await gate;
+					return { ok: true };
+				});
+
+				const run = commitOn(mainB, testChatId, [first.toolCallId]);
+				await vi.waitFor(() => expect(mainB.replay).toHaveBeenCalled());
+				const turnOnA = lockedTurn(mainA, testChatId, 'Send_Slack');
+				await vi.waitFor(() => expect(events).toContain('main-a asks'));
+				open();
+
+				await expect(run).resolves.toMatchObject({
+					results: [{ actionId: first.toolCallId, status: 'done' }],
+				});
+				const post = await turnOnA;
+				expect(events).toEqual([
+					'main-b asks',
+					'main-b holds',
+					'main-a asks',
+					'main-b releases',
+					'main-a holds',
+					'main-a releases',
+				]);
+				const mainC = startMain('main-c');
+				const again = await commitOn(mainC, testChatId, [first.toolCallId, post.toolCallId]);
+				expect(again.results.map((result) => result.status)).toEqual(['already_committed', 'done']);
+				expect(mainC.replay).toHaveBeenCalledTimes(1);
+				const read = await lockedTurn(mainC, testChatId, 'Read_Slack');
+				expect(countOf(read.output)).toBe(2);
+			});
+
+			it('locks a turn only when it asks for a test run or its chat is a test chat', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const needsLock = async (main: Main, testRunRequested: boolean) =>
+					await main.sessions.needsTestChatLock({ testChatId, testRunRequested });
+
+				await expect(needsLock(mainB, false)).resolves.toBe(false);
+				await expect(needsLock(mainB, true)).resolves.toBe(true);
+
+				await lockedTurn(mainA, testChatId, 'Send_Slack');
+
+				// Main B did not see the chat before. The thread in the database marks it.
+				await expect(needsLock(mainB, false)).resolves.toBe(true);
+			});
+
+			it('saves nothing when a turn opened the chat before the lock and then finds it busy', async () => {
+				const mainA = startMain('main-a');
+				const mainB = startMain('main-b', { testChatLockWaitMs: 50 });
+				const testChatId = newTestChat();
+				await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const hold = await mainA.sessions.holdTestChat(ownerOf(testChatId));
+				const running = await startTurn(mainA, testChatId);
+				const post = await callTool(running, 'Send_Slack');
+				const revision = await store.revision(keyOf(testChatId));
+
+				const orchestrator = mock<AgentExecutionOrchestratorService>();
+				orchestrator.executeForChat.mockImplementation(async function* (config) {
+					await config.simulation?.(config.memory.threadId);
+					yield* [];
+				});
+				const draftRuns = new AgentTestRunService(
+					mock<AgentExecutionService>(),
+					mock<AgentValidationService>(),
+					orchestrator,
+					mock<N8NCheckpointStorage>(),
+					mainB.sessions,
+					mock<TelemetryProxy>(),
+					logger,
+				);
+				// The check ran before main A marked the chat.
+				vi.spyOn(mainB.sessions, 'needsTestChatLock').mockResolvedValueOnce(false);
+				await expect(
+					draftRuns.executePreparedDraftRun({
+						agentId: 'agent-1',
+						projectId: 'project-1',
+						user,
+						sessionId: testChatId,
+						sessionMode: 'existing',
+						message: 'Post it again',
+					}),
+				).rejects.toThrow(TEST_CHAT_BUSY);
+
+				await expect(store.revision(keyOf(testChatId))).resolves.toBe(revision);
+				await running.saveWorld();
+				await hold.release();
+				// Main B still caches the world from before the busy lock. Its next turn replaces it.
+				const read = await lockedTurn(mainB, testChatId, 'Read_Slack');
+				expect(countOf(read.output)).toBe(2);
+				await expect(commitOn(mainB, testChatId, [post.toolCallId])).resolves.toMatchObject({
+					results: [{ actionId: post.toolCallId, status: 'done' }],
+				});
+			});
+
+			it('fails a Run with a clear error when a turn holds the chat past the wait limit', async () => {
+				const mainA = startMain('main-a');
+				const mainB = startMain('main-b', { testChatLockWaitMs: 50 });
+				const testChatId = newTestChat();
+				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const hold = await mainA.sessions.holdTestChat(ownerOf(testChatId));
+
+				await expect(commitOn(mainB, testChatId, [first.toolCallId])).rejects.toThrow(
+					TEST_CHAT_BUSY,
+				);
+				expect(mainB.replay).not.toHaveBeenCalled();
+
+				await hold.release();
+				await expect(commitOn(mainB, testChatId, [first.toolCallId])).resolves.toMatchObject({
+					results: [{ actionId: first.toolCallId, status: 'done' }],
+				});
+			});
+
+			it('runs a Run without the lock when the store does not answer for the lock', async () => {
+				const mainA = startMain('main-a');
+				const mainB = startMain('main-b', undefined, store, (connection) =>
+					delegateTo(connection, {
+						withChatLock: async () => await Promise.reject(new Error('Connection is closed.')),
+					}),
+				);
+				const testChatId = newTestChat();
+				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
+
+				await expect(commitOn(mainB, testChatId, [first.toolCallId])).resolves.toMatchObject({
+					results: [{ actionId: first.toolCallId, status: 'done' }],
+				});
+			});
+
+			it('starts no more held actions after a Run loses the lock, and keeps what it did', async () => {
+				const lost = new AbortController();
+				const mainA = startMain('main-a');
+				const mainB = startMain('main-b', undefined, store, (connection) =>
+					delegateTo(connection, {
+						withChatLock: async (key, fn, options) =>
+							await connection.withChatLock(key, async () => await fn(lost.signal), options),
+					}),
+				);
+				const testChatId = newTestChat();
+				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const second = await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const actionIds = [first.toolCallId, second.toolCallId];
+				// The lock goes while the first action runs. That action cannot be undone.
+				mainB.replay.mockImplementationOnce(async () => {
+					lost.abort();
+					return { ok: true };
+				});
+
+				const run = await commitOn(mainB, testChatId, actionIds);
+
+				expect(mainB.replay).toHaveBeenCalledTimes(1);
+				expect(run.results).toEqual([
+					{ actionId: first.toolCallId, toolName: 'Send_Slack', status: 'done' },
+					{
+						actionId: second.toolCallId,
+						toolName: 'Send_Slack',
+						status: 'failed',
+						error:
+							'This action did not run, because the test chat may have changed during the Run. Try again.',
+					},
+				]);
+				const again = await commitOn(mainA, testChatId, actionIds);
+				expect(again.results.map((result) => result.status)).toEqual(['already_committed', 'done']);
+				expect(mainA.replay).toHaveBeenCalledTimes(1);
+			});
+
+			it('leaves the actions that a Run did not start to another main when the Run loses the lock', async () => {
+				const lost = new AbortController();
+				// The lease of main A expires during its first action, so main B gets the lock.
+				const mainA = startMain('main-a', undefined, store, (connection) =>
+					delegateTo(connection, {
+						withChatLock: async (_key, fn) => await fn(lost.signal),
+					}),
+				);
+				const mainB = startMain('main-b');
+				const testChatId = newTestChat();
+				const first = await lockedTurn(mainB, testChatId, 'Send_Slack');
+				const second = await lockedTurn(mainB, testChatId, 'Send_Slack');
+				const actionIds = [first.toolCallId, second.toolCallId];
+				let finish!: () => void;
+				const finished = new Promise<void>((resolve) => (finish = resolve));
+				mainA.replay.mockImplementationOnce(async () => {
+					lost.abort();
+					await finished;
+					return { ok: true };
+				});
+
+				const runOnA = commitOn(mainA, testChatId, actionIds);
+				await vi.waitFor(() => expect(mainA.replay).toHaveBeenCalled());
+				const runOnB = await commitOn(mainB, testChatId, actionIds);
+				finish();
+
+				expect(runOnB.results.map((result) => result.status)).toEqual([
+					'already_committed',
+					'done',
+				]);
+				await expect(runOnA).resolves.toMatchObject({
+					results: [
+						{ actionId: first.toolCallId, status: 'done' },
+						{
+							actionId: second.toolCallId,
+							status: 'failed',
+							error: expect.stringContaining('did not run'),
+						},
+					],
+				});
+				expect(mainA.replay).toHaveBeenCalledTimes(1);
+				expect(mainB.replay).toHaveBeenCalledTimes(1);
+			});
+
+			/** Main A drops the save of a turn, because a Run on main B saved the chat first. */
+			async function dropSave(mainA: Main, mainB: Main, testChatId: string) {
+				const first = await lockedTurn(mainA, testChatId, 'Send_Slack');
+				// A turn without the lock, as when the store did not answer for the lock.
+				const second = await startTurn(mainA, testChatId);
+				await commitOn(mainB, testChatId, [first.toolCallId]);
+				await callTool(second, 'Send_Slack');
+				await second.saveWorld();
+			}
+
+			it('tells the user on another main when the turn after a dropped save calls no tool', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await dropSave(mainA, mainB, testChatId);
+				const textOnly = await startTurn(mainA, testChatId);
+				await textOnly.saveWorld();
+
+				const next = await lockedTurn(mainB, testChatId, 'Read_Slack');
+				const after = await lockedTurn(mainA, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).toBe(SAVE_LOST_DETAIL);
+				expect(detailOf(after.session, after.toolCallId)).toBeUndefined();
+			});
+
+			it('does not tell the user about a dropped save of a world from before a reset', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await dropSave(mainA, mainB, testChatId);
+				await reset(testChatId, [mainA, mainB]);
+
+				const next = await lockedTurn(mainA, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).toBeUndefined();
+			});
+
+			it('tells the user once on the next turn when a main dropped its save', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await dropSave(mainA, mainB, testChatId);
+
+				const next = await lockedTurn(mainB, testChatId, 'Read_Slack');
+				const after = await lockedTurn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).toBe(SAVE_LOST_DETAIL);
+				expect(detailOf(after.session, after.toolCallId)).toBeUndefined();
+			});
+
+			it.runIf(createWithClock)(
+				'keeps the message about a dropped save as long as the saved world of the chat',
+				async () => {
+					let offset = 0;
+					const clocked = createWithClock!(() => Date.now() + offset);
+					const mainA = startMain('main-a', {}, clocked);
+					const mainB = startMain('main-b', {}, clocked);
+					const testChatId = newTestChat();
+					await turn(mainA, testChatId, 'Read_Slack');
+					// The dropped world has no held action, so it lives for the idle time only. The world
+					// that main B saved has one, so it lives longer.
+					const dropped = await startTurn(mainA, testChatId);
+					const kept = await turn(mainB, testChatId, 'Send_Slack');
+					await dropped.saveWorld();
+
+					offset = HELD_ACTIONS_MAX_SESSION_LIFETIME_MS - 60_000;
+					await kept.session.saveWorld();
+					offset = HELD_ACTIONS_MAX_SESSION_LIFETIME_MS + 60_000;
+
+					const next = await turn(mainB, testChatId, 'Read_Slack');
+					expect(messageTexts(next.output)).toContain(MESSAGE);
+					expect(detailOf(next.session, next.toolCallId)).toBe(SAVE_LOST_DETAIL);
+				},
+			);
+
+			it('tells the user about a dropped save after a message about a lost world that still waited', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await lockedTurn(mainA, testChatId, 'Send_Slack');
+				await store.delete(keyOf(testChatId));
+				// Main B starts a new world. Its message waits, because this turn calls no tool.
+				const waiting = await startTurn(mainB, testChatId);
+				await waiting.saveWorld();
+				const dropped = await startTurn(startMain('main-c'), testChatId);
+				await waiting.saveWorld();
+				await callTool(dropped, 'Send_Slack');
+				await dropped.saveWorld();
+
+				const next = await lockedTurn(mainB, testChatId, 'Read_Slack');
+				const after = await lockedTurn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).toBe(LOST_WORLD_DETAILS.world_missing);
+				expect(detailOf(after.session, after.toolCallId)).toBe(SAVE_LOST_DETAIL);
+			});
+
+			it('tells the user about a dropped turn whose world the next turn on its main replaced', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await lockedTurn(mainA, testChatId, 'Send_Slack');
+				// A turn that lost the lock, so another main and then its own main go on without it.
+				const dropped = await startTurn(mainA, testChatId);
+				await callTool(dropped, 'Send_Slack');
+				await lockedTurn(mainB, testChatId, 'Read_Slack');
+				await lockedTurn(mainA, testChatId, 'Read_Slack');
+				await dropped.saveWorld();
+
+				const next = await lockedTurn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).toBe(SAVE_LOST_DETAIL);
+			});
+
+			it('tells the user about a dropped turn whose world was replaced while its save exported it', async () => {
+				const gate = () => {
+					let open!: () => void;
+					const opened = new Promise<void>((resolve) => (open = resolve));
+					return { open, opened };
+				};
+				const [revisionRead, exported] = [gate(), gate()];
+				let holdRevision = false;
+				const revisionAsked = vi.fn();
+				const mainA = startMain('main-a', undefined, store, (connection) =>
+					delegateTo(connection, {
+						revision: async (key) => {
+							const revision = await connection.revision(key);
+							if (holdRevision) {
+								holdRevision = false;
+								revisionAsked();
+								await revisionRead.opened;
+							}
+							return revision;
+						},
+					}),
+				);
+				const mainB = startMain('main-b');
+				const testChatId = newTestChat();
+				await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const dropped = await startTurn(mainA, testChatId);
+				await callTool(dropped, 'Send_Slack');
+				await lockedTurn(mainB, testChatId, 'Read_Slack');
+
+				// The next turn on main A reads the newer revision, then the save of the first turn starts.
+				holdRevision = true;
+				const replacing = lockedTurn(mainA, testChatId, 'Read_Slack');
+				await vi.waitFor(() => expect(revisionAsked).toHaveBeenCalled());
+				const saveWorld = mainA.backend.saveWorld.bind(mainA.backend);
+				const exporting = vi
+					.spyOn(mainA.backend, 'saveWorld')
+					.mockImplementationOnce(async (worldId) => {
+						const world = await saveWorld(worldId);
+						await exported.opened;
+						return world;
+					});
+				const save = dropped.saveWorld();
+				await vi.waitFor(() => expect(exporting).toHaveBeenCalled());
+				revisionRead.open();
+				await replacing;
+				exported.open();
+				await save;
+
+				const next = await lockedTurn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).toBe(SAVE_LOST_DETAIL);
+			});
+
+			it('does not tell the user about a save that a reset dropped', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await lockedTurn(mainA, testChatId, 'Send_Slack');
+				const during = await startTurn(mainA, testChatId);
+				await callTool(during, 'Send_Slack');
+				await reset(testChatId, [mainB]);
+				await during.saveWorld();
+
+				const next = await lockedTurn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(next.session, next.toolCallId)).not.toBe(SAVE_LOST_DETAIL);
 			});
 		});
 	});

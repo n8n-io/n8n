@@ -88,6 +88,25 @@ describe('LlmMockSimulationBackend', () => {
 		]);
 	});
 
+	it('stops the scenario call and opens no world when the turn stops', async () => {
+		const { backend } = setup();
+		vi.mocked(generateAgentScenarioSeed).mockReturnValue(new Promise(() => {}));
+		const turn = new AbortController();
+
+		const opening = backend.openWorld({
+			ownerId: 'user-1',
+			testChatId: 'chat-1',
+			agent,
+			firstMessage: 'hi',
+			signal: turn.signal,
+		});
+		await vi.waitFor(() => expect(generateAgentScenarioSeed).toHaveBeenCalled());
+		turn.abort();
+
+		await expect(opening).rejects.toThrow('stopped');
+		expect(vi.mocked(generateAgentScenarioSeed).mock.lastCall?.[0].signal?.aborted).toBe(true);
+	});
+
 	it('seeds a new world from the first message and answers HTTP with made-up replies', async () => {
 		const { backend, httpMock } = setup();
 		httpMock.mockResolvedValue({ statusCode: 200, headers: {}, body: { ok: true, ts: '1.2' } });

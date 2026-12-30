@@ -10,6 +10,7 @@ vi.mock('@n8n/instance-ai', () => ({
 	createEvalAgent: vi.fn(() => ({ generate })),
 	extractText: (result: unknown) => extractText(result) as string,
 	isRetryableEvalError: () => true,
+	evalErrorSummary: () => 'failed',
 }));
 
 const logger = mock<Logger>();
@@ -333,5 +334,106 @@ describe('createMcpMockFetch', () => {
 		const lastPrompt = generate.mock.calls.at(-1)?.[0] as string;
 		expect(lastPrompt).toContain('query-10');
 		expect(lastPrompt).not.toContain('query-1"');
+	});
+
+	describe('when parallel requests share one generation of a host model', () => {
+		const url = 'https://mcp.acme-kb.example/mcp';
+		type Generation = { signal: AbortSignal; finish: () => void };
+
+		/** Each generation ends on demand, and stops with its signal as the real one does. */
+		function setup() {
+			const generations: Generation[] = [];
+			generate.mockImplementation(
+				async (_prompt: string, { abortSignal }: { abortSignal: AbortSignal }) =>
+					await new Promise((resolve, reject) => {
+						abortSignal.addEventListener('abort', () => reject(new Error('aborted')));
+						generations.push({ signal: abortSignal, finish: () => resolve({ messages: [] }) });
+					}),
+			);
+			const fetchFn = createMcpMockFetch({
+				servers: [{ name: 'acme_kb', url }],
+				agentInstructions: 'Answer product questions.',
+				onToolCall: vi.fn(),
+				logger,
+				model: { resolve: async () => 'anthropic/agent-model' },
+			});
+			return { fetchFn, generations };
+		}
+
+		const requests = [
+			['tools/list', rpc('tools/list'), toolsListJson, 'search_articles'],
+			[
+				'tools/call',
+				callRpc('search_articles', { query: 'limit' }, 1),
+				JSON.stringify({ text: 'Export limit: 10k rows' }),
+				'10k rows',
+			],
+		] as const;
+
+		it.each(
+			requests.flatMap(([method, request, answer, expected]) =>
+				(['stops', 'times out'] as const).map((end) => ({
+					method,
+					request,
+					answer,
+					expected,
+					end,
+				})),
+			),
+		)('answers the second $method when the first one $end', async (test) => {
+			const { fetchFn, generations } = setup();
+			if (test.method === 'tools/call') {
+				extractText.mockReturnValue(toolsListJson);
+				const list = fetchFn(url, rpc('tools/list'));
+				await vi.waitFor(() => expect(generations).toHaveLength(1));
+				generations[0].finish();
+				await list;
+			}
+			extractText.mockReturnValue(test.answer);
+			const before = generations.length;
+			const run = new AbortController();
+			const signal = test.end === 'stops' ? run.signal : AbortSignal.timeout(20);
+
+			const first = fetchFn(url, { ...test.request, signal });
+			const second = fetchFn(url, { ...test.request, signal: new AbortController().signal });
+			await vi.waitFor(() => expect(generations).toHaveLength(before + 1));
+			run.abort();
+			await expect((await first).json()).resolves.toMatchObject({ error: { code: -32603 } });
+			const generation = generations[before];
+			expect(generation.signal.aborted).toBe(false);
+			generation.finish();
+
+			expect(await (await second).text()).toContain(test.expected);
+			expect(generations).toHaveLength(before + 1);
+		});
+
+		it.each(requests)(
+			'stops %s when the last request stops, and a later request asks again',
+			async (_, request, answer, expected) => {
+				const { fetchFn, generations } = setup();
+				const runs = [new AbortController(), new AbortController()];
+				const both = runs.map(async ({ signal }) => await fetchFn(url, { ...request, signal }));
+				await vi.waitFor(() => expect(generations).toHaveLength(1));
+
+				runs[0].abort();
+				await both[0];
+				expect(generations[0].signal.aborted).toBe(false);
+				runs[1].abort();
+				await Promise.all(both);
+				await vi.waitFor(() => expect(generations[0].signal.aborted).toBe(true));
+
+				extractText.mockReturnValueOnce(toolsListJson).mockReturnValue(answer);
+				const later = fetchFn(url, request);
+				await vi.waitFor(() => expect(generations).toHaveLength(2));
+				generations[1].finish();
+				if (request === requests[1][1]) {
+					await vi.waitFor(() => expect(generations).toHaveLength(3));
+					generations[2].finish();
+				}
+				expect(await (await later).text()).toContain(expected);
+				// Nobody waited for the stopped generation, so it made no second attempt.
+				expect(generations).toHaveLength(request === requests[1][1] ? 3 : 2);
+			},
+		);
 	});
 });

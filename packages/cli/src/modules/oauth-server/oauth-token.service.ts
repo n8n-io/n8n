@@ -25,7 +25,9 @@ import {
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { AccessTokenRepository } from './database/repositories/oauth-access-token.repository';
+import type { RefreshToken } from './database/entities/oauth-refresh-token.entity';
 import { RefreshTokenRepository } from './database/repositories/oauth-refresh-token.repository';
+import { OAuthServerConfig } from './oauth-server.config';
 import { OAUTH_ACCESS_TOKEN_TTL_SECONDS } from './oauth-signing-key.constants';
 import { OAuthSigningKeyService } from './oauth-signing-key.service';
 import { AccessTokenNotFoundError, JWTVerificationError } from './oauth.errors';
@@ -57,6 +59,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		private readonly urlService: UrlService,
 		private readonly signingKeyService: OAuthSigningKeyService,
 		private readonly grantService: OAuthGrantService,
+		private readonly config: OAuthServerConfig,
 	) {}
 
 	getAccessTokenExpirySeconds(): number {
@@ -169,9 +172,10 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 	}
 
 	/**
-	 * Rotates a refresh token into a fresh pair, reissuing the grant's scopes and
-	 * its resource. `resource`, when the client sends one, must name the resource
-	 * the grant was approved for (RFC 8707 §2.2).
+	 * Exchanges a refresh token for a new pair with the scopes and the resource of
+	 * the grant. `resource`, when the client sends one, must name the resource
+	 * the grant was approved for (RFC 8707 §2.2). A refresh token that was already
+	 * exchanged gets the rule of `handleConsumedToken`.
 	 */
 	async validateAndRotateRefreshToken(
 		refreshToken: string,
@@ -191,85 +195,216 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 			throw new InvalidGrantError('Invalid refresh token');
 		}
 
-		// The resource approved at authorization bounds every later token request on
-		// the grant (RFC 8707 §2.2), so a request naming another one is refused and a
-		// request naming none reuses the grant's own — never the default resource.
+		// Reported for every outcome, so a refused replay is recorded against its resource too.
+		onResourceResolved?.(refreshTokenRecord.resource);
+
+		if (refreshTokenRecord.consumedAt !== null) {
+			return await this.handleConsumedToken(
+				refreshTokenRecord,
+				refreshTokenRecord.consumedAt,
+				resource,
+			);
+		}
+
 		// Checked before the row is consumed, so a refused request leaves the refresh
 		// token usable.
-		const grantedResource = refreshTokenRecord.resource;
-		onResourceResolved?.(grantedResource);
+		await this.assertResourceWithinGrant(refreshTokenRecord, resource);
+
+		const tokens = await this.grantService.runForActiveUser<OAuthTokens | null>(
+			refreshTokenRecord.userId,
+			async (ctx) => await this.rotate(refreshTokenRecord, ctx),
+		);
+		if (tokens) return tokens;
+
+		// Expired, or another request consumed or deleted it after it was read. Read it
+		// again so a token consumed in between gets the same rule as one consumed before.
+		const current = await this.refreshTokenRepository.findByToken(refreshToken, clientId, {});
+		if (current && current.consumedAt !== null) {
+			return await this.handleConsumedToken(current, current.consumedAt, resource, {
+				concurrent: true,
+			});
+		}
+		throw new InvalidGrantError('Invalid refresh token');
+	}
+
+	/**
+	 * Consumes the refresh token and stores its successor in the same family.
+	 * Returns `null` and writes nothing when the token is expired or already consumed.
+	 */
+	private async rotate(
+		{ token, clientId, userId, scope: scopes, resource, familyId }: RefreshToken,
+		ctx: OperationContext,
+	): Promise<OAuthTokens | null> {
+		const now = Date.now();
+		const numAffected = await this.refreshTokenRepository.consumeValidByToken(
+			token,
+			clientId,
+			now,
+			ctx,
+		);
+		if (numAffected < 1) return null;
+
+		// Minted from the stored resource, not the requested spelling, so the binding
+		// cannot drift across rotations.
+		const { accessToken, refreshToken, tokenId } = this.generateTokenPair(
+			userId,
+			clientId,
+			resource,
+			scopes,
+		);
+
+		await this.accessTokenRepository.insertToken(
+			{
+				token: accessToken,
+				clientId,
+				userId,
+				resource,
+				expiresAt: Date.now() + Time.seconds.toMilliseconds * this.ACCESS_TOKEN_EXPIRY_SECONDS,
+			},
+			ctx,
+		);
+
+		await this.refreshTokenRepository.insertToken(
+			{
+				token: refreshToken,
+				clientId,
+				userId,
+				expiresAt: now + this.REFRESH_TOKEN_EXPIRY_MS,
+				scope: scopes,
+				resource,
+				familyId,
+			},
+			ctx,
+		);
+
+		await this.refreshTokenRepository.deleteExpiredForGrant(clientId, userId, now, ctx);
+
+		this.logger.debug('Refresh token rotated and new access token issued', { clientId, userId });
+
+		return this.toTokenResponse(accessToken, refreshToken, scopes, tokenId);
+	}
+
+	private toTokenResponse(
+		accessToken: string,
+		refreshToken: string,
+		scopes: string[],
+		tokenId: string,
+	): OAuthTokens {
+		const flow = oauthFlowContext.getStore();
+		if (flow) flow.refreshedTokenId = tokenId;
+
+		return {
+			access_token: accessToken,
+			token_type: 'Bearer',
+			expires_in: this.ACCESS_TOKEN_EXPIRY_SECONDS,
+			refresh_token: refreshToken,
+			scope: scopes.join(' '),
+		};
+	}
+
+	/**
+	 * The resource approved at authorization bounds every later token request on
+	 * the grant (RFC 8707 §2.2), so a request naming another one is refused and a
+	 * request naming none reuses the grant's own — never the default resource.
+	 */
+	private async assertResourceWithinGrant(record: RefreshToken, resource?: string): Promise<void> {
 		if (
 			resource &&
-			!(await isSameProtectedResource(this.resourceRegistry, resource, grantedResource))
+			!(await isSameProtectedResource(this.resourceRegistry, resource, record.resource))
 		) {
 			this.logger.warn('Refresh token request denied: resource is outside the grant', {
-				clientId,
-				userId: refreshTokenRecord.userId,
+				clientId: record.clientId,
+				userId: record.userId,
 			});
 			throw new InvalidTargetError('Requested resource is not part of this grant');
 		}
+	}
 
-		return await this.grantService.runForActiveUser(refreshTokenRecord.userId, async (ctx) => {
-			const now = Date.now();
-			const numAffected = await this.refreshTokenRepository.deleteValidByToken(
-				refreshToken,
+	/**
+	 * Answers a refresh token that was already exchanged. Within the grace period,
+	 * the client gets the current tokens of the same family, so the parallel refresh
+	 * requests of one client all succeed. After the grace period, the service refuses
+	 * the request and, unless the setting turns it off, revokes the family.
+	 */
+	private async handleConsumedToken(
+		record: RefreshToken,
+		consumedAt: number,
+		resource: string | undefined,
+		{ concurrent = false } = {},
+	): Promise<OAuthTokens> {
+		const msSinceRotation = Date.now() - consumedAt;
+		const withinGrace =
+			msSinceRotation < this.config.refreshTokenReuseGraceSeconds * Time.seconds.toMilliseconds;
+		const revoke = !withinGrace && this.config.refreshTokenReuseRevocationEnabled;
+
+		this.logger.warn('Refresh token presented again after rotation', {
+			clientId: record.clientId,
+			userId: record.userId,
+			familyId: record.familyId,
+			msSinceRotation,
+			concurrent,
+			revoked: revoke,
+		});
+
+		if (withinGrace) {
+			await this.assertResourceWithinGrant(record, resource);
+			const tokens = await this.reissueCurrentTokens(record);
+			if (tokens) return tokens;
+		}
+
+		// The revocation commits before the throw, so the error does not undo it.
+		if (revoke) await this.revokeFamily(record);
+
+		throw new InvalidGrantError('Invalid refresh token');
+	}
+
+	/**
+	 * Returns the unused refresh token of the record's family with a new access
+	 * token, or `null` when the family has no usable refresh token left.
+	 */
+	private async reissueCurrentTokens({
+		clientId,
+		userId,
+		familyId,
+	}: RefreshToken): Promise<OAuthTokens | null> {
+		return await this.grantService.runForActiveUser<OAuthTokens | null>(userId, async (ctx) => {
+			const current = await this.refreshTokenRepository.findCurrentInFamily(
 				clientId,
-				now,
+				familyId,
+				Date.now(),
 				ctx,
 			);
-			if (numAffected < 1) {
-				throw new InvalidGrantError('Invalid refresh token');
-			}
+			if (!current) return null;
 
-			const scopes = refreshTokenRecord.scope;
-
-			// Minted from the stored resource, not the requested spelling, so the binding
-			// cannot drift across rotations.
-			const {
-				accessToken,
-				refreshToken: newRefreshToken,
-				tokenId,
-			} = this.generateTokenPair(refreshTokenRecord.userId, clientId, grantedResource, scopes);
-
+			const { token: accessToken, jti: tokenId } = this.mintAccessToken(
+				userId,
+				clientId,
+				current.resource,
+				current.scope,
+			);
 			await this.accessTokenRepository.insertToken(
 				{
 					token: accessToken,
 					clientId,
-					userId: refreshTokenRecord.userId,
+					userId,
+					resource: current.resource,
 					expiresAt: Date.now() + Time.seconds.toMilliseconds * this.ACCESS_TOKEN_EXPIRY_SECONDS,
-					resource: grantedResource,
 				},
 				ctx,
 			);
 
-			await this.refreshTokenRepository.insertToken(
-				{
-					token: newRefreshToken,
-					clientId,
-					userId: refreshTokenRecord.userId,
-					expiresAt: now + this.REFRESH_TOKEN_EXPIRY_MS,
-					scope: scopes,
-					resource: grantedResource,
-					familyId: refreshTokenRecord.familyId,
-				},
-				ctx,
-			);
+			return this.toTokenResponse(accessToken, current.token, current.scope, tokenId);
+		});
+	}
 
-			const flow = oauthFlowContext.getStore();
-			if (flow) flow.refreshedTokenId = tokenId;
-
-			this.logger.info('Refresh token rotated and new access token issued', {
-				clientId,
-				userId: refreshTokenRecord.userId,
-			});
-
-			return {
-				access_token: accessToken,
-				token_type: 'Bearer',
-				expires_in: this.ACCESS_TOKEN_EXPIRY_SECONDS,
-				refresh_token: newRefreshToken,
-				scope: scopes.join(' '),
-			};
+	private async revokeFamily({ clientId, userId, familyId }: RefreshToken): Promise<void> {
+		// The user lock makes this wait for a rotation in flight, so the token that
+		// rotation adds is deleted too.
+		await this.grantService.runWithUserLock(userId, async (ctx) => {
+			await this.refreshTokenRepository.deleteFamily(clientId, familyId, ctx);
+			// An access token has no family, so this deletes every access token that the
+			// user holds for the client.
+			await this.accessTokenRepository.deleteByClientAndUser(clientId, userId, ctx);
 		});
 	}
 
@@ -416,10 +551,12 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 
 	/** Deletes every access and refresh token a user holds for a client. */
 	async revokeAllTokensForGrant(clientId: string, userId: string): Promise<void> {
-		await Promise.all([
-			this.accessTokenRepository.deleteByClientAndUser(clientId, userId, {}),
-			this.refreshTokenRepository.deleteByClientAndUser(clientId, userId, {}),
-		]);
+		// The user lock makes this wait for a rotation in flight, so the tokens that
+		// rotation adds are deleted too.
+		await this.grantService.runWithUserLock(userId, async (ctx) => {
+			await this.accessTokenRepository.deleteByClientAndUser(clientId, userId, ctx);
+			await this.refreshTokenRepository.deleteByClientAndUser(clientId, userId, ctx);
+		});
 	}
 
 	/**
@@ -462,14 +599,17 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		return revoked;
 	}
 
+	/**
+	 * Revokes a refresh token together with every token of its family (RFC 7009 §2.1).
+	 */
 	async revokeRefreshToken(token: string, clientId: string): Promise<boolean> {
-		const revoked = await this.refreshTokenRepository.deleteByTokenAndClient(token, clientId, {});
+		const record = await this.refreshTokenRepository.findByToken(token, clientId, {});
+		// A consumed token still identifies its family, so it revokes the same tokens.
+		if (!record) return false;
 
-		if (revoked) {
-			this.logger.info('Refresh token revoked', { clientId });
-		}
-
-		return revoked;
+		await this.revokeFamily(record);
+		this.logger.info('Refresh token revoked', { clientId });
+		return true;
 	}
 
 	/**

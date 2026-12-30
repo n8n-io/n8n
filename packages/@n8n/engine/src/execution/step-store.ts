@@ -5,6 +5,7 @@ import type {
 	StepKey,
 	StepKeyId,
 	ResumeCause,
+	RetryWaitDeclaration,
 	StepSlots,
 	StepStatus,
 	WaitDeclaration,
@@ -16,7 +17,7 @@ import type {
  *
  * Creation statuses only: a row becomes `running`, `waiting`, `failed`, or
  * `cancelled` solely through `claimStep`, `suspendStep`, `recordRound`,
- * `failStep`, `cancelStep`, or `cancelPendingSteps`, so it cannot bypass the
+ * `failStep`, `scheduleRetry`, `cancelStep`, or `cancelPendingSteps`, so it cannot bypass the
  * checks and locking those transitions enforce.
  *
  * A step created `completed` (the trigger) must carry its slot list, even
@@ -29,8 +30,18 @@ export type NewStepRecord = { nodeId: string; iteration: number } & (
 );
 
 /**
- * The spawned steps of one round to persist, one for each action. Each step
- * runs the target node of its action, at the iteration of the declaring step.
+ * A spawned step to persist: `queued` to run its target node, or `completed`
+ * with the seeded outputs of that node, as `NewStepRecord`.
+ */
+export type NewSpawnedStep = { nodeId: string } & (
+	| { status: Extract<StepStatus, 'queued'>; outputs?: never }
+	| { status: Extract<StepStatus, 'completed'>; outputs: StepSlots }
+);
+
+/**
+ * The spawned steps of one round to persist, one for each action, at the
+ * iteration of the declaring step. Each step runs the target node of its
+ * action, or is `completed` with the seeded outputs of that node.
  */
 export interface NewSpawnedSteps {
 	executionId: string;
@@ -38,8 +49,8 @@ export interface NewSpawnedSteps {
 	/** The iteration of the declaring step. */
 	iteration: number;
 	round: number;
-	/** The target node of each action, in declared order. The index is the position. */
-	nodeIds: string[];
+	/** One step for each action, in declared order. The index is the position. */
+	steps: NewSpawnedStep[];
 }
 
 /**
@@ -267,8 +278,10 @@ export interface StepStore {
 	 * with `attempt` gets no round, so a repeated write adds no row. In an ended
 	 * execution, no round is written and the step is cancelled as in
 	 * `suspendStep`.
+	 *
+	 * Returns the number of the round it wrote, or `null` when it wrote no round.
 	 */
-	recordRound(id: string, attempt: number, round: ActionsDeclaration): Promise<boolean>;
+	recordRound(id: string, attempt: number, round: ActionsDeclaration): Promise<number | null>;
 
 	hasRounds(id: string): Promise<boolean>;
 
@@ -304,8 +317,8 @@ export interface StepStore {
 	loadAction(stepId: string, round: number, position: number): Promise<JsonValue | null>;
 
 	/**
-	 * Persist the spawned steps of a round as `queued`, one for each action.
-	 * Returns the rows actually created, in the order of their positions.
+	 * Persist the spawned steps of a round, one for each action. Returns the
+	 * rows actually created, in the order of their positions.
 	 *
 	 * A step that already exists for a `(declaringStepId, round, position)` is
 	 * skipped and not returned, so a repeated call creates nothing and the caller
@@ -455,6 +468,20 @@ export interface StepStore {
 	 * cancels the step instead and returns `false`.
 	 */
 	failWaitingStep(id: string, error: StepError): Promise<boolean>;
+
+	/**
+	 * Give a failed step another run: `failed -> waiting` with a retry wait,
+	 * whose deadline runs the node again, and `attempt` plus 1. A
+	 * compare-and-set on `failed` and on the attempt of the failed run, so two
+	 * handlers of one failure give the step one more run, not two. It clears
+	 * the outputs and the error of the failed run.
+	 *
+	 * Writes nothing once the execution has ended (serialized with the write
+	 * that ends it), because nothing resumes a wait in an ended execution.
+	 *
+	 * NOTE: this shares the attempt budget with reconciliation.
+	 */
+	scheduleRetry(id: string, attempt: number, wait: RetryWaitDeclaration): Promise<boolean>;
 
 	/**
 	 * Settle a claimed step that will not run, because its execution ended

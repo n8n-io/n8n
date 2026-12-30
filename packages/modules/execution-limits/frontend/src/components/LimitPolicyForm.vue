@@ -2,7 +2,7 @@
 import { N8nSettingsRowGroup, N8nSettingsSaveBar, N8nSettingsSection } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import isEqual from 'lodash/isEqual';
-import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue';
 
 import type { WholeNumberAdjustment } from '../utils/wholeNumber';
 import LimitFields, { type LimitDraft } from './LimitFields.vue';
@@ -33,15 +33,7 @@ const draft = shallowRef<T>(props.value);
 const hasPendingEdit = ref(false);
 const adjustment = ref<WholeNumberAdjustment>();
 const isSaving = ref(false);
-
-const hasInvalidLimit = computed(() => Number.isNaN(draft.value.maxExecutions));
-const fieldErrors = computed<Partial<Record<keyof T, string>>>(() => {
-	if (hasPendingEdit.value || !hasInvalidLimit.value) return props.errors;
-	return {
-		...props.errors,
-		maxExecutions: i18n.baseText('executionLimits.limitFields.hardLimit.invalid'),
-	};
-});
+const rejectedDraft = shallowRef<T>();
 
 function isSameLimit(limit: T, other: T) {
 	const hasNoLimit = limit.maxExecutions === null && other.maxExecutions === null;
@@ -52,6 +44,17 @@ const isReviewing = computed(() => adjustment.value !== undefined);
 const hasUnsavedChanges = computed(
 	() => hasPendingEdit.value || isReviewing.value || !isSameLimit(draft.value, props.value),
 );
+
+const hasInvalidLimit = computed(() => Number.isNaN(draft.value.maxExecutions));
+const fieldErrors = computed<Partial<Record<keyof T, string>>>(() => {
+	const serverErrors =
+		rejectedDraft.value && isSameLimit(draft.value, rejectedDraft.value) ? props.errors : {};
+	if (hasPendingEdit.value || !hasInvalidLimit.value) return serverErrors;
+	return {
+		...serverErrors,
+		maxExecutions: i18n.baseText('executionLimits.limitFields.hardLimit.invalid'),
+	};
+});
 
 watch(
 	() => props.value,
@@ -89,6 +92,10 @@ async function save() {
 	} finally {
 		isSaving.value = false;
 	}
+	if (Object.keys(props.errors).length === 0) return;
+	rejectedDraft.value = draft.value;
+	await nextTick();
+	fields.value?.focus();
 }
 </script>
 

@@ -24,7 +24,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 import type { LastActiveAtService } from '@/services/last-active-at.service';
 import { RateLimitService } from '@/services/rate-limit.service';
 
-import type { AgentRuntime, AgentRuntimeCacheService } from '../agent-runtime-cache.service';
+import type { AgentRuntime, AgentRuntimeLoaderService } from '../agent-runtime-loader.service';
 import { AgentTestRunController } from '../agent-test-run.controller';
 import { HeldActionCommitService } from '../simulation/held-action-commit.service';
 import type { SafeTestingFlagGate } from '../simulation/safe-testing-flag-gate';
@@ -346,18 +346,23 @@ describe('AgentTestRunController', () => {
 		const sessions = mock<SimulationSessionService>();
 		sessions.getSession.mockResolvedValue(session);
 		sessions.claimHeldAction.mockResolvedValue({});
+		sessions.holdTestChat.mockResolvedValue({
+			signal: new AbortController().signal,
+			release: async () => {},
+		});
 
 		const agent = {
 			declaredTools: [{ name: 'send_slack', description: 'Send Slack', handler: realHandler }],
 			listMcpTools: vi.fn().mockResolvedValue([]),
 		} as unknown as RuntimeAgent;
-		const runtimeCache = mock<AgentRuntimeCacheService>();
-		runtimeCache.getRuntime.mockResolvedValue(mock<AgentRuntime>({ agent }));
+		const runtimeLoader = mock<AgentRuntimeLoaderService>();
+		runtimeLoader.loadRuntime.mockResolvedValue(mock<AgentRuntime>({ agent }));
+		runtimeLoader.closeRuntime.mockResolvedValue(undefined);
 
 		const commitService = new HeldActionCommitService(
 			mock<Logger>(),
 			sessions,
-			runtimeCache,
+			runtimeLoader,
 			mock<TelemetryProxy>(),
 		);
 		const controller = new AgentTestRunController(

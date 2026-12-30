@@ -1035,6 +1035,23 @@ describe('NodeView', () => {
 		});
 	});
 
+	it('hides the execute workflow button when the only trigger is disabled', async () => {
+		const trigger = createTestNode({ type: MANUAL_TRIGGER_NODE_TYPE, name: 'n0' });
+		workflowDocumentStore.setNodes([trigger]);
+		useNodeTypesStore().setNodeTypes([
+			mockNodeTypeDescription({ name: MANUAL_TRIGGER_NODE_TYPE, group: ['trigger'] }),
+		]);
+		useWorkflowsListStore().addWorkflow(
+			createTestWorkflow({ id: 'w0', scopes: ['workflow:execute', 'workflow:read'] }),
+		);
+		const { findByTestId, queryByTestId } = renderNodeView();
+		expect(await findByTestId('execute-workflow-button')).toBeInTheDocument();
+
+		workflowDocumentStore.setNodes([{ ...trigger, disabled: true }]);
+
+		await waitFor(() => expect(queryByTestId('execute-workflow-button')).not.toBeInTheDocument());
+	});
+
 	describe('Replace node from outside the canvas', () => {
 		const trigger = createTestNode({ id: 'trigger-1', type: MANUAL_TRIGGER_NODE_TYPE, name: 'n0' });
 

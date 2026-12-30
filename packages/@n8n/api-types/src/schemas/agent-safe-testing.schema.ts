@@ -116,23 +116,23 @@ export const toolCallSimulationSchema = z
 							toolCallEvidenceSchema.options.indexOf(items[index - 1]) <
 								toolCallEvidenceSchema.options.indexOf(item),
 					),
-				{ message: 'Evidence holds each value at most once, in the order of the enum' },
+				{ error: 'Evidence holds each value at most once, in the order of the enum' },
 			)
 			.optional(),
 		/** Set when the LLM mock answered in place of the AI Gym. */
 		fallbackReason: toolCallFallbackReasonSchema.optional(),
 	})
 	.refine(({ route, reason }) => REASONS_BY_ROUTE[route].includes(reason), {
-		message: 'The reason does not fit the route',
+		error: 'The reason does not fit the route',
 		path: ['reason'],
 	})
 	.refine(({ route, evidence }) => route !== 'blocked' || evidence === undefined, {
-		message: 'A blocked call has no evidence',
+		error: 'A blocked call has no evidence',
 		path: ['evidence'],
 	})
 	.refine(
 		({ route, fallbackReason }) => fallbackReason === undefined || route === 'simulated_made_up',
-		{ message: 'Only a made-up reply has a fallback reason', path: ['fallbackReason'] },
+		{ error: 'Only a made-up reply has a fallback reason', path: ['fallbackReason'] },
 	);
 export type ToolCallSimulation = z.infer<typeof toolCallSimulationSchema>;
 
@@ -183,6 +183,8 @@ export interface AgentTestWorldLookupResponse<T> {
 	result: T;
 	/** Why the result is empty, for example because the test chat has no world yet. */
 	hint?: string;
+	/** Set when the test world answered a request for the list, so its items can be test-only. */
+	fromTestWorld?: boolean;
 }
 
 /** The most held write actions a test chat keeps, and so the most one commit can replay. */

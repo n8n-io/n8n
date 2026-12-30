@@ -853,6 +853,39 @@ describe('NodeSettings', () => {
 			expect(queryByTestId('node-version-select')).not.toBeInTheDocument();
 		});
 
+		it.each([
+			{ version: 2, deprecated: false, tag: '(Latest)' },
+			{ version: 1, deprecated: true, tag: '(Deprecated)' },
+		])('tags version $version as $tag', async ({ version, deprecated, tag }) => {
+			versionPickerFlag.enabled = false;
+			const { findByTestId } = renderVersioned({
+				node: nodeOnVersion(version),
+				nodeTypes: [{ ...typeV1, deprecated: deprecated || undefined }, typeV2],
+			});
+
+			expect(await findByTestId('node-version')).toHaveTextContent(
+				`HTTP Request node version ${version} ${tag}`,
+			);
+		});
+
+		it('hides the issues of a new node and shows the issues of a loaded node', async () => {
+			for (const { pristine, hiddenIssues } of [
+				{ pristine: true, hiddenIssues: 'credentials,url,timeout' },
+				{ pristine: false, hiddenIssues: '' },
+			]) {
+				const { findAllByTestId, unmount } = renderVersioned({
+					beforeMount: () =>
+						useWorkflowDocumentStore(
+							createWorkflowDocumentId(useWorkflowsStore().workflowId),
+						).setNodePristine(httpNode.name, pristine),
+				});
+
+				const [parameters] = await findAllByTestId('parameters-stub');
+				expect(parameters).toHaveAttribute('data-hidden-issues', hiddenIssues);
+				unmount();
+			}
+		});
+
 		it('shows the picker with the listed versions when the flag is on', async () => {
 			const { findByTestId, queryByTestId } = renderVersioned();
 

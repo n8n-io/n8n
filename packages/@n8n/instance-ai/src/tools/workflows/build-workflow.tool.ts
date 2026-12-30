@@ -170,7 +170,7 @@ export const buildWorkflowInputSchema = z
 			.string()
 			.min(1)
 			.refine(isStructurallyValidWorkflowSourceFilePath, {
-				message:
+				error:
 					'Workflow source file path must stay within the workspace ' +
 					'(no "..", "~", backslashes, or null bytes). ' +
 					'Pass a workspace-relative path like src/workflows/my-workflow.workflow.ts.',

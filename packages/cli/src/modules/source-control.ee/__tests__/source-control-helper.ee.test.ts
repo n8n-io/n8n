@@ -711,14 +711,27 @@ describe('Source Control Helper', () => {
 					type: 'team',
 					projectId: 'project1',
 					projectName: 'Project 1',
-					teamId: 'team1',
-					teamName: 'Team 1',
 				},
 				data: {},
 				isGlobal: false,
 				...overrides,
 			};
 		};
+
+		it('should treat a blank and a missing key as equal for a field with a default', () => {
+			const pulled = mockCredential({ data: { appId: '' } });
+			const stub = mockCredential({ data: { appId: '', server: '' } });
+
+			expect(areSameCredentials(pulled, stub, new Set(['server']))).toBe(true);
+			expect(areSameCredentials(stub, pulled, new Set(['server']))).toBe(true);
+		});
+
+		it('should report a missing key without a default as a change', () => {
+			const local = mockCredential({ data: {} });
+			const remote = mockCredential({ data: { appId: '' } });
+
+			expect(areSameCredentials(local, remote, new Set(['server']))).toBe(false);
+		});
 
 		it('should return true when credentials are the same', () => {
 			const creds1 = mockCredential();
@@ -789,7 +802,6 @@ describe('Source Control Helper', () => {
 			const creds2 = mockCredential({
 				ownedBy: {
 					type: 'personal',
-					personalEmail: 'test2@example.com',
 					projectId: 'project2',
 					projectName: 'Project 2',
 				},

@@ -20,6 +20,7 @@ const SERVICE_IMAGES = {
 	cadvisor: ['cadvisor'],
 	cloudflared: ['cloudflared'],
 	gitea: ['gitea'],
+	gym: ['gym'],
 	kafka: ['kafka'],
 	kent: [],
 	keycloak: ['keycloak'],

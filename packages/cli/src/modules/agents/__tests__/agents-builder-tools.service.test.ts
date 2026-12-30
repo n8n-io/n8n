@@ -49,6 +49,7 @@ import type { AgentsService } from '../agents.service';
 import { AgentsBuilderToolsService } from '../builder/agents-builder-tools.service';
 import type { BuilderModelLiveLookupService } from '../builder/builder-model-live-lookup.service';
 import { BUILDER_TOOLS } from '../builder/builder-tool-names';
+import type { VerifiedMcpEndpoint } from '../builder/verify-mcp-server.tool';
 import type { Agent, ProjectAgent } from '../entities/agent.entity';
 import type { AgentSecureRuntime } from '../runtime/agent-secure-runtime';
 import { getAgentConfigHash } from '../utils/agent-config-hash';
@@ -3317,16 +3318,16 @@ describe('AgentsBuilderToolsService', () => {
 			expect(result).not.toHaveProperty('sessionNote');
 		});
 
-		it('describes itself as a simulated test run and prompts honest phrasing', () => {
+		it('describes simulated and live runs and prompts honest phrasing', () => {
 			const { service } = makeService();
 			const tool = getCallAgentTool(service);
 
-			expect(tool.description).toContain('simulated test run');
+			expect(tool.description).toContain('real configured tools and credentials');
 			expect(tool.description).toContain('no real emails, messages, or writes were sent');
 			expect(tool.description).toContain('in the test run it would have sent an email');
 		});
 
-		it('always requests test mode and returns structured previews for simulated email and Slack calls', async () => {
+		it('requests test mode with the safe testing flag on and returns structured previews for simulated email and Slack calls', async () => {
 			const { service, agentTestRunService, agentsService } = makeService();
 			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
 			agentsService.findById.mockResolvedValue({
@@ -3439,7 +3440,7 @@ describe('AgentsBuilderToolsService', () => {
 			});
 		});
 
-		it('fails closed without running live when test runs are unavailable', async () => {
+		it('does not fall back to a live run when a simulated run fails', async () => {
 			const { service, agentTestRunService } = makeService();
 			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
 			agentTestRunService.executeDraftRun.mockRejectedValue(
@@ -3458,33 +3459,45 @@ describe('AgentsBuilderToolsService', () => {
 			});
 		});
 
-		it('does not run the draft when the safe testing flag is off', async () => {
+		it('runs live when the safe testing flag is off', async () => {
 			const { service, agentTestRunService, safeTestingFlagGate } = makeService();
 			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
 			safeTestingFlagGate.isEnabled.mockResolvedValue(false);
+			const completed = {
+				status: 'completed' as const,
+				response: 'Sent.',
+				sessionId: 'session-1',
+				executionId: 'execution-1',
+			};
+			agentTestRunService.executeDraftRun.mockResolvedValue(completed);
 
 			const result = await getCallAgentTool(service).handler!({ message: 'Send an email' }, ctx);
 
-			expect(agentTestRunService.executeDraftRun).not.toHaveBeenCalled();
-			expect(result).toEqual({
-				status: 'error',
-				code: 'test_run_unavailable',
-				message: expect.stringContaining('Test runs are not available'),
-			});
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(1);
+			expect(agentTestRunService.executeDraftRun.mock.calls[0][0]).not.toHaveProperty('chatMode');
+			expect(result).toEqual(completed);
 		});
 
-		it('does not resume an approval when the safe testing flag is off', async () => {
+		it('resumes an approval without test mode when the safe testing flag is off', async () => {
 			const { service, agentTestRunService, safeTestingFlagGate } = makeService();
 			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
 			safeTestingFlagGate.isEnabled.mockResolvedValue(false);
+			agentTestRunService.resumeDraftApproval.mockResolvedValue({
+				status: 'completed',
+				response: 'Deleted.',
+				sessionId: 'session-1',
+				executionId: 'execution-2',
+			});
 
 			const result = await getCallAgentTool(service).handler!(
 				{ message: 'Delete it' },
 				{ ...ctx, resumeData: { approved: true }, continuation: { runId: 'run-1' } },
 			);
 
-			expect(agentTestRunService.resumeDraftApproval).not.toHaveBeenCalled();
-			expect(result).toMatchObject({ status: 'error', code: 'test_run_unavailable' });
+			expect(agentTestRunService.resumeDraftApproval.mock.calls[0][0]).not.toHaveProperty(
+				'chatMode',
+			);
+			expect(result).toMatchObject({ status: 'completed', response: 'Deleted.' });
 		});
 
 		it('resumes an approval in test mode', async () => {
@@ -4501,14 +4514,22 @@ describe('AgentsBuilderToolsService', () => {
 	});
 
 	describe('MCP credential apply path', () => {
-		it('returns { applied: false } when a user holds the builder write lock', async () => {
-			const { service, agentWriteLockService } = makeService();
-			agentWriteLockService.ensureAgentEditable.mockRejectedValue(new LockedError('locked'));
+		const verifiedEndpoint = {
+			url: 'https://example.test/mcp',
+			transport: 'streamableHttp' as const,
+			authentication: 'bearerAuth' as const,
+		};
 
-			// applyCredentialToMcpServer is private but called from the
-			// agent_builder_verify_mcp_server tool context; invoke it directly to test the
-			// lock gate without spinning up the full MCP verification flow.
-			const result = await (
+		// applyCredentialToMcpServer is private but called from the
+		// agent_builder_verify_mcp_server tool context; invoke it directly without
+		// spinning up the full MCP verification flow.
+		async function applyCredential(
+			service: AgentsBuilderToolsService,
+			serverName: string,
+			credentialId: string,
+			verified: VerifiedMcpEndpoint,
+		) {
+			return await (
 				service as unknown as {
 					applyCredentialToMcpServer: (
 						agentId: string,
@@ -4516,34 +4537,27 @@ describe('AgentsBuilderToolsService', () => {
 						serverName: string,
 						credentialId: string,
 						user: User,
-					) => Promise<{ applied: boolean }>;
+						verified: VerifiedMcpEndpoint,
+					) => Promise<{ applied: boolean; config?: AgentJsonConfig; configHash?: string }>;
 				}
-			).applyCredentialToMcpServer(agentId, projectId, 'server-1', 'cred-1', user);
+			).applyCredentialToMcpServer(agentId, projectId, serverName, credentialId, user, verified);
+		}
+
+		it('returns { applied: false } when a user holds the builder write lock', async () => {
+			const { service, agentWriteLockService } = makeService();
+			agentWriteLockService.ensureAgentEditable.mockRejectedValue(new LockedError('locked'));
+
+			const result = await applyCredential(service, 'server-1', 'cred-1', verifiedEndpoint);
 
 			expect(result).toEqual({ applied: false });
 		});
 
 		it('returns the saved config and its hash when it applies the credential', async () => {
 			const { service, agentsService } = makeService();
-			const server = {
-				name: 'server-1',
-				url: 'https://example.test/mcp',
-				transport: 'streamableHttp' as const,
-				authentication: 'bearerAuth' as const,
-			};
+			const server = { name: 'server-1', ...verifiedEndpoint };
 			agentsService.findById.mockResolvedValue(makeAgent({ ...baseConfig, mcpServers: [server] }));
 
-			const result = await (
-				service as unknown as {
-					applyCredentialToMcpServer: (
-						agentId: string,
-						projectId: string,
-						serverName: string,
-						credentialId: string,
-						user: User,
-					) => Promise<{ applied: boolean; config?: AgentJsonConfig; configHash?: string }>;
-				}
-			).applyCredentialToMcpServer(agentId, projectId, 'server-1', 'cred-1', user);
+			const result = await applyCredential(service, 'server-1', 'cred-1', verifiedEndpoint);
 
 			expect(result.applied).toBe(true);
 			expect(result.config?.mcpServers).toEqual([
@@ -4551,6 +4565,28 @@ describe('AgentsBuilderToolsService', () => {
 			]);
 			expect(result.configHash).toBe(getAgentConfigHash(result.config!));
 		});
+
+		// The verified endpoint is https://example.test/mcp, but the stored same-name
+		// entry points elsewhere. The credential must not be written onto it.
+		it.each([
+			['URL', { url: 'https://other.test/mcp' }],
+			['transport', { transport: 'sse' as const }],
+			['authentication mode', { authentication: 'headerAuth' as const }],
+			['registry node', { metadata: { nodeTypeName: 'other.node' } }],
+		])(
+			'does not attach the credential to a same-name entry with a different %s',
+			async (_, diff) => {
+				const { service, agentsService } = makeService();
+				const stored = { name: 'notion', ...verifiedEndpoint, ...diff };
+				agentsService.findById.mockResolvedValue(
+					makeAgent({ ...baseConfig, mcpServers: [stored] }),
+				);
+
+				const result = await applyCredential(service, 'notion', 'cred-1', verifiedEndpoint);
+
+				expect(result).toEqual({ applied: false });
+			},
+		);
 	});
 
 	describe('config snapshot after an interactive tool resumes', () => {

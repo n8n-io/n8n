@@ -21,7 +21,10 @@ import { encodeReviewRequester } from '../../approval/review-requester';
 import { APPROVAL_EXPIRED_ERROR } from '../../approval/approval-expiry';
 import type { AgentExecutionUpdateBroadcaster } from '../../agent-execution-update-broadcaster';
 import { AgentChatExecutionService } from '../../agent-chat-execution.service';
-import type { AgentBackgroundJobRepository } from '../../repositories/agent-background-job.repository';
+import type {
+	AgentBackgroundJobRepository,
+	ExpectedBackgroundJobState,
+} from '../../repositories/agent-background-job.repository';
 import type { AgentExecutionRepository } from '../../repositories/agent-execution.repository';
 import type { AgentMessageRepository } from '../../repositories/agent-message.repository';
 import type { AgentFileBridge } from '../../agent-file-bridge.service';
@@ -985,6 +988,87 @@ describe('registerSubAgentJob', () => {
 		const receipt = await service.registerSubAgentJob(registerParams);
 
 		expect(receipt).toEqual({ status: 'limit-reached' });
+	});
+});
+
+describe('stopLocalRuns', () => {
+	it('fails each local job, then stops it, also when one settle write fails', async () => {
+		const { service } = setup();
+		const first = new AbortController();
+		const second = new AbortController();
+		service.registerAbortController('job-1', first);
+		service.registerAbortController('job-2', second);
+		const settle = vi
+			.spyOn(service, 'settle')
+			.mockRejectedValueOnce(new Error('database closed'))
+			.mockResolvedValueOnce(true);
+
+		await expect(service.stopLocalRuns('shut down')).resolves.toBe(1);
+
+		expect(settle).toHaveBeenCalledWith(
+			'job-1',
+			{ status: 'failed', error: 'shut down' },
+			{ status: 'running' },
+		);
+		expect(settle).toHaveBeenCalledWith(
+			'job-2',
+			{ status: 'failed', error: 'shut down' },
+			{ status: 'running' },
+		);
+		expect(first.signal.aborted).toBe(true);
+		expect(second.signal.aborted).toBe(true);
+	});
+
+	it('guards each shutdown settle with the run expected state and skips jobs already unregistered', async () => {
+		const { service } = setup();
+		const first = new AbortController();
+		const second = new AbortController();
+		const third = new AbortController();
+		const firstTimeout = new Date('2026-12-22T12:00:00.000Z');
+		const secondTimeout = new Date('2026-12-22T12:05:00.000Z');
+		const firstExpected: ExpectedBackgroundJobState = {
+			status: 'running',
+			timeoutAt: firstTimeout,
+		};
+		const secondExpected: ExpectedBackgroundJobState = {
+			status: 'running',
+			timeoutAt: secondTimeout,
+		};
+		const thirdExpected: ExpectedBackgroundJobState = {
+			status: 'running',
+			timeoutAt: new Date('2026-12-22T12:10:00.000Z'),
+		};
+
+		service.registerAbortController('job-1', first, firstExpected);
+		service.registerAbortController('job-2', second, secondExpected);
+		service.registerAbortController('job-3', third, thirdExpected);
+
+		const settle = vi.spyOn(service, 'settle').mockImplementation(async (jobId) => {
+			if (jobId === 'job-1') {
+				// While job-1 is settling, job-2 finishes its local run (e.g., suspends and
+				// resumes on another process) and unregisters its controller.
+				service.unregisterAbortController('job-2', second);
+			}
+			return true;
+		});
+
+		await expect(service.stopLocalRuns('shut down')).resolves.toBe(2);
+
+		expect(settle).toHaveBeenCalledTimes(2);
+		expect(settle).toHaveBeenCalledWith(
+			'job-1',
+			{ status: 'failed', error: 'shut down' },
+			{ status: 'running', timeoutAt: firstTimeout },
+		);
+		expect(settle).not.toHaveBeenCalledWith('job-2', expect.anything(), expect.anything());
+		expect(settle).toHaveBeenCalledWith(
+			'job-3',
+			{ status: 'failed', error: 'shut down' },
+			{ status: 'running', timeoutAt: thirdExpected.timeoutAt },
+		);
+		expect(first.signal.aborted).toBe(true);
+		expect(second.signal.aborted).toBe(false);
+		expect(third.signal.aborted).toBe(true);
 	});
 });
 

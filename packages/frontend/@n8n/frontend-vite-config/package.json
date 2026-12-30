@@ -14,7 +14,7 @@
   },
   "devDependencies": {
     "@n8n/typescript-config": "workspace:*",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "vite": "catalog:"
   },
   "main": "index.ts",
@@ -24,7 +24,7 @@
   },
   "scripts": {
     "clean": "rimraf .turbo",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsrs --fast --noEmit",
     "format": "biome format --write .",
     "format:check": "biome ci ."
   },

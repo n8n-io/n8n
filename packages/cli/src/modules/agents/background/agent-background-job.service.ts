@@ -86,6 +86,10 @@ export type BackgroundJobView = Pick<
 	| 'planTaskId'
 >;
 
+/** A job of a thread, with the approval or the user action that it waits for, if any. */
+export type BackgroundJobWithSuspension = BackgroundJobGroupItem &
+	Pick<AgentBackgroundJobDto, 'approval' | 'userAction'>;
+
 type JobOutputFiles = Required<Pick<AgentBackgroundJobSettlement, 'files' | 'skippedFiles'>>;
 
 const NO_OUTPUT_FILES: JobOutputFiles = { files: null, skippedFiles: null };
@@ -136,6 +140,9 @@ function latestStopGroup(jobs: AgentBackgroundJob[]): AgentBackgroundJob[] {
 	return latestId ? jobs.filter((job) => job.pauseRequestId === latestId) : [];
 }
 
+/** `already-settled`: the job ended before the cancel request. */
+export type CancelBackgroundJobOutcome = 'cancelled' | 'not-found' | 'already-settled';
+
 /** How a cancel reports the cancelled job to the parent agent. */
 interface CancelOptions {
 	/** Wake the parent agent so it hears about the cancel. A cancel that the user asked for does this. */
@@ -156,7 +163,10 @@ interface PendingSubAgentJob {
  */
 @Service()
 export class AgentBackgroundJobService {
-	private readonly abortControllers = new Map<string, AbortController>();
+	private readonly abortControllers = new Map<
+		string,
+		{ controller: AbortController; expected?: ExpectedBackgroundJobState }
+	>();
 	private readonly pendingSubAgentJobs = new Set<PendingSubAgentJob>();
 
 	constructor(
@@ -349,7 +359,7 @@ export class AgentBackgroundJobService {
 		settlement: AgentBackgroundJobSettlement,
 		expected?: ExpectedBackgroundJobState,
 	): Promise<boolean> {
-		const controller = this.abortControllers.get(jobId);
+		const controller = this.abortControllers.get(jobId)?.controller;
 		let releaseController = true;
 
 		try {
@@ -899,12 +909,76 @@ export class AgentBackgroundJobService {
 		return count;
 	}
 
-	registerAbortController(jobId: string, controller: AbortController): void {
-		this.abortControllers.set(jobId, controller);
+	registerAbortController(
+		jobId: string,
+		controller: AbortController,
+		expected?: ExpectedBackgroundJobState,
+	): void {
+		this.abortControllers.set(jobId, { controller, expected });
+		this.localRunsChanged();
 	}
 
 	unregisterAbortController(jobId: string, controller: AbortController): void {
-		if (this.abortControllers.get(jobId) === controller) this.abortControllers.delete(jobId);
+		if (this.abortControllers.get(jobId)?.controller === controller) {
+			this.abortControllers.delete(jobId);
+		}
+		this.localRunsChanged();
+	}
+
+	/** Background jobs that run in this process now. */
+	get localRunCount(): number {
+		return this.abortControllers.size;
+	}
+
+	/**
+	 * Called with the new count each time a local background job starts or
+	 * stops. An agent worker counts these runs against its concurrency.
+	 */
+	onLocalRunsChange(listener: (count: number) => void): void {
+		this.localRunsListener = listener;
+	}
+
+	private localRunsListener?: (count: number) => void;
+
+	/**
+	 * Fails the background sub-agents that still run in this process, then stops
+	 * them. The shutdown drain calls this when the jobs do not finish in time, so
+	 * that no job row stays `running` after the process exits. Returns the count
+	 * of rows that this call settled.
+	 */
+	async stopLocalRuns(error: string): Promise<number> {
+		let settled = 0;
+		for (const [jobId, entry] of [...this.abortControllers]) {
+			// Skip a run that already ended locally while an earlier shutdown settle waited;
+			// another process may have resumed the same job ID since the snapshot.
+			if (this.abortControllers.get(jobId)?.controller !== entry.controller) continue;
+			const expected: ExpectedBackgroundJobState =
+				entry.expected?.timeoutAt !== undefined
+					? { status: 'running', timeoutAt: entry.expected.timeoutAt }
+					: { status: 'running' };
+			try {
+				if (await this.settle(jobId, { status: 'failed', error }, expected)) {
+					settled++;
+				}
+			} catch (settleError) {
+				// The orphan check fails the job later, from the status of its child execution.
+				this.logger.warn('Failed to settle a background job on shutdown', {
+					jobId,
+					error: settleError,
+				});
+			} finally {
+				entry.controller.abort();
+			}
+		}
+		return settled;
+	}
+
+	private localRunsChanged(): void {
+		try {
+			this.localRunsListener?.(this.abortControllers.size);
+		} catch (error) {
+			this.logger.warn('Failed to report the count of local background jobs', { error });
+		}
 	}
 
 	/**
@@ -953,7 +1027,7 @@ export class AgentBackgroundJobService {
 		parentAgentId: string,
 		parentThreadId: string,
 		options: { includePaused?: boolean } = {},
-	): Promise<(BackgroundJobGroupItem & Pick<AgentBackgroundJobDto, 'approval' | 'userAction'>)[]> {
+	): Promise<BackgroundJobWithSuspension[]> {
 		const candidates = await this.jobRepository.findGroupCandidates(
 			parentAgentId,
 			parentThreadId,
@@ -1038,7 +1112,7 @@ export class AgentBackgroundJobService {
 		jobId: string,
 		expected?: ExpectedBackgroundJobState,
 		options: CancelOptions = {},
-	): Promise<'cancelled' | 'not-found' | 'already-settled'> {
+	): Promise<CancelBackgroundJobOutcome> {
 		const [job] = await this.jobRepository.findByParentThread(parentThreadId, [jobId], {});
 		return job ? await this.cancelJob(job, expected, options) : 'not-found';
 	}
@@ -1051,7 +1125,7 @@ export class AgentBackgroundJobService {
 		parentAgentId: string,
 		parentThreadId: string,
 		jobId: string,
-	): Promise<'cancelled' | 'not-found' | 'already-settled'> {
+	): Promise<CancelBackgroundJobOutcome> {
 		const job = await this.findJobOfThread(parentAgentId, parentThreadId, jobId);
 		if (!job) return 'not-found';
 		return await this.cancelJob(job, undefined, { wakeParent: true });
@@ -1071,7 +1145,7 @@ export class AgentBackgroundJobService {
 		parentThreadId: string,
 		jobId: string,
 		requester: AgentReviewRequester | undefined,
-	): Promise<'cancelled' | 'not-found' | 'already-settled'> {
+	): Promise<CancelBackgroundJobOutcome> {
 		const [job] = await this.jobRepository.findByParentThread(parentThreadId, [jobId], {});
 		if (!job) return 'not-found';
 		if (job.kind === 'approval') {
@@ -1124,10 +1198,11 @@ export class AgentBackgroundJobService {
 		this.reportJobEnded({ ...job, status: 'cancelled', settledAt: new Date() });
 		this.updateBroadcaster.notifyBackgroundJobsUpdated(job.parentAgentId, job.parentThreadId);
 
-		const controller = this.abortControllers.get(jobId);
+		const controller = this.abortControllers.get(jobId)?.controller;
 		if (controller) {
 			controller.abort();
 			this.abortControllers.delete(jobId);
+			this.localRunsChanged();
 		}
 		// publishCommand is a no-op outside queue mode.
 		// The row is already claimed, so a relay failure must not become a tool error.
@@ -1315,13 +1390,16 @@ export class AgentBackgroundJobService {
 		}
 	}
 
-	@OnPubSubEvent('cancel-agent-background-job', { instanceType: 'main' })
+	// Not main-only: in agent queue mode a background job runs on the agent
+	// worker that ran the turn which started it.
+	@OnPubSubEvent('cancel-agent-background-job')
 	handleCancelRelay({ jobId }: { jobId: string }): void {
-		const controller = this.abortControllers.get(jobId);
+		const controller = this.abortControllers.get(jobId)?.controller;
 		if (!controller) return;
 
 		controller.abort();
 		this.abortControllers.delete(jobId);
+		this.localRunsChanged();
 		this.logger.debug('Aborted background job after relayed cancellation', { jobId });
 	}
 
@@ -1694,7 +1772,8 @@ export class AgentBackgroundJobService {
 			// Settle first so the timeout is recorded as the reason — an abort-first
 			// order would race the aborted run's own settle write. Grab the handle
 			// before settle drops it from the map.
-			const controller = job.status === 'running' ? this.abortControllers.get(job.id) : undefined;
+			const controller =
+				job.status === 'running' ? this.abortControllers.get(job.id)?.controller : undefined;
 			let abort = true;
 
 			try {

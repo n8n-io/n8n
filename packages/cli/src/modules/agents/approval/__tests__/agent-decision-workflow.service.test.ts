@@ -999,6 +999,70 @@ it('passes the reviewed workflow version to the protected tool', async () => {
 		}),
 	);
 });
+
+function crossProjectToolFixture() {
+	const fixture = setup(configuration, ['review'], {
+		kind: 'workflow',
+		workflowId: 'cross-project-tool',
+		workflowName: 'Cross Project Tool',
+	});
+	Container.set(WorkflowRunner, mock<WorkflowRunner>());
+	vi.spyOn(workflowTools, 'executeWorkflow').mockResolvedValue({
+		executionId: 'child',
+		status: 'waiting',
+	});
+	fixture.loader.loadWorkflow.mockImplementation(
+		async (_project, reference) =>
+			({
+				id: reference.workflowId,
+				versionId:
+					reference.workflowId === 'cross-project-tool' ? 'tool-version' : 'decision-version',
+				nodes: [{ name: 'Decision', type: 'n8n-nodes-base.agentDecisionTrigger' }],
+				settings: {},
+			}) as WorkflowEntity,
+	);
+	fixture.jobs.findWorkflowJobByExecutionId.mockResolvedValue(
+		mock<AgentBackgroundJob>({ id: 'job', status: 'running' }),
+	);
+	fixture.executions.findSingleExecution.mockResolvedValue({
+		status: 'waiting',
+	} as IExecutionResponse);
+	const context: InterruptibleToolContext = {
+		...fixture.context,
+		continuation: undefined,
+		suspendPayload: undefined,
+		runId: 'run',
+		persistence: workflowPersistence(),
+	};
+	return { ...fixture, context };
+}
+
+it('resolves a cross-project workflow tool target and records its version', async () => {
+	const { wrapped, context, loader, suspend } = crossProjectToolFixture();
+	expect(await wrapped.handler?.({}, context)).toBe('waiting');
+	expect(loader.loadWorkflow).toHaveBeenCalledWith(
+		'project',
+		{ workflowId: 'cross-project-tool', workflowName: 'Cross Project Tool' },
+		{ usePublishedVersion: false, includeCrossProjectCallable: true },
+	);
+	expect(suspend).toHaveBeenCalledWith(
+		expect.anything(),
+		expect.objectContaining({
+			continuation: expect.objectContaining({ workflowVersionId: 'tool-version' }),
+		}),
+	);
+});
+
+it('keeps the decision workflow lookup project-scoped for a workflow tool', async () => {
+	const { wrapped, context, loader } = crossProjectToolFixture();
+	await wrapped.handler?.({}, context);
+	// The exact options object fails if a cross-project flag leaks into this lookup.
+	expect(loader.loadWorkflow).toHaveBeenCalledWith(
+		'project',
+		{ workflowId: 'workflow', workflowName: 'Review' },
+		{ usePublishedVersion: false },
+	);
+});
 it('does not treat an unknown continuation as a prior approval', async () => {
 	const { wrapped, context, handler } = setup();
 	await expect(
@@ -1140,6 +1204,61 @@ describe('ordered human reviews', () => {
 			),
 		).resolves.toBe('executed');
 		expect(fixture.handler).toHaveBeenCalledOnce();
+	});
+
+	it('simulates every review in a test chat after the requester confirms', async () => {
+		const fixture = sequenceFixture();
+		const onSimulated = vi.fn();
+		const wrapped = fixture.service.wrap(
+			fixture.tool,
+			{ type: 'configuration', configurationIds: ['second', 'first'] },
+			fixture.config,
+			{
+				agentId: 'agent',
+				projectId: 'project',
+				published: false,
+				previewChat: true,
+				simulatedReview: { onSimulated },
+			},
+		);
+
+		// The requester still confirms in the chat, and the card says that no reviewer gets a request.
+		expect(await wrapped.handler?.({ value: 'original' }, fixture.context)).toBe('waiting');
+		expect(fixture.suspend.mock.calls[0][0]).toMatchObject({
+			type: 'approval',
+			description: expect.stringContaining('No reviewer gets a request.'),
+		});
+		expect(fixture.handler).not.toHaveBeenCalled();
+
+		const result = await wrapped.handler?.(
+			{ value: 'original' },
+			{
+				...fixture.context,
+				continuation: fixture.suspend.mock.calls[0][1].continuation,
+				suspendPayload: fixture.suspend.mock.calls[0][0],
+				resumeData: { approved: true },
+			},
+		);
+
+		expect(result).toBe('executed');
+		expect(fixture.handler).toHaveBeenCalledExactlyOnceWith(
+			{ value: 'original' },
+			expect.anything(),
+		);
+		expect(onSimulated).toHaveBeenCalledWith('call');
+		expect(fixture.execute).not.toHaveBeenCalled();
+		expect(fixture.jobService.registerWorkflowJob).not.toHaveBeenCalled();
+	});
+
+	it('does not run the tool in a replay of a held action, which cannot wait for a review', async () => {
+		const fixture = sequenceFixture();
+
+		await expect(fixture.wrapped.handler?.({}, { toolCallId: 'call' })).rejects.toThrow(
+			'Approval requires a resumable tool',
+		);
+
+		expect(fixture.handler).not.toHaveBeenCalled();
+		expect(fixture.execute).not.toHaveBeenCalled();
 	});
 
 	it('does not send a later request after rejection', async () => {

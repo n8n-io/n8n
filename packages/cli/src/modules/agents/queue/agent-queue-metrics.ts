@@ -42,25 +42,30 @@ export type AgentQueueMetricEvent =
 	| { type: 'intake-rejected' }
 	/** A main rejected an agent turn with a busy error. */
 	| { type: 'turn-rejected'; reason: AgentTurnRejectReason }
-	| { type: 'relay-dropped'; channel: 'execution-update' | 'agent-update' | 'stream' };
+	| { type: 'relay-dropped'; channel: 'execution-update' | 'agent-update' | 'stream' }
+	| { type: 'turn-timed-out' };
 
 export interface AgentQueueGauges {
 	/** Agent turns that run in this process now. */
 	localTurns: () => number;
+	/** Background sub-agents that run in this process now. */
+	backgroundRuns: () => number;
+	/** Jobs in the agent turn queue, or null when this process has no queue. */
+	queueCounts: () => Promise<{ waiting: number; active: number } | null>;
 }
 
 /**
- * Lightweight bridge between the agents module and the Prometheus collector.
- * It has no dependencies, so the collector can load it without the module.
- * The module pushes events and registers gauge providers; the collector
- * listens and reads the gauges at scrape time.
+ * The agent queue records events and registers gauge providers here.
+ * The Prometheus collector listens for events and reads the gauges at scrape time.
  */
 @Service()
 export class AgentQueueMetrics {
-	private readonly listeners: Array<(event: AgentQueueMetricEvent) => void> = [];
+	private readonly listeners: ((event: AgentQueueMetricEvent) => void)[] = [];
 
 	private gauges: AgentQueueGauges = {
 		localTurns: () => 0,
+		backgroundRuns: () => 0,
+		queueCounts: async () => null,
 	};
 
 	record(event: AgentQueueMetricEvent): void {
@@ -83,5 +88,13 @@ export class AgentQueueMetrics {
 
 	localTurns(): number {
 		return this.gauges.localTurns();
+	}
+
+	backgroundRuns(): number {
+		return this.gauges.backgroundRuns();
+	}
+
+	async queueCounts(): Promise<{ waiting: number; active: number } | null> {
+		return await this.gauges.queueCounts();
 	}
 }

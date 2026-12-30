@@ -7,8 +7,8 @@ import { Z } from '../../zod-class';
 // Workflow ids are used as object keys, so `__proto__`, `constructor` and `prototype` are not allowed
 export const workflowIdSchema = z
 	.string()
-	.min(1, { message: 'Invalid workflow id' })
-	.refine(isSafeObjectKey, { message: 'Invalid workflow id' });
+	.min(1, { error: 'Invalid workflow id' })
+	.refine(isSafeObjectKey, { error: 'Invalid workflow id' });
 
 export class CreateWorkflowDto extends Z.class({
 	// Spread base fields (name, nodes, connections, settings, etc.)

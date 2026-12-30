@@ -223,8 +223,8 @@ When a tool is called, `traceIndex.next(role, toolName)` advances that role's cu
 Each test's HTTP exchanges are stored as individual JSON files:
 
 ```
-expectations/instance-ai/should-send-message-and-receive-assistant-response/
-  0000-1783350959265-unknown-host-POST-_v1_messages-9ed7b981.json  ← Anthropic API call
+expectations/instance-ai/should-persist-messages-after-page-reload/
+  0001-1783350982434-unknown-host-POST-_v1_messages-10f44826.json  ← Anthropic API call
   trace.jsonl                                                     ← Tool trace
 ```
 

@@ -402,6 +402,9 @@ async function handleActionItemClick(commandData: Command) {
 					<N8nIconButton
 						variant="outline"
 						icon="ellipsis"
+						:aria-label="
+							locale.baseText('executionsList.moreActions', { interpolate: { id: execution.id } })
+						"
 						data-test-id="execution-actions-menu"
 						@click.stop
 					/>

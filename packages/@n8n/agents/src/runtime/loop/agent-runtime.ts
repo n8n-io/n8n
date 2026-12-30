@@ -54,6 +54,8 @@ import type {
 import type { GuardrailModelCallOutcome, GuardrailStop } from '../../types/sdk/guardrail';
 import { isRuntimeContextCue } from '../../sdk/message';
 import { detectLoadedSkills, detectSeenSkillVersions } from '../../skills/loaded-skills';
+import { formatLoadedSkill } from '../../skills/tools';
+import type { RuntimeSkillContent } from '../../skills/types';
 import type {
 	AgentMessage,
 	ContentToolCall,
@@ -221,6 +223,12 @@ type ToolBatchSettlement<T> = { suspended: false } | { suspended: true; result: 
  *   which uses Set-based source tracking to identify turn-only messages.
  *   The list serializes with id-based sets so it can survive process restarts.
  */
+type RuntimeSkillUpdate = CustomAgentMessages['runtimeSkillUpdate']['skillUpdate'];
+
+function skillUpdateMessage(skillUpdate: RuntimeSkillUpdate): CustomAgentMessage {
+	return { type: 'custom', data: { type: 'n8n:runtime-skill-update', skillUpdate } };
+}
+
 export class AgentRuntime {
 	private config: AgentRuntimeConfig;
 
@@ -1212,7 +1220,7 @@ export class AgentRuntime {
 			list,
 		);
 		const hostVolatileInstructions = await this.resolveVolatileInstructions(options?.persistence);
-		const skillUpdates = this.addSkillUpdates(ctx);
+		const skillUpdates = await this.addSkillUpdates(ctx);
 		await this.addContextCues(ctx);
 		const prompt = this.context.buildModelPrompt({
 			list,
@@ -1249,7 +1257,7 @@ export class AgentRuntime {
 	 * compaction hid a load, the model must call `load_skill` again, and that call
 	 * returns the current state.
 	 */
-	private addSkillUpdates(ctx: PreparedLoopContext): CustomAgentMessage[] {
+	private async addSkillUpdates(ctx: PreparedLoopContext): Promise<CustomAgentMessage[]> {
 		const source = this.config.skillSource;
 		const shouldCheck = source?.shouldAppendSkillUpdates;
 		if (!source || !shouldCheck) return [];
@@ -1263,27 +1271,41 @@ export class AgentRuntime {
 			if (current === seen || (seen === undefined && current !== null)) continue;
 			const label = JSON.stringify(entry?.name ?? skillId);
 			const id = JSON.stringify(skillId);
-			let skillUpdate: CustomAgentMessages['runtimeSkillUpdate']['skillUpdate'];
-			if (current === null) {
-				skillUpdate = {
-					skillId,
-					version: null,
-					change: 'unavailable',
-					content: `Skill ${label} (id ${id}) is no longer available. Do not follow its earlier instructions or reference content.`,
-				};
-			} else {
-				const restored = seen === null;
-				skillUpdate = {
-					skillId,
-					version: current,
-					name: entry?.name,
-					change: restored ? 'restored' : 'updated',
-					content: restored
-						? `Skill ${label} (id ${id}) is available again. Load it with load_skill before you follow it.`
-						: `Skill ${label} (id ${id}) changed after you loaded it. Load it again with load_skill before you follow it. Do not use the earlier copy.`,
-				};
+			if (!entry) {
+				updates.push(
+					skillUpdateMessage({
+						skillId,
+						version: null,
+						change: 'unavailable',
+						content: `Skill ${label} (id ${id}) is no longer available. Do not follow its earlier instructions or reference content.`,
+					}),
+				);
+				continue;
 			}
-			updates.push({ type: 'custom', data: { type: 'n8n:runtime-skill-update', skillUpdate } });
+			const restored = seen === null;
+			let skill: RuntimeSkillContent | null = null;
+			if (source.includeSkillContentInUpdates) {
+				// Same lazy setup as load_skill.
+				await source.prepare?.();
+				skill = await source.loadSkill(skillId);
+			}
+			const intro = restored
+				? `Skill ${label} (id ${id}) is available again.`
+				: `Skill ${label} (id ${id}) changed.`;
+			const content = skill
+				? `${intro} Use these instructions in place of the earlier copy.\n\n${formatLoadedSkill(skill, entry, source.registry)}`
+				: restored
+					? `${intro} Load it with load_skill before you follow it.`
+					: `Skill ${label} (id ${id}) changed after you loaded it. Load it again with load_skill before you follow it. Do not use the earlier copy.`;
+			updates.push(
+				skillUpdateMessage({
+					skillId,
+					version: entry.hash,
+					name: entry.name,
+					change: restored ? 'restored' : 'updated',
+					content,
+				}),
+			);
 		}
 		if (updates.length > 0) ctx.list.addInput(updates);
 		return updates;

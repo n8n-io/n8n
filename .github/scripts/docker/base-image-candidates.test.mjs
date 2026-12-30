@@ -4,32 +4,43 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-	SOURCES,
 	applyGate,
 	classifyNoFix,
+	compareScans,
+	compareVersions,
+	distroOf,
+	envOf,
+	evaluateSource,
 	findNodePatch,
+	findPythonPatch,
+	gateHoursFromEnv,
 	holdNodePatch,
+	holdUpdate,
+	isFallbackStatus,
+	moveSnapshot,
+	snapshotTime,
+	toSnapshot,
+	isUpstreamGateStatus,
 	movingTagOf,
 	newerVersions,
-	compareVersions,
-	updateKindOf,
 	nodeCheckFailed,
 	nodeWaiting,
+	notPinnedReason,
 	pickFallback,
+	PYTHON_MINOR_REASON,
+	pythonMovingTags,
 	readEarlierResults,
-	retag,
-	reviewReasons,
-	compareScans,
-	evaluateSource,
 	readPin,
 	renderSummary,
-	seenDigests,
-	summarizeReport,
-	FALLBACK_STATUSES,
-	notPinnedReason,
-	withNotPinned,
-	distroOf,
+	retag,
+	reviewReasons,
 	scanProblem,
+	seenDigests,
+	SOURCES,
+	summarizeReport,
+	updateKindOf,
+	updatePlatforms,
+	withNotPinned,
 } from './base-image-candidates.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -157,6 +168,26 @@ describe('summarizeReport', () => {
 
 	it('accepts a report without results', () => {
 		assert.deepEqual(summarizeReport({}), { findings: [], packages: [] });
+	});
+});
+
+describe('updatePlatforms', () => {
+	const pinned = summarizeReport(report([finding('CVE-1', 'openssl')], ['openssl']));
+	const scans = [{ platform: 'linux/amd64', pinned }];
+	const missingImage = () => {
+		throw new Error('no image for linux/arm64');
+	};
+
+	it('runs no scan for an update that failed the publisher check', () => {
+		assert.deepEqual(updatePlatforms(scans, false, missingImage), []);
+	});
+
+	it('compares the scan of a verified update with the scan of the pin', () => {
+		const platforms = updatePlatforms(scans, true, () => summarizeReport(report([], ['openssl'])));
+		assert.deepEqual(
+			platforms.map(({ platform, removed }) => [platform, removed.map((f) => f.id)]),
+			[['linux/amd64', ['CVE-1']]],
+		);
 	});
 });
 
@@ -447,6 +478,130 @@ describe('nodeCheckFailed', () => {
 	});
 });
 
+describe('findPythonPatch', () => {
+	const bake = (version = '3.13.18', debianTag = `${version}-slim-trixie`) =>
+		[
+			`variable "PYTHON_IMAGE" {\n  default = "python:${version}-alpine3.25@${digest('a')}"\n}`,
+			`variable "DEBIAN_PYTHON_IMAGE" {\n  default = "python:${debianTag}@${digest('b')}"\n}`,
+		].join('\n');
+	// What the moving tags 3-<suffix> and 3.13-<suffix> of both pins name.
+	const found = ['3.15.3', '3.13.19', '3.15.3', '3.13.19'];
+	const resolveFrom = (tags) => (repository, tag) =>
+		tags.includes(`${repository}:${tag}`) ? digest(tag.includes('slim') ? 'f' : 'e') : null;
+
+	it('fails the check when no moving tag names a Python version', () => {
+		assert.throws(
+			() => findPythonPatch(bake(), [], resolveFrom([])),
+			/no moving Python tag names a PYTHON_VERSION/,
+		);
+	});
+
+	it('goes to the newest minor at its newest patch, not to the next minor', () => {
+		const update = findPythonPatch(
+			bake(),
+			[...found, '3.14.11'],
+			resolveFrom(['python:3.15.3-alpine3.25', 'python:3.15.3-slim-trixie']),
+		);
+		assert.equal(update.from, '3.13.18');
+		assert.equal(update.to, '3.15.3');
+		assert.equal(update.kind, 'minor');
+		assert.deepEqual(
+			update.pins.map(({ pin, tag, digest: pinned }) => [pin.name, tag, pinned]),
+			[
+				['PYTHON_IMAGE', '3.15.3-alpine3.25', digest('e')],
+				['DEBIAN_PYTHON_IMAGE', '3.15.3-slim-trixie', digest('f')],
+			],
+		);
+		assert.equal(update.waiting, null);
+	});
+
+	it('takes a newer patch of the pinned minor while the newest minor waits for an image', () => {
+		const update = findPythonPatch(
+			bake(),
+			found,
+			resolveFrom([
+				'python:3.15.3-alpine3.25',
+				'python:3.13.19-alpine3.25',
+				'python:3.13.19-slim-trixie',
+			]),
+		);
+		assert.equal(update.to, '3.13.19');
+		assert.equal(update.kind, 'patch');
+		assert.deepEqual(update.waiting, {
+			version: '3.15.3',
+			tags: ['python:3.15.3-slim-trixie'],
+			security: false,
+		});
+	});
+
+	it('waits with no PR when no newer version has both images', () => {
+		const update = findPythonPatch(bake(), found, resolveFrom(['python:3.13.19-alpine3.25']));
+		assert.equal(update.to, null);
+		assert.deepEqual(update.pins, []);
+		assert.equal(update.waiting.version, '3.15.3');
+	});
+
+	it('finds no update when no moving tag names a newer version, or only a new major', () => {
+		assert.equal(findPythonPatch(bake(), ['3.13.18', '4.0.1'], resolveFrom([])), null);
+	});
+
+	it('tells which pins are not on the Python version of PYTHON_IMAGE', () => {
+		const update = findPythonPatch(bake('3.13.18', '3.13.17-slim-trixie'), found, () =>
+			digest('e'),
+		);
+		assert.deepEqual(update.misaligned, ['DEBIAN_PYTHON_IMAGE']);
+		assert.deepEqual(update.pins, []);
+	});
+});
+
+describe('pythonMovingTags', () => {
+	it('names the newest minor and the newest patch tags of the same distro', () => {
+		assert.deepEqual(pythonMovingTags('3.13.18-alpine3.25', '3.13.18'), [
+			'3-alpine3.25',
+			'3.13-alpine3.25',
+		]);
+		assert.deepEqual(pythonMovingTags('3.13.18-slim-trixie', '3.13.18'), [
+			'3-slim-trixie',
+			'3.13-slim-trixie',
+		]);
+		assert.deepEqual(pythonMovingTags('3.13.17-slim-trixie', '3.13.18'), []);
+	});
+});
+
+describe('envOf', () => {
+	const image = (env) => ({ config: { Env: env } });
+
+	it('reads an ENV variable from one image or from the image of each platform', () => {
+		const env = ['PATH=/usr/local/bin', 'PYTHON_VERSION=3.15.3'];
+		assert.equal(envOf(image(env), 'PYTHON_VERSION'), '3.15.3');
+		assert.equal(envOf({ 'linux/386': {}, 'linux/amd64': image(env) }, 'PYTHON_VERSION'), '3.15.3');
+	});
+
+	it('returns null when no image sets the variable', () => {
+		assert.equal(envOf(image(['PYTHON_SHA256=abc']), 'PYTHON_VERSION'), null);
+		assert.equal(envOf(null, 'PYTHON_VERSION'), null);
+	});
+});
+
+describe('holdUpdate', () => {
+	it('holds both Python pins while one is not ready, and leaves the Node pins', () => {
+		const pythonPatch = { from: '3.13.18', to: '3.13.19', kind: 'patch' };
+		const node = { source: 'BUILDER_IMAGE', status: 'ready', nodePatch: { to: '26.13.1' } };
+		const [alpine, debian, other] = holdUpdate(
+			[
+				{ source: 'PYTHON_IMAGE', status: 'ready', pythonPatch },
+				{ source: 'DEBIAN_PYTHON_IMAGE', status: 'in-72h-gate', pythonPatch },
+				node,
+			],
+			'pythonPatch',
+		);
+		assert.equal(alpine.status, 'in-72h-gate');
+		assert.deepEqual(alpine.heldBy, ['DEBIAN_PYTHON_IMAGE']);
+		assert.equal(debian.status, 'in-72h-gate');
+		assert.equal(other, node);
+	});
+});
+
 describe('holdNodePatch', () => {
 	const member = (source, status) => ({
 		source,
@@ -477,22 +632,91 @@ describe('holdNodePatch', () => {
 describe('reviewReasons', () => {
 	const platforms = (addedPackages) => [{ platform: 'linux/amd64', addedPackages }];
 
-	it('gives no reason for a digest that can auto-merge', () => {
+	it('gives no reason for a digest that can auto-merge, also when it adds packages', () => {
 		assert.deepEqual(reviewReasons({ platforms: platforms([]), publisher: {} }), []);
+		assert.deepEqual(reviewReasons({ platforms: platforms(['curl']), publisher: {} }), []);
+	});
+
+	it('asks a person to check the Python sandbox for a new Python minor only', () => {
+		assert.deepEqual(reviewReasons({ pythonPatch: { kind: 'minor' } }), [PYTHON_MINOR_REASON]);
+		assert.deepEqual(reviewReasons({ pythonPatch: { kind: 'patch' } }), []);
 	});
 
 	it('gives each reason for a review', () => {
 		assert.deepEqual(
 			reviewReasons({
-				platforms: platforms(['curl']),
+				pythonPatch: { kind: 'minor' },
 				gateSkipped: true,
 			}),
-			['a pin adds packages to the image', 'a manual run skipped the 72-hour gate'],
+			['a manual run skipped the 72-hour gate', PYTHON_MINOR_REASON],
 		);
 	});
 
 	it('accepts a pin without platforms or publisher', () => {
 		assert.deepEqual(reviewReasons({ gateSkipped: false }), []);
+	});
+
+	it('names the hours of the gate that the pin skipped', () => {
+		assert.deepEqual(reviewReasons({ gateSkipped: true, gateHours: 24 }), [
+			'a manual run skipped the 24-hour gate',
+		]);
+	});
+});
+
+describe('Debian snapshots', () => {
+	const bake = (snapshot, upgrades = '') =>
+		`variable "DEBIAN_SNAPSHOT" { default = "${snapshot}" }\nvariable "DEBIAN_UPGRADES" { default = "${upgrades}" }\n`;
+
+	it('writes a snapshot.debian.org timestamp rounded down to the hour, and reads it back', () => {
+		assert.equal(toSnapshot(Date.parse('2026-12-24T13:47:11.500Z')), '20261224T130000Z');
+		assert.equal(snapshotTime('20261224T130000Z'), Date.parse('2026-12-24T13:00:00Z'));
+		assert.ok(Number.isNaN(snapshotTime('2026-12-24')));
+	});
+
+	it('moves the snapshot up to the build time of a new DEBIAN_IMAGE, rounded up, and never back', () => {
+		assert.equal(
+			moveSnapshot(bake('20261123T000000Z'), '2026-12-20T07:30:00Z'),
+			bake('20261220T080000Z'),
+		);
+		assert.equal(
+			moveSnapshot(bake('20261224T000000Z'), '2026-12-20T07:30:00Z'),
+			bake('20261224T000000Z'),
+		);
+	});
+
+	it('clears the package upgrades when the snapshot moves, because the new image has them', () => {
+		assert.equal(
+			moveSnapshot(bake('20261123T000000Z', 'libssl3t64=3.5.4-1~deb13u2'), '2026-12-20T07:30:00Z'),
+			bake('20261220T080000Z'),
+		);
+		assert.equal(
+			moveSnapshot(bake('20261224T000000Z', 'libssl3t64=3.5.4-1~deb13u2'), '2026-12-20T07:30:00Z'),
+			bake('20261224T000000Z', 'libssl3t64=3.5.4-1~deb13u2'),
+		);
+	});
+});
+
+describe('gateHoursFromEnv', () => {
+	it('uses the fallback when the workflow does not set the variable', () => {
+		assert.equal(gateHoursFromEnv('UPSTREAM_GATE_HOURS', 72, {}), 72);
+		assert.equal(gateHoursFromEnv('UPSTREAM_GATE_HOURS', 72, { UPSTREAM_GATE_HOURS: '' }), 72);
+	});
+
+	it('reads a whole number of hours, also 0', () => {
+		assert.equal(gateHoursFromEnv('UPSTREAM_GATE_HOURS', 72, { UPSTREAM_GATE_HOURS: '96' }), 96);
+		assert.equal(gateHoursFromEnv('REBUILD_GATE_HOURS', 24, { REBUILD_GATE_HOURS: '0' }), 0);
+	});
+
+	it('stops the run for a value that is not a whole number of hours', () => {
+		for (const value of ['72.5', '-1', 'abc', ' 72', '1e3', '72h', '99999999999999999']) {
+			assert.throws(
+				() => gateHoursFromEnv('UPSTREAM_GATE_HOURS', 72, { UPSTREAM_GATE_HOURS: value }),
+				{
+					message: `UPSTREAM_GATE_HOURS must be a whole number of hours, 0 or more. It is "${value}".`,
+				},
+				value,
+			);
+		}
 	});
 });
 
@@ -519,6 +743,45 @@ describe('applyGate', () => {
 		const published = publisher('2026-11-16T12:00:00.001Z');
 		const result = applyGate(candidate(), published, { now, skipGate: false });
 		assert.equal(result.status, 'in-72h-gate');
+		assert.equal(result.gateHours, 72);
+	});
+
+	it('applies the hours that the workflow sets', () => {
+		const held = applyGate(candidate(), publisher(hoursAgo(80)), {
+			now,
+			skipGate: false,
+			gateHours: 96,
+		});
+		assert.equal(held.status, 'in-96h-gate');
+		assert.equal(held.gateHours, 96);
+		const ready = applyGate(candidate(), publisher(hoursAgo(30)), {
+			now,
+			skipGate: false,
+			gateHours: 24,
+		});
+		assert.equal(ready.status, 'ready');
+		assert.equal(ready.autoMerge, true);
+		assert.equal(ready.gateHours, 24);
+		const skipped = applyGate(candidate(), publisher(hoursAgo(80)), {
+			now,
+			skipGate: true,
+			gateHours: 96,
+		});
+		assert.equal(skipped.gateSkipped, true);
+		assert.equal(skipped.group, 'review');
+	});
+
+	it('lets every verified digest pass a gate of 0 hours, also without a publish time', () => {
+		for (const publishedAt of [hoursAgo(0), null]) {
+			const result = applyGate(candidate(), publisher(publishedAt), {
+				now,
+				skipGate: false,
+				gateHours: 0,
+			});
+			assert.equal(result.status, 'ready');
+			assert.equal(result.autoMerge, true);
+			assert.equal(result.gateSkipped, false);
+		}
 	});
 
 	it('releases a digest at exactly 72 hours', () => {
@@ -555,6 +818,23 @@ describe('applyGate', () => {
 		assert.equal(review.group, 'review');
 	});
 
+	it('puts a Python update in the python group, with auto-merge for a patch only', () => {
+		const update = (kind) => ({
+			...candidate(),
+			source: 'PYTHON_IMAGE',
+			pythonPatch: { from: '3.13.18', to: kind === 'minor' ? '3.15.3' : '3.13.19', kind },
+		});
+		const patch = applyGate(update('patch'), publisher(hoursAgo(96)), { now, skipGate: false });
+		assert.equal(patch.group, 'python');
+		assert.equal(patch.autoMerge, true);
+		const minor = applyGate(update('minor'), publisher(hoursAgo(96)), { now, skipGate: false });
+		assert.equal(minor.status, 'ready');
+		assert.equal(minor.group, 'python');
+		assert.equal(minor.autoMerge, false);
+		const young = applyGate(update('patch'), publisher(hoursAgo(48)), { now, skipGate: false });
+		assert.equal(young.status, 'in-72h-gate');
+	});
+
 	it('puts a Node patch in the node group with auto-merge after 72 hours', () => {
 		const patch = { ...candidate(), nodePatch: { from: '26.13.0', to: '26.13.1' } };
 		const result = applyGate(patch, publisher(hoursAgo(96)), { now, skipGate: false });
@@ -571,13 +851,14 @@ describe('applyGate', () => {
 		assert.equal(result.group, 'node');
 	});
 
-	it('turns auto-merge off for a digest that adds a package', () => {
+	it('puts a digest that adds a package in the daily group with auto-merge', () => {
 		const result = applyGate(candidate(['curl']), publisher(hoursAgo(96)), {
 			now,
 			skipGate: false,
 		});
 		assert.equal(result.status, 'ready');
-		assert.equal(result.autoMerge, false);
+		assert.equal(result.autoMerge, true);
+		assert.equal(result.group, 'daily');
 	});
 });
 
@@ -658,6 +939,16 @@ describe('pickFallback', () => {
 		assert.equal(pickFallback([checked('a', '2026-12-01T20:00:00.000Z')], now), null);
 		assert.equal(pickFallback([], now), null);
 	});
+
+	it('applies the hours that the workflow sets', () => {
+		// 122 and 26 hours before `now`.
+		const digests = [
+			checked('a', '2026-11-27T00:00:00.000Z'),
+			checked('b', '2026-12-01T00:00:00.000Z'),
+		];
+		assert.equal(pickFallback(digests, now, 24).digest, digest('b'));
+		assert.equal(pickFallback(digests, now, 96).digest, digest('a'));
+	});
 });
 
 describe('withNotPinned', () => {
@@ -674,12 +965,14 @@ describe('withNotPinned', () => {
 			status: 'in-72h-gate',
 			newest: `${tag}@${digest('c')}`,
 			publisher: { verified: true, publishedAt: '2026-12-01T20:00:00.000Z' },
+			gateHours: 72,
 		});
 		assert.equal(result.status, 'ready');
 		assert.equal(result.newest, `${tag}@${digest('b')}`);
 		assert.deepEqual(result.notPinned, {
 			newest: `${tag}@${digest('c')}`,
 			status: 'in-72h-gate',
+			gateHours: 72,
 			publishedAt: '2026-12-01T20:00:00.000Z',
 			error: null,
 		});
@@ -713,10 +1006,22 @@ describe('notPinnedReason', () => {
 			'failed the publisher check',
 		);
 		assert.equal(notPinnedReason({ status: 'no-publish-time' }), 'has no publish time');
+		assert.equal(
+			notPinnedReason({
+				status: 'in-96h-gate',
+				gateHours: 96,
+				publishedAt: '2026-12-01T20:00:00.000Z',
+			}),
+			'is less than 96 hours old (published 2026-12-01T20:00:00.000Z)',
+		);
 	});
 
-	it('covers each status that gets a fallback', () => {
-		assert.deepEqual(FALLBACK_STATUSES, ['in-72h-gate', 'unverified', 'no-publish-time']);
+	it('gives a fallback for each status that holds the newest digest back', () => {
+		for (const status of ['in-72h-gate', 'in-96h-gate', 'unverified', 'no-publish-time'])
+			assert.equal(isFallbackStatus(status), true, status);
+		for (const status of ['ready', 'no-upstream-fix', 'in-gate', undefined])
+			assert.equal(isFallbackStatus(status), false, String(status));
+		assert.equal(isUpstreamGateStatus('in-0h-gate'), true);
 	});
 });
 
@@ -737,7 +1042,7 @@ describe('renderSummary', () => {
 		const ready = applyGate(
 			result,
 			{ publisher: 'docker-official', verified: true, publishedAt: '2026-11-17T00:00:00.000Z' },
-			{ now: Date.parse('2026-11-20T00:00:00Z'), skipGate: false },
+			{ now: Date.parse('2026-11-18T00:00:00Z'), skipGate: true },
 		);
 		const summary = renderSummary([ready, evaluateSource(pin, digest('a'), [])]);
 		assert.match(
@@ -804,6 +1109,30 @@ describe('renderSummary', () => {
 		);
 		assert.match(summary, /- Node `26\.13\.2` waits for: `node:26\.13\.2-trixie-slim`\./);
 		assert.doesNotMatch(summary, /Needs a person/);
+	});
+
+	it('lists the Python update with its status and the version that waits', () => {
+		const pythonPatch = { from: '3.13.18', to: '3.13.19', kind: 'patch' };
+		const results = [
+			{ source: 'PYTHON_IMAGE', status: 'ready', platforms: [], pythonPatch },
+			{ source: 'DEBIAN_PYTHON_IMAGE', status: 'ready', platforms: [], pythonPatch },
+		];
+		const summary = renderSummary(results, null, {
+			...pythonPatch,
+			waiting: { version: '3.15.3', tags: ['python:3.15.3-slim-trixie'] },
+		});
+		assert.match(summary, /### Python update/);
+		assert.match(summary, /- Python `3\.13\.18` → `3\.13\.19` \(patch update\): ready\./);
+		assert.match(summary, /- Python `3\.15\.3` waits for: `python:3\.15\.3-slim-trixie`\./);
+		assert.doesNotMatch(summary, /### Node update/);
+		const misaligned = renderSummary([], null, {
+			from: '3.13.18',
+			misaligned: ['DEBIAN_PYTHON_IMAGE'],
+		});
+		assert.match(
+			misaligned,
+			/- The Python pins do not all use Python `3\.13\.18`: `DEBIAN_PYTHON_IMAGE`\. A person aligns them\./,
+		);
 	});
 
 	it('lists Node pins that are not aligned', () => {

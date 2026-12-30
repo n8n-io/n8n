@@ -15,6 +15,7 @@ import { mockedStore } from '@/__tests__/utils';
 import { convertDbMessages } from '@/features/ai/shared/agentsChat/messageMappers';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 import AgentChatActivity from '@/features/agents/components/AgentChatActivity.vue';
+import AgentTestChatPage from '@/features/agents/components/AgentTestChatPage.vue';
 import AgentChatPanel from '@/features/agents/components/AgentChatPanel.vue';
 import { TOOL_CALL_STATE } from '@/features/agents/constants';
 import {
@@ -64,6 +65,43 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		});
 		vi.mocked(getAgentChatQueue).mockResolvedValue({ items: [], steerableExecutionId: null });
 		vi.mocked(resetAgentTestRun).mockResolvedValue({ reset: true });
+	});
+
+	it('shows the skill update once above the reply when the test chat reopens', async () => {
+		vi.mocked(getChatMessages).mockResolvedValue({
+			messages: [
+				{
+					id: 'exec-1:assistant',
+					role: 'assistant',
+					executionId: 'exec-1',
+					executionStatus: 'success',
+					content: [
+						{ type: 'host-event', name: 'skill-updated', key: 'word', payload: 'Word' },
+						{ type: 'text', text: 'CHEESE' },
+					],
+				},
+			],
+			openSuspensions: [],
+			activeExecutionId: null,
+		});
+		const pinia = createTestingPinia();
+		mockedStore(usePushConnectionStore).addEventListener.mockReturnValue(() => {});
+		const { findByText, getByText } = createComponentRenderer(AgentTestChatPage)({
+			props: {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				effectiveSessionId: 'session-1',
+				initialized: true,
+				agent: null,
+				localConfig: null,
+				connectedTriggers: [],
+			},
+			pinia,
+		});
+
+		const reply = await findByText('CHEESE');
+		const hint = getByText('Loaded updated skill “Word”');
+		expect(hint.compareDocumentPosition(reply)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
 
 	it('keeps raw tool calls collapsed under the N tool calls toggle and shows how each ran after reload', () => {

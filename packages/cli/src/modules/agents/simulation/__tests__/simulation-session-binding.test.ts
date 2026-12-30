@@ -117,8 +117,10 @@ function setup({ dependsOnConnections = true }: { dependsOnConnections?: boolean
 	});
 	threadRepository.markTestChat.mockImplementation(async (id, simulator) => {
 		const thread = threads.get(id);
-		if (thread) thread.testChat = true;
-		return thread ? simulator : undefined;
+		if (!thread) return undefined;
+		const started = !thread.testChat;
+		thread.testChat = true;
+		return { simulator, started };
 	});
 	const executionRepository = mock<AgentExecutionRepository>();
 	executionRepository.hasFinishedByThread.mockResolvedValue(false);
@@ -246,7 +248,6 @@ describe('SimulationSessionService connection binding', () => {
 				'world-3',
 			]);
 			expect(new Set([first, second, third]).size).toBe(3);
-			expect(new Set([first, second, third].map((s) => s?.runtimeCacheKey)).size).toBe(3);
 		});
 
 		it.each([

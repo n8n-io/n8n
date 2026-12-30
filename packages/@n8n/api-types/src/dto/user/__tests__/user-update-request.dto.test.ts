@@ -60,6 +60,42 @@ describe('UserUpdateRequestDto', () => {
 		expect(result.success).toBe(true);
 	});
 
+	describe.each(['firstName', 'lastName'] as const)('%s', (field) => {
+		it.each([
+			'https://n8n.io',
+			'http://n8n.io',
+			'www.n8n.io',
+			'n8n.io',
+			'n8n.бг',
+			'n8n.io/home',
+			'n8n.io/home?send=true',
+			'<a href="#">Jack</a>',
+			'<script>alert("Hello")</script>',
+		])('should refuse %s', (name) => {
+			const result = UserUpdateRequestDto.safeParse({
+				firstName: 'John',
+				lastName: 'Doe',
+				[field]: name,
+			});
+
+			expect(result.success).toBe(false);
+			expect(result.error?.issues[0].path).toEqual([field]);
+		});
+
+		it.each(['a', 'Mia-Downey', 'Downey Jr.', "O'neil", 'Müler', 'ßáçøñ', 'أحمد', 'Филиповић'])(
+			'should accept %s',
+			(name) => {
+				const result = UserUpdateRequestDto.safeParse({
+					firstName: 'John',
+					lastName: 'Doe',
+					[field]: name,
+				});
+
+				expect(result.data?.[field]).toBe(name);
+			},
+		);
+	});
+
 	it('should strip an email field from the request', () => {
 		const requestWithEmail = {
 			firstName: 'John',

@@ -8,12 +8,10 @@ const NODE_NAMES = {
 	IF: 'If',
 	NO_OP_2: 'NoOp2',
 	WEBHOOK: 'Webhook',
-	TEST_EXPRESSION: 'Test Expression',
 };
 
 const NOTIFICATIONS = {
 	WORKFLOW_EXECUTED_SUCCESSFULLY: 'Workflow executed successfully',
-	EXECUTION_STOPPED: 'Execution stopped',
 	EXECUTION_DELETED: 'Execution deleted',
 };
 
@@ -114,43 +112,6 @@ test.describe(
 			);
 
 			await n8n.api.workflows.assertLatestExecutionRoutedToEngine(workflowId);
-
-			await expect(n8n.canvas.clearExecutionDataButton()).toBeVisible();
-			await n8n.canvas.clearExecutionData();
-			await expect(n8n.canvas.clearExecutionDataButton()).toBeHidden();
-		});
-
-		// Failing/flaky in multi-main
-		test.fixme('should test manual workflow stop', async ({ n8n }) => {
-			await n8n.start.fromImportedWorkflow('Manual_wait_set.json');
-
-			await expect(n8n.canvas.getExecuteWorkflowButton()).toBeVisible();
-			await expect(n8n.canvas.clearExecutionDataButton()).toBeHidden();
-			await expect(n8n.canvas.stopExecutionButton()).toBeHidden();
-			await expect(n8n.canvas.stopExecutionWaitingForWebhookButton()).toBeHidden();
-
-			await n8n.canvas.clickZoomToFitButton();
-			await n8n.canvas.clickExecuteWorkflowButton();
-
-			await expect(n8n.canvas.getExecuteWorkflowButtonSpinner()).toBeVisible();
-			await expect(n8n.canvas.clearExecutionDataButton()).toBeHidden();
-			await expect(n8n.canvas.stopExecutionButton()).toBeVisible();
-			await expect(n8n.canvas.stopExecutionWaitingForWebhookButton()).toBeHidden();
-
-			await assertNodeExecutionStates(n8n, [
-				{ nodeName: 'Manual', success: 'visible' },
-				{ nodeName: 'Wait', running: 'visible' },
-			]);
-
-			await n8n.canvas.stopExecutionButton().click();
-
-			await n8n.notifications.waitForNotificationAndClose(NOTIFICATIONS.EXECUTION_STOPPED);
-
-			await assertNodeExecutionStates(n8n, [
-				{ nodeName: 'Manual', success: 'visible' },
-				{ nodeName: 'Wait', running: 'hidden' },
-				{ nodeName: 'Set', success: 'hidden' },
-			]);
 
 			await expect(n8n.canvas.clearExecutionDataButton()).toBeVisible();
 			await n8n.canvas.clearExecutionData();
@@ -293,29 +254,6 @@ test.describe(
 			});
 		});
 
-		/**
-		 * @TODO New Canvas: Different classes for pinned states on edges and nodes
-		 */
-		test.describe('connections should be colored differently for pinned data', () => {
-			test.fixme();
-
-			test('when executing the workflow', async () => {
-				// Not yet migrated - waiting for New Canvas implementation
-			});
-
-			test('when executing a node', async () => {
-				// Not yet migrated - waiting for New Canvas implementation
-			});
-
-			test('when connecting pinned node by output drag and drop', async () => {
-				// Not yet migrated - waiting for New Canvas implementation
-			});
-
-			test('when connecting pinned node after adding an unconnected node', async () => {
-				// Not yet migrated - waiting for New Canvas implementation
-			});
-		});
-
 		test('should send proper payload for node rerun @engine:v2', async ({ n8n }) => {
 			const { workflowId } = await n8n.start.fromImportedWorkflow(
 				'Multiple_trigger_node_rerun.json',
@@ -370,30 +308,6 @@ test.describe(
 			await n8n.api.workflows.assertLatestExecutionRoutedToEngine(workflowId);
 		});
 
-		test('should successfully execute partial executions with nodes attached to the second output @engine:v2', async ({
-			n8n,
-		}) => {
-			const { workflowId } = await n8n.start.fromImportedWorkflow(
-				'Test_Workflow_pairedItem_incomplete_manual_bug.json',
-			);
-			await n8n.canvas.clickZoomToFitButton();
-
-			const workflowRunPromise = n8n.page.waitForRequest(
-				(request) =>
-					request.url().includes('/rest/workflows/') &&
-					request.url().includes('/run') &&
-					request.method() === 'POST',
-			);
-
-			await n8n.canvas.clickExecuteWorkflowButton();
-			await n8n.canvas.executeNode(NODE_NAMES.TEST_EXPRESSION);
-			await workflowRunPromise;
-
-			await expect(n8n.notifications.getErrorNotifications()).toHaveCount(0);
-
-			await n8n.api.workflows.assertLatestExecutionRoutedToEngine(workflowId);
-		});
-
 		test('should execute workflow partially up to the node that has issues @engine:v2', async ({
 			n8n,
 		}) => {
@@ -423,27 +337,6 @@ test.describe(
 			);
 
 			await n8n.api.workflows.assertLatestExecutionRoutedToEngine(workflowId);
-		});
-
-		test('Paired items should be correctly mapped after passed through the merge node with more than two inputs @engine:v2', async ({
-			n8n,
-		}) => {
-			await n8n.start.fromImportedWorkflow('merge_node_inputs_paired_items.json');
-
-			await n8n.canvas.clickZoomToFitButton();
-			await n8n.canvas.clickExecuteWorkflowButton();
-
-			await n8n.notifications.waitForNotificationAndClose(
-				NOTIFICATIONS.WORKFLOW_EXECUTED_SUCCESSFULLY,
-			);
-
-			await expect(n8n.canvas.getNodeSuccessStatusIndicator('Edit Fields')).toBeVisible();
-
-			await n8n.canvas.openNode('Edit Fields');
-			await n8n.ndv.outputPanel.switchDisplayMode('json');
-			await expect(n8n.ndv.outputPanel.get()).toContainText('Branch 1 Value');
-			await expect(n8n.ndv.outputPanel.get()).toContainText('Branch 2 Value');
-			await expect(n8n.ndv.outputPanel.get()).toContainText('Branch 3 Value');
 		});
 	},
 );

@@ -8,6 +8,7 @@ import type { CommunityNodeTypesService } from '@/modules/community-packages/com
 import type { CommunityPackagesLifecycleService } from '@/modules/community-packages/community-packages.lifecycle.service';
 import type { INodeTypes } from 'n8n-workflow';
 
+import { rememberToolError } from '../../mcp-tool-error-reason';
 import { INSTALL_COMMUNITY_NODE_TOOL, USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../../mcp.types';
 
@@ -221,9 +222,12 @@ export const createInstallCommunityNodeTool = (
 				// absolute path on the host, neither of which belongs in product
 				// analytics or in a third-party MCP client.
 				const errorType = error instanceof Error ? error.constructor.name : typeof error;
-				return fail(
-					`Installing '${packageName}' failed (${errorType}).`,
-					'Report this to the user rather than retrying. If the instance manages community packages through environment variables, or the package is blocked, no retry will succeed.',
+				return rememberToolError(
+					fail(
+						`Installing '${packageName}' failed (${errorType}).`,
+						'Report this to the user rather than retrying. If the instance manages community packages through environment variables, or the package is blocked, no retry will succeed.',
+					),
+					error,
 				);
 			}
 
@@ -265,9 +269,12 @@ export const createInstallCommunityNodeTool = (
 			// against the verified catalog. A transient failure here is worth
 			// retrying, so this must not repeat the install advice.
 			const errorType = error instanceof Error ? error.constructor.name : typeof error;
-			return fail(
-				`Could not reach the verified community node catalog (${errorType}).`,
-				'This may be transient. Retry once, and if it fails again tell the user and build with an HTTP Request node instead.',
+			return rememberToolError(
+				fail(
+					`Could not reach the verified community node catalog (${errorType}).`,
+					'This may be transient. Retry once, and if it fails again tell the user and build with an HTTP Request node instead.',
+				),
+				error,
 			);
 		}
 	},

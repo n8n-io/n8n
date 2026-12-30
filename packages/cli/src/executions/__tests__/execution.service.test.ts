@@ -1968,9 +1968,10 @@ describe('ExecutionService', () => {
 				{ id: 'run-1', status: 'running' },
 				{ id: 'wait-1', status: 'waiting' },
 			] as never);
-			executionPersistence.findManyInWorkflows.mockResolvedValue([
-				mock<IExecutionBase>({ id: '10' }),
-			]);
+			executionPersistence.findManyInWorkflows.mockResolvedValue({
+				executions: [mock<IExecutionBase>({ id: '10' })],
+				lastReadId: '10',
+			});
 			executionRepository.countInWorkflows.mockResolvedValue(0);
 
 			await executionService.findManyAndCount(['wf-1'], {
@@ -1986,7 +1987,7 @@ describe('ExecutionService', () => {
 		});
 
 		it('should not exclude running executions when excludeRunning is false', async () => {
-			executionPersistence.findManyInWorkflows.mockResolvedValue([]);
+			executionPersistence.findManyInWorkflows.mockResolvedValue({ executions: [] });
 			executionRepository.countInWorkflows.mockResolvedValue(0);
 
 			await executionService.findManyAndCount(['wf-1'], {
@@ -2003,7 +2004,7 @@ describe('ExecutionService', () => {
 		});
 
 		it('should forward startedAfter and startedBefore to the query', async () => {
-			executionPersistence.findManyInWorkflows.mockResolvedValue([]);
+			executionPersistence.findManyInWorkflows.mockResolvedValue({ executions: [] });
 			executionRepository.countInWorkflows.mockResolvedValue(0);
 			const startedAfter = '2024-01-01T00:00:00.000Z';
 			const startedBefore = '2024-12-31T23:59:59.999Z';
@@ -2023,6 +2024,34 @@ describe('ExecutionService', () => {
 				['wf-1'],
 				expect.objectContaining({ startedAfter, startedBefore }),
 			);
+		});
+
+		it('should continue after the last row read when the data of the rows is gone', async () => {
+			executionPersistence.findManyInWorkflows.mockResolvedValue({
+				executions: [],
+				lastReadId: '7',
+			});
+			executionRepository.countInWorkflows.mockResolvedValue(3);
+
+			const result = await executionService.findManyAndCount(['wf-1'], {
+				limit: 2,
+				includeData: true,
+			});
+
+			expect(result).toEqual({ executions: [], count: 3, lastId: '7' });
+			expect(executionRepository.countInWorkflows).toHaveBeenCalledWith(
+				['wf-1'],
+				expect.objectContaining({ lastId: '7' }),
+			);
+		});
+
+		it('should end paging when no row was read', async () => {
+			executionPersistence.findManyInWorkflows.mockResolvedValue({ executions: [] });
+			executionRepository.countInWorkflows.mockResolvedValue(0);
+
+			const result = await executionService.findManyAndCount(['wf-1'], { limit: 2 });
+
+			expect(result).toEqual({ executions: [], count: 0, lastId: '0' });
 		});
 	});
 
@@ -2171,7 +2200,7 @@ describe('ExecutionService', () => {
 	describe('getExecutionTags', () => {
 		it('should return mapped tags for an accessible execution', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOne.mockResolvedValue({
+			executionAnnotationRepository.findWithTagsByExecutionId.mockResolvedValue({
 				tags: [
 					{
 						id: 'tag-1',
@@ -2204,18 +2233,19 @@ describe('ExecutionService', () => {
 	describe('updateExecutionTags', () => {
 		it('should overwrite tags and return the updated list', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOneOrFail
-				.mockResolvedValueOnce({ id: 42 } as never)
-				.mockResolvedValueOnce({
-					tags: [
-						{
-							id: 'tag-1',
-							name: 'A',
-							createdAt: new Date('2025-01-01'),
-							updatedAt: new Date('2025-01-01'),
-						},
-					],
-				} as never);
+			executionAnnotationRepository.findByExecutionIdOrFail.mockResolvedValueOnce({
+				id: 42,
+			} as never);
+			executionAnnotationRepository.findWithTagsByExecutionIdOrFail.mockResolvedValueOnce({
+				tags: [
+					{
+						id: 'tag-1',
+						name: 'A',
+						createdAt: new Date('2025-01-01'),
+						updatedAt: new Date('2025-01-01'),
+					},
+				],
+			} as never);
 
 			const result = await executionService.updateExecutionTags('1', ['tag-1'], ['wf-1']);
 
@@ -2232,7 +2262,7 @@ describe('ExecutionService', () => {
 
 		it('should map a foreign-key-constraint violation to NotFoundError for missing tags', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOneOrFail.mockResolvedValue({ id: 42 } as never);
+			executionAnnotationRepository.findByExecutionIdOrFail.mockResolvedValue({ id: 42 } as never);
 			annotationTagMappingRepository.overwriteTags.mockRejectedValue(
 				new QueryFailedError(
 					'INSERT',
@@ -2250,7 +2280,7 @@ describe('ExecutionService', () => {
 
 		it('should let a non-foreign-key QueryFailedError propagate instead of mapping it to a 404', async () => {
 			executionPersistence.findOneInWorkflows.mockResolvedValue(mock<IExecutionBase>({ id: '1' }));
-			executionAnnotationRepository.findOneOrFail.mockResolvedValue({ id: 42 } as never);
+			executionAnnotationRepository.findByExecutionIdOrFail.mockResolvedValue({ id: 42 } as never);
 			const dbError = new QueryFailedError(
 				'INSERT',
 				[],

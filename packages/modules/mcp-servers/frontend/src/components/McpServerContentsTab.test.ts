@@ -48,6 +48,7 @@ const permissions = vi.hoisted(() => ({
 	canUpdate: true,
 	canCreateWorkflow: true,
 	canCreateAgent: true,
+	canAddWorkflows: true,
 	canAddAgents: true,
 }));
 vi.mock('../mcp-servers.permissions', () => ({
@@ -382,6 +383,7 @@ beforeEach(() => {
 	permissions.canUpdate = true;
 	permissions.canCreateWorkflow = true;
 	permissions.canCreateAgent = true;
+	permissions.canAddWorkflows = true;
 	permissions.canAddAgents = true;
 	settings.isAgentsEnabled = true;
 	settings.isSkillsEnabled = true;
@@ -2666,6 +2668,68 @@ describe('McpServerContentsTab', () => {
 				);
 			});
 
+			it('passes the skills of the server and adds a skill when the editor asks for it', async () => {
+				skillViewer.open.mockResolvedValue(true);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				api.addSkills.mockResolvedValue([
+					tool({
+						id: '0190a8d6-4a2e-7000-8000-0000000000b3',
+						kind: 'skill',
+						targetId: 'skill-3',
+						toolName: 'Accessibility check',
+					}),
+				]);
+				const { findByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+				await waitFor(() => expect(skillViewer.open).toHaveBeenCalledTimes(1));
+				const [options] = skillViewer.open.mock.calls[0];
+				expect(options.getAttachedSkills?.()).toEqual([{ id: 'skill-1', name: 'Brand voice' }]);
+				await options.onAttach?.('skill-3');
+
+				expect(api.addSkills).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, [
+					'skill-3',
+				]);
+				expect(options.getAttachedSkills?.()).toEqual([
+					{ id: 'skill-1', name: 'Brand voice' },
+					{ id: 'skill-3', name: 'Accessibility check' },
+				]);
+			});
+
+			it('removes the new row after a detach, attach, and detach cycle', async () => {
+				const reattached = tool({
+					id: '0190a8d6-4a2e-7000-8000-0000000000b3',
+					kind: 'skill',
+					targetId: brandVoice.targetId,
+					toolName: brandVoice.toolName,
+				});
+				skillViewer.open.mockResolvedValue(true);
+				api.getMcpServer.mockResolvedValue(server([brandVoice]));
+				api.removeTool.mockResolvedValue(undefined);
+				api.addSkills.mockResolvedValue([reattached]);
+				const { findByTestId } = await render();
+
+				const row = await findByTestId('mcp-server-row-skills');
+				await userEvent.click(within(row).getByText('Brand voice'));
+				await waitFor(() => expect(skillViewer.open).toHaveBeenCalledTimes(1));
+				const [options] = skillViewer.open.mock.calls[0];
+				await options.onRemove?.();
+				await options.onAttach?.(brandVoice.targetId!);
+				expect(options.getAttachedSkills?.()).toEqual([{ id: 'skill-1', name: 'Brand voice' }]);
+
+				await options.onRemove?.();
+
+				expect(api.removeTool).toHaveBeenNthCalledWith(
+					2,
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					reattached.id,
+				);
+				expect(options.getAttachedSkills?.()).toEqual([]);
+			});
+
 			it('gives no remove action to a user who cannot change the server', async () => {
 				permissions.canUpdate = false;
 				skillViewer.open.mockResolvedValue(true);
@@ -2910,6 +2974,22 @@ describe('McpServerContentsTab', () => {
 			]);
 			// The first load, and the read of the pencils after the save. The chip comes from the add.
 			await waitFor(() => expect(api.getMcpServer).toHaveBeenCalledTimes(2));
+		});
+
+		it('removes a skill when the add modal asks for it', async () => {
+			api.getMcpServer.mockResolvedValue(server([brandVoice]));
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-server-add-skill'));
+			const [options] = skillPicker.open.mock.calls[0];
+			await options.onRemove?.('skill-1');
+
+			expect(api.removeTool).toHaveBeenCalledWith(
+				expect.anything(),
+				PROJECT_ID,
+				SERVER_ID,
+				brandVoice.id,
+			);
 		});
 
 		it('shows an error and keeps the skills when the server refuses a skill', async () => {
@@ -3534,6 +3614,73 @@ describe('McpServerContentsTab', () => {
 
 			expect(await screen.findByTestId('mcp-tool-dialog-broken-callout')).toHaveTextContent(
 				'The agent is not published. It works on the test URL. Publish it before you publish the server.',
+			);
+		});
+	});
+
+	describe('workflow permissions', () => {
+		it('shows the workflow tools in the Workflows row, and hides "Add workflow" without the workflow permissions', async () => {
+			permissions.canAddWorkflows = false;
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const { findByTestId, queryByTestId } = await render();
+
+			const row = await findByTestId('mcp-server-row-workflows');
+			expect(row).toHaveTextContent('Workflows');
+			expect(within(row).getByTestId('mcp-tool-chip')).toHaveTextContent('get_campaign_numbers');
+			expect(queryByTestId('mcp-server-add-workflow')).not.toBeInTheDocument();
+		});
+
+		it('hides Generate on a workflow tool without the workflow permissions', async () => {
+			permissions.canAddWorkflows = false;
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const { findByTestId } = await render({ path: '/?tool=get_campaign_numbers' });
+			await findByTestId('mcp-server-row-workflows');
+
+			expect(await screen.findByTestId('mcp-tool-dialog-description-input')).toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-tool-dialog-generate-description')).not.toBeInTheDocument();
+			expect(screen.queryByTestId('mcp-tool-dialog-generate-name')).not.toBeInTheDocument();
+		});
+
+		it('allows saving description edits without workflow permissions when a stored fixed input is invalid', async () => {
+			permissions.canAddWorkflows = false;
+			const workflowTool = tool();
+			api.getMcpServer.mockResolvedValue(server([workflowTool]));
+			api.getToolDetail.mockResolvedValue({
+				...workflowTool,
+				sourceName: 'Campaign numbers',
+				inputs: [
+					{
+						name: 'limit',
+						type: 'number',
+						mode: 'fixed',
+						value: 'not-a-number',
+						description: '',
+						required: true,
+					},
+				],
+				outputs: null,
+			});
+			api.updateTool.mockResolvedValue({
+				...workflowTool,
+				description: 'Updated description',
+			});
+
+			const { findByTestId } = await render({ path: '/?tool=get_campaign_numbers' });
+			await findByTestId('mcp-server-row-workflows');
+
+			const description = await screen.findByTestId('mcp-tool-dialog-description-input');
+			await userEvent.clear(description);
+			await userEvent.type(description, 'Updated description');
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+
+			expect(api.updateTool).toHaveBeenCalledWith(
+				expect.anything(),
+				'project-1',
+				server([workflowTool]).id,
+				workflowTool.id,
+				{
+					description: 'Updated description',
+				},
 			);
 		});
 	});

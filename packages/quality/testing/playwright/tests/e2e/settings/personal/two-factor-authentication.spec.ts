@@ -3,8 +3,6 @@ import { authenticator } from 'otplib';
 import { INSTANCE_OWNER_CREDENTIALS } from '../../../../config/test-users';
 import { test, expect } from '../../../../fixtures/base';
 
-test.use({ capability: { env: { TEST_ISOLATION: 'two-factor-auth' } } });
-
 const TEST_DATA = {
 	NEW_EMAIL: 'newemail@test.com',
 	NEW_FIRST_NAME: 'newFirstName',

@@ -1,336 +1,166 @@
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
+const skillConflictPolicy =
+	'A synced destination Skill always blocks import. `skip` keeps the current content. `new-version` applies the package content. `fail` stops the import if the content differs. With `new-version` or `fail`, a new source version can create a local version even if the content matches. This requires `skill:update` for existing Skills. Retries reuse that version.';
+
+const deletionPolicy =
+	"`archive` keeps workflows and execution history recoverable. `hard-delete` permanently deletes both. Check `removedWorkflows[].deletion` because a workflow can stay archived if n8n can't delete it immediately.";
+
 export const importPackageRequestFieldDocs = {
 	preferenceConflictPolicy: {
 		description:
-			'For Preferences with changed content: fail blocks import, skip keeps the destination, and replace explicitly replaces its content. Identical content is always skipped. Defaults to fail. Source and creator stay unchanged on replacement. Personal Preferences belong to the importing user.',
+			'If a Preference differs, `fail` (default) stops the import, `skip` keeps the existing content, and `replace` updates it. The source and creator stay the same.',
 	},
 	deletedPreferenceIds: {
 		description:
-			'JSON array of destination Preference UUIDs to remove. Personal Preferences must belong to the caller. Other Preferences remain unchanged. Requires a Preferences collection. Project IDs must belong to the destination project or package projects.',
+			'JSON array of destination Preference IDs to delete. The package must include Preferences. Personal Preferences must belong to you. Project Preferences must belong to a destination project.',
 	},
 	skillIds: {
 		description:
-			'Import only these Skills. Send a JSON array. An empty array selects none. Omit to use the package selection.',
+			'JSON array of Skill IDs to import directly. Omit to use the package selection or send `[]` to select none. n8n still imports Skills needed by Agents it creates or updates.',
 	},
 	deletedSkillIds: {
 		description:
-			'Explicit destination Skill removals as a JSON array. Consumers and source-managed Skills prevent removal.',
+			"JSON array of destination Skill IDs to delete. You can't delete synced Skills or Skills that are still in use.",
 	},
-	package: { description: 'Gzip-compressed tar package (`.n8np`).' },
+	package: { description: 'Gzip-compressed tar archive (`.n8np`, format 1).' },
 	projectId: {
 		description:
-			"Target project id. Omit or send empty to import workflows and Agents into the caller's personal project. Standalone project Preferences require an explicit projectId, which can name a team or personal project.",
+			'Destination project ID for Agents and workflows. Defaults to your personal project. For standalone project Preferences, specify a team or personal project.',
 	},
 	folderId: {
-		description: 'Optional folder within the target project. Omit or send empty for project root.',
+		description: 'Destination folder ID. Defaults to the project root.',
 	},
 	credentialMatchingMode: {
 		description:
-			'How credential references in `requirements.credentials` are matched on the target ' +
-			'instance. `id-only` (default) matches by id. `name-and-type` matches credentials with ' +
-			'the exact same name and type. `type-only` matches any credential of the same type. For ' +
-			'`name-and-type` and `type-only`, candidates are ranked by scope — a credential owned by ' +
-			'the target project wins over one merely shared into it, which in turn wins over a ' +
-			'global credential; if several candidates remain in the winning scope, the most recently ' +
-			'updated one is chosen.',
+			'`id-only` matches by ID. `name-and-type` requires an exact name and type. `type-only` accepts any credential of the same type.\n\n' +
+			'For the last two modes, n8n checks credentials the project owns first, then shared credentials, then global credentials. n8n uses the most recently updated credential in the first group with a match.',
 	},
 	credentialMissingMode: {
 		description:
-			'What to do when a credential reference cannot be resolved. `create-stub` (default) ' +
-			'creates empty credential placeholders in the target project for missing references. ' +
-			'`create-with-values` also creates them, seeded from the expression data bundled in the ' +
-			'package (see the export option `credentialExportPolicy`); a reference the package ' +
-			'carries no data for falls back to an empty stub. A credential created with package data ' +
-			'is listed under `credentials.seeded` when the package confirms that all source data ' +
-			'was retained. ' +
-			'Otherwise, also when the package has no completeness flag, it is listed under ' +
-			'`credentials.incomplete` and blocks workflow publishing with `incomplete-credential`. ' +
-			'`create-stub` and `create-with-values` require the `credential:create` scope when the ' +
-			'import creates a credential. ' +
-			'Under the matching mode `id-only`, a created credential gets the source id, so a ' +
-			'missing credential that several projects of a package use blocks the import before ' +
-			'it writes, with the reason `used-in-several-projects`. ' +
-			'`must-preexist` requires every referenced credential to already exist.',
+			'`create-stub` creates an empty credential. `create-with-values` uses available package values or creates an empty credential if none are available. `must-preexist` stops the import if a credential is missing.\n\n' +
+			"Creating credentials requires `credential:create`. With `id-only`, multiple projects can't create the same missing credential.\n\n" +
+			'Complete the credentials in `credentials.stubbed` and `credentials.incomplete` before publishing affected workflows or Agents.',
 	},
 	credentialConflictPolicy: {
 		description:
-			'What to do when a credential reference matches an existing credential and the package ' +
-			'has different values for it. `keep-existing` (default) never changes a matched ' +
-			'credential. `overwrite` writes the package name and the expression values from the ' +
-			'package to a matched credential that a project of the import owns. It keeps all other ' +
-			'stored values: secrets, other fields, the OAuth connection, and array fields. It never ' +
-			'changes a global credential that a different project owns, or a managed, end-user ' +
-			'(resolvable) or instance-level credential. The import lists the source ids of changed ' +
-			'credentials under `credentials.updated`. An API key needs the `credential:update` scope ' +
-			'when the import changes a credential. `fail` rejects the import with a 409 ' +
-			'(`credential-conflict`) when `overwrite` would change a matched credential. Every policy ' +
-			'leaves a matched credential alone when the package values are the same as the stored ' +
-			'values. `overwrite` and `fail` compare stored values, so they need the ' +
-			'`credential:update` permission on each matched credential that a project of the import ' +
-			'owns, also when it would not change. Without it, the import is rejected with ' +
-			'`credential-update-forbidden`.',
+			'`keep-existing` leaves credentials unchanged. `overwrite` updates names and expressions for credentials the destination projects own. It can also replace or clear descriptions. It preserves secrets, other settings, arrays, and OAuth connections. It skips managed, end-user, and instance credentials. `fail` returns HTTP 409 if anything would change, even just a description.\n\n' +
+			'Both `overwrite` and `fail` require permission to update credentials to compare values, even if they match. Changes also require the `credential:update` API key scope.',
 	},
 	bindings: {
 		type: 'string',
 		default: '{}',
 		description:
-			'Optional JSON object of explicit source→target id bindings, keyed by entity type. Only ' +
-			'`credentials` is supported today: send `{"credentials":{"<packageCredentialId>":' +
-			'"<targetCredentialId>"}}` to map credential ids from the package to credential ids on ' +
-			'the target instance. These explicit bindings are validated on type and applied before ' +
-			'`credentialMatchingMode` resolution runs.',
+			'Map package credential IDs to destination IDs before automatic matching. Credential types must match. For example, `{"credentials":{"sourceId":"destinationId"}}`.',
 	},
 	conflictPolicy: {
 		description:
-			'Applies to Agents, workflows, and Skills. `new-version` replaces ' +
-			'matched definitions and saves a changed skill as a new version. ' +
-			'`fail` rejects the import when an Agent or workflow matches, or when a matched skill ' +
-			'has other content. A matched skill with the same content is kept. ' +
-			'`skip` leaves matched definitions and skills unchanged. ' +
-			'All policies create entities and skills that have no match. ' +
-			'A new version of a project or instance skill applies to all Agents on the instance that ' +
-			'follow the skill, also Agents that are not in the package. ' +
-			'A standalone Skill conflict returns 409 with a `skill-conflict` issue. An Agent Skill dependency conflict returns 422 with an `agent-invalid` issue. ' +
-			'Matched workflows also follow the package ' +
-			'archive state under `new-version`; this change needs `workflow:delete`. ' +
-			'This required field replaces `workflowConflictPolicy`. The old field is rejected.',
+			'For existing Agents and workflows, `new-version` saves the imported version, `skip` keeps the existing version, and `fail` stops the import. `new-version` also matches the archive status in the package.\n\n' +
+			skillConflictPolicy +
+			'\n\nA missing version pinned by an Agent can require `skill:update` even with `skip`. New Skill versions affect all Agents that follow the latest version.',
 	},
 	publishingPolicy: {
 		description:
-			'Controls publication of imported Agents and workflows after definitions are saved. ' +
-			'`preserve-published-state` (default) keeps new entities unpublished. It republishes an ' +
-			'updated entity only if it was published and the package contains the version published ' +
-			'at the source. `match-source` publishes the imported definition when the source publishes ' +
-			'it. It unpublishes the destination when the source has no published version. Both policies ' +
-			'leave publication unchanged when the source publishes a version absent from the package. ' +
-			'`publish-all` requests publication of imported entities. `unpublish-all` leaves new ' +
-			'entities unpublished and unpublishes updated entities. Skipped entities remain unchanged. ' +
-			'Archived workflows remain unpublished. Publication failures do not undo saved definitions. ' +
-			'Only the Agent revision saved by the import can be published or unpublished. ' +
-			'This field replaces `workflowPublishingPolicy` and `agentPublishingPolicy`. The old fields are rejected.',
+			'`preserve-published-state` keeps new items unpublished. It republishes updates only if the destination was published and the package includes the published source version.\n\n' +
+			'`match-source` publishes the version active on the source. If the package omits that version, publication stays unchanged. If the source has no published version, n8n unpublishes the matching Agent or workflow.\n\n' +
+			'`publish-all` publishes imported items. `unpublish-all` keeps new items unpublished and unpublishes updated items. Skipped items keep their status. Archived Agents and workflows stay unpublished.',
 	},
 	idPolicy: {
 		description:
-			'Controls IDs for newly created Agents and workflows. Only `source` is supported. ' +
-			'It uses the package ID. An ID already used by an unmatched Agent or workflow, in any project, ' +
-			'blocks the import. ' +
-			'Matched entities keep their destination ID. Agent and workflow identity maps remain separate. ' +
-			'This field replaces `workflowIdPolicy` and `agentIdPolicy`. The old fields are rejected.',
+			'New Agents and workflows use their package IDs. Existing matches keep their destination IDs. An ID already in use by another Agent or workflow of the same kind blocks the import.',
 	},
 	missingNodeTypeMode: {
 		description:
-			'Controls missing node types and versions in workflow nodes and Agent node tools. ' +
-			'`fail` (default) rejects the import before writes. The issues identify the affected ' +
-			'consumers. `import-anyway` saves the definitions but blocks their publication. ' +
-			'This applies to both Agents and workflows.',
+			'If a workflow or Agent tool needs an unavailable node type or version, `fail` stops the import. `import-anyway` saves affected Agents and workflows but blocks publication.',
 	},
 	projectConflictPolicy: {
 		description:
-			'What to do when a project the package defines already exists here (matched by id), and ' +
-			'— unless `folderConflictPolicy` overrides it — how its contents are treated. `merge` ' +
-			"(default) leaves the existing project's name, description, icon and custom span " +
-			"attributes untouched and adds the package's contents alongside. `overwrite` replaces " +
-			"those details with the package's; a detail the package omits is left as it is, not " +
-			'cleared. `fail` rejects the import before anything is written, with one `project-conflict` ' +
-			'issue per existing project. A package project id belonging to a personal project, or to ' +
-			'a team project the caller cannot update, always rejects the import. A new project needs ' +
-			'the `project:create` scope. `overwrite` needs `project:update` only when it changes a ' +
-			'detail. Ignored for workflow packages.',
+			"For a matching project ID, `merge` keeps the project details, `overwrite` updates the supplied details, and `fail` stops the import. Personal projects and team projects you can't update always block the import.\n\n" +
+			'This also sets the default for `folderConflictPolicy`. With `overwrite`, check which workflows the import will remove.',
 	},
 	folderConflictPolicy: {
 		description:
-			'What to do when a package folder already exists at the same position in the target ' +
-			'project. Defaults to whatever `projectConflictPolicy` is, so the intent is stated once; ' +
-			'a workflow package defines no projects, so it defaults to `merge` there. `merge` reuses ' +
-			"the existing folder and merges the package's children into it. `fail` rejects the " +
-			'import. `overwrite` reuses folders as `merge` does and additionally removes workflows ' +
-			"the package does not contain — at a project's root and in folders the package defines, " +
-			'leaving target-only folders and their contents alone. Folders it does not define are ' +
-			'then removed too, but only once nothing is left inside them. Removals are listed under ' +
-			'`removedWorkflows` and `removedFolders`; see `overwriteDeletionPolicy`. A folder whose ' +
-			'id sits under a different parent, or belongs to another project, always blocks the ' +
-			'import. `overwrite` is project-packages-only. When it removes a workflow, it needs the ' +
-			'`workflow:delete` scope. When it removes a folder, it needs `folder:delete`. ' +
-			'It is rejected against a `projectConflictPolicy` other than `overwrite`, and blocks ' +
-			'up front if the caller cannot delete something it would remove. ' +
-			'The import needs the `folder:create` scope only when it creates a folder, and a ' +
-			'folders-enabled license only when it creates, changes or removes a folder.',
+			'Defaults to `projectConflictPolicy` for project packages and `merge` otherwise. `merge` reuses matching folders. `fail` stops the import if a folder exists. A folder ID under a different parent or in another project always blocks the import.\n\n' +
+			'`overwrite` requires `projectConflictPolicy=overwrite`. It also removes workflows missing from the package at the project root and in package folders. It removes other folders only if empty. Removals require `workflow:delete` or `folder:delete`. See `overwriteDeletionPolicy`.',
 	},
 	overwriteDeletionPolicy: {
-		description:
-			'How `folderConflictPolicy=overwrite` removes a workflow the package does not contain. ' +
-			'`archive` (default) archives it, so it stays recoverable along with its execution ' +
-			'history. `hard-delete` archives it — the step that unpublishes it, which a delete will ' +
-			'not do on its own — and then deletes the workflow and its executions permanently. Each ' +
-			'entry in `removedWorkflows` reports what actually happened in its `deletion` field: a ' +
-			'`hard-delete` whose row cannot be dropped yet, because unpublishing defers trigger ' +
-			'teardown, is left `archived` rather than failing an import whose content is already ' +
-			'written. Ignored unless `folderConflictPolicy` is `overwrite`.',
+		description: 'Applies when `folderConflictPolicy` is `overwrite`. ' + deletionPolicy,
 	},
 	dataTableMatchingMode: {
-		description:
-			"How data tables referenced by the package's workflows are matched against the target " +
-			'project. `by-id` matches the target-project table with the same id (imported tables ' +
-			'keep their source id) and never falls back to name matching, so a match survives a ' +
-			'rename on the target. Currently the only mode.',
+		description: 'Match tables by ID within the destination project, even after a rename.',
 	},
 	dataTableMissingMode: {
 		description:
-			'Controls what happens when a referenced data table has no match in the target ' +
-			'project. `create` (default) creates it from the package schema, keeping the source ' +
-			'id, with no rows. It requires the `dataTable:create` scope only when it creates a ' +
-			'table. A table that already exists needs no scope. `must-preexist` rejects the ' +
-			'import. `do-nothing` skips creation of missing tables. Under the `keep-existing`, ' +
-			'`fail`, and `overwrite-non-destructive` schema conflict policies, matched tables are ' +
-			'still validated for schema compatibility and can still block the import. The import ' +
-			'never imports table rows. Matched tables change only under ' +
-			'`dataTableSchemaConflictPolicy=overwrite` or `overwrite-non-destructive`, which keep ' +
-			'their rows.',
+			'`create` creates an empty table with the package ID and columns. `must-preexist` stops the import if a table is missing. `do-nothing` skips missing tables. The import never copies rows. Existing tables still follow `dataTableSchemaConflictPolicy`.',
 	},
 	dataTableSchemaConflictPolicy: {
 		description:
-			"How strictly a matched data table's schema is compared. `keep-existing` (default) " +
-			'accepts a target table that has every package column with the same name and type. The ' +
-			'target table can have extra columns. `fail` rejects any difference, including ' +
-			'target-only columns. Under `keep-existing` and `fail`, a missing package column or a ' +
-			'type mismatch rejects the import, and the target table does not change.\n\n' +
-			'`overwrite` changes the matched target table to match the package. It can remove or ' +
-			'retype columns. The values in those columns are removed. Rows and other columns are ' +
-			'kept. When the package has column ids, a column that is only renamed keeps its ' +
-			'values. The changes apply to all workflows that use the table. A blocked ' +
-			'`keep-existing`, `fail`, or `overwrite-non-destructive` import lists them in ' +
-			'`overwriteChanges`. Requires the `dataTable:update` scope only when a matched table ' +
-			'changes.\n\n' +
-			'`overwrite-non-destructive` makes the same changes as `overwrite`, but rejects the ' +
-			'import and writes nothing when a change removes or retypes a column. A target-only ' +
-			'column counts as removed.',
+			'`keep-existing` requires matching column names and types but allows extra destination columns. `fail` rejects any difference.\n\n' +
+			'`overwrite` changes the table for all workflows that use it. Removing a column or changing its type deletes its values. Rows and other columns stay intact. Renaming a column preserves its values if the package includes column IDs.\n\n' +
+			'`overwrite-non-destructive` stops the import before it removes a column or changes its type. Check `overwriteChanges` for proposed changes. Updating tables requires `dataTable:update`.',
 	},
 	variableMissingMode: {
 		description:
-			"Controls what happens when a variable referenced by the package's workflows is absent " +
-			'from the target project and the global scope (lookup order: project, then global). ' +
-			'`create-with-value` (default) creates the variable with its package value and lists its ' +
-			'name under `variables.created`. When the package carries no value for it — values were ' +
-			'excluded at export, or the exported value was itself empty — it creates an empty stub ' +
-			'listed under `variables.stubbed`. `do-nothing` imports without creating the variable and ' +
-			'lists its name under `variables.missing`. `must-preexist` rejects the import unless every ' +
-			'referenced variable already resolves. `create-stub` creates each missing variable with an ' +
-			'empty value at the placement scope (see `variableParentPolicy`) and lists the created ' +
-			'names under `variables.stubbed`. An import that actually creates a variable requires a ' +
-			'license that permits variables and, for API key callers, the `variable:create` scope; a ' +
-			'package whose variables all already resolve creates nothing and needs neither.',
+			'n8n checks the destination project first, then global variables. If a variable is missing, `create-with-value` uses the package value or an empty string. `create-stub` always creates an empty variable. `do-nothing` reports the name in `variables.missing`. `must-preexist` stops the import. Creating variables requires a license that supports variables and `variable:create`.',
 	},
 	variableConflictPolicy: {
 		description:
-			'What to do when a referenced variable resolves in the target project or global scope ' +
-			'but the package bundles a *different* value for it. `keep-existing` (default) leaves the ' +
-			'target value untouched and reports the name under `variables.matched`. `overwrite` ' +
-			'silently replaces the value of the existing variable at whichever scope it was found — ' +
-			'the target project or the global scope, so a global variable other projects also read ' +
-			'can be rewritten by this import — and reports the name under `variables.updated`; it ' +
-			'needs a license that permits variables, the `variable:update` / `projectVariable:update` ' +
-			'permission on that scope, and, for API key callers, the `variable:update` scope. `fail` ' +
-			'rejects the import with a 409 instead. Every policy leaves a resolved variable alone when ' +
-			'there is nothing to change — either the package bundles no value for it (values were ' +
-			'excluded at export, or the exported value was itself empty), or the value it bundles ' +
-			"already matches the target's. The reverse does not hold: a resolved variable holding an " +
-			'empty value — a stub an earlier import created, say — still counts as a value, so ' +
-			'`overwrite` fills it and `fail` rejects it. Under `overwrite`, a project package whose ' +
-			'projects hold *different* values for a name they all resolve to one row — a global none ' +
-			'of them shadows, typically — is rejected with a 409: one row cannot carry both values, ' +
-			'and the import will not pick for you. Give the projects their own variables in the ' +
-			'target, or import them separately.',
+			'When the package supplies a different value, `keep-existing` keeps the current value, `fail` returns HTTP 409, and `overwrite` replaces it, even if the current value is empty.\n\n' +
+			'Overwriting a global variable affects every project that uses it. If projects would overwrite the same variable with different values, the import returns HTTP 409. Create project variables or import the projects separately.\n\n' +
+			'Updates require a license that supports variables, the `variable:update` API key scope, and permission to update the project or global variable.',
 	},
 	variableParentPolicy: {
 		description:
-			'Where `create-with-value` and `create-stub` create missing variables for workflow/folder ' +
-			'packages. `project` — also the behaviour when the field is omitted — creates them in the ' +
-			"import target project (`projectId`, else the caller's personal project). `global` " +
-			'creates them at the global scope. The license and `variable:create` requirements ' +
-			'described under `variableMissingMode` apply to both placements. Must be omitted for ' +
-			'project packages, which reject it with a 400: their placement follows the package ' +
-			'layout, where a variable bundled under a project is created in that project and one ' +
-			'bundled at the top level is created globally.',
+			"Create missing variables in the destination project (`project`, default) or globally (`global`). Omit this field for project packages, which keep each variable's original scope.",
+	},
+	skillParentPolicy: {
+		description:
+			"Import Skills into the destination project (`project`, default) or the instance (`global`). Omit this field for project packages, which keep each Skill's original scope.",
 	},
 	tagMissingMode: {
 		description:
-			"What to do when a tag referenced by the package's workflows has no tag with the same id " +
-			'on the target instance (tags are matched by source id, never by name). `create` ' +
-			'(default) creates the tag globally with its package (source) id and name; when the ' +
-			'import would create a tag this needs an API key carrying the `tag:create` scope. ' +
-			'`do-nothing` imports the workflows without the missing tags — nothing is created and the ' +
-			'dropped names are listed under `tags.skipped`.',
+			'If a tag ID is missing, `create` adds a global tag with the package ID and name. This requires `tag:create`. `do-nothing` omits the tag and lists it in `tags.skipped`.',
 	},
 	tagConflictPolicy: {
 		description:
-			'What to do when a referenced tag conflicts on the target instance — either the same-id ' +
-			"target tag carries a different name (rename drift), or the tag's name is already held by " +
-			'a different tag (name collision). `skip` (default) drops the conflicted tags from the ' +
-			'import (not created, not renamed, not attached anywhere; the import proceeds and lists ' +
-			'them under `tags.skipped`). `fail` rejects the import with a 409. `rename` renames a ' +
-			'drifted target tag to the package name, and reconciles a name collision by re-keying the ' +
-			'existing tag to the package (source) id — its name, workflow and folder taggings follow; ' +
-			'both need an API key carrying the `tag:update` scope when the import would rename or ' +
-			'reconcile a tag. A drifted tag whose package name is held by another tag still rejects ' +
-			'the import (rename degrades to fail).',
+			'If a tag ID or name conflicts, `skip` omits the tag and `fail` returns HTTP 409. `rename` uses the package name for a matching ID or the package ID for a matching name. It keeps existing tag assignments and requires `tag:update`. If the ID and name match different tags, the import stops.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const importPackageSelectionRequestFieldDocs = {
 	selectedPreferenceIds: {
 		description:
-			'JSON array of Preference UUIDs to import. Omit to import no Preferences. Project Preferences must belong to selectedProjectId. Instance and personal Preferences can be selected explicitly.',
+			'JSON array of Preference IDs to import. Project Preferences must belong to `selectedProjectId`. Omit to skip Preferences.',
 	},
 	selectedSkillIds: {
-		description:
-			'Source Skill IDs to import as a JSON array. Omit or send an empty array to leave Skills unselected.',
+		description: 'JSON array of source Skill IDs to import. Omit to skip Skills.',
 	},
 	deletedSkillIds: {
-		description:
-			'Destination Skill IDs to remove as a JSON array. Consumer references and source-managed destinations block removal.',
+		description: importPackageRequestFieldDocs.deletedSkillIds.description,
 	},
 	selectedProjectId: {
-		description:
-			'Id of the single source project the selection is scoped to, as it appears in the package.',
+		description: 'Project ID in the package. The destination uses the same ID.',
 	},
 	selectedWorkflowIds: {
 		type: 'string',
 		description:
-			'JSON-encoded array of source workflow ids to import from `selectedProjectId`, e.g. ' +
-			'`["wf-1","wf-2"]`. An empty array (`[]`) is allowed — useful for a delete-only request. ' +
-			'Ids outside the scoped project are dropped.',
+			'JSON array of workflow IDs in `selectedProjectId`, such as `["wf-1","wf-2"]`. n8n ignores IDs from other projects. Send `[]` to import no workflows.',
 	},
 	deletedWorkflowIds: {
 		type: 'string',
 		description:
-			'Optional JSON-encoded array of destination workflow ids to remove from the scoped ' +
-			'project, e.g. `["wf-3"]`. Removal happens even under the additive profile, and the ' +
-			'manner of removal follows `overwriteDeletionPolicy` (archive by default). An absent id ' +
-			'is a no-op unless it is also a selected destination. Must not contain a selected ' +
-			"workflow's destination id. Needs the `workflow:delete` scope.",
+			"JSON array of destination workflow IDs to remove. Requires `workflow:delete`. Including a selected workflow's destination ID stops the entire import, even with `skip`. n8n ignores other missing IDs.",
 	},
 	conflictPolicy: {
 		description:
-			'What happens when a selected workflow matches an existing workflow by source id in the ' +
-			'target project. `new-version` (default) updates it and creates a new version; `fail` ' +
-			'rejects the import when any matching workflow exists; `skip` leaves matching workflows ' +
-			'unchanged. An archive state change also needs the `workflow:delete` scope.',
+			'For matching workflows, `new-version` saves a new version, `skip` keeps the existing version, and `fail` stops the import. Changing archive status requires `workflow:delete`.\n\n' +
+			skillConflictPolicy,
 	},
 	idPolicy: {
 		description:
-			'Controls IDs for newly created workflows. Only `source` is supported. It uses the package ID. ' +
-			'An ID already used by an unmatched workflow, in any project, blocks the import. ' +
-			'Matched workflows keep their destination ID.',
+			'New workflows use package IDs. Existing matches keep their destination IDs. An ID already in use by another workflow blocks the import.',
 	},
 	overwriteDeletionPolicy: {
-		description:
-			'How the ids in `deletedWorkflowIds` are removed. `archive` (default) archives each one, ' +
-			'so it stays recoverable along with its execution history. `hard-delete` archives it — ' +
-			'the step that unpublishes it, which a delete will not do on its own — and then deletes ' +
-			'the workflow and its executions permanently. Each entry in `removedWorkflows` reports ' +
-			'what actually happened in its `deletion` field: a `hard-delete` whose row cannot be ' +
-			'dropped yet, because unpublishing defers trigger teardown, is left `archived` rather ' +
-			'than failing an import whose content is already written.',
+		description: 'Applies to `deletedWorkflowIds`. ' + deletionPolicy,
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;

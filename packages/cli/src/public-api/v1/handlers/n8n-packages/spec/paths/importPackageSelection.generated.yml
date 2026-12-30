@@ -1,15 +1,29 @@
 operationId: importPackageSelection
 tags:
   - N8nPackage
-summary: 'Beta: Import selected workflows and Skills from an n8n package'
+summary: 'Beta: Import selected workflows, Skills, and Preferences'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes can occur without a new major version.
 
-  Imports chosen workflows and Skills from one source project of a gzip-compressed tar package (`.n8np`), instead of the whole package. Send the archive as the multipart field `package`. The import is **additive** (cherry-pick): it never removes a workflow the selection omits. It creates or updates only the workflows named in `selectedWorkflowIds`, and deletes only the destination workflows named in `deletedWorkflowIds`. Use `selectedSkillIds` to import selected Skills and `deletedSkillIds` for explicit removals. These fields are JSON arrays. Omitted Skill lists leave Skills unchanged. Skill selections require `skill:import`. Skill actions require `skill:create`, `skill:update`, or `skill:delete`. Unchanged Skills need no write scope. No workflow grant is needed for a Skill-only selection. Instance Skills keep instance scope. Project Skills must belong to the selected project.
+  Upload a format 1 `.n8np` archive in the `package` form field. `N8N_PAYLOAD_SIZE_MAX` sets the upload limit (default 16 MB).
 
-  `selectedProjectId` names the single source project the selection is scoped to (its id as it appears in the package). The selected workflows are written into the instance project whose id matches that source project, which is created if it does not yet exist; there is no separate target-project field. `selectedWorkflowIds` are source ids within that project; ids that belong to another project are dropped. `deletedWorkflowIds` are destination ids in the same project; an absent id is a tolerated no-op, and a delete needs the `workflow:delete` scope. A delete id must not match the destination id of a selected workflow, including when `conflictPolicy=skip`. This overlap returns a 409 before any writes.
+  Use a project package without Agents. For packages with Agents, use `POST /n8n-packages/import`.
 
-  The package must be a project package (a workflow package is rejected with a 400). The cherry-pick conflict policies (folder, tag, and project) are fixed and are not accepted here; only `conflictPolicy`, `idPolicy`, and `overwriteDeletionPolicy` are configurable. Maximum upload size is `N8N_ENDPOINTS_PAYLOAD_SIZE_MAX` MB (default 16). The API key also needs `project:create` when the selected project does not exist. The import never changes an existing project, so it never needs `project:update`. It needs `folder:create` and a license that supports folders only when it creates a folder for a selected workflow, or a folder above it. Packages that contain Agents are rejected before writes. Use the ordinary import endpoint for selected-Agent exports. `conflictPolicy` replaces `workflowConflictPolicy`, and `idPolicy` replaces `workflowIdPolicy`. The old fields are rejected. Publication remains fixed to `match-source`. When `match-source` publishes a selected workflow, the API key also needs `workflow:activate`. When it unpublishes one, the key needs `workflow:deactivate`. Archiving or restoring a matched workflow also needs `workflow:delete`. Restoring and publishing a workflow requires both `workflow:delete` and `workflow:activate`. Preference selection requires `aiPreference:import`, plus `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete` for the planned writes. Skipped Preferences need no write grant.
+  Set `selectedProjectId` to one project in the package. n8n creates the project if its ID is missing on this instance. Existing project details stay unchanged.
+
+  Send ID lists as JSON arrays. Use `selectedWorkflowIds=[]` to import no workflows. n8n merges only the folders on the paths to selected workflows.
+
+  List items to remove in the deletion lists. With `new-version`, n8n can also archive or restore selected workflows to match the package. Workflow publication follows `match-source`.
+
+  **API key scopes**
+
+  Include the import scope for each type you select. Additional scopes depend on what the import changes.
+
+  - Workflows require `workflow:import`. Publishing requires `workflow:activate` and unpublishing requires `workflow:deactivate`. Archiving, restoring, or deleting requires `workflow:delete`.
+  - Selected Skills require `skill:import`. Changes require `skill:create`, `skill:update`, or `skill:delete`.
+  - Preferences require `aiPreference:import`. Changes require `aiPreference:create`, `aiPreference:update`, or `aiPreference:delete`.
+  - New projects require `project:create`. New data tables require `dataTable:create`.
+  - New folders require `folder:create`. Folder changes require a license that supports folders.
 
   Requires one of these API key scopes: `workflow:import`, `aiPreference:import`, `skill:import`.
 x-required-scope: workflow:import,aiPreference:import,skill:import
@@ -28,33 +42,33 @@ requestBody:
               - fail
               - skip
               - replace
-            description: 'For Preferences with changed content: fail blocks import, skip keeps the destination, and replace explicitly replaces its content. Identical content is always skipped. Defaults to fail. Source and creator stay unchanged on replacement. Personal Preferences belong to the importing user.'
+            description: If a Preference differs, `fail` (default) stops the import, `skip` keeps the existing content, and `replace` updates it. The source and creator stay the same.
           deletedPreferenceIds:
             type: string
-            description: JSON array of destination Preference UUIDs to remove. Personal Preferences must belong to the caller. Other Preferences remain unchanged. Requires a Preferences collection. Project IDs must belong to the destination project or package projects.
+            description: JSON array of destination Preference IDs to delete. The package must include Preferences. Personal Preferences must belong to you. Project Preferences must belong to a destination project.
           package:
             type: string
             format: binary
-            description: Gzip-compressed tar package (`.n8np`).
+            description: Gzip-compressed tar archive (`.n8np`, format 1).
           selectedPreferenceIds:
             type: string
-            description: JSON array of Preference UUIDs to import. Omit to import no Preferences. Project Preferences must belong to selectedProjectId. Instance and personal Preferences can be selected explicitly.
+            description: JSON array of Preference IDs to import. Project Preferences must belong to `selectedProjectId`. Omit to skip Preferences.
           selectedSkillIds:
             type: string
-            description: Source Skill IDs to import as a JSON array. Omit or send an empty array to leave Skills unselected.
+            description: JSON array of source Skill IDs to import. Omit to skip Skills.
           deletedSkillIds:
             type: string
-            description: Destination Skill IDs to remove as a JSON array. Consumer references and source-managed destinations block removal.
+            description: JSON array of destination Skill IDs to delete. You can't delete synced Skills or Skills that are still in use.
           selectedProjectId:
             type: string
             minLength: 1
-            description: Id of the single source project the selection is scoped to, as it appears in the package.
+            description: Project ID in the package. The destination uses the same ID.
           selectedWorkflowIds:
             type: string
-            description: JSON-encoded array of source workflow ids to import from `selectedProjectId`, e.g. `["wf-1","wf-2"]`. An empty array (`[]`) is allowed — useful for a delete-only request. Ids outside the scoped project are dropped.
+            description: JSON array of workflow IDs in `selectedProjectId`, such as `["wf-1","wf-2"]`. n8n ignores IDs from other projects. Send `[]` to import no workflows.
           deletedWorkflowIds:
             type: string
-            description: Optional JSON-encoded array of destination workflow ids to remove from the scoped project, e.g. `["wf-3"]`. Removal happens even under the additive profile, and the manner of removal follows `overwriteDeletionPolicy` (archive by default). An absent id is a no-op unless it is also a selected destination. Must not contain a selected workflow's destination id. Needs the `workflow:delete` scope.
+            description: JSON array of destination workflow IDs to remove. Requires `workflow:delete`. Including a selected workflow's destination ID stops the entire import, even with `skip`. n8n ignores other missing IDs.
           conflictPolicy:
             type: string
             enum:
@@ -62,20 +76,23 @@ requestBody:
               - fail
               - skip
             default: new-version
-            description: What happens when a selected workflow matches an existing workflow by source id in the target project. `new-version` (default) updates it and creates a new version; `fail` rejects the import when any matching workflow exists; `skip` leaves matching workflows unchanged. An archive state change also needs the `workflow:delete` scope.
+            description: |-
+              For matching workflows, `new-version` saves a new version, `skip` keeps the existing version, and `fail` stops the import. Changing archive status requires `workflow:delete`.
+
+              A synced destination Skill always blocks import. `skip` keeps the current content. `new-version` applies the package content. `fail` stops the import if the content differs. With `new-version` or `fail`, a new source version can create a local version even if the content matches. This requires `skill:update` for existing Skills. Retries reuse that version.
           idPolicy:
             type: string
             enum:
               - source
             default: source
-            description: Controls IDs for newly created workflows. Only `source` is supported. It uses the package ID. An ID already used by an unmatched workflow, in any project, blocks the import. Matched workflows keep their destination ID.
+            description: New workflows use package IDs. Existing matches keep their destination IDs. An ID already in use by another workflow blocks the import.
           overwriteDeletionPolicy:
             type: string
             enum:
               - archive
               - hard-delete
             default: archive
-            description: 'How the ids in `deletedWorkflowIds` are removed. `archive` (default) archives each one, so it stays recoverable along with its execution history. `hard-delete` archives it — the step that unpublishes it, which a delete will not do on its own — and then deletes the workflow and its executions permanently. Each entry in `removedWorkflows` reports what actually happened in its `deletion` field: a `hard-delete` whose row cannot be dropped yet, because unpublishing defers trigger teardown, is left `archived` rather than failing an import whose content is already written.'
+            description: Applies to `deletedWorkflowIds`. `archive` keeps workflows and execution history recoverable. `hard-delete` permanently deletes both. Check `removedWorkflows[].deletion` because a workflow can stay archived if n8n can't delete it immediately.
         required:
           - package
           - selectedProjectId
@@ -97,7 +114,7 @@ responses:
   '404':
     $ref: ../../../../shared/spec/responses/notFound.yml
   '409':
-    description: Import blocked by at least one conflict among the issues — for example a workflow source-id conflict under `conflictPolicy=fail`, or a selected destination also named for deletion (`workflow-removal-conflict`).
+    description: At least one conflict blocks the import. For example, a workflow selected for import also appears in `deletedWorkflowIds`.
     content:
       application/json:
         schema:
@@ -127,9 +144,7 @@ responses:
               items:
                 type: object
                 properties:
-                  sourceSkillId:
-                    type: string
-                  localId:
+                  skillId:
                     type: string
                   name:
                     type: string
@@ -150,8 +165,7 @@ responses:
                   snapshots:
                     $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
-                  - sourceSkillId
-                  - localId
+                  - skillId
                   - name
                   - projectId
                   - status
@@ -206,7 +220,7 @@ responses:
   '415':
     $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
   '422':
-    description: Import blocked by non-conflict issues only — for example a delete the caller may not perform (`workflow-removal-forbidden`), a folder or workflow write that the caller's project role does not allow, unresolved credentials, or node types this instance does not have.
+    description: Check `issues` for missing dependencies, invalid data, permission limits, or other problems that block the import.
     content:
       application/json:
         schema:
@@ -236,9 +250,7 @@ responses:
               items:
                 type: object
                 properties:
-                  sourceSkillId:
-                    type: string
-                  localId:
+                  skillId:
                     type: string
                   name:
                     type: string
@@ -259,8 +271,7 @@ responses:
                   snapshots:
                     $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
-                  - sourceSkillId
-                  - localId
+                  - skillId
                   - name
                   - projectId
                   - status
@@ -343,9 +354,7 @@ responses:
               items:
                 type: object
                 properties:
-                  sourceSkillId:
-                    type: string
-                  localId:
+                  skillId:
                     type: string
                   name:
                     type: string
@@ -366,8 +375,7 @@ responses:
                   snapshots:
                     $ref: ../../../../shared/spec/schemas/skillSnapshotImportSummary.generated.yml
                 required:
-                  - sourceSkillId
-                  - localId
+                  - skillId
                   - name
                   - projectId
                   - status

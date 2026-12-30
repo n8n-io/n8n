@@ -78,6 +78,8 @@ export interface DropdownMenuExposed {
 	open: () => void;
 	/** Closes the menu. */
 	close: () => void;
+	/** Clears the highlight and closes any open sub-menu in a searchable menu. */
+	resetNavigation: () => void;
 	/** Highlights the first enabled item in a searchable menu. */
 	highlightFirstItem: () => void;
 	/** Handles menu navigation from an external text control. */

@@ -209,6 +209,11 @@ export class InstanceAiModule implements ModuleInterface {
 		await Container.get(SelfHealingInvestigationService).reconcile();
 	}
 
+	async prometheusMetrics() {
+		const { InstanceAiMetricsCollector } = await import('./instance-ai-metrics.collector.js');
+		return [InstanceAiMetricsCollector];
+	}
+
 	async systemTasks() {
 		if (!this.isMain()) return [];
 

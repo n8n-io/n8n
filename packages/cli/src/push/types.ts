@@ -1,10 +1,12 @@
-import type { AuthenticatedRequest, User } from '@n8n/db';
+import type { AuthenticatedRequest, AuthSession, User } from '@n8n/db';
 import type { Request, Response } from 'express';
 import type { WebSocket } from 'ws';
 
 // TODO: move all push related types here
 
-export type PushRequest = AuthenticatedRequest<{}, {}, {}, { pushRef: string }>;
+export type PushRequest = AuthenticatedRequest<{}, {}, {}, { pushRef: string }> & {
+	authSession: AuthSession;
+};
 
 export type SSEPushRequest = PushRequest & { ws: undefined };
 export type WebSocketPushRequest = PushRequest & {

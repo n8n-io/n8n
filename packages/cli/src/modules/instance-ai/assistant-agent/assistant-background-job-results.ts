@@ -29,7 +29,7 @@ const LOGIN_RESULT_LABELS: Record<SystemAgentCloudBrowserLoginResult['status'], 
 	removed: 'Saved logins removed',
 };
 
-const REPORT_OUTCOMES = ['succeeded', 'blocked', 'denied', 'failed'] as const;
+const REPORT_OUTCOMES = ['succeeded', 'partial', 'blocked', 'denied', 'failed'] as const;
 
 export type CloudBrowserJobOutcome = (typeof REPORT_OUTCOMES)[number] | 'cancelled' | 'unreported';
 
@@ -62,32 +62,51 @@ export function formatBackgroundJobResults(
 	return [...blocks, AUTO_FOLLOW_UP_MESSAGE].join('\n\n');
 }
 
+// Both patterns match an outcome with an optional comment in brackets, such as "succeeded" or
+// "succeeded (partly)". Their words match REPORT_OUTCOMES.
+
+/**
+ * An outcome at the start of a report, and the punctuation after it. Leading non-letters are
+ * skipped, so a report that starts with markdown (`**succeeded:**`) still parses.
+ */
+const FIRST_WORD_REGEX =
+	/^[^a-z]*(succeeded|partial|blocked|denied|failed)(?![a-z])\**(?:\s*\(([^()\n]*)\)\**)?(\s*[:.]|\s+[-–—])?/i;
+
+/** A label such as "succeeded:" that starts a line or sentence. */
+const OUTCOME_LABEL_REGEX =
+	/(?:^|[\n.!?])[^a-z\n]*(succeeded|partial|blocked|denied|failed)\**(?:\s*\(([^()\n]*)\)\**)?:/gi;
+
 /** A completed job names its outcome in the first word of its report, as its instructions say. */
 export function cloudBrowserJobOutcome(job: SystemAgentEndedBackgroundJob): CloudBrowserJobOutcome {
 	if (job.status === 'failed') return 'failed';
 	if (job.status !== 'completed') return 'cancelled';
-	// Skip leading non-letters, so a report that starts with markdown (`**succeeded:**`) still parses.
-	const firstWord = job.result
-		?.trim()
-		.match(/^[^a-z]*([a-z]+)/i)?.[1]
-		?.toLowerCase();
-	const outcome = REPORT_OUTCOMES.find((reported) => reported === firstWord);
-	return outcome ?? outcomeAfterStepText(job.result ?? '') ?? 'unreported';
+	const report = job.result ?? '';
+	return outcomeFromFirstWord(report) ?? outcomeAfterStepText(report) ?? 'unreported';
 }
 
-/** A label such as "succeeded:" that starts a line or sentence. Words match REPORT_OUTCOMES. */
-const OUTCOME_LABEL_REGEX = /(?:^|[\n.!?])[^a-z\n]*(succeeded|blocked|denied|failed)\**:/gi;
+function outcomeFromFirstWord(report: string) {
+	const match = report.match(FIRST_WORD_REGEX);
+	if (!match) return undefined;
+	const [, label, comment, punctuation] = match;
+	// "Partial" can also start a normal sentence, so it is a label only with punctuation after it.
+	if (label.toLowerCase() === 'partial' && !punctuation) return undefined;
+	return toOutcome(label, comment);
+}
 
 /**
  * The outcome of a report that comes after the agent's step text. The step text can have a
  * label too, so use the last one.
  */
-function outcomeAfterStepText(result: string) {
-	const labels = Array.from(result.matchAll(OUTCOME_LABEL_REGEX), (match) =>
-		match[1].toLowerCase(),
-	);
-	const lastLabel = labels.at(-1);
-	return REPORT_OUTCOMES.find((reported) => reported === lastLabel);
+function outcomeAfterStepText(report: string) {
+	const lastMatch = Array.from(report.matchAll(OUTCOME_LABEL_REGEX)).at(-1);
+	return lastMatch && toOutcome(lastMatch[1], lastMatch[2]);
+}
+
+/** The agent can write a partial result as "succeeded (partial)" or "succeeded (partly)". */
+function toOutcome(label: string, comment: string | undefined) {
+	const outcome = REPORT_OUTCOMES.find((reported) => reported === label.toLowerCase());
+	const isPartial = /^\s*(partial|partially|partly)\b/i.test(comment ?? '');
+	return outcome === 'succeeded' && isPartial ? 'partial' : outcome;
 }
 
 function cloudBrowserBlock(
@@ -143,7 +162,7 @@ function taskLines(
  * n8n's own lines about the logins of a browser job, outside the untrusted report, so a page
  * cannot fake them. The system prompt tells the Assistant how to pass them on.
  */
-function loginResultLines(logins: SystemAgentCloudBrowserLoginResult[]): string[] {
+export function loginResultLines(logins: SystemAgentCloudBrowserLoginResult[]): string[] {
 	return Object.entries(LOGIN_RESULT_LABELS).flatMap(([status, label]) => {
 		const sites = logins
 			.filter((login) => login.status === status)
