@@ -12,6 +12,7 @@ import type {
 	ResourceLocatorModes,
 } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
+import { ResponseError } from '@n8n/rest-api-client';
 import DraggableTarget from '@/app/components/DraggableTarget.vue';
 import ExpressionParameterInput from '../ExpressionParameterInput.vue';
 import ResourceLocatorDropdown from '../ResourceLocator/ResourceLocatorDropdown.vue';
@@ -83,6 +84,7 @@ const telemetry = useTelemetry();
 const toast = useToast();
 
 const width = ref(0);
+const isWorkflowMissing = ref(false);
 
 const {
 	hasMoreWorkflowsToLoad,
@@ -135,6 +137,8 @@ const getCreateResourceLabel = computed(() => {
 });
 
 const valueToDisplay = computed<INodeParameterResourceLocator['value']>(() => {
+	if (isWorkflowMissing.value) return '';
+
 	const value = typeof props.modelValue === 'object' ? props.modelValue?.value : props.modelValue;
 	const fallback = isPlaceholderValue(value) ? '' : (value ?? '');
 	return isListMode.value && typeof props.modelValue === 'object'
@@ -150,8 +154,19 @@ const placeholder = computed(() => {
 	return i18n.baseText('resourceLocator.id.placeholder');
 });
 
+const dropdownModelValue = computed<INodeParameterResourceLocator>(() =>
+	isWorkflowMissing.value ? { ...props.modelValue, cachedResultName: undefined } : props.modelValue,
+);
+
+const issues = computed(() =>
+	isWorkflowMissing.value
+		? [...props.parameterIssues, i18n.baseText('resourceLocator.workflow.deleted')]
+		: props.parameterIssues,
+);
+
 const showOpenResourceLink = computed(() => {
 	return (
+		!isWorkflowMissing.value &&
 		!props.isValueExpression &&
 		props.modelValue.value &&
 		!isPlaceholderValue(props.modelValue.value)
@@ -234,9 +249,13 @@ async function refreshCachedWorkflow() {
 	const workflowId = props.modelValue.value;
 	try {
 		await workflowsListStore.fetchWorkflow(`${workflowId}`);
+		isWorkflowMissing.value = false;
 		onInputChange(workflowId);
-	} catch (e) {
-		// keep old cached value
+	} catch (error) {
+		// Only 404 means deleted; 403 means no read access, so keep the cached value
+		if (error instanceof ResponseError && error.httpStatusCode === 404) {
+			isWorkflowMissing.value = true;
+		}
 	}
 }
 
@@ -270,6 +289,9 @@ watch(
 		// Because eagerly renaming the node when the target sub-workflow
 		// changed name means the workflow becomes unsaved and changed just by
 		// opening the ExecuteWorkflow node referencing the renamed workflow
+		if (old.value !== val.value) {
+			isWorkflowMissing.value = false;
+		}
 		if (old.value !== val.value && !isPlaceholderValue(val.value)) {
 			applyDefaultExecuteWorkflowNodeName(val.value);
 		}
@@ -338,7 +360,7 @@ const onAddResourceClicked = async () => {
 			}"
 			:width="width"
 			:event-bus="eventBus"
-			:model-value="modelValue"
+			:model-value="dropdownModelValue"
 			:disable-inactive-items="false"
 			@update:model-value="onListItemSelected"
 			@update:show="!$event && hideDropdown()"
@@ -451,8 +473,8 @@ const onAddResourceClicked = async () => {
 					</DraggableTarget>
 
 					<ParameterIssues
-						v-if="parameterIssues && parameterIssues.length"
-						:issues="parameterIssues"
+						v-if="issues.length"
+						:issues="issues"
 						:class="$style['parameter-issues']"
 					/>
 					<div

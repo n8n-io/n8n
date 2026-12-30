@@ -5,6 +5,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createTestingPinia } from '@pinia/testing';
+import { ResponseError } from '@n8n/rest-api-client';
 import { setActivePinia } from 'pinia';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, waitFor } from '@testing-library/vue';
@@ -476,6 +477,72 @@ describe('WorkflowSelectorParameterInput', () => {
 
 			// Verify workflow was fetched via fetchWorkflow, not getWorkflowById directly
 			expect(workflowsListStore.fetchWorkflow).toHaveBeenCalledWith('existing-workflow');
+		});
+	});
+
+	describe('deleted sub-workflow', () => {
+		const deletedMessage = 'This workflow no longer exists. Select another workflow.';
+		const props: Props = {
+			modelValue: {
+				__rl: true,
+				mode: 'list',
+				value: 'deleted-id',
+				cachedResultName: 'Old Workflow',
+			},
+			path: '',
+			parameter: {
+				displayName: 'Workflow',
+				name: 'workflowId',
+				type: 'workflowSelector',
+				default: '',
+			},
+		};
+		const rejectFetch = (httpStatusCode: number) =>
+			workflowsListStore.fetchWorkflow.mockRejectedValue(
+				new ResponseError('Request failed', { httpStatusCode }),
+			);
+
+		it('shows an empty selection and an issue when the workflow is not found', async () => {
+			rejectFetch(404);
+			const view = renderComponent({ props });
+			await flushPromises();
+
+			expect(view.getByRole('textbox')).toHaveValue('');
+			expect(view.queryByTestId('rlc-open-resource-link')).not.toBeInTheDocument();
+			expect(view.emitted('update:modelValue')).toBeUndefined();
+
+			const issueIcon = view.getByTestId('parameter-issues').querySelector('svg');
+			if (!issueIcon) throw new Error('Issue icon was not rendered');
+			await userEvent.hover(issueIcon);
+			expect(await view.findByText(deletedMessage)).toBeInTheDocument();
+
+			await userEvent.click(view.getByTestId('rlc-input'));
+			expect(view.queryByText('Old Workflow')).not.toBeInTheDocument();
+		});
+
+		it('keeps the cached name when the user cannot read the workflow', async () => {
+			rejectFetch(403);
+			const view = renderComponent({ props });
+			await flushPromises();
+
+			expect(view.getByRole('textbox')).toHaveValue('Old Workflow');
+			expect(view.queryByTestId('parameter-issues')).not.toBeInTheDocument();
+			expect(view.getByTestId('rlc-open-resource-link')).toBeInTheDocument();
+		});
+
+		it('clears the issue when another workflow is selected', async () => {
+			rejectFetch(404);
+			const view = renderComponent({ props });
+			await flushPromises();
+			expect(view.getByTestId('parameter-issues')).toBeInTheDocument();
+
+			await view.rerender({
+				...props,
+				modelValue: { ...props.modelValue, value: 'other-id', cachedResultName: 'Other' },
+			});
+
+			expect(view.queryByTestId('parameter-issues')).not.toBeInTheDocument();
+			expect(view.getByRole('textbox')).toHaveValue('Other');
 		});
 	});
 
