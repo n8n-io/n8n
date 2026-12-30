@@ -2469,7 +2469,6 @@ describe('SourceControlImportService', () => {
 				},
 			];
 
-			// A stub carries a field left at its default as `''`.
 			const stub = {
 				id: 'cred1',
 				name: 'GitHub App',
@@ -2525,6 +2524,31 @@ describe('SourceControlImportService', () => {
 				await service.importCredentialsFromWorkFolder(candidates, mockUserId);
 
 				expect(setData).toHaveBeenCalledWith({ appId: '12345' });
+				getData.mockRestore();
+				setData.mockRestore();
+			});
+
+			it.each([
+				{ condition: 'omits the database', data: {} },
+				{ condition: 'contains a blank database', data: { database: '' } },
+			])('keeps a cleared MySQL database when the stub $condition', async ({ data }) => {
+				credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([
+					{ displayName: 'Database', name: 'database', type: 'string', default: 'mysql' },
+				]);
+				fsReadFile.mockResolvedValue(
+					JSON.stringify({ ...stub, name: 'Renamed connection', type: 'mySql', data }),
+				);
+				credentialsRepository.find.mockResolvedValue([
+					mock<CredentialsEntity>({ id: 'cred1', type: 'mySql', data: 'encrypted' }),
+				]);
+				const getData = vi
+					.spyOn(Credentials.prototype, 'getData')
+					.mockResolvedValue({ database: '' });
+				const setData = vi.spyOn(Credentials.prototype, 'setData');
+
+				await service.importCredentialsFromWorkFolder(candidates, mockUserId);
+
+				expect(setData).toHaveBeenCalledWith({ database: '' });
 				getData.mockRestore();
 				setData.mockRestore();
 			});

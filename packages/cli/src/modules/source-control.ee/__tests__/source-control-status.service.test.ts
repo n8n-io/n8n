@@ -1276,20 +1276,46 @@ describe('getStatus', () => {
 	});
 
 	describe('credentials', () => {
+		const createCredential = (
+			overrides: Partial<StatusExportableCredential> = {},
+		): StatusExportableCredential =>
+			({
+				id: 'cred1',
+				name: 'Test Credential',
+				type: 'testApi',
+				data: {},
+				filename: '/mock/n8n/git/credentials/cred1.json',
+				...overrides,
+			}) as StatusExportableCredential;
+
+		it('should report a pulled credential as in sync when a default field is missing locally', async () => {
+			const credential = createCredential({ type: 'githubAppApi', data: { appId: '' } });
+			credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([
+				{
+					displayName: 'GitHub Server',
+					name: 'server',
+					type: 'string',
+					default: 'https://api.github.com',
+				},
+			]);
+			sourceControlImportService.getLocalCredentialsFromDb.mockResolvedValue([credential]);
+			sourceControlImportService.getRemoteCredentialsFromFiles.mockResolvedValue([
+				{ ...credential, data: { appId: '', server: '' } },
+			]);
+
+			const result = await sourceControlStatusService.getStatus(globalAdminUser, {
+				direction: 'pull',
+				verbose: false,
+				preferLocalVersion: false,
+			});
+
+			expect(result).not.toEqual(
+				expect.arrayContaining([expect.objectContaining({ type: 'credential' })]),
+			);
+		});
+
 		describe('owner changes', () => {
 			const user = globalAdminUser;
-
-			const createCredential = (
-				overrides: Partial<StatusExportableCredential> = {},
-			): StatusExportableCredential =>
-				({
-					id: 'cred1',
-					name: 'Test Credential',
-					type: 'testApi',
-					data: {},
-					filename: '/mock/n8n/git/credentials/cred1.json',
-					...overrides,
-				}) as StatusExportableCredential;
 
 			describe('team project ownership changes (detected)', () => {
 				it('should detect when team project changes', async () => {
@@ -3058,45 +3084,5 @@ describe('getStatus', () => {
 				);
 			});
 		});
-	});
-
-	it('should report a pulled credential as in sync when a default field is missing locally', async () => {
-		const credential: StatusExportableCredential = {
-			id: 'cred1',
-			name: 'GitHub App',
-			type: 'githubAppApi',
-			filename: 'credential_stubs/cred1.json',
-			data: { appId: '' },
-			ownedBy: {
-				type: 'team',
-				projectId: 'project1',
-				projectName: 'Project 1',
-				teamId: 'team1',
-				teamName: 'Team 1',
-			},
-			isGlobal: false,
-		};
-		credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([
-			{
-				displayName: 'GitHub Server',
-				name: 'server',
-				type: 'string',
-				default: 'https://api.github.com',
-			},
-		]);
-		sourceControlImportService.getLocalCredentialsFromDb.mockResolvedValue([credential]);
-		sourceControlImportService.getRemoteCredentialsFromFiles.mockResolvedValue([
-			{ ...credential, data: { appId: '', server: '' } },
-		]);
-
-		const result = await sourceControlStatusService.getStatus(globalAdminUser, {
-			direction: 'pull',
-			verbose: false,
-			preferLocalVersion: false,
-		});
-
-		expect(result).not.toEqual(
-			expect.arrayContaining([expect.objectContaining({ type: 'credential' })]),
-		);
 	});
 });

@@ -77,13 +77,15 @@ export function sanitizeCredentialData(
 export function mergeRemoteCrendetialDataIntoLocalCredentialData({
 	local,
 	remote,
+	fieldsWithDefault = new Set(),
 }: {
 	local: ICredentialDataDecryptedObject;
 	remote: ICredentialDataDecryptedObject;
+	fieldsWithDefault?: ReadonlySet<string>;
 }): ICredentialDataDecryptedObject {
 	return mergeCredentialData({
 		existing: local,
-		incoming: sanitizeCredentialData(remote),
+		incoming: omitBlankFieldsWithDefault(sanitizeCredentialData(remote), fieldsWithDefault),
 		arrays: 'merge-by-index',
 	});
 }

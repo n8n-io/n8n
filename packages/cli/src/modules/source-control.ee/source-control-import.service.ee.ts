@@ -1390,8 +1390,6 @@ export class SourceControlImportService {
 				}
 
 				const newCredentialObject = new Credentials({ id, name }, type);
-				// A stub carries a field left at its default as `''`. Stored that way, it would win over
-				// the default at runtime, so leave such fields out.
 				const fieldsWithDefault = getFieldsWithStringDefault(
 					this.credentialsService.getCredentialTypePropertiesWithParents(type),
 				);
@@ -1407,10 +1405,9 @@ export class SourceControlImportService {
 					const mergedData = mergeRemoteCrendetialDataIntoLocalCredentialData({
 						local: localData,
 						remote: data,
+						fieldsWithDefault,
 					});
-					await newCredentialObject.setData(
-						omitBlankFieldsWithDefault(mergedData, fieldsWithDefault, data),
-					);
+					await newCredentialObject.setData(mergedData);
 				} else {
 					// This is a safe guard, in principle remote data should already be sanitized
 					// This prevents importing invalid data that should have not been synched in the first place
