@@ -20,6 +20,7 @@ import type { IBinaryData } from 'n8n-workflow';
 
 import type { ImportedSandboxFile } from '../agent-sandbox-files.service';
 import type { AgentTurnRequest } from '../agent-turn-execution.service';
+import type { CancelBackgroundJobOutcome } from '../background/agent-background-job.service';
 import type { SubAgentJobReceipt } from '../background/sub-agent-background-runner';
 import type {
 	CloudBrowserCredentialPolicy,
@@ -166,6 +167,18 @@ interface SystemAgentTurnBase<TLease> {
 	 * Empty when the jobs cannot be read.
 	 */
 	listRunningBackgroundJobs(): Promise<SystemAgentRunningBackgroundJob[]>;
+	/**
+	 * Cancels a background job of this thread. Gives `not-found` for a job of another thread. The
+	 * agent gets the outcome here, so the ended job does not wake it. When the job is cancelled,
+	 * this also waits for the release of its cloud browser.
+	 */
+	cancelBackgroundJob(jobId: string): Promise<SystemAgentBackgroundJobCancellation>;
+}
+
+/** What a cancel of a background job did. */
+export interface SystemAgentBackgroundJobCancellation {
+	outcome: CancelBackgroundJobOutcome;
+	jobThreadId?: string;
 }
 
 /** A background job of the thread that has not ended. */

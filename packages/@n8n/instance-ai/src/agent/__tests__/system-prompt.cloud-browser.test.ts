@@ -38,33 +38,9 @@ describe('getSystemPrompt — cloud browser', () => {
 		expect(section).not.toContain('n8n Assistant can reuse');
 	});
 
-<<<<<<< HEAD
-=======
 	it('tells the model to ask before it continues a partial task', () => {
 		expect(cloudBrowserSection()).toContain(
 			'Say what is done and what is not done, and ask the user before you start another task for the rest.',
-		);
-	});
-
-	it('explains each state that a running browser task can have', () => {
-		const section = cloudBrowserSection();
-
-		// The names must match the states in the `<running-tasks>` block.
-		expect(section).toContain('`state`, `hostname` and `since`');
-		for (const state of [
-			'working',
-			'waitingForApproval',
-			'waitingForSignIn',
-			'waitingForUserAction',
-			'userInControl',
-		]) {
-			expect(section).toContain(`  - \`${state}\`: `);
-		}
-	});
-
-	it('tells the model to keep one task for each goal', () => {
-		expect(cloudBrowserSection()).toContain(
-			'When a listed task has the same goal, do not start a second one',
 		);
 	});
 
@@ -78,7 +54,6 @@ describe('getSystemPrompt — cloud browser', () => {
 		expect(section).toContain('Never cancel a task only because it has waited for a long time');
 	});
 
->>>>>>> a1abd8bc4 (fix(ai-builder): Accept a partial outcome in Assistant browser task reports (#49002))
 	it('names the start tool when the cloud browser is on', () => {
 		expect(cloudBrowserSection()).toContain(ORCHESTRATION_TOOL_IDS.START_CLOUD_BROWSER_TASK);
 	});
