@@ -7,6 +7,7 @@ import {
 	SUB_AGENT_TASK_DIFFICULTIES,
 	type AgentJsonConfig,
 } from '@n8n/api-types';
+import { MockLanguageModelV3 } from 'ai/test';
 import type { JSONSchema7 } from 'json-schema';
 import { UserError } from '@n8n/errors';
 
@@ -434,13 +435,12 @@ describe('buildFromJson()', () => {
 		);
 
 		const loadSkill = agent.declaredTools.find((t) => t.name === 'load_skill');
-		expect(loadSkill).toBeDefined();
 		expect(loadSkill?.description).not.toContain('Summarize notes');
 		expect(loadSkill?.systemInstruction).toBeUndefined();
 
 		const loaded = (await loadSkill!.handler?.({ skillId: 'summarize_notes' }, {})) as {
 			type?: string;
-			value?: Array<{ type: string; text: string }>;
+			value?: { type: string; text: string }[];
 		};
 		expect(loaded.type).toBe('content');
 		const loadedText = (loaded.value ?? []).map((part) => part.text).join('\n');
@@ -476,6 +476,99 @@ describe('buildFromJson()', () => {
 			ok: false,
 			success: false,
 		});
+	});
+
+	describe('skill changes between chat turns', () => {
+		const usage = {
+			inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+			outputTokens: { total: 5, text: 5, reasoning: 0 },
+		};
+		const answer: Awaited<ReturnType<MockLanguageModelV3['doGenerate']>> = {
+			content: [{ type: 'text', text: 'I read the skill.' }],
+			finishReason: { unified: 'stop', raw: 'stop' },
+			usage,
+			warnings: [],
+		};
+
+		const build = async (
+			model: MockLanguageModelV3,
+			instructions: string,
+			previewChat = true,
+			versionId?: string,
+		) =>
+			await buildFromJson(
+				makeConfig({ skills: [{ type: 'skill', id: 'word', versionId }] }),
+				{},
+				{
+					model,
+					toolExecutor: makeMockToolExecutor(),
+					credentialProvider: makeMockCredentialProvider(),
+					memoryFactory: makeMockMemoryFactory(),
+					previewChat,
+					skills: { word: { name: 'Word', description: 'Return one word.', instructions } },
+				},
+			);
+
+		async function readSkill(instructions: string) {
+			const model = new MockLanguageModelV3({
+				doGenerate: [
+					{
+						content: [
+							{
+								type: 'tool-call',
+								toolCallId: 'load-word',
+								toolName: 'load_skill',
+								input: '{"skillId":"word"}',
+							},
+						],
+						finishReason: { unified: 'tool-calls', raw: 'tool-calls' },
+						usage,
+						warnings: [],
+					},
+					answer,
+				],
+			});
+			const agent = await build(model, instructions);
+			const { messages } = await agent.generate('Read the word skill.');
+			return { messages, calls: model.doGenerateCalls };
+		}
+
+		async function askAgain(instructions: string, previewChat = true, versionId?: string) {
+			const { messages } = await readSkill('Return BUTTER.');
+			const model = new MockLanguageModelV3({ doGenerate: answer });
+			const agent = await build(model, instructions, previewChat, versionId);
+			await agent.generate([
+				...messages,
+				{ role: 'user', content: [{ type: 'text', text: 'What is the word?' }] },
+			]);
+			return model.doGenerateCalls[0].prompt;
+		}
+
+		it('gives the preview agent new instructions on the first call after a save', async () => {
+			const prompt = await askAgain('Return CHEESE.');
+			expect(JSON.stringify(prompt)).toContain('Return BUTTER.');
+			expect(JSON.stringify(prompt)).toContain('I read the skill.');
+			expect(JSON.stringify(prompt.at(-1))).toContain('Return CHEESE.');
+		});
+
+		it('loads the saved skill on demand in a new thread', async () => {
+			const { calls } = await readSkill('Return CHEESE.');
+			expect(JSON.stringify(calls[0].prompt)).not.toContain('Return CHEESE.');
+			expect(JSON.stringify(calls[1].prompt)).toContain('Return CHEESE.');
+		});
+
+		it.each([
+			['an unchanged skill', 'Return BUTTER.', true, undefined],
+			['a pinned version', 'Return CHEESE.', true, 'c6fc0102-072f-46dc-a22e-3ca2b0cfd780'],
+			['a non-preview run', 'Return CHEESE.', false, undefined],
+		] as const)(
+			'skips the preview update for %s',
+			async (_, instructions, previewChat, versionId) => {
+				const prompt = await askAgain(instructions, previewChat, versionId);
+				expect(JSON.stringify(prompt.at(-1))).toContain('What is the word?');
+				expect(JSON.stringify(prompt)).not.toContain('Return CHEESE.');
+			},
+		);
 	});
 
 	it('throws when a configured skill ref is missing its stored body', async () => {

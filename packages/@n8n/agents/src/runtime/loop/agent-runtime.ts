@@ -54,6 +54,7 @@ import type {
 import type { GuardrailModelCallOutcome, GuardrailStop } from '../../types/sdk/guardrail';
 import { isRuntimeContextCue } from '../../sdk/message';
 import { detectLoadedSkills, detectSeenSkillVersions } from '../../skills/loaded-skills';
+import { formatLoadedSkill } from '../../skills/tools';
 import type {
 	AgentMessage,
 	ContentToolCall,
@@ -1212,7 +1213,7 @@ export class AgentRuntime {
 			list,
 		);
 		const hostVolatileInstructions = await this.resolveVolatileInstructions(options?.persistence);
-		const skillUpdates = this.addSkillUpdates(ctx);
+		const skillUpdates = await this.addSkillUpdates(ctx);
 		await this.addContextCues(ctx);
 		const prompt = this.context.buildModelPrompt({
 			list,
@@ -1249,7 +1250,7 @@ export class AgentRuntime {
 	 * compaction hid a load, the model must call `load_skill` again, and that call
 	 * returns the current state.
 	 */
-	private addSkillUpdates(ctx: PreparedLoopContext): CustomAgentMessage[] {
+	private async addSkillUpdates(ctx: PreparedLoopContext): Promise<CustomAgentMessage[]> {
 		const source = this.config.skillSource;
 		const shouldCheck = source?.shouldAppendSkillUpdates;
 		if (!source || !shouldCheck) return [];
@@ -1264,7 +1265,7 @@ export class AgentRuntime {
 			const label = JSON.stringify(entry?.name ?? skillId);
 			const id = JSON.stringify(skillId);
 			let skillUpdate: CustomAgentMessages['runtimeSkillUpdate']['skillUpdate'];
-			if (current === null) {
+			if (!entry) {
 				skillUpdate = {
 					skillId,
 					version: null,
@@ -1273,14 +1274,19 @@ export class AgentRuntime {
 				};
 			} else {
 				const restored = seen === null;
+				const skill = source.includeSkillContentInUpdates ? await source.loadSkill(skillId) : null;
+				let content = restored
+					? `Skill ${label} (id ${id}) is available again. Load it with load_skill before you follow it.`
+					: `Skill ${label} (id ${id}) changed after you loaded it. Load it again with load_skill before you follow it. Do not use the earlier copy.`;
+				if (skill) {
+					content = `Skill ${label} (id ${id}) changed. Use these instructions in place of the earlier copy.\n\n${formatLoadedSkill(skill, entry, source.registry)}`;
+				}
 				skillUpdate = {
 					skillId,
-					version: current,
-					name: entry?.name,
+					version: entry.hash,
+					name: entry.name,
 					change: restored ? 'restored' : 'updated',
-					content: restored
-						? `Skill ${label} (id ${id}) is available again. Load it with load_skill before you follow it.`
-						: `Skill ${label} (id ${id}) changed after you loaded it. Load it again with load_skill before you follow it. Do not use the earlier copy.`,
+					content,
 				};
 			}
 			updates.push({ type: 'custom', data: { type: 'n8n:runtime-skill-update', skillUpdate } });

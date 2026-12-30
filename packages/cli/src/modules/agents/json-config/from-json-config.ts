@@ -253,6 +253,12 @@ export async function buildFromJson(
 		options.skills ?? {},
 		createRuntimeSkillRegistry,
 	);
+	if (options.previewChat && config.skills?.length) {
+		// A previous load_skill result can still be in the thread after a skill save.
+		const followed = new Set(config.skills.filter((ref) => !ref.versionId).map((ref) => ref.id));
+		configuredSkillSource.shouldAppendSkillUpdates = (skillId) => followed.has(skillId);
+		configuredSkillSource.includeSkillContentInUpdates = true;
+	}
 	agent.instructions(buildInstructions(config, options));
 
 	// Tools
