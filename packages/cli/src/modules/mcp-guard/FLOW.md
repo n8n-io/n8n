@@ -50,7 +50,7 @@ The safe testing PostHog flag (`140_agent_safe_testing`, boolean `true` or varia
 - `SafeTestingFlagGate` reads the flag for the user of the preview chat. Other runs do not read it.
 - `AgentRuntimeLoaderService` builds a fresh runtime for each run with the user's current flag value. When the flag changes, the next message gets a runtime with the new value.
 - A model comparison starts only when the flag is on for the user who starts it.
-- For local work, set `N8N_FEATURE_FLAG_OVERRIDES='{"140_agent_safe_testing":true}'`.
+- For local work, set `N8N_FEATURE_FLAG_OVERRIDES='{"140_agent_safe_testing":"test"}'`.
 
 ### 2.2 Hydration
 

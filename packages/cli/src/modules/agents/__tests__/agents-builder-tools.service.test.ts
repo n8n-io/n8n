@@ -3467,15 +3467,11 @@ describe('AgentsBuilderToolsService', () => {
 			const result = await getCallAgentTool(service).handler!({ message: 'Send an email' }, ctx);
 
 			expect(agentTestRunService.executeDraftRun).not.toHaveBeenCalled();
-			const previewPath = `/projects/${projectId}/agents/${agentId}?openPreview=true`;
 			expect(result).toEqual({
-				status: 'unavailable',
+				status: 'error',
 				code: 'test_run_unavailable',
-				message: expect.stringMatching(/isn't available yet\. Nothing ran, .*real messages/),
-				previewPath,
-				nextStep: expect.stringContaining('Do not retry'),
+				message: expect.stringContaining('Test runs are not available'),
 			});
-			expect(result).toHaveProperty('message', expect.stringContaining(previewPath));
 		});
 
 		it('does not resume an approval when the safe testing flag is off', async () => {
@@ -3489,12 +3485,7 @@ describe('AgentsBuilderToolsService', () => {
 			);
 
 			expect(agentTestRunService.resumeDraftApproval).not.toHaveBeenCalled();
-			expect(agentTestRunService.executeDraftRun).not.toHaveBeenCalled();
-			expect(result).toMatchObject({
-				status: 'unavailable',
-				code: 'test_run_unavailable',
-				message: expect.stringContaining("tool call that waited for approval didn't run"),
-			});
+			expect(result).toMatchObject({ status: 'error', code: 'test_run_unavailable' });
 		});
 
 		it('resumes an approval in test mode', async () => {

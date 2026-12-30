@@ -556,29 +556,6 @@ export interface BuilderTools {
 	shared: BuiltTool[];
 }
 
-/**
- * The result of a test call while safe testing is off for the user. It is not an error: the feature
- * is not released to this user yet. Preview chat runs live in that case, so the text must warn.
- */
-function describeUnavailableTestRun(previewPath: string, isResume: boolean) {
-	const outcome = isResume
-		? "The test stopped, the tool call that waited for approval didn't run, and nothing is broken."
-		: 'Nothing ran, and nothing is broken.';
-	return {
-		status: 'unavailable',
-		code: 'test_run_unavailable',
-		message:
-			`Testing agents from the Assistant isn't available yet. ${outcome} ` +
-			`You can try the agent in Preview chat at ${previewPath}. Preview chat uses the agent's real ` +
-			'tools and credentials, so it can send real messages and change real data.',
-		previewPath,
-		nextStep:
-			'Do not retry this tool, and do not present this result as an error or a failed test. ' +
-			'Tell the user what the message says, with the Preview link and the warning about real ' +
-			'tools and data. Do not say that you tested the agent.',
-	};
-}
-
 @Service()
 export class AgentsBuilderToolsService {
 	constructor(
@@ -999,10 +976,8 @@ export class AgentsBuilderToolsService {
 					'Preview chat, not channel integrations (triggers, platform context, delivery, or ' +
 					'replies). When the result has simulated: true, external tool calls were simulated or ' +
 					'blocked, so no real emails, messages, or writes were sent, and the result reports how ' +
-					'each tool call ran (simulated, blocked, or local). When testing from the Assistant ' +
-					'is not available yet, the tool returns status "unavailable", and its message says ' +
-					'what did not run. That is not an error: do not retry, and follow the nextStep in ' +
-					'the result. Always describe simulated ' +
+					'each tool call ran (simulated, blocked, or local). When test runs are not available, ' +
+					'the tool returns an error and nothing runs. Always describe simulated ' +
 					'actions honestly as what the agent would have done in the test run (for example, ' +
 					'"in the test run it would have sent an email"), never as completed real actions. ' +
 					'Omit sessionId to start a new test conversation. To continue one, pass the exact ' +
@@ -1035,7 +1010,11 @@ export class AgentsBuilderToolsService {
 					const previewPath = buildAgentTestPath(projectId, agentId);
 					// The assistant never runs the draft live: without the safe testing flag it fails closed.
 					if (!(await this.safeTestingFlagGate.isEnabled(user))) {
-						return describeUnavailableTestRun(previewPath, ctx.resumeData !== undefined);
+						return {
+							status: 'error',
+							code: 'test_run_unavailable',
+							message: `Test runs are not available, so this message did not run. To try the agent, the user can open Preview chat at ${previewPath}.`,
+						};
 					}
 					try {
 						const { result, sessionNote } = await this.runDraftTest(

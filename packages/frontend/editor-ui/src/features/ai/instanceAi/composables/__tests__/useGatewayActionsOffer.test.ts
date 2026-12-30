@@ -255,7 +255,7 @@ describe('useGatewayActionsOffer', () => {
 	});
 
 	it.each([
-		{ status: 'unavailable', code: 'test_run_unavailable' },
+		{ status: 'error', code: 'test_run_unavailable' },
 		{ status: 'error' },
 		{ status: 'success' },
 	])('offers and counts the actions after a test that returned %o', async (result) => {
