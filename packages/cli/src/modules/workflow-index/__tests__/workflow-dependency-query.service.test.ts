@@ -3,7 +3,9 @@ import { GLOBAL_MEMBER_ROLE, GLOBAL_OWNER_ROLE } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type {
 	CredentialsRepository,
+	Project,
 	ProjectRelationRepository,
+	SharedWorkflowRepository,
 	SharedWorkflow,
 	User,
 	WorkflowDependencyRepository,
@@ -36,6 +38,7 @@ describe('WorkflowDependencyQueryService', () => {
 	const agentUsageProvider = mock<AgentUsageProviderProxy>();
 	const mcpServerUsageProvider = mock<McpServerUsageProviderProxy>();
 	const moduleRegistry = mock<ModuleRegistry>();
+	const sharedWorkflowRepository = mock<SharedWorkflowRepository>();
 
 	const service = new WorkflowDependencyQueryService(
 		dependencyRepository,
@@ -49,6 +52,7 @@ describe('WorkflowDependencyQueryService', () => {
 		agentUsageProvider,
 		mcpServerUsageProvider,
 		moduleRegistry,
+		sharedWorkflowRepository,
 	);
 
 	const user = mock<User>({ id: 'user-1' });
@@ -182,6 +186,9 @@ describe('WorkflowDependencyQueryService', () => {
 				{ serverId: 'server-2', resourceId: 'wf-1', versions: ['draft'] },
 			]);
 			mcpServerUsageProvider.findMcpServerSummaries.mockResolvedValue([salesTools, supportDesk]);
+			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
+				new Map([['wf-1', mock<Project>({ id: 'project-1' })]]),
+			);
 		});
 
 		it('counts the servers that use each workflow', async () => {
@@ -233,6 +240,7 @@ describe('WorkflowDependencyQueryService', () => {
 					type: 'mcpServerUsage',
 					projectId: 'project-2',
 					versions: ['draft'],
+					moved: true,
 				},
 			]);
 			expect(result['wf-1'].inaccessibleCount).toBe(0);
@@ -247,6 +255,19 @@ describe('WorkflowDependencyQueryService', () => {
 
 			expect(result).toEqual({});
 			expect(mcpServerUsageProvider.findMcpServerUsages).not.toHaveBeenCalled();
+		});
+
+		it('marks a server in another project as moved, and does not count it as affected by an unpublish', async () => {
+			const member = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			mcpServerUsageProvider.findMcpServerUsages.mockResolvedValue([
+				{ serverId: 'server-2', resourceId: 'wf-1', versions: ['draft', 'published'] },
+			]);
+			roleService.rolesWithScope.mockResolvedValue(['project:editor']);
+			projectRelationRepository.getAccessibleProjectsByRoles.mockResolvedValue(['project-1']);
+
+			const result = await service.getResourceDependencies(['wf-1'], 'workflow', member);
+
+			expect(result['wf-1']).toEqual({ dependencies: [], inaccessibleCount: 1 });
 		});
 
 		it('drops a server that no longer exists', async () => {
@@ -471,6 +492,31 @@ describe('WorkflowDependencyQueryService', () => {
 				[sharedTable.id, ...chunks.map((chunk) => `dt-${chunk.length}`)].sort(),
 			);
 		});
+
+		it.each([
+			['draft first', ['draft'], ['published']],
+			['published first', ['published'], ['draft']],
+		] as const)(
+			'lists a server once with the versions of all its links in the folder (%s)',
+			async (_order, firstVersions, secondVersions) => {
+				workflowFinderService.findAllWorkflowIdsForUser.mockResolvedValue(['wf-1', 'wf-2']);
+				const server = (versions: readonly ('draft' | 'published')[]) => ({
+					type: 'mcpServerUsage' as const,
+					id: 'server-1',
+					name: 'Sales tools',
+					projectId: 'project-1',
+					versions: [...versions],
+				});
+				vi.spyOn(service, 'getResourceDependencies').mockResolvedValue({
+					'wf-1': { dependencies: [server(firstVersions)], inaccessibleCount: 0 },
+					'wf-2': { dependencies: [server(secondVersions)], inaccessibleCount: 0 },
+				});
+
+				await expect(service.getFolderDependencies('project-1', 'folder-1', user)).resolves.toEqual(
+					[{ ...server([]), versions: ['draft', 'published'] }],
+				);
+			},
+		);
 
 		it('does not query when the folder holds no workflows the user can read', async () => {
 			workflowFinderService.findAllWorkflowIdsForUser.mockResolvedValue([]);

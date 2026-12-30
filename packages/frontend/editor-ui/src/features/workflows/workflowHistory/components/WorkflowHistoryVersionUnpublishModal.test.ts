@@ -63,6 +63,15 @@ describe('WorkflowHistoryVersionUnpublishModal', () => {
 						projectId: 'proj-1',
 						versions: ['draft', 'published'],
 					},
+					// The workflow moved out of the project of this server, so it already refuses the tool.
+					{
+						type: 'mcpServerUsage',
+						id: 'server-3',
+						name: 'Old project server',
+						projectId: 'proj-2',
+						versions: ['draft', 'published'],
+						moved: true,
+					},
 					// Only the server draft has the tool, and its preview runs the saved workflow.
 					{
 						type: 'mcpServerUsage',
@@ -94,6 +103,7 @@ describe('WorkflowHistoryVersionUnpublishModal', () => {
 			`/${MCP_SERVER_VIEW}/proj-1/server-1`,
 		);
 		expect(queryByText('Draft assistant')).not.toBeInTheDocument();
+		expect(queryByText('Old project server')).not.toBeInTheDocument();
 		// This workflow's own dependencies keep working, so they stay out of the list
 		expect(queryByText('Slack account')).not.toBeInTheDocument();
 		expect(queryByText('Sub-workflow')).not.toBeInTheDocument();

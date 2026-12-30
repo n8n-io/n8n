@@ -20,7 +20,7 @@ export class McpServerUsageProviderService implements McpServerUsageProvider {
 		resourceType: DependencyResourceType,
 		resourceIds: string[],
 	): Promise<McpServerUsage[]> {
-		// No server tool uses a credential or a data table directly.
+		// This provider only indexes workflow, agent and skill tools.
 		if (resourceType === 'credential' || resourceType === 'dataTable') return [];
 		if (resourceIds.length === 0 || !(await this.gate.isEnabled())) return [];
 		const usages = await this.servers.findUsages(resourceType, resourceIds);

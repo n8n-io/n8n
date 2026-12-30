@@ -65,7 +65,12 @@ async function serverDependencies(agent: SuperAgentTest) {
 	return {
 		servers: (result?.dependencies ?? [])
 			.filter((dependency) => dependency.type === 'mcpServerUsage')
-			.map(({ name, projectId, versions }) => ({ name, projectId, versions }))
+			.map(({ name, projectId, versions, moved }) => ({
+				name,
+				projectId,
+				versions,
+				...(moved ? { moved } : {}),
+			}))
 			.sort((a, b) => a.name.localeCompare(b.name)),
 		inaccessibleCount: result?.inaccessibleCount ?? 0,
 		inaccessibleAffectedCount: result?.inaccessibleAffectedCount ?? 0,
@@ -99,8 +104,9 @@ describe('custom MCP servers in the workflow dependencies', () => {
 			servers: [
 				{ name: 'Campaigns', projectId: marketing.id, versions: ['draft', 'published'] },
 				{ name: 'Drafts', projectId: marketing.id, versions: ['draft'] },
-				{ name: 'Sales drafts', projectId: sales.id, versions: ['draft'] },
-				{ name: 'Sales tools', projectId: sales.id, versions: ['draft', 'published'] },
+				// The workflow belongs to Marketing, so the Sales servers can no longer run it.
+				{ name: 'Sales drafts', projectId: sales.id, versions: ['draft'], moved: true },
+				{ name: 'Sales tools', projectId: sales.id, versions: ['draft', 'published'], moved: true },
 			],
 			inaccessibleCount: 0,
 			inaccessibleAffectedCount: 0,
@@ -108,14 +114,14 @@ describe('custom MCP servers in the workflow dependencies', () => {
 		});
 	});
 
-	it('names the servers of readable projects, and counts only the published others as affected by an unpublish', async () => {
+	it('names the servers of readable projects, and counts no server of another project as affected by an unpublish', async () => {
 		await expect(serverDependencies(testServer.authAgentFor(editor))).resolves.toEqual({
 			servers: [
 				{ name: 'Campaigns', projectId: marketing.id, versions: ['draft', 'published'] },
 				{ name: 'Drafts', projectId: marketing.id, versions: ['draft'] },
 			],
 			inaccessibleCount: 2,
-			inaccessibleAffectedCount: 1,
+			inaccessibleAffectedCount: 0,
 			hiddenServers: 2,
 		});
 	});
