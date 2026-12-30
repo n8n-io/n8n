@@ -15,11 +15,7 @@ import type {
 	StatusResult,
 } from 'simple-git';
 
-import {
-	buildHttpsGitConfig,
-	buildSshCommand,
-	HTTPS_GIT_ALLOW_CONFIG,
-} from '@/modules/promotions.ee/promotions-git.utils';
+import { buildHttpsGitConfig, buildSshCommand, HTTPS_GIT_ALLOW_CONFIG } from '@/utils/git-remote';
 import { OwnershipService } from '@/services/ownership.service';
 
 import {

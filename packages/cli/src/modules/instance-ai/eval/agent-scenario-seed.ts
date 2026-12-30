@@ -3,7 +3,7 @@ import type { InstanceAiEvalAgentScenarioSeed } from '@n8n/api-types';
 import { createEvalAgent, extractText } from '@n8n/instance-ai';
 import { jsonParse } from 'n8n-workflow';
 
-import { buildDateAnchors } from './date-anchors';
+import { buildDateAnchors } from '@/llm-mock/date-anchors';
 
 // ---------------------------------------------------------------------------
 // Phase 1 for agent scenarios. Workflows get LLM-generated trigger pin data

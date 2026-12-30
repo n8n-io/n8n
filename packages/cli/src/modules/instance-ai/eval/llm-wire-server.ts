@@ -4,7 +4,7 @@ import type { EvalLlmMockHandler, EvalMockHttpResponse } from 'n8n-core';
 import type { IHttpRequestOptions, INode } from 'n8n-workflow';
 import { type Server } from 'node:http';
 
-import { isMockErrorSentinel } from './mock-handler';
+import { isMockErrorSentinel } from '@/llm-mock/mock-handler';
 import {
 	buildOpenAiErrorEnvelope,
 	extractRequestModel,

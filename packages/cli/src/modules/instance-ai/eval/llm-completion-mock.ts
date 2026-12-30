@@ -16,7 +16,7 @@ import type { EvalLlmMockHandler, EvalMockHttpResponse } from 'n8n-core';
 import { OperationalError } from '@n8n/errors';
 import { z } from 'zod/v3';
 
-import { redactSecretKeys, redactSecretValuePatterns } from './request-sanitizer';
+import { redactSecretKeys, redactSecretValuePatterns } from '@/llm-mock/request-sanitizer';
 import {
 	conformContentToSchema,
 	discoverStructuredOutputSchema,

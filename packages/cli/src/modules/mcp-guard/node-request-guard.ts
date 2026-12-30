@@ -3,10 +3,7 @@ import { Container } from '@n8n/di';
 import type { EvalLlmMockHandler } from 'n8n-core';
 import type { IHttpRequestOptions, INode } from 'n8n-workflow';
 
-import {
-	type CredentialCarrier,
-	hideCredentialCarriers,
-} from '../instance-ai/eval/request-sanitizer';
+import { type CredentialCarrier, hideCredentialCarriers } from '@/llm-mock/request-sanitizer';
 
 import { HttpSimulator, isGenericHttpNode } from './http-simulator';
 import type { HydrationModel } from './hydration-llm';

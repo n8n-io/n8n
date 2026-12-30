@@ -8,11 +8,13 @@ import { promisify } from 'node:util';
 
 import { startSelfSignedGitServer } from '@test/self-signed-git-server';
 
+import { buildHttpsGitConfig } from '@/utils/git-remote';
+
 import { STALE_GIT_LOCK_AGE_MS } from '../constants';
 import { PromotionLockLostError } from '../promotion-environment-lock.service';
 import { PromotionGitError } from '../promotions-git.error';
 import { PromotionsGitService } from '../promotions-git.service';
-import { buildHttpsGitConfig } from '../promotions-git.utils';
+
 import { createGitRemoteSeed, type TestRemote } from './utils/git-remote-fixture';
 
 describe('Promotion Git credentials', () => {

@@ -15,8 +15,12 @@ import { NodeOperationError } from 'n8n-workflow';
 import { OperationalError } from '@n8n/errors';
 import { z } from 'zod/v3';
 
-import { buildDateAnchors } from './date-anchors';
-import { redactSecretKeys, redactSecretValuePatterns, truncateForLlm } from './request-sanitizer';
+import { buildDateAnchors } from '@/llm-mock/date-anchors';
+import {
+	redactSecretKeys,
+	redactSecretValuePatterns,
+	truncateForLlm,
+} from '@/llm-mock/request-sanitizer';
 
 const NODE_MOCK_PROMPT = `You produce the output of ONE run of an n8n node in a workflow evaluation. The node talks to a service the evaluation cannot reach: a database, an SMTP server, a message queue or a file server.
 

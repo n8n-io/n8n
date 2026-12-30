@@ -13,7 +13,7 @@ import type { AgentEvaluationPreparation } from '@/modules/agents/evaluation/age
 import { EvalAgentExecutionService } from '../agent-execution.service';
 import { generateAgentScenarioSeed } from '../agent-scenario-seed';
 import { createMcpMockFetch } from '../mcp-mock-fetch';
-import { createLlmMockHandler } from '../mock-handler';
+import { createLlmMockHandler } from '@/llm-mock/mock-handler';
 import { asStreamingAgent } from './streaming-agent.fixture';
 
 vi.mock('@/modules/agents/evaluation/agent-evaluation.service', () => ({
@@ -22,7 +22,7 @@ vi.mock('@/modules/agents/evaluation/agent-evaluation.service', () => ({
 vi.mock('@/utils/ai-proxy-fetch', () => ({ createAiProxyFetch: vi.fn(() => vi.fn()) }));
 vi.mock('../agent-scenario-seed', () => ({ generateAgentScenarioSeed: vi.fn() }));
 vi.mock('../mcp-mock-fetch', () => ({ createMcpMockFetch: vi.fn(() => vi.fn()) }));
-vi.mock('../mock-handler', () => ({ createLlmMockHandler: vi.fn() }));
+vi.mock('@/llm-mock/mock-handler', () => ({ createLlmMockHandler: vi.fn() }));
 
 const agentEvaluation = mock<AgentEvaluationService>();
 const user = mock<User>({ id: 'user-1' });

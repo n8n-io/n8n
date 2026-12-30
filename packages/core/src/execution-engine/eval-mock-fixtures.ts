@@ -8,7 +8,7 @@
  * 512×512 canvas (`evalCanvasPng`) that strict decoders and image tools accept.
  *
  * Used by:
- *  - packages/cli/src/modules/instance-ai/eval/mock-handler.ts — synthesize
+ *  - packages/cli/src/llm-mock/mock-handler.ts — synthesize
  *    binary HTTP responses for file-download endpoints.
  *  - packages/cli/src/modules/instance-ai/eval/pin-data-generator.ts —
  *    supply binary input items to upload nodes that read `$binary.data`.

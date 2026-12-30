@@ -19,8 +19,8 @@ import { UserError } from '@n8n/errors';
 
 import { NON_HTTP_NODE_TYPES } from '@/modules/agents/simulation/non-http-node-types';
 
-import { buildDateAnchors } from './date-anchors';
-import { extractNodeConfig } from './node-config';
+import { buildDateAnchors } from '@/llm-mock/date-anchors';
+import { extractNodeConfig } from '@/llm-mock/node-config';
 
 export { isAiRootNodeType };
 

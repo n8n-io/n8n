@@ -44,7 +44,7 @@ vi.mock('../data-table-rows', async (importOriginal) => ({
 vi.mock('../pin-data-generator', () => ({
 	generatePinData: vi.fn(),
 }));
-vi.mock('../mock-handler', () => ({
+vi.mock('@/llm-mock/mock-handler', () => ({
 	createLlmMockHandler: vi.fn(),
 }));
 vi.mock('../node-run-mock', () => ({
@@ -143,7 +143,7 @@ import { EvalExecutionService } from '../execution.service';
 import type { EvalSimGym } from '../sim-gym';
 import { EvalMockedCredentialsHelper } from '../eval-mocked-credentials-helper';
 import { createMcpMockFetch } from '../mcp-mock-fetch';
-import { createLlmMockHandler } from '../mock-handler';
+import { createLlmMockHandler } from '@/llm-mock/mock-handler';
 import { createNodeRunMockHandler } from '../node-run-mock';
 import { createWebSearchMock } from '../web-search-mock';
 import { generatePinData } from '../pin-data-generator';

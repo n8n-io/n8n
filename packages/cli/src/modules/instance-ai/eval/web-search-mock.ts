@@ -1,7 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
 import { OperationalError } from '@n8n/errors';
 
-import { buildDateAnchors } from './date-anchors';
+import { buildDateAnchors } from '@/llm-mock/date-anchors';
 import { generateJson } from './mock-utils';
 
 // ---------------------------------------------------------------------------

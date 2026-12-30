@@ -3,8 +3,8 @@ import { Container, Service } from '@n8n/di';
 import type { EvalMockHttpResponse } from 'n8n-core';
 import { HTTP_REQUEST_NODE_TYPE, type IHttpRequestOptions, type INode } from 'n8n-workflow';
 
-import type { SignalAwareMockHandler } from '../instance-ai/eval/mock-handler';
-import { redactEndpoint } from '../instance-ai/eval/request-sanitizer';
+import type { SignalAwareMockHandler } from '@/llm-mock/mock-handler';
+import { redactEndpoint } from '@/llm-mock/request-sanitizer';
 
 import { GUARDED_CALL_TIMEOUT_MS } from './mcp-guard-fetch';
 import type { NodeRequestGuardScope } from './node-request-guard';
@@ -85,7 +85,7 @@ export class HttpSimulator {
 		signal: AbortSignal,
 	): Promise<EvalMockHttpResponse> {
 		// The mock does not throw. It answers a failure with an error marker, so check for the marker.
-		const { isMockErrorSentinel } = await import('../instance-ai/eval/mock-handler.js');
+		const { isMockErrorSentinel } = await import('@/llm-mock/mock-handler.js');
 		try {
 			const res = await handler(options, node, signal);
 			if (res === undefined || isMockErrorSentinel(res)) {
@@ -124,7 +124,7 @@ export class HttpSimulator {
 
 	private async createHandler(scope: NodeRequestGuardScope): Promise<SignalAwareMockHandler> {
 		// Load the mock only when a chat needs it. It brings the eval code of Instance AI.
-		const { createLlmMockHandler } = await import('../instance-ai/eval/mock-handler.js');
+		const { createLlmMockHandler } = await import('@/llm-mock/mock-handler.js');
 		return createLlmMockHandler({ model: scope.model, redactSecrets: true, chat: true });
 	}
 

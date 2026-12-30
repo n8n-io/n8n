@@ -2,7 +2,7 @@ import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
 import type { INode } from 'n8n-workflow';
 
-import { createLlmMockHandler } from '../../instance-ai/eval/mock-handler';
+import { createLlmMockHandler } from '@/llm-mock/mock-handler';
 import { HttpSimulator } from '../http-simulator';
 import type { HydrationModel } from '../hydration-llm';
 import { createNodeRequestGuard } from '../node-request-guard';
