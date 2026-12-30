@@ -1,5 +1,5 @@
 import { Tool } from '@n8n/agents';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { DOMAIN_TOOL_IDS } from '../tool-ids';
 

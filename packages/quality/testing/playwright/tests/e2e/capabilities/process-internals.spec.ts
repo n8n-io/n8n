@@ -13,6 +13,7 @@ import {
 } from '../../../utils/process-internals';
 import { resolveFromRoot } from '../../../utils/path-helper';
 
+// Counts what is in memory, so no other spec may leave work on this stack
 test.use({ capability: { env: { TEST_ISOLATION: 'process-internals' } } });
 
 /** Collections each process role must report, whatever the execution mode. */

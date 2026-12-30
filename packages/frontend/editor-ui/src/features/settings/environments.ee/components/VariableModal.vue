@@ -7,8 +7,6 @@ import {
 	N8nFormInput,
 	N8nInputLabel,
 	N8nButton,
-	N8nSelect,
-	N8nOption,
 	N8nCallout,
 	N8nText,
 	N8nIcon,
@@ -16,6 +14,7 @@ import {
 	N8nDialogBody,
 	N8nDialogFooter,
 } from '@n8n/design-system';
+import { N8nSelect, N8nOption } from '@n8n/design-system/legacy';
 import type { Rule, RuleGroup } from '@/Interface';
 import type { EnvironmentVariable, VariableModalOptions } from '../environments.types';
 import { useEnvironmentsStore } from '../environments.store';
@@ -68,7 +67,11 @@ function getInitialProjectId() {
 	if (props.destination?.kind === 'pending') return props.destination.id;
 	if (props.variable) return props.variable.project?.id;
 	if (props.projectId !== undefined) return props.projectId;
-	return projectsStore.currentProjectId;
+	if (projectsStore.currentProject) return projectsStore.currentProject.id;
+	// Outside a project, users who cannot create global variables start in their personal project.
+	const canCreateGlobal = getResourcePermissions(usersStore.currentUser?.globalScopes).variable
+		?.create;
+	return canCreateGlobal ? undefined : projectsStore.personalProject?.id;
 }
 
 const form = reactive<{
@@ -180,7 +183,7 @@ const showScopeField = computed(() => {
 		!props.destination &&
 		props.mode === 'new' &&
 		props.projectId === undefined &&
-		!projectsStore.currentProjectId
+		!projectsStore.currentProject
 	);
 });
 

@@ -8,7 +8,7 @@ import type {
 export class XAiApi implements ICredentialType {
 	name = 'xAiApi';
 
-	displayName = 'xAi';
+	displayName = 'xAI';
 
 	documentationUrl = 'xai';
 

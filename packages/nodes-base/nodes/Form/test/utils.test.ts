@@ -40,6 +40,7 @@ import {
 	FORM_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
 	WAIT_NODE_TYPE,
+	WorkflowConfigurationError,
 } from 'n8n-workflow';
 
 import {
@@ -60,6 +61,7 @@ import {
 	validateFormPageAuth,
 	generateFormUserAuthToken,
 	verifyFormUserAuthToken,
+	setFormAuthCookie,
 } from '../utils/utils';
 import { isIpAllowed } from '../../Webhook/utils';
 import type { Mock } from 'vitest';
@@ -939,6 +941,19 @@ describe('FormTrigger, formWebhook', () => {
 			expect(result).toEqual({ noWebhookResponse: true });
 		});
 
+		it('passes a configuration error of the flow start to the visitor, and hides other errors', async () => {
+			const ctx = mock<IWebhookFunctions>();
+			setupContext(ctx, { method: 'GET' });
+			const shown = new WorkflowConfigurationError(ctx.getNode(), 'SSO is not available');
+			ctx.beginN8nOAuth2Flow.mockRejectedValueOnce(shown);
+
+			await expect(formWebhook(ctx)).rejects.toBe(shown);
+
+			ctx.beginN8nOAuth2Flow.mockRejectedValueOnce(new Error('Unknown trusted source: x'));
+
+			await expect(formWebhook(ctx)).rejects.toThrow('Form OAuth2 flow failed');
+		});
+
 		// A value that isn't valid percent-encoding must read as no cookie, so the flow
 		// simply restarts instead of the request failing.
 		it('restarts the flow when the one-hop cookie value cannot be decoded', async () => {
@@ -1132,6 +1147,79 @@ describe('FormTrigger, formWebhook', () => {
 			});
 			expect(render).not.toHaveBeenCalled();
 			expect(result).toEqual({ noWebhookResponse: true });
+		});
+
+		it('marks the restart when the sign-in fails', async () => {
+			const ctx = mock<IWebhookFunctions>();
+			const { cookie } = setupContext(ctx, {
+				method: 'GET',
+				headers: { cookie: 'n8n-form-oauth=refused-token' },
+			});
+			ctx.validateN8nOAuth2Token.mockResolvedValue({ valid: false, reason: 'invalid_token' });
+			ctx.beginN8nOAuth2Flow.mockResolvedValue('http://localhost:5678/oauth/authorize?state=fresh');
+
+			await formWebhook(ctx);
+
+			expect(cookie).toHaveBeenCalledWith(
+				'n8n-form-oauth-retry',
+				'1',
+				expect.objectContaining({ httpOnly: true, path: '/form/test' }),
+			);
+		});
+
+		// The provider gives the same kind of token on each attempt, so a second restart would
+		// send the visitor between n8n and the provider without end.
+		it('stops with 403 when the token of the provider is refused again after a restart', async () => {
+			const ctx = mock<IWebhookFunctions>();
+			const { status, send, writeHead, clearCookie } = setupContext(ctx, {
+				method: 'GET',
+				headers: { cookie: 'n8n-form-oauth=refused-token; n8n-form-oauth-retry=1' },
+			});
+			ctx.validateN8nOAuth2Token.mockResolvedValue({ valid: false, reason: 'invalid_token' });
+
+			const result = await formWebhook(ctx);
+
+			expect(ctx.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+			expect(writeHead).not.toHaveBeenCalled();
+			expect(status).toHaveBeenCalledWith(403);
+			expect(send).toHaveBeenCalledWith('Sign-in failed');
+			expect(clearCookie).toHaveBeenCalledWith('n8n-form-oauth-retry', expect.any(Object));
+			expect(result).toEqual({ noWebhookResponse: true });
+		});
+
+		it('stops with 403 when the callback fails again after a restart', async () => {
+			const ctx = mock<IWebhookFunctions>();
+			const { status, send, writeHead } = setupContext(ctx, {
+				method: 'GET',
+				query: { code: 'the-code', state: 'the-state' },
+				headers: { cookie: 'n8n-form-oauth-retry=1' },
+			});
+			ctx.completeN8nOAuth2Flow.mockResolvedValue({ valid: false, reason: 'invalid_grant' });
+
+			const result = await formWebhook(ctx);
+
+			expect(ctx.beginN8nOAuth2Flow).not.toHaveBeenCalled();
+			expect(writeHead).not.toHaveBeenCalled();
+			expect(status).toHaveBeenCalledWith(403);
+			expect(send).toHaveBeenCalledWith('Sign-in failed');
+			expect(result).toEqual({ noWebhookResponse: true });
+		});
+
+		it('removes the restart mark when the sign-in succeeds', async () => {
+			const ctx = mock<IWebhookFunctions>();
+			const { render, clearCookie } = setupContext(ctx, {
+				method: 'GET',
+				headers: { cookie: 'n8n-form-oauth=as-token; n8n-form-oauth-retry=1' },
+			});
+			ctx.validateN8nOAuth2Token.mockResolvedValue({ valid: true, user: authedUser });
+
+			await formWebhook(ctx);
+
+			expect(clearCookie).toHaveBeenCalledWith('n8n-form-oauth-retry', expect.any(Object));
+			expect(render).toHaveBeenCalledWith(
+				'form-trigger',
+				expect.objectContaining({ authToken: 'as-token' }),
+			);
 		});
 
 		it('establishes the submitter identity on POST with a valid token', async () => {
@@ -4361,6 +4449,75 @@ describe('validateFormPageAuth', () => {
 		expect(res.writeHead).toHaveBeenCalledWith(
 			302,
 			expect.objectContaining({ Location: expect.stringContaining('/signin?redirect=') }),
+		);
+	});
+});
+
+// The browser sends a cookie to every path under its own. Each run's cookie has
+// its own name, so a shared path would send all unexpired run cookies with every
+// page request until the header grew too large.
+describe('setFormAuthCookie', () => {
+	const setup = (resumeFormUrl: string | Error) => {
+		const cookie = vi.fn();
+		const ctx = mock<IWebhookFunctions>();
+		ctx.getRequestObject.mockReturnValue({
+			headers: { host: 'localhost:5678' },
+			protocol: 'http',
+		} as unknown as Request);
+		ctx.getResponseObject.mockReturnValue({ cookie } as never);
+		ctx.evaluateExpression.mockImplementation(() => {
+			if (resumeFormUrl instanceof Error) throw resumeFormUrl;
+			return resumeFormUrl;
+		});
+		return { ctx, cookie };
+	};
+
+	it("scopes a run's cookie to that run's pages", () => {
+		const { ctx, cookie } = setup('http://localhost:5678/form-waiting/123?signature=abc');
+
+		setFormAuthCookie(ctx, 'token', { workflowId: 'wf-1', executionId: '123' });
+
+		expect(cookie).toHaveBeenCalledWith(
+			'n8n-form-auth-ex-123',
+			'token',
+			expect.objectContaining({ path: '/form-waiting/123' }),
+		);
+	});
+
+	it('keeps an instance path prefix in the run path', () => {
+		const { ctx, cookie } = setup('https://example.com/n8n/form-waiting/123');
+
+		setFormAuthCookie(ctx, 'token', { workflowId: 'wf-1', executionId: '123' });
+
+		expect(cookie).toHaveBeenCalledWith(
+			'n8n-form-auth-ex-123',
+			'token',
+			expect.objectContaining({ path: '/n8n/form-waiting/123' }),
+		);
+	});
+
+	it("scopes the trigger's cookie to the form-waiting base path", () => {
+		// The first page of a run is served before the trigger knows the run's id.
+		const { ctx, cookie } = setup('http://localhost:5678/form-waiting/123');
+
+		setFormAuthCookie(ctx, 'token', { workflowId: 'wf-1' });
+
+		expect(cookie).toHaveBeenCalledWith(
+			'n8n-form-auth-wf-wf-1',
+			'token',
+			expect.objectContaining({ path: '/form-waiting' }),
+		);
+	});
+
+	it('falls back to the root path when the form-waiting path is unknown', () => {
+		const { ctx, cookie } = setup(new Error('no resume URL'));
+
+		setFormAuthCookie(ctx, 'token', { workflowId: 'wf-1', executionId: '123' });
+
+		expect(cookie).toHaveBeenCalledWith(
+			'n8n-form-auth-ex-123',
+			'token',
+			expect.objectContaining({ path: '/' }),
 		);
 	});
 });

@@ -4,7 +4,8 @@ import { setActivePinia } from 'pinia';
 import { defineComponent } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
-import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 
@@ -179,6 +180,24 @@ describe('InstanceAiOnboardingView', () => {
 		expect(getByTestId('wizard-stub')).toHaveAttribute('data-step', 'search');
 		expect(getByTestId('wizard-stub')).toHaveAttribute('data-open', 'true');
 		expect(getByTestId('wizard-stub')).toHaveAttribute('data-edit-mode', 'true');
+	});
+
+	it.each([
+		['always_allow', 'nativeValue'],
+		['require_approval', 'permissionRequired'],
+		['blocked', 'permissionRequired'],
+	])('shows the native search status for %s', (webSearch, label) => {
+		const { pinia } = setupStore({
+			searchEnvConfigured: true,
+			searchNative: true,
+			searchNativeAvailable: true,
+			permissions: { webSearch },
+		});
+		const { getByTestId } = renderView({ pinia });
+		expect(getByTestId('intro-stub')).toHaveAttribute(
+			'data-search-value',
+			`instanceAi.onboarding.search.${label}`,
+		);
 	});
 
 	it('uses the model-only fast path when sandbox and search are server-managed', async () => {

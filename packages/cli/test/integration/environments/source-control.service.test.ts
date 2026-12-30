@@ -1,7 +1,13 @@
 import { packagedModules } from '@/modules/modules.manifest';
 import type { SourceControlledFile } from '@n8n/api-types';
 import { EventService } from '@n8n/backend-services';
-import { createTeamProject, createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
+import {
+	createTeamProject,
+	createWorkflow,
+	getPersonalProject,
+	testDb,
+	testModules,
+} from '@n8n/backend-test-utils';
 import {
 	CredentialsEntity,
 	type Folder,
@@ -23,7 +29,7 @@ import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
-import { DataTable } from '@n8n/backend-module-data-table';
+import { DataTable, DataTableRepository } from '@n8n/backend-module-data-table';
 import {
 	SOURCE_CONTROL_CREDENTIAL_EXPORT_FOLDER,
 	SOURCE_CONTROL_DATATABLES_EXPORT_FOLDER,
@@ -653,6 +659,32 @@ describe('SourceControlService', () => {
 	});
 
 	describe('getStatus', () => {
+		it('reports one conflict when the user who pulls has a table with the same name', async () => {
+			const table = projectAScope.dataTables[0];
+			const destination = await getPersonalProject(globalAdmin);
+			const local = await createDataTable(destination, {
+				name: table.name,
+				columns: [{ name: 'name', type: 'string' }],
+			});
+			const importer = Container.get(SourceControlImportService);
+			vi.spyOn(importer, 'getRemoteDataTablesFromFiles').mockResolvedValueOnce([
+				toExportableDataTable(table, globalMember),
+			]);
+
+			try {
+				const status = await statusService.getStatus(globalAdmin, {
+					direction: 'pull',
+					preferLocalVersion: false,
+					verbose: false,
+				});
+				expect(
+					status.filter((file) => file.type === 'datatable' && file.name === table.name),
+				).toMatchObject([{ id: table.id, status: 'modified', conflict: true, transferTo: null }]);
+			} finally {
+				await Container.get(DataTableRepository).deleteDataTable(local.id);
+			}
+		});
+
 		describe('direction: push', () => {
 			describe('global:admin user', () => {
 				it('should see all workflows', async () => {
@@ -1018,6 +1050,31 @@ describe('SourceControlService', () => {
 					);
 				});
 			});
+		});
+	});
+
+	describe('getRemoteFileEntity', () => {
+		it('should return a workflow with only its own tags from the tags file', async () => {
+			vi.mocked(gitService.getFileContent).mockResolvedValue('{"name":"Remote workflow"}');
+			const [taggedWorkflow] = globalAdminScope.workflows;
+			const [untaggedWorkflow] = projectAScope.workflows;
+
+			const tagged = await service.getRemoteFileEntity({
+				user: globalAdmin,
+				type: 'workflow',
+				id: taggedWorkflow.id,
+			});
+			const untagged = await service.getRemoteFileEntity({
+				user: globalAdmin,
+				type: 'workflow',
+				id: untaggedWorkflow.id,
+			});
+
+			expect(tagged).toEqual({
+				name: 'Remote workflow',
+				tags: [{ id: tags[0].id, name: 'testTag1' }],
+			});
+			expect(untagged).toEqual({ name: 'Remote workflow', tags: [] });
 		});
 	});
 

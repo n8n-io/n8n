@@ -138,6 +138,47 @@ describe('Test Discord > prepareEmbeds', () => {
 			},
 		]);
 	});
+
+	it('should keep image, thumbnail and video objects from a JSON embed unchanged', () => {
+		const embed = {
+			title: 'T',
+			image: { url: 'https://example.com/image.png' },
+			thumbnail: { url: 'https://example.com/thumb.png' },
+			video: { url: 'https://example.com/video.mp4', width: 640, height: 360 },
+		};
+
+		const result = prepareEmbeds.call(executeFunction, [
+			{ inputMethod: 'json', json: JSON.stringify(embed) },
+		]);
+
+		expect(result).toEqual([
+			{
+				title: 'T',
+				image: { url: 'https://example.com/image.png' },
+				thumbnail: { url: 'https://example.com/thumb.png' },
+				video: { url: 'https://example.com/video.mp4', width: 640, height: 360 },
+			},
+		]);
+	});
+
+	it('should wrap image, thumbnail and video URL strings in Discord objects', () => {
+		const result = prepareEmbeds.call(executeFunction, [
+			{
+				inputMethod: 'fields',
+				image: 'https://example.com/image.png',
+				thumbnail: 'https://example.com/thumb.png',
+				video: 'https://example.com/video.mp4',
+			},
+		]);
+
+		expect(result).toEqual([
+			{
+				image: { url: 'https://example.com/image.png' },
+				thumbnail: { url: 'https://example.com/thumb.png' },
+				video: { url: 'https://example.com/video.mp4', width: 1270, height: 720 },
+			},
+		]);
+	});
 });
 
 describe('Test Discord > checkAccessToGuild', () => {

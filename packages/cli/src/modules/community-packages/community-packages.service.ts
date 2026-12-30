@@ -23,6 +23,7 @@ import { valid } from 'semver';
 
 import { NODE_PACKAGE_PREFIX, NPM_PACKAGE_STATUS_GOOD, RESPONSE_ERROR_MESSAGES } from '@/constants';
 import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
+import { CredentialTypeConflictError } from '@/errors/response-errors/credential-type-conflict.error';
 import { IncompatibleNodesApiVersionError } from '@/errors/response-errors/incompatible-nodes-api-version.error';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
@@ -67,6 +68,14 @@ type PackageJson = {
 	dependencies: Record<string, string>;
 };
 
+type PackageLoadOptions = {
+	/**
+	 * Reject the new version on a credential type conflict. Only for a user request:
+	 * restores, reinstalls and peer syncs must keep loading an installed package.
+	 */
+	rejectCredentialTypeConflicts?: boolean;
+};
+
 @Service()
 export class CommunityPackagesService {
 	private readonly downloadFolder = this.instanceSettings.nodesDownloadDir;
@@ -100,23 +109,20 @@ export class CommunityPackagesService {
 	}
 
 	async findInstalledPackage(packageName: string) {
-		return await this.installedPackageRepository.findOne({
-			where: { packageName },
-			relations: ['installedNodes'],
-		});
+		return await this.installedPackageRepository.findByPackageNameWithNodes(packageName, {});
 	}
 
 	async getAllInstalledPackages() {
-		return await this.installedPackageRepository.find({ relations: ['installedNodes'] });
+		return await this.installedPackageRepository.findAllWithNodes({});
 	}
 
 	private async removePackageFromDatabase(packageName: InstalledPackages) {
-		return await this.installedPackageRepository.remove(packageName);
+		return await this.installedPackageRepository.removePackage(packageName, {});
 	}
 
 	private async persistInstalledPackage(packageLoader: PackageDirectoryLoader) {
 		try {
-			return await this.installedPackageRepository.saveInstalledPackageWithNodes(packageLoader);
+			return await this.installedPackageRepository.saveInstalledPackageWithNodes(packageLoader, {});
 		} catch (maybeError) {
 			const error = toError(maybeError);
 
@@ -137,6 +143,7 @@ export class CommunityPackagesService {
 			return await this.installedPackageRepository.replaceInstalledPackageWithNodes(
 				previousInstalledPackage,
 				packageLoader,
+				{},
 			);
 		} catch (maybeError) {
 			const error = toError(maybeError);
@@ -463,8 +470,9 @@ export class CommunityPackagesService {
 		packageName: string,
 		version?: string,
 		checksum?: string,
+		options: PackageLoadOptions = {},
 	): Promise<InstalledPackages> {
-		return await this.installOrUpdatePackage(packageName, { version, checksum });
+		return await this.installOrUpdatePackage(packageName, { ...options, version, checksum });
 	}
 
 	async updatePackage(
@@ -472,8 +480,14 @@ export class CommunityPackagesService {
 		installedPackage: InstalledPackages,
 		version?: string,
 		checksum?: string,
+		options: PackageLoadOptions = {},
 	): Promise<InstalledPackages> {
-		return await this.installOrUpdatePackage(packageName, { installedPackage, version, checksum });
+		return await this.installOrUpdatePackage(packageName, {
+			...options,
+			installedPackage,
+			version,
+			checksum,
+		});
 	}
 
 	async removePackage(packageName: string, installedPackage: InstalledPackages): Promise<void> {
@@ -534,12 +548,15 @@ export class CommunityPackagesService {
 
 	private async installOrUpdatePackage(
 		packageName: string,
-		options:
-			| { version?: string; checksum?: string }
-			| { installedPackage: InstalledPackages; version?: string; checksum?: string } = {},
+		options: PackageLoadOptions &
+			(
+				| { version?: string; checksum?: string }
+				| { installedPackage: InstalledPackages; version?: string; checksum?: string }
+			) = {},
 	) {
 		return await this.packageMutex(async () => {
 			const isUpdate = 'installedPackage' in options;
+			const { rejectCredentialTypeConflicts = false } = options;
 			const packageVersion = !options.version ? 'latest' : options.version;
 
 			const authToken = await this.runRegistryChecks(packageName, packageVersion, options.checksum);
@@ -577,12 +594,20 @@ export class CommunityPackagesService {
 			let loader: PackageDirectoryLoader;
 			try {
 				await this.loadNodesAndCredentials.unloadPackage(packageName);
-				loader = await this.loadNodesAndCredentials.loadPackage(packageName);
+				loader = await this.loadNodesAndCredentials.loadPackage(packageName, {
+					rejectCredentialTypeConflicts,
+				});
 			} catch (error) {
 				await this.restoreFailedPackageInstallation(packageName, {
 					backupDirectory,
 					previousVersion,
 				});
+				// Its message names the clashing credential types, so keep it for the caller.
+				// Client errors are not logged in production, so log it here.
+				if (error instanceof CredentialTypeConflictError) {
+					this.logger.error(error.message);
+					throw error;
+				}
 				throw new UnexpectedError(RESPONSE_ERROR_MESSAGES.PACKAGE_LOADING_FAILED, {
 					cause: error,
 				});
@@ -647,7 +672,7 @@ export class CommunityPackagesService {
 		});
 	}
 
-	private assertPackageChangesAllowed() {
+	assertPackageChangesAllowed() {
 		if (!this.config.enabled) {
 			throw new UserError('Community packages are disabled on this instance');
 		}

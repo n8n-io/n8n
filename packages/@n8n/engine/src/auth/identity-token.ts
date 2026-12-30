@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { AuthenticatedCaller, IdentityVerifier } from './identity.types';
 import {

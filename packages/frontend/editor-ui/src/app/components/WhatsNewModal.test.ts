@@ -142,7 +142,7 @@ describe('WhatsNewModal', () => {
 			},
 		});
 
-		await waitFor(() => expect(getByTestId('whatsNew-modal')).toBeInTheDocument());
+		await waitFor(() => expect(getByTestId('whats-new-item-1')).toBeInTheDocument());
 		await waitFor(() => expect(getByTestId('whats-new-item-1')).toBeInTheDocument());
 
 		expect(screen.getByText("What's New in n8n 1.100.0")).toBeInTheDocument();
@@ -160,9 +160,9 @@ describe('WhatsNewModal', () => {
 			},
 		});
 
-		await waitFor(() => expect(getByTestId('whatsNew-modal')).toBeInTheDocument());
+		await waitFor(() => expect(getByTestId('whats-new-item-1')).toBeInTheDocument());
 
-		const closeButton = getByRole('button', { name: 'Close this dialog' });
+		const closeButton = getByRole('button', { name: 'Close dialog' });
 		expect(closeButton).toBeInTheDocument();
 
 		await userEvent.click(closeButton);
@@ -194,12 +194,26 @@ describe('WhatsNewModal', () => {
 			},
 		});
 
-		await waitFor(() => expect(getByTestId('whatsNew-modal')).toBeInTheDocument());
+		await waitFor(() => expect(getByTestId('whats-new-item-1')).toBeInTheDocument());
 		await waitFor(() => expect(getByTestId('whats-new-item-1')).toBeInTheDocument());
 
 		expect(getByTestId('whats-new-modal-update-button')).toBeEnabled();
 		expect(getByTestId('whats-new-modal-next-versions-link')).toBeInTheDocument();
 		expect(getByTestId('whats-new-modal-next-versions-link')).toHaveTextContent('1 version behind');
+	});
+
+	it('should count the versions that the instance is behind', async () => {
+		versionsStore.hasVersionUpdates = true;
+		versionsStore.nextVersions = [
+			{ ...currentVersion, name: '1.100.1' },
+			{ ...currentVersion, name: '1.100.2' },
+		];
+
+		const { findByTestId } = renderComponent({ props: { data: { articleId: 1 } } });
+
+		expect(await findByTestId('whats-new-modal-next-versions-link')).toHaveTextContent(
+			'2 versions behind',
+		);
 	});
 
 	it('should take user to update page when Update is clicked', async () => {
@@ -213,7 +227,7 @@ describe('WhatsNewModal', () => {
 			},
 		});
 
-		await waitFor(() => expect(getByTestId('whatsNew-modal')).toBeInTheDocument());
+		await waitFor(() => expect(getByTestId('whats-new-item-1')).toBeInTheDocument());
 		await waitFor(() => expect(getByTestId('whats-new-item-1')).toBeInTheDocument());
 
 		await userEvent.click(getByTestId('whats-new-modal-update-button'));
@@ -235,7 +249,7 @@ describe('WhatsNewModal', () => {
 			},
 		});
 
-		await waitFor(() => expect(getByTestId('whatsNew-modal')).toBeInTheDocument());
+		await waitFor(() => expect(getByTestId('whats-new-item-1')).toBeInTheDocument());
 		await waitFor(() => expect(getByTestId('whats-new-item-1')).toBeInTheDocument());
 
 		await userEvent.click(getByTestId('whats-new-modal-next-versions-link'));
@@ -256,7 +270,7 @@ describe('WhatsNewModal', () => {
 				},
 			});
 
-			await waitFor(() => expect(queryByTestId('whatsNew-modal')).toBeInTheDocument());
+			await waitFor(() => expect(queryByTestId('whats-new-item-1')).toBeInTheDocument());
 			expect(queryByTestId('whats-new-modal-update-button')).not.toBeInTheDocument();
 		});
 
@@ -272,7 +286,7 @@ describe('WhatsNewModal', () => {
 				},
 			});
 
-			await waitFor(() => expect(getByTestId('whatsNew-modal')).toBeInTheDocument());
+			await waitFor(() => expect(getByTestId('whats-new-item-1')).toBeInTheDocument());
 
 			const updateButton = getByTestId('whats-new-modal-update-button');
 			expect(updateButton).toBeInTheDocument();
@@ -292,10 +306,35 @@ describe('WhatsNewModal', () => {
 				},
 			});
 
-			await waitFor(() => expect(getByTestId('whatsNew-modal')).toBeInTheDocument());
+			await waitFor(() => expect(getByTestId('whats-new-item-1')).toBeInTheDocument());
 			const updateButton = getByTestId('whats-new-modal-update-button');
 			expect(updateButton).toBeInTheDocument();
 			expect(updateButton).toBeEnabled();
 		});
+	});
+
+	it('should sanitize checkbox input attributes in article content and footer', async () => {
+		versionsStore.whatsNew.items[0].content =
+			'<input type="checkbox" class="note-check" autofocus onfocus="alert(1)">';
+		versionsStore.whatsNew.footer =
+			'<input type="checkbox" onclick="alert(2)"><input type="text" title=\'type="checkbox"\' onfocus="alert(3)">';
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data: {
+					articleId: 1,
+				},
+			},
+		});
+
+		await waitFor(() => expect(getByTestId('whats-new-item-1')).toBeInTheDocument());
+
+		const checkboxes = screen.getAllByRole('checkbox');
+		expect(checkboxes).toHaveLength(2);
+		expect(checkboxes[0]).toHaveClass('note-check');
+		expect(checkboxes[0]).not.toHaveAttribute('autofocus');
+		expect(checkboxes[0]).not.toHaveAttribute('onfocus');
+		expect(checkboxes[1]).not.toHaveAttribute('onclick');
+		expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 	});
 });

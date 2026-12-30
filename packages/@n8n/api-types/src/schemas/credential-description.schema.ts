@@ -8,7 +8,7 @@ export const credentialDescriptionSchema = z
 	.string()
 	.trim()
 	.max(CREDENTIAL_DESCRIPTION_MAX_LENGTH, {
-		message: `Credential description cannot be longer than ${CREDENTIAL_DESCRIPTION_MAX_LENGTH} characters`,
+		error: `Credential description cannot be longer than ${CREDENTIAL_DESCRIPTION_MAX_LENGTH} characters`,
 	})
 	.nullable()
 	.transform((value) => (value === '' ? null : value));

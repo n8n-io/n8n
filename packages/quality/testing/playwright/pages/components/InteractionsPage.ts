@@ -8,6 +8,30 @@ export class InteractionsPage extends BasePage {
 		super(page);
 	}
 
+	getMappingPreview() {
+		return this.page.locator('[data-drag-preview="mapping"] > *');
+	}
+
+	async getMappingTextEnd(field: Locator, lastLine: string) {
+		return await field.evaluate(async (input, text) => {
+			await document.fonts.ready;
+			const style = getComputedStyle(input);
+			const context = document.createElement('canvas').getContext('2d')!;
+			context.font = style.font;
+			const rect = input.getBoundingClientRect();
+			// At the bottom of a scrolled textarea, the last line ends above the padding.
+			const lineCenter =
+				input instanceof HTMLTextAreaElement
+					? rect.bottom - parseFloat(style.paddingBottom) - parseFloat(style.lineHeight) / 2
+					: rect.top + rect.height / 2;
+			return {
+				x: rect.left + parseFloat(style.paddingLeft) + context.measureText(text).width,
+				lineCenter,
+				overflow: input.scrollHeight - input.clientHeight,
+			};
+		}, lastLine);
+	}
+
 	async precisionDragToTarget(
 		sourceLocator: Locator,
 		targetLocator: Locator,

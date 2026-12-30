@@ -51,13 +51,17 @@ vi.mock('@/app/composables/useWorkflowId', () => ({
 	useRouteWorkflowId: () => ({ value: 'test-workflow-id' }),
 }));
 
-vi.mock('@/app/composables/useEditorContext', () => ({
-	useEditorContext: () => ({
-		aiAssistant: { value: false },
-		aiBuilder: { value: false },
-		instanceAi: { value: false },
-	}),
-}));
+const editorContext = vi.hoisted(() => ({ aiAssistant: false }));
+vi.mock('@/app/composables/useEditorContext', async () => {
+	const { ref } = await import('vue');
+	return {
+		useEditorContext: () => ({
+			aiAssistant: ref(editorContext.aiAssistant),
+			aiBuilder: ref(false),
+			instanceAi: ref(false),
+		}),
+	};
+});
 
 vi.mock('@/app/composables/useInstanceAiEditorCapability', () => ({
 	useInstanceAiEditorCapability: () => ({ openWorkflow: undefined }),
@@ -84,6 +88,7 @@ let pinia: ReturnType<typeof createTestingPinia>;
 describe('NodeCreation', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		editorContext.aiAssistant = false;
 		pinia = createTestingPinia();
 		settingsStore = mockedStore(useSettingsStore);
 		settingsStore.settings = defaultSettings;
@@ -151,5 +156,51 @@ describe('NodeCreation', () => {
 		});
 
 		expect(queryByTestId('command-bar-button')).not.toBeInTheDocument();
+	});
+
+	it.each([true, false])('shows the assistant button only when the assistant is on (%s)', (on) => {
+		editorContext.aiAssistant = on;
+
+		const { queryByTestId } = renderComponent({
+			pinia,
+			props: { nodeViewScale: 1, createNodeActive: false, focusPanelActive: false },
+		});
+
+		expect(queryByTestId('ask-assistant-canvas-action-button') !== null).toBe(on);
+	});
+
+	describe('content above the toolbar', () => {
+		const closed = { nodeViewScale: 1, createNodeActive: false, focusPanelActive: false };
+		const aboveToolbar = { 'above-toolbar': '<div data-test-id="above-toolbar-content" />' };
+
+		it('renders the toolbar alone in its column when the host passes nothing', () => {
+			const { getByTestId } = renderComponent({ pinia, props: closed });
+
+			const column = getByTestId('canvas-toolbar-column');
+			expect(column.children).toHaveLength(1);
+			expect(column).toContainElement(getByTestId('node-creator-plus-button'));
+		});
+
+		it('renders the content first in the same column as the toolbar', () => {
+			const { getByTestId } = renderComponent({ pinia, props: closed, slots: aboveToolbar });
+
+			const column = getByTestId('canvas-toolbar-column');
+			const content = getByTestId('above-toolbar-content');
+			const plus = getByTestId('node-creator-plus-button');
+			expect(column.firstElementChild).toBe(content);
+			expect(column).toContainElement(plus);
+			expect(content.compareDocumentPosition(plus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		});
+
+		it('keeps the content while the node creator is open', () => {
+			const { getByTestId, queryByTestId } = renderComponent({
+				pinia,
+				props: { ...closed, createNodeActive: true },
+				slots: aboveToolbar,
+			});
+
+			expect(getByTestId('above-toolbar-content')).toBeInTheDocument();
+			expect(queryByTestId('node-creator-plus-button')).not.toBeInTheDocument();
+		});
 	});
 });

@@ -67,7 +67,7 @@ function checkJwt(headers: Headers, credential: Record<string, unknown>) {
 	}
 }
 
-function safeEqual(received: string, expected: string) {
+export function safeEqual(received: string, expected: string) {
 	const a = Buffer.from(received);
 	const b = Buffer.from(expected);
 	return a.length === b.length && timingSafeEqual(a, b);

@@ -1,6 +1,6 @@
 import { useAgentNavigation } from '../composables/useAgentNavigation';
 import { AGENT_BUILDER_VIEW, AGENT_VIEW } from '../constants';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 const { push, currentRoute } = vi.hoisted(() => ({
 	push: vi.fn(),

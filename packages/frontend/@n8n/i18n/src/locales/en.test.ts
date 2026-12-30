@@ -19,4 +19,16 @@ describe('en.json', () => {
 	it.each(messagePaths(en))('compiles message "%s"', (path) => {
 		expect(() => i18n.global.t(path)).not.toThrow();
 	});
+
+	// Some translation tools do not accept emoji in source strings.
+	// Put decorative emoji in the component that shows the text.
+	it('has no emoji in messages', () => {
+		const pathsWithEmoji = messagePaths(en).filter((path) =>
+			/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3]/u.test(
+				i18n.global.tm(path) as string,
+			),
+		);
+
+		expect(pathsWithEmoji).toEqual([]);
+	});
 });

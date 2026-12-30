@@ -137,7 +137,7 @@ function inferStackType(config: StackConfig): 'single' | 'queue' | 'multi-main' 
 function inferPostgres(config: StackConfig): boolean {
 	const isQueueMode = (config.mains ?? 1) > 1 || (config.workers ?? 0) > 0;
 	const hasKeycloak = config.services?.includes('keycloak') ?? false;
-	return (config.postgres ?? false) || isQueueMode || hasKeycloak;
+	return (config.postgres ?? false) || Boolean(config.postgresTls) || isQueueMode || hasKeycloak;
 }
 
 function safeValue(value: string | undefined): string | null {
@@ -197,8 +197,16 @@ function resolveProfile(config: StackConfig): string {
 	if (configured && /^[a-z0-9_.:-]{1,64}$/i.test(configured)) return configured;
 	if ((config.mains ?? 1) > 1) return 'multi-main';
 	if ((config.workers ?? 0) > 0 || (config.webhooks ?? 0) > 0) return 'queue';
-	if (config.postgres || config.services?.includes('keycloak')) return 'postgres';
+	if (config.postgres || config.postgresTls || config.services?.includes('keycloak'))
+		return 'postgres';
 	return 'sqlite';
+}
+
+interface ActiveStage {
+	name: string;
+	source: StartupStageRecord['source'];
+	started: number;
+	startedAt: string;
 }
 
 export class TelemetryRecorder {
@@ -211,12 +219,7 @@ export class TelemetryRecorder {
 	private serviceCount = 0;
 	private n8nCount = 0;
 	private stages: StartupStageRecord[] = [];
-	private activeStage: {
-		name: string;
-		source: StartupStageRecord['source'];
-		started: number;
-		startedAt: string;
-	} | null = null;
+	private activeStage?: ActiveStage;
 	private failurePhase: string | undefined;
 
 	constructor(private config: StackConfig) {}
@@ -233,43 +236,55 @@ export class TelemetryRecorder {
 		this.networkTime = durationMs;
 	}
 
-	recordService(name: string, durationMs: number): void {
-		this.serviceTimings[name] = durationMs;
-		this.serviceCount++;
-	}
-
 	recordN8nStartup(durationMs: number, count: number): void {
 		this.n8nStartupTime = durationMs;
 		this.n8nCount = count;
 	}
 
+	private beginStage(name: string, source: StartupStageRecord['source'] = 'local'): ActiveStage {
+		return { name, source, started: performance.now(), startedAt: new Date().toISOString() };
+	}
+
 	startStage(name: string, source: StartupStageRecord['source'] = 'local'): void {
-		this.activeStage = {
-			name,
-			source,
-			started: performance.now(),
-			startedAt: new Date().toISOString(),
+		this.activeStage = this.beginStage(name, source);
+	}
+
+	// Services in one dependency level can finish in any order.
+	startService(name: string) {
+		const stage = this.beginStage(`service:${name}`);
+		return (outcome: StartupStageRecord['outcome'], error?: unknown) => {
+			this.serviceTimings[name] = this.recordStage(stage, outcome, error);
+			this.serviceCount++;
 		};
 	}
 
 	finishStage(outcome: StartupStageRecord['outcome'] = 'success', error?: unknown): void {
 		if (!this.activeStage) return;
-		const { name, source, started, startedAt } = this.activeStage;
+		this.recordStage(this.activeStage, outcome, error);
+		this.activeStage = undefined;
+	}
+
+	private recordStage(
+		{ name, source, started, startedAt }: ActiveStage,
+		outcome: StartupStageRecord['outcome'],
+		error?: unknown,
+	) {
 		const message = getErrorMessage(error);
 		const actualOutcome =
 			outcome === 'failure' && error instanceof Error && error.name === 'AbortError'
 				? 'cancelled'
 				: outcome;
+		const elapsedMs = Math.max(0, Math.round(performance.now() - started));
 		this.stages.push({
 			name,
 			source,
 			startedAt,
-			elapsedMs: Math.max(0, Math.round(performance.now() - started)),
+			elapsedMs,
 			outcome: actualOutcome,
 			...(message ? { errorMessage: sanitizeError(message) } : {}),
 		});
-		if (actualOutcome !== 'success') this.failurePhase = name;
-		this.activeStage = null;
+		if (actualOutcome !== 'success') this.setFailurePhase(name);
+		return elapsedMs;
 	}
 
 	setFailurePhase(phase: string): void {

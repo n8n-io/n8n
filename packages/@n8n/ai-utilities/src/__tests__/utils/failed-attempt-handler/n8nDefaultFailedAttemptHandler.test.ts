@@ -173,4 +173,36 @@ describe('n8nDefaultFailedAttemptHandler', () => {
 			expect(() => n8nDefaultFailedAttemptHandler(error)).not.toThrow();
 		});
 	});
+
+	describe('Mistral SDK errors', () => {
+		it.each([400, 401, 402, 403, 404, 405, 406, 407, 409, 413])(
+			'should stop retries for HTTP %s',
+			(statusCode) => {
+				const error = Object.assign(new Error('API error occurred: Status ' + statusCode), {
+					name: 'SDKError',
+					statusCode,
+				});
+
+				expect(() => n8nDefaultFailedAttemptHandler(error)).toThrow(error);
+			},
+		);
+
+		it('should continue retries for a server error', () => {
+			const error = Object.assign(new Error('API error occurred: Status 500'), {
+				name: 'SDKError',
+				statusCode: 500,
+			});
+
+			expect(() => n8nDefaultFailedAttemptHandler(error)).not.toThrow();
+		});
+
+		it('should prefer the standard status field', () => {
+			const error = Object.assign(new Error('API error occurred: Status 402'), {
+				status: 503,
+				statusCode: 402,
+			});
+
+			expect(() => n8nDefaultFailedAttemptHandler(error)).not.toThrow();
+		});
+	});
 });

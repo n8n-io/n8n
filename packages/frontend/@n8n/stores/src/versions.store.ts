@@ -1,7 +1,11 @@
 import type { IVersionNotificationSettings } from '@n8n/api-types';
 import { useStorage } from '@n8n/composables/useStorage';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
+import {
+	isDroppedNotification,
+	useToast,
+	type NotificationHandle,
+} from '@n8n/composables/useToast';
 import {
 	LOCAL_STORAGE_DISMISSED_WHATS_NEW_CALLOUT,
 	LOCAL_STORAGE_READ_WHATS_NEW_ARTICLES,
@@ -15,7 +19,7 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 
 import { STORES } from './constants';
-import type { ModalOpeners } from './modalOpeners';
+import { useModalsStore } from './modals.store';
 import { useSettingsStore } from './settings.store';
 import { useRootStore } from './useRootStore';
 import { useUsersStore } from './users.store';
@@ -48,29 +52,14 @@ export const useVersionsStore = defineStore(STORES.VERSIONS, () => {
 		items: [],
 	});
 	const whatsNewCallout = ref<NotificationHandle | undefined>();
+	const isWhatsNewCalloutOpen = computed(() => whatsNewCallout.value !== undefined);
 
 	const telemetry = useTelemetry();
 	const { showToast, showMessage } = useToast();
 	const settingsStore = useSettingsStore();
 	const usersStore = useUsersStore();
 
-	// Modal-open actions, registered at app bootstrap (see app/init.ts). Until then
-	// they no-op — warning in dev — so the store never reaches into `ui.store`.
-	const warnModalOpenerMissing = (action: string) => {
-		if (import.meta.env.DEV) {
-			console.warn(
-				`[versions.store] ${action} called before modal openers were registered; ignoring. Call registerModalOpeners() at app bootstrap.`,
-			);
-		}
-	};
-	const modalOpeners = ref<ModalOpeners>({
-		openModal: (name) => warnModalOpenerMissing(`openModal(${String(name)})`),
-		openModalWithData: (payload) =>
-			warnModalOpenerMissing(`openModalWithData(${String(payload.name)})`),
-	});
-	const registerModalOpeners = (openers: ModalOpeners) => {
-		modalOpeners.value = openers;
-	};
+	const modalsStore = useModalsStore();
 	const readWhatsNewArticlesStorage = useStorage(LOCAL_STORAGE_READ_WHATS_NEW_ARTICLES);
 	const lastDismissedWhatsNewCalloutStorage = useStorage(LOCAL_STORAGE_DISMISSED_WHATS_NEW_CALLOUT);
 
@@ -219,23 +208,28 @@ export const useVersionsStore = defineStore(STORES.VERSIONS, () => {
 					setWhatsNew(section);
 
 					if (shouldShowWhatsNewCallout()) {
-						whatsNewCallout.value = showMessage({
+						const callout = showMessage({
 							title: whatsNew.value.title,
 							message: whatsNew.value.calloutText,
 							duration: 0,
 							position: 'bottom-left',
 							customClass: 'clickable whats-new-notification',
+							onClose: () => {
+								whatsNewCallout.value = undefined;
+							},
 							onClick: () => {
 								const articleId = whatsNew.value.items[0]?.id ?? 0;
 								telemetry.track("User clicked on what's new notification", {
 									article_id: articleId,
 								});
-								modalOpeners.value.openModalWithData({
+								modalsStore.openModalWithData({
 									name: WHATS_NEW_MODAL_KEY,
 									data: { articleId },
 								});
 							},
 						});
+						// A suppressed toast never renders, so it never closes either.
+						if (!isDroppedNotification(callout)) whatsNewCallout.value = callout;
 
 						// Mark the callout as dismissed as soon as it is shown, so it does not
 						// keep reappearing on subsequent loads for users who simply ignore it.
@@ -276,7 +270,7 @@ export const useVersionsStore = defineStore(STORES.VERSIONS, () => {
 				title: 'Critical update available',
 				message,
 				onClick: () => {
-					modalOpeners.value.openModal(VERSIONS_MODAL_KEY);
+					modalsStore.openModal(VERSIONS_MODAL_KEY);
 				},
 				closeOnClick: true,
 				customClass: 'clickable',
@@ -299,7 +293,6 @@ export const useVersionsStore = defineStore(STORES.VERSIONS, () => {
 		fetchVersions,
 		setVersions,
 		initialize,
-		registerModalOpeners,
 		checkForNewVersions,
 		fetchWhatsNew,
 		whatsNew,
@@ -307,6 +300,7 @@ export const useVersionsStore = defineStore(STORES.VERSIONS, () => {
 		isWhatsNewArticleRead,
 		setWhatsNewArticleRead,
 		closeWhatsNewCallout,
+		isWhatsNewCalloutOpen,
 		shouldShowWhatsNewCallout,
 		dismissWhatsNewCallout,
 	};

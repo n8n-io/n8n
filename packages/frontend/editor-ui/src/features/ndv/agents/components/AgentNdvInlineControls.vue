@@ -35,6 +35,7 @@ const inline = ndv?.inline;
 const isAgentNode = computed(() => ndv?.isAgentNode.value ?? false);
 const isInlineMode = computed(() => ndv?.mode.value === 'inline');
 const projectId = computed(() => inline?.projectId.value ?? '');
+const hostId = computed(() => inline?.hostId.value ?? '');
 const localConfig = computed(() => inline?.localConfig.value ?? null);
 const canUpdate = computed(() => !props.isReadOnly);
 
@@ -82,7 +83,9 @@ function onInstructionsUpdate(instructions: string) {
 			/>
 		</div>
 
+		<!-- The panel can go from one Agent node to another. The key gives each node its own state. -->
 		<AgentCapabilitiesSection
+			:key="hostId"
 			:config="localConfig"
 			:tools="localConfig?.tools ?? []"
 			:custom-tools="{}"
@@ -93,6 +96,8 @@ function onInstructionsUpdate(instructions: string) {
 			agent-id=""
 			:is-published="false"
 			:sections="['tools', 'skills']"
+			:show-skill-workflows="false"
+			row-variant="chipRow"
 			@add-tool="actions?.onOpenAddToolModal"
 			@open-tool="actions?.onOpenToolFromList"
 			@remove-tool="actions?.onRemoveTool"

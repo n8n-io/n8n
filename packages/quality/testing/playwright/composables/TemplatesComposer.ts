@@ -47,6 +47,7 @@ export class TemplatesComposer {
 	/**
 	 * Fill in dummy credentials for an OAuth app.
 	 * OAuth credentials have no Save button — clicking Connect implicitly saves.
+	 * Waits for the auth URL request, because closing the modal while the save runs is ignored.
 	 * @param appName - The name of the app (e.g. 'X (Formerly Twitter)')
 	 */
 	async fillDummyCredentialForOAuthApp(
@@ -58,7 +59,12 @@ export class TemplatesComposer {
 		await this.n8n.templateCredentialSetup.credentialModal.getNameInput().fill('test');
 		await this.n8n.templateCredentialSetup.credentialModal.fillAllFields(fields);
 
+		const authUrlRequest = this.n8n.page.waitForRequest(
+			(request) =>
+				/\/rest\/oauth[12]-credential\/auth/.test(request.url()) && request.method() === 'GET',
+		);
 		await this.n8n.templateCredentialSetup.credentialModal.oauthConnectButton.click();
+		await authUrlRequest;
 		await this.n8n.templateCredentialSetup.credentialModal.close();
 		await this.n8n.templateCredentialSetup.dismissMessageBox();
 	}

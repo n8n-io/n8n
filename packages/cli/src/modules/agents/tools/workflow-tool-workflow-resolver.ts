@@ -1,5 +1,7 @@
 import type { AgentJsonConfig, AgentJsonWorkflowToolConfig } from '@n8n/api-types';
-import type { WorkflowEntity, WorkflowRepository } from '@n8n/db';
+import type { User, WorkflowEntity, WorkflowRepository } from '@n8n/db';
+
+import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { extractAgentWorkflowRefs } from '../utils/extract-agent-workflow-refs';
 
@@ -7,6 +9,7 @@ export async function findWorkflowToolWorkflows(
 	workflowRepository: WorkflowRepository,
 	refs: AgentJsonWorkflowToolConfig[],
 	projectId: string,
+	includeCrossProjectCallable: boolean = false,
 ): Promise<Map<string, WorkflowEntity>> {
 	if (refs.length === 0) return new Map();
 
@@ -21,6 +24,7 @@ export async function findWorkflowToolWorkflows(
 		projectId,
 		workflowIds,
 		legacyWorkflowNames,
+		includeCrossProjectCallable,
 	);
 	const workflowsByReference = new Map<string, WorkflowEntity>();
 	const requestedIds = new Set(workflowIds);
@@ -33,15 +37,40 @@ export async function findWorkflowToolWorkflows(
 	return workflowsByReference;
 }
 
+export async function findReadableUnarchivedWorkflowIds(
+	workflowFinderService: WorkflowFinderService,
+	workflowRepository: WorkflowRepository,
+	workflowIds: string[],
+	user: User,
+): Promise<Set<string>> {
+	if (workflowIds.length === 0) return new Set();
+	const readableIds = await workflowFinderService.findWorkflowIdsWithScopeForUser(
+		workflowIds,
+		user,
+		['workflow:read'],
+	);
+	if (readableIds.size === 0) return new Set();
+	const workflows = await workflowRepository.findByIds([...readableIds], {
+		fields: ['isArchived'],
+	});
+	return new Set(workflows.filter(({ isArchived }) => !isArchived).map(({ id }) => id));
+}
+
 export async function findWorkflowToolWorkflow(
 	workflowRepository: WorkflowRepository,
 	ref: AgentJsonWorkflowToolConfig,
 	projectId: string,
+	includeCrossProjectCallable: boolean = false,
 ): Promise<WorkflowEntity | null> {
-	return await workflowRepository.findOneByAgentToolReference(projectId, {
-		workflowName: ref.workflow,
-		...(ref.workflowId !== undefined ? { workflowId: ref.workflowId } : {}),
-	});
+	return await workflowRepository.findOneByAgentToolReference(
+		projectId,
+		{
+			workflowName: ref.workflow,
+			...(ref.workflowId !== undefined ? { workflowId: ref.workflowId } : {}),
+		},
+		{},
+		includeCrossProjectCallable,
+	);
 }
 
 /**

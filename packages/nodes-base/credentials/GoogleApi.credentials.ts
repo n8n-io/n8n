@@ -1,3 +1,4 @@
+import { UserError } from '@n8n/errors';
 import jwt from 'jsonwebtoken';
 import moment from 'moment-timezone';
 import type {
@@ -9,6 +10,7 @@ import type {
 } from 'n8n-workflow';
 
 import { regions } from './common/google/regions';
+import { parseGoogleScopes } from './common/google/scopes';
 import { getTokenRequestClient, TOKEN_REQUEST_TIMEOUT } from './common/token-request';
 
 export class GoogleApi implements ICredentialType {
@@ -123,14 +125,18 @@ export class GoogleApi implements ICredentialType {
 		if (!credentials.httpNode) return requestOptions;
 
 		const privateKey = (credentials.privateKey as string).replace(/\\n/g, '\n').trim();
-		const credentialsScopes = (credentials.scopes as string).replace(/\\n/g, '\n').trim();
 		credentials.email = (credentials.email as string).trim();
 
-		const regex = /[,\s\n]+/;
-		const scopes = credentialsScopes
-			.split(regex)
-			.filter((scope) => scope)
-			.join(' ');
+		const parsedScopes = parseGoogleScopes(
+			typeof credentials.scopes === 'string' ? credentials.scopes : '',
+		);
+		if (parsedScopes.length === 0) {
+			throw new UserError(
+				'Add at least one scope in the "Scope(s)" field, or turn off "Set up for use in HTTP Request node".',
+			);
+		}
+
+		const scopes = parsedScopes.join(' ');
 
 		const now = moment().unix();
 

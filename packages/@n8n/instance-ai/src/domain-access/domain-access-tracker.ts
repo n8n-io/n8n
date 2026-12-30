@@ -1,4 +1,5 @@
 import {
+	ALLOWED_DOMAINS,
 	buildFetchUrlGrantKey,
 	FETCH_URL_ALLOW_ALL_GRANT_KEY,
 	isAllowedDomain,
@@ -20,7 +21,7 @@ import {
  *
  * The check order in `isHostAllowed()` is:
  * 1. `allDomainsApproved` flag (blanket allow)
- * 2. Trusted allowlist (shared `isAllowedDomain()` from @n8n/api-types)
+ * 2. Trusted allowlist (`trustedDomains`, the built-in list unless the admin changed it)
  * 3. Per-host persistent approval set
  * 4. Per-run transient approval set (when `runId` is provided)
  *
@@ -55,12 +56,17 @@ export interface DomainAccessTrackerOptions {
 	grantedKeys?: ReadonlySet<string>;
 	/** Write-through callback invoked when a persistent approval is granted. */
 	persistGrant?: (key: string) => Promise<void>;
+	/**
+	 * Domains that skip approval, subdomains included. Defaults to the built-in list.
+	 * An empty set turns the trusted list off, so every host needs approval.
+	 */
+	trustedDomains?: ReadonlySet<string>;
 }
 
 export function createDomainAccessTracker(
 	options: DomainAccessTrackerOptions = {},
 ): DomainAccessTracker {
-	const { persistGrant } = options;
+	const { persistGrant, trustedDomains = ALLOWED_DOMAINS } = options;
 	const seed = parseDomainAccessGrants(options.grantedKeys ?? new Set());
 
 	const approvedDomains = seed.approvedDomains;
@@ -73,7 +79,7 @@ export function createDomainAccessTracker(
 	return {
 		isHostAllowed(host: string, runId?: string): boolean {
 			if (allDomainsApproved) return true;
-			if (isAllowedDomain(host)) return true;
+			if (isAllowedDomain(host, trustedDomains)) return true;
 			if (approvedDomains.has(host)) return true;
 			if (runId) {
 				const runHosts = transientApprovals.get(runId);

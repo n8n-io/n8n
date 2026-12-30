@@ -278,16 +278,15 @@ describe('SkillsTable', () => {
 	});
 
 	it('sorts by name and by last update only', async () => {
-		const { container, emitted } = render([skill()]);
-		const header = (title: string) =>
-			[...container.querySelectorAll('thead th')].find((th) => th.textContent?.includes(title))!;
+		const { getByRole, queryByRole, emitted } = render([skill()]);
 
-		await userEvent.click(header('Scope'));
-		await userEvent.click(header('Created by'));
+		expect(queryByRole('button', { name: 'Location' })).not.toBeInTheDocument();
+		expect(queryByRole('button', { name: 'Created by' })).not.toBeInTheDocument();
+		await userEvent.click(getByRole('columnheader', { name: 'Location' }));
 		expect(emitted('update:options')).toBeUndefined();
 
-		await userEvent.click(header('Skill'));
-		await userEvent.click(header('Last updated'));
+		await userEvent.click(getByRole('button', { name: 'Skill' }));
+		await userEvent.click(getByRole('button', { name: 'Last updated' }));
 		expect(emitted('update:options')).toEqual([
 			[expect.objectContaining({ sortBy: [{ id: 'name', desc: false }] })],
 			[expect.objectContaining({ sortBy: [{ id: 'updatedAt', desc: false }] })],
@@ -346,6 +345,33 @@ describe('SkillsTable', () => {
 		await userEvent.click(document.querySelector('[data-test-id="action-delete"]')!);
 
 		expect(emitted('delete')).toEqual([[row]]);
+	});
+
+	it('emits move for a skill the user may move', async () => {
+		const row = skill();
+		const { getByTestId, emitted } = render([row]);
+
+		await openActions(getByTestId('skills-table'));
+		await waitFor(() =>
+			expect(document.querySelector('[data-test-id="action-move"]')).toHaveTextContent('Move'),
+		);
+		await userEvent.click(document.querySelector('[data-test-id="action-move"]')!);
+
+		expect(emitted('move')).toEqual([[row]]);
+	});
+
+	it.each([
+		['the user cannot delete it', { canDelete: false }],
+		['a source syncs it', { source: 'github' as const, sourceId: 'src-1' }],
+	])('offers no Move when %s', async (_, overrides) => {
+		const { getByTestId } = render([skill(overrides)]);
+
+		await openActions(getByTestId('skills-table'));
+
+		await waitFor(() =>
+			expect(document.querySelector('[data-test-id="action-download"]')).toBeInTheDocument(),
+		);
+		expect(document.querySelector('[data-test-id="action-move"]')).not.toBeInTheDocument();
 	});
 
 	it('offers Stop syncing only for a synced skill the user may stop syncing', async () => {
@@ -412,6 +438,7 @@ describe('SkillsTable', () => {
 				collapsedSources: SkillListCollapsedSource[];
 				sourceRanges: SkillListSourceRange[];
 				checkingSourceIds: string[];
+				focusedSourceId: string | null;
 			}> = {},
 		) {
 			const skills = props.skills ?? [
@@ -438,14 +465,16 @@ describe('SkillsTable', () => {
 			expect(getAllByTestId('skill-scope-badge')[0]).toHaveTextContent('Marketing');
 		});
 
-		it('opens the shared review from the new count', async () => {
-			const current = source({ newSkillsAvailable: 2 });
+		it('opens the import of the new skills from the new count, not the review of updates', async () => {
+			const current = source({ newSkillsAvailable: 2, updatesAvailable: 1 });
 			const view = renderGrouped({ sources: [current] });
 			const badge = view.getByTestId('skill-group-review-new');
 			expect(badge).toHaveTextContent('2 new');
 			expect(view.getByTestId('skill-group-new-dot').className).toMatch(/success/);
 			await userEvent.click(badge);
-			expect(view.emitted().reviewSource).toEqual([[current]]);
+			expect(view.emitted().importNewSkills).toEqual([[current]]);
+			expect(view.emitted().reviewSource).toBeUndefined();
+			expect(view.emitted().toggleSource).toBeUndefined();
 		});
 
 		it('offers explicit review without a new count so initial omissions remain reachable', async () => {
@@ -456,7 +485,8 @@ describe('SkillsTable', () => {
 				expect(document.querySelector('[data-test-id="action-reviewSkills"]')).toBeInTheDocument(),
 			);
 			await userEvent.click(document.querySelector('[data-test-id="action-reviewSkills"]')!);
-			expect(view.emitted().reviewSource).toEqual([[current]]);
+			expect(view.emitted().importNewSkills).toEqual([[current]]);
+			expect(view.emitted().reviewSource).toBeUndefined();
 		});
 
 		it('names a source that has not loaded as unknown', () => {
@@ -578,6 +608,7 @@ describe('SkillsTable', () => {
 			const { getByTestId, emitted } = renderGrouped({ sources: [current] });
 			await userEvent.click(getByTestId('skill-group-updates'));
 			expect(emitted('reviewSource')).toEqual([[current]]);
+			expect(emitted('importNewSkills')).toBeUndefined();
 			expect(emitted('toggleSource')).toBeUndefined();
 		});
 
@@ -686,6 +717,27 @@ describe('SkillsTable', () => {
 				'_blank',
 				'noopener,noreferrer',
 			);
+		});
+
+		it('highlights the focused source header and clears it when focus leaves', async () => {
+			const second = source({ id: 'src-2', label: 'acme/other' });
+			const { getAllByTestId, emitted } = renderGrouped({
+				skills: [synced('a', 'src-1'), synced('b', 'src-2')],
+				sources: [source(), second],
+				focusedSourceId: 'src-1',
+			});
+
+			const [firstHeader, secondHeader] = getAllByTestId('skill-group-header');
+			expect(firstHeader.className).toMatch(/groupFocused/);
+			expect(secondHeader.className).not.toMatch(/groupFocused/);
+
+			secondHeader.focus();
+			secondHeader.blur();
+			expect(emitted('clearFocusedSource')).toBeUndefined();
+
+			firstHeader.focus();
+			firstHeader.blur();
+			expect(emitted('clearFocusedSource')).toEqual([[]]);
 		});
 
 		it('shows progress on the row of a source that is being checked', () => {

@@ -1,12 +1,13 @@
 import { jsonParse } from 'n8n-workflow';
 import type { Readable } from 'node:stream';
-import { Parser, type ReadEntry } from 'tar';
+import { entries as readTarEntries } from 'tar';
 
 import type { PackageManifest } from '../../spec/manifest.schema';
 
 export interface UnpackedEntry {
 	name: string;
 	type: string;
+	mtime: Date | undefined;
 	content: Buffer;
 }
 
@@ -19,21 +20,16 @@ export async function streamToBuffer(stream: Readable): Promise<Buffer> {
 }
 
 export async function unpackTar(buffer: Buffer): Promise<UnpackedEntry[]> {
-	const entries: UnpackedEntry[] = [];
-	return await new Promise((resolve, reject) => {
-		const parser = new Parser();
-		parser.on('entry', (entry: ReadEntry) => {
-			const chunks: Buffer[] = [];
-			entry.on('data', (c: Buffer) => chunks.push(c));
-			entry.on('end', () => {
-				entries.push({ name: entry.path, type: entry.type, content: Buffer.concat(chunks) });
-			});
-			entry.resume();
+	const result: UnpackedEntry[] = [];
+	for await (const entry of readTarEntries(buffer, { maxDecompressionRatio: Infinity })) {
+		result.push({
+			name: entry.path,
+			type: entry.type,
+			mtime: entry.mtime,
+			content: Buffer.from(await entry.bytes()),
 		});
-		parser.on('error', reject);
-		parser.on('end', () => resolve(entries));
-		parser.end(buffer);
-	});
+	}
+	return result;
 }
 
 export async function readExport(

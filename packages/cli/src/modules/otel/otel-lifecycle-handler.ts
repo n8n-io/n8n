@@ -11,9 +11,11 @@ import type {
 	NodeExecuteAfterContext,
 } from '@n8n/decorators';
 import { Service } from '@n8n/di';
+import { getChildNodes } from 'n8n-workflow';
 import type { ICustomTelemetryTag, IWorkflowBase, WorkflowExecuteMode } from 'n8n-workflow';
 
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
+import { notifyWorkflowTraceListener } from '@/observability/workflow-trace-listener';
 
 import { toExecutionIdentity } from './execution-identity';
 import { ExecutionLevelTracer } from './execution-level-tracer';
@@ -42,6 +44,14 @@ const getCustomTelemetryTags = (value: unknown): ICustomTelemetryTag[] | undefin
 	const { tag } = value;
 	return Array.isArray(tag) ? tag.filter(isCustomTelemetryTag) : undefined;
 };
+
+function getCallerNodeName(ctx: NodeExecuteBeforeContext): string | undefined {
+	const previousNode = ctx.taskData.source[0]?.previousNode;
+	if (!previousNode) return undefined;
+
+	const connectedNodes = getChildNodes(ctx.workflow.connections, ctx.nodeName, 'ALL_NON_MAIN', 1);
+	return connectedNodes.includes(previousNode) ? previousNode : undefined;
+}
 
 @Service()
 export class OtelLifecycleHandler {
@@ -125,6 +135,8 @@ export class OtelLifecycleHandler {
 				),
 			},
 		});
+
+		notifyWorkflowTraceListener(ctx.executionId, spanContext?.traceparent);
 
 		// Given we have now started a "workflow" we should persist the traceparent - it will change the
 		// "parent-id" part of the traceparent header when we start the `workflow`
@@ -219,6 +231,7 @@ export class OtelLifecycleHandler {
 		this.tracer.startNode({
 			executionId: ctx.executionId,
 			node,
+			callerNodeName: getCallerNodeName(ctx),
 			emitStartSpan: this.otelSettingsService.getSettings().emitNodeStartSpan,
 		});
 	}

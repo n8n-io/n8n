@@ -65,7 +65,7 @@ describe('ManualRunDto', () => {
 			const result = ManualRunDto.safeParse(request);
 			expect(result.success).toBe(false);
 			if (!result.success) {
-				expect(result.error.errors[0].message).toBe(
+				expect(result.error.issues[0].message).toBe(
 					'To run the workflow manually, specify either a trigger to start from or a destination node.',
 				);
 			}

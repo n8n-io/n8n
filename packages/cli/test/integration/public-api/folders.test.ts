@@ -502,7 +502,7 @@ describe('GET /projects/:projectId/folders', () => {
 		{
 			name: 'an unknown query parameter',
 			query: { unknownParameter: '1' },
-			message: "request/query Unrecognized key(s) in object: 'unknownParameter'",
+			message: 'request/query Unrecognized key: "unknownParameter"',
 		},
 	])('should return 400 for $name', async ({ query, message }) => {
 		testServer.license.enable('feat:folders');

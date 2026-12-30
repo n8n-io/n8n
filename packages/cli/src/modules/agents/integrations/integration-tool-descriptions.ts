@@ -16,6 +16,26 @@ export function buildChannelToolInstruction(
 	].join('\n');
 }
 
+/** One-line tool catalog summary that lists the channel's queries and actions. */
+export function buildChannelToolGroupDescription(
+	descriptor: IntegrationToolConnectionDescriptor,
+): string {
+	const parts: string[] = [];
+	if (descriptor.contextQueries.length > 0) {
+		parts.push(`queries: ${descriptor.contextQueries.join(', ')}`);
+	}
+	const actions = descriptor.actions.filter(
+		(action) =>
+			action !== 'do_not_respond' || !descriptor.conversationTools?.includes('do_not_respond'),
+	);
+	if (actions.length > 0) {
+		parts.push(`actions: ${actions.join(', ')}`);
+	}
+	return parts.length > 0
+		? `${descriptor.integration.type} channel tools (${parts.join('; ')})`
+		: `${descriptor.integration.type} channel tools`;
+}
+
 export function buildContextToolDescription(
 	descriptor: IntegrationToolConnectionDescriptor,
 ): string {

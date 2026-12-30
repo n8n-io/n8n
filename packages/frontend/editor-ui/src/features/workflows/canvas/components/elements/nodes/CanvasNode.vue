@@ -12,6 +12,7 @@ import {
 import type {
 	CanvasConnectionPort,
 	CanvasElementPortWithRenderData,
+	CanvasNode,
 	CanvasNodeData,
 	CanvasNodeEventBusEvents,
 	CanvasEventBusEvents,
@@ -23,9 +24,9 @@ import CanvasHandleRenderer from '../handles/CanvasHandleRenderer.vue';
 import { useNodeConnections } from '@/app/composables/useNodeConnections';
 import { CanvasNodeKey } from '@/app/constants';
 import { injectCanvasRenderData } from '@/features/workflows/canvas/canvas.utils';
-import { useContextMenu } from '@/features/shared/contextMenu/composables/useContextMenu';
-import type { NodeProps, XYPosition } from '@vue-flow/core';
-import { Position } from '@vue-flow/core';
+import type { CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
+import type { NodeProps, XYPosition } from '@xyflow/vue';
+import { Handle, Position } from '@xyflow/vue';
 import { useCanvas } from '../../../composables/useCanvas';
 import {
 	createCanvasConnectionHandleString,
@@ -37,9 +38,12 @@ import isEqual from 'lodash/isEqual';
 import CanvasNodeTrigger from './render-types/parts/CanvasNodeTrigger.vue';
 import { CONFIGURATION_NODE_RADIUS, GRID_SIZE } from '@/app/utils/nodeViewUtils';
 import { getAgentNodeHandleOffsetCss } from '@/features/agents/utils/agentNode';
+import { isValidNodeConnectionType } from '@/app/utils/typeGuards';
+import { canvasConnectionModes } from '@/features/workflows/canvas/canvas.types';
 
-type Props = NodeProps<CanvasNodeData> & {
+type Props = NodeProps<CanvasNode> & {
 	readOnly?: boolean;
+	menuReadOnly?: boolean;
 	canExecute?: boolean;
 	eventBus?: EventBus<CanvasEventBusEvents>;
 	hovered?: boolean;
@@ -63,7 +67,8 @@ const emit = defineEmits<{
 	toggle: [id: string];
 	activate: [id: string, event?: MouseEvent];
 	deactivate: [id: string];
-	'open:contextmenu': [id: string, event: MouseEvent, source: 'node-button' | 'node-right-click'];
+	'open:contextmenu': [id: string, event: MouseEvent, source: 'node-right-click'];
+	'menu:action': [action: CanvasMenuAction, nodeIds: string[]];
 	update: [id: string, parameters: Record<string, unknown>];
 	'update:inputs': [id: string];
 	'update:outputs': [id: string];
@@ -78,7 +83,7 @@ const style = useCssModule();
 
 const props = defineProps<Props>();
 
-const contextMenu = useContextMenu();
+const showToolbar = ref(false);
 
 const { connectingHandle, isExperimentalNdvActive } = useCanvas();
 
@@ -247,6 +252,33 @@ const nonMainOutputsMappingFn = createEndpointMappingFn({
 });
 
 /**
+ * Vue Flow 2 draws an edge only between two handles. Vue Flow 1 also drew the edge of a port that
+ * the node does not have, for example on a node of an unknown type, to the top or from the bottom
+ * of the node. Each such port with a connection gets a handle without a width there.
+ */
+const HANDLE_WITHOUT_PORT = {
+	[CanvasConnectionMode.Input]: { type: 'target', position: Position.Top },
+	[CanvasConnectionMode.Output]: { type: 'source', position: Position.Bottom },
+} as const;
+
+const handlesWithoutPort = computed(() => {
+	const portHandleIds = new Set(
+		[...mappedInputs.value, ...mappedOutputs.value].map(({ handleId }) => handleId),
+	);
+
+	return canvasConnectionModes.flatMap((mode) =>
+		Object.entries(connections.value[mode]).flatMap(([type, connectionsByIndex]) =>
+			connectionsByIndex.flatMap((portConnections, index) => {
+				if (!portConnections?.length || !isValidNodeConnectionType(type)) return [];
+
+				const id = createCanvasConnectionHandleString({ mode, type, index });
+				return portHandleIds.has(id) ? [] : [{ id, ...HANDLE_WITHOUT_PORT[mode] }];
+			}),
+		),
+	);
+});
+
+/**
  * Events
  */
 
@@ -274,8 +306,8 @@ function onDeactivate() {
 	emit('deactivate', props.id);
 }
 
-function onOpenContextMenuFromToolbar(event: MouseEvent) {
-	emit('open:contextmenu', props.id, event, 'node-button');
+function onToolbarMenuAction(action: CanvasMenuAction) {
+	emit('menu:action', action, [props.id]);
 }
 
 function onOpenContextMenuFromNode(event: MouseEvent) {
@@ -318,7 +350,7 @@ function onUpdateClass({ className, add = true }: CanvasNodeEventBusEvents['upda
 
 const id = toRef(props, 'id');
 const data = toRef(props, 'data');
-const label = toRef(props, 'label');
+const label = computed(() => props.data.label);
 const selected = toRef(props, 'selected');
 const readOnly = toRef(props, 'readOnly');
 
@@ -335,11 +367,6 @@ const hasToolbar = computed(
 	() =>
 		![CanvasNodeRenderType.AddNodes, CanvasNodeRenderType.ChoicePrompt].includes(renderType.value),
 );
-
-const showToolbar = computed(() => {
-	const target = contextMenu.target.value;
-	return contextMenu.isOpen && target?.source === 'node-button' && target.nodeId === id.value;
-});
 
 /**
  * Lifecycle
@@ -416,14 +443,24 @@ onBeforeUnmount(() => {
 			/>
 		</template>
 
+		<Handle
+			v-for="handle in handlesWithoutPort"
+			v-bind="handle"
+			:key="handle.id"
+			:is-connectable="false"
+			:class="$style.handleWithoutPort"
+		/>
+
 		<template v-if="slots.toolbar">
 			<slot name="toolbar" :inputs="mainInputs" :outputs="mainOutputs" :data="data" />
 		</template>
 
 		<CanvasNodeToolbar
 			v-else-if="hasToolbar"
+			v-model:menu-open="showToolbar"
 			data-test-id="canvas-node-toolbar"
 			:read-only="readOnly"
+			:menu-read-only="menuReadOnly"
 			:can-execute="canExecute"
 			:class="$style.canvasNodeToolbar"
 			:show-status-icons="isExperimentalNdvActive"
@@ -432,7 +469,7 @@ onBeforeUnmount(() => {
 			@toggle="onDisabledToggle"
 			@run="onRun"
 			@update="onUpdate"
-			@open:contextmenu="onOpenContextMenuFromToolbar"
+			@menu:action="onToolbarMenuAction"
 			@focus="onFocus"
 			@add:ai="onAddToAi"
 			@add-nodes-to-chat="onAddNodesToChat"
@@ -485,5 +522,18 @@ onBeforeUnmount(() => {
 	left: 50%;
 	transform: translateX(-50%);
 	z-index: 1;
+}
+
+.handleWithoutPort {
+	// Vue Flow snaps a new connection to the centre of the nearest handle, also when the handle
+	// cannot connect. The edge ends at the end of this handle that is on the node. This height
+	// keeps the centre further from the node than the distance at which Vue Flow looks for handles.
+	$height-beyond-snap-distance: 10000px;
+
+	width: 0;
+	height: $height-beyond-snap-distance;
+	min-width: 0;
+	border: 0;
+	transform: none;
 }
 </style>

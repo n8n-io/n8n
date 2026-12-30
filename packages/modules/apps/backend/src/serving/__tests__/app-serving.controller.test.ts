@@ -4,6 +4,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { AppServingController } from '../app-serving.controller';
 import { AppBundleCache } from '../app-bundle-cache';
+import { APP_FAVICON } from '../app-favicon';
 import { AppHostService } from '../app-host.service';
 import { AppAuthService, type AppRequest } from '../../auth/app-auth.service';
 import { AppPreviewService } from '../../preview/app-preview.service';
@@ -70,6 +71,30 @@ describe('AppServingController', () => {
 		const api = setup('/missing', false);
 		await api.controller.serve(api.req, api.res);
 		expect(api.res.status).toHaveBeenCalledWith(404);
+	});
+
+	it('serves the n8n favicon when the app has no favicon', async () => {
+		const { controller, req, res } = setup('/favicon.ico', false);
+
+		await controller.serve(req, res);
+
+		expect(res.send).toHaveBeenCalledWith(APP_FAVICON.body);
+		expect(res.set).toHaveBeenCalledWith(
+			expect.objectContaining({ 'Content-Type': 'image/x-icon', ETag: APP_FAVICON.etag }),
+		);
+	});
+
+	it('serves the favicon of the app when the app has one', async () => {
+		const { controller, req, res, bundles } = setup('/favicon.ico', false);
+		bundles.get.mockResolvedValue(
+			new Map([
+				['favicon.ico', { body: Buffer.from('icon'), contentType: 'image/x-icon', etag: '"icon"' }],
+			]),
+		);
+
+		await controller.serve(req, res);
+
+		expect(res.send).toHaveBeenCalledWith(Buffer.from('icon'));
 	});
 
 	it.each(['/../index.html', '/%2e%2e/index.html', '/assets%5cmain.js', '/%00'])(

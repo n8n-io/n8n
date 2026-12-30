@@ -3,7 +3,7 @@ import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import { WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { selectVettedVersion } from '@/modules/community-packages/community-node-types-utils';
 import { CommunityNodeTypesService } from '@/modules/community-packages/community-node-types.service';

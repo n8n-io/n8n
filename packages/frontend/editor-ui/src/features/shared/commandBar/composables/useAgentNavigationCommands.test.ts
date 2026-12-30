@@ -258,7 +258,7 @@ describe('useAgentNavigationCommands', () => {
 			expect(findCreateCommand()).toBeDefined();
 		});
 
-		it('uses the personal project when there is no current project', () => {
+		it('uses the personal project when there is no current project', async () => {
 			projectsStore.currentProject = null;
 			projectsStore.personalProject = createTestProject({
 				id: 'personal-1',
@@ -267,7 +267,7 @@ describe('useAgentNavigationCommands', () => {
 			});
 			projectsStore.myProjects = [toListItem(projectsStore.personalProject)];
 
-			findCreateCommand()?.handler?.();
+			await findCreateCommand()?.handler?.();
 
 			expect(createAgentMock).toHaveBeenCalledWith('command_bar', 'personal-1');
 		});

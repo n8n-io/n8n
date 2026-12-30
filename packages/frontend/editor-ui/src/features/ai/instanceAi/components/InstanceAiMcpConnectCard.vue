@@ -148,7 +148,12 @@ async function runConnect(attempt: () => Promise<unknown>) {
 }
 
 async function connect(row: CardRow, credentialType: string, credentialTypes?: readonly string[]) {
-	await connectServer({ slug: row.serverSlug, credentialType, credentialTypes });
+	await connectServer({
+		slug: row.serverSlug,
+		title: row.item.title,
+		credentialType,
+		credentialTypes,
+	});
 }
 
 async function handleSelectCredential(row: CardRow, credentialId: string) {

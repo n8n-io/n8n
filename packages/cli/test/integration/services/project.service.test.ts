@@ -1,7 +1,12 @@
 import { LicenseState } from '@n8n/backend-common';
 import { createTeamProject, getPersonalProject, testDb } from '@n8n/backend-test-utils';
 import { AgentsConfig } from '@n8n/config';
-import { ProjectRelationRepository, ProjectRepository } from '@n8n/db';
+import {
+	GLOBAL_AGENT_ROLE,
+	GLOBAL_MEMBER_ROLE,
+	ProjectRelationRepository,
+	ProjectRepository,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import { PROJECT_OWNER_ROLE_SLUG, type ProjectRole, type Scope } from '@n8n/permissions';
 import { createRole } from '@test-integration/db/roles';
@@ -459,7 +464,7 @@ describe('ProjectService', () => {
 				agentsConfig.serviceAccountsEnabled = flag;
 				const [owner, serviceAccount] = await Promise.all([
 					createOwner(),
-					createServiceAccountWithProject(),
+					createServiceAccountWithProject(GLOBAL_AGENT_ROLE),
 				]);
 				const team = await createTeamProject();
 				const [ownerPersonal, serviceAccountPersonal] = await Promise.all([
@@ -471,6 +476,45 @@ describe('ProjectService', () => {
 
 				expect(ids.includes(serviceAccountPersonal.id)).toBe(expected);
 				expect(ids).toEqual(expect.arrayContaining([ownerPersonal.id, team.id]));
+			},
+		);
+
+		// The query tells the kinds apart by the role of the owner, so each switch shows only its kind.
+		it.each([
+			{ agents: false, standalone: false, showsAgent: false, showsStandalone: false },
+			{ agents: true, standalone: false, showsAgent: true, showsStandalone: false },
+			{ agents: false, standalone: true, showsAgent: false, showsStandalone: true },
+			{ agents: true, standalone: true, showsAgent: true, showsStandalone: true },
+		])(
+			'with agents $agents and the service accounts flag $standalone, an owner gets the agent project: $showsAgent, the standalone project: $showsStandalone',
+			async ({ agents, standalone, showsAgent, showsStandalone }) => {
+				agentsConfig.serviceAccountsEnabled = agents;
+				vi.stubEnv('N8N_ENV_FEAT_SERVICE_ACCOUNTS', standalone ? 'true' : '');
+				const [owner, agentAccount, standaloneAccount] = await Promise.all([
+					createOwner(),
+					createServiceAccountWithProject(GLOBAL_AGENT_ROLE),
+					createServiceAccountWithProject(GLOBAL_MEMBER_ROLE),
+				]);
+				const [ownerPersonal, agentPersonal, standalonePersonal] = await Promise.all([
+					getPersonalProject(owner),
+					getPersonalProject(agentAccount),
+					getPersonalProject(standaloneAccount),
+				]);
+
+				const ids = (await projectService.getAccessibleProjects(owner)).map((p) => p.id);
+				const [listed] = await projectService
+					.getAccessibleProjectsAndCount(owner, {
+						skip: 0,
+						take: 100,
+					})
+					.then(({ projects }) => [projects.map((p) => p.id)]);
+
+				for (const found of [ids, listed]) {
+					expect(found).toContain(ownerPersonal.id);
+					expect(found.includes(agentPersonal.id)).toBe(showsAgent);
+					expect(found.includes(standalonePersonal.id)).toBe(showsStandalone);
+				}
+				vi.unstubAllEnvs();
 			},
 		);
 	});

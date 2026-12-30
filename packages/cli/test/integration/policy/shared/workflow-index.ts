@@ -4,8 +4,27 @@ import {
 	type WorkflowDependency,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import type { INode, IWorkflowBase } from 'n8n-workflow';
 
+import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
 import { stripToolSuffix } from '@/utils';
+
+/**
+ * Indexes the draft of the workflow with the workflow index at the next version: `createWorkflow`
+ * already indexes the node types at the current one. Returns the workflow at that version, so the
+ * next call indexes after it.
+ *
+ * Only the index rows change, not the workflow row. The stored `versionCounter` stays behind the
+ * rows, so a later `buildIndex()` does not index this workflow again.
+ */
+export async function indexDraft<T extends IWorkflowBase & { versionCounter: number }>(
+	workflow: T,
+	nodes: INode[] = workflow.nodes,
+): Promise<T> {
+	const nextVersion = { ...workflow, nodes, versionCounter: workflow.versionCounter + 1 };
+	await Container.get(WorkflowIndexService).updateIndexForDraft(nextVersion);
+	return nextVersion;
+}
 
 /**
  * Replaces the draft rows (`publishedVersionId` null) or the published rows of the workflow in the
@@ -32,6 +51,7 @@ export async function indexVersion(
 	await Container.get(WorkflowDependencyRepository).updateDependenciesForWorkflow(
 		workflow.id,
 		dependencies,
+		{},
 	);
 }
 

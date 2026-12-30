@@ -1,0 +1,3 @@
+{
+	"extends": "@n8n/typescript-config/tsconfig.frontend-module-vite.json"
+}

@@ -1,10 +1,8 @@
-/* eslint-disable @typescript-eslint/unbound-method */
 import type { Logger } from '@n8n/backend-common';
 import type { WorkflowsConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentDependencyIndexService } from '../agent-dependency-index.service';
-import type { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import type { AgentCredentialDependencyRepository } from '../repositories/agent-credential-dependency.repository';
 import type { AgentWorkflowDependencyRepository } from '../repositories/agent-workflow-dependency.repository';
 import type { AgentRepository } from '../repositories/agent.repository';
@@ -20,7 +18,6 @@ function makeService(batchSize = 2) {
 		dependencyRepository,
 		workflowDependencyRepository,
 		agentRepository,
-		mock<AgentRuntimeCacheService>(),
 		logger,
 		workflowsConfig,
 	);
@@ -35,7 +32,7 @@ describe('AgentDependencyIndexService', () => {
 		await service.refresh('agent-1');
 
 		expect(dependencyRepository.refreshForAgent).toHaveBeenCalledWith('agent-1', {});
-		expect(workflowDependencyRepository.refreshForAgent).toHaveBeenCalledWith('agent-1');
+		expect(workflowDependencyRepository.refreshForAgent).toHaveBeenCalledWith('agent-1', {});
 	});
 
 	it('removes all rows as an idempotent fallback when an agent is deleted', async () => {
@@ -44,7 +41,7 @@ describe('AgentDependencyIndexService', () => {
 		await service.remove('agent-1');
 
 		expect(dependencyRepository.removeForAgent).toHaveBeenCalledWith('agent-1', {});
-		expect(workflowDependencyRepository.removeForAgent).toHaveBeenCalledWith('agent-1');
+		expect(workflowDependencyRepository.removeForAgent).toHaveBeenCalledWith('agent-1', {});
 	});
 
 	it('rebuilds every agent in batches and continues after an individual failure', async () => {

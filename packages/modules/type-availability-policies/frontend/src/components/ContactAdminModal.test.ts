@@ -4,6 +4,7 @@ import type { Project } from '@n8n/rest-api-client';
 import type { IUser } from '@n8n/rest-api-client/api/users';
 import { useRolesStore } from '@n8n/stores/roles.store';
 import { useUsersStore } from '@n8n/stores/users.store';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createTestingPinia } from '@pinia/testing';
 import { fireEvent } from '@testing-library/vue';
 import { setActivePinia } from 'pinia';
@@ -11,6 +12,12 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import ContactAdminModal from './ContactAdminModal.vue';
 import { mockPolicyProject } from '../__tests__/mocks';
+
+const { track } = vi.hoisted(() => ({ track: vi.fn() }));
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
 
 vi.mock('@n8n/design-system', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@n8n/design-system')>();
@@ -62,7 +69,7 @@ function mockCustomProjectRole(slug: string) {
 }
 
 const renderComponent = createComponentRenderer(ContactAdminModal, {
-	props: { open: true, typeName: 'Slack', audience: 'instance' },
+	props: { open: true, typeName: 'Slack', audience: 'instance', telemetrySource: 'node_creator' },
 });
 
 function setup(policyManagers: IUser[], fetchUsers = vi.fn().mockResolvedValue(policyManagers)) {
@@ -181,6 +188,46 @@ describe('ContactAdminModal', () => {
 		});
 	});
 
+	describe('with no type name', () => {
+		it('uses the general copy and mail subject', async () => {
+			setup([owner]);
+			const { findByTestId, getByText } = renderComponent({
+				props: { open: true, typeName: undefined, audience: 'instance' },
+			});
+
+			await findByTestId('contact-admin-list');
+
+			expect(
+				getByText(
+					'Instance admins manage which nodes and credential types are available. Contact one of them to lift a restriction.',
+				),
+			).toBeInTheDocument();
+			expect(getByText('ada@example.com').closest('a')).toHaveAttribute(
+				'href',
+				`mailto:ada@example.com?subject=${encodeURIComponent('Request to lift a restriction')}`,
+			);
+		});
+
+		it('reports that the request names no type', async () => {
+			setup([owner]);
+			const { findByTestId } = renderComponent({
+				props: {
+					open: true,
+					typeName: undefined,
+					audience: 'instance',
+					telemetrySource: 'workflow_list',
+				},
+			});
+
+			await findByTestId('contact-admin-list');
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_OPENED_CONTACT_ADMIN_DIALOG,
+				expect.objectContaining({ source: 'workflow_list', restricted_type_count: 0 }),
+			);
+		});
+	});
+
 	it('keeps loading until the latest owner lookup resolves after a reopen', async () => {
 		const lookups: Array<() => void> = [];
 		setup(
@@ -201,6 +248,20 @@ describe('ContactAdminModal', () => {
 
 		lookups[1]();
 		expect(await findByTestId('contact-admin-list')).toBeInTheDocument();
+	});
+
+	it('looks up the instance admins when the audience changes to instance while open', async () => {
+		const usersStore = setup([owner]);
+		track.mockClear();
+		const { rerender, findByTestId } = renderComponent({ props: { audience: 'project' } });
+		await waitAllPromises();
+		expect(usersStore.fetchUsers).not.toHaveBeenCalled();
+
+		await rerender({ audience: 'instance' });
+
+		expect(await findByTestId('contact-admin-list')).toHaveTextContent('Ada Lovelace');
+		expect(usersStore.fetchUsers).toHaveBeenCalledTimes(1);
+		expect(track).toHaveBeenCalledTimes(1);
 	});
 
 	it('falls back to a generic hint when the owner lookup yields nothing', async () => {
@@ -328,6 +389,19 @@ describe('ContactAdminModal', () => {
 			);
 		});
 
+		it('lists the project admins at once when the audience changes to project during an owner lookup', async () => {
+			setup(
+				[owner],
+				vi.fn(async () => await new Promise<IUser[]>(() => {})),
+			);
+			mockPolicyProject({ type: 'team', relations: [projectAdmin] });
+			const { rerender, findByTestId } = renderComponent();
+
+			await rerender({ audience: 'project' });
+
+			expect(await findByTestId('contact-admin-list')).toHaveTextContent('Grace Hopper');
+		});
+
 		it('lists the instance owners and admins as instance admins when the project has no admin of its own', async () => {
 			setup([owner]);
 			mockPolicyProject({
@@ -418,6 +492,89 @@ describe('ContactAdminModal', () => {
 					'No project admin is listed here.',
 				);
 				expect(queryByText('Grace Hopper')).not.toBeInTheDocument();
+			});
+		});
+	});
+
+	describe('telemetry', () => {
+		const { USER_OPENED_CONTACT_ADMIN_DIALOG, USER_CLICKED_ADMIN_EMAIL } =
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES;
+
+		afterEach(() => {
+			track.mockClear();
+		});
+
+		it('reports the opening of the dialog', async () => {
+			setup([owner]);
+			const { findByTestId } = renderComponent({
+				props: { kind: 'credential', typeName: ['Slack API', 'Gmail OAuth2'] },
+			});
+
+			await findByTestId('contact-admin-list');
+
+			expect(track).toHaveBeenCalledTimes(1);
+			expect(track).toHaveBeenCalledWith(USER_OPENED_CONTACT_ADMIN_DIALOG, {
+				kind: 'credential-types',
+				audience: 'instance',
+				source: 'node_creator',
+				restricted_type_count: 2,
+			});
+		});
+
+		it('does not report a closed dialog', () => {
+			setup([owner]);
+			renderComponent({ props: { open: false } });
+
+			expect(track).not.toHaveBeenCalled();
+		});
+
+		it('reports each opening of the dialog', async () => {
+			setup([owner]);
+			const { rerender } = renderComponent();
+
+			await rerender({ open: false });
+			await rerender({ open: true });
+
+			expect(track).toHaveBeenCalledTimes(2);
+		});
+
+		it('reports the audience whose admins the dialog lists', async () => {
+			setup([]);
+			mockPolicyProject({
+				type: 'team',
+				relations: [],
+				implicitMembers: [
+					{
+						id: 'global-owner-1',
+						firstName: 'Katherine',
+						lastName: 'Johnson',
+						email: 'katherine@example.com',
+						globalRole: { slug: 'global:owner', displayName: 'Owner' },
+					},
+				],
+			});
+			renderComponent({ props: { audience: 'project' } });
+
+			expect(track).toHaveBeenCalledWith(USER_OPENED_CONTACT_ADMIN_DIALOG, {
+				kind: 'node-types',
+				audience: 'instance',
+				source: 'node_creator',
+				restricted_type_count: 1,
+			});
+		});
+
+		it('reports a click on the email of an admin', async () => {
+			setup([owner]);
+			const { findByTestId, getByText } = renderComponent();
+			await findByTestId('contact-admin-list');
+
+			await fireEvent.click(getByText('ada@example.com'));
+
+			expect(track).toHaveBeenCalledWith(USER_CLICKED_ADMIN_EMAIL, {
+				kind: 'node-types',
+				audience: 'instance',
+				source: 'node_creator',
+				admin_count: 1,
 			});
 		});
 	});

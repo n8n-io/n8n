@@ -41,7 +41,12 @@ export function toAiPreferenceWriteRejection(error: unknown): AiPreferenceWriteR
 	if (error instanceof AiPreferenceScopeFullError) {
 		return { reason: 'scope_full', message: error.message, ...error.meta };
 	}
-	if (error instanceof ConflictError) return { reason: 'duplicate', message: error.message };
+	if (error instanceof ConflictError) {
+		return {
+			reason: error.meta?.reason === 'stale' ? 'failed' : 'duplicate',
+			message: error.message,
+		};
+	}
 	if (error instanceof ForbiddenError) return { reason: 'not_permitted', message: error.message };
 	if (isExpectedAiPreferenceRefusal(error)) return { reason: 'failed', message: error.message };
 	return { reason: 'failed', message: 'The preference could not be saved.' };
@@ -69,6 +74,8 @@ export type AssistantPreferenceWrite = {
 	surface: AssistantSurface;
 	content: string;
 	scope: AiPreferenceScope;
+	/** Gets the error behind a refusal, because the refusal has only a message that is safe to show. */
+	onError?: (error: unknown) => void;
 };
 
 /**
@@ -88,6 +95,7 @@ export async function writeAssistantPreference({
 	surface,
 	content,
 	scope,
+	onError,
 }: AssistantPreferenceWrite): Promise<AiPreferenceWriteResult> {
 	const textLength = content.length;
 
@@ -95,6 +103,7 @@ export async function writeAssistantPreference({
 	try {
 		preference = await aiPreferenceService.create(user, { content, scope }, surface);
 	} catch (error) {
+		onError?.(error);
 		const rejection = toAiPreferenceWriteRejection(error);
 		// An unexpected fault keeps its message internal, so log it here.
 		if (!isExpectedAiPreferenceRefusal(error)) {

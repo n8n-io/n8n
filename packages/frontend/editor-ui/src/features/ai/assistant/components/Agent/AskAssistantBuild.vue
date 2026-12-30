@@ -5,7 +5,8 @@ import { useWorkflowHistoryStore } from '@/features/workflows/workflowHistory/wo
 import { useHistoryStore } from '@/app/stores/history.store';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useWorkflowSaveStore } from '@/app/stores/workflowSave.store';
-import { AutoSaveState, VIEWS } from '@/app/constants';
+import { AutoSaveState } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { computed, watch, ref, nextTick, useSlots, provide } from 'vue';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { useTelemetry } from '@n8n/composables/useTelemetry';

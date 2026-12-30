@@ -19,7 +19,7 @@ const GET_ROWS_MAX = 100;
 const filterSchema = z
 	.object({
 		type: dataTableFilterTypeSchema
-			.default('and')
+			.prefault('and')
 			.describe('How to combine the filters: all must match (and) or any may match (or)'),
 		filters: z
 			.array(
@@ -27,7 +27,7 @@ const filterSchema = z
 					columnName: dataTableColumnNameSchema.describe(
 						"Column to filter on. System columns 'id', 'createdAt' and 'updatedAt' are also allowed",
 					),
-					condition: FilterConditionSchema.default('eq').describe(
+					condition: FilterConditionSchema.prefault('eq').describe(
 						"Comparison operator. 'like' (case-sensitive) and 'ilike' (case-insensitive) match substrings; include % wildcards for custom patterns. 'neq' also matches rows where the column is null",
 					),
 					value: z
@@ -46,7 +46,7 @@ const sortBySchema = z
 	.string()
 	.regex(/^[^:]+:(asc|desc)$/i, 'Expected format <columnName>:<asc|desc>')
 	.refine((value) => dataTableColumnNameSchema.safeParse(value.split(':')[0]).success, {
-		message: 'Invalid sort column name',
+		error: 'Invalid sort column name',
 	})
 	.optional()
 	.describe("Sort order as '<columnName>:<asc|desc>', e.g. 'createdAt:desc'");

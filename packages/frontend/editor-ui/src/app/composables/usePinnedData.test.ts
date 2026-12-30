@@ -17,7 +17,8 @@ import {
 } from 'n8n-workflow';
 import type { NodeConnectionType, INodeTypeDescription } from 'n8n-workflow';
 
-vi.mock('@n8n/composables/useToast', () => ({ useToast: vi.fn(() => ({ showError: vi.fn() })) }));
+const showError = vi.hoisted(() => vi.fn());
+vi.mock('@n8n/composables/useToast', () => ({ useToast: vi.fn(() => ({ showError })) }));
 vi.mock('@n8n/i18n', async (importActual) => ({
 	...(await importActual()),
 	useI18n: () => ({
@@ -41,6 +42,7 @@ vi.mock('@/app/stores/nodeTypes.store', () => ({
 describe('usePinnedData', () => {
 	beforeEach(() => {
 		setActivePinia(createPinia());
+		showError.mockClear();
 	});
 
 	describe('isValidJSON()', () => {
@@ -79,13 +81,15 @@ describe('usePinnedData', () => {
 			const { setData } = usePinnedData(ref({ name: 'testNode' } as INodeUi));
 
 			expect(() => setData('invalid json', 'pin-icon-click')).toThrow();
+			expect(showError).toHaveBeenCalledWith(expect.any(Error), 'runData.editOutputInvalid');
 		});
 
 		it('should throw if data size is too large', () => {
 			const { setData } = usePinnedData(ref({ name: 'testNode' } as INodeUi));
-			const largeData = new Array(MAX_PINNED_DATA_SIZE + 2).join('a');
+			const largeData = JSON.stringify('a'.repeat(MAX_PINNED_DATA_SIZE + 1));
 
 			expect(() => setData(largeData, 'pin-icon-click')).toThrow();
+			expect(showError).toHaveBeenCalledWith(expect.any(Error), 'ndv.pinData.error.tooLarge.title');
 		});
 
 		it('should set data correctly for valid inputs', () => {
@@ -337,7 +341,7 @@ const makeNodeType = (outputs: NodeConnectionType[], name: string) =>
 		inputs: [],
 		outputs,
 		properties: [],
-		defaults: { color: '', name: '' },
+		defaults: { name: '' },
 		group: [],
 		description: '',
 	}) as INodeTypeDescription;

@@ -2,18 +2,16 @@ import {
 	createTeamProject,
 	getPersonalProject,
 	linkUserToProject,
-	mockInstance,
 	testDb,
 } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
+import { Container } from '@n8n/di';
 import type { Project, User } from '@n8n/db';
 
-import { CredentialTypes } from '@/credential-types';
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
-
-const credentialTypes = mockInstance(CredentialTypes);
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['type-availability-policies'],
@@ -76,7 +74,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-	credentialTypes.getKnownTypes.mockReturnValue(
+	vi.spyOn(Container.get(LoadNodesAndCredentials), 'knownCredentials', 'get').mockReturnValue(
 		Object.fromEntries(KNOWN_TYPES.map((name) => [name, { className: name, sourcePath: '' }])),
 	);
 });

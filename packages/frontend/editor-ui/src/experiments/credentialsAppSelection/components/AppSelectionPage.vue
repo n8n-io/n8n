@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
-import { N8nButton, N8nHeading, N8nInput, N8nText, N8nIcon } from '@n8n/design-system';
+import { N8nButton, N8nInput, N8nText, N8nIcon } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useDebounce } from '@n8n/composables/useDebounce';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
@@ -317,9 +317,9 @@ watch(isCredentialModalOpen, async (isOpen, wasOpen) => {
 			@installed="handleNodeInstalled"
 		/>
 		<div :class="$style.content">
-			<N8nHeading tag="h1" size="xlarge" :class="$style.heading">
+			<N8nText tag="h1" step="xl" :class="$style.heading">
 				{{ heading }}
-			</N8nHeading>
+			</N8nText>
 
 			<N8nText :class="$style.subheading" color="text-light">
 				{{ i18n.baseText('appSelection.subheading') }}

@@ -17,13 +17,12 @@ Worker and webhook processes wait for relay publication before the hook returns.
 Main processes start admission in the background after the execution save finishes.
 Admission does not delay execution completion and can be lost during shutdown.
 Main processes call the investigation service. Each workflow can have one unfinished investigation
-or open result. Different workflows can have investigations at the same time, subject to the
-existing Assistant concurrency limits. The database claim prevents duplicate investigations.
+or open result. Different workflows can have investigations at the same time, subject to Agents queue limits. The database claim prevents duplicate investigations.
 The agent runs in the background after admission.
 
-Set `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED=true` on each process before startup.
-The Assistant runtime loads only on main processes.
-If a notification is lost or an Assistant concurrency limit refuses the run, no retry is queued.
+`N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED` defaults to `true`. Set it to `false` on each process before startup to turn off investigations and review routes.
+The main process registers the internal provider when the Agents module loads. The Assistant chat runtime flag does not control registration.
+If a notification is lost or admission fails, the producer does not retry it.
 A later eligible production failure can start a new investigation. Free capacity alone does not start one.
 Trigger errors do not interrupt execution completion or normal error workflows.
 There is no catch-up queue or recovery of agent output that failed to save.
@@ -31,11 +30,12 @@ There is no catch-up queue or recovery of agent output that failed to save.
 ## Run an investigation
 
 Call `SelfHealingInvestigationService.start(input)` from backend code.
-Set `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED=true` before startup.
+Keep `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED` enabled (`true` by default) before startup.
 Supply `projectId`, `workflowId`, and the original failed `executionId`.
 The producer selects the project configuration and checks the enabling user’s current access.
 A selected-workflow configuration takes precedence over all-workflow coverage, even when paused.
 The call returns `null` when no enabled configuration authorizes the investigation.
+On Cloud, it returns `null` when the PostHog instance flag is off. See [Availability](#availability).
 It also returns `null` for a new failure during a Could not fix cooldown. See [Investigate again](#investigate-again).
 It captures the baseline with `WorkflowSuggestionService.captureBaseline()`.
 The run keeps the captured baseline in memory. The investigation stores only the published version
@@ -66,14 +66,22 @@ Leaving the project does not delete those records or necessarily remove globally
 The user who re-enables self-healing becomes the background user for new investigations.
 Re-enablement does not change the background user recorded on an existing investigation.
 
-The producer calls `InstanceAiService.startSelfHealingRun()` with its stored thread and run IDs.
-This uses the existing Assistant run lifecycle. It does not create another job runner.
+SelfHealingRunner creates one Agents thread per investigation and queues one hidden turn.
+The investigation run ID identifies the message. Agents assigns a separate execution ID.
+Only the investigation ID goes into the turn options. The producer returns after queue admission.
+
+SelfHealingAgentProvider checks the thread owner, project, current configuration,
+failed execution, and published version again. The investigation service saves the report before
+the provider releases and removes the sandbox.
 
 The backend binds `verify_candidate({ workflowId, filePath, validationOnly?, triggerNodeName?, inputData? })` to this investigation.
 It checks current access before it reads and compiles the candidate against the captured baseline.
 The workflow ID selects the baseline. The run tries to admit a workflow that is not a target yet.
 A workflow that the run cannot admit fails validation. The error gives the reason.
 The file must declare the same workflow ID. Otherwise, validation fails with `candidate_workflow_mismatch`.
+The candidate keeps the settings of the baseline, so it runs on the engine of the baseline.
+Validation checks the candidate for that engine. When the file sets another `engineType`,
+validation fails with `candidate_engine_changed`.
 With `validationOnly: true`, it returns structural checks without execution.
 For execution checks, the agent selects the failed trigger and supplies its test input.
 The tool passes these options to the existing verification runner. Each call tests one trigger.
@@ -93,13 +101,15 @@ Other research permission modes do not need interactive approval.
 The agent has no save, publish, credential setup, MCP, browser, or delegation tools.
 It does not request user confirmation or start follow-up runs.
 
-The runtime returns technical `status`, finish information, `usage`, and validated `output`
-when available. Output requires `outcome`, `summary`, `report`, and `candidateWorkflowIds`.
+The agent calls `submit_investigation` with `outcome`, `summary`, `report`, and `candidateWorkflowIds`.
+A valid submission ends the turn without another model call. The agent can correct a rejected
+submission. If it ends with text alone, the host reminds it once when the turn can continue.
+Without an accepted submission, the investigation stores no result.
 `candidateWorkflowIds` lists the IDs of the changed workflows. It is empty when there is no candidate.
 `fix_ready` requires at least one ID. `could_not_fix` excludes them.
 The run remembers the last file of each target that passed validation in `verify_candidate`.
-It returns a candidate compiler for each listed ID with that file and the baseline of the target.
-The run removes duplicate IDs. An ID without such a file returns no candidates. The investigation then fails and stores no result.
+The host rejects the submission if any listed ID lacks a validated file. It removes duplicate IDs
+and returns a candidate compiler for each file with the baseline of its target.
 Final compilation compiles every candidate. One failure fails the whole investigation.
 If a candidate has mocked credentials or placeholders, the producer changes `fix_ready` to `needs_you`.
 It keeps the candidates and replaces the report with setup instructions for all of them.
@@ -112,21 +122,10 @@ A stale member or a pending suggestion of another result rolls back the whole gr
 Unknown usage measurements stay null. The invocation claims measured credits once.
 Callers must not claim those credits again.
 
-Each invocation has a separate thread under `ia-self-healing:<actorId>`.
-The database thread record keeps this resource identity for ownership and cleanup.
-SDK conversation history and checkpoints stay in process memory.
-Each invocation starts with empty conversation history.
-Run events remain in the database. These events can include text and tool results.
-Server metadata records the actor, project, workflow, and execution IDs.
-The conversation stays hidden from every user, including the actor.
-Account credit updates omit its thread ID and thread total.
-Deleting the actor also removes these internal threads.
-
-The host uses its existing admission limits, run registry, sandbox, tracing, and shutdown drain.
-An unexpected suspension stops the invocation.
-A crashed invocation becomes `crash_interrupted`. It cannot resume as ordinary chat.
-Workspace retention follows the existing sandbox lifecycle.
-The awaited completion hook saves the result before the host releases the run.
+Each invocation starts with empty conversation history. Agents stores the thread, messages,
+checkpoints, and execution records. The internal provider has no user-facing conversation,
+even for the actor. Account credit updates omit the thread ID and thread total.
+An interrupted investigation cannot resume as ordinary chat.
 
 `SelfHealingInvestigationService` owns admission, final candidate compilation, and acceptance.
 When parameter sharing is disabled, candidate source omits node parameters and verification is unavailable.
@@ -238,14 +237,16 @@ such reviewer, the configuration pauses.
 
 Pause stops new investigations and prevents results from being saved while paused.
 After an explicit pause commits, the service requests cancellation of its unfinished investigations.
-The Assistant runtime routes cancellation to local runs and runs on other main processes.
+If the queue discards a pending turn, the service closes its claim immediately as cancelled.
+A running turn closes its own claim when it stops.
+Agents removes pending input and sends a stop request to the main process that owns the execution.
 Re-enabling permits future investigations. It does not resume canceled agents.
 Saved results remain available to assigned reviewers while the configuration is paused.
 
 A result groups its suggestions, one for each changed workflow. Reports without changes have no suggestion.
 Removal deletes the configuration. Foreign keys cascade deletion to selections, reviewers,
 investigations, results, their suggestions, and suggestion activity.
-Removal collects unfinished thread IDs before deletion and requests cancellation after commit.
+Removal collects unfinished investigations before deletion and requests cancellation after commit.
 Cancellation is best-effort. A failed request does not fail a committed pause or removal.
 A rolled-back pause or removal does not request cancellation.
 Cancellation can arrive late, so result acceptance still checks the configuration and abort signal.
@@ -295,11 +296,20 @@ A repeated completion returns the saved result.
 A failed transaction releases the investigation claim. The report is not saved for retry.
 Changed baselines and lost access stop completion without creating a result.
 
-Startup releases interrupted claims after the interrupted-run sweep.
+**Rolling upgrade to Agents:** Stop new investigations and let active investigations finish before
+you upgrade the first main. Resume investigations only after all mains use the same runtime. During
+a mixed-version rollout, each runtime can mistake the other runtime's live investigations for
+interrupted runs after the two-minute grace period. Those investigations can lose their results.
+
+At startup and during scheduled cleanup, the producer gives new claims two minutes to enter the queue.
+It keeps a claim while input is pending or an execution is running. If neither exists, it closes
+the unfinished investigation without a result. A failed status lookup leaves the claim for the next check.
 A separate scheduled task checks unfinished claims every minute, even when data pruning is disabled.
+After 24 hours, cleanup closes the claim and requests cancellation even if the execution still sends
+heartbeats. A failed cancellation does not block new investigations.
 Investigation cleanup failures do not block Assistant data pruning or temporary workflow cleanup.
 Investigation cleanup remains available when new investigations are disabled.
-Technical status and termination reasons stay in the existing Assistant run events.
+Agents records the execution status. Investigation telemetry records the termination reason.
 Completion releases the investigation claim. An open result then prevents new investigations.
 Apply, discard, dismissal, and outdated reconciliation use the existing suggestion lifecycle.
 Call `complete()` only for accepted investigation outcomes. Technical failures without an accepted result stay
@@ -414,7 +424,7 @@ Each service calls `Telemetry.track()` at the place where the change occurs.
 | `Self healing finished investigation`          | `SelfHealingInvestigationService`, also from reconciliation.       |
 | `Self healing changed result state`            | `SelfHealingResultService`: `complete()`, `act()` and `dismiss()`. |
 | `Instance changed self healing configuration`  | `SelfHealingConfigurationService`.                                 |
-| `Instance reported self healing configuration` | `SelfHealingConfigurationSnapshotTask`, one time each day.         |
+| `Instance reported self healing configuration` | `SelfHealingConfigurationSnapshotTask`, one time each day when the instance has at least one configuration. |
 | `User viewed self healing result`              | The Inbox result view.                                             |
 | `User clicked self healing action`             | The Inbox result view, before the request.                         |
 
@@ -437,11 +447,35 @@ Each service calls `Telemetry.track()` at the place where the change occurs.
 
 ## Availability
 
-Set `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED=true` before startup to enable investigations
-and load review routes. The flag defaults to `false`. Restart n8n after changing it.
+`N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED` enables investigations and loads review routes.
+The flag defaults to `true`. Set it to `false` before startup to turn them off. Restart n8n after changing it.
 The `instance-ai` module must be loaded. Entities and migrations do not depend on this rollout flag.
 Saved review services do not require Assistant model availability. Recovery of existing
 investigations remains available when the flag is off.
+
+Self-healing requires the n8n Assistant to be enabled and set up. When the Assistant is disabled,
+no new investigation starts. The setup check reads the Assistant setup from the database, so it runs
+only for a failure in a watched workflow, and when a user creates or enables a configuration. On
+Cloud and proxy-managed instances, setup counts as complete.
+Self-healing is off on self-hosted Enterprise instances even when the environment variable is on.
+Every Cloud plan requires both `N8N_INSTANCE_AI_WORKFLOW_SUGGESTIONS_ENABLED=true` and the PostHog
+instance flag `150_self_healing`.
+`SelfHealingConfigurationService.isEnabled()` gives the combined decision.
+The editor gets the PostHog flag with its other feature flags. It applies the rollout flag,
+PostHog flag, and self-hosted Enterprise conditions, but not the n8n Assistant conditions.
+The editor reads the PostHog flag at page load only.
+Self-hosted instances have no PostHog flag.
+When the availability check returns false, no new investigation starts.
+The editor hides the self-healing setup when self-healing is off by rollout flag, PostHog flag, or
+self-hosted Enterprise license. When n8n Assistant is disabled or its setup is incomplete, the
+self-healing settings UI remains accessible with a notice, while creating or enabling a
+configuration returns a `BadRequestError`.
+When the availability check returns false, `GET /self-healing/status` returns `enabled: false`
+and no `setupProjectId`, so the Inbox does not offer the setup. The `self_healing_result` Inbox
+source is then disabled unless saved results exist, so Inbox stays hidden when self-healing is its
+only source and has no results. The availability check reads no database, so the settings and
+each failed execution can call it. Investigations in progress finish, and existing results stay available for review.
+PostHog decisions are cached for 10 minutes. A change needs no restart.
 
 The shared Inbox reads result rows through `SelfHealingResultService.listForInbox()`.
 It reads counts through `countForInbox()`. Both use current reviewer membership, editor access, and original-project ownership of every
@@ -451,6 +485,13 @@ The shared API uses `GET /inbox` and `GET /inbox/summary`.
 `GET /self-healing/status` tells the Inbox whether a configuration can send results to the current user.
 It applies the reviewer and workflow edit access rules of the result list.
 It also returns the ID of the user's personal project, where the Inbox offers the setup.
+`POST /self-healing/workflows/status` and `POST /self-healing/executions/status` accept up to 100 IDs each for workflow lists, workflow settings, and execution views.
+Both endpoints return an empty object when self-healing is unavailable and omit unreadable or empty items.
+`configurationId` is null unless the current user can configure that workflow's project.
+Open fix counts and execution links apply the Inbox reviewer rules.
+An open fix counts for the workflow that triggered it and for each workflow that its pending suggestions change.
+`latestOpenFix` identifies the newest open result that the reviewer can open (`updatedAt` descending, then `id` ascending) and follows the same reviewer rules.
+Execution links also require `execution:read`, like the execution reference in the result detail.
 Open and Closed derive from `reviewState`.
 Could not fix results are Closed. Inbox reads do not change either state.
 The review UI will provide review screens and chat and editor navigation.

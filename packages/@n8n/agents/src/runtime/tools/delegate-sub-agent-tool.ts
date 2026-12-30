@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { cancelDelegatedSubAgent, handleDelegateSubAgent } from './delegate-sub-agent-runner';
 import { withSdkOwnedBuiltInMetadata } from './sdk-owned-tool';

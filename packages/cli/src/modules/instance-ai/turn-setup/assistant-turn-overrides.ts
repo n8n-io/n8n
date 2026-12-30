@@ -10,6 +10,9 @@ export interface AssistantCredentialTestTarget {
 	urlField: string;
 }
 
+/** Runs work that makes nodes send requests, and decides where those requests go. */
+export type NodeRequestScope = <T>(work: () => Promise<T>) => Promise<T>;
+
 /**
  * Per-thread overrides of Assistant turns. The turn environment factory reads
  * the credential settings for both runtimes. The Assistant agent also reads the
@@ -40,7 +43,16 @@ export class AssistantTurnOverrides {
 		return undefined;
 	}
 
-	/** The prompt profile version of the thread. `undefined` uses the experiment assignment. */
+	/**
+	 * Runs work that makes nodes send requests for the thread: a lookup of a node's options,
+	 * a credential test, a workflow run that the Assistant starts. An override decides where
+	 * those requests go.
+	 */
+	async runNodeRequests<T>(_threadId: string, work: () => Promise<T>): Promise<T> {
+		return await work();
+	}
+
+	/** The prompt profile version of the thread. `undefined` uses the instance setting. */
 	getPromptVersion(_threadId: string): string | undefined {
 		return undefined;
 	}

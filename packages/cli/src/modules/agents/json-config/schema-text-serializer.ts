@@ -1,4 +1,5 @@
 import type { JSONSchema7, JSONSchema7Definition } from 'json-schema';
+import type { z } from 'zod';
 
 /**
  * Convert a JSON Schema object to a compact human-readable text representation.
@@ -16,6 +17,18 @@ import type { JSONSchema7, JSONSchema7Definition } from 'json-schema';
  */
 export function jsonSchemaToCompactText(schema: JSONSchema7, indent = 0): string {
 	return serializeSchema(schema, '', false, indent).join('\n');
+}
+
+/** Converts a zod schema to JSON Schema and renders it as compact text. */
+export function zodSchemaToCompactText(schema: z.ZodType): string {
+	// The input side keeps defaulted fields optional and accepts transforms, as zod 3 did.
+	const jsonSchema = schema.toJSONSchema({
+		target: 'draft-07',
+		io: 'input',
+		unrepresentable: 'any',
+	});
+	// zod's JSON Schema type and `JSONSchema7` describe the same document.
+	return jsonSchemaToCompactText(jsonSchema as JSONSchema7);
 }
 
 // ---------------------------------------------------------------------------

@@ -1,3 +1,5 @@
+import type { INodeProperties } from 'n8n-workflow';
+
 export type HttpMethod = 'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT';
 
 export interface Schema {
@@ -6,6 +8,7 @@ export interface Schema {
 	enum?: unknown[];
 	default?: unknown;
 	minimum?: number;
+	exclusiveMinimum?: boolean;
 	maximum?: number;
 	description?: string;
 	readOnly?: boolean;
@@ -13,11 +16,13 @@ export interface Schema {
 	items?: Schema;
 	properties?: Record<string, Schema>;
 	anyOf?: Schema[];
+	oneOf?: Schema[];
+	discriminator?: { propertyName: string };
 	required?: string[];
 	[key: string]: unknown;
 }
 
-export type ParameterLocation = 'path' | 'query' | 'body' | 'wholeBody';
+export type ParameterLocation = 'path' | 'query' | 'header' | 'body' | 'wholeBody';
 
 export interface ApiParameter {
 	name: string;
@@ -27,6 +32,7 @@ export interface ApiParameter {
 	schema: Schema;
 	description?: string;
 	property?: string;
+	variantOf?: { property: string; values: string[] };
 }
 
 export interface SpecGroup {
@@ -58,9 +64,12 @@ export interface Spec {
 }
 
 export interface SpecOptions {
-	ignoredHeaderParameters: string[];
+	headerParameters: Partial<Record<string, string>>;
 	cursorParameter: string;
+	offsetParameter: string;
 	limitParameter: string;
+	skipParameter: string;
+	takeParameter: string;
 	nextCursorProperty: string;
 	itemsProperty: string;
 }
@@ -82,4 +91,10 @@ export interface OperationRow {
 	operation: SpecOperation;
 	resource: Resource;
 	excludeReason?: string;
+	isDefault: boolean;
+	pagination?: 'offset';
+	splitItems?: true;
+	topLevel?: string[];
+	eslintDisable?: string[];
+	fields: Record<string, Partial<INodeProperties>>;
 }

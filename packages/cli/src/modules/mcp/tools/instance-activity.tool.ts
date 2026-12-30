@@ -40,7 +40,7 @@ const entrySchema = z.object({
 		.describe('Id of the resource, to pass to search_workflows, get_workflow_details, …'),
 	resourceName: z.string().optional().describe('Name the resource had at the time'),
 	byCurrentUser: z.boolean().describe('Whether the authenticated user is the one who did it'),
-	detail: z.record(z.unknown()).optional().describe('Extra fields the entry carried'),
+	detail: z.record(z.string(), z.unknown()).optional().describe('Extra fields the entry carried'),
 });
 
 const listInputSchema = {

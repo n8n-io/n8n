@@ -29,4 +29,5 @@ export { isReservedGlobalRole } from './utilities/is-reserved-global-role.ee';
 export { getRoleScopes, getAuthPrincipalScopes } from './utilities/get-role-scopes.ee';
 export { getResourcePermissions } from './utilities/get-resource-permissions.ee';
 export type { PermissionsRecord } from './utilities/get-resource-permissions.ee';
+export { checkServiceAccountRole } from './utilities/service-account-role.ee';
 export * from './public-api-permissions.ee';

@@ -1,0 +1,20 @@
+# This replaces the root .dockerignore for the Alpine app and npm-runtime.
+*
+!compiled
+!compiled/**
+!docker/images/n8n/docker-entrypoint.sh
+!docker/images/n8n/npm-compat/**
+
+# Host metadata and nested source archives are not runtime files.
+compiled/build-manifest.json
+compiled/node_modules/.modules.yaml
+**/node_modules/isolated-vm/isolated-vm-*.tgz
+
+# Only Debian needs the bundled librdkafka source and glibc bindings.
+compiled/kafka-deps
+compiled/node_modules/@napi-rs/*-linux-*-gnu
+
+# The Alpine build compiles SQLite and links the browser aliases itself.
+**/node_modules/sqlite3/build/Release/node_sqlite3.node
+**/node_modules/agent-browser/bin/agent-browser-linux-x64
+**/node_modules/agent-browser/bin/agent-browser-linux-arm64

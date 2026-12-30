@@ -8,6 +8,8 @@ import { ExecutionLevelTracer } from '@/modules/otel/execution-level-tracer';
 import type { OtelConfigureHook } from '@/modules/otel/otel-configure-hook';
 import { OtelCustomAttributesConfig } from '@/modules/otel/otel.config';
 
+import { listenToAgentTrace } from '@/observability/agent-trace-listener';
+
 import { AgentRunTracingService } from '../agent-run-tracing.service';
 
 // Deliberately uses a real tracer provider: agent-run-tracing.service.test.ts
@@ -49,6 +51,27 @@ describe('AgentRunTracingService (real OTel provider)', () => {
 				thread_id: 'thread-1',
 				source: 'slack',
 			});
+		} finally {
+			await otel.shutdown();
+		}
+	});
+
+	it('tells a listener about the first span of the run only', async () => {
+		const otel = OtelTestProvider.create();
+		try {
+			const service = new AgentRunTracingService(mock<AgentsConfig>({ tracingEnabled: true }));
+			const listener = vi.fn();
+
+			const spanContext = await listenToAgentTrace(listener, async () => {
+				const tracer = (await service.build(baseMetadata))?.tracer as Tracer;
+				const root = tracer.startSpan('root');
+				tracer.startSpan('child').end();
+				root.end();
+				return root.spanContext();
+			});
+
+			expect(listener).toHaveBeenCalledTimes(1);
+			expect(listener).toHaveBeenCalledWith(spanContext);
 		} finally {
 			await otel.shutdown();
 		}

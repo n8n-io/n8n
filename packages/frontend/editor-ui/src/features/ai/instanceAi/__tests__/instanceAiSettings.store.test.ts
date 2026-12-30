@@ -4,7 +4,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { FrontendModuleSettings } from '@n8n/api-types';
 import { usePostHog } from '@/app/stores/posthog.store';
 import {
-	INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT,
 	MODEL_TRAINING_OPT_OUT_EXPERIMENT,
 	INSTANCE_AI_SETUP_PANEL_EXPERIMENT,
 } from '@/app/constants/experiments';
@@ -143,6 +142,44 @@ describe('useInstanceAiSettingsStore', () => {
 		});
 	});
 
+	describe('canViewUsage', () => {
+		const insights = (dashboard: boolean) => ({
+			summary: true,
+			dashboard,
+			dateRanges: [],
+			earliestDataDate: null,
+		});
+
+		it.each([
+			{
+				case: 'an admin with the Insights dashboard license',
+				enabled: true,
+				dashboard: true,
+				scope: true,
+				expected: true,
+			},
+			{
+				case: 'no Insights dashboard license',
+				enabled: true,
+				dashboard: false,
+				scope: true,
+				expected: false,
+			},
+			{ case: 'the Assistant off', enabled: false, dashboard: true, scope: true, expected: false },
+			{ case: 'no usage scope', enabled: true, dashboard: true, scope: false, expected: false },
+		])('is $expected with $case', ({ enabled, dashboard, scope, expected }) => {
+			settingsStore.moduleSettings = {
+				'instance-ai': makeModuleSettings({ enabled }),
+				insights: insights(dashboard),
+			};
+			vi.mocked(hasPermission).mockImplementation(
+				(_permissionNames, options) => scope && options?.rbac?.scope === 'instanceAi:viewUsage',
+			);
+
+			expect(store.canViewUsage).toBe(expected);
+		});
+	});
+
 	it.each(['control', 'variant', false, undefined])('uses the setup panel flag %s', (variant) => {
 		if (variant !== undefined)
 			usePostHog().overrides[INSTANCE_AI_SETUP_PANEL_EXPERIMENT.name] = { value: variant };
@@ -278,34 +315,6 @@ describe('useInstanceAiSettingsStore', () => {
 		});
 	});
 
-	describe('newThreadsUseAssistantAgent', () => {
-		const setRollout = (value: boolean) => {
-			usePostHog().overrides[INSTANCE_AI_ASSISTANT_AGENT_EXPERIMENT.name] = { value };
-		};
-
-		it('is true when the backend registered the Assistant agent and the user is in the rollout', () => {
-			setModuleSettings(settingsStore, { assistantAgentEnabled: true });
-			setRollout(true);
-
-			expect(store.newThreadsUseAssistantAgent).toBe(true);
-		});
-
-		it('is false for a user outside the rollout', () => {
-			setModuleSettings(settingsStore, { assistantAgentEnabled: true });
-			setRollout(false);
-
-			expect(store.isAssistantAgentEnabled).toBe(true);
-			expect(store.newThreadsUseAssistantAgent).toBe(false);
-		});
-
-		it('is false when the backend has no agent, even in the rollout', () => {
-			setModuleSettings(settingsStore, {});
-			setRollout(true);
-
-			expect(store.newThreadsUseAssistantAgent).toBe(false);
-		});
-	});
-
 	describe('isModelTrainingOptOutAvailable', () => {
 		it.each([
 			{ proxyEnabled: true, flag: true, expected: true },
@@ -358,6 +367,19 @@ describe('useInstanceAiSettingsStore', () => {
 			expect(settingsStore.moduleSettings['instance-ai']?.enabled).toBe(true);
 		});
 
+		it('keeps the error of a failed save until the next save works', async () => {
+			const error = new Error('Some saved login sites are not valid');
+			mockUpdateSettings.mockRejectedValueOnce(error);
+			store.setField('cloudBrowserSavedLoginSites', ['localhost']);
+
+			await expect(store.save()).resolves.toBe(false);
+			expect(store.lastSaveError).toBe(error);
+
+			store.setField('cloudBrowserSavedLoginSites', ['github.com']);
+			await expect(store.save()).resolves.toBe(true);
+			expect(store.lastSaveError).toBeUndefined();
+		});
+
 		it('keeps an enablement save successful when the module refresh fails', async () => {
 			await expect(store.persistEnabled(true)).resolves.toBe(true);
 
@@ -365,12 +387,47 @@ describe('useInstanceAiSettingsStore', () => {
 			expect(settingsStore.moduleSettings['instance-ai']?.enabled).toBe(true);
 		});
 
+		it.each(['cloudManaged', 'proxyEnabled'] as const)(
+			'keeps setup complete on %s instances when module settings cannot refresh',
+			async (managedFlag) => {
+				setModuleSettings(settingsStore, { [managedFlag]: true, setupCompleted: true });
+				store.setField('mcpAccessEnabled', true);
+
+				await expect(store.save()).resolves.toBe(true);
+				expect(settingsStore.moduleSettings['instance-ai']?.setupCompleted).toBe(true);
+			},
+		);
+
 		it('keeps the Assistant agent setting when it applies saved settings', async () => {
 			setModuleSettings(settingsStore, { enabled: false, assistantAgentEnabled: true });
 
 			await store.persistEnabled(true);
 
 			expect(settingsStore.moduleSettings['instance-ai']?.assistantAgentEnabled).toBe(true);
+		});
+
+		it('leaves a switch that an env var sets out of the draft', async () => {
+			store.$patch({
+				settings: { ...response, envManaged: { sandboxEnabled: true, browserUseEnabled: false } },
+			} as never);
+
+			store.setField('sandboxEnabled', true);
+			store.setField('browserUseEnabled', false);
+
+			expect(store.isEnvManagedSwitch('sandboxEnabled')).toBe(true);
+			expect(store.draft).toEqual({ browserUseEnabled: false });
+		});
+
+		it('leaves an approval setting that an env var sets out of the draft', () => {
+			store.$patch({
+				settings: { ...response, envManaged: { permissions: ['fetchUrl'] } },
+			} as never);
+
+			store.setPermission('fetchUrl', 'always_allow');
+			store.setPermission('webSearch', 'blocked');
+
+			expect(store.isEnvManagedPermission('fetchUrl')).toBe(true);
+			expect(store.draft).toEqual({ permissions: { webSearch: 'blocked' } });
 		});
 	});
 
@@ -485,7 +542,7 @@ describe('useInstanceAiSettingsStore', () => {
 		});
 	});
 
-	describe('syncInstanceAiFlagIntoGlobalModuleSettings', () => {
+	describe('module settings after a save', () => {
 		it('preserves module flags when syncing admin settings', async () => {
 			setModuleSettings(settingsStore, {
 				enabled: false,
@@ -510,7 +567,6 @@ describe('useInstanceAiSettingsStore', () => {
 			mockUpdateSettings.mockResolvedValue(adminResponse);
 			settingsStore.getModuleSettings = vi.fn().mockResolvedValue(undefined);
 
-			// persistEnabled triggers syncInstanceAiFlagIntoGlobalModuleSettings
 			await store.persistEnabled(true);
 
 			const ms = settingsStore.moduleSettings['instance-ai'];
@@ -571,19 +627,16 @@ describe('useInstanceAiSettingsStore', () => {
 	describe('approval mode', () => {
 		it('starts in Manual without a choice until the preferences load', () => {
 			expect(store.approvalMode).toBe('manual');
-			expect(store.approvalModesAvailable).toBe(false);
+			expect(store.preferencesLoaded).toBe(false);
 		});
 
-		it('loads the mode and whether the user can choose one', async () => {
-			mockFetchUserPreferences.mockResolvedValue({
-				approvalMode: 'auto',
-				approvalModesAvailable: true,
-			});
+		it('loads the mode', async () => {
+			mockFetchUserPreferences.mockResolvedValue({ approvalMode: 'auto' });
 
 			await store.fetchPreferences();
 
 			expect(store.approvalMode).toBe('auto');
-			expect(store.approvalModesAvailable).toBe(true);
+			expect(store.preferencesLoaded).toBe(true);
 		});
 
 		it('keeps Manual without a choice when the preferences fail to load', async () => {
@@ -592,14 +645,23 @@ describe('useInstanceAiSettingsStore', () => {
 			await store.fetchPreferences();
 
 			expect(store.approvalMode).toBe('manual');
-			expect(store.approvalModesAvailable).toBe(false);
+			expect(store.preferencesLoaded).toBe(false);
+		});
+
+		it('keeps the loaded mode when a later load fails', async () => {
+			mockFetchUserPreferences
+				.mockResolvedValueOnce({ approvalMode: 'auto' })
+				.mockRejectedValueOnce(new Error('offline'));
+
+			await store.fetchPreferences();
+			await store.fetchPreferences();
+
+			expect(store.approvalMode).toBe('auto');
+			expect(store.preferencesLoaded).toBe(true);
 		});
 
 		it('saves a new mode', async () => {
-			mockUpdateUserPreferences.mockResolvedValue({
-				approvalMode: 'auto',
-				approvalModesAvailable: true,
-			});
+			mockUpdateUserPreferences.mockResolvedValue({ approvalMode: 'auto' });
 
 			await expect(store.setApprovalMode('auto')).resolves.toBe(true);
 
@@ -623,10 +685,7 @@ describe('useInstanceAiSettingsStore', () => {
 		});
 
 		it('shows the saved mode again when two saves in a row fail', async () => {
-			mockFetchUserPreferences.mockResolvedValue({
-				approvalMode: 'auto',
-				approvalModesAvailable: true,
-			});
+			mockFetchUserPreferences.mockResolvedValue({ approvalMode: 'auto' });
 			await store.fetchPreferences();
 			let failFirstSave: (error: Error) => void = () => {};
 			mockUpdateUserPreferences
@@ -651,14 +710,11 @@ describe('useInstanceAiSettingsStore', () => {
 		it('keeps a saved mode when an older load returns after the save', async () => {
 			let finishLoad: (value: unknown) => void = () => {};
 			mockFetchUserPreferences.mockReturnValue(new Promise((resolve) => (finishLoad = resolve)));
-			mockUpdateUserPreferences.mockResolvedValue({
-				approvalMode: 'auto',
-				approvalModesAvailable: true,
-			});
+			mockUpdateUserPreferences.mockResolvedValue({ approvalMode: 'auto' });
 
 			const load = store.fetchPreferences();
 			await store.setApprovalMode('auto');
-			finishLoad({ approvalMode: 'manual', approvalModesAvailable: true });
+			finishLoad({ approvalMode: 'manual' });
 			await load;
 
 			expect(store.approvalMode).toBe('auto');
@@ -668,12 +724,12 @@ describe('useInstanceAiSettingsStore', () => {
 			let finishFirstSave: (value: unknown) => void = () => {};
 			mockUpdateUserPreferences
 				.mockReturnValueOnce(new Promise((resolve) => (finishFirstSave = resolve)))
-				.mockResolvedValueOnce({ approvalMode: 'manual', approvalModesAvailable: true });
+				.mockResolvedValueOnce({ approvalMode: 'manual' });
 
 			const firstSave = store.setApprovalMode('auto');
 			const secondSave = store.setApprovalMode('manual');
 			await vi.waitFor(() => expect(mockUpdateUserPreferences).toHaveBeenCalledTimes(1));
-			finishFirstSave({ approvalMode: 'auto', approvalModesAvailable: true });
+			finishFirstSave({ approvalMode: 'auto' });
 			await Promise.all([firstSave, secondSave]);
 
 			expect(mockUpdateUserPreferences).toHaveBeenLastCalledWith(expect.anything(), {
@@ -682,17 +738,25 @@ describe('useInstanceAiSettingsStore', () => {
 			expect(store.approvalMode).toBe('manual');
 		});
 
-		it('loads the preferences again only after a failed load', async () => {
+		it('loads the preferences until a load succeeds', async () => {
 			mockFetchUserPreferences
 				.mockRejectedValueOnce(new Error('offline'))
-				.mockResolvedValue({ approvalMode: 'auto', approvalModesAvailable: true });
+				.mockResolvedValue({ approvalMode: 'auto' });
 
-			await store.fetchPreferences();
-			await store.fetchPreferencesAfterFailure();
-			await store.fetchPreferencesAfterFailure();
+			await store.ensurePreferences();
+			await store.ensurePreferences();
+			await store.ensurePreferences();
 
 			expect(mockFetchUserPreferences).toHaveBeenCalledTimes(2);
-			expect(store.approvalModesAvailable).toBe(true);
+			expect(store.preferencesLoaded).toBe(true);
+		});
+
+		it('sends one request for loads that overlap', async () => {
+			mockFetchUserPreferences.mockResolvedValue({ approvalMode: 'auto' });
+
+			await Promise.all([store.fetchPreferences(), store.ensurePreferences()]);
+
+			expect(mockFetchUserPreferences).toHaveBeenCalledTimes(1);
 		});
 	});
 });

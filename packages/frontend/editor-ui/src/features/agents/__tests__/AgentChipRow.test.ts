@@ -40,4 +40,26 @@ describe('AgentChipRow', () => {
 		await user.click(add);
 		expect(emitted('add')).toEqual([[]]);
 	});
+
+	it.each([
+		{ itemCount: 1, name: 'Add tool' },
+		{ itemCount: 0, name: 'Add tool' },
+	])(
+		'disables the add button and describes the reason with $itemCount items',
+		async ({ itemCount, name }) => {
+			const { getByRole } = renderComponent({
+				props: { itemCount, disabled: false, addDisabledReason: 'No storage left' },
+			});
+			const add = getByRole('button', { name });
+
+			expect(add).toHaveAttribute('aria-disabled', 'true');
+			expect(add).toHaveAccessibleDescription('No storage left');
+		},
+	);
+
+	it('has no description while adding is allowed', () => {
+		const { getByRole } = renderComponent({ props: { disabled: false } });
+
+		expect(getByRole('button', { name: 'Add tool' })).not.toHaveAccessibleDescription();
+	});
 });

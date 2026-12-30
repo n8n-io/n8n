@@ -3,6 +3,7 @@ import { screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { BLOCK_ACCESS_ASSIGNMENT } from '@n8n/api-types';
+import { i18nInstance, setLanguage } from '@n8n/i18n';
 import type { AllRolesMap } from '@n8n/permissions';
 import type { RoleMappingRuleResponse } from '@n8n/rest-api-client/api/roleMappingRule';
 import RuleRow from './RuleRow.vue';
@@ -10,7 +11,8 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 
 // Expose the grouped instance-role dropdown's items as buttons. The project
-// select is a plain N8nSelect (element-plus) and is unaffected by this mock.
+// select also uses N8nSelect2 and is covered by the same stub.
+// A multiple select emits an array. A single select emits the chosen value.
 vi.mock('@n8n/design-system', async (importOriginal) => {
 	const original = await importOriginal<object>();
 	return {
@@ -19,7 +21,8 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 			name: 'N8nSelect2',
 			props: {
 				items: { type: Array, default: () => [] },
-				modelValue: { type: [String, Number], default: undefined },
+				modelValue: { type: [String, Number, Array], default: undefined },
+				multiple: { type: Boolean, default: false },
 			},
 			emits: ['update:modelValue', 'update:open'],
 			template: `
@@ -30,7 +33,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 								<li v-for="item in entry.items" :key="item.value">
 									<button
 										:data-test-id="'role-' + item.value"
-										@click="$emit('update:modelValue', item.value)"
+										@click="$emit('update:modelValue', multiple ? [item.value] : item.value)"
 									>
 										<slot name="item" :item="item" />
 									</button>
@@ -39,7 +42,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 							<li v-else-if="entry.value">
 								<button
 									:data-test-id="'role-' + entry.value"
-									@click="$emit('update:modelValue', entry.value)"
+									@click="$emit('update:modelValue', multiple ? [entry.value] : entry.value)"
 								>
 									<slot name="item" :item="entry" />
 								</button>
@@ -57,15 +60,12 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 	};
 });
 
-vi.mock('@/features/roles/components/RoleHoverPopover.vue', () => ({
-	default: { name: 'RoleHoverPopover', template: '<div><slot /></div>' },
-}));
-vi.mock('@/features/roles/components/RoleContactAdminModal.vue', () => ({
-	default: { name: 'RoleContactAdminModal', template: '<div />' },
-}));
-vi.mock('@/features/roles/components/CustomRolesUpgradeModal.vue', () => ({
-	default: { name: 'CustomRolesUpgradeModal', template: '<div />' },
-}));
+// Stub out heavy sub-components that rely on router / dialogs.
+const roleComponentStubs = {
+	RoleHoverPopover: { template: '<div><slot /></div>' },
+	RoleContactAdminModal: { template: '<div />' },
+	CustomRolesUpgradeModal: { template: '<div />' },
+};
 
 vi.mock('@/app/utils/rbac/permissions', () => ({
 	hasPermission: vi.fn(),
@@ -125,7 +125,10 @@ const makeRule = (overrides: Partial<RoleMappingRuleResponse> = {}): RoleMapping
 });
 
 const renderRow = (props: Record<string, unknown>) =>
-	createComponentRenderer(RuleRow, { pinia: pinia() })({
+	createComponentRenderer(RuleRow, {
+		pinia: pinia(),
+		global: { stubs: roleComponentStubs },
+	})({
 		props: { priority: 1, ...props },
 	});
 
@@ -157,6 +160,31 @@ describe('RuleRow — assign dropdown', () => {
 		renderRow({ rule: makeRule({ type: 'instance' }), type: 'instance' });
 
 		expect(screen.queryByTestId(`role-${BLOCK_ACCESS_ASSIGNMENT}`)).toBeNull();
+	});
+
+	// IAM-2220: Use the English text so the test does not depend on translation key names.
+	it('localizes the project label and picker placeholder', ({ onTestFinished }) => {
+		const originalLocale = i18nInstance.global.locale.value;
+		const messages: Record<string, unknown> = { ...i18nInstance.global.getLocaleMessage('en') };
+		for (const [key, text] of Object.entries(messages)) {
+			if (text === 'assign') messages[key] = 'attribuer';
+			if (text === 'in') messages[key] = 'dans';
+			if (text === 'Select proj...') messages[key] = 'Sélectionner un projet...';
+		}
+		i18nInstance.global.setLocaleMessage('fr-test', messages);
+		setLanguage('fr-test');
+		onTestFinished(() => {
+			setLanguage(originalLocale);
+			i18nInstance.global.setLocaleMessage('fr-test', {});
+		});
+
+		renderRow({ rule: makeRule({ type: 'project' }), type: 'project' });
+
+		expect(screen.getByText('attribuer')).toBeInTheDocument();
+		expect.soft(screen.getByTestId('rule-row')).toHaveTextContent('dans');
+		expect
+			.soft(screen.getByTestId('rule-project-select'))
+			.toHaveAttribute('placeholder', 'Sélectionner un projet...');
 	});
 
 	it('does not offer Block access on a project rule', () => {

@@ -23,7 +23,12 @@ import { callEvalMockHandler, normalizeLegacyRequest } from '@/execution-engine/
 
 import { getNonWorkflowAdditionalKeys } from '../get-additional-keys';
 import { httpRequestWithAuthentication, requestWithAuthentication } from './authentication';
+import {
+	addGatewayCreditsBackup,
+	type GatewayCreditsBackupContext,
+} from './gateway-credits-backup';
 import { proxyRequestToAxios } from './legacy-request-adapter';
+import { addModelUsageCapture } from './model-usage-capture';
 import { refreshOAuth2Token, requestOAuth1, requestOAuth2 } from './oauth';
 import { sendHttpRequest } from './outbound-request';
 import { requestWithAuthenticationPaginated } from './pagination';
@@ -36,6 +41,9 @@ export const getRequestHelperFunctions = (
 	additionalData: IWorkflowExecuteAdditionalData,
 	runExecutionData: IRunExecutionData | null = null,
 	connectionInputData: INodeExecutionData[] = [],
+	executionMode?: WorkflowExecuteMode,
+	/** Given by the contexts of a node run, for the Gateway credits backup. */
+	gatewayCreditsBackup?: GatewayCreditsBackupContext,
 ): RequestHelperFunctions => {
 	const getResolvedValue = (
 		parameterValue: NodeParameterValueType,
@@ -71,8 +79,9 @@ export const getRequestHelperFunctions = (
 	// Eval LLM mock handler: extract once for use in direct helpers below
 	const evalLlmMock = additionalData.evalLlmMockHandler;
 
-	return {
+	let helpers: RequestHelperFunctions = {
 		getTraceHeaders: () => getTraceHeaders(additionalData, node),
+		withGatewayCreditsBackup: (_credentialsType, fetchFn) => fetchFn,
 		httpRequest: async (
 			requestOptionsWithTarget: IHttpRequestOptions | WithRequestTarget<IHttpRequestOptions>,
 		) => {
@@ -239,4 +248,19 @@ export const getRequestHelperFunctions = (
 			);
 		},
 	};
+
+	const hasBackupSlot = Object.values(node.credentials ?? {}).some(
+		(slot) => slot.__aiGatewayFallback === true,
+	);
+	if (gatewayCreditsBackup && hasBackupSlot) {
+		helpers = addGatewayCreditsBackup(helpers, gatewayCreditsBackup);
+	}
+
+	if (!additionalData['model-usage']?.inspectRequest) return helpers;
+	return addModelUsageCapture(helpers, {
+		workflow,
+		node,
+		additionalData,
+		run: { runExecutionData, mode: executionMode },
+	});
 };

@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import WorkflowHistoryVersionSelect from './WorkflowHistoryVersionSelect.vue';
@@ -14,8 +15,8 @@ vi.mock('../workflowHistory.store', () => ({
 	}),
 }));
 
-vi.mock('@n8n/design-system', async () => {
-	const actual = await vi.importActual('@n8n/design-system');
+vi.mock('@n8n/design-system/legacy', async () => {
+	const actual = await vi.importActual('@n8n/design-system/legacy');
 	return {
 		...actual,
 		N8nSelect: {
@@ -52,6 +53,11 @@ const renderComponent = createComponentRenderer(WorkflowHistoryVersionSelect, {
 });
 
 describe('WorkflowHistoryVersionSelect', () => {
+	// The version tooltip reads the clarify publishing experiment store (wording).
+	beforeEach(() => {
+		setActivePinia(createPinia());
+	});
+
 	it('groups options by createdAt date label', () => {
 		const rendered = renderComponent({
 			props: {

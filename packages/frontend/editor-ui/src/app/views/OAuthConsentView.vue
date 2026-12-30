@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { MCP_SERVER_CONSENT_TYPE, mcpServerConnectRefusalSchema } from '@n8n/api-types';
 import { useConsentStore } from '@/app/stores/consent.store';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
@@ -10,7 +12,6 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
-	N8nHeading,
 	N8nIcon,
 	N8nLogo,
 	N8nNotice,
@@ -20,9 +21,10 @@ import {
 import { MCP_SCOPE_GROUPS } from '@n8n/frontend-module-mcp';
 import { useToast } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
-import ScopesSelector from '@/app/components/scopes/ScopesSelector.vue';
+import { ScopesSelector } from '@n8n/frontend-module-api-keys';
 
 const consentStore = useConsentStore();
+const usersStore = useUsersStore();
 
 const route = useRoute();
 // Id of the authorization request this screen was opened for, put in the URL by
@@ -71,7 +73,47 @@ const clientDetails = computed<ConsentDetailsPicker | null>(() => {
 	return details && !details.autoApproved ? details : null;
 });
 const resourceName = computed(() => clientDetails.value?.resourceName);
-const uiHints = computed(() => consentStore.consentDetails?.uiHints);
+const uiHints = computed(
+	() => consentStore.consentDetails?.uiHints ?? consentStore.refusal?.uiHints,
+);
+const isMcpServerConsent = computed(() => uiHints.value?.consentType === MCP_SERVER_CONSENT_TYPE);
+// A custom MCP server says why it refused, so the screen names the reason and the project.
+const serverRefusal = computed(() => {
+	const refusal = consentStore.refusal;
+	if (consentStore.errorCode !== 'forbidden' || !refusal) return null;
+	if (refusal.uiHints?.consentType !== MCP_SERVER_CONSENT_TYPE) return null;
+	const reason = mcpServerConnectRefusalSchema.safeParse(refusal.reason);
+	if (!reason.success) return null;
+	const interpolate = {
+		resourceName: refusal.resourceName ?? '',
+		projectName: refusal.projectName ?? '',
+	};
+	return {
+		heading: i18n.baseText(`oauth.consentView.mcpServer.refusal.${reason.data}.heading`, {
+			interpolate,
+		}),
+		// A server in a personal project has no project name on this screen.
+		description: refusal.projectName
+			? i18n.baseText(`oauth.consentView.mcpServer.refusal.${reason.data}.description`, {
+					interpolate,
+				})
+			: i18n.baseText(`oauth.consentView.mcpServer.refusal.${reason.data}.description.personal`),
+	};
+});
+const allowLabel = computed(() => {
+	if (isAppConsent.value) return i18n.baseText('oauth.consentView.app.allow');
+	if (isMcpServerConsent.value) return i18n.baseText('generic.allow');
+	return i18n.baseText('oauth.consentView.allow');
+});
+const signedInAs = computed(() => {
+	const user = usersStore.currentUser;
+	if (!user?.email) return null;
+	return user.fullName
+		? i18n.baseText('oauth.consentView.signedInAs', {
+				interpolate: { name: user.fullName, email: user.email },
+			})
+		: i18n.baseText('oauth.consentView.signedInAsEmail', { interpolate: { email: user.email } });
+});
 const isAppConsent = computed(
 	() => clientDetails.value?.isFirstParty && uiHints.value?.consentType === 'app',
 );
@@ -180,6 +222,8 @@ const loadDetails = async (flow: string) => {
 	} catch (err) {
 		if (!isActive || flow !== flowId.value) return;
 		shownFlowId.value = flow;
+		// The refusal screen already says why, so a toast would repeat it.
+		if (serverRefusal.value) return;
 		toast.showError(err, i18n.baseText('oauth.consentView.error.fetchDetails'));
 	}
 };
@@ -223,8 +267,13 @@ watch(
 					/>
 				</div>
 				<!-- Pending-connection connector: a dashed SVG line marching toward the n8n tile
-				     with a slow muted spinner badge. Decorative. -->
-				<span :class="$style.connector" aria-hidden="true">
+				     with a slow muted spinner badge. Decorative. It stops on an error, because
+				     no connection is pending then. -->
+				<span
+					:class="[$style.connector, { [$style.stopped]: error }]"
+					aria-hidden="true"
+					data-test-id="consent-connector"
+				>
 					<svg viewBox="0 0 64 8" preserveAspectRatio="none">
 						<line
 							:class="$style['connector-line']"
@@ -238,7 +287,7 @@ watch(
 							stroke-dasharray="2 5"
 						/>
 					</svg>
-					<span :class="$style.badge">
+					<span v-if="!error" :class="$style.badge" data-test-id="consent-connector-spinner">
 						<N8nIcon :class="$style['badge-spinner']" icon="loader-circle" size="large" />
 					</span>
 				</span>
@@ -248,19 +297,33 @@ watch(
 			</header>
 			<!-- Success screen, show while waiting to be redirected back to client -->
 			<div v-if="waitingForRedirect" :class="$style.success" data-test-id="consent-success-screen">
-				<N8nHeading tag="h2" size="large" :bold="true">
+				<N8nText tag="h2" step="lg" :bold="true">
 					{{ i18n.baseText('oauth.consentView.success.title') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText color="text-base">
 					{{ i18n.baseText('oauth.consentView.success.description') }}
 				</N8nText>
 			</div>
 			<!-- Rejection state: the details fetch failed (e.g. the requested resource
 				is no longer available), so we must not present a consent grant. -->
+			<div v-else-if="serverRefusal" :class="$style.content" data-test-id="consent-refusal">
+				<N8nText tag="h2" step="lg" :bold="true">
+					{{ serverRefusal.heading }}
+				</N8nText>
+				<N8nText color="text-base" size="medium">{{ serverRefusal.description }}</N8nText>
+				<N8nText
+					v-if="signedInAs"
+					color="text-light"
+					size="small"
+					data-test-id="consent-signed-in-as"
+				>
+					{{ signedInAs }}
+				</N8nText>
+			</div>
 			<div v-else-if="error" :class="$style.content" data-test-id="consent-error">
-				<N8nHeading tag="h2" size="large" :bold="true">
+				<N8nText tag="h2" step="lg" :bold="true">
 					{{ i18n.baseText('oauth.consentView.error.heading') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nNotice
 					theme="danger"
 					:data-test-id="'consent-error-notice'"
@@ -278,7 +341,17 @@ watch(
 			/>
 			<!-- Default content -->
 			<div v-else :class="$style.content" data-test-id="consent-content">
-				<N8nHeading v-if="clientDetails?.isFirstParty" tag="h2" size="large" :bold="true">
+				<N8nText v-if="isMcpServerConsent" tag="h2" step="lg" :bold="true">
+					{{
+						i18n.baseText('oauth.consentView.mcpServer.heading', {
+							interpolate: {
+								clientName: clientDetails?.clientName ?? '',
+								resourceName: resourceName ?? '',
+							},
+						})
+					}}
+				</N8nText>
+				<N8nText v-else-if="clientDetails?.isFirstParty" tag="h2" step="lg" :bold="true">
 					{{
 						i18n.baseText(
 							isAppConsent
@@ -287,31 +360,48 @@ watch(
 							{ interpolate: { resourceName: resourceName ?? '' } },
 						)
 					}}
-				</N8nHeading>
+				</N8nText>
 				<!-- A resource that advertises scopes is not a workflow; the scope list says what it grants. -->
-				<N8nHeading v-else-if="resourceName && hasScopes" tag="h2" size="large" :bold="true">
+				<N8nText v-else-if="resourceName && hasScopes" tag="h2" step="lg" :bold="true">
 					{{
 						i18n.baseText('oauth.consentView.headingWithResource', {
 							interpolate: { clientName: clientDetails?.clientName ?? '', resourceName },
 						})
 					}}
-				</N8nHeading>
-				<N8nHeading v-else-if="resourceName" tag="h2" size="large" :bold="true">
+				</N8nText>
+				<N8nText v-else-if="resourceName" tag="h2" step="lg" :bold="true">
 					{{
 						i18n.baseText('oauth.consentView.headingWithWorkflow', {
 							interpolate: { clientName: clientDetails?.clientName ?? '', resourceName },
 						})
 					}}
-				</N8nHeading>
-				<N8nHeading v-else tag="h2" size="large" :bold="true">
+				</N8nText>
+				<N8nText v-else tag="h2" step="lg" :bold="true">
 					{{
 						i18n.baseText('oauth.consentView.heading', {
 							interpolate: { clientName: clientDetails?.clientName ?? '' },
 						})
 					}}
-				</N8nHeading>
+				</N8nText>
 				<div :class="$style['text-content']">
-					<N8nText v-if="clientDetails?.isFirstParty" color="text-base" size="medium">
+					<template v-if="isMcpServerConsent">
+						<N8nText color="text-base" size="medium">
+							{{
+								i18n.baseText('oauth.consentView.mcpServer.description', {
+									interpolate: { clientName: clientDetails?.clientName ?? '' },
+								})
+							}}
+						</N8nText>
+						<N8nText
+							v-if="signedInAs"
+							color="text-light"
+							size="small"
+							data-test-id="consent-signed-in-as"
+						>
+							{{ signedInAs }}
+						</N8nText>
+					</template>
+					<N8nText v-else-if="clientDetails?.isFirstParty" color="text-base" size="medium">
 						{{
 							isAppConsent
 								? i18n.baseText('oauth.consentView.app.description')
@@ -401,7 +491,11 @@ watch(
 							:size="'large'"
 							@click="handleClose"
 						>
-							{{ i18n.baseText('generic.close') }}
+							{{
+								serverRefusal
+									? i18n.baseText('oauth.consentView.mcpServer.goToN8n')
+									: i18n.baseText('generic.close')
+							}}
 						</N8nButton>
 						<template v-else>
 							<N8nButton
@@ -412,7 +506,7 @@ watch(
 								:disabled="loading"
 								@click="handleDeny"
 							>
-								{{ i18n.baseText('generic.deny') }}
+								{{ i18n.baseText(isMcpServerConsent ? 'generic.cancel' : 'generic.deny') }}
 							</N8nButton>
 							<N8nTooltip as-child :disabled="!allowDisabled || !allowDisabledReason">
 								<template #content>{{ allowDisabledReason }}</template>
@@ -425,11 +519,7 @@ watch(
 									:focusable-when-disabled="!!allowDisabledReason"
 									@click="handleAllow"
 								>
-									{{
-										i18n.baseText(
-											isAppConsent ? 'oauth.consentView.app.allow' : 'oauth.consentView.allow',
-										)
-									}}
+									{{ allowLabel }}
 								</N8nButton>
 							</N8nTooltip>
 						</template>
@@ -547,6 +637,10 @@ watch(
 	to {
 		transform: rotate(360deg);
 	}
+}
+
+.stopped .connector-line {
+	animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

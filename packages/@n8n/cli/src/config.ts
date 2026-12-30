@@ -8,6 +8,7 @@ const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 export interface CliConfig {
 	url?: string;
 	apiKey?: string;
+	apiEndpoint?: string;
 }
 
 function ensureConfigDir(): void {
@@ -42,14 +43,16 @@ export function deleteConfig(): void {
 	}
 }
 
-/** Resolve URL and API key from flags > env > config file */
+/** Resolve URL, API key and API endpoint from flags > env > config file */
 export function resolveConnection(flags: {
 	url?: string;
 	apiKey?: string;
-}): { url?: string; apiKey?: string } {
-	const config = flags.url && flags.apiKey ? {} : readConfig();
+	apiEndpoint?: string;
+}): { url?: string; apiKey?: string; apiEndpoint?: string } {
+	const config = flags.url && flags.apiKey && flags.apiEndpoint ? {} : readConfig();
 	return {
 		url: flags.url ?? process.env.N8N_URL ?? config.url,
 		apiKey: flags.apiKey ?? process.env.N8N_API_KEY ?? config.apiKey,
+		apiEndpoint: flags.apiEndpoint ?? process.env.N8N_PUBLIC_API_ENDPOINT ?? config.apiEndpoint,
 	};
 }

@@ -1,5 +1,6 @@
 import { NODE_ID_MAX_LENGTH } from '@n8n/constants';
 import type { CredentialsRepository, User, WorkflowRepository } from '@n8n/db';
+import { ExecuteWorkflowTrigger } from 'n8n-nodes-base/nodes/ExecuteWorkflow/ExecuteWorkflowTrigger/ExecuteWorkflowTrigger.node';
 import type {
 	INode,
 	IConnections,
@@ -7,7 +8,12 @@ import type {
 	INodeTypeDescription,
 	ICredentialType,
 } from 'n8n-workflow';
-import { deepCopy, NodeConnectionTypes } from 'n8n-workflow';
+import {
+	deepCopy,
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+	NodeConnectionTypes,
+	Workflow,
+} from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialTypes } from '@/credential-types';
@@ -328,6 +334,48 @@ describe('WorkflowValidationService', () => {
 
 			return nodeType;
 		};
+
+		describe('Execute Workflow Trigger', () => {
+			const trigger = {
+				...createNode('Child', EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE),
+				typeVersion: 1.1,
+			};
+
+			beforeEach(() => {
+				mockNodeTypes.getByNameAndVersion.mockReturnValue(new ExecuteWorkflowTrigger());
+			});
+
+			it('explains how to define inputs or accept all data when no inputs are configured', async () => {
+				const workflow = new Workflow({
+					nodes: [{ ...trigger, parameters: {} }],
+					connections: {},
+					active: false,
+					nodeTypes: mockNodeTypes,
+				});
+
+				const result = await service.validateForActivation(workflow.nodes, {}, mockNodeTypes);
+
+				expect(result.isValid).toBe(false);
+				expect(result.error).toContain(
+					'Define at least one field in workflowInputs.values or set inputSource to "passthrough" to accept all data from the calling workflow.',
+				);
+			});
+
+			it('reports a missing name when a declared input has a blank name', async () => {
+				const parameters = { workflowInputs: { values: [{ name: '', type: 'string' }] } };
+				const workflow = new Workflow({
+					nodes: [{ ...trigger, parameters }],
+					connections: {},
+					active: false,
+					nodeTypes: mockNodeTypes,
+				});
+
+				const result = await service.validateForActivation(workflow.nodes, {}, mockNodeTypes);
+
+				expect(result.isValid).toBe(false);
+				expect(result.error).toContain('Missing or invalid required parameters: name');
+			});
+		});
 
 		it('should return valid for workflow with no connected nodes', async () => {
 			const nodes = {
@@ -2385,11 +2433,7 @@ describe('WorkflowValidationService', () => {
 				} as unknown as INodeTypeDescription,
 			} as INodeType;
 
-			/**
-			 * Same shape, but the expression hits a runtime error. Mirrors the
-			 * LangChain Code node, which maps over its `Inputs` collection — empty
-			 * by default, so the map throws on `undefined`.
-			 */
+			/** Same shape, but the expression hits a runtime error. */
 			const brokenParserType = {
 				description: {
 					...gatedParserType.description,
@@ -2445,8 +2489,6 @@ describe('WorkflowValidationService', () => {
 			it('reads a runtime error in the expression the way the engine does', async () => {
 				// The engine swallows it and runs the node with no inputs, so refusing
 				// to publish here would block a workflow the runtime is happy with.
-				// The real case is the LangChain Code node, which maps over its
-				// `Inputs` collection — empty by default.
 				const result = await service.validateRequiredInputsConnected(
 					[node('Trigger', 'trigger'), node('Parser', 'brokenParser'), node('Agent', 'agent')],
 					{

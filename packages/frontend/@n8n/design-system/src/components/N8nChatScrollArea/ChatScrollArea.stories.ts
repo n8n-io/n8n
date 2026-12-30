@@ -9,6 +9,7 @@ import N8nChatScrollArea from './ChatScrollArea.vue';
 
 const meta = {
 	title: 'Areas/Assistant/ChatScrollArea',
+	tags: ['visual'],
 	component: N8nChatScrollArea,
 	argTypes: {
 		follow: { control: 'boolean' },

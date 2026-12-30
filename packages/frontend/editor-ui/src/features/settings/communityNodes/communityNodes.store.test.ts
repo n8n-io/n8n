@@ -9,6 +9,8 @@ import { useCommunityNodesStore } from './communityNodes.store';
 vi.mock('@n8n/rest-api-client/api/communityNodes', () => ({
 	installNewPackage: vi.fn(),
 	getInstalledCommunityNodes: vi.fn(),
+	updatePackage: vi.fn(),
+	uninstallPackage: vi.fn(),
 }));
 
 vi.mock('@/app/utils/rbac/checks', () => ({
@@ -38,6 +40,7 @@ describe('useCommunityNodesStore', () => {
 					nodeTypes: [
 						{ type: 'n8n-nodes-example.example', blockedOn: 'instance', optInAvailable: false },
 					],
+					credentialTypes: [],
 				},
 			};
 			vi.mocked(communityNodesApi.installNewPackage).mockResolvedValue(response);
@@ -60,6 +63,48 @@ describe('useCommunityNodesStore', () => {
 			expect(store.getInstalledPackages.map((pkg) => pkg.packageName)).toEqual([
 				'n8n-nodes-example',
 			]);
+		});
+	});
+
+	describe('updatePackage', () => {
+		it('shows the new version of the package', async () => {
+			vi.mocked(communityNodesApi.updatePackage).mockResolvedValue({
+				...installedPackage(),
+				installedVersion: '1.2.0',
+			});
+			const store = useCommunityNodesStore();
+			store.setInstalledPackages([{ ...installedPackage(), updateAvailable: '1.2.0' }]);
+
+			await store.updatePackage('n8n-nodes-example', '1.2.0');
+
+			expect(communityNodesApi.updatePackage).toHaveBeenCalledWith(
+				expect.anything(),
+				'n8n-nodes-example',
+				'1.2.0',
+			);
+			expect(store.getInstalledPackages).toEqual([
+				expect.objectContaining({ installedVersion: '1.2.0' }),
+			]);
+			expect(store.getInstalledPackages[0].updateAvailable).toBeUndefined();
+		});
+	});
+
+	describe('uninstallPackage', () => {
+		it('removes only that package from the list', async () => {
+			vi.mocked(communityNodesApi.uninstallPackage).mockResolvedValue(undefined);
+			const store = useCommunityNodesStore();
+			store.setInstalledPackages([
+				installedPackage(),
+				{ ...installedPackage(), packageName: 'n8n-nodes-other' },
+			]);
+
+			await store.uninstallPackage('n8n-nodes-example');
+
+			expect(communityNodesApi.uninstallPackage).toHaveBeenCalledWith(
+				expect.anything(),
+				'n8n-nodes-example',
+			);
+			expect(store.getInstalledPackages.map((pkg) => pkg.packageName)).toEqual(['n8n-nodes-other']);
 		});
 	});
 });

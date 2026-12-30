@@ -1,4 +1,18 @@
+import { createRequire } from 'node:module';
 import { defineConfig } from 'oxlint';
+
+const require = createRequire(import.meta.url);
+
+// Oxlint runs its type-aware rules on `tsrs-lint`, which it finds in the
+// package's `node_modules/.bin`. Some packages map `.vue` files with Vize in
+// `contentMappers`. `tsrs-lint` starts Vize only when this variable allows it, and
+// reports a `tsconfig` error if not. `--runExternalCode` does the same in `typecheck`.
+process.env.TSRS_LINT_RUN_EXTERNAL_CODE ??= '1';
+
+const localRulesPlugin = {
+	name: 'n8n-local-rules',
+	specifier: require.resolve('@n8n/eslint-config/plugin'),
+};
 
 /**
  * oxlint translation of `@n8n/eslint-config/base`.
@@ -18,7 +32,7 @@ import { defineConfig } from 'oxlint';
 export const baseConfig = defineConfig({
 	plugins: ['typescript', 'import', 'unicorn', 'oxc'],
 	jsPlugins: [
-		'@n8n/eslint-config/plugin',
+		localRulesPlugin,
 		'@n8n/oxlint-config/import-x-alias',
 		'@stylistic/eslint-plugin',
 		'eslint-plugin-unused-imports',
@@ -228,12 +242,18 @@ export const baseConfig = defineConfig({
 		'n8n-local-rules/no-raw-enum': 'error',
 		'n8n-local-rules/no-type-only-import-in-di': 'error',
 		'n8n-local-rules/no-unsealed-credentials-entity-write': 'error',
+		'n8n-local-rules/no-unsealed-execution-entity-write': 'error',
 		'n8n-local-rules/no-unsealed-workflow-entity-write': 'error',
 		'n8n-local-rules/no-unneeded-backticks': 'error',
 		'n8n-local-rules/no-unused-param-in-catch-clause': 'error',
 		'n8n-local-rules/no-useless-catch-throw': 'error',
 	},
 	overrides: [
+		{
+			files: ['**/*.test.ts', '**/*.spec.ts'],
+			plugins: ['vitest'],
+			rules: { 'vitest/require-awaited-expect-poll': 'error' },
+		},
 		{
 			// Ignore deprecations in tests, as well as barrel files which are usually just exports
 			files: ['test/**/*.ts', '**/__tests__/**/*.ts', '**/*.test.ts', '**/index.ts'],
@@ -251,7 +271,7 @@ export const baseConfig = defineConfig({
 		{
 			files: ['test/**/*.ts', '**/__tests__/*.ts', '**/*.test.ts'],
 			// An override that names a jsPlugin rule must re-declare the plugin.
-			jsPlugins: ['@n8n/eslint-config/plugin'],
+			jsPlugins: [localRulesPlugin],
 			rules: {
 				// Test code casts mocks into position; the rule's assignability check reads
 				// those casts as redundant and removing them breaks the build.

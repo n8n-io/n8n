@@ -18,7 +18,7 @@
 // ---------------------------------------------------------------------------
 
 import { readFileSync } from 'fs';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { BuildResult } from './build-workflow';
 import type { EvalLogger } from './logger';

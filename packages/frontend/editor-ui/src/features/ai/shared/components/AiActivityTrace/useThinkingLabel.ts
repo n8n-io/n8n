@@ -1,0 +1,113 @@
+import { useI18n } from '@n8n/i18n';
+import { computed, inject, onUnmounted, ref, watch } from 'vue';
+import {
+	ThinkingStreamsProgressKey,
+	useThinkingWordRotation,
+} from '../../composables/useThinkingWords';
+import type { AiThinkingSegment } from './types';
+
+export interface ThinkingLabelSource {
+	segments: AiThinkingSegment[];
+	active: boolean;
+	awaitingInput?: boolean;
+	activityLabel?: string;
+	idleLabel?: string;
+}
+
+/** Formats seconds as `45s` or `1m 12s`. */
+export function formatThinkingDuration(totalSec: number): string {
+	if (totalSec < 60) return `${totalSec}s`;
+	return `${Math.floor(totalSec / 60)}m ${totalSec % 60}s`;
+}
+
+/**
+ * Label of a thinking step. When done, it reads "Thought". While active, it
+ * reads "Thinking…". A thread that provides `ThinkingStreamsProgressKey`, such
+ * as the variant of the draft workflow preview experiment, streams progress
+ * into the thinking step, so there the active label rotates
+ * thinking words, such as "Pondering…", and `meta` holds the elapsed time.
+ */
+export function useThinkingLabel(source: () => ThinkingLabelSource) {
+	const i18n = useI18n();
+	const streamsProgress = inject(ThinkingStreamsProgressKey, undefined);
+	const simple = computed(() => streamsProgress?.value !== true);
+
+	const nowMs = ref(Date.now());
+	const activeSinceMs = ref<number | null>(null);
+	const settledElapsedSec = ref(0);
+	let ticker: ReturnType<typeof setInterval> | null = null;
+
+	const isCounting = computed(() => source().active && source().awaitingInput !== true);
+	/** Only the progress label shows the elapsed time, so the simple label does not tick. */
+	const isTiming = computed(() => !simple.value && isCounting.value);
+
+	/** Rotates only while no caller label replaces it. */
+	const thinkingWord = useThinkingWordRotation({
+		active: () =>
+			!simple.value && isCounting.value && !source().activityLabel && !source().idleLabel,
+	});
+
+	const elapsedSec = computed(() => {
+		const live =
+			activeSinceMs.value === null
+				? 0
+				: Math.max(0, Math.floor((nowMs.value - activeSinceMs.value) / 1000));
+		return settledElapsedSec.value + live;
+	});
+
+	function stopTicker() {
+		if (ticker) {
+			clearInterval(ticker);
+			ticker = null;
+		}
+	}
+
+	watch(
+		isTiming,
+		(timing) => {
+			if (timing) {
+				nowMs.value = Date.now();
+				activeSinceMs.value = Date.now();
+				ticker ??= setInterval(() => {
+					nowMs.value = Date.now();
+				}, 1000);
+				return;
+			}
+
+			/** A pause for input starts the count again, so the wait does not count as thinking. */
+			settledElapsedSec.value = source().awaitingInput === true ? 0 : elapsedSec.value;
+			activeSinceMs.value = null;
+			stopTicker();
+		},
+		{ immediate: true },
+	);
+
+	onUnmounted(stopTicker);
+
+	const label = computed(() => {
+		const { active, awaitingInput, activityLabel, idleLabel } = source();
+
+		if (!active) return i18n.baseText('ai.thinking.simple.done');
+
+		if (awaitingInput === true) return i18n.baseText('ai.thinking.waitingForInput');
+		if (simple.value) return activityLabel ?? i18n.baseText('ai.thinking.simple.active');
+
+		return activityLabel ?? idleLabel ?? thinkingWord.value ?? i18n.baseText('ai.thinking.active');
+	});
+
+	/**
+	 * Key of the label transition. A streamed activity label changes with every
+	 * token, so it keeps one key and updates in place. A new key for each token
+	 * stacks the fading copies of the label on top of each other.
+	 */
+	const labelKey = computed(() => {
+		const { active, awaitingInput, activityLabel } = source();
+		return active && awaitingInput !== true && activityLabel ? 'activity' : label.value;
+	});
+
+	const meta = computed(() =>
+		isTiming.value && elapsedSec.value >= 1 ? formatThinkingDuration(elapsedSec.value) : undefined,
+	);
+
+	return { label, labelKey, meta };
+}

@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import { Z } from '../../zod-class';
@@ -26,8 +24,8 @@ export const promotionRepositoryIdParamSchema = z
 	.string()
 	.min(1)
 	.max(256)
-	.refine((id) => id !== '.' && id !== '..', { message: 'Invalid repository ID' })
-	.openapi({
+	.refine((id) => id !== '.' && id !== '..', { error: 'Invalid repository ID' })
+	.meta({
 		param: {
 			description:
 				'The URL-encoded fullPath of the repository. A GitLab project ID is also accepted.',

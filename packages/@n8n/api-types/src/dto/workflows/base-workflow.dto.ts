@@ -2,6 +2,9 @@ import { GROUP_DESCRIPTION_MAX_LENGTH } from 'n8n-workflow';
 import type { IPinData, IConnections, INode, IWorkflowSettings } from 'n8n-workflow';
 import { z } from 'zod';
 
+import { invalidTypeError } from '../../utils/invalid-type-error';
+import { customFieldValuesInputSchema } from '../custom-fields/custom-field-values.schema';
+
 export const WORKFLOW_NAME_MAX_LENGTH = 128;
 
 /** Maximum allowed size for pinned data in bytes (12 MB) */
@@ -15,61 +18,64 @@ export const MAX_EXPECTED_REQUEST_SIZE = 2048;
 
 export const workflowNameSchema = z
 	.string()
-	.min(1, { message: 'Workflow name is required' })
+	.min(1, { error: 'Workflow name is required' })
 	.max(WORKFLOW_NAME_MAX_LENGTH, {
-		message: `Workflow name must be ${WORKFLOW_NAME_MAX_LENGTH} characters or less`,
+		error: `Workflow name must be ${WORKFLOW_NAME_MAX_LENGTH} characters or less`,
 	});
 
 export const workflowDescriptionSchema = z.string().nullable();
 
 // Use z.custom() with type predicates for better type safety
 export const workflowNodesSchema = z.custom<INode[]>((val) => Array.isArray(val), {
-	message: 'Nodes must be an array',
+	error: 'Nodes must be an array',
 });
 
 export const workflowConnectionsSchema = z.custom<IConnections>(
 	(val) => typeof val === 'object' && val !== null && !Array.isArray(val),
 	{
-		message: 'Connections must be an object',
+		error: 'Connections must be an object',
 	},
 );
 
-const customTelemetryTagSchema = z
-	.object(
-		{
-			key: z
-				.string({ invalid_type_error: 'Key must be a string' })
-				.refine((key) => key.trim().length > 0, { message: 'Key must not be empty' }),
-			value: z.string({ invalid_type_error: 'Value must be a string' }),
-		},
-		{ invalid_type_error: 'Custom span attribute must be an object' },
-	)
-	.strict({ message: 'Custom span attribute must only include key and value' });
+const customTelemetryTagSchema = z.strictObject(
+	{
+		key: z
+			.string({ error: invalidTypeError('Key must be a string') })
+			.refine((key) => key.trim().length > 0, { error: 'Key must not be empty' }),
+		value: z.string({ error: invalidTypeError('Value must be a string') }),
+	},
+	{
+		error: (issue) =>
+			issue.code === 'unrecognized_keys'
+				? 'Custom span attribute must only include key and value'
+				: invalidTypeError('Custom span attribute must be an object')(issue),
+	},
+);
 
 const customTelemetryTagsSchema = z
 	.array(customTelemetryTagSchema, {
-		invalid_type_error: 'Custom span attributes must be an array',
+		error: invalidTypeError('Custom span attributes must be an array'),
 	})
 	.refine(
 		(tags) => {
 			const trimmedKeys = tags.map((tag) => tag.key.trim());
 			return trimmedKeys.length === new Set(trimmedKeys).size;
 		},
-		{ message: 'Duplicate keys are not allowed in custom span attributes' },
+		{ error: 'Duplicate keys are not allowed in custom span attributes' },
 	);
 
 export const workflowSettingsSchema: z.ZodType<IWorkflowSettings | null> = z
 	.object({
 		customTelemetryTags: customTelemetryTagsSchema.optional(),
 	})
-	.passthrough()
+	.loose()
 	.nullable();
 
 // Pin data is a record of node names to their pinned execution data
 export const workflowPinDataSchema = z.custom<IPinData | null>(
 	(val) => val === null || (typeof val === 'object' && val !== null && !Array.isArray(val)),
 	{
-		message: 'Pin data must be an object or null',
+		error: 'Pin data must be an object or null',
 	},
 );
 
@@ -82,7 +88,7 @@ const workflowGroupSchema = z.object({
 	description: z
 		.string()
 		.max(GROUP_DESCRIPTION_MAX_LENGTH, {
-			message: `Group description must be ${GROUP_DESCRIPTION_MAX_LENGTH} characters or less`,
+			error: `Group description must be ${GROUP_DESCRIPTION_MAX_LENGTH} characters or less`,
 		})
 		.optional(),
 });
@@ -129,6 +135,8 @@ export const baseWorkflowShape = {
 			return val as string[];
 		})
 		.optional(),
+
+	customFields: customFieldValuesInputSchema.optional(),
 
 	// UI context and builder metadata
 	uiContext: z.string().optional(),

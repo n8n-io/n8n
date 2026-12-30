@@ -30,8 +30,11 @@ export function useInstanceProtection() {
 		busy.value = true;
 		try {
 			await environmentsSettings.setProtected(value);
+			// Say what changed for the instance, not only that a setting saved.
+			const state = value ? 'on' : 'off';
 			toast.showMessage({
-				title: i18n.baseText('settings.sourceControl.saved.title'),
+				title: i18n.baseText(`settings.promotions.protected.toast.${state}.title`),
+				message: i18n.baseText(`settings.promotions.protected.toast.${state}.description`),
 				type: 'success',
 			});
 		} catch (error) {

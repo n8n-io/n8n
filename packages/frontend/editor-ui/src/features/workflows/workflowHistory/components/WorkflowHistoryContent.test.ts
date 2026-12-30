@@ -76,7 +76,7 @@ describe('WorkflowHistoryContent', () => {
 
 	test.each(actionTypes)('should emit %s event', async (action) => {
 		const workflowVersion = workflowVersionDataFactory();
-		const { getByTestId, emitted } = renderComponent({
+		const { getByRole, getByTestId, emitted } = renderComponent({
 			pinia,
 			props: {
 				workflow: null,
@@ -86,7 +86,7 @@ describe('WorkflowHistoryContent', () => {
 		});
 
 		await userEvent.click(getByTestId('action-toggle-button'));
-		expect(getByTestId('action-toggle-dropdown')).toBeInTheDocument();
+		expect(getByRole('menu')).toBeInTheDocument();
 
 		await userEvent.click(getByTestId(`action-${action}`));
 		expect(emitted().action).toEqual([

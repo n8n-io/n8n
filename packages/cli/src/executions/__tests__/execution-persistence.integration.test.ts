@@ -1,10 +1,14 @@
 import { createWorkflow, testDb } from '@n8n/backend-test-utils';
-import { ExecutionsConfig } from '@n8n/config';
+import { ExecutionDataJsonStore } from '@n8n/backend-services';
+import { DeploymentConfig, ExecutionsConfig } from '@n8n/config';
 import { ExecutionData, ExecutionRepository } from '@n8n/db';
 import type { IExecutionResponse } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
+import { FsByteStoreService } from 'n8n-core';
 import { createEmptyRunExecutionData } from 'n8n-workflow';
+import { rm } from 'node:fs/promises';
+import nodePath from 'node:path';
 
 import { DbStore } from '@/executions/execution-data/db-store';
 import { MissingExecutionDataError } from '@/executions/execution-data/missing-execution-data.error';
@@ -23,13 +27,103 @@ describe('ExecutionPersistence', () => {
 		await testDb.terminate();
 	});
 
+	describe('missing fs bundle', () => {
+		// Moves the data of a new execution from the database to an `fs` bundle.
+		const createFsExecution = async () => {
+			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
+			const executionId = await Container.get(ExecutionPersistence).createRecordWithoutRun({
+				workflowId: workflow.id,
+				data: createEmptyRunExecutionData(),
+				workflowData: workflow,
+				mode: 'manual',
+				startedAt: new Date(),
+				status: 'success',
+				finished: true,
+			});
+			const ref = { workflowId: workflow.id, executionId };
+			const payload = await Container.get(DbStore).read(ref);
+			if (!payload) throw new Error('Execution data was not saved');
+			await Container.get(ExecutionDataJsonStore).write(ref, payload, 'fs');
+			await Container.get(ExecutionRepository).update({ id: executionId }, { storedAt: 'fs' });
+
+			const bundlePath = Container.get(FsByteStoreService).getAbsolutePath(
+				`workflows/${workflow.id}/executions/${executionId}/execution_data/bundle.json`,
+			);
+			return { executionId, bundlePath };
+		};
+
+		const findWithData = async (executionId: string) =>
+			await Container.get(ExecutionPersistence).findMultipleExecutions(
+				{ where: { id: executionId } },
+				{ includeData: true },
+			);
+
+		it('should only log on Cloud when the bundle is missing and its folder is retained', async () => {
+			const deploymentConfig = Container.get(DeploymentConfig);
+			const originalType = deploymentConfig.type;
+			deploymentConfig.type = 'cloud';
+			const executionRepository = Container.get(ExecutionRepository);
+			const reportSpy = vi.spyOn(executionRepository, 'reportInvalidExecutions');
+			const warnSpy = vi.spyOn(executionRepository, 'reportMissingFilesystemData');
+			const logSpy = vi.spyOn(executionRepository, 'logMissingFilesystemData');
+			const { executionId, bundlePath } = await createFsExecution();
+			await rm(bundlePath);
+
+			try {
+				expect(await findWithData(executionId)).toEqual([]);
+
+				expect(logSpy).toHaveBeenCalledWith([expect.objectContaining({ id: executionId })]);
+				expect(warnSpy).not.toHaveBeenCalled();
+				expect(reportSpy).not.toHaveBeenCalled();
+			} finally {
+				deploymentConfig.type = originalType;
+				reportSpy.mockRestore();
+				warnSpy.mockRestore();
+				logSpy.mockRestore();
+			}
+		});
+
+		it('should warn when not on Cloud and the bundle is missing and its folder is retained', async () => {
+			const executionRepository = Container.get(ExecutionRepository);
+			const reportSpy = vi.spyOn(executionRepository, 'reportInvalidExecutions');
+			const warnSpy = vi.spyOn(executionRepository, 'reportMissingFilesystemData');
+			const logSpy = vi.spyOn(executionRepository, 'logMissingFilesystemData');
+			const { executionId, bundlePath } = await createFsExecution();
+			await rm(bundlePath);
+
+			expect(await findWithData(executionId)).toEqual([]);
+
+			expect(warnSpy).toHaveBeenCalledWith([expect.objectContaining({ id: executionId })]);
+			expect(logSpy).not.toHaveBeenCalled();
+			expect(reportSpy).not.toHaveBeenCalled();
+			reportSpy.mockRestore();
+			warnSpy.mockRestore();
+			logSpy.mockRestore();
+		});
+
+		it('should report the execution when its bundle folder is gone too', async () => {
+			const executionRepository = Container.get(ExecutionRepository);
+			const reportSpy = vi.spyOn(executionRepository, 'reportInvalidExecutions');
+			const logSpy = vi.spyOn(executionRepository, 'logMissingFilesystemData');
+			const { executionId, bundlePath } = await createFsExecution();
+			await rm(nodePath.dirname(bundlePath), { recursive: true });
+
+			expect(await findWithData(executionId)).toEqual([]);
+
+			expect(reportSpy).toHaveBeenCalledWith([expect.objectContaining({ id: executionId })]);
+			expect(logSpy).not.toHaveBeenCalled();
+			reportSpy.mockRestore();
+			logSpy.mockRestore();
+		});
+	});
+
 	describe('create', () => {
 		it('should save execution and execution data to database', async () => {
 			const executionRepo = Container.get(ExecutionRepository);
 			const executionPersistence = Container.get(ExecutionPersistence);
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: {
 					// @ts-expect-error Partial data for test
@@ -92,7 +186,7 @@ describe('ExecutionPersistence', () => {
 			const executionDataRepository = Container.get(DataSource).getRepository(ExecutionData);
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: { ...workflow, versionId: 'v-original' },
@@ -121,7 +215,7 @@ describe('ExecutionPersistence', () => {
 			const executionDataRepository = Container.get(DataSource).getRepository(ExecutionData);
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: workflow,
@@ -158,7 +252,7 @@ describe('ExecutionPersistence', () => {
 					const executionRepo = Container.get(ExecutionRepository);
 					const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 
-					const executionId = await executionPersistence.create({
+					const executionId = await executionPersistence.createRecordWithoutRun({
 						workflowId: workflow.id,
 						data: createEmptyRunExecutionData(),
 						workflowData: workflow,
@@ -193,7 +287,7 @@ describe('ExecutionPersistence', () => {
 		const createRunningExecution = async () => {
 			const executionPersistence = Container.get(ExecutionPersistence);
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: workflow,
@@ -289,7 +383,7 @@ describe('ExecutionPersistence', () => {
 
 		const createRunningExecution = async () => {
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
-			const executionId = await Container.get(ExecutionPersistence).create({
+			const executionId = await Container.get(ExecutionPersistence).createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: workflow,
@@ -383,7 +477,7 @@ describe('ExecutionPersistence', () => {
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 			const executionRepository = Container.get(ExecutionRepository);
 			const executionPersistence = Container.get(ExecutionPersistence);
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: workflow,
@@ -413,7 +507,7 @@ describe('ExecutionPersistence', () => {
 		it('should only soft-delete a canceled run', async () => {
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 			const executionRepository = Container.get(ExecutionRepository);
-			const executionId = await Container.get(ExecutionPersistence).create({
+			const executionId = await Container.get(ExecutionPersistence).createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: workflow,
@@ -443,7 +537,7 @@ describe('ExecutionPersistence', () => {
 			const executionPersistence = Container.get(ExecutionPersistence);
 			const workflow = await createWorkflow({ settings: { executionOrder: 'v1' } });
 
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data: createEmptyRunExecutionData(),
 				workflowData: {
@@ -498,7 +592,7 @@ describe('ExecutionPersistence', () => {
 				],
 			} as unknown as typeof data.resultData.runData;
 
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data,
 				workflowData: workflow,
@@ -534,7 +628,7 @@ describe('ExecutionPersistence', () => {
 					},
 				],
 			};
-			const executionId = await executionPersistence.create({
+			const executionId = await executionPersistence.createRecordWithoutRun({
 				workflowId: workflow.id,
 				data,
 				workflowData: workflow,
@@ -683,11 +777,11 @@ describe('ExecutionPersistence', () => {
 			const executionPersistence = Container.get(ExecutionPersistence);
 			const { workflow } = await createSizedExecution(2 * ONE_MB);
 
-			const executions = (await executionPersistence.findManyInWorkflows(
+			const { executions } = (await executionPersistence.findManyInWorkflows(
 				[workflow.id],
 				{ limit: 10, includeData: true },
 				ONE_MB,
-			)) as IExecutionResponse[];
+			)) as { executions: IExecutionResponse[] };
 
 			expect(executions[0]?.dataTooLargeToDisplay).toBe(true);
 			expect(executions[0]?.data?.resultData?.runData).toEqual({});

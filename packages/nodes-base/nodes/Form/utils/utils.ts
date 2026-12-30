@@ -25,6 +25,8 @@ import {
 	WAIT_NODE_TYPE,
 	WorkflowConfigurationError,
 	jsonParse,
+	recordConsumedAuth,
+	redactedHeaders,
 	tryToParseUrl,
 	BINARY_MODE_COMBINED,
 	tryToParseJsonToFormFields,
@@ -479,12 +481,31 @@ export function addFormResponseDataToReturnItem(
 	}
 }
 
+/** First Form Trigger version that hides the headers used by its built-in authentication. */
+export const HIDE_CONSUMED_AUTH_HEADERS_VERSION = 2.8;
+
+/**
+ * Request headers for the "Show Headers" output. From version 2.8, the Form Trigger shows the
+ * headers that its built-in authentication used as hidden, so their values are not stored.
+ */
+export function getFormOutputHeaders(context: IWebhookFunctions) {
+	const { type, typeVersion } = context.getNode();
+
+	if (type === FORM_TRIGGER_NODE_TYPE && typeVersion >= HIDE_CONSUMED_AUTH_HEADERS_VERSION) {
+		return redactedHeaders(context.getRequestObject());
+	}
+
+	return context.getHeaderData();
+}
+
 export async function prepareFormReturnItem(
 	context: IWebhookFunctions,
 	formFields: FormFieldsParameter,
 	mode: 'test' | 'production',
 	useWorkflowTimezone: boolean = false,
 	authedUser?: IUser,
+	// A node that embeds the Form fields can use a Form version that differs from its own version
+	formNodeVersion: number = context.getNode().typeVersion,
 ) {
 	const req = context.getRequestObject() as MultiPartFormData.Request;
 	a.ok(req.contentType === 'multipart/form-data', 'Expected multipart/form-data');
@@ -529,7 +550,7 @@ export async function prepareFormReturnItem(
 
 		const entryIndex = Number(key.replace(/field-/g, ''));
 		const field = isNaN(entryIndex) ? null : formFields[entryIndex];
-		const fieldLabel = field ? getFieldIdentifier(field, context.getNode().typeVersion) : key;
+		const fieldLabel = field ? getFieldIdentifier(field, formNodeVersion) : key;
 
 		let fileCount = 0;
 		for (const file of processFiles) {
@@ -560,7 +581,7 @@ export async function prepareFormReturnItem(
 		}
 	}
 
-	addFormResponseDataToReturnItem(returnItem, formFields, bodyData, context.getNode().typeVersion);
+	addFormResponseDataToReturnItem(returnItem, formFields, bodyData, formNodeVersion);
 
 	const timezone = useWorkflowTimezone ? context.getTimezone() : 'UTC';
 	returnItem.json.submittedAt = DateTime.now().setZone(timezone).toISO();
@@ -568,7 +589,7 @@ export async function prepareFormReturnItem(
 	returnItem.json.formMode = mode;
 
 	if (context.getNodeParameter('options.showHeaders', false)) {
-		returnItem.json.headers = context.getHeaderData();
+		returnItem.json.headers = getFormOutputHeaders(context);
 	}
 
 	if (
@@ -933,6 +954,27 @@ function clearFormOAuthToken(res: Response, req: Request, resourceUrl: string): 
 	res.clearCookie(FORM_OAUTH_COOKIE_NAME, formOAuthCookieOptions(req, resourceUrl));
 }
 
+// Marks that the sign-in restarted after a failed attempt. When the next attempt also fails,
+// the form stops: the provider issues the same kind of token again, so a second restart only
+// sends the visitor between n8n and the provider without end. The mark lives long enough for
+// one sign-in at the provider.
+const FORM_OAUTH_RETRY_COOKIE_NAME = 'n8n-form-oauth-retry';
+
+function markFormOAuthRetry(res: Response, req: Request, resourceUrl: string): void {
+	res.cookie(FORM_OAUTH_RETRY_COOKIE_NAME, '1', {
+		...formOAuthCookieOptions(req, resourceUrl),
+		maxAge: 5 * 60_000,
+	});
+}
+
+function hasFormOAuthRetry(req: Request): boolean {
+	return /(?:^|;\s*)n8n-form-oauth-retry=/.test(req.headers.cookie ?? '');
+}
+
+function clearFormOAuthRetry(res: Response, req: Request, resourceUrl: string): void {
+	res.clearCookie(FORM_OAUTH_RETRY_COOKIE_NAME, formOAuthCookieOptions(req, resourceUrl));
+}
+
 // Carries the submitter's identity to the follow-up pages of a multi-page form.
 // Those pages are reached by a navigation, which can present neither the
 // `x-auth-token` header nor — from a sandboxed, opaque-origin form document —
@@ -982,6 +1024,23 @@ function getFormWaitingBasePath(context: IWebhookFunctions): string | null {
 }
 
 /**
+ * Path the form page auth cookie is scoped to. A run's cookie only goes to that
+ * run's pages, so the cookies of earlier runs aren't sent along and can't pile
+ * up in the request header. The trigger's cookie must reach the first page of a
+ * run that doesn't exist yet, so it keeps the form-waiting base path.
+ */
+function getFormAuthCookiePath(
+	context: IWebhookFunctions,
+	binding: FormUserAuthTokenBinding,
+): string {
+	const basePath = getFormWaitingBasePath(context);
+	// Nothing narrower is derivable when the base path is unknown; the cookie is
+	// httpOnly and expires with the token either way.
+	if (!basePath) return '/';
+	return binding.executionId ? `${basePath}/${binding.executionId}` : basePath;
+}
+
+/**
  * Hand the follow-up pages of a multi-page form their own auth token, scoped to
  * the form-waiting path. Re-set on every page render, so a long form's later
  * pages get a token that is still within its TTL.
@@ -998,9 +1057,7 @@ export function setFormAuthCookie(
 		// initiates from the real origin.
 		sameSite: 'lax',
 		secure: isSecureRequest(req),
-		// Nothing narrower is derivable when the base path is unknown; the cookie is
-		// httpOnly and expires with the token either way.
-		path: getFormWaitingBasePath(context) ?? '/',
+		path: getFormAuthCookiePath(context, binding),
 		maxAge: FORM_USER_AUTH_TOKEN_TTL_SECONDS * 1000,
 	});
 }
@@ -1089,6 +1146,9 @@ async function authenticateFormUserOrRespond(
 				return null;
 			}
 
+			// Why this attempt failed, when it failed. The flow restarts once after a failure.
+			let failure: { reason: string } | { error: unknown } | undefined;
+
 			// handle OAuth2 callback from the provider (code + state query params)
 			if (typeof code === 'string' && typeof state === 'string') {
 				try {
@@ -1111,14 +1171,10 @@ async function authenticateFormUserOrRespond(
 						return null;
 					}
 					// We fall through to the redirect below to restart the OAuth2 flow if the callback is invalid.
-					context.logger.warn('Form OAuth2 flow failed, restarting', {
-						reason: authorizationResult.reason,
-					});
+					failure = { reason: authorizationResult.reason };
 				} catch (error) {
-					// Ignore errors and fall through to the redirect below
-					context.logger.warn('Form OAuth2 flow failed, restarting', {
-						error,
-					});
+					// Fall through to the redirect below
+					failure = { error };
 				}
 			} else {
 				// Not a provider callback. If we just completed the flow, the token rides in a
@@ -1128,10 +1184,26 @@ async function authenticateFormUserOrRespond(
 					clearFormOAuthToken(res, req, resourceUrl);
 					const validation = await context.validateN8nOAuth2Token(cookieToken, resourceUrl);
 					if (validation.valid) {
+						if (hasFormOAuthRetry(req)) clearFormOAuthRetry(res, req, resourceUrl);
 						return { user: validation.user, token: cookieToken };
 					}
 					// Stale/invalid cookie — fall through to restart the OAuth2 flow.
+					failure = { reason: validation.reason };
 				}
+			}
+
+			if (failure) {
+				if (hasFormOAuthRetry(req)) {
+					// The restart failed too. Stop, so the visitor does not go between n8n and the
+					// provider without end. A reload starts a new sign-in.
+					clearFormOAuthRetry(res, req, resourceUrl);
+					context.logger.warn('Form OAuth2 flow failed again, stopping', failure);
+					res.status(403).send('Sign-in failed');
+					res.end();
+					return null;
+				}
+				context.logger.warn('Form OAuth2 flow failed, restarting', failure);
+				markFormOAuthRetry(res, req, resourceUrl);
 			}
 
 			// Stash the original query params against this flow's OAuth `state` so we can
@@ -1153,6 +1225,8 @@ async function authenticateFormUserOrRespond(
 				});
 				res.end();
 			} catch (error) {
+				// A configuration error names what the visitor must know, for example that SSO is not available.
+				if (error instanceof WorkflowConfigurationError) throw error;
 				// Can't build the authorization URL — nothing to redirect to, so abort.
 				context.logger.warn('Form OAuth2 flow failed', {
 					error,
@@ -1168,6 +1242,12 @@ async function authenticateFormUserOrRespond(
 			const token = typeof formToken === 'string' ? formToken : '';
 			const validation = await context.validateN8nOAuth2Token(token, resourceUrl);
 			if (validation.valid) {
+				// The OAuth cookie is normally gone by now, but when a submission still carries
+				// it, it holds a token of the same kind as `x-auth-token`.
+				recordConsumedAuth(
+					req,
+					readFormOAuthToken(req) === null ? ['x-auth-token'] : ['x-auth-token', 'cookie'],
+				);
 				// Seeds the run. The subject rides in the seal, so a worker never needs the token.
 				await context.establishTriggerIdentity(token, resourceUrl, validation.user.id);
 				return {

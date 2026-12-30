@@ -6,7 +6,7 @@ import { type IHttpRequestMethods } from 'n8n-workflow';
 import { Readable } from 'stream';
 
 import { WebhookNotFoundError } from '@/errors/response-errors/webhook-not-found.error';
-import { PrometheusWebhookAndFormMetricsService } from '@/metrics/prometheus/webhook-and-form-metrics.service';
+import { WebhookAndFormMetricsCollector } from '@/metrics/prometheus/webhook-and-form-metrics.collector';
 import * as ResponseHelper from '@/response-helper';
 import type { ExpectedWebhookNodeType } from '@/webhooks/node-type-matcher';
 import type {
@@ -33,6 +33,12 @@ import type {
 } from '@/webhooks/webhook.types';
 
 const WEBHOOK_METHODS: IHttpRequestMethods[] = ['DELETE', 'GET', 'HEAD', 'PATCH', 'POST', 'PUT'];
+
+/** Allowed Origins value that allows every origin. Also the value when the option is not set. */
+const ALL_ORIGINS = '*';
+
+/** Serialized value of an opaque origin, for example a sandboxed page. */
+const OPAQUE_ORIGIN = 'null';
 
 class WebhookRequestHandler {
 	constructor(
@@ -216,23 +222,25 @@ class WebhookRequestHandler {
 				: method;
 		if (this.webhookManager.findAccessControlOptions && requestedMethod) {
 			const options = await this.webhookManager.findAccessControlOptions(path, requestedMethod);
-			const { allowedOrigins } = options ?? {};
+			const allowedOrigins = options?.allowedOrigins?.trim() ?? '';
 
-			if (allowedOrigins && allowedOrigins !== '*' && allowedOrigins !== req.headers.origin) {
-				const originsList = allowedOrigins.split(',');
-				const defaultOrigin = originsList[0];
-
-				if (originsList.length === 1) {
-					res.header('Access-Control-Allow-Origin', defaultOrigin);
-				}
-
-				if (originsList.includes(req.headers.origin as string)) {
-					res.header('Access-Control-Allow-Origin', req.headers.origin);
-				} else {
-					res.header('Access-Control-Allow-Origin', defaultOrigin);
-				}
+			if (allowedOrigins === '' || allowedOrigins === ALL_ORIGINS) {
+				res.header('Access-Control-Allow-Origin', ALL_ORIGINS);
 			} else {
-				res.header('Access-Control-Allow-Origin', req.headers.origin);
+				// An opaque origin serializes to `null`, so a `null` entry cannot identify a caller
+				const originsList = allowedOrigins
+					.split(',')
+					.map((origin) => origin.trim())
+					.filter((origin) => origin.length > 0 && origin !== OPAQUE_ORIGIN);
+				const requestOrigin = req.headers.origin;
+				const allowedOrigin =
+					requestOrigin && originsList.includes(requestOrigin) ? requestOrigin : originsList[0];
+
+				if (allowedOrigin) {
+					res.header('Access-Control-Allow-Origin', allowedOrigin);
+					// The value depends on the request origin, so caches must key on it
+					res.vary('Origin');
+				}
 			}
 
 			if (method === 'OPTIONS') {
@@ -249,7 +257,7 @@ class WebhookRequestHandler {
 }
 
 function trackWebhookMetrics(
-	metricsService: PrometheusWebhookAndFormMetricsService,
+	metricsCollector: WebhookAndFormMetricsCollector,
 	req: express.Request,
 	res: express.Response,
 	expectedNodeType: 'form' | 'webhook',
@@ -264,7 +272,7 @@ function trackWebhookMetrics(
 			if (expectedNodeType === 'form') {
 				// Only POST requests are form submissions; GET renders the form page.
 				if (req.method === 'POST') {
-					metricsService.observeFormSubmission({
+					metricsCollector.observeFormSubmission({
 						statusCode: res.statusCode,
 						formPath: path,
 						workflowId,
@@ -273,7 +281,7 @@ function trackWebhookMetrics(
 				}
 			} else {
 				// webhook node type
-				metricsService.observeWebhookRequest({
+				metricsCollector.observeWebhookRequest({
 					method: req.method,
 					statusCode: res.statusCode,
 					webhookPath: path,
@@ -304,7 +312,7 @@ export function createWebhookHandlerFor(
 	sandboxSetting: WebhookSandboxSetting = expectedNodeType === 'form' ? 'form' : 'webhook',
 ): express.RequestHandler {
 	const handler = new WebhookRequestHandler(webhookManager, expectedNodeType, sandboxSetting);
-	const metricsService = Container.get(PrometheusWebhookAndFormMetricsService);
+	const metricsCollector = Container.get(WebhookAndFormMetricsCollector);
 
 	return async (req, res) => {
 		const webhookRequest = req as WebhookRequest | WebhookOptionsRequest;
@@ -315,7 +323,7 @@ export function createWebhookHandlerFor(
 		}
 
 		if (expectedNodeType === 'form' || expectedNodeType === 'webhook') {
-			trackWebhookMetrics(metricsService, req, res, expectedNodeType, params.path);
+			trackWebhookMetrics(metricsCollector, req, res, expectedNodeType, params.path);
 		}
 
 		await handler.handleRequest(webhookRequest, res);

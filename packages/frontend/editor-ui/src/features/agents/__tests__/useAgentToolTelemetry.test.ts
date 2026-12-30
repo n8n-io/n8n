@@ -31,6 +31,17 @@ describe('useAgentToolTelemetry', () => {
 		trackMock.mockReset();
 	});
 
+	it('reports the Gateway credits card as the source', () => {
+		const t = useAgentToolTelemetry('agent-1');
+		t.trackAddStarted('gateway_action', 'gateway_credits_card');
+
+		expect(trackMock).toHaveBeenCalledWith(TELEMETRY_EVENT.AGENTS.USER_STARTED_ADDING_AGENT_TOOL, {
+			tool_type: 'gateway_action',
+			source: 'gateway_credits_card',
+			agent_id: 'agent-1',
+		});
+	});
+
 	it('fires "User started adding agent tool" with tool_type and source: manual', () => {
 		const t = useAgentToolTelemetry('agent-42');
 		t.trackAddStarted('node');
@@ -74,5 +85,14 @@ describe('useAgentToolTelemetry', () => {
 			tool_type: 'node',
 			source: 'manual',
 		});
+	});
+
+	it('fires "User created guardrail check workflow" with the workflow and agent', () => {
+		useAgentToolTelemetry('agent-42').trackGuardrailCheckWorkflowCreated('wf-new');
+
+		expect(trackMock).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.USER_CREATED_GUARDRAIL_CHECK_WORKFLOW,
+			{ workflow_id: 'wf-new', agent_id: 'agent-42' },
+		);
 	});
 });

@@ -1,0 +1,27 @@
+type: object
+properties:
+  source:
+    type: string
+    enum:
+      - project
+  periodUnit:
+    type: string
+    enum:
+      - day
+      - week
+      - month
+    description: The period over which the project counts its executions.
+    example: month
+  maxExecutions:
+    type: integer
+    nullable: true
+    minimum: 1
+    maximum: 2147483647
+    description: Maximum executions of the project per period, or null for no limit.
+    example: 10000
+required:
+  - source
+  - periodUnit
+  - maxExecutions
+additionalProperties: false
+description: Limits for this project only.

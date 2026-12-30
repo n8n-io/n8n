@@ -60,8 +60,8 @@ export class AssistantController {
 
 	@Get('/preferences')
 	@GlobalScope('instanceAi:message')
-	async getUserPreferences(req: AuthenticatedRequest): Promise<InstanceAiApprovalPreferences> {
-		return await this.approvalModeService.getPreferences(req.user);
+	getUserPreferences(req: AuthenticatedRequest): InstanceAiApprovalPreferences {
+		return this.approvalModeService.getPreferences(req.user);
 	}
 
 	@Put('/preferences')
@@ -134,11 +134,11 @@ export class AssistantController {
 	@Post('/settings/verify/search')
 	@GlobalScope('instanceAi:manage')
 	async verifySearch(
-		_req: AuthenticatedRequest,
+		req: AuthenticatedRequest,
 		_res: Response,
 		@Body payload: InstanceAiVerifySearchRequest,
 	) {
-		return await Container.get(InstanceAiVerificationService).verifySearch(payload);
+		return await Container.get(InstanceAiVerificationService).verifySearch(req.user, payload);
 	}
 
 	@Get('/settings/service-credentials')
@@ -149,8 +149,8 @@ export class AssistantController {
 
 	@Get('/settings/model-credentials')
 	@GlobalScope('instanceAi:manage')
-	async listInstanceModelCredentials(_req: AuthenticatedRequest) {
-		return await this.settingsService.listInstanceModelCredentials();
+	async listInstanceModelCredentials(req: AuthenticatedRequest) {
+		return await this.settingsService.listInstanceModelCredentials(req.user);
 	}
 
 	@OnPubSubEvent('reload-instance-ai-settings', { instanceType: 'main' })
@@ -171,6 +171,10 @@ export class AssistantController {
 			},
 			async () => {
 				await this.moduleRegistry.refreshModuleSettings('agents');
+			},
+			// The knowledge settings carry whether the sandbox has a connection.
+			async () => {
+				await this.moduleRegistry.refreshModuleSettings('knowledge');
 			},
 		];
 		if (!settings.enabled || !settings.browserUseEnabled) {

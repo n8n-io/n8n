@@ -14,7 +14,7 @@
 
 import { isAbortError, Tool } from '@n8n/agents';
 import { posix } from 'node:path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type {
 	InstanceAiContext,

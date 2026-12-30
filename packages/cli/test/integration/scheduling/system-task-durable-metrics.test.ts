@@ -5,7 +5,7 @@ import { ScheduledJobRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import promClient from 'prom-client';
 
-import { PrometheusSystemTaskMetricsService } from '@/metrics/prometheus/system-task-metrics.service';
+import { SystemTaskMetricsCollector } from '@/metrics/prometheus/system-task-metrics.collector';
 import { emitSystemTaskMetric } from '@/scheduling/system-tasks/emit-system-task-metric';
 
 import { createDueJobFactory } from './shared/job-factory';
@@ -36,7 +36,7 @@ describe('system task durable job metrics', () => {
 		await cacheService.reset();
 		promClient.register.clear();
 		Container.get(EventService).removeAllListeners();
-		Container.get(PrometheusSystemTaskMetricsService).init();
+		Container.get(SystemTaskMetricsCollector).init();
 		emitSystemTaskMetric(Container.get(EventService), 'system-task-routed', {
 			name: 'prune',
 			mode: 'durable',

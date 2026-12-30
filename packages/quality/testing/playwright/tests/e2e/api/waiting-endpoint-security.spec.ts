@@ -1,4 +1,5 @@
 import flatted from 'flatted';
+import { nanoid } from 'nanoid';
 
 import { test, expect } from '../../../fixtures/base';
 import { PublicFormPage } from '../../../pages/PublicFormPage';
@@ -80,20 +81,40 @@ test.describe(
 			test('should reject unsigned and tampered requests, accept valid signature', async ({
 				n8n,
 			}) => {
-				await n8n.start.fromBlankCanvas();
-
-				await n8n.canvas.clickNodeCreatorPlusButton();
-				await n8n.canvas.nodeCreatorItemByName('On form submission').click();
-				await n8n.ndv.fillParameterInput('Form Title', 'Security Test Form');
-				await n8n.ndv.fillParameterInput('Form Description', 'Testing signature validation');
-				await n8n.ndv.addFixedCollectionItem();
-				await n8n.ndv.fillParameterInputByName('fieldLabel', 'First field');
-				await n8n.ndv.clickBackToCanvasButton();
-
-				await n8n.canvas.addNode('n8n Form', { closeNDV: false, action: 'Next Form Page' });
-				await n8n.ndv.addFixedCollectionItem();
-				await n8n.ndv.fillParameterInputByName('fieldLabel', 'Second field');
-				await n8n.ndv.clickBackToCanvasButton();
+				const { workflowId } = await n8n.api.workflows.createWorkflowFromDefinition({
+					nodes: [
+						{
+							id: nanoid(),
+							name: 'On form submission',
+							type: 'n8n-nodes-base.formTrigger',
+							typeVersion: 2.6,
+							position: [0, 0],
+							webhookId: crypto.randomUUID(),
+							parameters: {
+								formTitle: 'Security Test Form',
+								formDescription: 'Testing signature validation',
+								formFields: { values: [{ fieldLabel: 'First field' }] },
+								options: {},
+							},
+						},
+						{
+							id: nanoid(),
+							name: 'Form',
+							type: 'n8n-nodes-base.form',
+							typeVersion: 2.5,
+							position: [220, 0],
+							webhookId: crypto.randomUUID(),
+							parameters: {
+								formFields: { values: [{ fieldLabel: 'Second field' }] },
+								options: {},
+							},
+						},
+					],
+					connections: {
+						'On form submission': { main: [[{ node: 'Form', type: 'main', index: 0 }]] },
+					},
+				});
+				await n8n.start.fromExistingWorkflow(workflowId);
 
 				await n8n.canvas.clickExecuteWorkflowButton();
 				await expect(n8n.canvas.getExecuteWorkflowButton()).toHaveText('Waiting for trigger event');

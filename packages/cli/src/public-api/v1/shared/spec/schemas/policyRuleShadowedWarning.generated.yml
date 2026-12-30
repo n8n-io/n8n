@@ -1,0 +1,14 @@
+type: object
+properties:
+  kind:
+    type: string
+    enum:
+      - shadowed
+  ruleId:
+    type: string
+  shadowedByRuleId:
+    type: string
+required:
+  - kind
+  - ruleId
+  - shadowedByRuleId

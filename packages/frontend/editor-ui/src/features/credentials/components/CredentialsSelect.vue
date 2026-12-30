@@ -17,7 +17,8 @@ import {
 	SCOPE_LABEL_KEY,
 } from '@n8n/frontend-module-type-availability-policies';
 
-import { N8nOption, N8nSelect, N8nText } from '@n8n/design-system';
+import { N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 type Props = {
 	activeCredentialType: string;
 	parameter: INodeProperties;
@@ -163,6 +164,7 @@ defineExpose({ focus });
 						<span :class="$style.restrictedScope">
 							<N8nText size="small" color="text-light">{{ scopeLabel(restriction) }}</N8nText>
 							<CredentialTypeRestrictedMarker
+								telemetry-source="credential_select"
 								v-if="hasListOpened"
 								:name="credType.displayName"
 								:restriction="restriction"
@@ -184,6 +186,7 @@ defineExpose({ focus });
 				data-test-id="credential-select-restricted"
 			>
 				<RestrictedNodePopover
+					telemetry-source="credential_select"
 					kind="credential"
 					side="right"
 					:node-type-name="selectedRestriction.name"
@@ -212,6 +215,7 @@ defineExpose({ focus });
 			/>
 		</div>
 		<ContactAdminModal
+			telemetry-source="credential_select"
 			kind="credential"
 			:type-name="contactAdmin.subject"
 			:audience="contactAdmin.audience"

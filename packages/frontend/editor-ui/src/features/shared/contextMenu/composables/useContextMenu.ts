@@ -6,7 +6,10 @@ import {
 	isPastableWorkflowText,
 	readClipboardTextIfGranted,
 } from '@/app/utils/nodeViewUtils';
-import { useContextMenuItems, type ContextMenuAction } from './useContextMenuItems';
+import {
+	useCanvasMenuItems,
+	type CanvasMenuAction,
+} from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import { getEmptyGroupAnchor } from 'n8n-workflow';
 import { isPresent } from '@/app/utils/typesUtils';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
@@ -19,8 +22,8 @@ export type ContextMenuTarget = {
 	| { source: 'node-button'; nodeId: string }
 	| { source: 'group'; groupId: string; nodeIds: string[] }
 );
-export type ContextMenuActionCallback = (
-	action: ContextMenuAction,
+export type CanvasMenuActionCallback = (
+	action: CanvasMenuAction,
 	nodeIds: string[],
 	groupId?: string,
 ) => void;
@@ -98,7 +101,7 @@ export const useContextMenu = () => {
 		}
 	};
 
-	const actions = useContextMenuItems(
+	const actions = useCanvasMenuItems(
 		targetNodeIds,
 		targetGroupId,
 		targetReadOnly,

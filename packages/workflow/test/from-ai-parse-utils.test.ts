@@ -18,14 +18,28 @@ describe('extractFromAICalls', () => {
 		['$fromAI("a", "b", "string")', ['a', 'b', 'string', undefined]],
 		['$fromAI("a", "b", "number", 5)', ['a', 'b', 'number', 5]],
 		['$fromAI("a", "b", "number", "5")', ['a', 'b', 'number', 5]],
+		['$fromAI("a", "b", "number", "0")', ['a', 'b', 'number', 0]],
+		// AGENT-1554: Preserve blank numeric defaults instead of converting them to zero.
+		['$fromAI("a", "b", "number", "")', ['a', 'b', 'number', '']],
+		['$fromAI("a", "b", "number", "   ")', ['a', 'b', 'number', '   ']],
 		['$fromAI("a", "`", "number", 5)', ['a', '`', 'number', 5]],
 		['$fromAI("a", "\\`", "number", 5)', ['a', '`', 'number', 5]], // this is a bit surprising, but intended
 		['$fromAI("a", "\\n", "number", 5)', ['a', 'n', 'number', 5]], // this is a bit surprising, but intended
 		['{{ $fromAI("a", "b", "boolean") }}', ['a', 'b', 'boolean', undefined]],
+		['{{ $fromAI("a", "b", "boolean", "") }}', ['a', 'b', 'boolean', '']],
 		['{{ $fromAI("a", "b", "boolean", "true") }}', ['a', 'b', 'boolean', true]],
 		['{{ $fromAI("a", "b", "boolean", "false") }}', ['a', 'b', 'boolean', false]],
 		['{{ $fromAI("a", "b", "boolean", true) }}', ['a', 'b', 'boolean', true]],
 		['{{ $fromAI("a", "b", "string", "") }}', ['a', 'b', 'string', '']],
+		['{{ $fromAI("a", "b", "json", "   ") }}', ['a', 'b', 'json', '   ']],
+		[
+			'$fromAI("options", "Search settings", "json", {"city":"Rome","limit":2})',
+			['options', 'Search settings', 'json', { city: 'Rome', limit: 2 }],
+		],
+		[
+			'$fromAI("cities", "Search locations", "json", ["Rome","Paris"])',
+			['cities', 'Search locations', 'json', ['Rome', 'Paris']],
+		],
 		['{{ $fromAI("a", "b", "string", "null") }}', ['a', 'b', 'string', 'null']],
 		['{{ $fromAI("a", "b", "string", "5") }}', ['a', 'b', 'string', '5']],
 		['{{ $fromAI("a", "b", "string", "true") }}', ['a', 'b', 'string', 'true']],
@@ -135,6 +149,17 @@ describe('JSON Type Parsing via generateZodSchema', () => {
 
 		// The default value is now stored as a parsed object.
 		expect(schema._def.defaultValue()).toEqual({ key: 'defaultValue' });
+	});
+
+	it('uses a nested JSON default with escaped quotes when the tool omits the argument', () => {
+		const [arg] = extractFromAICalls(
+			'$fromAI("options", "Search settings", "json", {"tags":["a, b","say \\"hi\\""],"limit":2})',
+		);
+
+		expect(generateZodSchema(arg).parse(undefined)).toEqual({
+			tags: ['a, b', 'say "hi"'],
+			limit: 2,
+		});
 	});
 
 	it('should parse a JSON parameter with an empty default', () => {
