@@ -137,7 +137,7 @@ const getCreateResourceLabel = computed(() => {
 });
 
 const valueToDisplay = computed<INodeParameterResourceLocator['value']>(() => {
-	if (isWorkflowMissing.value) return '';
+	if (isWorkflowMissing.value && isListMode.value) return '';
 
 	const value = typeof props.modelValue === 'object' ? props.modelValue?.value : props.modelValue;
 	const fallback = isPlaceholderValue(value) ? '' : (value ?? '');
@@ -249,9 +249,12 @@ async function refreshCachedWorkflow() {
 	const workflowId = props.modelValue.value;
 	try {
 		await workflowsListStore.fetchWorkflow(`${workflowId}`);
+		// The selection can change while the request is in flight
+		if (props.modelValue.value !== workflowId) return;
 		isWorkflowMissing.value = false;
 		onInputChange(workflowId);
 	} catch (error) {
+		if (props.modelValue.value !== workflowId) return;
 		// Only 404 means deleted; 403 means no read access, so keep the cached value
 		if (error instanceof ResponseError && error.httpStatusCode === 404) {
 			isWorkflowMissing.value = true;
@@ -285,13 +288,13 @@ watch(
 watch(
 	() => props.modelValue,
 	(val, old) => {
+		if (old.value !== val.value) {
+			isWorkflowMissing.value = false;
+		}
 		// We update the name only if the actual ID changed
 		// Because eagerly renaming the node when the target sub-workflow
 		// changed name means the workflow becomes unsaved and changed just by
 		// opening the ExecuteWorkflow node referencing the renamed workflow
-		if (old.value !== val.value) {
-			isWorkflowMissing.value = false;
-		}
 		if (old.value !== val.value && !isPlaceholderValue(val.value)) {
 			applyDefaultExecuteWorkflowNodeName(val.value);
 		}

@@ -544,6 +544,37 @@ describe('WorkflowSelectorParameterInput', () => {
 			expect(view.queryByTestId('parameter-issues')).not.toBeInTheDocument();
 			expect(view.getByRole('textbox')).toHaveValue('Other');
 		});
+
+		it('keeps showing the ID in ID mode', async () => {
+			rejectFetch(404);
+			const view = renderComponent({ props });
+			await flushPromises();
+
+			await view.rerender({ ...props, modelValue: { ...props.modelValue, mode: 'id' } });
+
+			expect(view.getByRole('textbox')).toHaveValue('deleted-id');
+			expect(view.getByTestId('parameter-issues')).toBeInTheDocument();
+		});
+
+		it('ignores a not-found response for a workflow that is no longer selected', async () => {
+			let rejectRequest: (error: Error) => void = () => {};
+			workflowsListStore.fetchWorkflow.mockReturnValue(
+				new Promise((_, reject) => {
+					rejectRequest = reject;
+				}),
+			);
+			const view = renderComponent({ props });
+
+			await view.rerender({
+				...props,
+				modelValue: { ...props.modelValue, value: 'other-id', cachedResultName: 'Other' },
+			});
+			rejectRequest(new ResponseError('Request failed', { httpStatusCode: 404 }));
+			await flushPromises();
+
+			expect(view.queryByTestId('parameter-issues')).not.toBeInTheDocument();
+			expect(view.getByRole('textbox')).toHaveValue('Other');
+		});
 	});
 
 	describe('error handling', () => {
