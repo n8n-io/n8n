@@ -1,0 +1,23 @@
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectHeader.test.ts
+  s_862aab0e4edd54::t_4ad49df6453c6a 337,341-342
+packages/frontend/editor-ui/src/features/execution/executions/components/global/GlobalExecutionsListItem.test.ts
+  s_862aab0e4edd54::t_4ad49df6453c6a 3,98-101,105-106,114-115
+packages/frontend/editor-ui/src/app/components/WorkflowCard.test.ts
+  s_862aab0e4edd54::t_4ad49df6453c6a 205-206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8f282bb7c8d176ca0a3d60c86170d836386ecad9",
+  "prompts": {},
+  "sessions": {
+    "s_862aab0e4edd54": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c651-0585-7813-884a-7a0f9614f78d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
