@@ -7,7 +7,7 @@ import { Container } from '@n8n/di';
 import type { ClaimedTask } from '@n8n/scheduler';
 import type { InstanceSettings } from 'n8n-core';
 
-import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
+import { SchedulerMetricsCollector } from '@/metrics/prometheus/scheduler-metrics.collector';
 import { AgentScheduledJobOwner } from '@/scheduling/agent-scheduled-job-owner';
 import { AgentSessionScheduledJobOwner } from '@/scheduling/agent-session-scheduled-job-owner';
 import { DurableScheduler } from '@/scheduling/durable-scheduler';
@@ -80,7 +80,7 @@ describe('durable scheduler process lifecycle and flag gating', () => {
 			globalConfig,
 			Container.get(ScheduleTriggerTaskHandler),
 			Container.get(PollTriggerTaskHandler),
-			Container.get(PrometheusSchedulerMetricsService),
+			Container.get(SchedulerMetricsCollector),
 			Container.get(WorkflowScheduledJobOwner),
 			Container.get(AgentScheduledJobOwner),
 			Container.get(SystemTaskScheduledJobOwner),

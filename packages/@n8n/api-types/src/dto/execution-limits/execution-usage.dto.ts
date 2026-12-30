@@ -38,7 +38,7 @@ const executionUsageShape = {
 	}),
 };
 
-/** Read-only execution usage of a scope. Shared by the internal and the public API. */
+/** Read-only execution usage of a scope. */
 export class ExecutionUsageDto extends Z.class(executionUsageShape) {}
 
 /** Same structure as `ExecutionUsage` in the execution limits backend module. */

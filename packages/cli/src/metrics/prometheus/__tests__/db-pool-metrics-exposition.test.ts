@@ -11,11 +11,11 @@ import { mock } from 'vitest-mock-extended';
 import { AbstractServer } from '@/abstract-server';
 import { DatabaseIndependentRoutes } from '@/services/database-independent-routes.service';
 
-import { PrometheusActiveWorkflowMetricsService } from '../active-workflow-metrics.service';
+import { ActiveWorkflowMetricsCollector } from '../active-workflow-metrics.collector';
 import { BUILT_IN_COLLECTORS } from '../built-in-collectors';
 import { CachedMetricQueryFactory } from '../cached-metric-query';
 import { DatabaseMetricQueryService } from '../database-metric-query.service';
-import { PrometheusDbPoolMetricsService } from '../db-pool-metrics.service';
+import { DbPoolMetricsCollector } from '../db-pool-metrics.collector';
 import { PrometheusMetricsService } from '../prometheus.service';
 
 class TestServer extends AbstractServer {}
@@ -53,7 +53,7 @@ describe('database pool metrics exposition', () => {
 	});
 
 	const mountMetrics = async () => {
-		const activeWorkflowMetrics = new PrometheusActiveWorkflowMetricsService(
+		const activeWorkflowMetrics = new ActiveWorkflowMetricsCollector(
 			config.endpoints.metrics,
 			new DatabaseMetricQueryService(
 				new CachedMetricQueryFactory(cacheService, dbConnection),
@@ -64,7 +64,7 @@ describe('database pool metrics exposition', () => {
 				mock(),
 			),
 		);
-		const poolMetrics = new PrometheusDbPoolMetricsService(
+		const poolMetrics = new DbPoolMetricsCollector(
 			config.endpoints.metrics,
 			Container.get(DatabaseConfig),
 			dbConnection,
@@ -73,8 +73,8 @@ describe('database pool metrics exposition', () => {
 		for (const Collector of BUILT_IN_COLLECTORS) {
 			mockInstance(Collector, { enabled: false });
 		}
-		Container.set(PrometheusActiveWorkflowMetricsService, activeWorkflowMetrics);
-		Container.set(PrometheusDbPoolMetricsService, poolMetrics);
+		Container.set(ActiveWorkflowMetricsCollector, activeWorkflowMetrics);
+		Container.set(DbPoolMetricsCollector, poolMetrics);
 		const prometheusMetrics = new PrometheusMetricsService(
 			Container.get(Logger),
 			Container.get(DatabaseIndependentRoutes),
