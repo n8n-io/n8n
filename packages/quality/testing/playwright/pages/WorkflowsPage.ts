@@ -72,6 +72,10 @@ export class WorkflowsPage extends BasePage {
 		await this.page.getByRole('menuitem', { name: 'Share...' }).click();
 	}
 
+	getArchivedLabel(workflowItem: Locator) {
+		return workflowItem.getByTestId('workflow-card-archived');
+	}
+
 	getArchiveMenuItem() {
 		return this.page.getByRole('menuitem', { name: 'Archive' });
 	}
@@ -183,13 +187,13 @@ export class WorkflowsPage extends BasePage {
 		await this.moveFolderModal().getByRole('button', { name: /close/i }).click();
 	}
 
+	moveFolderDropdown() {
+		return this.moveFolderModal().getByTestId('move-to-folder-dropdown').getByRole('combobox');
+	}
+
 	/** Focus opens the list. A click can hit the project list, which opens when the modal gets focus. */
 	async openMoveFolderDropdown() {
 		await this.moveFolderDropdown().focus();
-	}
-
-	moveFolderDropdown() {
-		return this.moveFolderModal().getByTestId('move-to-folder-dropdown').getByRole('combobox');
 	}
 
 	moveFolderOption(folderName: string) {

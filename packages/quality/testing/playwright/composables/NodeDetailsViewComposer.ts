@@ -22,16 +22,6 @@ export class NodeDetailsViewComposer {
 	}
 
 	/**
-	 * Filters the resource locator list by search term
-	 * @param paramName - The parameter name for the resource locator
-	 * @param searchTerm - The term to search for
-	 */
-	async filterWorkflowList(paramName: string, searchTerm: string): Promise<void> {
-		await this.n8n.ndv.openResourceLocator(paramName);
-		await this.n8n.ndv.getResourceLocatorSearch(paramName).fill(searchTerm);
-	}
-
-	/**
 	 * Selects the first workflow item from a filtered list
 	 */
 	async selectFirstFilteredWorkflow(): Promise<void> {

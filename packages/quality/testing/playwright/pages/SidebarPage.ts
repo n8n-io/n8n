@@ -129,31 +129,13 @@ export class SidebarPage extends BasePage {
 		return this.page.getByTestId('about-modal');
 	}
 
-	getHelp(): Locator {
-		return this.page.getByTestId('main-sidebar-account-help');
-	}
-
 	getWhatsNewMenuItem(): Locator {
 		return this.page.getByTestId('main-sidebar-account-whats-new');
-	}
-
-	async clickHelpMenuItem(): Promise<void> {
-		await this.openAccountMenu();
-		await this.getHelp().click();
 	}
 
 	async clickWhatsNewMenuItem(): Promise<void> {
 		await this.openAccountMenu();
 		await this.getWhatsNewMenuItem().click();
-	}
-
-	async clickAboutMenuItem(): Promise<void> {
-		await this.clickHelpMenuItem();
-		await this.page.getByTestId('main-sidebar-help-about').click();
-	}
-
-	async closeAboutModal(): Promise<void> {
-		await this.getAboutModal().getByTestId('dialog-close-button').click();
 	}
 
 	getAdminPanel(): Locator {

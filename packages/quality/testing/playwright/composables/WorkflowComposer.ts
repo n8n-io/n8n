@@ -125,7 +125,7 @@ export class WorkflowComposer {
 				new URL(response.url()).searchParams.get('search') === projectNameOrEmail,
 			{ timeout: 20_000 },
 		);
-		await this.n8n.page.keyboard.type(projectNameOrEmail, { delay: 50 });
+		await this.n8n.page.keyboard.insertText(projectNameOrEmail);
 		await searchResponse;
 
 		const projectOption = this.n8n.page
@@ -154,7 +154,7 @@ export class WorkflowComposer {
 			},
 			{ timeout: 20_000 },
 		);
-		await this.n8n.page.keyboard.type(folderName, { delay: 50 });
+		await this.n8n.page.keyboard.insertText(folderName);
 		await folderSearchResponse;
 
 		const folderOption = this.n8n.resourceMoveModal.getFolderOption(folderName);
