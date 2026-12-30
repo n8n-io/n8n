@@ -75,5 +75,8 @@ export function usePromotionUnresolvedSummary(
 			: [...names.value].map(([key, name]) => ({ key, name })),
 	);
 
-	return { lead, rows };
+	/** The number of workflows that use one of the dependencies. */
+	const workflowCount = computed(() => workflows.value.length);
+
+	return { lead, rows, workflowCount };
 }

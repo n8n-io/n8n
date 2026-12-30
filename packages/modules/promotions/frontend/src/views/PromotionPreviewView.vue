@@ -173,9 +173,24 @@ const unresolved = computed(() =>
 		? missingDependencies.value
 		: missingDependencies.value.filter(({ blocking }) => !blocking),
 );
-const { lead: unresolvedLead } = usePromotionUnresolvedSummary(() => unresolved.value, 'promote');
+const { workflowCount: unresolvedWorkflowCount } = usePromotionUnresolvedSummary(
+	() => unresolved.value,
+	'promote',
+);
+// The notice names the effect on the workflows, so it shows only when a workflow uses a dependency.
 const showUnresolvedNotice = computed(
-	() => props.direction === 'promote' && unresolved.value.length > 0,
+	() => props.direction === 'promote' && unresolvedWorkflowCount.value > 0,
+);
+const unresolvedNotice = computed(() =>
+	i18n.baseText('promotions.preview.unresolved.notice.promote', {
+		adjustToNumber: unresolvedWorkflowCount.value,
+		interpolate: { count: String(unresolvedWorkflowCount.value) },
+	}),
+);
+const unresolvedCanPromote = computed(() =>
+	i18n.baseText('promotions.preview.unresolved.notice.canPromote', {
+		adjustToNumber: unresolvedWorkflowCount.value,
+	}),
 );
 const dependencyWarnings = computed(() =>
 	scopeToSelection(preview.value?.warnings ?? [], selection.selected.value),
@@ -708,12 +723,13 @@ const treeResizer = useResizablePanel({
 						v-if="showUnresolvedNotice"
 						theme="warning"
 						slim
+						role="status"
 						data-test-id="promotion-preview-unresolved"
 					>
-						{{ unresolvedLead }}
-						{{ i18n.baseText('promotions.preview.unresolved.notice.promote') }}
+						{{ unresolvedNotice }}
+						<template v-if="hasSubmittableChanges">{{ unresolvedCanPromote }}</template>
 						<template v-if="showBlockersTab" #trailingContent>
-							<N8nButton variant="outline" size="small" @click="activeTab = 'blockers'">
+							<N8nButton variant="outline" size="small" @click="showBlockers">
 								{{ i18n.baseText('promotions.preview.card.viewBlockers') }}
 							</N8nButton>
 						</template>
