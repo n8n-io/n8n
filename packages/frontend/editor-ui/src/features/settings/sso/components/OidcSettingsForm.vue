@@ -519,11 +519,6 @@ onMounted(async () => {
 						size="large"
 						data-test-id="oidc-user-claim"
 						:placeholder="i18n.baseText('settings.sso.settings.oidc.userClaim.placeholder')"
-						:empty-text="
-							isUserClaimSearchInvalid
-								? i18n.baseText('settings.sso.settings.oidc.userClaim.invalid')
-								: undefined
-						"
 						:aria-invalid="isUserClaimSearchInvalid || undefined"
 						:aria-describedby="isUserClaimSearchInvalid ? USER_CLAIM_ERROR_ID : undefined"
 						@update:model-value="onUserClaimSelect"

@@ -1,5 +1,7 @@
-import { OIDC_PROMPT_VALUES } from '@n8n/api-types';
+import { OIDC_PROMPT_VALUES, type OidcConfigDto } from '@n8n/api-types';
 import fc from 'fast-check';
+import isUndefined from 'lodash/isUndefined';
+import omitBy from 'lodash/omitBy';
 
 /** Any string, including control characters, emoji and other planes. */
 const anyText = fc.string({ unit: 'binary', maxLength: 64 });
@@ -93,3 +95,13 @@ export const randomStoredValue = fc.oneof(
 	fc.jsonValue().map((value) => JSON.stringify(value)),
 	fc.string({ unit: 'binary' }),
 );
+
+export const withoutUndefined = (value: object) => omitBy(value, isUndefined);
+
+/** The settings as the source keeps them: an empty trigger setting is the same as none. */
+export const asKeptBySource = (settings: OidcConfigDto) =>
+	withoutUndefined({
+		...settings,
+		accessTokenAudience: settings.accessTokenAudience || undefined,
+		userClaim: settings.userClaim || undefined,
+	});

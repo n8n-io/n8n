@@ -8,8 +8,6 @@ import {
 	type TrustedSourceConfigLatest,
 } from '@n8n/inbound-auth';
 import fc from 'fast-check';
-import isUndefined from 'lodash/isUndefined';
-import omitBy from 'lodash/omitBy';
 import type { Cipher } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
@@ -17,7 +15,12 @@ import { mock } from 'vitest-mock-extended';
 import { parseStoredOidcSettings } from '../oidc-settings';
 import { fromOidcSettings, toOidcSettings } from '../oidc-trusted-source';
 import { OidcService } from '../oidc.service.ee';
-import { randomStoredValue, randomStoredOidcSettings } from './test-utils/random-oidc-settings';
+import {
+	asKeptBySource,
+	randomStoredValue,
+	randomStoredOidcSettings,
+	withoutUndefined,
+} from './test-utils/random-oidc-settings';
 
 // Each run is a pure parse, so many runs are cheap. A failure prints the seed to replay it.
 const RUNS = { numRuns: 3000 };
@@ -32,16 +35,6 @@ const storedConfigOf = (settings: OidcConfigDto): TrustedSourceConfigLatest => {
 	const readBack = jsonParse<unknown>(JSON.stringify(written));
 	return migrateToLatest(schema.parse(readBack), { managedBy: 'admin' });
 };
-
-const withoutUndefined = (value: object) => omitBy(value, isUndefined);
-
-/** The settings as the source keeps them: an empty trigger setting is the same as none. */
-const asKeptBySource = (settings: OidcConfigDto) =>
-	withoutUndefined({
-		...settings,
-		accessTokenAudience: settings.accessTokenAudience || undefined,
-		userClaim: settings.userClaim || undefined,
-	});
 
 describe('every OIDC settings row a version of n8n can store', () => {
 	it('is read as the settings the admin saved, with the endpoint as entered', async () => {

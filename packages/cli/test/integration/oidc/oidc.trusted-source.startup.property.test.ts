@@ -12,14 +12,16 @@ import { SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import fc from 'fast-check';
-import isUndefined from 'lodash/isUndefined';
-import omitBy from 'lodash/omitBy';
 import { Cipher } from 'n8n-core';
 import type * as openidClient from 'openid-client';
 
 import { TrustedSourceEntity } from '@/modules/inbound-auth-core/database/entities/trusted-source.entity';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
-import { randomStoredOidcSettings } from '@/modules/sso-oidc/__tests__/test-utils/random-oidc-settings';
+import {
+	asKeptBySource,
+	randomStoredOidcSettings,
+	withoutUndefined,
+} from '@/modules/sso-oidc/__tests__/test-utils/random-oidc-settings';
 import { OIDC_PREFERENCES_DB_KEY } from '@/modules/sso-oidc/constants';
 import { toOidcSettings } from '@/modules/sso-oidc/oidc-trusted-source';
 import { OidcTrustedSourceSyncService } from '@/modules/sso-oidc/oidc-trusted-source-sync.service';
@@ -63,16 +65,6 @@ const start = async () => {
 
 const discoversIssuer = (issuer: string) =>
 	discoveryMock.mockResolvedValue(new realClient.Configuration({ issuer }, 'client'));
-
-const withoutUndefined = (value: object) => omitBy(value, isUndefined);
-
-/** The settings as the source keeps them: an empty trigger setting is the same as none. */
-const asKeptBySource = (settings: OidcConfigDto) =>
-	withoutUndefined({
-		...settings,
-		accessTokenAudience: settings.accessTokenAudience || undefined,
-		userClaim: settings.userClaim || undefined,
-	});
 
 beforeAll(async () => {
 	realClient = await vi.importActual<typeof openidClient>('openid-client');

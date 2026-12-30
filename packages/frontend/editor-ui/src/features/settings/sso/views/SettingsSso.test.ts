@@ -698,11 +698,10 @@ describe('SettingsSso View', () => {
 				await userEvent.type(claim, '=uid');
 				const listbox = await getOpenListbox();
 
-				expect(
-					await within(listbox).findByText('Enter a claim name. Expressions are not allowed.'),
-				).toBeVisible();
-				expect(within(listbox).queryByRole('option', { name: /^=uid/ })).not.toBeInTheDocument();
-				const error = getByTestId('oidc-user-claim-error');
+				await waitFor(() =>
+					expect(within(listbox).queryByRole('option', { name: /^=uid/ })).not.toBeInTheDocument(),
+				);
+				const error = await waitFor(() => getByTestId('oidc-user-claim-error'));
 				expect(error).toHaveTextContent('Enter a claim name. Expressions are not allowed.');
 				expect(claim).toHaveAttribute('aria-invalid', 'true');
 				expect(claim).toHaveAttribute('aria-describedby', error.id);
