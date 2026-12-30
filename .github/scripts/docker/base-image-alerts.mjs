@@ -7,7 +7,7 @@
  * publisher check failed, a publish time stays missing, a version update is
  * necessary, a finding stays fixable for 7 days without a new digest, a
  * manual run skipped the upstream gate, a refresh PR has failed checks, the
- * daily, the review, the Node, the Python or the rebuild PR stays open for 48
+ * daily, the review, the Node, the Python, the rebuild or an upgrades PR stays open for 48
  * hours, a chain stops for 48 hours after master published its images, a newer
  * Node version waits for 3 days (48 hours for a security release) because a
  * Node pin does not publish its tag, or a newer Python version waits for 3 days
@@ -58,7 +58,16 @@ export const REVIEW_BRANCH = `${REFRESH_BRANCH}review`;
 export const NODE_BRANCH = `${REFRESH_BRANCH}node`;
 export const PYTHON_BRANCH = `${REFRESH_BRANCH}python`;
 export const REBUILD_BRANCH = `${REFRESH_BRANCH}rebuild`;
-export const UPGRADES_BRANCH = `${REFRESH_BRANCH}upgrades`;
+
+/** The branch of the upgrades PR of each group of UPGRADE_TARGETS. */
+const UPGRADES_BRANCHES = {
+	base: `${REFRESH_BRANCH}upgrades`,
+	runners: `${REFRESH_BRANCH}runners-upgrades`,
+};
+
+/** The branch of the PR that upgrades the packages of an OS image, or undefined without upgrades. */
+export const upgradesBranchOf = (source) =>
+	UPGRADES_BRANCHES[UPGRADE_TARGETS.find((target) => target.source === source)?.group];
 
 /** The PRs that get the open-PR alert. The chain alert covers the chain PRs. */
 const OPEN_ALERT_BRANCHES = new Set([
@@ -67,7 +76,7 @@ const OPEN_ALERT_BRANCHES = new Set([
 	NODE_BRANCH,
 	PYTHON_BRANCH,
 	REBUILD_BRANCH,
-	UPGRADES_BRANCH,
+	...Object.values(UPGRADES_BRANCHES),
 ]);
 
 /** Whether the body of a refresh PR tells that it is ready for auto-merge. */
@@ -118,7 +127,7 @@ export function nodeMismatch(hcl) {
  * of the last run, or an empty object. `prs` are the open refresh PRs,
  * `chains` the newest publish of each chain workflow (see collectChains),
  * `node` the Node pins that are not on NODE_VERSION (see nodeMismatch), and
- * `covered` maps each OS image to the packages that the upgrades of the base
+ * `covered` maps each OS image to the packages that the upgrades lists
  * cover (see upgradesCovered).
  */
 export function planAlerts(
@@ -258,7 +267,7 @@ export function planAlerts(
 
 		// A finding is stale when the newest digest still has it 7 days after a run first saw it.
 		// The version-update alert already covers a source that a newer patch fixes, and the
-		// upgrades PR removes a finding of a package that the upgrades of the base cover.
+		// upgrades PR removes a finding of a package that the upgrades lists cover.
 		const stale = new Map();
 		for (const finding of unique(result.platforms.flatMap((platform) => platform.remaining))) {
 			const key = `${source} ${finding.id} ${finding.pkg}`;
@@ -338,7 +347,7 @@ const REFRESH_BRANCHES = [
 	NODE_BRANCH,
 	PYTHON_BRANCH,
 	REBUILD_BRANCH,
-	UPGRADES_BRANCH,
+	...Object.values(UPGRADES_BRANCHES),
 	...Object.keys(CHAIN).map(chainBranchOf),
 	NODE_CHAIN.branch,
 ];
@@ -438,18 +447,24 @@ export function chainsOf(workflow, changes) {
 }
 
 /**
- * The packages that the upgrades of the base cover, for each OS image: the
- * upgrades lists of the bake file on master, and of the open upgrades PR.
+ * The packages that the upgrades cover, for each OS image: its upgrades list
+ * in the bake file on master, and in the open upgrades PR of its group.
  * `bakeAt(sha)` returns the bake file at a commit.
  */
 export async function upgradesCovered(hcl, prs, bakeAt) {
-	const bakes = [hcl];
-	const pr = prs.find((entry) => entry.branch === UPGRADES_BRANCH);
-	if (pr?.sha) bakes.push(await bakeAt(pr.sha));
+	const bakes = new Map();
+	for (const branch of Object.values(UPGRADES_BRANCHES)) {
+		const pr = prs.find((entry) => entry.branch === branch);
+		bakes.set(branch, pr?.sha ? [hcl, await bakeAt(pr.sha)] : [hcl]);
+	}
 	return new Map(
 		UPGRADE_TARGETS.map(({ source, variable, op }) => [
 			source,
-			new Set(bakes.flatMap((bake) => [...parseUpgrades(readVariable(bake, variable), op).keys()])),
+			new Set(
+				bakes
+					.get(upgradesBranchOf(source))
+					.flatMap((bake) => [...parseUpgrades(readVariable(bake, variable), op).keys()]),
+			),
 		]),
 	);
 }

@@ -231,7 +231,10 @@ export class LmChatMinimax implements INodeType {
 				: 'https://api.minimax.io/v1');
 		const configuration: ClientOptions = {
 			baseURL,
-			fetch: withoutHostEnvHeaders(aiClientFetch, bearerAuthHeaders(credentials.apiKey)),
+			fetch: withoutHostEnvHeaders(
+				this.helpers.withGatewayCreditsBackup('minimaxApi', aiClientFetch),
+				bearerAuthHeaders(credentials.apiKey),
+			),
 			...getOpenAiClientIdentity(),
 			fetchOptions: {
 				dispatcher: getProxyAgent(
