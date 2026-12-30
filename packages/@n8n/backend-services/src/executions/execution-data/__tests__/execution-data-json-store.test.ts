@@ -1,14 +1,10 @@
 /* eslint-disable @typescript-eslint/unbound-method */
 /* eslint-disable n8n-local-rules/no-uncaught-json-parse */
 
-<<<<<<< HEAD
 import type { ErrorReporter, FsByteStoreService } from 'n8n-core';
-=======
-import { type ErrorReporter, type FsByteStoreService, shouldReportError } from 'n8n-core';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
->>>>>>> a312a7d6a (fix(API, core): Handle executions whose stored data is missing (#48941))
 import { mock } from 'vitest-mock-extended';
 
 import { CorruptedExecutionDataError } from '../corrupted-execution-data.error';
