@@ -275,17 +275,17 @@ export class ProjectService {
 			);
 		}
 
-		const startsDeletionEarly =
-			targetProject && knowledgeCollectionCatalogService && knowledgeProjectDeletionService;
+		const shouldPrepareCollectionTransfer =
+			!!targetProject && !!knowledgeCollectionCatalogService && !!knowledgeProjectDeletionService;
 
-		if (startsDeletionEarly) {
+		if (shouldPrepareCollectionTransfer) {
 			// Refuse new collections before the check. Then a collection that someone creates
 			// during the delete cannot move without the check.
 			await knowledgeProjectDeletionService.beginProjectDeletion(project.id);
 		}
 
 		try {
-			if (startsDeletionEarly && targetProject) {
+			if (shouldPrepareCollectionTransfer && targetProject) {
 				await this.assertCanMoveCollections(
 					user,
 					project.id,
@@ -354,7 +354,7 @@ export class ProjectService {
 		} catch (error) {
 			// The project stays when a step before step 9 fails, so accept new collections
 			// and uploads again.
-			if (startsDeletionEarly) {
+			if (shouldPrepareCollectionTransfer) {
 				await knowledgeProjectDeletionService.cancelProjectDeletion(project.id);
 			}
 
