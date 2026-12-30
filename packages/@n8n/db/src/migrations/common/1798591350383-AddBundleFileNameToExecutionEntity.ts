@@ -14,6 +14,7 @@ export class AddBundleFileNameToExecutionEntity1798591350383 implements Reversib
 		const executionEntity = escape.tableName('execution_entity');
 		const bundleFileName = escape.columnName('bundleFileName');
 
+		// Executions saved after `up()` lose the link to their data, because older versions only read `bundle.json`.
 		await runQuery(`ALTER TABLE ${executionEntity} DROP COLUMN ${bundleFileName}`);
 	}
 }
