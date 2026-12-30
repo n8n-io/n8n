@@ -50,7 +50,6 @@
     "@testing-library/vue": "catalog:frontend",
     "n8n-workflow": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "stylelint": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:typescript-tooling",

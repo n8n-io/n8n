@@ -40,16 +40,6 @@ export class DemoPage extends BasePage {
 		}, OPEN_DIFF);
 	}
 
-	/**
-	 * Post a raw, possibly malformed, message to the demo diff page
-	 * @param message - The raw message string to post
-	 */
-	async postRawMessage(message: string) {
-		await this.page.evaluate((raw) => {
-			window.postMessage(raw, '*');
-		}, message);
-	}
-
 	getWaitingMessage() {
 		return this.page.getByText('Waiting for workflow data...');
 	}

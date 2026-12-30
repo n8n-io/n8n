@@ -42,7 +42,6 @@
     "@vitest/coverage-v8": "catalog:",
     "eslint-plugin-storybook": "catalog:storybook",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "playwright": "catalog:e2e",
     "prettier": "catalog:",
     "react": "18.2.0",

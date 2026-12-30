@@ -66,26 +66,25 @@ const ERROR_MESSAGES = {
 	OUT_OF_MEMORY: 'Workflow did not finish, possible out-of-memory issue',
 } as const;
 
-const TIMEOUTS = {
-	EXECUTIONS_REFRESH_INTERVAL: 4000,
-} as const;
+const TRIGGER_NODE_NAME = "On clicking 'execute'";
 
 test.describe('Workflow Executions', () => {
 	test.describe('when workflow is saved', () => {
+		let workflowId: string;
+
 		test.beforeEach(async ({ n8n }) => {
-			await n8n.start.fromImportedWorkflow('Test_workflow_4_executions_view.json');
+			({ workflowId } = await n8n.start.fromImportedWorkflow(
+				'Test_workflow_4_executions_view.json',
+			));
 		});
 
-		test('should render executions tab correctly', async ({ n8n }) => {
-			await n8n.executionsComposer.createExecutions(15);
-
-			await n8n.canvas.toggleNodeEnabled('Error');
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(0);
-			await n8n.executionsComposer.createExecutions(2);
-
-			await n8n.canvas.toggleNodeEnabled('Error');
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(1);
-			await n8n.executionsComposer.createExecutions(15);
+		test('should render executions tab correctly', async ({ n8n, api }) => {
+			await api.workflows.createExecutions(workflowId, TRIGGER_NODE_NAME, 15);
+			await api.workflows.setNodeDisabled(workflowId, 'Error', false);
+			await api.workflows.createExecutions(workflowId, TRIGGER_NODE_NAME, 2);
+			await api.workflows.setNodeDisabled(workflowId, 'Error', true);
+			await api.workflows.createExecutions(workflowId, TRIGGER_NODE_NAME, 15);
+			await n8n.start.fromExistingWorkflow(workflowId);
 
 			const executionsResponsePromise = n8n.page.waitForResponse((response) =>
 				response.url().includes('/rest/executions?filter='),
@@ -94,16 +93,12 @@ test.describe('Workflow Executions', () => {
 			await n8n.canvas.clickExecutionsTab();
 			await executionsResponsePromise;
 
-			await expect(n8n.executions.getExecutionItems().first()).toBeVisible();
-
-			const loadMoreResponsePromise = n8n.page.waitForResponse((response) =>
-				response.url().includes('/rest/executions?filter='),
-			);
-			await n8n.executions.scrollExecutionsListToBottom();
-			await loadMoreResponsePromise;
-
-			await expect(n8n.executions.getExecutionItems()).toHaveCount(30, { timeout: 15000 });
-			await expect(n8n.executions.getSuccessfulExecutionItems()).toHaveCount(28);
+			// Each scroll loads one more page
+			await expect(async () => {
+				await n8n.executions.scrollExecutionsListToBottom();
+				await expect(n8n.executions.getExecutionItems()).toHaveCount(32, { timeout: 500 });
+			}).toPass();
+			await expect(n8n.executions.getSuccessfulExecutionItems()).toHaveCount(30);
 			await expect(n8n.executions.getFailedExecutionItems()).toHaveCount(2);
 			await expect(n8n.executions.getFirstExecutionItem()).toHaveClass(/_active_/);
 		});
@@ -118,55 +113,48 @@ test.describe('Workflow Executions', () => {
 			await expect(n8n.commandBar.getItem('Delete this execution')).toBeVisible();
 		});
 
-		test('should not redirect back to execution tab when request is not done before leaving the page', async ({
-			n8n,
-		}) => {
-			await n8n.page.route('**/rest/executions?filter=*', (route) => route.continue());
-			await n8n.page.route('**/rest/executions/active?filter=*', (route) => route.continue());
+		test('should not redirect back to execution tab after leaving the page', async ({ n8n }) => {
+			const EDITOR_URL = /\/workflow\/[^/]+$/;
+			const waitForExecutionsList = async () =>
+				await n8n.page.waitForResponse((response) =>
+					response.url().includes('/rest/executions?filter='),
+				);
 
-			await n8n.canvas.clickExecutionsTab();
-			await n8n.canvas.clickEditorTab();
-			await expect(n8n.page).toHaveURL(/\/workflow\/[^/]+$/, {
-				timeout: TIMEOUTS.EXECUTIONS_REFRESH_INTERVAL,
+			await test.step('when request is not done before leaving the page', async () => {
+				for (let i = 0; i < 4; i++) {
+					await n8n.canvas.clickExecutionsTab();
+					await n8n.canvas.clickEditorTab();
+				}
+				await expect(n8n.page).toHaveURL(EDITOR_URL);
 			});
 
-			for (let i = 0; i < 3; i++) {
+			await test.step('when request is done before leaving the page', async () => {
+				const listLoaded = waitForExecutionsList();
 				await n8n.canvas.clickExecutionsTab();
+				await listLoaded;
 				await n8n.canvas.clickEditorTab();
-			}
-			await expect(n8n.page).toHaveURL(/\/workflow\/[^/]+$/, {
-				timeout: TIMEOUTS.EXECUTIONS_REFRESH_INTERVAL,
+				await expect(n8n.page).toHaveURL(EDITOR_URL);
 			});
 
-			await n8n.canvas.clickExecutionsTab();
-			// eslint-disable-next-line playwright/no-wait-for-timeout
-			await n8n.page.waitForTimeout(1000);
-			await n8n.canvas.clickEditorTab();
-			await expect(n8n.page).toHaveURL(/\/workflow\/[^/]+$/, {
-				timeout: TIMEOUTS.EXECUTIONS_REFRESH_INTERVAL,
-			});
-		});
+			await test.step('when slow request is not done before leaving the page', async () => {
+				const urls: string[] = [];
+				await n8n.page.route(/\/rest\/executions(\/active)?\?filter=/, async (route) => {
+					await new Promise((resolve) => setTimeout(resolve, 2000));
+					await route.continue();
+				});
 
-		test('should not redirect back to execution tab when slow request is not done before leaving the page', async ({
-			n8n,
-		}) => {
-			await n8n.page.route('**/rest/executions?filter=*', async (route) => {
-				await new Promise((resolve) => setTimeout(resolve, 2000));
-				await route.continue();
-			});
+				const listLoaded = waitForExecutionsList();
+				await n8n.canvas.clickExecutionsTab();
+				await n8n.page.waitForURL(/\/executions/);
+				await n8n.canvas.clickEditorTab();
+				await n8n.page.waitForURL(EDITOR_URL);
+				n8n.page.on('framenavigated', (frame) => urls.push(frame.url()));
 
-			await n8n.page.route('**/rest/executions/active?filter=*', async (route) => {
-				await new Promise((resolve) => setTimeout(resolve, 2000));
-				await route.continue();
-			});
-
-			await n8n.canvas.clickExecutionsTab();
-			await n8n.page.waitForURL(/\/executions/);
-			await n8n.canvas.clickEditorTab();
-			await n8n.page.waitForURL(/\/workflow\/[^/]+$/);
-
-			await expect(n8n.page).toHaveURL(/\/workflow\/[^/]+$/, {
-				timeout: TIMEOUTS.EXECUTIONS_REFRESH_INTERVAL,
+				// The late response must not navigate
+				await (await listLoaded).finished();
+				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(3);
+				await expect(n8n.page).toHaveURL(EDITOR_URL);
+				expect(urls).toEqual([]);
 			});
 		});
 
@@ -224,16 +212,9 @@ test.describe('Workflow Executions', () => {
 
 		test('should redirect back to editor after seeing a couple of execution using browser back button', async ({
 			n8n,
+			api,
 		}) => {
-			await n8n.executionsComposer.createExecutions(15);
-
-			await n8n.canvas.toggleNodeEnabled('Error');
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(0);
-			await n8n.executionsComposer.createExecutions(2);
-
-			await n8n.canvas.toggleNodeEnabled('Error');
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(1);
-			await n8n.executionsComposer.createExecutions(15);
+			await api.workflows.createExecutions(workflowId, TRIGGER_NODE_NAME, 8);
 
 			const executionsResponsePromise = n8n.page.waitForResponse((response) =>
 				response.url().includes('/rest/executions?filter='),
@@ -343,7 +324,7 @@ test.describe('Workflow Executions', () => {
 			await expect(n8n.executions.getExecutionsEmptyList()).toBeVisible();
 			await expect(n8n.executions.getNoContent()).toBeVisible();
 
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 			await n8n.page.waitForURL(/\/workflow\/.+\/executions$/);
 		});
 	});

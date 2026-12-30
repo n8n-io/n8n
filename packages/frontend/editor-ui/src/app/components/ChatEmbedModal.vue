@@ -32,21 +32,21 @@ type ChatEmbedModalTab = {
 	label: string;
 	value: ChatEmbedModalTabValue;
 };
-const tabs = ref<ChatEmbedModalTab[]>([
+const tabs = computed<ChatEmbedModalTab[]>(() => [
 	{
-		label: 'CDN Embed',
+		label: i18n.baseText('chatEmbed.tabs.cdn'),
 		value: 'cdn',
 	},
 	{
-		label: 'Vue Embed',
+		label: i18n.baseText('chatEmbed.tabs.vue'),
 		value: 'vue',
 	},
 	{
-		label: 'React Embed',
+		label: i18n.baseText('chatEmbed.tabs.react'),
 		value: 'react',
 	},
 	{
-		label: 'Other',
+		label: i18n.baseText('chatEmbed.tabs.other'),
 		value: 'other',
 	},
 ]);

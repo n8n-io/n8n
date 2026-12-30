@@ -42,6 +42,10 @@ export const properties: INodeProperties[] = [
 		noDataExpression: true,
 		options: [
 			{
+				name: "Agent",
+				value: "agent"
+			},
+			{
 				name: "AI Preference",
 				value: "aiPreference"
 			},
@@ -50,12 +54,20 @@ export const properties: INodeProperties[] = [
 				value: "audit"
 			},
 			{
+				name: "Community Package",
+				value: "communityPackage"
+			},
+			{
 				name: "Credential",
 				value: "credential"
 			},
 			{
 				name: "Data Table",
 				value: "dataTable"
+			},
+			{
+				name: "Discover",
+				value: "discover"
 			},
 			{
 				name: "Evaluation",
@@ -70,6 +82,14 @@ export const properties: INodeProperties[] = [
 				value: "folder"
 			},
 			{
+				name: "Insight",
+				value: "insight"
+			},
+			{
+				name: "Log Streaming",
+				value: "logStreaming"
+			},
+			{
 				name: "Project",
 				value: "project"
 			},
@@ -78,12 +98,28 @@ export const properties: INodeProperties[] = [
 				value: "securityPolicy"
 			},
 			{
+				name: "Settings LDAP",
+				value: "settingsLdap"
+			},
+			{
 				name: "Settings OTel",
 				value: "settingsOtel"
 			},
 			{
 				name: "Settings Rate Limit",
 				value: "settingsRateLimit"
+			},
+			{
+				name: "Settings SSO OIDC",
+				value: "settingsSsoOidc"
+			},
+			{
+				name: "Settings SSO SAML",
+				value: "settingsSsoSaml"
+			},
+			{
+				name: "Source Control",
+				value: "sourceControl"
 			},
 			{
 				name: "Tag",

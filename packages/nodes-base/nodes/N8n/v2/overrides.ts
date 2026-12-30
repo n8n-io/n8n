@@ -1,5 +1,10 @@
 import type { INodeProperties } from 'n8n-workflow';
 
+import {
+	LDAP_DEFAULT_CONFIGURATION,
+	LOGSTREAMING_CB_DEFAULT_FAILURE_WINDOW_MS,
+	LOGSTREAMING_CB_DEFAULT_MAX_FAILURES,
+} from '@n8n/constants';
 import { workflowIdLocator } from '../shared/WorkflowLocator';
 
 type Fields = Record<string, Partial<INodeProperties>>;
@@ -26,11 +31,89 @@ const otelSettingsFields: Fields = {
 	startupConnectivityTimeoutMs: { default: 2000 },
 };
 
+const parameterList = (item: string): Partial<INodeProperties> => ({
+	type: 'fixedCollection',
+	typeOptions: { multipleValues: true },
+	placeholder: `Add ${item}`,
+	default: { parameters: [] },
+	options: [
+		{
+			name: 'parameters',
+			displayName: item,
+			values: [
+				{ displayName: 'Name', name: 'name', type: 'string', default: '' },
+				{ displayName: 'Value', name: 'value', type: 'string', default: '' },
+			],
+		},
+	],
+});
+
+const logStreamingDestinationFields: Fields = {
+	subscribedEvents: {
+		hint: 'For example ["*"] for all events, or ["n8n.workflow", "n8n.audit"] for these groups',
+	},
+	maxFailures: { default: LOGSTREAMING_CB_DEFAULT_MAX_FAILURES },
+	failureWindow: { default: LOGSTREAMING_CB_DEFAULT_FAILURE_WINDOW_MS },
+	method: { default: 'POST' },
+	specifyHeaders: { default: 'keypair', displayOptions: { show: { sendHeaders: [true] } } },
+	headerParameters: {
+		...parameterList('Header'),
+		displayOptions: { show: { sendHeaders: [true], specifyHeaders: ['keypair'] } },
+	},
+	jsonHeaders: {
+		displayName: 'JSON Headers',
+		type: 'json',
+		default: '{}',
+		hint: 'For example {"Authorization": "Bearer YOUR_TOKEN"}',
+		displayOptions: { show: { sendHeaders: [true], specifyHeaders: ['json'] } },
+	},
+	specifyQuery: { default: 'keypair', displayOptions: { show: { sendQuery: [true] } } },
+	queryParameters: {
+		...parameterList('Query Parameter'),
+		displayOptions: { show: { sendQuery: [true], specifyQuery: ['keypair'] } },
+	},
+	jsonQuery: {
+		displayName: 'JSON Query',
+		type: 'json',
+		default: '{}',
+		hint: 'For example {"token": "YOUR_TOKEN"}',
+		displayOptions: { show: { sendQuery: [true], specifyQuery: ['json'] } },
+	},
+	options: {
+		displayName: 'HTTP Options',
+		hint: 'For example {"timeout": 5000, "redirect": {"redirect": {"followRedirects": true, "maxRedirects": 3}}}',
+	},
+	port: { default: 514 },
+	protocol: { default: 'udp' },
+	facility: { default: 16 },
+	app_name: { default: 'n8n' },
+	tlsCa: { typeOptions: { rows: 4 } },
+};
+
+const logStreamingTopLevel = [
+	'sendHeaders',
+	'specifyHeaders',
+	'headerParameters',
+	'jsonHeaders',
+	'sendQuery',
+	'specifyQuery',
+	'queryParameters',
+	'jsonQuery',
+];
+
 const globalRoleField: Partial<INodeProperties> = {
 	displayName: 'Role Name or ID',
 	type: 'options',
 	typeOptions: { loadOptionsMethod: 'getGlobalRoles' },
 	default: 'global:member',
+	description:
+		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+};
+
+const communityPackageField: Partial<INodeProperties> = {
+	displayName: 'Package Name or ID',
+	type: 'options',
+	typeOptions: { loadOptionsMethod: 'getCommunityPackages' },
 	description:
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
@@ -45,6 +128,8 @@ interface Overrides {
 				summary?: string;
 				flatten?: string;
 				pagination?: 'offset';
+				splitItems?: true;
+				topLevel?: string[];
 				eslintDisable?: string[];
 				fields?: Fields;
 				omitFields?: string[];
@@ -59,27 +144,21 @@ export const overrides = {
 	'*': {
 		fields: {
 			workflowId: workflowIdLocator,
-			aiPreferenceId: { displayName: 'AI Preference ID' },
 			idempotencyKey: {
 				hint: 'Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}',
 			},
 		},
 	},
 
-	archiveAgent: { exclude: 'Not reviewed yet' },
-	createAgent: { exclude: 'Not reviewed yet' },
-	deleteAgent: { exclude: 'Not reviewed yet' },
-	getAgent: { exclude: 'Not reviewed yet' },
-	getAgentVersion: { exclude: 'Not reviewed yet' },
-	listAgentExecutions: { exclude: 'Not reviewed yet' },
-	listAgentVersions: { exclude: 'Not reviewed yet' },
-	listAgents: { exclude: 'Not reviewed yet' },
-	publishAgent: { exclude: 'Not reviewed yet' },
-	runAgent: { exclude: 'Not reviewed yet' },
-	stopAgentExecution: { exclude: 'Not reviewed yet' },
-	unarchiveAgent: { exclude: 'Not reviewed yet' },
-	unpublishAgent: { exclude: 'Not reviewed yet' },
-	updateAgent: { exclude: 'Not reviewed yet' },
+	listAgentExecutions: { fields: { status: { default: 'success' } } },
+	listAgents: { default: true },
+	updateAgent: {
+		fields: {
+			config: {
+				hint: 'Also add Config Hash from Retrieve an Agent in the options. Without it, the update fails.',
+			},
+		},
+	},
 
 	createAiPreference: { fields: { scope: aiPreferenceWriteScope } },
 	listAiPreferences: { default: true, fields: { scope: { default: 'project' } } },
@@ -91,10 +170,9 @@ export const overrides = {
 		fields: { daysAbandonedWorkflow: { default: 90 } },
 	},
 
-	getInstalledPackages: { exclude: 'Not reviewed yet' },
-	installPackage: { exclude: 'Not reviewed yet' },
-	uninstallPackage: { exclude: 'Not reviewed yet' },
-	updatePackage: { exclude: 'Not reviewed yet' },
+	getInstalledPackages: { default: true },
+	uninstallPackage: { fields: { name: communityPackageField } },
+	updatePackage: { fields: { name: communityPackageField } },
 
 	getCredentials: { default: true },
 	updateCredential: {
@@ -126,7 +204,7 @@ export const overrides = {
 
 	listDataTables: { default: true },
 
-	getDiscover: { exclude: 'Not reviewed yet' },
+	getDiscover: { default: true, splitItems: true, fields: { include: { default: 'schemas' } } },
 
 	getTestRuns: {
 		default: true,
@@ -156,12 +234,12 @@ export const overrides = {
 	getExecutionLimitPolicy: { exclude: 'Preview API' },
 	getExecutionLimitScopePolicy: { exclude: 'Preview API' },
 	getInstanceExecutionLimit: { exclude: 'Preview API' },
-	getInstanceExecutionUsage: { exclude: 'Preview API' },
+	getInstanceExecutionLimitStatus: { exclude: 'Preview API' },
 	getProjectExecutionLimit: { exclude: 'Preview API' },
-	getProjectExecutionUsage: { exclude: 'Preview API' },
+	getProjectExecutionLimitStatus: { exclude: 'Preview API' },
 	listExecutionLimitPolicies: { exclude: 'Preview API' },
 	listExecutionLimitPolicyProjects: { exclude: 'Preview API' },
-	listProjectExecutionUsage: { exclude: 'Preview API' },
+	listProjectExecutionLimitStatus: { exclude: 'Preview API' },
 	putExecutionLimitScopePolicy: { exclude: 'Preview API' },
 	putInstanceExecutionLimit: { exclude: 'Preview API' },
 	putProjectExecutionLimit: { exclude: 'Preview API' },
@@ -178,15 +256,43 @@ export const overrides = {
 		},
 	},
 
-	getInsightsSummary: { exclude: 'Not reviewed yet' },
+	getInsightsSummary: { default: true },
 
-	createLogStreamingDestination: { exclude: 'Not reviewed yet' },
-	deleteLogStreamingDestination: { exclude: 'Not reviewed yet' },
-	getLogStreamingDestination: { exclude: 'Not reviewed yet' },
-	getLogStreamingDestinations: { exclude: 'Not reviewed yet' },
-	getLogStreamingEventTypes: { exclude: 'Not reviewed yet' },
-	testLogStreamingDestination: { exclude: 'Not reviewed yet' },
-	updateLogStreamingDestination: { exclude: 'Not reviewed yet' },
+	createLogStreamingDestination: {
+		flatten: 'circuitBreaker',
+		topLevel: logStreamingTopLevel,
+		eslintDisable: ['n8n-nodes-base/node-param-description-miscased-json'],
+		fields: logStreamingDestinationFields,
+	},
+	getLogStreamingDestinations: { default: true, splitItems: true },
+	updateLogStreamingDestination: {
+		flatten: 'circuitBreaker',
+		topLevel: [
+			...logStreamingTopLevel,
+			'label',
+			'enabled',
+			'subscribedEvents',
+			'anonymizeAuditMessages',
+			'maxFailures',
+			'failureWindow',
+			'method',
+			'options',
+			'port',
+			'protocol',
+			'facility',
+			'app_name',
+			'tlsCa',
+		],
+		fields: {
+			...logStreamingDestinationFields,
+			label: { required: true },
+			options: { ...logStreamingDestinationFields.options, name: 'httpOptions' },
+			tlsCa: {
+				...logStreamingDestinationFields.tlsCa,
+				displayOptions: { show: { protocol: ['tls'] } },
+			},
+		},
+	},
 
 	exportPackage: { exclude: 'Beta API' },
 	importPackage: { exclude: 'Beta API' },
@@ -265,10 +371,35 @@ export const overrides = {
 		},
 	},
 
-	getLdapConfiguration: { exclude: 'Not reviewed yet' },
-	getLdapSync: { exclude: 'Not reviewed yet' },
-	runLdapSync: { exclude: 'Not reviewed yet' },
-	updateLdapConfiguration: { exclude: 'Not reviewed yet' },
+	getLdapConfiguration: { default: true },
+	runLdapSync: { fields: { type: { default: 'dry' } } },
+	updateLdapConfiguration: {
+		fields: {
+			loginEnabled: {
+				default: true,
+				hint: 'If you turn this off, n8n deletes the LDAP identities of all users',
+			},
+			loginLabel: { placeholder: 'LDAP Username or email address' },
+			connectionUrl: { placeholder: 'ldap.example.com' },
+			connectionSecurity: { default: LDAP_DEFAULT_CONFIGURATION.connectionSecurity },
+			connectionPort: { default: LDAP_DEFAULT_CONFIGURATION.connectionPort },
+			baseDn: { placeholder: 'dc=example,dc=com' },
+			bindingAdminDn: { placeholder: 'cn=admin,dc=example,dc=com', required: false },
+			bindingAdminPassword: { typeOptions: { password: true }, required: false },
+			firstNameAttribute: { placeholder: 'givenName' },
+			lastNameAttribute: { placeholder: 'sn' },
+			emailAttribute: { placeholder: 'mail' },
+			loginIdAttribute: { placeholder: 'mail' },
+			ldapIdAttribute: { placeholder: 'uid' },
+			userFilter: { placeholder: '(objectClass=inetOrgPerson)', required: false },
+			synchronizationInterval: { default: LDAP_DEFAULT_CONFIGURATION.synchronizationInterval },
+			searchTimeout: { default: LDAP_DEFAULT_CONFIGURATION.searchTimeout },
+			enforceEmailUniqueness: { default: LDAP_DEFAULT_CONFIGURATION.enforceEmailUniqueness },
+			linkExistingAccountsByEmail: {
+				default: LDAP_DEFAULT_CONFIGURATION.linkExistingAccountsByEmail,
+			},
+		},
+	},
 
 	getOtelSettings: {
 		default: true,
@@ -299,11 +430,59 @@ export const overrides = {
 		},
 	},
 
-	getOidcConfiguration: { exclude: 'Not reviewed yet' },
-	setOidcConfiguration: { exclude: 'Not reviewed yet' },
+	getOidcConfiguration: { default: true },
+	setOidcConfiguration: {
+		fields: {
+			clientSecret: { typeOptions: { password: true } },
+			discoveryEndpoint: {
+				placeholder: 'https://accounts.google.com/.well-known/openid-configuration',
+			},
+			prompt: { default: 'select_account' },
+			authenticationContextClassReference: { hint: 'For example ["mfa", "pwd"]' },
+			additionalScopes: { required: false },
+		},
+	},
 
-	getSamlConfiguration: { exclude: 'Not reviewed yet' },
-	updateSamlConfiguration: { exclude: 'Not reviewed yet' },
+	getSamlConfiguration: { default: true },
+	updateSamlConfiguration: {
+		fields: {
+			mapping: {
+				default: JSON.stringify(
+					{
+						email: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress',
+						firstName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/firstname',
+						lastName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/lastname',
+						userPrincipalName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn',
+						emailVerified: '',
+						n8nInstanceRole: '',
+						n8nProjectRoles: [],
+					},
+					null,
+					2,
+				),
+			},
+			metadata: { typeOptions: { rows: 4 }, required: false },
+			metadataUrl: { placeholder: 'https://idp.example.com/metadata', required: false },
+			loginBinding: { default: 'redirect' },
+			loginLabel: { required: false },
+			wantAssertionsSigned: { default: true },
+			wantMessageSigned: { default: true },
+			signingPrivateKey: { typeOptions: { password: true, rows: 4 }, required: false },
+			signingCertificate: { typeOptions: { rows: 4 }, required: false },
+			acsBinding: { default: 'post' },
+			signatureConfig: {
+				default: JSON.stringify(
+					{
+						prefix: 'ds',
+						location: { reference: '/samlp:Response/saml:Issuer', action: 'after' },
+					},
+					null,
+					2,
+				),
+			},
+			relayState: { required: false },
+		},
+	},
 
 	createSkill: { exclude: 'Not reviewed yet' },
 	deleteSkill: { exclude: 'Not reviewed yet' },
@@ -311,9 +490,27 @@ export const overrides = {
 	listSkills: { exclude: 'Not reviewed yet' },
 	updateSkill: { exclude: 'Not reviewed yet' },
 
-	getSourceControlStatus: { exclude: 'Not reviewed yet' },
-	pullSourceControl: { exclude: 'Not reviewed yet' },
-	pushSourceControl: { exclude: 'Not reviewed yet' },
+	getSourceControlStatus: {
+		default: true,
+		splitItems: true,
+		fields: { direction: { default: 'push' } },
+	},
+	pullSourceControl: {
+		fields: {
+			autoPublish: {
+				description:
+					'Which imported workflows to publish. None keeps the local published state. All publishes all imported workflows. Published publishes only the workflows that were published before the import.',
+			},
+		},
+	},
+	pushSourceControl: {
+		splitItems: true,
+		fields: {
+			fileNames: {
+				hint: 'For example [{"id": "2tUt1wbLX592XDdX", "type": "workflow"}]',
+			},
+		},
+	},
 
 	getTags: { default: true },
 

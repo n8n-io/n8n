@@ -55,8 +55,7 @@
     "eslint-plugin-n8n-nodes-base": "catalog:",
     "eslint-plugin-testing-library": "catalog:",
     "eslint-plugin-unused-imports": "^4.1.4",
-    "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:"
+    "oxlint": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

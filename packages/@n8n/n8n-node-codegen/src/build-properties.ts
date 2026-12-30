@@ -33,7 +33,7 @@ const LIMIT_DESCRIPTION = 'Max number of results to return';
 
 const OFFSET_PAGE_SIZE = 100;
 
-const ID_WORD = /\b[iI]d(s?)\b/g;
+const ACRONYM = /\b(acs|ai|ca|dn|dsn|http|id|json|ldap|rp|tcp|tls|udp|url)(s?)\b/gi;
 
 const CAMEL_CASE_BOUNDARY = /([a-z0-9])([A-Z])/g;
 
@@ -43,10 +43,14 @@ const PATH_PARAMETER = /\{(\w+)\}/g;
 
 const QUOTED_KEY = /^(\t*)"([A-Za-z_$][\w$]*)":/gm;
 
-// The n8n node lint rules need names in title case, with ID in upper case.
+// The n8n node lint rules need names in title case, with acronyms in upper case.
 // Before: add a column to a data table id
 // After:  Add a Column to a Data Table ID
-const titleOf = (text: string) => titleCase(text).replace(ID_WORD, 'ID$1');
+const titleOf = (text: string) =>
+	titleCase(text).replace(
+		ACRONYM,
+		(_, acronym: string, plural: string) => acronym.toUpperCase() + plural,
+	);
 
 const displayNameOf = (text: string) =>
 	titleOf(text.replace(CAMEL_CASE_BOUNDARY, '$1 $2').replace(WORD_SEPARATORS, ' '));
@@ -169,10 +173,10 @@ function propertyOf(
 }
 
 function postReceiveOf(
-	{ operation, pagination }: OperationRow,
+	{ operation, pagination, splitItems }: OperationRow,
 	options: SpecOptions,
 ): PostReceiveAction[] | undefined {
-	if (operation.paginated || pagination) {
+	if (operation.paginated || pagination || splitItems) {
 		return [{ type: 'rootProperty', properties: { property: options.itemsProperty } }];
 	}
 	if (operation.emptyResponse) {
@@ -279,7 +283,7 @@ function optionGroups(operation: SpecOperation, optional: ApiParameter[], show: 
 }
 
 function operationProperties(row: OperationRow, options: SpecOptions): INodeProperties[] {
-	const { operation, resource, pagination, fields } = row;
+	const { operation, resource, pagination, fields, topLevel = [] } = row;
 	const show: Show = { resource: [resource.id], operation: [operation.operationId] };
 	const locator = pathLocator(row);
 	const build = (parameter: ApiParameter, standard: Partial<INodeProperties> = {}) =>
@@ -293,20 +297,29 @@ function operationProperties(row: OperationRow, options: SpecOptions): INodeProp
 		(operation.paginated || pagination !== undefined) && parameter.name === limitName;
 	const isField = (parameter: ApiParameter) =>
 		!isLimit(parameter) && !(pagination && parameter.name === options.skipParameter);
-	const required = operation.parameters.filter(
-		(parameter) => parameter.required && isField(parameter),
+	const isTopLevel = (parameter: ApiParameter) =>
+		parameter.required || topLevel.includes(parameter.name);
+	const atTopLevel = operation.parameters.filter(
+		(parameter) => isTopLevel(parameter) && isField(parameter),
 	);
 	const optional = operation.parameters.filter(
-		(parameter) => !parameter.required && isField(parameter),
+		(parameter) => !isTopLevel(parameter) && isField(parameter),
 	);
 	const limit = operation.parameters.find(isLimit);
 
-	const properties: INodeProperties[] = required.map((parameter) => {
-		const { required: isRequired = true, ...property } = build(parameter);
+	const properties: INodeProperties[] = atTopLevel.map((parameter) => {
+		const {
+			required: isRequired = parameter.required,
+			displayOptions,
+			...property
+		} = build(parameter);
 		return {
 			...property,
 			...(isRequired ? { required: true } : {}),
-			displayOptions: { show: showFor(show, parameter) },
+			displayOptions: {
+				...displayOptions,
+				show: { ...displayOptions?.show, ...showFor(show, parameter) },
+			},
 		};
 	});
 	if (operation.paginated || pagination) {

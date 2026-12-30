@@ -62,6 +62,7 @@ export namespace PubSub {
 		export type DisplayWorkflowPublicationStatus = ToCommand<'display-workflow-publication-status'>;
 		export type WorkflowPublishWakeUp = ToCommand<'workflow-publish-wake-up'>;
 		export type RelayExecutionLifecycleEvent = ToCommand<'relay-execution-lifecycle-event'>;
+		export type ClosePushConnections = ToCommand<'close-push-connections'>;
 		export type RelayAgentExecutionUpdate = ToCommand<'relay-agent-execution-update'>;
 		export type RelayAgentQueuedChat = ToCommand<'relay-agent-queued-chat'>;
 		export type CancelAgentChatExecution = ToCommand<'cancel-agent-chat-execution'>;
@@ -132,6 +133,7 @@ export namespace PubSub {
 		| Commands.DisplayWorkflowPublicationStatus
 		| Commands.WorkflowPublishWakeUp
 		| Commands.RelayExecutionLifecycleEvent
+		| Commands.ClosePushConnections
 		| Commands.RelayAgentExecutionUpdate
 		| Commands.RelayAgentQueuedChat
 		| Commands.CancelAgentChatExecution

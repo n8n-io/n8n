@@ -4,14 +4,13 @@ test.describe(
 	'Execution preview isolation',
 	{ annotation: [{ type: 'owner', description: 'Lifecycle & Governance' }] },
 	() => {
-		test.beforeEach(async ({ n8n }) => {
-			await n8n.start.fromImportedWorkflow('Test_workflow_4_executions_view.json');
-		});
-
-		test('should preserve unsaved editor changes while previewing an execution', async ({
+		test('should preserve unsaved editor changes while previewing and switching executions', async ({
 			n8n,
 		}) => {
-			await n8n.executionsComposer.createExecutions(1);
+			const { workflowId } = await n8n.start.fromImportedWorkflow(
+				'Test_workflow_4_executions_view.json',
+			);
+			await n8n.api.workflows.createExecutions(workflowId, "On clicking 'execute'", 3);
 
 			// Make an unsaved editor change: enable the (initially disabled) Error node
 			await n8n.canvas.toggleNodeEnabled('Error');
@@ -38,28 +37,24 @@ test.describe(
 			await expect(n8n.ndv.container).toBeVisible();
 			await expect(n8n.ndv.getOutputPanel()).toBeVisible();
 			await n8n.ndv.clickBackToCanvasButton();
+			await expect(n8n.ndv.container).toBeHidden();
+			const firstExecutionUrl = n8n.page.url();
+
+			await test.step('should keep the preview working when switching between executions', async () => {
+				await n8n.executions.getExecutionItems().nth(1).click();
+				await expect(n8n.page).not.toHaveURL(firstExecutionUrl);
+				await expect(n8n.executions.getPreviewCanvasNodes().first()).toBeVisible();
+
+				// Switching back re-renders instantly from the already-loaded execution
+				await n8n.executions.getExecutionItems().nth(0).click();
+				await expect(n8n.page).toHaveURL(firstExecutionUrl);
+				await expect(n8n.executions.getPreviewCanvasNodes().first()).toBeVisible();
+			});
 
 			// Back in the editor, the unsaved change (and the workflow itself) is intact
 			await n8n.canvas.clickEditorTab();
 			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(3);
 			await expect(n8n.canvas.disabledNodes()).toHaveCount(0);
-		});
-
-		test('should keep the preview working when switching between executions', async ({ n8n }) => {
-			await n8n.executionsComposer.createExecutions(3);
-
-			await n8n.canvas.clickExecutionsTab();
-			await expect(n8n.executions.getExecutionItems().first()).toBeVisible();
-
-			await n8n.executions.getExecutionItems().nth(0).click();
-			await expect(n8n.executions.getPreviewCanvasNodes().first()).toBeVisible();
-
-			await n8n.executions.getExecutionItems().nth(1).click();
-			await expect(n8n.executions.getPreviewCanvasNodes().first()).toBeVisible();
-
-			// Switching back re-renders instantly from the already-loaded execution
-			await n8n.executions.getExecutionItems().nth(0).click();
-			await expect(n8n.executions.getPreviewCanvasNodes().first()).toBeVisible();
 		});
 	},
 );

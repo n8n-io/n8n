@@ -102,7 +102,6 @@
     "@vitest/coverage-v8": "catalog:",
     "nock": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:",
     "vitest-mock-extended": "catalog:"

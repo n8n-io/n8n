@@ -187,7 +187,7 @@ export const AgentTeamsSettingsSchema = z
 			// Teams strips control and formatting characters, so a name made only of
 			// those would be stored as an override that never appears.
 			.refine((value) => /[^\p{Cc}\p{Cf}\s]/u.test(value), {
-				message: 'Enter a name with at least one visible character',
+				error: 'Enter a name with at least one visible character',
 			})
 			.optional(),
 		description: z.string().trim().min(1).max(TEAMS_DESCRIPTION_MAX).optional(),

@@ -4,7 +4,8 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentListMissingProjects extends BaseCommand {
 	static override description =
-		'List the team projects of the Apply package whose IDs do not exist on this instance. Create them with create-missing-projects before you apply changes to them. For a project Apply environment, link the project with add-project before apply-selection.';
+		'List team projects missing from this instance by ID\n\n' +
+		'Run create-missing-projects to create them. For project environments, run add-project before apply-selection.';
 
 	static override examples = [
 		'<%= config.bin %> promotion-environment list-missing-projects env-1',

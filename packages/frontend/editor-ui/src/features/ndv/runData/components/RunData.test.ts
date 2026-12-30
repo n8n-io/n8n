@@ -55,6 +55,7 @@ import {
 	type ITaskData,
 	type ITaskMetadata,
 	type NodeHint,
+	NodeOperationError,
 } from 'n8n-workflow';
 import { setActivePinia } from 'pinia';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -877,6 +878,47 @@ describe('RunData', () => {
 		});
 		await userEvent.click(await findByTestId('radio-button-json'));
 		expect(getByTestId('ndv-data-pagination')).toBeInTheDocument();
+	});
+
+	it('goes back to the last page when a new run has fewer pages', async () => {
+		const items = (length: number) =>
+			Array.from({ length }, (_, id) => ({ json: { id: `item-${id}` } }));
+		const { getByTestId, findByText } = render({
+			defaultRunItems: items(100),
+			displayMode: 'json',
+		});
+
+		await userEvent.click(within(getByTestId('ndv-data-pagination')).getByText('4'));
+		expect(await findByText('"item-75"')).toBeInTheDocument();
+
+		const executionStateStore = useWorkflowExecutionStateStore(
+			createWorkflowDocumentId(workflowsStore.workflowId),
+		);
+		executionStateStore.setWorkflowExecutionData(
+			createTestWorkflowExecutionResponse({
+				status: 'success',
+				data: createRunExecutionData({
+					resultData: {
+						runData: {
+							'Test Node': [
+								{
+									startTime: 0,
+									executionIndex: 0,
+									executionTime: 1,
+									data: { main: [items(50)] },
+									source: [null],
+								},
+							],
+						},
+					},
+				}),
+			}),
+		);
+
+		expect(await findByText('"item-25"')).toBeInTheDocument();
+		expect(
+			within(getByTestId('ndv-data-pagination')).getAllByTestId('pagination-item'),
+		).toHaveLength(2);
 	});
 
 	describe('automatic built-in display modes', () => {
@@ -2303,6 +2345,34 @@ describe('RunData', () => {
 	});
 
 	describe('node hints', () => {
+		it('should tell next to the error why the Gateway credits backup did not help', () => {
+			const { getByText, getByTestId } = render({
+				displayMode: 'table',
+				paneType: 'output',
+				runs: [
+					{
+						startTime: 0,
+						executionIndex: 0,
+						executionTime: 1,
+						source: [null],
+						executionStatus: 'error',
+						error: new NodeOperationError(nodes[0], 'Authorization failed'),
+						metadata: {
+							gatewayCreditsFallback: {
+								nodes: [],
+								ownFailure: 'noCredits',
+							},
+						},
+					},
+				],
+			});
+
+			expect(
+				getByText(/Gateway credits backup not used. You don't have enough Gateway credits left/),
+			).toBeInTheDocument();
+			expect(getByTestId('node-error-view')).toBeInTheDocument();
+		});
+
 		it("should render a location:'ndv' hint only in the output pane", () => {
 			const hints: NodeHint[] = [{ message: 'NDV hint', location: 'ndv' }];
 

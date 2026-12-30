@@ -95,6 +95,10 @@ const n8nEnv = {
 	E2E_TESTS: 'true',
 	// E2E mode reports the Enterprise plan, where the n8n Assistant is off by default.
 	N8N_INSTANCE_AI_ENABLED: 'true',
+	// Same as `DISABLE_CATALOG_AND_VERSION_CHECKS_ENV` in `config/catalog-and-version-checks.ts`.
+	N8N_VERIFIED_PACKAGES_ENABLED: 'false',
+	N8N_VERSION_NOTIFICATIONS_ENABLED: 'false',
+	N8N_VERSION_NOTIFICATIONS_WHATS_NEW_ENABLED: 'false',
 	N8N_PORT: port,
 	N8N_RUNNERS_BROKER_PORT: brokerPort,
 	N8N_USER_FOLDER: userFolder,

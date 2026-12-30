@@ -20,6 +20,7 @@ import type { IBinaryData } from 'n8n-workflow';
 
 import type { ImportedSandboxFile } from '../agent-sandbox-files.service';
 import type { AgentTurnRequest } from '../agent-turn-execution.service';
+import type { CancelBackgroundJobOutcome } from '../background/agent-background-job.service';
 import type { SubAgentJobReceipt } from '../background/sub-agent-background-runner';
 import type {
 	CloudBrowserCredentialPolicy,
@@ -28,6 +29,7 @@ import type {
 	CloudBrowserSiteApprovalPolicy,
 } from '../cloud-browser/cloud-browser-session-provider';
 import type {
+	CloudBrowserJobState,
 	CloudBrowserLoginSaveResult,
 	CloudBrowserSessionEvent,
 } from '../cloud-browser/cloud-browser-session-manager';
@@ -166,12 +168,26 @@ interface SystemAgentTurnBase<TLease> {
 	 * Empty when the jobs cannot be read.
 	 */
 	listRunningBackgroundJobs(): Promise<SystemAgentRunningBackgroundJob[]>;
+	/**
+	 * Cancels a background job of this thread. Gives `not-found` for a job of another thread. The
+	 * agent gets the outcome here, so the ended job does not wake it. When the job is cancelled,
+	 * this also waits for the release of its cloud browser.
+	 */
+	cancelBackgroundJob(jobId: string): Promise<SystemAgentBackgroundJobCancellation>;
+}
+
+/** What a cancel of a background job did. */
+export interface SystemAgentBackgroundJobCancellation {
+	outcome: CancelBackgroundJobOutcome;
+	jobThreadId?: string;
 }
 
 /** A background job of the thread that has not ended. */
 export interface SystemAgentRunningBackgroundJob {
 	id: string;
 	title: string;
+	/** Set while the job has an open cloud browser, or waits for the approval to open one. */
+	cloudBrowserState?: CloudBrowserJobState;
 }
 
 /** The sandbox files feature of project agents, as a system-agent turn uses it. */
@@ -708,6 +724,8 @@ export interface SystemAgentBackgroundJobRequest {
 export type SystemAgentCloudBrowserLoginResult = CloudBrowserLoginSaveResult;
 
 export type SystemAgentCloudBrowserSessionEvent = CloudBrowserSessionEvent;
+
+export type SystemAgentCloudBrowserJobState = CloudBrowserJobState;
 
 /** A background job that ended: it completed, failed, timed out or was cancelled. */
 export type SystemAgentEndedBackgroundJob = Pick<

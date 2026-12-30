@@ -14,7 +14,7 @@ import { WebhookServer } from '@/webhooks/webhook-server';
 
 import { InstanceAiModule } from '../instance-ai.module';
 
-vi.mock('../instance-ai-metrics.service', () => {
+vi.mock('../instance-ai-metrics.collector', () => {
 	throw new Error('Unexpected import of the Instance AI metrics collector');
 });
 

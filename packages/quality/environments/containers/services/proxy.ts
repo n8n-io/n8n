@@ -128,6 +128,7 @@ export interface RequestLog {
 export class ProxyServer {
 	private client: MockServerClient;
 
+	readonly internalUrl = `http://${HOSTNAME}:${PORT}`;
 	url: string;
 
 	private expectationsDir: string;

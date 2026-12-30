@@ -310,8 +310,8 @@ catalogs:
       specifier: 6.5.3
       version: 6.5.3
     '@codemirror/view':
-      specifier: 6.39.8
-      version: 6.39.8
+      specifier: 6.39.17
+      version: 6.39.17
     '@confluentinc/kafka-javascript':
       specifier: 1.9.1
       version: 1.9.1
@@ -682,8 +682,8 @@ catalogs:
       specifier: 3.3.3
       version: 3.3.3
     fast-json-patch:
-      specifier: ^3.1.1
-      version: 3.1.1
+      specifier: ^3.1.3
+      version: 3.2.1
     fastest-levenshtein:
       specifier: 1.0.16
       version: 1.0.16
@@ -792,9 +792,6 @@ catalogs:
     oxlint:
       specifier: 1.93.0
       version: 1.93.0
-    oxlint-tsgolint:
-      specifier: ^7.0.2007
-      version: 7.0.2007
     p-limit:
       specifier: ^3.1.0
       version: 3.1.0
@@ -1482,10 +1479,7 @@ importers:
         version: 14.0.14
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       pg:
         specifier: 8.21.0
         version: 8.21.0(pg-native@3.8.0)
@@ -1524,10 +1518,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -1555,10 +1546,7 @@ importers:
         version: link:../vitest-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -1670,10 +1658,7 @@ importers:
         version: 14.0.14
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -1809,10 +1794,7 @@ importers:
         version: 8.0.0(supports-color@8.1.1)(typescript@6.0.2)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -1876,10 +1858,7 @@ importers:
         version: 1.34.1(patch_hash=bc707e2c34a2464da2c9c93ead33e80fd9883a00434ef64907ddc45208a08b33)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -1906,10 +1885,7 @@ importers:
         version: link:../vitest-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -1985,10 +1961,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2097,10 +2070,7 @@ importers:
         version: 14.0.14
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2224,10 +2194,7 @@ importers:
         version: 9.0.0(@types/ioredis-mock@8.2.2(supports-color@8.1.1))(ioredis@6.0.0(supports-color@8.1.1))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2291,10 +2258,7 @@ importers:
         version: link:../typescript-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2361,10 +2325,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2398,10 +2359,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2438,10 +2396,7 @@ importers:
         version: 20.19.41
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsdown:
         specifier: 'catalog:'
         version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)(typescript@7.1.2)
@@ -2490,10 +2445,7 @@ importers:
         version: 14.0.14
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2503,6 +2455,43 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
+
+  packages/@n8n/code-analyzer-js:
+    dependencies:
+      '@n8n/utils':
+        specifier: workspace:*
+        version: link:../utils
+      acorn:
+        specifier: 8.14.0
+        version: 8.14.0
+      acorn-walk:
+        specifier: 8.3.4
+        version: 8.3.4
+    devDependencies:
+      '@n8n/oxlint-config':
+        specifier: workspace:*
+        version: link:../oxlint-config
+      '@n8n/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      '@n8n/vitest-config':
+        specifier: workspace:*
+        version: link:../vitest-config
+      '@vitest/coverage-v8':
+        specifier: 'catalog:'
+        version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
+      oxlint:
+        specifier: 'catalog:'
+        version: 1.93.0
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
 
   packages/@n8n/code-runtime-js:
     dependencies:
@@ -2536,10 +2525,7 @@ importers:
         version: 0.28.1
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2576,10 +2562,7 @@ importers:
         version: link:../../workflow
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2619,10 +2602,7 @@ importers:
         version: link:../vitest-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2652,7 +2632,7 @@ importers:
         version: 6.5.3
       '@codemirror/view':
         specifier: 'catalog:'
-        version: 6.39.8
+        version: 6.39.17
       '@lezer/common':
         specifier: ^1.2.0
         version: 1.2.1
@@ -2732,10 +2712,7 @@ importers:
         version: link:../vitest-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2775,10 +2752,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2799,10 +2773,7 @@ importers:
         version: link:../typescript-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2827,10 +2798,7 @@ importers:
         version: link:../vitest-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -2946,10 +2914,7 @@ importers:
         version: link:../../quality/environments/containers
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       testcontainers:
         specifier: 'catalog:'
         version: 11.13.0(supports-color@8.1.1)
@@ -3013,10 +2978,7 @@ importers:
         version: 4.17.17
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -3047,10 +3009,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -3135,10 +3094,7 @@ importers:
         version: link:../../quality/environments/containers
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       supertest:
         specifier: ^7.1.1
         version: 7.1.1(supports-color@8.1.1)
@@ -3172,10 +3128,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -3427,10 +3380,7 @@ importers:
         version: 0.28.1
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -3455,10 +3405,7 @@ importers:
         version: 0.7.0(@typescript/typescript6@6.0.2)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       prettier:
         specifier: 'catalog:'
         version: 3.6.2
@@ -3500,10 +3447,7 @@ importers:
         version: link:../typescript-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -3537,10 +3481,7 @@ importers:
         version: 5.3.0
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -3577,10 +3518,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -3707,10 +3645,7 @@ importers:
         version: 3.3.3
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       p-limit:
         specifier: catalog:p-limit-v7
         version: 7.3.3
@@ -3758,10 +3693,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -3792,10 +3724,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -3947,10 +3876,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -3993,10 +3919,7 @@ importers:
         version: 2.4.6
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -4070,10 +3993,7 @@ importers:
         version: link:../../workflow
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -4131,6 +4051,9 @@ importers:
       handlebars:
         specifier: 4.7.10
         version: 4.7.10
+      n8n-workflow:
+        specifier: workspace:*
+        version: link:../../workflow
       picocolors:
         specifier: 'catalog:'
         version: 1.0.1
@@ -4161,10 +4084,7 @@ importers:
         version: link:../vitest-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -4234,10 +4154,7 @@ importers:
         version: link:../../nodes-base
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       testcontainers:
         specifier: 'catalog:'
         version: 11.13.0(supports-color@8.1.1)
@@ -4598,10 +4515,7 @@ importers:
         version: 4.1.4(@typescript-eslint/eslint-plugin@8.70.0(@typescript-eslint/parser@8.70.0(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.2))(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
     devDependencies:
       '@n8n/typescript-config':
         specifier: workspace:*
@@ -4633,10 +4547,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -4749,10 +4660,7 @@ importers:
         version: 3.23.2
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -4823,10 +4731,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -4839,6 +4744,9 @@ importers:
 
   packages/@n8n/task-runner:
     dependencies:
+      '@n8n/code-analyzer-js':
+        specifier: workspace:*
+        version: link:../code-analyzer-js
       '@n8n/config':
         specifier: workspace:*
         version: link:../config
@@ -4857,12 +4765,6 @@ importers:
       '@sentry/core':
         specifier: catalog:sentry
         version: 11.8.0
-      acorn:
-        specifier: 8.14.0
-        version: 8.14.0
-      acorn-walk:
-        specifier: 8.3.4
-        version: 8.3.4
       lodash:
         specifier: 4.18.1
         version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
@@ -4908,10 +4810,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -4954,10 +4853,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -4994,10 +4890,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -5163,10 +5056,7 @@ importers:
         version: 3.23.2
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsdown:
         specifier: 'catalog:'
         version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)(typescript@7.1.2)
@@ -5228,10 +5118,7 @@ importers:
         version: link:../vitest-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -5304,10 +5191,7 @@ importers:
         version: 0.6.1
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -5549,8 +5433,8 @@ importers:
         specifier: 'catalog:'
         version: 1.27.0
       '@n8n_io/license-sdk':
-        specifier: 4.7.0
-        version: 4.7.0
+        specifier: 4.8.0
+        version: 4.8.0
       '@opentelemetry/api':
         specifier: 1.9.1
         version: 1.9.1
@@ -5661,7 +5545,7 @@ importers:
         version: 3.3.3
       fast-json-patch:
         specifier: 'catalog:'
-        version: 3.1.1
+        version: 3.2.1
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
@@ -5803,9 +5687,6 @@ importers:
       reflect-metadata:
         specifier: 'catalog:'
         version: 0.2.2
-      replacestream:
-        specifier: 4.0.3
-        version: 4.0.3
       samlify:
         specifier: 2.15.1
         version: 2.15.1
@@ -5936,9 +5817,6 @@ importers:
       '@types/psl':
         specifier: ^1.1.0
         version: 1.1.3
-      '@types/replacestream':
-        specifier: ^4.0.1
-        version: 4.0.1
       '@types/semver':
         specifier: 'catalog:'
         version: 7.7.0
@@ -6025,10 +5903,7 @@ importers:
         version: 12.1.3
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       shelljs:
         specifier: 0.10.0
         version: 0.10.0
@@ -6227,10 +6102,7 @@ importers:
         version: 14.0.14
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       reflect-metadata:
         specifier: 'catalog:'
         version: 0.2.2
@@ -6327,10 +6199,7 @@ importers:
         version: 2.4.6
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -6418,10 +6287,7 @@ importers:
         version: 2.4.3(patch_hash=95b9793afc4529bc887bf7dac437131975e133feb7152dce68aa4b3c9b648aff)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       pinia:
         specifier: catalog:frontend
         version: 2.2.4(@typescript/typescript6@6.0.2)(vue@3.5.47(@typescript/typescript6@6.0.2))
@@ -6632,10 +6498,7 @@ importers:
         version: 10.6.10(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       pinia:
         specifier: catalog:frontend
         version: 2.2.4(@typescript/typescript6@6.0.2)(vue@3.5.47(@typescript/typescript6@6.0.2))
@@ -6711,10 +6574,7 @@ importers:
         version: 8.70.0(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       rimraf:
         specifier: 'catalog:'
         version: 6.0.1
@@ -6750,10 +6610,7 @@ importers:
         version: link:../../../@n8n/vitest-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsdown:
         specifier: 'catalog:'
         version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)(typescript@7.1.2)
@@ -6808,10 +6665,7 @@ importers:
         version: link:../../../@n8n/vitest-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -6887,10 +6741,7 @@ importers:
         version: 6.1.1(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -6936,10 +6787,7 @@ importers:
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsdown:
         specifier: 'catalog:'
         version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)
@@ -7013,10 +6861,7 @@ importers:
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsdown:
         specifier: 'catalog:'
         version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)
@@ -7077,10 +6922,7 @@ importers:
         version: 6.9.1
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsdown:
         specifier: 'catalog:'
         version: 0.23.10(@volar/typescript@2.4.28(typescript@7.1.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)(typescript@7.1.2)
@@ -7159,10 +7001,7 @@ importers:
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsdown:
         specifier: 'catalog:'
         version: 0.23.10(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(@vue/language-core@3.3.12)(tsrs@7.1.0)(tsx@4.23.16)
@@ -7262,10 +7101,7 @@ importers:
         version: 10.6.10(@typescript/typescript6@6.0.2)(eslint@9.29.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       playwright:
         specifier: catalog:e2e
         version: 1.66.0(patch_hash=f61635a57eef66d50c9a2a3d7ed312ef93b4640d69cd3a830432f55752b6f79a)
@@ -7347,7 +7183,7 @@ importers:
         version: 6.5.3
       '@codemirror/view':
         specifier: 'catalog:'
-        version: 6.39.8
+        version: 6.39.17
       '@dagrejs/dagre':
         specifier: ^1.1.4
         version: 1.1.4
@@ -7509,7 +7345,7 @@ importers:
         version: 0.1.6(pinia@2.2.4(@typescript/typescript6@6.0.2)(vue@3.5.47(@typescript/typescript6@6.0.2)))(vue@3.5.47(@typescript/typescript6@6.0.2))
       '@replit/codemirror-indentation-markers':
         specifier: ^6.5.3
-        version: 6.5.3(@codemirror/language@6.12.1)(@codemirror/state@6.5.3)(@codemirror/view@6.39.8)
+        version: 6.5.3(@codemirror/language@6.12.1)(@codemirror/state@6.5.3)(@codemirror/view@6.39.17)
       '@sentry/vite-plugin':
         specifier: ^4.3.0
         version: 4.3.0(supports-color@8.1.1)
@@ -7695,10 +7531,7 @@ importers:
         version: 3.3.18
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       pinia:
         specifier: catalog:frontend
         version: 2.2.4(@typescript/typescript6@6.0.2)(vue@3.5.47(@typescript/typescript6@6.0.2))
@@ -7915,10 +7748,7 @@ importers:
         version: 2.4.6
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -8051,10 +7881,7 @@ importers:
         version: 23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -8151,10 +7978,7 @@ importers:
         version: 2.4.6
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -8191,6 +8015,9 @@ importers:
       '@n8n/backend-services':
         specifier: workspace:*
         version: link:../../../@n8n/backend-services
+      '@n8n/code-analyzer-js':
+        specifier: workspace:*
+        version: link:../../../@n8n/code-analyzer-js
       '@n8n/code-task-contract':
         specifier: workspace:*
         version: link:../../../@n8n/code-task-contract
@@ -8225,6 +8052,9 @@ importers:
       '@n8n/backend-test-utils':
         specifier: workspace:*
         version: link:../../../@n8n/backend-test-utils
+      '@n8n/code-runtime-js':
+        specifier: workspace:*
+        version: link:../../../@n8n/code-runtime-js
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../@n8n/oxlint-config
@@ -8236,10 +8066,7 @@ importers:
         version: link:../../../@n8n/vitest-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       prom-client:
         specifier: 'catalog:'
         version: 15.1.3
@@ -8303,10 +8130,7 @@ importers:
         version: 5.0.1
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -8403,10 +8227,7 @@ importers:
         version: link:../../../quality/environments/containers
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -8473,10 +8294,7 @@ importers:
         version: link:../../../quality/environments/containers
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       prom-client:
         specifier: 'catalog:'
         version: 15.1.3
@@ -8546,10 +8364,7 @@ importers:
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -8634,10 +8449,7 @@ importers:
         version: link:../../../workflow
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -8713,10 +8525,7 @@ importers:
         version: link:../../../quality/environments/containers
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -8816,10 +8625,7 @@ importers:
         version: 4.17.17
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -8892,10 +8698,7 @@ importers:
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -9016,10 +8819,7 @@ importers:
         version: link:../../../workflow
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -9113,10 +8913,7 @@ importers:
         version: link:../../../quality/environments/containers
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -9234,10 +9031,7 @@ importers:
         version: 4.17.17
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -9310,10 +9104,7 @@ importers:
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -9425,10 +9216,7 @@ importers:
         version: 2.4.6
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -9519,10 +9307,7 @@ importers:
         version: 5.0.1
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -9619,10 +9404,7 @@ importers:
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -9752,10 +9534,7 @@ importers:
         version: 23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -9813,10 +9592,7 @@ importers:
         version: link:../../../@n8n/vitest-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -9886,10 +9662,7 @@ importers:
         version: link:../../../quality/environments/containers
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -9980,10 +9753,7 @@ importers:
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -10080,10 +9850,7 @@ importers:
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -10213,10 +9980,7 @@ importers:
         version: 2.4.6
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -10292,10 +10056,7 @@ importers:
         version: 14.0.14
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -10401,10 +10162,7 @@ importers:
         version: 2.4.6
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       pinia:
         specifier: catalog:frontend
         version: 2.2.4(@typescript/typescript6@6.0.2)(vue@3.5.47(@typescript/typescript6@6.0.2))
@@ -10501,10 +10259,7 @@ importers:
         version: 23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -10619,10 +10374,7 @@ importers:
         version: 8.1.0(@vue/compiler-sfc@3.5.47)(vue@3.5.47(@typescript/typescript6@6.0.2))
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       stylelint:
         specifier: 'catalog:'
         version: 16.23.0(@typescript/typescript6@6.0.2)(supports-color@8.1.1)
@@ -10689,10 +10441,7 @@ importers:
         version: link:../../../quality/environments/containers
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -11113,10 +10862,7 @@ importers:
         version: 14.0.14
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       reflect-metadata:
         specifier: 'catalog:'
         version: 0.2.2
@@ -11151,10 +10897,7 @@ importers:
         version: link:../testing/playwright
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -11221,10 +10964,7 @@ importers:
         version: 0.52.0
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -11285,10 +11025,7 @@ importers:
         version: link:../../../@n8n/typescript-config
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -11346,10 +11083,7 @@ importers:
         version: 3.23.2
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -11380,10 +11114,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -11441,10 +11172,7 @@ importers:
         version: 20.19.41
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -11478,10 +11206,7 @@ importers:
         version: 20.19.41
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -11533,10 +11258,7 @@ importers:
         version: 5.0.5(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vitest@5.0.5)
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -11677,10 +11399,7 @@ importers:
         version: 12.0.1
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       ts-morph:
         specifier: 'catalog:'
         version: 27.0.2
@@ -11723,10 +11442,7 @@ importers:
         version: 3.23.2
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -11871,10 +11587,7 @@ importers:
         version: 14.0.14
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -11938,10 +11651,7 @@ importers:
         version: 2.4.2
       oxlint:
         specifier: 'catalog:'
-        version: 1.93.0(oxlint-tsgolint@7.0.2007)
-      oxlint-tsgolint:
-        specifier: 'catalog:'
-        version: 7.0.2007
+        version: 1.93.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -13153,8 +12863,8 @@ packages:
   '@codemirror/state@6.5.3':
     resolution: {integrity: sha512-MerMzJzlXogk2fxWFU1nKp36bY5orBG59HnPiz0G9nLRebWa0zXuv2siH6PLIHBvv5TH8CkQRqjBs0MlxCZu+A==}
 
-  '@codemirror/view@6.39.8':
-    resolution: {integrity: sha512-1rASYd9Z/mE3tkbC9wInRlCNyCkSn+nLsiQKZhEDUUJiUfs/5FHDpCUDaQpoTIaNGeDc6/bhaEAyLmeEucEFPw==}
+  '@codemirror/view@6.39.17':
+    resolution: {integrity: sha512-Aim4lFqhbijnchl83RLfABWueSGs1oUCSv0mru91QdhpXQeNKprIdRO9LWA4cYkJvuYTKGJN7++9MXx8XW43ag==}
 
   '@codspeed/core@6.1.1':
     resolution: {integrity: sha512-Lz9xqyeoHI2T7QoLjcJGFrKzyOJKzJM8/2kNRiCcMsqeLzntFpMXHj1No4efraWmdAG+6+7DZmKodrjh+9H6ng==}
@@ -14682,8 +14392,8 @@ packages:
     resolution: {integrity: sha512-xCELByG49K24I1rVx6o3FueAH1+cu66d7ojoQepkbfsphIK0HLZisTCZ3/MmgtZUjvXMUI0Ekg46NWHvMMcJtQ==}
     engines: {node: '>=20.15', pnpm: '>=8.14'}
 
-  '@n8n_io/license-sdk@4.7.0':
-    resolution: {integrity: sha512-b8av08d86KIfTrnCqMoyc5YCBTfGJdOVAMlFzy03ZvaHOZ5XeAzZ8kN8yRElCL5hB2NfDajgewjiC8gtZ/oPhA==}
+  '@n8n_io/license-sdk@4.8.0':
+    resolution: {integrity: sha512-zHtQycgKjSpf0OMOxUXiGu1SE5BhJtPW0RCG2WFNsvuYewWa4vLBtgB7S7YiSGazZmIh+Q3UyUjK4QZukIJgZQ==}
     engines: {node: '>=22.19.0'}
 
   '@napi-rs/canvas-android-arm64@1.0.11':
@@ -15902,36 +15612,6 @@ packages:
   '@oxc-transform/binding-win32-x64-msvc@0.157.0':
     resolution: {integrity: sha512-lADvsdq/qHDlkdgzaaJbcwQZOEdNcjrLFW/MdJDG3AhUQSIINibJly2U9Q/yMsoUx/tAnR31gRvWWkLjHq5lxA==}
     engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
-    os: [win32]
-
-  '@oxlint-tsgolint/darwin-arm64@7.0.2007':
-    resolution: {integrity: sha512-bjNxPFyu1wNK74epHzXrtVLrj7oEuB8jQvJZDSia2d5EZ/0YgnyhI37E9U530IUZlNCqlTWjko1iT3CKAYF9+A==}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@oxlint-tsgolint/darwin-x64@7.0.2007':
-    resolution: {integrity: sha512-dCd7mzk2FeTaU46LLeXy5mQyEFICaPqlew/LpehNzEuL86D0jTYlwZHbibRqdRrvkSNgq1szz/7014FIHgyV1g==}
-    cpu: [x64]
-    os: [darwin]
-
-  '@oxlint-tsgolint/linux-arm64@7.0.2007':
-    resolution: {integrity: sha512-qb0XUQXuTmQ8H++zsx/tQitG0/fU3BE16KGp1qXExeDgRzEc7WIlCuN1i+rmA40lty9gQs+x3a73BFODVhTZqA==}
-    cpu: [arm64]
-    os: [linux]
-
-  '@oxlint-tsgolint/linux-x64@7.0.2007':
-    resolution: {integrity: sha512-75vx0067HSgxq/HEZzlHwqhcujn3bshg43fVLTx604jZdZZMQfPVCcxTh2RTEShP7ACT1PRty6vboZlWh5RtEA==}
-    cpu: [x64]
-    os: [linux]
-
-  '@oxlint-tsgolint/win32-arm64@7.0.2007':
-    resolution: {integrity: sha512-6zl7I+BvScfOPtnPtSEP5JA+z8NkDPGd47YnQChL5lLF/Dzs7Rasr1G+q0zGlQcP8OEgW43hW4QlUTXxPfD13Q==}
-    cpu: [arm64]
-    os: [win32]
-
-  '@oxlint-tsgolint/win32-x64@7.0.2007':
-    resolution: {integrity: sha512-VptFHYhBm0SIWCUkx89hmTrKVOQsDg0iB1YE3EBlvRRtCHGUd3pU1kMxPBg1wOd83ZMmIn7zB6maBROtpmrP5g==}
     cpu: [x64]
     os: [win32]
 
@@ -17828,9 +17508,6 @@ packages:
 
   '@types/relateurl@0.2.33':
     resolution: {integrity: sha512-bTQCKsVbIdzLqZhLkF5fcJQreE4y1ro4DIyVrlDNSCJRRwHhB8Z+4zXXa8jN6eDvc2HbRsEYgbvrnGvi54EpSw==}
-
-  '@types/replacestream@4.0.1':
-    resolution: {integrity: sha512-3ecTmnzB90sgarVpIszCF1cX2cnxwqDovWb31jGrKfxAL0Knui1H7Reaz/zlT9zaE3u0un7L5cNy9fQPy0d2sg==}
 
   '@types/resolve@1.17.1':
     resolution: {integrity: sha512-yy7HuzQhj0dhGpD8RLXSZWEkLsV9ibvxvi6EiJ3bkqLAO1RGo0WbkWQiwpRlSFymTJRz0d3k5LM3kkx8ArDbLw==}
@@ -21065,8 +20742,8 @@ packages:
     resolution: {integrity: sha512-7MptL8U0cqcFdzIzwOTHoilX9x5BrNqye7Z/LuC7kCMRio1EMSyqRK3BEAUD7sXRq4iT4AzTVuZdhgQ2TCvYLg==}
     engines: {node: '>=8.6.0'}
 
-  fast-json-patch@3.1.1:
-    resolution: {integrity: sha512-vf6IHUX2SBcA+5/+4883dsIjpBTqmfBjmYiWK1savxQmFk4JfBMLa7ynTYOs1Rolp/T1betJxHiGD3g1Mn8lUQ==}
+  fast-json-patch@3.2.1:
+    resolution: {integrity: sha512-Brt3h3grOafqydLKpK7TClnIHFE9ScO0oLiaic+m3N+3eVDh5JVmpWgusp1HhDOx0P31SfCpXug0syv75zlzCQ==}
 
   fast-json-stable-stringify@2.1.0:
     resolution: {integrity: sha512-lhd/wF+Lk98HZoTCtlVraHtfh5XYijIjalXck7saUtuanSDyLMxnHhSXEDJqHxD7msR8D0uCmqlkwjCV8xvwHw==}
@@ -24021,10 +23698,6 @@ packages:
     resolution: {integrity: sha512-2H8XPFEbZQv/uoJ863a8YHdNrWWfETcKJ/fVutW7X1ryA5UhhNqaJsV1ib9y2pHOoHfofBIMzfIBCQmzLOVnTA==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
-  oxlint-tsgolint@7.0.2007:
-    resolution: {integrity: sha512-i8X2qf6VVqFzoNVP34joMKuZpO6T2uXMOgKJaSPFc6p+E3FTnbIGPRbI8K4ZApmtDTMu2CIeGfpzeK1zzGwfnA==}
-    hasBin: true
-
   oxlint@1.93.0:
     resolution: {integrity: sha512-19JMsQFX+YvEbcUTFQxjTwhvs0Ibg0D6CFneSLgpwnACWcY/6LjhpGpkPodh0T5aIT1pjMTLlYaeBFzaVgugTA==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -25144,9 +24817,6 @@ packages:
 
   remove-trailing-slash@0.1.1:
     resolution: {integrity: sha512-o4S4Qh6L2jpnCy83ysZDau+VORNvnFw07CKSAymkd6ICNVEPisMyzlc00KlvvicsxKck94SEwhDnMNdICzO+tA==}
-
-  replacestream@4.0.3:
-    resolution: {integrity: sha512-AC0FiLS352pBBiZhd4VXB1Ab/lh0lEgpP+GGvZqbQh8a5cmXVoTe5EX/YeTFArnp4SRGTHh1qCHu9lGs1qG8sA==}
 
   require-directory@2.1.1:
     resolution: {integrity: sha512-fGxEI7+wsG9xrvdjsrlmL22OMTTiHRwAMroiEeMgq8gzoLC/PQr7RsRDSTLUg/bZAZtF+TVIkHc6/4RIKrui+Q==}
@@ -29295,7 +28965,7 @@ snapshots:
     dependencies:
       '@codemirror/language': 6.12.1
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
       '@lezer/common': 1.2.1
 
   '@codemirror/buildhelper@0.1.16(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)':
@@ -29321,7 +28991,7 @@ snapshots:
     dependencies:
       '@codemirror/language': 6.12.1
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
       '@lezer/common': 1.2.1
 
   '@codemirror/lang-css@6.3.1':
@@ -29338,7 +29008,7 @@ snapshots:
       '@codemirror/language': 6.12.1
       '@codemirror/lint': 6.9.2
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
       '@lezer/common': 1.2.1
       '@lezer/javascript': 1.5.4
 
@@ -29358,7 +29028,7 @@ snapshots:
   '@codemirror/language@6.12.1':
     dependencies:
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
       '@lezer/common': 1.2.1
       '@lezer/highlight': 1.2.3(patch_hash=97f85e6fe46f23015ea0dd420e33d584bc2dc71633910cf131321da31b27ca8c)
       '@lezer/lr': 1.4.5
@@ -29367,20 +29037,20 @@ snapshots:
   '@codemirror/lint@6.9.2':
     dependencies:
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
       crelt: 1.0.6
 
   '@codemirror/search@6.5.11':
     dependencies:
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
       crelt: 1.0.6
 
   '@codemirror/state@6.5.3':
     dependencies:
       '@marijn/find-cluster-break': 1.0.2
 
-  '@codemirror/view@6.39.8':
+  '@codemirror/view@6.39.17':
     dependencies:
       '@codemirror/state': 6.5.3
       crelt: 1.0.6
@@ -30998,7 +30668,7 @@ snapshots:
 
   '@n8n_io/ai-assistant-sdk@1.27.0': {}
 
-  '@n8n_io/license-sdk@4.7.0':
+  '@n8n_io/license-sdk@4.8.0':
     dependencies:
       node-machine-id: 1.1.12
       undici: 8.14.1
@@ -32035,24 +31705,6 @@ snapshots:
   '@oxc-transform/binding-win32-x64-msvc@0.157.0':
     optional: true
 
-  '@oxlint-tsgolint/darwin-arm64@7.0.2007':
-    optional: true
-
-  '@oxlint-tsgolint/darwin-x64@7.0.2007':
-    optional: true
-
-  '@oxlint-tsgolint/linux-arm64@7.0.2007':
-    optional: true
-
-  '@oxlint-tsgolint/linux-x64@7.0.2007':
-    optional: true
-
-  '@oxlint-tsgolint/win32-arm64@7.0.2007':
-    optional: true
-
-  '@oxlint-tsgolint/win32-x64@7.0.2007':
-    optional: true
-
   '@oxlint/binding-android-arm-eabi@1.93.0':
     optional: true
 
@@ -32301,11 +31953,11 @@ snapshots:
 
   '@redocly/cli@2.76.0': {}
 
-  '@replit/codemirror-indentation-markers@6.5.3(@codemirror/language@6.12.1)(@codemirror/state@6.5.3)(@codemirror/view@6.39.8)':
+  '@replit/codemirror-indentation-markers@6.5.3(@codemirror/language@6.12.1)(@codemirror/state@6.5.3)(@codemirror/view@6.39.17)':
     dependencies:
       '@codemirror/language': 6.12.1
       '@codemirror/state': 6.5.3
-      '@codemirror/view': 6.39.8
+      '@codemirror/view': 6.39.17
 
   '@resvg/resvg-wasm@2.6.2': {}
 
@@ -33942,8 +33594,6 @@ snapshots:
       '@types/node': 20.19.41
 
   '@types/relateurl@0.2.33': {}
-
-  '@types/replacestream@4.0.1': {}
 
   '@types/resolve@1.17.1':
     dependencies:
@@ -38045,7 +37695,7 @@ snapshots:
       merge2: 1.4.1
       micromatch: 4.0.8
 
-  fast-json-patch@3.1.1: {}
+  fast-json-patch@3.2.1: {}
 
   fast-json-stable-stringify@2.1.0: {}
 
@@ -41924,16 +41574,7 @@ snapshots:
       '@oxc-transform/binding-win32-ia32-msvc': 0.157.0
       '@oxc-transform/binding-win32-x64-msvc': 0.157.0
 
-  oxlint-tsgolint@7.0.2007:
-    optionalDependencies:
-      '@oxlint-tsgolint/darwin-arm64': 7.0.2007
-      '@oxlint-tsgolint/darwin-x64': 7.0.2007
-      '@oxlint-tsgolint/linux-arm64': 7.0.2007
-      '@oxlint-tsgolint/linux-x64': 7.0.2007
-      '@oxlint-tsgolint/win32-arm64': 7.0.2007
-      '@oxlint-tsgolint/win32-x64': 7.0.2007
-
-  oxlint@1.93.0(oxlint-tsgolint@7.0.2007):
+  oxlint@1.93.0:
     optionalDependencies:
       '@oxlint/binding-android-arm-eabi': 1.93.0
       '@oxlint/binding-android-arm64': 1.93.0
@@ -41954,7 +41595,6 @@ snapshots:
       '@oxlint/binding-win32-arm64-msvc': 1.93.0
       '@oxlint/binding-win32-ia32-msvc': 1.93.0
       '@oxlint/binding-win32-x64-msvc': 1.93.0
-      oxlint-tsgolint: 7.0.2007
 
   p-cancelable@2.1.1: {}
 
@@ -43246,12 +42886,6 @@ snapshots:
   remend@1.3.0: {}
 
   remove-trailing-slash@0.1.1: {}
-
-  replacestream@4.0.3:
-    dependencies:
-      escape-string-regexp: 1.0.5
-      object-assign: 4.1.1
-      readable-stream: 2.3.8
 
   require-directory@2.1.1: {}
 

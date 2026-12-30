@@ -142,7 +142,7 @@
 	"frontend/sfc-type-aware-rules": {
 		"layer": "frontend",
 		"native": null,
-		"reason": "Oxlint's type-aware rules (tsgolint) skip `.vue` files. ESLint ran these rules on SFC `<script>` blocks through vue-eslint-parser and `projectService`. They still run on `.ts` files. editor-ui and the frontend modules that ran Oxlint first already lacked them on `.vue`. Measured with Oxlint 1.78.0 and Vize 0.715.0.",
+		"reason": "Oxlint's type-aware rules (tsrs-lint) skip `.vue` files. ESLint ran these rules on SFC `<script>` blocks through vue-eslint-parser and `projectService`. They still run on `.ts` files. editor-ui and the frontend modules that ran Oxlint first already lacked them on `.vue`. Measured with Oxlint 1.78.0 and Vize 0.715.0.",
 		"rules": [
 			"@typescript-eslint/await-thenable",
 			"@typescript-eslint/consistent-type-exports",
