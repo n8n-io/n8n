@@ -1063,11 +1063,12 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			]);
 
 			const foreignItem = items.find((i) => i.id === 'workflow:wf-foreign')!;
-			getWorkflowMock.mockResolvedValueOnce(foreign as unknown as IWorkflowDb);
 			emitConnect(foreignItem);
 			await flushPromises();
 
-			expect(getWorkflowMock).toHaveBeenCalledWith(expect.anything(), 'wf-foreign');
+			// The catalog row carries the definition, so attach needs no fetch —
+			// a fetch would fail for a workflow the user can call but not read.
+			expect(getWorkflowMock).not.toHaveBeenCalled();
 			expect(getConfigData()).toMatchObject({
 				toolRef: {
 					type: 'workflow',
@@ -1171,30 +1172,27 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			});
 		});
 
-		it('refuses a workflow whose body contains an incompatible node', async () => {
+		it('refuses a listed workflow whose body contains an incompatible node', async () => {
 			const onConfirm = vi.fn();
-			const workflow = await renderWithWorkflow(onConfirm);
-			getWorkflowMock.mockResolvedValueOnce({
-				...WORKFLOW,
-				nodes: [
-					{ type: 'n8n-nodes-base.executeWorkflowTrigger', name: 'When called' },
-					{ type: 'n8n-nodes-base.form', name: 'Ask the user' },
-				],
-			} as unknown as IWorkflowDb);
-
-			emitConnect(workflow);
+			// The form node is not reachable from the trigger, so the catalog's
+			// reachability-aware filter lists the workflow; the attach-time scan
+			// over every node still refuses it.
+			workflowsListStore.searchWorkflows = vi.fn().mockResolvedValue([
+				{
+					id: 'wf-unreachable-form',
+					name: 'Unreachable form',
+					isArchived: false,
+					nodes: [
+						{ type: 'n8n-nodes-base.executeWorkflowTrigger', name: 'When called' },
+						{ type: 'n8n-nodes-base.form', name: 'Ask the user' },
+					],
+					connections: {},
+				},
+			]);
+			render([], onConfirm, [], PROJECT_ID, 'workflows');
 			await flushPromises();
 
-			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
-			expect(onConfirm).not.toHaveBeenCalled();
-			expect(showErrorMock).toHaveBeenCalledTimes(1);
-		});
-
-		it('adds nothing when the compatibility pre-check fetch fails', async () => {
-			const onConfirm = vi.fn();
-			const workflow = await renderWithWorkflow(onConfirm);
-			getWorkflowMock.mockRejectedValueOnce(new Error('network down'));
-
+			const workflow = getItems().find((item) => item.id === 'workflow:wf-unreachable-form')!;
 			emitConnect(workflow);
 			await flushPromises();
 

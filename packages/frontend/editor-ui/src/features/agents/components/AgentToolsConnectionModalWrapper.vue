@@ -13,7 +13,6 @@ import { v4 as uuidv4 } from 'uuid';
 import isEqual from 'lodash/isEqual';
 import { useI18n } from '@n8n/i18n';
 import { N8nButton, N8nIcon } from '@n8n/design-system';
-import { useRootStore } from '@n8n/stores/useRootStore';
 import {
 	INCOMPATIBLE_WORKFLOW_TOOL_BODY_NODE_TYPES,
 	type McpRegistryServerResponse,
@@ -25,7 +24,6 @@ import {
 } from 'n8n-workflow';
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
 
-import { getWorkflow } from '@/app/api/workflows';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { useToast } from '@n8n/composables/useToast';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -162,7 +160,6 @@ const props = defineProps<{
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
 const uiStore = useUIStore();
-const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 const aiGatewayStore = useAiGatewayStore();
 const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
@@ -680,20 +677,13 @@ function addManagedNodeTool(nodeType: INodeTypeDescription) {
 	openConfigForNewRef(newRef);
 }
 
-async function handleAddWorkflow(workflow: IWorkflowDb) {
+function handleAddWorkflow(workflow: IWorkflowDb) {
 	toolTelemetry.trackAddStarted('workflow');
 
-	let full: IWorkflowDb;
-	try {
-		full = await getWorkflow(rootStore.restApiContext, workflow.id);
-	} catch (error) {
-		toast.showError(error, i18n.baseText('agents.tools.workflow.fetchFailed.title'), {
-			message: i18n.baseText('agents.tools.workflow.fetchFailed.message'),
-		});
-		return;
-	}
-
-	const incompatible = (full.nodes ?? []).filter((node) =>
+	// Catalog rows carry the definition (nodes + connections), so attaching
+	// needs no fetch — a fetch would fail for a workflow the user can call
+	// but not read.
+	const incompatible = (workflow.nodes ?? []).filter((node) =>
 		incompatibleWorkflowToolBodyNodeTypes.has(node.type),
 	);
 	if (incompatible.length > 0) {
@@ -1314,7 +1304,7 @@ function handleRowActivate(item: ToolConnectionItem) {
 	if (item.kind === 'workflow' && item.id.startsWith('workflow:')) {
 		const workflowId = item.id.slice('workflow:'.length);
 		const workflow = attachableWorkflows.value.find((wf) => wf.id === workflowId);
-		if (workflow) void handleAddWorkflow(workflow);
+		if (workflow) handleAddWorkflow(workflow);
 		return;
 	}
 

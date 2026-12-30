@@ -12510,8 +12510,6 @@
 	"agents.tools.workflow.empty.noResults": "No matching workflows",
 	"agents.tools.workflow.createFailed.title": "Couldn't create workflow",
 	"agents.tools.workflow.createFailed.message": "Try creating the workflow again.",
-	"agents.tools.workflow.fetchFailed.title": "Couldn't check workflow compatibility",
-	"agents.tools.workflow.fetchFailed.message": "Try connecting the workflow again.",
 	"agents.tools.install.unresolved.title": "Couldn't add the installed tool",
 	"agents.tools.install.unresolved.message": "The node was installed but isn't available yet. Try reloading the page.",
 	"agents.tools.mcp.added": "MCP server added",
