@@ -457,7 +457,7 @@ describe('ProjectHeader', () => {
 		});
 
 		expect(getByRole('button', { name: 'More create options' })).toBeInTheDocument();
-		await userEvent.click(getByRole('button', { name: 'Create workflow' }));
+		await userEvent.click(getByRole('button', { name: 'New workflow' }));
 
 		expect(mockPush).toHaveBeenCalledWith({
 			name: VIEWS.NEW_WORKFLOW,
