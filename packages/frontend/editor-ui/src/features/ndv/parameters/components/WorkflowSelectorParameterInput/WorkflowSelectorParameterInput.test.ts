@@ -520,6 +520,27 @@ describe('WorkflowSelectorParameterInput', () => {
 			expect(view.queryByText('Old Workflow')).not.toBeInTheDocument();
 		});
 
+		it('removes the deleted workflow from an already loaded list', async () => {
+			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+				{
+					...createTestWorkflow({ id: 'deleted-id', name: 'Listed Workflow' }),
+					description: undefined,
+				},
+				{
+					...createTestWorkflow({ id: 'other-id', name: 'Other Workflow' }),
+					description: undefined,
+				},
+			]);
+			rejectFetch(404);
+			const view = renderComponent({ props });
+			await flushPromises();
+
+			await userEvent.click(view.getByTestId('rlc-input'));
+
+			expect(await view.findByText('Other Workflow')).toBeVisible();
+			expect(view.queryByText('Listed Workflow')).not.toBeInTheDocument();
+		});
+
 		it('keeps the cached name when the user cannot read the workflow', async () => {
 			rejectFetch(403);
 			const view = renderComponent({ props });

@@ -158,6 +158,12 @@ const dropdownModelValue = computed<INodeParameterResourceLocator>(() =>
 	isWorkflowMissing.value ? { ...props.modelValue, cachedResultName: undefined } : props.modelValue,
 );
 
+const dropdownResources = computed(() =>
+	isWorkflowMissing.value
+		? workflowsResources.value.filter((resource) => resource.value !== `${props.modelValue.value}`)
+		: workflowsResources.value,
+);
+
 const issues = computed(() =>
 	isWorkflowMissing.value
 		? [...props.parameterIssues, i18n.baseText('resourceLocator.workflow.deleted')]
@@ -354,7 +360,7 @@ const onAddResourceClicked = async () => {
 			:show="isDropdownVisible"
 			:filterable="true"
 			:filter-required="false"
-			:resources="workflowsResources"
+			:resources="dropdownResources"
 			:loading="isLoadingResources"
 			:filter="searchFilter"
 			:has-more="hasMoreWorkflowsToLoad"
