@@ -36,7 +36,7 @@ export class AIBuilderPage {
 	}
 
 	getExecuteAndRefineButton() {
-		return this.page.getByRole('button', { name: 'Execute and refine' });
+		return this.page.getByRole('button').filter({ hasText: 'Execute and refine' });
 	}
 
 	getTaskAbortedMessage() {
@@ -53,17 +53,6 @@ export class AIBuilderPage {
 		await expect(this.getCanvasChoicePrompt()).toBeVisible();
 		await expect(buildButton).toBeVisible();
 		await expect(buildButton).toBeEnabled();
-	}
-
-	async waitForWorkflowBuildComplete(options?: { timeout?: number }) {
-		const timeout = options?.timeout ?? 300000; // Default 5 minutes
-		const workingIndicator = this.page.getByText('Working...');
-
-		// First wait for the indicator to appear (building has started)
-		await workingIndicator.waitFor({ state: 'visible', timeout });
-
-		// Then wait for it to disappear (building is complete)
-		await workingIndicator.waitFor({ state: 'hidden', timeout });
 	}
 
 	// #endregion
