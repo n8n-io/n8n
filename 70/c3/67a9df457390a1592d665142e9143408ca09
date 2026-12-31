@@ -1,0 +1,14 @@
+packages/cli/src/public-api/v1/controllers/__tests__/promotions.public.controller.test.ts
+  h_9b272a633435fb 3,78-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "70c367a9df457390a1592d665142e9143408ca09",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}
