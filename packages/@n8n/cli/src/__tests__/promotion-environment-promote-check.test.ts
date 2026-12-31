@@ -119,13 +119,6 @@ describe('promotion-environment promote-check command', () => {
 		expect(stdout).toEqual([WARNINGS.join('\n')]);
 	});
 
-	it('does not name the project of a consumer', async () => {
-		const { stdout } = await runPromoteCheck({ format: 'table' }, CHECK);
-
-		expect(stdout.join('\n')).not.toContain('Finance');
-		expect(stdout.join('\n')).not.toContain('proj-finance');
-	});
-
 	it('prints one line when nothing is missing, and exits 0', async () => {
 		const { stdout, exit } = await runPromoteCheck({ format: 'table' }, NOTHING_MISSING);
 

@@ -20,6 +20,7 @@ const COMMANDS = [
 		title: 'remove-project',
 		commandClass: PromotionEnvironmentRemoveProject,
 		args: { id: 'env-1', projectId: 'proj-1' },
+		clientArgs: ['env-1', 'proj-1'],
 		method: 'removeProjectFromPromotionEnvironment',
 		json: { id: 'env-1', projectId: 'proj-1', removed: true },
 		success: 'Project proj-1 unlinked from promotion environment env-1.',
@@ -28,6 +29,7 @@ const COMMANDS = [
 		title: 'delete',
 		commandClass: PromotionEnvironmentDelete,
 		args: { id: 'env-1' },
+		clientArgs: ['env-1'],
 		method: 'deletePromotionEnvironment',
 		json: { id: 'env-1', deleted: true },
 		success: 'Promotion environment env-1 deleted.',
@@ -42,13 +44,12 @@ function stubCommand(
 	const command = new commandClass([], {} as Config);
 	const internals = command as unknown as CommandInternals;
 	vi.spyOn(internals, 'parse').mockResolvedValue({ args, flags });
-	vi.spyOn(internals, 'getClient').mockReturnValue({
-		[method]: vi.fn().mockResolvedValue(result),
-	} as unknown as N8nClient);
+	const send = vi.fn().mockResolvedValue(result);
+	vi.spyOn(internals, 'getClient').mockReturnValue({ [method]: send } as unknown as N8nClient);
 	vi.spyOn(internals, 'exit').mockImplementation(() => {});
 	const stdout = vi.spyOn(internals, 'log').mockImplementation(() => {});
 	const stderr = vi.spyOn(internals, 'logToStderr').mockImplementation(() => {});
-	return { command, stdout, stderr };
+	return { command, send, stdout, stderr };
 }
 
 describe.each(COMMANDS)('promotion-environment $title', (command) => {
@@ -56,11 +57,12 @@ describe.each(COMMANDS)('promotion-environment $title', (command) => {
 		vi.restoreAllMocks();
 	});
 
-	it('prints the warning on stderr and keeps the success line on stdout', async () => {
-		const { command: run, stdout, stderr } = stubCommand(command, { format: 'table' });
+	it('sends the request, prints the warning on stderr and keeps the success line on stdout', async () => {
+		const { command: run, send, stdout, stderr } = stubCommand(command, { format: 'table' });
 
 		await run.run();
 
+		expect(send).toHaveBeenCalledWith(...command.clientArgs);
 		expect(stderr).toHaveBeenCalledWith(`Warning: ${WARNING}`);
 		const output = stdout.mock.calls.join('\n');
 		expect(output).toContain(command.success);

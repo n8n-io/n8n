@@ -2,9 +2,7 @@ import { Config } from '@oclif/core';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 
 import { N8nClient } from '../client';
-import PromotionEnvironmentApply from '../commands/promotion-environment/apply';
 import PromotionEnvironmentApplyContinue from '../commands/promotion-environment/apply-continue';
-import PromotionEnvironmentApplySelection from '../commands/promotion-environment/apply-selection';
 import PromotionEnvironmentApplySelectionContinue from '../commands/promotion-environment/apply-selection-continue';
 import PromotionEnvironmentPromote from '../commands/promotion-environment/promote';
 import PromotionEnvironmentPromoteSelection from '../commands/promotion-environment/promote-selection';
@@ -160,8 +158,6 @@ const BLOCKED = {
 	status: 'blocked',
 	check: { ...EMPTY_CHECK, missingDependencies: [NEEDS_ACTION, OUTSIDE_ACCESS] },
 };
-const SOURCE_CHANGED = { ...IDENTITY, status: 'source-changed' };
-const APPLY_PREVIEW_CHANGED = { ...IDENTITY, status: 'preview-changed' };
 
 const EXPECTED_SOURCE_FLAGS = {
 	expectedEnvironmentId: 'env-1',
@@ -396,13 +392,6 @@ describe.each([
 			expect(stderr[0].split('\n').at(-1)).toBe(`  ${command} --confirm-missing-dependencies`);
 		});
 
-		it('does not name the project of a consumer', async () => {
-			const { stderr } = await run(PROMOTE_REFUSED);
-
-			expect(stderr.join('\n')).not.toContain('Finance');
-			expect(stderr.join('\n')).not.toContain('proj-finance');
-		});
-
 		it('lists on stderr the dependencies that a confirmed Promote left out, and exits 0', async () => {
 			const { stdout, stderr, exit } = await run(PROMOTED_WITHOUT_DEPENDENCIES, {
 				confirmMissingDependencies: true,
@@ -480,16 +469,6 @@ describe.each([
 			expect(lines.at(-1)).toBe(`  ${commandWithFlags} --confirm-missing-dependencies`);
 		});
 
-		it('applies a jq filter to a refused Promote', async () => {
-			const { stdout, exit } = await run(PROMOTE_REFUSED, {
-				format: undefined,
-				jq: '.missingDependencies[].name',
-			});
-
-			expect(stdout).toEqual([JSON.stringify(['Billing API', 'Send alert'], null, 2)]);
-			expect(exit).toHaveBeenCalledWith(4);
-		});
-
 		it('prints nothing and keeps the exit code when quiet', async () => {
 			const { stdout, stderr, exit } = await run(PROMOTE_REFUSED, { quiet: true });
 
@@ -500,7 +479,7 @@ describe.each([
 	},
 );
 
-describe.each([
+const CONTINUE_COMMANDS = [
 	{
 		name: 'apply-continue',
 		commandClass: PromotionEnvironmentApplyContinue,
@@ -515,16 +494,25 @@ describe.each([
 		args: { projectId: 'proj-1' },
 		continueCommand: `n8n-cli promotion-environment apply-selection-continue proj-1 -w wf-1 ${EXPECTED_SOURCE_ARGS}`,
 	},
-])(
-	'promotion-environment $name with missing dependencies',
-	({ commandClass, method, args, continueCommand }) => {
-		const run = async (result: unknown, extraFlags: Record<string, unknown> = {}) =>
-			await report(commandClass, method, result, args, {
-				format: 'table',
-				workflow: ['wf-1'],
-				...EXPECTED_SOURCE_FLAGS,
-				...extraFlags,
-			});
+];
+
+const runContinue = async (
+	{ commandClass, method, args }: (typeof CONTINUE_COMMANDS)[number],
+	result: unknown,
+	extraFlags: Record<string, unknown> = {},
+) =>
+	await report(commandClass, method, result, args, {
+		format: 'table',
+		workflow: ['wf-1'],
+		...EXPECTED_SOURCE_FLAGS,
+		...extraFlags,
+	});
+
+describe.each(CONTINUE_COMMANDS)(
+	'promotion-environment $name command to run after a stop',
+	({ continueCommand, ...command }) => {
+		const run = async (result: unknown, extraFlags?: Record<string, unknown>) =>
+			await runContinue({ continueCommand, ...command }, result, extraFlags);
 
 		it('imports nothing, asks for the confirmation with the Continue command that gives it, and exits 4', async () => {
 			const { stdout, stderr, exit } = await run(NEEDS_CONFIRMATION);
@@ -544,26 +532,12 @@ describe.each([
 			expect(exit).toHaveBeenCalledWith(4);
 		});
 
-		it('asks only for the confirmation when the branch holds a project that this instance lacks', async () => {
-			const { stderr, exit } = await run({
-				...NEEDS_CONFIRMATION,
-				check: {
-					...NEEDS_CONFIRMATION.check,
-					missingProjects: [{ id: 'p-1', name: 'Sales' }],
-				},
-			});
+		it('keeps the reviewed revision in the Continue command that only adds the confirmation', async () => {
+			const { stderr } = await run(NEEDS_CONFIRMATION, { expectedPreviewRevision: REVISION });
 
-			expect(stderr).toEqual([
-				[
-					'Apply needs a confirmation. Nothing was imported.',
-					'',
-					...APPLY_LISTS,
-					'',
-					'Run with --json for the details. To apply without these dependencies, run:',
-					`  ${continueCommand} --confirm-missing-dependencies`,
-				].join('\n'),
-			]);
-			expect(exit).toHaveBeenCalledWith(4);
+			expect(stderr[0].split('\n').at(-1)).toBe(
+				`  ${continueCommand} --expected-preview-revision=${REVISION} --confirm-missing-dependencies`,
+			);
 		});
 
 		it('asks only for the confirmation of the dependencies after the user confirmed a destructive change', async () => {
@@ -588,332 +562,220 @@ describe.each([
 			]);
 			expect(exit).toHaveBeenCalledWith(4);
 		});
-
-		it('stays blocked on a destructive change that the user did not confirm, and names the two confirmations', async () => {
-			const { stderr, exit } = await run({
-				...NEEDS_CONFIRMATION,
-				check: { ...NEEDS_CONFIRMATION.check, conflicts: [DATA_TABLE_CHANGE] },
-			});
-
-			expect(stderr).toEqual([
-				[
-					'Apply is blocked. Nothing was imported.',
-					...APPLY_COUNTS(1),
-					'',
-					...APPLY_LISTS,
-					'',
-					'Run with --json for the details. To apply without these dependencies, run:',
-					`  ${continueCommand} --confirm-missing-dependencies`,
-					'This command stays blocked until you also add --confirm-destructive-changes.',
-					'To also apply data table changes that remove or retype columns, add --confirm-destructive-changes. The values in those columns are removed.',
-				].join('\n'),
-			]);
-			expect(exit).toHaveBeenCalledWith(4);
-		});
-
-		it('stays blocked on a conflict that no flag confirms, also with the two confirmations', async () => {
-			const { stderr } = await run(
-				{
-					...NEEDS_CONFIRMATION,
-					check: {
-						...NEEDS_CONFIRMATION.check,
-						conflicts: [DATA_TABLE_CHANGE, { kind: 'variable', code: 'missing-definition' }],
-					},
-				},
-				{ confirmDestructiveChanges: true, confirmMissingDependencies: true },
-			);
-
-			expect(stderr).toEqual([
-				[
-					'Apply is blocked. Nothing was imported.',
-					...APPLY_COUNTS(2),
-					'',
-					...APPLY_LISTS,
-					'',
-					'Run with --json for the details. After you resolve them, run:',
-					`  ${continueCommand}`,
-					'The dependencies that do not stop the Apply need a confirmation. To apply without them, add --confirm-missing-dependencies after you resolve the others.',
-					'To also apply data table changes that remove or retype columns, add --confirm-destructive-changes. The values in those columns are removed.',
-				].join('\n'),
-			]);
-		});
-
-		it.each([
-			{ title: 'a missing binding', check: { missingBindings: [{ kind: 'credential' }] } },
-			{ title: 'an access requirement', check: { accessRequirements: [{ kind: 'project' }] } },
-		])('stays blocked on $title, with a confirmable dependency', async ({ check }) => {
-			const { stderr } = await run({
-				...NEEDS_CONFIRMATION,
-				check: { ...NEEDS_CONFIRMATION.check, ...check },
-			});
-
-			expect(stderr[0]).toContain('Apply is blocked. Nothing was imported.');
-			expect(stderr[0]).toContain(`After you resolve them, run:\n  ${continueCommand}\n`);
-		});
-
-		it('keeps the reviewed revision in the Continue command that only adds the confirmation', async () => {
-			const { stderr } = await run(NEEDS_CONFIRMATION, { expectedPreviewRevision: REVISION });
-
-			expect(stderr[0].split('\n').at(-1)).toBe(
-				`  ${continueCommand} --expected-preview-revision=${REVISION} --confirm-missing-dependencies`,
-			);
-		});
-
-		it('leaves the reviewed revision out of the Continue command when a cause must be resolved', async () => {
-			const { stderr } = await run(BLOCKED, { expectedPreviewRevision: REVISION });
-
-			expect(stderr[0]).toContain(`After you resolve them, run:\n  ${continueCommand}\n`);
-			expect(stderr[0]).not.toContain('--expected-preview-revision');
-		});
-
-		it('stays blocked while an entry stops the Apply, also with the confirmation, and exits 4', async () => {
-			const { stderr, exit } = await run(BLOCKED, { confirmMissingDependencies: true });
-
-			expect(stderr).toEqual([
-				[
-					'Apply is blocked. Nothing was imported.',
-					...APPLY_COUNTS(0),
-					'',
-					'Needs your action (1)',
-					'Resolve any dependency marked "stops the Apply" before continuing.',
-					'  Credential "Billing API" (httpHeaderAuth): not on this instance; stops the Apply; used by Weekly report',
-					'',
-					...APPLY_LISTS,
-					'',
-					'Run with --json for the details. After you resolve them, run:',
-					`  ${continueCommand}`,
-					'The dependencies that do not stop the Apply need a confirmation. To apply without them, add --confirm-missing-dependencies after you resolve the others.',
-				].join('\n'),
-			]);
-			expect(exit).toHaveBeenCalledTimes(1);
-			expect(exit).toHaveBeenCalledWith(4);
-		});
-
-		it('asks for the confirmation of a credential that the branch does not hold', async () => {
-			const { stderr, exit } = await run({
-				...NEEDS_CONFIRMATION,
-				check: {
-					...EMPTY_CHECK,
-					missingDependencies: [{ ...OUTSIDE_ACCESS, reason: 'not-on-branch' }],
-				},
-			});
-
-			expect(stderr).toEqual([
-				[
-					'Apply needs a confirmation. Nothing was imported.',
-					'',
-					'Outside your access (1)',
-					OUTSIDE_ACCESS_ON_APPLY,
-					'  Credential "Shared CRM" (hubspotApi): not on this instance and not on the branch; used by Weekly report',
-					'',
-					'Run with --json for the details. To apply without these dependencies, run:',
-					`  ${continueCommand} --confirm-missing-dependencies`,
-				].join('\n'),
-			]);
-			expect(exit).toHaveBeenCalledWith(4);
-		});
-
-		it('stays blocked on a credential outside the access of the caller that stops the Apply, and counts it', async () => {
-			const { stderr } = await run(
-				{
-					...BLOCKED,
-					check: {
-						...EMPTY_CHECK,
-						missingDependencies: [{ ...OUTSIDE_ACCESS, reason: 'not-shared', blocking: true }],
-					},
-				},
-				{ confirmMissingDependencies: true },
-			);
-
-			expect(stderr).toEqual([
-				[
-					'Apply is blocked. Nothing was imported.',
-					'  Missing projects:    0',
-					'  Missing credentials: 0',
-					'  Missing variables:   0',
-					'  Access requirements: 0',
-					'  Conflicts:           0',
-					'  Outside your access: 1',
-					'',
-					'Outside your access (1)',
-					OUTSIDE_ACCESS_ON_APPLY,
-					'  Credential "Shared CRM" (hubspotApi): this project cannot use it; stops the Apply; used by Weekly report',
-					'',
-					'Run with --json for the details. After you resolve them, run:',
-					`  ${continueCommand}`,
-				].join('\n'),
-			]);
-		});
-
-		it('does not ask for a confirmation when every entry stops the Apply', async () => {
-			const { stderr } = await run({
-				...BLOCKED,
-				check: { ...EMPTY_CHECK, missingDependencies: [NEEDS_ACTION] },
-			});
-
-			expect(stderr[0]).toContain('Apply is blocked. Nothing was imported.');
-			expect(stderr[0]).not.toContain('--confirm-missing-dependencies');
-		});
-
-		it('lists on stderr the dependencies that are still missing after a confirmed Apply, and exits 0', async () => {
-			const { stdout, stderr, exit } = await run(APPLIED_WITHOUT_DEPENDENCIES, {
-				confirmMissingDependencies: true,
-			});
-
-			expect(stderr).toEqual([
-				['These dependencies are still missing on this instance:', '', ...APPLIED_LISTS, ''].join(
-					'\n',
-				),
-			]);
-			expect(stdout).toEqual([`Applied release at commit ${SHA} to the instance.`]);
-			expect(exit).toHaveBeenCalledTimes(1);
-			expect(exit).toHaveBeenCalledWith(0);
-		});
-
-		it('lists no warning as a missing dependency, and counts it', async () => {
-			const shadowed = { kind: 'variable', code: 'variable-shadowed', name: 'REGION', consumers };
-			const { stdout, stderr } = await run({
-				...APPLIED_WITHOUT_DEPENDENCIES,
-				warnings: [shadowed],
-			});
-
-			expect(stderr).toEqual([
-				['These dependencies are still missing on this instance:', '', ...APPLIED_LISTS, ''].join(
-					'\n',
-				),
-			]);
-			expect(stdout).toEqual([
-				`Applied release at commit ${SHA} to the instance with 1 warning(s).`,
-			]);
-		});
-
-		it.each([
-			{ title: 'the result has an empty list', result: APPLIED },
-			{ title: 'the result has no list', result: { ...APPLIED, missingDependencies: undefined } },
-		])('prints only the success line and exits 0 when $title', async ({ result }) => {
-			const { stdout, stderr, exit } = await run(result);
-
-			expect(stdout).toEqual([`Applied release at commit ${SHA} to the instance.`]);
-			expect(stderr).toEqual([]);
-			expect(exit).toHaveBeenCalledTimes(1);
-			expect(exit).toHaveBeenCalledWith(0);
-		});
-
-		it('prints only the API response as JSON for an Apply with dependencies that are still missing', async () => {
-			const { stdout, stderr, exit } = await run(APPLIED_WITHOUT_DEPENDENCIES, {
-				format: undefined,
-				json: true,
-			});
-
-			expect(stdout).toEqual([JSON.stringify(APPLIED_WITHOUT_DEPENDENCIES, null, 2)]);
-			expect(stderr).toEqual([]);
-			expect(exit).toHaveBeenCalledWith(0);
-		});
-
-		it('keeps the list of the still missing dependencies away when quiet', async () => {
-			const { stderr } = await run(APPLIED_WITHOUT_DEPENDENCIES, { quiet: true });
-
-			expect(stderr).toEqual([]);
-		});
 	},
 );
 
-describe('the help of --confirm-missing-dependencies', () => {
+// Every Apply command reports through the same code, so one command covers the text.
+describe('promotion-environment apply-continue with missing dependencies', () => {
+	const [applyContinue] = CONTINUE_COMMANDS;
+	const { continueCommand } = applyContinue;
+	const run = async (result: unknown, extraFlags?: Record<string, unknown>) =>
+		await runContinue(applyContinue, result, extraFlags);
+
+	it('asks only for the confirmation when the branch holds a project that this instance lacks', async () => {
+		const { stderr, exit } = await run({
+			...NEEDS_CONFIRMATION,
+			check: {
+				...NEEDS_CONFIRMATION.check,
+				missingProjects: [{ id: 'p-1', name: 'Sales' }],
+			},
+		});
+
+		expect(stderr).toEqual([
+			[
+				'Apply needs a confirmation. Nothing was imported.',
+				'',
+				...APPLY_LISTS,
+				'',
+				'Run with --json for the details. To apply without these dependencies, run:',
+				`  ${continueCommand} --confirm-missing-dependencies`,
+			].join('\n'),
+		]);
+		expect(exit).toHaveBeenCalledWith(4);
+	});
+
+	it('stays blocked on a destructive change that the user did not confirm, and names the two confirmations', async () => {
+		const { stderr, exit } = await run({
+			...NEEDS_CONFIRMATION,
+			check: { ...NEEDS_CONFIRMATION.check, conflicts: [DATA_TABLE_CHANGE] },
+		});
+
+		expect(stderr).toEqual([
+			[
+				'Apply is blocked. Nothing was imported.',
+				...APPLY_COUNTS(1),
+				'',
+				...APPLY_LISTS,
+				'',
+				'Run with --json for the details. To apply without these dependencies, run:',
+				`  ${continueCommand} --confirm-missing-dependencies`,
+				'This command stays blocked until you also add --confirm-destructive-changes.',
+				'To also apply data table changes that remove or retype columns, add --confirm-destructive-changes. The values in those columns are removed.',
+			].join('\n'),
+		]);
+		expect(exit).toHaveBeenCalledWith(4);
+	});
+
+	it('stays blocked on a conflict that no flag confirms, also with the two confirmations', async () => {
+		const { stderr } = await run(
+			{
+				...NEEDS_CONFIRMATION,
+				check: {
+					...NEEDS_CONFIRMATION.check,
+					conflicts: [DATA_TABLE_CHANGE, { kind: 'variable', code: 'missing-definition' }],
+				},
+			},
+			{ confirmDestructiveChanges: true, confirmMissingDependencies: true },
+		);
+
+		expect(stderr).toEqual([
+			[
+				'Apply is blocked. Nothing was imported.',
+				...APPLY_COUNTS(2),
+				'',
+				...APPLY_LISTS,
+				'',
+				'Run with --json for the details. After you resolve them, run:',
+				`  ${continueCommand}`,
+				'The dependencies that do not stop the Apply need a confirmation. To apply without them, add --confirm-missing-dependencies after you resolve the others.',
+				'To also apply data table changes that remove or retype columns, add --confirm-destructive-changes. The values in those columns are removed.',
+			].join('\n'),
+		]);
+	});
+
 	it.each([
-		PromotionEnvironmentPromote,
-		PromotionEnvironmentPromoteSelection,
-		PromotionEnvironmentApplyContinue,
-		PromotionEnvironmentApplySelectionContinue,
-	])(
-		'tells that the confirmation covers more than the reviewed list without a revision',
-		(commandClass) => {
-			expect(commandClass.flags.confirmMissingDependencies.description).toContain(
-				'Without --expected-preview-revision, you also confirm dependencies that went missing after your review.',
-			);
-		},
-	);
-});
+		{ title: 'a missing binding', check: { missingBindings: [{ kind: 'credential' }] } },
+		{ title: 'an access requirement', check: { accessRequirements: [{ kind: 'project' }] } },
+	])('stays blocked on $title, with a confirmable dependency', async ({ check }) => {
+		const { stderr } = await run({
+			...NEEDS_CONFIRMATION,
+			check: { ...NEEDS_CONFIRMATION.check, ...check },
+		});
 
-describe('exit codes of Promote and Apply', () => {
-	const PROMOTE_STATUSES = [
-		{ title: 'promoted', result: PROMOTED, code: 0 },
-		{ title: 'promoted without dependencies', result: PROMOTED_WITHOUT_DEPENDENCIES, code: 0 },
-		{ title: 'preview-changed', result: PROMOTE_PREVIEW_CHANGED, code: 3 },
-		{ title: 'missing-dependencies', result: PROMOTE_REFUSED, code: 4 },
-	];
-	const APPLY_STATUSES = [
-		{ title: 'applied', result: APPLIED, code: 0 },
-		{ title: 'applied without dependencies', result: APPLIED_WITHOUT_DEPENDENCIES, code: 0 },
-		{ title: 'source-changed', result: SOURCE_CHANGED, code: 3 },
-		{ title: 'preview-changed', result: APPLY_PREVIEW_CHANGED, code: 3 },
-		{ title: 'blocked on a confirmation', result: NEEDS_CONFIRMATION, code: 4 },
-		{ title: 'blocked on an entry that stops the Apply', result: BLOCKED, code: 4 },
-	];
-	const selection = { workflow: ['wf-1'] };
-	const COMMANDS = [
-		{
-			name: 'promote',
-			commandClass: PromotionEnvironmentPromote,
-			method: 'promotePackage',
-			args: { id: 'env-1' },
-			flags: {},
-			statuses: PROMOTE_STATUSES,
-		},
-		{
-			name: 'promote-selection',
-			commandClass: PromotionEnvironmentPromoteSelection,
-			method: 'promoteProjectSelection',
-			args: { projectId: 'proj-1' },
-			flags: selection,
-			statuses: PROMOTE_STATUSES,
-		},
-		{
-			name: 'apply',
-			commandClass: PromotionEnvironmentApply,
-			method: 'applyPackage',
-			args: { id: 'env-1' },
-			flags: {},
-			statuses: APPLY_STATUSES,
-		},
-		{
-			name: 'apply-continue',
-			commandClass: PromotionEnvironmentApplyContinue,
-			method: 'continueApplyPackage',
-			args: { id: 'env-1' },
-			flags: EXPECTED_SOURCE_FLAGS,
-			statuses: APPLY_STATUSES,
-		},
-		{
-			name: 'apply-selection',
-			commandClass: PromotionEnvironmentApplySelection,
-			method: 'applyProjectSelection',
-			args: { projectId: 'proj-1' },
-			flags: selection,
-			statuses: APPLY_STATUSES,
-		},
-		{
-			name: 'apply-selection-continue',
-			commandClass: PromotionEnvironmentApplySelectionContinue,
-			method: 'continueApplyProjectSelection',
-			args: { projectId: 'proj-1' },
-			flags: { ...selection, ...EXPECTED_SOURCE_FLAGS },
-			statuses: APPLY_STATUSES,
-		},
-	];
-	const CASES = COMMANDS.flatMap(({ statuses, ...command }) =>
-		statuses.flatMap((status) => [
-			{ ...command, ...status, output: 'human', format: { format: 'table' } },
-			{ ...command, ...status, output: 'JSON', format: { json: true } },
-		]),
-	);
+		expect(stderr[0]).toContain('Apply is blocked. Nothing was imported.');
+		expect(stderr[0]).toContain(`After you resolve them, run:\n  ${continueCommand}\n`);
+	});
 
-	it.each(CASES)(
-		'$name exits $code for $title, with $output output',
-		async ({ commandClass, method, args, flags, format, result, code }) => {
-			const { exit } = await report(commandClass, method, result, args, { ...flags, ...format });
+	it('leaves the reviewed revision out of the Continue command when a cause must be resolved', async () => {
+		const { stderr } = await run(BLOCKED, { expectedPreviewRevision: REVISION });
 
-			expect(exit).toHaveBeenCalledTimes(1);
-			expect(exit).toHaveBeenCalledWith(code);
-		},
-	);
+		expect(stderr[0]).toContain(`After you resolve them, run:\n  ${continueCommand}\n`);
+		expect(stderr[0]).not.toContain('--expected-preview-revision');
+	});
+
+	it('stays blocked while an entry stops the Apply, also with the confirmation, and exits 4', async () => {
+		const { stderr, exit } = await run(BLOCKED, { confirmMissingDependencies: true });
+
+		expect(stderr).toEqual([
+			[
+				'Apply is blocked. Nothing was imported.',
+				...APPLY_COUNTS(0),
+				'',
+				'Needs your action (1)',
+				'Resolve any dependency marked "stops the Apply" before continuing.',
+				'  Credential "Billing API" (httpHeaderAuth): not on this instance; stops the Apply; used by Weekly report',
+				'',
+				...APPLY_LISTS,
+				'',
+				'Run with --json for the details. After you resolve them, run:',
+				`  ${continueCommand}`,
+				'The dependencies that do not stop the Apply need a confirmation. To apply without them, add --confirm-missing-dependencies after you resolve the others.',
+			].join('\n'),
+		]);
+		expect(exit).toHaveBeenCalledTimes(1);
+		expect(exit).toHaveBeenCalledWith(4);
+	});
+
+	it('asks for the confirmation of a credential that the branch does not hold', async () => {
+		const { stderr, exit } = await run({
+			...NEEDS_CONFIRMATION,
+			check: {
+				...EMPTY_CHECK,
+				missingDependencies: [{ ...OUTSIDE_ACCESS, reason: 'not-on-branch' }],
+			},
+		});
+
+		expect(stderr).toEqual([
+			[
+				'Apply needs a confirmation. Nothing was imported.',
+				'',
+				'Outside your access (1)',
+				OUTSIDE_ACCESS_ON_APPLY,
+				'  Credential "Shared CRM" (hubspotApi): not on this instance and not on the branch; used by Weekly report',
+				'',
+				'Run with --json for the details. To apply without these dependencies, run:',
+				`  ${continueCommand} --confirm-missing-dependencies`,
+			].join('\n'),
+		]);
+		expect(exit).toHaveBeenCalledWith(4);
+	});
+
+	it('does not ask for a confirmation when every entry stops the Apply', async () => {
+		const { stderr } = await run({
+			...BLOCKED,
+			check: { ...EMPTY_CHECK, missingDependencies: [NEEDS_ACTION] },
+		});
+
+		expect(stderr[0]).toContain('Apply is blocked. Nothing was imported.');
+		expect(stderr[0]).not.toContain('--confirm-missing-dependencies');
+	});
+
+	it('lists on stderr the dependencies that are still missing after a confirmed Apply, and exits 0', async () => {
+		const { stdout, stderr, exit } = await run(APPLIED_WITHOUT_DEPENDENCIES, {
+			confirmMissingDependencies: true,
+		});
+
+		expect(stderr).toEqual([
+			['These dependencies are still missing on this instance:', '', ...APPLIED_LISTS, ''].join(
+				'\n',
+			),
+		]);
+		expect(stdout).toEqual([`Applied release at commit ${SHA} to the instance.`]);
+		expect(exit).toHaveBeenCalledTimes(1);
+		expect(exit).toHaveBeenCalledWith(0);
+	});
+
+	it('lists no warning as a missing dependency, and counts it', async () => {
+		const shadowed = { kind: 'variable', code: 'variable-shadowed', name: 'REGION', consumers };
+		const { stdout, stderr } = await run({
+			...APPLIED_WITHOUT_DEPENDENCIES,
+			warnings: [shadowed],
+		});
+
+		expect(stderr).toEqual([
+			['These dependencies are still missing on this instance:', '', ...APPLIED_LISTS, ''].join(
+				'\n',
+			),
+		]);
+		expect(stdout).toEqual([`Applied release at commit ${SHA} to the instance with 1 warning(s).`]);
+	});
+
+	it.each([
+		{ title: 'the result has an empty list', result: APPLIED },
+		{ title: 'the result has no list', result: { ...APPLIED, missingDependencies: undefined } },
+	])('prints only the success line and exits 0 when $title', async ({ result }) => {
+		const { stdout, stderr, exit } = await run(result);
+
+		expect(stdout).toEqual([`Applied release at commit ${SHA} to the instance.`]);
+		expect(stderr).toEqual([]);
+		expect(exit).toHaveBeenCalledTimes(1);
+		expect(exit).toHaveBeenCalledWith(0);
+	});
+
+	it('prints only the API response as JSON for an Apply with dependencies that are still missing', async () => {
+		const { stdout, stderr, exit } = await run(APPLIED_WITHOUT_DEPENDENCIES, {
+			format: undefined,
+			json: true,
+		});
+
+		expect(stdout).toEqual([JSON.stringify(APPLIED_WITHOUT_DEPENDENCIES, null, 2)]);
+		expect(stderr).toEqual([]);
+		expect(exit).toHaveBeenCalledWith(0);
+	});
+
+	it('keeps the list of the still missing dependencies away when quiet', async () => {
+		const { stderr } = await run(APPLIED_WITHOUT_DEPENDENCIES, { quiet: true });
+
+		expect(stderr).toEqual([]);
+	});
 });

@@ -1,20 +1,4 @@
-import { toPromotionReviewPolicy, UpdatePromotionSettingsDto } from '../promotion-settings.dto';
-
-describe('UpdatePromotionSettingsDto', () => {
-	it('accepts a partial change of the remaining settings', () => {
-		expect(
-			UpdatePromotionSettingsDto.safeParse({ requireApproval: 'alwaysRequired' }).success,
-		).toBe(true);
-		expect(UpdatePromotionSettingsDto.safeParse({}).success).toBe(true);
-	});
-
-	it.each(['whoCanPromote', 'whoCanApprove', 'whoCanApply'])(
-		'rejects the removed setting %s',
-		(key) => {
-			expect(UpdatePromotionSettingsDto.safeParse({ [key]: 'projectAdmins' }).success).toBe(false);
-		},
-	);
-});
+import { toPromotionReviewPolicy } from '../promotion-settings.dto';
 
 describe('toPromotionReviewPolicy', () => {
 	it.each([

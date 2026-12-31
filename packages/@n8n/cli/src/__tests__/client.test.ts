@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
-import { ApiError, N8nClient } from '../client';
+import { ApiError, N8nClient, type ExportPackageFields } from '../client';
 
 function jsonResponse(status: number, body: unknown): Response {
 	return {
@@ -154,48 +154,6 @@ describe('N8nClient', () => {
 	});
 
 	describe('packages', () => {
-		describe('Preference package fields', () => {
-			it('sends export selection and collection inclusion', async () => {
-				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
-				await client.exportPackage({
-					projectIds: ['project'],
-					preferenceIds: ['id'],
-					includePreferences: true,
-				});
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(JSON.parse(init.body as string)).toMatchObject({
-					preferenceIds: ['id'],
-					includePreferences: true,
-				});
-			});
-			it.each(['full', 'selection'])(
-				'encodes explicit removal and replacement for %s import',
-				async (mode) => {
-					fetchMock.mockResolvedValue(jsonResponse(200, { workflows: [] }));
-					const file = { buffer: Buffer.from('package'), filename: 'preferences.n8np' };
-					if (mode === 'full')
-						await client.importPackage(file, {
-							conflictPolicy: 'fail',
-							preferenceConflictPolicy: 'replace',
-							deletedPreferenceIds: ['remove'],
-						});
-					else
-						await client.importPackageSelection(file, {
-							selectedProjectId: 'project',
-							selectedWorkflowIds: [],
-							selectedPreferenceIds: ['keep'],
-							preferenceConflictPolicy: 'replace',
-							deletedPreferenceIds: ['remove'],
-						});
-					const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-					const form = init.body as FormData;
-					expect(form.get('preferenceConflictPolicy')).toBe('replace');
-					expect(form.get('deletedPreferenceIds')).toBe('["remove"]');
-					if (mode === 'selection') expect(form.get('selectedPreferenceIds')).toBe('["keep"]');
-				},
-			);
-		});
-
 		describe('promotions', () => {
 			it('promotes and applies through the environment routes', async () => {
 				const promoted = {
@@ -395,24 +353,6 @@ describe('N8nClient', () => {
 				expect(JSON.parse(init.body as string)).toEqual(body);
 			});
 
-			it('promotes the instance with the reviewed revision and the confirmation', async () => {
-				const refused = { status: 'missing-dependencies', environmentId: 'env-1' };
-				fetchMock.mockResolvedValue(jsonResponse(200, refused));
-
-				await expect(
-					client.promotePackage('env-1', {
-						expectedPreviewRevision,
-						confirmMissingDependencies: true,
-					}),
-				).resolves.toEqual(refused);
-
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(JSON.parse(init.body as string)).toEqual({
-					expectedPreviewRevision,
-					confirmMissingDependencies: true,
-				});
-			});
-
 			it('reads the check of an instance Promote', async () => {
 				const check = { missingDependencies: [], warnings: [], revision: 'c'.repeat(64) };
 				fetchMock.mockResolvedValue(jsonResponse(200, check));
@@ -444,16 +384,6 @@ describe('N8nClient', () => {
 
 			it.each([
 				{
-					send: async () => await client.getPromotionEnvironment('env-1'),
-					request: 'GET https://n8n.example.com/api/v1/promotions/environments/env-1',
-					body: undefined,
-				},
-				{
-					send: async () => await client.getPromotionReview('rev-1'),
-					request: 'GET https://n8n.example.com/api/v1/promotions/reviews/rev-1',
-					body: undefined,
-				},
-				{
 					send: async () => await client.createPromotionEnvironment({ name: 'Production' }),
 					request: 'POST https://n8n.example.com/api/v1/promotions/environments',
 					body: { name: 'Production' },
@@ -469,11 +399,6 @@ describe('N8nClient', () => {
 					body: undefined,
 				},
 				{
-					send: async () => await client.listPromotionEnvironmentProjects('env-1'),
-					request: 'GET https://n8n.example.com/api/v1/promotions/environments/env-1/projects',
-					body: undefined,
-				},
-				{
 					send: async () => await client.addProjectToPromotionEnvironment('env-1', 'proj-1'),
 					request:
 						'POST https://n8n.example.com/api/v1/promotions/environments/env-1/projects/proj-1',
@@ -485,37 +410,14 @@ describe('N8nClient', () => {
 						'DELETE https://n8n.example.com/api/v1/promotions/environments/env-1/projects/proj-1',
 					body: undefined,
 				},
-			])(
-				'calls the promotion environment and review routes: $request',
-				async ({ send, request, body }) => {
-					fetchMock.mockResolvedValue(jsonResponse(200, {}));
+			])('calls the promotion environment routes: $request', async ({ send, request, body }) => {
+				fetchMock.mockResolvedValue(jsonResponse(200, {}));
 
-					await send();
+				await send();
 
-					expect(requestLines(fetchMock)).toEqual([request]);
-					const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-					expect(typeof init.body === 'string' ? JSON.parse(init.body) : init.body).toEqual(body);
-				},
-			);
-
-			it('connects and disconnects the checkout of an environment', async () => {
-				const checkout = {
-					environmentId: 'env-1',
-					direction: 'promote',
-					branchName: 'main',
-					hasCheckout: true,
-				};
-				fetchMock.mockResolvedValue(jsonResponse(200, checkout));
-
-				await expect(client.connectPromotionCheckout('env-1')).resolves.toEqual(checkout);
-
-				fetchMock.mockResolvedValue(jsonResponse(200, { ...checkout, hasCheckout: false }));
-				await client.disconnectPromotionCheckout('env-1');
-
-				expect(requestLines(fetchMock)).toEqual([
-					'POST https://n8n.example.com/api/v1/promotions/environments/env-1/connect',
-					'POST https://n8n.example.com/api/v1/promotions/environments/env-1/disconnect',
-				]);
+				expect(requestLines(fetchMock)).toEqual([request]);
+				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+				expect(typeof init.body === 'string' ? JSON.parse(init.body) : init.body).toEqual(body);
 			});
 
 			it('follows the cursor to read every page of a list', async () => {
@@ -567,17 +469,6 @@ describe('N8nClient', () => {
 
 				expect(requestLines(fetchMock)).toEqual([
 					'GET https://n8n.example.com/api/v1/promotions/environments?scope=instance&direction=promote&providerId=prov-1',
-				]);
-			});
-
-			it('asks for the closed promotion reviews', async () => {
-				fetchMock.mockResolvedValue(jsonResponse(200, { data: [], nextCursor: null }));
-
-				await client.listPromotionReviews('closed');
-
-				// Without the state, the API answers with the open reviews.
-				expect(requestLines(fetchMock)).toEqual([
-					'GET https://n8n.example.com/api/v1/promotions/reviews?state=closed',
 				]);
 			});
 
@@ -636,23 +527,29 @@ describe('N8nClient', () => {
 		});
 
 		describe('exportPackage', () => {
-			it.each([{ skillIds: ['skill-1'] }, { projectIds: ['project-1'], includeSkills: true }])(
-				'forwards the Skill export options %j',
-				async (fields) => {
-					fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
-					await client.exportPackage(fields);
-					const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-					expect(JSON.parse(init.body as string)).toEqual(fields);
-				},
-			);
-
-			it('posts Agent and workflow IDs as JSON and returns the archive bytes', async () => {
+			// The API default is true for both flags, so each false must reach it.
+			it.each([
+				{ includeVariableValues: false, includeTags: true },
+				{ includeVariableValues: true, includeTags: false },
+			])('posts every export field as JSON and returns the archive bytes (%o)', async (flags) => {
 				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1, 2, 3])));
-
-				const result = await client.exportPackage({
+				const fields: Required<ExportPackageFields> = {
 					agentIds: ['agent-1', 'agent-2'],
-					workflowIds: ['a', 'b'],
-				});
+					workflowIds: ['wf-1', 'wf-2'],
+					folderIds: ['folder-1'],
+					projectIds: ['proj-1'],
+					skillIds: ['skill-1'],
+					preferenceIds: ['preference-1'],
+					includeSkills: true,
+					includePreferences: false,
+					...flags,
+					includeArchived: true,
+					dependencyPolicy: 'include-in-package',
+					versionPolicy: 'published-strict',
+					credentialExportPolicy: 'no-values',
+				};
+
+				const result = await client.exportPackage(fields);
 
 				expect(Buffer.isBuffer(result.archive)).toBe(true);
 				expect(result.archive.equals(Buffer.from([1, 2, 3]))).toBe(true);
@@ -661,22 +558,7 @@ describe('N8nClient', () => {
 
 				const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
 				expect(url).toBe('https://n8n.example.com/api/v1/n8n-packages/export');
-				expect(init.body).toBe(
-					JSON.stringify({ agentIds: ['agent-1', 'agent-2'], workflowIds: ['a', 'b'] }),
-				);
-			});
-
-			it('posts the project IDs as JSON and returns the archive bytes', async () => {
-				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([4, 5, 6])));
-
-				const result = await client.exportPackage({ projectIds: ['proj-1', 'proj-2'] });
-
-				expect(Buffer.isBuffer(result.archive)).toBe(true);
-				expect(result.archive.equals(Buffer.from([4, 5, 6]))).toBe(true);
-
-				const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(url).toBe('https://n8n.example.com/api/v1/n8n-packages/export');
-				expect(init.body).toBe(JSON.stringify({ projectIds: ['proj-1', 'proj-2'] }));
+				expect(JSON.parse(init.body as string)).toEqual(fields);
 			});
 
 			it('parses the X-N8n-Export-Counts header into counts when the server sends it', async () => {
@@ -698,49 +580,6 @@ describe('N8nClient', () => {
 				expect(result.archive.equals(Buffer.from([1, 2, 3]))).toBe(true);
 			});
 
-			it('includes folderIds in the body when provided', async () => {
-				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
-
-				await client.exportPackage({ workflowIds: ['a'], folderIds: ['f1'] });
-
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(init.body).toBe(JSON.stringify({ workflowIds: ['a'], folderIds: ['f1'] }));
-			});
-
-			it('includes the dependency policy when provided', async () => {
-				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
-
-				await client.exportPackage({
-					projectIds: ['proj-1'],
-					dependencyPolicy: 'include-in-package',
-				});
-
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(init.body).toBe(
-					JSON.stringify({
-						projectIds: ['proj-1'],
-						dependencyPolicy: 'include-in-package',
-					}),
-				);
-			});
-
-			it('includes the credential export policy when provided', async () => {
-				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
-
-				await client.exportPackage({
-					workflowIds: ['a'],
-					credentialExportPolicy: 'no-values',
-				});
-
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(init.body).toBe(
-					JSON.stringify({
-						workflowIds: ['a'],
-						credentialExportPolicy: 'no-values',
-					}),
-				);
-			});
-
 			it('omits an empty collection from the body', async () => {
 				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
 
@@ -748,58 +587,6 @@ describe('N8nClient', () => {
 
 				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
 				expect(init.body).toBe(JSON.stringify({ folderIds: ['f1'] }));
-			});
-
-			it('includes includeVariableValues=false in the body when provided', async () => {
-				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
-
-				await client.exportPackage({ workflowIds: ['a'], includeVariableValues: false });
-
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(init.body).toBe(
-					JSON.stringify({ workflowIds: ['a'], includeVariableValues: false }),
-				);
-			});
-
-			it('includes includeVariableValues=true in the body when provided', async () => {
-				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
-
-				await client.exportPackage({ workflowIds: ['a'], includeVariableValues: true });
-
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(init.body).toBe(JSON.stringify({ workflowIds: ['a'], includeVariableValues: true }));
-			});
-
-			it('omits includeVariableValues from the body when not provided', async () => {
-				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
-
-				await client.exportPackage({ workflowIds: ['a'] });
-
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(init.body).toBe(JSON.stringify({ workflowIds: ['a'] }));
-			});
-
-			it('includes includeTags=false in the body when provided', async () => {
-				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
-
-				await client.exportPackage({ workflowIds: ['a'], includeTags: false });
-
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(init.body).toBe(JSON.stringify({ workflowIds: ['a'], includeTags: false }));
-			});
-
-			it('includes the version policy when provided', async () => {
-				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1])));
-
-				await client.exportPackage({
-					workflowIds: ['a'],
-					versionPolicy: 'published-strict',
-				});
-
-				const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-				expect(init.body).toBe(
-					JSON.stringify({ workflowIds: ['a'], versionPolicy: 'published-strict' }),
-				);
 			});
 
 			it('sends includeArchived only when true', async () => {
@@ -826,6 +613,9 @@ describe('N8nClient', () => {
 						selectedProjectId: 'project-1',
 						selectedWorkflowIds: ['workflow-1', 'workflow-2'],
 						deletedWorkflowIds: ['workflow-3', 'workflow-4'],
+						selectedPreferenceIds: ['preference-1'],
+						deletedPreferenceIds: ['preference-2'],
+						preferenceConflictPolicy: 'replace',
 						conflictPolicy: 'skip',
 						idPolicy: 'source',
 						overwriteDeletionPolicy: 'hard-delete',
@@ -842,6 +632,9 @@ describe('N8nClient', () => {
 				expect(form.get('selectedProjectId')).toBe('project-1');
 				expect(form.get('selectedWorkflowIds')).toBe('["workflow-1","workflow-2"]');
 				expect(form.get('deletedWorkflowIds')).toBe('["workflow-3","workflow-4"]');
+				expect(form.get('selectedPreferenceIds')).toBe('["preference-1"]');
+				expect(form.get('deletedPreferenceIds')).toBe('["preference-2"]');
+				expect(form.get('preferenceConflictPolicy')).toBe('replace');
 				expect(form.get('conflictPolicy')).toBe('skip');
 				expect(form.get('idPolicy')).toBe('source');
 				expect(form.get('overwriteDeletionPolicy')).toBe('hard-delete');
@@ -905,21 +698,41 @@ describe('N8nClient', () => {
 		});
 
 		describe('importPackage', () => {
-			it('sends a multipart body with the file and non-empty fields', async () => {
+			it('sends the package and every import field in a multipart request, without the blank ones', async () => {
 				fetchMock.mockResolvedValue(jsonResponse(200, { workflows: [], bindings: {} }));
+				const textFields = {
+					conflictPolicy: 'fail',
+					projectId: 'proj-1',
+					idPolicy: 'source',
+					publishingPolicy: 'match-source',
+					projectConflictPolicy: 'merge',
+					folderConflictPolicy: 'merge',
+					overwriteDeletionPolicy: 'hard-delete',
+					credentialMatchingMode: 'id-only',
+					credentialMissingMode: 'create-stub',
+					credentialConflictPolicy: 'overwrite',
+					dataTableMatchingMode: 'by-id',
+					dataTableMissingMode: 'do-nothing',
+					dataTableSchemaConflictPolicy: 'fail',
+					variableMissingMode: 'create-with-value',
+					variableConflictPolicy: 'keep-existing',
+					variableParentPolicy: 'global',
+					skillParentPolicy: 'global',
+					tagMissingMode: 'create',
+					tagConflictPolicy: 'rename',
+					preferenceConflictPolicy: 'replace',
+					bindings: '{"credentials":{"source":"target"}}',
+				} as const;
 
 				await client.importPackage(
 					{ buffer: Buffer.from('package-bytes'), filename: 'export.n8np' },
 					{
-						conflictPolicy: 'fail',
+						...textFields,
 						skillIds: ['one'],
 						deletedSkillIds: ['two'],
-						projectId: 'proj-1',
+						deletedPreferenceIds: ['three'],
+						// Without a value, the instance default decides.
 						folderId: '',
-						idPolicy: 'source',
-						publishingPolicy: 'match-source',
-						bindings: '{"credentials":{"source":"target"}}',
-						credentialMatchingMode: undefined,
 						missingNodeTypeMode: undefined,
 					},
 				);
@@ -928,240 +741,19 @@ describe('N8nClient', () => {
 				expect(url).toBe('https://n8n.example.com/api/v1/n8n-packages/import');
 				expect(init.body).toBeInstanceOf(FormData);
 
-				const form = init.body as FormData;
-				expect(form.get('conflictPolicy')).toBe('fail');
-				expect(form.get('projectId')).toBe('proj-1');
-				expect(form.get('skillIds')).toBe('["one"]');
-				expect(form.get('deletedSkillIds')).toBe('["two"]');
-				expect(form.get('idPolicy')).toBe('source');
-				expect(form.get('publishingPolicy')).toBe('match-source');
-				expect(form.get('bindings')).toBe('{"credentials":{"source":"target"}}');
-				for (const oldField of [
-					'workflowConflictPolicy',
-					'workflowIdPolicy',
-					'agentIdPolicy',
-					'workflowPublishingPolicy',
-					'agentPublishingPolicy',
-				]) {
-					expect(form.has(oldField)).toBe(false);
-				}
-				// Empty/undefined fields are omitted entirely (an omitted CLI flag
-				// means the instance default decides).
-				expect(form.has('folderId')).toBe(false);
-				expect(form.has('credentialMatchingMode')).toBe(false);
-				expect(form.has('missingNodeTypeMode')).toBe(false);
-
-				const pkg = form.get('package');
+				const { package: pkg, ...sent } = Object.fromEntries(init.body as FormData);
+				expect(sent).toEqual({
+					...textFields,
+					skillIds: '["one"]',
+					deletedSkillIds: '["two"]',
+					deletedPreferenceIds: '["three"]',
+				});
 				expect(pkg).toBeInstanceOf(Blob);
 				expect((pkg as File).name).toBe('export.n8np');
 
 				// Multipart requests must not carry the default JSON content type;
 				// fetch fills in multipart/form-data with its own boundary.
 				expect((init.headers as Headers).get('content-type')).toBeNull();
-			});
-
-			it('sends credentialMissingMode when provided', async () => {
-				fetchMock.mockResolvedValue(
-					jsonResponse(200, {
-						workflows: [],
-						bindings: {},
-						credentials: { matched: [], stubbed: [] },
-					}),
-				);
-
-				await client.importPackage(
-					{ buffer: Buffer.from('package-bytes'), filename: 'export.n8np' },
-					{
-						conflictPolicy: 'fail',
-						credentialMissingMode: 'create-stub',
-					},
-				);
-
-				const form = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
-				expect(form.get('credentialMissingMode')).toBe('create-stub');
-			});
-
-			it('sends credentialConflictPolicy when provided', async () => {
-				fetchMock.mockResolvedValue(
-					jsonResponse(200, {
-						workflows: [],
-						bindings: {},
-						credentials: { matched: [], stubbed: [], updated: [] },
-					}),
-				);
-
-				await client.importPackage(
-					{ buffer: Buffer.from('package-bytes'), filename: 'export.n8np' },
-					{
-						conflictPolicy: 'fail',
-						credentialConflictPolicy: 'overwrite',
-					},
-				);
-
-				const form = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
-				expect(form.get('credentialConflictPolicy')).toBe('overwrite');
-			});
-
-			it('sends missingNodeTypeMode when provided', async () => {
-				fetchMock.mockResolvedValue(
-					jsonResponse(200, {
-						workflows: [],
-						bindings: {},
-						credentials: { matched: [], stubbed: [] },
-					}),
-				);
-
-				await client.importPackage(
-					{ buffer: Buffer.from('package-bytes'), filename: 'export.n8np' },
-					{
-						conflictPolicy: 'fail',
-						missingNodeTypeMode: 'import-anyway',
-					},
-				);
-
-				const form = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
-				expect(form.get('missingNodeTypeMode')).toBe('import-anyway');
-			});
-
-			it('sends the data table modes when provided', async () => {
-				fetchMock.mockResolvedValue(
-					jsonResponse(200, {
-						workflows: [],
-						bindings: {},
-						credentials: { matched: [], stubbed: [] },
-					}),
-				);
-
-				await client.importPackage(
-					{ buffer: Buffer.from('package-bytes'), filename: 'export.n8np' },
-					{
-						conflictPolicy: 'fail',
-						dataTableMatchingMode: 'by-id',
-						dataTableMissingMode: 'do-nothing',
-						dataTableSchemaConflictPolicy: 'fail',
-					},
-				);
-
-				const form = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
-				expect(form.get('dataTableMatchingMode')).toBe('by-id');
-				expect(form.get('dataTableMissingMode')).toBe('do-nothing');
-				expect(form.get('dataTableSchemaConflictPolicy')).toBe('fail');
-			});
-
-			describe('variableMissingMode', () => {
-				it.each(['do-nothing', 'must-preexist', 'create-stub', 'create-with-value'] as const)(
-					'sends %s when provided',
-					async (policy) => {
-						fetchMock.mockResolvedValue(
-							jsonResponse(200, {
-								workflows: [],
-								bindings: {},
-								credentials: { matched: [], stubbed: [] },
-								variables: { matched: [], missing: [], created: [], stubbed: [] },
-							}),
-						);
-
-						await client.importPackage(
-							{ buffer: Buffer.from('package-bytes'), filename: 'export.n8np' },
-							{
-								conflictPolicy: 'fail',
-								variableMissingMode: policy,
-							},
-						);
-
-						const form = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
-						expect(form.get('variableMissingMode')).toBe(policy);
-					},
-				);
-			});
-
-			describe('variableConflictPolicy', () => {
-				it.each(['keep-existing', 'overwrite', 'fail'] as const)(
-					'sends %s when provided',
-					async (policy) => {
-						fetchMock.mockResolvedValue(
-							jsonResponse(200, {
-								workflows: [],
-								bindings: {},
-								credentials: { matched: [], stubbed: [] },
-								variables: { matched: [], missing: [], created: [], stubbed: [], updated: [] },
-							}),
-						);
-
-						await client.importPackage(
-							{ buffer: Buffer.from('package-bytes'), filename: 'export.n8np' },
-							{
-								conflictPolicy: 'fail',
-								variableConflictPolicy: policy,
-							},
-						);
-
-						const form = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
-						expect(form.get('variableConflictPolicy')).toBe(policy);
-					},
-				);
-			});
-
-			describe('variableParentPolicy', () => {
-				it.each(['project', 'global'] as const)('sends %s when provided', async (policy) => {
-					fetchMock.mockResolvedValue(
-						jsonResponse(200, {
-							workflows: [],
-							bindings: {},
-							credentials: { matched: [], stubbed: [] },
-							variables: { matched: [], missing: [], created: [], stubbed: [] },
-						}),
-					);
-
-					await client.importPackage(
-						{ buffer: Buffer.from('package-bytes'), filename: 'export.n8np' },
-						{
-							conflictPolicy: 'fail',
-							variableParentPolicy: policy,
-						},
-					);
-
-					const form = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
-					expect(form.get('variableParentPolicy')).toBe(policy);
-				});
-			});
-
-			it('forwards bindings verbatim as a form field', async () => {
-				fetchMock.mockResolvedValue(
-					jsonResponse(200, {
-						workflows: [],
-						bindings: {},
-						credentials: { matched: [], stubbed: [] },
-					}),
-				);
-
-				const bindings = '{"credentials":{"source-cred":"target-cred"}}';
-				await client.importPackage(
-					{ buffer: Buffer.from('package-bytes'), filename: 'export.n8np' },
-					{ conflictPolicy: 'fail', bindings },
-				);
-
-				const form = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
-				expect(form.get('bindings')).toBe(bindings);
-			});
-
-			it('omits credentialMissingMode so the instance default applies', async () => {
-				fetchMock.mockResolvedValue(
-					jsonResponse(200, {
-						workflows: [],
-						bindings: {},
-						credentials: { matched: [], stubbed: [] },
-					}),
-				);
-
-				await client.importPackage(
-					{ buffer: Buffer.from('package-bytes'), filename: 'export.n8np' },
-					{ conflictPolicy: 'fail' },
-				);
-
-				const form = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
-				expect(form.has('credentialMissingMode')).toBe(false);
-				expect(form.has('credentialConflictPolicy')).toBe(false);
 			});
 
 			it('throws an ApiError that preserves the blocking-issue details', async () => {

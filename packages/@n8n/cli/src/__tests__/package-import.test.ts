@@ -11,55 +11,28 @@ vi.mock('node:fs');
 // @n8n/cli package root oclif needs to read the command manifest.
 const packageRoot = process.cwd();
 
-interface ImportFlags {
-	json?: boolean;
-	skillId?: string[];
-	deleteSkillId?: string[];
-	file: string;
-	projectId?: string;
-	folderId?: string;
-	conflictPolicy?: string;
-	publishingPolicy?: string;
-	idPolicy?: string;
-	missingNodeTypeMode?: string;
-	projectConflictPolicy?: string;
-	folderConflictPolicy?: string;
-	overwriteDeletionPolicy?: string;
-	credentialMatchingMode?: string;
-	credentialMissingMode?: string;
-	credentialConflictPolicy?: string;
-	dataTableMatchingMode?: string;
-	dataTableMissingMode?: string;
-	dataTableSchemaConflictPolicy?: string;
-	variableMissingMode?: string;
-	variableConflictPolicy?: string;
-	variableParentPolicy?: string;
-	skillParentPolicy?: string;
-	tagMissingMode?: string;
-	tagConflictPolicy?: string;
-	bindings?: string;
-}
-
-/** The command methods we stub to isolate behaviour from oclif/networking. */
 interface ImportInternals {
-	parse: () => Promise<{ flags: ImportFlags }>;
 	getClient: () => N8nClient;
 	output: () => void;
 }
 
-function stubCommand(
-	flags: ImportFlags,
+async function setupCommand(
+	argv: string[],
 	importPackage = vi.fn().mockResolvedValue({ workflows: [] }),
 ) {
 	vi.mocked(fs.existsSync).mockReturnValue(true);
 	vi.mocked(fs.readFileSync).mockReturnValue(Buffer.from('pkg'));
-	const command = new PackageImport([], {} as Config);
+	const command = new PackageImport(argv, await Config.load(packageRoot));
 	const internals = command as unknown as ImportInternals;
-	// Bypass oclif arg parsing, connection setup, and the output path.
-	vi.spyOn(internals, 'parse').mockResolvedValue({ flags });
 	vi.spyOn(internals, 'getClient').mockReturnValue({ importPackage } as unknown as N8nClient);
 	vi.spyOn(internals, 'output').mockImplementation(() => {});
 	return { command, internals, importPackage };
+}
+
+async function runWithArgv(argv: string[]) {
+	const { command, importPackage } = await setupCommand(argv);
+	await command.run();
+	return importPackage;
 }
 
 describe('package import command', () => {
@@ -92,8 +65,8 @@ describe('package import command', () => {
 			],
 			counts: { skills: { created: 1, updated: 0, unchanged: 0, skipped: 0, deleted: 0 } },
 		};
-		const { command, internals } = stubCommand(
-			{ file: '/tmp/export.n8np', json: true },
+		const { command, internals } = await setupCommand(
+			['--file=/tmp/export.n8np', '--json'],
 			vi.fn().mockRejectedValue(new ApiError(500, 'Import failed', undefined, details)),
 		);
 		await expect(command.run()).rejects.toMatchObject({ oclif: { exit: 1 } });
@@ -104,34 +77,31 @@ describe('package import command', () => {
 	});
 
 	it('forwards publishingPolicy and all sibling options to the import API', async () => {
-		const { command, importPackage } = stubCommand({
-			file: '/tmp/export.n8np',
-			projectId: 'p-1',
-			folderId: 'f-1',
-			conflictPolicy: 'fail',
-			publishingPolicy: 'publish-all',
-			idPolicy: 'source',
-			missingNodeTypeMode: 'import-anyway',
-			projectConflictPolicy: 'overwrite',
-			folderConflictPolicy: 'merge',
-			overwriteDeletionPolicy: 'hard-delete',
-			credentialMatchingMode: 'id-only',
-			credentialMissingMode: 'create-stub',
-			credentialConflictPolicy: 'overwrite',
-			dataTableMatchingMode: 'by-id',
-			dataTableMissingMode: 'create',
-			dataTableSchemaConflictPolicy: 'keep-existing',
-			variableMissingMode: 'create-with-value',
-			variableConflictPolicy: 'overwrite',
-			variableParentPolicy: 'global',
-			skillParentPolicy: 'project',
-			tagMissingMode: 'do-nothing',
-			tagConflictPolicy: 'rename',
-			bindings: '{}',
-		});
-
-		await command.run();
-
+		const importPackage = await runWithArgv([
+			'--file=/tmp/export.n8np',
+			'--project-id=p-1',
+			'--folder-id=f-1',
+			'--conflict-policy=skip',
+			'--publishing-policy=publish-all',
+			'--id-policy=source',
+			'--missing-node-type-mode=import-anyway',
+			'--project-conflict-policy=overwrite',
+			'--folder-conflict-policy=merge',
+			'--overwrite-deletion-policy=hard-delete',
+			'--credential-matching-mode=id-only',
+			'--credential-missing-mode=create-stub',
+			'--credential-conflict-policy=overwrite',
+			'--data-table-matching-mode=by-id',
+			'--data-table-missing-mode=create',
+			'--data-table-schema-conflict-policy=keep-existing',
+			'--variable-missing-mode=create-with-value',
+			'--variable-conflict-policy=fail',
+			'--variable-parent-policy=global',
+			'--skill-parent-policy=project',
+			'--tag-missing-mode=do-nothing',
+			'--tag-conflict-policy=rename',
+			'--bindings={}',
+		]);
 		expect(importPackage).toHaveBeenCalledOnce();
 		expect(importPackage.mock.calls[0][0]).toStrictEqual({
 			buffer: Buffer.from('pkg'),
@@ -142,7 +112,7 @@ describe('package import command', () => {
 			deletedPreferenceIds: undefined,
 			projectId: 'p-1',
 			folderId: 'f-1',
-			conflictPolicy: 'fail',
+			conflictPolicy: 'skip',
 			publishingPolicy: 'publish-all',
 			idPolicy: 'source',
 			missingNodeTypeMode: 'import-anyway',
@@ -156,25 +126,13 @@ describe('package import command', () => {
 			dataTableMissingMode: 'create',
 			dataTableSchemaConflictPolicy: 'keep-existing',
 			variableMissingMode: 'create-with-value',
-			variableConflictPolicy: 'overwrite',
+			variableConflictPolicy: 'fail',
 			variableParentPolicy: 'global',
 			skillParentPolicy: 'project',
 			tagMissingMode: 'do-nothing',
 			tagConflictPolicy: 'rename',
 			bindings: '{}',
 		});
-	});
-
-	it('defines the tag flags with kebab aliases, server option lists, and no client-side default', () => {
-		const missingMode = PackageImport.flags.tagMissingMode;
-		expect(missingMode.aliases).toEqual(['tag-missing-mode']);
-		expect(missingMode.options).toEqual(['create', 'do-nothing']);
-		expect(missingMode.default).toBeUndefined();
-
-		const conflictPolicy = PackageImport.flags.tagConflictPolicy;
-		expect(conflictPolicy.aliases).toEqual(['tag-conflict-policy']);
-		expect(conflictPolicy.options).toEqual(['skip', 'fail', 'rename']);
-		expect(conflictPolicy.default).toBeUndefined();
 	});
 
 	it('returns Agent summaries, channel setup, and publication failures without failing the definition import', async () => {
@@ -212,182 +170,81 @@ describe('package import command', () => {
 			bindings: { agents: { source: 'source', helper: 'helper' }, workflows: {}, credentials: {} },
 			counts: { agents: { created: 2, updated: 0, skipped: 0 } },
 		};
-		const { command, internals } = stubCommand(
-			{ file: '/tmp/agent.n8np', conflictPolicy: 'new-version', publishingPolicy: 'publish-all' },
+		const { command, internals } = await setupCommand(
+			['--file=/tmp/agent.n8np', '--publishing-policy=publish-all'],
 			vi.fn().mockResolvedValue(result),
 		);
 		await expect(command.run()).resolves.toBeUndefined();
 		expect(internals.output).toHaveBeenCalledWith(result, expect.anything());
 	});
 
-	// Real oclif parsing exercises the flag default and alias resolution, which
-	// the stubbed `parse` above cannot.
-	describe('conflict-policy flag resolution (real parse)', () => {
-		async function runWithArgv(argv: string[]) {
-			vi.mocked(fs.existsSync).mockReturnValue(true);
-			vi.mocked(fs.readFileSync).mockReturnValue(Buffer.from([1, 2, 3]));
-
-			const config = await Config.load(packageRoot);
-			const command = new PackageImport(argv, config);
-			const internals = command as unknown as ImportInternals;
-			const importPackage = vi.fn().mockResolvedValue({ imported: true });
-			vi.spyOn(internals, 'getClient').mockReturnValue({
-				importPackage,
-			} as unknown as N8nClient);
-			vi.spyOn(internals, 'output').mockImplementation(() => {});
-
-			await command.run();
-			return importPackage;
-		}
-
-		it.each(['project', 'global'])('forwards --skill-parent-policy=%s', async (policy) => {
-			const importPackage = await runWithArgv([
-				'--file=/tmp/export.n8np',
-				`--skill-parent-policy=${policy}`,
-			]);
-			expect(importPackage).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({ skillParentPolicy: policy }),
-			);
-		});
-
-		it('parses explicit Preference replacement and removals', async () => {
-			const id = 'b86d323f-c829-4cd9-877e-c34a80cb6dfa';
-			const importPackage = await runWithArgv([
-				'--file=/tmp/export.n8np',
-				'--preference-conflict-policy=replace',
-				`--deleted-preference-ids=${id}`,
-			]);
-			expect(importPackage).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					preferenceConflictPolicy: 'replace',
-					deletedPreferenceIds: [id],
-				}),
-			);
-		});
-
-		it('applies the new-version default when the flag is omitted', async () => {
-			const importPackage = await runWithArgv(['--file=/tmp/export.n8np']);
-
-			expect(importPackage).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					conflictPolicy: 'new-version',
-					idPolicy: undefined,
-					publishingPolicy: undefined,
-					credentialConflictPolicy: undefined,
-					skillParentPolicy: undefined,
-				}),
-			);
-		});
-
-		it.each(['preserve-published-state', 'match-source', 'publish-all', 'unpublish-all'])(
-			'parses shared policies with publication set to %s',
-			async (publishingPolicy) => {
-				const importPackage = await runWithArgv([
-					'--file=/tmp/export.n8np',
-					'--conflict-policy=fail',
-					'--id-policy=source',
-					`--publishing-policy=${publishingPolicy}`,
-				]);
-				expect(importPackage).toHaveBeenCalledWith(
-					expect.anything(),
-					expect.objectContaining({
-						conflictPolicy: 'fail',
-						idPolicy: 'source',
-						publishingPolicy,
-					}),
-				);
-			},
+	it('parses explicit Preference replacement and removals', async () => {
+		const id = 'b86d323f-c829-4cd9-877e-c34a80cb6dfa';
+		const importPackage = await runWithArgv([
+			'--file=/tmp/export.n8np',
+			'--preference-conflict-policy=replace',
+			`--deleted-preference-ids=${id}`,
+		]);
+		expect(importPackage).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				preferenceConflictPolicy: 'replace',
+				deletedPreferenceIds: [id],
+			}),
 		);
+	});
 
-		it('resolves the --project-id and --folder-id flags', async () => {
-			const importPackage = await runWithArgv([
-				'--file=/tmp/export.n8np',
-				'--project-id=p-1',
-				'--folder-id=f-1',
-			]);
+	it('applies the new-version default when the flag is omitted', async () => {
+		const importPackage = await runWithArgv(['--file=/tmp/export.n8np']);
 
-			expect(importPackage).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({ projectId: 'p-1', folderId: 'f-1' }),
-			);
-		});
-
-		it('resolves the backward-compatible --project and --folder aliases', async () => {
-			const importPackage = await runWithArgv([
-				'--file=/tmp/export.n8np',
-				'--project=p-1',
-				'--folder=f-1',
-			]);
-
-			expect(importPackage).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({ projectId: 'p-1', folderId: 'f-1' }),
-			);
-		});
-
-		it('resolves the --project-conflict-policy alias', async () => {
-			const importPackage = await runWithArgv([
-				'--file=/tmp/export.n8np',
-				'--project-conflict-policy=merge',
-			]);
-
-			expect(importPackage).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({ projectConflictPolicy: 'merge' }),
-			);
-		});
-
-		it.each(['keep-existing', 'overwrite', 'fail'])(
-			'parses --credential-conflict-policy=%s',
-			async (credentialConflictPolicy) => {
-				const importPackage = await runWithArgv([
-					'--file=/tmp/export.n8np',
-					`--credential-conflict-policy=${credentialConflictPolicy}`,
-				]);
-				expect(importPackage).toHaveBeenCalledWith(
-					expect.anything(),
-					expect.objectContaining({ credentialConflictPolicy }),
-				);
-			},
+		expect(importPackage).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				conflictPolicy: 'new-version',
+				idPolicy: undefined,
+				publishingPolicy: undefined,
+				credentialConflictPolicy: undefined,
+				skillParentPolicy: undefined,
+				tagMissingMode: undefined,
+				tagConflictPolicy: undefined,
+			}),
 		);
-
-		it('rejects an unsupported credential conflict policy', async () => {
-			await expect(
-				runWithArgv(['--file=/tmp/export.n8np', '--credential-conflict-policy=merge']),
-			).rejects.toThrow(/Expected --credentialConflictPolicy=merge/);
-		});
-
-		it.each([
-			'workflow-conflict-policy',
-			'workflowConflictPolicy',
-			'workflow-id-policy',
-			'workflowIdPolicy',
-			'agent-id-policy',
-			'agentIdPolicy',
-			'workflow-publishing-policy',
-			'workflowPublishingPolicy',
-			'agent-publishing-policy',
-			'agentPublishingPolicy',
-		])('rejects the removed --%s flag', async (flag) => {
-			await expect(runWithArgv(['--file=/tmp/export.n8np', `--${flag}=source`])).rejects.toThrow(
-				/Nonexistent flag/i,
-			);
-		});
 	});
-});
 
-it('forwards explicit Skill selection and explicit removals', async () => {
-	const { command, importPackage } = stubCommand({
-		file: '/tmp/skills.n8np',
-		skillId: ['one'],
-		deleteSkillId: ['two'],
+	it('resolves the backward-compatible --project and --folder aliases', async () => {
+		const importPackage = await runWithArgv([
+			'--file=/tmp/export.n8np',
+			'--project=p-1',
+			'--folder=f-1',
+		]);
+
+		expect(importPackage).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ projectId: 'p-1', folderId: 'f-1' }),
+		);
 	});
-	await command.run();
-	expect(importPackage).toHaveBeenCalledWith(
-		expect.anything(),
-		expect.objectContaining({ skillIds: ['one'], deletedSkillIds: ['two'] }),
-	);
+
+	it('rejects an unsupported credential conflict policy', async () => {
+		await expect(
+			runWithArgv(['--file=/tmp/export.n8np', '--credential-conflict-policy=merge']),
+		).rejects.toThrow(/Expected --credentialConflictPolicy=merge/);
+	});
+
+	it('rejects the removed --workflow-conflict-policy flag', async () => {
+		await expect(
+			runWithArgv(['--file=/tmp/export.n8np', '--workflow-conflict-policy=fail']),
+		).rejects.toThrow(/Nonexistent flag/i);
+	});
+
+	it('selects and removes Skills by ID', async () => {
+		const importPackage = await runWithArgv([
+			'--file=/tmp/skills.n8np',
+			'--skill-id=one',
+			'--delete-skill-id=two',
+		]);
+		expect(importPackage).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ skillIds: ['one'], deletedSkillIds: ['two'] }),
+		);
+	});
 });

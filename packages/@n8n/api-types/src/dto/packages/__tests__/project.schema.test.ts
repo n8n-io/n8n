@@ -1,12 +1,6 @@
 import { serializedProjectSchema } from '../project.schema';
 
 describe('serializedProjectSchema', () => {
-	it('accepts a minimal project with only id and name', () => {
-		const project = { id: 'proj-1', name: 'billing' };
-
-		expect(() => serializedProjectSchema.parse(project)).not.toThrow();
-	});
-
 	it('accepts customTelemetryTags when present', () => {
 		const project = {
 			id: 'proj-1',

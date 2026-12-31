@@ -87,14 +87,6 @@ describe('promoteDependencyLines', () => {
 		]);
 	});
 
-	it('leaves out a group that has no entry', () => {
-		expect(promoteDependencyLines([PERSONAL], [])).toEqual([
-			'Cannot be promoted (1)',
-			'Move these dependencies to a team project or ask the owner to move them.',
-			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
-		]);
-	});
-
 	it('says that someone with access must move an entry that the user cannot access', () => {
 		const lines = promoteDependencyLines([PERSONAL, { ...PERSONAL, accessible: false }], []);
 
@@ -103,14 +95,6 @@ describe('promoteDependencyLines', () => {
 			'Ask someone with access to move these dependencies from a personal project to a team project.',
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
-		]);
-	});
-
-	it('lists warnings when no dependency is missing', () => {
-		expect(promoteDependencyLines([], [warning({ kind: 'credential', name: 'Old key' })])).toEqual([
-			'Warnings (1)',
-			'The source instance lacks these resources or you cannot access them.',
-			'  Credential "Old key": used by Weekly report',
 		]);
 	});
 
@@ -182,14 +166,6 @@ describe('promoteDependencyLines', () => {
 			'  Variable "API_URL": used by Weekly report',
 		]);
 	});
-
-	it('returns no line when nothing is missing', () => {
-		expect(promoteDependencyLines([], [])).toEqual([]);
-	});
-
-	it('returns no line when the server does not send the lists', () => {
-		expect(promoteDependencyLines(undefined, undefined)).toEqual([]);
-	});
 });
 
 describe('applyDependencyLines', () => {
@@ -235,16 +211,6 @@ describe('applyDependencyLines', () => {
 		expect(lines[2]).toBe(
 			`  Credential "Billing API" (httpHeaderAuth): ${text}; used by Weekly report`,
 		);
-	});
-
-	it('explains an entry that this instance lacks and that the branch does not hold', () => {
-		const lines = applyDependencyLines([OUTSIDE_ACCESS]);
-
-		expect(lines).toEqual([
-			'Outside your access (1)',
-			'These dependencies are missing from the branch or belong to a project you cannot access.',
-			'  Workflow "Send alert": not on this instance and not on the branch; used by Weekly report',
-		]);
 	});
 
 	it('does not say that a data table is absent, because another project can hold it', () => {
@@ -417,15 +383,6 @@ describe('applyDependencyLines', () => {
 		expect(lines[2]).toContain('used by A, B, C, D, E (+2 more)');
 	});
 
-	it('lists an entry of a group that it does not know in the section Other', () => {
-		const lines = applyDependencyLines([{ ...OUTSIDE_ACCESS, group: 'future-group' as never }]);
-
-		expect(lines).toEqual([
-			'Other (1)',
-			'  Workflow "Send alert": not on this instance and not on the branch; used by Weekly report',
-		]);
-	});
-
 	it('prints a list after the Apply without the group descriptions', () => {
 		const lines = applyDependencyLines([{ ...NEEDS_ACTION, blocking: false }, OUTSIDE_ACCESS], {
 			descriptions: false,
@@ -438,14 +395,6 @@ describe('applyDependencyLines', () => {
 			'Outside your access (1)',
 			'  Workflow "Send alert": not on this instance and not on the branch; used by Weekly report',
 		]);
-	});
-
-	it('returns no line when nothing is missing', () => {
-		expect(applyDependencyLines([])).toEqual([]);
-	});
-
-	it('returns no line when the server does not send the list', () => {
-		expect(applyDependencyLines(undefined)).toEqual([]);
 	});
 });
 

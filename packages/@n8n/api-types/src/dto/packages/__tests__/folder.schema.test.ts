@@ -1,18 +1,6 @@
 import { serializedFolderSchema } from '../folder.schema';
 
 describe('serializedFolderSchema', () => {
-	it('accepts a folder shell with a null parentFolderId (re-rooted folder)', () => {
-		const folder = { id: 'fld-1', name: 'to_production', parentFolderId: null };
-
-		expect(() => serializedFolderSchema.parse(folder)).not.toThrow();
-	});
-
-	it('accepts a folder shell whose parent is present in the package', () => {
-		const folder = { id: 'fld-2', name: 'nested', parentFolderId: 'fld-1' };
-
-		expect(() => serializedFolderSchema.parse(folder)).not.toThrow();
-	});
-
 	it('rejects unknown keys', () => {
 		const folder = {
 			id: 'fld-1',

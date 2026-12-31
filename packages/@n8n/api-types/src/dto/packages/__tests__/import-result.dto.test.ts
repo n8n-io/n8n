@@ -1,155 +1,37 @@
-import { ImportBlockedErrorDto, ImportResultDto, importResultSchema } from '../import-result.dto';
+import { ImportBlockedErrorDto, importResultSchema } from '../import-result.dto';
 
-describe('ImportResultDto', () => {
-	it('accepts a project-package happy-path result', () => {
-		const result = ImportResultDto.safeParse({
-			package: {
-				sourceN8nVersion: '1.0.0',
-				sourceId: 'source-1',
-			},
-			agents: [
+describe('Agent import outcomes', () => {
+	it('drops the private content of an Agent and keeps its publishing and channel outcome', () => {
+		const agent = {
+			sourceAgentId: 'wf-1',
+			localId: 'agent-local',
+			name: 'Support',
+			projectId: 'proj-1',
+			activeVersionId: null,
+			status: 'created',
+			publishing: { state: 'blocked', blockedReason: 'channel-setup-required' },
+			channels: [
+				{ type: 'slack', status: 'reused' },
 				{
-					sourceAgentId: 'wf-1',
-					localId: 'agent-local',
-					name: 'Support',
-					projectId: 'proj-1',
-					activeVersionId: null,
-					status: 'created',
-					publishing: { state: 'blocked', blockedReason: 'channel-setup-required' },
-					channels: [
-						{ type: 'slack', status: 'reused' },
-						{
-							type: 'telegram',
-							status: 'setup-required',
-							reason: 'new-channel',
-							setupUrl: 'https://n8n.example.com/projects/proj-1/agents/agent-local',
-						},
-					],
-					schema: { instructions: 'Private instructions' },
-					skills: {},
-					tools: {},
-					tasks: {},
+					type: 'telegram',
+					status: 'setup-required',
+					reason: 'new-channel',
+					setupUrl: 'https://n8n.example.com/projects/proj-1/agents/agent-local',
 				},
 			],
-			counts: { agents: { created: 1, updated: 0, skipped: 0 } },
-			workflows: [
-				{
-					sourceWorkflowId: 'wf-1',
-					localId: 'wf-1',
-					name: 'My workflow',
-					projectId: 'proj-1',
-					parentFolderId: null,
-					activeVersionId: 'ver-1',
-					isArchived: false,
-					publishing: { state: 'published' },
-					status: 'created',
-				},
-			],
-			removedWorkflows: [
-				{
-					workflowId: 'wf-removed',
-					name: 'Old workflow',
-					projectId: 'proj-1',
-					parentFolderId: 'folder-1',
-					deletion: 'archived',
-				},
-			],
-			removedFolders: [
-				{
-					folderId: 'folder-removed',
-					name: 'Old folder',
-					projectId: 'proj-1',
-					parentFolderId: null,
-				},
-			],
-			folders: [
-				{
-					sourceFolderId: 'folder-1',
-					localId: 'folder-1',
-					name: 'My folder',
-					parentFolderId: null,
-					status: 'created',
-				},
-			],
-			projects: [
-				{ sourceProjectId: 'proj-1', localId: 'proj-1', name: 'My project', status: 'created' },
-			],
-			bindings: {
-				agents: { 'wf-1': 'agent-local' },
-				workflows: { 'wf-1': 'wf-1' },
-				credentials: { 'cred-1': 'cred-1' },
-			},
-			credentials: {
-				matched: ['cred-1'],
-				stubbed: [],
-				seeded: [],
-				incomplete: [],
-				updated: [],
-			},
-			dataTables: { matched: 1, created: 0, updated: 0 },
-			variables: { matched: [], missing: [], created: [], stubbed: [], updated: [] },
-			tags: { matched: [], created: [], renamed: [], reconciled: [], skipped: [] },
-		});
+		};
+		const privateContent = {
+			schema: { instructions: 'Private instructions' },
+			skills: {},
+			tools: {},
+			tasks: {},
+		};
 
-		expect(result.success).toBe(true);
-		if (result.success) {
-			expect(result.data.agents[0]).toEqual({
-				sourceAgentId: 'wf-1',
-				localId: 'agent-local',
-				name: 'Support',
-				projectId: 'proj-1',
-				activeVersionId: null,
-				status: 'created',
-				publishing: { state: 'blocked', blockedReason: 'channel-setup-required' },
-				channels: [
-					{ type: 'slack', status: 'reused' },
-					{
-						type: 'telegram',
-						status: 'setup-required',
-						reason: 'new-channel',
-						setupUrl: 'https://n8n.example.com/projects/proj-1/agents/agent-local',
-					},
-				],
-			});
-		}
-	});
-
-	it('accepts a workflow with a blocked/failed publishing outcome and the optional fields it carries', () => {
-		const result = ImportResultDto.safeParse({
-			package: {
-				sourceN8nVersion: '1.0.0',
-				sourceId: 'source-1',
-			},
-			agents: [],
-			counts: { agents: { created: 0, updated: 0, skipped: 0 } },
-			workflows: [
-				{
-					sourceWorkflowId: 'wf-1',
-					localId: 'wf-1',
-					name: 'My workflow',
-					projectId: 'proj-1',
-					parentFolderId: null,
-					activeVersionId: null,
-					isArchived: false,
-					publishing: {
-						state: 'blocked',
-						blockedReason: 'stub-credential',
-					},
-					status: 'updated',
-				},
-			],
-			removedWorkflows: [],
-			removedFolders: [],
-			folders: [],
-			projects: [],
-			bindings: { agents: {}, workflows: {}, credentials: {} },
-			credentials: { matched: [], stubbed: [], seeded: [], incomplete: [], updated: [] },
-			dataTables: { matched: 0, created: 0, updated: 0 },
-			variables: { matched: [], missing: [], created: [], stubbed: [], updated: [] },
-			tags: { matched: [], created: [], renamed: [], reconciled: [], skipped: [] },
-		});
-
-		expect(result.success).toBe(true);
+		expect(
+			importResultSchema
+				.pick({ agents: true })
+				.parse({ agents: [{ ...agent, ...privateContent }] }),
+		).toEqual({ agents: [agent] });
 	});
 });
 

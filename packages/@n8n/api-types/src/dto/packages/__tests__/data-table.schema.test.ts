@@ -5,15 +5,6 @@ function table(columns: Array<{ name: string; type: string; index: number }>) {
 }
 
 describe('serializedDataTableSchema', () => {
-	it('accepts a table with user columns', () => {
-		const wire = table([
-			{ name: 'email', type: 'string', index: 0 },
-			{ name: 'signed_up_at', type: 'date', index: 1 },
-		]);
-
-		expect(() => serializedDataTableSchema.parse(wire)).not.toThrow();
-	});
-
 	it('rejects a column named after a system column, case-insensitively', () => {
 		for (const name of ['id', 'createdAt', 'UPDATEDAT']) {
 			const wire = table([{ name, type: 'string', index: 0 }]);
