@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/composables/useQualityModels.test.ts
+  h_8a472ace01776f 400,424-425
+packages/frontend/editor-ui/src/features/agents/composables/useQualityModels.ts
+  h_8a472ace01776f 286-288,294-297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bd87425247842b752d0bc17139fe80fd4cb17c2c",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
