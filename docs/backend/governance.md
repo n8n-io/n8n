@@ -1,6 +1,6 @@
 ---
 title: Governance
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-30
 contact: kgrhartlage
 ---
 
@@ -26,7 +26,7 @@ Insights shows admins how many executions ran, and how many failed. Insights, bi
 
 ## Environments
 
-Two features move workflows between instances, e.g. from staging to production. Environments v1 (`source-control`) syncs the whole instance through one git branch. Environments v2 (`promotions`) moves one team project at a time through a git repository, as an archive called an **n8n package**.
+Two features move workflows between instances, e.g. from staging to production. Environments v1 (`source-control`) syncs the whole instance through one git branch. Environments v2 (`promotions`) stores the files of an **n8n package** in a Git repository. A project environment covers one team project. An instance Promote or Apply skips team projects with their own environment for that direction.
 
 Both features copy entities field by field. A change to an entity can therefore break them without an error:
 
