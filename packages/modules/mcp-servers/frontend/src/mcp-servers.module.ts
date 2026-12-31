@@ -16,6 +16,7 @@ import {
 	PROJECT_MCP_SERVERS,
 } from './mcp-servers.constants';
 import {
+	canOpenProjectRoute,
 	getMcpServerPermissions,
 	isCustomMcpServersEnabled,
 	isCustomMcpServersFlagEnabled,
@@ -33,13 +34,7 @@ const guardOverviewRoute: NavigationGuard = () =>
 	isCustomMcpServersEnabled() || { name: VIEWS.WORKFLOWS };
 
 function guardProjectRoute(permission: 'canList' | 'canRead'): NavigationGuard {
-	return (to) =>
-		(isCustomMcpServersEnabled() &&
-			typeof to.params.projectId === 'string' &&
-			getMcpServerPermissions(to.params.projectId)[permission]) || {
-			name: VIEWS.PROJECTS_WORKFLOWS,
-			params: { projectId: to.params.projectId },
-		};
+	return (to) => canOpenProjectRoute(to, permission);
 }
 
 export const McpServersModule = defineFrontendModule({
@@ -58,6 +53,7 @@ export const McpServersModule = defineFrontendModule({
 				middleware: ['authenticated', 'rbac', 'custom'],
 				middlewareOptions: { rbac: { scope: 'mcpServer:manage' } },
 				telemetry: { pageCategory: 'settings' },
+				waitForFeatureFlags: true,
 			},
 			beforeEnter: guardSettingsRoute,
 		},
@@ -65,35 +61,51 @@ export const McpServersModule = defineFrontendModule({
 			name: MCP_SERVERS_LIST_VIEW,
 			path: '/home/mcp-servers',
 			component: McpServersListView,
-			meta: { middleware: ['authenticated', 'custom'] },
+			meta: { middleware: ['authenticated', 'custom'], waitForFeatureFlags: true },
 			beforeEnter: guardOverviewRoute,
 		},
 		{
 			name: PROJECT_MCP_SERVERS,
 			path: 'mcp-servers',
 			component: McpServersListView,
-			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
+			meta: {
+				projectRoute: true,
+				middleware: ['authenticated', 'custom'],
+				waitForFeatureFlags: true,
+			},
 			beforeEnter: guardProjectRoute('canList'),
 		},
 		{
 			name: MCP_SERVER_VIEW,
 			path: 'mcp-servers/:serverId',
 			component: McpServerView,
-			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
+			meta: {
+				projectRoute: true,
+				middleware: ['authenticated', 'custom'],
+				waitForFeatureFlags: true,
+			},
 			beforeEnter: guardProjectRoute('canRead'),
 		},
 		{
 			name: MCP_SERVER_CONNECTIONS_VIEW,
 			path: 'mcp-servers/:serverId/access',
 			component: McpServerView,
-			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
+			meta: {
+				projectRoute: true,
+				middleware: ['authenticated', 'custom'],
+				waitForFeatureFlags: true,
+			},
 			beforeEnter: guardProjectRoute('canRead'),
 		},
 		{
 			name: MCP_SERVER_LOGS_VIEW,
 			path: 'mcp-servers/:serverId/logs',
 			component: McpServerView,
-			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
+			meta: {
+				projectRoute: true,
+				middleware: ['authenticated', 'custom'],
+				waitForFeatureFlags: true,
+			},
 			beforeEnter: guardProjectRoute('canRead'),
 		},
 		{

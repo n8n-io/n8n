@@ -225,7 +225,7 @@ responses:
             nextCursor:
               type: string
               nullable: true
-              description: Paginate through executions by setting the cursor parameter to a nextCursor attribute returned by a previous request. Default value fetches the first "page" of the collection.
+              description: Paginate through executions by setting the cursor parameter to a nextCursor attribute returned by a previous request. Default value fetches the first "page" of the collection. A page can be empty and still have a nextCursor. Continue until nextCursor is null.
               example: eyJsYXN0SWQiOiIxMDAwIiwibGltaXQiOjEwMH0=
           required:
             - data

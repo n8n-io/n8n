@@ -221,14 +221,6 @@ export class NavigationHelper {
 	}
 
 	/**
-	 * Navigate to API settings
-	 * URL: /settings/api
-	 */
-	async toApiSettings(): Promise<void> {
-		await this.page.goto('/settings/api');
-	}
-
-	/**
 	 * Navigate to environments settings
 	 * URL: /settings/environments
 	 */

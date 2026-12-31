@@ -64,13 +64,12 @@ export const promotionResourceSchema = z
 		previousId: z.string().optional(),
 		/** The project or folder that holds the resource. `null` for instance-wide resources. */
 		parentKey: z.string().nullable().meta({
-			description:
-				'The `key` of the project or folder that holds the resource. `null` for instance-wide resources.',
+			description: 'Parent project or folder `key`, or `null` for instance resources.',
 		}),
 		previousParentKey: z.string().nullable().optional(),
 		change: promotionResourceChangeSchema.meta({
 			description:
-				'How the operation changes the resource. `unchanged` resources give context, such as a parent folder or a workflow that uses a changed credential.',
+				'`unchanged` resources provide context, such as a parent folder or a workflow that uses a changed credential.',
 		}),
 		/**
 		 * Whether the user can select the resource directly: a workflow, a project or folder that is
@@ -79,7 +78,7 @@ export const promotionResourceSchema = z
 		 */
 		selectable: z.boolean().meta({
 			description:
-				'Whether the resource can be selected for Promote or Apply: a workflow, a project or folder that is added or modified, or on Promote a credential that the project owns and that is added or modified. Other credentials, data tables, variables and tags come with the workflows that use them.',
+				'Whether you can select this resource directly. Other dependencies can come with the workflows that use them.',
 		}),
 		/**
 		 * Only for deleted workflows on Promote: the project that owns the workflow on this instance now.
@@ -103,7 +102,7 @@ export const promotionResourceDependencySchema = z.object({
 	/** False when the operation does not carry the resource with the workflow, as for sub-workflows. */
 	included: z.boolean().meta({
 		description:
-			'Whether selecting the workflow also sends the resource. `false` for sub-workflows, which need their own selection.',
+			'Whether selecting the workflow includes this resource. Select sub-workflows separately.',
 	}),
 });
 
@@ -115,7 +114,7 @@ export const promotionBlockerSchema = z.object({
 	reviewId: z.string(),
 	viewerCanRead: z.boolean().meta({
 		description:
-			'Whether the user, or the owner of the API key, can read the open review in the Inbox. Reading it through the API also needs the `promotions:readReviews` key scope. A review of a whole-instance promotion can block a project, and only instance owners and admins can read it.',
+			'Whether the API key owner can see the review in the Inbox. The API also requires `promotions:readReviews`. Only instance owners and admins can see instance reviews.',
 	}),
 });
 
@@ -130,7 +129,7 @@ const promotionPreviewEnvironmentSchema = z.object({
 	providerType: promotionProviderTypeSchema,
 	createBranchOnPromotion: z.boolean().optional().meta({
 		description:
-			'Promote only. When true, Promote pushes to a new branch created from `source.branchName`. When false, it pushes to `source.branchName` directly.',
+			'If `true`, Promote creates a branch from `source.branchName`. Otherwise, it pushes directly to that branch.',
 	}),
 });
 
@@ -143,7 +142,7 @@ export const promotionPreviewSchema = z.object({
 	dependencies: z.array(promotionResourceDependencySchema),
 	blocker: promotionBlockerSchema.optional().meta({
 		description:
-			'Set when an open review already holds the changes of this project. The preview then lists no resources. Only a Promote that opens a review on a new branch sets it.',
+			"An open review already covers this project's changes. The promotion preview lists no resources until the review closes.",
 	}),
 	/** Apply only: what stops the Apply of each workflow, from the same plan as the resources. */
 	check: promotionPreviewCheckSchema.optional(),
@@ -153,20 +152,19 @@ export const promotionPreviewSchema = z.object({
 	 */
 	missingDependencies: z.array(promotionMissingDependencySchema).optional().meta({
 		description:
-			'Promote only. The credentials, sub-workflows and error workflows of other projects that the workflows of this project use, and that are not on the branch after the Promote. Use `consumers` to find the entries of a selection.',
+			'Dependencies from other projects that would be missing from the branch after promotion. Check `consumers` for affected workflows.',
 	}),
 	/** Promote only: references to something that does not exist on this instance. */
 	warnings: z.array(promotionDependencyWarningSchema).optional().meta({
 		description:
-			'Promote only. References from the workflows of this project to a credential, workflow or variable that does not exist on this instance.',
+			"Missing references on this instance and data tables you can't access. These warnings don't require confirmation.",
 	}),
 	/**
 	 * A hash of what this preview shows. Promote and Apply compare it with a fresh preview and
 	 * stop when the project or its branch changed after the preview was loaded.
 	 */
 	revision: z.string().meta({
-		description:
-			'A hash of what this preview shows. Send it as `expectedPreviewRevision` with Promote or Apply to run only when the preview did not change.',
+		description: 'Send as `expectedPreviewRevision` to proceed only if the preview stays the same.',
 	}),
 });
 
@@ -182,7 +180,7 @@ export const promotionPromoteCheckSchema = z.object({
 	missingDependencies: z.array(promotionMissingDependencySchema),
 	warnings: z.array(promotionDependencyWarningSchema),
 	revision: z.string().meta({
-		description: 'A hash of the two lists. It changes when one of them changes.',
+		description: 'Changes when the missing dependencies or warnings change.',
 	}),
 });
 
@@ -198,7 +196,7 @@ export const promotionInstanceApplyPreviewSchema = promotionPreviewSchema
 		check: promotionPreviewCheckSchema,
 		revision: z.string().meta({
 			description:
-				'Send it as `expectedPreviewRevision` to apply only when this instance still matches the preview.',
+				'Send as `expectedPreviewRevision` to apply only if this instance still matches the preview.',
 		}),
 	});
 
@@ -216,13 +214,13 @@ export class PromotionResourceDetailsRequestDto extends Z.class(
 			.regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/)
 			.nullable()
 			.meta({
-				description: 'The `commitSha` of the preview. `null` when the preview had none.',
+				description: 'Commit SHA from the preview, or `null` if none.',
 			}),
 		keys: z
 			.array(z.string().min(1))
 			.min(1)
 			.max(50)
-			.meta({ description: 'The `key` of each resource to read, from the preview.' }),
+			.meta({ description: 'Resource keys from the preview.' }),
 	},
 	{ strict: true },
 ) {}
@@ -268,6 +266,8 @@ export const promotionResourceDetailSchema = z
 			.extend({
 				/** Column and name changes of a data table that exists on both sides. */
 				dataTableChanges: z.array(promotionDataTableChangeSchema).optional(),
+				/** True when a side is left out, because the user cannot read the data table. */
+				columnsHidden: z.boolean().optional(),
 			})
 			.meta({ id: 'PromotionDataTableResourceDetail' }),
 		resourceDetailSchema('variable', serializedVariableSchema)

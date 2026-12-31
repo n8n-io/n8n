@@ -8,46 +8,12 @@ test.describe(
 	() => {
 		test.beforeEach(async ({ n8n }) => {
 			await n8n.start.fromImportedWorkflow('Node_IO_filter.json');
-			await n8n.canvas.clickExecuteWorkflowButton();
+			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
+				'Workflow executed successfully',
+			);
 		});
 
-		test('should filter pinned data', async ({ n8n }) => {
-			const canvasNodes = n8n.canvas.getCanvasNodes();
-			await canvasNodes.first().dblclick();
-
-			await n8n.ndv.close();
-			await canvasNodes.first().dblclick();
-
-			await expect(n8n.ndv.outputPanel.getDataContainer()).toBeVisible();
-
-			const searchContainer = n8n.ndv.outputPanel.getSearchContainer();
-			const searchInput = n8n.ndv.outputPanel.getSearchInput();
-			await expect(searchContainer).toBeVisible();
-
-			await n8n.page.keyboard.press('/');
-
-			await expect(searchInput).toBeFocused();
-
-			// 35 items with page size 25 = 2 pages
-			const pagination = n8n.ndv.outputPanel.getPagination();
-			await expect(n8n.ndv.outputPanel.getPaginationPages()).toHaveCount(2);
-			await expect(n8n.ndv.outputPanel.getHighlightMarks()).toHaveCount(0);
-
-			// Search for 'zzz' - filters to 0 items, so no pagination
-			await searchInput.fill('zzz');
-			await expect(pagination).toBeHidden();
-
-			// Search for 'Reese' - filters to 1 item, no pagination, highlights visible
-			await searchInput.fill('Reese');
-			await expect(pagination).toBeHidden();
-			await expect(n8n.ndv.outputPanel.getHighlightMarks().first()).toBeVisible();
-
-			// Clear search - back to 35 items with pagination
-			await searchInput.clear();
-			await expect(n8n.ndv.outputPanel.getPaginationPages()).toHaveCount(2);
-		});
-
-		test('should filter input/output data separately', async ({ n8n }) => {
+		test('should filter input/output data separately, and pinned data', async ({ n8n }) => {
 			const canvasNodes = n8n.canvas.getCanvasNodes();
 			await canvasNodes.nth(1).dblclick();
 
@@ -124,6 +90,39 @@ test.describe(
 			await expect(inputPanel.getItemsCount()).toContainText('35 items');
 			await expect(outputPanel.getPaginationPages()).toHaveCount(2);
 			await expect(outputPanel.getItemsCount()).toContainText('35 items');
+
+			await test.step('should filter pinned data', async () => {
+				await n8n.ndv.close();
+				await canvasNodes.first().dblclick();
+
+				await expect(n8n.ndv.outputPanel.getDataContainer()).toBeVisible();
+
+				const searchContainer = n8n.ndv.outputPanel.getSearchContainer();
+				const searchInput = n8n.ndv.outputPanel.getSearchInput();
+				await expect(searchContainer).toBeVisible();
+
+				await n8n.page.keyboard.press('/');
+
+				await expect(searchInput).toBeFocused();
+
+				// 35 items with page size 25 = 2 pages
+				const pagination = n8n.ndv.outputPanel.getPagination();
+				await expect(n8n.ndv.outputPanel.getPaginationPages()).toHaveCount(2);
+				await expect(n8n.ndv.outputPanel.getHighlightMarks()).toHaveCount(0);
+
+				// Search for 'zzz' - filters to 0 items, so no pagination
+				await searchInput.fill('zzz');
+				await expect(pagination).toBeHidden();
+
+				// Search for 'Reese' - filters to 1 item, no pagination, highlights visible
+				await searchInput.fill('Reese');
+				await expect(pagination).toBeHidden();
+				await expect(n8n.ndv.outputPanel.getHighlightMarks().first()).toBeVisible();
+
+				// Clear search - back to 35 items with pagination
+				await searchInput.clear();
+				await expect(n8n.ndv.outputPanel.getPaginationPages()).toHaveCount(2);
+			});
 		});
 	},
 );

@@ -58,7 +58,6 @@ Container.set(
 );
 mockInstance(ActiveWorkflowManager);
 const server = setupTestServer({
-	reuseServer: true,
 	endpointGroups: ['publicApi'],
 	modules: ['promotions', 'n8n-packages', 'data-table'],
 	enabledFeatures: ['feat:promotions', 'feat:projectRole:admin', 'feat:folders'],

@@ -10,7 +10,7 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { withTimeout } from '@n8n/utils/promise/with-timeout';
 
 import { AiGatewayCloudBrowserSessionProvider } from './ai-gateway-cloud-browser-session-provider';
-import { registrableDomainOf } from './registrable-domain';
+import { hostnameOf, registrableDomainOf } from './registrable-domain';
 import type {
 	CloudBrowserAllowedCredentials,
 	CloudBrowserLoginProfile,
@@ -189,7 +189,11 @@ interface CapturedSecrets {
  * open longer.
  */
 type SessionControl =
-	| { controlledBy: 'agent' }
+	| {
+			controlledBy: 'agent';
+			/** When the session opened, or when the user gave control back. */
+			statusChangedAt: Date;
+	  }
 	| {
 			controlledBy: 'user';
 			/** Who asked first for the user to have control. */
@@ -200,9 +204,33 @@ type SessionControl =
 			agentWaitingForUser: boolean;
 			/** The agent was told to wait for the user instead of ending its run. */
 			agentToldToWait: boolean;
+			/** When the user got control, or when the agent asked them to act if that was later. */
+			statusChangedAt: Date;
+			/** The hostname when the user got control. Later pages are where the user browses, so they are not read. */
+			hostname?: string;
 	  };
 
-const AGENT_CONTROL: SessionControl = { controlledBy: 'agent' };
+/**
+ * `waitingForUserAction`: the agent asked the user to do something other than a sign-in.
+ * `userInControl`: the user took over the browser without a request.
+ */
+export type CloudBrowserJobStatus =
+	| 'working'
+	| 'waitingForApproval'
+	| 'waitingForSignIn'
+	| 'waitingForUserAction'
+	| 'userInControl';
+
+/** What a background job that uses the cloud browser does now. */
+export interface CloudBrowserJobState {
+	status: CloudBrowserJobStatus;
+	statusChangedAt: Date;
+	/**
+	 * The site that the status is about. While the user has control, it is the site where they got
+	 * it. Absent when there is no site yet.
+	 */
+	hostname?: string;
+}
 
 /**
  * Holds the cloud browser session of each thread and its connection. A session
@@ -484,6 +512,9 @@ export class CloudBrowserSessionManager {
 		const connected = this.sessions.get(threadId);
 		if (!connected) return false;
 		const previous = connected.sessionControl;
+		// A user who already has control can be on another site now, so keep the site where they got it.
+		const hostname =
+			previous.controlledBy === 'user' ? previous.hostname : currentHostnameOf(connected);
 		connected.sessionControl = {
 			controlledBy: 'user',
 			// The user can take control before the agent asks. Then they still started it.
@@ -491,6 +522,8 @@ export class CloudBrowserSessionManager {
 			isLoginRequest,
 			agentWaitingForUser: true,
 			agentToldToWait: false,
+			statusChangedAt: new Date(),
+			hostname,
 		};
 		if (previous.controlledBy === 'agent') {
 			this.emit(connected, { type: 'agentAskedForControl', isLoginRequest });
@@ -513,6 +546,8 @@ export class CloudBrowserSessionManager {
 				isLoginRequest: false,
 				agentWaitingForUser: false,
 				agentToldToWait: false,
+				statusChangedAt: new Date(),
+				hostname: currentHostnameOf(connected),
 			};
 			this.emit(connected, { type: 'userTookControl' });
 		}
@@ -523,6 +558,28 @@ export class CloudBrowserSessionManager {
 	/** Whether the user has control of the thread's session. */
 	isUserInControl(threadId: string): boolean {
 		return this.sessions.get(threadId)?.sessionControl.controlledBy === 'user';
+	}
+
+	/**
+	 * Who has control of the thread's session, and why. Nothing without a session. It does not know
+	 * about approvals: the job holds them.
+	 */
+	getControlState(threadId: string): CloudBrowserJobState | undefined {
+		const connected = this.sessions.get(threadId);
+		if (!connected) return undefined;
+
+		const control = connected.sessionControl;
+		const { statusChangedAt } = control;
+		if (control.controlledBy === 'agent') {
+			return { status: 'working', statusChangedAt, hostname: currentHostnameOf(connected) };
+		}
+
+		const { hostname } = control;
+		if (control.isLoginRequest) return { status: 'waitingForSignIn', statusChangedAt, hostname };
+		if (control.initiatedBy === 'agent') {
+			return { status: 'waitingForUserAction', statusChangedAt, hostname };
+		}
+		return { status: 'userInControl', statusChangedAt, hostname };
 	}
 
 	/**
@@ -561,7 +618,7 @@ export class CloudBrowserSessionManager {
 		const connected = this.sessions.get(threadId);
 		if (!connected) return;
 		const previous = connected.sessionControl;
-		connected.sessionControl = AGENT_CONTROL;
+		connected.sessionControl = { controlledBy: 'agent', statusChangedAt: new Date() };
 		if (previous.controlledBy === 'user') {
 			this.emit(connected, { type: 'userReturnedControl', initiatedBy: previous.initiatedBy });
 		}
@@ -786,7 +843,7 @@ export class CloudBrowserSessionManager {
 				windows: [activePageId],
 				windowReportedToAgent: activePageId,
 				pendingCalls: 0,
-				sessionControl: AGENT_CONTROL,
+				sessionControl: { controlledBy: 'agent', statusChangedAt: new Date() },
 				waitsForCredentialApproval: false,
 				secrets: new Map(),
 			};
@@ -1194,6 +1251,12 @@ export class CloudBrowserSessionManager {
 /** The window the tools act on, or nothing when every window closed. */
 function currentWindow({ windows }: ConnectedSession): string | undefined {
 	return windows[windows.length - 1];
+}
+
+/** The hostname of the page in the current window. */
+function currentHostnameOf(connected: ConnectedSession): string | undefined {
+	const windowId = currentWindow(connected);
+	return windowId === undefined ? undefined : hostnameOf(connected.adapter.getPageUrl(windowId));
 }
 
 /**

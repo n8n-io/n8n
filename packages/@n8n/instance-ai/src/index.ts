@@ -277,7 +277,10 @@ const loadApprovalJudge = lazyModule(
 );
 
 export { MAX_STEPS } from './constants/max-steps';
-export { CLOUD_BROWSER_SUMMARY_MAX_LENGTH } from './constants/cloud-browser';
+export {
+	CLOUD_BROWSER_SUMMARY_CUTOFF_LENGTH,
+	CLOUD_BROWSER_SUMMARY_RECOMMENDED_MAX_LENGTH,
+} from './constants/cloud-browser';
 export { UNTRUSTED_CONTENT_DOCTRINE } from './agent/shared-prompts';
 export { RESOURCE_EXPLORATION_UNAVAILABLE } from './constants/resource-exploration';
 export { parseModelHeadersJson } from './utils/parse-model-headers';
@@ -550,6 +553,9 @@ export const createEvalAgent: typeof EvalAgentsMod.createEvalAgent = lazyFunctio
 );
 export const extractText: typeof EvalAgentsMod.extractText = lazyFunction(
 	() => loadEvalAgents().extractText,
+);
+export const evalErrorSummary: typeof EvalAgentsMod.evalErrorSummary = lazyFunction(
+	() => loadEvalAgents().evalErrorSummary,
 );
 export const isRetryableEvalError: typeof EvalAgentsMod.isRetryableEvalError = lazyFunction(
 	() => loadEvalAgents().isRetryableEvalError,
@@ -846,6 +852,7 @@ export type {
 	CreateInstanceAgentOptions,
 	TaskStorage,
 	OrchestrationContext,
+	CancelBackgroundTaskResult,
 	BackgroundTaskResult,
 	InstanceAiToolTraceOptions,
 	InstanceAiTraceContext,

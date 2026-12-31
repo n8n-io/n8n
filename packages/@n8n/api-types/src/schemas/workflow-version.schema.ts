@@ -15,12 +15,12 @@ export const workflowVersionNameSchema = z
 export const requiredWorkflowVersionNameSchema = z
 	.string()
 	.trim()
-	.min(1, { message: 'Version name is required' })
+	.min(1, { error: 'Version name is required' })
 	.max(WORKFLOW_VERSION_NAME_MAX_LENGTH, nameTooLong);
 
 export const workflowVersionDescriptionSchema = z
 	.string()
 	.max(WORKFLOW_VERSION_DESCRIPTION_MAX_LENGTH, {
-		message: `Version description cannot be longer than ${WORKFLOW_VERSION_DESCRIPTION_MAX_LENGTH} characters`,
+		error: `Version description cannot be longer than ${WORKFLOW_VERSION_DESCRIPTION_MAX_LENGTH} characters`,
 	})
 	.optional();

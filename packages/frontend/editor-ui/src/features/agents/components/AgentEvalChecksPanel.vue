@@ -21,6 +21,7 @@ import {
 	readAgentAnswer,
 	readCaseRequest,
 	readCaseWhatToCheck,
+	isJudgeError,
 	readErrorMessage,
 	readVerdictReasoning,
 	readVerdictSuggestion,
@@ -88,6 +89,8 @@ type CheckRow = {
 	whatToCheck: string | null;
 	/** The judge's proposed instruction for a failed check, if it made one. */
 	fixSuggestion: string | null;
+	/** The case ran but the judge did not grade it. */
+	notGraded: boolean;
 };
 
 const rows = computed<CheckRow[]>(() =>
@@ -106,14 +109,16 @@ const rows = computed<CheckRow[]>(() =>
 			toolCalls: toDisplayToolCalls(result.toolCalls),
 			whatToCheck: readCaseWhatToCheck(result.input),
 			fixSuggestion: readVerdictSuggestion(result.verdict),
+			notGraded: isJudgeError(result.status, result.verdict),
 		};
 	}),
 );
 
 const passedCount = computed(() => rows.value.filter((row) => row.status === 'pass').length);
-const needsWorkCount = computed(
-	() => rows.value.filter((row) => row.status === 'work' || row.status === 'fail').length,
-);
+// An ungraded check is not the agent's fault, so it is not counted as needs work.
+const isNeedsWork = (row: CheckRow) =>
+	!row.notGraded && (row.status === 'work' || row.status === 'fail');
+const needsWorkCount = computed(() => rows.value.filter(isNeedsWork).length);
 
 type StatusFilter = 'all' | 'pass' | 'needs-work';
 const statusFilter = ref<StatusFilter>('all');
@@ -181,14 +186,14 @@ const STATUS_RANK: Record<AgentAvatarKind, number> = {
 	strong: 2,
 };
 
-const sortedRows = computed(() =>
-	[...rows.value].sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status]),
-);
+// An ungraded row carries `work` but asks for no fix, so it ranks with the neutral rows.
+const rankOf = (row: CheckRow) => STATUS_RANK[row.notGraded ? 'idle' : row.status];
+const sortedRows = computed(() => [...rows.value].sort((a, b) => rankOf(a) - rankOf(b)));
 
 const filteredRows = computed(() => {
 	if (statusFilter.value === 'pass') return sortedRows.value.filter((row) => row.status === 'pass');
 	if (statusFilter.value === 'needs-work') {
-		return sortedRows.value.filter((row) => row.status === 'work' || row.status === 'fail');
+		return sortedRows.value.filter(isNeedsWork);
 	}
 	return sortedRows.value;
 });
@@ -254,6 +259,16 @@ const applicableSuggestionIds = computed(() =>
 // A long apply sends its batches one after another, so the checks still waiting to be sent
 // must not change under it. Every row waits until the whole apply is done.
 const isApplyingSuggestions = computed(() => applyingSuggestionIds.value.length > 0);
+const rowDisabledReason = computed(() => {
+	if (props.disabled) return i18n.baseText('agents.builder.agentEvals.checks.disabled.cannotEdit');
+	if (showingPreviousRun.value) {
+		return i18n.baseText('agents.builder.agentEvals.checks.disabled.previousRun');
+	}
+	if (isApplyingSuggestions.value) {
+		return i18n.baseText('agents.builder.agentEvals.checks.disabled.applying');
+	}
+	return undefined;
+});
 
 async function onApplySuggestion(resultId: string) {
 	await applySuggestions([resultId]);
@@ -517,8 +532,10 @@ onBeforeUnmount(store.stopPollingRun);
 				:project-id="projectId"
 				:what-to-check="row.whatToCheck"
 				:fix-suggestion="row.fixSuggestion"
+				:not-graded="row.notGraded"
 				:applying-suggestion="applyingSuggestionIds.includes(row.id)"
 				:disabled="disabled || showingPreviousRun || isApplyingSuggestions"
+				:disabled-reason="rowDisabledReason"
 				:running-check="row.status === 'waiting'"
 				hide-revise
 				view="complete"

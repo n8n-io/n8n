@@ -114,11 +114,6 @@ function versioned({ id, skill, frontmatter }: SkillFixture) {
 	return { id, currentVersionId: versionId, snapshots: [{ versionId, skill, frontmatter }] };
 }
 
-function skillEntry({ id, scope, skill }: SkillFixture) {
-	const target = scope === 'project' ? `project/skills/${id}` : `skills/${id}`;
-	return { id, name: skill.name, target };
-}
-
 async function review(
 	user: User,
 	selected: SkillFixture[],
@@ -143,8 +138,17 @@ async function review(
 
 async function archive(skills: SkillFixture[], version = '1', agentSkillIds?: string[]) {
 	const writer = new TarPackageWriter();
+	const mixed = new Set(skills.map(({ scope }) => scope)).size > 1;
+	const project = { id: destination.id, name: destination.name, target: 'projects/destination' };
+	const prefix = mixed ? project.target + '/' : '';
+	if (mixed)
+		writer.writeFile(
+			prefix + 'project.json',
+			JSON.stringify({ id: project.id, name: project.name }),
+		);
 	const entries = skills.map((skill) => {
-		const entry = skillEntry(skill);
+		const target = (skill.scope === 'project' ? prefix : '') + 'skills/' + skill.id;
+		const entry = { id: skill.id, name: skill.skill.name, target };
 		const { snapshots, ...metadata } = versioned(skill);
 		writer.writeFile(`${entry.target}/skill.json`, JSON.stringify({ snapshots }));
 		writer.writeFile(`${entry.target}/skill-metadata.json`, JSON.stringify(metadata));
@@ -152,11 +156,11 @@ async function archive(skills: SkillFixture[], version = '1', agentSkillIds?: st
 	});
 	if (agentSkillIds) {
 		writer.writeFile(
-			'agents/imported/agent-metadata.json',
+			prefix + 'agents/imported/agent-metadata.json',
 			JSON.stringify({ versionId: 'draft', publishedVersionId: null }),
 		);
 		writer.writeFile(
-			'agents/imported/agent.json',
+			prefix + 'agents/imported/agent.json',
 			JSON.stringify({
 				id: 'imported-agent',
 				name: 'Imported agent',
@@ -179,8 +183,13 @@ async function archive(skills: SkillFixture[], version = '1', agentSkillIds?: st
 			sourceN8nVersion: '2.0.0',
 			sourceId: 'source',
 			skills: entries,
+			...(mixed ? { projects: [project] } : {}),
 			...(agentSkillIds
-				? { agents: [{ id: 'imported-agent', name: 'Imported agent', target: 'agents/imported' }] }
+				? {
+						agents: [
+							{ id: 'imported-agent', name: 'Imported agent', target: prefix + 'agents/imported' },
+						],
+					}
 				: {}),
 			selectedSkillIds: skills.map(({ id }) => id),
 		}),
@@ -218,13 +227,14 @@ async function importSkills(
 }
 
 it.each(['project', 'instance'] as const)(
-	'round-trips a selected %s Skill into an empty destination',
+	'round-trips a selected %s Skill without trimming its saved name',
 	async (scope) => {
 		const source = await createTeamProject('Source', owner);
+		const saved = { ...content, name: '  Writing guide  ' };
 		const { id } = await createSkill({
 			projectId: scope === 'project' ? source.id : null,
 			createdById: owner.id,
-			content,
+			content: saved,
 		});
 		const exported = await service.exportPackage({ user: owner, skillIds: [id] });
 		const packageBuffer = await streamToBuffer(exported.stream);
@@ -232,23 +242,25 @@ it.each(['project', 'instance'] as const)(
 		const reader = new TarPackageReader(packageBuffer, new PackageImportConfig());
 		const manifest = await Container.get(N8nPackageParser).getManifest(reader);
 		const target = manifest.skills![0].target;
-		expect(target).toMatch(scope === 'project' ? /^project\/skills\/[^/]+$/ : /^skills\/[^/]+$/);
+		expect(target).toMatch(/^skills\/[^/]+$/);
 		expect(
 			JSON.parse((await reader.readFile(`${target}/skill-metadata.json`)).toString()),
 		).not.toHaveProperty('scope');
 		expect(manifest).toMatchObject({
 			packageFormatVersion: '1',
 			selectedSkillIds: [id],
+			skills: [{ id, name: '  Writing guide  ' }],
 		});
 		await deleteAllSkills();
-		const result = await importSkills(packageBuffer);
+		const options = scope === 'instance' ? { skillParentPolicy: 'global' as const } : {};
+		const result = await importSkills(packageBuffer, options);
 		expect(result.counts.skills).toMatchObject({ created: 1, updated: 0 });
 		expect(await findSkill(id)).toMatchObject({
 			projectId: scope === 'project' ? destination.id : null,
 			source: 'import',
 		});
-		expect(await findLatestSkillVersion(id)).toMatchObject({ ...content, version: 1 });
-		const repeated = await importSkills(packageBuffer);
+		expect(await findLatestSkillVersion(id)).toMatchObject({ ...saved, version: 1 });
+		const repeated = await importSkills(packageBuffer, options);
 		expect(repeated.counts.skills).toMatchObject({ created: 0, unchanged: 1 });
 		expect(await findLatestSkillVersion(id)).toMatchObject({ version: 1 });
 	},
@@ -368,7 +380,7 @@ it.each(['follower', 'selected', 'pins only', 'distinct pins'] as const)(
 	},
 );
 
-it('exports a pinned Agent as a follower of the latest version without the preview flag', async () => {
+it('exports a pinned Agent draft as a follower of the latest version without preview', async () => {
 	const source = await createTeamProject('Pins without the preview flag', owner);
 	const { id, versionId: pinnedVersionId } = await createSkill({ projectId: source.id, content });
 	await createSkillVersion(id, { ...content, instructions: 'Version 2.' });
@@ -572,7 +584,7 @@ it.each([
 			);
 			await expect(importSkills(buffer, { projectId: undefined })).rejects.toMatchObject({
 				meta: {
-					skills: [expect.objectContaining({ localId: id, status: 'created' })],
+					skills: [expect.objectContaining({ skillId: id, status: 'created' })],
 					preferences: [expect.objectContaining({ id: preference.id, status: 'created' })],
 					counts: { skills: { created: 1 }, preferences: { created: 1 } },
 				},
@@ -582,7 +594,7 @@ it.each([
 		const result = await importSkills(buffer, { projectId: undefined });
 		expect(result.counts.skills?.created).toBe(1);
 		expect(result.counts.preferences?.created).toBe(1);
-		expect(result.skills).toEqual([expect.objectContaining({ localId: id, status: 'created' })]);
+		expect(result.skills).toEqual([expect.objectContaining({ skillId: id, status: 'created' })]);
 		expect(result.preferences).toEqual([
 			expect.objectContaining({ id: preference.id, status: 'created' }),
 		]);
@@ -591,34 +603,34 @@ it.each([
 
 it('imports an instance Skill without selecting a destination project', async () => {
 	const result = await importSkills(await archive([packaged('instance', 'instance')]), {
+		skillParentPolicy: 'global',
 		projectId: undefined,
 	});
 	expect(result.skills?.[0]).toMatchObject({ projectId: null, status: 'created' });
 });
 
-it('updates content and names through a new local version', async () => {
+it('preserves spaces in the updated Skill name with new-version', async () => {
 	const skill = packaged();
 	await importSkills(await archive([skill]));
-	skill.skill.name = 'Updated guide';
+	skill.skill.name = '  Updated guide  ';
 	skill.skill.instructions = 'Use active voice.';
-	const result = await importSkills(await archive([skill]));
+	const result = await importSkills(await archive([skill]), { conflictPolicy: 'new-version' });
 	expect(result.counts.skills?.updated).toBe(1);
 	expect(await findLatestSkillVersion(skill.id)).toMatchObject({
 		version: 2,
-		name: 'Updated guide',
+		name: '  Updated guide  ',
 		instructions: 'Use active voice.',
 	});
 });
 
-it.each(['  Writing guide  ', '   '])(
-	'rejects an invalid snapshot name %j before writes',
-	async (name) => {
-		const skill = packaged();
-		skill.skill.name = name;
-		await expect(importSkills(await archive([packaged('new'), skill]))).rejects.toThrow();
-		expect(await findSkillIds()).toEqual([]);
-	},
-);
+it('rejects a blank snapshot name before writing any Skill', async () => {
+	const skill = packaged();
+	skill.skill.name = '   ';
+	await expect(importSkills(await archive([packaged('new'), skill]))).rejects.toThrow(
+		'Package file at skills/skill_one/skill.json failed schema validation.',
+	);
+	expect(await findSkillIds()).toEqual([]);
+});
 
 it('reports batch rename conflicts across scopes before applying the plan', async () => {
 	const projectSkill = packaged('project-skill');
@@ -654,7 +666,7 @@ it('imports only the explicit selection and preserves unrelated Skills', async (
 	const b = packaged('b');
 	b.skill.name = 'Second guide';
 	const result = await importSkills(await archive([a, b]), { skillIds: ['b'] });
-	expect(result.skills?.map(({ localId }) => localId)).toEqual(['b']);
+	expect(result.skills?.map(({ skillId }) => skillId)).toEqual(['b']);
 	expect(await findSkillIds()).toEqual(['b', 'unselected']);
 });
 
@@ -702,8 +714,10 @@ it.each([
 	},
 );
 
-it('reports name conflicts before creating any Skill', async () => {
-	await expect(importSkills(await archive([packaged('a'), packaged('b')]))).rejects.toMatchObject({
+it('reports name conflicts before creating any Skill, ignoring outer spaces', async () => {
+	const padded = packaged('b');
+	padded.skill.name = '  Writing guide  ';
+	await expect(importSkills(await archive([packaged('a'), padded]))).rejects.toMatchObject({
 		meta: { issues: [expect.objectContaining({ type: 'skill-conflict' })] },
 	});
 	expect(await findSkillIds()).toEqual([]);
@@ -771,7 +785,7 @@ it.each(['project', 'workflow'] as const)(
 		await expect(importSkills(packageBuffer, options)).rejects.toThrow('Content write failed');
 		expect(await findSkill(id)).not.toBeNull();
 		const result = await importSkills(packageBuffer, options);
-		expect(result.skills).toEqual([expect.objectContaining({ localId: id, status: 'deleted' })]);
+		expect(result.skills).toEqual([expect.objectContaining({ skillId: id, status: 'deleted' })]);
 		expect(await findSkill(id)).toBeNull();
 	},
 );
@@ -801,7 +815,7 @@ it.each(['project', 'workflow'] as const)(
 			new Error('Publishing failed'),
 		);
 		await expect(importSkills(packageBuffer, options)).rejects.toMatchObject({
-			meta: { skills: [expect.objectContaining({ localId: id, status: 'deleted' })] },
+			meta: { skills: [expect.objectContaining({ skillId: id, status: 'deleted' })] },
 		});
 		expect(await findSkill(id)).toBeNull();
 		const result = await importSkills(packageBuffer, options);
@@ -844,6 +858,7 @@ it('reports missing resource permission as a plan issue', async () => {
 	]);
 	await expect(
 		importSkills(await archive([packaged('instance', 'instance')]), {
+			skillParentPolicy: 'global',
 			user: member,
 			projectId: undefined,
 		}),
@@ -904,7 +919,7 @@ it.each([false, true])(
 	async (allowed) => {
 		const user = allowed ? owner : await createMember();
 		const skill = packaged('instance', 'instance');
-		await importSkills(await archive([skill]));
+		await importSkills(await archive([skill]), { skillParentPolicy: 'global' });
 		const other = await createSkill({
 			projectId: destination.id,
 			content: { name: 'Other guide' },
@@ -926,6 +941,7 @@ it.each([false, true])(
 		await expect(
 			importSkills(await archive([skill]), {
 				user,
+				skillParentPolicy: 'global',
 				apiKeyScopes: ['skill:import', 'skill:update'],
 			}),
 		).rejects.toMatchObject({
@@ -950,7 +966,7 @@ it.each([false, true])(
 
 it('reports a consumer name conflict added after planning without consumer details', async () => {
 	const skill = packaged('instance', 'instance');
-	await importSkills(await archive([skill]));
+	await importSkills(await archive([skill]), { skillParentPolicy: 'global' });
 	skill.skill.name = 'Other guide';
 	const plan = await review(owner, [skill]);
 	expect(plan.issues).toEqual([]);
@@ -985,7 +1001,7 @@ it.each(['project', 'instance'] as const)(
 			projectId: undefined,
 			deletedSkillIds: [id],
 		});
-		expect(result.skills).toEqual([expect.objectContaining({ localId: id, status: 'deleted' })]);
+		expect(result.skills).toEqual([expect.objectContaining({ skillId: id, status: 'deleted' })]);
 		expect(await findSkill(id)).toBeNull();
 	},
 );
@@ -997,7 +1013,7 @@ it('removes an instance Skill when the caller has no personal project', async ()
 		projectId: undefined,
 		deletedSkillIds: [id],
 	});
-	expect(result.skills).toEqual([expect.objectContaining({ localId: id, status: 'deleted' })]);
+	expect(result.skills).toEqual([expect.objectContaining({ skillId: id, status: 'deleted' })]);
 	expect(await findSkill(id)).toBeNull();
 });
 
@@ -1302,7 +1318,7 @@ it('reports saved Skills if a later project content write fails', async () => {
 	await expect(importSkills(packageBuffer, { projectId: undefined })).rejects.toMatchObject({
 		meta: {
 			counts: { skills: { created: 1 } },
-			skills: [expect.objectContaining({ localId: id, status: 'created' })],
+			skills: [expect.objectContaining({ skillId: id, status: 'created' })],
 		},
 	});
 	expect(await findSkill(id)).toMatchObject({ projectId: project.id });
@@ -1340,8 +1356,8 @@ it('reports both Skill phases when publishing fails', async () => {
 		meta: {
 			counts: { skills: { created: 1, deleted: 1 } },
 			skills: [
-				expect.objectContaining({ localId: created.id, status: 'created' }),
-				expect.objectContaining({ localId: removed.id, status: 'deleted' }),
+				expect.objectContaining({ skillId: created.id, status: 'created' }),
+				expect.objectContaining({ skillId: removed.id, status: 'deleted' }),
 			],
 		},
 	});
@@ -1426,6 +1442,25 @@ it('exports project Skills without Agents and retains an explicit empty collecti
 	});
 });
 
+it.each(['project', 'global'] as const)(
+	'rejects skillParentPolicy=%s for project packages before writes',
+	async (skillParentPolicy) => {
+		const project = await createTeamProject('Source', owner);
+		const { id } = await createSkill({ projectId: project.id, content });
+		const exported = await service.exportPackage({
+			user: owner,
+			projectIds: [project.id],
+			skillIds: [id],
+		});
+		const packageBuffer = await streamToBuffer(exported.stream);
+		await deleteAllSkills();
+		await expect(
+			importSkills(packageBuffer, { projectId: undefined, skillParentPolicy }),
+		).rejects.toThrow('skillParentPolicy is not supported for project packages');
+		expect(await findSkillIds()).toEqual([]);
+	},
+);
+
 it.each([false, true])(
 	'previews and applies same-name project and instance Skills (preview: %s)',
 	async (preview) => {
@@ -1450,8 +1485,8 @@ it.each([false, true])(
 		expect(plan.issues).toEqual([]);
 		expect(plan.skillPlan?.outcomes).toEqual(
 			expect.arrayContaining([
-				expect.objectContaining({ localId: local.id, projectId: project.id }),
-				expect.objectContaining({ localId: global.id, projectId: null }),
+				expect.objectContaining({ skillId: local.id, projectId: project.id }),
+				expect.objectContaining({ skillId: global.id, projectId: null }),
 			]),
 		);
 		expect(await findSkillIds()).toEqual([]);
@@ -1493,7 +1528,7 @@ it('previews a project Skill selection without changing unselected Skills', asyn
 	);
 	expect(plan.issues).toEqual([]);
 	expect(plan.skillPlan?.outcomes).toEqual([
-		expect.objectContaining({ localId: first.id, status: 'updated' }),
+		expect.objectContaining({ skillId: first.id, status: 'updated' }),
 	]);
 	expect(await findLatestSkillVersion(first.id)).toMatchObject({ version: 2 });
 	const result = await service.applyPackagePlan(plan);

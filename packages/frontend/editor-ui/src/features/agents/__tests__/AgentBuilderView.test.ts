@@ -7503,6 +7503,20 @@ describe('AgentBuilderView — three-column shell', () => {
 		expect(vm.localConfig.tools).toEqual(tools);
 	});
 
+	it('offers Gateway credits actions to a blank Agent only outside the Assistant', async () => {
+		const offersActions = (wrapper: Awaited<ReturnType<typeof renderView>>) =>
+			wrapper.findComponent({ name: 'AgentCapabilitiesSection' }).props('offerGatewayActions');
+
+		const standalone = await renderView();
+		expect(offersActions(standalone)).toBe(true);
+		standalone.unmount();
+
+		const artifact = await renderView({
+			props: { artifactMode: true, artifactProjectId: 'p1', artifactAgentId: 'a1' },
+		});
+		expect(offersActions(artifact)).toBe(false);
+	});
+
 	it('shows applied skills and opens a skill modal from the Skills section', async () => {
 		const skill = {
 			name: 'summarize_notes',
@@ -7641,6 +7655,87 @@ describe('AgentBuilderView — three-column shell', () => {
 		expect(showMessageMock).not.toHaveBeenCalled();
 	});
 
+	async function openAttachedSkill() {
+		const skill = { name: 'Tone', description: 'Writing style', instructions: 'Be brief.' };
+		intendedConfig = {
+			name: 'Agent One',
+			instructions: 'Answer questions.',
+			skills: [{ type: 'skill', id: 'tone' }],
+		};
+		mockConfig.value = withDefaultLlm(intendedConfig);
+		getAgentMock.mockResolvedValueOnce(
+			makeAgentResponse({ skills: { tone: skill }, skillHashes: { tone: 'opened' } }),
+		);
+		const wrapper = await renderView();
+		const section = wrapper.findComponent({ name: 'AgentSkillsSection' });
+		async function openEditor() {
+			section.vm.$emit('open-skill', 'tone');
+			await nextTick();
+			return openModalWithDataMock.mock.calls.at(-1)![0].data as {
+				skill: typeof skill;
+				onConfirm: (payload: { id: string; skill: typeof skill }) => Promise<unknown>;
+			};
+		}
+		return { wrapper, section, skill, openEditor, editor: await openEditor() };
+	}
+
+	it('does not retry a failed attached skill edit when the builder flushes other changes', async () => {
+		const { wrapper, skill, editor, openEditor } = await openAttachedSkill();
+		const edited = { ...skill, description: 'Unsaved description' };
+		const offline = new Error('Offline');
+		updateAgentSkillMock.mockRejectedValueOnce(offline);
+
+		const result = await editor.onConfirm({ id: 'tone', skill: edited });
+
+		expect(result).toEqual({ saved: false });
+		expect(showErrorMock).toHaveBeenCalledWith(offline, expect.any(String));
+		// The next agent mutation flushes pending saves after the user closes the editor.
+		await (wrapper.vm as unknown as { flushAutosave: () => Promise<void> }).flushAutosave();
+		expect(updateAgentSkillMock).toHaveBeenCalledTimes(1);
+		expect((await openEditor()).skill).toEqual(skill);
+	});
+
+	it('lets the user retry a failed attached skill edit from the same dialog', async () => {
+		const { section, skill, editor } = await openAttachedSkill();
+		const edited = { ...skill, description: 'New description' };
+		updateAgentSkillMock.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({
+			id: 'tone',
+			skill: edited,
+			skillHash: 'new',
+			versionId: 'v2',
+		});
+
+		await editor.onConfirm({ id: 'tone', skill: edited });
+		expect(section.props('skills')).toEqual([{ id: 'tone', skill }]);
+		await editor.onConfirm({ id: 'tone', skill: edited });
+
+		expect(updateAgentSkillMock).toHaveBeenCalledTimes(2);
+		expect(section.props('skills')).toEqual([{ id: 'tone', skill: edited }]);
+	});
+
+	it('uses the opened version and keeps the editor open on an attached skill conflict', async () => {
+		const { wrapper, skill, editor } = await openAttachedSkill();
+		const vm = wrapper.vm as unknown as { agent: { skillHashes: Record<string, string> } };
+		vm.agent.skillHashes.tone = 'refreshed';
+		updateAgentSkillMock.mockRejectedValueOnce(
+			new ResponseError('Skill changed', { httpStatusCode: 409 }),
+		);
+		const edited = { ...skill, instructions: 'Be precise.' };
+
+		const result = await editor.onConfirm({ id: 'tone', skill: edited });
+
+		expect(result).toEqual({ saved: false });
+		expect(updateAgentSkillMock).toHaveBeenCalledWith(
+			expect.anything(),
+			'p1',
+			'a1',
+			'tone',
+			edited,
+			'opened',
+			undefined,
+		);
+	});
+
 	it('applies skill modal edits to the local config and agent resource', async () => {
 		const skill = {
 			name: 'summarize_notes',
@@ -7686,9 +7781,9 @@ describe('AgentBuilderView — three-column shell', () => {
 		await nextTick();
 
 		const modalData = openModalWithDataMock.mock.calls[0][0].data as {
-			onConfirm: (payload: { id: string; skill: typeof updatedSkill }) => void;
+			onConfirm: (payload: { id: string; skill: typeof updatedSkill }) => Promise<unknown>;
 		};
-		modalData.onConfirm({ id: 'summarize_notes', skill: updatedSkill });
+		await modalData.onConfirm({ id: 'summarize_notes', skill: updatedSkill });
 		await nextTick();
 
 		expect(

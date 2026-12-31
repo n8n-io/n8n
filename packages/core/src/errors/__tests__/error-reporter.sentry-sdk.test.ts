@@ -9,6 +9,7 @@ import {
 	flush,
 	getClient,
 	getIsolationScope,
+	startInactiveSpan,
 	startSpan,
 } from '@sentry/node';
 import { AxiosError } from 'axios';
@@ -126,6 +127,28 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		const [transaction] = transactions;
 		expect(transaction.spans?.map(({ op, parent_span_id }) => ({ op, parent_span_id }))).toEqual([
 			{ op: 'function', parent_span_id: transaction.contexts?.trace?.span_id },
+		]);
+	});
+
+	it('sends no span of a replaced transaction, also when the span ends after the transaction', async () => {
+		const reporter = await initSentry(1, { slowSpanThresholdMs: 0 });
+		const transactions = collectTransactions();
+		const requestWithLateCall = async (name: string, onStart: () => void) => {
+			const lateCall = startSpan({ name, op: 'http.server', forceTransaction: true }, () => {
+				onStart();
+				return startInactiveSpan({ name: `late call of ${name}`, op: 'http.client' });
+			});
+			await flush(1000);
+			lateCall.end();
+			await flush(1000);
+		};
+
+		await requestWithLateCall('replaced', () => reporter.skipActiveTransaction());
+		await requestWithLateCall('normal', () => {});
+
+		expect(transactions.map(({ transaction }) => transaction)).toEqual([
+			'normal',
+			'late call of normal',
 		]);
 	});
 
@@ -330,6 +353,59 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		expect(httpBreadcrumb?.data?.['url.query']).toContain('sig=[Filtered]');
 	});
 
+	const prefix = 'step '.repeat(97); // 485 characters
+	it.each([
+		{
+			case: 'an email across the SDK length limit',
+			message: `${prefix}boundary-user@example.com`,
+			expected: `${prefix}[REDACTED]`,
+		},
+		{
+			case: 'a message above the redaction limit',
+			message: 'x'.repeat(2_001),
+			expected: '[REDACTED]',
+		},
+		{
+			case: 'a clean message',
+			message: 'Database connection failed',
+			expected: 'Database connection failed',
+		},
+	])('reports one HTTP 500 with $case', async ({ message, expected }) => {
+		const reporter = await initSentry(0);
+		const events = collectErrorEvents();
+		const error = new InternalServerError(message);
+		const originalStack = error.stack;
+
+		reporter.error(error);
+		await flush(1000);
+
+		expect(events).toHaveLength(1);
+		const exception = events[0].exception?.values?.[0];
+		expect(exception?.value).toBe(expected);
+		expect(exception?.stacktrace?.frames?.length).toBeGreaterThan(0);
+		expect(error.message).toBe(message);
+		expect(error.stack).toBe(originalStack);
+		expect(error.httpStatusCode).toBe(500);
+	});
+
+	it('redacts an email across the SDK length limit in a linked cause', async () => {
+		const reporter = await initSentry(0);
+		const events = collectErrorEvents();
+		const message = `${prefix}boundary-user@example.com`;
+		const cause = new Error(message);
+		const error = new UnexpectedError('outer', { cause });
+
+		reporter.error(error);
+		await flush(1000);
+
+		expect(events).toHaveLength(1);
+		expect(events[0].exception?.values).toMatchObject([
+			{ mechanism: { source: 'cause' }, value: `${prefix}[REDACTED]` },
+			{ value: 'outer' },
+		]);
+		expect(cause.message).toBe(message);
+	});
+
 	it('preserves message, stack frames, and safe tags/extra for a clean 5xx UnexpectedError', async () => {
 		const reporter = await initSentry(0);
 		const events = collectErrorEvents();
@@ -368,16 +444,8 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 
 	it('produces zero before_send drops for filtered and duplicate errors while still sending genuine 5xx errors', async () => {
 		const reporter = await initSentry(0);
-		const client = getClient();
-		expect(client).toBeDefined();
-
-		const droppedSpy = vi.spyOn(client!, 'recordDroppedEvent');
-		const capturedEvents: ErrorEvent[] = [];
-		client!.on('beforeEnvelope', ([, items]) => {
-			for (const [header, item] of items) {
-				if (header.type === 'event') capturedEvents.push(item as ErrorEvent);
-			}
-		});
+		const droppedSpy = vi.spyOn(getClient()!, 'recordDroppedEvent');
+		const capturedEvents = collectErrorEvents();
 
 		// Filtered errors must never enter Sentry or trigger before_send drops
 		reporter.error(new UserError('Invalid input'));
@@ -423,15 +491,7 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 			beforeSendFilter: (_event, { originalException }) =>
 				originalException instanceof Error && originalException.message.includes('ignore-me'),
 		});
-		const client = getClient();
-		expect(client).toBeDefined();
-
-		const capturedEvents: ErrorEvent[] = [];
-		client!.on('beforeEnvelope', ([, items]) => {
-			for (const [header, item] of items) {
-				if (header.type === 'event') capturedEvents.push(item as ErrorEvent);
-			}
-		});
+		const capturedEvents = collectErrorEvents();
 
 		const makeError = (msg: string) => new UnexpectedError(msg);
 		const [droppedError, keptError] = ['ignore-me: task 1', 'real-bug: task 2'].map((msg) =>
@@ -445,5 +505,6 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		reporter.error(keptError);
 		await flush(1000);
 		expect(capturedEvents).toHaveLength(1);
+		expect(capturedEvents[0].exception?.values?.[0]?.value).toBe('real-bug: task 2');
 	});
 });

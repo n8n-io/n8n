@@ -5,17 +5,13 @@ import { InstanceSettings } from 'n8n-core';
 
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
 
-import { isAgentSkillPromotionsEnabled } from './agent-skill-promotions-flag';
 import { emptyImportResult } from './engine/import-result';
 import { assertPackageImportApiKeyScopes, packageImportScopes } from './engine/import-gates';
 import { emitPackageImportedEvent, type ImportOutcome } from './engine/import-telemetry';
 import { N8nPackageParser } from './engine/n8n-package-parser';
 import { ProjectPackageImporter, type PackageImportPlan } from './engine/project-package-importer';
 import { WorkflowPackageImporter } from './engine/workflow-package-importer';
-import {
-	AgentSelectionExporter,
-	withoutSkillPins,
-} from './entities/agent/agent-selection.exporter';
+import { AgentSelectionExporter } from './entities/agent/agent-selection.exporter';
 import { CredentialExporter } from './entities/credential/credential.exporter';
 import { DataTableExporter } from './entities/data-table/data-table.exporter';
 import {
@@ -419,6 +415,7 @@ export class N8nPackagesService {
 			writer,
 			// Routes project-owned data tables into their project namespace; others stay top-level.
 			projectTargetsById,
+			keepMissingDataTableReferences: request.keepMissingDataTableReferences,
 		});
 
 		const workflowRequirementExportResult = await this.workflowRequirementExporter.export({
@@ -584,7 +581,7 @@ export class N8nPackagesService {
 					})
 				: undefined;
 
-		const preparedAgents =
+		const agentExportResult =
 			request.includeAgents === false
 				? undefined
 				: await this.agentSelectionExporter.prepare({
@@ -603,11 +600,6 @@ export class N8nPackagesService {
 							...(folderExportResult?.entries ?? []),
 						],
 					});
-		// Skill pins travel only with the preview flag. Without it, Agents follow the latest version.
-		const agentExportResult =
-			preparedAgents && !isAgentSkillPromotionsEnabled()
-				? withoutSkillPins(preparedAgents)
-				: preparedAgents;
 
 		return { folderExportResult, workflowExportResult, projectExportResult, agentExportResult };
 	}
@@ -883,6 +875,11 @@ export class N8nPackagesService {
 	private resolveProjectPackageRequest(
 		request: ImportRequest & PromotionLayoutProperties,
 	): ResolvedImportRequest {
+		if (request.skillParentPolicy !== undefined) {
+			throw new BadRequestError(
+				'skillParentPolicy is not supported for project packages, where Skill placement follows the package layout. Omit it.',
+			);
+		}
 		if (request.variableParentPolicy !== undefined) {
 			throw new BadRequestError(
 				'variableParentPolicy is not supported for project packages, where variable placement follows the package layout. Omit it.',

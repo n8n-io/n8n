@@ -61,6 +61,7 @@ import {
 	createProjectEnvironment,
 	createProjectAdmin,
 	expectPushed,
+	giveGenericGitReviews,
 	insertTokenProvider,
 } from './utils/promotion-fixtures';
 
@@ -74,9 +75,9 @@ mockInstance(ActiveWorkflowManager);
 // The remote is a local bare repository. Only the GitLab API is replaced.
 const access = { baseUrl: 'https://gitlab.example.com', accessToken: 'token' };
 const hostResolver = mockInstance(PromotionReviewHostResolver);
+let takeGenericGitReviews: () => void;
 const mergeRequests = mockInstance(GitLabMergeRequestClient);
 const server = setupTestServer({
-	reuseServer: true,
 	endpointGroups: ['promotions'],
 	modules: ['promotions', 'n8n-packages'],
 	enabledFeatures: ['feat:promotions'],
@@ -148,6 +149,7 @@ beforeEach(async () => {
 		return mergeRequest;
 	});
 
+	takeGenericGitReviews = giveGenericGitReviews();
 	providerId = (await insertTokenProvider({ name: 'Reviews' })).id;
 	const environment = await Container.get(PromotionEnvironmentRepository).insertEnvironment(
 		{
@@ -165,6 +167,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+	takeGenericGitReviews();
 	await rm(remoteFolder, { recursive: true, force: true });
 });
 

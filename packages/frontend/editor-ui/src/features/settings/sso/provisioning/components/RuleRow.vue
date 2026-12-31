@@ -99,7 +99,9 @@ function onProjectIdsChange(value: SelectValue[] | undefined) {
 			/>
 		</div>
 		<div v-if="props.type === 'project'" :class="$style.cellProject">
-			<span :class="$style.label">in</span>
+			<span :class="$style.label">{{
+				i18n.baseText('settings.sso.settings.roleMappingRules.in')
+			}}</span>
 			<N8nTooltip
 				as-child
 				:content="selectedProjectNames"
@@ -112,7 +114,7 @@ function onProjectIdsChange(value: SelectValue[] | undefined) {
 						:model-value="props.rule.projectIds"
 						multiple
 						:disabled="props.disabled"
-						placeholder="Select proj..."
+						:placeholder="i18n.baseText('settings.sso.settings.roleMappingRules.selectProject')"
 						data-test-id="rule-project-select"
 						@update:model-value="onProjectIdsChange"
 					/>

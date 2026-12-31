@@ -1,6 +1,7 @@
 import { Decoration } from '@codemirror/view';
 import { EditorState, StateEffect } from '@codemirror/state';
 import type { DecorationSet } from '@codemirror/view';
+import { ResponseError } from '@n8n/rest-api-client';
 import { captureException } from '@sentry/vue';
 import { ignoreUpdateAnnotation } from '@/app/utils/forceParse';
 import type { ResolvableState } from '@/app/types/expressions';
@@ -478,12 +479,20 @@ describe('resolvableHighlighter', () => {
 	});
 
 	describe('error handling', () => {
-		it('returns the previous set and reports the error when the update function throws', () => {
-			let state = createState('hello world');
-			state = state.update({
+		beforeEach(() => {
+			vi.clearAllMocks();
+		});
+
+		function createDecoratedState() {
+			return createState().update({
 				effects: coloringStateEffects.addColorEffect.of({ from: 0, to: 5, state: 'valid' }),
 			}).state;
-			const before = snapshotDecorations(state.field(coloringStateField, false)!);
+		}
+
+		const previousDecorations = [{ from: 0, to: 5, className: cssClasses.validResolvable }];
+
+		it('keeps the previous decorations and reports an unknown state once', () => {
+			let state = createDecoratedState();
 
 			// An unknown state has no decoration, so the update throws a TypeError
 			state = state.update({
@@ -494,8 +503,37 @@ describe('resolvableHighlighter', () => {
 				}),
 			}).state;
 
-			expect(captureException).toHaveBeenCalledWith(expect.any(TypeError));
-			expect(snapshotDecorations(state.field(coloringStateField, false)!)).toEqual(before);
+			expect(captureException).toHaveBeenCalledExactlyOnceWith(expect.any(TypeError));
+			expect(snapshotDecorations(state.field(coloringStateField))).toEqual(previousDecorations);
+		});
+
+		function updateWithError(error: Error) {
+			const updated = createDecoratedState().update({
+				effects: coloringStateEffects.addColorEffect.of({
+					from: 6,
+					to: 11,
+					get state(): never {
+						throw error;
+					},
+				}),
+			}).state;
+
+			return snapshotDecorations(updated.field(coloringStateField));
+		}
+
+		it('keeps the previous decorations without reporting a known range error', () => {
+			const error = new RangeError('Selection points outside of document');
+
+			expect(updateWithError(error)).toEqual(previousDecorations);
+			expect(captureException).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			new RangeError('Unexpected decoration range'),
+			new ResponseError('Internal Server Error', { httpStatusCode: 500 }),
+		])('keeps the previous decorations and reports $message once', (error) => {
+			expect(updateWithError(error)).toEqual(previousDecorations);
+			expect(captureException).toHaveBeenCalledExactlyOnceWith(error);
 		});
 	});
 

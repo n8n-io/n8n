@@ -47,7 +47,7 @@ const controller = new OidcController(
 
 const loginPath: OidcLoginPath = { path: 'settings-row' };
 
-const person = mock<Person>({
+const person = Object.assign(mock<Person>(), {
 	id: '456',
 	email: 'oidc-user@example.com',
 	firstName: 'OIDC',
@@ -763,7 +763,7 @@ describe('OidcController', () => {
 
 	describe('logout', () => {
 		const makeLogoutReq = (cookies: Record<string, string>) =>
-			mock<AuthenticatedRequest>({ cookies, user: person });
+			Object.assign(mock<AuthenticatedRequest>(), { cookies, user: person });
 
 		beforeEach(() => {
 			vi.mocked(isOidcCurrentAuthenticationMethod).mockReturnValue(true);
@@ -906,7 +906,7 @@ describe('OidcController', () => {
 			const saved = { ...previous, clientId: 'new-client', loginEnabled: true };
 			oidcService.getRedactedConfig.mockReturnValueOnce(previous).mockReturnValueOnce(saved);
 			const payload = { ...saved, clientSecret: 'new-secret' };
-			const req = mock<AuthenticatedRequest>({ user: person });
+			const req = Object.assign(mock<AuthenticatedRequest>(), { user: person });
 
 			const result = await controller.saveConfiguration(req, mock<Response>(), payload);
 
@@ -927,7 +927,7 @@ describe('OidcController', () => {
 			oidcService.getRedactedConfig.mockReturnValueOnce(previous).mockReturnValueOnce(previous);
 
 			await controller.saveConfiguration(
-				mock<AuthenticatedRequest>({ user: person }),
+				Object.assign(mock<AuthenticatedRequest>(), { user: person }),
 				mock<Response>(),
 				previous,
 			);
@@ -943,7 +943,7 @@ describe('OidcController', () => {
 			try {
 				await expect(
 					controller.saveConfiguration(
-						mock<AuthenticatedRequest>({ user: person }),
+						Object.assign(mock<AuthenticatedRequest>(), { user: person }),
 						mock<Response>(),
 						previous,
 					),

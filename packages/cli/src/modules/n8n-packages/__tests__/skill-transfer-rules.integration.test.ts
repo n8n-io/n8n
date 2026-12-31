@@ -73,7 +73,7 @@ beforeAll(async () => {
 }, 60_000);
 
 beforeEach(async () => {
-	// Agent pins travel only with the preview flag.
+	// Drafts keep their Skill pins only with the preview enabled.
 	process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
 	vi.restoreAllMocks();
 	Container.get(ModuleRegistry).settings.set('agents', { enabled: true });
@@ -122,6 +122,29 @@ async function useSkill(agent: Agent, skillId: string, versionId?: string) {
 async function agentUsing(name: string, skillId: string, versionId?: string) {
 	const agent = await createAgent({ projectId: source.id, name, schema: agentSchema(name) });
 	await useSkill(agent, skillId, versionId);
+	return agent;
+}
+
+async function publishedAgentUsing(skillId: string, skillVersionId: string) {
+	const agent = await agentUsing('Published', skillId);
+	const published = await Container.get(AgentHistoryRepository).saveVersion(
+		{
+			versionId: `${agent.id}_published`,
+			agentId: agent.id,
+			schema: agentSchema('Published'),
+			tools: {},
+			publishedBy: 'Transfer test',
+		},
+		{},
+	);
+	await Container.get(AgentSkillRepository).insertPins([
+		{ agentVersionId: published.versionId, skillId, skillVersionId },
+	]);
+	await Container.get(AgentRepository).setActiveVersionFenced(
+		agent.id,
+		agent.publicationRevision,
+		published.versionId,
+	);
 	return agent;
 }
 
@@ -247,35 +270,48 @@ describe('Skills: only the versions that the selected Agents need travel', () =>
 		});
 	});
 
-	it('carries the recorded pin of a published Agent', async () => {
-		const skill = await skillWithVersions(3);
-		const agent = await agentUsing('Published', skill.id);
-		const published = await Container.get(AgentHistoryRepository).saveVersion(
-			{
-				versionId: `${agent.id}_published`,
-				agentId: agent.id,
-				schema: agentSchema('Published'),
-				tools: {},
-				publishedBy: 'Transfer test',
-			},
-			{},
-		);
-		await Container.get(AgentSkillRepository).insertPins([
-			{ agentVersionId: published.versionId, skillId: skill.id, skillVersionId: skill.versions[1] },
-		]);
-		await Container.get(AgentRepository).setActiveVersionFenced(
-			agent.id,
-			agent.publicationRevision,
-			published.versionId,
-		);
+	it('keeps the name and pin of an older Skill version without the preview', async () => {
+		delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
+		const { id, versionId } = await createSkill({
+			projectId: source.id,
+			createdById: owner.id,
+			content: { ...content(1), name: '  Writing guide  ' },
+		});
+		const agent = await publishedAgentUsing(id, versionId);
+		await createSkillVersion(id, content(2), owner.id);
 
 		const packageBuffer = await exportAgents([agent], ExportVersionPolicy.PublishedStrict);
+		await clearAgentsAndSkills();
+		await importInto(packageBuffer);
+
+		expect(await findLatestSkillVersion(id)).toMatchObject({
+			version: 1,
+			name: '  Writing guide  ',
+			instructions: 'Instructions 1.',
+		});
+		expect(await pinnedInstructions(agent.id, id)).toBe('Instructions 1.');
+	});
+
+	it('keeps the published pin but not the draft pin under prefer-published without preview', async () => {
+		delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
+		const skill = await skillWithVersions(3);
+		const draft = await agentUsing('Draft', skill.id, skill.versions[0]);
+		const agent = await publishedAgentUsing(skill.id, skill.versions[1]);
+
+		const packageBuffer = await exportAgents([agent, draft], ExportVersionPolicy.PreferPublished);
 
 		const [file] = (await readPackage(packageBuffer)).skills;
-		expect(file.snapshots.map(({ versionId }) => versionId)).toEqual([skill.versions[1]]);
+		expect(file.currentVersionId).toBe(skill.versions[2]);
+		expect(file.snapshots.map(({ versionId }) => versionId).sort()).toEqual(
+			[skill.versions[1], skill.versions[2]].sort(),
+		);
 		await clearAgentsAndSkills();
 		await importInto(packageBuffer);
 		expect(await pinnedInstructions(agent.id, skill.id)).toBe('Instructions 2.');
+		expect(await refsOf(draft.id)).toEqual([{ type: 'skill', id: skill.id }]);
+		expect(await findLatestSkillVersion(skill.id)).toMatchObject({
+			instructions: 'Instructions 3.',
+		});
 	});
 });
 
@@ -440,8 +476,7 @@ describe('Synced Skills', () => {
 				issues: expect.arrayContaining([
 					expect.objectContaining({
 						type: 'skill-conflict',
-						message:
-							'The destination Skill is managed by a source. Choose an independent destination copy.',
+						message: 'The destination Skill is managed by a source.',
 					}),
 				]),
 			},

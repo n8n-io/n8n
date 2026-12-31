@@ -1,3 +1,4 @@
+import type { McpObservability } from '@n8n/backend-services/observability';
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
 import type { Transaction, User } from '@n8n/db';
@@ -67,6 +68,7 @@ function setup(workflows: WorkflowToolListItem[], unusable: string[] = [], added
 		mock<NodeToolPort>(),
 		mock<SkillPort>(),
 		fakeMcpServerDrafts(),
+		mock<McpObservability>(),
 	);
 	return { service, ports };
 }
@@ -213,6 +215,7 @@ describe('McpServerToolsService.listTools', () => {
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 
 		const result = await service.listTools(PROJECT_ID, SERVER_ID);
@@ -267,6 +270,7 @@ describe('McpServerToolsService.listTools', () => {
 				mock<NodeToolPort>(),
 				mock<SkillPort>(),
 				fakeMcpServerDrafts(),
+				mock<McpObservability>(),
 			);
 			return { service, workflows };
 		}
@@ -348,6 +352,7 @@ describe('McpServerToolsService.updateTool', () => {
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 		return { service, tools, workflows, events, tool };
 	}
@@ -562,6 +567,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 		const draft = async () =>
 			await service.draftTool(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR);
@@ -971,6 +977,7 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 
 		const result = await service.draftTool(
@@ -1042,6 +1049,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 
 		const detail = await service.getToolDetail(user, PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -1129,6 +1137,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 
 		const detail = await service.getToolDetail(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -1171,6 +1180,7 @@ describe('McpServerToolsService.getToolDetail', () => {
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 
 		const detail = await service.getToolDetail(mock<User>(), PROJECT_ID, SERVER_ID, TOOL_ID);
@@ -1225,6 +1235,7 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 		return { service, tools, workflows };
 	}
@@ -1388,6 +1399,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 
 		const result = await service.draftWorkflowTool(
@@ -1453,6 +1465,7 @@ describe('McpServerToolsService.draftWorkflowTool', () => {
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 
 		const first = await service.draftWorkflowTool(
@@ -1547,6 +1560,7 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 			mock<NodeToolPort>(),
 			mock<SkillPort>(),
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 		return { service, tools };
 	}
@@ -1648,6 +1662,7 @@ describe('McpServerToolsService.removeTool', () => {
 				mock<NodeToolPort>(),
 				mock<SkillPort>(),
 				fakeMcpServerDrafts(),
+				mock<McpObservability>(),
 			);
 
 			await service.removeTool(PROJECT_ID, SERVER_ID, TOOL_ID, ACTOR);
@@ -1694,6 +1709,7 @@ describe('McpServerToolsService builder action failure events', () => {
 			nodes,
 			skills,
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 		return { service, servers, tools, workflows, agents, nodes, skills, events };
 	}
@@ -1990,6 +2006,7 @@ describe('McpServerToolsService workflow tool permissions', () => {
 			nodes,
 			skills,
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 		return { service, tools, tool, workflows, textDrafts, events };
 	}
@@ -2130,6 +2147,7 @@ describe('McpServerToolsService.liveDependencies', () => {
 			mock<NodeToolPort>(),
 			skills,
 			fakeMcpServerDrafts(),
+			mock<McpObservability>(),
 		);
 
 		const ctx = { trx: mock<Transaction>() };

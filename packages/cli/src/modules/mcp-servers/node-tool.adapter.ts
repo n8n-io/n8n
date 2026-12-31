@@ -266,7 +266,7 @@ export class NodeToolAdapter extends NodeToolPort {
 		projectId: string,
 		node: McpServerNodeTool,
 		input: Record<string, unknown>,
-		{ waitMs }: NodeToolRunOptions,
+		{ waitMs, collectTrace }: NodeToolRunOptions,
 	): Promise<NodeToolRunResult> {
 		const prepared = await this.prepare(node);
 		if (!prepared.ok) return { status: 'refused', reason: 'node_unavailable' };
@@ -323,7 +323,8 @@ export class NodeToolAdapter extends NodeToolPort {
 			.then((): NodeToolRunResult => ({ status: 'running', finished }));
 		const result = await Promise.race([outcome, waited]);
 		timer.abort();
-		return result;
+		if (!collectTrace || !('finished' in result)) return result;
+		return { ...result, nodeAction: this.nodeAction(node, prepared) };
 	}
 
 	private async callInput(
@@ -441,6 +442,18 @@ export class NodeToolAdapter extends NodeToolPort {
 			return refused;
 		}
 		return { ok: true, parameters, name, type };
+	}
+
+	/** The builder does not store a parameter that has its default value. */
+	private nodeAction(node: McpServerNodeTool, { name, parameters, type }: ReadyNode) {
+		const { resource, operation } = withDefaults(this.toNode(node, name, parameters), type);
+		// An expression can hold data of the customer.
+		const isFixed = (value: unknown): value is string =>
+			typeof value === 'string' && !value.startsWith('=');
+		return {
+			...(isFixed(resource) && { resource }),
+			...(isFixed(operation) && { operation }),
+		};
 	}
 
 	private async missingProjectCredential(

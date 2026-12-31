@@ -31,6 +31,11 @@ type AvailabilityReader = (
 	projectId: string,
 ) => Promise<Array<{ name: string; available: boolean; scope?: string }>>;
 
+/** The policy specs share one stack. Their rules apply to the whole instance and stay after a test. */
+export const typePolicyTestConfig = {
+	capability: { env: { TEST_ISOLATION: 'type-availability-policies' } },
+} as const;
+
 /** Readies an instance for a type policy spec: module, license and projects on, no rules left. */
 export async function prepareTypePolicyInstance(api: ApiHelpers) {
 	expect(

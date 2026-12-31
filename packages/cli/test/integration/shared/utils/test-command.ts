@@ -2,6 +2,7 @@ import { testDb, mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import { CommandMetadata, type CommandClass } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { Expression } from 'n8n-workflow';
 import argvParser from 'yargs-parser';
 
 import { KeyManagerService } from '@/encryption/key-manager.service';
@@ -12,6 +13,7 @@ mockInstance(MessageEventBus);
 
 export const setupTestCommand = <T extends CommandClass>(Command: T) => {
 	// mock SIGINT/SIGTERM registration
+	const { once, exit } = process;
 	process.once = vi.fn();
 	process.exit = vi.fn() as never;
 
@@ -31,7 +33,12 @@ export const setupTestCommand = <T extends CommandClass>(Command: T) => {
 	});
 
 	afterAll(async () => {
+		process.once = once;
+		process.exit = exit;
 		await testDb.terminate();
+		// `BaseCommand.init()` starts the engine that the config selects.
+		await Expression.disposeExpressionEngine();
+		Expression.setExpressionEngine('legacy');
 
 		vi.restoreAllMocks();
 	});

@@ -1,6 +1,6 @@
 import type { PushMessage } from '@n8n/api-types';
 import { Logger, TypedEmitter } from '@n8n/backend-common';
-import type { User } from '@n8n/db';
+import type { AuthSession, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ErrorReporter } from 'n8n-core';
 import { jsonStringify } from 'n8n-workflow';
@@ -9,9 +9,15 @@ import type { OnPushMessage } from '@/push/types';
 
 export interface AbstractPushEvents {
 	message: OnPushMessage;
+	ping: never;
 }
 
-type PushTarget<Connection> = { pushRef: string; userId: User['id']; connection: Connection };
+type PushTarget<Connection> = {
+	pushRef: string;
+	userId: User['id'];
+	connection: Connection;
+	session: AuthSession;
+};
 
 /** User ids are UUIDs with no `:`, so two pairs never share a key. */
 const connectionKey = (pushRef: string, userId: User['id']): string => `${userId}:${pushRef}`;
@@ -44,7 +50,12 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 		setInterval(() => this.pingAll(), 60 * 1000);
 	}
 
-	protected add(pushRef: string, userId: User['id'], connection: Connection): void {
+	protected add(
+		pushRef: string,
+		userId: User['id'],
+		connection: Connection,
+		session: AuthSession,
+	): void {
 		this.logger.debug('Add editor-UI session', { pushRef });
 
 		const key = connectionKey(pushRef, userId);
@@ -55,7 +66,34 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 			this.close(existing.connection);
 		}
 
-		this.connections.set(key, { pushRef, userId, connection });
+		this.connections.set(key, { pushRef, userId, connection, session });
+	}
+
+	private disconnect({ pushRef, userId, connection }: PushTarget<Connection>): void {
+		this.remove(pushRef, userId);
+		this.close(connection);
+	}
+
+	closeConnectionsOfUser(userId: User['id']): void {
+		for (const target of this.connections.values()) {
+			if (target.userId === userId) this.disconnect(target);
+		}
+	}
+
+	async closeConnectionsOfEndedSessions(
+		findEndedSessions: (sessionTokens: string[]) => Promise<string[]>,
+	): Promise<void> {
+		const sessionTokens = Array.from(this.connections.values(), ({ session }) => session.token);
+		const endedSessions = new Set(await findEndedSessions(sessionTokens));
+
+		for (const target of this.connections.values()) {
+			if (endedSessions.has(target.session.token)) this.disconnect(target);
+		}
+	}
+
+	closeConnection(pushRef: string, userId: User['id'], connection: Connection): void {
+		const target = this.connections.get(connectionKey(pushRef, userId));
+		if (target?.connection === connection) this.disconnect(target);
 	}
 
 	protected onMessageReceived(pushRef: string, userId: User['id'], msg: unknown): void {
@@ -94,9 +132,17 @@ export abstract class AbstractPush<Connection> extends TypedEmitter<AbstractPush
 	}
 
 	private pingAll(): void {
-		for (const { connection } of this.connections.values()) {
-			this.ping(connection);
+		const now = new Date();
+
+		for (const target of this.connections.values()) {
+			if (target.session.expiresAt <= now) {
+				this.disconnect(target);
+			} else {
+				this.ping(target.connection);
+			}
 		}
+
+		this.emit('ping');
 	}
 
 	sendToAll(pushMsg: PushMessage): void {

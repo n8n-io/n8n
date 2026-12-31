@@ -6,7 +6,7 @@
   "scripts": {
     "bundle-spec": "redocly bundle ../../cli/src/public-api/v1/openapi.decorator-routes.generated.yml --dereferenced --output dist/routes.yml",
     "generate": "pnpm bundle-spec && tsx src/cli.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsrs --fast --noEmit",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "oxlint --quiet",
@@ -29,9 +29,8 @@
     "@types/pluralize": "catalog:",
     "n8n-workflow": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsx": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
     "zod": "catalog:"

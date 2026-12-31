@@ -37,6 +37,8 @@ const { TypeOrmTransactionRunner, entityManagerOf } = createRequire(__filename)(
 describe('LeaseRepository', () => {
 	const kind = 'test-kind';
 	const HANDOVER_SECONDS = 30;
+	const RELEASE_TIMEOUT_MS = 5000;
+	const READY_TIMEOUT_MS = 5000;
 	let repository: LeaseRepository;
 	let isPostgres: boolean;
 	let ownSessionId: string;
@@ -615,7 +617,11 @@ describe('LeaseRepository', () => {
 			await heldRow();
 
 			const dbBefore = await readDbNow();
-			const result = await repository.markReadyIfStillHeld(fence('a', ownSessionId, 7), {});
+			const result = await repository.markReadyIfStillHeld(
+				fence('a', ownSessionId, 7),
+				READY_TIMEOUT_MS,
+				{},
+			);
 			const dbAfter = await readDbNow();
 
 			const row = await findRow('a');
@@ -664,7 +670,7 @@ describe('LeaseRepository', () => {
 			const staleFence = await setup();
 			const before = await findRow('a');
 
-			const result = await repository.markReadyIfStillHeld(staleFence, {});
+			const result = await repository.markReadyIfStillHeld(staleFence, READY_TIMEOUT_MS, {});
 
 			expect(result).toBe(false);
 			expect(await findRow('a')).toEqual(before);
@@ -680,11 +686,71 @@ describe('LeaseRepository', () => {
 				const result = await Container.get(TransactionRunner).run({}, async (ctx) => {
 					await repository.fetchHeldIdsAndTokens(kind, shortLived, 5000, ctx);
 					await sleep(1500);
-					return await repository.markReadyIfStillHeld(fence('a', shortLived, 7), ctx);
+					return await repository.markReadyIfStillHeld(
+						fence('a', shortLived, 7),
+						READY_TIMEOUT_MS,
+						ctx,
+					);
 				});
 
 				expect(result).toBe(false);
 				expect(await findRow('a')).toEqual(before);
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'gives up a ready mark that waits for a lock longer than the timeout',
+			async () => {
+				await heldRow();
+				const before = await findRow('a');
+				let unlock!: () => void;
+				const unlocked = new Promise<void>((resolve) => (unlock = resolve));
+				let markLocked!: () => void;
+				const locked = new Promise<void>((resolve) => (markLocked = resolve));
+				const blocker = secondaryDataSource!.transaction(async (manager) => {
+					await manager
+						.createQueryBuilder(Lease, 'lease')
+						.where('lease.leaseKind = :kind AND lease.workflowId = :key', { kind, key: 'a' })
+						.setLock('pessimistic_write')
+						.getOne();
+					markLocked();
+					await unlocked;
+				});
+				await locked;
+				const unlockLater = setTimeout(unlock, 2000);
+
+				try {
+					await expect(
+						repository.markReadyIfStillHeld(fence('a', ownSessionId, 7), 100, {}),
+					).rejects.toThrow('statement timeout');
+				} finally {
+					clearTimeout(unlockLater);
+					unlock();
+					await blocker;
+				}
+
+				expect(await findRow('a')).toEqual(before);
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb').each([
+			{ inForce: '500', expected: '500ms' },
+			{ inForce: '0', expected: '1234ms' },
+		])(
+			'limits its statement to $expected for a timeout of 1234 and a limit in force of $inForce',
+			async ({ inForce, expected }) => {
+				await heldRow();
+
+				const timeout = await Container.get(TransactionRunner).run({}, async (ctx) => {
+					const manager = entityManagerOf(ctx.trx!);
+					await manager.query(`SET LOCAL statement_timeout = ${inForce}`);
+					await repository.markReadyIfStillHeld(fence('a', ownSessionId, 7), 1234, ctx);
+					const [row]: Array<{ statement_timeout: string }> =
+						await manager.query('SHOW statement_timeout');
+					return row.statement_timeout;
+				});
+
+				expect(timeout).toBe(expected);
 			},
 		);
 	});
@@ -712,7 +778,12 @@ describe('LeaseRepository', () => {
 				lastErrorAt: errorAt,
 			});
 
-			const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), released, {});
+			const result = await repository.releaseIfStillHeld(
+				fence('a', ownSessionId, 7),
+				released,
+				RELEASE_TIMEOUT_MS,
+				{},
+			);
 
 			const row = await findRow('a');
 			expect(result).toBe(true);
@@ -740,6 +811,7 @@ describe('LeaseRepository', () => {
 			const result = await repository.releaseIfStillHeld(
 				fence('a', ownSessionId, 7),
 				{ type: 'start-failed', error: 'arming failed' },
+				RELEASE_TIMEOUT_MS,
 				{},
 			);
 			const dbAfter = await readDbNow();
@@ -766,7 +838,12 @@ describe('LeaseRepository', () => {
 			async (ending) => {
 				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
 
-				const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), ending, {});
+				const result = await repository.releaseIfStillHeld(
+					fence('a', ownSessionId, 7),
+					ending,
+					RELEASE_TIMEOUT_MS,
+					{},
+				);
 
 				const row = await findRow('a');
 				expect(result).toBe(true);
@@ -781,7 +858,12 @@ describe('LeaseRepository', () => {
 		])('cuts the error of a $type ending longer than 2048 characters to 2048', async (ending) => {
 			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
 
-			const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), ending, {});
+			const result = await repository.releaseIfStillHeld(
+				fence('a', ownSessionId, 7),
+				ending,
+				RELEASE_TIMEOUT_MS,
+				{},
+			);
 
 			expect(result).toBe(true);
 			expect((await findRow('a')).lastError).toBe('x'.repeat(2048));
@@ -801,6 +883,7 @@ describe('LeaseRepository', () => {
 			const result = await repository.releaseIfStillHeld(
 				fence('a', ownSessionId, 7),
 				{ type: 'start-given-back' },
+				RELEASE_TIMEOUT_MS,
 				{},
 			);
 
@@ -823,6 +906,7 @@ describe('LeaseRepository', () => {
 			await repository.releaseIfStillHeld(
 				fence('a', ownSessionId, 7),
 				{ type: 'start-given-back' },
+				RELEASE_TIMEOUT_MS,
 				{},
 			);
 
@@ -844,6 +928,7 @@ describe('LeaseRepository', () => {
 			const result = await repository.releaseIfStillHeld(
 				fence('a', ownSessionId, 7),
 				{ type: 'run-failed', error: 'crashed', backoffSeconds: 30 },
+				RELEASE_TIMEOUT_MS,
 				{},
 			);
 			const dbAfter = await readDbNow();
@@ -876,11 +961,13 @@ describe('LeaseRepository', () => {
 				const otherSession = await repository.releaseIfStillHeld(
 					fence('a', randomUUID(), 7),
 					ending,
+					RELEASE_TIMEOUT_MS,
 					{},
 				);
 				const otherToken = await repository.releaseIfStillHeld(
 					fence('a', ownSessionId, 8),
 					ending,
+					RELEASE_TIMEOUT_MS,
 					{},
 				);
 
@@ -900,7 +987,12 @@ describe('LeaseRepository', () => {
 					revokedAt: new Date(Date.now() - 1000),
 				});
 
-				const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), ending, {});
+				const result = await repository.releaseIfStillHeld(
+					fence('a', ownSessionId, 7),
+					ending,
+					RELEASE_TIMEOUT_MS,
+					{},
+				);
 
 				expect(result).toBe(true);
 				expect(await leases().findOneBy({ leaseKind: kind, workflowId: 'a' })).toBeNull();
@@ -922,7 +1014,12 @@ describe('LeaseRepository', () => {
 				lastErrorAt: null,
 			});
 
-			const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), ending, {});
+			const result = await repository.releaseIfStillHeld(
+				fence('a', ownSessionId, 7),
+				ending,
+				RELEASE_TIMEOUT_MS,
+				{},
+			);
 
 			expect(result).toBe(true);
 			expect(await findRow('a')).toMatchObject({
@@ -935,6 +1032,74 @@ describe('LeaseRepository', () => {
 				lastErrorAt: null,
 			});
 		});
+
+		it('writes no start failure on a row that is marked ready', async () => {
+			await insertLease('a', {
+				leaseSessionId: ownSessionId,
+				fencingToken: 7,
+				readyAt: new Date(Date.now() - 1000),
+				failedStartAttempts: 0,
+				lastError: null,
+			});
+
+			await repository.releaseIfStillHeld(
+				fence('a', ownSessionId, 7),
+				{ type: 'start-failed', error: 'boom' },
+				RELEASE_TIMEOUT_MS,
+				{},
+			);
+
+			expect(await findRow('a')).toMatchObject({ leaseSessionId: null, lastError: null });
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'gives up a release that waits for a lock longer than the timeout',
+			async () => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+				let unlock!: () => void;
+				const unlocked = new Promise<void>((resolve) => (unlock = resolve));
+				let markLocked!: () => void;
+				const locked = new Promise<void>((resolve) => (markLocked = resolve));
+				const blocker = secondaryDataSource!.transaction(async (manager) => {
+					await manager
+						.createQueryBuilder(Lease, 'lease')
+						.where('lease.leaseKind = :kind AND lease.workflowId = :key', { kind, key: 'a' })
+						.setLock('pessimistic_write')
+						.getOne();
+					markLocked();
+					await unlocked;
+				});
+				await locked;
+				const unlockLater = setTimeout(unlock, 2000);
+
+				try {
+					await expect(
+						repository.releaseIfStillHeld(fence('a', ownSessionId, 7), released, 100, {}),
+					).rejects.toThrow('statement timeout');
+				} finally {
+					clearTimeout(unlockLater);
+					unlock();
+					await blocker;
+				}
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'limits how long its transaction may stay idle',
+			async () => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+
+				const timeout = await Container.get(TransactionRunner).run({}, async (ctx) => {
+					await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), released, 1234, ctx);
+					const [row]: { idle_in_transaction_session_timeout: string }[] = await entityManagerOf(
+						ctx.trx!,
+					).query('SHOW idle_in_transaction_session_timeout');
+					return row.idle_in_transaction_session_timeout;
+				});
+
+				expect(timeout).toBe('1234ms');
+			},
+		);
 
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
 			'completes while another transaction holds the row for key share',
@@ -954,7 +1119,12 @@ describe('LeaseRepository', () => {
 						setTimeout(() => resolve('timed out'), 2000),
 					);
 					const result = await Promise.race([
-						repository.releaseIfStillHeld(fence('a', ownSessionId, 7), released, {}),
+						repository.releaseIfStillHeld(
+							fence('a', ownSessionId, 7),
+							released,
+							RELEASE_TIMEOUT_MS,
+							{},
+						),
 						timeout,
 					]);
 
@@ -996,7 +1166,7 @@ describe('LeaseRepository', () => {
 				lastErrorAt: new Date(Date.now() - 1000),
 			});
 			await insertLease('ready', { ...holdFor(ownSessionId, 8), failedStartAttempts: 3 });
-			await repository.markReadyIfStillHeld(fence('ready', ownSessionId, 8), {});
+			await repository.markReadyIfStillHeld(fence('ready', ownSessionId, 8), READY_TIMEOUT_MS, {});
 
 			await repository.releaseAllOfSession(kind, ownSessionId, null, {});
 
@@ -1080,6 +1250,23 @@ describe('LeaseRepository', () => {
 			);
 
 			expect(await findRow('reset')).toMatchObject(RESET_ROW_AFTER);
+		});
+
+		it('writes no start error to a row that is marked ready', async () => {
+			await insertLease('ready', {
+				...holdFor(ownSessionId, 7),
+				readyAt: new Date(Date.now() - 1000),
+				lastError: null,
+			});
+
+			await repository.releaseAllOfSession(
+				kind,
+				ownSessionId,
+				{ fencingTokens: [7], error: 'Holder did not become ready' },
+				{},
+			);
+
+			expect(await findRow('ready')).toMatchObject({ leaseSessionId: null, lastError: null });
 		});
 
 		it('deletes a row of the session marked removed', async () => {
@@ -1366,6 +1553,7 @@ describe('LeaseRepository', () => {
 				const released = await repository.releaseIfStillHeld(
 					fence('a', holder, 7),
 					{ type: 'released' },
+					RELEASE_TIMEOUT_MS,
 					{},
 				);
 				await expireSession(holder);
@@ -2206,6 +2394,7 @@ describe('LeaseRepository', () => {
 					await repository.releaseIfStillHeld(
 						fence('a', ownSessionId, -1),
 						{ type: 'released' },
+						RELEASE_TIMEOUT_MS,
 						{},
 					),
 			).rejects.toThrow(UnexpectedError);
@@ -2221,6 +2410,7 @@ describe('LeaseRepository', () => {
 						await repository.releaseIfStillHeld(
 							fence('a', ownSessionId, 7),
 							{ type: 'run-failed', error: 'crashed', backoffSeconds },
+							RELEASE_TIMEOUT_MS,
 							{},
 						),
 				).rejects.toThrow(UnexpectedError);

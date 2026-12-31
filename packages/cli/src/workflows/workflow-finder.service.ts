@@ -1,6 +1,7 @@
 import {
 	DEFAULT_WORKFLOW_LIST_SORT_FIELD,
 	DEFAULT_WORKFLOW_LIST_SORT_ORDER,
+	type CustomFieldsFilter,
 	type WorkflowListSortField,
 	type WorkflowListSortOrder,
 } from '@n8n/api-types';
@@ -35,6 +36,7 @@ export type FindWorkflowsForUserOptions = {
 		tagNames?: string[];
 		folderId?: string;
 		projectId?: string;
+		customFields?: CustomFieldsFilter;
 	};
 	offset?: number;
 	limit?: number;
@@ -458,7 +460,7 @@ export class WorkflowFinderService {
 			includeActiveVersion = false,
 			includeParentFolder = false,
 		} = options;
-		const { name, active, isArchived, tagNames, folderId, projectId } = filters;
+		const { name, active, isArchived, tagNames, folderId, projectId, customFields } = filters;
 
 		const [projectRoles, workflowRoles] = await Promise.all([
 			this.roleService.rolesWithScope('project', scopes),
@@ -506,6 +508,7 @@ export class WorkflowFinderService {
 					...(tagNames?.length && { tags: tagNames }),
 					...(projectId && { projectId }),
 					...(parentFolderIds && { parentFolderIds }),
+					...(customFields && { customFields }),
 				},
 				select,
 				sortBy,

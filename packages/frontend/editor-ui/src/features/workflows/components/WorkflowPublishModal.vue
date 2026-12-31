@@ -78,11 +78,7 @@ const containsTrigger = computed((): boolean => {
 	return foundTriggers.value.length > 0;
 });
 
-const wfHasAnyChanges = computed(() => {
-	return (
-		workflowDocumentStore.value?.versionId !== workflowDocumentStore.value?.activeVersion?.versionId
-	);
-});
+const wfHasAnyChanges = computed(() => !workflowDocumentStore.value?.isSavedContentPublished);
 
 const isReattempt = computed(
 	() =>

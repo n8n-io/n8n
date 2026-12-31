@@ -1,0 +1,108 @@
+{
+	"name": "Pinned nodes before Edit Fields",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "3d1f0c52-6c0c-4a35-9a3e-7d4c1b2a0001",
+			"name": "When clicking ‘Execute workflow’",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 0]
+		},
+		{
+			"parameters": {
+				"options": {}
+			},
+			"id": "3d1f0c52-6c0c-4a35-9a3e-7d4c1b2a0002",
+			"name": "HTTP Request",
+			"type": "n8n-nodes-base.httpRequest",
+			"typeVersion": 4.2,
+			"position": [208, 0]
+		},
+		{
+			"parameters": {
+				"resource": "activity",
+				"operation": "create"
+			},
+			"id": "3d1f0c52-6c0c-4a35-9a3e-7d4c1b2a0003",
+			"name": "Create an activity",
+			"type": "n8n-nodes-base.pipedrive",
+			"typeVersion": 1,
+			"position": [416, 0]
+		},
+		{
+			"parameters": {
+				"options": {}
+			},
+			"id": "3d1f0c52-6c0c-4a35-9a3e-7d4c1b2a0004",
+			"name": "Edit Fields",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.4,
+			"position": [624, 0]
+		}
+	],
+	"connections": {
+		"When clicking ‘Execute workflow’": {
+			"main": [
+				[
+					{
+						"node": "HTTP Request",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"HTTP Request": {
+			"main": [
+				[
+					{
+						"node": "Create an activity",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Create an activity": {
+			"main": [
+				[
+					{
+						"node": "Edit Fields",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"pinData": {
+		"HTTP Request": [
+			{
+				"json": {
+					"http": 123
+				}
+			}
+		],
+		"Create an activity": [
+			{
+				"json": {
+					"pipedrive": 123
+				}
+			},
+			{
+				"json": {
+					"pipedrive": 123
+				}
+			},
+			{
+				"json": {
+					"pipedrive": 123
+				}
+			}
+		]
+	},
+	"settings": {
+		"executionOrder": "v1"
+	}
+}

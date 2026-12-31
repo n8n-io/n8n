@@ -53,7 +53,7 @@ describe('CredentialImporter', () => {
 	const credentialsOverwrites = mock<CredentialsOverwrites>();
 	const credentialTypes = mock<CredentialTypes>();
 	const targetProject = mock<Project>({ id: 'project-target' });
-	const user = mock<User>({ id: 'user-1', role: GLOBAL_OWNER_ROLE });
+	const user = Object.assign(mock<User>(), { id: 'user-1', role: GLOBAL_OWNER_ROLE });
 
 	let importer: CredentialImporter;
 

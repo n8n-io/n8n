@@ -24,8 +24,10 @@ import {
 	createMockEnterpriseSettings,
 	createTestNodeProperties,
 } from '@/__tests__/mocks';
+import * as workflowHelpers from '@/app/composables/useWorkflowHelpers';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import {
+	type IDataObject,
 	type INode,
 	type INodeParameterResourceLocator,
 	type INodeProperties,
@@ -907,6 +909,7 @@ describe('ParameterInput.vue', () => {
 
 		expect(input.value.toLowerCase()).not.toContain('error');
 		expect(input).toHaveValue('Set up credential to see options');
+		await waitFor(() => expect(getByTestId('parameter-input-field').title).toContain('has issues'));
 
 		expect(emitted('update')).toBeUndefined();
 	});
@@ -930,9 +933,94 @@ describe('ParameterInput.vue', () => {
 		});
 
 		await waitFor(() => expect(getByTestId('parameter-issues')).toBeInTheDocument());
+		expect(getByTestId('parameter-input-field').title).toContain('has issues');
 		await userEvent.hover(getByTestId('parameter-issues').firstElementChild as HTMLElement);
 
 		expect(await findByText(/"Authentication required"/)).toBeInTheDocument();
+	});
+
+	test('should not load remote options again when another parameter changes', async () => {
+		const { useWorkflowHelpers } = workflowHelpers;
+		vi.spyOn(workflowHelpers, 'useWorkflowHelpers').mockImplementationOnce(() => ({
+			...useWorkflowHelpers(),
+			resolveParameter: vi.fn().mockImplementation(async (parameter: unknown) => parameter),
+			resolveRequiredParameters: async (_, parameters) => parameters as IDataObject,
+		}));
+		const activeNode = reactive({
+			...mockNdvState.activeNode!,
+			parameters: { other: '', source: 'a' },
+		});
+		mockNdvState.activeNode = activeNode;
+		mockNodeTypesState.getNodeParameterOptions = vi.fn(async () => [{ name: 'ID', value: 'id' }]);
+
+		renderComponent({
+			props: {
+				path: 'columns',
+				parameter: createTestNodeProperties({
+					displayName: 'Columns',
+					name: 'columns',
+					type: 'options',
+					typeOptions: { loadOptionsMethod: 'getColumns', loadOptionsDependsOn: ['source'] },
+				}),
+				modelValue: 'id',
+			},
+		});
+		await flushPromises();
+		expect(mockNodeTypesState.getNodeParameterOptions).toHaveBeenCalled();
+		vi.mocked(mockNodeTypesState.getNodeParameterOptions).mockClear();
+
+		for (const other of ['test1', 'test2', 'test3']) {
+			activeNode.parameters = { ...activeNode.parameters, other };
+			await flushPromises();
+		}
+		expect(mockNodeTypesState.getNodeParameterOptions).not.toHaveBeenCalled();
+
+		activeNode.parameters = { ...activeNode.parameters, source: 'b' };
+		await waitFor(() =>
+			expect(mockNodeTypesState.getNodeParameterOptions).toHaveBeenCalledTimes(1),
+		);
+	});
+
+	test('should clear a resource locator when a parameter that it depends on changes', async () => {
+		const { useWorkflowHelpers } = workflowHelpers;
+		vi.spyOn(workflowHelpers, 'useWorkflowHelpers').mockImplementationOnce(() => ({
+			...useWorkflowHelpers(),
+			resolveParameter: vi.fn().mockImplementation(async (parameter: unknown) => parameter),
+		}));
+		const activeNode = reactive({
+			...mockNdvState.activeNode!,
+			parameters: { other: '', document: 'a' },
+		});
+		mockNdvState.activeNode = activeNode;
+		Object.assign(mockNdvState, { $subscribe: vi.fn() });
+		const modelValue: INodeParameterResourceLocator = { __rl: true, mode: 'id', value: 'sheet-1' };
+
+		const { emitted } = renderComponent({
+			props: {
+				path: 'sheet',
+				parameter: createTestNodeProperties({
+					displayName: 'Sheet',
+					name: 'sheet',
+					type: 'resourceLocator',
+					default: { mode: 'id', value: '' },
+					modes: [{ displayName: 'By ID', name: 'id', type: 'string' }],
+					typeOptions: { loadOptionsDependsOn: ['document'] },
+				}),
+				modelValue,
+			},
+		});
+		await flushPromises();
+
+		activeNode.parameters = { ...activeNode.parameters, other: 'changed' };
+		await flushPromises();
+		expect(emitted('update')).toBeUndefined();
+
+		activeNode.parameters = { ...activeNode.parameters, document: 'b' };
+		await waitFor(() =>
+			expect(emitted('update')).toEqual([
+				[expect.objectContaining({ value: expect.objectContaining({ value: '' }) })],
+			]),
+		);
 	});
 
 	test('should not load remote options in read-only mode', async () => {

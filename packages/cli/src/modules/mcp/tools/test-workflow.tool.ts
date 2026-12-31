@@ -30,6 +30,7 @@ import type { McpService } from '@/modules/mcp/mcp.service';
 import type { WorkflowRunner } from '@/workflow-runner';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { McpExecutionTimeoutError, WorkflowAccessError } from '../mcp.errors';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
@@ -204,10 +205,13 @@ export const createTestWorkflowTool = (
 			};
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
-			return {
-				content: [{ type: 'text', text: jsonStringify(output) }],
-				structuredContent: output,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: jsonStringify(output) }],
+					structuredContent: output,
+				},
+				error,
+			);
 		}
 	},
 });

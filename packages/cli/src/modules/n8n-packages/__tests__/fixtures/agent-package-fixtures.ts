@@ -20,7 +20,7 @@ function agentSkillFile(entry: ManifestEntry): {
 } {
 	const id = `${entry.id}_skill`;
 	const name = `${entry.name} reference`;
-	const projectTarget = entry.target.replace(/agents\/[^/]+$/, '') || 'project/';
+	const projectTarget = entry.target.replace(/agents\/[^/]+$/, '');
 	const target = `${projectTarget}skills/${id}`;
 	const versionId =
 		entry.id === 'support_source'

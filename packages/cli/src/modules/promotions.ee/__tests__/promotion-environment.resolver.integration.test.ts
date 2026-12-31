@@ -175,7 +175,14 @@ describe('PromotionEnvironmentResolver', () => {
 				reviewsEnabled: true,
 				requireApproval: 'alwaysRequired',
 				own: true,
-				expected: true,
+				expected: false,
+			},
+			{
+				provider: 'git',
+				reviewsEnabled: true,
+				requireApproval: 'whenConfigured',
+				own: true,
+				expected: false,
 			},
 			{
 				provider: 'gitlab',

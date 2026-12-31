@@ -123,6 +123,13 @@ describe('InstanceRegistryService', () => {
 			logger,
 		);
 
+	const bindRedisStub = () => {
+		// The vi.mock above replaces RedisInstanceStorage with a stub
+		// class whose constructor accepts any args.
+		const MockCtor = RedisInstanceStorage as unknown as new () => RedisInstanceStorage;
+		Container.set(RedisInstanceStorage, new MockCtor());
+	};
+
 	describe('backend selection', () => {
 		it('should select memory storage when not multi-main and not queue mode', async () => {
 			service = createService({ isMultiMain: false }, 'regular');
@@ -141,13 +148,6 @@ describe('InstanceRegistryService', () => {
 		});
 
 		describe('redis selection', () => {
-			const bindRedisStub = () => {
-				// The vi.mock above replaces RedisInstanceStorage with a stub
-				// class whose constructor accepts any args.
-				const MockCtor = RedisInstanceStorage as unknown as new () => RedisInstanceStorage;
-				Container.set(RedisInstanceStorage, new MockCtor());
-			};
-
 			it('should select redis storage when isMultiMain', async () => {
 				bindRedisStub();
 				service = createService({ isMultiMain: true }, 'regular');
@@ -548,6 +548,8 @@ describe('InstanceRegistryService', () => {
 	});
 
 	describe('poolName', () => {
+		beforeEach(bindRedisStub);
+
 		it('records poolName on worker registration when pool is set', async () => {
 			service = createService({ instanceType: 'worker', instanceRole: 'unset' }, 'queue', 'gpu');
 

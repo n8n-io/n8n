@@ -6,7 +6,7 @@ import { Service } from '@n8n/di';
  * "Instrumentation"). Two consumers, one recording point:
  *
  * - Typed `EventService` events feed the Prometheus collectors
- *   (`PrometheusInstanceAiMetricsService`), following the same convention as
+ *   (`InstanceAiMetricsCollector`), following the same convention as
  *   `instance-ai-run-finished`.
  * - The in-process counters below are kept in lockstep for synchronous reads
  *   in unit tests and log lines.

@@ -304,6 +304,7 @@ describe('versions.store', () => {
 
 			expect(versionsStore.nextVersions).toEqual([]);
 			expect(versionsStore.currentVersion).toEqual(currentVersion);
+			expect(toast.showToast).not.toHaveBeenCalled();
 		});
 
 		it("should still initialize versions if what's new articles fail", async () => {
@@ -352,6 +353,26 @@ describe('versions.store', () => {
 			expect(versionsStore.whatsNewArticles).toEqual([whatsNewArticle]);
 			expect(versionsStore.nextVersions).toEqual([]);
 			expect(versionsStore.currentVersion).toEqual(undefined);
+			expect(toast.showToast).not.toHaveBeenCalled();
+		});
+
+		it('should ask to update to the latest version if the fix version is unknown', async () => {
+			vi.spyOn(versionsApi, 'getWhatsNewSection').mockResolvedValue({ ...whatsNew, items: [] });
+			vi.spyOn(versionsApi, 'getNextVersions').mockResolvedValue([
+				{ ...currentVersion, hasSecurityIssue: true, securityIssueFixVersion: '' },
+				{ ...currentVersion, name: '1.100.1', hasSecurityFix: true },
+			]);
+			useRootStore().setVersionCli(currentVersionName);
+
+			const versionsStore = useVersionsStore();
+			versionsStore.initialize(settings);
+			await versionsStore.checkForNewVersions();
+
+			const { title, message, type } = vi.mocked(toast.showToast).mock.calls[0][0];
+			expect(title).toBe('Critical update available');
+			expect(type).toBe('warning');
+			expect(message).toContain('Please update to latest version.');
+			expect(message).toContain('More info');
 		});
 
 		it('should show toast if important version updates are available', async () => {

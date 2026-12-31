@@ -12,15 +12,15 @@ properties:
       - update-forbidden
       - create-forbidden
       - license
-    description: '`fail-policy`: the project exists and `projectConflictPolicy` is `fail`. The import endpoints return only this kind. They report the other kinds as a 403 error: `not-team` (the id belongs to a personal project), `update-forbidden`, `create-forbidden`, and `license` (the license does not allow team projects).'
+    description: '`fail-policy` means the project already exists. The import returns HTTP 403 for personal projects, missing permissions, or a license that excludes team projects.'
   sourceProjectId:
     type: string
   name:
     type: string
-    description: The project's name as it appears in the package.
+    description: Project name in the package.
 required:
   - type
   - kind
   - sourceProjectId
   - name
-description: A project defined by the package that already exists on this instance, under `projectConflictPolicy=fail`.
+description: A project with this ID already exists and `projectConflictPolicy` is `fail`.

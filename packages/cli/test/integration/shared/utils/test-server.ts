@@ -125,7 +125,6 @@ export const setupTestServer = ({
 	quotas,
 	modules,
 	setupTimeout,
-	reuseServer,
 }: SetupProps): TestServer => {
 	const app = express();
 	app.use(rawBodyReader);
@@ -147,18 +146,18 @@ export const setupTestServer = ({
 	mockInstance(Push);
 	mockInstance(Telemetry);
 
-	const httpServer = app.listen(0);
-	const target = reuseServer ? httpServer : app;
+	// Another local process can own the same port on 127.0.0.1, so bind that address.
+	const httpServer = app.listen(0, '127.0.0.1');
 	const testServer: TestServer = {
 		app,
 		httpServer,
-		authAgentFor: (user: User) => createAgent(target, { auth: true, user }),
-		authlessAgent: createAgent(target),
-		restlessAgent: createAgent(target, { auth: false, noRest: true }),
-		publicApiAgentFor: (user) => publicApiAgent(target, { user }),
-		publicApiAgentWithApiKey: (apiKey) => publicApiAgent(target, { apiKey }),
-		publicApiAgentWithoutApiKey: () => publicApiAgent(target, {}),
-		publicApiAgentWithCookie: (user) => publicApiAgentWithCookie(target, user),
+		authAgentFor: (user: User) => createAgent(httpServer, { auth: true, user }),
+		authlessAgent: createAgent(httpServer),
+		restlessAgent: createAgent(httpServer, { auth: false, noRest: true }),
+		publicApiAgentFor: (user) => publicApiAgent(httpServer, { user }),
+		publicApiAgentWithApiKey: (apiKey) => publicApiAgent(httpServer, { apiKey }),
+		publicApiAgentWithoutApiKey: () => publicApiAgent(httpServer, {}),
+		publicApiAgentWithCookie: (user) => publicApiAgentWithCookie(httpServer, user),
 		license: new LicenseMocker(),
 	};
 
@@ -261,9 +260,7 @@ export const setupTestServer = ({
 						break;
 
 					case 'metrics': {
-						// CacheService must be initialized before PrometheusMetricsService
-						// because cache-metrics.service calls isRedis() during init, which
-						// reads this.cache.kind — only set after CacheService.init() resolves.
+						// Initialize the cache before the metrics collectors.
 						const { CacheService } = await import('@n8n/backend-services');
 						await Container.get(CacheService).init();
 						const { PrometheusMetricsService } = await import('@/metrics/prometheus/index.js');

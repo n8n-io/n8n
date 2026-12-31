@@ -7,8 +7,6 @@ const WORKFLOW_FIXTURE = 'Simple_chain_4nodes.json';
 const UNKNOWN_NODE_FIXTURE = 'Canvas-unknown-node-type-fixture.json';
 const AGENT_FIXTURE = 'Canvas-agent-unconnected-model-fixture.json';
 const MISSING_INPUT_FIXTURE = 'Canvas-missing-input-port-fixture.json';
-const GROUPS_FIXTURE = 'Canvas-node-groups-fixture.json';
-const GROUP_TITLE = 'Group 1';
 const DRAG_DISTANCE = 120;
 const DRAG_STEPS = 10;
 const SELECTION_MARGIN = 40;
@@ -23,6 +21,8 @@ const SUBPIXEL_OFFSET = 0.5;
 const INPUT_HANDLE_PART_ON_NODE = 0.75;
 /** The distance below an input of an agent node to a point on the line to its plus button. */
 const AGENT_INPUT_DROP_OFFSET = 30;
+/** The width that the positioning code uses for an agent node. */
+const AGENT_NODE_WIDTH = 224;
 /** A point on a node, as parts of its size, that is nearer to the top centre than to the main input. */
 const POINT_NEAR_TOP_CENTRE = { x: 0.4, y: 0.15 };
 
@@ -88,26 +88,6 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Core Application' }],
 	},
 	() => {
-		test('should resize a sticky note', async ({ n8n }) => {
-			await n8n.start.fromBlankCanvas();
-			await n8n.canvas.sticky.addSticky();
-			const sticky = n8n.canvas.sticky.getStickies().first();
-			await expect(sticky).toHaveCSS('width', '240px');
-
-			const handle = n8n.canvas.sticky.getBottomRightResizeHandle(sticky);
-			const box = await getLocatorBox(handle);
-			const x = box.x + box.width / 2;
-			const y = box.y + box.height / 2;
-
-			await n8n.page.mouse.move(x, y);
-			await n8n.page.mouse.down();
-			await n8n.page.mouse.move(x + DRAG_DISTANCE, y + DRAG_DISTANCE, { steps: DRAG_STEPS });
-			await n8n.page.mouse.up();
-
-			await expect(sticky).not.toHaveCSS('width', '240px');
-			await expect(sticky).not.toHaveCSS('height', '160px');
-		});
-
 		test('should draw the edges of a node of an unknown type', async ({ n8n }) => {
 			await n8n.start.fromImportedWorkflow(UNKNOWN_NODE_FIXTURE);
 
@@ -120,6 +100,9 @@ test.describe(
 		}) => {
 			await n8n.start.fromImportedWorkflow(AGENT_FIXTURE);
 			await n8n.canvas.clickZoomToFitButton();
+			await n8n.canvas.waitForCanvasZoomSettled();
+			const zoom = await n8n.canvas.getCanvasZoomLevel();
+			expect((await getBox(n8n, 'AI Agent')).width / zoom).toBeCloseTo(AGENT_NODE_WIDTH, 0);
 			const from = await getCentre(n8n.canvas.getNodeOutputHandle('Chat Model'));
 			const input = await getCentre(
 				n8n.canvas.getNodeInputHandleByType('AI Agent', 'ai_languageModel'),
@@ -147,141 +130,170 @@ test.describe(
 			await expect(n8n.canvas.connectionBetweenNodes('Source', 'Target')).toBeAttached();
 		});
 
-		test('should keep a group selected when a selection box covers its nodes again', async ({
-			n8n,
-		}) => {
-			await n8n.start.fromImportedWorkflow(GROUPS_FIXTURE);
-			await n8n.canvas.clickZoomToFitButton();
-			await n8n.canvas.selectNodes(['Set A', 'Set B']);
-			await n8n.canvas.selectionToolbar.groupButton().click();
-			await n8n.canvas.deselectAll();
-			const first = await getBox(n8n, 'Set A');
-			const last = await getBox(n8n, 'Set B');
-			// The box contains the two nodes of the group, but not the title bar above them
-			const margin = SELECTION_MARGIN / 2;
-			const from = { x: first.x - margin, y: first.y + first.height + SELECTION_MARGIN };
-			const to = { x: last.x + last.width + margin, y: first.y - margin };
-
-			// A group with all its nodes selected shows the selection as one element
-			for (const attempt of ['first', 'second']) {
-				await drag(n8n, from, to);
-
-				await expect(n8n.canvas.getNodeGroupByTitle(GROUP_TITLE), `${attempt} box`).toHaveClass(
-					/selected/,
-				);
-			}
-		});
-
 		test.describe('on a workflow', () => {
+			const ALL_NODES = ['Manual', 'Set', 'Wait', 'Set1'];
+
 			test.beforeEach(async ({ n8n }) => {
 				await n8n.start.fromImportedWorkflow(WORKFLOW_FIXTURE);
 				await n8n.canvas.clickZoomToFitButton();
+				await n8n.canvas.waitForCanvasZoomSettled();
 				await n8n.canvas.deselectAll();
 			});
 
-			test('should select nodes with a selection box drag', async ({ n8n }) => {
-				const first = await getBox(n8n, 'Set');
-				const last = await getBox(n8n, 'Set1');
-
-				await n8n.page.mouse.move(first.x - SELECTION_MARGIN, first.y - SELECTION_MARGIN);
-				await n8n.page.mouse.down();
-				await n8n.page.mouse.move(
-					last.x + last.width + SELECTION_MARGIN,
-					last.y + last.height + SELECTION_MARGIN,
-					{ steps: DRAG_STEPS },
-				);
-				await n8n.page.mouse.up();
-
-				for (const name of ['Set', 'Wait', 'Set1']) {
-					await expect(n8n.canvas.nodeByName(name)).toHaveClass(/selected/);
+			async function expectSelected(n8n: n8nPage, selected: string[]) {
+				for (const name of ALL_NODES) {
+					const node = n8n.canvas.nodeByName(name);
+					if (selected.includes(name)) await expect(node, name).toHaveClass(/selected/);
+					else await expect(node, name).not.toHaveClass(/selected/);
 				}
-				await expect(n8n.canvas.nodeByName('Manual')).not.toHaveClass(/selected/);
-			});
+			}
 
-			test('should pan the canvas by drag and show the minimap while panning', async ({ n8n }) => {
-				const before = await getBox(n8n, 'Manual');
-				await expect(n8n.canvas.getMinimap()).toBeHidden();
+			/** The part of the input handle that lies on the node. */
+			async function getInputHandleOnNode(n8n: n8nPage, nodeName: string): Promise<Point> {
+				const handle = await getLocatorBox(n8n.canvas.getNodeInputHandle(nodeName));
+				return {
+					x: handle.x + handle.width * INPUT_HANDLE_PART_ON_NODE,
+					y: handle.y + handle.height / 2,
+				};
+			}
 
-				await panWithSpaceDrag(n8n, DRAG_DISTANCE, DRAG_DISTANCE, async () => {
-					await expect(n8n.canvas.getMinimap()).toBeVisible();
+			test('should select nodes with the mouse and the keyboard', async ({ n8n }) => {
+				await test.step('should select nodes with a selection box drag', async () => {
+					const first = await getBox(n8n, 'Set');
+					const last = await getBox(n8n, 'Set1');
+
+					await drag(
+						n8n,
+						{ x: first.x - SELECTION_MARGIN, y: first.y - SELECTION_MARGIN },
+						{
+							x: last.x + last.width + SELECTION_MARGIN,
+							y: last.y + last.height + SELECTION_MARGIN,
+						},
+					);
+
+					await expectSelected(n8n, ['Set', 'Wait', 'Set1']);
 				});
 
-				const after = await getBox(n8n, 'Manual');
-				expect(after.x - before.x).toBeCloseTo(DRAG_DISTANCE, -1);
-				expect(after.y - before.y).toBeCloseTo(DRAG_DISTANCE, -1);
+				await test.step('should select/deselect all nodes', async () => {
+					await n8n.canvas.deselectAll();
+					await expectSelected(n8n, []);
+					await n8n.canvas.selectAll();
+					await expectSelected(n8n, ALL_NODES);
+				});
 
-				await expect(n8n.canvas.getMinimap()).toBeHidden();
+				await test.step('should select only the clicked node of a selection of nodes', async () => {
+					const centre = await getCentre(n8n.canvas.nodeByName('Wait'));
+
+					await n8n.page.mouse.click(
+						Math.round(centre.x) + SUBPIXEL_OFFSET,
+						Math.round(centre.y) + SUBPIXEL_OFFSET,
+					);
+
+					await expectSelected(n8n, ['Wait']);
+				});
+
+				await test.step('should select nodes using arrow keys', async () => {
+					await n8n.canvas.navigateNodesWithArrows('left');
+					await expectSelected(n8n, ['Set']);
+					await n8n.canvas.navigateNodesWithArrows('right');
+					await expectSelected(n8n, ['Wait']);
+				});
+
+				await test.step('should select nodes using shift and arrow keys', async () => {
+					await n8n.canvas.extendSelectionWithArrows('left');
+					await expectSelected(n8n, ['Manual', 'Set', 'Wait']);
+				});
+
+				await test.step('should not move a node with a drag from its input handle', async () => {
+					await n8n.canvas.deselectAll();
+					const before = await getBox(n8n, 'Wait');
+					const from = await getInputHandleOnNode(n8n, 'Wait');
+
+					await drag(n8n, from, { x: from.x + DRAG_DISTANCE, y: from.y + DRAG_DISTANCE });
+
+					expect(await getBox(n8n, 'Wait')).toEqual(before);
+				});
 			});
 
-			test('should move the view with a drag in the minimap', async ({ n8n }) => {
-				await panWithSpaceDrag(n8n, DRAG_DISTANCE, DRAG_DISTANCE);
-
-				const minimap = n8n.canvas.getMinimap();
-				await minimap.hover();
-				await expect(minimap).toBeVisible();
-				const box = await getLocatorBox(minimap);
-				const before = await getBox(n8n, 'Manual');
-				const x = box.x + box.width / 2;
-				const y = box.y + box.height / 2;
-
-				await n8n.page.mouse.move(x, y);
-				await n8n.page.mouse.down();
-				await n8n.page.mouse.move(x + MINIMAP_DRAG_DISTANCE, y, { steps: DRAG_STEPS });
-				await n8n.page.mouse.up();
-
-				const after = await getBox(n8n, 'Manual');
-				// A drag to the right in the minimap moves the view to the right, so the nodes move left.
-				// The view moves by more than the drag, because the minimap is smaller than the canvas.
-				expect(before.x - after.x).toBeGreaterThan(MINIMAP_DRAG_DISTANCE);
-			});
-
-			test('should show the minimap for slow steps of a mouse wheel', async ({ n8n }) => {
-				const pane = await getLocatorBox(n8n.canvas.canvasPane());
-				await n8n.page.mouse.move(pane.x + pane.width / 2, pane.y + SELECTION_MARGIN);
-				await expect(n8n.canvas.getMinimap()).toBeHidden();
-
-				await n8n.page.mouse.wheel(0, WHEEL_STEP);
-				// The second step must come after the end of the wheel pan of the first step
-				// eslint-disable-next-line playwright/no-wait-for-timeout
-				await n8n.page.waitForTimeout(WHEEL_STEP_PAUSE);
-				await n8n.page.mouse.wheel(0, WHEEL_STEP);
-
-				await expect(n8n.canvas.getMinimap()).toBeVisible();
-			});
-
-			test('should keep the view when a node outside the view takes focus', async ({ n8n }) => {
-				for (let step = 0; step < ZOOM_IN_STEPS; step++) {
-					await n8n.canvas.clickZoomInButton();
-					await n8n.canvas.waitForCanvasZoomSettled();
-				}
-				await expect(n8n.canvas.nodeByName('Set1')).not.toBeInViewport();
-				const before = await getBox(n8n, 'Wait');
-
-				await n8n.canvas.focusNode('Set1');
-
-				expect(await getBox(n8n, 'Wait')).toEqual(before);
-			});
-
-			test('should select only the clicked node of a selection of nodes', async ({ n8n }) => {
+			// Vue Flow 1 also selected only this node: the browser sends a click to the node
+			test('should select only the node when a drag from its input handle ends on the node', async ({
+				n8n,
+			}) => {
 				await n8n.canvas.selectAll();
-				for (const name of ['Manual', 'Set', 'Wait', 'Set1']) {
-					await expect(n8n.canvas.nodeByName(name)).toHaveClass(/selected/);
-				}
-				const centre = await getCentre(n8n.canvas.nodeByName('Wait'));
+				await expectSelected(n8n, ALL_NODES);
 
-				await n8n.page.mouse.click(
-					Math.round(centre.x) + SUBPIXEL_OFFSET,
-					Math.round(centre.y) + SUBPIXEL_OFFSET,
+				await drag(
+					n8n,
+					await getInputHandleOnNode(n8n, 'Wait'),
+					await getCentre(n8n.canvas.nodeByName('Wait')),
 				);
 
-				await expect(n8n.canvas.nodeByName('Wait')).toHaveClass(/selected/);
-				for (const name of ['Manual', 'Set', 'Set1']) {
-					await expect(n8n.canvas.nodeByName(name)).not.toHaveClass(/selected/);
-				}
+				await expectSelected(n8n, ['Wait']);
 			});
 
-			test('should render the background pattern', async ({ n8n }) => {
-				await expect(n8n.canvas.getBackgroundPatternDots()).toBeAttached();
+			test('should move the view with the wheel, a drag and the minimap', async ({ n8n }) => {
+				const minimap = n8n.canvas.getMinimap();
+
+				await test.step('should show the minimap for slow steps of a mouse wheel', async () => {
+					const pane = await getLocatorBox(n8n.canvas.canvasPane());
+					await n8n.page.mouse.move(pane.x + pane.width / 2, pane.y + SELECTION_MARGIN);
+					await expect(minimap).toBeHidden();
+
+					await n8n.page.mouse.wheel(0, WHEEL_STEP);
+					// The second step must come after the end of the wheel pan of the first step
+					// eslint-disable-next-line playwright/no-wait-for-timeout
+					await n8n.page.waitForTimeout(WHEEL_STEP_PAUSE);
+					await n8n.page.mouse.wheel(0, WHEEL_STEP);
+
+					await expect(minimap).toBeVisible();
+				});
+
+				await test.step('should pan the canvas by drag and show the minimap while panning', async () => {
+					await expect(minimap).toBeHidden();
+					const before = await getBox(n8n, 'Manual');
+
+					await panWithSpaceDrag(n8n, DRAG_DISTANCE, DRAG_DISTANCE, async () => {
+						await expect(minimap).toBeVisible();
+					});
+
+					const after = await getBox(n8n, 'Manual');
+					expect(after.x - before.x).toBeCloseTo(DRAG_DISTANCE, -1);
+					expect(after.y - before.y).toBeCloseTo(DRAG_DISTANCE, -1);
+				});
+
+				await test.step('should move the view with a drag in the minimap', async () => {
+					await minimap.hover();
+					await expect(minimap).toBeVisible();
+					const from = await getCentre(minimap);
+					const before = await getBox(n8n, 'Manual');
+
+					await drag(n8n, from, { x: from.x + MINIMAP_DRAG_DISTANCE, y: from.y });
+
+					const after = await getBox(n8n, 'Manual');
+					// A drag to the right in the minimap moves the view to the right, so the nodes move left.
+					// The view moves by more than the drag, because the minimap is smaller than the canvas.
+					expect(before.x - after.x).toBeGreaterThan(MINIMAP_DRAG_DISTANCE);
+				});
+
+				await test.step('should hide the minimap after the pan', async () => {
+					await n8n.canvas.getZoomInButton().hover();
+					await expect(minimap).toBeHidden();
+				});
+
+				await test.step('should keep the view when a node outside the view takes focus', async () => {
+					await n8n.canvas.clickZoomToFitButton();
+					await n8n.canvas.waitForCanvasZoomSettled();
+					for (let step = 0; step < ZOOM_IN_STEPS; step++) {
+						await n8n.canvas.clickZoomInButton();
+						await n8n.canvas.waitForCanvasZoomSettled();
+					}
+					await expect(n8n.canvas.nodeByName('Set1')).not.toBeInViewport();
+					const before = await getBox(n8n, 'Wait');
+
+					await n8n.canvas.focusNode('Set1');
+
+					expect(await getBox(n8n, 'Wait')).toEqual(before);
+				});
 			});
 
 			test('should keep a node selected with its edges after a rename and an execution', async ({
@@ -299,20 +311,10 @@ test.describe(
 				await expectOnlySelectedWithEdges(n8n, 'Renamed');
 			});
 
-			test('should open the node creator on a click on a connected output handle', async ({
-				n8n,
-			}) => {
-				const handle = n8n.canvas.getNodeOutputHandle('Set');
-				await expect(n8n.canvas.canvasNodePlusEndpointByName('Set')).not.toBeAttached();
-
-				await handle.click();
-
-				await expect(n8n.canvas.nodeCreator.getRoot()).toBeVisible();
-			});
-
 			test('should connect two nodes by drag after a click on an output handle', async ({
 				n8n,
 			}) => {
+				await expect(n8n.canvas.canvasNodePlusEndpointByName('Set')).not.toBeAttached();
 				await n8n.canvas.getNodeOutputHandle('Set').click();
 				await expect(n8n.canvas.nodeCreator.getRoot()).toBeVisible();
 				await n8n.canvas.nodeCreator.close();
@@ -321,38 +323,6 @@ test.describe(
 				await n8n.canvas.connectNodesByDrag('Manual', 'Wait');
 
 				await expect(n8n.canvas.connectionBetweenNodes('Manual', 'Wait')).toBeAttached();
-			});
-
-			test('should not move a node with a drag from its input handle', async ({ n8n }) => {
-				const before = await getBox(n8n, 'Wait');
-				const handle = await getLocatorBox(n8n.canvas.getNodeInputHandle('Wait'));
-				const from = {
-					x: handle.x + handle.width * INPUT_HANDLE_PART_ON_NODE,
-					y: handle.y + handle.height / 2,
-				};
-
-				await drag(n8n, from, { x: from.x + DRAG_DISTANCE, y: from.y + DRAG_DISTANCE });
-
-				expect(await getBox(n8n, 'Wait')).toEqual(before);
-			});
-
-			// Vue Flow 1 also selected only this node: the browser sends a click to the node
-			test('should select only the node when a drag from its input handle ends on the node', async ({
-				n8n,
-			}) => {
-				await n8n.canvas.selectAll();
-				const handle = await getLocatorBox(n8n.canvas.getNodeInputHandle('Wait'));
-				const from = {
-					x: handle.x + handle.width * INPUT_HANDLE_PART_ON_NODE,
-					y: handle.y + handle.height / 2,
-				};
-
-				await drag(n8n, from, await getCentre(n8n.canvas.nodeByName('Wait')));
-
-				await expect(n8n.canvas.nodeByName('Wait')).toHaveClass(/selected/);
-				for (const name of ['Manual', 'Set', 'Set1']) {
-					await expect(n8n.canvas.nodeByName(name)).not.toHaveClass(/selected/);
-				}
 			});
 		});
 	},

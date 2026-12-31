@@ -11,7 +11,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The slug of the role.
+    description: The slug of the role
     name: roleSlug
     in: path
   - schema:
@@ -23,7 +23,10 @@ parameters:
             - global:chatUser
         - type: string
           minLength: 1
+      description: Slug of the global role that the users of the deleted role get. It applies only to a global role, and the API key needs the `role:manage` and `user:changeRole` scopes.
+      example: global:member
     required: false
+    description: Slug of the global role that the users of the deleted role get. It applies only to a global role, and the API key needs the `role:manage` and `user:changeRole` scopes.
     name: reassignRoleSlug
     in: query
 responses:

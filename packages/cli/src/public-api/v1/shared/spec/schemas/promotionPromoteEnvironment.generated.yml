@@ -23,7 +23,7 @@ properties:
         minLength: 1
       repositoryPath:
         type: string
-        description: The stored repository path of a Git host remote. URL-encode it before you use it as repositoryId to list branches. Requests do not accept it.
+        description: Repository path from the Git host. URL-encode it for `repositoryId` when listing branches. Read-only.
     required:
       - schemaVersion
       - remoteUrl
@@ -74,7 +74,7 @@ properties:
       required:
         - id
         - name
-    description: The linked team projects with their names, ordered by project ID. Always empty for scope instance.
+    description: Linked team projects in ID order. Empty for instance environments.
   createdAt:
     type: string
     format: date-time
@@ -98,6 +98,7 @@ properties:
         maxLength: 255
       createBranchOnPromotion:
         type: boolean
+        description: For GitLab, push to a new branch from `baseBranchName` and open a merge request. Instance review settings take precedence. Generic Git always pushes to `baseBranchName`.
     required:
       - schemaVersion
       - baseBranchName

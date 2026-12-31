@@ -24,6 +24,7 @@ interface PgVectorRow {
 
 export type PgVectorStoreOptions = {
 	connectionString: string;
+	/** An existing table name, optionally qualified by its schema. */
 	tableName: string;
 	/** Passed through to `pg.Pool` so an unreachable host fails fast instead of hanging. */
 	connectionTimeoutMillis?: number;
@@ -45,7 +46,7 @@ export type PgVectorStoreOptions = {
  * ```
  */
 export class PgVectorStore extends BaseVectorStore<PgVectorStoreOptions> {
-	private readonly tableName: string;
+	private readonly quotedTableName: string;
 
 	private pool?: Pool;
 
@@ -53,12 +54,18 @@ export class PgVectorStore extends BaseVectorStore<PgVectorStoreOptions> {
 
 	constructor(name: string, options: PgVectorStoreOptions) {
 		super(name, options);
-		this.tableName = options.tableName;
-		if (typeof this.tableName !== 'string' || !IDENTIFIER_PATTERN.test(this.tableName)) {
+		const { tableName } = options;
+		const identifiers = typeof tableName === 'string' ? tableName.split('.') : [];
+		if (
+			identifiers.length === 0 ||
+			identifiers.length > 2 ||
+			identifiers.some((identifier) => !IDENTIFIER_PATTERN.test(identifier))
+		) {
 			throw new Error(
-				`Invalid PgVectorStore table name "${String(this.tableName)}": must match ${IDENTIFIER_PATTERN}`,
+				`Invalid PgVectorStore table name "${String(tableName)}": expected table or schema.table, with each identifier matching ${IDENTIFIER_PATTERN}`,
 			);
 		}
+		this.quotedTableName = identifiers.map((identifier) => `"${identifier}"`).join('.');
 	}
 
 	async upsert(records: VectorRecord[]): Promise<void> {
@@ -79,7 +86,7 @@ export class PgVectorStore extends BaseVectorStore<PgVectorStoreOptions> {
 		});
 
 		await pool.query(
-			`INSERT INTO "${this.tableName}" (id, content, metadata, embedding)
+			`INSERT INTO ${this.quotedTableName} (id, content, metadata, embedding)
 			 VALUES ${values.join(', ')}
 			 ON CONFLICT (id) DO UPDATE
 			 SET content = EXCLUDED.content, metadata = EXCLUDED.metadata, embedding = EXCLUDED.embedding;`,
@@ -93,7 +100,7 @@ export class PgVectorStore extends BaseVectorStore<PgVectorStoreOptions> {
 	): Promise<VectorQueryResult[]> {
 		const pool = await this.getPool();
 		const selectSql = `SELECT id, content, metadata, 1 - (embedding <=> $1::vector) AS score
-			 FROM "${this.tableName}"`;
+			 FROM ${this.quotedTableName}`;
 
 		if (!opts.filter || opts.filter.conditions.length === 0) {
 			const result = await pool.query<PgVectorRow>(
@@ -141,7 +148,7 @@ export class PgVectorStore extends BaseVectorStore<PgVectorStoreOptions> {
 		if (ids.length === 0) return;
 
 		const pool = await this.getPool();
-		await pool.query(`DELETE FROM "${this.tableName}" WHERE id = ANY($1);`, [ids]);
+		await pool.query(`DELETE FROM ${this.quotedTableName} WHERE id = ANY($1);`, [ids]);
 	}
 
 	async close(): Promise<void> {
@@ -149,7 +156,11 @@ export class PgVectorStore extends BaseVectorStore<PgVectorStoreOptions> {
 		this.pool = undefined;
 	}
 
-	/** Keys and values are always bind parameters; only the regex-validated table name is interpolated. */
+	/**
+	 * Bind filter keys and values as query parameters. The table reference is the
+	 * only input interpolated into the SQL. Each part must match the identifier
+	 * regex and is quoted separately.
+	 */
 	private buildFilterClause(
 		filter: VectorFilter,
 		paramOffset: number,

@@ -198,7 +198,7 @@ export class AgentImporter {
 						...options,
 						// Shared skill writes do not change the revision of the Agents that follow them.
 						expectedRevision: item.existing.revision,
-						followedSkillChanged: resolved?.followedSkillChanged,
+						hasImportedSkillContentChange: resolved?.hasImportedSkillContentChange,
 						allowArchivedUpdate: item.existing.isArchived,
 					},
 				);

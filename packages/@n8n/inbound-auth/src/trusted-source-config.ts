@@ -48,7 +48,7 @@ export type ManagedBy = z.infer<typeof ManagedBySchema>;
 // An admin-supplied endpoint is fetched server-side, so it must be https.
 export const HttpsUrl = z
 	.url()
-	.refine((url) => url.startsWith('https://'), { message: 'must be an https URL' });
+	.refine((url) => url.startsWith('https://'), { error: 'must be an https URL' });
 
 export const Oauth2AuthenticationSchema = z.object({
 	type: z.literal('oauth2'),
@@ -138,7 +138,7 @@ const claimSource = z.string().min(1);
  * change. The sub-identity uses one, so audit shows a value that the token holds.
  */
 const claimName = claimSource.refine((value) => !value.startsWith('='), {
-	message: 'must be a claim name, not an expression',
+	error: 'must be a claim name, not an expression',
 });
 
 export const ClaimMappingSchema = z.object({
@@ -258,9 +258,10 @@ export type SamlSsoLogin = z.infer<typeof SamlSsoLoginSchema>;
 
 /**
  * What only the n8n SSO login reads, under the key of its surface. Each protocol has its own part,
- * because one issuer can serve both an OIDC and a SAML login. The SSO client stays out of
- * `authentication.client`, because a provider often registers a different client for triggers.
- * Only the SSO settings save writes this block.
+ * because one issuer can serve both an OIDC and a SAML login. The OIDC save can also copy the SSO
+ * client to `authentication.client` for triggers, but a client that an admin set there stays,
+ * because a provider often registers a different client for triggers. Only the SSO settings save
+ * writes this block.
  */
 export const SsoLoginSettingsSchema = z.object({
 	oidc: OidcSsoLoginSchema.optional(),

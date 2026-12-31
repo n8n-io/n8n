@@ -3,8 +3,17 @@ import { z } from 'zod';
 /** PostHog flag: agent draft runs are test runs that send nothing to real services. */
 export const AGENT_SAFE_TESTING_FLAG = '140_agent_safe_testing';
 
-/** The flag is multivariate. Only this variant turns safe testing on; `control` keeps it off. */
+/** The variant that turns safe testing on when the flag is multivariate. */
 export const AGENT_SAFE_TESTING_TEST_VARIANT = 'test';
+
+/**
+ * Whether a value of the flag turns safe testing on. The flag can be a boolean or multivariate, so
+ * `true` and the `test` variant turn it on. Every other value keeps it off. The backend and the
+ * editor both use this check, so they make the same decision for the same value.
+ */
+export function isAgentSafeTestingEnabled(flagValue: unknown): boolean {
+	return flagValue === true || flagValue === AGENT_SAFE_TESTING_TEST_VARIANT;
+}
 
 /**
  * Per-user PostHog flag: which simulator a new test chat uses. Variants are the values of
@@ -116,23 +125,23 @@ export const toolCallSimulationSchema = z
 							toolCallEvidenceSchema.options.indexOf(items[index - 1]) <
 								toolCallEvidenceSchema.options.indexOf(item),
 					),
-				{ message: 'Evidence holds each value at most once, in the order of the enum' },
+				{ error: 'Evidence holds each value at most once, in the order of the enum' },
 			)
 			.optional(),
 		/** Set when the LLM mock answered in place of the AI Gym. */
 		fallbackReason: toolCallFallbackReasonSchema.optional(),
 	})
 	.refine(({ route, reason }) => REASONS_BY_ROUTE[route].includes(reason), {
-		message: 'The reason does not fit the route',
+		error: 'The reason does not fit the route',
 		path: ['reason'],
 	})
 	.refine(({ route, evidence }) => route !== 'blocked' || evidence === undefined, {
-		message: 'A blocked call has no evidence',
+		error: 'A blocked call has no evidence',
 		path: ['evidence'],
 	})
 	.refine(
 		({ route, fallbackReason }) => fallbackReason === undefined || route === 'simulated_made_up',
-		{ message: 'Only a made-up reply has a fallback reason', path: ['fallbackReason'] },
+		{ error: 'Only a made-up reply has a fallback reason', path: ['fallbackReason'] },
 	);
 export type ToolCallSimulation = z.infer<typeof toolCallSimulationSchema>;
 

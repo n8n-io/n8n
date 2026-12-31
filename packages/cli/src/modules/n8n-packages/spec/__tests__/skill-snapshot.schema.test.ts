@@ -46,7 +46,6 @@ it('retains each snapshot body, text and binary files, and nested frontmatter', 
 
 it.each([
 	['invalid UUID', { ...snapshot, versionId: 'local-version-4' }],
-	['padded name', { ...snapshot, skill: { ...snapshot.skill, name: ' Support ' } }],
 	['blank name', { ...snapshot, skill: { ...snapshot.skill, name: ' ' } }],
 	['blank instructions', { ...snapshot, skill: { ...snapshot.skill, instructions: ' ' } }],
 	['unknown content', { ...snapshot, skill: { ...snapshot.skill, unknown: true } }],

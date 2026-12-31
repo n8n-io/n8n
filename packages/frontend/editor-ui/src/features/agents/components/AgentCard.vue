@@ -383,6 +383,9 @@ async function toggleMCPAccess(enabled: boolean) {
 				<span v-if="showActions" data-test-id="agent-card-actions">
 					<N8nActionDropdown
 						:items="actions"
+						:aria-label="
+							locale.baseText('generic.moreActionsFor', { interpolate: { name: agent.name } })
+						"
 						placement="bottom-end"
 						:modal="false"
 						@select="onAction"

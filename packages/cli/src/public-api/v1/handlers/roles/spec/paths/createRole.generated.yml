@@ -20,18 +20,28 @@ requestBody:
             type: string
             minLength: 2
             maxLength: 100
+            description: Name of the role
+            example: Workflow reviewer
           description:
             type: string
             maxLength: 500
+            description: Description of the role
+            example: Can read workflows and executions
           roleType:
             type: string
             enum:
               - project
               - global
+            description: Type of the role. A `global` role applies to the whole instance. A `project` role applies to the projects where a user has it.
+            example: project
           scopes:
             type: array
             items:
               type: string
+            description: Scopes that the role grants
+            example:
+              - workflow:read
+              - execution:read
         required:
           - displayName
           - roleType
