@@ -1,0 +1,45 @@
+---
+/**
+ * Inline code that acts as a link, such as a file name that opens on GitHub.
+ * Usage: <CodeLink href="https://github.com/...">AgentTestDock.vue</CodeLink>
+ */
+interface Props {
+	href: string;
+}
+
+const { href } = Astro.props;
+const isExternal = /^https?:\/\//.test(href);
+---
+
+<a
+  class="code-link"
+  href={href}
+  target={isExternal ? "_blank" : undefined}
+  rel={isExternal ? "noopener noreferrer" : undefined}
+><code><slot /></code></a>
+
+<style lang="scss">
+  @use "@n8n/design-system/css/mixins/focus";
+
+  .code-link {
+    display: inline;
+    white-space: nowrap;
+    text-decoration: none;
+  }
+
+  .code-link code {
+    display: inline;
+    white-space: nowrap;
+    color: var(--docs-accent);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .code-link:focus-visible {
+    outline: none;
+  }
+
+  .code-link:focus-visible code {
+    @include focus.focus-ring-offset;
+  }
+</style>
