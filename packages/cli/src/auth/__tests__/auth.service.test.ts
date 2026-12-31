@@ -1842,8 +1842,7 @@ describe('AuthService', () => {
 
 		describe('MFA validation', () => {
 			it('should throw when MFA is enforced and user has MFA enabled but did not use it', async () => {
-				const personWithMfa = mock<Person>({
-					...userData,
+				const personWithMfa = mockPerson({
 					mfaEnabled: true,
 					mfaSecret: 'secret',
 				});
@@ -1877,8 +1876,7 @@ describe('AuthService', () => {
 			});
 
 			it('should throw when MFA is not enforced but user has MFA enabled and did not use it', async () => {
-				const personWithMfa = mock<Person>({
-					...userData,
+				const personWithMfa = mockPerson({
 					mfaEnabled: true,
 					mfaSecret: 'secret',
 				});
@@ -1897,8 +1895,7 @@ describe('AuthService', () => {
 			});
 
 			it('should succeed when MFA is enforced, user has MFA enabled, and used it', async () => {
-				const personWithMfa = mock<Person>({
-					...userData,
+				const personWithMfa = mockPerson({
 					mfaEnabled: true,
 					mfaSecret: 'secret',
 				});
@@ -2031,8 +2028,7 @@ describe('AuthService', () => {
 			});
 
 			it('should throw when user has MFA enabled and token was issued without MFA', async () => {
-				const personWithMfa = mock<Person>({
-					...userData,
+				const personWithMfa = mockPerson({
 					mfaEnabled: true,
 					mfaSecret: 'secret',
 				});

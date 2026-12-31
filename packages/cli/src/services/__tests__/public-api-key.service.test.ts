@@ -39,7 +39,7 @@ describe('PublicApiKeyService', () => {
 				role: GLOBAL_MEMBER_ROLE,
 				details: Object.assign(new ServiceAccountDetails(), { name: 'Deploy bot' }),
 			});
-			const apiKey = mock<ApiKey>({
+			const apiKey = Object.assign(mock<ApiKey>(), {
 				id: 'key-1',
 				label: 'Deploy key',
 				apiKey: 'n8n_api_xxxxxxxaaa5',
@@ -64,7 +64,7 @@ describe('PublicApiKeyService', () => {
 	});
 
 	describe('deleteApiKey', () => {
-		const apiKey = mock<ApiKey>({
+		const apiKey = Object.assign(mock<ApiKey>(), {
 			id: 'key-1',
 			userId: 'owner-1',
 			user: mock<User>({ id: 'owner-1' }),
@@ -130,7 +130,7 @@ describe('PublicApiKeyService', () => {
 
 		it('re-issues the token in place, preserving expiry and resetting lastUsedAt', async () => {
 			const futureExp = Math.floor(Date.now() / 1000) + 3600;
-			const existingKey = mock<ApiKey>({
+			const existingKey = Object.assign(mock<ApiKey>(), {
 				id: 'key-1',
 				userId: 'owner-1',
 				apiKey: 'old-token',
@@ -170,7 +170,7 @@ describe('PublicApiKeyService', () => {
 		it('throws BadRequestError and leaves the token untouched when the key is expired', async () => {
 			const pastExp = Math.floor(Date.now() / 1000) - 3600;
 			apiKeyRepository.findOne.mockResolvedValue(
-				mock<ApiKey>({ id: 'key-1', userId: 'owner-1', apiKey: 'old-token' }),
+				Object.assign(mock<ApiKey>(), { id: 'key-1', userId: 'owner-1', apiKey: 'old-token' }),
 			);
 			jwtService.decodeUnverified.mockReturnValue({ exp: pastExp });
 

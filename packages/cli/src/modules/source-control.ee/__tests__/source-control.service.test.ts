@@ -43,10 +43,16 @@ vi.mock('../source-control-helper.ee', async () => ({
 }));
 
 // Reuse typed user mocks at module scope to avoid performance issues related to recreating nested proxy mocks per test
-const globalAdminUser = mock<User>({ role: GLOBAL_ADMIN_ROLE });
-const globalAdminUserWithId = mock<User>({ id: 'user-id', role: GLOBAL_ADMIN_ROLE });
-const globalMemberUser = mock<User>({ role: GLOBAL_MEMBER_ROLE });
-const globalMemberUserWithId = mock<User>({ id: 'user-id', role: GLOBAL_MEMBER_ROLE });
+const globalAdminUser = Object.assign(mock<User>(), { role: GLOBAL_ADMIN_ROLE });
+const globalAdminUserWithId = Object.assign(mock<User>(), {
+	id: 'user-id',
+	role: GLOBAL_ADMIN_ROLE,
+});
+const globalMemberUser = Object.assign(mock<User>(), { role: GLOBAL_MEMBER_ROLE });
+const globalMemberUserWithId = Object.assign(mock<User>(), {
+	id: 'user-id',
+	role: GLOBAL_MEMBER_ROLE,
+});
 
 describe('SourceControlService', () => {
 	const preferencesService = new SourceControlPreferencesService(

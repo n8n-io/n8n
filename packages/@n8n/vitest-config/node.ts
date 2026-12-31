@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Alias } from 'vite';
 import { coverageConfigDefaults, defineConfig } from 'vitest/config';
 import type { InlineConfig } from 'vitest/node';
@@ -13,6 +14,7 @@ import { shardConfig } from './shard.js';
 import { forkPoolOptions } from './worker-pool.js';
 
 export { forkPoolOptions };
+export { sharedWorkerProjects } from './shared-worker-projects.js';
 export { profilingReporters } from './profiling.js';
 
 /**
@@ -75,13 +77,37 @@ export const createBaseInlineConfig = (options: InlineConfig = {}): InlineConfig
 	reporters: testReporters(options.reporters),
 });
 
+export type NodeConfigExtras = {
+	pinCjs?: string[];
+	/**
+	 * Run many test files in one worker and keep the built packages loaded. Each file still gets
+	 * new source modules. See `setup/shared-worker.ts` for what this resets and what can leak.
+	 * Set `projects` to `sharedWorkerProjects()` with it.
+	 */
+	sharedWorkers?: boolean;
+};
+
+const setupFile = (name: string) => fileURLToPath(new URL(`./setup/${name}.js`, import.meta.url));
+
 export const createVitestConfig = (
 	options: InlineConfig = {},
-	{ pinCjs = [] }: { pinCjs?: string[] } = {},
-) =>
-	defineConfig({
-		test: createBaseInlineConfig(options),
-		...(pinCjs.length ? { resolve: { alias: cjsPinAliases(pinCjs) } } : {}),
+	{ pinCjs = [], sharedWorkers = false }: NodeConfigExtras = {},
+) => {
+	const alias = cjsPinAliases(pinCjs);
+	if (sharedWorkers) alias.push({ find: /^nock$/, replacement: setupFile('nock') });
+
+	return defineConfig({
+		test: createBaseInlineConfig(
+			sharedWorkers
+				? {
+						...options,
+						// First, so that it runs before a setup file adds state.
+						setupFiles: [setupFile('shared-worker'), ...[options.setupFiles ?? []].flat()],
+					}
+				: options,
+		),
+		...(alias.length ? { resolve: { alias } } : {}),
 	});
+};
 
 export const vitestConfig = createVitestConfig();
