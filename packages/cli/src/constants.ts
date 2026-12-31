@@ -129,6 +129,9 @@ export const SETTINGS_LICENSE_RENEWAL_HEALTH_KEY = 'license.renewalHealth';
 export const UM_FIX_INSTRUCTION =
 	'Please fix the database by running ./packages/cli/bin/n8n user-management:reset';
 
+export const POLICY_BLOCKED_RESET_INSTRUCTION =
+	'A policy blocks the transfer. The reset stopped before it moved items. Move or delete the blocked items, or set N8N_DISABLED_MODULES=policy-infrastructure and run the reset again.';
+
 /** The longest time that an editor page request waits for the settings to embed. */
 export const EMBEDDED_SETTINGS_TIMEOUT_MS = Time.seconds.toMilliseconds;
 
