@@ -266,7 +266,10 @@ it.each(['project', 'instance'] as const)(
 			source: 'import',
 		});
 		expect(await findLatestSkillVersion(id)).toMatchObject({ ...saved, version: 1 });
-		const repeated = await importSkills(packageBuffer, options);
+		const repeated = await importSkills(packageBuffer, {
+			...options,
+			apiKeyScopes: ['skill:import'],
+		});
 		expect(repeated.counts.skills).toMatchObject({ created: 0, unchanged: 1 });
 		expect(await findLatestSkillVersion(id)).toMatchObject({ version: 1 });
 	},
