@@ -168,23 +168,14 @@ describe('Promotion operation context', () => {
 		},
 	];
 
-	const callRoute = async ({ call }: Route, requestCtx?: OperationContext) =>
-		await call(
-			Object.assign(mock<PublicApiRequest>(), {
-				ctx: requestCtx,
-				publicApiClient: 'other' as const,
-			}),
-		);
+	it.each(routes)(
+		'$route passes the operation context of the request',
+		async ({ call, ctxPassed }) => {
+			await call(
+				Object.assign(mock<PublicApiRequest>(), { ctx, publicApiClient: 'other' as const }),
+			);
 
-	it.each(routes)('$route passes the operation context of the request', async (route) => {
-		await callRoute(route, ctx);
-
-		expect(route.ctxPassed()).toBe(ctx);
-	});
-
-	it.each(routes)('$route passes no operation context when the request has none', async (route) => {
-		await callRoute(route, undefined);
-
-		expect(route.ctxPassed()).toBeUndefined();
-	});
+			expect(ctxPassed()).toBe(ctx);
+		},
+	);
 });

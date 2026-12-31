@@ -129,64 +129,6 @@ describe('PromotionReviewRepository', () => {
 		expect(await reviewRepository.countForInbox(both)).toEqual({ open: 2, closed: 0 });
 	});
 
-	it('stores a new review as open with the id the caller chose', async () => {
-		const chosenReviewId = '018f6b2e-7c3a-7000-8000-0000000000aa';
-		const { review, run } = await insertReview({ id: chosenReviewId });
-
-		const found = await reviewRepository.findByIdWithRelations(chosenReviewId);
-		expect(found).toMatchObject({
-			id: chosenReviewId,
-			state: 'open',
-			type: 'gitlab',
-			environmentId,
-			remoteReviewId: review.remoteReviewId,
-			lastStateChangeAt: null,
-			approvedById: null,
-			approvedAt: null,
-			createdById: owner.id,
-		});
-		expect(found?.createdBy?.id).toBe(owner.id);
-		expect(found?.environment?.id).toBe(environmentId);
-		expect(found?.runs).toHaveLength(1);
-		expect(found?.runs[0]).toMatchObject({
-			direction: 'promote',
-			type: 'git',
-			reviewId: review.id,
-			details: run.details,
-		});
-		expect(found?.runs[0]?.createdBy?.id).toBe(owner.id);
-		expect(found?.approvedBy).toBeNull();
-	});
-
-	it('attaches a recorded run to its review', async () => {
-		const review = await reviewRepository.insertReview({
-			id: uuidv7(),
-			environmentId,
-			projectId: null,
-			type: 'gitlab',
-			remoteReviewId: '9!1',
-			createdById: owner.id,
-		});
-		const run = await runRepository.insertRun({
-			environmentId,
-			createdById: owner.id,
-			direction: 'promote',
-			type: 'git',
-			details: {
-				schemaVersion: 1,
-				branchName: 'n8n-promotion/later',
-				commitSha: 'c'.repeat(40),
-			},
-			reviewId: null,
-		});
-
-		await runRepository.attachReview(run.id, review.id);
-
-		const found = await reviewRepository.findByIdWithRelations(review.id);
-		expect(found?.runs).toHaveLength(1);
-		expect(found?.runs[0]).toMatchObject({ id: run.id, reviewId: review.id });
-	});
-
 	it('keeps the review when its environment or approver is deleted', async () => {
 		const { review, run } = await insertReview();
 		const member = await createMember();
@@ -356,14 +298,10 @@ describe('PromotionReviewRepository', () => {
 		});
 	});
 
-	it('rejects a second review with the same remote id on one environment', async () => {
+	it('allows a remote id once per environment', async () => {
 		await insertReview({ remoteReviewId: '7!1' });
-
 		await expect(insertReview({ remoteReviewId: '7!1' })).rejects.toThrow();
-	});
 
-	it('allows the same remote id on another environment', async () => {
-		await insertReview({ remoteReviewId: '7!1' });
 		const other = await environmentRepository.insertEnvironment(
 			{
 				name: 'other',

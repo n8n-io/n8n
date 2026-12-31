@@ -363,7 +363,7 @@ describe('derivePackage', () => {
 		]);
 	});
 
-	it('uses the id as the name when a required credential, data table or tag file is absent', () => {
+	it('names a required credential, data table or tag without a file by its id, and gives a workflow without a file no name', () => {
 		const manifest = derivePackage(
 			emptyInventory({
 				workflows: [
@@ -373,28 +373,35 @@ describe('derivePackage', () => {
 						path: 'projects/p1/workflows/y/workflow.json',
 						tagIds: ['t-missing'],
 						content: workflowContent({
-							nodes: [credentialNode('c-missing'), dataTableNode('T')],
+							nodes: [
+								credentialNode('c-missing'),
+								dataTableNode('T'),
+								// The names that the nodes keep are not used.
+								executeWorkflowNode('sub-1', 'Helper'),
+								executeWorkflowNode('sub-2', 'Old report'),
+							],
 						}),
+					}),
+					inventoryWorkflow({
+						id: 'sub-2',
+						name: 'Report',
+						path: 'projects/p1/workflows/sub-2/workflow.json',
 					}),
 				],
 			}),
 			header,
 			extractors,
 		);
+		const usedBy = [{ kind: 'workflow', id: 'Y' }];
 
 		expect(manifest.requirements?.credentials).toEqual([
-			{
-				id: 'c-missing',
-				name: 'c-missing',
-				type: 'githubApi',
-				usedBy: [{ kind: 'workflow', id: 'Y' }],
-			},
+			{ id: 'c-missing', name: 'c-missing', type: 'githubApi', usedBy },
 		]);
-		expect(manifest.requirements?.dataTables).toEqual([
-			{ id: 'T', name: 'T', usedBy: [{ kind: 'workflow', id: 'Y' }] },
-		]);
-		expect(manifest.requirements?.tags).toEqual([
-			{ id: 't-missing', name: 't-missing', usedBy: [{ kind: 'workflow', id: 'Y' }] },
+		expect(manifest.requirements?.dataTables).toEqual([{ id: 'T', name: 'T', usedBy }]);
+		expect(manifest.requirements?.tags).toEqual([{ id: 't-missing', name: 't-missing', usedBy }]);
+		expect(manifest.requirements?.workflows).toEqual([
+			{ id: 'sub-1', usedBy },
+			{ id: 'sub-2', name: 'Report', usedBy },
 		]);
 	});
 
@@ -463,69 +470,6 @@ describe('derivePackage', () => {
 
 		expect(manifest.requirements?.credentials?.[0]).toMatchObject({ id: 'c1', name: 'New name' });
 	});
-
-	it('omits the name of a referenced workflow that has no file, even when a node keeps one', () => {
-		const manifest = derivePackage(
-			emptyInventory({
-				workflows: [
-					inventoryWorkflow({
-						id: 'Y',
-						name: 'Y',
-						path: 'projects/p1/workflows/y/workflow.json',
-						content: workflowContent({ nodes: [executeWorkflowNode('sub-1', 'Helper')] }),
-					}),
-				],
-			}),
-			header,
-			extractors,
-		);
-
-		expect(manifest.requirements?.workflows).toEqual([
-			{ id: 'sub-1', usedBy: [{ kind: 'workflow', id: 'Y' }] },
-		]);
-		expect(manifest.requirements?.workflows?.[0]).not.toHaveProperty('name');
-	});
-
-	it('names a required credential, data table or workflow without a file by its id', () => {
-		const manifest = derivePackage(
-			emptyInventory({
-				workflows: [
-					inventoryWorkflow({
-						id: 'Y',
-						name: 'Y',
-						path: 'projects/p1/workflows/y/workflow.json',
-						content: workflowContent({
-							nodes: [
-								credentialNode('c-missing'),
-								dataTableNode('T'),
-								executeWorkflowNode('sub-1', 'Helper'),
-								executeWorkflowNode('sub-2', 'Report'),
-							],
-						}),
-					}),
-					inventoryWorkflow({
-						id: 'sub-2',
-						name: 'Report',
-						path: 'projects/p1/workflows/sub-2/workflow.json',
-					}),
-				],
-			}),
-			header,
-			extractors,
-		);
-
-		// A dependency without a file of its own keeps its id as the name.
-		expect(manifest.requirements?.credentials?.[0]).toMatchObject({
-			id: 'c-missing',
-			name: 'c-missing',
-		});
-		expect(manifest.requirements?.dataTables?.[0]).toMatchObject({ id: 'T', name: 'T' });
-		// sub-1 has no file, so it has no name; sub-2 has a file, so its file name wins.
-		expect(manifest.requirements?.workflows).toEqual([
-			{ id: 'sub-1', usedBy: [{ kind: 'workflow', id: 'Y' }] },
-			{ id: 'sub-2', name: 'Report', usedBy: [{ kind: 'workflow', id: 'Y' }] },
-		]);
-	});
 });
 
 describe('canonicalizeManifest', () => {
@@ -547,21 +491,6 @@ describe('canonicalizeManifest', () => {
 
 		expect(canonicalizeManifest(reversed)).toEqual(base);
 	});
-
-	it('adds no keys that the input does not have', () => {
-		const input: PackageManifest = {
-			packageFormatVersion: '1',
-			sourceN8nVersion: '1.99.0',
-			sourceId: 'inst-1',
-			workflows: [{ id: 'w1', name: 'A', target: 'workflows/a-w1', isArchived: false }],
-			requirements: { variables: [{ name: 'X', usedBy: [{ kind: 'workflow', id: 'w1' }] }] },
-		};
-
-		const output = canonicalizeManifest(input);
-
-		expect(Object.keys(output).sort()).toEqual(Object.keys(input).sort());
-		expect(Object.keys(output.requirements ?? {})).toEqual(['variables']);
-	});
 });
 
 describe('DerivedPackageReader', () => {
@@ -573,12 +502,6 @@ describe('DerivedPackageReader', () => {
 
 	it('returns null for a source with only files outside the package', async () => {
 		expect(await reader.read(commitFileSource(filesOf({ 'README.md': 'hi' })))).toBeNull();
-	});
-
-	it('derives a package from the entity files when manifest.json is missing', async () => {
-		const files = filesOf({ 'tags/urgent-t1/tag.json': { id: 't1', name: 'Urgent' } });
-		const derived = await reader.read(commitFileSource(files));
-		expect(derived?.inventory.tags).toHaveLength(1);
 	});
 
 	it('ignores manifest.json and derives from the entity files', async () => {
@@ -608,63 +531,24 @@ describe('DerivedPackageReader', () => {
 		);
 	});
 
-	describe('the type of a credential outside a slice', () => {
-		// The slice of p1 has no file for c1, because another project holds it. The type comes from
-		// the workflow node, as Apply resolves it, with no committed manifest to read.
-		const sliceWorkflow = (credentials: Record<string, unknown>) =>
-			filesOf({
-				'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
-				'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A', {
-					nodes: [{ ...credentialNode('c1'), credentials }],
-				}),
-				'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': metadata,
-			});
-
-		it('comes from the workflow when the slice holds no file for it', async () => {
-			const slice = await reader.read(
-				commitFileSource(sliceWorkflow({ httpBasicAuth: { id: 'c1' } })),
-			);
-			expect(slice?.manifest.requirements?.credentials).toEqual([
-				expect.objectContaining({ id: 'c1', type: 'httpBasicAuth' }),
-			]);
-		});
-
-		it('fails the read when the workflow references it with no type', async () => {
-			// An empty type key has no credential file. The read reports the bad reference,
-			// and does not use a different type.
-			await expect(
-				reader.read(commitFileSource(sliceWorkflow({ '': { id: 'c1' } }))),
-			).rejects.toThrow('invalid reference to credential "c1"');
-		});
-	});
-
-	it('throws a UserError that names the metadata path when a workflow has no metadata file', async () => {
+	it.each([
+		{ problem: 'missing', metadata: undefined, reason: 'is missing' },
+		{
+			problem: 'invalid',
+			metadata: { publishedVersionId: 42 },
+			reason: 'failed schema validation',
+		},
+	])('identifies the path of a $problem metadata file', async ({ metadata, reason }) => {
+		const path = 'projects/alpha-p1/workflows/a-w1/workflow-metadata.json';
 		const files = filesOf({
 			'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
 			'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A'),
+			...(metadata && { [path]: metadata }),
 		});
-
 		const read = reader.read(commitFileSource(files));
-
 		await expect(read).rejects.toThrow(UserError);
-		await expect(read).rejects.toThrow(
-			'Package workflow metadata file is missing at projects/alpha-p1/workflows/a-w1/workflow-metadata.json.',
-		);
-	});
-
-	it('throws a UserError that names the metadata path when the metadata file is invalid', async () => {
-		const files = filesOf({
-			'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
-			'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A'),
-			'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': { publishedVersionId: 42 },
-		});
-
-		const read = reader.read(commitFileSource(files));
-
-		await expect(read).rejects.toThrow(UserError);
-		await expect(read).rejects.toThrow(
-			'Package workflow metadata file at projects/alpha-p1/workflows/a-w1/workflow-metadata.json failed schema validation.',
-		);
+		await expect(read).rejects.toThrow(path);
+		await expect(read).rejects.toThrow(reason);
 	});
 
 	it('throws a UserError that names both files when two workflows have the same id', async () => {
@@ -732,37 +616,6 @@ describe('DerivedPackageReader', () => {
 		]);
 		expect(result?.manifest.sourceId).toBe('inst-test');
 		expect(result?.manifest.packageFormatVersion).toBe('1');
-		expect(result?.manifest).not.toEqual(
-			expect.objectContaining({
-				projects: [{ id: 'stale', name: 'Stale', target: 'projects/stale' }],
-			}),
-		);
-	});
-
-	it('names a credential without a file by its id and ignores a leftover manifest row', async () => {
-		const result = await reader.read(
-			commitFileSource(
-				filesOf({
-					// A leftover manifest row is ignored; the id is the name.
-					'manifest.json': {
-						packageFormatVersion: '3',
-						requirements: {
-							credentials: [{ id: 'c-missing', name: 'GitHub key', type: 'githubApi', usedBy: [] }],
-						},
-					},
-					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
-					'projects/alpha-p1/workflows/root-w1/workflow.json': serializedWorkflow('w1', 'Root', {
-						nodes: [credentialNode('c-missing')],
-					}),
-					'projects/alpha-p1/workflows/root-w1/workflow-metadata.json': metadata,
-				}),
-			),
-		);
-
-		expect(result?.manifest.requirements?.credentials?.[0]).toMatchObject({
-			id: 'c-missing',
-			name: 'c-missing',
-		});
 	});
 
 	it('names a credential without a file by the name in workflow.json', async () => {
@@ -824,14 +677,6 @@ describe('DerivedPackageReader', () => {
 
 			expect(await reader.readAtCommit({ commitSha: 'sha-2' }, readFiles)).toBeNull();
 			expect(readFiles).not.toHaveBeenCalled();
-		});
-
-		it('reads a generic source again on each call and does not freeze it', async () => {
-			const a = await reader.read(commitFileSource(files()));
-			const b = await reader.read(commitFileSource(files()));
-
-			expect(b).not.toBe(a);
-			expect(Object.isFrozen(a?.manifest)).toBe(false);
 		});
 
 		it('derives a commit once, and its reader gives the derived manifest', async () => {

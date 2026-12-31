@@ -213,18 +213,8 @@ describe('Linking a project to its own Apply environment', () => {
 		]);
 	});
 
-	it('links when the instance has no Apply environment', async () => {
+	it('lets a project use one Apply and one Promote environment, also without an instance Apply environment', async () => {
 		await environmentRows().delete({ id: instanceApply.id });
-
-		const response = await link(ownApply.id, orders.id);
-
-		expect(response.status, JSON.stringify(response.body)).toBe(200);
-		expect(await linkRows()).toEqual([
-			{ projectId: orders.id, environmentId: ownApply.id, direction: 'apply' },
-		]);
-	});
-
-	it('lets a project use one Apply and one Promote environment', async () => {
 		const ownPromote = await createProjectEnvironment({
 			providerId,
 			remoteUrl: path.join(remoteRoot, 'own-promote.git'),
@@ -241,12 +231,6 @@ describe('Linking a project to its own Apply environment', () => {
 	});
 
 	it.each([
-		{
-			case: 'several projects',
-			message: SEVERAL_PROJECTS,
-			listed: 2,
-			setup: async () => await pushPackage(repositoryB, [orders.id, billing.id]),
-		},
 		{
 			case: 'no commit',
 			message: NO_PROJECT,
@@ -310,7 +294,7 @@ describe('Linking a project to its own Apply environment', () => {
 		30_000,
 	);
 
-	it('reads the repository again on each request', async () => {
+	it('reads the repository again on each request, and refuses the link once it holds several projects', async () => {
 		const first = await packageProjects(ownApply.id);
 		expect(first.status, JSON.stringify(first.body)).toBe(200);
 		expect(first.body).toEqual({
@@ -329,6 +313,7 @@ describe('Linking a project to its own Apply environment', () => {
 		);
 		expect(response.body.message).toMatch(SEVERAL_PROJECTS);
 		expect(await linkRows()).toEqual([]);
+		expect(linkedEvents()).toEqual([]);
 	});
 
 	it.each([

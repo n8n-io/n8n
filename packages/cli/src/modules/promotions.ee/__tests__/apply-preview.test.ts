@@ -16,7 +16,6 @@ import type {
 	PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
 import type { BlockingIssue } from '@/modules/n8n-packages/n8n-packages.types';
-import type { PackageRequirements } from '@/modules/n8n-packages/spec/requirements.schema';
 
 import type { ApplyDependencyFacts } from '../apply-dependency-check';
 import { credentialsLeftUnresolved, stopsApply, toPreviewCheck } from '../apply-preview';
@@ -112,7 +111,6 @@ function checkPackage(
 		variables = [],
 		credentials = [],
 		dataTableIds = [],
-		requirements = {},
 		issues = [],
 		dependencies = {},
 	}: {
@@ -121,7 +119,6 @@ function checkPackage(
 		credentials?: InventoryCredential[];
 		/** The data tables that have a file on the branch. */
 		dataTableIds?: string[];
-		requirements?: PackageRequirements;
 		issues?: BlockingIssue[];
 		dependencies?: Partial<ApplyDependencyFacts>;
 	},
@@ -136,7 +133,7 @@ function checkPackage(
 		dataTables: dataTableIds.map((id) => ({ path: `data-tables/${id}`, dataTable: { id } })),
 	} as unknown as PackageDirectoryInventory;
 	const plan = {
-		manifest: { requirements },
+		manifest: {},
 		projectPlan: { items: [] },
 		scopes: [ALPHA, BETA].map(({ id }) => ({
 			project: { id },
@@ -681,15 +678,6 @@ describe('toPreviewCheck: missing dependencies', () => {
 			const check = checkPackage({
 				workflows: [usesCredential('wf-1', ALPHA.id)],
 				credentials: [credentialFile('cred-1', BETA.id, 'GitHub key')],
-				requirements: {
-					credentials: [
-						{
-							id: 'cred-1',
-							type: 'githubApi',
-							usedBy: [{ kind: 'workflow', id: 'wf-1' }],
-						},
-					],
-				},
 				issues: [credentialIssue('cred-1', ['wf-1'], { reason: undefined })],
 				// The user can create credentials in Beta, but this id is taken.
 				dependencies: {
@@ -910,70 +898,6 @@ describe('toPreviewCheck: missing dependencies', () => {
 			{ ...entry, reason: 'caller-policy', condition: 'target-not-selected' },
 		]);
 		expect(check).toMatchObject({ missingBindings: [], accessRequirements: [], conflicts: [] });
-	});
-});
-
-describe('toPreviewCheck: a requirement that this instance does not hold', () => {
-	const usesCredential = (id: string, projectId: string, credentialId = 'cred-1') =>
-		workflow(id, projectId, [credentialNode('Request', 'githubApi', credentialId, 'Node name')]);
-	const callsWorkflow = (id: string, projectId: string, calledId = 'sub-1') =>
-		workflow(id, projectId, [
-			node('Call', {
-				type: 'n8n-nodes-base.executeWorkflow',
-				parameters: { workflowId: calledId },
-			}),
-		]);
-	const row = (id: string, workflowIds: string[]) => ({
-		id,
-		name: `Row ${id}`,
-		usedBy: workflowIds.map((workflowId) => ({ kind: 'workflow' as const, id: workflowId })),
-	});
-
-	it('lists a credential that this instance does not hold as a missing dependency', () => {
-		const check = checkPackage({
-			workflows: [usesCredential('wf-1', ALPHA.id)],
-			requirements: {
-				credentials: [{ ...row('cred-1', ['wf-1']), type: 'githubApi' }],
-			},
-			issues: [credentialIssue('cred-1', ['wf-1'])],
-		});
-
-		expect(check.warnings).toEqual([]);
-		expect(check.missingDependencies).toEqual([
-			expect.objectContaining({ kind: 'credential', id: 'cred-1', blocking: false }),
-		]);
-	});
-
-	it('stops the Apply on a credential without an owner project until the caller confirms it', () => {
-		const check = checkPackage({
-			workflows: [usesCredential('wf-1', ALPHA.id)],
-			credentials: [credentialFile('cred-1', null, 'GitHub key')],
-			requirements: {
-				credentials: [{ ...row('cred-1', ['wf-1']), type: 'githubApi' }],
-			},
-			issues: [credentialIssue('cred-1', ['wf-1'])],
-		});
-
-		expect(check.warnings).toEqual([]);
-		expect(check.missingDependencies).toEqual([
-			expect.objectContaining({ id: 'cred-1', reason: 'not-on-branch', blocking: false }),
-		]);
-		expect(stopsApply(check, { destructiveChanges: false, missingDependencies: false })).toBe(true);
-		expect(stopsApply(check, { destructiveChanges: false, missingDependencies: true })).toBe(false);
-		expect(credentialsLeftUnresolved(check)).toEqual(['cred-1']);
-	});
-
-	it('lists a sub-workflow that this instance does not hold as a missing dependency', () => {
-		const check = checkPackage({
-			workflows: [callsWorkflow('wf-1', ALPHA.id)],
-			requirements: { workflows: [row('sub-1', ['wf-1'])] },
-			dependencies: { appliedWorkflowIds: new Set(['wf-1']) },
-		});
-
-		expect(check.warnings).toEqual([]);
-		expect(check.missingDependencies).toEqual([
-			expect.objectContaining({ kind: 'workflow', id: 'sub-1', blocking: false }),
-		]);
 	});
 });
 

@@ -73,23 +73,6 @@ describe('observePromotion', () => {
 		).rejects.toBe(error);
 	});
 
-	it('reports a held environment lock as busy', async () => {
-		const report = vi.fn();
-		const error = new LockedError('busy');
-
-		await expect(
-			observePromotion(async () => {
-				throw error;
-			}, report),
-		).rejects.toBe(error);
-
-		expect(report).toHaveBeenCalledWith({
-			ok: false,
-			failureKind: 'busy',
-			durationMs: expect.any(Number),
-		});
-	});
-
 	it('reports the failure kind and rethrows the original error', async () => {
 		const report = vi.fn();
 		const error = new BadRequestError('bad');

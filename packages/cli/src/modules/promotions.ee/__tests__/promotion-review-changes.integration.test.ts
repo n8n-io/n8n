@@ -2,6 +2,7 @@ import type {
 	PromotePackageResultDto,
 	PromotionResource,
 	PromotionReviewChanges,
+	PromotionReviewOutcome,
 } from '@n8n/api-types';
 import {
 	createTeamProject,
@@ -210,16 +211,6 @@ async function mergeOnHost(iid: number, headSha: string) {
 	});
 }
 
-/** Ends the review on the host without putting its head on `main`, as a squash merge does. */
-function finishOnHost(
-	iid: number,
-	outcome: Partial<GitLabMergeRequest> & { state: 'merged' | 'closed' },
-) {
-	const mergeRequest = hostMergeRequests.get(iid);
-	if (!mergeRequest) throw new Error(`Unknown merge request ${iid}`);
-	hostMergeRequests.set(iid, { ...mergeRequest, ...outcome });
-}
-
 async function dropReviewRefs(iid: number, branchName: string) {
 	const remote = createFixtureGit(remoteFolder);
 	await remote.raw(['update-ref', '-d', `refs/merge-requests/${iid}/head`]);
@@ -369,42 +360,7 @@ it('lists the workflows and dependencies that an open review changes in several 
 	]);
 }, 60_000);
 
-it('lists workflow credentials that the review viewer can read', async () => {
-	const sales = await createTeamProject('Sales', owner);
-	const support = await createTeamProject('Support', owner);
-	const credential = await saveCredential(
-		{ name: 'Helpdesk API', type: 'httpHeaderAuth', data: {} },
-		{ project: support, role: 'credential:owner' },
-	);
-	const workflow = await buildWorkflowReferencingCredential({
-		name: 'Open ticket',
-		project: sales,
-		credential,
-	});
-	const review = await promote('Changes');
-	await Container.get(PromotionReviewRepository).update(review.reviewId, { projectId: sales.id });
-	const salesAdmin = await createProjectAdmin(sales);
-
-	const ownerChanges = await changesOf(review.reviewId);
-	expect(ownerChanges.resources).toContainEqual(
-		expect.objectContaining({ key: `credential:${credential.id}` }),
-	);
-	expect(ownerChanges.dependencies).toContainEqual({
-		workflowKey: `workflow:${workflow.id}`,
-		resourceKey: `credential:${credential.id}`,
-		included: true,
-	});
-
-	const changes = await changesOf(review.reviewId, salesAdmin);
-
-	expect(changes.resources.map(({ key }) => key)).toEqual([
-		`project:${sales.id}`,
-		`workflow:${workflow.id}`,
-	]);
-	expect(changes.dependencies).toEqual([]);
-}, 60_000);
-
-it('lists context for credential changes the review viewer can read', async () => {
+it('lists workflow credentials and context for credential changes that the review viewer can read', async () => {
 	const sales = await createTeamProject('Sales', owner);
 	const support = await createTeamProject('Support', owner);
 	const credential = await saveCredential(
@@ -416,15 +372,32 @@ it('lists context for credential changes the review viewer can read', async () =
 		project: sales,
 		credential,
 	});
+	const salesAdmin = await createProjectAdmin(sales);
 	const first = await promote('Baseline');
-	await mergeOnHost(first.iid, first.commitSha);
+	await Container.get(PromotionReviewRepository).update(first.reviewId, { projectId: sales.id });
 
+	const ownerBaseline = await changesOf(first.reviewId);
+	expect(ownerBaseline.resources).toContainEqual(
+		expect.objectContaining({ key: `credential:${credential.id}` }),
+	);
+	expect(ownerBaseline.dependencies).toContainEqual({
+		workflowKey: `workflow:${workflow.id}`,
+		resourceKey: `credential:${credential.id}`,
+		included: true,
+	});
+	const salesBaseline = await changesOf(first.reviewId, salesAdmin);
+	expect(salesBaseline.resources.map(({ key }) => key)).toEqual([
+		`project:${sales.id}`,
+		`workflow:${workflow.id}`,
+	]);
+	expect(salesBaseline.dependencies).toEqual([]);
+
+	await mergeOnHost(first.iid, first.commitSha);
 	await Container.get(CredentialsRepository).update(credential.id, {
 		description: 'Opens helpdesk tickets',
 	});
 	const review = await promote('Changes');
 	await Container.get(PromotionReviewRepository).update(review.reviewId, { projectId: sales.id });
-	const salesAdmin = await createProjectAdmin(sales);
 
 	const ownerChanges = await changesOf(review.reviewId);
 	expect(ownerChanges.resources.map(({ key, change }) => [key, change])).toEqual([
@@ -633,225 +606,155 @@ it('shows only the changes of the review after a rebase on the host', async () =
 	expect(changed(changes.resources)).toEqual([[`workflow:${quote.id}`, 'modified']]);
 }, 60_000);
 
-it('diffs a merged review against the base that the host recorded', async () => {
-	const project = await createTeamProject('Sales', owner);
-	const quote = await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
-	const review = await promote('Baseline');
+it('shows how a finished review ended when the host dropped its commits', async () => {
+	await createTeamProject('Sales', owner);
+	const review = await promote('Changes');
+	// The rebase gives the review a head that only the host has. Then the host drops it too.
+	await commitOnMain(async () => {});
+	await rebaseOnHost(review);
+	const openMergeRequest = hostMergeRequests.get(review.iid);
+	assert(openMergeRequest?.sha);
+	const headSha = openMergeRequest.sha;
 	const baseSha = (await createFixtureGit(remoteFolder).revparse(['main'])).trim();
-	await mergeOnHost(review.iid, review.commitSha);
+	await dropReviewRefs(review.iid, review.branchName);
+	// A fresh checkout has none of the review commits, as after a reconnect.
+	await Container.get(PromotionsService).clone(environmentId, owner);
 
-	const changes = await changesOf(review.reviewId);
+	// An open review has no outcome to show, so it still fails.
+	await server
+		.authAgentFor(owner)
+		.get(`/promotions/reviews/${review.reviewId}/changes`)
+		.expect(400);
 
-	expect(changes).toMatchObject({
-		baselineCommitSha: baseSha,
-		headCommitSha: review.commitSha,
-		outcome: { state: 'merged', by: null, webUrl: expect.stringContaining('/merge_requests/') },
-	});
-	expect(changed(changes.resources)).toEqual([
-		[`project:${project.id}`, 'added'],
-		[`workflow:${quote.id}`, 'added'],
-	]);
-}, 60_000);
+	type HostState = Partial<GitLabMergeRequest>;
+	type ReviewRow = {
+		state?: 'closed';
+		approvedById?: string;
+		approvedAt?: Date;
+		lastStateChangeAt?: Date;
+	};
+	const setHostState = (host: HostState) =>
+		hostMergeRequests.set(review.iid, {
+			...openMergeRequest,
+			diff_refs: { base_sha: baseSha, head_sha: headSha },
+			...host,
+		});
+	/** Starts from an open review on both sides, so no case sees the state of an earlier one. */
+	const setReviewState = async (host: HostState, row: ReviewRow) => {
+		await Container.get(PromotionReviewRepository).update(review.reviewId, {
+			state: 'open',
+			approvedById: null,
+			approvedAt: null,
+			lastStateChangeAt: null,
+			...row,
+		});
+		setHostState(host);
+	};
+	const expectOutcome = async (name: string, outcome: Omit<PromotionReviewOutcome, 'webUrl'>) =>
+		expect(await changesOf(review.reviewId), name).toEqual({
+			baselineCommitSha: baseSha,
+			headCommitSha: headSha,
+			resources: [],
+			dependencies: [],
+			warnings: ['commitsUnavailable'],
+			outcome: { ...outcome, webUrl: openMergeRequest.web_url },
+			missingDependencies: [],
+		});
 
-describe('when the host dropped the commits of a finished review', () => {
-	/** A head that only the host had, then gone from the host too. */
-	async function promoteAndLose() {
-		await createTeamProject('Sales', owner);
-		const review = await promote('Changes');
-		await commitOnMain(async () => {});
-		await rebaseOnHost(review);
-		const headSha = hostMergeRequests.get(review.iid)?.sha;
-		if (!headSha) throw new Error('The rebase recorded no head');
-		const baseSha = (await createFixtureGit(remoteFolder).revparse(['main'])).trim();
-		await dropReviewRefs(review.iid, review.branchName);
-		// A fresh checkout has none of the review commits, as after a reconnect.
-		await Container.get(PromotionsService).clone(environmentId, owner);
-		return { review, headSha, baseSha };
+	const namelessApprover = await createUserShell(GLOBAL_OWNER_ROLE);
+	const approval = {
+		approvedAt: new Date('2026-10-03T09:00:00.000Z'),
+		lastStateChangeAt: new Date('2026-10-20T09:00:00.000Z'),
+	};
+	const closedInN8n = {
+		state: 'closed' as const,
+		lastStateChangeAt: new Date('2026-10-05T10:00:00.000Z'),
+	};
+	const cases: {
+		name: string;
+		host: HostState;
+		row: ReviewRow;
+		outcome: Omit<PromotionReviewOutcome, 'webUrl'>;
+	}[] = [
+		{
+			name: 'states who merged the review and when',
+			host: {
+				state: 'merged',
+				merged_at: '2026-10-01T10:00:00.000Z',
+				merge_user: { name: 'Ada Lovelace' },
+			},
+			row: {},
+			outcome: { state: 'merged', at: '2026-10-01T10:00:00.000Z', by: 'Ada Lovelace' },
+		},
+		{
+			name: 'names the n8n approver over the token user, but not the time n8n noticed the merge',
+			host: { state: 'merged', merge_user: { name: 'n8n' } },
+			row: { ...approval, approvedById: owner.id },
+			outcome: { state: 'merged', at: null, by: [owner.firstName, owner.lastName].join(' ') },
+		},
+		{
+			name: 'names the token user when the n8n approver has no name and no email',
+			host: { state: 'merged', merge_user: { name: 'Ada Lovelace' } },
+			row: { ...approval, approvedById: namelessApprover.id },
+			outcome: { state: 'merged', at: null, by: 'Ada Lovelace' },
+		},
+		{
+			name: 'states who closed the review and when',
+			host: {
+				state: 'closed',
+				closed_at: '2026-10-02T10:00:00.000Z',
+				closed_by: { name: 'Grace Hopper' },
+			},
+			row: {},
+			outcome: { state: 'closed', at: '2026-10-02T10:00:00.000Z', by: 'Grace Hopper' },
+		},
+		{
+			name: 'names the host user when the host closed the review before n8n closed it',
+			host: {
+				state: 'closed',
+				closed_at: '2026-10-04T10:00:00.000Z',
+				closed_by: { name: 'Grace Hopper' },
+			},
+			row: closedInN8n,
+			outcome: { state: 'closed', at: '2026-10-04T10:00:00.000Z', by: 'Grace Hopper' },
+		},
+		{
+			name: 'names the host user when the host merged the review before n8n closed it',
+			host: {
+				state: 'merged',
+				merged_at: '2026-10-04T10:00:00.000Z',
+				merge_user: { name: 'Ada Lovelace' },
+			},
+			row: closedInN8n,
+			outcome: { state: 'merged', at: '2026-10-04T10:00:00.000Z', by: 'Ada Lovelace' },
+		},
+	];
+	for (const { name, host, row, outcome } of cases) {
+		await setReviewState(host, row);
+		await expectOutcome(name, outcome);
 	}
 
-	it('states who merged the review and when, instead of failing', async () => {
-		const { review, headSha, baseSha } = await promoteAndLose();
-		finishOnHost(review.iid, {
-			state: 'merged',
-			merged_at: '2026-10-01T10:00:00.000Z',
-			merge_user: { name: 'Ada Lovelace' },
-			diff_refs: { base_sha: baseSha, head_sha: headSha },
-		});
+	// A close by n8n stays, whatever the host does later.
+	const closedByN8n = { state: 'closed' as const, at: '2026-10-05T10:00:00.000Z', by: 'n8n' };
+	await setReviewState({}, closedInN8n);
+	await expectOutcome('keeps the close of n8n while the host has the review open', closedByN8n);
+	setHostState({
+		state: 'merged',
+		merged_at: '2026-10-06T10:00:00.000Z',
+		merge_user: { name: 'Ada Lovelace' },
+	});
+	await expectOutcome('keeps the close of n8n after the host merges the review', closedByN8n);
+}, 60_000);
 
-		const changes = await changesOf(review.reviewId);
-
-		expect(changes).toEqual({
-			baselineCommitSha: baseSha,
-			headCommitSha: headSha,
-			resources: [],
-			dependencies: [],
-			warnings: ['commitsUnavailable'],
-			outcome: {
-				state: 'merged',
-				at: '2026-10-01T10:00:00.000Z',
-				by: 'Ada Lovelace',
-				webUrl: hostMergeRequests.get(review.iid)?.web_url,
-			},
-			missingDependencies: [],
-		});
-	}, 60_000);
-
-	it('names the n8n approver over the token user, but not the time n8n noticed the merge', async () => {
-		const { review, headSha, baseSha } = await promoteAndLose();
-		await Container.get(PromotionReviewRepository).update(review.reviewId, {
-			approvedById: owner.id,
-			approvedAt: new Date('2026-10-03T09:00:00.000Z'),
-			lastStateChangeAt: new Date('2026-10-20T09:00:00.000Z'),
-		});
-		finishOnHost(review.iid, {
-			state: 'merged',
-			merge_user: { name: 'n8n' },
-			diff_refs: { base_sha: baseSha, head_sha: headSha },
-		});
-
-		const changes = await changesOf(review.reviewId);
-
-		expect(changes.outcome).toEqual({
-			state: 'merged',
-			at: null,
-			by: [owner.firstName, owner.lastName].join(' '),
-			webUrl: hostMergeRequests.get(review.iid)?.web_url,
-		});
-	}, 60_000);
-
-	it('names the token user when the n8n approver has no name and no email', async () => {
-		const { review, headSha, baseSha } = await promoteAndLose();
-		const approver = await createUserShell(GLOBAL_OWNER_ROLE);
-		await Container.get(PromotionReviewRepository).update(review.reviewId, {
-			approvedById: approver.id,
-			approvedAt: new Date('2026-10-03T09:00:00.000Z'),
-			lastStateChangeAt: new Date('2026-10-20T09:00:00.000Z'),
-		});
-		finishOnHost(review.iid, {
-			state: 'merged',
-			merge_user: { name: 'Ada Lovelace' },
-			diff_refs: { base_sha: baseSha, head_sha: headSha },
-		});
-
-		const changes = await changesOf(review.reviewId);
-
-		expect(changes.outcome).toEqual({
-			state: 'merged',
-			at: null,
-			by: 'Ada Lovelace',
-			webUrl: hostMergeRequests.get(review.iid)?.web_url,
-		});
-	}, 60_000);
-
-	it('states when the review was closed', async () => {
-		const { review, headSha, baseSha } = await promoteAndLose();
-		finishOnHost(review.iid, {
-			state: 'closed',
-			closed_at: '2026-10-02T10:00:00.000Z',
-			closed_by: { name: 'Grace Hopper' },
-			diff_refs: { base_sha: baseSha, head_sha: headSha },
-		});
-
-		const changes = await changesOf(review.reviewId);
-
-		expect(changes.warnings).toEqual(['commitsUnavailable']);
-		expect(changes.outcome).toEqual({
-			state: 'closed',
-			at: '2026-10-02T10:00:00.000Z',
-			by: 'Grace Hopper',
-			webUrl: hostMergeRequests.get(review.iid)?.web_url,
-		});
-	}, 60_000);
-
-	it('keeps the close of n8n when the host still has the review open, and after the host merges it', async () => {
-		const { review, headSha, baseSha } = await promoteAndLose();
-		await Container.get(PromotionReviewRepository).update(review.reviewId, {
-			state: 'closed',
-			lastStateChangeAt: new Date('2026-10-05T10:00:00.000Z'),
-		});
-		const mergeRequest = hostMergeRequests.get(review.iid);
-		if (!mergeRequest) throw new Error(`Unknown merge request ${review.iid}`);
-		hostMergeRequests.set(review.iid, {
-			...mergeRequest,
-			diff_refs: { base_sha: baseSha, head_sha: headSha },
-		});
-		const closedByN8n = {
-			state: 'closed',
-			at: '2026-10-05T10:00:00.000Z',
-			by: 'n8n',
-			webUrl: mergeRequest.web_url,
-		};
-
-		expect(await changesOf(review.reviewId)).toEqual({
-			baselineCommitSha: baseSha,
-			headCommitSha: headSha,
-			resources: [],
-			dependencies: [],
-			warnings: ['commitsUnavailable'],
-			outcome: closedByN8n,
-			missingDependencies: [],
-		});
-
-		finishOnHost(review.iid, {
-			state: 'merged',
-			merged_at: '2026-10-06T10:00:00.000Z',
-			merge_user: { name: 'Ada Lovelace' },
-			diff_refs: { base_sha: baseSha, head_sha: headSha },
-		});
-
-		expect((await changesOf(review.reviewId)).outcome).toEqual(closedByN8n);
-	}, 60_000);
-
-	it.each([
-		{
-			state: 'closed' as const,
-			host: { closed_at: '2026-10-04T10:00:00.000Z', closed_by: { name: 'Grace Hopper' } },
-			by: 'Grace Hopper',
-		},
-		{
-			state: 'merged' as const,
-			host: { merged_at: '2026-10-04T10:00:00.000Z', merge_user: { name: 'Ada Lovelace' } },
-			by: 'Ada Lovelace',
-		},
-	])(
-		'names the host user when the host $state the review before n8n closed it',
-		async ({ state, host, by }) => {
-			const { review, headSha, baseSha } = await promoteAndLose();
-			await Container.get(PromotionReviewRepository).update(review.reviewId, {
-				state: 'closed',
-				lastStateChangeAt: new Date('2026-10-05T10:00:00.000Z'),
-			});
-			finishOnHost(review.iid, {
-				state,
-				...host,
-				diff_refs: { base_sha: baseSha, head_sha: headSha },
-			});
-
-			expect((await changesOf(review.reviewId)).outcome).toEqual({
-				state,
-				at: '2026-10-04T10:00:00.000Z',
-				by,
-				webUrl: hostMergeRequests.get(review.iid)?.web_url,
-			});
-		},
-		60_000,
-	);
-
-	it('still fails for an open review, which has no outcome to show', async () => {
-		const { review } = await promoteAndLose();
-
-		await server
-			.authAgentFor(owner)
-			.get(`/promotions/reviews/${review.reviewId}/changes`)
-			.expect(400);
-	}, 60_000);
-});
-
-it('lists what a full promotion removes: a credential and a project that this instance no longer has', async () => {
+it('lists what a full promotion archives and removes: a workflow, credentials with and without a workflow, and a project', async () => {
 	const support = await createTeamProject('Support', owner);
 	const archive = await createTeamProject('Archive', owner);
 	const credential = await saveCredential(
 		{ name: 'Helpdesk API', type: 'httpHeaderAuth', data: {} },
+		{ project: support, role: 'credential:owner' },
+	);
+	const unusedCredential = await saveCredential(
+		{ name: 'Unused key', type: 'httpHeaderAuth', data: {} },
 		{ project: support, role: 'credential:owner' },
 	);
 	const ticket = await buildWorkflowReferencingCredential({
@@ -859,11 +762,14 @@ it('lists what a full promotion removes: a credential and a project that this in
 		project: support,
 		credential,
 	});
+	const quote = await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, support);
 	const first = await promote('Baseline');
 	await mergeOnHost(first.iid, first.commitSha);
 
 	await Container.get(WorkflowRepository).update(ticket.id, { nodes: [] });
+	await Container.get(WorkflowRepository).update(quote.id, { isArchived: true });
 	await Container.get(CredentialsRepository).delete(credential.id);
+	await Container.get(CredentialsRepository).delete(unusedCredential.id);
 	await Container.get(ProjectRepository).delete({ id: archive.id });
 	const review = await promote('Cleanup');
 
@@ -872,25 +778,10 @@ it('lists what a full promotion removes: a credential and a project that this in
 	expect(changed(changes.resources)).toEqual([
 		[`project:${archive.id}`, 'deleted'],
 		[`workflow:${ticket.id}`, 'modified'],
+		[`workflow:${quote.id}`, 'archived'],
 		[`credential:${credential.id}`, 'deleted'],
+		[`credential:${unusedCredential.id}`, 'deleted'],
 	]);
-}, 60_000);
-
-it('lists a deleted project credential with no workflow references', async () => {
-	const support = await createTeamProject('Support', owner);
-	const credential = await saveCredential(
-		{ name: 'Helpdesk API', type: 'httpHeaderAuth', data: {} },
-		{ project: support, role: 'credential:owner' },
-	);
-	const first = await promote('Baseline');
-	await mergeOnHost(first.iid, first.commitSha);
-
-	await Container.get(CredentialsRepository).delete(credential.id);
-	const review = await promote('Cleanup');
-
-	const changes = await changesOf(review.reviewId);
-
-	expect(changed(changes.resources)).toContainEqual([`credential:${credential.id}`, 'deleted']);
 }, 60_000);
 
 it('lists a workflow that moves to another project without other changes', async () => {
@@ -931,21 +822,7 @@ it('lists a workflow that moves to another project without other changes', async
 	);
 }, 60_000);
 
-it('lists a workflow that the review archives', async () => {
-	const sales = await createTeamProject('Sales', owner);
-	const quote = await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, sales);
-	const first = await promote('Baseline');
-	await mergeOnHost(first.iid, first.commitSha);
-
-	await Container.get(WorkflowRepository).update(quote.id, { isArchived: true });
-	const review = await promote('Archive');
-
-	expect(changed((await changesOf(review.reviewId)).resources)).toEqual([
-		[`workflow:${quote.id}`, 'archived'],
-	]);
-}, 60_000);
-
-it('reads a merged review from the target branch after the host deleted its head ref', async () => {
+it('diffs a merged review against the base that the host recorded, after the host deleted its head ref', async () => {
 	const project = await createTeamProject('Sales', owner);
 	const quote = await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
 	const review = await promote('Changes');
@@ -954,6 +831,7 @@ it('reads a merged review from the target branch after the host deleted its head
 	await rebaseOnHost(review);
 	const headSha = hostMergeRequests.get(review.iid)?.sha;
 	if (!headSha) throw new Error('The rebase recorded no head');
+	const baseSha = (await createFixtureGit(remoteFolder).revparse(['main'])).trim();
 	await mergeOnHost(review.iid, headSha);
 	await createFixtureGit(remoteFolder).raw([
 		'update-ref',
@@ -963,7 +841,11 @@ it('reads a merged review from the target branch after the host deleted its head
 
 	const changes = await changesOf(review.reviewId);
 
-	expect(changes.headCommitSha).toBe(headSha);
+	expect(changes).toMatchObject({
+		baselineCommitSha: baseSha,
+		headCommitSha: headSha,
+		outcome: { state: 'merged', by: null, webUrl: expect.stringContaining('/merge_requests/') },
+	});
 	expect(changed(changes.resources)).toEqual([
 		[`project:${project.id}`, 'added'],
 		[`workflow:${quote.id}`, 'added'],
@@ -1025,16 +907,18 @@ it('refuses a promote when a file on the target branch cannot be read, and names
 	expect((await createFixtureGit(remoteFolder).revparse(['main'])).trim()).toBe(mainBefore);
 }, 60_000);
 
-it('warns when a file in the review cannot be read, and logs the file', async () => {
+it('warns when a file in the review cannot be read, logs the file, and fails the details with 400', async () => {
 	const project = await createTeamProject('Sales', owner);
-	await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
+	const quote = await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
 	const review = await promote('Changes');
 	await commitOnReview(review, writeBrokenTag);
 	const { logger } = Container.get(PromotionReviewChangesService) as unknown as { logger: Logger };
 	const warn = vi.spyOn(logger, 'warn');
 	onTestFinished(() => warn.mockRestore());
 
-	expect(await changesOf(review.reviewId)).toMatchObject({
+	const changes = await changesOf(review.reviewId);
+
+	expect(changes).toMatchObject({
 		resources: [],
 		dependencies: [],
 		warnings: ['headManifestUnreadable'],
@@ -1047,27 +931,15 @@ it('warns when a file in the review cannot be read, and logs the file', async ()
 			error: expect.stringContaining('tags/broken-t1/tag.json'),
 		}),
 	);
-}, 60_000);
 
-it('reads a review head that holds package files but no manifest.json', async () => {
-	const project = await createTeamProject('Sales', owner);
-	const quote = await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
-	// The promote commits no manifest.json. The review reads the package from the entity files.
-	const review = await promote('Changes');
-	const { logger } = Container.get(PromotionReviewChangesService) as unknown as { logger: Logger };
-	const warn = vi.spyOn(logger, 'warn');
-	onTestFinished(() => warn.mockRestore());
-
-	const changes = await changesOf(review.reviewId);
-
-	expect(changes).toMatchObject({ warnings: [], missingDependencies: [] });
-	expect(changed(changes.resources)).toEqual([
-		[`project:${project.id}`, 'added'],
-		[`workflow:${quote.id}`, 'added'],
-	]);
-	expect(warn).not.toHaveBeenCalledWith(
-		'Could not read the package of a promotion review',
-		expect.anything(),
+	const { baselineCommitSha, headCommitSha } = changes;
+	const response = await server
+		.authAgentFor(owner)
+		.post(`/promotions/reviews/${review.reviewId}/changes/details`)
+		.send({ baselineCommitSha, headCommitSha, keys: [`workflow:${quote.id}`] })
+		.expect(400);
+	expect(response.body.message).toBe(
+		'Package tag file at tags/broken-t1/tag.json is not valid JSON.',
 	);
 }, 60_000);
 
@@ -1110,25 +982,6 @@ it('shows the credential that Apply writes in the review details, with the revis
 			revision: expect.objectContaining({ after: gitBlobSha(headContent) }),
 		}),
 	]);
-}, 60_000);
-
-it('fails the details of a review with 400 when a file in the review cannot be read', async () => {
-	const project = await createTeamProject('Sales', owner);
-	const quote = await createWorkflow({ name: 'Quote', nodes: [], connections: {} }, project);
-	const review = await promote('Changes');
-	const { baselineCommitSha } = await changesOf(review.reviewId);
-	await commitOnReview(review, writeBrokenTag);
-	const headCommitSha = hostMergeRequests.get(review.iid)?.sha;
-
-	const response = await server
-		.authAgentFor(owner)
-		.post(`/promotions/reviews/${review.reviewId}/changes/details`)
-		.send({ baselineCommitSha, headCommitSha, keys: [`workflow:${quote.id}`] })
-		.expect(400);
-
-	expect(response.body.message).toBe(
-		'Package tag file at tags/broken-t1/tag.json is not valid JSON.',
-	);
 }, 60_000);
 
 it('fails to list the changes of a review over the import limits', async () => {

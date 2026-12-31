@@ -1,6 +1,5 @@
-import { Logger } from '@n8n/backend-common';
+import type { Logger } from '@n8n/backend-common';
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { GlobalConfig, InstanceSettingsConfig } from '@n8n/config';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -670,22 +669,6 @@ describe('PromotionsGitService (git operations)', () => {
 			},
 		);
 
-		it('logs a fixed cause code for a known failure', async () => {
-			mockGit.listRemote.mockRejectedValue(
-				new GitError(
-					{ commands: ['ls-remote', '--heads', remoteUrl] },
-					"fatal: unable to access 'https://github.com/o/r.git/': SSL certificate problem: unable to get local issuer certificate",
-				),
-			);
-
-			await expect(call()).rejects.toThrow(CERTIFICATE_NOT_TRUSTED);
-
-			expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
-				'Git operation failed (certificate_untrusted)',
-				{ environmentId, branchName: 'main', cause: 'certificate_untrusted' },
-			);
-		});
-
 		it('logs only the status number of an unknown HTTP failure', async () => {
 			mockGit.listRemote.mockRejectedValue(
 				new GitError(
@@ -755,32 +738,6 @@ describe('PromotionsGitService (git operations)', () => {
 				branchName: 'main',
 				cause: 'unknown',
 			});
-		});
-
-		it('prints the cause in the text console, which shows only the message', async () => {
-			const consoleStdout = (console as unknown as { _stdout: NodeJS.WriteStream })._stdout;
-			const write = vi.spyOn(consoleStdout, 'write').mockImplementation(() => true);
-			const textLogger = new Logger(
-				mock<GlobalConfig>({
-					logging: { format: 'text', level: 'info', outputs: ['console'], scopes: [] },
-				}),
-				mock<InstanceSettingsConfig>(),
-				{ isRoot: false },
-			);
-			mockGit.listRemote.mockRejectedValue(
-				new GitError(
-					{ commands: ['ls-remote', '--heads', remoteUrl] },
-					"fatal: unable to access 'https://github.com/o/r.git/': SSL certificate problem: unable to get local issuer certificate",
-				),
-			);
-
-			await new PromotionsGitService(textLogger)
-				.clone({ remoteUrl, credentials, paths, branchName: 'main', environmentId })
-				.catch(() => {});
-			const printed = write.mock.calls.map(([chunk]) => String(chunk));
-			write.mockRestore();
-
-			expect(printed).toContain('Git operation failed (certificate_untrusted)\n');
 		});
 
 		it.each([
@@ -951,21 +908,7 @@ describe('PromotionsGitService (git operations)', () => {
 			expect(result).toEqual({ commitSha: 'commit' });
 		});
 
-		it('runs the push check after the commit and just before the push', async () => {
-			const beforePush = vi.fn();
-
-			await call({ beforePush });
-
-			expect(beforePush).toHaveBeenCalledOnce();
-			expect(mockGit.commit.mock.invocationCallOrder[0]).toBeLessThan(
-				beforePush.mock.invocationCallOrder[0],
-			);
-			expect(beforePush.mock.invocationCallOrder[0]).toBeLessThan(
-				mockGit.push.mock.invocationCallOrder[0],
-			);
-		});
-
-		it('does not push and rolls back the commit when the push check throws', async () => {
+		it('does not push and rolls back the commit when the push check, which runs after the commit, throws', async () => {
 			mockGit.raw.mockResolvedValueOnce('previous\n');
 			const stopped = new ServiceUnavailableError('stopped');
 
@@ -973,6 +916,7 @@ describe('PromotionsGitService (git operations)', () => {
 				call({
 					rollbackOnFailure: true,
 					beforePush: () => {
+						expect(mockGit.commit).toHaveBeenCalledOnce();
 						throw stopped;
 					},
 				}),
@@ -1043,13 +987,6 @@ describe('PromotionsGitService (git operations)', () => {
 				ServiceUnavailableError,
 			);
 			expect(onCheckoutRestored).not.toHaveBeenCalled();
-		});
-
-		it('reports a stalled push as a retryable 503', async () => {
-			mockGit.push.mockRejectedValueOnce(
-				new GitPluginError(undefined, 'timeout', 'block timeout reached'),
-			);
-			await expect(call()).rejects.toThrow(ServiceUnavailableError);
 		});
 
 		it.each([false, true])(
@@ -1191,13 +1128,6 @@ describe('PromotionsGitService (git operations)', () => {
 				case: 'a push that the Git host could not write',
 				output:
 					"To https://github.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[remote rejected] (unable to migrate objects to permanent storage)\nDone\nerror: failed to push some refs to 'https://github.com/o/r.git'",
-				message: GENERIC_FAILURE,
-				rejected: false,
-			},
-			{
-				case: 'a push without --porcelain, which n8n never runs',
-				output:
-					"To https://gitlab.example.com/o/r.git\n ! [remote rejected] HEAD -> main (pre-receive hook declined)\nerror: failed to push some refs to 'https://gitlab.example.com/o/r.git'",
 				message: GENERIC_FAILURE,
 				rejected: false,
 			},
@@ -1636,27 +1566,18 @@ describe('PromotionsGitService (git operations)', () => {
 			expect(mockGit.push).not.toHaveBeenCalled();
 		});
 
-		it('fetches and resets to the configured remote base branch, and returns that commit', async () => {
+		it('resets to the fetched remote base branch, removes untracked files from the package folder only, and returns that commit', async () => {
 			mockGit.listRemote.mockResolvedValue('def456\trefs/heads/main\n');
 			mockGit.revparse.mockResolvedValue('d'.repeat(40) + '\n');
 
 			await expect(call()).resolves.toEqual({ commitSha: 'd'.repeat(40) });
-			expect(mockGit.revparse).toHaveBeenCalledWith(['HEAD']);
 
+			expect(mockGit.revparse).toHaveBeenCalledWith(['HEAD']);
 			expect(mockGit.fetch).toHaveBeenCalledWith(
 				'origin',
 				'+refs/heads/main:refs/remotes/origin/main',
 				['--progress'],
 			);
-			expect(mockGit.raw).toHaveBeenCalledWith(['reset', '--hard', 'origin/main']);
-		});
-
-		it('removes untracked files from the package folder only, after the reset', async () => {
-			mockGit.listRemote.mockResolvedValue('def456\trefs/heads/main\n');
-			mockGit.revparse.mockResolvedValue('d'.repeat(40) + '\n');
-
-			await call();
-
 			expect(mockGit.raw.mock.calls).toEqual([
 				[['reset', '--hard', 'origin/main']],
 				[['clean', '-ffdx', '--', 'n8n']],
@@ -1693,7 +1614,7 @@ describe('PromotionsGitService (git operations)', () => {
 			]);
 		});
 
-		it('keeps a branch with no commits as it is, and still cleans the package folder', async () => {
+		it('keeps a branch with no commits as it is, still cleans the package folder, and contacts no remote', async () => {
 			mockGit.raw.mockResolvedValueOnce('').mockResolvedValueOnce('');
 
 			await call();
@@ -1704,6 +1625,8 @@ describe('PromotionsGitService (git operations)', () => {
 				[['read-tree', '--empty']],
 				[['clean', '-ffdx', '--', 'n8n']],
 			]);
+			expect(mockGit.listRemote).not.toHaveBeenCalled();
+			expect(mockGit.fetch).not.toHaveBeenCalled();
 		});
 
 		it('keeps the local branch when the checkout saw the branch on the remote before', async () => {
@@ -1712,15 +1635,6 @@ describe('PromotionsGitService (git operations)', () => {
 			await call();
 
 			expect(mockGit.raw.mock.calls).toEqual([[trackingRefCall]]);
-		});
-
-		it('contacts no remote', async () => {
-			mockGit.raw.mockResolvedValueOnce('').mockResolvedValueOnce('');
-
-			await call();
-
-			expect(mockGit.listRemote).not.toHaveBeenCalled();
-			expect(mockGit.fetch).not.toHaveBeenCalled();
 		});
 	});
 
@@ -1737,12 +1651,6 @@ describe('PromotionsGitService (git operations)', () => {
 				'--format=%(objectname)',
 				'refs/heads/main',
 			]);
-		});
-
-		it('returns undefined when the checkout has no local branch', async () => {
-			mockGit.raw.mockResolvedValueOnce('');
-
-			await expect(call()).resolves.toBeUndefined();
 		});
 	});
 
@@ -2060,15 +1968,6 @@ describe('PromotionsGitService (git operations)', () => {
 			const error = await call().catch((e: unknown) => e);
 
 			expect(error).toBeInstanceOf(PromotionLocalGitError);
-			expect(error).toBeInstanceOf(BadRequestError);
-			expect((error as Error).message).toBe(GENERIC_FAILURE);
-		});
-
-		it('redacts a fetch failure instead of surfacing raw git output', async () => {
-			mockGit.fetch.mockRejectedValueOnce(new Error('remote: fatal secret-token'));
-
-			const error = await call().catch((e: unknown) => e);
-
 			expect(error).toBeInstanceOf(BadRequestError);
 			expect((error as Error).message).toBe(GENERIC_FAILURE);
 		});

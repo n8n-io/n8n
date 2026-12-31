@@ -396,6 +396,10 @@ it('lists new, changed, moved, archived, restored and deleted workflows through 
 	const modified = await createWorkflow({ name: 'Modified', nodes: [], connections: {} }, project);
 	const archived = await createWorkflow({ name: 'Archived', nodes: [], connections: {} }, project);
 	const removed = await createWorkflow({ name: 'Removed', nodes: [], connections: {} }, project);
+	const described = await createWorkflow(
+		{ name: 'Documented', nodes: [], connections: {} },
+		project,
+	);
 	const environments = await createInstanceEnvironments();
 	const service = Container.get(PromotionsService);
 	const endpoint = `/promotions/projects/${project.id}/changes/promote`;
@@ -403,7 +407,7 @@ it('lists new, changed, moved, archived, restored and deleted workflows through 
 	const initial = await agent.get(endpoint).expect(200);
 	// The branch has no commit yet, so there is no commit to pin.
 	expect(initial.body.commitSha).toBeNull();
-	expect(changedWorkflows(initial.body)).toHaveLength(4);
+	expect(changedWorkflows(initial.body)).toHaveLength(5);
 	expect(changedWorkflows(initial.body)).toContainEqual(
 		expect.objectContaining({ id: modified.id, change: 'added' }),
 	);
@@ -423,11 +427,12 @@ it('lists new, changed, moved, archived, restored and deleted workflows through 
 	await workflows.update(modified.id, { name: 'Renamed', settings: { executionOrder: 'v1' } });
 	await workflows.update(archived.id, { isArchived: true });
 	await workflows.delete(removed.id);
+	await workflows.update(described.id, { description: 'Deprecated, use v2' });
 	const created = await createWorkflow({ name: 'New', nodes: [], connections: {} }, project);
 	await createWorkflow({ name: 'Not in preview', nodes: [], connections: {} }, otherProject);
 
 	const response = await agent.get(endpoint).expect(200);
-	expect(changedWorkflows(response.body)).toHaveLength(4);
+	expect(changedWorkflows(response.body)).toHaveLength(5);
 	expect(changedWorkflows(response.body)).toEqual(
 		expect.arrayContaining([
 			expect.objectContaining({
@@ -436,6 +441,7 @@ it('lists new, changed, moved, archived, restored and deleted workflows through 
 				previousName: 'Modified',
 				change: 'modified',
 			}),
+			expect.objectContaining({ id: described.id, change: 'modified' }),
 			expect.objectContaining({ id: archived.id, change: 'archived' }),
 			expect.objectContaining({ id: removed.id, change: 'deleted' }),
 			expect.objectContaining({ id: created.id, name: 'New', change: 'added' }),
@@ -490,31 +496,6 @@ it('lists new, changed, moved, archived, restored and deleted workflows through 
 		{ projectId: otherProject.id },
 	);
 }, 30_000);
-
-it('lists a workflow whose only change is its description', async () => {
-	const owner = await createOwner();
-	const project = await createTeamProject('Preview', owner);
-	const workflow = await createWorkflow(
-		{ name: 'Documented', nodes: [], connections: {} },
-		project,
-	);
-	const environments = await createInstanceEnvironments();
-	const endpoint = `/promotions/projects/${project.id}/changes/promote`;
-	const agent = server.publicApiAgentWithCookie(owner);
-	await Container.get(PromotionsService).promote(environments.promote.id, owner, {
-		commitMessage: 'Baseline',
-	});
-	expect(changedResources((await agent.get(endpoint).expect(200)).body)).toEqual([]);
-
-	await Container.get(WorkflowRepository).update(workflow.id, {
-		description: 'Deprecated, use v2',
-	});
-
-	const response = await agent.get(endpoint).expect(200);
-	expect(changedWorkflows(response.body)).toEqual([
-		expect.objectContaining({ id: workflow.id, change: 'modified' }),
-	]);
-});
 
 it('marks a workflow that moved into a project that has no files on the branch yet', async () => {
 	const owner = await createOwner();
@@ -761,41 +742,39 @@ it('answers for a destination that has only an apply environment', async () => {
 	await agent.get(endpoint).expect(404);
 }, 30_000);
 
-it.each(['project', 'instance'])(
-	'lists nothing after apply in the %s preview, although the destination mints its own version',
-	async (scope) => {
-		const owner = await createOwner();
-		const project = await createTeamProject('Destination', owner);
-		const workflow = await createWorkflow({ name: 'Orders', nodes: [], connections: {} }, project);
-		const environments = await createInstanceEnvironments(['promote', 'apply']);
-		const service = Container.get(PromotionsService);
-		const workflows = Container.get(WorkflowRepository);
-		await initNodeTypes();
-		// The source edits the workflow and promotes it.
-		await workflows.update(workflow.id, {
-			versionId: 'source-version',
-			nodes: [
-				{
-					id: 'set',
-					name: 'Set',
-					type: 'n8n-nodes-base.set',
-					typeVersion: 1,
-					position: [0, 0],
-					parameters: {},
-				},
-			],
-		});
-		await service.promote(environments.promote.id, owner, {
-			commitMessage: 'Source edit',
-		});
-		// The destination still runs the previous content under a version of its own.
-		await workflows.update(workflow.id, { versionId: 'destination-version', nodes: [] });
-		const agent = server.publicApiAgentWithCookie(owner);
-		const endpoint =
-			scope === 'instance'
-				? `/promotions/environments/${environments.apply.id}/changes`
-				: `/promotions/projects/${project.id}/changes/apply`;
-		const changed = async () => changedResources((await agent.get(endpoint).expect(200)).body);
+it('lists nothing after apply in the project and the instance preview, although the destination mints its own version', async () => {
+	const owner = await createOwner();
+	const project = await createTeamProject('Destination', owner);
+	const workflow = await createWorkflow({ name: 'Orders', nodes: [], connections: {} }, project);
+	const environments = await createInstanceEnvironments(['promote', 'apply']);
+	const service = Container.get(PromotionsService);
+	const workflows = Container.get(WorkflowRepository);
+	await initNodeTypes();
+	// The source edits the workflow and promotes it.
+	await workflows.update(workflow.id, {
+		versionId: 'source-version',
+		nodes: [
+			{
+				id: 'set',
+				name: 'Set',
+				type: 'n8n-nodes-base.set',
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: {},
+			},
+		],
+	});
+	await service.promote(environments.promote.id, owner, {
+		commitMessage: 'Source edit',
+	});
+	// The destination still runs the previous content under a version of its own.
+	await workflows.update(workflow.id, { versionId: 'destination-version', nodes: [] });
+	const agent = server.publicApiAgentWithCookie(owner);
+	const endpoints = [
+		`/promotions/projects/${project.id}/changes/apply`,
+		`/promotions/environments/${environments.apply.id}/changes`,
+	];
+	for (const endpoint of endpoints) {
 		const summary = (await agent.get(endpoint).expect(200)).body;
 		expect(changedResources(summary)).toEqual([
 			expect.objectContaining({ id: workflow.id, change: 'modified' }),
@@ -808,16 +787,17 @@ it.each(['project', 'instance'])(
 		expect(body.details).toEqual([
 			expect.objectContaining({ revision: changedResources(summary)[0].revision }),
 		]);
+	}
 
-		expect((await service.apply(environments.apply.id, owner)).status).toBe('applied');
+	expect((await service.apply(environments.apply.id, owner)).status).toBe('applied');
 
-		expect(await changed()).toEqual([]);
-		const stored = await workflows.findOneByOrFail({ id: workflow.id });
-		expect(stored.nodes).toHaveLength(1);
-		expect(stored.versionId).not.toBe('source-version');
-	},
-	30_000,
-);
+	for (const endpoint of endpoints) {
+		expect(changedResources((await agent.get(endpoint).expect(200)).body)).toEqual([]);
+	}
+	const stored = await workflows.findOneByOrFail({ id: workflow.id });
+	expect(stored.nodes).toHaveLength(1);
+	expect(stored.versionId).not.toBe('source-version');
+}, 30_000);
 
 it('lists every local workflow as deleted when a valid branch manifest has no entry for the project', async () => {
 	const owner = await createOwner();
@@ -1579,7 +1559,7 @@ describe('resources in the preview', () => {
 			local: { id: 'localTagId', name: 'release' },
 		},
 	])(
-		'lists and details the tag change that Apply makes for $drift',
+		'lists, details and applies the tag change for $drift',
 		async ({ changeLocalTag, expected, local }) => {
 			const owner = await createOwner();
 			const project = await createTeamProject('Releases', owner);
@@ -1612,6 +1592,21 @@ describe('resources in the preview', () => {
 					revision: resource.revision,
 				}),
 			]);
+
+			const result = await Container.get(PromotionsService).applyProjectSelection(
+				project.id,
+				owner,
+				{ workflowIds: [workflow.id] },
+			);
+
+			expect(result.status).toBe('applied');
+			expect(
+				await Container.get(WorkflowTagMappingRepository).findBy({ workflowId: workflow.id }),
+			).toEqual([expect.objectContaining({ tagId: tag.id })]);
+			expect(await Container.get(TagRepository).find({ select: ['id', 'name'] })).toEqual([
+				expect.objectContaining({ id: tag.id, name: 'release' }),
+			]);
+			expect(changedResources((await agent.get(endpoint).expect(200)).body)).toEqual([]);
 		},
 		30_000,
 	);

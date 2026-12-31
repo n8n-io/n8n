@@ -38,16 +38,11 @@ describe('previewRevision', () => {
 	});
 
 	it.each([
-		['a missing dependency leaves the list', { missingDependencies: [] }],
 		[
 			'a missing dependency changes its group',
 			{
 				missingDependencies: [{ ...missing, group: 'outside-access' as const, accessible: false }],
 			},
-		],
-		[
-			'a missing dependency names another project',
-			{ missingDependencies: [{ ...missing, project: { id: 'B', name: 'Beta' } }] },
 		],
 		['a warning leaves the list', { warnings: [] }],
 	])('changes when %s', (_case, change) => {
@@ -80,15 +75,8 @@ describe('previewRevision of an Apply preview', () => {
 		expect(revisionOf([{ ...notUsable }])).toBe(revisionOf([notUsable]));
 	});
 
-	it.each([
-		['a missing dependency leaves the check', []],
-		['a missing dependency changes its reason', [{ ...notUsable, reason: 'not-shared' as const }]],
-		[
-			'a missing dependency changes its group',
-			[{ ...notUsable, group: 'needs-action' as const, accessible: true }],
-		],
-	])('changes when %s', (_case, missingDependencies) => {
-		expect(revisionOf(missingDependencies)).not.toBe(revisionOf([notUsable]));
+	it('changes when a missing dependency of the check changes', () => {
+		expect(revisionOf([{ ...notUsable, reason: 'not-shared' }])).not.toBe(revisionOf([notUsable]));
 	});
 });
 

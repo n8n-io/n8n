@@ -226,8 +226,11 @@ describe('PromotionEnvironmentResolver', () => {
 			vi.unstubAllEnvs();
 		});
 
-		it("uses the project's environment for that direction over the instance one", async () => {
-			await createEnvironment({ name: 'instanceRepo', scope: 'instance' });
+		it('uses the linked environment only while project environments are enabled', async () => {
+			const { environment: instance } = await createEnvironment({
+				name: 'instanceRepo',
+				scope: 'instance',
+			});
 			const { environment: projectEnvironment } = await createEnvironment({
 				name: 'teamRepo',
 				scope: 'projects',
@@ -237,7 +240,13 @@ describe('PromotionEnvironmentResolver', () => {
 
 			const input = await resolver.resolveForProject(project.id, 'apply');
 
-			expect(input.environmentId).toBe(projectEnvironment.id);
+			expect(input).toMatchObject({ environmentId: projectEnvironment.id, scope: 'projects' });
+
+			vi.stubEnv('N8N_PROMOTIONS_PROJECT_ENVIRONMENTS_ENABLED', 'false');
+			await expect(resolver.resolveForProject(project.id, 'apply')).resolves.toMatchObject({
+				environmentId: instance.id,
+				scope: 'instance',
+			});
 		});
 
 		it('falls back to the instance environment for a direction the project has no environment for', async () => {

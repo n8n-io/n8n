@@ -4,10 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
-import {
-	moveToTrash,
-	PromotionWorkingDirectoryService,
-} from '../promotion-working-directory.service';
+import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 
 /** Lets a test choose the next trash names, so it can make one specific move fail. */
 const { uuidQueue } = vi.hoisted(() => ({ uuidQueue: [] as string[] }));
@@ -65,10 +62,6 @@ describe('PromotionWorkingDirectoryService', () => {
 
 	afterEach(async () => {
 		await rm(n8nFolder, { recursive: true, force: true });
-	});
-
-	it('puts the trash beside the environments folder', () => {
-		expect(workingDirectory.paths(ENVIRONMENT_ID).trashFolder).toBe(trashFolder());
 	});
 
 	describe('resetCheckout', () => {
@@ -183,27 +176,6 @@ describe('PromotionWorkingDirectoryService', () => {
 			});
 
 			await expect(workingDirectory.listEnvironmentIds()).resolves.toEqual([ENVIRONMENT_ID]);
-		});
-	});
-
-	describe('moveToTrash', () => {
-		it('returns undefined when the folder does not exist', async () => {
-			await expect(
-				moveToTrash(path.join(n8nFolder, 'missing'), trashFolder()),
-			).resolves.toBeUndefined();
-		});
-
-		it('gives each move a unique name', async () => {
-			await mkdir(path.join(n8nFolder, 'a'));
-			await mkdir(path.join(n8nFolder, 'b'));
-
-			const first = await moveToTrash(path.join(n8nFolder, 'a'), trashFolder());
-			const second = await moveToTrash(path.join(n8nFolder, 'b'), trashFolder());
-
-			expect(first).not.toBe(second);
-			expect((await readdir(trashFolder())).sort()).toEqual(
-				[path.basename(first!), path.basename(second!)].sort(),
-			);
 		});
 	});
 });

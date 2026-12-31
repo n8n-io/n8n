@@ -1,8 +1,7 @@
 import { testDb, testModules } from '@n8n/backend-test-utils';
-import { BaseRepository, TransactionRunner } from '@n8n/db';
+import { TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
-import { v7 as uuidv7 } from 'uuid';
 
 import { PromotionEnvironment } from '../database/entities/promotion-environment.entity';
 import { PromotionProvider } from '../database/entities/promotion-provider.entity';
@@ -63,50 +62,66 @@ async function insertEnvironment(
 	);
 }
 
-describe('findExistingIds', () => {
-	it('returns only the IDs that still have a row', async () => {
-		const provider = await insertProvider('git');
-		const environment = await insertEnvironment(provider.id, {
-			schemaVersion: 1,
-			remoteUrl: 'https://example.com/org/repo.git',
-		});
-		const deletedId = uuidv7();
-
-		const existing = await environmentRepository.findExistingIds([environment.id, deletedId], {});
-
-		expect(existing).toEqual(new Set([environment.id]));
+it('keeps the new remote when a delayed update uses the previous provider', async () => {
+	const provider = await insertProvider('git');
+	const other = await insertProvider('gitlab');
+	const environment = await insertEnvironment(provider.id, {
+		schemaVersion: 1,
+		remoteUrl: 'https://example.com/org/repo.git',
 	});
+	const remote = { schemaVersion: 1 as const, repositoryPath: 'org/other' };
+	expect(
+		await environmentRepository.updateEnvironment(
+			environment.id,
+			provider.id,
+			{ providerId: other.id, remote },
+			{},
+		),
+	).toBe(true);
 
-	it('returns an empty set for an empty list', async () => {
-		await expect(environmentRepository.findExistingIds([], {})).resolves.toEqual(new Set());
-	});
-});
-
-describe('findIdsWithRepositoryPathByProvider', () => {
-	it('returns the environments of the provider that store a repository path', async () => {
-		const gitlab = await insertProvider('gitlab');
-		const otherGitlab = await insertProvider('gitlab');
-		const byPath = await insertEnvironment(gitlab.id, {
-			schemaVersion: 1,
-			repositoryPath: 'platform/workflows',
-		});
-		await insertEnvironment(gitlab.id, {
-			schemaVersion: 1,
-			remoteUrl: 'https://gitlab.example.com/platform/legacy.git',
-		});
-		await insertEnvironment(otherGitlab.id, {
-			schemaVersion: 1,
-			repositoryPath: 'platform/other',
-		});
-
-		const ids = await environmentRepository.findIdsWithRepositoryPathByProvider(gitlab.id, {});
-
-		expect(ids).toEqual([byPath.id]);
+	expect(
+		await environmentRepository.updateEnvironment(
+			environment.id,
+			provider.id,
+			{ remote: { schemaVersion: 1, remoteUrl: 'https://example.com/org/stale.git' } },
+			{},
+		),
+	).toBe(false);
+	expect(await environmentRepository.findByIdWithProvider(environment.id, {})).toMatchObject({
+		provider: { id: other.id },
+		remote,
 	});
 });
 
-it('composes BaseRepository instead of extending it', () => {
-	expect(environmentRepository).not.toBeInstanceOf(BaseRepository);
+it('scopes the count, the pages and the ids with a repository path to the provider', async () => {
+	const gitlab = await insertProvider('gitlab');
+	const otherGitlab = await insertProvider('gitlab');
+	const byPath = await insertEnvironment(gitlab.id, {
+		schemaVersion: 1,
+		repositoryPath: 'platform/workflows',
+	});
+	const legacy = await insertEnvironment(gitlab.id, {
+		schemaVersion: 1,
+		remoteUrl: 'https://gitlab.example.com/platform/legacy.git',
+	});
+	await insertEnvironment(otherGitlab.id, {
+		schemaVersion: 1,
+		repositoryPath: 'platform/other',
+	});
+
+	const ids = await environmentRepository.findIdsWithRepositoryPathByProvider(gitlab.id, {});
+
+	expect(ids).toEqual([byPath.id]);
+	expect(await environmentRepository.countByProviderId(gitlab.id, {})).toBe(2);
+
+	const page = await environmentRepository.listEnvironments(
+		{ offset: 1, limit: 1, filter: { providerId: gitlab.id } },
+		{},
+	);
+	expect(page.count).toBe(2);
+	expect(page.data).toMatchObject([
+		{ id: [byPath.id, legacy.id].sort()[1], provider: { id: gitlab.id } },
+	]);
 });
 
 it('throws PromotionConflictError for a duplicate instance environment direction', async () => {
@@ -147,7 +162,6 @@ it('routes reads and writes through the supplied transaction and rolls back on f
 				},
 				ctx,
 			);
-			expect(added.id).toBeTruthy();
 			expect((await environmentRepository.findByIdWithProvider(added.id, ctx))?.provider.id).toBe(
 				gitlab.id,
 			);
@@ -185,7 +199,11 @@ it('routes reads and writes through the supplied transaction and rolls back on f
 				),
 			).toBe(true);
 			expect(await environmentRepository.deleteEnvironment(existing.id, ctx)).toBe(true);
-			expect(await environmentRepository.findByIdWithProvider(existing.id, ctx)).toBeNull();
+			expect(await environmentRepository.deleteEnvironment(existing.id, ctx)).toBe(false);
+			expect(await environmentRepository.findExistingIds([added.id, existing.id], ctx)).toEqual(
+				new Set([added.id]),
+			);
+			expect(await environmentRepository.hasProjectEnvironments(ctx)).toBe(false);
 			throw failure;
 		}),
 	).rejects.toBe(failure);

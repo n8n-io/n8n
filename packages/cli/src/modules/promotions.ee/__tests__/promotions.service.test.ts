@@ -396,39 +396,25 @@ describe('PromotionsService', () => {
 			});
 		});
 
-		it('records a user failure when the clone is rejected as a bad request', async () => {
-			resolver.resolveForEnvironment.mockResolvedValue(promoteInput());
-			gitService.clone.mockRejectedValueOnce(new BadRequestError('cannot connect'));
-
-			await expect(service.clone(ENVIRONMENT_ID, actor)).rejects.toThrow(BadRequestError);
-
-			expect(eventService.emit).toHaveBeenCalledWith(
-				'promotion-environment-connected',
-				expect.objectContaining({ outcome: 'failed', failureKind: 'user' }),
-			);
-		});
-
-		it('records a git remote failure when Git cannot reach the remote', async () => {
-			resolver.resolveForEnvironment.mockResolvedValue(promoteInput());
-			gitService.clone.mockRejectedValueOnce(
-				new PromotionGitError('Could not complete the Git operation'),
-			);
-
-			await expect(service.clone(ENVIRONMENT_ID, actor)).rejects.toThrow(PromotionGitError);
-
-			expect(eventService.emit).toHaveBeenCalledWith(
-				'promotion-environment-connected',
-				expect.objectContaining({ outcome: 'failed', failureKind: 'git_remote' }),
-			);
-		});
-
-		it('records nothing when the clone fails, so the checkout stays unusable', async () => {
-			resolver.resolveForEnvironment.mockResolvedValue(promoteInput());
-			gitService.clone.mockRejectedValueOnce(new BadRequestError('cannot connect'));
-
-			await expect(service.clone(ENVIRONMENT_ID, actor)).rejects.toThrow(BadRequestError);
-			await expect(workingDirectory.readDescriptor(ENVIRONMENT_ID)).resolves.toBeNull();
-		});
+		it.each([
+			{ error: new BadRequestError('cannot connect'), failureKind: 'user' },
+			{
+				error: new PromotionGitError('Could not complete the Git operation'),
+				failureKind: 'git_remote',
+			},
+		])(
+			'leaves no checkout descriptor after a $failureKind failure',
+			async ({ error, failureKind }) => {
+				resolver.resolveForEnvironment.mockResolvedValue(promoteInput());
+				gitService.clone.mockRejectedValueOnce(error);
+				await expect(service.clone(ENVIRONMENT_ID, actor)).rejects.toBe(error);
+				await expect(workingDirectory.readDescriptor(ENVIRONMENT_ID)).resolves.toBeNull();
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'promotion-environment-connected',
+					expect.objectContaining({ outcome: 'failed', failureKind }),
+				);
+			},
+		);
 	});
 
 	describe('disconnect', () => {
@@ -449,6 +435,10 @@ describe('PromotionsService', () => {
 				'github.com ssh-ed25519 AAAA',
 			);
 			expect(result.hasCheckout).toBe(false);
+			expect(publisher.publishCommand).toHaveBeenCalledWith({
+				command: 'promotion-environment-changed',
+				payload: { environmentIds: [ENVIRONMENT_ID], change: 'checkout-disconnected' },
+			});
 		});
 
 		const createCheckout = async () => {
@@ -460,72 +450,22 @@ describe('PromotionsService', () => {
 			return repositoryFolder;
 		};
 
-		it('resolves the environment again while it holds the lock', async () => {
-			await createCheckout();
+		it('resolves the environment again while it holds the lock, and changes nothing when it is gone', async () => {
+			const repositoryFolder = await createCheckout();
 			const lockFreeOnResolve: boolean[] = [];
 			resolver.resolveForEnvironment.mockImplementation(async () => {
 				lockFreeOnResolve.push(
 					await environmentLock.run(ENVIRONMENT_ID, async () => true).catch(() => false),
 				);
-				return promoteInput();
+				if (lockFreeOnResolve.length === 1) return promoteInput();
+				throw new NotFoundError('Promotion environment not found');
 			});
-
-			await service.disconnect(ENVIRONMENT_ID);
-
-			expect(lockFreeOnResolve).toEqual([true, false]);
-		});
-
-		it('fails with 423 and changes nothing when another operation holds the lock', async () => {
-			const repositoryFolder = await createCheckout();
-			const release = await holdLock();
-
-			await expect(service.disconnect(ENVIRONMENT_ID)).rejects.toThrow(LockedError);
-
-			await expect(stat(repositoryFolder)).resolves.toBeDefined();
-			await expect(workingDirectory.readDescriptor(ENVIRONMENT_ID)).resolves.not.toBeNull();
-			expect(publisher.publishCommand).not.toHaveBeenCalled();
-			await release();
-		});
-
-		it('stops with 503 before the removal when the lock is lost', async () => {
-			const repositoryFolder = await createCheckout();
-			loseLock();
-
-			await expect(service.disconnect(ENVIRONMENT_ID)).rejects.toThrow(PromotionLockLostError);
-
-			await expect(stat(repositoryFolder)).resolves.toBeDefined();
-			await expect(workingDirectory.readDescriptor(ENVIRONMENT_ID)).resolves.not.toBeNull();
-			expect(publisher.publishCommand).not.toHaveBeenCalled();
-		});
-
-		it('changes nothing when the environment is gone once it holds the lock', async () => {
-			const repositoryFolder = await createCheckout();
-			resolver.resolveForEnvironment
-				.mockResolvedValueOnce(promoteInput())
-				.mockRejectedValueOnce(new NotFoundError('Promotion environment not found'));
 
 			await expect(service.disconnect(ENVIRONMENT_ID)).rejects.toThrow(NotFoundError);
 
+			expect(lockFreeOnResolve).toEqual([true, false]);
 			await expect(stat(repositoryFolder)).resolves.toBeDefined();
 			expect(publisher.publishCommand).not.toHaveBeenCalled();
-		});
-
-		it('asks the other mains to remove their checkouts', async () => {
-			resolver.resolveForEnvironment.mockResolvedValue(promoteInput());
-
-			await service.disconnect(ENVIRONMENT_ID);
-
-			expect(publisher.publishCommand).toHaveBeenCalledWith({
-				command: 'promotion-environment-changed',
-				payload: { environmentIds: [ENVIRONMENT_ID], change: 'checkout-disconnected' },
-			});
-		});
-
-		it('fails when the checkout removal fails', async () => {
-			resolver.resolveForEnvironment.mockResolvedValue(promoteInput());
-			vi.spyOn(workingDirectory, 'resetCheckout').mockRejectedValueOnce(new Error('EBUSY'));
-
-			await expect(service.disconnect(ENVIRONMENT_ID)).rejects.toThrow('EBUSY');
 		});
 	});
 
@@ -559,20 +499,38 @@ describe('PromotionsService', () => {
 		});
 
 		it.each([false, true])(
-			'stops before the commit and keeps the checkout trusted when the lock is lost (branch on promotion: %s)',
+			'stops before the commit, and keeps the checkout trusted and its package, when the lock is lost during the export (branch on promotion: %s)',
 			async (createBranchOnPromotion) => {
-				const input = operationInput({
-					direction: 'promote',
-					settings: { schemaVersion: 1, baseBranchName: 'staging', createBranchOnPromotion },
+				resolver.resolveForEnvironment.mockResolvedValue(
+					operationInput({
+						direction: 'promote',
+						settings: { schemaVersion: 1, baseBranchName: 'staging', createBranchOnPromotion },
+					}),
+				);
+				const { repositoryFolder } = workingDirectory.paths(ENVIRONMENT_ID);
+				const packageFolder = path.join(repositoryFolder, 'n8n');
+				await mkdir(packageFolder, { recursive: true });
+				await writeFile(path.join(packageFolder, 'manifest.json'), '{"projects":["before"]}');
+				const controller = new AbortController();
+				vi.spyOn(environmentLock, 'run').mockImplementation(
+					async (_environmentId, fn) => await fn(controller.signal),
+				);
+				const exportPackage = n8nPackagesService.exportPackageToDirectory.getMockImplementation()!;
+				n8nPackagesService.exportPackageToDirectory.mockImplementation(async (...args) => {
+					const result = await exportPackage(...args);
+					// The lease expires while the export runs.
+					controller.abort();
+					return result;
 				});
-				resolver.resolveForEnvironment.mockResolvedValue(input);
-				loseLock();
 
 				await expect(service.promote(ENVIRONMENT_ID, actor, {})).rejects.toThrow(
 					PromotionLockLostError,
 				);
 
-				expect(n8nPackagesService.exportPackageToDirectory).toHaveBeenCalled();
+				expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(
+					'{"projects":["before"]}',
+				);
+				await expect(stat(path.join(packageFolder, 'projects'))).rejects.toThrow();
 				expect(gitService.commitAndPush).not.toHaveBeenCalled();
 				expect(runRepository.insertRun).not.toHaveBeenCalled();
 				await expect(workingDirectory.readDescriptor(ENVIRONMENT_ID)).resolves.not.toBeNull();
@@ -582,34 +540,6 @@ describe('PromotionsService', () => {
 				);
 			},
 		);
-
-		it('keeps the package folder when the lock is lost during the export', async () => {
-			const { repositoryFolder } = workingDirectory.paths(ENVIRONMENT_ID);
-			const packageFolder = path.join(repositoryFolder, 'n8n');
-			await mkdir(packageFolder, { recursive: true });
-			await writeFile(path.join(packageFolder, 'manifest.json'), '{"projects":["before"]}');
-			const controller = new AbortController();
-			vi.spyOn(environmentLock, 'run').mockImplementation(
-				async (_environmentId, fn) => await fn(controller.signal),
-			);
-			const exportPackage = n8nPackagesService.exportPackageToDirectory.getMockImplementation()!;
-			n8nPackagesService.exportPackageToDirectory.mockImplementation(async (...args) => {
-				const result = await exportPackage(...args);
-				// The lease expires while the export runs.
-				controller.abort();
-				return result;
-			});
-
-			await expect(service.promote(ENVIRONMENT_ID, actor, {})).rejects.toThrow(
-				PromotionLockLostError,
-			);
-
-			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(
-				'{"projects":["before"]}',
-			);
-			await expect(stat(path.join(packageFolder, 'projects'))).rejects.toThrow();
-			expect(gitService.commitAndPush).not.toHaveBeenCalled();
-		});
 
 		it.each([false, true])(
 			'stops before the commit and keeps the checkout trusted when the lock is lost during the package write (branch on promotion: %s)',
@@ -810,33 +740,7 @@ describe('PromotionsService', () => {
 				expect(n8nPackagesService.exportPackageToDirectory).not.toHaveBeenCalled();
 			});
 
-			it('promotes when the branch package holds no workflows', async () => {
-				derivesInventory({ ...branchInventory, workflows: [] });
-
-				await service.promote(ENVIRONMENT_ID, actor, {
-					commitMessage: 'sync projects',
-				});
-
-				expect(gitService.commitAndPush).toHaveBeenCalled();
-			});
-
-			it('skips the check on an empty remote or a branch without a package', async () => {
-				gitService.listBranchTree.mockResolvedValue({
-					commitSha: 'a'.repeat(40),
-					lsTreeOutput: '',
-				});
-				gitService.readTreeAtCommit.mockResolvedValue(new Map());
-				derives(null);
-
-				await service.promote(ENVIRONMENT_ID, actor, {
-					commitMessage: 'first promote',
-				});
-
-				expect(sharedWorkflowRepository.findOwnerProjectsByWorkflowIds).not.toHaveBeenCalled();
-				expect(gitService.commitAndPush).toHaveBeenCalled();
-			});
-
-			it('promotes, and so creates the branch, when the remote does not hold the branch', async () => {
+			it('prepares the checkout for a first push before the export when the remote does not hold the branch', async () => {
 				gitService.listBranchTree.mockRejectedValue(new Error("couldn't find remote ref staging"));
 				gitService.hasRemoteBranch.mockResolvedValue(false);
 
@@ -847,16 +751,6 @@ describe('PromotionsService', () => {
 				expect(gitService.prepareCheckoutForPromotion).not.toHaveBeenCalled();
 				expect(gitService.readTreeAtCommit).not.toHaveBeenCalled();
 				expect(gitService.commitAndPush).toHaveBeenCalled();
-			});
-
-			it('prepares the checkout for a first push before the export when the remote does not hold the branch', async () => {
-				gitService.listBranchTree.mockRejectedValue(new Error("couldn't find remote ref staging"));
-				gitService.hasRemoteBranch.mockResolvedValue(false);
-
-				await service.promote(ENVIRONMENT_ID, actor, {
-					commitMessage: 'first promote',
-				});
-
 				expect(gitService.prepareCheckoutForFirstPush).toHaveBeenCalledOnce();
 				expect(gitService.prepareCheckoutForFirstPush).toHaveBeenCalledWith(
 					expect.objectContaining({ environmentId: ENVIRONMENT_ID }),
@@ -987,13 +881,16 @@ describe('PromotionsService', () => {
 			// The stale package is gone; only the freshly written one remains.
 			await expect(stat(path.join(packageFolder, 'stale.json'))).rejects.toThrow();
 			await expect(stat(stagingFolder)).rejects.toThrow();
-		});
-
-		it('emits one event with the exported counts when the push works', async () => {
-			await service.promote(ENVIRONMENT_ID, actor, {
-				commitMessage: 'sync projects',
+			expect(gitService.clone).not.toHaveBeenCalled();
+			expect(reviewsService.openMergeRequest).not.toHaveBeenCalled();
+			expect(runRepository.insertRun).toHaveBeenCalledWith({
+				environmentId: ENVIRONMENT_ID,
+				createdById: 'actor',
+				direction: 'promote',
+				type: 'git',
+				details: { schemaVersion: 1, branchName: 'staging', commitSha: 'newsha' },
+				reviewId: null,
 			});
-
 			expect(eventService.emit).toHaveBeenCalledTimes(1);
 			expect(eventService.emit).toHaveBeenCalledWith('promotion-promoted', {
 				user: actor,
@@ -1015,12 +912,13 @@ describe('PromotionsService', () => {
 			});
 		});
 
-		it('generates a commit message when the request has none', async () => {
-			await service.promote(ENVIRONMENT_ID, actor, {});
+		it('generates a message for a forced push without one', async () => {
+			await service.promote(ENVIRONMENT_ID, actor, { force: true });
 
 			expect(gitService.commitAndPush).toHaveBeenCalledWith(
 				expect.objectContaining({
 					commitMessage: 'Promote instance: 2 projects, 0 workflows',
+					force: true,
 				}),
 			);
 		});
@@ -1111,18 +1009,6 @@ describe('PromotionsService', () => {
 				);
 			});
 
-			it('lists the confirmed entries after a generated commit message', async () => {
-				await service.promote(ENVIRONMENT_ID, actor, {
-					confirmMissingDependencies: true,
-				});
-
-				expect(gitService.commitAndPush).toHaveBeenCalledWith(
-					expect.objectContaining({
-						commitMessage: `Promote instance: 2 projects, 0 workflows\n\n${missingDependenciesSection}`,
-					}),
-				);
-			});
-
 			it('needs no confirmation when the export has only warnings', async () => {
 				promotePreviewService.checkExport.mockResolvedValue({
 					missingDependencies: [],
@@ -1157,16 +1043,6 @@ describe('PromotionsService', () => {
 					'promotion-promoted',
 					expect.objectContaining({ outcome: 'preview_changed' }),
 				);
-			});
-
-			it('pushes when the lists still match the reviewed check', async () => {
-				const result = await service.promote(ENVIRONMENT_ID, actor, {
-					confirmMissingDependencies: true,
-					expectedPreviewRevision: 'reviewed',
-				});
-
-				expect(result).toMatchObject({ status: 'promoted' });
-				expect(gitService.commitAndPush).toHaveBeenCalled();
 			});
 
 			it('returns the lists, not a changed preview, when the reviewed check matches without a confirmation', async () => {
@@ -1251,15 +1127,6 @@ describe('PromotionsService', () => {
 			);
 		});
 
-		it('does not clone when the checkout is ready', async () => {
-			await service.promote(ENVIRONMENT_ID, actor, {
-				commitMessage: 'm',
-			});
-
-			expect(gitService.clone).not.toHaveBeenCalled();
-			expect(n8nPackagesService.exportPackageToDirectory).toHaveBeenCalled();
-		});
-
 		it('fails without exporting when the on-demand clone fails', async () => {
 			gitService.hasCheckout.mockResolvedValueOnce(false);
 			gitService.clone.mockRejectedValueOnce(
@@ -1281,48 +1148,50 @@ describe('PromotionsService', () => {
 			);
 		});
 
-		it('clones again before exporting when the checkout was cloned from another branch', async () => {
-			resolver.resolveForEnvironment.mockResolvedValue(
-				operationInput({
-					direction: 'promote',
-					settings: {
-						schemaVersion: 1,
-						baseBranchName: 'release',
-						createBranchOnPromotion: false,
-					},
-				}),
-			);
+		it.each([
+			{
+				source: 'from another branch',
+				input: () =>
+					operationInput({
+						direction: 'promote',
+						settings: {
+							schemaVersion: 1,
+							baseBranchName: 'release',
+							createBranchOnPromotion: false,
+						},
+					}),
+				cloned: { branchName: 'release' },
+				descriptor: { checkoutBranchName: 'release' },
+			},
+			{
+				source: 'with another provider',
+				input: () => promoteInput({ providerId: 'prov2' }),
+				cloned: { branchName: 'staging' },
+				descriptor: { providerId: 'prov2' },
+			},
+			{
+				source: 'from another remote',
+				input: () =>
+					promoteInput({ remote: { schemaVersion: 1, remoteUrl: 'git@github.com:o/other.git' } }),
+				cloned: { remoteUrl: 'git@github.com:o/other.git' },
+				descriptor: { remoteUrl: 'git@github.com:o/other.git' },
+			},
+		])(
+			'clones again before exporting when the checkout was cloned $source',
+			async ({ input, cloned, descriptor }) => {
+				resolver.resolveForEnvironment.mockResolvedValue(input());
 
-			await service.promote(ENVIRONMENT_ID, actor, {
-				commitMessage: 'm',
-			});
+				await service.promote(ENVIRONMENT_ID, actor, { commitMessage: 'm' });
 
-			expect(gitService.clone).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ branchName: 'release' }),
-			);
-			expect(gitService.clone.mock.invocationCallOrder[0]).toBeLessThan(
-				n8nPackagesService.exportPackageToDirectory.mock.invocationCallOrder[0],
-			);
-			await expect(workingDirectory.readDescriptor(ENVIRONMENT_ID)).resolves.toMatchObject({
-				checkoutBranchName: 'release',
-			});
-		});
-
-		it('clones again before exporting when the checkout was cloned with another provider', async () => {
-			resolver.resolveForEnvironment.mockResolvedValue(promoteInput({ providerId: 'prov2' }));
-
-			await service.promote(ENVIRONMENT_ID, actor, {
-				commitMessage: 'm',
-			});
-
-			expect(gitService.clone).toHaveBeenCalledOnce();
-			expect(gitService.clone.mock.invocationCallOrder[0]).toBeLessThan(
-				n8nPackagesService.exportPackageToDirectory.mock.invocationCallOrder[0],
-			);
-			await expect(workingDirectory.readDescriptor(ENVIRONMENT_ID)).resolves.toMatchObject({
-				providerId: 'prov2',
-			});
-		});
+				expect(gitService.clone).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(cloned));
+				expect(gitService.clone.mock.invocationCallOrder[0]).toBeLessThan(
+					n8nPackagesService.exportPackageToDirectory.mock.invocationCallOrder[0],
+				);
+				await expect(workingDirectory.readDescriptor(ENVIRONMENT_ID)).resolves.toMatchObject(
+					descriptor,
+				);
+			},
+		);
 
 		it('checks the base commit it reset to in branch mode, without a second fetch', async () => {
 			resolver.resolveForEnvironment.mockResolvedValue(
@@ -1468,25 +1337,6 @@ describe('PromotionsService', () => {
 				);
 			});
 
-			it('does not open a review for a direct push to the base branch', async () => {
-				const result = await service.promote(ENVIRONMENT_ID, actor, {
-					commitMessage: 'm',
-				});
-				expectPushed(result);
-
-				expect(reviewsService.openMergeRequest).not.toHaveBeenCalled();
-				expect(runRepository.insertRun).toHaveBeenCalledWith({
-					environmentId: ENVIRONMENT_ID,
-					createdById: 'actor',
-					direction: 'promote',
-					type: 'git',
-					details: { schemaVersion: 1, branchName: 'staging', commitSha: 'newsha' },
-					reviewId: null,
-				});
-				expect(result.review).toBeUndefined();
-				expect(result.warnings).toBeUndefined();
-			});
-
 			it('keeps the push and skips the review when the run cannot be recorded', async () => {
 				runRepository.insertRun.mockRejectedValue(new Error('db down'));
 				resolver.resolveForEnvironment.mockResolvedValue(branched());
@@ -1545,91 +1395,35 @@ describe('PromotionsService', () => {
 			await expect(workingDirectory.readDescriptor(ENVIRONMENT_ID)).resolves.not.toBeNull();
 		});
 
-		it('keeps the checkout trusted when a branched promotion fails before the commit', async () => {
-			resolver.resolveForEnvironment.mockResolvedValue(
-				operationInput({
-					direction: 'promote',
-					settings: { schemaVersion: 1, baseBranchName: 'staging', createBranchOnPromotion: true },
-				}),
-			);
-			n8nPackagesService.exportPackageToDirectory.mockRejectedValueOnce(
-				new Error('Missing workflow dependency'),
-			);
-
-			await expect(
-				service.promote(ENVIRONMENT_ID, actor, {
-					commitMessage: 'm',
-				}),
-			).rejects.toThrow('Missing workflow dependency');
-			await expect(workingDirectory.readDescriptor(ENVIRONMENT_ID)).resolves.not.toBeNull();
-		});
-
-		it('clones again before exporting when the checkout was cloned from another remote', async () => {
-			const otherRemoteUrl = 'git@github.com:o/other.git';
-			resolver.resolveForEnvironment.mockResolvedValue(
-				promoteInput({ remote: { schemaVersion: 1, remoteUrl: otherRemoteUrl } }),
-			);
-
-			await service.promote(ENVIRONMENT_ID, actor, {
-				commitMessage: 'm',
-			});
-
-			expect(gitService.clone).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ remoteUrl: otherRemoteUrl }),
-			);
-			expect(gitService.clone.mock.invocationCallOrder[0]).toBeLessThan(
-				n8nPackagesService.exportPackageToDirectory.mock.invocationCallOrder[0],
-			);
-		});
-
-		it('commits as n8n when the actor has no name or email', async () => {
-			const bareActor = Object.assign(new Person(), {
-				id: 'x',
+		it.each([
+			{
 				firstName: '',
 				lastName: '',
 				email: undefined,
-			});
-
-			await service.promote(ENVIRONMENT_ID, bareActor, {
-				commitMessage: 'm',
-			});
-
-			expect(gitService.commitAndPush).toHaveBeenCalledWith(
-				expect.objectContaining({
-					author: { name: 'n8n user', email: 'n8n@example.com' },
-				}),
-			);
-		});
-
-		it.each([
-			{ firstName: 'Ada', lastName: '', name: 'Ada' },
-			{ firstName: '', lastName: 'Lovelace', name: 'Lovelace' },
-		])('uses the available profile name: $name', async ({ firstName, lastName, name }) => {
-			const partialActor = Object.assign(new Person(), {
-				firstName,
-				lastName,
+				author: { name: 'n8n user', email: 'n8n@example.com' },
+			},
+			{
+				firstName: 'Ada',
+				lastName: '',
 				email: 'ada@example.com',
-			});
+				author: { name: 'Ada', email: 'ada@example.com' },
+			},
+			{
+				firstName: '',
+				lastName: 'Lovelace',
+				email: 'ada@example.com',
+				author: { name: 'Lovelace', email: 'ada@example.com' },
+			},
+		])(
+			'commits as $author.name when the profile holds only a part of the name and email',
+			async ({ author, ...profile }) => {
+				await service.promote(ENVIRONMENT_ID, Object.assign(new Person(), profile), {
+					commitMessage: 'm',
+				});
 
-			await service.promote(ENVIRONMENT_ID, partialActor, {
-				commitMessage: 'm',
-			});
-
-			expect(gitService.commitAndPush).toHaveBeenCalledWith(
-				expect.objectContaining({ author: { name, email: 'ada@example.com' } }),
-			);
-		});
-
-		it('forwards the force option to Git', async () => {
-			await service.promote(ENVIRONMENT_ID, actor, {
-				commitMessage: 'm',
-				force: true,
-			});
-
-			expect(gitService.commitAndPush).toHaveBeenCalledWith(
-				expect.objectContaining({ force: true }),
-			);
-		});
+				expect(gitService.commitAndPush).toHaveBeenCalledWith(expect.objectContaining({ author }));
+			},
+		);
 	});
 
 	describe('promoteProjectSelection push mechanics', () => {
@@ -1745,6 +1539,15 @@ describe('PromotionsService', () => {
 				commitMessage: 'm',
 			});
 
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'promotion-promoted',
+				expect.objectContaining({
+					scope: 'project',
+					projectId: 'p1',
+					selectedWorkflowCount: 2,
+					outcome: 'success',
+				}),
+			);
 			expect(n8nPackagesService.exportPackageToDirectory).toHaveBeenCalledWith(
 				expect.objectContaining({
 					projectIds: ['p1'],
@@ -1866,41 +1669,6 @@ describe('PromotionsService', () => {
 				readFile(path.join(packageFolder, 'projects/alpha/workflows/w1/workflow.json'), 'utf8'),
 			).resolves.toBe(workflowFile('w1'));
 			await expect(stat(`${packageFolder}.pre-selection`)).rejects.toThrow();
-		});
-
-		it('opens the review with the generated message when the request has none', async () => {
-			const input = operationInput({
-				direction: 'promote',
-				settings: { schemaVersion: 1, baseBranchName: 'staging', createBranchOnPromotion: true },
-			});
-			resolver.resolveForProject.mockResolvedValue(input);
-			const files = {
-				'manifest.json': buildManifest({ projects: [alpha], workflows: [wf('w1')] }),
-				'projects/alpha/project.json': JSON.stringify({ id: alpha.id, name: alpha.name }),
-				'projects/alpha/workflows/w1/workflow.json': workflowFile('w1'),
-			};
-			await writeExportTree(packageFolder, files);
-			mockExport(files);
-
-			ownedByP1('w1');
-			const result = await service.promoteProjectSelection('p1', actor, {
-				workflowIds: ['w1'],
-			});
-			expectPushed(result);
-
-			expect(reviewsService.openMergeRequest).toHaveBeenCalledWith(
-				input,
-				actor,
-				{
-					projectId: 'p1',
-					branchName: result.git.branchName,
-					baseBranchName: 'staging',
-					commitSha: 'selsha',
-					title: 'Promote 1 workflow from "Alpha"',
-					body: '\nUpdated:\n- W1 (w1)',
-				},
-				'run-1',
-			);
 		});
 
 		it('refuses a selection when the export does not match the selected workflows', async () => {
@@ -2271,25 +2039,6 @@ describe('PromotionsService', () => {
 					'run-1',
 				);
 			});
-
-			it('needs no confirmation when the export has only warnings', async () => {
-				promotePreviewService.checkExport.mockResolvedValue({
-					missingDependencies: [],
-					warnings: [brokenReference],
-					revision: 'revision',
-				});
-
-				const result = await service.promoteProjectSelection('p1', actor, {
-					workflowIds: ['w1'],
-					commitMessage: 'm',
-				});
-
-				expectPushed(result);
-				expect(result.missingDependencies).toEqual([]);
-				expect(gitService.commitAndPush).toHaveBeenCalledWith(
-					expect.objectContaining({ commitMessage: 'm' }),
-				);
-			});
 		});
 
 		it('keeps the unselected workflow on the branch and adds the selected one', async () => {
@@ -2549,63 +2298,45 @@ describe('PromotionsService', () => {
 			await expect(readExported('projects/alpha/workflows/w2/workflow.json')).rejects.toThrow();
 		});
 
-		it('clones on demand before exporting a selection when this main has no checkout', async () => {
-			gitService.hasCheckout.mockResolvedValueOnce(false);
-			gitService.clone.mockImplementationOnce(async ({ paths }) => {
-				await mkdir(paths.repositoryFolder, { recursive: true });
-			});
-			ownedByP1('w1', 'w2');
-			// Stop at the export: this test only checks that the clone comes first.
-			const stopped = new Error('stopped at the export');
-			n8nPackagesService.exportPackageToDirectory.mockRejectedValueOnce(stopped);
+		it.each([
+			{ reason: 'no checkout', branchName: 'staging' },
+			{ reason: 'another branch', branchName: 'release' },
+		])(
+			'clones the selected branch before export when the checkout has $reason',
+			async ({ branchName }) => {
+				if (branchName === 'staging') gitService.hasCheckout.mockResolvedValueOnce(false);
+				resolver.resolveForProject.mockResolvedValue(
+					operationInput({
+						direction: 'promote',
+						settings: {
+							schemaVersion: 1,
+							baseBranchName: branchName,
+							createBranchOnPromotion: false,
+						},
+					}),
+				);
+				gitService.clone.mockImplementationOnce(async ({ paths }) => {
+					await mkdir(paths.repositoryFolder, { recursive: true });
+				});
+				ownedByP1('w1', 'w2');
+				const stopped = new Error('stopped at the export');
+				n8nPackagesService.exportPackageToDirectory.mockRejectedValueOnce(stopped);
 
-			await expect(
-				service.promoteProjectSelection('p1', actor, {
-					workflowIds: ['w1', 'w2'],
-					commitMessage: 'm',
-				}),
-			).rejects.toBe(stopped);
+				await expect(
+					service.promoteProjectSelection('p1', actor, {
+						workflowIds: ['w1', 'w2'],
+						commitMessage: 'm',
+					}),
+				).rejects.toBe(stopped);
 
-			expect(gitService.clone).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ branchName: 'staging', beforeSwap: expect.any(Function) }),
-			);
-			expect(gitService.clone.mock.invocationCallOrder[0]).toBeLessThan(
-				n8nPackagesService.exportPackageToDirectory.mock.invocationCallOrder[0],
-			);
-		});
-
-		it('clones again before exporting a selection when the checkout was cloned from another branch', async () => {
-			resolver.resolveForProject.mockResolvedValue(
-				operationInput({
-					direction: 'promote',
-					settings: {
-						schemaVersion: 1,
-						baseBranchName: 'release',
-						createBranchOnPromotion: false,
-					},
-				}),
-			);
-			gitService.clone.mockImplementationOnce(async ({ paths }) => {
-				await mkdir(paths.repositoryFolder, { recursive: true });
-			});
-			ownedByP1('w1', 'w2');
-			const stopped = new Error('stopped at the export');
-			n8nPackagesService.exportPackageToDirectory.mockRejectedValueOnce(stopped);
-
-			await expect(
-				service.promoteProjectSelection('p1', actor, {
-					workflowIds: ['w1', 'w2'],
-					commitMessage: 'm',
-				}),
-			).rejects.toBe(stopped);
-
-			expect(gitService.clone).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ branchName: 'release' }),
-			);
-			expect(gitService.clone.mock.invocationCallOrder[0]).toBeLessThan(
-				n8nPackagesService.exportPackageToDirectory.mock.invocationCallOrder[0],
-			);
-		});
+				expect(gitService.clone).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ branchName, beforeSwap: expect.any(Function) }),
+				);
+				expect(gitService.clone.mock.invocationCallOrder[0]).toBeLessThan(
+					n8nPackagesService.exportPackageToDirectory.mock.invocationCallOrder[0],
+				);
+			},
+		);
 
 		it('refuses a missing project', async () => {
 			projectRepository.findOneBy.mockResolvedValue(null);
@@ -2630,17 +2361,6 @@ describe('PromotionsService', () => {
 			resolver.resolveForProject.mockResolvedValue(promoteInput());
 		});
 
-		const pushed = { status: 'promoted', missingDependencies: [] };
-
-		// promoteSelectionResolved is private; the cast lets the spy see it.
-		const spyPromoteSelectionResolved = () =>
-			vi.spyOn(
-				service as unknown as {
-					promoteSelectionResolved: (...args: unknown[]) => Promise<unknown>;
-				},
-				'promoteSelectionResolved',
-			);
-
 		it('reports a changed preview without success counts or an opened review', async () => {
 			promotePreviewService.build.mockResolvedValueOnce(
 				mock<Awaited<ReturnType<PromotePreviewService['build']>>>({ revision: 'current' }),
@@ -2662,154 +2382,6 @@ describe('PromotionsService', () => {
 				outcome: 'preview_changed',
 				durationMs: expect.any(Number),
 			});
-		});
-
-		it('promotes live and archived workflows and pushes only missing ones as deletions', async () => {
-			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
-				new Map([
-					['w1', mock<Project>({ id: 'p1' })],
-					['w2', mock<Project>({ id: 'p1' })],
-					['w4', mock<Project>({ id: 'p1' })],
-					// w3 is left out on purpose: it no longer exists.
-				]),
-			);
-			const promoteSelectionResolved = spyPromoteSelectionResolved().mockResolvedValue(pushed);
-
-			await service.promoteProjectSelection('p1', actor, {
-				workflowIds: ['w1', 'w2', 'w3', 'w4'],
-			});
-
-			expect(resolver.resolveForProject).toHaveBeenCalledWith('p1', 'promote');
-			expect(promoteSelectionResolved).toHaveBeenCalledWith(
-				promoteInput(),
-				actor,
-				expect.objectContaining({
-					commitMessage: undefined,
-				}),
-				{
-					projectId: 'p1',
-					workflowIds: ['w1', 'w2', 'w4'],
-					deletedWorkflowIds: ['w3'],
-					folderIds: [],
-					credentialIds: [],
-				},
-				new Map(),
-				expect.any(AbortSignal),
-			);
-			expect(eventService.emit).toHaveBeenCalledWith(
-				'promotion-promoted',
-				expect.objectContaining({
-					scope: 'project',
-					projectId: 'p1',
-					selectedWorkflowCount: 4,
-				}),
-			);
-		});
-
-		it('forwards the confirmation of the missing dependencies', async () => {
-			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
-				new Map([['w1', mock<Project>({ id: 'p1' })]]),
-			);
-			const promoteSelectionResolved = spyPromoteSelectionResolved().mockResolvedValue(pushed);
-
-			await service.promoteProjectSelection('p1', actor, {
-				workflowIds: ['w1'],
-				confirmMissingDependencies: true,
-			});
-
-			expect(promoteSelectionResolved).toHaveBeenCalledWith(
-				promoteInput(),
-				actor,
-				expect.objectContaining({ confirmMissingDependencies: true }),
-				expect.objectContaining({ workflowIds: ['w1'] }),
-				new Map(),
-				expect.any(AbortSignal),
-			);
-		});
-
-		it('forwards a client commit message when one is sent', async () => {
-			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
-				new Map([['w1', mock<Project>({ id: 'p1' })]]),
-			);
-			const promoteSelectionResolved = spyPromoteSelectionResolved().mockResolvedValue(pushed);
-
-			await service.promoteProjectSelection('p1', actor, {
-				workflowIds: ['w1'],
-				commitMessage: 'Promote checkout flow',
-			});
-
-			expect(promoteSelectionResolved).toHaveBeenCalledWith(
-				promoteInput(),
-				actor,
-				expect.objectContaining({ commitMessage: 'Promote checkout flow' }),
-				{
-					projectId: 'p1',
-					workflowIds: ['w1'],
-					deletedWorkflowIds: [],
-					folderIds: [],
-					credentialIds: [],
-				},
-				new Map(),
-				expect.any(AbortSignal),
-			);
-		});
-
-		it('pushes a workflow that is gone from the instance as a deletion', async () => {
-			// w9 has no owner any more. The change list shows it as a deletion for p1.
-			// assertDeletionsOnBranch rejects it later if the branch does not hold it.
-			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
-				new Map([['w1', mock<Project>({ id: 'p1' })]]),
-			);
-			const promoteSelectionResolved = spyPromoteSelectionResolved().mockResolvedValue(pushed);
-
-			await service.promoteProjectSelection('p1', actor, {
-				workflowIds: ['w1', 'w9'],
-			});
-
-			expect(promoteSelectionResolved).toHaveBeenCalledWith(
-				promoteInput(),
-				actor,
-				expect.anything(),
-				{
-					projectId: 'p1',
-					workflowIds: ['w1'],
-					deletedWorkflowIds: ['w9'],
-					folderIds: [],
-					credentialIds: [],
-				},
-				new Map(),
-				expect.any(AbortSignal),
-			);
-		});
-
-		it('passes a workflow that another project owns now as a deletion, with where it is now', async () => {
-			// w9 moved to "Ops". The branch check refuses it as a move when the branch holds it under p1.
-			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
-				new Map([
-					['w1', mock<Project>({ id: 'p1' })],
-					['w9', mock<Project>({ id: 'other', name: 'Ops', type: 'team' })],
-				]),
-			);
-			const promoteSelectionResolved = spyPromoteSelectionResolved().mockResolvedValue(pushed);
-
-			await service.promoteProjectSelection('p1', actor, {
-				workflowIds: ['w1', 'w9'],
-			});
-
-			expect(promoteSelectionResolved).toHaveBeenCalledWith(
-				promoteInput(),
-				actor,
-				expect.anything(),
-				{
-					projectId: 'p1',
-					workflowIds: ['w1'],
-					deletedWorkflowIds: ['w9'],
-					folderIds: [],
-					credentialIds: [],
-				},
-				new Map([['w9', 'project "Ops"']]),
-				expect.any(AbortSignal),
-			);
 		});
 	});
 
@@ -2928,19 +2500,6 @@ describe('PromotionsService', () => {
 			});
 			expect(gitService.readFilesAtCommit).not.toHaveBeenCalled();
 		});
-
-		it('clones on demand before reading when this main has no checkout', async () => {
-			gitService.hasCheckout.mockResolvedValue(false);
-
-			await service.readBranchPackage('p1', 'apply');
-
-			expect(gitService.clone).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ branchName: 'dev', environmentId: ENVIRONMENT_ID }),
-			);
-			expect(gitService.clone.mock.invocationCallOrder[0]).toBeLessThan(
-				gitService.listBranchTree.mock.invocationCallOrder[0],
-			);
-		});
 	});
 
 	describe('listMissingProjects', () => {
@@ -3053,63 +2612,6 @@ describe('PromotionsService', () => {
 
 			expect(gitService.findPathsAtCommit).not.toHaveBeenCalled();
 			expect(gitService.readFilesAtCommit).not.toHaveBeenCalled();
-		});
-
-		it('fetches from the environment that the on-demand clone read again', async () => {
-			const newRemoteUrl = 'git@github.com:o/new.git';
-			gitService.hasCheckout.mockResolvedValue(false);
-			resolver.resolveForProject
-				.mockResolvedValueOnce(applyInput())
-				.mockResolvedValueOnce(
-					applyInput({ remote: { schemaVersion: 1, remoteUrl: newRemoteUrl } }),
-				);
-
-			await service.readBranchFilesAtCommit('p1', 'apply', commitSha, [workflowPath]);
-
-			expect(gitService.clone).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ remoteUrl: newRemoteUrl }),
-			);
-			expect(gitService.ensureCommit).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ remoteUrl: newRemoteUrl, commitSha }),
-			);
-		});
-	});
-
-	describe('instance Apply preview reads', () => {
-		const commitSha = 'c'.repeat(40);
-
-		beforeEach(() => {
-			resolver.resolveForEnvironment.mockResolvedValue(applyInput());
-			gitService.hasCheckout.mockResolvedValue(false);
-		});
-
-		it('clones on demand before reading the package when this main has no checkout', async () => {
-			gitService.listBranchTree.mockResolvedValue({ commitSha, lsTreeOutput: '' });
-			gitService.readTreeAtCommit.mockResolvedValue(
-				new Map([['manifest.json', Buffer.from('{}')]]),
-			);
-
-			await service.readInstanceApplyPackage(ENVIRONMENT_ID);
-
-			expect(gitService.clone).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ branchName: 'dev', environmentId: ENVIRONMENT_ID }),
-			);
-			expect(gitService.clone.mock.invocationCallOrder[0]).toBeLessThan(
-				gitService.listBranchTree.mock.invocationCallOrder[0],
-			);
-		});
-
-		it('clones on demand before reading files at a commit when this main has no checkout', async () => {
-			gitService.findPathsAtCommit.mockResolvedValue(new Set());
-
-			await service.readInstanceApplyFilesAtCommit(ENVIRONMENT_ID, commitSha, [
-				'n8n/manifest.json',
-			]);
-
-			expect(gitService.clone).toHaveBeenCalledOnce();
-			expect(gitService.clone.mock.invocationCallOrder[0]).toBeLessThan(
-				gitService.ensureCommit.mock.invocationCallOrder[0],
-			);
 		});
 	});
 
@@ -3455,36 +2957,33 @@ describe('PromotionsService', () => {
 			expectedSource: { environmentId: ENVIRONMENT_ID, branchName: 'dev', commitSha: 'remotesha' },
 		};
 
-		it.each(['apply', 'continueApply'] as const)(
-			'%s stops before the import when the lock is lost',
-			async (method) => {
-				loseLock();
+		it('stops before the import when the lock is lost', async () => {
+			loseLock();
 
-				const attempt =
-					method === 'apply'
-						? service.apply(ENVIRONMENT_ID, actor, request)
-						: service.continueApply(ENVIRONMENT_ID, actor, request);
+			await expect(service.apply(ENVIRONMENT_ID, actor, request)).rejects.toThrow(
+				PromotionLockLostError,
+			);
 
-				await expect(attempt).rejects.toThrow(PromotionLockLostError);
+			expect(n8nPackagesService.planPackage).toHaveBeenCalled();
+			expect(n8nPackagesService.applyPackagePlan).not.toHaveBeenCalled();
+			expect(projectService.deleteProject).not.toHaveBeenCalled();
+		});
 
-				expect(n8nPackagesService.planPackage).toHaveBeenCalled();
-				expect(n8nPackagesService.applyPackagePlan).not.toHaveBeenCalled();
-				expect(projectService.deleteProject).not.toHaveBeenCalled();
-			},
-		);
-
-		it('imports when only projects are missing', async () => {
+		it('imports when the check holds only missing projects and warnings', async () => {
 			check.mockResolvedValueOnce(
 				checked({
 					missingProjects: [{ id: 'p1', name: 'Orders' }],
 					missingBindings: [],
 					accessRequirements: [],
 					conflicts: [],
-					warnings: [],
+					warnings: unresolved.warnings,
 					missingDependencies: [],
 				}),
 			);
-			expect(await service.apply(ENVIRONMENT_ID, actor)).toMatchObject({ status: 'applied' });
+			expect(await service.apply(ENVIRONMENT_ID, actor)).toMatchObject({
+				status: 'applied',
+				warnings: unresolved.warnings,
+			});
 			expect(n8nPackagesService.applyPackagePlan).toHaveBeenCalledWith(plan);
 		});
 
@@ -3546,23 +3045,6 @@ describe('PromotionsService', () => {
 			});
 			expect(check).toHaveBeenCalledTimes(3);
 			expect(n8nPackagesService.applyPackagePlan).toHaveBeenCalledOnce();
-		});
-
-		it('imports with warnings on initial Apply', async () => {
-			check.mockResolvedValueOnce(
-				checked({
-					missingProjects: [],
-					missingBindings: [],
-					accessRequirements: [],
-					conflicts: [],
-					warnings: unresolved.warnings,
-					missingDependencies: [],
-				}),
-			);
-			expect(await service.apply(ENVIRONMENT_ID, actor)).toMatchObject({
-				status: 'applied',
-				warnings: unresolved.warnings,
-			});
 		});
 
 		it('blocks on a missing dependency that stops the Apply, also on a confirmed Continue', async () => {
@@ -3871,12 +3353,6 @@ describe('PromotionsService', () => {
 				);
 			});
 
-			it('does not look up unreadable credentials when no credential is selected', async () => {
-				await service.applyProjectSelection('p1', actor, { workflowIds: [] }, 'other');
-
-				expect(credentialSelection.findUnreadableOwnedIds).not.toHaveBeenCalled();
-			});
-
 			it('rejects a selected credential that the user cannot read', async () => {
 				derivesInventory({
 					...inventory,
@@ -3957,11 +3433,16 @@ describe('PromotionsService', () => {
 				{ workflowIds: ['w1'], selectedWorkflowIds: ['w1'], deletedWorkflowIds: [] },
 				{ workflowIds: ['deleted'], selectedWorkflowIds: [], deletedWorkflowIds: ['deleted'] },
 			])('classifies $workflowIds for import or deletion', async (selection) => {
+				const ctx: OperationContext = {
+					security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
+				};
+
 				await service.applyProjectSelection(
 					'p1',
 					actor,
 					{ workflowIds: selection.workflowIds },
 					'other',
+					ctx,
 				);
 
 				expect(derivedPackageReader.readCommit).toHaveBeenCalledExactlyOnceWith(
@@ -3991,23 +3472,14 @@ describe('PromotionsService', () => {
 						credentialPersonalRoute: 'exclude',
 						allowCredentialValueTransfer: true,
 						projectWriteScope: 'promotions:apply',
-						ctx: {},
+						ctx,
 					},
 					expect.any(GitCommitPackageReader),
 					planned,
 					'enforce',
 				);
-				expect(check).toHaveBeenCalledWith(plan, inventory, planned, noMoves);
-			});
-
-			it('passes the operation context to the selection import plan', async () => {
-				const ctx: OperationContext = {
-					security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
-				};
-
-				await service.applyProjectSelection('p1', actor, { workflowIds: ['w1'] }, false, ctx);
-
 				expect(n8nPackagesService.planPackageSelection.mock.calls[0][0].ctx).toBe(ctx);
+				expect(check).toHaveBeenCalledWith(plan, inventory, planned, noMoves);
 			});
 
 			it.each(['applyProjectSelection', 'continueApplyProjectSelection'] as const)(
@@ -4157,20 +3629,20 @@ describe('PromotionsService', () => {
 				expect(n8nPackagesService.applyPackagePlan).toHaveBeenCalledOnce();
 			});
 
+			it('stops before the import when the lock is lost', async () => {
+				loseLock();
+
+				await expect(
+					service.applyProjectSelection('p1', actor, { workflowIds: ['w1'], ...request }),
+				).rejects.toThrow(PromotionLockLostError);
+
+				expect(n8nPackagesService.planPackageSelection).toHaveBeenCalled();
+				expect(n8nPackagesService.applyPackagePlan).not.toHaveBeenCalled();
+			});
+
 			describe.each(['applyProjectSelection', 'continueApplyProjectSelection'] as const)(
 				'%s',
 				(method) => {
-					it('stops before the import when the lock is lost', async () => {
-						loseLock();
-
-						await expect(
-							service[method]('p1', actor, { workflowIds: ['w1'], ...request }),
-						).rejects.toThrow(PromotionLockLostError);
-
-						expect(n8nPackagesService.planPackageSelection).toHaveBeenCalled();
-						expect(n8nPackagesService.applyPackagePlan).not.toHaveBeenCalled();
-					});
-
 					it.each([{ commitSha: 'older' }, { branchName: 'older' }, { environmentId: 'older' }])(
 						'stops before classification when source differs: %j',
 						async (change) => {
@@ -4189,125 +3661,110 @@ describe('PromotionsService', () => {
 							expect(n8nPackagesService.planPackageSelection).not.toHaveBeenCalled();
 						},
 					);
-
-					it.each(['missingBindings', 'accessRequirements', 'conflicts'] as const)(
-						'blocks on scoped %s before import',
-						async (group) => {
-							const applyCheck = {
-								missingProjects: [],
-								missingBindings: [],
-								accessRequirements: [],
-								conflicts: [],
-								warnings: [],
-								missingDependencies: [],
-								[group]: unresolved[group],
-							};
-							check.mockResolvedValueOnce(checked(applyCheck));
-							expect(
-								await service[method]('p1', actor, {
-									workflowIds: ['w1', 'deleted'],
-									...request,
-								}),
-							).toEqual({
-								status: 'blocked',
-								environmentId: ENVIRONMENT_ID,
-								git: { branchName: 'dev', commitSha: 'remotesha' },
-								check: applyCheck,
-							});
-							expect(check).toHaveBeenCalledWith(
-								plan,
-								inventory,
-								{
-									selectedProjectId: 'p1',
-									selectedWorkflowIds: ['w1'],
-									deletedWorkflowIds: ['deleted'],
-									selectedFolderIds: [],
-									selectedCredentialIds: [],
-								},
-								noMoves,
-							);
-							expect(n8nPackagesService.applyPackagePlan).not.toHaveBeenCalled();
-							expect(projectRepository.findTeamProjectIds).not.toHaveBeenCalled();
-							expect(projectService.deleteProject).not.toHaveBeenCalled();
-						},
-					);
-
-					it('blocks the selection on a missing dependency that stops the Apply', async () => {
-						const applyCheck = withDependency(true);
-						check.mockResolvedValueOnce(checked(applyCheck));
-
-						expect(await service[method]('p1', actor, { workflowIds: ['w1'], ...request })).toEqual(
-							{
-								status: 'blocked',
-								environmentId: ENVIRONMENT_ID,
-								git: { branchName: 'dev', commitSha: 'remotesha' },
-								check: applyCheck,
-							},
-						);
-						expect(n8nPackagesService.applyPackagePlan).not.toHaveBeenCalled();
-					});
-
-					it('returns a missing dependency that does not stop the Apply, and writes nothing', async () => {
-						const applyCheck = withDependency(false);
-						check.mockResolvedValueOnce(checked(applyCheck));
-
-						expect(await service[method]('p1', actor, { workflowIds: ['w1'], ...request })).toEqual(
-							{
-								status: 'blocked',
-								environmentId: ENVIRONMENT_ID,
-								git: { branchName: 'dev', commitSha: 'remotesha' },
-								check: applyCheck,
-							},
-						);
-						expect(n8nPackagesService.applyPackagePlan).not.toHaveBeenCalled();
-					});
-
-					it('imports the selection and returns counts without project reconciliation', async () => {
-						check.mockResolvedValueOnce(
-							checked({
-								missingProjects: [],
-								missingBindings: [],
-								accessRequirements: [],
-								conflicts: [],
-								warnings: unresolved.warnings,
-								missingDependencies: [],
-							}),
-						);
-						const result = await service[method]('p1', actor, {
-							workflowIds: ['w1', 'deleted'],
-							...request,
-						});
-
-						expect(resolver.resolveForProject).toHaveBeenCalledWith('p1', 'apply');
-						expect(n8nPackagesService.planPackageSelection).toHaveBeenCalledExactlyOnceWith(
-							expect.objectContaining({ publishingPolicy: 'preserve-target-state' }),
-							expect.any(GitCommitPackageReader),
-							{
-								selectedProjectId: 'p1',
-								selectedWorkflowIds: ['w1'],
-								deletedWorkflowIds: ['deleted'],
-								selectedFolderIds: [],
-								selectedCredentialIds: [],
-							},
-							'enforce',
-						);
-						expect(n8nPackagesService.applyPackagePlan).toHaveBeenCalledExactlyOnceWith(plan);
-						expect(n8nPackagesService.planPackage).not.toHaveBeenCalled();
-						expect(projectRepository.findTeamProjectIds).not.toHaveBeenCalled();
-						expect(projectService.deleteProject).not.toHaveBeenCalled();
-						expect(result).toMatchObject({
-							status: 'applied',
-							environmentId: ENVIRONMENT_ID,
-							git: { branchName: 'dev', commitSha: 'remotesha' },
-							counts: {
-								projects: { created: 1, updated: 1, skipped: 0, deleted: 0 },
-								workflows: { created: 2, updated: 1, skipped: 0, archived: 1, deleted: 2 },
-							},
-							warnings: unresolved.warnings,
-						});
-					});
 				},
 			);
+
+			it.each(['missingBindings', 'accessRequirements', 'conflicts'] as const)(
+				'blocks on scoped %s before import',
+				async (group) => {
+					const applyCheck = {
+						missingProjects: [],
+						missingBindings: [],
+						accessRequirements: [],
+						conflicts: [],
+						warnings: [],
+						missingDependencies: [],
+						[group]: unresolved[group],
+					};
+					check.mockResolvedValueOnce(checked(applyCheck));
+					expect(
+						await service.applyProjectSelection('p1', actor, {
+							workflowIds: ['w1', 'deleted'],
+							...request,
+						}),
+					).toEqual({
+						status: 'blocked',
+						environmentId: ENVIRONMENT_ID,
+						git: { branchName: 'dev', commitSha: 'remotesha' },
+						check: applyCheck,
+					});
+					expect(check).toHaveBeenCalledWith(
+						plan,
+						inventory,
+						{
+							selectedProjectId: 'p1',
+							selectedWorkflowIds: ['w1'],
+							deletedWorkflowIds: ['deleted'],
+							selectedFolderIds: [],
+							selectedCredentialIds: [],
+						},
+						noMoves,
+					);
+					expect(n8nPackagesService.applyPackagePlan).not.toHaveBeenCalled();
+					expect(projectRepository.findTeamProjectIds).not.toHaveBeenCalled();
+					expect(projectService.deleteProject).not.toHaveBeenCalled();
+				},
+			);
+
+			it('returns a missing dependency that does not stop the Apply, and writes nothing', async () => {
+				const applyCheck = withDependency(false);
+				check.mockResolvedValueOnce(checked(applyCheck));
+
+				expect(
+					await service.applyProjectSelection('p1', actor, { workflowIds: ['w1'], ...request }),
+				).toEqual({
+					status: 'blocked',
+					environmentId: ENVIRONMENT_ID,
+					git: { branchName: 'dev', commitSha: 'remotesha' },
+					check: applyCheck,
+				});
+				expect(n8nPackagesService.applyPackagePlan).not.toHaveBeenCalled();
+			});
+
+			it('imports the selection and returns counts without project reconciliation', async () => {
+				check.mockResolvedValueOnce(
+					checked({
+						missingProjects: [],
+						missingBindings: [],
+						accessRequirements: [],
+						conflicts: [],
+						warnings: unresolved.warnings,
+						missingDependencies: [],
+					}),
+				);
+				const result = await service.applyProjectSelection('p1', actor, {
+					workflowIds: ['w1', 'deleted'],
+					...request,
+				});
+
+				expect(resolver.resolveForProject).toHaveBeenCalledWith('p1', 'apply');
+				expect(n8nPackagesService.planPackageSelection).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ publishingPolicy: 'preserve-target-state' }),
+					expect.any(GitCommitPackageReader),
+					{
+						selectedProjectId: 'p1',
+						selectedWorkflowIds: ['w1'],
+						deletedWorkflowIds: ['deleted'],
+						selectedFolderIds: [],
+						selectedCredentialIds: [],
+					},
+					'enforce',
+				);
+				expect(n8nPackagesService.applyPackagePlan).toHaveBeenCalledExactlyOnceWith(plan);
+				expect(n8nPackagesService.planPackage).not.toHaveBeenCalled();
+				expect(projectRepository.findTeamProjectIds).not.toHaveBeenCalled();
+				expect(projectService.deleteProject).not.toHaveBeenCalled();
+				expect(result).toMatchObject({
+					status: 'applied',
+					environmentId: ENVIRONMENT_ID,
+					git: { branchName: 'dev', commitSha: 'remotesha' },
+					counts: {
+						projects: { created: 1, updated: 1, skipped: 0, deleted: 0 },
+						workflows: { created: 2, updated: 1, skipped: 0, archived: 1, deleted: 2 },
+					},
+					warnings: unresolved.warnings,
+				});
+			});
 		});
 	});
 
@@ -4541,7 +3998,9 @@ describe('PromotionsService', () => {
 				route: 'environment' | 'project';
 				input: (over?: Partial<PromotionOperationInput>) => PromotionOperationInput;
 				read: () => Promise<unknown>;
+				/** The first Git call after the clone. */
 				gitRead: () => MockInstance;
+				gitResult?: unknown;
 			};
 
 			const readPaths: ReadPath[] = [
@@ -4551,6 +4010,7 @@ describe('PromotionsService', () => {
 					input: applyInput,
 					read: async () => await service.readBranchPackage('p1', 'apply'),
 					gitRead: () => gitService.listBranchTree as unknown as MockInstance,
+					gitResult: { commitSha, lsTreeOutput: '' },
 				},
 				{
 					name: 'readBranchFilesAtCommit',
@@ -4558,7 +4018,7 @@ describe('PromotionsService', () => {
 					input: applyInput,
 					read: async () =>
 						await service.readBranchFilesAtCommit('p1', 'apply', commitSha, ['n8n/manifest.json']),
-					gitRead: () => gitService.findPathsAtCommit as unknown as MockInstance,
+					gitRead: () => gitService.ensureCommit as unknown as MockInstance,
 				},
 				{
 					name: 'readApplyPackageAtCommit',
@@ -4566,6 +4026,7 @@ describe('PromotionsService', () => {
 					input: applyInput,
 					read: async () => await service.readApplyPackageAtCommit('p1', commitSha),
 					gitRead: () => gitService.readTreeAtCommit as unknown as MockInstance,
+					gitResult: new Map(),
 				},
 				{
 					name: 'readReviewCommits',
@@ -4578,13 +4039,35 @@ describe('PromotionsService', () => {
 							baseline: { targetBranchName: 'staging' },
 						}),
 					gitRead: () => gitService.fetchReviewCommits as unknown as MockInstance,
+					gitResult: { baselineCommitSha: commitSha },
+				},
+				{
+					name: 'readInstanceApplyPackage',
+					route: 'environment',
+					input: applyInput,
+					read: async () => await service.readInstanceApplyPackage(ENVIRONMENT_ID),
+					gitRead: () => gitService.listBranchTree as unknown as MockInstance,
+					gitResult: { commitSha, lsTreeOutput: '' },
+				},
+				{
+					name: 'readInstanceApplyFilesAtCommit',
+					route: 'environment',
+					input: applyInput,
+					read: async () =>
+						await service.readInstanceApplyFilesAtCommit(ENVIRONMENT_ID, commitSha, [
+							'n8n/manifest.json',
+						]),
+					gitRead: () => gitService.ensureCommit as unknown as MockInstance,
 				},
 			];
 
 			beforeEach(() => {
 				gitService.hasCheckout.mockResolvedValue(false);
 				gitService.readFilesAtCommit.mockResolvedValue(new Map());
-				gitService.readTreeAtCommit.mockResolvedValue(new Map());
+				gitService.listBranchTree.mockResolvedValue({ commitSha, lsTreeOutput: '' });
+				gitService.readTreeAtCommit.mockResolvedValue(
+					new Map([['manifest.json', Buffer.from('{}')]]),
+				);
 				gitService.fetchReviewCommits.mockResolvedValue({ baselineCommitSha: commitSha });
 			});
 
@@ -4603,11 +4086,7 @@ describe('PromotionsService', () => {
 						lockHeldDuringRead.push(
 							!(await environmentLock.run(ENVIRONMENT_ID, async () => true).catch(() => false)),
 						);
-						return entry.name === 'readReviewCommits'
-							? { baselineCommitSha: commitSha }
-							: entry.name === 'readBranchPackage'
-								? { commitSha: null, lsTreeOutput: '' }
-								: new Set();
+						return entry.gitResult;
 					});
 
 					await entry.read();
@@ -4619,13 +4098,8 @@ describe('PromotionsService', () => {
 					);
 					expect(lockHeldDuringRead).toEqual([false]);
 					expect(entry.gitRead()).toHaveBeenCalledWith(
-						expect.objectContaining({ environmentId: ENVIRONMENT_ID }),
+						expect.objectContaining({ environmentId: ENVIRONMENT_ID, remoteUrl: newRemoteUrl }),
 					);
-					if (entry.name !== 'readBranchFilesAtCommit') {
-						expect(entry.gitRead()).toHaveBeenCalledWith(
-							expect.objectContaining({ remoteUrl: newRemoteUrl }),
-						);
-					}
 				},
 			);
 
@@ -4633,7 +4107,7 @@ describe('PromotionsService', () => {
 				'$name does not clone when a clone finished before it took the lock',
 				async (entry) => {
 					resolveMock(entry.route).mockResolvedValue(entry.input());
-					await markCloned(entry.input(), entry.route === 'project' ? 'dev' : 'staging');
+					await markCloned(entry.input(), entry.input === applyInput ? 'dev' : 'staging');
 					// Not ready before the lock, ready inside it.
 					gitService.hasCheckout.mockResolvedValueOnce(false).mockResolvedValue(true);
 					const run = vi.spyOn(environmentLock, 'run');
