@@ -11849,7 +11849,7 @@
 	"instanceAi.stepTimeline.done": "Done",
 	"instanceAi.stepTimeline.craftingWorkflow": "Crafting workflow",
 	"instanceAi.activitySummary.references": "{count} reference | {count} references",
-	"instanceAi.activitySummary.toolCalls": "{count} tool calls",
+	"instanceAi.activitySummary.toolCalls": "{count} tool call | {count} tool calls",
 	"ai.thinking.active": "Thinking",
 	"ai.thinking.waitingForInput": "Waiting for your input",
 	"ai.thinking.simple.active": "Thinking…",

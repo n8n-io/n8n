@@ -82,7 +82,7 @@ describe('AiActivityTrace', () => {
 	it('does not group a single tool call', () => {
 		const { queryByText, getByText } = render([tool('a', { label: 'Search nodes' })]);
 
-		expect(queryByText(/tool calls/)).toBeNull();
+		expect(queryByText(/tool call/)).toBeNull();
 		expect(getByText('Search nodes')).toBeInTheDocument();
 	});
 

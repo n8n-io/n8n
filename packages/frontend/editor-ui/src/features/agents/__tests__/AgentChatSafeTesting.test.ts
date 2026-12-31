@@ -1,4 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
+import userEvent from '@testing-library/user-event';
 import { fireEvent, waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
@@ -170,6 +171,33 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		expect(routeRows[1]).toHaveAttribute('data-route', 'simulated_made_up');
 	});
 
+	// TRUST-1659: The provider's tool search has no chip in a test run.
+	it('counts only tool calls with a chip in the test run header', async () => {
+		const toolCalls: ToolCall[] = [
+			{ tool: 'anthropic.tool_search', toolCallId: 'call-search', state: TOOL_CALL_STATE.DONE },
+			{
+				tool: 'gmail_send',
+				toolCallId: 'call-email',
+				state: TOOL_CALL_STATE.DONE,
+				simulation: { route: 'simulated', reason: 'served_from_world', evidence: ['world_write'] },
+			},
+		];
+
+		const { getByRole, getByTestId, getAllByTestId, rerender } = renderToolSteps({
+			props: { toolCalls, testRun: true },
+			pinia: createTestingPinia(),
+		});
+
+		expect(getByTestId('agent-tool-call-route-row')).toHaveAttribute('data-route', 'simulated');
+		const toggle = getByRole('button', { name: /tool call/i });
+		expect(toggle).toHaveAccessibleName('1 tool call');
+		await userEvent.click(toggle);
+		expect(getAllByTestId('ai-activity-tool')).toHaveLength(2);
+
+		await rerender({ testRun: false });
+		expect(getByRole('button', { name: /tool call/i })).toHaveAccessibleName('2 tool calls');
+	});
+
 	it('collapses even a single simulated raw tool call under the tool calls toggle', () => {
 		const singleSimulatedCall: ToolCall = {
 			tool: 'gmail_send',
@@ -189,7 +217,7 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			pinia: createTestingPinia(),
 		});
 
-		const rawGroupToggle = getByRole('button', { name: /1 tool calls/i });
+		const rawGroupToggle = getByRole('button', { name: '1 tool call' });
 		expect(rawGroupToggle).toHaveAttribute('aria-expanded', 'false');
 	});
 
@@ -206,7 +234,7 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			props: { toolCalls: [localCall], testRun: true },
 			pinia: createTestingPinia(),
 		});
-		expect(testRun.getByRole('button', { name: /1 tool calls/i })).toHaveAttribute(
+		expect(testRun.getByRole('button', { name: '1 tool call' })).toHaveAttribute(
 			'aria-expanded',
 			'false',
 		);
@@ -216,7 +244,7 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			props: { toolCalls: [localCall] },
 			pinia: createTestingPinia(),
 		});
-		expect(liveRun.queryByRole('button', { name: /1 tool calls/i })).not.toBeInTheDocument();
+		expect(liveRun.queryByRole('button', { name: /tool call/i })).not.toBeInTheDocument();
 	});
 
 	it('does not show Fix with Assistant callout for a simulated blocked tool call', () => {
