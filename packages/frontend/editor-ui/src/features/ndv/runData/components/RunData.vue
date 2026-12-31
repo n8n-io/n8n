@@ -63,6 +63,7 @@ import { dataPinningEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useAiSimulatedDataGuard } from '@/app/composables/useAiSimulatedDataGuard';
+import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -242,6 +243,7 @@ const search = ref('');
 const dataContainerRef = ref<HTMLDivElement>();
 
 const workflowId = useInjectWorkflowId();
+const workflowsStore = useWorkflowsStore();
 const nodeTypesStore = useNodeTypesStore();
 const ndvStore = injectNDVStore();
 const workflowExecutionStateStore = injectWorkflowExecutionStateStore();
@@ -959,7 +961,9 @@ onMounted(() => {
 	}
 });
 
+let isUnmounted = false;
 onBeforeUnmount(() => {
+	isUnmounted = true;
 	hidePinDataDiscoveryTooltip();
 	ndvEventBus.off('setInputBranchIndex', setInputBranchIndex);
 });
@@ -1109,14 +1113,30 @@ function pinDataDiscoveryComplete() {
 	useStorage(LOCAL_STORAGE_PIN_DATA_DISCOVERY_CANVAS_FLAG).value = 'true';
 }
 
-function enterEditMode({ origin }: EnterEditModeArgs) {
-	const inputData = pinnedData.data.value
+function getOutputToEdit() {
+	const data = pinnedData.data.value
 		? clearJsonKey(pinnedData.data.value)
 		: executionDataToJson(rawInputData.value);
+	const length = Array.isArray(data) ? data.length : Object.keys(data ?? {}).length;
 
-	const inputDataLength = Array.isArray(inputData)
-		? inputData.length
-		: Object.keys(inputData ?? {}).length;
+	return { data, length };
+}
+
+let latestEditRequest = 0;
+
+async function enterEditMode({ origin }: EnterEditModeArgs) {
+	const editRequest = ++latestEditRequest;
+	if (getOutputToEdit().length === 0) {
+		// Without output data, the editor starts from the last successful execution.
+		const nodeName = node.value?.name;
+		await workflowsStore.waitForLastSuccessfulExecution();
+		// The edit state is shared, so do not open it for a node that the user left during the wait,
+		// and do not replace the draft of a newer edit.
+		if (isUnmounted || node.value?.name !== nodeName || editRequest !== latestEditRequest) return;
+	}
+
+	// Read after the wait: a run can add output during it.
+	const { data: inputData, length: inputDataLength } = getOutputToEdit();
 
 	const lastSuccessfulExecutionItems = getOutputtedNodeItems(
 		lastSuccessfulExecution.value,
