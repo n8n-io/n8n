@@ -235,15 +235,6 @@ describe('useWorkflowHelpers', () => {
 	});
 
 	describe('initState', () => {
-		it('should keep the saved content of the loaded workflow', async () => {
-			const { initState } = useWorkflowHelpers();
-			const workflowData = createTestWorkflow({ id: '1', nodes: [createTestNode()] });
-
-			const { workflowDocumentStore } = await initState(workflowData);
-
-			expect(workflowDocumentStore.setSavedContent).toHaveBeenCalledWith(workflowData);
-		});
-
 		it('should initialize workflow state with provided data', async () => {
 			const { initState } = useWorkflowHelpers();
 

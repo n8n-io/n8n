@@ -165,6 +165,8 @@ vi.mock('@n8n/rest-api-client/api/workflowHistory', () => ({
 	getWorkflowVersion: vi.fn().mockResolvedValue({ workflow: { nodes: [], connections: {} } }),
 }));
 
+import { getWorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
+import type { WorkflowVersion } from '@n8n/rest-api-client';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { usePinnedData } from '@/app/composables/usePinnedData';
 import * as workflowHelpersModule from '@/app/composables/useWorkflowHelpers';
@@ -6162,6 +6164,55 @@ describe('useCanvasOperations', () => {
 			expect(setNodesSpy).toHaveBeenCalledWith([
 				expect.objectContaining({ parameters: { value: true } }),
 			]);
+		});
+
+		it('compares the loaded content with the published version before it adds default parameters', async () => {
+			setActivePinia(createTestingPinia({ stubActions: false }));
+			useNodeTypesStore().setNodeTypes([
+				mockNodeTypeDescription({
+					name: SET_NODE_TYPE,
+					version: 1,
+					properties: [
+						createTestNodeProperties({
+							displayName: 'Value',
+							name: 'value',
+							type: 'boolean',
+							default: true,
+						}),
+					],
+				}),
+			]);
+			const node = createTestNode({ type: SET_NODE_TYPE, typeVersion: 1, parameters: {} });
+			const publishedVersion: WorkflowVersion = {
+				versionId: 'published',
+				workflowId: 'restored-workflow',
+				authors: 'Test Author',
+				createdAt: '2026-01-01T00:00:00.000Z',
+				updatedAt: '2026-01-01T00:00:00.000Z',
+				workflowPublishHistory: [],
+				name: null,
+				description: null,
+				nodes: [structuredClone(node)],
+				connections: {},
+			};
+			vi.mocked(getWorkflowVersion).mockResolvedValueOnce({
+				...publishedVersion,
+				versionId: 'restored',
+			});
+
+			const { workflowDocumentStore } = await useCanvasOperations().initializeWorkspace(
+				createTestWorkflow({
+					id: 'restored-workflow',
+					versionId: 'restored',
+					activeVersionId: 'published',
+					activeVersion: publishedVersion,
+					nodes: [node],
+					connections: {},
+				}),
+			);
+
+			expect(workflowDocumentStore.allNodes[0].parameters).toEqual({ value: true });
+			expect(workflowDocumentStore.isSavedContentPublished).toBe(true);
 		});
 	});
 
