@@ -29,6 +29,10 @@ const cursorPaginationSchema = z.object({
 		.string()
 		.trim()
 		.min(1, 'Cursor Variable Name must not be empty')
+		.regex(
+			/^[_A-Za-z][_0-9A-Za-z]*$/,
+			'Cursor Variable Name must be a GraphQL variable name without the leading "$", such as "after"',
+		)
 		.refine(isSafeObjectProperty, 'Cursor Variable Name is not a valid variable name')
 		.default('after'),
 	maxPages: z.number().int().min(1, 'Max Pages must be 1 or more').default(100),
@@ -698,32 +702,45 @@ export class GraphQL implements INodeType {
 					} else {
 						response = await this.helpers.request(requestOptions);
 					}
-					if (responseFormat === 'string') {
-						const dataPropertyName = this.getNodeParameter('dataPropertyName', 0);
-						returnItems.push({
-							json: {
-								[dataPropertyName]: response,
-							},
-						});
-					} else {
-						if (typeof response === 'string') {
-							try {
-								response = JSON.parse(response);
-							} catch (error) {
-								throw new NodeOperationError(
-									this.getNode(),
-									'Response body is not valid JSON. Change "Response Format" to "String"',
-									{ itemIndex },
-								);
-							}
+					if (responseFormat !== 'string' && typeof response === 'string') {
+						try {
+							response = JSON.parse(response);
+						} catch (error) {
+							throw new NodeOperationError(
+								this.getNode(),
+								'Response body is not valid JSON. Change "Response Format" to "String"',
+								{ itemIndex },
+							);
 						}
-
-						const executionData = this.helpers.constructExecutionMetaData(
-							this.helpers.returnJsonArray(response as IDataObject),
-							{ itemData: { item: itemIndex } },
-						);
-						returnItems.push(...executionData);
 					}
+
+					let nextCursor: string | undefined;
+					if (pagination && page < pagination.maxPages) {
+						nextCursor = getNextCursor(response, pagination.pageInfoPath);
+						if (
+							nextCursor !== undefined &&
+							nextCursor === paginatedVariables[pagination.cursorVariableName]
+						) {
+							throw new NodeOperationError(
+								this.getNode(),
+								`The server returned the same endCursor that was sent ("${nextCursor}"), so the next page would repeat this one`,
+								{
+									itemIndex,
+									description: `Check that the Cursor Variable Name "${pagination.cursorVariableName}" matches the variable that the query uses for the cursor`,
+								},
+							);
+						}
+					}
+
+					const outputItems =
+						responseFormat === 'string'
+							? [{ json: { [this.getNodeParameter('dataPropertyName', 0)]: response } }]
+							: this.helpers.returnJsonArray(response as IDataObject);
+					returnItems.push(
+						...this.helpers.constructExecutionMetaData(outputItems, {
+							itemData: { item: itemIndex },
+						}),
+					);
 
 					// parse error string messages
 					if (typeof response === 'string' && response.startsWith('{"errors":')) {
@@ -748,10 +765,11 @@ export class GraphQL implements INodeType {
 						throw new NodeApiError(this.getNode(), response.errors as JsonObject, { message });
 					}
 
-					if (!pagination || page >= pagination.maxPages) break;
-					const cursor = getNextCursor(response, pagination.pageInfoPath);
-					if (cursor === undefined) break;
-					paginatedVariables = { ...paginatedVariables, [pagination.cursorVariableName]: cursor };
+					if (!pagination || nextCursor === undefined) break;
+					paginatedVariables = {
+						...paginatedVariables,
+						[pagination.cursorVariableName]: nextCursor,
+					};
 					requestOptions.body = { ...requestOptions.body, variables: paginatedVariables };
 				}
 			} catch (error) {
