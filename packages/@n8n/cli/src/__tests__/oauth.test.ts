@@ -28,7 +28,8 @@ const { home } = vi.hoisted(() => {
 
 const terminal = vi.hoisted(() => ({
 	questions: [] as string[],
-	answer: (_question: string): string => '',
+	/** `null` cancels the question, as Ctrl+C and Ctrl+D do. */
+	answer: (_question: string): string | null => '',
 	openedUrls: [] as string[],
 	onOpen: (_url: string): void | Promise<void> => {},
 }));
@@ -47,14 +48,21 @@ vi.mock('node:timers/promises', async (importOriginal) => {
 });
 
 vi.mock('node:readline', () => ({
-	createInterface: () => ({
-		question: (question: string, onAnswer: (answer: string) => void) => {
-			terminal.questions.push(question);
-			onAnswer(terminal.answer(question));
-		},
-		once: vi.fn(),
-		close: vi.fn(),
-	}),
+	createInterface: () => {
+		let onClose = () => {};
+		return {
+			question: (question: string, onAnswer: (answer: string) => void) => {
+				terminal.questions.push(question);
+				const answer = terminal.answer(question);
+				if (answer === null) onClose();
+				else onAnswer(answer);
+			},
+			once: (_event: 'close', listener: () => void) => {
+				onClose = listener;
+			},
+			close: vi.fn(),
+		};
+	},
 }));
 
 vi.mock('node:os', async (importOriginal) => ({
@@ -450,6 +458,28 @@ describe('browser sign-in', () => {
 
 			expect(terminal.openedUrls).toEqual([]);
 			expect(readConfig()).toEqual({ url: 'https://n8n.example.com', apiKey: 'good-key' });
+		});
+
+		it.each([
+			{ prompt: 'n8n instance URL', args: [] },
+			{ prompt: 'How do you want to sign in?', args: [`--url=${INSTANCE}`] },
+			{ prompt: 'API key', args: [`--url=${INSTANCE}`, '--api-key'] },
+			{ prompt: 'API endpoint', args: [`--url=${INSTANCE}`, '--api-key'] },
+			{ prompt: 'Paste the URL here', args: [`--url=${INSTANCE}`, '--no-browser'] },
+		])('stops when the user cancels the question "$prompt"', async ({ prompt, args }) => {
+			const saved = { url: INSTANCE, apiKey: 'good-key' };
+			givenConfig(saved);
+			terminal.answer = (question) => (question.startsWith(prompt) ? null : '');
+
+			await expect(Login.run(args, PACKAGE_ROOT)).rejects.toMatchObject({
+				message: 'Login cancelled',
+				oclif: { exit: 130 },
+			});
+
+			expect(terminal.questions.at(-1)).toContain(prompt);
+			expect(terminal.openedUrls).toEqual([]);
+			expect(readConfig()).toMatchObject(saved);
+			expect(readConfig().oauth).toBeUndefined();
 		});
 
 		it('stops with a hint, not a question, in a non-interactive shell', async () => {

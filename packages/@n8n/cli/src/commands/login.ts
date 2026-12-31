@@ -1,4 +1,4 @@
-import { Command, Flags } from '@oclif/core';
+import { Command, Errors, Flags } from '@oclif/core';
 import * as readline from 'node:readline';
 
 import { EXIT_AUTH, EXIT_ERROR } from '../base-command';
@@ -13,11 +13,21 @@ import {
 	saveOAuthSession,
 } from '../oauth/saved-credentials';
 
+/** The usual exit code of a program that Ctrl+C stopped. */
+const EXIT_CANCELLED = 130;
+
 async function prompt(question: string): Promise<string> {
 	const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-	return await new Promise((resolve) => {
-		// Input can end without an answer, for example in a pipe.
-		rl.once('close', () => resolve(''));
+	return await new Promise((resolve, reject) => {
+		// Ctrl+C and Ctrl+D close the prompt without an answer. The end of a pipe does too,
+		// but it is not a cancellation.
+		rl.once('close', () => {
+			if (process.stdin.isTTY) {
+				reject(new Errors.CLIError('Login cancelled', { exit: EXIT_CANCELLED }));
+			} else {
+				resolve('');
+			}
+		});
 		rl.question(question, (answer) => {
 			resolve(answer.trim());
 			rl.close();
@@ -198,6 +208,7 @@ export default class Login extends Command {
 	}
 
 	private failLogin(error: unknown): never {
+		if (error instanceof Errors.CLIError) throw error;
 		if (error instanceof ApiError) {
 			this.error(error.hint ? `${error.message}\nHint: ${error.hint}` : error.message, {
 				exit: error.statusCode === 401 ? EXIT_AUTH : EXIT_ERROR,
