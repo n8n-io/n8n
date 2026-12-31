@@ -335,6 +335,108 @@ describe('WorkflowExecute', () => {
 		}
 	});
 
+	describe('multi-input node with more than one parent on each input', () => {
+		// https://github.com/n8n-io/n8n/issues/48848
+		//
+		//                ┌────────┐ input 0 (aN) or input 1 (bN)
+		//┌───────┐    ┌─►│parent 1├──┐
+		//│trigger├────┤  ├────────┤  │  ┌─────┐
+		//└───────┘    ├─►│  ...   ├──┼─►│merge│
+		//             │  ├────────┤  │  └─────┘
+		//             └─►│parent n├──┘
+		//                └────────┘
+		// The parents run from top to bottom. Each parent sends one item.
+		function createWorkflow(parentNames: string[], executionOrder: 'v0' | 'v1') {
+			const trigger = createNodeData({ name: 'trigger', type: 'n8n-nodes-base.manualTrigger' });
+			const merge: INode = {
+				...createNodeData({
+					name: 'merge',
+					type: 'n8n-nodes-base.merge',
+					parameters: { mode: 'append' },
+				}),
+				typeVersion: 3.3,
+			};
+			const parents = parentNames.map(
+				(name, index): INode => ({
+					...createNodeData({
+						name,
+						parameters: { keepOnlySet: true, values: { string: [{ name: 'name', value: name }] } },
+					}),
+					position: [200, index * 100],
+				}),
+			);
+			return new DirectedGraph()
+				.addNodes(trigger, ...parents, merge)
+				.addConnections(
+					...parents.map((parent) => ({ from: trigger, to: parent })),
+					...parents.map((parent) => ({
+						from: parent,
+						to: merge,
+						inputIndex: parent.name.startsWith('a') ? 0 : 1,
+					})),
+				)
+				.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder } });
+		}
+
+		async function runWorkflow(workflow: Workflow) {
+			const waitPromise = createDeferredPromise<IRun>();
+			await new WorkflowExecute(Helpers.WorkflowExecuteAdditionalData(waitPromise), 'manual').run({
+				workflow,
+				startNode: workflow.getNode('trigger')!,
+			});
+			return (await waitPromise.promise).data.resultData.runData;
+		}
+
+		test.each(['v0', 'v1'] as const)(
+			'%s: gives each item to the node once, in arrival order, when an input gets a second item before the other input gets its first',
+			async (executionOrder) => {
+				// ARRANGE
+				const workflow = createWorkflow(['a1', 'a2', 'b1', 'a3', 'b2', 'b3'], executionOrder);
+
+				// ACT
+				const runData = await runWorkflow(workflow);
+
+				// ASSERT
+				expect(
+					runData.merge.map((taskData) => ({
+						items: taskData.data?.main[0]?.map((item) => item.json.name),
+						sources: taskData.source.map((source) => source?.previousNode),
+					})),
+				).toEqual([
+					{ items: ['a1', 'b1'], sources: ['a1', 'b1'] },
+					{ items: ['a2', 'b2'], sources: ['a2', 'b2'] },
+					{ items: ['a3', 'b3'], sources: ['a3', 'b3'] },
+				]);
+			},
+		);
+
+		test('runs the entries that never got data on all inputs in arrival order', async () => {
+			// ARRANGE
+			const aNames = Array.from({ length: 11 }, (_, index) => `a${index + 1}`);
+			const workflow = createWorkflow([...aNames, 'b1', 'b2'], 'v1');
+
+			// ACT
+			const runData = await runWorkflow(workflow);
+
+			// ASSERT
+			expect(
+				runData.merge.map((taskData) => taskData.data?.main[0]?.map((item) => item.json.name)),
+			).toEqual([
+				['a1', 'b1'],
+				['a2', 'b2'],
+				['a3'],
+				['a4'],
+				['a5'],
+				['a6'],
+				['a7'],
+				['a8'],
+				['a9'],
+				['a10'],
+				['a11'],
+			]);
+		});
+	});
+
 	describe('v0 hook order', () => {
 		const executionMode = 'manual';
 		const executionOrder = 'v0';
