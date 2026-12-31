@@ -31,11 +31,13 @@ export class InsightsSourcesService {
 	) {}
 
 	list(user: User): InsightsSourceDescriptor[] {
-		return this.registry.getReadableBy(user).map(({ id, granularities, metrics, breakdowns }) => ({
-			id,
-			granularities,
-			metrics,
-			breakdowns,
+		return this.registry.getReadableBy(user).map((source) => ({
+			id: source.id,
+			granularities: source.granularities,
+			metrics: source.metrics,
+			breakdowns: source.breakdowns,
+			maxRangeDays: source.maxRangeDays,
+			withoutDashboardLicense: source.withoutDashboardLicense,
 		}));
 	}
 

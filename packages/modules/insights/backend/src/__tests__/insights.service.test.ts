@@ -1176,7 +1176,22 @@ describe('InsightsService', () => {
 			expect(mockInsightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith(
 				expect.objectContaining({
 					insightTypes: ['time_saved_min'],
+					periodUnit: 'day',
 				}),
+				{},
+			);
+		});
+
+		it('uses the requested granularity', async () => {
+			await insightsService.getTimeSavedInsightsByTime({
+				user,
+				startDate,
+				endDate,
+				granularity: 'week',
+			});
+
+			expect(mockInsightsByPeriodRepository.getInsightsByTime).toHaveBeenCalledWith(
+				expect.objectContaining({ periodUnit: 'week' }),
 				{},
 			);
 		});

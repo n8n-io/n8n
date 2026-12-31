@@ -53,9 +53,18 @@ describe('GET /insights/sources', () => {
 		const forOwner = await ownerAgent.get('/insights/sources').expect(200);
 		const forInsightsOnly = await insightsOnlyAgent.get('/insights/sources').expect(200);
 
-		const ids = (response: { body: { data: Array<{ id: string }> } }) =>
+		const ids = (response: { body: { data: { id: string }[] } }) =>
 			response.body.data.map(({ id }) => id).sort();
 		expect(ids(forOwner)).toEqual(['assistant', 'workflows']);
+		expect(forOwner.body.data).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ id: 'assistant', maxRangeDays: 366 }),
+				expect.objectContaining({
+					id: 'workflows',
+					withoutDashboardLicense: { totals: true, seriesMetrics: ['timeSaved'] },
+				}),
+			]),
+		);
 		expect(ids(forInsightsOnly)).toEqual(['workflows']);
 		await memberAgent.get('/insights/sources').expect(403);
 	});

@@ -46,10 +46,6 @@ export type InsightsSourceBreakdownQuery = InsightsSourceQuery & {
 export interface InsightsSource extends InsightsSourceDescriptor {
 	/** The global scope that a user needs, together with `insights:list`. */
 	readonly readScope: Scope;
-	/** The longest date range in days, for a source that returns a value for each bucket. */
-	readonly maxRangeDays?: number;
-	/** What a user can read without the dashboard license. All other data needs the license. */
-	readonly withoutDashboardLicense?: { totals: boolean; seriesMetrics: string[] };
 	/**
 	 * A source can use `part` and `metrics` to do less work. It can also ignore them: Insights
 	 * removes the data that the caller did not ask for.

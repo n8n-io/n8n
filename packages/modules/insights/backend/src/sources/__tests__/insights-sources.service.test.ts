@@ -71,7 +71,10 @@ describe('InsightsSourcesService', () => {
 
 	it('describes a source without its scope and its functions', () => {
 		const { service, addSource } = setup();
-		addSource();
+		addSource({
+			maxRangeDays: 30,
+			withoutDashboardLicense: { totals: true, seriesMetrics: ['messages'] },
+		});
 
 		expect(service.list(admin)).toEqual([
 			{
@@ -79,6 +82,8 @@ describe('InsightsSourcesService', () => {
 				granularities: ['day'],
 				metrics: [{ id: 'messages', unit: 'count', additive: true, inSeries: true }],
 				breakdowns: [{ dimension: 'user', metrics: ['messages'], sortOptions: ['messages:desc'] }],
+				maxRangeDays: 30,
+				withoutDashboardLicense: { totals: true, seriesMetrics: ['messages'] },
 			},
 		]);
 	});

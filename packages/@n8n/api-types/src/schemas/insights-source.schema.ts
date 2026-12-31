@@ -35,6 +35,12 @@ export const insightsSourceDescriptorSchema = z.object({
 	granularities: z.array(insightsGranularitySchema).min(1),
 	metrics: z.array(insightsSourceMetricSchema),
 	breakdowns: z.array(insightsSourceBreakdownSchema),
+	/** The longest date range in days for a source that returns a value for each bucket. If absent, the source has no limit. */
+	maxRangeDays: z.number().optional(),
+	/** What a user can read without the dashboard license. All other data needs the license. If absent, all data needs the license. */
+	withoutDashboardLicense: z
+		.object({ totals: z.boolean(), seriesMetrics: z.array(z.string()) })
+		.optional(),
 });
 export type InsightsSourceDescriptor = z.infer<typeof insightsSourceDescriptorSchema>;
 

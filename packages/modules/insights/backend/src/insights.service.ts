@@ -297,6 +297,7 @@ export class InsightsService {
 		endDate,
 		projectId,
 		timeZone,
+		granularity,
 	}: InsightsDateRangeQuery): Promise<RestrictedInsightsByTime[]> {
 		const rows = await this.queryInsightsByTime({
 			user,
@@ -304,6 +305,7 @@ export class InsightsService {
 			endDate,
 			projectId,
 			timeZone,
+			granularity,
 			insightTypes: ['time_saved_min'],
 		});
 
