@@ -1,3 +1,12 @@
+## [3.8.5](https://github.com/n8n-io/n8n/compare/n8n@3.8.4...n8n@3.8.5) (2026-12-31)
+
+
+### Bug Fixes
+
+* **ai-builder:** Accept a partial outcome in Assistant browser task reports ([#49013](https://github.com/n8n-io/n8n/issues/49013)) ([f6a2ce6](https://github.com/n8n-io/n8n/commit/f6a2ce6a37ab28ce35d3ac87e12bc7e85851ef1f))
+* **API, core:** Handle executions whose stored data is missing ([#49026](https://github.com/n8n-io/n8n/issues/49026)) ([b3581f5](https://github.com/n8n-io/n8n/commit/b3581f559b334aea594e7ede8e48bb54d5d6b6d5))
+
+
 ## [3.8.4](https://github.com/n8n-io/n8n/compare/n8n@3.8.3...n8n@3.8.4) (2026-12-30)
 
 
