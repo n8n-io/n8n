@@ -1,11 +1,9 @@
 import * as http from 'node:http';
 
+import { renderCallbackPage, type CallbackPage } from './callback-page';
 import { REDIRECT_PATH } from './protocol';
 
 const CALLBACK_TIMEOUT_MS = 5 * 60_000;
-
-const page = (message: string) =>
-	`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>n8n CLI</title></head><body style="font-family:sans-serif;text-align:center;margin-top:20vh"><p>${message}</p></body></html>`;
 
 export interface CallbackExpectation {
 	state: string;
@@ -55,26 +53,38 @@ export async function startCallbackListener(
 
 	const server = http.createServer((req, res) => {
 		const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-		const respond = (status: number, message: string) => {
+		const respond = (status: number, page: CallbackPage) => {
 			res.writeHead(status, {
 				'Content-Type': 'text/html; charset=utf-8',
 				'Cache-Control': 'no-store',
 				Connection: 'close',
 			});
-			res.end(page(message));
+			res.end(renderCallbackPage(page));
 		};
 
 		if (req.method !== 'GET' || url.pathname !== REDIRECT_PATH) {
-			respond(404, 'Not found.');
+			respond(404, {
+				title: 'Page not found',
+				description: 'Return to your terminal to continue the sign-in.',
+				connected: false,
+			});
 			return;
 		}
 
 		try {
 			const code = readCallback(url.searchParams, expected);
-			respond(200, 'The n8n CLI received your approval. You can close this tab.');
+			respond(200, {
+				title: 'The n8n CLI received your approval',
+				description: 'You can close this tab and return to your terminal.',
+				connected: true,
+			});
 			resolveCode(code);
 		} catch (error) {
-			respond(400, 'Sign-in failed. Return to your terminal for details.');
+			respond(400, {
+				title: 'Sign-in failed',
+				description: 'Return to your terminal for details.',
+				connected: false,
+			});
 			// Any local page can call this port, so a foreign response must not end the sign-in.
 			if (!(error instanceof CallbackMismatchError)) rejectCode(error);
 		}
