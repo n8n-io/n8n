@@ -402,6 +402,46 @@ describe('browser sign-in', () => {
 			expect(instance.to('/token')).toHaveLength(0);
 		});
 
+		it('lets the user choose an API key instead of the browser', async () => {
+			terminal.answer = (question) => {
+				if (question.startsWith('How do you want to sign in?')) return '2';
+				return question.startsWith('API key') ? 'good-key' : '';
+			};
+
+			await login();
+
+			expect(terminal.openedUrls).toEqual([]);
+			expect(readConfig()).toEqual({ url: 'https://n8n.example.com', apiKey: 'good-key' });
+		});
+
+		it('asks again after an answer that is not one of the methods', async () => {
+			const answers = ['oauth', '1'];
+			terminal.answer = () => answers.shift() ?? '';
+
+			await login();
+
+			expect(terminal.questions).toHaveLength(2);
+			expect(readConfig().oauth?.accessToken).toBe('access-1');
+		});
+
+		it('does not ask for the method when a flag selects it', async () => {
+			terminal.answer = (question) => (question.startsWith('API key') ? 'good-key' : '');
+
+			await login('--api-key');
+
+			expect(terminal.questions).not.toContainEqual(expect.stringContaining('How do you want'));
+			expect(readConfig().apiKey).toBe('good-key');
+		});
+
+		it('opens the browser without a question in a non-interactive shell', async () => {
+			setInteractive(false);
+
+			await login();
+
+			expect(terminal.questions).toEqual([]);
+			expect(readConfig().oauth?.accessToken).toBe('access-1');
+		});
+
 		it('asks for an API key when the instance has no browser sign-in', async () => {
 			instance.supportsOAuth = false;
 			terminal.answer = (question) => (question.startsWith('API key') ? 'good-key' : '');

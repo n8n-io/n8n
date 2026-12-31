@@ -24,7 +24,8 @@ n8n-cli login --url=https://my-n8n.app.n8n.cloud   # does not ask for the URL
 n8n-cli login --no-browser                         # when the browser is on another machine
 ```
 
-You approve access in n8n and select what the CLI can do. The CLI renews the
+The CLI asks if you want to use the browser or an API key. Press Enter to select the
+browser. You approve access in n8n and select what the CLI can do. The CLI renews the
 session automatically. `n8n-cli logout` ends it. If the instance does not support
 browser sign-in, the CLI asks for an API key.
 

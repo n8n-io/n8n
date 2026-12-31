@@ -25,12 +25,21 @@ async function prompt(question: string): Promise<string> {
 	});
 }
 
+/** An empty answer selects the browser, because it needs no key. */
+async function askForMethod(): Promise<'browser' | 'apiKey'> {
+	const question =
+		'How do you want to sign in?\n  1. Browser (OAuth)\n  2. API key\nEnter 1 or 2 (1): ';
+	let answer = await prompt(question);
+	while (!['', '1', '2'].includes(answer)) answer = await prompt('Enter 1 or 2 (1): ');
+	return answer === '2' ? 'apiKey' : 'browser';
+}
+
 const savedEndpoint = (apiEndpoint: string) =>
 	apiEndpoint === DEFAULT_API_ENDPOINT ? undefined : apiEndpoint;
 
 export default class Login extends Command {
 	static override description =
-		'Connect to an n8n instance. Signs in through the browser, or with an API key when you pass --api-key';
+		'Connect to an n8n instance. Asks if you want to sign in through the browser or with an API key';
 
 	static override examples = [
 		'<%= config.bin %> login',
@@ -48,7 +57,7 @@ export default class Login extends Command {
 		}),
 		apiKey: Flags.boolean({
 			description:
-				'Ask for an API key instead of opening the browser. Takes no value on this command',
+				'Sign in with an API key and do not ask for the method. Takes no value on this command',
 			default: false,
 			aliases: ['api-key'],
 		}),
@@ -84,7 +93,9 @@ export default class Login extends Command {
 			this.error(`${url} is not a valid URL.\nHint: Start it with https:// or http://.`);
 		}
 
-		if (flags.apiKey) {
+		// Without a terminal, nobody can answer. --no-browser already selects the browser sign-in.
+		const askMethod = isInteractive && !flags.apiKey && !flags.noBrowser;
+		if (flags.apiKey || (askMethod && (await askForMethod()) === 'apiKey')) {
 			await this.loginWithApiKey(url, flags.apiEndpoint, existing);
 			return;
 		}

@@ -18,8 +18,11 @@ npm install -g @n8n/cli
 n8n-cli login
 ```
 
-The CLI asks for the URL of your instance and opens the browser. Approve access in
-n8n and select what the CLI can do. The CLI renews the session automatically.
+The CLI asks for the URL of your instance and how you want to sign in. Press Enter to
+select the browser. Approve access in n8n and select what the CLI can do. The CLI renews
+the session automatically. In a non-interactive shell, the CLI does not ask and opens the
+browser.
+
 The CLI sends the name of your computer to the instance, for example
 `n8n CLI (work-laptop)`, so that you can tell your computers apart.
 
@@ -43,7 +46,8 @@ n8n-cli config set-api-key n8n_api_xxxxx
 n8n-cli config show
 ```
 
-`n8n-cli login --api-key` asks for the same values and checks them.
+You can also run `n8n-cli login` and select **API key**. The CLI asks for the same values
+and checks them. `n8n-cli login --api-key` does not ask for the method.
 
 Configuration is saved to `~/.n8n-cli/config.json` with restricted file permissions (`0600`).
 It holds a browser sign-in or an API key, not both.
