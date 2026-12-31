@@ -708,6 +708,7 @@ export class SimulationSessionService {
 			? (knownBinding ?? (await this.bindingFor(describedAgent.config, input.user)))
 			: undefined;
 		const described = binding ? withBindingGaps(describedAgent, binding) : describedAgent;
+		const firstMessage = seedMessage(described.config, input.message);
 		const model = this.modelOf(input);
 		const capabilities = await this.capabilitiesFor(described, choice, model);
 		// Read before the world opens, so a reset during the open makes the saves of this world fail.
@@ -721,7 +722,7 @@ export class SimulationSessionService {
 		} else {
 			try {
 				world = await backend.openWorld({
-					...worldInput(input, described, choice, input.message, model),
+					...worldInput(input, described, choice, firstMessage, model),
 					...(lostWorld ? { lostWorld } : {}),
 					...(input.signal ? { signal: input.signal } : {}),
 				});
@@ -732,7 +733,7 @@ export class SimulationSessionService {
 						this.cacheSession(
 							input,
 							{ world: undefined, capabilities },
-							{ marked, choice, createdAt: Date.now(), firstMessage: input.message, generation },
+							{ marked, choice, createdAt: Date.now(), firstMessage, generation },
 						);
 					}
 					throw new OpenStoppedError('The turn stopped before its test world opened.');
@@ -772,7 +773,7 @@ export class SimulationSessionService {
 				choice,
 				...(binding ? { bindingDigest: binding.digest } : {}),
 				createdAt: Date.now(),
-				firstMessage: input.message,
+				firstMessage,
 				generation,
 				// Only a world can replace the saved one. A session without a world never saves.
 				...(world && replaces !== undefined ? { replaces } : {}),
@@ -1126,7 +1127,7 @@ export class SimulationSessionService {
 					const described = binding ? withBindingGaps(describedAgent, binding) : describedAgent;
 					// The chat input that an open gives, so the restored world is the same world. A world
 					// saved without its first message gets the message of the turn.
-					const firstMessage = saved.firstMessage ?? message;
+					const firstMessage = seedMessage(described.config, saved.firstMessage ?? message);
 					const model = this.modelOf(owner);
 					world = await backend.restoreWorld(
 						saved.worldId,
@@ -1256,8 +1257,13 @@ export class SimulationSessionService {
 		);
 	}
 
-	private modelOf({ user, agentId, projectId }: Omit<SessionOwner, 'testChatId'>): SimulatorModel {
-		return this.testChatModel.forChat({ userId: user.id, agentId, projectId });
+	private modelOf({
+		user,
+		agentId,
+		projectId,
+		testChatId,
+	}: Omit<SessionOwner, 'testChatId'> & { testChatId?: string }): SimulatorModel {
+		return this.testChatModel.forChat({ userId: user.id, agentId, projectId, testChatId });
 	}
 
 	/**
@@ -1622,6 +1628,15 @@ function parseSavedTestChat(data: string): SavedTestChat {
 		);
 	}
 	return saved;
+}
+
+/**
+ * The message that can seed a world. The guardrails of the agent run in its turn, after the world
+ * opens. So when one checks the input of the model, the simulator gets no message at all.
+ */
+function seedMessage(config: AgentJsonConfig, message: string): string {
+	const checksInput = config.config?.guardrails?.main?.some(({ stage }) => stage !== 'after');
+	return checksInput ? '' : message;
 }
 
 /** What a backend gets about the test chat when it opens or restores the world of the chat. */

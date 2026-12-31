@@ -1,4 +1,4 @@
-import type { FetchFn } from '@n8n/agents';
+import { createBudgetGuardrail, type FetchFn } from '@n8n/agents';
 import { Logger, type ModuleRegistry } from '@n8n/backend-common';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import { UserError } from '@n8n/errors';
@@ -6,6 +6,7 @@ import { DEFAULT_REQUEST_TIMEOUT_MSEC } from '@modelcontextprotocol/sdk/shared/p
 import { mock } from 'vitest-mock-extended';
 
 import {
+	AGENT_BUDGET_SPENT_DETAIL,
 	AGENT_MODEL_FAILED_DETAIL,
 	type OpenWorldInput,
 	type OutboundRequest,
@@ -55,7 +56,16 @@ function fakeProvider() {
 	const fetch: FetchFn = async (input, init) => {
 		const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 		// The model layer also reads the public price catalog, with no key.
-		if (url.startsWith('https://models.dev/')) return Response.json({});
+		if (url.startsWith('https://models.dev/')) {
+			const model = {
+				id: 'claude-sonnet-4-5',
+				name: 'Priced',
+				cost: { input: 1_000_000, output: 1_000_000 },
+			};
+			return Response.json({
+				anthropic: { id: 'anthropic', name: 'Anthropic', models: { [model.id]: model } },
+			});
+		}
 		const headers = new Headers(init?.headers);
 		const body = String(init?.body);
 		const part = partOf(body);
@@ -410,6 +420,45 @@ describe('LLM mock on the model of the agent', () => {
 				expect(requests.filter(({ part }) => part === 'seed')).toHaveLength(1);
 			},
 		);
+	});
+
+	it('adds the cost of each made-up reply to the budget, and stops when it is spent', async () => {
+		let spent = 0;
+		const ledger = {
+			read: async () => await Promise.resolve(spent),
+			add: async (_callId: string, [{ usd }]: { usd: number }[]) => {
+				spent += usd;
+				return await Promise.resolve([]);
+			},
+		};
+		let cap = 1_000;
+		const { backend, input, requests } = setup('anthropic', {
+			hasBudget: async () => await Promise.resolve(spent < cap),
+			guardrails: async () =>
+				await Promise.resolve({
+					hooks: [createBudgetGuardrail({ ledger, sessionId: 'chat-1', sessionCostCapUsd: cap })],
+				}),
+		});
+
+		const world = await backend.openWorld(input);
+		for (const request of [http, list, toolCall, search]) {
+			const before = spent;
+			await expect(world.handleRequest(request, call)).resolves.toMatchObject({
+				outcome: 'served',
+			});
+			expect(spent).toBeGreaterThan(before);
+		}
+		// Each fake answer has one input and one output token, at $1 each.
+		expect(spent).toBe(requests.length * 2);
+
+		cap = spent;
+		const asked = requests.length;
+		await expect(world.handleRequest(http, call)).resolves.toEqual({
+			outcome: 'unavailable',
+			detail: AGENT_BUDGET_SPENT_DETAIL,
+		});
+		await expect(backend.openWorld(input)).rejects.toThrow(AGENT_BUDGET_SPENT_DETAIL);
+		expect(requests).toHaveLength(asked);
 	});
 
 	it('asks no model when the user lost the credential during the chat', async () => {

@@ -1,3 +1,4 @@
+import { budgetMonthKey } from '@n8n/agents';
 import { getModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
@@ -10,6 +11,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 
+import { AgentSpendLedger } from '../../budget-guardrail';
 import type { ProjectAgent } from '../../entities/agent.entity';
 import type { AgentRepository } from '../../repositories/agent.repository';
 import { decryptAgentCredential } from '../../utils/decrypt-agent-credential';
@@ -19,7 +21,7 @@ vi.mock('../../utils/decrypt-agent-credential', () => ({ decryptAgentCredential:
 
 const owner = { userId: 'user-1', agentId: 'agent-1', projectId: 'project-1' };
 
-function setup() {
+function setup(testChatId?: string) {
 	mockInstance(CredentialsHelper);
 	const gateway = mockInstance(AiGatewayService);
 	const user = { id: 'user-1', disabled: false } as User;
@@ -46,7 +48,10 @@ function setup() {
 		mock<ReturnType<OutboundHttp['transport']>>({ asCustomFetch: () => send }),
 	);
 	const model = new TestChatModelService(agents, users, credentials, gateway, outboundHttp).forChat(
-		owner,
+		{
+			...owner,
+			testChatId,
+		},
 	);
 	return { model, user, users, credentials, saveDraft, gateway, send };
 }
@@ -134,5 +139,63 @@ describe('TestChatModelService', () => {
 		const context = await model.run(async () => await Promise.resolve(getModelCallContext()));
 
 		expect(context).toMatchObject({ callerType: 'agent', executionMode: 'evaluation', ...owner });
+	});
+
+	describe('with a budget on the agent', () => {
+		const month = budgetMonthKey('agent-1');
+		const budget = { enabled: true, sessionCostCapUsd: 1, monthlyBudgetUsd: 10 };
+
+		function setupBudget(spent: Record<string, number>, enabled = true) {
+			const ledger = mockInstance(AgentSpendLedger);
+			ledger.read.mockImplementation(async (key) => spent[key] ?? 0);
+			ledger.add.mockResolvedValue([]);
+			const ctx = setup('chat-1');
+			ctx.saveDraft({
+				model: 'anthropic/model-a',
+				credential: 'cred-a',
+				config: { guardrails: { budget: { ...budget, enabled } } },
+			} as Partial<AgentJsonConfig>);
+			return { ...ctx, ledger };
+		}
+
+		it.each([
+			['money left', {}, true],
+			['a spent session', { 'chat-1': 1 }, false],
+			['a spent month', { [month]: 10 }, false],
+		])('knows whether one more call is allowed with %s', async (_case, spent, allowed) => {
+			const { model } = setupBudget(spent);
+
+			await expect(model.hasBudget()).resolves.toBe(allowed);
+		});
+
+		it('adds a call to the session and the month of the agent', async () => {
+			const { model, ledger } = setupBudget({});
+			const hook = (await model.guardrails())?.hooks[0];
+
+			await hook?.after?.(
+				{ callId: 'call-1', model: 'anthropic/model-a', source: 'turn', input: '' },
+				{ promptTokens: 1, completionTokens: 1, totalTokens: 2, cost: 0.25 },
+			);
+
+			expect(ledger.add).toHaveBeenCalledWith('call-1', [
+				{ key: 'chat-1', usd: 0.25 },
+				{ key: month, usd: 0.25 },
+			]);
+		});
+
+		it('leaves a user who lost the access to the check of the credential', async () => {
+			const { model, users } = setupBudget({ 'chat-1': 1 });
+			users.findByIdWithRole.mockResolvedValue(null);
+
+			await expect(model.hasBudget()).resolves.toBe(true);
+			await expect(model.resolve()).rejects.toThrow('The user of this test chat has no access.');
+		});
+
+		it('sets no limit when the budget is off', async () => {
+			const { model } = setupBudget({ 'chat-1': 99 }, false);
+
+			await expect(model.hasBudget()).resolves.toBe(true);
+			await expect(model.guardrails()).resolves.toBeUndefined();
+		});
 	});
 });

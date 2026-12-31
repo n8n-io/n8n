@@ -8,7 +8,7 @@
  * CLI test suite.
  */
 
-import type { FetchFn, ModelConfig } from '@n8n/agents';
+import type { FetchFn, GuardrailsOptions, ModelConfig } from '@n8n/agents';
 import { Tool } from '@n8n/agents/tool';
 import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
@@ -168,6 +168,8 @@ export interface MockModel {
 	fetch?: FetchFn;
 	/** Send no reasoning setting, as the agent under test does without one of its own. */
 	plain?: boolean;
+	/** Runs around each model call, for example to count its cost. */
+	guardrails?: () => Promise<GuardrailsOptions | undefined>;
 }
 
 export interface MockHandlerOptions {
@@ -1248,6 +1250,7 @@ async function callLlm(
 	// The attempt timeout and the signal of the caller both stop the model call.
 	const timeout = AbortSignal.timeout(timeoutMs);
 	const result = await agent.generate(userPrompt, {
+		...(model?.guardrails && { guardrails: await model.guardrails() }),
 		abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
 	});
 
