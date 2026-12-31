@@ -21,8 +21,9 @@ export function parseDate(
 			//input is a number, convert to number in case it is a string formatted number
 			date = Number(date);
 			// check if the number is a timestamp in float format and convert to integer
+			// round it, because a timestamp with microseconds still has a fraction in milliseconds
 			if (!Number.isInteger(date)) {
-				date = date * 1000;
+				date = Math.round(date * 1000);
 			}
 		}
 

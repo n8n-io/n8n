@@ -1,0 +1,153 @@
+{
+	"name": "dateTime timestamps with microseconds",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "0b6f3f0e-6f0b-4c55-9a51-6c1d3f8f0a01",
+			"name": "When clicking \"Execute Workflow\"",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 100]
+		},
+		{
+			"parameters": {
+				"values": {
+					"number": [
+						{
+							"name": "timestamp",
+							"value": 1705312800.123456
+						}
+					],
+					"string": [
+						{
+							"name": "timestampStr",
+							"value": "1705312800.123456"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "0b6f3f0e-6f0b-4c55-9a51-6c1d3f8f0a02",
+			"name": "Set",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 2,
+			"position": [220, 100]
+		},
+		{
+			"parameters": {
+				"operation": "formatDate",
+				"date": "={{ $json.timestamp }}",
+				"format": "custom",
+				"customFormat": "yyyy-MM-dd HH:mm:ss.SSS",
+				"outputFieldName": "data",
+				"options": {}
+			},
+			"id": "0b6f3f0e-6f0b-4c55-9a51-6c1d3f8f0a03",
+			"name": "Format number",
+			"type": "n8n-nodes-base.dateTime",
+			"typeVersion": 2,
+			"position": [440, 0]
+		},
+		{
+			"parameters": {
+				"operation": "formatDate",
+				"date": "={{ $json.timestampStr }}",
+				"format": "custom",
+				"customFormat": "yyyy-MM-dd HH:mm:ss.SSS",
+				"outputFieldName": "data",
+				"options": {}
+			},
+			"id": "0b6f3f0e-6f0b-4c55-9a51-6c1d3f8f0a04",
+			"name": "Format string",
+			"type": "n8n-nodes-base.dateTime",
+			"typeVersion": 2,
+			"position": [440, 200]
+		},
+		{
+			"parameters": {},
+			"id": "0b6f3f0e-6f0b-4c55-9a51-6c1d3f8f0a05",
+			"name": "Number result",
+			"type": "n8n-nodes-base.noOp",
+			"typeVersion": 1,
+			"position": [660, 0]
+		},
+		{
+			"parameters": {},
+			"id": "0b6f3f0e-6f0b-4c55-9a51-6c1d3f8f0a06",
+			"name": "String result",
+			"type": "n8n-nodes-base.noOp",
+			"typeVersion": 1,
+			"position": [660, 200]
+		}
+	],
+	"pinData": {
+		"Number result": [
+			{
+				"json": {
+					"data": "2024-01-15 10:00:00.123"
+				}
+			}
+		],
+		"String result": [
+			{
+				"json": {
+					"data": "2024-01-15 10:00:00.123"
+				}
+			}
+		]
+	},
+	"connections": {
+		"When clicking \"Execute Workflow\"": {
+			"main": [
+				[
+					{
+						"node": "Set",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Set": {
+			"main": [
+				[
+					{
+						"node": "Format number",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Format string",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Format number": {
+			"main": [
+				[
+					{
+						"node": "Number result",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Format string": {
+			"main": [
+				[
+					{
+						"node": "String result",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"active": false,
+	"settings": {},
+	"tags": []
+}
