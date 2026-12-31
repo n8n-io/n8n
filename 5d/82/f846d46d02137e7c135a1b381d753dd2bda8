@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentToolCallRouteList.test.ts
+  h_8a472ace01776f 1,234-237,239
+packages/frontend/editor-ui/src/features/agents/components/AgentToolCallRouteRow.vue
+  h_8a472ace01776f 2-6,49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5d82f846d46d02137e7c135a1b381d753dd2bda8",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

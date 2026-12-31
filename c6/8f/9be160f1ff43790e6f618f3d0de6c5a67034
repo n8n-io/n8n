@@ -1,0 +1,34 @@
+packages/@n8n/agents/src/index.ts
+  h_8a472ace01776f 381
+packages/@n8n/instance-ai/evaluations/README.md
+  h_8a472ace01776f 311-312
+packages/@n8n/instance-ai/evaluations/binaryChecks/checks/create-llm-check.ts
+  h_8a472ace01776f 9,49,52-53
+packages/@n8n/instance-ai/evaluations/build-expectations/assertion-judge.ts
+  h_8a472ace01776f 10,84,87-88
+packages/@n8n/instance-ai/evaluations/checklist/verifier.ts
+  h_8a472ace01776f 12,439
+packages/@n8n/instance-ai/evaluations/eval-results/__tests__/judge-callers.test.ts
+  h_8a472ace01776f 36,47,59-60,70-90,96,102
+packages/@n8n/instance-ai/evaluations/eval-results/__tests__/judge-effort.test.ts
+  h_8a472ace01776f 1-67
+packages/@n8n/instance-ai/evaluations/eval-results/judge-effort.ts
+  h_8a472ace01776f 1-28
+packages/@n8n/instance-ai/evaluations/eval-results/schema.ts
+  h_8a472ace01776f 60
+packages/@n8n/instance-ai/evaluations/routing/judge.ts
+  h_8a472ace01776f 13,123-129
+packages/@n8n/instance-ai/src/agent/apply-agent-thinking.ts
+  h_8a472ace01776f 1-8,60-64,66,69,75,86,99,106-109,112-113,119-120,126-129,141-144,147-148,150-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c68f9be160f1ff43790e6f618f3d0de6c5a67034",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+packages/@n8n/instance-ai/evaluations/eval-results/schema.ts
+  h_8a472ace01776f 60
+packages/@n8n/instance-ai/evaluations/README.md
+  h_8a472ace01776f 311-313
+packages/@n8n/instance-ai/src/agent/apply-agent-thinking.ts
+  h_8a472ace01776f 1-8,60-64,66,69,75,86,99,106-109,112-113,119-120,126-129,141-144,147-148,150-161
+packages/@n8n/instance-ai/evaluations/eval-results/__tests__/judge-callers.test.ts
+  h_8a472ace01776f 36,47,60-61,71-91,97,103
+  h_8a472ace01776f 52,106-140
+packages/@n8n/instance-ai/evaluations/routing/judge.ts
+  h_8a472ace01776f 13,123-129
+packages/@n8n/agents/src/index.ts
+  h_8a472ace01776f 381
+packages/@n8n/instance-ai/evaluations/eval-results/judge-effort.ts
+  h_8a472ace01776f 1,4-13,34-46,71
+  h_8a472ace01776f 2-3,14-33,47-70
+packages/@n8n/instance-ai/evaluations/eval-results/__tests__/judge-effort.test.ts
+  h_8a472ace01776f 1-4,6-7,41-54,64,66,68-82,92-96,98-100,103,107,109,115,118,127,133-135,137-138,140-142,148,153,158-160,164-165,169-170,178-180
+  h_8a472ace01776f 5,8-40,55-63,65,67,83-91,97,101-102,104-106,108,110-114,116-117,119-126,128-132,136,139,143-147,149-152,154-157,161-163,166-168,171-177
+packages/@n8n/instance-ai/evaluations/binaryChecks/checks/create-llm-check.ts
+  h_8a472ace01776f 9,49,52-53
+packages/@n8n/instance-ai/evaluations/checklist/verifier.ts
+  h_8a472ace01776f 12,443
+  h_8a472ace01776f 206-210,221,225,442
+packages/@n8n/instance-ai/evaluations/build-expectations/assertion-judge.ts
+  h_8a472ace01776f 10,84,87-88
+packages/@n8n/instance-ai/evaluations/__tests__/assertion-judge.test.ts
+  h_8a472ace01776f 11
+packages/@n8n/instance-ai/evaluations/__tests__/build-expectations-verifier.test.ts
+  h_8a472ace01776f 11
+packages/@n8n/instance-ai/evaluations/__tests__/checklist-verifier.test.ts
+  h_8a472ace01776f 14
+packages/@n8n/instance-ai/evaluations/binaryChecks/checks/create-llm-check.test.ts
+  h_8a472ace01776f 14
+packages/@n8n/instance-ai/src/utils/eval-agents.ts
+  h_8a472ace01776f 151-157,170
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8957144e90e6eb6a747575c1295e0c86e9120d94",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

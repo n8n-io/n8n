@@ -1,0 +1,16 @@
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-model.service.test.ts
+  h_8a472ace01776f 14,187-224
+packages/cli/src/modules/agents/simulation/test-chat-model.service.ts
+  h_8a472ace01776f 10,22-26,92-108,112,155,166,177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f2d5768ad0f8838188d286668cd39ce8fc7d1d5e",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

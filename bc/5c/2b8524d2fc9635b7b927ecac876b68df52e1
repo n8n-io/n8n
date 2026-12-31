@@ -1,0 +1,40 @@
+packages/@n8n/api-types/src/index.ts
+  h_8a472ace01776f 1311
+packages/@n8n/api-types/src/schemas/agent-safe-testing.schema.ts
+  h_8a472ace01776f 105-108
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.service.test.ts
+  h_8a472ace01776f 513-536
+packages/cli/src/modules/agents/simulation/__tests__/simulator-model.fixture.ts
+  h_8a472ace01776f 10-11
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-model.service.test.ts
+  h_8a472ace01776f 1,14,24,51-54,143-200
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  h_8a472ace01776f 711,725,736,776,1130,1260-1266,1633-1641
+packages/cli/src/modules/agents/simulation/test-chat-model.service.ts
+  h_8a472ace01776f 1-11,21,32-33,75-78,87-112,142-148,157
+packages/cli/src/modules/agents/simulation/tool-simulation.contracts.ts
+  h_8a472ace01776f 1,94-97,113,150-154
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-agent-model.test.ts
+  h_8a472ace01776f 1,9,59-68,425-463
+packages/cli/src/modules/instance-ai/eval/__tests__/simulator-model.fixture.ts
+  h_8a472ace01776f 10-11
+packages/cli/src/modules/instance-ai/eval/agent-scenario-seed.ts
+  h_8a472ace01776f 146
+packages/cli/src/modules/instance-ai/eval/llm-mock-simulation-backend.ts
+  h_8a472ace01776f 15,154,293,398-399
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  h_8a472ace01776f 11,171-172,1253
+packages/cli/src/modules/instance-ai/eval/mock-utils.ts
+  h_8a472ace01776f 81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bc5c2b8524d2fc9635b7b927ecac876b68df52e1",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
