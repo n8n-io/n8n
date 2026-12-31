@@ -5,6 +5,7 @@ import {
 	PostHogClient,
 	TelemetryProxy,
 	type TelemetryTracker,
+	WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -13,6 +14,7 @@ import {
 	WorkflowRepository,
 	UserRepository,
 	type UserKind,
+	type WorkflowCountByEngine,
 } from '@n8n/db';
 import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
@@ -50,6 +52,9 @@ type ExecutionTrackDataKey =
 	| 'prod_success'
 	| 'manual_crashed'
 	| 'prod_crashed'
+	// Only engine v2 counts canceled runs for now. v1 counts them as errors.
+	| 'manual_canceled'
+	| 'prod_canceled'
 	| `${'instance_ai'}_${'mock' | 'real'}_${'manual' | 'prod'}_${'error' | 'success' | 'crashed'}`
 	| `personal_credentials_${'manual' | 'prod'}`;
 
@@ -83,6 +88,31 @@ type IExecutionsBufferEntry = Partial<Record<ExecutionTrackDataKey, IExecutionTr
 interface IExecutionsBuffer {
 	[workflowId: string]: IExecutionsBufferEntry;
 }
+
+type EngineV2ExecutionKey = Extract<
+	ExecutionTrackDataKey,
+	`${'manual' | 'prod'}_${'success' | 'error' | 'canceled'}`
+>;
+
+/**
+ * Counts of engine v2 runs, by workflow. Kept apart from the v1 counts,
+ * because a workflow can run on both engines in one flush window.
+ */
+interface IEngineV2ExecutionsBuffer {
+	[workflowId: string]: Partial<Record<EngineV2ExecutionKey, IExecutionTrackData>>;
+}
+
+interface IEngineV2ExecutionProperties {
+	workflowId: string;
+	mode: 'production' | 'manual';
+	status: 'completed' | 'failed' | 'cancelled';
+}
+
+const ENGINE_V2_STATUS_KEYS = {
+	completed: 'success',
+	failed: 'error',
+	cancelled: 'canceled',
+} as const;
 
 interface IPublicApiInvocationProperties {
 	user_id: string;
@@ -154,6 +184,9 @@ export class Telemetry implements TelemetryTracker {
 
 	// No prototype, so every workflow id is an own key.
 	private executionCountsBuffer: IExecutionsBuffer = Object.create(null);
+
+	// No prototype, so every workflow id is an own key.
+	private engineV2ExecutionCountsBuffer: IEngineV2ExecutionsBuffer = Object.create(null);
 
 	private publicApiInvocationsBuffer: IPublicApiInvocationsBuffer = {};
 
@@ -270,6 +303,7 @@ export class Telemetry implements TelemetryTracker {
 		}
 
 		this.flushWorkflowExecutionCounts(reason);
+		this.flushEngineV2ExecutionCounts(reason);
 		for (const flush of this.bufferFlushers) flush();
 		this.flushPublicApiInvocations();
 		this.flushInternalApiInvocations();
@@ -303,6 +337,7 @@ export class Telemetry implements TelemetryTracker {
 			...summarizeFootprint(await Container.get(InstanceRegistryProxyService).getAllInstances(), {
 				countWorkerPools: this.globalConfig.queue.workerPool.enabled,
 			}),
+			worker_pools_enabled: this.globalConfig.queue.workerPool.enabled,
 			...(await this.countWorkflowsByEngine()),
 		};
 
@@ -312,14 +347,28 @@ export class Telemetry implements TelemetryTracker {
 	/**
 	 * Workflow counts by engine, without archived workflows. Sent also when the
 	 * `engine-v2` module is off, because v2 workflows then fail and do not run on v1.
-	 * The query reads the engine from the workflow settings, so it does not need the module.
+	 * Active workflows count by the engine that production runs select, with the
+	 * same rule as `WorkflowVersionedSettingsService`. If the query fails, the
+	 * pulse packet is sent without the counts.
 	 */
-	private async countWorkflowsByEngine() {
-		return {
-			workflows_by_engine: await this.workflowRepository.getCountByEngine({
-				excludeArchived: true,
-			}),
-		};
+	private async countWorkflowsByEngine(): Promise<{
+		workflows_by_engine?: WorkflowCountByEngine;
+	}> {
+		const activeEngineFrom = Container.get(WorkflowVersionedSettingsService).isEnabled()
+			? 'activeVersion'
+			: 'workflow';
+
+		try {
+			return {
+				workflows_by_engine: await this.workflowRepository.getCountByEngine({
+					excludeArchived: true,
+					activeEngineFrom,
+				}),
+			};
+		} catch (error) {
+			this.logger.warn('Failed to count workflows by engine for the pulse packet', { error });
+			return {};
+		}
 	}
 
 	private flushPublicApiInvocations() {
@@ -385,12 +434,50 @@ export class Telemetry implements TelemetryTracker {
 				event_version: '3',
 				flush_reason: reason,
 				workflow_id: workflowId,
+				engine_type: 'v1',
 				...counts,
 				trigger_counts: triggerCountRows,
 			});
 		}
 
 		this.executionCountsBuffer = Object.create(null);
+	}
+
+	/**
+	 * Sends the engine v2 counts as their own `Workflow execution count` events,
+	 * so a workflow that ran on both engines sends one event for each engine.
+	 */
+	private flushEngineV2ExecutionCounts(reason: FlushReason) {
+		for (const [workflowId, counts] of Object.entries(this.engineV2ExecutionCountsBuffer)) {
+			const sum = Object.values(counts).reduce((total, data) => total + data.count, 0);
+			if (sum === 0) continue;
+
+			this.track('Workflow execution count', {
+				event_version: '3',
+				flush_reason: reason,
+				workflow_id: workflowId,
+				engine_type: 'v2',
+				...counts,
+				// The v2 path records no trigger data yet.
+				trigger_counts: [],
+			});
+		}
+
+		this.engineV2ExecutionCountsBuffer = Object.create(null);
+	}
+
+	/**
+	 * Counts an engine v2 run that ended. The v2 path does not run the hooks that
+	 * call `trackWorkflowExecution`, so its runs are counted here.
+	 */
+	trackEngineV2Execution({ workflowId, mode, status }: IEngineV2ExecutionProperties) {
+		if (!this.rudderStack) return;
+
+		const key: EngineV2ExecutionKey = `${mode === 'manual' ? 'manual' : 'prod'}_${ENGINE_V2_STATUS_KEYS[status]}`;
+		const counts = (this.engineV2ExecutionCountsBuffer[workflowId] ??= {});
+		const data = counts[key];
+		if (data) data.count++;
+		else counts[key] = { count: 1, first: new Date() };
 	}
 
 	trackWorkflowExecution(properties: IExecutionTrackProperties) {
@@ -744,6 +831,10 @@ export class Telemetry implements TelemetryTracker {
 	// test helpers
 	getCountsBuffer(): IExecutionsBuffer {
 		return this.executionCountsBuffer;
+	}
+
+	getEngineV2CountsBuffer(): IEngineV2ExecutionsBuffer {
+		return this.engineV2ExecutionCountsBuffer;
 	}
 
 	getPublicApiInvocationsBuffer(): IPublicApiInvocationsBuffer {

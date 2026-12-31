@@ -41,6 +41,7 @@ import { EngineControlPlaneTransport } from './control-plane/engine-control-plan
 import { EngineCredentialsClient } from './credentials/engine-credentials-client';
 import { createErrorWorkflowResolver } from './workflow-resolve/engine-error-workflow-resolver';
 import { EngineWorkflowResolveClient } from './workflow-resolve/engine-workflow-resolve-client';
+import { emitFinishEvents, type FinishedExecution } from './engine-finish-events';
 import type { EngineMetrics } from './engine-metrics';
 import { EngineMtls } from './engine-mtls';
 import { RemoteCredentialsHelper } from './credentials/remote-credentials-helper';
@@ -57,6 +58,8 @@ export interface EngineV2RuntimeOptions {
 	roles?: readonly EngineRole[];
 	/** Where the data plane metrics register. Without it, none register. */
 	metricsRegistry?: Registry;
+	/** Receives each finished execution, so the control plane can count it for telemetry. */
+	onExecutionFinished?: (finished: FinishedExecution) => void;
 }
 
 /**
@@ -167,6 +170,7 @@ export class EngineV2Runtime {
 		lifecycleEventSender,
 		workQueueFactory,
 		roles,
+		onExecutionFinished,
 	}: EngineV2RuntimeOptions): void {
 		assert(this.dataSource, 'Engine v2 cannot start without a data source');
 
@@ -198,7 +202,17 @@ export class EngineV2Runtime {
 				orchestration: this.engineConfig.orchestrationConcurrency,
 				step: this.engineConfig.stepConcurrency,
 			},
-			instrumentation: metrics ? { wrapStores: (stores) => metrics.wrapStores(stores) } : undefined,
+			instrumentation:
+				metrics || onExecutionFinished
+					? {
+							wrapStores: (stores) => {
+								const reporting = onExecutionFinished
+									? emitFinishEvents(stores, onExecutionFinished)
+									: stores;
+								return metrics ? metrics.wrapStores(reporting) : reporting;
+							},
+						}
+					: undefined,
 			retention,
 			externalDependencies: ({ executionStore, stepStore }) => ({
 				lifecycleEventCallback: lifecycleEventSender

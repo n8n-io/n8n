@@ -62,6 +62,23 @@ describe('WorkflowRepository', () => {
 			});
 		});
 
+		test('counts active workflows by their workflow settings when asked to', async () => {
+			// Without version-scoped settings, production runs use the engine in the workflow settings.
+			await activate(await createWorkflow({ settings: {} }), { engineType: 'v2' });
+			await activate(await createWorkflow({ settings: {} }), {});
+			// An inactive workflow does not count as active, whatever its settings say.
+			await createWorkflow({ settings: { engineType: 'v2' } });
+
+			expect(await repository.getCountByEngine()).toEqual({
+				total: { v1: 2, v2: 1 },
+				active: { v1: 1, v2: 1 },
+			});
+			expect(await repository.getCountByEngine({ activeEngineFrom: 'workflow' })).toEqual({
+				total: { v1: 2, v2: 1 },
+				active: { v1: 2, v2: 0 },
+			});
+		});
+
 		test('returns zero counts on an empty instance', async () => {
 			const counts = await repository.getCountByEngine();
 

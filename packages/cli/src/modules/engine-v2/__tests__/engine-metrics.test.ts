@@ -354,7 +354,11 @@ describe('createEngineMetrics', () => {
 
 		it('counts an execution that its finish write ended, by status', async () => {
 			const { executionStore, wrapped, finished } = wrap();
-			executionStore.finishExecution.mockResolvedValue({ finishedAt: new Date() });
+			executionStore.finishExecution.mockResolvedValue({
+				finishedAt: new Date(),
+				workflowId: 'wf-1',
+				mode: 'production',
+			});
 
 			await wrapped.executionStore.finishExecution('e1', 'failed');
 
@@ -377,7 +381,11 @@ describe('createEngineMetrics', () => {
 
 		it('counts an execution that its cancel ended as cancelled', async () => {
 			const { executionStore, wrapped, finished } = wrap();
-			executionStore.cancelExecution.mockResolvedValue({ finishedAt: new Date() });
+			executionStore.cancelExecution.mockResolvedValue({
+				finishedAt: new Date(),
+				workflowId: 'wf-1',
+				mode: 'manual',
+			});
 
 			await wrapped.executionStore.cancelExecution('e1');
 

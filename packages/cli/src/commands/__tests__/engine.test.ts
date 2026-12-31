@@ -27,6 +27,10 @@ import { parseEngineRoles } from '@/modules/engine-v2/engine-roles';
 import { EngineV2Runtime } from '@/modules/engine-v2/engine-v2.runtime';
 import { ExecutionChannelSender } from '@/modules/engine-v2/execution-channel/execution-channel-sender';
 import { LifecycleEventChannelSender } from '@/modules/engine-v2/execution-channel/lifecycle-event-sender';
+import {
+	FINISHED_EXECUTION_LIST_MAX_LENGTH,
+	type RedisScriptClient,
+} from '@/modules/engine-v2/execution-channel/redis-execution-channel';
 import type { RedisChannelPublisher } from '@/modules/engine-v2/execution-channel/redis-execution-channel-publisher';
 import { createInstanceRedisWorkQueueFactory } from '@/modules/engine-v2/work-queue/redis-work-queue-factory';
 import { NodeTypes } from '@/node-types';
@@ -61,7 +65,7 @@ const objectStoreService = mockInstance(ObjectStoreService);
 // Mocked so the tests do not depend on the storage env of the machine.
 const objectStoreConfig = mockInstance(ObjectStoreConfig, { bucket: { name: '', region: '' } });
 const azureBlobConfig = mockInstance(AzureBlobConfig, { containerName: '' });
-const publisher = mock<RedisChannelPublisher & WorkQueuePublisherClient>();
+const publisher = mock<RedisChannelPublisher & WorkQueuePublisherClient & RedisScriptClient>();
 // The runtime is mocked, so no work queue consumer starts and opens a connection.
 const redisClientService = mockInstance(RedisClientService, {
 	toValidPrefix: (prefix: string) => prefix,
@@ -124,7 +128,10 @@ describe('Engine', () => {
 		process.env = originalEnv;
 	});
 
-	const createEngine = (flags: { roles?: string } = {}) => {
+	const createEngine = (
+		flags: { roles?: string } = {},
+		{ diagnosticsEnabled = true }: { diagnosticsEnabled?: boolean } = {},
+	) => {
 		const engine = new Engine();
 		// @ts-expect-error - Overriding readonly property for testing
 		engine.flags = flags;
@@ -146,6 +153,7 @@ describe('Engine', () => {
 			outboundProxy: { mode: 'main-only' },
 			expressionEngine: { engine: 'legacy', poolSize: 1, maxCodeCacheSize: 1024 },
 			generic: { gracefulShutdownTimeout: 30 },
+			diagnostics: { enabled: diagnosticsEnabled },
 		};
 		return engine;
 	};
@@ -351,7 +359,34 @@ describe('Engine', () => {
 				lifecycleEventSender: expect.any(LifecycleEventChannelSender),
 				workQueueFactory: expect.anything(),
 				roles: expect.anything(),
+				onExecutionFinished: expect.any(Function),
 			});
+		});
+
+		it('adds each finished execution to the list of the whole instance, for a main to count', async () => {
+			publisher.eval.mockResolvedValue(1);
+			await createEngine().init();
+			const onExecutionFinished = vi
+				.mocked(runtime.init)
+				.mock.calls.at(-1)?.[0].onExecutionFinished;
+			const finished = { workflowId: 'wf-1', mode: 'manual', status: 'failed' } as const;
+
+			onExecutionFinished?.(finished);
+
+			expect(publisher.eval).toHaveBeenCalledExactlyOnceWith(
+				expect.stringContaining('LPUSH'),
+				1,
+				expect.stringMatching(/:engine-v2-finished-executions$/),
+				JSON.stringify(finished),
+				FINISHED_EXECUTION_LIST_MAX_LENGTH,
+			);
+			expect(publisher.publish).not.toHaveBeenCalled();
+		});
+
+		it('does not report finished executions when diagnostics are off', async () => {
+			await createEngine({}, { diagnosticsEnabled: false }).init();
+
+			expect(vi.mocked(runtime.init).mock.calls.at(-1)?.[0].onExecutionFinished).toBeUndefined();
 		});
 
 		it('publishes work queue messages on the execution channel connection', async () => {
@@ -593,6 +628,32 @@ describe('Engine', () => {
 				const [publisherClosed] = publisher.disconnect.mock.invocationCallOrder;
 				expect(engineStopped).toBeLessThan(consumerClosed);
 				expect(consumerClosed).toBeLessThan(publisherClosed);
+			} finally {
+				exit.mockRestore();
+			}
+		});
+
+		it('waits for pending finished execution reports before the Redis connection closes', async () => {
+			let completePush!: () => void;
+			publisher.eval.mockReturnValue(new Promise((resolve) => (completePush = () => resolve(1))));
+			const engine = createEngine();
+			await engine.init();
+			vi.mocked(runtime.init)
+				.mock.calls.at(-1)?.[0]
+				.onExecutionFinished?.({ workflowId: 'wf-1', mode: 'manual', status: 'completed' });
+			const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+			try {
+				// @ts-expect-error - Accessing protected method for testing
+				const stopping = engine.stopProcess();
+				// Lets every release step that does not wait for the push run.
+				await new Promise((resolve) => setImmediate(resolve));
+				expect(runtime.shutdown).toHaveBeenCalled();
+				expect(publisher.disconnect).not.toHaveBeenCalled();
+
+				completePush();
+				await stopping;
+
+				expect(publisher.disconnect).toHaveBeenCalledTimes(1);
 			} finally {
 				exit.mockRestore();
 			}

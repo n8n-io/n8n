@@ -443,6 +443,18 @@ export type RelayEventMap = ModuleEventMap & {
 		parentAgentRun?: RelatedAgentRun;
 	};
 
+	/**
+	 * An engine v2 execution ended. The v2 path does not run the
+	 * `workflow-post-execute` hooks, so this event counts its runs. Emitted
+	 * once for each execution, by the main that runs the data plane in process
+	 * or, in remote mode, by the leader main.
+	 */
+	'engine-v2-execution-finished': {
+		workflowId: string;
+		mode: 'production' | 'manual';
+		status: 'completed' | 'failed' | 'cancelled';
+	};
+
 	'workflow-sharing-updated': {
 		workflowId: string;
 		userIdSharer: string;

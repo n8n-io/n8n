@@ -3,7 +3,7 @@ import { AzureBlobConfig, ObjectStoreConfig } from '@n8n/blob-storage';
 import { EngineConfig, PrometheusMetricsConfig } from '@n8n/config';
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import type { EngineRole, ExecutionChannelPublisher } from '@n8n/engine';
+import type { EngineRole } from '@n8n/engine';
 import { BinaryDataConfig, BinaryDataService, ErrorReporter } from 'n8n-core';
 import { Expression } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
@@ -13,6 +13,8 @@ import { z } from 'zod/v3';
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import type { EngineV2Runtime } from '@/modules/engine-v2/engine-v2.runtime';
+import type { FinishedExecutionReporter } from '@/modules/engine-v2/execution-channel/redis-execution-channel';
+import type { RedisExecutionChannelPublisher } from '@/modules/engine-v2/execution-channel/redis-execution-channel-publisher';
 import type { RedisWorkQueueFactory } from '@/modules/engine-v2/work-queue/redis-work-queue-factory';
 
 import { BaseCommand } from './base-command';
@@ -46,7 +48,9 @@ export class Engine extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 	private runtime?: EngineV2Runtime;
 
-	private channelPublisher?: ExecutionChannelPublisher;
+	private channelPublisher?: RedisExecutionChannelPublisher;
+
+	private finishedExecutionReporter?: FinishedExecutionReporter;
 
 	private workQueueFactory?: RedisWorkQueueFactory;
 
@@ -83,7 +87,7 @@ export class Engine extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		// The control plane runs in another process, so the execution channel uses Redis.
 		const logger = this.logger.scoped('engine-v2');
-		const { createRedisExecutionChannelPublisher } = await import(
+		const { createFinishedExecutionReporter, createRedisExecutionChannelPublisher } = await import(
 			'@/modules/engine-v2/execution-channel/redis-execution-channel.js'
 		);
 		const { ExecutionChannelSender } = await import(
@@ -115,6 +119,14 @@ export class Engine extends BaseCommand<z.infer<typeof flagsSchema>> {
 		// handed out, so a taken port must stop the boot first.
 		if (metricsRegistry) await this.startMetricsServer(metricsRegistry, engineConfig, logger);
 
+		// This process has no instance id for telemetry, so a main counts the finish.
+		if (this.globalConfig.diagnostics.enabled) {
+			this.finishedExecutionReporter = await createFinishedExecutionReporter(
+				redisPublisher,
+				logger,
+			);
+		}
+
 		const { EngineV2Runtime } = await import('@/modules/engine-v2/engine-v2.runtime.js');
 		this.runtime = Container.get(EngineV2Runtime);
 		await this.runtime.init({
@@ -123,6 +135,7 @@ export class Engine extends BaseCommand<z.infer<typeof flagsSchema>> {
 			workQueueFactory,
 			roles,
 			metricsRegistry,
+			onExecutionFinished: this.finishedExecutionReporter?.report,
 		});
 
 		if (runsSteps) await Container.get(LoadNodesAndCredentials).postProcessLoaders();
@@ -232,8 +245,12 @@ export class Engine extends BaseCommand<z.infer<typeof flagsSchema>> {
 			async () => await this.closeMetricsServer(),
 			// After the consumers stopped and before the publisher closes, so a late fetch fails instead of taking a message it can no longer give back.
 			async () => this.workQueueFactory?.close(),
-			// After the engine, so a final response still has somewhere to go.
-			async () => await this.channelPublisher?.stop(),
+			// After the engine, so a final response and the last finished executions still reach Redis.
+			// Both drain in the same window, then the connection closes.
+			async () =>
+				await this.channelPublisher?.stop(
+					async () => await this.finishedExecutionReporter?.drain(),
+				),
 			async () => await Expression.disposeExpressionEngine(),
 		];
 

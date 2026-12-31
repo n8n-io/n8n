@@ -1,4 +1,4 @@
-import type { Logger } from '@n8n/backend-common';
+import { Logger } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { EngineConfig, ExecutionsConfig, GlobalConfig, PrometheusMetricsConfig } from '@n8n/config';
@@ -8,7 +8,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2WebhookResponseRegistry } from '@/modules/engine-v2/webhook-response/webhook-response-registry.service';
-import { RedisClientService } from '@n8n/backend-services';
+import { EventService, RedisClientService } from '@n8n/backend-services';
 
 import { EngineControlPlaneServer } from '../control-plane/engine-control-plane-server';
 import { EngineDataPlaneClient } from '../engine-data-plane-client';
@@ -19,6 +19,12 @@ import { EngineV2Runtime } from '../engine-v2.runtime';
 import { ExecutionChannelReceiver } from '../execution-channel/execution-channel-receiver';
 import { ExecutionChannelSender } from '../execution-channel/execution-channel-sender';
 import { LifecycleEventChannelSender } from '../execution-channel/lifecycle-event-sender';
+import {
+	FINISHED_EXECUTION_POLL_BATCH_SIZE,
+	FINISHED_EXECUTION_POLL_INTERVAL_MS,
+	type RedisScriptClient,
+} from '../execution-channel/redis-execution-channel';
+import { SHUTDOWN_DRAIN_TIMEOUT_MS } from '../execution-channel/redis-execution-channel-publisher';
 import type { RedisChannelSubscriber } from '../execution-channel/redis-execution-channel-subscriber';
 
 /** The real boot check, over files this test does not need to write. */
@@ -42,6 +48,8 @@ describe('EngineV2Module', () => {
 	let lifecycleSubscriptions: EngineV2LifecycleSubscriptions;
 	let redisClientService: RedisClientService;
 	let subscriber: ReturnType<typeof mock<RedisChannelSubscriber>>;
+	let counterClient: ReturnType<typeof mock<RedisScriptClient & { disconnect(): void }>>;
+	let globalConfig: GlobalConfig;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -60,10 +68,16 @@ describe('EngineV2Module', () => {
 		webhookResponseRegistry = mockInstance(EngineV2WebhookResponseRegistry);
 		lifecycleSubscriptions = mockInstance(EngineV2LifecycleSubscriptions);
 		subscriber = mock<RedisChannelSubscriber>();
-		mockInstance(GlobalConfig, { redis: mock<GlobalConfig['redis']>({ prefix: 'n8n' }) });
+		counterClient = mock<RedisScriptClient & { disconnect(): void }>();
+		globalConfig = mockInstance(GlobalConfig, {
+			redis: mock<GlobalConfig['redis']>({ prefix: 'n8n' }),
+			diagnostics: mock<GlobalConfig['diagnostics']>({ enabled: true }),
+		});
 		redisClientService = mockInstance(RedisClientService, {
 			toValidPrefix: (prefix: string) => prefix,
-			createClient: vi.fn(() => subscriber) as unknown as RedisClientService['createClient'],
+			createClient: vi.fn(({ type }: { type: string }) =>
+				type === 'work-queue-consumer(n8n)' ? counterClient : subscriber,
+			) as unknown as RedisClientService['createClient'],
 		});
 		Container.set(EngineDataPlaneProxyService, new EngineDataPlaneProxyService());
 
@@ -159,6 +173,7 @@ describe('EngineV2Module', () => {
 				responseSender: expect.any(ExecutionChannelSender),
 				lifecycleEventSender: expect.any(LifecycleEventChannelSender),
 				workQueueFactory: expect.anything(),
+				onExecutionFinished: expect.any(Function),
 			});
 		});
 
@@ -257,7 +272,6 @@ describe('EngineV2Module', () => {
 			await module.init();
 
 			expect(controlPlaneServer.start).toHaveBeenCalled();
-			expect(redisClientService.createClient).toHaveBeenCalledTimes(1);
 			expect(runtime.init).not.toHaveBeenCalled();
 		});
 
@@ -279,8 +293,12 @@ describe('EngineV2Module', () => {
 		it('receives responses over Redis', async () => {
 			await module.init();
 
-			expect(redisClientService.createClient).toHaveBeenCalledTimes(1);
 			expect(redisClientService.createClient).toHaveBeenCalledWith({ type: 'subscriber(n8n)' });
+			// The finish-count connection is best effort and must not exit the main.
+			expect(redisClientService.createClient).toHaveBeenCalledWith({
+				type: 'work-queue-consumer(n8n)',
+				exitOnUnreachable: false,
+			});
 			expect(subscriber.on).toHaveBeenCalledWith('message', expect.any(Function));
 			expect(webhookResponseRegistry.useReceiver).toHaveBeenCalledWith(
 				expect.any(ExecutionChannelReceiver),
@@ -295,10 +313,7 @@ describe('EngineV2Module', () => {
 			expect(receiver).toBeInstanceOf(ExecutionChannelReceiver);
 			await receiver.receive('exec-1', vi.fn());
 
-			expect(redisClientService.createClient).toHaveBeenCalledTimes(1);
-			expect(subscriber.subscribe).toHaveBeenCalledExactlyOnceWith(
-				'n8n:engine-v2-lifecycle:exec-1',
-			);
+			expect(subscriber.subscribe).toHaveBeenCalledWith('n8n:engine-v2-lifecycle:exec-1');
 		});
 
 		it('keeps the Redis channel name of execution responses', async () => {
@@ -308,9 +323,7 @@ describe('EngineV2Module', () => {
 
 			await receiver.receive('exec-1', vi.fn());
 
-			expect(subscriber.subscribe).toHaveBeenCalledExactlyOnceWith(
-				'n8n:engine-v2-responses:exec-1',
-			);
+			expect(subscriber.subscribe).toHaveBeenCalledWith('n8n:engine-v2-responses:exec-1');
 		});
 
 		it('releases the Redis client when the channel subscriber fails to start', async () => {
@@ -322,6 +335,201 @@ describe('EngineV2Module', () => {
 
 			expect(subscriber.disconnect).toHaveBeenCalledTimes(1);
 			expect(webhookResponseRegistry.useReceiver).not.toHaveBeenCalled();
+		});
+
+		describe('finished executions', () => {
+			const key = 'n8n:engine-v2-finished-executions';
+			const finished = { workflowId: 'wf-1', mode: 'production', status: 'completed' };
+			let eventService: EventService;
+			/** The Redis list, newest item first, as LPUSH adds them. */
+			let list: string[];
+
+			beforeEach(() => {
+				vi.useFakeTimers();
+				eventService = mockInstance(EventService);
+				list = [];
+				// Like the take script: removes the oldest items and returns them newest first.
+				counterClient.eval.mockImplementation(async (_script, _numKeys, _key, max) =>
+					list.splice(-Number(max)),
+				);
+			});
+
+			afterEach(() => {
+				vi.useRealTimers();
+			});
+
+			const useLogger = () => {
+				const logger = mock<Logger>();
+				logger.scoped.mockReturnValue(logger);
+				Container.set(Logger, logger);
+				return logger;
+			};
+
+			it('takes finished executions from the list of the whole instance', async () => {
+				await module.init();
+
+				await vi.advanceTimersByTimeAsync(FINISHED_EXECUTION_POLL_INTERVAL_MS);
+
+				expect(counterClient.eval).toHaveBeenCalledExactlyOnceWith(
+					expect.stringContaining('LTRIM'),
+					1,
+					key,
+					FINISHED_EXECUTION_POLL_BATCH_SIZE,
+				);
+			});
+
+			it('counts each finished execution once, oldest first, when several mains take from the list', async () => {
+				const second = { workflowId: 'wf-2', mode: 'manual', status: 'failed' };
+				list.push(JSON.stringify(second), JSON.stringify(finished));
+				await module.init();
+				await new EngineV2Module().init();
+
+				await vi.advanceTimersByTimeAsync(FINISHED_EXECUTION_POLL_INTERVAL_MS * 2);
+
+				expect(counterClient.eval).toHaveBeenCalledTimes(4);
+				expect(eventService.emit).toHaveBeenCalledTimes(2);
+				expect(eventService.emit).toHaveBeenNthCalledWith(
+					1,
+					'engine-v2-execution-finished',
+					finished,
+				);
+				expect(eventService.emit).toHaveBeenNthCalledWith(
+					2,
+					'engine-v2-execution-finished',
+					second,
+				);
+			});
+
+			it('discards unreadable items and unknown statuses', async () => {
+				list.push('{not json', JSON.stringify({ ...finished, status: 'crashed' }));
+				list.push(JSON.stringify(finished));
+				await module.init();
+
+				await vi.advanceTimersByTimeAsync(FINISHED_EXECUTION_POLL_INTERVAL_MS);
+
+				expect(eventService.emit).toHaveBeenCalledExactlyOnceWith(
+					'engine-v2-execution-finished',
+					finished,
+				);
+			});
+
+			it('takes the next batch at once when a poll takes a full batch', async () => {
+				list.push(
+					...Array.from({ length: FINISHED_EXECUTION_POLL_BATCH_SIZE + 1 }, () =>
+						JSON.stringify(finished),
+					),
+				);
+				await module.init();
+
+				await vi.advanceTimersByTimeAsync(FINISHED_EXECUTION_POLL_INTERVAL_MS);
+				expect(eventService.emit).toHaveBeenCalledTimes(FINISHED_EXECUTION_POLL_BATCH_SIZE);
+
+				await vi.advanceTimersByTimeAsync(1);
+
+				expect(eventService.emit).toHaveBeenCalledTimes(FINISHED_EXECUTION_POLL_BATCH_SIZE + 1);
+				expect(list).toEqual([]);
+			});
+
+			it('logs a failed poll and polls again later', async () => {
+				const logger = useLogger();
+				counterClient.eval.mockRejectedValueOnce(new Error('Redis failed'));
+				list.push(JSON.stringify(finished));
+				await module.init();
+
+				await vi.advanceTimersByTimeAsync(FINISHED_EXECUTION_POLL_INTERVAL_MS);
+
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to take finished executions from Redis',
+					expect.anything(),
+				);
+				expect(eventService.emit).not.toHaveBeenCalled();
+
+				await vi.advanceTimersByTimeAsync(FINISHED_EXECUTION_POLL_INTERVAL_MS);
+
+				expect(eventService.emit).toHaveBeenCalledExactlyOnceWith(
+					'engine-v2-execution-finished',
+					finished,
+				);
+			});
+
+			it('waits for a poll in progress at shutdown, so the items it took are counted', async () => {
+				let completeTake!: (items: string[]) => void;
+				counterClient.eval.mockReturnValueOnce(
+					new Promise((resolve) => (completeTake = resolve)) as never,
+				);
+				await module.init();
+				await vi.advanceTimersByTimeAsync(FINISHED_EXECUTION_POLL_INTERVAL_MS);
+				expect(counterClient.eval).toHaveBeenCalledTimes(1);
+
+				const shutdown = module.shutdown();
+				await vi.advanceTimersByTimeAsync(0);
+				expect(counterClient.disconnect).not.toHaveBeenCalled();
+
+				completeTake([JSON.stringify(finished)]);
+				await shutdown;
+
+				expect(eventService.emit).toHaveBeenCalledExactlyOnceWith(
+					'engine-v2-execution-finished',
+					finished,
+				);
+				expect(counterClient.disconnect).toHaveBeenCalledTimes(1);
+				expect(counterClient.eval).toHaveBeenCalledTimes(1);
+			});
+
+			it('disconnects at shutdown when a poll in progress does not complete in the window', async () => {
+				counterClient.eval.mockReturnValueOnce(new Promise(() => {}) as never);
+				await module.init();
+				await vi.advanceTimersByTimeAsync(FINISHED_EXECUTION_POLL_INTERVAL_MS);
+
+				const shutdown = module.shutdown();
+				await vi.advanceTimersByTimeAsync(SHUTDOWN_DRAIN_TIMEOUT_MS);
+				await shutdown;
+
+				expect(counterClient.disconnect).toHaveBeenCalledTimes(1);
+			});
+
+			it('stops polling at shutdown and leaves the list for another main', async () => {
+				list.push(JSON.stringify(finished));
+				await module.init();
+
+				await module.shutdown();
+				await vi.advanceTimersByTimeAsync(FINISHED_EXECUTION_POLL_INTERVAL_MS * 2);
+
+				expect(counterClient.eval).not.toHaveBeenCalled();
+				expect(counterClient.disconnect).toHaveBeenCalledTimes(1);
+				expect(list).toHaveLength(1);
+			});
+
+			it('does not take finished executions when diagnostics are off, so another main can report them', async () => {
+				globalConfig.diagnostics.enabled = false;
+				list.push(JSON.stringify(finished));
+				await module.init();
+
+				await vi.advanceTimersByTimeAsync(FINISHED_EXECUTION_POLL_INTERVAL_MS * 2);
+
+				expect(redisClientService.createClient).not.toHaveBeenCalledWith(
+					expect.objectContaining({ type: 'work-queue-consumer(n8n)' }),
+				);
+				expect(list).toHaveLength(1);
+				expect(eventService.emit).not.toHaveBeenCalled();
+			});
+
+			it('still starts when the finished execution connection cannot be created', async () => {
+				const logger = useLogger();
+				vi.mocked(redisClientService.createClient)
+					.mockReturnValueOnce(subscriber as never)
+					.mockImplementationOnce(() => {
+						throw new Error('Redis failed');
+					});
+
+				await expect(module.init()).resolves.toBeUndefined();
+
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to start counting Engine v2 executions',
+					expect.anything(),
+				);
+				expect(controlPlaneServer.start).toHaveBeenCalled();
+			});
 		});
 
 		it('refuses to start without a shared secret', async () => {
@@ -359,6 +567,7 @@ describe('EngineV2Module', () => {
 			await module.shutdown();
 
 			expect(subscriber.disconnect).toHaveBeenCalledTimes(1);
+			expect(counterClient.disconnect).toHaveBeenCalledTimes(1);
 			expect(controlPlaneServer.stop).toHaveBeenCalled();
 			expect(runtime.shutdown).not.toHaveBeenCalled();
 		});

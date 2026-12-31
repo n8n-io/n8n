@@ -5785,6 +5785,22 @@ describe('TelemetryEventRelay', () => {
 		});
 	});
 
+	describe('engine v2 events', () => {
+		it('should count a v2 run on `engine-v2-execution-finished` event, apart from v1 counts', async () => {
+			const event: RelayEventMap['engine-v2-execution-finished'] = {
+				workflowId: 'workflow123',
+				mode: 'production',
+				status: 'failed',
+			};
+
+			eventService.emit('engine-v2-execution-finished', event);
+			await flushPromises();
+
+			expect(telemetry.trackEngineV2Execution).toHaveBeenCalledExactlyOnceWith(event);
+			expect(telemetry.trackWorkflowExecution).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('email events', () => {
 		it('should track on `email-failed` event', () => {
 			const event: RelayEventMap['email-failed'] = {

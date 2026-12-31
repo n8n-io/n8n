@@ -4,6 +4,7 @@ import {
 	InstanceRegistryProxyService,
 	type PostHogClient,
 	TelemetryProxy,
+	WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { GlobalConfig } from '@n8n/config';
@@ -1404,6 +1405,7 @@ describe('Telemetry', () => {
 	});
 
 	describe('sendPulsePacket', () => {
+		const logger = mock<Logger>();
 		const license = mock<License>({
 			getPlanName: () => 'enterprise',
 			getTriggerLimit: () => 400,
@@ -1422,7 +1424,7 @@ describe('Telemetry', () => {
 			mockPulsePacketSources();
 
 			pulseTelemetry = new Telemetry(
-				mock(),
+				logger,
 				mock<PostHogClient>(),
 				license,
 				instanceSettings,
@@ -1463,7 +1465,12 @@ describe('Telemetry', () => {
 					{ type: 'main', cpu: 2, memory_kib: 2048, version: '1.0.0', count: 1 },
 					{ type: 'worker', cpu: null, memory_kib: null, version: '1.0.0', count: 1 },
 				],
+				worker_pools_enabled: false,
 				workflows_by_engine: { total: { v1: 10, v2: 3 }, active: { v1: 4, v2: 2 } },
+			});
+			expect(workflowRepository.getCountByEngine).toHaveBeenCalledWith({
+				excludeArchived: true,
+				activeEngineFrom: 'activeVersion',
 			});
 		});
 
@@ -1480,23 +1487,45 @@ describe('Telemetry', () => {
 
 			expect(spyTrack).toHaveBeenCalledWith(
 				'pulse',
-				expect.objectContaining({ active_worker_pool_count: 0 }),
+				expect.objectContaining({ worker_pools_enabled: true, active_worker_pool_count: 0 }),
 			);
 		});
 
-		test('should count workflows by engine without archived ones, also when the engine-v2 module is off', async () => {
-			mockInstance(ModuleRegistry, { isActive: () => false });
+		test('should count active workflows by the engine in the workflow settings when the engine-v2 module is off', async () => {
+			mockInstance(WorkflowVersionedSettingsService, { isEnabled: () => false });
 			// @ts-expect-error Assigning to private property
 			pulseTelemetry.rudderStack = mockRudderStack;
 
 			await pulseTelemetry.sendPulsePacket();
 
-			expect(workflowRepository.getCountByEngine).toHaveBeenCalledWith({ excludeArchived: true });
+			expect(workflowRepository.getCountByEngine).toHaveBeenCalledWith({
+				excludeArchived: true,
+				activeEngineFrom: 'workflow',
+			});
 			expect(spyTrack).toHaveBeenCalledWith(
 				'pulse',
 				expect.objectContaining({
 					workflows_by_engine: { total: { v1: 10, v2: 3 }, active: { v1: 4, v2: 2 } },
 				}),
+			);
+		});
+
+		test('should send the other counters when the workflow count by engine fails', async () => {
+			const error = new Error('Query failed');
+			vi.mocked(workflowRepository.getCountByEngine).mockRejectedValueOnce(error);
+			// @ts-expect-error Assigning to private property
+			pulseTelemetry.rudderStack = mockRudderStack;
+
+			await pulseTelemetry.sendPulsePacket();
+
+			expect(spyTrack).toHaveBeenCalledTimes(1);
+			const [event, packet] = spyTrack.mock.calls[0];
+			expect(event).toBe('pulse');
+			expect(packet).toMatchObject({ plan_name_current: 'enterprise', usage: 7 });
+			expect(packet).not.toHaveProperty('workflows_by_engine');
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to count workflows by engine for the pulse packet',
+				{ error },
 			);
 		});
 
@@ -1618,6 +1647,7 @@ describe('Telemetry', () => {
 				event_version: '3',
 				flush_reason: 'scheduled',
 				workflow_id: '1',
+				engine_type: 'v1',
 				user_id: 'user1',
 				prod_success: { count: 2, first: execTime },
 				manual_success: { count: 1, first: execTime },
@@ -1784,6 +1814,64 @@ describe('Telemetry', () => {
 		);
 	});
 
+	describe('engine v2 executions', () => {
+		const executionCounts = () =>
+			spyTrack.mock.calls
+				.filter(([event]) => event === 'Workflow execution count')
+				.map(([, properties]) => properties as Record<string, unknown>);
+
+		test('should count v2 runs by mode and status and empty the buffer on flush', () => {
+			const time = fakeTestSystemTime('2022-01-01 12:00:00');
+			telemetry.trackEngineV2Execution({ workflowId: '1', mode: 'manual', status: 'completed' });
+			telemetry.trackEngineV2Execution({ workflowId: '1', mode: 'production', status: 'failed' });
+			telemetry.trackEngineV2Execution({ workflowId: '1', mode: 'production', status: 'failed' });
+			telemetry.trackEngineV2Execution({ workflowId: '1', mode: 'manual', status: 'cancelled' });
+
+			telemetry.flushBuffers();
+
+			expect(executionCounts()).toEqual([
+				{
+					event_version: '3',
+					flush_reason: 'scheduled',
+					workflow_id: '1',
+					engine_type: 'v2',
+					manual_success: { count: 1, first: time },
+					prod_error: { count: 2, first: time },
+					manual_canceled: { count: 1, first: time },
+					trigger_counts: [],
+				},
+			]);
+			expect(telemetry.getEngineV2CountsBuffer()).toEqual({});
+		});
+
+		test('should send v1 and v2 counts of the same workflow as separate events', () => {
+			telemetry.trackWorkflowExecution({ workflow_id: '1', is_manual: false, success: false });
+			telemetry.trackEngineV2Execution({ workflowId: '1', mode: 'production', status: 'failed' });
+
+			telemetry.flushBuffers();
+
+			expect(executionCounts()).toEqual([
+				expect.objectContaining({
+					engine_type: 'v1',
+					prod_error: expect.objectContaining({ count: 1 }),
+				}),
+				expect.objectContaining({
+					engine_type: 'v2',
+					prod_error: expect.objectContaining({ count: 1 }),
+				}),
+			]);
+		});
+
+		test('should not buffer v2 runs when RudderStack is not initialized', () => {
+			// @ts-expect-error Assigning to private property
+			telemetry.rudderStack = undefined;
+
+			telemetry.trackEngineV2Execution({ workflowId: '1', mode: 'manual', status: 'completed' });
+
+			expect(telemetry.getEngineV2CountsBuffer()).toEqual({});
+		});
+	});
+
 	describe('isEnabled', () => {
 		test('should return true when RudderStack is initialized', () => {
 			expect(telemetry.isEnabled()).toBe(true);
@@ -1836,6 +1924,7 @@ describe('Telemetry', () => {
 /** Registers the services the pulse packet reads its counters from. */
 const mockPulsePacketSources = () => {
 	mockInstance(ModuleRegistry, { isActive: () => false });
+	mockInstance(WorkflowVersionedSettingsService, { isEnabled: () => true });
 	mockInstance(InstanceRegistryProxyService, {
 		getAllInstances: async () => [
 			{

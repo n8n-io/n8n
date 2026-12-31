@@ -42,11 +42,16 @@ export class RedisExecutionChannelPublisher implements ExecutionChannelPublisher
 		this.inFlightPublishes.add(publishTask);
 	}
 
-	async stop(): Promise<void> {
+	/**
+	 * Stops publishing, gives in-flight publishes a bounded time to reach Redis,
+	 * and disconnects. `drainAlongside` drains other writes on the same
+	 * connection in the same window, so shutdown waits for one window only.
+	 */
+	async stop(drainAlongside?: () => Promise<void>): Promise<void> {
 		if (this.stopped) return;
 
 		this.stopped = true;
-		await this.drainInFlightPublishes();
+		await Promise.all([this.drainInFlightPublishes(), drainAlongside?.()]);
 		this.publisher.disconnect();
 	}
 
