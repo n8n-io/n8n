@@ -28,6 +28,7 @@ import {
 	connectMcpClientForCredential,
 	getAllTools,
 	getMcpHttpErrorMessage,
+	isMcpSessionNotFoundError,
 	isStructuredContent,
 	mapToNodeOperationError,
 } from './utils';
@@ -87,43 +88,48 @@ async function connectAndGetTools(
 	ctx: ISupplyDataFunctions | IExecuteFunctions,
 	config: ResolvedMcpConfig,
 ) {
-	const client = await connectMcpClientForCredential(ctx, {
-		authentication: config.authentication,
-		serverTransport: config.transport,
-		endpointUrl: config.endpointUrl,
-		registryCredential: config.registryCredential,
-		surface: 'MCP Client Tool',
-		signal: ctx.getExecutionCancelSignal?.(),
-	});
-
-	if (!client.ok) {
-		return { client, mcpTools: null, error: client.error };
-	}
-
-	try {
-		const allTools = await getAllTools(client.result);
-		const mcpTools = getSelectedTools({
-			tools: allTools,
-			mode: config.toolFilter.mode,
-			includeTools: config.toolFilter.includeTools,
-			excludeTools: config.toolFilter.excludeTools,
+	for (let attempt = 0; ; attempt++) {
+		const client = await connectMcpClientForCredential(ctx, {
+			authentication: config.authentication,
+			serverTransport: config.transport,
+			endpointUrl: config.endpointUrl,
+			registryCredential: config.registryCredential,
+			surface: 'MCP Client Tool',
+			signal: ctx.getExecutionCancelSignal?.(),
 		});
-		for (const tool of mcpTools) {
-			if (Object.hasOwn(tool.inputSchema.properties ?? {}, INTERNAL_TOOL_ARG_STASH_KEY)) {
-				throw new NodeOperationError(
-					ctx.getNode(),
-					`MCP tool "${tool.name}" uses a reserved input name.`,
-				);
+
+		if (!client.ok) {
+			return { client, mcpTools: null, error: client.error };
+		}
+
+		try {
+			const allTools = await getAllTools(client.result);
+			const mcpTools = getSelectedTools({
+				tools: allTools,
+				mode: config.toolFilter.mode,
+				includeTools: config.toolFilter.includeTools,
+				excludeTools: config.toolFilter.excludeTools,
+			});
+			for (const tool of mcpTools) {
+				if (Object.hasOwn(tool.inputSchema.properties ?? {}, INTERNAL_TOOL_ARG_STASH_KEY)) {
+					throw new NodeOperationError(
+						ctx.getNode(),
+						`MCP tool "${tool.name}" uses a reserved input name.`,
+					);
+				}
 			}
+			return { client: client.result, mcpTools, error: null };
+		} catch (error) {
+			await client.result.close();
+			if (attempt === 0 && isMcpSessionNotFoundError(error)) {
+				continue;
+			}
+			const message = getMcpHttpErrorMessage(error);
+			if (message && error instanceof Error) {
+				throw new NodeOperationError(ctx.getNode(), error, { message });
+			}
+			throw error;
 		}
-		return { client: client.result, mcpTools, error: null };
-	} catch (error) {
-		await client.result.close();
-		const message = getMcpHttpErrorMessage(error);
-		if (message && error instanceof Error) {
-			throw new NodeOperationError(ctx.getNode(), error, { message });
-		}
-		throw error;
 	}
 }
 
@@ -354,29 +360,43 @@ export async function executeMcpTool(
 		// connection config does not apply here (only per-item `timeout` below).
 		const firstConfig = await resolveConfig(0);
 
-		const { client, mcpTools } = await manager.getOrConnect(
+		const connectOpts = {
+			logger: ctx.logger,
+			onExecutionCancellation: ctx.onExecutionCancellation?.bind(ctx),
+			onExecutionFinish: ctx.onExecutionFinish?.bind(ctx),
+		};
+		let connection = await manager.getOrConnect(
 			cacheKey,
 			async () => await connectOrThrow(ctx, firstConfig, 0),
-			{
-				logger: ctx.logger,
-				onExecutionCancellation: ctx.onExecutionCancellation?.bind(ctx),
-				onExecutionFinish: ctx.onExecutionFinish?.bind(ctx),
-			},
+			connectOpts,
 		);
 
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 			assertNotCancelled(itemIndex);
 			const config = await resolveConfig(itemIndex);
-			await runToolCall({
-				ctx,
-				node,
-				item: items[itemIndex],
-				mcpTools,
-				client,
-				timeout: config.timeout,
-				itemIndex,
-				returnData,
-			});
+			const run = async () =>
+				await runToolCall({
+					ctx,
+					node,
+					item: items[itemIndex],
+					mcpTools: connection.mcpTools,
+					client: connection.client,
+					timeout: config.timeout,
+					itemIndex,
+					returnData,
+				});
+			try {
+				await run();
+			} catch (error) {
+				if (!isMcpSessionNotFoundError(error)) throw error;
+				manager.invalidate(cacheKey, connection.client, ctx.logger);
+				connection = await manager.getOrConnect(
+					cacheKey,
+					async () => await connectOrThrow(ctx, config, itemIndex),
+					connectOpts,
+				);
+				await run();
+			}
 		}
 
 		// Bump the entry's idle timer at the end so the session survives the gap
