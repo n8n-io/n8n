@@ -7,6 +7,7 @@ import {
 import {
 	AI_GATEWAY_MANAGED_TAG,
 	MANAGED_CREDENTIAL_TOKEN,
+	type AgentHitlConfiguration,
 	type BudgetGuardrailConfig,
 } from '@n8n/api-types';
 import { OutboundHttp } from '@n8n/backend-network';
@@ -18,7 +19,11 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
-import { budgetChargeOptions, withBudgetGuardrail } from '../budget-guardrail';
+import {
+	budgetChargeOptions,
+	withBudgetGuardrail,
+	type BudgetAttachInput,
+} from '../budget-guardrail';
 import { resolveCredentialAwareModelConfig } from '../json-config/model-config';
 import { AgentRepository } from '../repositories/agent.repository';
 import { createAgentCredentialProvider } from '../utils/agent-credential-provider';
@@ -84,14 +89,27 @@ export class TestChatModelService {
 		};
 	}
 
-	/** The budget rows that a turn of the agent in the same chat uses. */
-	private async budgetInput(owner: TestChatModelOwner) {
-		const { budget } = await this.read(owner);
-		return { budget, agentId: owner.agentId, sessionId: owner.testChatId };
+	/**
+	 * The budget rows that a turn of the agent in the same chat uses. The monthly alert comes only
+	 * once, so a simulated reply that crosses the line sends the same review as a turn.
+	 */
+	private async budgetInput(owner: TestChatModelOwner): Promise<BudgetAttachInput> {
+		const { agentId, projectId, testChatId } = owner;
+		const { budget, configurations } = await this.read(owner);
+		return {
+			budget,
+			agentId,
+			sessionId: testChatId,
+			...(budget?.alertConfigurationId && {
+				alertConfigurationId: budget.alertConfigurationId,
+				// A budget alert goes to a workflow, never to a channel, so it needs no integration.
+				approvalContext: { agentId, projectId, published: false, integrations: [], configurations },
+			}),
+		};
 	}
 
 	private async hasBudget(owner: TestChatModelOwner): Promise<boolean> {
-		let input: Awaited<ReturnType<typeof this.budgetInput>>;
+		let input: BudgetAttachInput;
 		try {
 			input = await this.budgetInput(owner);
 		} catch (error) {
@@ -134,7 +152,7 @@ export class TestChatModelService {
 			this.agentRepository.findByIdAndProjectId(agentId, projectId),
 		]);
 		if (!user || user.disabled) throw new UserError('The user of this test chat has no access.');
-		const { model, credential, config } = agent?.schema ?? {};
+		const { model, credential, config, hitlConfigurations } = agent?.schema ?? {};
 		// A model without a credential would make the model SDK read a key of the server.
 		if (!model || !credential || credential === MANAGED_CREDENTIAL_TOKEN) {
 			throw new UserError('This agent has no model and credential.');
@@ -145,6 +163,7 @@ export class TestChatModelService {
 			credential,
 			responsesApiEnabled: config?.responsesApiEnabled,
 			budget: config?.guardrails?.budget,
+			configurations: hitlConfigurations ?? [],
 		};
 	}
 }
@@ -155,4 +174,5 @@ interface ReadModel {
 	credential: string;
 	responsesApiEnabled: boolean | undefined;
 	budget: BudgetGuardrailConfig | undefined;
+	configurations: AgentHitlConfiguration[];
 }

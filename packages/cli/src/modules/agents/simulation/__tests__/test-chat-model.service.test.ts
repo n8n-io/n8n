@@ -11,6 +11,7 @@ import type { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 
+import { AgentBudgetAlertService } from '../../agent-budget-alert.service';
 import { AgentSpendLedger } from '../../budget-guardrail';
 import type { ProjectAgent } from '../../entities/agent.entity';
 import type { AgentRepository } from '../../repositories/agent.repository';
@@ -181,6 +182,44 @@ describe('TestChatModelService', () => {
 				{ key: 'chat-1', usd: 0.25 },
 				{ key: month, usd: 0.25 },
 			]);
+		});
+
+		it('sends the review of the monthly alert when a simulated reply crosses the line', async () => {
+			const alerts = mockInstance(AgentBudgetAlertService);
+			const { model, ledger, saveDraft } = setupBudget({ [month]: 8.5 });
+			const review = { id: 'review-1', name: 'Finance', method: 'workflow', workflowId: 'wf-1' };
+			saveDraft({
+				model: 'anthropic/model-a',
+				credential: 'cred-a',
+				hitlConfigurations: [review],
+				config: {
+					guardrails: {
+						budget: { ...budget, alertThresholdPercent: 80, alertConfigurationId: 'review-1' },
+					},
+				},
+			} as unknown as Partial<AgentJsonConfig>);
+			ledger.add.mockResolvedValue([{ key: month, previousUsd: 7.5, totalUsd: 8.5 }]);
+			const hook = (await model.guardrails())?.hooks[0];
+
+			await hook?.after?.(
+				{ callId: 'call-1', model: 'anthropic/model-a', source: 'turn', input: '' },
+				{ promptTokens: 1, completionTokens: 1, totalTokens: 2, cost: 1 },
+			);
+
+			await vi.waitFor(() =>
+				expect(alerts.notifyMonthlyThreshold).toHaveBeenCalledWith({
+					agentId: 'agent-1',
+					alertThresholdPercent: 80,
+					alertConfigurationId: 'review-1',
+					approvalContext: expect.objectContaining({
+						agentId: 'agent-1',
+						projectId: 'project-1',
+						configurations: [review],
+					}),
+					monthlyBudgetUsd: 10,
+					monthSpendUsd: 8.5,
+				}),
+			);
 		});
 
 		it('leaves a user who lost the access to the check of the credential', async () => {
