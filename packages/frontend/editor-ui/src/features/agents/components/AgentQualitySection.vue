@@ -165,8 +165,9 @@ function summaryOf(cells: ModelCell[]): string | undefined {
 	const goals = deltaOf('goals');
 	const cost = deltaOf('cost');
 	const time = deltaOf('time');
-	// A cost or a time that is not measured has no change, and the sentence leaves it out.
-	if (!goals || (!cost && !time)) return undefined;
+	// A cost or a time that is not measured has no change, and the sentence leaves it out. So do the
+	// goals when a success rate is unknown.
+	if (!cost && !time) return undefined;
 	const moved = [
 		cost ? percentPart(cost, 'cost') : undefined,
 		time ? percentPart(time, 'time') : undefined,
@@ -177,15 +178,15 @@ function summaryOf(cells: ModelCell[]): string | undefined {
 					interpolate: { first: moved[0], second: moved[1] },
 				})
 			: moved[0];
-	const goalsText = goalsPart(goals);
+	const goalsText = goals ? goalsPart(goals) : undefined;
 	// When the goals move, they lead. When they hold, the cost and the time lead.
-	const [first, second] = goals.kind === 'goals' ? [goalsText, changes] : [changes, goalsText];
+	const [first, second] = goals?.kind === 'goals' ? [goalsText, changes] : [changes, goalsText];
+	const only = first ?? second;
+	if (!only) return undefined;
 	const sentence =
 		first && second
 			? i18n.baseText('agentQuality.models.summary.sentence', { interpolate: { first, second } })
-			: i18n.baseText('agentQuality.models.summary.only', {
-					interpolate: { first: first ?? second ?? goalsText },
-				});
+			: i18n.baseText('agentQuality.models.summary.only', { interpolate: { first: only } });
 	return sentence.charAt(0).toLocaleUpperCase() + sentence.slice(1);
 }
 
@@ -306,6 +307,8 @@ const triedRows = computed<ModelTableRow[]>(() =>
 			wins: row.hasResult ? winners.value[row.modelKey] : undefined,
 			summary: row.hasResult ? summaryOf(cells) : undefined,
 			openable: row.hasResult,
+			// A model with an unknown success rate has nothing that supports a switch.
+			canApply: row.numbers?.total !== 0,
 			removable: row.removable,
 			applied: appliedKey.value === row.modelKey,
 			decision: candidateDecision(row.modelKey),
@@ -335,11 +338,14 @@ const triedRows = computed<ModelTableRow[]>(() =>
 // The selected row
 // ---------------------------------------------------------------------------
 
-/** The row you picked. Until then, the newest model with a result, or now when there is none. */
+/** The row you picked. Until then, the newest model with a known success rate, or else now. */
 const selectedId = ref<string | null>(null);
 const selectedRow = computed(() =>
 	finished.value.find(
-		(row) => row.modelKey === (selectedId.value ?? finished.value.at(-1)?.modelKey),
+		(row) =>
+			row.modelKey ===
+			(selectedId.value ??
+				finished.value.filter(({ numbers }) => numbers.total > 0).at(-1)?.modelKey),
 	),
 );
 const shownSelectedId = computed(() => selectedRow.value?.modelKey ?? NOW_ID);

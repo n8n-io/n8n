@@ -763,20 +763,23 @@ describe('ModelComparisonRunner', () => {
 		expect(lastPatch('run-0')).toMatchObject({ costUsd: null, totalTokens: 165 });
 	});
 
-	it('marks a run failed when the conversation stops on an error, and goes on with the others', async () => {
-		outcome = (index) =>
-			index === 1 ? { stopReason: 'agent_error', error: 'The agent failed.', session: null } : {};
+	it.each(['agent_error', 'setup_error'] as const)(
+		'marks a run failed when the conversation stops on %s, and goes on with the others',
+		async (stopReason) => {
+			outcome = (index) =>
+				index === 1 ? { stopReason, error: 'The agent failed.', session: null } : {};
 
-		await start();
-		await finished();
+			await start();
+			await finished();
 
-		expect(lastPatch('run-1')).toMatchObject({
-			status: 'failed',
-			stopReason: 'agent_error',
-			error: 'The agent failed.',
-		});
-		expect(lastPatch('run-2')).toMatchObject({ status: 'completed' });
-	});
+			expect(lastPatch('run-1')).toMatchObject({
+				status: 'failed',
+				stopReason,
+				error: 'The agent failed.',
+			});
+			expect(lastPatch('run-2')).toMatchObject({ status: 'completed' });
+		},
+	);
 
 	it('cancels the other runs of a case when its recording run fails, and runs no replay', async () => {
 		outcome = (index) =>

@@ -1,3 +1,4 @@
+import { OutputLimitReachedError } from '@n8n/agents';
 import type { User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
@@ -103,7 +104,11 @@ describe('createPreviewTurnExecutor', () => {
 		expect(await run('Next')).toEqual({ kind: 'needs_approval' });
 
 		executeDraftRun.mockRejectedValueOnce(new Error('forbidden'));
-		expect(await run('Again')).toEqual({ kind: 'error', message: 'forbidden' });
+		expect(await run('Again')).toEqual({
+			kind: 'error',
+			source: 'setup',
+			message: 'forbidden',
+		});
 	});
 
 	it('passes the model override on every turn', async () => {
@@ -154,13 +159,14 @@ describe('createPreviewTurnExecutor', () => {
 
 		expect(await executor()('Hi')).toEqual({
 			kind: 'error',
+			source: 'agent',
 			message: 'The agent stopped at its iteration limit.',
 		});
 	});
 
 	it('maps a session that was not found, and a misconfigured agent, to errors', async () => {
 		executeDraftRun.mockResolvedValueOnce({ status: 'session_not_found' });
-		expect(await executor()('Hi')).toMatchObject({ kind: 'error' });
+		expect(await executor()('Hi')).toMatchObject({ kind: 'error', source: 'setup' });
 
 		executeDraftRun.mockResolvedValueOnce({
 			status: 'agent_misconfigured',
@@ -168,6 +174,7 @@ describe('createPreviewTurnExecutor', () => {
 		});
 		expect(await executor()('Hi')).toEqual({
 			kind: 'error',
+			source: 'setup',
 			message: 'The agent is not runnable. Missing: model, credential',
 		});
 	});
@@ -175,6 +182,20 @@ describe('createPreviewTurnExecutor', () => {
 	it('maps a thrown error to an error outcome and does not throw', async () => {
 		executeDraftRun.mockRejectedValue(new Error('forbidden'));
 
-		expect(await executor()('Hi')).toEqual({ kind: 'error', message: 'forbidden' });
+		expect(await executor()('Hi')).toEqual({
+			kind: 'error',
+			source: 'setup',
+			message: 'forbidden',
+		});
+	});
+
+	it('blames the agent when its model reached the output limit', async () => {
+		executeDraftRun.mockRejectedValue(new OutputLimitReachedError('Too long.', 100));
+
+		expect(await executor()('Hi')).toEqual({
+			kind: 'error',
+			source: 'agent',
+			message: 'Too long.',
+		});
 	});
 });

@@ -1,3 +1,4 @@
+import { OutputLimitReachedError } from '@n8n/agents';
 import type { User } from '@n8n/db';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 
@@ -21,17 +22,22 @@ export const GOLD_CASE_REPLAY_SOURCE = 'chat';
 
 function toOutcome(result: AgentTestRunResult): TurnOutcome {
 	if (result.status === 'session_not_found') {
-		return { kind: 'error', message: 'The replay session was not found.' };
+		return { kind: 'error', source: 'setup', message: 'The replay session was not found.' };
 	}
 	if (result.status === 'agent_misconfigured') {
 		return {
 			kind: 'error',
+			source: 'setup',
 			message: `The agent is not runnable. Missing: ${result.missing.join(', ')}`,
 		};
 	}
 	if (result.status === 'suspended') return { kind: 'needs_approval' };
 	if (result.maxIterations) {
-		return { kind: 'error', message: 'The agent stopped at its iteration limit.' };
+		return {
+			kind: 'error',
+			source: 'agent',
+			message: 'The agent stopped at its iteration limit.',
+		};
 	}
 	return { kind: 'reply', response: result.response, executionId: result.executionId };
 }
@@ -79,7 +85,9 @@ export function createPreviewTurnExecutor(
 			});
 			return toOutcome(result);
 		} catch (error) {
-			return { kind: 'error', message: getErrorMessage(error) };
+			// Only a known failure of the model counts against it. Most errors here come from the provider.
+			const source = error instanceof OutputLimitReachedError ? 'agent' : 'setup';
+			return { kind: 'error', source, message: getErrorMessage(error) };
 		}
 	};
 }

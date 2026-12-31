@@ -142,3 +142,32 @@ describe('improveSlotState', () => {
 		expect(improveSlotState(12)).toBe('none');
 	});
 });
+
+describe('an unknown success rate', () => {
+	const ungraded: ModelNumbers = { reached: 0, total: 0, costUsd: 0.01, durationMs: 1000 };
+	const failedAll: ModelNumbers = { reached: 0, total: 5, costUsd: 0.05, durationMs: 500_000 };
+
+	it('shows unknown with no change, and keeps the cost and the time', () => {
+		const [goals, cost, time] = modelCells(ungraded, now);
+
+		expect(goals).toEqual({ id: 'goals', value: { unknown: true }, delta: null, tone: 'same' });
+		expect(cost.value).toEqual({ usd: 0.01 });
+		expect(time.value).toEqual({ ms: 1000 });
+	});
+
+	it('gives no goals change against an unknown rate of now', () => {
+		const [goals] = modelCells(failedAll, ungraded);
+
+		expect(goals).toMatchObject({ delta: null, tone: 'same' });
+	});
+
+	it('does not race for the goals, not even against a rate of zero', () => {
+		const winners = metricWinners([
+			{ id: 'zero', numbers: failedAll },
+			{ id: 'ungraded', numbers: ungraded },
+		]);
+
+		expect(winners.zero).toBeUndefined();
+		expect(winners.ungraded).toEqual(['cost', 'time']);
+	});
+});

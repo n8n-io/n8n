@@ -36,6 +36,7 @@ import {
 import { modelKeyOf } from './model-key';
 import { ReplaySessions } from './replay-sessions';
 import { assertAgentInProject } from '../agent-access';
+import type { StopReason } from '../gold-case/conversation';
 import { GoldCaseConversationRunner } from '../gold-case/gold-case-conversation.service';
 import { GoldCaseRepository } from '../repositories/gold-case.repository';
 import {
@@ -82,6 +83,13 @@ export interface StartOptions {
 	/** A plan of this input that the caller already made, so the start does not plan again. */
 	plan?: ComparisonPlan;
 }
+
+/** The stops that end a run as failed. Any other stop is a completed run, which the goal check grades. */
+const FAILED_STOP_REASONS: ReadonlySet<StopReason> = new Set([
+	'agent_error',
+	'setup_error',
+	'user_error',
+]);
 
 /** The job starts no other run: the monthly budget or the cap of the check is used up. */
 const spentOut = (job: Job) => job.budgetUsedUp || job.capUsedUp;
@@ -722,8 +730,7 @@ export class ModelComparisonRunner {
 				});
 				return false;
 			}
-			const failed =
-				conversation.stopReason === 'agent_error' || conversation.stopReason === 'user_error';
+			const failed = FAILED_STOP_REASONS.has(conversation.stopReason);
 			// The budget stops a turn with an error. Such a run is not a failure of the model.
 			if (failed && (await this.budgetIsUsedUp(job, true))) {
 				await this.runs.update(row.id, {

@@ -88,19 +88,37 @@ describe('buildReport', () => {
 			notAchieved: 1,
 			inconclusive: 1,
 			failed: 1,
+			graded: 4,
 			achievedRate: 0.5,
 		});
 	});
 
-	it('leaves a failure of the simulated user or of the replay out of the achieved rate', () => {
+	it('leaves a failure of the setup, the simulated user or the replay out of the achieved rate', () => {
 		const report = buildReport(comparison(), [
 			run({ verdict: 'achieved' }),
 			run({ verdict: 'not_achieved' }),
 			run({ status: 'failed', stopReason: 'user_error', verdict: null }),
+			run({ status: 'failed', stopReason: 'setup_error', verdict: null }),
 			run({ status: 'failed', stopReason: null, verdict: null }),
 		]);
 
-		expect(aggregate(report, CANDIDATE_KEY)).toMatchObject({ failed: 2, achievedRate: 0.5 });
+		expect(aggregate(report, CANDIDATE_KEY)).toMatchObject({
+			failed: 3,
+			graded: 2,
+			achievedRate: 0.5,
+		});
+	});
+
+	it('gives no rate, not zero, when no run of a model could be measured', () => {
+		const report = buildReport(comparison(), [
+			run({ status: 'failed', stopReason: 'setup_error', verdict: null }),
+		]);
+
+		expect(aggregate(report, CANDIDATE_KEY)).toMatchObject({
+			runs: 1,
+			graded: 0,
+			achievedRate: null,
+		});
 	});
 
 	it('counts a completed run with no verdict as inconclusive, not in the rate', () => {

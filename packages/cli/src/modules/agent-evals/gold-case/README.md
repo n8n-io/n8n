@@ -48,7 +48,8 @@ flowchart TD
 | `goal_reached` | The simulated user says it is done. |
 | `turn_limit` | The conversation ran `maxTurns` turns. Default 8. |
 | `stuck` | The agent gave the same reply `maxRepeats` times in a row (default 2, ignoring case and spacing, an empty reply counts), or the simulated user repeated its last message. |
-| `agent_error` | The agent run failed, hit its iteration limit, or the session was not found. |
+| `agent_error` | The agent hit its iteration limit, or its model hit its output limit. It counts against the model. |
+| `setup_error` | The turn could not be measured: the provider failed, the agent is not runnable, the session was not found, or the cause is not known. |
 | `needs_approval` | The agent run waits for a tool approval. A replay has no human. |
 | `user_error` | The simulated user could not be built, or its model call failed. |
 

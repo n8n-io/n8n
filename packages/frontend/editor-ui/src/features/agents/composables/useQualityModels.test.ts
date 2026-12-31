@@ -113,6 +113,7 @@ const aggregate = (modelKey: string, isBaseline: boolean, achieved: number, cost
 	model: modelKey.split('@')[0],
 	isBaseline,
 	runs: 4,
+	graded: 4,
 	achieved,
 	meanCostUsd: cost,
 	meanLatencyMs: 4000,
@@ -393,6 +394,35 @@ describe('useQualityModels', () => {
 		});
 		// The model of now takes its numbers from the baseline of that comparison.
 		expect(nowNumbers.value).toEqual({ reached: 3, total: 4, costUsd: 0.2, durationMs: 4000 });
+		scope.stop();
+	});
+
+	it('keeps the result of a model with no graded run, and only the older rate of now', async () => {
+		const otherKey = 'google/gemini@cred-3';
+		const ungraded = (modelKey: string, isBaseline: boolean) => ({
+			...aggregate(modelKey, isBaseline, 0, 0.1),
+			graded: 0,
+		});
+		state.summaries = [
+			summary('cmp-2', { createdAt: '2027-01-02T00:00:00.000Z', modelKeys: [otherKey] }),
+			summary('cmp-1'),
+		];
+		state.reports = {
+			'cmp-1': report('cmp-1'),
+			'cmp-2': report('cmp-2', {
+				models: [ungraded(NOW_KEY, true), ungraded(otherKey, false)] as never,
+			}),
+		};
+
+		const { tried, nowNumbers, scope } = setup();
+		await flushPromises();
+
+		expect(tried.value.find(({ modelKey }) => modelKey === otherKey)).toMatchObject({
+			hasResult: true,
+			numbers: { reached: 0, total: 0, costUsd: 0.1, durationMs: 4000 },
+		});
+		// The older rate, with the cost of the newest baseline.
+		expect(nowNumbers.value).toMatchObject({ reached: 3, total: 4, costUsd: 0.1 });
 		scope.stop();
 	});
 

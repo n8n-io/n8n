@@ -32,8 +32,8 @@ function aggregateModel(ref: ModelRef, isBaseline: boolean, runs: RunRow[]): Mod
 	const achieved = completed.filter((run) => run.verdict === 'achieved').length;
 	const notAchieved = completed.filter((run) => run.verdict === 'not_achieved').length;
 	const costs = known(completed.map((run) => run.costUsd));
-	// A failure of the model under test counts against it. A failure of the simulated user, or of the
-	// replay itself, says nothing about the model.
+	// A failure of the model under test counts against it. A failure of the setup, of the simulated user
+	// or of the replay itself says nothing about the model.
 	const agentErrors = finished.filter(
 		(run) => run.status === 'failed' && run.stopReason === 'agent_error',
 	).length;
@@ -49,6 +49,7 @@ function aggregateModel(ref: ModelRef, isBaseline: boolean, runs: RunRow[]): Mod
 		// A completed run with no verdict is a run that the goal check did not grade.
 		inconclusive: completed.length - achieved - notAchieved,
 		failed: finished.length - completed.length,
+		graded,
 		achievedRate: graded === 0 ? null : achieved / graded,
 		costRuns: costs.length,
 		meanCostUsd: mean(costs),
@@ -138,8 +139,8 @@ function buildCases(runs: RunRow[], goalByThread: Map<string, string>): ModelCom
 
 /**
  * The report of a comparison, computed from its rows. Finished runs are completed or failed runs. The
- * achieved rate is achieved runs divided by achieved, not achieved and agent error runs. Inconclusive
- * runs and other failures are not in it, and the report shows them apart. Means use completed runs
+ * achieved rate is achieved runs divided by graded runs: achieved, not achieved and agent error runs.
+ * Inconclusive runs and other failures are not in it, and the report shows them apart. Means use completed runs
  * only, and a mean of an unknown value says how many runs it uses. The latency of a run is the time of
  * the model, without the time inside tool calls, so the recording runs count too.
  * A case shows the goal saved on its runs when the comparison started. `goalByThread` holds the
