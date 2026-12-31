@@ -5,7 +5,8 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentCreate extends BaseCommand {
 	static override description =
-		'Create a promotion environment for one direction on an existing provider, from JSON. The settings must match the direction. An environment with scope projects needs its own provider, which no other environment can use.';
+		'Create a promotion environment from JSON\n\n' +
+		'Use an existing provider and settings for one direction. Project environments need a dedicated provider.';
 
 	static override examples = [
 		'echo \'{"name":"Production","scope":"instance","providerId":"prov-1","remote":{"schemaVersion":1,"remoteUrl":"git@github.com:acme/flows.git"},"direction":"promote","settings":{"schemaVersion":1,"baseBranchName":"main","createBranchOnPromotion":false}}\' | <%= config.bin %> promotion-environment create --stdin',

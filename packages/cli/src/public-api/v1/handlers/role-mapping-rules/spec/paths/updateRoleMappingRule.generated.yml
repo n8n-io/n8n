@@ -11,7 +11,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the role mapping rule.
+    description: The ID of the role mapping rule
     name: roleMappingRuleId
     in: path
 requestBody:
@@ -23,14 +23,21 @@ requestBody:
           expression:
             type: string
             minLength: 1
+            description: Condition for a user to get the role. Write it as an n8n expression in double braces. `$claims` contains the claims from the identity provider.
+            example: "{{ $claims.groups.includes('admins') }}"
           role:
             type: string
             minLength: 1
             maxLength: 128
+            description: Slug of the role that the rule assigns. An `instance` rule needs a global role. A `project` rule needs a project role.
+            example: project:editor
           projectIds:
             type: array
             items:
               type: string
+            description: IDs of the projects where the rule assigns the role. This list replaces the current projects of the rule. Not allowed for an `instance` rule.
+            example:
+              - VmwOO9HeTEj20kxM
 responses:
   '200':
     description: Operation successful.

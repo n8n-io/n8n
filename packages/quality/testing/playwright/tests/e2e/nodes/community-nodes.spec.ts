@@ -1,4 +1,3 @@
-import { MANUAL_TRIGGER_NODE_NAME } from '../../../config/constants';
 import { test, expect } from '../../../fixtures/base';
 import customCredential from '../../../workflows/Custom_credential.json';
 import customNodeFixture from '../../../workflows/Custom_node.json';
@@ -55,49 +54,51 @@ test.describe(
 			});
 		});
 
-		test('should render and select community node', async ({ n8n }) => {
+		test('should add custom nodes and offer their credentials', async ({ n8n }) => {
 			await n8n.start.fromBlankCanvas();
 
-			await n8n.canvas.clickCanvasPlusButton();
-			await n8n.canvas.fillNodeCreatorSearchBar(CUSTOM_NODE_NAME);
-			await n8n.canvas.clickNodeCreatorItemName(CUSTOM_NODE_NAME);
-			await n8n.canvas.clickAddToWorkflowButton();
+			await test.step('should render and select community node', async () => {
+				await n8n.canvas.clickCanvasPlusButton();
+				await n8n.canvas.fillNodeCreatorSearchBar(CUSTOM_NODE_NAME);
+				await n8n.canvas.clickNodeCreatorItemName(CUSTOM_NODE_NAME);
+				await n8n.canvas.clickAddToWorkflowButton();
 
-			await expect(n8n.ndv.getNodeParameters()).toBeVisible();
+				await expect(n8n.ndv.getNodeParameters()).toBeVisible();
 
-			await expect(n8n.ndv.getParameterInputField('testProp')).toHaveValue('Some default');
-			await expect(n8n.ndv.getParameterInputField('resource')).toHaveValue('option2');
+				await expect(n8n.ndv.getParameterInputField('testProp')).toHaveValue('Some default');
+				await expect(n8n.ndv.getParameterInputField('resource')).toHaveValue('option2');
 
-			await n8n.ndv.selectOptionInParameterDropdown('resource', 'option4');
-			await expect(n8n.ndv.getParameterInputField('resource')).toHaveValue('option4');
-		});
+				await n8n.ndv.selectOptionInParameterDropdown('resource', 'option4');
+				await expect(n8n.ndv.getParameterInputField('resource')).toHaveValue('option4');
 
-		test('should render custom node with n8n credential', async ({ n8n }) => {
-			await n8n.start.fromBlankCanvas();
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
+				await n8n.ndv.clickBackToCanvasButton();
+			});
 
-			await n8n.canvas.clickNodeCreatorPlusButton();
-			await n8n.canvas.fillNodeCreatorSearchBar(CUSTOM_NODE_WITH_N8N_CREDENTIAL);
-			await n8n.canvas.clickNodeCreatorItemName(CUSTOM_NODE_WITH_N8N_CREDENTIAL);
-			await n8n.canvas.clickAddToWorkflowButton();
+			for (const { step, nodeName, credentialName } of [
+				{
+					step: 'should render custom node with n8n credential',
+					nodeName: CUSTOM_NODE_WITH_N8N_CREDENTIAL,
+					credentialName: 'Notion API',
+				},
+				{
+					step: 'should render custom node with custom credential',
+					nodeName: CUSTOM_NODE_WITH_CUSTOM_CREDENTIAL,
+					credentialName: 'Custom E2E Credential',
+				},
+			]) {
+				await test.step(step, async () => {
+					await n8n.canvas.clickNodeCreatorPlusButton();
+					await n8n.canvas.fillNodeCreatorSearchBar(nodeName);
+					await n8n.canvas.clickNodeCreatorItemName(nodeName);
+					await n8n.canvas.clickAddToWorkflowButton();
 
-			await n8n.ndv.clickCreateNewCredential();
+					await n8n.ndv.clickCreateNewCredential();
+					await expect(n8n.canvas.credentialModal.container).toContainText(credentialName);
 
-			await expect(n8n.canvas.credentialModal.container).toContainText('Notion API');
-		});
-
-		test('should render custom node with custom credential', async ({ n8n }) => {
-			await n8n.start.fromBlankCanvas();
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-
-			await n8n.canvas.clickNodeCreatorPlusButton();
-			await n8n.canvas.fillNodeCreatorSearchBar(CUSTOM_NODE_WITH_CUSTOM_CREDENTIAL);
-			await n8n.canvas.clickNodeCreatorItemName(CUSTOM_NODE_WITH_CUSTOM_CREDENTIAL);
-			await n8n.canvas.clickAddToWorkflowButton();
-
-			await n8n.ndv.clickCreateNewCredential();
-
-			await expect(n8n.canvas.credentialModal.container).toContainText('Custom E2E Credential');
+					await n8n.canvas.credentialModal.close();
+					await n8n.ndv.clickBackToCanvasButton();
+				});
+			}
 		});
 	},
 );

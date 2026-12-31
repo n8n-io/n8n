@@ -6,7 +6,7 @@ properties:
       - variable-unresolved
   name:
     type: string
-    description: Requirement name with no match in the target project or global scope.
+    description: Variable name missing from both the project and the instance.
   usedBy:
     type: array
     items:
@@ -15,4 +15,4 @@ required:
   - type
   - name
   - usedBy
-description: A variable reference that could not be resolved in the target project or the global scope, under `variableMissingMode=must-preexist`.
+description: '`variableMissingMode=must-preexist` requires this variable in the destination project or at the global level.'

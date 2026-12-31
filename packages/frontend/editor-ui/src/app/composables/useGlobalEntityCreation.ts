@@ -99,27 +99,23 @@ export const useGlobalEntityCreation = () => {
 		),
 	);
 
-	const disabledWorkflow = (scopes: Scope[] = []): boolean =>
-		sourceControlStore.preferences.branchReadOnly ||
-		!getResourcePermissions(scopes).workflow.create;
+	// The menu asks this for each project and each entity, so it reads one scope and
+	// does not build all resource permissions.
+	const isDisabled = (scopes: Scope[] = [], requiredScope: Scope): boolean =>
+		sourceControlStore.preferences.branchReadOnly || !scopes.includes(requiredScope);
 
-	const disabledCredential = (scopes: Scope[] = []): boolean =>
-		sourceControlStore.preferences.branchReadOnly ||
-		!getResourcePermissions(scopes).credential.create;
+	const disabledWorkflow = (scopes?: Scope[]) => isDisabled(scopes, 'workflow:create');
 
-	const disabledAgent = (scopes: Scope[] = []): boolean =>
-		sourceControlStore.preferences.branchReadOnly || !getResourcePermissions(scopes).agent?.create;
+	const disabledCredential = (scopes?: Scope[]) => isDisabled(scopes, 'credential:create');
+	const disabledAgent = (scopes?: Scope[]) => isDisabled(scopes, 'agent:create');
 
 	const isAgentsModuleActive = computed(() => settingsStore.isModuleActive(AGENTS_MODULE_NAME));
 	const isAppsModuleActive = computed(() => settingsStore.isAppsEnabled);
-	const disabledApp = (scopes: Scope[] = []): boolean =>
-		sourceControlStore.preferences.branchReadOnly || !getResourcePermissions(scopes).app?.create;
+	const disabledApp = (scopes?: Scope[]) => isDisabled(scopes, 'app:create');
 
 	// The flag and the admin switch.
 	const isMcpServersEnabled = computed(() => customMcpServersEnabled());
-	const disabledMcpServer = (scopes: Scope[] = []): boolean =>
-		sourceControlStore.preferences.branchReadOnly ||
-		!getResourcePermissions(scopes).mcpServer?.create;
+	const disabledMcpServer = (scopes?: Scope[]) => isDisabled(scopes, 'mcpServer:create');
 
 	const isInstanceAiAvailable = useInstanceAiAvailable();
 
@@ -133,9 +129,7 @@ export const useGlobalEntityCreation = () => {
 			: null,
 	);
 
-	const disabledDataTable = (scopes: Scope[] = []): boolean =>
-		sourceControlStore.preferences.branchReadOnly ||
-		!getResourcePermissions(scopes).dataTable?.create;
+	const disabledDataTable = (scopes?: Scope[]) => isDisabled(scopes, 'dataTable:create');
 
 	const variableScopeSubmenu = computed<BaseItem[]>(() => {
 		const readOnly = sourceControlStore.preferences.branchReadOnly;
@@ -161,7 +155,7 @@ export const useGlobalEntityCreation = () => {
 				id: `variable-${project.id}`,
 				title: project.name as string,
 				icon: isProjectIcon(project.icon) ? project.icon : DEFAULT_ICON,
-				disabled: readOnly || !getResourcePermissions(project.scopes).projectVariable?.create,
+				disabled: isDisabled(project.scopes, 'projectVariable:create'),
 			})),
 		];
 	});

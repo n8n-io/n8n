@@ -22,8 +22,7 @@ export class PromotePackageDto extends Z.class(
 		force: z.boolean().optional(),
 		expectedPreviewRevision: expectedPreviewRevisionSchema.meta({
 			description:
-				'The `revision` of the reviewed Promote check. The Promote reads the check again. ' +
-				'When it differs, the Promote returns status `preview-changed` and pushes nothing.',
+				'Send the `revision` from the promotion check. If the results change, n8n returns `preview-changed` and pushes nothing.',
 		}),
 		confirmMissingDependencies: confirmPromoteMissingDependenciesSchema,
 	},
@@ -71,7 +70,7 @@ const promotedResultSchema = z.object({
 	/** The push succeeded, but a follow-up step did not. The admin can finish it on the host. */
 	warnings: z.array(promotionPromoteWarningSchema).optional(),
 	missingDependencies: z.array(promotionMissingDependencySchema).meta({
-		description: 'The confirmed missing dependencies. The branch does not hold them.',
+		description: 'Dependencies you agreed to leave off the branch.',
 	}),
 });
 
@@ -109,15 +108,14 @@ export const applyPackageCountsSchema = z.object({
 	folders: z.object({
 		created: count(),
 		updated: count().meta({
-			description: 'Existing folders that Apply moved or renamed to match the branch.',
+			description: 'Folders moved or renamed to match the branch.',
 		}),
 		skipped: count(),
 		moved: count().meta({
-			description:
-				'Updated folders that Apply moved under another parent of their project. Included in `updated`.',
+			description: 'Folders moved to another parent. Included in `updated`.',
 		}),
 		renamed: count().meta({
-			description: 'Updated folders that Apply gave the name on the branch. Included in `updated`.',
+			description: 'Renamed folders. Included in `updated`.',
 		}),
 		removed: count(),
 	}),
@@ -126,8 +124,7 @@ export const applyPackageCountsSchema = z.object({
 		updated: count(),
 		skipped: count(),
 		moved: count().meta({
-			description:
-				'Updated workflows that Apply also moved to another folder of their project. Included in `updated`.',
+			description: 'Workflows moved within the project. Included in `updated`.',
 		}),
 		archived: count(),
 		deleted: count(),
@@ -174,29 +171,15 @@ export class ApplyPackageDto extends Z.class(
 	{ strict: true },
 ) {}
 
-const confirmApplyMissingDependenciesSchema = z
-	.boolean()
-	.optional()
-	.meta({
-		description:
-			'Continues without the entries of `check.missingDependencies` that have `blocking: false`. ' +
-			'Without it, such an entry returns status `blocked`. ' +
-			'Without `expectedPreviewRevision`, it covers every such entry when Continue runs, including those that are not in the reviewed result.',
-	});
+const confirmApplyMissingDependenciesSchema = z.boolean().optional().meta({
+	description:
+		'Continue without missing dependencies marked `blocking: false`. Without `expectedPreviewRevision`, you also confirm dependencies that went missing after your review.',
+});
 
-const confirmDestructiveChangesSchema = z
-	.boolean()
-	.optional()
-	.meta({
-		description:
-			'Also applies destructive data table changes, which a `destructive-change` conflict reports: ' +
-			'removed or retyped columns. The values in those columns are removed. ' +
-			'Rows and other columns are kept. ' +
-			'On a full apply, also deletes the team projects that a `project-deletion` conflict reports, ' +
-			'with everything in them. ' +
-			'Without `expectedPreviewRevision`, the confirmation covers every such change and deletion ' +
-			'when Continue runs, including those that are not in the reviewed result.',
-	});
+const confirmDestructiveChangesSchema = z.boolean().optional().meta({
+	description:
+		'Allow column removals and type changes. Both delete all values in those columns. An instance Apply also deletes team projects missing from the branch and all their contents, unless they have their own Apply environment. Without `expectedPreviewRevision`, you also confirm changes since your review, including deletion of new projects.',
+});
 
 /** Continue must name the source that the paused Apply reported. */
 export class ContinueApplyPackageDto extends Z.class(
@@ -216,12 +199,11 @@ export class ContinueApplyPackageDto extends Z.class(
 const applySelectionShape = {
 	workflowIds: promotionSelectedIdsSchema('workflowIds'),
 	folderIds: promotionSelectedIdsSchema('folderIds').meta({
-		description:
-			'Folders of the project on the branch. Apply creates a selected folder, or moves and renames it to match the branch.',
+		description: 'Folder IDs to create, move, or rename to match the branch.',
 	}),
 	credentialIds: promotionSelectedIdsSchema('credentialIds').meta({
 		description:
-			'Credentials of the project on the branch. Apply updates only the name, description and expressions of a selected credential, so its secrets stay. A credential that does not exist in the project blocks Apply.',
+			'IDs of existing project credentials. Apply updates their names, descriptions, and expressions. Secrets and settings stay unchanged. A missing credential blocks Apply.',
 	}),
 };
 
@@ -257,7 +239,7 @@ export const applyPackageResultSchema = z.discriminatedUnion('status', [
 			counts: applyPackageCountsSchema,
 			warnings: z.array(promotionApplyWarningSchema),
 			missingDependencies: z.array(promotionMissingDependencySchema).meta({
-				description: 'The confirmed missing dependencies. They are still missing on this instance.',
+				description: 'Dependencies you agreed to leave unresolved on this instance.',
 			}),
 		})
 		.meta({ id: 'PromotionAppliedResult' }),

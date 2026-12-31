@@ -155,8 +155,7 @@ export const promotionGitTokenAuthInputSchema = z
 	.object({
 		authType: z.literal('token'),
 		username: promotionUsernameSchema.optional().meta({
-			description:
-				'Required for plain Git token authentication. For GitLab, the service ignores this field and uses n8n for Git transport.',
+			description: 'Required for Git with a token. GitLab always uses `n8n` as the Git username.',
 		}),
 		password: promotionSecretSchema,
 	})

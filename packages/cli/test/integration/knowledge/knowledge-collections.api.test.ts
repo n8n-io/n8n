@@ -278,6 +278,31 @@ describe('knowledge collection routes', () => {
 		});
 	});
 
+	describe('GET /projects/:projectId/knowledge/collections/count', () => {
+		async function countProject(user: User) {
+			return await server
+				.authAgentFor(user)
+				.get(`/projects/${project.id}/knowledge/collections/count`);
+		}
+
+		it('counts the collections that the project owns, also when collections are off', async () => {
+			await create(editor, input({ name: 'Billing' }));
+			await create(editor, input({ name: 'Refunds' }));
+			const otherTeam = await createTeamProject('Sales', owner);
+			await create(owner, input({ name: 'Leads' }), otherTeam.id);
+			Container.get(KnowledgeConfig).collectionsEnabled = false;
+
+			const response = await countProject(viewer);
+
+			expect(response.status).toBe(200);
+			expect(response.body.data).toEqual({ count: 2 });
+		});
+
+		it('answers 403 to a user who is not in the project', async () => {
+			expect((await countProject(outsider)).status).toBe(403);
+		});
+	});
+
 	describe('GET /knowledge/collections', () => {
 		async function list(user: User) {
 			return await server.authAgentFor(user).get('/knowledge/collections');

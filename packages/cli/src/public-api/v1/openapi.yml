@@ -87,7 +87,7 @@ tags:
   - name: N8nPackage
     x-displayName: n8n Packages
     x-parent: InstanceOperations
-    description: Beta — breaking changes may still occur without major version bump.
+    description: Import and export n8n packages. This API is in beta.
   - name: NodeTypePolicy
     x-displayName: Node Type Policy
     x-parent: InstanceSettings
@@ -99,7 +99,7 @@ tags:
   - name: Promotions
     x-displayName: Promotions
     x-parent: InstanceOperations
-    description: Beta — breaking changes may still occur without major version bump.
+    description: Move changes between n8n instances through Git. This API is in beta.
   - name: Role
     x-displayName: Roles
     x-parent: AccessAndOrganization

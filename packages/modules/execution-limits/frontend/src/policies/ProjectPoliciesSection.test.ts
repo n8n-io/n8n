@@ -5,6 +5,8 @@ import { makeRestApiRequest } from '@n8n/rest-api-client';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { createPinia } from 'pinia';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { EXECUTION_LIMITS_POLICY_VIEW } from '../execution-limits.constants';
 import ProjectPoliciesSection from './ProjectPoliciesSection.vue';
 
 const { track } = vi.hoisted(() => ({ track: vi.fn() }));
@@ -49,7 +51,20 @@ const firstPage: ExecutionLimitPolicyListDto = {
 	nextCursor: null,
 };
 
-const renderSection = createComponentRenderer(ProjectPoliciesSection);
+const router = createRouter({
+	history: createMemoryHistory(),
+	routes: [
+		{
+			path: '/policies/:policyId',
+			name: EXECUTION_LIMITS_POLICY_VIEW,
+			component: { template: '<div />' },
+		},
+	],
+});
+
+const renderSection = createComponentRenderer(ProjectPoliciesSection, {
+	global: { plugins: [router], stubs: { RouterLink: false } },
+});
 const render = () => renderSection({ pinia: createPinia() });
 
 function respondWith(...pages: ExecutionLimitPolicyListDto[]) {
@@ -76,6 +91,16 @@ describe('ProjectPoliciesSection', () => {
 		expect(cards[1]).toHaveTextContent('Large team');
 		expect(cards[1]).toHaveTextContent('4 projects');
 		expect(cards[1]).toHaveTextContent('1.5k/wk');
+	});
+
+	it('links each card to the page of its policy', async () => {
+		respondWith(firstPage);
+		const { findByRole } = render();
+
+		expect(await findByRole('link', { name: 'Large team' })).toHaveAttribute(
+			'href',
+			'/policies/p2',
+		);
 	});
 
 	it('shows No limits yet for a policy with no maximum', async () => {

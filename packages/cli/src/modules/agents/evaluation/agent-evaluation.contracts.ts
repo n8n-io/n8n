@@ -85,6 +85,22 @@ export interface AgentMcpToolCallSettledContext extends McpToolCallSettledEvent 
 	serverName: string;
 }
 
+/** The guardrail check that a test chat simulates, and the call that it guards. */
+export interface GuardrailCheckCall {
+	guardrailName: string;
+	/** The guarded tool, or `model` for a check of a model call. */
+	toolName: string;
+	/** Absent for a check of a model call. */
+	toolCallId?: string;
+	stage: 'before' | 'after';
+}
+
+/** Runs the workflow of a guardrail check. Throws when the simulation could not serve it. */
+export type SimulateGuardrailCheck = <T>(
+	call: GuardrailCheckCall,
+	run: () => Promise<T>,
+) => Promise<T>;
+
 /**
  * Set on the review paths of a test chat and its sub-agents. The run takes each human review
  * as approved and does not start the review workflow, so no reviewer gets a request.
@@ -147,6 +163,11 @@ export interface AgentRuntimeInstrumentation {
 	 * Also applies to sub-agents. Set by test runs.
 	 */
 	disableProviderTools?: boolean;
+	/**
+	 * When set, the check workflows of guardrails run with `configureToolAdditionalData`, and this
+	 * runs around each of them. Set by test chats only: an evaluation runs its checks for real.
+	 */
+	simulateGuardrailCheck?: SimulateGuardrailCheck;
 	/**
 	 * The time `get_environment` reports instead of the real clock. Set by eval
 	 * runs of a case that pins its date. Also applies to sub-agents.

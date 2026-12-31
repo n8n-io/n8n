@@ -9,10 +9,10 @@ import { McpSettingsController } from '../mcp.settings.controller';
 
 const collectorModule = vi.hoisted(() => ({ loaded: false }));
 
-vi.mock('../prometheus-mcp-post-save-metrics.service', () => {
+vi.mock('../mcp-post-save-metrics.collector', () => {
 	collectorModule.loaded = true;
 	return {
-		PrometheusMcpPostSaveMetricsService: class PrometheusMcpPostSaveMetricsService {},
+		McpPostSaveMetricsCollector: class McpPostSaveMetricsCollector {},
 	};
 });
 
@@ -38,6 +38,6 @@ describe('McpModule', () => {
 		const [collector] = await new McpModule().prometheusMetrics();
 
 		expect(collectorModule.loaded).toBe(true);
-		expect(collector.name).toBe('PrometheusMcpPostSaveMetricsService');
+		expect(collector.name).toBe('McpPostSaveMetricsCollector');
 	});
 });

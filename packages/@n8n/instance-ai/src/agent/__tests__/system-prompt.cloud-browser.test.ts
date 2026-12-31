@@ -38,6 +38,12 @@ describe('getSystemPrompt — cloud browser', () => {
 		expect(section).not.toContain('n8n Assistant can reuse');
 	});
 
+	it('tells the model to ask before it continues a partial task', () => {
+		expect(cloudBrowserSection()).toContain(
+			'Say what is done and what is not done, and ask the user before you start another task for the rest.',
+		);
+	});
+
 	it('explains each state that a running browser task can have', () => {
 		const section = cloudBrowserSection();
 
@@ -58,6 +64,16 @@ describe('getSystemPrompt — cloud browser', () => {
 		expect(cloudBrowserSection()).toContain(
 			'When a listed task has the same goal, do not start a second one',
 		);
+	});
+
+	it('tells the model when to cancel a task', () => {
+		const section = cloudBrowserSection();
+
+		expect(section).toContain(
+			'call `workflow_builder_task_control` with `action: "cancel-task"` and the `taskId` from `<running-tasks>`',
+		);
+		expect(section).toContain('In all other cases, ask the user before you cancel');
+		expect(section).toContain('Never cancel a task only because it has waited for a long time');
 	});
 
 	it('names the start tool when the cloud browser is on', () => {

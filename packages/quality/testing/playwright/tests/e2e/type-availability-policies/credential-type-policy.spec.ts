@@ -7,6 +7,7 @@ import {
 	manualRunOutcome,
 	POLICY_PROPAGATION,
 	prepareTypePolicyInstance,
+	typePolicyTestConfig,
 	publishOutcome,
 	saveMovedNodes,
 	headerAuthCredential,
@@ -24,15 +25,7 @@ import type { ApiHelpers } from '../../../services/api-helper';
 import type { TypePolicyApiHelper } from '../../../services/type-policy-api-helper';
 import { policyRule as rule } from '../../../services/type-policy-api-helper';
 
-// An instance policy applies to every credential on the instance, so the spec needs its own.
-test.use({
-	capability: {
-		env: {
-			TEST_ISOLATION: 'credential-type-policies',
-			N8N_ENABLED_MODULES: 'type-availability-policies',
-		},
-	},
-});
+test.use(typePolicyTestConfig);
 
 async function findType(api: ApiHelpers, projectId: string, credentialType: string) {
 	return await findAvailability(

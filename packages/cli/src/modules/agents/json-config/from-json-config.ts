@@ -252,6 +252,7 @@ export async function buildFromJson(
 		config.skills ?? [],
 		options.skills ?? {},
 		createRuntimeSkillRegistry,
+		options.previewChat === true,
 	);
 	agent.instructions(buildInstructions(config, options));
 
@@ -505,6 +506,7 @@ function getConfiguredSkillSource(
 	refs: AgentJsonSkillConfig[],
 	skills: Record<string, AgentSkill>,
 	createRegistry: (skills: RuntimeSkill[]) => RuntimeSkillSource['registry'],
+	checkSkillUpdates: boolean,
 ): RuntimeSkillSource {
 	const seen = new Set<string>();
 	const configured: RuntimeSkill[] = [];
@@ -536,6 +538,11 @@ function getConfiguredSkillSource(
 	const skillsById = new Map(configured.map((skill) => [skill.id, skill]));
 	return {
 		registry: createRegistry(configured),
+		// A load_skill result in the thread can be out of date after a skill save,
+		// a version pin change or a removal. Check every skill the model loaded.
+		...(checkSkillUpdates
+			? { shouldAppendSkillUpdates: () => true, includeSkillContentInUpdates: true }
+			: {}),
 		loadSkill: async (skillId) => (await Promise.resolve(skillsById.get(skillId))) ?? null,
 		loadFile: async (skillId, filePath) => {
 			const reference = referencesBySkillId.get(skillId)?.get(filePath);

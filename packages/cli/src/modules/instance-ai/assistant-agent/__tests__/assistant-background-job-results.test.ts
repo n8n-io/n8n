@@ -1,3 +1,5 @@
+import { CLOUD_BROWSER_SUMMARY_RECOMMENDED_MAX_LENGTH } from '@n8n/instance-ai';
+
 import type { SystemAgentEndedBackgroundJob } from '@/modules/agents/system-agents/system-agent.types';
 import { cleanStoredUserMessage } from '@/modules/instance-ai/internal-messages';
 
@@ -39,6 +41,19 @@ describe('cloudBrowserJobOutcome', () => {
 			'Page loaded. Failed: the first sign-in, so I tried again.\nsucceeded: I read the page',
 			'succeeded',
 		],
+		['partial: I read 3 of 5 pages', 'partial'],
+		['**partial:** I read 3 of 5 pages', 'partial'],
+		['Page 3 is open.partial: I read 3 of 5 pages', 'partial'],
+		['Page 3 is open.succeeded (partial): I read 3 of 5 pages', 'partial'],
+		['Page 3 is open.succeeded (partly): I read 3 of 5 pages', 'partial'],
+		['succeeded (partial): I read 3 of 5 pages', 'partial'],
+		['**succeeded** (partially): I read 3 of 5 pages', 'partial'],
+		['succeeded (all 5 pages): I read the prices', 'succeeded'],
+		// The first label is the outcome when the report starts with it.
+		['partial: I read 3 pages.\nfailed: page 4 did not load', 'partial'],
+		// "Partial" can also start a normal sentence.
+		['Partial page loaded.succeeded: I read 5 pages', 'succeeded'],
+		['Partial list of prices is on the page', 'unreported'],
 		['I checked the page and 3 checks failed: see the list', 'unreported'],
 		['I looked at the page and the price is 10 EUR', 'unreported'],
 		['', 'unreported'],
@@ -176,15 +191,25 @@ describe('formatBackgroundJobResults', () => {
 	});
 
 	it('cuts a long report, and says so outside the untrusted data', () => {
-		const message = formatBackgroundJobResults([job({ result: `succeeded: ${'a'.repeat(5000)}` })]);
+		const message = formatBackgroundJobResults([
+			job({ result: `succeeded: ${'a'.repeat(8_000)}` }),
+		]);
 
-		expect(message).not.toContain('a'.repeat(4000));
+		expect(message).not.toContain('a'.repeat(8_000));
 		expect(message).toContain(
-			'The report was cut after 4000 of its 5011 characters. Tell the user that the end is missing.',
+			'The report was cut after 8000 of its 8011 characters. Tell the user that the end is missing.',
 		);
 		expect(message.indexOf('The report was cut')).toBeGreaterThan(
 			message.lastIndexOf('untrusted_data'),
 		);
+	});
+
+	it('keeps a report complete when it is only a little longer than the agent was asked for', () => {
+		const report = `succeeded: ${'a'.repeat(CLOUD_BROWSER_SUMMARY_RECOMMENDED_MAX_LENGTH)} END`;
+		const message = formatBackgroundJobResults([job({ result: report })]);
+
+		expect(message).toContain(report);
+		expect(message).not.toContain('The report was cut');
 	});
 
 	it('keeps a title from closing its task or the block', () => {

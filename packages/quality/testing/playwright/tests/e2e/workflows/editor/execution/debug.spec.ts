@@ -13,10 +13,7 @@ test.describe(
 		const FAILING_WORKFLOW = 'Test_workflow_4_executions_view.json';
 		const FAILING_WORKFLOW_TRIGGER = "On clicking 'execute'";
 
-		// Constants to avoid magic strings
-		const URLS = {
-			SUCCESS: 'https://postman-echo.com/get?foo1=bar1&foo2=bar2',
-		};
+		const TRIGGER = 'When clicking ‘Execute workflow’';
 
 		const NOTIFICATIONS = {
 			EXECUTION_IMPORTED: 'Execution data imported',
@@ -27,16 +24,6 @@ test.describe(
 		test.beforeEach(async ({ n8n }) => {
 			await n8n.api.enableFeature('debugInEditor');
 		});
-
-		// Helper function to create basic workflow
-		async function createBasicWorkflow(n8n: n8nPage, url: string) {
-			await n8n.start.fromBlankCanvas();
-			await n8n.canvas.addNode('Manual Trigger');
-			await n8n.canvas.addNode('HTTP Request');
-			await n8n.ndv.fillParameterInput('URL', url);
-			await n8n.canvas.waitForSaveWorkflowCompleted();
-			await n8n.ndv.close();
-		}
 
 		// Helper function to import the last failed execution for debugging
 		async function importLastExecutionForDebugging(n8n: n8nPage) {
@@ -117,7 +104,7 @@ test.describe(
 
 			// Disable the failing node again so the next run succeeds
 			await n8n.canvas.toggleNodeEnabled('Error');
-			await n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvas.waitForWorkflowSaved();
 
 			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(NOTIFICATIONS.SUCCESSFUL, {
 				timeout: 10_000,
@@ -126,16 +113,13 @@ test.describe(
 		});
 
 		test('should handle pinned data conflicts during execution import', async ({ n8n }) => {
-			await createBasicWorkflow(n8n, URLS.SUCCESS);
-			// Generous timeouts: these runs wait on a real request to an external host
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(NOTIFICATIONS.SUCCESSFUL, {
-				timeout: 10_000,
-			});
-			await n8n.canvasComposer.pinNodeData('HTTP Request');
-
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(NOTIFICATIONS.SUCCESSFUL, {
-				timeout: 10_000,
-			});
+			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
+				'manual-trigger-with-pinned-set.json',
+			);
+			const { executionId } = await n8n.api.workflows.runManually(workflowId, TRIGGER);
+			await n8n.api.workflows.waitForExecutionById(executionId);
+			await n8n.start.fromExistingWorkflow(workflowId);
+			await expect(n8n.canvas.getNodePinnedStatusIndicator('Edit Fields')).toBeVisible();
 
 			// Go to executions and try to copy execution to editor
 			await n8n.canvas.clickExecutionsTab();
@@ -148,14 +132,13 @@ test.describe(
 			// Try again and CONFIRM
 			await n8n.executions.clickLastExecutionItem();
 			await n8n.executions.clickCopyToEditorButton();
+			const debugUrl = n8n.page.waitForURL(/\/debug/);
 			await n8n.executions.handlePinnedNodesConfirmation('Unpin');
-
-			expect(n8n.page.url()).toContain('/debug');
+			await debugUrl;
 
 			// Verify pinned status
-			const pinnedNodeNames = await n8n.canvas.getPinnedNodeNames();
-			expect(pinnedNodeNames).not.toContain('HTTP Request');
-			expect(pinnedNodeNames).toContain('When clicking ‘Execute workflow’');
+			await expect(n8n.canvas.getNodePinnedStatusIndicator(TRIGGER)).toBeVisible();
+			await expect(n8n.canvas.getNodePinnedStatusIndicator('Edit Fields')).toBeHidden();
 		});
 	},
 );

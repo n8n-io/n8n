@@ -1,24 +1,14 @@
 import type { IWorkflowBase } from 'n8n-workflow';
 
 import { makeScheduleTriggerWorkflow } from './schedule-trigger-workflow';
+import { durableScheduleTestConfig, INSTANCE_TIMEZONE } from './scheduler-test-config';
 import { test, expect } from '../../../fixtures/base';
 
 // Instance timezone set to a non-UTC zone. A workflow that leaves its timezone on
 // the `'DEFAULT'` sentinel must have it resolved to the instance timezone when the
 // durable path builds the trigger item; the bug was `'DEFAULT'` leaking straight
 // into `moment.tz`, which silently resolves an unknown zone to UTC.
-const INSTANCE_TIMEZONE = 'America/New_York';
-
-test.use({
-	capability: {
-		env: {
-			N8N_SCHEDULER_ENABLED: 'true',
-			N8N_USE_WORKFLOW_PUBLICATION_SERVICE: 'true',
-			N8N_SCHEDULER_EXECUTOR_INTERVAL: '1',
-			GENERIC_TIMEZONE: INSTANCE_TIMEZONE,
-		},
-	},
-});
+test.use(durableScheduleTestConfig);
 
 test.describe(
 	'Schedule Trigger timezone (durable scheduler)',

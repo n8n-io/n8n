@@ -2,7 +2,7 @@ import { Logger } from '@n8n/backend-common';
 import type { OperationContext } from '@n8n/db';
 import {
 	OwnershipTransferHandlerRegistry,
-	type AfterUserDeleted,
+	type AfterCommitCallback,
 	type UserDeletionContext,
 } from '@n8n/backend-services';
 import {
@@ -86,12 +86,13 @@ export class OwnershipTransferService {
 	 * Transfer all resources owned by the given projects to the destination
 	 * project. Workflows, credentials, folders and handler-registered module
 	 * resources move in a single transaction; post-commit side effects
-	 * (cache invalidation) follow after the transaction commits.
+	 * (cache invalidation, module callbacks) follow after the transaction commits.
 	 */
 	async transferAllResources(fromProjectIds: string[], toProjectId: string): Promise<void> {
 		const transferredWorkflowIds: string[] = [];
+		const afterCommitCallbacks: AfterCommitCallback[] = [];
 
-		await this.userRepository.manager.transaction(async (trx) => {
+		await this.userRepository.runInTransaction({}, async (trx, ctx) => {
 			for (const fromProjectId of fromProjectIds) {
 				transferredWorkflowIds.push(
 					...(await this.workflowService.transferAll(fromProjectId, toProjectId, trx)),
@@ -100,14 +101,39 @@ export class OwnershipTransferService {
 				await this.folderService.transferAllFoldersToProject(fromProjectId, toProjectId, trx);
 
 				for (const handler of this.transferHandlers.getAll()) {
-					await handler.transferAll(fromProjectId, toProjectId, trx);
+					const afterCommit = await handler.transferAll(fromProjectId, toProjectId, trx, ctx);
+					if (afterCommit) {
+						afterCommitCallbacks.push(afterCommit);
+					}
 				}
 			}
 		});
 
 		// The transfer re-homed these workflows, so their cached owner project is
 		// stale; invalidate after commit so ownership lookups re-read the DB.
-		await this.ownershipService.invalidateWorkflowProjectCacheByIds(transferredWorkflowIds);
+		try {
+			await this.ownershipService.invalidateWorkflowProjectCacheByIds(transferredWorkflowIds);
+		} catch (error) {
+			this.logger.warn(
+				'Failed to invalidate the workflow project cache after an ownership transfer',
+				{
+					toProjectId,
+					error: ensureError(error),
+				},
+			);
+		}
+
+		// The transfer is already saved. If this work fails, we only log the error.
+		for (const afterCommitCallback of afterCommitCallbacks) {
+			try {
+				await afterCommitCallback();
+			} catch (error) {
+				this.logger.error('Module work after an ownership transfer failed', {
+					toProjectId,
+					error: ensureError(error),
+				});
+			}
+		}
 	}
 
 	/**
@@ -147,8 +173,8 @@ export class OwnershipTransferService {
 		userId: string,
 		personalProjectId: string,
 		ctx: OperationContext,
-	): Promise<AfterUserDeleted> {
-		const afterCommits: AfterUserDeleted[] = [];
+	): Promise<AfterCommitCallback> {
+		const afterCommits: AfterCommitCallback[] = [];
 		for (const handler of this.transferHandlers.getAll()) {
 			const afterCommit = await handler.finalizeUserDeletion?.(userId, personalProjectId, ctx);
 			if (afterCommit) {

@@ -26,10 +26,10 @@ parameters:
     in: query
   - schema:
       type: string
-      description: Project identifier to filter insights by project.
+      description: Project identifier to filter insights by project
       example: VmwOO9HeTEj20kxM
     required: false
-    description: Project identifier to filter insights by project.
+    description: Project identifier to filter insights by project
     name: projectId
     in: query
 responses:

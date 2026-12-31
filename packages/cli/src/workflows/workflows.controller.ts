@@ -195,10 +195,11 @@ export class WorkflowsController {
 			const workflowWithMetaData =
 				await enterpriseWorkflowService.addOwnerSharingsAndAccountKinds(workflow);
 
-			await enterpriseWorkflowService.addCredentialsToWorkflow(workflowWithMetaData, req.user);
-
-			const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
-			const checksum = await calculateWorkflowChecksum(workflow);
+			const [scopes, checksum] = await Promise.all([
+				this.workflowService.getWorkflowScopes(req.user, workflowId),
+				calculateWorkflowChecksum(workflow),
+				enterpriseWorkflowService.addCredentialsToWorkflow(workflowWithMetaData, req.user),
+			]);
 			const [withCustomFields] = await this.customFieldValues.addTo('workflow', [
 				workflowWithMetaData,
 			]);
@@ -230,8 +231,10 @@ export class WorkflowsController {
 			);
 		}
 
-		const scopes = await this.workflowService.getWorkflowScopes(req.user, workflowId);
-		const checksum = await calculateWorkflowChecksum(workflow);
+		const [scopes, checksum] = await Promise.all([
+			this.workflowService.getWorkflowScopes(req.user, workflowId),
+			calculateWorkflowChecksum(workflow),
+		]);
 
 		const [workflowWithMetaData] = await this.customFieldValues.addTo('workflow', [
 			this.enterpriseWorkflowService.addOwnerAndSharings(workflow),

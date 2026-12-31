@@ -5,7 +5,11 @@ import type {
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
-import { createMockEnterpriseSettings, mockNodeTypeDescription } from '@/__tests__/mocks';
+import {
+	createMockEnterpriseSettings,
+	createTestWorkflow,
+	mockNodeTypeDescription,
+} from '@/__tests__/mocks';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
@@ -23,7 +27,7 @@ import { WORKFLOW_PUBLISH_MODAL_KEY, EnterpriseEditionFeature } from '@/app/cons
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { MANUAL_TRIGGER_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { STORES } from '@n8n/stores';
-import type { INodeUi } from '@/Interface';
+import type { INodeUi, IWorkflowDb } from '@/Interface';
 import type { IUsedCredential } from '@/features/credentials/credentials.types';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { createTestProject } from '@/features/collaboration/projects/__tests__/utils';
@@ -714,6 +718,101 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 		});
 	});
 
+	describe('After a version is restored', () => {
+		const publishedNode: INodeUi = { ...triggerNode, parameters: { path: 'orders' } };
+
+		/** A restore saves the content as a new version, so its ID differs from the live version. */
+		const loadRestoredWorkflow = (content: Partial<IWorkflowDb> = {}) => {
+			workflowDocumentStore.hydrate(
+				createTestWorkflow({
+					id: defaultWorkflowProps.id,
+					versionId: 'version-restored',
+					activeVersionId: 'version-live',
+					activeVersion: {
+						...createMockActiveVersion('version-live'),
+						nodes: [publishedNode],
+						connections: {},
+						nodeGroups: [],
+						settings: { engineType: 'v1' },
+					} as IWorkflowDb['activeVersion'],
+					nodes: [publishedNode],
+					connections: {},
+					nodeGroups: [],
+					...content,
+				}),
+			);
+			uiStore.markStateClean();
+		};
+
+		it('shows no unpublished changes when the restored content is the published content', () => {
+			loadRestoredWorkflow();
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('workflow-active-version-indicator').className).toMatch(
+				/indicatorPublished/,
+			);
+			expect(getByTestId('workflow-open-publish-modal-button')).toHaveTextContent('Published');
+			expect(getByTestId('workflow-open-publish-modal-button')).toHaveAttribute(
+				'aria-disabled',
+				'true',
+			);
+		});
+
+		it('shows unpublished changes when the restored content is a different version', () => {
+			loadRestoredWorkflow({ nodes: [{ ...publishedNode, parameters: { path: 'invoices' } }] });
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('workflow-active-version-indicator').className).toMatch(
+				/indicatorChanges/,
+			);
+			expect(getByTestId('workflow-open-publish-modal-button')).not.toHaveAttribute(
+				'aria-disabled',
+				'true',
+			);
+		});
+
+		it('shows unpublished changes again after an edit', async () => {
+			loadRestoredWorkflow();
+			const { getByTestId } = renderComponent();
+			expect(getByTestId('workflow-active-version-indicator').className).toMatch(
+				/indicatorPublished/,
+			);
+
+			uiStore.markStateDirty();
+
+			await waitFor(() =>
+				expect(getByTestId('workflow-active-version-indicator').className).toMatch(
+					/indicatorChanges/,
+				),
+			);
+			expect(getByTestId('workflow-open-publish-modal-button')).not.toHaveAttribute(
+				'aria-disabled',
+				'true',
+			);
+		});
+
+		it('requires a review to retry a failed publication, because the restored version is new', async () => {
+			const openModalSpy = vi.spyOn(uiStore, 'openModalWithData');
+			setWorkflowReviewGates({ alwaysRequired: true });
+			await setServerReviewRequirement('instance');
+			settingsStore.settings = { ...settingsStore.settings, useWorkflowPublicationService: true };
+			loadRestoredWorkflow();
+			setHomeProjectType('team');
+			workflowDocumentStore.setPublicationStatus({ status: 'failed' });
+
+			const { getByTestId, findByRole } = renderComponent();
+			const publishButton = getByTestId('workflow-open-publish-modal-button');
+			expect(publishButton).toHaveTextContent('Submit for review');
+
+			await userEvent.click(publishButton);
+
+			expect(await findByRole('dialog', { name: 'Submit for review' })).toBeInTheDocument();
+			expect(openModalSpy).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('Publish button visibility', () => {
 		it('should be hidden when user lacks workflow:publish and workflow:update permission', () => {
 			const { queryByTestId } = renderComponent({
@@ -1253,6 +1352,22 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			const { queryByTestId } = renderComponent();
 
 			expect(queryByTestId('workflow-open-publish-modal-button')).toHaveAttribute(
+				'aria-disabled',
+				'true',
+			);
+		});
+
+		it('should show publish button disabled when the only trigger is a manual trigger', () => {
+			useNodeTypesStore().setNodeTypes([
+				mockNodeTypeDescription({ name: MANUAL_TRIGGER_NODE_TYPE, group: ['trigger'] }),
+			]);
+			workflowDocumentStore.setNodes([{ ...triggerNode, type: MANUAL_TRIGGER_NODE_TYPE }]);
+			expect(workflowDocumentStore.workflowTriggerNodes).toHaveLength(1);
+			uiStore.markStateDirty();
+
+			const { getByTestId } = renderComponent();
+
+			expect(getByTestId('workflow-open-publish-modal-button')).toHaveAttribute(
 				'aria-disabled',
 				'true',
 			);
@@ -2160,18 +2275,6 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			mockUnpublishWorkflowFromHistory.mockClear();
 			mockUnpublishWorkflowFromHistory.mockResolvedValue(true);
 			mockShowMessage.mockClear();
-		});
-
-		it('should be available when active version exists', () => {
-			setupEnabledPublishButton();
-			const { container } = renderComponent();
-			expect(container).toBeInTheDocument();
-		});
-
-		it('should not be available when no active version exists', () => {
-			workflowDocumentStore.setActiveState({ activeVersionId: null, activeVersion: null });
-			const { container } = renderComponent();
-			expect(container).toBeInTheDocument();
 		});
 
 		it('should be disabled when user lacks workflow:unpublish permission', async () => {

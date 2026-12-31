@@ -3,6 +3,7 @@ import type { PlaywrightTestConfig } from '@playwright/test';
 import os from 'os';
 import path from 'path';
 
+import { DISABLE_CATALOG_AND_VERSION_CHECKS_ENV } from './config/catalog-and-version-checks';
 import { getProjects } from './playwright-projects';
 import { defineQualityConfig, qualityReporters } from './quality-config';
 import { getBackendUrl, getFrontendUrl, getPortFromUrl, getReadinessUrl } from './utils/url-helper';
@@ -90,6 +91,7 @@ if (BACKEND_URL && !SKIP_WEB_SERVER) {
 			N8N_METRICS: 'true',
 			N8N_RESTRICT_FILE_ACCESS_TO: '',
 			N8N_DYNAMIC_BANNERS_ENABLED: 'false',
+			...DISABLE_CATALOG_AND_VERSION_CHECKS_ENV,
 			...getTestEnv(),
 		},
 	});

@@ -1,6 +1,7 @@
 import type { INodeProperties } from 'n8n-workflow';
 
 import {
+	LDAP_DEFAULT_CONFIGURATION,
 	LOGSTREAMING_CB_DEFAULT_FAILURE_WINDOW_MS,
 	LOGSTREAMING_CB_DEFAULT_MAX_FAILURES,
 } from '@n8n/constants';
@@ -109,7 +110,54 @@ const globalRoleField: Partial<INodeProperties> = {
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
 
+const communityPackageField: Partial<INodeProperties> = {
+	displayName: 'Package Name or ID',
+	type: 'options',
+	typeOptions: { loadOptionsMethod: 'getCommunityPackages' },
+	description:
+		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+};
+
 const customFieldsExclude = 'Custom fields are behind a feature flag; node support comes later';
+
+const roleField = (typeOptions: INodeProperties['typeOptions']): Partial<INodeProperties> => ({
+	displayName: 'Role Name or ID',
+	type: 'options',
+	typeOptions,
+	default: '',
+	description:
+		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+});
+
+const customRoleField = roleField({ loadOptionsMethod: 'getCustomRoles' });
+
+const roleScopesField = (typeParameter: string): Partial<INodeProperties> => ({
+	displayName: 'Scope Names or IDs',
+	type: 'multiOptions',
+	typeOptions: {
+		loadOptionsMethod: 'getRoleScopes',
+		loadOptionsDependsOn: [typeParameter],
+	},
+	default: [],
+	description:
+		'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+});
+
+const teamProjectsField: Partial<INodeProperties> = {
+	displayName: 'Project Names or IDs',
+	type: 'multiOptions',
+	typeOptions: { loadOptionsMethod: 'getTeamProjects' },
+	default: [],
+	description:
+		'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+};
+
+// In a text field, the editor changes a text with double braces to an n8n expression. Then the node
+// would evaluate $claims, but only the instance can evaluate it, at sign-in.
+const claimExpressionField: Partial<INodeProperties> = {
+	typeOptions: { editor: 'jsEditor', rows: 2 },
+	hint: "Keep the double braces, for example {{ $claims.groups.includes('admins') }}",
+};
 
 interface Overrides {
 	'*'?: { fields: Fields };
@@ -135,7 +183,6 @@ export const overrides = {
 	'*': {
 		fields: {
 			workflowId: workflowIdLocator,
-			aiPreferenceId: { displayName: 'AI Preference ID' },
 			idempotencyKey: {
 				hint: 'Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}',
 			},
@@ -162,10 +209,9 @@ export const overrides = {
 		fields: { daysAbandonedWorkflow: { default: 90 } },
 	},
 
-	getInstalledPackages: { exclude: 'Not reviewed yet' },
-	installPackage: { exclude: 'Not reviewed yet' },
-	uninstallPackage: { exclude: 'Not reviewed yet' },
-	updatePackage: { exclude: 'Not reviewed yet' },
+	getInstalledPackages: { default: true },
+	uninstallPackage: { fields: { name: communityPackageField } },
+	updatePackage: { fields: { name: communityPackageField } },
 
 	getCredentials: { default: true },
 	updateCredential: {
@@ -197,7 +243,7 @@ export const overrides = {
 
 	listDataTables: { default: true },
 
-	getDiscover: { exclude: 'Not reviewed yet' },
+	getDiscover: { default: true, splitItems: true, fields: { include: { default: 'schemas' } } },
 
 	getTestRuns: {
 		default: true,
@@ -249,7 +295,7 @@ export const overrides = {
 		},
 	},
 
-	getInsightsSummary: { exclude: 'Not reviewed yet' },
+	getInsightsSummary: { default: true },
 
 	createLogStreamingDestination: {
 		flatten: 'circuitBreaker',
@@ -342,17 +388,64 @@ export const overrides = {
 	updatePromotionProvider: { exclude: 'Beta API' },
 	updatePromotionSettings: { exclude: 'Beta API' },
 
-	createRole: { exclude: 'Not reviewed yet' },
-	deleteRole: { exclude: 'Not reviewed yet' },
-	getAllRoles: { exclude: 'Not reviewed yet' },
-	getRole: { exclude: 'Not reviewed yet' },
-	updateRole: { exclude: 'Not reviewed yet' },
+	createRole: { fields: { scopes: { ...roleScopesField('roleType'), required: false } } },
+	deleteRole: {
+		fields: {
+			roleSlug: customRoleField,
+			reassignRoleSlug: {
+				...globalRoleField,
+				displayName: 'Reassign Users to Role Name or ID',
+				hint: 'Only for a global role. The API key also needs the user:changeRole scope.',
+			},
+		},
+	},
+	getAllRoles: {
+		default: true,
+		fields: { withUsageCount: { default: true } },
+	},
+	getRole: {
+		fields: {
+			roleSlug: roleField({ loadOptionsMethod: 'getAllRoles' }),
+			withUsageCount: { default: true },
+		},
+	},
+	updateRole: {
+		fields: {
+			roleSlug: customRoleField,
+			description: { required: false, hint: 'Leave empty to remove the current description' },
+			scopes: {
+				...roleScopesField('roleSlug'),
+				hint: 'Replaces all scopes of the role',
+			},
+		},
+	},
 
-	createRoleMappingRule: { exclude: 'Not reviewed yet' },
-	deleteRoleMappingRule: { exclude: 'Not reviewed yet' },
-	getRoleMappingRules: { exclude: 'Not reviewed yet' },
-	moveRoleMappingRule: { exclude: 'Not reviewed yet' },
-	updateRoleMappingRule: { exclude: 'Not reviewed yet' },
+	createRoleMappingRule: {
+		topLevel: ['projectIds'],
+		fields: {
+			expression: claimExpressionField,
+			role: roleField({
+				loadOptionsMethod: 'getRoleMappingRuleRoles',
+				loadOptionsDependsOn: ['type'],
+			}),
+			projectIds: {
+				...teamProjectsField,
+				required: true,
+				displayOptions: { show: { type: ['project'] } },
+			},
+		},
+	},
+	getRoleMappingRules: { default: true, fields: { type: { default: 'instance' } } },
+	updateRoleMappingRule: {
+		fields: {
+			expression: claimExpressionField,
+			role: roleField({ loadOptionsMethod: 'getRoleMappingRuleRoles' }),
+			projectIds: {
+				...teamProjectsField,
+				hint: 'Only for a project rule. Replaces all projects of the rule.',
+			},
+		},
+	},
 
 	getSecurityPolicy: { default: true },
 	updateSecurityPolicy: {
@@ -364,10 +457,35 @@ export const overrides = {
 		},
 	},
 
-	getLdapConfiguration: { exclude: 'Not reviewed yet' },
-	getLdapSync: { exclude: 'Not reviewed yet' },
-	runLdapSync: { exclude: 'Not reviewed yet' },
-	updateLdapConfiguration: { exclude: 'Not reviewed yet' },
+	getLdapConfiguration: { default: true },
+	runLdapSync: { fields: { type: { default: 'dry' } } },
+	updateLdapConfiguration: {
+		fields: {
+			loginEnabled: {
+				default: true,
+				hint: 'If you turn this off, n8n deletes the LDAP identities of all users',
+			},
+			loginLabel: { placeholder: 'LDAP Username or email address' },
+			connectionUrl: { placeholder: 'ldap.example.com' },
+			connectionSecurity: { default: LDAP_DEFAULT_CONFIGURATION.connectionSecurity },
+			connectionPort: { default: LDAP_DEFAULT_CONFIGURATION.connectionPort },
+			baseDn: { placeholder: 'dc=example,dc=com' },
+			bindingAdminDn: { placeholder: 'cn=admin,dc=example,dc=com', required: false },
+			bindingAdminPassword: { typeOptions: { password: true }, required: false },
+			firstNameAttribute: { placeholder: 'givenName' },
+			lastNameAttribute: { placeholder: 'sn' },
+			emailAttribute: { placeholder: 'mail' },
+			loginIdAttribute: { placeholder: 'mail' },
+			ldapIdAttribute: { placeholder: 'uid' },
+			userFilter: { placeholder: '(objectClass=inetOrgPerson)', required: false },
+			synchronizationInterval: { default: LDAP_DEFAULT_CONFIGURATION.synchronizationInterval },
+			searchTimeout: { default: LDAP_DEFAULT_CONFIGURATION.searchTimeout },
+			enforceEmailUniqueness: { default: LDAP_DEFAULT_CONFIGURATION.enforceEmailUniqueness },
+			linkExistingAccountsByEmail: {
+				default: LDAP_DEFAULT_CONFIGURATION.linkExistingAccountsByEmail,
+			},
+		},
+	},
 
 	getOtelSettings: {
 		default: true,
@@ -398,11 +516,59 @@ export const overrides = {
 		},
 	},
 
-	getOidcConfiguration: { exclude: 'Not reviewed yet' },
-	setOidcConfiguration: { exclude: 'Not reviewed yet' },
+	getOidcConfiguration: { default: true },
+	setOidcConfiguration: {
+		fields: {
+			clientSecret: { typeOptions: { password: true } },
+			discoveryEndpoint: {
+				placeholder: 'https://accounts.google.com/.well-known/openid-configuration',
+			},
+			prompt: { default: 'select_account' },
+			authenticationContextClassReference: { hint: 'For example ["mfa", "pwd"]' },
+			additionalScopes: { required: false },
+		},
+	},
 
-	getSamlConfiguration: { exclude: 'Not reviewed yet' },
-	updateSamlConfiguration: { exclude: 'Not reviewed yet' },
+	getSamlConfiguration: { default: true },
+	updateSamlConfiguration: {
+		fields: {
+			mapping: {
+				default: JSON.stringify(
+					{
+						email: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress',
+						firstName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/firstname',
+						lastName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/lastname',
+						userPrincipalName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn',
+						emailVerified: '',
+						n8nInstanceRole: '',
+						n8nProjectRoles: [],
+					},
+					null,
+					2,
+				),
+			},
+			metadata: { typeOptions: { rows: 4 }, required: false },
+			metadataUrl: { placeholder: 'https://idp.example.com/metadata', required: false },
+			loginBinding: { default: 'redirect' },
+			loginLabel: { required: false },
+			wantAssertionsSigned: { default: true },
+			wantMessageSigned: { default: true },
+			signingPrivateKey: { typeOptions: { password: true, rows: 4 }, required: false },
+			signingCertificate: { typeOptions: { rows: 4 }, required: false },
+			acsBinding: { default: 'post' },
+			signatureConfig: {
+				default: JSON.stringify(
+					{
+						prefix: 'ds',
+						location: { reference: '/samlp:Response/saml:Issuer', action: 'after' },
+					},
+					null,
+					2,
+				),
+			},
+			relayState: { required: false },
+		},
+	},
 
 	createSkill: { exclude: 'Not reviewed yet' },
 	deleteSkill: { exclude: 'Not reviewed yet' },
@@ -410,9 +576,27 @@ export const overrides = {
 	listSkills: { exclude: 'Not reviewed yet' },
 	updateSkill: { exclude: 'Not reviewed yet' },
 
-	getSourceControlStatus: { exclude: 'Not reviewed yet' },
-	pullSourceControl: { exclude: 'Not reviewed yet' },
-	pushSourceControl: { exclude: 'Not reviewed yet' },
+	getSourceControlStatus: {
+		default: true,
+		splitItems: true,
+		fields: { direction: { default: 'push' } },
+	},
+	pullSourceControl: {
+		fields: {
+			autoPublish: {
+				description:
+					'Which imported workflows to publish. None keeps the local published state. All publishes all imported workflows. Published publishes only the workflows that were published before the import.',
+			},
+		},
+	},
+	pushSourceControl: {
+		splitItems: true,
+		fields: {
+			fileNames: {
+				hint: 'For example [{"id": "2tUt1wbLX592XDdX", "type": "workflow"}]',
+			},
+		},
+	},
 
 	getTags: { default: true },
 

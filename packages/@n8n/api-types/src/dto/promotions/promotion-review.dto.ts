@@ -69,11 +69,11 @@ export type PromotionReviewTab = z.infer<typeof promotionReviewTabSchema>;
 export const promotionReviewItemSchema = z.object({
 	id: z.string(),
 	state: promotionReviewTabSchema.meta({
-		description: 'The Inbox tab of the review. `closed` covers the merged and the closed reviews.',
+		description: 'Inbox tab. `closed` includes merged and closed reviews.',
 	}),
 	reviewState: promotionReviewStateSchema.meta({
 		description:
-			'The state of the review. `open` and `changes_requested` come from the Git host. `merged` and `closed` are final.',
+			'The Git host reports `open` and `changes_requested`. `merged` and `closed` are final.',
 	}),
 	/** The Git host of the review, such as GitLab. */
 	reviewType: promotionReviewTypeSchema,
@@ -85,16 +85,16 @@ export const promotionReviewItemSchema = z.object({
 	approver: reviewUserSchema.nullable(),
 	remoteError: promotionReviewRemoteErrorSchema.nullable().meta({
 		description:
-			'Why the Git host data is missing. Then `title`, `webUrl` and `headCommitSha` are NULL, and `hasConflicts` is false without a check. NULL when the Git host answered.',
+			"Why n8n couldn't read the merge request, or `null` on success. On error, `title`, `webUrl`, and `headCommitSha` are `null`. n8n sets `hasConflicts` to `false` without checking.",
 	}),
 	headCommitSha: z.string().nullable().meta({
 		description:
-			'The head of the merge request on the Git host. It differs from `runCommitSha` after a push on the Git host.',
+			'Latest commit on the merge request. A later push can make it differ from `runCommitSha`.',
 	}),
 	runCommitSha: z
 		.string()
 		.nullable()
-		.meta({ description: 'The commit that n8n pushed in the newest promotion.' }),
+		.meta({ description: 'Commit n8n pushed in the latest promotion.' }),
 	hasConflicts: z.boolean(),
 	createdAt: z.string(),
 	updatedAt: z.string(),

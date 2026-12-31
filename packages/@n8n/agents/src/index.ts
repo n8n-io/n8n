@@ -332,6 +332,7 @@ export {
 	isHostInstruction,
 	isLlmMessage,
 	isRuntimeContextCue,
+	isRuntimeSkillUpdate,
 } from './sdk/message';
 export {
 	createContextCueProvider,

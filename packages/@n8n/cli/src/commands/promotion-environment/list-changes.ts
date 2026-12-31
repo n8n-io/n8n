@@ -10,7 +10,8 @@ const MAX_LISTED_WORKFLOWS = 3;
 
 export default class PromotionEnvironmentListChanges extends BaseCommand {
 	static override description =
-		'Preview what Promote or Apply changes in a project: its projects, folders, workflows, credentials, data tables, variables and tags. The table lists each changed resource with its ID, so you can select it. Select workflows with --workflow, folders with --folder and credentials with --credential. Data tables and variables come with the workflows in USEDBY. A credential also shows the workflows that use it. After the table, the command lists the missing dependencies of the workflows by group, and for Promote the warnings. It names the project of a dependency only in the group "In another project". Use --json for the full preview, including the revision for --expected-preview-revision.';
+		'Preview changes to a project before promoting or applying\n\n' +
+		'Use the IDs in the table with --workflow, --folder, or --credential. USEDBY shows which workflows use each dependency. Review missing dependencies and warnings below the table. Use --json to get the full preview and the revision for --expected-preview-revision.';
 
 	static override examples = [
 		'<%= config.bin %> promotion-environment list-changes proj-abc promote',

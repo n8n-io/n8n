@@ -6,31 +6,31 @@ export const ldapConfigurationFieldDocs = {
 		example: false,
 	},
 	loginLabel: {
-		description: 'Label shown on the LDAP login button.',
+		description: 'Label shown on the LDAP login button',
 		example: 'LDAP',
 	},
 	connectionUrl: {
-		description: 'LDAP server URL.',
-		example: 'ldap://ldap.example.com',
+		description: 'Host name or IP address of the LDAP server, without a protocol or a port',
+		example: 'ldap.example.com',
 	},
 	allowUnauthorizedCerts: {
-		description: 'Whether to allow unauthorized (self-signed) certificates.',
+		description: 'Whether to connect even if SSL certificate validation is not possible',
 		example: false,
 	},
 	connectionSecurity: {
-		description: 'TLS/SSL security mode for the LDAP connection.',
+		description: 'TLS/SSL security mode for the LDAP connection',
 		example: 'none',
 	},
 	connectionPort: {
-		description: 'LDAP server port.',
+		description: 'LDAP server port',
 		example: 389,
 	},
 	baseDn: {
-		description: 'Base DN for LDAP search queries.',
+		description: 'Base DN for LDAP search queries',
 		example: 'dc=example,dc=com',
 	},
 	bindingAdminDn: {
-		description: 'DN of the LDAP admin user for binding.',
+		description: 'DN of the LDAP admin user for binding',
 		example: 'cn=admin,dc=example,dc=com',
 	},
 	bindingAdminPassword: {
@@ -38,23 +38,23 @@ export const ldapConfigurationFieldDocs = {
 			'Password for the LDAP admin user. Redacted on GET; returns the blanking placeholder when a password is stored, empty string when unset. Send the blanking placeholder from a prior GET to keep the stored password unchanged.',
 	},
 	firstNameAttribute: {
-		description: "LDAP attribute mapped to the user's first name.",
+		description: "LDAP attribute mapped to the user's first name",
 		example: 'givenName',
 	},
 	lastNameAttribute: {
-		description: "LDAP attribute mapped to the user's last name.",
+		description: "LDAP attribute mapped to the user's last name",
 		example: 'sn',
 	},
 	emailAttribute: {
-		description: "LDAP attribute mapped to the user's email.",
+		description: "LDAP attribute mapped to the user's email",
 		example: 'mail',
 	},
 	loginIdAttribute: {
-		description: 'LDAP attribute used for login (usually the same as emailAttribute).',
+		description: 'LDAP attribute used for login (usually the same as emailAttribute)',
 		example: 'mail',
 	},
 	ldapIdAttribute: {
-		description: 'LDAP attribute that uniquely identifies a user.',
+		description: 'LDAP attribute that uniquely identifies a user',
 		example: 'uid',
 	},
 	userFilter: {
@@ -63,7 +63,7 @@ export const ldapConfigurationFieldDocs = {
 		example: '(objectClass=inetOrgPerson)',
 	},
 	synchronizationEnabled: {
-		description: 'Whether automatic LDAP synchronization is enabled.',
+		description: 'Whether automatic LDAP synchronization is enabled',
 		example: false,
 	},
 	synchronizationInterval: {
@@ -72,11 +72,11 @@ export const ldapConfigurationFieldDocs = {
 		example: 60,
 	},
 	searchPageSize: {
-		description: 'Number of LDAP entries to fetch per search page.',
+		description: 'Number of LDAP entries to fetch per search page',
 		example: 1000,
 	},
 	searchTimeout: {
-		description: 'LDAP search timeout in seconds.',
+		description: 'LDAP search timeout in seconds',
 		example: 60,
 	},
 	enforceEmailUniqueness: {

@@ -172,6 +172,18 @@ export function renderFindings(title, findings) {
 	];
 }
 
+/** The line of a PR body that lists the packages that the PR adds to an image, or no line. */
+export function renderNewPackages(packages) {
+	const names = [...new Set(packages)];
+	return names.length > 0
+		? [`New packages: ${names.map((name) => `\`${name}\``).join(', ')}.`, '']
+		: [];
+}
+
+/** The packages that a result adds to the image on any platform. */
+export const addedPackages = (result) =>
+	result.platforms.flatMap((platform) => platform.addedPackages ?? []);
+
 /** The Markdown body of the pin PR. */
 export function renderBody(results, { group, runUrl }) {
 	const lines = [];
@@ -230,9 +242,7 @@ export function renderBody(results, { group, runUrl }) {
 				`The newest digest \`${digestOf(result.notPinned.newest)}…\` ${notPinnedReason(result.notPinned)}. This PR pins the newest earlier digest of the tag that passed the publisher check and the ${gateHours}-hour gate.`,
 				'',
 			);
-		const added = [...new Set(result.platforms.flatMap((platform) => platform.addedPackages))];
-		if (added.length > 0)
-			lines.push(`New packages: ${added.map((name) => `\`${name}\``).join(', ')}.`, '');
+		lines.push(...renderNewPackages(addedPackages(result)));
 		const removed = removedFindings(result);
 		if (removed.length === 0) {
 			lines.push(

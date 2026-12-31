@@ -386,6 +386,9 @@ const submitDescribedByAttrs = computed(() =>
 		: {},
 );
 const submitTooltip = computed(() => {
+	if (state.value === 'blocked') {
+		return i18n.baseText('promotions.reviewBlocker.description');
+	}
 	if (!submitBlockedReason.value) {
 		// A ready preview with no actionable changes has no callout, so the tooltip is the only hint.
 		if (state.value !== 'ready' || actionableChanges.value !== 0) return undefined;

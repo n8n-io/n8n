@@ -10,16 +10,19 @@ test.describe(
 			await n8n.start.fromBlankCanvas();
 		});
 
-		test('should make a request with a URL and receive a response', async ({ n8n }) => {
+		test('should make a request with a URL and receive a response', async ({
+			n8n,
+			internalUrl,
+		}) => {
 			await n8n.canvas.addNode('Manual Trigger');
 			await n8n.canvas.addNode('HTTP Request', { closeNDV: false });
 
 			await n8n.ndv.setupHelper.httpRequest({
-				url: 'https://catfact.ninja/fact',
+				url: `${internalUrl}/healthz`,
 			});
 			await n8n.ndv.execute();
 
-			await expect(n8n.ndv.outputPanel.get()).toContainText('fact');
+			await expect(n8n.ndv.outputPanel.get()).toContainText(/status\s*ok/);
 		});
 
 		test.describe('Credential-only HTTP Request Node variants', () => {

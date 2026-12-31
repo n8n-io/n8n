@@ -11,6 +11,7 @@ import {
 	newIssue,
 	put,
 	str,
+	textLimitError,
 	unindexIssue,
 	uuid,
 	viewer,
@@ -42,39 +43,95 @@ const MAX_QUERY_BYTES = 2048;
 const MAX_PAGE = 50;
 
 /**
- * Root fields that this Gym does not serve, and the reference Gym or a list of the node reads. They
- * get a 501.
+ * Root fields from the Linear node and the reference Gym that have no handler here.
+ * A field can be valid on one root type but not the other.
  */
-const UNSERVED_FIELDS = new Set([
-	'organization',
-	'user',
-	'team',
-	'workflowState',
-	'issueLabel',
-	'comment',
-	'comments',
-	'attachment',
-	'attachments',
-	'customers',
-	'customerNeeds',
-	'initiatives',
-	'issueArchive',
-	'issueUnarchive',
-	'project',
-	'projects',
-	'webhook',
-	'webhooks',
-	'cycles',
-	'webhookCreate',
-	'webhookUpdate',
-	'webhookDelete',
-	'issueLabelCreate',
-	'issueRelations',
-	'projectCreate',
-	'fileUpload',
-	'commentUpdate',
-	'commentDelete',
-]);
+const UNSERVED_FIELDS = {
+	query: new Set([
+		'attachment',
+		'attachments',
+		'comment',
+		'comments',
+		'customView',
+		'customViews',
+		'customer',
+		'customerNeed',
+		'customerNeeds',
+		'customers',
+		'cycle',
+		'cycles',
+		'document',
+		'documents',
+		'initiative',
+		'initiatives',
+		'issueLabel',
+		'issueRelations',
+		'organization',
+		'project',
+		'projectMilestone',
+		'projectStatuses',
+		'projectUpdate',
+		'projects',
+		'release',
+		'releasePipelines',
+		'releases',
+		'searchIssues',
+		'team',
+		'user',
+		'webhook',
+		'webhooks',
+		'workflowState',
+	]),
+	mutation: new Set([
+		'attachmentCreate',
+		'attachmentDelete',
+		'commentDelete',
+		'commentUpdate',
+		'customViewCreate',
+		'customViewDelete',
+		'customViewUpdate',
+		'customerCreate',
+		'customerDelete',
+		'customerNeedCreate',
+		'customerNeedDelete',
+		'customerNeedUpdate',
+		'customerUpdate',
+		'cycleArchive',
+		'cycleUpdate',
+		'documentCreate',
+		'documentDelete',
+		'documentUpdate',
+		'fileUpload',
+		'initiativeArchive',
+		'initiativeCreate',
+		'initiativeDelete',
+		'initiativeUpdate',
+		'issueArchive',
+		'issueLabelCreate',
+		'issueLabelDelete',
+		'issueLabelUpdate',
+		'issueRelationCreate',
+		'issueRelationDelete',
+		'issueUnarchive',
+		'projectCreate',
+		'projectDelete',
+		'projectMilestoneCreate',
+		'projectMilestoneDelete',
+		'projectMilestoneUpdate',
+		'projectUpdate',
+		'projectUpdateArchive',
+		'projectUpdateCreate',
+		'projectUpdateUpdate',
+		'releaseCreate',
+		'releaseDelete',
+		'releaseUpdate',
+		'teamMembershipCreate',
+		'teamMembershipDelete',
+		'webhookCreate',
+		'webhookDelete',
+		'webhookUpdate',
+	]),
+};
 
 export function handleGraphql(context: ServiceContext, request: ParsedRequest): ServiceReply {
 	const body = request.fields;
@@ -96,7 +153,12 @@ export function handleGraphql(context: ServiceContext, request: ParsedRequest): 
 			'GraphQL operations must contain a non-empty `query`.',
 		);
 	}
-	if (Buffer.byteLength(query) > MAX_QUERY_BYTES) {
+	const vars = isRecord(body.variables) ? body.variables : {};
+	const doc = parseDocument(query, vars);
+	// Inline text can exceed the query limit. The request body limit still applies.
+	const acceptsText =
+		doc?.op === 'mutation' && ['issueCreate', 'issueUpdate', 'commentCreate'].includes(doc.field);
+	if (!acceptsText && Buffer.byteLength(query) > MAX_QUERY_BYTES) {
 		return gqlError(
 			400,
 			'GRAPHQL_PARSE_FAILED',
@@ -104,8 +166,6 @@ export function handleGraphql(context: ServiceContext, request: ParsedRequest): 
 			'Query too long or invalid escape',
 		);
 	}
-	const vars = isRecord(body.variables) ? body.variables : {};
-	const doc = parseDocument(query, vars);
 	if (!doc) {
 		return gqlError(
 			400,
@@ -114,14 +174,14 @@ export function handleGraphql(context: ServiceContext, request: ParsedRequest): 
 			'Failed to parse GraphQL document',
 		);
 	}
-	if (UNSERVED_FIELDS.has(doc.field)) {
+	const reply = doc.op === 'query' ? runQuery(context, doc) : runMutation(context, doc);
+	if (reply) return reply;
+	if (UNSERVED_FIELDS[doc.op].has(doc.field)) {
 		return notImplemented(
 			'Linear',
 			`does not support the GraphQL field ${doc.field} yet. It supports the issues, teams, users and comments of the Linear node`,
 		);
 	}
-	const reply = doc.op === 'query' ? runQuery(context, doc) : runMutation(context, doc);
-	if (reply) return reply;
 	return gqlError(
 		400,
 		'GRAPHQL_VALIDATION_FAILED',
@@ -380,8 +440,18 @@ function runMutation(context: ServiceContext, doc: Doc): ServiceReply | undefine
 	}
 }
 
+function issueText(context: ServiceContext, doc: Doc) {
+	const title = argStr(doc, 'title', Infinity);
+	const description = argStr(doc, 'description', Infinity);
+	const error =
+		textLimitError(context, 'title', title) ?? textLimitError(context, 'description', description);
+	return error ? { error: badInput(error) } : { title, description };
+}
+
 function issueCreate(context: ServiceContext, doc: Doc): ServiceReply {
-	const title = argStr(doc, 'title', 256);
+	const text = issueText(context, doc);
+	if (text.error) return text.error;
+	const { title, description } = text;
 	if (title === undefined) return badInput('title is required');
 	const teamId = argStr(doc, 'teamId', 64);
 	if (teamId === undefined) return badInput('teamId is required');
@@ -393,7 +463,7 @@ function issueCreate(context: ServiceContext, doc: Doc): ServiceReply {
 	const issue = newIssue(context, team, viewer(context)?.id ?? '', now);
 	Object.assign(issue, {
 		title,
-		description: argStr(doc, 'description', 512) ?? '',
+		description: description ?? '',
 		assigneeId: argStr(doc, 'assigneeId', 64) ?? '',
 		projectId: argStr(doc, 'projectId', 64) ?? '',
 		dueDate: argStr(doc, 'dueDate', 32) ?? '',
@@ -409,6 +479,8 @@ function issueCreate(context: ServiceContext, doc: Doc): ServiceReply {
 function issueUpdate(context: ServiceContext, doc: Doc): ServiceReply {
 	const found = issueArgument(context, doc);
 	if ('error' in found) return found.error;
+	const text = issueText(context, doc);
+	if (text.error) return text.error;
 	const old = found.issue;
 	const teamId = argStr(doc, 'teamId', 64) ?? str(old.teamId);
 	if (!context.store.get(KIND.team, teamId)) return entityNotFound('Entity not found: Team');
@@ -426,8 +498,8 @@ function issueUpdate(context: ServiceContext, doc: Doc): ServiceReply {
 	const issue: StoredRecord = {
 		...old,
 		...labels,
-		title: argStr(doc, 'title', 256) ?? old.title,
-		description: argStr(doc, 'description', 512) ?? old.description,
+		title: text.title ?? old.title,
+		description: text.description ?? old.description,
 		teamId,
 		stateId: stateId ?? old.stateId,
 		assigneeId: argStr(doc, 'assigneeId', 64) ?? old.assigneeId,
@@ -443,7 +515,9 @@ function issueUpdate(context: ServiceContext, doc: Doc): ServiceReply {
 function commentCreate(context: ServiceContext, doc: Doc): ServiceReply {
 	const issueId = argStr(doc, 'issueId', 64);
 	if (issueId === undefined) return badInput('issueId is required');
-	const body = argStr(doc, 'body', 512);
+	const body = argStr(doc, 'body', Infinity);
+	const error = textLimitError(context, 'body', body);
+	if (error) return badInput(error);
 	if (body === undefined) return badInput('body is required');
 	const issue = findIssue(context, issueId);
 	if (!issue) return entityNotFound('Entity not found: Issue');
