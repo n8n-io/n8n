@@ -1,0 +1,53 @@
+packages/modules/promotions/frontend/src/composables/usePromotionGitHostDiscovery.test.ts
+  s_2736508dcf635d::t_912bcfee76d149 22,38-41
+packages/cli/src/modules/n8n-packages/entities/agent/__tests__/agent.exporter.test.ts
+  s_2736508dcf635d::t_912bcfee76d149 162-169
+packages/@n8n/api-types/src/dto/packages/__tests__/import-result.dto.test.ts
+  s_2736508dcf635d::t_56b79a85f46921 5-7,22-24
+  s_2736508dcf635d::t_912bcfee76d149 3-4,8-21,25-26
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.test.ts
+  s_2736508dcf635d::t_490da4e7a8acc5 507,510-516
+  s_2736508dcf635d::t_dbf3b640d6c4e5 508-509,517-519
+packages/cli/src/modules/n8n-packages/__tests__/export-workflow.integration.test.ts
+  s_2736508dcf635d::t_912bcfee76d149 799,810-811
+  s_2736508dcf635d::t_64cc95a8dd40db 812
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-apply-check.dto.test.ts
+  s_2736508dcf635d::t_912bcfee76d149 124,127
+packages/cli/src/modules/n8n-packages/entities/skill/__tests__/skill-snapshot-plan.test.ts
+  s_2736508dcf635d::t_912bcfee76d149 287-293
+packages/cli/src/modules/n8n-packages/entities/agent/__tests__/agent-requirements.extractor.test.ts
+  s_2736508dcf635d::t_912bcfee76d149 25,39,234-244
+  s_2736508dcf635d::t_294f00eab07fee 245
+packages/@n8n/cli/src/__tests__/package-import.test.ts
+  s_2736508dcf635d::t_56b79a85f46921 262-269
+packages/cli/src/modules/n8n-packages/__tests__/import-credential-conflict.integration.test.ts
+  s_2736508dcf635d::t_912bcfee76d149 300,312
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/missing-node-type-mode.test.ts
+  s_2736508dcf635d::t_912bcfee76d149 87
+packages/@n8n/cli/src/__tests__/package-import-selection.test.ts
+  s_2736508dcf635d::t_56b79a85f46921 138-145
+packages/cli/src/modules/n8n-packages/__tests__/preferences.integration.test.ts
+  s_2736508dcf635d::t_912bcfee76d149 747
+  s_2736508dcf635d::t_56b79a85f46921 754-756
+packages/@n8n/cli/src/__tests__/promotion-command-wiring.test.ts
+  s_2736508dcf635d::t_912bcfee76d149 217-222,229
+packages/@n8n/cli/src/__tests__/promotion-confirm-missing-dependencies.test.ts
+  s_2736508dcf635d::t_912bcfee76d149 264
+  s_2736508dcf635d::t_56b79a85f46921 273-275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "14106793e5ac69b94096593f9e73892d8a864a06",
+  "prompts": {},
+  "sessions": {
+    "s_2736508dcf635d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c77c-3d74-7c30-b859-46bf590ad483",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

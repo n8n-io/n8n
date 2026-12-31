@@ -1,0 +1,139 @@
+packages/cli/src/modules/n8n-packages/spec/__tests__/skill-snapshot.schema.test.ts
+  s_2736508dcf635d::t_c0661607a5cf69 82-83
+  s_2736508dcf635d::t_911e8f9464338b 75-81
+packages/@n8n/api-types/src/dto/packages/__tests__/export-package-request.dto.test.ts
+  s_2736508dcf635d::t_d47f671dbedb58 41-42,48-49,55-56
+packages/modules/promotions/frontend/src/composables/usePromotionChangeCount.test.ts
+  s_2736508dcf635d::t_a69ed8b1ea892d 74-94
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.service.test.ts
+  s_2736508dcf635d::t_c5e18c925be199 1645-1650
+packages/cli/src/modules/n8n-packages/__tests__/agent-import-identities.integration.test.ts
+  s_2736508dcf635d::t_d47f671dbedb58 69-72
+  s_2736508dcf635d::t_df9b6334beb97a 59,68,73
+packages/cli/src/modules/n8n-packages/__tests__/import-workflow-with-variables.integration.test.ts
+  s_2736508dcf635d::t_d47f671dbedb58 502-523
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_2736508dcf635d::t_c5e18c925be199 367,2349,2817
+  s_2736508dcf635d::t_b51202f82e644a 2350-2351,2813-2816,2818-2844
+  s_2736508dcf635d::t_5452923338822f 2845
+packages/cli/src/modules/n8n-packages/__tests__/import-package.integration.test.ts
+  s_2736508dcf635d::t_c0661607a5cf69 1506,1508,1526
+  s_2736508dcf635d::t_d47f671dbedb58 374-377,380-381,383,386,399,401-403,2120-2161,2383-2386,2388-2416,2418-2421,2423-2431
+  s_2736508dcf635d::t_3492ab48e8063c 373,398,802-803,809-816,819-831,2119,2162-2163,2177,2182,2188,2191-2192
+  s_2736508dcf635d::t_71559aae5f5f3f 1527,1544-1550
+  s_2736508dcf635d::t_8fef716d3bad67 379,382,385,390,400
+  s_2736508dcf635d::t_35326f352207d1 758-801
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.test.ts
+  s_2736508dcf635d::t_23396394eb5701 355,372
+packages/@n8n/cli/src/__tests__/promotion-confirm-missing-dependencies.test.ts
+  s_2736508dcf635d::t_d47f671dbedb58 713-719,721-725
+packages/cli/src/modules/n8n-packages/entities/variable/__tests__/variable.exporter.test.ts
+  s_2736508dcf635d::t_911e8f9464338b 138-171,367-399
+packages/cli/src/modules/n8n-packages/__tests__/agent-import-application.integration.test.ts
+  s_2736508dcf635d::t_df9b6334beb97a 64,1905-1916,1920-1961,1965-1979
+  s_2736508dcf635d::t_d47f671dbedb58 1917-1919,1962-1964,2544-2567
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-apply-check.dto.test.ts
+  s_2736508dcf635d::t_8ef40ac391c82b 95,105-106,124-129,174-176,192,194-195
+  s_2736508dcf635d::t_d47f671dbedb58 96-104,177-191,193
+  s_2736508dcf635d::t_5a09e4d31555b1 223,226
+  s_2736508dcf635d::t_b4f6b1d3b63244 224-225
+  s_2736508dcf635d::t_e492b20dc5e2d4 196
+packages/cli/src/modules/n8n-packages/__tests__/import-credential-conflict.integration.test.ts
+  s_2736508dcf635d::t_c0661607a5cf69 906,908
+  s_2736508dcf635d::t_911e8f9464338b 853-860,862-870,872-878,880-886,888-896,898-903,907,909-916,918-926,928-933
+packages/cli/test/integration/public-api/n8n-packages-import-selection.test.ts
+  s_2736508dcf635d::t_df9b6334beb97a 40,249-299
+  s_2736508dcf635d::t_d47f671dbedb58 300-302
+  s_2736508dcf635d::t_574d322c4d5109 303-304
+packages/modules/inbox/frontend/src/promotions/PromotionReviewDetail.test.ts
+  s_2736508dcf635d::t_23396394eb5701 344-345,379-383
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environment-lock.service.test.ts
+  s_2736508dcf635d::t_c5e18c925be199 60
+packages/cli/src/modules/n8n-packages/engine/__tests__/n8n-package-parser.agent.test.ts
+  s_2736508dcf635d::t_911e8f9464338b 221-237,324-337
+packages/cli/src/modules/n8n-packages/__tests__/export-agent-selection.integration.test.ts
+  s_2736508dcf635d::t_df9b6334beb97a 315-317,319-321,325-328,334-335,554-566
+  s_2736508dcf635d::t_d47f671dbedb58 318,322-324,329-333
+  s_2736508dcf635d::t_0ffe4615a0ce85 567
+packages/modules/promotions/frontend/src/promotionPreview.tree.test.ts
+  s_2736508dcf635d::t_a69ed8b1ea892d 93-95
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_2736508dcf635d::t_a69ed8b1ea892d 2727,2756-2761,2953-2967,2969-2980
+  s_2736508dcf635d::t_23396394eb5701 1438,1983,2726,2728-2755,2762-2792,2968,3012-3023,3025,3027-3029,3031-3034
+  s_2736508dcf635d::t_3e362e7fc16a5b 2793,2981
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_2736508dcf635d::t_b51202f82e644a 988-1017,1065-1083,1085-1091,1093-1111,1560-1562
+  s_2736508dcf635d::t_c5e18c925be199 987,1557
+packages/cli/src/modules/n8n-packages/__tests__/export-project.integration.test.ts
+  s_2736508dcf635d::t_911e8f9464338b 416-419
+  s_2736508dcf635d::t_c0661607a5cf69 414-415,420-421
+packages/@n8n/cli/src/__tests__/client.test.ts
+  s_2736508dcf635d::t_d47f671dbedb58 70-75,80-82
+  s_2736508dcf635d::t_8ef40ac391c82b 79
+packages/cli/src/modules/n8n-packages/__tests__/skill-selection.integration.test.ts
+  s_2736508dcf635d::t_3492ab48e8063c 1003-1023,1026-1066
+  s_2736508dcf635d::t_d47f671dbedb58 1024-1025
+packages/modules/promotions/frontend/src/components/PromotionGitHostSelect.test.ts
+  s_2736508dcf635d::t_a69ed8b1ea892d 153-154
+  s_2736508dcf635d::t_2cbb31a0c433b3 158,169
+  s_2736508dcf635d::t_5a09e4d31555b1 159
+  s_2736508dcf635d::t_eb03bd2d62c369 168,182
+  s_2736508dcf635d::t_23396394eb5701 152,157,164
+packages/@n8n/api-types/src/dto/packages/__tests__/import-package-request.dto.test.ts
+  s_2736508dcf635d::t_d47f671dbedb58 30
+packages/cli/src/modules/promotions.ee/__tests__/promotion-preview.revision.test.ts
+  s_2736508dcf635d::t_c5e18c925be199 41,48-50
+  s_2736508dcf635d::t_c67bfeef1ffed8 51
+packages/cli/src/modules/n8n-packages/__tests__/export-workflow-with-data-tables.integration.test.ts
+  s_2736508dcf635d::t_71559aae5f5f3f 22-25,123-136
+  s_2736508dcf635d::t_c0661607a5cf69 62
+packages/@n8n/cli/src/__tests__/promotion-environment-operations.test.ts
+  s_2736508dcf635d::t_8ef40ac391c82b 936-944
+packages/cli/src/modules/n8n-packages/__tests__/import-folders.integration.test.ts
+  s_2736508dcf635d::t_df9b6334beb97a 7,18-19,457-481
+  s_2736508dcf635d::t_ddf66bf384c4da 482-483
+packages/cli/test/integration/public-api/n8n-packages-import.test.ts
+  s_2736508dcf635d::t_df9b6334beb97a 592-610
+packages/cli/test/integration/public-api/n8n-packages-export-agents.test.ts
+  s_2736508dcf635d::t_283bdc5248f8d5 164-167
+  s_2736508dcf635d::t_df9b6334beb97a 233
+  s_2736508dcf635d::t_d47f671dbedb58 244-247
+  s_2736508dcf635d::t_bd2fdb7b0f248f 138,168
+packages/@n8n/api-types/src/dto/packages/__tests__/credential.schema.test.ts
+  s_2736508dcf635d::t_5a09e4d31555b1 5,13
+  s_2736508dcf635d::t_b4f6b1d3b63244 14-15
+  s_2736508dcf635d::t_8ef40ac391c82b 16
+packages/@n8n/cli/src/__tests__/promotion-provider-discovery.test.ts
+  s_2736508dcf635d::t_8ef40ac391c82b 104-114
+packages/cli/src/modules/n8n-packages/__tests__/import-projects.integration.test.ts
+  s_2736508dcf635d::t_d47f671dbedb58 396-398
+packages/cli/src/modules/n8n-packages/__tests__/export-workflow.integration.test.ts
+  s_2736508dcf635d::t_23396394eb5701 330
+  s_2736508dcf635d::t_df9b6334beb97a 316,337,345,516-521,535,550,555
+  s_2736508dcf635d::t_d47f671dbedb58 329,333-336,338,522-534,536-549,551-554,556-561
+  s_2736508dcf635d::t_a69ed8b1ea892d 331-332
+  s_2736508dcf635d::t_911e8f9464338b 98,129-133
+  s_2736508dcf635d::t_3c1d8fd0736a05 562-563
+packages/cli/src/modules/n8n-packages/entities/skill/__tests__/skill-snapshot-plan.test.ts
+  s_2736508dcf635d::t_df9b6334beb97a 363,386
+  s_2736508dcf635d::t_d47f671dbedb58 364-385
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.test.ts
+  s_2736508dcf635d::t_a69ed8b1ea892d 402-407
+  s_2736508dcf635d::t_23396394eb5701 408
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bd2d99f680fe52737d04576bdba4c4277fbc6b6d",
+  "prompts": {},
+  "sessions": {
+    "s_2736508dcf635d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c77c-3d74-7c30-b859-46bf590ad483",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

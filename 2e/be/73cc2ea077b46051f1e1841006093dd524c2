@@ -1,0 +1,52 @@
+packages/cli/src/workflows/triggers/__tests__/trigger-execution-context.factory.test.ts
+  s_4c8ab4c984960e::t_8d93ad2bb219eb 164,256,300,335,376,412,474,476-494,496-498,500-507,509-511,513-518,520-528,530-536,538
+  s_4c8ab4c984960e::t_2a1803428f3bc6 475,495
+  s_4c8ab4c984960e::t_d016b4ee069435 499,508,512,519,529,537
+  s_4c8ab4c984960e::t_1467bc89cd06b5 539-540
+packages/cli/src/workflows/workflow-execution.service.ts
+  s_4c8ab4c984960e::t_c49eff0e465261 117,359
+  s_4c8ab4c984960e::t_f245e5d6b0f48a 161,480
+  s_4c8ab4c984960e::t_eaf53918585910 481
+packages/core/src/execution-engine/triggers-and-pollers.ts
+  s_4c8ab4c984960e::t_f245e5d6b0f48a 121-122,132
+packages/cli/src/workflows/__tests__/workflow-execution.service.test.ts
+  s_4c8ab4c984960e::t_d016b4ee069435 739,749-750,841,867
+  s_4c8ab4c984960e::t_8d93ad2bb219eb 831-840,842-866,868-871
+  s_4c8ab4c984960e::t_9115866e4d1ad1 193-211
+packages/cli/src/__tests__/active-executions.test.ts
+  s_4c8ab4c984960e::t_8d93ad2bb219eb 163-192
+packages/core/src/execution-engine/__tests__/triggers-and-pollers.test.ts
+  s_4c8ab4c984960e::t_d016b4ee069435 175
+  s_4c8ab4c984960e::t_8d93ad2bb219eb 1,163,165-174
+  s_4c8ab4c984960e::t_2a1803428f3bc6 164
+  s_4c8ab4c984960e::t_e4e8bb1e314f50 176-177
+packages/cli/src/__tests__/active-workflow-manager.test.ts
+  s_4c8ab4c984960e::t_8d93ad2bb219eb 1467,1512
+packages/workflow/src/interfaces.ts
+  s_4c8ab4c984960e::t_d016b4ee069435 1741,4188
+  s_4c8ab4c984960e::t_c49eff0e465261 1747,4189
+packages/cli/test/integration/workflows/workflow-trigger-lease-holder.test.ts
+  s_4c8ab4c984960e::t_d016b4ee069435 28,128-131,133,138,276,289
+  s_4c8ab4c984960e::t_8d93ad2bb219eb 9-13,16-18,25,32,47-62,78-80,102,115,132,134-137,139-152,232-235,237-255,257-275,278-288,290
+  s_4c8ab4c984960e::t_2a1803428f3bc6 236,256,277
+packages/cli/src/active-executions.ts
+  s_4c8ab4c984960e::t_f245e5d6b0f48a 210
+packages/cli/src/workflows/triggers/trigger-execution-context.factory.ts
+  s_4c8ab4c984960e::t_f245e5d6b0f48a 139-148,227,253,275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2ebe73cc2ea077b46051f1e1841006093dd524c2",
+  "prompts": {},
+  "sessions": {
+    "s_4c8ab4c984960e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b90a364c-de40-4969-b3a5-be8c0c339fa0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}

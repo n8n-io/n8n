@@ -1,0 +1,30 @@
+packages/cli/src/modules/n8n-packages/engine/skill-snapshot-package-parser.ts
+  s_2736508dcf635d::t_59790af2e6fba4 3,5-6,8,15-25
+packages/cli/src/modules/n8n-packages/io/skill-files.ts
+  s_2736508dcf635d::t_59790af2e6fba4 14
+packages/cli/test/integration/public-api/n8n-packages-import-agents.test.ts
+  s_2736508dcf635d::t_59790af2e6fba4 1174-1178
+packages/cli/src/modules/n8n-packages/__tests__/skill-selection.integration.test.ts
+  s_2736508dcf635d::t_a0d80db885aa61 400
+  s_2736508dcf635d::t_59790af2e6fba4 213-219,319,375,398,401,483
+packages/cli/src/modules/n8n-packages/engine/__tests__/skill-snapshot-package-parser.test.ts
+  s_2736508dcf635d::t_59790af2e6fba4 8-11,52,66,69,74,77,83,90,92,127-129,135,139,143,152,162,164,185,196,201,207
+  s_2736508dcf635d::t_1bc75c9b0c9e67 204-205,208
+  s_2736508dcf635d::t_a0d80db885aa61 209-211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a2acc1e2cd24f3db48d033d30d89753a78fc2948",
+  "prompts": {},
+  "sessions": {
+    "s_2736508dcf635d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c77c-3d74-7c30-b859-46bf590ad483",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
