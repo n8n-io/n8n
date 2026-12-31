@@ -1,0 +1,14 @@
+packages/@n8n/instance-ai/evaluations/eval-results/__tests__/n8n-commit.test.ts
+  h_8a472ace01776f 57-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0b62cce4aaf700cc774f9ded649dde38f8b7e549",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

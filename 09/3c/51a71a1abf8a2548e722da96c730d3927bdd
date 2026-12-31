@@ -1,0 +1,19 @@
+packages/cli/src/modules/n8n-packages/__tests__/skill-selection.integration.test.ts
+  s_2736508dcf635d::t_56a02e8ab85254 269-272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "093c51a71a1abf8a2548e722da96c730d3927bdd",
+  "prompts": {},
+  "sessions": {
+    "s_2736508dcf635d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c77c-3d74-7c30-b859-46bf590ad483",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
