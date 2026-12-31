@@ -274,12 +274,34 @@ function valueAt(value: unknown, path: string[]): { value: unknown } | undefined
 	return { value: current };
 }
 
+/** GraphQL removes blank outer lines and the common indentation after the first line. */
+function blockStringValue(raw: string): string {
+	const lines = raw
+		.slice(3, -3)
+		.replaceAll('\\"""', '"""')
+		.split(/\r\n?|\n/);
+	let first = -1;
+	let last = -1;
+	let indent = Infinity;
+	for (const [i, line] of lines.entries()) {
+		const start = line.search(/[^ \t]/);
+		if (start === -1) continue;
+		if (first === -1) first = i;
+		last = i;
+		if (i > 0) indent = Math.min(indent, start);
+	}
+	if (first === -1) return '';
+	for (let i = Math.max(first, 1); i <= last; i++) lines[i] = lines[i].slice(indent);
+	return lines.slice(first, last + 1).join('\n');
+}
+
 function strValue(raw: string, vars: Record<string, unknown>, max: number): string | undefined {
 	if (raw === '' || raw === 'null') return undefined;
 	if (raw.startsWith('$')) {
 		const value = vars[raw.slice(1)];
 		return typeof value === 'string' ? fitting(value, max) : undefined;
 	}
+	if (raw.startsWith('"""')) return fitting(blockStringValue(raw), max);
 	if (raw.startsWith('"')) {
 		try {
 			const value: unknown = JSON.parse(raw);
@@ -390,6 +412,13 @@ function scanValueEnd(source: string, start: number): number | undefined {
 }
 
 function scanStringEnd(source: string, start: number): number | undefined {
+	if (source.startsWith('"""', start)) {
+		let end = source.indexOf('"""', start + 3);
+		while (end !== -1 && source[end - 1] === '\\') {
+			end = source.indexOf('"""', end + 3);
+		}
+		return end === -1 ? undefined : end + 3;
+	}
 	for (let i = start + 1; i < source.length; i++) {
 		if (source[i] === '\\') i++;
 		else if (source[i] === '"') return i + 1;
