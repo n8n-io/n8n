@@ -1748,6 +1748,49 @@ describe('EvalExecutionService', () => {
 				driveId: 'eval-drive-id',
 			});
 		});
+
+		const missingFolderIssue = { folderId: ['Parameter "folderId" is required.'] };
+
+		it.each([
+			// The hint asks for the Drive resource itself.
+			['Google Drive folder for generated PRDs', 'eval-folder-id', undefined],
+			['Google Drive folder for PRD documents', 'eval-folder-id', undefined],
+			['Google Drive file for the report template', 'eval-file-id', undefined],
+			// Rules that already matched keep priority.
+			['Google Drive folder ID for PRD documents', '100000000', undefined],
+			['Select Google Drive folder', 'eval-folder-id', undefined],
+			['Google Drive folder for selected documents', 'eval-spreadsheet-id', undefined],
+			// The hint asks for a property, or does not say which kind of folder.
+			['Google Drive folder name', '__evalMockValue', missingFolderIssue],
+			['Name of the Google Drive folder', '__evalMockValue', missingFolderIssue],
+			['Google Drive file path', '__evalMockValue', missingFolderIssue],
+			['Google Drive file type', '__evalMockValue', missingFolderIssue],
+			['Google Drive file content', '__evalMockValue', missingFolderIssue],
+			['Folder for invoices', '__evalMockValue', missingFolderIssue],
+		])('resolves the placeholder "%s" to %s', async (hint, expectedValue, expectedIssues) => {
+			workflowFinderService.findWorkflowForUser.mockResolvedValue(
+				makeWorkflowEntity({
+					nodes: [
+						makeStartNode(),
+						{
+							id: 'node-2',
+							name: 'Create Doc',
+							type: 'n8n-nodes-base.googleDocs',
+							typeVersion: 2,
+							position: [200, 0],
+							parameters: { folderId: placeholderValue(hint) },
+						} as INode,
+					],
+				}) as never,
+			);
+
+			const result = await service.executeWithLlmMock('wf-1', makeUser());
+			const runArg = workflowRunner.run.mock.calls[0][0];
+			const docNode = runArg.workflowData.nodes.find((node) => node.name === 'Create Doc');
+
+			expect(docNode?.parameters.folderId).toBe(expectedValue);
+			expect(result.nodeResults['Create Doc']?.configIssues).toEqual(expectedIssues);
+		});
 	});
 
 	// ── buildResult behavior ─────────────────────────────────────────

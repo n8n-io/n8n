@@ -2045,6 +2045,9 @@ function synthesizePlaceholderValue(hint: string): string {
 	if (/\bid\b/.test(h) || h.includes('account')) return '100000000';
 	const selectedResourceValue = synthesizeSelectedResourcePlaceholderValue(h);
 	if (selectedResourceValue) return selectedResourceValue;
+	// "Google Drive folder for PRDs" asks for the resource; "Google Drive folder name" does not.
+	const driveResource = /^(?:google )?drive (folder|file)(?: for |$)/.exec(h)?.[1];
+	if (driveResource) return `eval-${driveResource}-id`;
 	return '__evalMockValue';
 }
 
